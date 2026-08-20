@@ -4,7 +4,7 @@ import { type FormEvent, type KeyboardEvent, useState } from "react";
 export interface ComposerProps {
   running?: boolean;
   disabled?: boolean;
-  onSend(message: string): void;
+  onSend(message: string): void | boolean;
   onSteer?: ((message: string) => void) | undefined;
   onStop?: (() => void) | undefined;
 }
@@ -20,9 +20,8 @@ export function Composer({
   const submit = () => {
     const message = value.trim();
     if (!message || disabled) return;
-    if (running) onSteer?.(message);
-    else onSend(message);
-    setValue("");
+    const accepted = running ? onSteer?.(message) : onSend(message);
+    if (accepted !== false) setValue("");
   };
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();

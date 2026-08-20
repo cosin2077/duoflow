@@ -38,8 +38,10 @@ import {
 import { RpcRouter } from "../src/platform/messaging/router";
 import { WebAssistDatabase } from "../src/platform/storage/database";
 import { SettingsStore } from "../src/platform/storage/settings";
+import { configureSidePanel, openExtensionSurface } from "../src/platform/side-panel";
 
 export default defineBackground(() => {
+  void configureSidePanel().catch(() => undefined);
   const database = new WebAssistDatabase();
   const supervisor = AgentSupervisor.open(database);
   const userScriptsApi = getChromeUserScriptsApi();
@@ -116,6 +118,13 @@ export default defineBackground(() => {
   const router = registerResearchRoutes(
     new RpcRouter()
       .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
+      .register("system.readiness", z.object({}).strict(), async () => {
+        const snapshot = await settings.getSnapshot();
+        const active = snapshot.providers.profiles.find(
+          (profile) => profile.id === snapshot.providers.activeProfileId,
+        );
+        return { providerConfigured: active !== undefined };
+      })
       .register("run.list", z.object({}).strict(), async () => (await supervisor).listRuns())
       .register("run.get", z.object({ id: RunIdSchema }).strict(), async ({ id }) =>
         (await supervisor).getRun(id),
@@ -138,6 +147,26 @@ export default defineBackground(() => {
   void settings.restrictToTrustedContexts().catch(() => undefined);
   chrome.runtime.onMessage.addListener((message: unknown, sender) => {
     const request = RpcRequestSchema.safeParse(message);
+    if (request.success && request.data.method === "extension.open") {
+      const params = z
+        .object({ view: z.literal("settings") })
+        .strict()
+        .safeParse(request.data.params);
+      if (!params.success) {
+        return Promise.resolve({
+          version: 1 as const,
+          id: request.data.id,
+          ok: false as const,
+          error: domainError("INVALID_MESSAGE", "Invalid extension surface request"),
+        });
+      }
+      return openExtensionSurface(chrome.sidePanel, chrome.runtime, sender.tab?.id).then(() => ({
+        version: 1 as const,
+        id: request.data.id,
+        ok: true as const,
+        value: { opened: true },
+      }));
+    }
     if (request.success && request.data.method.startsWith("settings.")) {
       if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
         return Promise.resolve({

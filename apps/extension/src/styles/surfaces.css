@@ -26,6 +26,38 @@ select:focus-visible {
   background: var(--wa-paper);
   color: var(--wa-ink);
 }
+.wa-extension-shell {
+  min-height: 100vh;
+  background: var(--wa-paper);
+}
+.wa-extension-nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--wa-line);
+  background: var(--wa-paper-raised);
+}
+.wa-extension-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  padding: 0.45rem 0.75rem;
+  color: var(--wa-ink-soft);
+  background: transparent;
+}
+.wa-extension-nav button.is-active {
+  color: var(--wa-accent-strong);
+  background: var(--wa-accent-soft);
+}
+.wa-options-sidepanel {
+  padding: 1.25rem;
+}
 .wa-surface-bar {
   display: flex;
   align-items: center;

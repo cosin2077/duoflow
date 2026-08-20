@@ -15,9 +15,14 @@ import { createBrowserAnnotationRenderer } from "../features/research/annotation
 import { SelectionToolbar } from "../features/research/selection-toolbar";
 import { chromeResearchSource, type ResearchSource } from "../features/research/source";
 import { createTextQuote } from "../features/research/text-quote";
+import {
+  chromeExtensionSource,
+  type ExtensionSource,
+} from "../features/shell/source";
 import styles from "../styles/tokens.css?inline";
 
 const tts = new TtsService(new CompanionClient(), browserSpeech);
+const CONFIGURATION_ERROR = "请先配置活动模型服务";
 
 interface SelectionState {
   range: Range;
@@ -28,23 +33,40 @@ interface SelectionState {
 export function PageAgentApp({
   researchSource,
   agentSource,
+  extensionSource,
 }: {
   researchSource?: ResearchSource;
   agentSource?: AgentSource;
+  extensionSource?: ExtensionSource;
 }) {
   const source = researchSource ?? chromeResearchSource;
   const browserAgentSource =
     agentSource ?? (typeof chrome === "undefined" ? undefined : chromeAgentSource);
+  const browserExtensionSource =
+    extensionSource ?? (typeof chrome === "undefined" ? undefined : chromeExtensionSource);
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
   const [session, setSession] = useState<AgentSessionSnapshot>();
   const [agentError, setAgentError] = useState<string>();
+  const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [selection, setSelection] = useState<SelectionState>();
   const [editingAnnotation, setEditingAnnotation] = useState(false);
   const [annotations, setAnnotations] = useState<
     Awaited<ReturnType<ResearchSource["listAnnotations"]>>
   >([]);
   const renderer = useMemo(createBrowserAnnotationRenderer, []);
+  useEffect(() => {
+    let active = true;
+    void browserExtensionSource
+      ?.readiness()
+      .then((readiness) => {
+        if (active) setProviderConfigured(readiness.providerConfigured);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [browserExtensionSource]);
   useEffect(() => {
     if (!browserAgentSource) return;
     let active = true;
@@ -137,11 +159,19 @@ export function PageAgentApp({
       }),
     ]);
   };
-  const sendMessage = (content: string) => {
+  const openSettings = () => {
+    void browserExtensionSource?.openSettings().catch(() => undefined);
+  };
+  const sendMessage = (content: string): boolean => {
     setAgentError(undefined);
+    if (providerConfigured === false) {
+      setAgentError(CONFIGURATION_ERROR);
+      openSettings();
+      return false;
+    }
     if (!browserAgentSource) {
       addLocalUserMessage(content);
-      return;
+      return true;
     }
     void browserAgentSource
       .start(content)
@@ -157,9 +187,17 @@ export function PageAgentApp({
           })
           .catch(() => undefined);
       })
-      .catch((error: unknown) =>
-        setAgentError(error instanceof Error ? error.message : "无法启动 Agent"),
-      );
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : "";
+        if (/no active provider|配置.*模型/i.test(message)) {
+          setProviderConfigured(false);
+          setAgentError(CONFIGURATION_ERROR);
+          openSettings();
+          return;
+        }
+        setAgentError(message || "无法启动 Agent");
+      });
+    return true;
   };
 
   return (
@@ -179,6 +217,8 @@ export function PageAgentApp({
             messages={messages}
             status={session?.run.status ?? "paused"}
             title={document.title || "当前页面"}
+            configurationRequired={providerConfigured === false}
+            onConfigure={openSettings}
             {...(agentError === undefined ? {} : { error: agentError })}
             onSend={sendMessage}
             onSteer={

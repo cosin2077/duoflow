@@ -17,7 +17,7 @@ import { CompanionView } from "../features/settings/CompanionView";
 import { DataSettingsView } from "../features/settings/DataSettingsView";
 import { ProviderForm } from "../features/settings/ProviderForm";
 import { OptionsApp } from "./OptionsApp";
-import { SidePanelApp } from "./SidePanelApp";
+import { RunsView, SidePanelApp } from "./SidePanelApp";
 
 afterEach(cleanup);
 
@@ -42,10 +42,18 @@ function run(status: "running" | "paused" | "uncertain" | "failed" | "completed"
 }
 
 describe("SidePanelApp", () => {
+  it("opens the complete settings surface by default", () => {
+    render(<SidePanelApp />);
+
+    expect(screen.getByRole("heading", { name: "浏览器 Agent 控制台" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "模型服务" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "浏览器任务" })).not.toBeInTheDocument();
+  });
+
   it("groups browser-level runs and switches the selected target", async () => {
     const user = userEvent.setup();
     const runs = [run("running", 1), run("paused", 2), run("uncertain", 3), run("completed", 4)];
-    render(<SidePanelApp initialRuns={runs} />);
+    render(<RunsView initialRuns={runs} />);
 
     expect(screen.getByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
     expect(screen.getByText("运行中 1")).toBeInTheDocument();
@@ -75,7 +83,7 @@ describe("SidePanelApp", () => {
       },
     };
 
-    const view = render(<SidePanelApp runSource={runSource} />);
+    const view = render(<RunsView runSource={runSource} />);
     expect(await screen.findByText("已暂停")).toBeInTheDocument();
     act(() => publish(completed));
     expect(screen.getByRole("heading", { name: "已完成" })).toBeInTheDocument();
@@ -110,7 +118,7 @@ describe("SidePanelApp", () => {
     });
     const agentSource = { get: vi.fn(async () => snapshot) };
 
-    render(<SidePanelApp initialRuns={[selected]} agentSource={agentSource} />);
+    render(<RunsView initialRuns={[selected]} agentSource={agentSource} />);
 
     expect(await screen.findByText("跨页面任务已完成")).toBeInTheDocument();
     expect(agentSource.get).toHaveBeenCalledWith(selected.id);
@@ -145,7 +153,7 @@ describe("SidePanelApp", () => {
     };
     const user = userEvent.setup();
 
-    render(<SidePanelApp initialRuns={[selected]} agentSource={agentSource} />);
+    render(<RunsView initialRuns={[selected]} agentSource={agentSource} />);
 
     expect(await screen.findByRole("heading", { name: "需要批准的操作" })).toBeInTheDocument();
     expect(screen.getByText("enhanced_execute_script")).toBeInTheDocument();

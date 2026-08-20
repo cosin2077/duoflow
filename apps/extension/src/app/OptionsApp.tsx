@@ -34,7 +34,13 @@ function activeProfile(settings: SettingsSnapshot) {
   );
 }
 
-export function OptionsApp({ settingsSource }: { settingsSource?: SettingsSource }) {
+export function OptionsApp({
+  settingsSource,
+  surface = "options",
+}: {
+  settingsSource?: SettingsSource;
+  surface?: "options" | "sidepanel";
+}) {
   const source = settingsSource ?? chromeSettingsSource;
   const [settings, setSettings] = useState(fallbackSettings);
   const [enhancedControlError, setEnhancedControlError] = useState<string>();
@@ -66,7 +72,7 @@ export function OptionsApp({ settingsSource }: { settingsSource?: SettingsSource
       });
   };
   return (
-    <main className="wa-surface wa-options">
+    <main className={`wa-surface wa-options wa-options-${surface}`}>
       <header className="wa-options-heading">
         <span>WEB ASSIST / SETTINGS</span>
         <h1>浏览器 Agent 控制台</h1>

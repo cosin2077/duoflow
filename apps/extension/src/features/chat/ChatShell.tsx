@@ -9,7 +9,9 @@ export interface ChatShellProps {
   status: RunStatus;
   title?: string;
   error?: string;
-  onSend(message: string): void;
+  configurationRequired?: boolean;
+  onConfigure?: (() => void) | undefined;
+  onSend(message: string): void | boolean;
   onSteer?: ((message: string) => void) | undefined;
   onStop?: (() => void) | undefined;
   onRegenerate?: ((message: CanonicalMessage) => void) | undefined;
@@ -25,6 +27,8 @@ export function ChatShell({
   status,
   title = "当前页面",
   error,
+  configurationRequired = false,
+  onConfigure,
   onSend,
   onSteer,
   onStop,
@@ -62,6 +66,17 @@ export function ChatShell({
         onFork={onFork}
         onSpeak={onSpeak}
       />
+      {configurationRequired ? (
+        <div className="wa-configuration-required" role="status">
+          <div>
+            <strong>配置模型后即可开始使用 Web Assist</strong>
+            <span>API 信息只保存在扩展中，不会发送给当前网页。</span>
+          </div>
+          <button type="button" onClick={onConfigure}>
+            打开设置
+          </button>
+        </div>
+      ) : null}
       {error ? (
         <p className="wa-agent-error" role="alert">
           {error}

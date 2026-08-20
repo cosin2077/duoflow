@@ -20,5 +20,8 @@ describe("extension manifest", () => {
       expect.arrayContaining(["bookmarks", "downloads", "history", "nativeMessaging"]),
     );
     expect(manifest.host_permissions).toContain("<all_urls>");
+    expect(manifest.action).toEqual({ default_title: "Web Assist" });
+    expect(manifest.side_panel).toEqual({ default_path: "sidepanel.html" });
+    expect(manifest.action).not.toHaveProperty("default_popup");
   });
 });
