@@ -1,5 +1,30 @@
 import { expect, test } from "./fixtures/extension";
 
+test("registers the toolbar action and opens Settings as the Side Panel default", async ({
+  extension,
+}) => {
+  await expect
+    .poll(() =>
+      extension.worker().then(async (worker) =>
+        worker.evaluate(async () =>
+          (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick === true,
+        ),
+      ),
+    )
+    .toBe(true);
+
+  const sidepanel = await extension.openExtensionPage("sidepanel.html");
+  try {
+    await expect(
+      sidepanel.getByRole("heading", { name: "浏览器 Agent 控制台" }),
+    ).toBeVisible();
+    await expect(sidepanel.getByRole("tab", { name: "模型服务" })).toBeVisible();
+    await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toHaveCount(0);
+  } finally {
+    await sidepanel.close();
+  }
+});
+
 test("injects one persistent page shell and registers the cross-origin frame executor", async ({
   extension,
   providerServer,
