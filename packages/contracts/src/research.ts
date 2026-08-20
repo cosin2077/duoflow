@@ -1,0 +1,73 @@
+import { z } from "zod";
+
+import { AnnotationIdSchema, MemoryIdSchema } from "./ids";
+
+const TimestampSchema = z.number().int().nonnegative();
+
+export const TextQuoteAnchorSchema = z
+  .object({
+    exact: z.string().min(1).max(20_000),
+    prefix: z.string().max(128),
+    suffix: z.string().max(128),
+    start: z.number().int().nonnegative(),
+    end: z.number().int().positive(),
+  })
+  .strict()
+  .refine((anchor) => anchor.end > anchor.start, {
+    path: ["end"],
+    message: "Text quote end must follow its start",
+  });
+
+export const AnnotationColorSchema = z.enum(["yellow", "red", "blue", "green"]);
+
+export const AnnotationRecordSchema = z
+  .object({
+    id: AnnotationIdSchema,
+    pageKey: z.string().url(),
+    anchor: TextQuoteAnchorSchema,
+    color: AnnotationColorSchema,
+    note: z.string().max(10_000).optional(),
+    createdAt: TimestampSchema,
+    updatedAt: TimestampSchema,
+  })
+  .strict();
+
+export const MemoryEntrySchema = z
+  .object({
+    id: MemoryIdSchema,
+    scope: z.enum(["site", "global"]),
+    site: z.string().min(1).optional(),
+    content: z.string().min(1).max(50_000),
+    provenance: z.string().min(1).max(500),
+    createdAt: TimestampSchema,
+    updatedAt: TimestampSchema,
+  })
+  .strict()
+  .superRefine((memory, context) => {
+    if (memory.scope === "site" && memory.site === undefined) {
+      context.addIssue({ code: "custom", path: ["site"], message: "Site memory requires a site" });
+    }
+    if (memory.scope === "global" && memory.site !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["site"],
+        message: "Global memory cannot have a site",
+      });
+    }
+  });
+
+const MemoryContentShape = {
+  content: z.string().min(1).max(50_000),
+  provenance: z.string().min(1).max(500),
+};
+
+export const NewMemoryInputSchema = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("site"), site: z.string().min(1), ...MemoryContentShape }).strict(),
+  z.object({ scope: z.literal("global"), ...MemoryContentShape }).strict(),
+]);
+
+export type TextQuoteAnchor = z.infer<typeof TextQuoteAnchorSchema>;
+export type AnnotationColor = z.infer<typeof AnnotationColorSchema>;
+export type AnnotationRecord = z.infer<typeof AnnotationRecordSchema>;
+export type MemoryEntry = z.infer<typeof MemoryEntrySchema>;
+export type NewMemoryInput = z.infer<typeof NewMemoryInputSchema>;

@@ -1,0 +1,36 @@
+import {
+  createId,
+  type MemoryEntry,
+  MemoryEntrySchema,
+  type NewMemoryInput,
+} from "@web-assist/contracts";
+
+import type { WebAssistDatabase } from "../../platform/storage/database";
+
+export class MemoryService {
+  constructor(
+    private readonly database: WebAssistDatabase,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async remember(input: NewMemoryInput): Promise<MemoryEntry> {
+    const timestamp = this.now();
+    const memory = MemoryEntrySchema.parse({
+      id: createId("memory"),
+      ...input,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
+    await this.database.memories.put(memory);
+    return memory;
+  }
+
+  async relevantTo(pageUrl: string): Promise<MemoryEntry[]> {
+    const site = new URL(pageUrl).hostname;
+    const [global, local] = await Promise.all([
+      this.database.memories.where("scope").equals("global").toArray(),
+      this.database.memories.where("site").equals(site).toArray(),
+    ]);
+    return [...global, ...local].map((memory) => MemoryEntrySchema.parse(memory));
+  }
+}

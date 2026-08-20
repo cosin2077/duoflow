@@ -1,0 +1,290 @@
+import {
+  AgentRunSchema,
+  createId,
+  ProviderProfileSchema,
+  RpcResponseSchema,
+} from "@web-assist/contracts";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import { isTrustedExtensionPage } from "../../features/settings/access";
+import { registerSettingsRoutes } from "../../features/settings/routes";
+import { createRpcClient } from "./client";
+import { type RuntimePort, registerPort, registerRunSnapshotPort } from "./ports";
+import { RpcRouter } from "./router";
+import { subscribeRunSnapshots } from "./streams";
+
+class Listener<T extends (...args: never[]) => void> {
+  readonly listeners = new Set<T>();
+
+  addListener(listener: T) {
+    this.listeners.add(listener);
+  }
+
+  removeListener(listener: T) {
+    this.listeners.delete(listener);
+  }
+
+  emit(...args: Parameters<T>) {
+    for (const listener of this.listeners) listener(...args);
+  }
+}
+
+function createPort() {
+  const onMessage = new Listener<(message: unknown) => void>();
+  const onDisconnect = new Listener<() => void>();
+  const posted: unknown[] = [];
+  const port: RuntimePort = {
+    name: "test",
+    postMessage(message) {
+      posted.push(message);
+    },
+    onMessage,
+    onDisconnect,
+  };
+
+  return { onMessage, onDisconnect, port, posted };
+}
+
+describe("RpcRouter", () => {
+  it("rejects an unversioned message without invoking a handler", async () => {
+    const handler = vi.fn();
+    const router = new RpcRouter().register("run.list", z.object({}).strict(), handler);
+
+    const result = await router.dispatch({ method: "run.list", params: {} });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    expect(handler).not.toHaveBeenCalled();
+    expect(RpcResponseSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("validates method parameters before invoking a handler", async () => {
+    const handler = vi.fn();
+    const router = new RpcRouter().register(
+      "run.get",
+      z.object({ id: z.string().min(1) }).strict(),
+      handler,
+    );
+    const request = {
+      version: 1,
+      id: createId("request"),
+      method: "run.get",
+      params: { id: "" },
+    };
+
+    const result = await router.dispatch(request);
+
+    expect(result).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("returns the registered handler value in a correlated response", async () => {
+    const router = new RpcRouter().register("system.status", z.object({}).strict(), async () => ({
+      connected: true,
+    }));
+    const id = createId("request");
+
+    await expect(
+      router.dispatch({ version: 1, id, method: "system.status", params: {} }),
+    ).resolves.toEqual({ version: 1, id, ok: true, value: { connected: true } });
+  });
+
+  it("validates and persists settings through trusted background routes", async () => {
+    const profile = ProviderProfileSchema.parse({
+      id: "primary",
+      name: "主模型",
+      kind: "openai-compatible",
+      baseUrl: "https://provider.example/v1",
+      model: "agent-model",
+    });
+    const settings = {
+      getSnapshot: vi.fn(async () => ({
+        providers: { profiles: [] },
+        enhancedControl: { enabled: false },
+      })),
+      saveProviderProfile: vi.fn(async () => ({ saved: true })),
+      saveEnhancedControl: vi.fn(async () => ({ saved: true })),
+    };
+    const router = registerSettingsRoutes(new RpcRouter(), settings);
+
+    const providerResponse = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.provider.save",
+      params: { profile },
+    });
+    const rejectedResponse = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.enhanced.save",
+      params: { settings: { enabled: true } },
+    });
+
+    expect(providerResponse).toMatchObject({ ok: true, value: { saved: true } });
+    expect(settings.saveProviderProfile).toHaveBeenCalledWith(profile);
+    expect(rejectedResponse).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    expect(settings.saveEnhancedControl).not.toHaveBeenCalled();
+  });
+});
+
+describe("createRpcClient", () => {
+  it("rejects a response correlated to another request", async () => {
+    const client = createRpcClient(async () => ({
+      version: 1,
+      id: createId("request"),
+      ok: true,
+      value: {},
+    }));
+
+    await expect(client.call("system.status", {})).rejects.toMatchObject({
+      code: "INVALID_MESSAGE",
+    });
+  });
+
+  it("surfaces typed remote errors", async () => {
+    const client = createRpcClient(async (request) => ({
+      version: 1,
+      id: request.id,
+      ok: false,
+      error: { code: "NOT_FOUND", message: "Run not found", retryable: false },
+    }));
+
+    await expect(client.call("run.get", { id: "missing" })).rejects.toEqual(
+      expect.objectContaining({ code: "NOT_FOUND", message: "Run not found" }),
+    );
+  });
+});
+
+describe("registerPort", () => {
+  it("routes messages and removes listeners after disconnect", async () => {
+    const router = new RpcRouter().register("system.status", z.object({}).strict(), async () => ({
+      connected: true,
+    }));
+    const { onDisconnect, onMessage, port, posted } = createPort();
+    registerPort(port, router);
+    const request = {
+      version: 1 as const,
+      id: createId("request"),
+      method: "system.status",
+      params: {},
+    };
+
+    onMessage.emit(request);
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual({
+      version: 1,
+      id: request.id,
+      ok: true,
+      value: { connected: true },
+    });
+
+    onDisconnect.emit();
+    onMessage.emit({ ...request, id: createId("request") });
+    await Promise.resolve();
+    expect(posted).toHaveLength(1);
+    expect(onMessage.listeners.size).toBe(0);
+    expect(onDisconnect.listeners.size).toBe(0);
+  });
+
+  it("streams current and live run snapshots, then unsubscribes on disconnect", async () => {
+    const initial = AgentRunSchema.parse({
+      id: createId("run"),
+      sessionId: createId("session"),
+      conversationId: createId("conversation"),
+      mode: "autonomous",
+      status: "paused",
+      revision: 1,
+      eventSequence: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const updated = AgentRunSchema.parse({
+      ...initial,
+      status: "completed",
+      revision: 2,
+      eventSequence: 1,
+      updatedAt: 2,
+    });
+    let publish: (run: typeof initial) => void = () => undefined;
+    const unsubscribe = vi.fn();
+    const source = {
+      listRuns: vi.fn(async () => [initial]),
+      subscribeSnapshots(listener: typeof publish) {
+        publish = listener;
+        return unsubscribe;
+      },
+    };
+    const { onDisconnect, port, posted } = createPort();
+
+    registerRunSnapshotPort(port, source);
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    publish(updated);
+
+    expect(posted).toEqual([
+      { version: 1, type: "run.snapshot", run: initial },
+      { version: 1, type: "run.snapshot", run: updated },
+    ]);
+    onDisconnect.emit();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    publish(initial);
+    expect(posted).toHaveLength(2);
+  });
+});
+
+describe("subscribeRunSnapshots", () => {
+  it("validates snapshots and disconnects the runtime port during cleanup", () => {
+    const { onMessage, port } = createPort();
+    const disconnect = vi.fn();
+    const snapshots: unknown[] = [];
+    const run = AgentRunSchema.parse({
+      id: createId("run"),
+      sessionId: createId("session"),
+      conversationId: createId("conversation"),
+      mode: "autonomous",
+      status: "paused",
+      revision: 1,
+      eventSequence: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const cleanup = subscribeRunSnapshots(
+      () => ({ ...port, disconnect }),
+      (snapshot) => snapshots.push(snapshot),
+    );
+    onMessage.emit({ version: 1, type: "run.snapshot", run: { id: "invalid" } });
+    onMessage.emit({ version: 1, type: "run.snapshot", run });
+
+    expect(snapshots).toEqual([run]);
+    cleanup();
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(onMessage.listeners.size).toBe(0);
+  });
+});
+
+describe("settings access", () => {
+  it("allows extension pages opened in tabs and rejects content-script senders", () => {
+    const extensionId = "abcdefghijklmnop";
+
+    expect(
+      isTrustedExtensionPage(
+        {
+          id: extensionId,
+          url: `chrome-extension://${extensionId}/options.html`,
+          tab: { id: 8 } as chrome.tabs.Tab,
+        },
+        extensionId,
+      ),
+    ).toBe(true);
+    expect(
+      isTrustedExtensionPage(
+        {
+          id: extensionId,
+          url: "https://example.test/",
+          tab: { id: 7 } as chrome.tabs.Tab,
+        },
+        extensionId,
+      ),
+    ).toBe(false);
+  });
+});

@@ -1,0 +1,75 @@
+import type { DomainErrorCode } from "@web-assist/contracts";
+
+const MAX_ERROR_BODY_BYTES = 2_048;
+
+export class ProviderStreamError extends Error {
+  readonly code: Extract<DomainErrorCode, "PROVIDER_ERROR" | "ABORTED">;
+  readonly retryable: boolean;
+
+  constructor(
+    code: Extract<DomainErrorCode, "PROVIDER_ERROR" | "ABORTED">,
+    message: string,
+    retryable = false,
+  ) {
+    super(message);
+    this.name = "ProviderStreamError";
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+
+export function normalizeProviderError(error: unknown): ProviderStreamError {
+  if (error instanceof ProviderStreamError) return error;
+  if (error instanceof DOMException && error.name === "AbortError") {
+    return new ProviderStreamError("ABORTED", "The model request was aborted");
+  }
+  return new ProviderStreamError("PROVIDER_ERROR", "The model provider request failed", true);
+}
+
+function redactErrorText(text: string, secret?: string): string {
+  let redacted = text
+    .replace(/authorization\s*[:=]\s*[^\s,;]+/gi, "authorization: [redacted]")
+    .replace(/(?:api[-_ ]?key|token|secret)\s*[:=]\s*[^\s,;]+/gi, "$1: [redacted]");
+  if (secret) redacted = redacted.replaceAll(secret, "[redacted]");
+  return redacted;
+}
+
+async function readCappedBody(response: Response): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < MAX_ERROR_BODY_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const remaining = MAX_ERROR_BODY_BYTES - size;
+      const chunk = value.subarray(0, remaining);
+      chunks.push(chunk);
+      size += chunk.byteLength;
+      if (value.byteLength > remaining) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(body);
+}
+
+export async function providerHttpError(
+  response: Response,
+  secret?: string,
+): Promise<ProviderStreamError> {
+  const body = redactErrorText(await readCappedBody(response), secret).trim();
+  const suffix = body ? `: ${body}` : "";
+  return new ProviderStreamError(
+    "PROVIDER_ERROR",
+    `Model provider returned HTTP ${response.status}${suffix}`,
+    response.status === 408 || response.status === 429 || response.status >= 500,
+  );
+}

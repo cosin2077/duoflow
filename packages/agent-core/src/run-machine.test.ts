@@ -1,0 +1,144 @@
+import {
+  type AgentRun,
+  AgentRunSchema,
+  createId,
+  RunEventSchema,
+  type RunEventType,
+} from "@web-assist/contracts";
+import { describe, expect, it } from "vitest";
+
+import { classifyRecovery } from "./recovery";
+import { RunTransitionError, transitionRun } from "./run-machine";
+
+function createRun(status: "created" | "running" | "waiting_model" | "paused" = "created") {
+  const target =
+    status === "running" || status === "waiting_model"
+      ? {
+          tabId: 1,
+          frameId: 0,
+          documentId: "document-1",
+          url: "https://example.test/",
+        }
+      : undefined;
+
+  return AgentRunSchema.parse({
+    id: createId("run"),
+    sessionId: createId("session"),
+    conversationId: createId("conversation"),
+    mode: "autonomous",
+    status,
+    ...(target ? { target } : {}),
+    revision: 1,
+    eventSequence: 0,
+    createdAt: 10,
+    updatedAt: 10,
+  });
+}
+
+function createEvent(run: AgentRun, type: RunEventType, sequence = 1) {
+  return RunEventSchema.parse({
+    id: createId("event"),
+    runId: run.id,
+    sequence,
+    type,
+    payload: {},
+    createdAt: 20,
+  });
+}
+
+describe("transitionRun", () => {
+  it("starts a created run and advances its durable counters", () => {
+    const run = createRun();
+    const event = createEvent(run, "started");
+    const target = AgentRunSchema.parse({
+      ...run,
+      target: {
+        tabId: 1,
+        frameId: 0,
+        documentId: "document-1",
+        url: "https://example.test/",
+      },
+    });
+
+    expect(transitionRun(target, event)).toMatchObject({
+      status: "running",
+      revision: 2,
+      eventSequence: 1,
+      updatedAt: 20,
+    });
+    expect(run.status).toBe("created");
+  });
+
+  it("rejects an event with a skipped sequence", () => {
+    const run = createRun("running");
+
+    expect(() => transitionRun(run, createEvent(run, "model_requested", 2))).toThrow(
+      RunTransitionError,
+    );
+  });
+
+  it("rejects an event belonging to another run", () => {
+    const run = createRun("running");
+    const foreignEvent = RunEventSchema.parse({
+      ...createEvent(run, "model_requested"),
+      runId: createId("run"),
+    });
+
+    expect(() => transitionRun(run, foreignEvent)).toThrow("Run event belongs to another run");
+  });
+
+  it("rejects an illegal transition", () => {
+    const run = createRun("paused");
+
+    expect(() => transitionRun(run, createEvent(run, "model_requested"))).toThrow(
+      "Cannot apply model_requested while run is paused",
+    );
+  });
+
+  it("does not allow a completed run to resume", () => {
+    const running = createRun("running");
+    const completed = transitionRun(running, createEvent(running, "completed"));
+
+    expect(() => transitionRun(completed, createEvent(completed, "resumed", 2))).toThrow(
+      RunTransitionError,
+    );
+  });
+
+  it("preserves the active status while rebinding a manually refreshed document", () => {
+    const run = createRun("waiting_model");
+    const event = RunEventSchema.parse({
+      ...createEvent(run, "document_rebound"),
+      payload: {
+        target: {
+          tabId: 1,
+          frameId: 0,
+          documentId: "document-after-refresh",
+          url: "https://example.test/refreshed",
+        },
+      },
+    });
+
+    expect(transitionRun(run, event)).toMatchObject({
+      status: "waiting_model",
+      target: { documentId: "document-after-refresh" },
+    });
+  });
+});
+
+describe("classifyRecovery", () => {
+  it("does not replay a committed tool call", () => {
+    expect(classifyRecovery({ status: "committed", replay: "never" })).toBe("skip");
+  });
+
+  it("retries a dispatched safe read", () => {
+    expect(classifyRecovery({ status: "dispatched", replay: "safe" })).toBe("retry");
+  });
+
+  it("reconciles a dispatched page write", () => {
+    expect(classifyRecovery({ status: "acknowledged", replay: "reconcile" })).toBe("reconcile");
+  });
+
+  it("marks an unreconciled external write uncertain", () => {
+    expect(classifyRecovery({ status: "dispatched", replay: "never" })).toBe("uncertain");
+  });
+});

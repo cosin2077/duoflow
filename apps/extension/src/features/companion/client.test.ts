@@ -1,0 +1,130 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { CompanionClient, type NativePort } from "./client";
+
+class Listener<T extends (...args: never[]) => void> {
+  private readonly listeners = new Set<T>();
+
+  addListener(listener: T): void {
+    this.listeners.add(listener);
+  }
+
+  removeListener(listener: T): void {
+    this.listeners.delete(listener);
+  }
+
+  emit(...args: Parameters<T>): void {
+    for (const listener of this.listeners) listener(...args);
+  }
+}
+
+function port() {
+  const onMessage = new Listener<(message: unknown) => void>();
+  const onDisconnect = new Listener<() => void>();
+  const nativePort: NativePort = {
+    postMessage: vi.fn(),
+    disconnect: vi.fn(),
+    onMessage,
+    onDisconnect,
+  };
+  return { nativePort, onMessage, onDisconnect };
+}
+
+describe("CompanionClient", () => {
+  it("discovers exact capability versions through health", async () => {
+    const connection = port();
+    const client = new CompanionClient(() => connection.nativePort);
+    const pending = client.health();
+    const request = vi.mocked(connection.nativePort.postMessage).mock.calls[0]?.[0];
+    connection.onMessage.emit({
+      version: 1,
+      id: (request as { id: string }).id,
+      ok: true,
+      value: {
+        protocolVersion: 1,
+        hostVersion: "0.1.0",
+        capabilities: { filesystem: 1, tts: 1, backup: 1 },
+      },
+    });
+
+    await expect(pending).resolves.toEqual({
+      protocolVersion: 1,
+      hostVersion: "0.1.0",
+      capabilities: { filesystem: 1, tts: 1, backup: 1 },
+    });
+  });
+
+  it("normalizes a missing host disconnect and rejects every pending request", async () => {
+    const connection = port();
+    const client = new CompanionClient(() => connection.nativePort);
+    const first = client.call("health", {});
+    const second = client.call("health", {});
+
+    connection.onDisconnect.emit();
+
+    await expect(first).rejects.toMatchObject({ code: "COMPANION_UNAVAILABLE" });
+    await expect(second).rejects.toMatchObject({ code: "COMPANION_UNAVAILABLE" });
+  });
+
+  it("normalizes a synchronous native connection failure", async () => {
+    const client = new CompanionClient(() => {
+      throw new TypeError("chrome.runtime.connectNative is not a function");
+    });
+
+    await expect(client.health()).rejects.toMatchObject({
+      code: "COMPANION_UNAVAILABLE",
+      message: "Native Companion is unavailable",
+    });
+  });
+
+  it("disconnects an idle port explicitly", () => {
+    const connection = port();
+    const client = new CompanionClient(() => connection.nativePort);
+    client.connect();
+
+    client.disconnect();
+
+    expect(connection.nativePort.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("reassembles a chunked response before resolving the request", async () => {
+    const connection = port();
+    const client = new CompanionClient(() => connection.nativePort);
+    const pending = client.call<{ data: string }>("filesystem.read", {
+      rootId: "workspace",
+      path: "large.txt",
+      encoding: "utf8",
+    });
+    const request = vi.mocked(connection.nativePort.postMessage).mock.calls[0]?.[0] as {
+      id: string;
+    };
+    const payload = new TextEncoder().encode(
+      JSON.stringify({ version: 1, id: request.id, ok: true, value: { data: "large" } }),
+    );
+    const split = Math.ceil(payload.byteLength / 2);
+    connection.onMessage.emit({
+      version: 1,
+      id: request.id,
+      kind: "chunk",
+      index: 1,
+      total: 2,
+      data: bytesToBase64(payload.subarray(split)),
+    });
+    connection.onMessage.emit({
+      version: 1,
+      id: request.id,
+      kind: "chunk",
+      index: 0,
+      total: 2,
+      data: bytesToBase64(payload.subarray(0, split)),
+    });
+
+    await expect(pending).resolves.toEqual({ data: "large" });
+  });
+});
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}

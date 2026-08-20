@@ -1,0 +1,139 @@
+import "fake-indexeddb/auto";
+import "@testing-library/jest-dom/vitest";
+
+import { Blob as NodeBlob } from "node:buffer";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { ArtifactIdSchema } from "@web-assist/contracts";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { WebAssistDatabase } from "../../platform/storage/database";
+import { ArtifactView } from "./ArtifactView";
+import { ArtifactPreview, createHtmlPreviewDocument } from "./preview";
+import { ArtifactService } from "./service";
+
+const databases: WebAssistDatabase[] = [];
+
+beforeAll(() => vi.stubGlobal("Blob", NodeBlob));
+
+afterAll(() => vi.unstubAllGlobals());
+
+function createService(now: () => number = () => 10) {
+  const database = new WebAssistDatabase(`web-assist-artifacts-${crypto.randomUUID()}`);
+  databases.push(database);
+  return { database, service: new ArtifactService(database, now) };
+}
+
+afterEach(async () => {
+  cleanup();
+  await Promise.all(databases.splice(0).map((database) => database.delete()));
+});
+
+describe("ArtifactService", () => {
+  it("hashes real bytes and stores one blob for duplicate content", async () => {
+    const { database, service } = createService();
+
+    const first = await service.create({
+      kind: "file",
+      mimeType: "text/plain",
+      name: "first.txt",
+      blob: new Blob(["same"], { type: "text/plain" }),
+    });
+    const second = await service.create({
+      kind: "file",
+      mimeType: "text/plain",
+      name: "second.txt",
+      blob: new Blob(["same"], { type: "text/plain" }),
+    });
+
+    expect(first.sha256).toBe("0967115f2813a3541eaef77de9d9d5773f1c0c04314b0bbfe4ff3b3b1c55b5d5");
+    expect(second).toMatchObject({ sha256: first.sha256, name: "second.txt" });
+    expect(second.id).not.toBe(first.id);
+    expect(await database.artifacts.count()).toBe(2);
+    expect(await database.artifactBlobs.count()).toBe(1);
+    const resolved = await service.get(second.id);
+    expect(resolved?.blob.size).toBe(4);
+    expect(resolved?.blob.type).toBe("text/plain");
+  });
+
+  it("rejects metadata whose declared MIME type conflicts with a typed blob", async () => {
+    const { service } = createService();
+
+    await expect(
+      service.create({
+        kind: "file",
+        mimeType: "text/html",
+        blob: new Blob(["plain"], { type: "text/plain" }),
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+  });
+
+  it("lists newest artifact metadata first without loading blob bodies", async () => {
+    let now = 10;
+    const { service } = createService(() => now++);
+    await service.create({
+      kind: "file",
+      mimeType: "text/plain",
+      name: "older.txt",
+      blob: new Blob(["old"], { type: "text/plain" }),
+    });
+    await service.create({
+      kind: "export",
+      mimeType: "application/json",
+      name: "newer.json",
+      blob: new Blob(["{}"], { type: "application/json" }),
+    });
+
+    await expect(service.list()).resolves.toMatchObject([
+      { name: "newer.json", createdAt: 11 },
+      { name: "older.txt", createdAt: 10 },
+    ]);
+  });
+});
+
+describe("ArtifactView", () => {
+  it("offers explicit preview and download actions", () => {
+    const onPreview = vi.fn();
+    const onDownload = vi.fn();
+    const artifact = {
+      id: ArtifactIdSchema.parse("artifact_00000000-0000-4000-8000-000000000001"),
+      kind: "file" as const,
+      mimeType: "text/html",
+      name: "report.html",
+      size: 2048,
+      sha256: "a".repeat(64),
+      createdAt: 10,
+    };
+
+    render(<ArtifactView artifacts={[artifact]} onPreview={onPreview} onDownload={onDownload} />);
+
+    expect(screen.getByText("report.html")).toBeInTheDocument();
+    expect(screen.getByText("2 KB · text/html")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "预览 report.html" }));
+    fireEvent.click(screen.getByRole("button", { name: "下载 report.html" }));
+    expect(onPreview).toHaveBeenCalledWith(artifact);
+    expect(onDownload).toHaveBeenCalledWith(artifact);
+  });
+});
+
+describe("safe HTML preview", () => {
+  it("uses a unique-origin sandbox, restrictive CSP, and per-preview channel nonce", () => {
+    const preview = createHtmlPreviewDocument(
+      "<h1>产物</h1><script>top.location='https://evil.test'</script>",
+      () => "preview-nonce-123",
+    );
+
+    expect(preview.sandbox).toBe("allow-scripts");
+    expect(preview.sandbox).not.toContain("allow-same-origin");
+    expect(preview.srcDoc).toContain("default-src 'none'");
+    expect(preview.srcDoc).toContain("script-src 'nonce-preview-nonce-123'");
+    expect(preview.srcDoc).toContain("preview-nonce-123");
+  });
+
+  it("renders the preview in an explicitly titled iframe", () => {
+    render(<ArtifactPreview html="<p>报告</p>" title="研究报告预览" nonce={() => "fixed"} />);
+
+    const frame = screen.getByTitle("研究报告预览");
+    expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+    expect(frame).not.toHaveAttribute("allow", expect.stringContaining("clipboard"));
+  });
+});

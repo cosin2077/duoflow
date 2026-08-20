@@ -1,0 +1,213 @@
+import {
+  domainError,
+  RpcRequestSchema,
+  RunEventTypeSchema,
+  RunIdSchema,
+  ToolCallSchema,
+} from "@web-assist/contracts";
+import { z } from "zod";
+import { createModelProvider, requireActiveProviderProfile } from "../src/features/agent/providers";
+import { createAgentMessageHandler } from "../src/features/agent/routes";
+import { chromePageCommandSender, createBrowserToolRegistry } from "../src/features/agent/tools";
+import { AgentWorkflow } from "../src/features/agent/workflow";
+import { ArtifactService } from "../src/features/artifacts/service";
+import { registerEnhancedControlTool } from "../src/features/enhanced-control/tool";
+import {
+  getChromeUserScriptsApi,
+  UserScriptExecutor,
+} from "../src/features/enhanced-control/user-scripts";
+import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
+import { CdpPageController } from "../src/features/page-control/cdp/controller";
+import { registerResearchRoutes } from "../src/features/research/routes";
+import { isTrustedExtensionPage } from "../src/features/settings/access";
+import { registerSettingsRoutes } from "../src/features/settings/routes";
+import {
+  DocumentRegistry,
+  registerContentDocument,
+} from "../src/features/supervisor/document-registry";
+import { NavigationService } from "../src/features/supervisor/navigation";
+import { AgentSupervisor } from "../src/features/supervisor/supervisor";
+import { ToolDispatcher } from "../src/features/tools/dispatcher";
+import { GrantService } from "../src/features/tools/grants";
+import {
+  RUN_SNAPSHOT_PORT,
+  type RunSnapshotSource,
+  registerPort,
+  registerRunSnapshotPort,
+} from "../src/platform/messaging/ports";
+import { RpcRouter } from "../src/platform/messaging/router";
+import { WebAssistDatabase } from "../src/platform/storage/database";
+import { SettingsStore } from "../src/platform/storage/settings";
+
+export default defineBackground(() => {
+  const database = new WebAssistDatabase();
+  const supervisor = AgentSupervisor.open(database);
+  const userScriptsApi = getChromeUserScriptsApi();
+  const settings = new SettingsStore(chrome.storage.local, async () => {
+    await userScriptsApi.getScripts();
+  });
+  const documents = new DocumentRegistry();
+  const artifacts = new ArtifactService(database);
+  const cdp = new CdpPageController(new ChromeDebuggerAdapter());
+  const navigation = supervisor.then((ready) => new NavigationService(ready, documents));
+  const enhancedControl = new UserScriptExecutor(
+    userScriptsApi,
+    async () => (await settings.getSnapshot()).enhancedControl,
+  );
+  const pageTools = registerEnhancedControlTool(
+    createBrowserToolRegistry(
+      chromePageCommandSender,
+      {
+        navigateRun: async (runId, url) => (await navigation).navigateRun(runId, url),
+        openRunTab: async (runId, url) => (await navigation).openRunTab(runId, url),
+        waitForDocument: async (runId) => (await navigation).waitForDocument(runId),
+      },
+      { cdp, artifacts },
+    ),
+    enhancedControl,
+  );
+  const grants = new GrantService();
+  const toolDispatcher = new ToolDispatcher(pageTools, grants);
+  const workflow = supervisor.then(
+    (ready) =>
+      new AgentWorkflow({
+        database,
+        supervisor: ready,
+        loadProviderProfile: async () =>
+          requireActiveProviderProfile((await settings.getSnapshot()).providers),
+        createProvider: createModelProvider,
+        tools: pageTools.definitions(),
+        dispatchTool: (call, context) => toolDispatcher.dispatch(call, context),
+        requiresToolApproval: (call, context) => toolDispatcher.requiresApproval(call, context),
+        authorizeTool: async (call, context) => {
+          const origin = new URL(context.site).origin;
+          const grant = await grants.issue({
+            runId: call.runId,
+            sitePattern: `${origin}/*`,
+            capabilities: [call.name],
+            toolCallId: call.id,
+            ttlMs: 10 * 60 * 1_000,
+            replayAllowed: false,
+          });
+          return ToolCallSchema.parse({
+            ...call,
+            status: "approved",
+            approvalGrantId: grant.id,
+            updatedAt: Date.now(),
+          });
+        },
+        onRunTerminal: (runId) => enhancedControl.cleanupRun(runId),
+      }),
+  );
+  const handleAgentMessage = createAgentMessageHandler({
+    workflow,
+    documents,
+    extensionId: chrome.runtime.id,
+  });
+  void workflow.then((ready) => ready.recover()).catch(() => undefined);
+  const DocumentRegistrationSchema = z
+    .object({
+      documentId: z.string().min(1),
+      url: z.string().url(),
+      top: z.boolean(),
+      navigationEpoch: z.number().int().nonnegative(),
+    })
+    .strict();
+  const router = registerResearchRoutes(
+    new RpcRouter()
+      .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
+      .register("run.list", z.object({}).strict(), async () => (await supervisor).listRuns())
+      .register("run.get", z.object({ id: RunIdSchema }).strict(), async ({ id }) =>
+        (await supervisor).getRun(id),
+      )
+      .register(
+        "run.transition",
+        z
+          .object({
+            id: RunIdSchema,
+            type: RunEventTypeSchema,
+            payload: z.record(z.string(), z.unknown()).default({}),
+          })
+          .strict(),
+        async ({ id, type, payload }) => (await supervisor).transition(id, type, payload),
+      ),
+    database,
+  );
+  const settingsRouter = registerSettingsRoutes(new RpcRouter(), settings);
+
+  void settings.restrictToTrustedContexts().catch(() => undefined);
+  chrome.runtime.onMessage.addListener((message: unknown, sender) => {
+    const request = RpcRequestSchema.safeParse(message);
+    if (request.success && request.data.method.startsWith("settings.")) {
+      if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
+        return Promise.resolve({
+          version: 1 as const,
+          id: request.data.id,
+          ok: false as const,
+          error: domainError("PERMISSION_DENIED", "Settings require a trusted extension page"),
+        });
+      }
+      return settingsRouter.dispatch(request.data);
+    }
+    if (request.success && request.data.method === "document.register") {
+      const registration = DocumentRegistrationSchema.safeParse(request.data.params);
+      if (!registration.success || sender.tab?.id === undefined) {
+        return Promise.resolve({
+          version: 1 as const,
+          id: request.data.id,
+          ok: false as const,
+          error: domainError("INVALID_MESSAGE", "Invalid document registration"),
+        });
+      }
+      const binding = registerContentDocument(
+        documents,
+        {
+          tabId: sender.tab.id,
+          frameId: sender.frameId ?? 0,
+          ...(sender.documentId === undefined ? {} : { chromeDocumentId: sender.documentId }),
+          ...(sender.url === undefined ? {} : { url: sender.url }),
+        },
+        registration.data,
+      );
+      return navigation.then(async (ready) => {
+        const waitingRuns = await ready.rebindWaitingDocument(binding);
+        await ready.rebindActiveDocument(binding);
+        const agent = await workflow;
+        await Promise.all(waitingRuns.map((run) => agent.recoverRun(run.id)));
+        return {
+          version: 1 as const,
+          id: request.data.id,
+          ok: true as const,
+          value: { registered: true },
+        };
+      });
+    }
+    if (request.success && request.data.method.startsWith("agent.")) {
+      return handleAgentMessage(request.data, sender);
+    }
+    return router.dispatch(message);
+  });
+  chrome.tabs.onRemoved.addListener((tabId) => documents.removeTab(tabId));
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name !== RUN_SNAPSHOT_PORT) {
+      registerPort(port, router);
+      return;
+    }
+    const source: RunSnapshotSource = {
+      listRuns: async () => (await supervisor).listRuns(),
+      subscribeSnapshots(listener) {
+        let active = true;
+        let unsubscribe: () => void = () => undefined;
+        void supervisor.then((ready) => {
+          if (!active) return;
+          unsubscribe = ready.subscribeSnapshots(listener);
+        });
+        return () => {
+          active = false;
+          unsubscribe();
+        };
+      },
+    };
+    registerRunSnapshotPort(port, source);
+  });
+});
