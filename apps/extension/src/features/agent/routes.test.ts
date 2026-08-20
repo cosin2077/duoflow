@@ -1,0 +1,176 @@
+import {
+  type AgentRun,
+  AgentRunSchema,
+  AgentSessionSnapshotSchema,
+  createId,
+  RequestIdSchema,
+  RpcResponseSchema,
+} from "@web-assist/contracts";
+import { describe, expect, it, vi } from "vitest";
+
+import { createAgentMessageHandler } from "./routes";
+
+function request(method: string, params: unknown) {
+  return {
+    version: 1 as const,
+    id: RequestIdSchema.parse(createId("request")),
+    method,
+    params,
+  };
+}
+
+function run(tabId: number): AgentRun {
+  return AgentRunSchema.parse({
+    id: createId("run"),
+    sessionId: createId("session"),
+    conversationId: createId("conversation"),
+    mode: "autonomous",
+    status: "running",
+    target: { tabId, frameId: 0, documentId: "document-1", url: "https://example.test/" },
+    revision: 1,
+    eventSequence: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+}
+
+describe("agent message routes", () => {
+  it("binds a content-script start request to its registered sender document", async () => {
+    const startedRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: startedRun,
+      conversation: {
+        id: startedRun.conversationId,
+        title: "Read title",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      start: vi.fn(async () => snapshot),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(async () => undefined),
+      steer: vi.fn(),
+      stop: vi.fn(async () => undefined),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: {
+        get: () => ({
+          tabId: 7,
+          frameId: 0,
+          documentId: "document-1",
+          url: "https://example.test/",
+          navigationEpoch: 2,
+          registeredAt: 1,
+        }),
+      },
+      extensionId: "extension-id",
+    });
+
+    const response = RpcResponseSchema.parse(
+      await handler(request("agent.start", { prompt: "Read title" }), {
+        id: "extension-id",
+        url: "https://example.test/",
+        frameId: 0,
+        tab: { id: 7, windowId: 3 },
+      }),
+    );
+
+    expect(response.ok).toBe(true);
+    expect(workflow.start).toHaveBeenCalledWith({
+      prompt: "Read title",
+      mode: "autonomous",
+      target: {
+        tabId: 7,
+        windowId: 3,
+        frameId: 0,
+        documentId: "document-1",
+        url: "https://example.test/",
+        navigationEpoch: 2,
+      },
+    });
+  });
+
+  it("does not expose another tab's run to a content script", async () => {
+    const foreign = run(8);
+    const foreignSnapshot = AgentSessionSnapshotSchema.parse({
+      run: foreign,
+      conversation: {
+        id: foreign.conversationId,
+        title: "Foreign",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => foreignSnapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: vi.fn() },
+      extensionId: "extension-id",
+    });
+
+    const response = RpcResponseSchema.parse(
+      await handler(request("agent.get", { runId: foreign.id }), {
+        id: "extension-id",
+        url: "https://example.test/",
+        frameId: 0,
+        tab: { id: 7 },
+      }),
+    );
+
+    expect(response).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+  });
+
+  it("allows only trusted extension pages to resolve a pending approval", async () => {
+    const pendingRun = run(7);
+    const workflow = {
+      start: vi.fn(),
+      getSnapshot: vi.fn(),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+      getPendingApproval: vi.fn(async () => undefined),
+      resolveApproval: vi.fn(async () => undefined),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: vi.fn() },
+      extensionId: "extension-id",
+    });
+    const approval = request("agent.approval.resolve", {
+      runId: pendingRun.id,
+      decision: "approve",
+    });
+
+    const denied = RpcResponseSchema.parse(
+      await handler(approval, {
+        id: "extension-id",
+        url: "https://example.test/",
+        tab: { id: 7 },
+      }),
+    );
+    const accepted = RpcResponseSchema.parse(
+      await handler(approval, {
+        id: "extension-id",
+        url: "chrome-extension://extension-id/sidepanel.html",
+      }),
+    );
+
+    expect(denied).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(accepted).toMatchObject({ ok: true });
+    expect(workflow.resolveApproval).toHaveBeenCalledOnce();
+  });
+});

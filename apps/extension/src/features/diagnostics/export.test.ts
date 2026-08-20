@@ -1,0 +1,98 @@
+import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { describe, expect, it } from "vitest";
+
+import { createDiagnosticExport } from "./export";
+import { createDiagnosticSource } from "./source";
+
+describe("createDiagnosticExport", () => {
+  it("redacts provider secrets, nested authorization fields, and stack traces", () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "Primary",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "agent-model",
+            apiKey: "secret-value",
+          },
+        ],
+        activeProfileId: "primary",
+      },
+      enhancedControl: { enabled: false },
+    });
+
+    const report = createDiagnosticExport({
+      settings,
+      extensionVersion: "0.1.0",
+      platform: "mac",
+      runtime: {
+        lastError: {
+          message: "request failed with secret-value",
+          authorization: "Bearer secret-value",
+          stack: "sensitive local stack",
+        },
+      },
+    });
+    const serialized = JSON.stringify(report);
+
+    expect(serialized).not.toContain("secret-value");
+    expect(serialized).not.toContain("sensitive local stack");
+    expect(serialized).toContain("[REDACTED]");
+    expect(report.settings.providers.profiles[0]).not.toHaveProperty("apiKey");
+  });
+
+  it("truncates large diagnostic strings", () => {
+    const report = createDiagnosticExport({
+      settings: SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        enhancedControl: { enabled: false },
+      }),
+      extensionVersion: "0.1.0",
+      platform: "mac",
+      runtime: { pageText: "x".repeat(20_000) },
+    });
+
+    expect((report.runtime.pageText as string).length).toBeLessThan(5_000);
+    expect(report.runtime.pageText).toMatch(/\[TRUNCATED\]$/);
+  });
+});
+
+describe("createDiagnosticSource", () => {
+  it("downloads a redacted report assembled from runtime dependencies", async () => {
+    let downloaded: Uint8Array | undefined;
+    const source = createDiagnosticSource({
+      loadSettings: async () =>
+        SettingsSnapshotSchema.parse({
+          providers: {
+            profiles: [
+              {
+                id: "primary",
+                name: "Primary",
+                kind: "openai-compatible",
+                baseUrl: "https://provider.example/v1",
+                model: "agent-model",
+                apiKey: "diagnostic-secret",
+              },
+            ],
+            activeProfileId: "primary",
+          },
+          enhancedControl: { enabled: false },
+        }),
+      loadRuntime: async () => ({ runs: 2 }),
+      getExtensionVersion: () => "0.1.0",
+      getPlatform: async () => "mac/arm64",
+      download: (data) => {
+        downloaded = data;
+      },
+    });
+
+    const result = await source.exportDiagnostics();
+    const serialized = new TextDecoder().decode(downloaded);
+
+    expect(result).toMatchObject({ fileName: "web-assist-diagnostics.json" });
+    expect(serialized).toContain('"runs": 2');
+    expect(serialized).not.toContain("diagnostic-secret");
+  });
+});

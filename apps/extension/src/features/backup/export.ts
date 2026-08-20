@@ -1,0 +1,107 @@
+import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
+
+import type { WebAssistDatabase } from "../../platform/storage/database";
+import {
+  bytesToBase64,
+  deriveBackupKey,
+  type EncryptedBackupEnvelope,
+  type PortableBackup,
+  PortableBackupSchema,
+} from "./types";
+
+const DEFAULT_PBKDF2_ITERATIONS = 310_000;
+
+function portableSettings(settings: SettingsSnapshot): SettingsSnapshot {
+  return SettingsSnapshotSchema.parse({
+    ...settings,
+    providers: {
+      ...settings.providers,
+      profiles: settings.providers.profiles.map(
+        ({ apiKey: _, customHeaders: __, ...profile }) => profile,
+      ),
+    },
+  });
+}
+
+export async function createPortableBackup(
+  database: WebAssistDatabase,
+  settings: SettingsSnapshot,
+  createdAt = Date.now(),
+): Promise<PortableBackup> {
+  const [
+    runs,
+    runEvents,
+    conversations,
+    messages,
+    toolCalls,
+    artifacts,
+    blobs,
+    annotations,
+    memories,
+  ] = await Promise.all([
+    database.runs.toArray(),
+    database.runEvents.toArray(),
+    database.conversations.toArray(),
+    database.messages.toArray(),
+    database.toolCalls.toArray(),
+    database.artifacts.toArray(),
+    database.artifactBlobs.toArray(),
+    database.annotations.toArray(),
+    database.memories.toArray(),
+  ]);
+  const mimeTypes = new Map(artifacts.map((artifact) => [artifact.sha256, artifact.mimeType]));
+  const artifactBlobs = await Promise.all(
+    blobs.map(async (record) => ({
+      sha256: record.sha256,
+      size: record.size,
+      mimeType: mimeTypes.get(record.sha256) ?? "application/octet-stream",
+      data: bytesToBase64(new Uint8Array(await record.blob.arrayBuffer())),
+    })),
+  );
+  return PortableBackupSchema.parse({
+    schemaVersion: 1,
+    createdAt,
+    settings: portableSettings(settings),
+    records: {
+      runs,
+      runEvents,
+      conversations,
+      messages,
+      toolCalls,
+      artifacts,
+      artifactBlobs,
+      annotations,
+      memories,
+    },
+  });
+}
+
+export async function exportEncryptedBackup(
+  input: PortableBackup,
+  passphrase: string,
+  options: { iterations?: number } = {},
+): Promise<Uint8Array<ArrayBuffer>> {
+  const payload = PortableBackupSchema.parse(input);
+  const iterations = options.iterations ?? DEFAULT_PBKDF2_ITERATIONS;
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveBackupKey(passphrase, salt, iterations, "encrypt");
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    key,
+    new TextEncoder().encode(JSON.stringify(payload)),
+  );
+  const envelope: EncryptedBackupEnvelope = {
+    format: "web-assist-backup",
+    version: 1,
+    crypto: {
+      cipher: "AES-256-GCM",
+      kdf: "PBKDF2-SHA-256",
+      iterations,
+      salt: bytesToBase64(salt),
+      iv: bytesToBase64(iv),
+    },
+    ciphertext: bytesToBase64(new Uint8Array(ciphertext)),
+  };
+  return new TextEncoder().encode(JSON.stringify(envelope));
+}

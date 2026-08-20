@@ -1,0 +1,134 @@
+import { domainError, type TextQuoteAnchor, TextQuoteAnchorSchema } from "@web-assist/contracts";
+
+import { isSensitiveField } from "../../content/redaction";
+
+const CONTEXT_LENGTH = 64;
+const EXCLUDED_TEXT_PARENT = "script, style, noscript, textarea, select, [data-web-assist-root]";
+
+function textNodes(root: Node): Text[] {
+  const ownerDocument = root.ownerDocument ?? document;
+  const walker = ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (!parent || parent.closest(EXCLUDED_TEXT_PARENT)) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const nodes: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Text) nodes.push(node);
+  }
+  return nodes;
+}
+
+function boundaryOffset(
+  nodes: readonly Text[],
+  container: Node,
+  offset: number,
+): number | undefined {
+  let total = 0;
+  for (const node of nodes) {
+    if (node === container) return total + offset;
+    total += node.data.length;
+  }
+  return undefined;
+}
+
+function sensitiveAncestor(node: Node, root: Node): Element | undefined {
+  let current = node instanceof Element ? node : node.parentElement;
+  while (current) {
+    if (isSensitiveField(current)) return current;
+    if (current === root) break;
+    current = current.parentElement;
+  }
+  return undefined;
+}
+
+function commonSuffix(left: string, right: string): number {
+  const maximum = Math.min(left.length, right.length);
+  let length = 0;
+  while (length < maximum && left.at(-(length + 1)) === right.at(-(length + 1))) length += 1;
+  return length;
+}
+
+function commonPrefix(left: string, right: string): number {
+  const maximum = Math.min(left.length, right.length);
+  let length = 0;
+  while (length < maximum && left[length] === right[length]) length += 1;
+  return length;
+}
+
+function pointAt(nodes: readonly Text[], absoluteOffset: number): [Text, number] | undefined {
+  let consumed = 0;
+  for (const node of nodes) {
+    const next = consumed + node.data.length;
+    if (absoluteOffset <= next) return [node, absoluteOffset - consumed];
+    consumed = next;
+  }
+  return undefined;
+}
+
+export function normalizePageKey(input: string): string {
+  const url = new URL(input);
+  url.hash = "";
+  url.username = "";
+  url.password = "";
+  return url.href;
+}
+
+export function createTextQuote(range: Range, root: Node = document.body): TextQuoteAnchor {
+  const exact = range.toString();
+  if (!exact) throw domainError("INVALID_MESSAGE", "A text quote cannot be empty");
+  if (
+    sensitiveAncestor(range.startContainer, root) ||
+    sensitiveAncestor(range.endContainer, root) ||
+    textNodes(root).some(
+      (node) => range.intersectsNode(node) && sensitiveAncestor(node, root) !== undefined,
+    )
+  ) {
+    throw domainError("PERMISSION_DENIED", "Sensitive selections cannot enter research tools");
+  }
+  const nodes = textNodes(root);
+  const text = nodes.map((node) => node.data).join("");
+  const start = boundaryOffset(nodes, range.startContainer, range.startOffset);
+  if (start === undefined || text.slice(start, start + exact.length) !== exact) {
+    throw domainError("INVALID_MESSAGE", "Selection is outside the research document");
+  }
+  return TextQuoteAnchorSchema.parse({
+    exact,
+    prefix: text.slice(Math.max(0, start - CONTEXT_LENGTH), start),
+    suffix: text.slice(start + exact.length, start + exact.length + CONTEXT_LENGTH),
+    start,
+    end: start + exact.length,
+  });
+}
+
+export function resolveTextQuote(
+  input: TextQuoteAnchor,
+  root: Node = document.body,
+): Range | undefined {
+  const anchor = TextQuoteAnchorSchema.parse(input);
+  const nodes = textNodes(root);
+  const text = nodes.map((node) => node.data).join("");
+  const candidates: number[] = [];
+  let offset = text.indexOf(anchor.exact);
+  while (offset >= 0) {
+    candidates.push(offset);
+    offset = text.indexOf(anchor.exact, offset + 1);
+  }
+  const start = candidates.sort((left, right) => {
+    const score = (candidate: number) =>
+      commonSuffix(text.slice(0, candidate), anchor.prefix) * 4 +
+      commonPrefix(text.slice(candidate + anchor.exact.length), anchor.suffix) * 4 -
+      Math.abs(candidate - anchor.start) / Math.max(1, text.length);
+    return score(right) - score(left);
+  })[0];
+  if (start === undefined) return undefined;
+  const startPoint = pointAt(nodes, start);
+  const endPoint = pointAt(nodes, start + anchor.exact.length);
+  if (!startPoint || !endPoint) return undefined;
+  const range = (root.ownerDocument ?? document).createRange();
+  range.setStart(...startPoint);
+  range.setEnd(...endPoint);
+  return range;
+}

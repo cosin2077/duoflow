@@ -1,0 +1,75 @@
+import type { AgentRun, RunStatus } from "@web-assist/contracts";
+import { AlertTriangle, CheckCircle2, Circle, PauseCircle, XCircle } from "lucide-react";
+
+const labels: Record<RunStatus, string> = {
+  created: "待开始",
+  running: "运行中",
+  waiting_model: "运行中",
+  waiting_tool: "运行中",
+  waiting_document: "运行中",
+  paused: "已暂停",
+  uncertain: "需要确认",
+  completed: "已完成",
+  failed: "失败",
+  aborted: "已停止",
+};
+
+function statusIcon(status: RunStatus) {
+  if (status === "completed") return CheckCircle2;
+  if (status === "failed" || status === "aborted") return XCircle;
+  if (status === "uncertain") return AlertTriangle;
+  if (status === "paused") return PauseCircle;
+  return Circle;
+}
+
+export function runStatusLabel(status: RunStatus): string {
+  return labels[status];
+}
+
+export function RunList({
+  runs,
+  selectedId,
+  onSelect,
+}: {
+  runs: AgentRun[];
+  selectedId?: string;
+  onSelect(run: AgentRun): void;
+}) {
+  if (runs.length === 0) {
+    return (
+      <div className="wa-surface-empty">
+        <p>暂无浏览器任务</p>
+        <span>从任意网页打开 Web Assist 并发送第一条指令。</span>
+      </div>
+    );
+  }
+  return (
+    <ol className="wa-run-list">
+      {runs.map((run) => {
+        const Icon = statusIcon(run.status);
+        const url = run.target?.url ?? "尚未绑定网页";
+        return (
+          <li key={run.id}>
+            <button
+              type="button"
+              className={selectedId === run.id ? "is-selected" : ""}
+              aria-label={`打开任务 ${url}`}
+              onClick={() => onSelect(run)}
+            >
+              <Icon aria-hidden="true" size={16} />
+              <span className="wa-run-copy">
+                <strong>
+                  {new URL(url, "https://invalid.local").pathname.replace(/^\//, "") ||
+                    new URL(url, "https://invalid.local").hostname}
+                </strong>
+                <small>
+                  {run.target ? `Tab ${run.target.tabId}` : "未绑定"} · {runStatusLabel(run.status)}
+                </small>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

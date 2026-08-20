@@ -1,0 +1,208 @@
+import { createServer, type Server, type ServerResponse } from "node:http";
+
+interface ProviderMessage {
+  role?: string;
+  content?: string;
+}
+
+interface ProviderRequest {
+  messages?: ProviderMessage[];
+}
+
+function html(title: string, body: string): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
+}
+
+function jsonChunk(value: unknown): string {
+  return `data: ${JSON.stringify(value)}\n\n`;
+}
+
+function sendText(response: ServerResponse, content: string): void {
+  response.write(
+    jsonChunk({
+      choices: [{ delta: { content }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
+    }),
+  );
+  response.end("data: [DONE]\n\n");
+}
+
+function sendTool(
+  response: ServerResponse,
+  id: string,
+  name: string,
+  args: Record<string, unknown>,
+): void {
+  response.write(
+    jsonChunk({
+      choices: [
+        {
+          delta: {
+            tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }],
+          },
+          finish_reason: "tool_calls",
+        },
+      ],
+    }),
+  );
+  response.end("data: [DONE]\n\n");
+}
+
+async function readJson(request: import("node:http").IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(Buffer.from(chunk));
+  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+}
+
+async function listen(server: Server, host = "127.0.0.1"): Promise<number> {
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, host, () => resolve());
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Fixture server has no TCP port");
+  return address.port;
+}
+
+export class ProviderFixtureServer {
+  readonly requests = new Map<string, number>();
+  private primary?: Server;
+  private secondary?: Server;
+  private pending = new Set<ServerResponse>();
+  primaryUrl = "";
+  secondaryUrl = "";
+
+  async start(): Promise<void> {
+    this.secondary = createServer((request, response) => {
+      response.setHeader("access-control-allow-origin", "*");
+      if (request.url === "/frame") {
+        response.end(html("E2E Frame", '<button id="frame-button">Frame action</button>'));
+        return;
+      }
+      if (request.url === "/next") {
+        response.end(html("E2E Next", "<main><h1>跨域导航后的页面</h1></main>"));
+        return;
+      }
+      response.statusCode = 404;
+      response.end("not found");
+    });
+    const secondaryPort = await listen(this.secondary);
+    this.secondaryUrl = `http://localhost:${secondaryPort}`;
+
+    this.primary = createServer(async (request, response) => {
+      response.setHeader("access-control-allow-origin", "*");
+      if (request.url === "/basic") {
+        response.end(
+          html(
+            "E2E Basic",
+            `<main><h1>Web Assist E2E</h1><button id="primary-button">Primary action</button><input aria-label="E2E input"><iframe src="${this.secondaryUrl}/frame"></iframe></main>`,
+          ),
+        );
+        return;
+      }
+      if (request.url === "/tall") {
+        response.end(
+          html(
+            "E2E Tall",
+            '<main style="height:2600px;background:linear-gradient(#fff,#789)"><h1>Full page capture</h1></main>',
+          ),
+        );
+        return;
+      }
+      if (request.url !== "/v1/chat/completions" || request.method !== "POST") {
+        response.statusCode = 404;
+        response.end("not found");
+        return;
+      }
+      response.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+        "access-control-allow-origin": "*",
+      });
+      const parsed = (await readJson(request)) as ProviderRequest;
+      const messages = parsed.messages ?? [];
+      const prompt = messages.find((message) => message.role === "user")?.content ?? "";
+      const count = (this.requests.get(prompt) ?? 0) + 1;
+      this.requests.set(prompt, count);
+      const hasToolResult = messages.some((message) => message.role === "tool");
+      if (prompt === "RECOVER_WORKER" && count === 1) {
+        this.pending.add(response);
+        response.once("close", () => this.pending.delete(response));
+        response.write(": waiting for extension restart\n\n");
+        return;
+      }
+      if (hasToolResult) {
+        const finalText =
+          prompt === "READ_TITLE"
+            ? "标题为 E2E Basic"
+            : prompt === "NAVIGATE_NEXT"
+              ? "跨页面导航已完成"
+              : prompt === "OPEN_TAB"
+                ? "新标签页任务已完成"
+                : prompt === "ENHANCED_MAIN"
+                  ? "增强脚本已完成"
+                  : prompt === "CDP_SCREENSHOT"
+                    ? "全页截图已保存"
+                    : "工具调用已完成";
+        sendText(response, finalText);
+        return;
+      }
+      switch (prompt) {
+        case "READ_TITLE":
+          sendTool(response, "provider-read-title", "page_snapshot", {});
+          return;
+        case "NAVIGATE_NEXT":
+          sendTool(response, "provider-navigate", "browser_navigate", {
+            url: `${this.secondaryUrl}/next`,
+          });
+          return;
+        case "OPEN_TAB":
+          sendTool(response, "provider-open-tab", "browser_open_tab", {
+            url: `${this.secondaryUrl}/next`,
+          });
+          return;
+        case "ENHANCED_MAIN":
+          sendTool(response, "provider-enhanced", "enhanced_execute_script", {
+            world: "MAIN",
+            code: 'document.body.dataset.enhancedByWebAssist = "true"',
+            persistAcrossNavigation: false,
+          });
+          return;
+        case "CDP_SCREENSHOT":
+          sendTool(response, "provider-cdp", "cdp_capture_screenshot", { fullPage: true });
+          return;
+        default:
+          sendText(
+            response,
+            prompt === "RECOVER_WORKER"
+              ? "后台恢复完成"
+              : prompt === "TTS_BROWSER"
+                ? `浏览器语音回退测试。${"正在验证浏览器语音合成。".repeat(6)}`
+                : "E2E fixture ready",
+          );
+      }
+    });
+    const primaryPort = await listen(this.primary);
+    this.primaryUrl = `http://127.0.0.1:${primaryPort}`;
+  }
+
+  requestCount(prompt: string): number {
+    return this.requests.get(prompt) ?? 0;
+  }
+
+  async stop(): Promise<void> {
+    for (const response of this.pending) response.destroy();
+    this.pending.clear();
+    await Promise.all(
+      [this.primary, this.secondary].map(
+        (server) =>
+          new Promise<void>((resolve) => {
+            if (!server) return resolve();
+            server.close(() => resolve());
+            server.closeAllConnections?.();
+          }),
+      ),
+    );
+  }
+}

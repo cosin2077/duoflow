@@ -1,0 +1,20 @@
+{
+  "name": "web-assist-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "audit:repo": "node scripts/audit-repository.mjs",
+    "build": "pnpm --recursive --if-present run build",
+    "check": "biome check .",
+    "check:write": "biome check --write .",
+    "test": "pnpm run test:scripts && pnpm --recursive --if-present run test",
+    "test:e2e": "pnpm --filter @web-assist/extension test:e2e",
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "typecheck": "pnpm --recursive --if-present run typecheck"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.9",
+    "typescript": "5.9.3"
+  }
+}

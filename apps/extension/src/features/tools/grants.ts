@@ -1,0 +1,138 @@
+import {
+  type ApprovalGrant,
+  ApprovalGrantIdSchema,
+  ApprovalGrantSchema,
+  createId,
+  type ToolCall,
+} from "@web-assist/contracts";
+
+export interface SessionStorageArea {
+  get(key: string): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+export interface GrantRequest {
+  runId: ToolCall["runId"];
+  sitePattern: string;
+  capabilities: string[];
+  toolCallId?: ToolCall["id"];
+  ttlMs: number;
+  replayAllowed: boolean;
+}
+
+const SECRET_KEY = "web-assist.grant-signing-key";
+const GRANT_PREFIX = "web-assist.grant.";
+
+function grantPayload(grant: Omit<ApprovalGrant, "signature">): string {
+  return JSON.stringify([
+    grant.id,
+    grant.runId,
+    grant.sitePattern,
+    [...grant.capabilities].sort(),
+    grant.toolCallId ?? null,
+    grant.expiresAt,
+    grant.replayAllowed,
+    grant.createdAt,
+  ]);
+}
+
+function bytesToHex(bytes: ArrayBuffer): string {
+  return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const values = hex.match(/.{2}/g)?.map((value) => Number.parseInt(value, 16)) ?? [];
+  const bytes = new Uint8Array(new ArrayBuffer(values.length));
+  bytes.set(values);
+  return bytes;
+}
+
+function siteMatches(pattern: string, site: string): boolean {
+  try {
+    if (pattern.endsWith("/*")) return site.startsWith(pattern.slice(0, -1));
+    return new URL(pattern).origin === new URL(site).origin;
+  } catch {
+    return false;
+  }
+}
+
+export class GrantService {
+  constructor(
+    private readonly storage: SessionStorageArea = chrome.storage.session,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async issue(request: GrantRequest): Promise<ApprovalGrant> {
+    if (!Number.isSafeInteger(request.ttlMs) || request.ttlMs <= 0) {
+      throw new Error("Grant lifetime must be a positive integer");
+    }
+    const createdAt = this.now();
+    const unsigned = {
+      id: ApprovalGrantIdSchema.parse(createId("grant")),
+      runId: request.runId,
+      sitePattern: request.sitePattern,
+      capabilities: [...new Set(request.capabilities)].sort(),
+      ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
+      expiresAt: createdAt + request.ttlMs,
+      replayAllowed: request.replayAllowed,
+      createdAt,
+    };
+    const signature = await this.sign(grantPayload(unsigned));
+    const grant = ApprovalGrantSchema.parse({ ...unsigned, signature });
+    await this.storage.set({ [`${GRANT_PREFIX}${grant.id}`]: grant });
+    return grant;
+  }
+
+  async verify(grantId: ApprovalGrant["id"], call: ToolCall, site: string): Promise<boolean> {
+    const stored = await this.storage.get(`${GRANT_PREFIX}${grantId}`);
+    const parsed = ApprovalGrantSchema.safeParse(stored[`${GRANT_PREFIX}${grantId}`]);
+    if (!parsed.success) return false;
+    const grant = parsed.data;
+    if (
+      grant.expiresAt < this.now() ||
+      grant.runId !== call.runId ||
+      !grant.capabilities.includes(call.name) ||
+      (grant.toolCallId !== undefined && grant.toolCallId !== call.id) ||
+      !siteMatches(grant.sitePattern, site)
+    ) {
+      return false;
+    }
+    const { signature, ...unsigned } = grant;
+    return this.verifySignature(grantPayload(unsigned), signature);
+  }
+
+  private async signingKey(): Promise<CryptoKey> {
+    const stored = await this.storage.get(SECRET_KEY);
+    let raw = stored[SECRET_KEY];
+    if (!Array.isArray(raw) || raw.some((value) => !Number.isInteger(value))) {
+      raw = [...crypto.getRandomValues(new Uint8Array(32))];
+      await this.storage.set({ [SECRET_KEY]: raw });
+    }
+    return crypto.subtle.importKey(
+      "raw",
+      new Uint8Array(raw as number[]),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign", "verify"],
+    );
+  }
+
+  private async sign(payload: string): Promise<string> {
+    const signature = await crypto.subtle.sign(
+      "HMAC",
+      await this.signingKey(),
+      new TextEncoder().encode(payload),
+    );
+    return bytesToHex(signature);
+  }
+
+  private async verifySignature(payload: string, signature: string): Promise<boolean> {
+    return crypto.subtle.verify(
+      "HMAC",
+      await this.signingKey(),
+      hexToBytes(signature),
+      new TextEncoder().encode(payload),
+    );
+  }
+}

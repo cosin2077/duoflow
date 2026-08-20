@@ -1,0 +1,10 @@
+data: {"choices":[{"delta":{"content":"Checking "},"finish_reason":null}]}
+
+data: {"choices":[{"delta":{"reasoning_content":"Need title"},"finish_reason":null}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"page_snapshot","arguments":"{\"depth\":"}}]},"finish_reason":null}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"2}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":8,"completion_tokens":5,"total_tokens":13}}
+
+data: [DONE]
+

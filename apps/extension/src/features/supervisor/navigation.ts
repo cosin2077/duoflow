@@ -1,0 +1,148 @@
+import { type AgentRun, AgentRunSchema, type RunId } from "@web-assist/contracts";
+
+import type { DocumentBinding, DocumentRegistry } from "./document-registry";
+import type { AgentSupervisor } from "./supervisor";
+
+export interface TabsAdapter {
+  update(tabId: number, properties: { url: string }): Promise<void>;
+  create(properties: { url: string; active: boolean }): Promise<{ id?: number | undefined }>;
+}
+
+export class ChromeTabsAdapter implements TabsAdapter {
+  async update(tabId: number, properties: { url: string }): Promise<void> {
+    await chrome.tabs.update(tabId, properties);
+  }
+
+  async create(properties: { url: string; active: boolean }): Promise<{ id?: number | undefined }> {
+    return chrome.tabs.create(properties);
+  }
+}
+
+export class NavigationService {
+  constructor(
+    private readonly supervisor: AgentSupervisor,
+    private readonly documents: DocumentRegistry,
+    private readonly tabs: TabsAdapter = new ChromeTabsAdapter(),
+  ) {}
+
+  async navigateRun(runId: RunId, url: string): Promise<AgentRun> {
+    const run = await this.requireRun(runId);
+    if (!run.target) throw new Error("Run has no target tab");
+    const epoch = this.documents.currentEpoch(run.target.tabId);
+    const waiting = await this.supervisor.transitionWith(
+      runId,
+      "document_waiting",
+      { tabId: run.target.tabId, url, navigationEpoch: epoch },
+      (next) =>
+        AgentRunSchema.parse({
+          ...next,
+          target: {
+            tabId: run.target?.tabId,
+            frameId: 0,
+            ...(run.target?.windowId === undefined ? {} : { windowId: run.target.windowId }),
+            url,
+            navigationEpoch: epoch,
+          },
+        }),
+    );
+    await this.tabs.update(run.target.tabId, { url });
+    return waiting;
+  }
+
+  async openRunTab(runId: RunId, url: string): Promise<AgentRun> {
+    await this.supervisor.transition(runId, "document_waiting", { url, openTab: true });
+    const tab = await this.tabs.create({ url, active: true });
+    if (tab.id === undefined) throw new Error("Chrome did not return the created tab ID");
+    const epoch = this.documents.currentEpoch(tab.id);
+    return this.supervisor.transitionWith(runId, "tab_opened", { tabId: tab.id }, (next) =>
+      AgentRunSchema.parse({
+        ...next,
+        target: { tabId: tab.id, frameId: 0, url, navigationEpoch: epoch },
+      }),
+    );
+  }
+
+  async waitForDocument(runId: RunId, signal?: AbortSignal): Promise<DocumentBinding> {
+    const run = await this.requireRun(runId);
+    if (!run.target) throw new Error("Run is not waiting for a target document");
+    const binding = await this.documents.waitFor(
+      run.target.tabId,
+      run.target.navigationEpoch ?? 0,
+      signal,
+    );
+    const current = await this.requireRun(runId);
+    if (current.status === "waiting_document") await this.rebindRunTarget(runId, binding);
+    return binding;
+  }
+
+  rebindRunTarget(runId: RunId, binding: DocumentBinding): Promise<AgentRun> {
+    const target = {
+      tabId: binding.tabId,
+      frameId: binding.frameId,
+      documentId: binding.documentId,
+      url: binding.url,
+      navigationEpoch: binding.navigationEpoch,
+    };
+    return this.supervisor.transitionWith(
+      runId,
+      "document_bound",
+      { documentId: binding.documentId, navigationEpoch: binding.navigationEpoch, target },
+      (next) =>
+        AgentRunSchema.parse({
+          ...next,
+          target,
+        }),
+    );
+  }
+
+  async rebindActiveDocument(binding: DocumentBinding): Promise<void> {
+    const statuses = new Set([
+      "created",
+      "running",
+      "waiting_model",
+      "waiting_tool",
+      "paused",
+      "uncertain",
+    ]);
+    const runs = (await this.supervisor.listRuns()).filter(
+      (run) =>
+        statuses.has(run.status) &&
+        run.target?.tabId === binding.tabId &&
+        run.target.frameId === binding.frameId &&
+        run.target.documentId !== binding.documentId,
+    );
+    for (const run of runs) {
+      const target = {
+        ...run.target,
+        tabId: binding.tabId,
+        frameId: binding.frameId,
+        documentId: binding.documentId,
+        url: binding.url,
+        navigationEpoch: binding.navigationEpoch,
+      };
+      await this.supervisor.transitionWith(
+        run.id,
+        "document_rebound",
+        { target, source: "content-registration" },
+        (next) => AgentRunSchema.parse({ ...next, target }),
+      );
+    }
+  }
+
+  async rebindWaitingDocument(binding: DocumentBinding): Promise<AgentRun[]> {
+    const runs = (await this.supervisor.listRuns()).filter(
+      (run) =>
+        run.status === "waiting_document" &&
+        run.target?.tabId === binding.tabId &&
+        run.target.frameId === binding.frameId &&
+        (run.target.navigationEpoch ?? 0) < binding.navigationEpoch,
+    );
+    return Promise.all(runs.map((run) => this.rebindRunTarget(run.id, binding)));
+  }
+
+  private async requireRun(runId: RunId): Promise<AgentRun> {
+    const run = await this.supervisor.getRun(runId);
+    if (!run) throw new Error(`Run not found: ${runId}`);
+    return run;
+  }
+}

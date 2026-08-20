@@ -1,0 +1,78 @@
+import { classifyRecovery } from "@web-assist/agent-core";
+import type { AgentRun, RunEvent, RunEventType, RunId, ToolCall } from "@web-assist/contracts";
+
+import type { WebAssistDatabase } from "../../platform/storage/database";
+import { RunService } from "./run-service";
+
+const terminalStatuses = new Set(["completed", "failed", "aborted"]);
+
+export class AgentSupervisor {
+  private constructor(
+    private readonly database: WebAssistDatabase,
+    private readonly runs: RunService,
+  ) {}
+
+  static async open(database: WebAssistDatabase): Promise<AgentSupervisor> {
+    const supervisor = new AgentSupervisor(database, new RunService(database));
+    await supervisor.recoverInterruptedTools();
+    return supervisor;
+  }
+
+  getRun(id: RunId): Promise<AgentRun | undefined> {
+    return this.runs.getRun(id);
+  }
+
+  createRun(input: unknown): Promise<AgentRun> {
+    return this.runs.create(input);
+  }
+
+  listRuns(): Promise<AgentRun[]> {
+    return this.runs.listRuns();
+  }
+
+  transition(
+    id: RunId,
+    type: RunEventType,
+    payload: Record<string, unknown> = {},
+  ): Promise<AgentRun> {
+    return this.runs.transition(id, type, payload);
+  }
+
+  transitionWith(
+    id: RunId,
+    type: RunEventType,
+    payload: Record<string, unknown>,
+    mutate: (run: AgentRun) => AgentRun,
+  ): Promise<AgentRun> {
+    return this.runs.transitionWith(id, type, payload, mutate);
+  }
+
+  subscribe(id: RunId, cursor: number, listener: (event: RunEvent) => void): Promise<() => void> {
+    return this.runs.subscribe(id, cursor, listener);
+  }
+
+  subscribeSnapshots(listener: (run: AgentRun) => void): () => void {
+    return this.runs.subscribeSnapshots(listener);
+  }
+
+  private async recoverInterruptedTools(): Promise<void> {
+    const pending = await this.database.toolCalls
+      .where("status")
+      .anyOf(["dispatched", "acknowledged"])
+      .toArray();
+    const uncertainByRun = new Map<RunId, ToolCall>();
+    for (const tool of pending) {
+      if (
+        classifyRecovery({ status: tool.status, replay: tool.capability.replay }) === "uncertain"
+      ) {
+        uncertainByRun.set(tool.runId, tool);
+      }
+    }
+
+    for (const [runId, tool] of uncertainByRun) {
+      const run = await this.runs.getRun(runId);
+      if (!run || terminalStatuses.has(run.status) || run.status === "uncertain") continue;
+      await this.runs.transition(runId, "uncertain", { toolCallId: tool.id });
+    }
+  }
+}
