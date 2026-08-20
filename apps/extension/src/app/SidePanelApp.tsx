@@ -9,8 +9,9 @@ import {
   chromeBrowserRunSource,
   mergeRunSnapshot,
 } from "../features/runs/source";
+import { ExtensionShell } from "./ExtensionShell";
 
-export function SidePanelApp({
+export function RunsView({
   initialRuns = [],
   runSource,
   agentSource,
@@ -207,4 +208,8 @@ export function SidePanelApp({
       </div>
     </main>
   );
+}
+
+export function SidePanelApp() {
+  return <ExtensionShell runs={<RunsView />} />;
 }

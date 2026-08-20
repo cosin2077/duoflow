@@ -127,4 +127,31 @@ describe("PageAgentApp agent workflow", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("请先配置活动模型服务");
   });
+
+  it("keeps the draft and opens settings instead of creating a run when no model is configured", async () => {
+    const source: AgentSource = {
+      current: vi.fn(async () => undefined),
+      start: vi.fn(async () => session("running", ["不应启动"])),
+      get: vi.fn(async () => undefined),
+      steer: vi.fn(async () => undefined),
+      stop: vi.fn(async () => undefined),
+      subscribe: () => () => undefined,
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => ({ providerConfigured: false })),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(<PageAgentApp agentSource={source} extensionSource={extensionSource} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    const composer = screen.getByRole("textbox", { name: "给 Agent 的指令" });
+    await waitFor(() =>
+      expect(screen.getByText("配置模型后即可开始使用 Web Assist")).toBeInTheDocument(),
+    );
+    fireEvent.change(composer, { target: { value: "读取标题" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
+
+    expect(composer).toHaveValue("读取标题");
+    expect(source.start).not.toHaveBeenCalled();
+    expect(extensionSource.openSettings).toHaveBeenCalledOnce();
+  });
 });
