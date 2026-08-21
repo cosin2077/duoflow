@@ -1,5 +1,6 @@
 import {
   AnnotationColorSchema,
+  AnnotationIdSchema,
   NewMemoryInputSchema,
   TextQuoteAnchorSchema,
 } from "@web-assist/contracts";
@@ -8,6 +9,7 @@ import { z } from "zod";
 import type { RpcRouter } from "../../platform/messaging/router";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import { AnnotationService } from "./annotations";
+import type { ResearchCompletionInput } from "./completion";
 import { MemoryService } from "./memory";
 
 const PageUrlSchema = z.string().url();
@@ -16,10 +18,11 @@ export function registerResearchRoutes<T extends RpcRouter>(
   router: T,
   database: WebAssistDatabase,
   now: () => number = Date.now,
+  complete?: (input: ResearchCompletionInput) => Promise<{ text: string; model: string }>,
 ): T {
   const annotations = new AnnotationService(database, now);
   const memories = new MemoryService(database, now);
-  router
+  const registered = router
     .register(
       "research.annotation.create",
       z
@@ -43,11 +46,58 @@ export function registerResearchRoutes<T extends RpcRouter>(
       z.object({ pageUrl: PageUrlSchema }).strict(),
       ({ pageUrl }) => annotations.list(pageUrl),
     )
+    .register(
+      "research.annotation.update",
+      z
+        .object({
+          id: AnnotationIdSchema,
+          color: AnnotationColorSchema.optional(),
+          note: z.string().max(10_000).optional(),
+        })
+        .strict(),
+      ({ id, color, note }) =>
+        annotations.update(id, {
+          ...(color === undefined ? {} : { color }),
+          ...(note === undefined ? {} : { note }),
+        }),
+    )
+    .register(
+      "research.annotation.delete",
+      z.object({ id: AnnotationIdSchema }).strict(),
+      async ({ id }) => {
+        await annotations.remove(id);
+        return { deleted: true };
+      },
+    )
     .register("research.memory.remember", NewMemoryInputSchema, (input) => memories.remember(input))
     .register(
       "research.memory.list",
       z.object({ pageUrl: PageUrlSchema }).strict(),
       ({ pageUrl }) => memories.relevantTo(pageUrl),
     );
-  return router;
+  if (complete) {
+    registered.register(
+      "research.complete",
+      z.discriminatedUnion("kind", [
+        z
+          .object({
+            kind: z.literal("translate"),
+            text: z.string().trim().min(1).max(100_000),
+            targetLanguage: z.string().trim().min(1).max(100),
+            pageUrl: PageUrlSchema,
+          })
+          .strict(),
+        z
+          .object({
+            kind: z.literal("ask"),
+            text: z.string().trim().min(1).max(100_000),
+            question: z.string().trim().min(1).max(100_000),
+            pageUrl: PageUrlSchema,
+          })
+          .strict(),
+      ]),
+      complete,
+    );
+  }
+  return registered;
 }

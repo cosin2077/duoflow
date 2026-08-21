@@ -1,5 +1,5 @@
 import type { AgentRun, CanonicalMessage, RunStatus } from "@web-assist/contracts";
-import { Plus, Settings, Sparkles, X } from "lucide-react";
+import { Highlighter, Plus, Settings, Sparkles, X } from "lucide-react";
 import type { PointerEventHandler } from "react";
 import { Composer } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
@@ -29,6 +29,10 @@ export interface ChatShellProps {
   onEdit?: ((message: CanonicalMessage, content: string) => void) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
+  onPreviewArtifact?: ((artifactId: string) => void) | undefined;
+  onDownloadArtifact?: ((artifactId: string) => void) | undefined;
+  annotationCount?: number;
+  onOpenAnnotations?: (() => void) | undefined;
 }
 
 const active: RunStatus[] = ["running", "waiting_model", "waiting_tool", "waiting_document"];
@@ -56,6 +60,10 @@ export function ChatShell({
   onEdit,
   onFork,
   onSpeak,
+  onPreviewArtifact,
+  onDownloadArtifact,
+  annotationCount = 0,
+  onOpenAnnotations,
 }: ChatShellProps) {
   return (
     <section className="wa-chat-shell" aria-label="Web Assist 对话">
@@ -78,6 +86,15 @@ export function ChatShell({
             onRename={onRenameConversation}
             onDelete={onDeleteConversation}
           />
+          <button
+            type="button"
+            className="wa-header-button"
+            aria-label={`管理批注${annotationCount ? `（${annotationCount}）` : ""}`}
+            title="管理批注"
+            onClick={onOpenAnnotations}
+          >
+            <Highlighter aria-hidden="true" size={17} />
+          </button>
           <button
             type="button"
             className="wa-header-button"
@@ -113,6 +130,8 @@ export function ChatShell({
         onEdit={onEdit}
         onFork={onFork}
         onSpeak={onSpeak}
+        onPreviewArtifact={onPreviewArtifact}
+        onDownloadArtifact={onDownloadArtifact}
       />
       {configurationRequired ? (
         <div className="wa-configuration-required" role="status">

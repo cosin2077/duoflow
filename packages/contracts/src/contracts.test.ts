@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   AgentRunSchema,
   AnnotationRecordSchema,
+  ArtifactIdSchema,
+  CanonicalMessageSchema,
   createId,
   EnhancedControlSettingsSchema,
   MemoryEntrySchema,
@@ -26,6 +28,22 @@ describe("shared contracts", () => {
     const id = createId("run");
 
     expect(RunIdSchema.parse(id)).toBe(id);
+  });
+
+  it("keeps artifact references on messages without embedding file payloads", () => {
+    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: createId("conversation"),
+      role: "user",
+      content: "请分析附件",
+      artifactIds: [artifactId],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(message.artifactIds).toEqual([artifactId]);
+    expect(JSON.stringify(message)).not.toContain("data:");
   });
 
   it("rejects RPC responses that contain both a value and an error", () => {

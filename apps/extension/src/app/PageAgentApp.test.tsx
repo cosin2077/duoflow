@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 import {
   AgentRunSchema,
   type AgentSessionSnapshot,
+  AnnotationRecordSchema,
+  ArtifactIdSchema,
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
@@ -12,6 +14,8 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AgentSource } from "../features/agent/source";
+import type { ArtifactSource } from "../features/artifacts/source";
+import type { ResearchSource } from "../features/research/source";
 import { PageAgentApp } from "./PageAgentApp";
 
 afterEach(cleanup);
@@ -79,7 +83,139 @@ function agentSource(overrides: Partial<AgentSource>): AgentSource {
   };
 }
 
+function researchSource(overrides: Partial<ResearchSource> = {}): ResearchSource {
+  return {
+    listAnnotations: vi.fn(async () => []),
+    createAnnotation: vi.fn(async () => {
+      throw new Error("not configured");
+    }),
+    updateAnnotation: vi.fn(async () => {
+      throw new Error("not configured");
+    }),
+    deleteAnnotation: vi.fn(async () => undefined),
+    complete: vi.fn(async () => ({ text: "研究结果", model: "test-model" })),
+    ...overrides,
+  };
+}
+
 describe("PageAgentApp agent workflow", () => {
+  it("persists attachments before starting the run and sends only artifact references", async () => {
+    const artifactId = ArtifactIdSchema.parse("artifact_00000000-0000-4000-8000-000000000001");
+    const source = agentSource({
+      start: vi.fn(async () => session("running", ["分析附件"])),
+    });
+    const artifacts: ArtifactSource = {
+      create: vi.fn(async (file: File) => ({
+        id: artifactId,
+        kind: "file" as const,
+        mimeType: file.type,
+        name: file.name,
+        size: file.size,
+        sha256: "a".repeat(64),
+        createdAt: 1,
+      })),
+      list: vi.fn(async () => []),
+      get: vi.fn(async () => {
+        throw new Error("not configured");
+      }),
+    };
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={source} artifactSource={artifacts} />);
+
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    await user.upload(
+      screen.getByLabelText("添加附件"),
+      new File(["evidence"], "evidence.txt", { type: "text/plain" }),
+    );
+    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "分析附件");
+    await user.click(screen.getByRole("button", { name: "发送指令" }));
+
+    await waitFor(() => expect(artifacts.create).toHaveBeenCalledOnce());
+    expect(source.start).toHaveBeenCalledWith("分析附件", undefined, [artifactId]);
+  });
+
+  it("translates a selection inline and promotes the result into the main conversation", async () => {
+    const article = document.createElement("p");
+    article.textContent = "需要翻译的文本";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("fixture");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    const research = researchSource({
+      complete: vi.fn(async () => ({ text: "Translated answer", model: "translation-model" })),
+    });
+    const source = agentSource({
+      start: vi.fn(async () => session("running", ["继续讨论译文"])),
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={source} researchSource={research} />);
+
+    fireEvent.pointerUp(document);
+    await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+
+    expect(await screen.findByText("Translated answer")).toBeInTheDocument();
+    expect(research.complete).toHaveBeenCalledWith({
+      kind: "translate",
+      text: "需要翻译的文本",
+      targetLanguage: "zh-CN",
+      pageUrl: location.href,
+    });
+    await user.click(screen.getByRole("button", { name: "转到主会话" }));
+    await waitFor(() =>
+      expect(source.start).toHaveBeenCalledWith(
+        expect.stringContaining("Translated answer"),
+        undefined,
+      ),
+    );
+  });
+
+  it("updates and deletes persisted annotations from the page Agent", async () => {
+    const annotation = AnnotationRecordSchema.parse({
+      id: createId("annotation"),
+      pageKey: location.href,
+      anchor: { exact: "目标文本", prefix: "", suffix: "", start: 0, end: 4 },
+      color: "yellow",
+      note: "旧备注",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const updated = AnnotationRecordSchema.parse({
+      ...annotation,
+      color: "blue",
+      note: "新备注",
+      updatedAt: 2,
+    });
+    const research = researchSource({
+      listAnnotations: vi.fn(async () => [annotation]),
+      updateAnnotation: vi.fn(async () => updated),
+      deleteAnnotation: vi.fn(async () => undefined),
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp researchSource={research} />);
+
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    await user.click(await screen.findByRole("button", { name: "管理批注（1）" }));
+    const summary = screen.getByText("目标文本").closest("button");
+    if (!summary) throw new Error("annotation summary is missing");
+    await user.click(summary);
+    await user.selectOptions(screen.getByRole("combobox", { name: "编辑批注颜色" }), "blue");
+    const note = screen.getByRole("textbox", { name: "编辑批注备注" });
+    await user.clear(note);
+    await user.type(note, "新备注");
+    await user.click(screen.getByRole("button", { name: "保存批注修改" }));
+
+    await waitFor(() =>
+      expect(research.updateAnnotation).toHaveBeenCalledWith(annotation.id, {
+        color: "blue",
+        note: "新备注",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "删除批注 目标文本" }));
+    await waitFor(() => expect(research.deleteAnnotation).toHaveBeenCalledWith(annotation.id));
+  });
   it("starts a background run and refreshes its transcript from live run snapshots", async () => {
     const running = session("running", ["读取标题"]);
     const assistant = CanonicalMessageSchema.parse({

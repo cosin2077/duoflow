@@ -5,10 +5,11 @@ import { Blob as NodeBlob } from "node:buffer";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ArtifactIdSchema } from "@web-assist/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-
+import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { ArtifactView } from "./ArtifactView";
 import { ArtifactPreview, createHtmlPreviewDocument } from "./preview";
+import { registerArtifactRoutes } from "./routes";
 import { ArtifactService } from "./service";
 
 const databases: WebAssistDatabase[] = [];
@@ -29,6 +30,31 @@ afterEach(async () => {
 });
 
 describe("ArtifactService", () => {
+  it("creates and resolves attachment bytes through validated RPC routes", async () => {
+    const { service } = createService();
+    const router = registerArtifactRoutes(new RpcRouter(), service);
+    const created = await router.dispatch({
+      version: 1,
+      id: `request_${crypto.randomUUID()}`,
+      method: "artifact.create",
+      params: { name: "note.txt", mimeType: "text/plain", base64: "aGVsbG8=" },
+    });
+    if (!created.ok) throw new Error("artifact creation failed");
+    const artifactId = (created.value as { id: string }).id;
+
+    const resolved = await router.dispatch({
+      version: 1,
+      id: `request_${crypto.randomUUID()}`,
+      method: "artifact.get",
+      params: { id: artifactId },
+    });
+
+    expect(resolved).toMatchObject({
+      ok: true,
+      value: { artifact: { id: artifactId, name: "note.txt" }, base64: "aGVsbG8=" },
+    });
+  });
+
   it("hashes real bytes and stores one blob for duplicate content", async () => {
     const { database, service } = createService();
 

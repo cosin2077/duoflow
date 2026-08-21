@@ -1,0 +1,94 @@
+import type { AnnotationColor, AnnotationRecord } from "@web-assist/contracts";
+import { Save, Trash2, X } from "lucide-react";
+import { useState } from "react";
+
+const colors: AnnotationColor[] = ["yellow", "red", "blue", "green"];
+
+export function AnnotationManager({
+  annotations,
+  onUpdate,
+  onDelete,
+  onClose,
+}: {
+  annotations: readonly AnnotationRecord[];
+  onUpdate(id: AnnotationRecord["id"], input: { color: AnnotationColor; note?: string }): void;
+  onDelete(id: AnnotationRecord["id"]): void;
+  onClose(): void;
+}) {
+  const [editing, setEditing] = useState<AnnotationRecord>();
+  const [color, setColor] = useState<AnnotationColor>("yellow");
+  const [note, setNote] = useState("");
+  return (
+    <section className="wa-annotation-manager" role="dialog" aria-label="管理批注">
+      <header>
+        <strong>页面批注</strong>
+        <button type="button" aria-label="关闭批注管理" onClick={onClose}>
+          <X aria-hidden="true" size={16} />
+        </button>
+      </header>
+      {annotations.length === 0 ? <p>当前页面暂无批注</p> : null}
+      <ol>
+        {annotations.map((annotation) => (
+          <li key={annotation.id}>
+            <button
+              type="button"
+              className="wa-annotation-summary"
+              onClick={() => {
+                setEditing(annotation);
+                setColor(annotation.color);
+                setNote(annotation.note ?? "");
+              }}
+            >
+              <span className={`wa-annotation-dot is-${annotation.color}`} />
+              <span>{annotation.anchor.exact}</span>
+              <small>{annotation.note || "无备注"}</small>
+            </button>
+            <button
+              type="button"
+              aria-label={`删除批注 ${annotation.anchor.exact}`}
+              onClick={() => onDelete(annotation.id)}
+            >
+              <Trash2 aria-hidden="true" size={14} />
+            </button>
+          </li>
+        ))}
+      </ol>
+      {editing ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onUpdate(editing.id, { color, ...(note.trim() ? { note: note.trim() } : {}) });
+            setEditing(undefined);
+          }}
+        >
+          <label>
+            颜色
+            <select
+              aria-label="编辑批注颜色"
+              value={color}
+              onChange={(event) => setColor(event.currentTarget.value as AnnotationColor)}
+            >
+              {colors.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            备注
+            <textarea
+              aria-label="编辑批注备注"
+              value={note}
+              onChange={(event) => setNote(event.currentTarget.value)}
+            />
+          </label>
+          <button type="submit">
+            <Save aria-hidden="true" size={14} />
+            保存批注修改
+          </button>
+        </form>
+      ) : null}
+    </section>
+  );
+}

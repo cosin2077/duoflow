@@ -1,4 +1,5 @@
 import {
+  ArtifactIdSchema,
   type CanonicalMessage,
   CanonicalMessageSchema,
   createId,
@@ -70,6 +71,7 @@ function createMessage(
   content: string,
   toolCallIds: CanonicalMessage["toolCallIds"] = [],
   reasoning?: string,
+  artifactIds: CanonicalMessage["artifactIds"] = [],
 ): CanonicalMessage {
   const now = Date.now();
   return CanonicalMessageSchema.parse({
@@ -78,6 +80,7 @@ function createMessage(
     role,
     content,
     toolCallIds,
+    artifactIds,
     ...(reasoning ? { reasoning } : {}),
     status: "complete",
     createdAt: now,
@@ -186,6 +189,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           ? (result.observation ?? "Tool completed")
           : (result.error?.message ?? "Tool failed"),
         [call.id],
+        undefined,
+        (result.artifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
       );
       transcript.push(message);
       await options.checkpoint({ type: "tool-result", call, message, result });

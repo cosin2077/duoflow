@@ -181,11 +181,15 @@ export class ProviderFixtureServer {
         default:
           sendText(
             response,
-            prompt === "RECOVER_WORKER"
-              ? "后台恢复完成"
-              : prompt === "TTS_BROWSER"
-                ? `浏览器语音回退测试。${"正在验证浏览器语音合成。".repeat(6)}`
-                : "E2E fixture ready",
+            prompt.startsWith("把以下网页选中文本翻译为")
+              ? "网页助手端到端"
+              : prompt.startsWith("基于网页选中文本回答问题")
+                ? "这是选区回答"
+                : prompt === "RECOVER_WORKER"
+                  ? "后台恢复完成"
+                  : prompt === "TTS_BROWSER"
+                    ? `浏览器语音回退测试。${"正在验证浏览器语音合成。".repeat(6)}`
+                    : "E2E fixture ready",
           );
       }
     });

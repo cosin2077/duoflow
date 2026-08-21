@@ -15,6 +15,7 @@ import {
   createBrowserToolRegistry,
 } from "../src/features/agent/tools";
 import { AgentWorkflow } from "../src/features/agent/workflow";
+import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
 import { registerEnhancedControlTool } from "../src/features/enhanced-control/tool";
 import {
@@ -23,6 +24,7 @@ import {
 } from "../src/features/enhanced-control/user-scripts";
 import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
+import { completeResearchRequest } from "../src/features/research/completion";
 import { registerResearchRoutes } from "../src/features/research/routes";
 import { AnySearchProvider } from "../src/features/search/anysearch";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
@@ -149,29 +151,39 @@ export default defineBackground(() => {
       navigationEpoch: z.number().int().nonnegative(),
     })
     .strict();
-  const router = registerResearchRoutes(
-    new RpcRouter()
-      .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
-      .register("system.readiness", z.object({}).strict(), async () => {
-        const status = await settings.getPublicStatus();
-        return { providerConfigured: status.providerConfigured };
-      })
-      .register("run.list", z.object({}).strict(), async () => (await supervisor).listRuns())
-      .register("run.get", z.object({ id: RunIdSchema }).strict(), async ({ id }) =>
-        (await supervisor).getRun(id),
-      )
-      .register(
-        "run.transition",
-        z
-          .object({
-            id: RunIdSchema,
-            type: RunEventTypeSchema,
-            payload: z.record(z.string(), z.unknown()).default({}),
-          })
-          .strict(),
-        async ({ id, type, payload }) => (await supervisor).transition(id, type, payload),
-      ),
-    database,
+  const router = registerArtifactRoutes(
+    registerResearchRoutes(
+      new RpcRouter()
+        .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
+        .register("system.readiness", z.object({}).strict(), async () => {
+          const status = await settings.getPublicStatus();
+          return { providerConfigured: status.providerConfigured };
+        })
+        .register("run.list", z.object({}).strict(), async () => (await supervisor).listRuns())
+        .register("run.get", z.object({ id: RunIdSchema }).strict(), async ({ id }) =>
+          (await supervisor).getRun(id),
+        )
+        .register(
+          "run.transition",
+          z
+            .object({
+              id: RunIdSchema,
+              type: RunEventTypeSchema,
+              payload: z.record(z.string(), z.unknown()).default({}),
+            })
+            .strict(),
+          async ({ id, type, payload }) => (await supervisor).transition(id, type, payload),
+        ),
+      database,
+      Date.now,
+      (input) =>
+        completeResearchRequest(input, {
+          loadProfile: async () =>
+            requireActiveProviderProfile((await settings.getSnapshot()).providers),
+          createProvider: createModelProvider,
+        }),
+    ),
+    artifacts,
   );
   const settingsRouter = registerSettingsRoutes(new RpcRouter(), settings, {
     loadContext: () => loadActiveSettingsContext(chrome.tabs),

@@ -9,6 +9,7 @@ import {
   type AgentRun,
   AgentRunSchema,
   type AgentSessionSnapshot,
+  ArtifactIdSchema,
   type CanonicalMessage,
   CanonicalMessageSchema,
   type Conversation,
@@ -40,6 +41,7 @@ const StartAgentInputSchema = z
     prompt: z.string().trim().min(1).max(100_000),
     target: PageTargetSchema,
     mode: z.enum(["observe", "autonomous", "full-control"]).default("autonomous"),
+    artifactIds: z.array(ArtifactIdSchema).max(5).default([]),
   })
   .strict();
 
@@ -47,6 +49,7 @@ export interface StartAgentInput {
   prompt: string;
   target: PageTarget;
   mode?: RunMode;
+  artifactIds?: CanonicalMessage["artifactIds"];
 }
 
 export interface AgentWorkflowOptions {
@@ -83,12 +86,14 @@ function userMessage(
   conversationId: Conversation["id"],
   content: string,
   now: number,
+  artifactIds: CanonicalMessage["artifactIds"] = [],
 ): CanonicalMessage {
   return CanonicalMessageSchema.parse({
     id: MessageIdSchema.parse(createId("message")),
     conversationId,
     role: "user",
     content,
+    artifactIds,
     createdAt: now,
     updatedAt: now,
   });
@@ -106,6 +111,7 @@ function recoveredToolMessage(
     role: "tool",
     content: result.ok ? result.observation : result.error.message,
     toolCallIds: [call.id],
+    artifactIds: result.ok ? (result.artifactIds ?? []) : [],
     status: result.ok ? "complete" : "error",
     createdAt: now,
     updatedAt: now,
@@ -134,7 +140,7 @@ export class AgentWorkflow {
     const provider = this.options.createProvider(profile);
     const now = this.now();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
-    const firstMessage = userMessage(conversationId, parsed.prompt, now);
+    const firstMessage = userMessage(conversationId, parsed.prompt, now, parsed.artifactIds);
     const conversation = ConversationSchema.parse({
       id: conversationId,
       title: parsed.prompt.slice(0, 200),
@@ -186,6 +192,7 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     prompt: string,
     targetInput: PageTarget,
+    artifactIds: CanonicalMessage["artifactIds"] = [],
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
     const isDraft = snapshot.run.status === "created" && !this.active.has(runId);
@@ -198,7 +205,7 @@ export class AgentWorkflow {
       throw domainError("STALE_TARGET", "The page document is not registered");
     const profile = await this.options.loadProviderProfile();
     const now = this.now();
-    const message = userMessage(snapshot.conversation.id, prompt.trim(), now);
+    const message = userMessage(snapshot.conversation.id, prompt.trim(), now, artifactIds);
     const conversation = ConversationSchema.parse({
       ...snapshot.conversation,
       title:
@@ -328,7 +335,12 @@ export class AgentWorkflow {
       prompt = snapshot.messages[userIndex]?.content ?? "";
     }
     if (!prompt) throw domainError("INVALID_MESSAGE", "Conversation prompt is required");
-    return this.startFromHistory(snapshot.messages.slice(0, userIndex), prompt, targetInput);
+    return this.startFromHistory(
+      snapshot.messages.slice(0, userIndex),
+      prompt,
+      targetInput,
+      snapshot.messages[userIndex]?.artifactIds ?? [],
+    );
   }
 
   async deleteConversation(runId: AgentRun["id"]): Promise<void> {
@@ -627,6 +639,7 @@ export class AgentWorkflow {
     history: readonly CanonicalMessage[],
     prompt: string,
     targetInput: PageTarget,
+    artifactIds: CanonicalMessage["artifactIds"],
   ): Promise<AgentSessionSnapshot> {
     const target = PageTargetSchema.parse(targetInput);
     if (!target.documentId)
@@ -635,7 +648,7 @@ export class AgentWorkflow {
     const now = this.now();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const prefix = this.cloneMessages(history, conversationId, now);
-    const message = userMessage(conversationId, prompt, now + prefix.length);
+    const message = userMessage(conversationId, prompt, now + prefix.length, artifactIds);
     const messages = [...prefix, message];
     const conversation = ConversationSchema.parse({
       id: conversationId,

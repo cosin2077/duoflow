@@ -1,10 +1,11 @@
-import { CornerDownLeft, Send, Square } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useState } from "react";
+import { CornerDownLeft, Paperclip, Send, Square } from "lucide-react";
+import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
+import { AttachmentTray } from "./AttachmentTray";
 
 export interface ComposerProps {
   running?: boolean;
   disabled?: boolean;
-  onSend(message: string): boolean | undefined;
+  onSend(message: string, files: File[]): boolean | undefined;
   onSteer?: ((message: string) => void) | undefined;
   onStop?: (() => void) | undefined;
 }
@@ -17,11 +18,19 @@ export function Composer({
   onStop,
 }: ComposerProps) {
   const [value, setValue] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string>();
+  const fileInput = useRef<HTMLInputElement>(null);
   const submit = () => {
     const message = value.trim();
     if (!message || disabled) return;
-    const accepted = running ? onSteer?.(message) : onSend(message);
-    if (accepted !== false) setValue("");
+    const accepted = running ? onSteer?.(message) : onSend(message, files);
+    if (accepted !== false) {
+      setValue("");
+      setFiles([]);
+      setAttachmentError(undefined);
+      if (fileInput.current) fileInput.current.value = "";
+    }
   };
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -35,6 +44,11 @@ export function Composer({
 
   return (
     <form className="wa-composer" onSubmit={handleSubmit}>
+      <AttachmentTray
+        files={files}
+        onRemove={(index) => setFiles((current) => current.filter((_, offset) => offset !== index))}
+      />
+      {attachmentError ? <p className="wa-attachment-error">{attachmentError}</p> : null}
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
       </label>
@@ -55,6 +69,26 @@ export function Composer({
           <CornerDownLeft aria-hidden="true" size={14} /> Enter 发送 · Shift + Enter 换行
         </span>
         <div className="wa-composer-actions">
+          {!running ? (
+            <label className="wa-icon-button" title="添加附件">
+              <Paperclip aria-hidden="true" size={16} />
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                aria-label="添加附件"
+                onChange={(event) => {
+                  const selected = [...(event.currentTarget.files ?? [])];
+                  if (selected.some((file) => file.size > 10 * 1024 * 1024)) {
+                    setAttachmentError("单个附件不能超过 10 MB");
+                    return;
+                  }
+                  setAttachmentError(undefined);
+                  setFiles((current) => [...current, ...selected].slice(0, 5));
+                }}
+              />
+            </label>
+          ) : null}
           {running ? (
             <button
               className="wa-icon-button wa-stop-button"

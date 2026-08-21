@@ -36,6 +36,10 @@ class FixtureProvider implements ModelProvider {
     kind: "openai-compatible" as const,
     baseUrl: "https://fixture.example/v1",
     model: "fixture-model",
+    translationModel: "",
+    visionModel: "",
+    contextWindow: 1_000_000,
+    maxTurns: 20,
   };
   readonly requests: ModelRequest[] = [];
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ConversationIdSchema, MessageIdSchema, ToolCallIdSchema } from "./ids";
+import { ArtifactIdSchema, ConversationIdSchema, MessageIdSchema, ToolCallIdSchema } from "./ids";
 import { AgentRunSchema } from "./runs";
 
 const TimestampSchema = z.number().int().nonnegative();
@@ -16,6 +16,7 @@ export const CanonicalMessageSchema = z
     content: z.string(),
     reasoning: z.string().optional(),
     toolCallIds: z.array(ToolCallIdSchema).default([]),
+    artifactIds: z.array(ArtifactIdSchema).default([]),
     status: MessageStatusSchema.default("complete"),
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
