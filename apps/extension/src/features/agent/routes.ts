@@ -3,6 +3,7 @@ import {
   type AgentSessionSnapshot,
   DomainErrorSchema,
   domainError,
+  MessageIdSchema,
   type RpcRequest,
   RpcRequestSchema,
   type RpcResponse,
@@ -16,6 +17,26 @@ import type { StartAgentInput } from "./workflow";
 
 interface AgentRouteWorkflow {
   start(input: StartAgentInput): Promise<AgentSessionSnapshot>;
+  createDraft(target: StartAgentInput["target"]): Promise<AgentSessionSnapshot>;
+  continueDraft(
+    runId: AgentRun["id"],
+    prompt: string,
+    target: StartAgentInput["target"],
+  ): Promise<AgentSessionSnapshot>;
+  listForTab(tabId: number): Promise<AgentSessionSnapshot[]>;
+  renameConversation(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  forkConversation(
+    runId: AgentRun["id"],
+    messageId: string,
+    target: StartAgentInput["target"],
+  ): Promise<AgentSessionSnapshot>;
+  restartConversation(
+    runId: AgentRun["id"],
+    messageId: string,
+    input: { action: "edit"; prompt: string } | { action: "regenerate" },
+    target: StartAgentInput["target"],
+  ): Promise<AgentSessionSnapshot>;
+  deleteConversation(runId: AgentRun["id"]): Promise<void>;
   getSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
   findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined>;
   steer(runId: AgentRun["id"], message: string): void;
@@ -42,8 +63,31 @@ export interface AgentMessageHandlerOptions {
 }
 
 const EmptySchema = z.object({}).strict();
-const StartSchema = z.object({ prompt: z.string().trim().min(1).max(100_000) }).strict();
+const StartSchema = z
+  .object({ prompt: z.string().trim().min(1).max(100_000), runId: RunIdSchema.optional() })
+  .strict();
 const RunSchema = z.object({ runId: RunIdSchema }).strict();
+const RenameSchema = z
+  .object({ runId: RunIdSchema, title: z.string().trim().min(1).max(200) })
+  .strict();
+const MessageActionSchema = z.object({ runId: RunIdSchema, messageId: MessageIdSchema }).strict();
+const RestartSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      runId: RunIdSchema,
+      messageId: MessageIdSchema,
+      action: z.literal("edit"),
+      prompt: z.string().trim().min(1).max(100_000),
+    })
+    .strict(),
+  z
+    .object({
+      runId: RunIdSchema,
+      messageId: MessageIdSchema,
+      action: z.literal("regenerate"),
+    })
+    .strict(),
+]);
 const SteerSchema = z
   .object({ runId: RunIdSchema, message: z.string().trim().min(1).max(100_000) })
   .strict();
@@ -72,6 +116,24 @@ function requireTab(sender: AgentMessageSender): number {
   return sender.tab.id;
 }
 
+function targetForSender(
+  sender: AgentMessageSender,
+  documents: AgentRouteDocuments,
+): StartAgentInput["target"] {
+  const tabId = requireTab(sender);
+  const frameId = sender.frameId ?? 0;
+  const document = documents.get(tabId, frameId);
+  if (!document) throw domainError("STALE_TARGET", "The sender document is not registered");
+  return {
+    tabId,
+    ...(sender.tab?.windowId === undefined ? {} : { windowId: sender.tab.windowId }),
+    frameId,
+    documentId: document.documentId,
+    url: document.url,
+    navigationEpoch: document.navigationEpoch,
+  };
+}
+
 export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
   return async (input: unknown, sender: AgentMessageSender): Promise<RpcResponse> => {
     const parsedRequest = RpcRequestSchema.safeParse(input);
@@ -84,25 +146,34 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
       const trustedPage = isTrustedExtensionPage(sender, options.extensionId);
       switch (request.method) {
         case "agent.start": {
-          const { prompt } = StartSchema.parse(request.params);
-          const tabId = requireTab(sender);
-          const frameId = sender.frameId ?? 0;
-          const document = options.documents.get(tabId, frameId);
-          if (!document) throw domainError("STALE_TARGET", "The sender document is not registered");
+          const { prompt, runId } = StartSchema.parse(request.params);
+          const target = targetForSender(sender, options.documents);
+          if (runId !== undefined) {
+            const snapshot = await workflow.getSnapshot(runId);
+            if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+            if (snapshot.run.target?.tabId !== target.tabId) {
+              throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+            }
+            return success(request, await workflow.continueDraft(runId, prompt, target));
+          }
           return success(
             request,
             await workflow.start({
               prompt,
               mode: "autonomous",
-              target: {
-                tabId,
-                ...(sender.tab?.windowId === undefined ? {} : { windowId: sender.tab.windowId }),
-                frameId,
-                documentId: document.documentId,
-                url: document.url,
-                navigationEpoch: document.navigationEpoch,
-              },
+              target,
             }),
+          );
+        }
+        case "agent.list": {
+          EmptySchema.parse(request.params);
+          return success(request, await workflow.listForTab(requireTab(sender)));
+        }
+        case "agent.new": {
+          EmptySchema.parse(request.params);
+          return success(
+            request,
+            await workflow.createDraft(targetForSender(sender, options.documents)),
           );
         }
         case "agent.current": {
@@ -129,6 +200,52 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           }
           await workflow.resolveApproval(runId, decision);
           return success(request, { resolved: true });
+        }
+        case "agent.rename":
+        case "agent.delete":
+        case "agent.fork":
+        case "agent.restart": {
+          const parsedRun =
+            request.method === "agent.rename"
+              ? RenameSchema.parse(request.params)
+              : request.method === "agent.restart"
+                ? RestartSchema.parse(request.params)
+                : request.method === "agent.fork"
+                  ? MessageActionSchema.parse(request.params)
+                  : RunSchema.parse(request.params);
+          const snapshot = await workflow.getSnapshot(parsedRun.runId);
+          if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+          const target = targetForSender(sender, options.documents);
+          if (snapshot.run.target?.tabId !== target.tabId) {
+            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          }
+          if (request.method === "agent.rename") {
+            const { title } = RenameSchema.parse(request.params);
+            return success(request, await workflow.renameConversation(parsedRun.runId, title));
+          }
+          if (request.method === "agent.delete") {
+            await workflow.deleteConversation(parsedRun.runId);
+            return success(request, { deleted: true });
+          }
+          if (request.method === "agent.fork") {
+            const { messageId } = MessageActionSchema.parse(request.params);
+            return success(
+              request,
+              await workflow.forkConversation(parsedRun.runId, messageId, target),
+            );
+          }
+          const restart = RestartSchema.parse(request.params);
+          return success(
+            request,
+            await workflow.restartConversation(
+              parsedRun.runId,
+              restart.messageId,
+              restart.action === "edit"
+                ? { action: restart.action, prompt: restart.prompt }
+                : { action: restart.action },
+              target,
+            ),
+          );
         }
         case "agent.get":
         case "agent.stop":

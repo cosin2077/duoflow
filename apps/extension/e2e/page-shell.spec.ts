@@ -80,13 +80,56 @@ test("keeps the injected agent within a narrow viewport", async ({ extension }) 
 
   const panel = extension.page.getByRole("region", { name: "Web Assist 对话" });
   await expect(panel).toBeVisible();
+  await expect
+    .poll(async () => {
+      const bounds = await panel.boundingBox();
+      return (bounds?.y ?? 0) + (bounds?.height ?? 0);
+    })
+    .toBeCloseTo(800, 0);
   const bounds = await panel.boundingBox();
   expect(bounds).not.toBeNull();
-  expect(bounds?.x).toBeGreaterThanOrEqual(0);
-  expect((bounds?.x ?? 0) + (bounds?.width ?? 0)).toBeLessThanOrEqual(360);
+  expect(bounds?.x).toBe(0);
+  expect(bounds?.width).toBe(360);
   await expect
     .poll(() => extension.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
+});
+
+test("moves and resizes the desktop page Agent without leaving the viewport", async ({
+  extension,
+}) => {
+  await extension.page.setViewportSize({ width: 1280, height: 900 });
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const panel = extension.page.locator(".wa-page-panel");
+  const initial = await panel.boundingBox();
+  if (!initial) throw new Error("Page Agent panel is missing");
+
+  const header = extension.page.locator(".wa-chat-header");
+  const headerBounds = await header.boundingBox();
+  if (!headerBounds) throw new Error("Page Agent header is missing");
+  await extension.page.mouse.move(headerBounds.x + 100, headerBounds.y + 28);
+  await extension.page.mouse.down();
+  await extension.page.mouse.move(headerBounds.x + 20, headerBounds.y - 52, { steps: 4 });
+  await extension.page.mouse.up();
+  const moved = await panel.boundingBox();
+  expect(moved?.x).toBeLessThan(initial.x);
+  expect(moved?.y).toBeLessThan(initial.y);
+
+  const resize = extension.page.getByRole("button", { name: "调整面板大小" });
+  const resizeBounds = await resize.boundingBox();
+  if (!resizeBounds || !moved) throw new Error("Page Agent resize control is missing");
+  await extension.page.mouse.move(
+    resizeBounds.x + resizeBounds.width / 2,
+    resizeBounds.y + resizeBounds.height / 2,
+  );
+  await extension.page.mouse.down();
+  await extension.page.mouse.move(resizeBounds.x + 70, resizeBounds.y + 50, { steps: 4 });
+  await extension.page.mouse.up();
+  const resized = await panel.boundingBox();
+  expect(resized?.width).toBeGreaterThan(moved.width);
+  expect(resized?.height).toBeGreaterThan(moved.height);
+  expect((resized?.x ?? 0) + (resized?.width ?? 0)).toBeLessThanOrEqual(1280);
+  expect((resized?.y ?? 0) + (resized?.height ?? 0)).toBeLessThanOrEqual(900);
 });
 
 test("renders real settings and exports a redacted diagnostic download", async ({ extension }) => {

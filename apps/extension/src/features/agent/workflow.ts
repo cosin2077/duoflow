@@ -16,6 +16,7 @@ import {
   ConversationSchema,
   createId,
   domainError,
+  type MessageId,
   MessageIdSchema,
   type PageTarget,
   PageTargetSchema,
@@ -75,6 +76,8 @@ class ApprovalPause extends Error {
 }
 
 const terminalStatuses = new Set(["completed", "failed", "aborted"]);
+
+type RestartConversationInput = { action: "edit"; prompt: string } | { action: "regenerate" };
 
 function userMessage(
   conversationId: Conversation["id"],
@@ -161,6 +164,221 @@ export class AgentWorkflow {
     return snapshot;
   }
 
+  async createDraft(targetInput: PageTarget): Promise<AgentSessionSnapshot> {
+    const target = PageTargetSchema.parse(targetInput);
+    if (!target.documentId)
+      throw domainError("STALE_TARGET", "The page document is not registered");
+    const now = this.now();
+    const conversation = ConversationSchema.parse({
+      id: ConversationIdSchema.parse(createId("conversation")),
+      title: "新对话",
+      messageIds: [],
+      createdAt: now,
+      updatedAt: now,
+      revision: 0,
+    });
+    await this.conversations.save(conversation, []);
+    const run = await this.createDraftRun(conversation.id, target, now);
+    return { run, conversation, messages: [] };
+  }
+
+  async continueDraft(
+    runId: AgentRun["id"],
+    prompt: string,
+    targetInput: PageTarget,
+  ): Promise<AgentSessionSnapshot> {
+    const snapshot = await this.requireSnapshot(runId);
+    const isDraft = snapshot.run.status === "created" && !this.active.has(runId);
+    const isTerminal = terminalStatuses.has(snapshot.run.status);
+    if (!isDraft && !isTerminal) {
+      throw domainError("INVALID_CONFIGURATION", "Only an idle conversation can be continued");
+    }
+    const target = PageTargetSchema.parse(targetInput);
+    if (!target.documentId)
+      throw domainError("STALE_TARGET", "The page document is not registered");
+    const profile = await this.options.loadProviderProfile();
+    const now = this.now();
+    const message = userMessage(snapshot.conversation.id, prompt.trim(), now);
+    const conversation = ConversationSchema.parse({
+      ...snapshot.conversation,
+      title:
+        snapshot.messages.length === 0
+          ? message.content.slice(0, 200)
+          : snapshot.conversation.title,
+      messageIds: [...snapshot.conversation.messageIds, message.id],
+      updatedAt: now,
+      revision: snapshot.conversation.revision + 1,
+    });
+    const messages = [...snapshot.messages, message];
+    await this.conversations.save(conversation, messages);
+    const run = isDraft
+      ? await this.options.supervisor.transitionWith(
+          runId,
+          "document_rebound",
+          { target },
+          (next) => AgentRunSchema.parse({ ...next, target, providerProfileId: profile.id }),
+        )
+      : await this.options.supervisor.createRun(
+          AgentRunSchema.parse({
+            id: RunIdSchema.parse(createId("run")),
+            sessionId: SessionIdSchema.parse(createId("session")),
+            conversationId: conversation.id,
+            mode: snapshot.run.mode,
+            status: "created",
+            target,
+            providerProfileId: profile.id,
+            revision: 0,
+            eventSequence: 0,
+            createdAt: now,
+            updatedAt: now,
+          }),
+        );
+    const started = { run, conversation, messages };
+    this.launch(started, this.options.createProvider(profile), "start");
+    return started;
+  }
+
+  async listForTab(tabId: number): Promise<AgentSessionSnapshot[]> {
+    const seenConversations = new Set<string>();
+    const runs = (await this.options.supervisor.listRuns()).filter((run) => {
+      if (run.target?.tabId !== tabId || seenConversations.has(run.conversationId)) return false;
+      seenConversations.add(run.conversationId);
+      return true;
+    });
+    const snapshots = await Promise.all(runs.map((run) => this.getSnapshot(run.id)));
+    return snapshots.filter((snapshot): snapshot is AgentSessionSnapshot => snapshot !== undefined);
+  }
+
+  async renameConversation(
+    runId: AgentRun["id"],
+    titleInput: string,
+  ): Promise<AgentSessionSnapshot> {
+    const snapshot = await this.requireSnapshot(runId);
+    const title = titleInput.trim();
+    if (!title) throw domainError("INVALID_MESSAGE", "Conversation title is required");
+    const conversation = ConversationSchema.parse({
+      ...snapshot.conversation,
+      title: title.slice(0, 200),
+      updatedAt: this.now(),
+      revision: snapshot.conversation.revision + 1,
+    });
+    await this.conversations.save(conversation, snapshot.messages);
+    return { ...snapshot, conversation };
+  }
+
+  async forkConversation(
+    runId: AgentRun["id"],
+    messageId: MessageId,
+    targetInput: PageTarget,
+  ): Promise<AgentSessionSnapshot> {
+    const snapshot = await this.requireEditableSnapshot(runId);
+    const index = snapshot.messages.findIndex((message) => message.id === messageId);
+    if (index < 0 || snapshot.messages[index]?.role !== "assistant") {
+      throw domainError(
+        "INVALID_MESSAGE",
+        "A conversation can only fork from an assistant message",
+      );
+    }
+    const target = PageTargetSchema.parse(targetInput);
+    const now = this.now();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const messages = this.cloneMessages(snapshot.messages.slice(0, index + 1), conversationId, now);
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: `${snapshot.conversation.title.slice(0, 193)} · 分支`,
+      messageIds: messages.map(({ id }) => id),
+      createdAt: now,
+      updatedAt: now,
+      revision: messages.length,
+    });
+    await this.conversations.save(conversation, messages);
+    const run = await this.createDraftRun(conversation.id, target, now);
+    return { run, conversation, messages };
+  }
+
+  async restartConversation(
+    runId: AgentRun["id"],
+    messageId: MessageId,
+    input: RestartConversationInput,
+    targetInput: PageTarget,
+  ): Promise<AgentSessionSnapshot> {
+    const snapshot = await this.requireEditableSnapshot(runId);
+    const selectedIndex = snapshot.messages.findIndex((message) => message.id === messageId);
+    if (selectedIndex < 0) throw domainError("NOT_FOUND", "Conversation message not found");
+    let userIndex = selectedIndex;
+    let prompt: string;
+    if (input.action === "edit") {
+      if (snapshot.messages[selectedIndex]?.role !== "user") {
+        throw domainError("INVALID_MESSAGE", "Only user messages can be edited");
+      }
+      prompt = input.prompt.trim();
+    } else {
+      if (snapshot.messages[selectedIndex]?.role !== "assistant") {
+        throw domainError("INVALID_MESSAGE", "Only assistant messages can be regenerated");
+      }
+      userIndex = -1;
+      for (let index = selectedIndex - 1; index >= 0; index -= 1) {
+        if (snapshot.messages[index]?.role === "user") {
+          userIndex = index;
+          break;
+        }
+      }
+      if (userIndex < 0)
+        throw domainError("INVALID_MESSAGE", "No user message precedes this reply");
+      prompt = snapshot.messages[userIndex]?.content ?? "";
+    }
+    if (!prompt) throw domainError("INVALID_MESSAGE", "Conversation prompt is required");
+    return this.startFromHistory(snapshot.messages.slice(0, userIndex), prompt, targetInput);
+  }
+
+  async deleteConversation(runId: AgentRun["id"]): Promise<void> {
+    const snapshot = await this.requireEditableSnapshot(runId);
+    const relatedRuns = (await this.options.supervisor.listRuns()).filter(
+      (run) => run.conversationId === snapshot.conversation.id,
+    );
+    if (
+      relatedRuns.some(
+        (run) =>
+          this.active.has(run.id) ||
+          (!terminalStatuses.has(run.status) && run.status !== "created"),
+      )
+    ) {
+      throw domainError("INVALID_CONFIGURATION", "The active conversation cannot be deleted");
+    }
+    const runIds = relatedRuns.map(({ id }) => id);
+    const runEventIds = await this.options.database.runEvents
+      .where("runId")
+      .anyOf(runIds)
+      .primaryKeys();
+    const toolCallIds = await this.options.database.toolCalls
+      .where("runId")
+      .anyOf(runIds)
+      .primaryKeys();
+    const grantIds = await this.options.database.approvalGrants
+      .where("runId")
+      .anyOf(runIds)
+      .primaryKeys();
+    await this.options.database.transaction(
+      "rw",
+      [
+        this.options.database.runs,
+        this.options.database.runEvents,
+        this.options.database.toolCalls,
+        this.options.database.approvalGrants,
+        this.options.database.conversations,
+        this.options.database.messages,
+      ],
+      async () => {
+        await this.options.database.runEvents.bulkDelete(runEventIds);
+        await this.options.database.toolCalls.bulkDelete(toolCallIds);
+        await this.options.database.approvalGrants.bulkDelete(grantIds);
+        await this.options.database.messages.bulkDelete(snapshot.conversation.messageIds);
+        await this.options.database.conversations.delete(snapshot.conversation.id);
+        await this.options.database.runs.bulkDelete(runIds);
+      },
+    );
+  }
+
   async getSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined> {
     const run = await this.options.supervisor.getRun(runId);
     if (!run) return undefined;
@@ -170,11 +388,8 @@ export class AgentWorkflow {
   }
 
   async findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined> {
-    const runs = (await this.options.supervisor.listRuns()).filter(
-      (run) => run.target?.tabId === tabId,
-    );
-    const run = runs.find(({ status }) => !terminalStatuses.has(status)) ?? runs[0];
-    return run === undefined ? undefined : this.getSnapshot(run.id);
+    const snapshots = await this.listForTab(tabId);
+    return snapshots.find(({ run }) => !terminalStatuses.has(run.status)) ?? snapshots[0];
   }
 
   async waitForIdle(runId: AgentRun["id"]): Promise<void> {
@@ -262,6 +477,7 @@ export class AgentWorkflow {
     const snapshot = await this.getSnapshot(runId);
     if (!snapshot || terminalStatuses.has(snapshot.run.status)) return;
     const lastMessage = snapshot.messages.at(-1);
+    if (snapshot.run.status === "created" && lastMessage?.role !== "user") return;
     if (
       snapshot.run.status === "running" &&
       lastMessage?.role === "assistant" &&
@@ -349,6 +565,103 @@ export class AgentWorkflow {
       .finally(() => {
         if (this.active.get(snapshot.run.id) === active) this.active.delete(snapshot.run.id);
       });
+  }
+
+  private async createDraftRun(
+    conversationId: Conversation["id"],
+    target: PageTarget,
+    now: number,
+  ): Promise<AgentRun> {
+    return this.options.supervisor.createRun(
+      AgentRunSchema.parse({
+        id: RunIdSchema.parse(createId("run")),
+        sessionId: SessionIdSchema.parse(createId("session")),
+        conversationId,
+        mode: "autonomous",
+        status: "created",
+        target,
+        revision: 0,
+        eventSequence: 0,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    );
+  }
+
+  private async requireSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot> {
+    const snapshot = await this.getSnapshot(runId);
+    if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+    return snapshot;
+  }
+
+  private async requireEditableSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot> {
+    const snapshot = await this.requireSnapshot(runId);
+    if (
+      this.active.has(runId) ||
+      (!terminalStatuses.has(snapshot.run.status) && snapshot.run.status !== "created")
+    ) {
+      throw domainError("INVALID_CONFIGURATION", "The active conversation cannot be changed");
+    }
+    return snapshot;
+  }
+
+  private cloneMessages(
+    source: readonly CanonicalMessage[],
+    conversationId: Conversation["id"],
+    now: number,
+  ): CanonicalMessage[] {
+    return source.map((message, index) =>
+      CanonicalMessageSchema.parse({
+        ...message,
+        id: MessageIdSchema.parse(createId("message")),
+        conversationId,
+        createdAt: now + index,
+        updatedAt: now + index,
+      }),
+    );
+  }
+
+  private async startFromHistory(
+    history: readonly CanonicalMessage[],
+    prompt: string,
+    targetInput: PageTarget,
+  ): Promise<AgentSessionSnapshot> {
+    const target = PageTargetSchema.parse(targetInput);
+    if (!target.documentId)
+      throw domainError("STALE_TARGET", "The page document is not registered");
+    const profile = await this.options.loadProviderProfile();
+    const now = this.now();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const prefix = this.cloneMessages(history, conversationId, now);
+    const message = userMessage(conversationId, prompt, now + prefix.length);
+    const messages = [...prefix, message];
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: prompt.slice(0, 200),
+      messageIds: messages.map(({ id }) => id),
+      createdAt: now,
+      updatedAt: now + prefix.length,
+      revision: messages.length,
+    });
+    await this.conversations.save(conversation, messages);
+    const run = await this.options.supervisor.createRun(
+      AgentRunSchema.parse({
+        id: RunIdSchema.parse(createId("run")),
+        sessionId: SessionIdSchema.parse(createId("session")),
+        conversationId,
+        mode: "autonomous",
+        status: "created",
+        target,
+        providerProfileId: profile.id,
+        revision: 0,
+        eventSequence: 0,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    );
+    const snapshot = { run, conversation, messages };
+    this.launch(snapshot, this.options.createProvider(profile), "start");
+    return snapshot;
   }
 
   private async execute(

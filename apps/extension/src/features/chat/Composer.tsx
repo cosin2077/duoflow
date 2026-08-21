@@ -4,7 +4,7 @@ import { type FormEvent, type KeyboardEvent, useState } from "react";
 export interface ComposerProps {
   running?: boolean;
   disabled?: boolean;
-  onSend(message: string): void | boolean;
+  onSend(message: string): boolean | undefined;
   onSteer?: ((message: string) => void) | undefined;
   onStop?: (() => void) | undefined;
 }
