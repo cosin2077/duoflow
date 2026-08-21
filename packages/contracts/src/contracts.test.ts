@@ -7,6 +7,7 @@ import {
   EnhancedControlSettingsSchema,
   MemoryEntrySchema,
   ProviderSettingsSchema,
+  SettingsSnapshotSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   RunIdSchema,
@@ -77,6 +78,51 @@ describe("shared contracts", () => {
   it("rejects an active provider that is not present in the profile list", () => {
     expect(
       ProviderSettingsSchema.safeParse({ profiles: [], activeProfileId: "missing" }).success,
+    ).toBe(false);
+  });
+
+  it("materializes the complete product settings without inventing a provider", () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      enhancedControl: { enabled: false },
+    });
+
+    expect(settings.providers.profiles).toEqual([]);
+    expect(settings.capabilities).toEqual({
+      domToolsEnabled: true,
+      runJsEnabled: false,
+      showUsageStats: true,
+    });
+    expect(settings.shortcuts).toMatchObject({
+      panel: "x",
+      translate: "alt+a",
+      highlight: "alt+y",
+      note: "ctrl+n",
+      highlightEngine: "mark",
+      highlightColor: "pink",
+      noteColor: "blue",
+    });
+    expect(settings.extensions.globalToolsRaw).toBe("");
+    expect(settings.services.drive.autoBackup).toBe(false);
+  });
+
+  it("rejects malformed shortcuts and custom tool JSON", () => {
+    const base = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      enhancedControl: { enabled: false },
+    });
+
+    expect(
+      SettingsSnapshotSchema.safeParse({
+        ...base,
+        shortcuts: { ...base.shortcuts, translate: "alt plus a" },
+      }).success,
+    ).toBe(false);
+    expect(
+      SettingsSnapshotSchema.safeParse({
+        ...base,
+        extensions: { ...base.extensions, globalToolsRaw: "{not-json}" },
+      }).success,
     ).toBe(false);
   });
 

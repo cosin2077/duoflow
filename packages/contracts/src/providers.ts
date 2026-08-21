@@ -9,6 +9,10 @@ export const ProviderProfileSchema = z
     kind: ProviderKindSchema,
     baseUrl: z.string().url(),
     model: z.string().min(1),
+    translationModel: z.string().default(""),
+    visionModel: z.string().default(""),
+    contextWindow: z.number().int().min(0).max(10_000_000).default(1_000_000),
+    maxTurns: z.number().int().min(1).max(10_000).default(2_000),
     apiKey: z.string().min(1).optional(),
     customHeaders: z.record(z.string(), z.string()).optional(),
   })

@@ -208,6 +208,10 @@ describe("OptionsApp", () => {
       saveEnhanced: vi.fn(async (enhancedControl) =>
         SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl }),
       ),
+      saveCapabilities: vi.fn(async () => snapshot),
+      saveShortcuts: vi.fn(async () => snapshot),
+      saveExtensions: vi.fn(async () => snapshot),
+      saveServices: vi.fn(async () => snapshot),
     };
     render(<OptionsApp settingsSource={settingsSource} />);
     await user.click(screen.getByRole("tab", { name: "权限与控制" }));
@@ -258,6 +262,10 @@ describe("OptionsApp", () => {
       saveEnhanced: vi.fn(async (enhancedControl: unknown) =>
         SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl }),
       ),
+      saveCapabilities: vi.fn(async () => snapshot),
+      saveShortcuts: vi.fn(async () => snapshot),
+      saveExtensions: vi.fn(async () => snapshot),
+      saveServices: vi.fn(async () => snapshot),
     };
     render(<OptionsApp settingsSource={settingsSource} />);
 
@@ -300,6 +308,10 @@ describe("OptionsApp", () => {
         }
         return SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl });
       }),
+      saveCapabilities: vi.fn(async () => snapshot),
+      saveShortcuts: vi.fn(async () => snapshot),
+      saveExtensions: vi.fn(async () => snapshot),
+      saveServices: vi.fn(async () => snapshot),
     };
     render(<OptionsApp settingsSource={settingsSource} />);
 

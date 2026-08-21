@@ -298,4 +298,44 @@ describe("SettingsStore", () => {
       providers: { profiles: [{ id: "restored" }], activeProfileId: "restored" },
     });
   });
+
+  it("saves product setting domains atomically and exposes only public status", async () => {
+    const settings = new SettingsStore(createStorageArea());
+    await settings.saveProviderProfile({
+      id: "primary",
+      name: "主模型",
+      kind: "openai-compatible",
+      baseUrl: "https://provider.example/v1",
+      model: "agent-model",
+      apiKey: "private-key",
+    });
+
+    await settings.saveDomain("shortcuts", {
+      panel: "ctrl+shift+x",
+      translate: "alt+a",
+      highlight: "alt+y",
+      note: "ctrl+n",
+      hostSelectionBySite: { "reader.example": true },
+      highlightEngine: "highlight",
+      highlightColor: "green",
+      noteColor: "pink",
+    });
+
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      shortcuts: {
+        panel: "ctrl+shift+x",
+        hostSelectionBySite: { "reader.example": true },
+      },
+      capabilities: { domToolsEnabled: true },
+    });
+    const status = await settings.getPublicStatus();
+    expect(status).toEqual({
+      providerConfigured: true,
+      providerName: "主模型",
+      enhancedControlEnabled: false,
+      companionEnabled: false,
+      driveConfigured: false,
+    });
+    expect(JSON.stringify(status)).not.toContain("private-key");
+  });
 });

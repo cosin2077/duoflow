@@ -1,15 +1,27 @@
 import {
+  CapabilitySettingsSchema,
   domainError,
   type EnhancedControlSettings,
   EnhancedControlSettingsSchema,
+  ExtensionSettingsSchema,
   type ProviderProfile,
   ProviderProfileSchema,
+  type PublicSettingsStatus,
+  ServiceSettingsSchema,
+  ShortcutSettingsSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import type { z } from "zod";
 
 const SETTINGS_KEY = "settings.v1";
+const domainSchemas = {
+  capabilities: CapabilitySettingsSchema,
+  shortcuts: ShortcutSettingsSchema,
+  extensions: ExtensionSettingsSchema,
+  services: ServiceSettingsSchema,
+} as const;
+type SettingsDomain = keyof typeof domainSchemas;
 
 function defaultSettings(): SettingsSnapshot {
   return SettingsSnapshotSchema.parse({
@@ -92,6 +104,31 @@ export class SettingsStore {
     const next = SettingsSnapshotSchema.parse({ ...current, enhancedControl });
     await this.set(SETTINGS_KEY, SettingsSnapshotSchema, next);
     return next;
+  }
+
+  async saveDomain<K extends SettingsDomain>(
+    domain: K,
+    input: SettingsSnapshot[K],
+  ): Promise<SettingsSnapshot> {
+    const value = domainSchemas[domain].parse(input);
+    const current = await this.getSnapshot();
+    const next = SettingsSnapshotSchema.parse({ ...current, [domain]: value });
+    await this.set(SETTINGS_KEY, SettingsSnapshotSchema, next);
+    return next;
+  }
+
+  async getPublicStatus(): Promise<PublicSettingsStatus> {
+    const current = await this.getSnapshot();
+    const active = current.providers.profiles.find(
+      (profile) => profile.id === current.providers.activeProfileId,
+    );
+    return {
+      providerConfigured: active !== undefined,
+      ...(active === undefined ? {} : { providerName: active.name }),
+      enhancedControlEnabled: current.enhancedControl.enabled,
+      companionEnabled: current.services.companion.enabled,
+      driveConfigured: Boolean(current.services.drive.clientId),
+    };
   }
 
   async replaceSnapshot(input: unknown): Promise<SettingsSnapshot> {
