@@ -132,7 +132,7 @@ describe("SidePanelApp", () => {
         ToolCallSchema.parse({
           id: createId("tool"),
           runId: selected.id,
-          name: "enhanced_execute_script",
+          name: "run_js",
           arguments: { world: "MAIN", code: "document.title" },
           capability: {
             scope: "page" as const,
@@ -156,7 +156,7 @@ describe("SidePanelApp", () => {
     render(<RunsView initialRuns={[selected]} agentSource={agentSource} />);
 
     expect(await screen.findByRole("heading", { name: "需要批准的操作" })).toBeInTheDocument();
-    expect(screen.getByText("enhanced_execute_script")).toBeInTheDocument();
+    expect(screen.getByText("run_js")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "批准并继续" }));
     expect(agentSource.resolveApproval).toHaveBeenCalledWith(selected.id, "approve");
   });

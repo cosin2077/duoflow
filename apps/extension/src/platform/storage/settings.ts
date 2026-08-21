@@ -8,9 +8,9 @@ import {
   ProviderProfileSchema,
   type PublicSettingsStatus,
   ServiceSettingsSchema,
-  ShortcutSettingsSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
+  ShortcutSettingsSchema,
 } from "@web-assist/contracts";
 import type { z } from "zod";
 

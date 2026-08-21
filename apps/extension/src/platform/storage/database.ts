@@ -36,6 +36,39 @@ export const ArtifactBlobRecordSchema = z
 
 export type ArtifactBlobRecord = z.infer<typeof ArtifactBlobRecordSchema>;
 
+export interface ToolVariableRecord {
+  id: string;
+  runId: string;
+  key: string;
+  value: unknown;
+  updatedAt: number;
+}
+
+export interface GlobalStateRecord {
+  key: string;
+  value: unknown;
+  updatedAt: number;
+}
+
+export interface CrossPageEnvelope {
+  id: string;
+  channel: string;
+  runId: string;
+  payload: unknown;
+  status: "pending" | "consumed";
+  createdAt: number;
+  consumedAt?: number;
+}
+
+export interface StoredSkill {
+  name: string;
+  description: string;
+  instructions: string;
+  site?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export class WebAssistDatabase extends Dexie {
   runs!: EntityTable<AgentRun, "id">;
   runEvents!: EntityTable<RunEvent, "id">;
@@ -47,6 +80,10 @@ export class WebAssistDatabase extends Dexie {
   artifactBlobs!: EntityTable<ArtifactBlobRecord, "sha256">;
   annotations!: EntityTable<AnnotationRecord, "id">;
   memories!: EntityTable<MemoryEntry, "id">;
+  toolVariables!: EntityTable<ToolVariableRecord, "id">;
+  globalState!: EntityTable<GlobalStateRecord, "key">;
+  crossPageMailbox!: EntityTable<CrossPageEnvelope, "id">;
+  skills!: EntityTable<StoredSkill, "name">;
 
   constructor(name = "web-assist") {
     super(name);
@@ -61,6 +98,10 @@ export class WebAssistDatabase extends Dexie {
       artifactBlobs: "sha256,size",
       annotations: "id,pageKey,updatedAt",
       memories: "id,scope,site,updatedAt",
+      toolVariables: "id,runId,[runId+key],updatedAt",
+      globalState: "key,updatedAt",
+      crossPageMailbox: "id,channel,runId,status,createdAt",
+      skills: "name,site,updatedAt",
     });
   }
 }

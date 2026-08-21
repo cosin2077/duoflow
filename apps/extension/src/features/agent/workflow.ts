@@ -500,7 +500,9 @@ export class AgentWorkflow {
         const call = await this.toolCalls.get(snapshot.run.activeToolCallId);
         if (
           call?.capability.replay === "reconcile" &&
-          ["browser_navigate", "browser_open_tab"].includes(call.name) &&
+          (call.name === "navigate" ||
+            call.name === "go_back" ||
+            (call.name === "cross_page" && call.arguments.action === "open")) &&
           snapshot.run.status === "running" &&
           snapshot.run.target?.documentId
         ) {

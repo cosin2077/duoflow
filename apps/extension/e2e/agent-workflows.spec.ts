@@ -36,6 +36,21 @@ test("keeps the run across a cross-origin navigation", async ({ extension, provi
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
 
+test("keeps the run while returning through browser history", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await extension.page.goto(`${providerServer.secondaryUrl}/next`);
+  await openAgent(extension.page);
+  await send(extension.page, "GO_BACK");
+
+  await expect(extension.page).toHaveURL(`${providerServer.primaryUrl}/basic`);
+  await openAgent(extension.page);
+  await expect(extension.page.getByText("返回上一页已完成")).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+});
+
 test("moves the run into an agent-created tab and continues there", async ({
   extension,
   providerServer,

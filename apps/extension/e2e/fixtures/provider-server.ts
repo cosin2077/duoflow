@@ -138,13 +138,15 @@ export class ProviderFixtureServer {
             ? "标题为 E2E Basic"
             : prompt === "NAVIGATE_NEXT"
               ? "跨页面导航已完成"
-              : prompt === "OPEN_TAB"
-                ? "新标签页任务已完成"
-                : prompt === "ENHANCED_MAIN"
-                  ? "增强脚本已完成"
-                  : prompt === "CDP_SCREENSHOT"
-                    ? "全页截图已保存"
-                    : "工具调用已完成";
+              : prompt === "GO_BACK"
+                ? "返回上一页已完成"
+                : prompt === "OPEN_TAB"
+                  ? "新标签页任务已完成"
+                  : prompt === "ENHANCED_MAIN"
+                    ? "增强脚本已完成"
+                    : prompt === "CDP_SCREENSHOT"
+                      ? "全页截图已保存"
+                      : "工具调用已完成";
         sendText(response, finalText);
         return;
       }
@@ -153,24 +155,28 @@ export class ProviderFixtureServer {
           sendTool(response, "provider-read-title", "page_snapshot", {});
           return;
         case "NAVIGATE_NEXT":
-          sendTool(response, "provider-navigate", "browser_navigate", {
+          sendTool(response, "provider-navigate", "navigate", {
             url: `${this.secondaryUrl}/next`,
           });
           return;
+        case "GO_BACK":
+          sendTool(response, "provider-go-back", "go_back", {});
+          return;
         case "OPEN_TAB":
-          sendTool(response, "provider-open-tab", "browser_open_tab", {
+          sendTool(response, "provider-open-tab", "cross_page", {
+            action: "open",
             url: `${this.secondaryUrl}/next`,
           });
           return;
         case "ENHANCED_MAIN":
-          sendTool(response, "provider-enhanced", "enhanced_execute_script", {
+          sendTool(response, "provider-enhanced", "run_js", {
             world: "MAIN",
             code: 'document.body.dataset.enhancedByWebAssist = "true"',
             persistAcrossNavigation: false,
           });
           return;
         case "CDP_SCREENSHOT":
-          sendTool(response, "provider-cdp", "cdp_capture_screenshot", { fullPage: true });
+          sendTool(response, "provider-cdp", "take_screenshot", { fullPage: true });
           return;
         default:
           sendText(

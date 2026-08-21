@@ -108,7 +108,7 @@ describe("UserScriptExecutor", () => {
       new ToolRegistry(),
       new UserScriptExecutor(userScripts, async () => ({ enabled: true, acknowledgedAt: 10 })),
     );
-    const registered = registry.get("enhanced_execute_script");
+    const registered = registry.get("run_js");
     expect(registered?.definition.capability).toEqual({
       scope: "page",
       effect: "external-write",
@@ -120,7 +120,7 @@ describe("UserScriptExecutor", () => {
     const call = ToolCallSchema.parse({
       id: createId("tool"),
       runId,
-      name: "enhanced_execute_script",
+      name: "run_js",
       arguments: { world: "MAIN", code: "document.title", persistAcrossNavigation: false },
       capability: registered?.definition.capability,
       status: "planned",
@@ -145,11 +145,11 @@ describe("UserScriptExecutor", () => {
       new ToolRegistry(),
       new UserScriptExecutor(userScripts, async () => ({ enabled: true, acknowledgedAt: 10 })),
     );
-    const registered = registry.get("enhanced_execute_script");
+    const registered = registry.get("run_js");
     const call = ToolCallSchema.parse({
       id: createId("tool"),
       runId,
-      name: "enhanced_execute_script",
+      name: "run_js",
       arguments: {
         world: "USER_SCRIPT",
         code: "globalThis.webAssistActive = true",

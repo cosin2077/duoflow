@@ -55,7 +55,7 @@ const pageSnapshot = ToolDefinitionSchema.parse({
 });
 
 const browserNavigate = ToolDefinitionSchema.parse({
-  name: "browser_navigate",
+  name: "navigate",
   description: "Navigate",
   parameters: { type: "object" },
   capability: {
@@ -69,7 +69,7 @@ const browserNavigate = ToolDefinitionSchema.parse({
 });
 
 const enhancedScript = ToolDefinitionSchema.parse({
-  name: "enhanced_execute_script",
+  name: "run_js",
   description: "Run an explicitly approved user script",
   parameters: { type: "object" },
   capability: {
@@ -513,7 +513,7 @@ describe("AgentWorkflow", () => {
     const tool = ToolCallSchema.parse({
       id: createId("tool"),
       runId: createId("run"),
-      name: "browser_navigate",
+      name: "navigate",
       arguments: { url: "https://next.example/" },
       capability: browserNavigate.capability,
       status: "dispatched",
@@ -733,7 +733,7 @@ describe("AgentWorkflow", () => {
         {
           type: "tool-call",
           id: "critical-tool-1",
-          name: "enhanced_execute_script",
+          name: "run_js",
           arguments: { world: "MAIN", code: "document.title" },
         },
         { type: "finish", reason: "tool_calls" },
@@ -767,7 +767,7 @@ describe("AgentWorkflow", () => {
       run: { status: "paused" },
     });
     await expect(workflow.getPendingApproval(started.run.id)).resolves.toMatchObject({
-      name: "enhanced_execute_script",
+      name: "run_js",
       arguments: { world: "MAIN", code: "document.title" },
       status: "planned",
     });
@@ -778,7 +778,7 @@ describe("AgentWorkflow", () => {
 
     expect(dispatchTool).toHaveBeenCalledWith(
       expect.objectContaining({
-        name: "enhanced_execute_script",
+        name: "run_js",
         status: "approved",
         approvalGrantId: expect.stringMatching(/^grant_/),
       }),
@@ -804,7 +804,7 @@ describe("AgentWorkflow", () => {
         {
           type: "tool-call",
           id: "critical-tool-2",
-          name: "enhanced_execute_script",
+          name: "run_js",
           arguments: { world: "MAIN", code: "document.title" },
         },
         { type: "finish", reason: "tool_calls" },

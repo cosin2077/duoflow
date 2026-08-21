@@ -80,14 +80,14 @@ export function PageAgentApp({
   const [conversations, setConversations] = useState<AgentSessionSnapshot[]>([]);
   const [agentError, setAgentError] = useState<string>();
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
-  const [panel, setPanel] = useState<PanelGeometry>();
+  const [panel, setPanel] = useState<PanelGeometry>(() => createDefaultPanel(viewportSize()));
   const [panelInteraction, setPanelInteraction] = useState<PanelInteraction>();
   const [selection, setSelection] = useState<SelectionState>();
   const [editingAnnotation, setEditingAnnotation] = useState(false);
   const [annotations, setAnnotations] = useState<
     Awaited<ReturnType<ResearchSource["listAnnotations"]>>
   >([]);
-  const selectedRunId = useRef<string>();
+  const selectedRunId = useRef<string | undefined>(undefined);
   const renderer = useMemo(createBrowserAnnotationRenderer, []);
   const selectSnapshot = useCallback((snapshot: AgentSessionSnapshot | undefined) => {
     selectedRunId.current = snapshot?.run.id;
@@ -103,11 +103,7 @@ export function PageAgentApp({
     );
   }, []);
   useEffect(() => {
-    if (open && !panel) setPanel(createDefaultPanel(viewportSize()));
-  }, [open, panel]);
-  useEffect(() => {
-    const handleResize = () =>
-      setPanel((current) => current && clampPanel(current, viewportSize()));
+    const handleResize = () => setPanel((current) => clampPanel(current, viewportSize()));
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
@@ -285,7 +281,7 @@ export function PageAgentApp({
         <div
           className="wa-page-panel"
           style={
-            panel && window.innerWidth > 480
+            window.innerWidth > 480
               ? {
                   left: panel.x,
                   top: panel.y,
@@ -346,7 +342,7 @@ export function PageAgentApp({
             onOpenSettings={openSettings}
             onClose={() => setOpen(false)}
             onHeaderPointerDown={(event) => {
-              if (!panel || window.innerWidth <= 480) return;
+              if (window.innerWidth <= 480) return;
               if (
                 event.target instanceof Element &&
                 event.target.closest("button, input, textarea, a")
@@ -424,7 +420,7 @@ export function PageAgentApp({
             aria-label="调整面板大小"
             title="拖动调整面板大小"
             onPointerDown={(event) => {
-              if (!panel || window.innerWidth <= 480) return;
+              if (window.innerWidth <= 480) return;
               event.preventDefault();
               event.stopPropagation();
               setPanelInteraction({

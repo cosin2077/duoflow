@@ -137,6 +137,9 @@ describe("NavigationService", () => {
       async create() {
         throw new Error("not used");
       },
+      async goBack() {
+        throw new Error("not used");
+      },
     };
     const supervisor = await AgentSupervisor.open(database);
     const service = new NavigationService(supervisor, registry, tabs);
@@ -175,6 +178,9 @@ describe("NavigationService", () => {
         });
         return { id: 12 };
       },
+      async goBack() {
+        throw new Error("not used");
+      },
     };
     const supervisor = await AgentSupervisor.open(database);
     const service = new NavigationService(supervisor, registry, tabs);
@@ -205,6 +211,7 @@ describe("NavigationService", () => {
       async create() {
         return { id: 1 };
       },
+      async goBack() {},
     });
     await service.navigateRun(run.id, "https://origin.example/next");
     const controller = new AbortController();

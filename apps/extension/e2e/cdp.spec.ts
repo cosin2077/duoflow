@@ -40,7 +40,7 @@ test("captures a full-page screenshot through the real CDP controller", async ({
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
   await expect
-    .poll(() => extension.toolCalls("cdp_capture_screenshot"))
+    .poll(() => extension.toolCalls("take_screenshot"))
     .toEqual(
       expect.arrayContaining([
         expect.objectContaining({ status: "committed", artifactIds: [expect.any(String)] }),
