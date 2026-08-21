@@ -1,24 +1,30 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
-import { Copy, GitFork, Pencil, RotateCcw, Volume2 } from "lucide-react";
+import { Copy, GitFork, Pencil, RotateCcw, Sparkles, Volume2 } from "lucide-react";
+import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { Trace } from "./Trace";
 
 export interface MessageListProps {
   messages: CanonicalMessage[];
   onRegenerate?: ((message: CanonicalMessage) => void) | undefined;
-  onEdit?: ((message: CanonicalMessage) => void) | undefined;
+  onEdit?: ((message: CanonicalMessage, content: string) => void) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
 }
 
 export function MessageList({ messages, onRegenerate, onEdit, onFork, onSpeak }: MessageListProps) {
+  const [editingId, setEditingId] = useState<string>();
+  const [draft, setDraft] = useState("");
+
   return (
     <div className="wa-message-scroll" data-testid="message-scroll-boundary" aria-live="polite">
       {messages.length === 0 ? (
         <div className="wa-empty-state">
-          <span className="wa-empty-index">01</span>
-          <h2>把浏览器交给一个可追踪的 Agent</h2>
-          <p>它能跨页面继续工作。每次操作、授权与恢复都会留在运行记录里。</p>
+          <span className="wa-empty-mark" aria-hidden="true">
+            <Sparkles size={24} />
+          </span>
+          <h2>告诉我你想完成什么</h2>
+          <p>我可以读取页面、查找信息，也可以按你的要求操作当前网页。</p>
         </div>
       ) : (
         <ol className="wa-message-list">
@@ -34,13 +40,39 @@ export function MessageList({ messages, onRegenerate, onEdit, onFork, onSpeak }:
                 </span>
                 <span>{message.status === "streaming" ? "生成中" : ""}</span>
               </div>
-              <ReactMarkdown
-                components={{
-                  p: ({ children }) => <p className="wa-message-content">{children}</p>,
-                }}
-              >
-                {message.content}
-              </ReactMarkdown>
+              {editingId === message.id ? (
+                <form
+                  className="wa-message-editor"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const content = draft.trim();
+                    if (!content) return;
+                    onEdit?.(message, content);
+                    setEditingId(undefined);
+                  }}
+                >
+                  <textarea
+                    aria-label="编辑消息"
+                    value={draft}
+                    rows={3}
+                    onChange={(event) => setDraft(event.target.value)}
+                  />
+                  <div className="wa-message-editor-actions">
+                    <button type="button" onClick={() => setEditingId(undefined)}>
+                      取消
+                    </button>
+                    <button type="submit">保存并重新生成</button>
+                  </div>
+                </form>
+              ) : (
+                <ReactMarkdown
+                  components={{
+                    p: ({ children }) => <p className="wa-message-content">{children}</p>,
+                  }}
+                >
+                  {message.content}
+                </ReactMarkdown>
+              )}
               <Trace reasoning={message.reasoning} />
               <fieldset className="wa-message-actions" aria-label="消息操作">
                 <button
@@ -71,22 +103,29 @@ export function MessageList({ messages, onRegenerate, onEdit, onFork, onSpeak }:
                     <RotateCcw aria-hidden="true" size={14} />
                   </button>
                 ) : null}
-                <button
-                  type="button"
-                  aria-label="编辑这条消息"
-                  title="编辑"
-                  onClick={() => onEdit?.(message)}
-                >
-                  <Pencil aria-hidden="true" size={14} />
-                </button>
-                <button
-                  type="button"
-                  aria-label="从这条消息分叉"
-                  title="分叉"
-                  onClick={() => onFork?.(message)}
-                >
-                  <GitFork aria-hidden="true" size={14} />
-                </button>
+                {message.role === "user" ? (
+                  <button
+                    type="button"
+                    aria-label="编辑这条消息"
+                    title="编辑"
+                    onClick={() => {
+                      setDraft(message.content);
+                      setEditingId(message.id);
+                    }}
+                  >
+                    <Pencil aria-hidden="true" size={14} />
+                  </button>
+                ) : null}
+                {message.role === "assistant" ? (
+                  <button
+                    type="button"
+                    aria-label="从这条消息分叉"
+                    title="分叉"
+                    onClick={() => onFork?.(message)}
+                  >
+                    <GitFork aria-hidden="true" size={14} />
+                  </button>
+                ) : null}
               </fieldset>
             </li>
           ))}

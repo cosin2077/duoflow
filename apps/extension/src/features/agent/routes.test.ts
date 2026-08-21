@@ -34,6 +34,21 @@ function run(tabId: number): AgentRun {
   });
 }
 
+function unusedConversationMethods() {
+  const unused = async (): Promise<never> => {
+    throw new Error("unused conversation route");
+  };
+  return {
+    createDraft: vi.fn(unused),
+    continueDraft: vi.fn(unused),
+    listForTab: vi.fn(async () => []),
+    renameConversation: vi.fn(unused),
+    forkConversation: vi.fn(unused),
+    restartConversation: vi.fn(unused),
+    deleteConversation: vi.fn(async () => undefined),
+  };
+}
+
 describe("agent message routes", () => {
   it("binds a content-script start request to its registered sender document", async () => {
     const startedRun = run(7);
@@ -50,6 +65,7 @@ describe("agent message routes", () => {
       messages: [],
     });
     const workflow = {
+      ...unusedConversationMethods(),
       start: vi.fn(async () => snapshot),
       getSnapshot: vi.fn(async () => snapshot),
       findLatestForTab: vi.fn(async () => undefined),
@@ -95,6 +111,93 @@ describe("agent message routes", () => {
     });
   });
 
+  it("routes the complete page conversation lifecycle through the sender tab", async () => {
+    const draftRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: draftRun,
+      conversation: {
+        id: draftRun.conversationId,
+        title: "新对话",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 0,
+      },
+      messages: [],
+    });
+    const messageId = createId("message");
+    const workflow = {
+      start: vi.fn(async () => snapshot),
+      continueDraft: vi.fn(async () => snapshot),
+      createDraft: vi.fn(async () => snapshot),
+      listForTab: vi.fn(async () => [snapshot]),
+      renameConversation: vi.fn(async () => snapshot),
+      forkConversation: vi.fn(async () => snapshot),
+      restartConversation: vi.fn(async () => snapshot),
+      deleteConversation: vi.fn(async () => undefined),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(async () => snapshot),
+      steer: vi.fn(),
+      stop: vi.fn(async () => undefined),
+    };
+    const document = {
+      tabId: 7,
+      frameId: 0,
+      documentId: "document-1",
+      url: "https://example.test/",
+      navigationEpoch: 2,
+      registeredAt: 1,
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => document },
+      extensionId: "extension-id",
+    });
+    const sender = {
+      id: "extension-id",
+      url: "https://example.test/",
+      frameId: 0,
+      tab: { id: 7, windowId: 3 },
+    };
+
+    await handler(request("agent.list", {}), sender);
+    await handler(request("agent.new", {}), sender);
+    await handler(request("agent.start", { prompt: "继续", runId: draftRun.id }), sender);
+    await handler(request("agent.rename", { runId: draftRun.id, title: "研究" }), sender);
+    await handler(request("agent.fork", { runId: draftRun.id, messageId }), sender);
+    await handler(
+      request("agent.restart", {
+        runId: draftRun.id,
+        messageId,
+        action: "edit",
+        prompt: "修改后的问题",
+      }),
+      sender,
+    );
+    await handler(request("agent.delete", { runId: draftRun.id }), sender);
+
+    const target = {
+      tabId: 7,
+      windowId: 3,
+      frameId: 0,
+      documentId: "document-1",
+      url: "https://example.test/",
+      navigationEpoch: 2,
+    };
+    expect(workflow.listForTab).toHaveBeenCalledWith(7);
+    expect(workflow.createDraft).toHaveBeenCalledWith(target);
+    expect(workflow.continueDraft).toHaveBeenCalledWith(draftRun.id, "继续", target);
+    expect(workflow.renameConversation).toHaveBeenCalledWith(draftRun.id, "研究");
+    expect(workflow.forkConversation).toHaveBeenCalledWith(draftRun.id, messageId, target);
+    expect(workflow.restartConversation).toHaveBeenCalledWith(
+      draftRun.id,
+      messageId,
+      { action: "edit", prompt: "修改后的问题" },
+      target,
+    );
+    expect(workflow.deleteConversation).toHaveBeenCalledWith(draftRun.id);
+  });
+
   it("does not expose another tab's run to a content script", async () => {
     const foreign = run(8);
     const foreignSnapshot = AgentSessionSnapshotSchema.parse({
@@ -110,6 +213,7 @@ describe("agent message routes", () => {
       messages: [],
     });
     const workflow = {
+      ...unusedConversationMethods(),
       start: vi.fn(),
       getSnapshot: vi.fn(async () => foreignSnapshot),
       findLatestForTab: vi.fn(),
@@ -137,6 +241,7 @@ describe("agent message routes", () => {
   it("allows only trusted extension pages to resolve a pending approval", async () => {
     const pendingRun = run(7);
     const workflow = {
+      ...unusedConversationMethods(),
       start: vi.fn(),
       getSnapshot: vi.fn(),
       findLatestForTab: vi.fn(),

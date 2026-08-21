@@ -1,6 +1,8 @@
-import type { CanonicalMessage, RunStatus } from "@web-assist/contracts";
-import { ExternalLink, MoreHorizontal } from "lucide-react";
+import type { AgentRun, CanonicalMessage, RunStatus } from "@web-assist/contracts";
+import { Plus, Settings, Sparkles, X } from "lucide-react";
+import type { PointerEventHandler } from "react";
 import { Composer } from "./Composer";
+import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import { MessageList } from "./MessageList";
 import { RunControls } from "./RunControls";
 
@@ -10,12 +12,21 @@ export interface ChatShellProps {
   title?: string;
   error?: string;
   configurationRequired?: boolean;
+  conversations?: ConversationListItem[];
+  activeRunId?: string | undefined;
   onConfigure?: (() => void) | undefined;
-  onSend(message: string): void | boolean;
+  onSelectConversation?: ((runId: AgentRun["id"]) => void) | undefined;
+  onNewConversation?: (() => void) | undefined;
+  onRenameConversation?: ((runId: AgentRun["id"], title: string) => void) | undefined;
+  onDeleteConversation?: ((runId: AgentRun["id"]) => void) | undefined;
+  onOpenSettings?: (() => void) | undefined;
+  onClose?: (() => void) | undefined;
+  onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
+  onSend(message: string): boolean | undefined;
   onSteer?: ((message: string) => void) | undefined;
   onStop?: (() => void) | undefined;
   onRegenerate?: ((message: CanonicalMessage) => void) | undefined;
-  onEdit?: ((message: CanonicalMessage) => void) | undefined;
+  onEdit?: ((message: CanonicalMessage, content: string) => void) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
 }
@@ -28,7 +39,16 @@ export function ChatShell({
   title = "当前页面",
   error,
   configurationRequired = false,
+  conversations = [],
+  activeRunId,
   onConfigure,
+  onSelectConversation,
+  onNewConversation,
+  onRenameConversation,
+  onDeleteConversation,
+  onOpenSettings,
+  onClose,
+  onHeaderPointerDown,
   onSend,
   onSteer,
   onStop,
@@ -39,23 +59,51 @@ export function ChatShell({
 }: ChatShellProps) {
   return (
     <section className="wa-chat-shell" aria-label="Web Assist 对话">
-      <header className="wa-chat-header">
-        <div>
-          <span className="wa-eyebrow">WEB ASSIST / PAGE</span>
-          <h1>{title}</h1>
+      <header className="wa-chat-header" onPointerDown={onHeaderPointerDown}>
+        <div className="wa-chat-identity">
+          <span className="wa-chat-mark" aria-hidden="true">
+            <Sparkles size={18} />
+          </span>
+          <div>
+            <span className="wa-eyebrow">WEB ASSIST</span>
+            <h1 title={title}>{title}</h1>
+          </div>
         </div>
         <div className="wa-header-actions">
           <RunControls status={status} />
+          <ConversationMenu
+            conversations={conversations}
+            activeRunId={activeRunId}
+            onSelect={onSelectConversation}
+            onRename={onRenameConversation}
+            onDelete={onDeleteConversation}
+          />
           <button
             type="button"
             className="wa-header-button"
-            aria-label="在侧边栏打开"
-            title="在侧边栏打开"
+            aria-label="新建会话"
+            title="新建会话"
+            onClick={onNewConversation}
           >
-            <ExternalLink aria-hidden="true" size={16} />
+            <Plus aria-hidden="true" size={17} />
           </button>
-          <button type="button" className="wa-header-button" aria-label="更多操作" title="更多操作">
-            <MoreHorizontal aria-hidden="true" size={17} />
+          <button
+            type="button"
+            className="wa-header-button"
+            aria-label="打开设置"
+            title="打开设置"
+            onClick={onOpenSettings}
+          >
+            <Settings aria-hidden="true" size={17} />
+          </button>
+          <button
+            type="button"
+            className="wa-header-button"
+            aria-label="关闭 Web Assist"
+            title="关闭 Web Assist"
+            onClick={onClose}
+          >
+            <X aria-hidden="true" size={17} />
           </button>
         </div>
       </header>

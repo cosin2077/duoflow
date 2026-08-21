@@ -152,6 +152,197 @@ describe("AgentWorkflow", () => {
     ]);
   });
 
+  it("persists an empty draft and starts it only after the user sends a message", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "草稿已执行" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const draft = await workflow.createDraft(target());
+    expect(draft).toMatchObject({ run: { status: "created" }, messages: [] });
+    await expect(workflow.listForTab(target().tabId)).resolves.toEqual([
+      expect.objectContaining({ run: expect.objectContaining({ id: draft.run.id }) }),
+    ]);
+
+    const started = await workflow.continueDraft(draft.run.id, "从草稿开始", target());
+    expect(started.messages).toEqual([expect.objectContaining({ content: "从草稿开始" })]);
+    await workflow.waitForIdle(draft.run.id);
+    await expect(workflow.getSnapshot(draft.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      messages: [{ content: "从草稿开始" }, { content: "草稿已执行" }],
+    });
+  });
+
+  it("continues a terminal conversation with its full transcript and one visible list entry", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const outputs = ["第一页标题", "副标题是说明文字"];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: outputs.shift() ?? "" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "读取标题", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const continued = await workflow.continueDraft(started.run.id, "再读取副标题", target());
+    await workflow.waitForIdle(continued.run.id);
+
+    expect(continued.run.id).not.toBe(started.run.id);
+    expect(continued.conversation.id).toBe(started.conversation.id);
+    await expect(workflow.getSnapshot(continued.run.id)).resolves.toMatchObject({
+      messages: [
+        { content: "读取标题" },
+        { content: "第一页标题" },
+        { content: "再读取副标题" },
+        { content: "副标题是说明文字" },
+      ],
+    });
+    await expect(workflow.listForTab(target().tabId)).resolves.toMatchObject([
+      { run: { id: continued.run.id }, conversation: { id: started.conversation.id } },
+    ]);
+
+    await workflow.deleteConversation(continued.run.id);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toBeUndefined();
+    await expect(workflow.getSnapshot(continued.run.id)).resolves.toBeUndefined();
+    await expect(database.conversations.get(started.conversation.id)).resolves.toBeUndefined();
+  });
+
+  it("renames and forks a terminal conversation without changing its transcript", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "原始回答" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "原始问题", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const completed = await workflow.getSnapshot(started.run.id);
+    const assistant = completed?.messages.at(-1);
+    if (!assistant) throw new Error("assistant fixture is missing");
+
+    await expect(workflow.renameConversation(started.run.id, "页面研究")).resolves.toMatchObject({
+      conversation: { title: "页面研究" },
+    });
+    const forked = await workflow.forkConversation(started.run.id, assistant.id, target());
+
+    expect(forked).toMatchObject({
+      run: { status: "created" },
+      conversation: { title: "页面研究 · 分支" },
+      messages: [{ content: "原始问题" }, { content: "原始回答" }],
+    });
+    expect(forked.conversation.id).not.toBe(completed?.conversation.id);
+    expect(forked.messages.map(({ id }) => id)).not.toEqual(
+      completed?.messages.map(({ id }) => id),
+    );
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      conversation: { title: "页面研究" },
+      messages: [{ content: "原始问题" }, { content: "原始回答" }],
+    });
+  });
+
+  it("restarts from the correct transcript boundary for edit and regenerate", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const outputs = ["第一次回答", "编辑后的回答", "重新生成的回答"];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: outputs.shift() ?? "" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "原始问题", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const completed = await workflow.getSnapshot(started.run.id);
+    const userMessage = completed?.messages[0];
+    const assistantMessage = completed?.messages[1];
+    if (!userMessage || !assistantMessage) throw new Error("message fixtures are missing");
+
+    const edited = await workflow.restartConversation(
+      started.run.id,
+      userMessage.id,
+      { action: "edit", prompt: "修改后的问题" },
+      target(),
+    );
+    await workflow.waitForIdle(edited.run.id);
+    await expect(workflow.getSnapshot(edited.run.id)).resolves.toMatchObject({
+      messages: [{ content: "修改后的问题" }, { content: "编辑后的回答" }],
+    });
+
+    const regenerated = await workflow.restartConversation(
+      started.run.id,
+      assistantMessage.id,
+      { action: "regenerate" },
+      target(),
+    );
+    await workflow.waitForIdle(regenerated.run.id);
+    await expect(workflow.getSnapshot(regenerated.run.id)).resolves.toMatchObject({
+      messages: [{ content: "原始问题" }, { content: "重新生成的回答" }],
+    });
+  });
+
+  it("deletes a selected draft without affecting another conversation", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const retained = await workflow.createDraft(target());
+    const removed = await workflow.createDraft(target());
+
+    await workflow.deleteConversation(removed.run.id);
+
+    await expect(workflow.getSnapshot(removed.run.id)).resolves.toBeUndefined();
+    await expect(workflow.getSnapshot(retained.run.id)).resolves.toMatchObject({
+      run: { id: retained.run.id },
+    });
+    await expect(database.conversations.get(removed.conversation.id)).resolves.toBeUndefined();
+  });
+
   it("recovers a model-waiting run from its durable transcript after worker restart", async () => {
     const database = createDatabase();
     const conversationId = createId("conversation");

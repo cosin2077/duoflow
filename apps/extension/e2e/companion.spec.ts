@@ -8,10 +8,10 @@ test("keeps browser-only features available without Companion access", async ({ 
   ).resolves.toBe(false);
 
   const options = await extension.openExtensionPage("options.html");
-  await options.getByRole("tab", { name: "Companion" }).click();
-  await expect(options.getByText("未连接", { exact: true })).toBeVisible();
-  await expect(options.getByText("扩展功能仍可独立使用")).toBeVisible();
-  await expect(options.getByRole("button", { name: "连接 Companion" })).toBeEnabled();
+  const services = options.getByRole("region", { name: "服务与备份" });
+  await expect(services.getByText("未连接", { exact: true })).toBeVisible();
+  await expect(services.getByText("扩展功能仍可独立使用")).toBeVisible();
+  await expect(services.getByRole("button", { name: "连接 Companion" })).toBeEnabled();
 });
 
 test("falls back to browser speech when Companion TTS is unavailable", async ({

@@ -2,6 +2,7 @@ import {
   type AgentRun,
   type AgentSessionSnapshot,
   AgentSessionSnapshotSchema,
+  type CanonicalMessage,
   type ToolCall,
   ToolCallSchema,
 } from "@web-assist/contracts";
@@ -11,7 +12,17 @@ import { subscribeChromeRunSnapshots } from "../../platform/messaging/streams";
 
 export interface AgentSource {
   current(): Promise<AgentSessionSnapshot | undefined>;
-  start(prompt: string): Promise<AgentSessionSnapshot>;
+  list(): Promise<AgentSessionSnapshot[]>;
+  create(): Promise<AgentSessionSnapshot>;
+  start(prompt: string, draftRunId?: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  delete(runId: AgentRun["id"]): Promise<void>;
+  fork(runId: AgentRun["id"], messageId: CanonicalMessage["id"]): Promise<AgentSessionSnapshot>;
+  restart(
+    runId: AgentRun["id"],
+    messageId: CanonicalMessage["id"],
+    input: { action: "edit"; prompt: string } | { action: "regenerate" },
+  ): Promise<AgentSessionSnapshot>;
   get(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
   steer(runId: AgentRun["id"], message: string): Promise<void>;
   stop(runId: AgentRun["id"]): Promise<void>;
@@ -28,9 +39,38 @@ export const chromeAgentSource: AgentSource = {
   async current() {
     return parseOptionalSnapshot(await createChromeRpcClient().call("agent.current", {}));
   },
-  async start(prompt) {
+  async list() {
+    return AgentSessionSnapshotSchema.array().parse(
+      await createChromeRpcClient().call("agent.list", {}),
+    );
+  },
+  async create() {
+    return AgentSessionSnapshotSchema.parse(await createChromeRpcClient().call("agent.new", {}));
+  },
+  async start(prompt, draftRunId) {
     return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.start", { prompt }),
+      await createChromeRpcClient().call("agent.start", {
+        prompt,
+        ...(draftRunId === undefined ? {} : { runId: draftRunId }),
+      }),
+    );
+  },
+  async rename(runId, title) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.rename", { runId, title }),
+    );
+  },
+  async delete(runId) {
+    await createChromeRpcClient().call("agent.delete", { runId });
+  },
+  async fork(runId, messageId) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.fork", { runId, messageId }),
+    );
+  },
+  async restart(runId, messageId, input) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.restart", { runId, messageId, ...input }),
     );
   },
   async get(runId) {
