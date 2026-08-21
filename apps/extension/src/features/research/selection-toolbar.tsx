@@ -1,8 +1,9 @@
 import { Languages, MessageSquareText, PenLine } from "lucide-react";
+import type { ResearchPopoverPosition } from "./floating-position";
 
 export interface SelectionToolbarProps {
   text: string;
-  position: { x: number; y: number };
+  position: ResearchPopoverPosition;
   onAnnotate(): void;
   onTranslate(): void;
   onAsk(): void;
@@ -17,7 +18,7 @@ export function SelectionToolbar({
 }: SelectionToolbarProps) {
   return (
     <div
-      className="wa-selection-toolbar"
+      className={`wa-selection-toolbar is-${position.placement}`}
       role="toolbar"
       aria-label={`选中文本：${text.slice(0, 80)}`}
       style={{ left: position.x, top: position.y }}

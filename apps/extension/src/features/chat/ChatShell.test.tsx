@@ -22,6 +22,20 @@ function message(role: "user" | "assistant", content: string) {
 }
 
 describe("Composer", () => {
+  it("keeps selected files in an attachment tray and submits them with the message", async () => {
+    const onSend = vi.fn(() => true);
+    const user = userEvent.setup();
+    render(<Composer onSend={onSend} />);
+    const file = new File(["report"], "report.txt", { type: "text/plain" });
+
+    await user.upload(screen.getByLabelText("添加附件"), file);
+    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "分析附件");
+    await user.click(screen.getByRole("button", { name: "发送指令" }));
+
+    expect(screen.queryByText("report.txt")).not.toBeInTheDocument();
+    expect(onSend).toHaveBeenCalledWith("分析附件", [file]);
+  });
+
   it("does not send Enter during IME composition", () => {
     const onSend = vi.fn();
     render(<Composer onSend={onSend} />);
@@ -44,7 +58,7 @@ describe("Composer", () => {
 
     fireEvent.keyDown(textbox, { key: "Enter" });
 
-    expect(onSend).toHaveBeenCalledWith("检查标题");
+    expect(onSend).toHaveBeenCalledWith("检查标题", []);
     expect(textbox).toHaveValue("");
   });
 
@@ -203,5 +217,31 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "朗读这条消息" }));
 
     expect(onSpeak).toHaveBeenCalledWith(assistant);
+  });
+
+  it("renders message artifact references with preview and download actions", async () => {
+    const artifactId = `artifact_${crypto.randomUUID()}` as const;
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "已生成报告"),
+      artifactIds: [artifactId],
+    });
+    const onPreviewArtifact = vi.fn();
+    const onDownloadArtifact = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ChatShell
+        messages={[assistant]}
+        status="completed"
+        onSend={() => undefined}
+        onPreviewArtifact={onPreviewArtifact}
+        onDownloadArtifact={onDownloadArtifact}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "预览附件 1" }));
+    await user.click(screen.getByRole("button", { name: "下载附件 1" }));
+
+    expect(onPreviewArtifact).toHaveBeenCalledWith(artifactId);
+    expect(onDownloadArtifact).toHaveBeenCalledWith(artifactId);
   });
 });

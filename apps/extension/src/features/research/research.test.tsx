@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AnnotationRecordSchema, createId } from "@web-assist/contracts";
+import { AnnotationRecordSchema, createId, type ProviderProfile } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PageAgentApp } from "../../app/PageAgentApp";
 import { RpcRouter } from "../../platform/messaging/router";
@@ -11,7 +11,9 @@ import { WebAssistDatabase } from "../../platform/storage/database";
 import { AnnotationEditor } from "./annotation-editor";
 import { AnnotationRenderer } from "./annotation-renderer";
 import { AnnotationService } from "./annotations";
-import { createInlineAgentSession } from "./inline-agent";
+import { completeResearchRequest } from "./completion";
+import { positionResearchPopover } from "./floating-position";
+import { createInlineAgentSession, InlineAgentCard } from "./inline-agent";
 import { MemoryService } from "./memory";
 import { registerResearchRoutes } from "./routes";
 import { SelectionToolbar } from "./selection-toolbar";
@@ -40,6 +42,17 @@ afterEach(async () => {
 });
 
 describe("text quote anchors", () => {
+  it("places research popovers below top-edge selections and clamps them horizontally", () => {
+    expect(positionResearchPopover({ left: 0, top: 24, bottom: 60, width: 120 }, 1280)).toEqual({
+      x: 168,
+      y: 68,
+      placement: "bottom",
+    });
+    expect(
+      positionResearchPopover({ left: 1000, top: 300, bottom: 340, width: 100 }, 1280),
+    ).toEqual({ x: 1050, y: 292, placement: "top" });
+  });
+
   it("relocates the same quote after surrounding markup changes", () => {
     document.body.innerHTML = "<article>开头 <strong>目标文本</strong> 结尾</article>";
     const article = document.querySelector("article");
@@ -128,6 +141,34 @@ describe("research persistence", () => {
     });
   });
 
+  it("updates and deletes persisted annotations through background RPC routes", async () => {
+    const database = createDatabase();
+    const router = registerResearchRoutes(new RpcRouter(), database, () => 30);
+    const service = new AnnotationService(database, () => 20);
+    const annotation = await service.create({
+      pageUrl: "https://example.test/article",
+      anchor: { exact: "目标", prefix: "", suffix: "", start: 0, end: 2 },
+      color: "yellow",
+    });
+
+    const updated = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.update",
+      params: { id: annotation.id, color: "blue", note: "新备注" },
+    });
+    const removed = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.delete",
+      params: { id: annotation.id },
+    });
+
+    expect(updated).toMatchObject({ ok: true, value: { color: "blue", note: "新备注" } });
+    expect(removed).toMatchObject({ ok: true, value: { deleted: true } });
+    await expect(service.list("https://example.test/article")).resolves.toEqual([]);
+  });
+
   it("keeps global memory separate from matching site memory", async () => {
     const service = new MemoryService(createDatabase(), () => 20);
     const global = await service.remember({
@@ -196,6 +237,51 @@ describe("AnnotationRenderer", () => {
 });
 
 describe("translation and inline agent", () => {
+  it("uses the dedicated translation model and falls back to the main model", async () => {
+    const requestedModels: string[] = [];
+    const createProvider = vi.fn((profile: ProviderProfile) => ({
+      profile,
+      async *stream() {
+        requestedModels.push(profile.model);
+        yield { type: "text" as const, delta: "译文" };
+        yield { type: "finish" as const, reason: "stop" };
+      },
+    }));
+    const base = {
+      id: "provider",
+      name: "Provider",
+      kind: "openai-compatible" as const,
+      baseUrl: "https://provider.example/v1",
+      model: "main-model",
+      translationModel: "translation-model",
+      visionModel: "",
+      contextWindow: 100_000,
+      maxTurns: 20,
+      apiKey: "secret",
+    };
+
+    await completeResearchRequest(
+      {
+        kind: "translate",
+        text: "hello",
+        targetLanguage: "zh-CN",
+        pageUrl: "https://example.test",
+      },
+      { loadProfile: async () => base, createProvider },
+    );
+    await completeResearchRequest(
+      {
+        kind: "translate",
+        text: "hello",
+        targetLanguage: "zh-CN",
+        pageUrl: "https://example.test",
+      },
+      { loadProfile: async () => ({ ...base, translationModel: "" }), createProvider },
+    );
+
+    expect(requestedModels).toEqual(["translation-model", "main-model"]);
+  });
+
   it("does not send text selected from a credential-labelled region", async () => {
     document.body.innerHTML = '<div aria-label="API key">secret-value</div>';
     const text = document.querySelector("div")?.firstChild;
@@ -239,6 +325,26 @@ describe("translation and inline agent", () => {
       content: expect.stringContaining("这是什么意思？"),
     });
   });
+
+  it("promotes an inline answer into the main conversation", async () => {
+    const onPromote = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <InlineAgentCard
+        mode="answer"
+        selectedText="目标文本"
+        response="这是内联回答"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onPromote={onPromote}
+        onClose={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "转到主会话" }));
+
+    expect(onPromote).toHaveBeenCalledWith("这是内联回答");
+  });
 });
 
 describe("SelectionToolbar", () => {
@@ -248,7 +354,7 @@ describe("SelectionToolbar", () => {
     render(
       <AnnotationEditor
         text="目标文本"
-        position={{ x: 120, y: 80 }}
+        position={{ x: 120, y: 80, placement: "top" }}
         onSave={onSave}
         onCancel={() => undefined}
       />,
@@ -269,7 +375,7 @@ describe("SelectionToolbar", () => {
     render(
       <SelectionToolbar
         text="目标文本"
-        position={{ x: 120, y: 80 }}
+        position={{ x: 120, y: 80, placement: "top" }}
         onAnnotate={onAnnotate}
         onTranslate={onTranslate}
         onAsk={onAsk}
@@ -306,6 +412,9 @@ describe("SelectionToolbar", () => {
     const researchSource = {
       listAnnotations: vi.fn(async () => []),
       createAnnotation: vi.fn(async () => annotation),
+      updateAnnotation: vi.fn(async () => annotation),
+      deleteAnnotation: vi.fn(async () => undefined),
+      complete: vi.fn(async () => ({ text: "研究结果", model: "test-model" })),
     };
     render(<PageAgentApp researchSource={researchSource} />);
 

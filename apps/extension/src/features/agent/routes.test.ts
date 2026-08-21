@@ -2,6 +2,7 @@ import {
   type AgentRun,
   AgentRunSchema,
   AgentSessionSnapshotSchema,
+  ArtifactIdSchema,
   createId,
   RequestIdSchema,
   RpcResponseSchema,
@@ -51,6 +52,7 @@ function unusedConversationMethods() {
 
 describe("agent message routes", () => {
   it("binds a content-script start request to its registered sender document", async () => {
+    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
     const startedRun = run(7);
     const snapshot = AgentSessionSnapshotSchema.parse({
       run: startedRun,
@@ -88,7 +90,7 @@ describe("agent message routes", () => {
     });
 
     const response = RpcResponseSchema.parse(
-      await handler(request("agent.start", { prompt: "Read title" }), {
+      await handler(request("agent.start", { prompt: "Read title", artifactIds: [artifactId] }), {
         id: "extension-id",
         url: "https://example.test/",
         frameId: 0,
@@ -99,6 +101,7 @@ describe("agent message routes", () => {
     expect(response.ok).toBe(true);
     expect(workflow.start).toHaveBeenCalledWith({
       prompt: "Read title",
+      artifactIds: [artifactId],
       mode: "autonomous",
       target: {
         tabId: 7,
@@ -186,7 +189,7 @@ describe("agent message routes", () => {
     };
     expect(workflow.listForTab).toHaveBeenCalledWith(7);
     expect(workflow.createDraft).toHaveBeenCalledWith(target);
-    expect(workflow.continueDraft).toHaveBeenCalledWith(draftRun.id, "继续", target);
+    expect(workflow.continueDraft).toHaveBeenCalledWith(draftRun.id, "继续", target, []);
     expect(workflow.renameConversation).toHaveBeenCalledWith(draftRun.id, "研究");
     expect(workflow.forkConversation).toHaveBeenCalledWith(draftRun.id, messageId, target);
     expect(workflow.restartConversation).toHaveBeenCalledWith(

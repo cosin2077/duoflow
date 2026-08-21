@@ -14,7 +14,11 @@ export interface AgentSource {
   current(): Promise<AgentSessionSnapshot | undefined>;
   list(): Promise<AgentSessionSnapshot[]>;
   create(): Promise<AgentSessionSnapshot>;
-  start(prompt: string, draftRunId?: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  start(
+    prompt: string,
+    draftRunId?: AgentRun["id"],
+    artifactIds?: CanonicalMessage["artifactIds"],
+  ): Promise<AgentSessionSnapshot>;
   rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
   delete(runId: AgentRun["id"]): Promise<void>;
   fork(runId: AgentRun["id"], messageId: CanonicalMessage["id"]): Promise<AgentSessionSnapshot>;
@@ -47,11 +51,12 @@ export const chromeAgentSource: AgentSource = {
   async create() {
     return AgentSessionSnapshotSchema.parse(await createChromeRpcClient().call("agent.new", {}));
   },
-  async start(prompt, draftRunId) {
+  async start(prompt, draftRunId, artifactIds = []) {
     return AgentSessionSnapshotSchema.parse(
       await createChromeRpcClient().call("agent.start", {
         prompt,
         ...(draftRunId === undefined ? {} : { runId: draftRunId }),
+        artifactIds,
       }),
     );
   },

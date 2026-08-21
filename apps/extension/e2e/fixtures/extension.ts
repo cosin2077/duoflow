@@ -27,6 +27,11 @@ interface StoredToolCall {
   artifactIds: string[];
 }
 
+interface StoredAnnotation {
+  pageKey: string;
+  note?: string;
+}
+
 export interface ExtensionHarness {
   context: BrowserContext;
   page: Page;
@@ -38,6 +43,7 @@ export interface ExtensionHarness {
   enableUserScripts(): Promise<void>;
   runStatuses(): Promise<string[]>;
   artifacts(): Promise<StoredArtifact[]>;
+  annotations(pageUrl: string): Promise<StoredAnnotation[]>;
   toolCalls(name: string): Promise<StoredToolCall[]>;
   reload(): Promise<void>;
 }
@@ -194,6 +200,16 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
               database.close();
             }
           });
+        } finally {
+          await options.close();
+        }
+      },
+      async annotations(pageUrl) {
+        const options = await openExtensionPage("options.html");
+        try {
+          return (await trustedRpc(options, "research.annotation.list", {
+            pageUrl,
+          })) as StoredAnnotation[];
         } finally {
           await options.close();
         }

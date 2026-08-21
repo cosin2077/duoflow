@@ -1,6 +1,7 @@
 import type { AnnotationColor } from "@web-assist/contracts";
 import { Check, X } from "lucide-react";
 import { useState } from "react";
+import type { ResearchPopoverPosition } from "./floating-position";
 
 const swatches: { color: AnnotationColor; label: string }[] = [
   { color: "yellow", label: "黄色批注" },
@@ -16,7 +17,7 @@ export function AnnotationEditor({
   onCancel,
 }: {
   text: string;
-  position: { x: number; y: number };
+  position: ResearchPopoverPosition;
   onSave(value: { color: AnnotationColor; note?: string }): void;
   onCancel(): void;
 }) {
@@ -24,7 +25,7 @@ export function AnnotationEditor({
   const [note, setNote] = useState("");
   return (
     <div
-      className="wa-annotation-editor"
+      className={`wa-annotation-editor is-${position.placement}`}
       role="dialog"
       aria-label="编辑批注"
       style={{ left: position.x, top: position.y }}

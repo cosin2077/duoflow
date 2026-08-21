@@ -1,6 +1,7 @@
 import {
   type AgentRun,
   type AgentSessionSnapshot,
+  ArtifactIdSchema,
   DomainErrorSchema,
   domainError,
   MessageIdSchema,
@@ -22,6 +23,7 @@ interface AgentRouteWorkflow {
     runId: AgentRun["id"],
     prompt: string,
     target: StartAgentInput["target"],
+    artifactIds?: StartAgentInput["artifactIds"],
   ): Promise<AgentSessionSnapshot>;
   listForTab(tabId: number): Promise<AgentSessionSnapshot[]>;
   renameConversation(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
@@ -64,7 +66,11 @@ export interface AgentMessageHandlerOptions {
 
 const EmptySchema = z.object({}).strict();
 const StartSchema = z
-  .object({ prompt: z.string().trim().min(1).max(100_000), runId: RunIdSchema.optional() })
+  .object({
+    prompt: z.string().trim().min(1).max(100_000),
+    runId: RunIdSchema.optional(),
+    artifactIds: z.array(ArtifactIdSchema).max(5).default([]),
+  })
   .strict();
 const RunSchema = z.object({ runId: RunIdSchema }).strict();
 const RenameSchema = z
@@ -146,7 +152,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
       const trustedPage = isTrustedExtensionPage(sender, options.extensionId);
       switch (request.method) {
         case "agent.start": {
-          const { prompt, runId } = StartSchema.parse(request.params);
+          const { prompt, runId, artifactIds } = StartSchema.parse(request.params);
           const target = targetForSender(sender, options.documents);
           if (runId !== undefined) {
             const snapshot = await workflow.getSnapshot(runId);
@@ -154,12 +160,16 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             if (snapshot.run.target?.tabId !== target.tabId) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }
-            return success(request, await workflow.continueDraft(runId, prompt, target));
+            return success(
+              request,
+              await workflow.continueDraft(runId, prompt, target, artifactIds),
+            );
           }
           return success(
             request,
             await workflow.start({
               prompt,
+              artifactIds,
               mode: "autonomous",
               target,
             }),

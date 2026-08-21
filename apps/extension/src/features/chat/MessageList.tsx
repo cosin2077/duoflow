@@ -1,5 +1,15 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
-import { Copy, GitFork, Pencil, RotateCcw, Sparkles, Volume2 } from "lucide-react";
+import {
+  Copy,
+  Download,
+  Eye,
+  GitFork,
+  Paperclip,
+  Pencil,
+  RotateCcw,
+  Sparkles,
+  Volume2,
+} from "lucide-react";
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { Trace } from "./Trace";
@@ -10,9 +20,19 @@ export interface MessageListProps {
   onEdit?: ((message: CanonicalMessage, content: string) => void) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
+  onPreviewArtifact?: ((artifactId: string) => void) | undefined;
+  onDownloadArtifact?: ((artifactId: string) => void) | undefined;
 }
 
-export function MessageList({ messages, onRegenerate, onEdit, onFork, onSpeak }: MessageListProps) {
+export function MessageList({
+  messages,
+  onRegenerate,
+  onEdit,
+  onFork,
+  onSpeak,
+  onPreviewArtifact,
+  onDownloadArtifact,
+}: MessageListProps) {
   const [editingId, setEditingId] = useState<string>();
   const [draft, setDraft] = useState("");
 
@@ -74,6 +94,30 @@ export function MessageList({ messages, onRegenerate, onEdit, onFork, onSpeak }:
                 </ReactMarkdown>
               )}
               <Trace reasoning={message.reasoning} />
+              {message.artifactIds.length > 0 ? (
+                <ul className="wa-message-artifacts" aria-label="消息附件">
+                  {message.artifactIds.map((artifactId, index) => (
+                    <li key={artifactId}>
+                      <Paperclip aria-hidden="true" size={13} />
+                      <span>附件 {index + 1}</span>
+                      <button
+                        type="button"
+                        aria-label={`预览附件 ${index + 1}`}
+                        onClick={() => onPreviewArtifact?.(artifactId)}
+                      >
+                        <Eye aria-hidden="true" size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`下载附件 ${index + 1}`}
+                        onClick={() => onDownloadArtifact?.(artifactId)}
+                      >
+                        <Download aria-hidden="true" size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               <fieldset className="wa-message-actions" aria-label="消息操作">
                 <button
                   type="button"

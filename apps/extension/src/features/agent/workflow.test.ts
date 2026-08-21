@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import type { ModelEvent, ModelProvider } from "@web-assist/agent-core";
 import {
   AgentRunSchema,
+  ArtifactIdSchema,
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
@@ -290,7 +291,12 @@ describe("AgentWorkflow", () => {
       tools: [],
       dispatchTool: vi.fn(),
     });
-    const started = await workflow.start({ prompt: "原始问题", target: target() });
+    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
+    const started = await workflow.start({
+      prompt: "原始问题",
+      target: target(),
+      artifactIds: [artifactId],
+    });
     await workflow.waitForIdle(started.run.id);
     const completed = await workflow.getSnapshot(started.run.id);
     const userMessage = completed?.messages[0];
@@ -305,7 +311,10 @@ describe("AgentWorkflow", () => {
     );
     await workflow.waitForIdle(edited.run.id);
     await expect(workflow.getSnapshot(edited.run.id)).resolves.toMatchObject({
-      messages: [{ content: "修改后的问题" }, { content: "编辑后的回答" }],
+      messages: [
+        { content: "修改后的问题", artifactIds: [artifactId] },
+        { content: "编辑后的回答" },
+      ],
     });
 
     const regenerated = await workflow.restartConversation(
@@ -316,7 +325,7 @@ describe("AgentWorkflow", () => {
     );
     await workflow.waitForIdle(regenerated.run.id);
     await expect(workflow.getSnapshot(regenerated.run.id)).resolves.toMatchObject({
-      messages: [{ content: "原始问题" }, { content: "重新生成的回答" }],
+      messages: [{ content: "原始问题", artifactIds: [artifactId] }, { content: "重新生成的回答" }],
     });
   });
 

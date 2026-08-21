@@ -121,6 +121,7 @@
 .wa-chat-identity {
   display: flex;
   min-width: 0;
+  flex: 1 1 auto;
   align-items: center;
   gap: 0.55rem;
 }
@@ -138,7 +139,7 @@
   background: var(--wa-accent-soft);
 }
 .wa-chat-header h1 {
-  max-width: 8.5rem;
+  max-width: 100%;
   margin: 0.08rem 0 0;
   overflow: hidden;
   font: 600 0.82rem / 1.25 var(--wa-font-display);
@@ -154,6 +155,7 @@
 .wa-header-actions,
 .wa-composer-actions {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--wa-xs);
 }
@@ -258,6 +260,49 @@
   border: 0;
   margin-top: 0.2rem;
 }
+.wa-message-artifacts,
+.wa-attachment-tray {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0;
+  margin: 0.55rem 0 0;
+  list-style: none;
+}
+.wa-message-artifacts li,
+.wa-attachment-tray li {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper-raised);
+  font-size: 0.7rem;
+}
+.wa-message-artifacts li {
+  grid-template-columns: auto minmax(0, 1fr) 1.75rem 1.75rem;
+  width: min(100%, 13rem);
+  padding-left: 0.45rem;
+}
+.wa-message-artifacts span,
+.wa-attachment-tray span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-message-artifacts button,
+.wa-attachment-tray button {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  border: 0;
+  color: var(--wa-ink-soft);
+  background: transparent;
+}
 .wa-message-actions button {
   min-width: 2rem;
   min-height: 2rem;
@@ -313,6 +358,31 @@
   padding: 0.65rem;
   border-top: 1px solid var(--wa-line);
   background: var(--wa-paper-raised);
+}
+.wa-attachment-tray {
+  margin: 0 0 0.5rem;
+}
+.wa-attachment-tray li {
+  grid-template-columns: auto minmax(0, 1fr) 1.75rem;
+  width: min(100%, 11.5rem);
+  gap: 0.35rem;
+  padding-left: 0.45rem;
+}
+.wa-attachment-error {
+  margin: 0 0 0.45rem;
+  color: var(--wa-error);
+  font-size: 0.7rem;
+}
+.wa-composer .wa-icon-button {
+  position: relative;
+}
+.wa-composer .wa-icon-button input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .wa-composer textarea {
   display: block;
@@ -557,15 +627,27 @@
   cursor: nwse-resize;
 }
 .wa-selection-toolbar,
-.wa-annotation-editor {
+.wa-annotation-editor,
+.wa-inline-agent,
+.wa-annotation-manager,
+.wa-artifact-dialog {
   position: fixed;
   z-index: 2147483001;
-  transform: translate(-50%, -100%);
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-sm);
   color: var(--wa-ink);
   background: var(--wa-paper-raised);
   box-shadow: var(--wa-shadow);
+}
+.wa-selection-toolbar.is-top,
+.wa-annotation-editor.is-top,
+.wa-inline-agent.is-top {
+  transform: translate(-50%, -100%);
+}
+.wa-selection-toolbar.is-bottom,
+.wa-annotation-editor.is-bottom,
+.wa-inline-agent.is-bottom {
+  transform: translate(-50%, 0);
 }
 .wa-selection-toolbar {
   display: flex;
@@ -646,6 +728,211 @@
 }
 .wa-swatch-green {
   background: oklch(62% 0.15 150);
+}
+.wa-inline-agent {
+  display: grid;
+  width: min(20rem, calc(100vw - 1rem));
+  max-height: min(26rem, calc(100dvh - 1rem));
+  gap: 0.65rem;
+  overflow: auto;
+  padding: 0.75rem;
+}
+.wa-inline-agent header,
+.wa-annotation-manager > header,
+.wa-artifact-dialog > header {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.wa-inline-agent header button,
+.wa-annotation-manager button,
+.wa-artifact-dialog button {
+  display: inline-grid;
+  min-width: 2rem;
+  min-height: 2rem;
+  place-items: center;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: transparent;
+}
+.wa-inline-agent p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+}
+.wa-inline-selection {
+  overflow: hidden;
+  color: var(--wa-ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-inline-agent form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2rem;
+  align-items: end;
+  gap: 0.45rem;
+}
+.wa-inline-agent textarea {
+  min-height: 4rem;
+  resize: vertical;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  padding: 0.55rem;
+  color: var(--wa-ink);
+  background: var(--wa-paper);
+}
+.wa-inline-agent > button {
+  justify-self: start;
+  grid-auto-flow: column;
+  gap: 0.35rem;
+  border: 1px solid var(--wa-accent);
+  padding: 0 0.65rem;
+  color: var(--wa-accent-strong);
+}
+.wa-inline-response {
+  max-height: 13rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.wa-annotation-manager,
+.wa-artifact-dialog {
+  top: 50%;
+  left: 50%;
+  width: min(22rem, calc(100vw - 1rem));
+  max-height: min(38rem, calc(100dvh - 1rem));
+  transform: translate(-50%, -50%);
+  overflow: auto;
+  padding: 0.8rem;
+}
+.wa-annotation-manager > p {
+  color: var(--wa-ink-soft);
+  font-size: 0.78rem;
+}
+.wa-annotation-manager ol {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0;
+  margin: 0.65rem 0;
+  list-style: none;
+}
+.wa-annotation-manager li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2rem;
+  align-items: center;
+  border-bottom: 1px solid var(--wa-line);
+}
+.wa-annotation-manager .wa-annotation-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-items: start;
+  gap: 0.15rem 0.45rem;
+  padding: 0.45rem;
+  text-align: left;
+}
+.wa-annotation-summary span:not(.wa-annotation-dot),
+.wa-annotation-summary small {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-annotation-summary small {
+  grid-column: 2;
+  color: var(--wa-ink-soft);
+  font-size: 0.68rem;
+}
+.wa-annotation-dot {
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-top: 0.25rem;
+  border-radius: 50%;
+}
+.wa-annotation-dot.is-yellow {
+  background: oklch(82% 0.16 92);
+}
+.wa-annotation-dot.is-red {
+  background: oklch(62% 0.19 25);
+}
+.wa-annotation-dot.is-blue {
+  background: oklch(60% 0.15 245);
+}
+.wa-annotation-dot.is-green {
+  background: oklch(62% 0.15 150);
+}
+.wa-annotation-manager form {
+  display: grid;
+  gap: 0.65rem;
+  padding-top: 0.65rem;
+}
+.wa-annotation-manager label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--wa-ink-soft);
+  font-size: 0.72rem;
+}
+.wa-annotation-manager select,
+.wa-annotation-manager textarea {
+  width: 100%;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  padding: 0.5rem;
+  color: var(--wa-ink);
+  background: var(--wa-paper);
+}
+.wa-annotation-manager textarea {
+  min-height: 4rem;
+  resize: vertical;
+}
+.wa-annotation-manager form > button {
+  grid-auto-flow: column;
+  justify-self: end;
+  gap: 0.35rem;
+  border: 1px solid var(--wa-accent);
+  padding: 0 0.65rem;
+  color: var(--wa-accent-strong);
+}
+.wa-artifact-dialog {
+  width: min(44rem, calc(100vw - 1rem));
+  height: min(34rem, calc(100dvh - 1rem));
+}
+.wa-artifact-dialog > header {
+  min-height: 2.5rem;
+  border-bottom: 1px solid var(--wa-line);
+  margin-bottom: 0.65rem;
+}
+.wa-artifact-dialog > header strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-artifact-dialog > header div {
+  display: flex;
+}
+.wa-artifact-dialog iframe,
+.wa-artifact-dialog img,
+.wa-artifact-dialog pre {
+  display: block;
+  width: 100%;
+  height: calc(100% - 3.15rem);
+  min-height: 0;
+  border: 0;
+  margin: 0;
+  overflow: auto;
+  color: var(--wa-ink);
+  background: var(--wa-paper);
+}
+.wa-artifact-dialog img {
+  object-fit: contain;
+}
+.wa-artifact-dialog pre {
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .wa-panel-close {
   position: absolute;
