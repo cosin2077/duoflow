@@ -21,7 +21,7 @@ import { PageAgentApp } from "./PageAgentApp";
 afterEach(cleanup);
 
 function session(
-  status: "created" | "running" | "completed",
+  status: "created" | "running" | "completed" | "failed",
   contents: string[],
 ): AgentSessionSnapshot {
   const conversationId = createId("conversation");
@@ -284,6 +284,21 @@ describe("PageAgentApp agent workflow", () => {
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("请先配置活动模型服务");
+  });
+
+  it("shows actionable guidance when a background run fails", async () => {
+    const failed = session("failed", ["读取标题"]);
+    const source = agentSource({
+      current: vi.fn(async () => failed),
+      list: vi.fn(async () => [failed]),
+    });
+
+    render(<PageAgentApp agentSource={source} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Agent 运行失败，请检查模型配置和网络后重试",
+    );
   });
 
   it("loads, switches, creates, renames, and deletes page conversations through the source", async () => {

@@ -51,6 +51,68 @@ function unusedConversationMethods() {
 }
 
 describe("agent message routes", () => {
+  it("recovers a missing document binding after the extension worker restarts", async () => {
+    const startedRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: startedRun,
+      conversation: {
+        id: startedRun.conversationId,
+        title: "Read title",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(async () => snapshot),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(async () => undefined),
+      steer: vi.fn(),
+      stop: vi.fn(async () => undefined),
+    };
+    const recovered = {
+      tabId: 7,
+      frameId: 0,
+      documentId: "recovered-document",
+      url: "https://example.test/",
+      navigationEpoch: 1,
+      registeredAt: 2,
+    };
+    const recoverDocument = vi.fn(async () => recovered);
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => undefined },
+      extensionId: "extension-id",
+      recoverDocument,
+    });
+
+    const response = RpcResponseSchema.parse(
+      await handler(request("agent.start", { prompt: "Read title" }), {
+        id: "extension-id",
+        url: "https://example.test/",
+        documentId: "chrome-document",
+        frameId: 0,
+        tab: { id: 7, windowId: 3 },
+      }),
+    );
+
+    expect(response.ok).toBe(true);
+    expect(recoverDocument).toHaveBeenCalledWith({
+      tabId: 7,
+      frameId: 0,
+      chromeDocumentId: "chrome-document",
+      url: "https://example.test/",
+    });
+    expect(workflow.start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: expect.objectContaining({ documentId: "recovered-document" }),
+      }),
+    );
+  });
+
   it("binds a content-script start request to its registered sender document", async () => {
     const artifactId = ArtifactIdSchema.parse(createId("artifact"));
     const startedRun = run(7);

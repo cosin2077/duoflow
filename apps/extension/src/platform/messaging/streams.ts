@@ -7,6 +7,7 @@ export interface ClientRuntimePort extends RuntimePort {
 }
 
 export type RuntimePortConnector = () => ClientRuntimePort;
+export type ReconnectScheduler = (callback: () => void) => () => void;
 
 export function subscribeRunSnapshots(
   connect: RuntimePortConnector,
@@ -35,6 +36,66 @@ export function subscribeRunSnapshots(
   return disconnect;
 }
 
+function scheduleReconnect(callback: () => void): () => void {
+  const timeout = setTimeout(callback, 250);
+  return () => clearTimeout(timeout);
+}
+
+export function subscribeReconnectingRunSnapshots(
+  connect: RuntimePortConnector,
+  listener: (run: AgentRun) => void,
+  schedule: ReconnectScheduler = scheduleReconnect,
+): () => void {
+  let active = true;
+  let cancelReconnect: (() => void) | undefined;
+  let disconnectCurrent: (() => void) | undefined;
+
+  const open = () => {
+    if (!active) return;
+    cancelReconnect = undefined;
+    let port: ClientRuntimePort;
+    try {
+      port = connect();
+    } catch {
+      cancelReconnect = schedule(open);
+      return;
+    }
+    let connected = true;
+    const handleMessage = (message: unknown) => {
+      const parsed = RunSnapshotEnvelopeSchema.safeParse(message);
+      if (parsed.success) listener(parsed.data.run);
+    };
+    const detach = () => {
+      if (!connected) return;
+      connected = false;
+      port.onMessage.removeListener(handleMessage);
+      port.onDisconnect.removeListener(handleDisconnect);
+    };
+    const handleDisconnect = () => {
+      if (!connected) return;
+      detach();
+      if (active) cancelReconnect = schedule(open);
+    };
+    disconnectCurrent = () => {
+      if (!connected) return;
+      detach();
+      port.disconnect();
+    };
+    port.onMessage.addListener(handleMessage);
+    port.onDisconnect.addListener(handleDisconnect);
+  };
+
+  open();
+  return () => {
+    active = false;
+    cancelReconnect?.();
+    disconnectCurrent?.();
+  };
+}
+
 export function subscribeChromeRunSnapshots(listener: (run: AgentRun) => void): () => void {
-  return subscribeRunSnapshots(() => chrome.runtime.connect({ name: RUN_SNAPSHOT_PORT }), listener);
+  return subscribeReconnectingRunSnapshots(
+    () => chrome.runtime.connect({ name: RUN_SNAPSHOT_PORT }),
+    listener,
+  );
 }

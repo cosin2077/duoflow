@@ -41,8 +41,6 @@ agent run.
 - Chrome-internal pages and the Chrome Web Store are not controllable because
   Chrome does not permit ordinary extension injection there.
 - The first release does not continue work after Chrome has fully exited.
-- The first release does not reproduce Google Drive backup.
-- The extension does not import storage created by the earlier prototype.
 
 ## Technology
 
@@ -59,7 +57,7 @@ agent run.
   extension.
 - Companion: Node.js and TypeScript over Chrome Native Messaging.
 
-Exact dependency versions are locked only after the initial build succeeds.
+Dependency versions are pinned by the workspace lockfile.
 
 ## Workspace Layout
 
@@ -270,8 +268,7 @@ capabilities and targets. Default child concurrency is three.
   connections, and short-lived grants.
 - IndexedDB/Dexie: sessions, conversations, messages, runs, events, tool calls,
   annotations, memories, and artifact blobs.
-- Companion storage: user-selected filesystem roots, large artifacts, optional
-  native keychain records, and backups.
+- Companion storage: user-selected filesystem roots and a separate backup root.
 
 Content scripts never own persistent data and do not receive raw provider
 credentials.
@@ -290,8 +287,8 @@ timestamps. Extension schema versions support future extension releases only.
 
 Each run transition appends a `RunEvent` and updates the run snapshot and
 related tool/message records in one IndexedDB transaction. The Supervisor is
-the normal single writer. A companion that owns a background task obtains a
-time-bounded lease with a fencing token so a stale owner cannot commit.
+the normal single writer and uses a time-bounded run lease to reject a stale
+owner.
 
 ### Artifacts
 
@@ -302,11 +299,10 @@ usage, and never silently removes conversations or artifacts.
 
 ### Credentials
 
-Persistent credentials are stored only in trusted `chrome.storage.local`.
-Users may choose session-only storage. When the Companion supports the system
-keychain, provider profiles may reference a native secret ID. Credentials are
-excluded from model messages, content-script messages, logs, exports, and
-artifacts.
+Persistent credentials and Google Drive OAuth tokens are stored only in trusted
+`chrome.storage.local`. The passphrase used for Drive automatic backup is kept
+in `chrome.storage.session`. Credentials are excluded from model messages,
+content-script messages, logs, exports, and artifacts.
 
 ## Model Providers
 
@@ -373,9 +369,10 @@ The optional Node.js host uses Chrome Native Messaging over length-prefixed
 JSON. All messages are validated by shared Zod contracts. Standard output is
 reserved for protocol frames; diagnostics use standard error.
 
-Capabilities include filesystem access within user-selected roots, high-quality
-TTS, local model adapters, large artifact handling, backup, and background
-tasks. The extension remains functional when the host is absent.
+Capabilities include filesystem access within user-selected roots, macOS system
+TTS, and backup files within a separate configured root. The extension remains
+functional when the host is absent and automatic TTS falls back to browser
+speech synthesis.
 
 Messages from the host to Chrome are limited to one megabyte, so large data is
 chunked or represented by an artifact reference. The first installer targets
@@ -386,10 +383,12 @@ Companion is a later capability, not an implicit daemon.
 
 ## Backup and Portability
 
-The first release provides encrypted export/import and Companion filesystem
-backup. Export is versioned, excludes persistent credentials by default, and
-uses a user passphrase when private content is included. Cloud synchronization
-is not included until the local data model and recovery behavior are stable.
+The extension provides versioned encrypted export/import and Companion
+filesystem backup. It also supports Google Drive backup through OAuth 2.0
+Authorization Code with PKCE and the `drive.file` scope. Backups use
+PBKDF2-SHA-256 and AES-256-GCM, exclude provider credentials and custom
+authentication headers, and are encrypted before leaving the extension. The
+automatic-backup passphrase remains session-only.
 
 ## Error Handling and Observability
 

@@ -1,6 +1,9 @@
 import {
+  createId,
   domainError,
+  RequestIdSchema,
   RpcRequestSchema,
+  RpcResponseSchema,
   RunEventTypeSchema,
   RunIdSchema,
   ToolCallSchema,
@@ -53,6 +56,14 @@ import { WebAssistDatabase } from "../src/platform/storage/database";
 import { SETTINGS_STORAGE_KEY, SettingsStore } from "../src/platform/storage/settings";
 
 const DRIVE_AUTO_BACKUP_ALARM = "web-assist-drive-auto-backup";
+const DocumentRegistrationSchema = z
+  .object({
+    documentId: z.string().min(1),
+    url: z.string().url(),
+    top: z.boolean(),
+    navigationEpoch: z.number().int().nonnegative(),
+  })
+  .strict();
 
 export default defineBackground(() => {
   void configureSidePanel().catch(() => undefined);
@@ -146,16 +157,38 @@ export default defineBackground(() => {
     workflow,
     documents,
     extensionId: chrome.runtime.id,
+    async recoverDocument({ tabId, frameId, chromeDocumentId, url }) {
+      const requestId = RequestIdSchema.parse(createId("request"));
+      const response = RpcResponseSchema.safeParse(
+        await chrome.tabs.sendMessage(
+          tabId,
+          {
+            version: 1,
+            id: requestId,
+            method: "document.identity",
+            params: {},
+          },
+          { frameId },
+        ),
+      );
+      if (!response.success || response.data.id !== requestId || !response.data.ok) {
+        return undefined;
+      }
+      const registration = DocumentRegistrationSchema.safeParse(response.data.value);
+      if (!registration.success) return undefined;
+      return registerContentDocument(
+        documents,
+        {
+          tabId,
+          frameId,
+          ...(chromeDocumentId === undefined ? {} : { chromeDocumentId }),
+          ...(url === undefined ? {} : { url }),
+        },
+        registration.data,
+      );
+    },
   });
   void workflow.then((ready) => ready.recover()).catch(() => undefined);
-  const DocumentRegistrationSchema = z
-    .object({
-      documentId: z.string().min(1),
-      url: z.string().url(),
-      top: z.boolean(),
-      navigationEpoch: z.number().int().nonnegative(),
-    })
-    .strict();
   const router = registerArtifactRoutes(
     registerResearchRoutes(
       new RpcRouter()

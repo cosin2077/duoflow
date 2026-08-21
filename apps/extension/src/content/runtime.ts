@@ -1,4 +1,4 @@
-import { domainError, RpcRequestSchema } from "@web-assist/contracts";
+import { domainError, RpcRequestSchema, type RpcResponse } from "@web-assist/contracts";
 import { z } from "zod";
 
 import { PageCommandSchema, PageControlError } from "../features/page-control/types";
@@ -15,6 +15,26 @@ export interface InstalledContentExecutor {
   identity: DocumentIdentity;
   executor: ContentPageExecutor;
   dispose(): void;
+}
+
+export function createContentMessageHandler(
+  identity: DocumentIdentity,
+  dispatchPageRequest: (message: unknown) => Promise<RpcResponse>,
+) {
+  return (message: unknown): Promise<RpcResponse> | undefined => {
+    const parsed = RpcRequestSchema.safeParse(message);
+    if (!parsed.success) return undefined;
+    if (parsed.data.method === "document.identity") {
+      return Promise.resolve({
+        version: 1,
+        id: parsed.data.id,
+        ok: true,
+        value: identity,
+      });
+    }
+    if (parsed.data.method !== "page.execute") return undefined;
+    return dispatchPageRequest(message);
+  };
 }
 
 export function installContentExecutor(): InstalledContentExecutor {
@@ -35,11 +55,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       }
     },
   );
-  const onMessage = (message: unknown) => {
-    const parsed = RpcRequestSchema.safeParse(message);
-    if (!parsed.success || parsed.data.method !== "page.execute") return undefined;
-    return router.dispatch(message);
-  };
+  const onMessage = createContentMessageHandler(identity, (message) => router.dispatch(message));
   chrome.runtime.onMessage.addListener(onMessage);
   void createChromeRpcClient()
     .call("document.register", identity)

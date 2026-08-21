@@ -8,6 +8,7 @@ Web Assist 能读取和操作用户打开的网页，并可调用用户配置的
 - `<all_urls>`：默认注入页面 Agent，并允许模型 Provider 与搜索 Provider 请求。
 - `tabs`、`webNavigation`、`scripting`：跨导航、标签页和 frame 管理页面任务。
 - `debugger`：按工具调用临时附加 CDP，用于截图和高级页面控制；空闲后释放。
+- `identity`：通过 `launchWebAuthFlow` 完成 Google Drive OAuth 2.0 PKCE 授权。
 - `userScripts`：仅在用户启用 Enhanced Page Control 后执行用户脚本。
 - `storage`、`unlimitedStorage`：保存设置、运行记录、批注和产物。
 - `nativeMessaging`：可选权限，只在用户连接 Companion 时请求。
@@ -27,7 +28,13 @@ Chrome 禁止扩展注入内部页面及 Chrome Web Store。这些限制不会�
 ## 数据
 
 设置保存在 `chrome.storage.local`，运行、消息、批注和产物保存在扩展来源的 IndexedDB。加密导出
-使用 PBKDF2-SHA-256 派生密钥和 AES-GCM 认证加密。导出默认不应包含持久凭据。
+使用 PBKDF2-SHA-256（310,000 次迭代）派生密钥和 AES-256-GCM 认证加密。备份会排除 Provider
+API Key 与自定义鉴权 Header。
+
+Google Drive 使用 Authorization Code + PKCE，并校验回调地址与 `state`。扩展仅申请
+`drive.file` 范围，OAuth 令牌保存在受信任的 `chrome.storage.local`；自动备份口令只保存在
+`chrome.storage.session`，浏览器会话结束后需要重新输入。加密在上传前完成，Google Drive 不会
+获得明文备份或备份口令。
 
 卸载扩展会由 Chrome 管理扩展存储的删除。Native Companion 的文件由用户级安装目录和用户明确
 选择的根目录承载；卸载脚本不会删除已选择根目录中的用户数据或备份。

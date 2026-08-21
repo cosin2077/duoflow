@@ -94,7 +94,8 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   extension: async ({ providerServer }, use) => {
     const profile = await mkdtemp(join(tmpdir(), "web-assist-e2e-"));
     const context = await chromium.launchPersistentContext(profile, {
-      headless: false,
+      headless: process.env.WEB_ASSIST_E2E_HEADED !== "1",
+      channel: "chromium",
       viewport: { width: 1280, height: 900 },
       ignoreDefaultArgs: ["--disable-extensions"],
       args: [

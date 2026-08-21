@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CanonicalMessageSchema, createId, RunIdSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import { Composer } from "./Composer";
 
 afterEach(cleanup);
 
-function message(role: "user" | "assistant", content: string) {
+function message(role: "user" | "assistant" | "tool", content: string) {
   return CanonicalMessageSchema.parse({
     id: createId("message"),
     conversationId: createId("conversation"),
@@ -152,6 +152,44 @@ describe("ChatShell", () => {
 
     expect(screen.getByTestId("message-scroll-boundary")).toHaveClass("wa-message-scroll");
     expect(screen.getByText("x".repeat(2_000))).toHaveClass("wa-message-content");
+  });
+
+  it("collapses verbose tool results until the user opens them", async () => {
+    const user = userEvent.setup();
+    render(
+      <ChatShell
+        messages={[message("tool", '{"nodes":[{"index":1,"name":"Primary action"}]}')]}
+        status="completed"
+        onSend={() => undefined}
+      />,
+    );
+
+    const disclosure = screen.getByText("工具结果").closest("details");
+    expect(disclosure).not.toHaveAttribute("open");
+    await user.click(screen.getByText("工具结果"));
+    expect(disclosure).toHaveAttribute("open");
+  });
+
+  it("keeps the newest message in view when the transcript updates", async () => {
+    const first = message("user", "读取标题");
+    const { rerender } = render(
+      <ChatShell messages={[first]} status="running" onSend={() => undefined} />,
+    );
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 640 },
+      scrollTop: { configurable: true, value: 0, writable: true },
+    });
+
+    rerender(
+      <ChatShell
+        messages={[first, message("assistant", "标题为 Example")]}
+        status="completed"
+        onSend={() => undefined}
+      />,
+    );
+
+    await waitFor(() => expect(boundary.scrollTop).toBe(640));
   });
 
   it("exposes message actions without relying on hover", async () => {
