@@ -1,0 +1,60 @@
+import type { ModelProvider } from "@web-assist/agent-core";
+import {
+  CanonicalMessageSchema,
+  ConversationIdSchema,
+  createId,
+  domainError,
+  type ProviderProfile,
+  ProviderProfileSchema,
+} from "@web-assist/contracts";
+
+import type { ProviderConnectionResult } from "./contracts";
+
+interface ProviderConnectionDependencies {
+  createProvider(profile: ProviderProfile): ModelProvider;
+  now(): number;
+  timeoutMs: number;
+}
+
+export async function testProviderConnection(
+  input: ProviderProfile,
+  dependencies: ProviderConnectionDependencies,
+): Promise<ProviderConnectionResult> {
+  const profile = ProviderProfileSchema.parse(input);
+  const provider = dependencies.createProvider(profile);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), dependencies.timeoutMs);
+  const startedAt = dependencies.now();
+  const timestamp = Date.now();
+  const conversationId = ConversationIdSchema.parse(createId("conversation"));
+  const message = CanonicalMessageSchema.parse({
+    id: createId("message"),
+    conversationId,
+    role: "user",
+    content: "请只回复 OK",
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+
+  try {
+    let finished = false;
+    for await (const event of provider.stream(
+      { messages: [message], tools: [], maxOutputTokens: 1, temperature: 0 },
+      controller.signal,
+    )) {
+      if (event.type === "finish") {
+        finished = true;
+        break;
+      }
+    }
+    if (!finished) throw new Error("Provider stream ended before finish");
+    return { latencyMs: Math.max(0, Math.round(dependencies.now() - startedAt)) };
+  } catch {
+    if (controller.signal.aborted) {
+      throw domainError("PROVIDER_TIMEOUT", "连接测试超时，请稍后重试", true);
+    }
+    throw domainError("PROVIDER_ERROR", "连接测试失败，请检查 API 地址、密钥和模型");
+  } finally {
+    clearTimeout(timeout);
+  }
+}

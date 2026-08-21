@@ -5,20 +5,20 @@ test("registers the toolbar action and opens Settings as the Side Panel default"
 }) => {
   await expect
     .poll(() =>
-      extension.worker().then(async (worker) =>
-        worker.evaluate(async () =>
-          (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick === true,
+      extension
+        .worker()
+        .then(async (worker) =>
+          worker.evaluate(
+            async () => (await chrome.sidePanel.getPanelBehavior()).openPanelOnActionClick === true,
+          ),
         ),
-      ),
     )
     .toBe(true);
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await expect(
-      sidepanel.getByRole("heading", { name: "浏览器 Agent 控制台" }),
-    ).toBeVisible();
-    await expect(sidepanel.getByRole("tab", { name: "模型服务" })).toBeVisible();
+    await expect(sidepanel.getByRole("heading", { name: "Web Assist" })).toBeVisible();
+    await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toBeVisible();
     await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toHaveCount(0);
   } finally {
     await sidepanel.close();
@@ -91,8 +91,8 @@ test("keeps the injected agent within a narrow viewport", async ({ extension }) 
 
 test("renders real settings and exports a redacted diagnostic download", async ({ extension }) => {
   const options = await extension.openExtensionPage("options.html");
-  await expect(options.getByRole("heading", { name: "浏览器 Agent 控制台" })).toBeVisible();
-  await options.getByRole("tab", { name: "数据" }).click();
+  await expect(options.getByRole("heading", { name: "Web Assist" })).toBeVisible();
+  await expect(options.getByRole("region", { name: "服务与备份" })).toBeVisible();
 
   const download = options.waitForEvent("download");
   await options.getByRole("button", { name: "导出脱敏诊断" }).click();

@@ -45,8 +45,8 @@ describe("SidePanelApp", () => {
   it("opens the complete settings surface by default", () => {
     render(<SidePanelApp />);
 
-    expect(screen.getByRole("heading", { name: "浏览器 Agent 控制台" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "模型服务" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Web Assist" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "模型与 API" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "浏览器任务" })).not.toBeInTheDocument();
   });
 
@@ -173,7 +173,13 @@ describe("ProviderForm", () => {
   });
 
   it("never renders a stored API key as a plain-text field value", () => {
-    render(<ProviderForm profile={profile} onSave={() => undefined} />);
+    render(
+      <ProviderForm
+        profile={profile}
+        onSave={() => undefined}
+        onTest={async () => ({ latencyMs: 1 })}
+      />,
+    );
 
     expect(screen.queryByDisplayValue("stored-secret-value")).not.toBeInTheDocument();
     expect(screen.getByLabelText("API Key")).toHaveAttribute("type", "password");
@@ -183,20 +189,22 @@ describe("ProviderForm", () => {
   it("validates a provider profile before saving", async () => {
     const onSave = vi.fn();
     const user = userEvent.setup();
-    render(<ProviderForm profile={profile} onSave={onSave} />);
-    const baseUrl = screen.getByLabelText("API 地址");
+    render(
+      <ProviderForm profile={profile} onSave={onSave} onTest={async () => ({ latencyMs: 1 })} />,
+    );
+    const baseUrl = screen.getByLabelText("API Base");
     await user.clear(baseUrl);
     await user.type(baseUrl, "not-a-url");
 
     await user.click(screen.getByRole("button", { name: "保存模型配置" }));
 
     expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert")).toHaveTextContent("API 地址需要是完整的 HTTPS URL");
+    expect(screen.getByRole("alert")).toHaveTextContent("API Base 需要是完整的 URL");
   });
 });
 
 describe("OptionsApp", () => {
-  it("requires risk acknowledgement before Enhanced Page Control can be enabled", async () => {
+  it("enables run_js only after the User Scripts setting is accepted", async () => {
     const user = userEvent.setup();
     const snapshot = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
@@ -204,6 +212,8 @@ describe("OptionsApp", () => {
     });
     const settingsSource = {
       load: vi.fn(async () => snapshot),
+      loadContext: vi.fn(async () => ({})),
+      testProvider: vi.fn(async () => ({ latencyMs: 1 })),
       saveProvider: vi.fn(async () => snapshot),
       saveEnhanced: vi.fn(async (enhancedControl) =>
         SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl }),
@@ -214,28 +224,25 @@ describe("OptionsApp", () => {
       saveServices: vi.fn(async () => snapshot),
     };
     render(<OptionsApp settingsSource={settingsSource} />);
-    await user.click(screen.getByRole("tab", { name: "权限与控制" }));
-    const enable = screen.getByRole("switch", { name: "启用 Enhanced Page Control" });
-
-    expect(enable).toBeDisabled();
-    await user.click(
-      screen.getByRole("checkbox", { name: "我了解此能力可以绕过普通页面脚本限制" }),
-    );
-    await waitFor(() => expect(enable).toBeEnabled());
+    const enable = screen.getByRole("switch", { name: "启用 run_js 工具" });
     await user.click(enable);
-    expect(enable).toBeChecked();
-    expect(screen.getByText(/默认注入所有网页/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(settingsSource.saveEnhanced).toHaveBeenCalledWith({
+        enabled: true,
+        acknowledgedAt: expect.any(Number),
+      }),
+    );
+    expect(settingsSource.saveCapabilities).toHaveBeenCalledWith(
+      expect.objectContaining({ runJsEnabled: true }),
+    );
   });
 
   it("offers complete provider, data, and Companion settings sections", async () => {
-    const user = userEvent.setup();
     render(<OptionsApp />);
 
-    expect(screen.getByRole("tab", { name: "模型服务" })).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: "数据" }));
+    expect(screen.getByRole("heading", { name: "模型与 API" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "数据与备份" })).toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: "Companion" }));
-    expect(screen.getByRole("heading", { name: "Native Companion" })).toBeInTheDocument();
+    expect(screen.getByText("Native Companion")).toBeInTheDocument();
   });
 
   it("loads and persists trusted settings through the background source", async () => {
@@ -258,6 +265,8 @@ describe("OptionsApp", () => {
     });
     const settingsSource = {
       load: vi.fn(async () => snapshot),
+      loadContext: vi.fn(async () => ({})),
+      testProvider: vi.fn(async () => ({ latencyMs: 1 })),
       saveProvider: vi.fn(async () => snapshot),
       saveEnhanced: vi.fn(async (enhancedControl: unknown) =>
         SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl }),
@@ -276,14 +285,7 @@ describe("OptionsApp", () => {
       expect.objectContaining({ id: "saved", name: "已加载模型" }),
     );
 
-    await user.click(screen.getByRole("tab", { name: "权限与控制" }));
-    await user.click(
-      screen.getByRole("checkbox", { name: "我了解此能力可以绕过普通页面脚本限制" }),
-    );
-    await waitFor(() =>
-      expect(screen.getByRole("switch", { name: "启用 Enhanced Page Control" })).toBeEnabled(),
-    );
-    await user.click(screen.getByRole("switch", { name: "启用 Enhanced Page Control" }));
+    await user.click(screen.getByRole("switch", { name: "启用 run_js 工具" }));
 
     await waitFor(() =>
       expect(settingsSource.saveEnhanced).toHaveBeenLastCalledWith({
@@ -301,6 +303,8 @@ describe("OptionsApp", () => {
     });
     const settingsSource = {
       load: vi.fn(async () => snapshot),
+      loadContext: vi.fn(async () => ({})),
+      testProvider: vi.fn(async () => ({ latencyMs: 1 })),
       saveProvider: vi.fn(async () => snapshot),
       saveEnhanced: vi.fn(async (enhancedControl) => {
         if (enhancedControl.enabled) {
@@ -315,12 +319,7 @@ describe("OptionsApp", () => {
     };
     render(<OptionsApp settingsSource={settingsSource} />);
 
-    await user.click(screen.getByRole("tab", { name: "权限与控制" }));
-    await user.click(
-      screen.getByRole("checkbox", { name: "我了解此能力可以绕过普通页面脚本限制" }),
-    );
-    const enable = screen.getByRole("switch", { name: "启用 Enhanced Page Control" });
-    await waitFor(() => expect(enable).toBeEnabled());
+    const enable = screen.getByRole("switch", { name: "启用 run_js 工具" });
     await user.click(enable);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -360,7 +359,9 @@ describe("CompanionView", () => {
 
     await user.click(screen.getByRole("button", { name: "连接 Companion" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Native Companion is unavailable");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "无法连接 Native Companion，请确认本机服务已安装并运行",
+    );
     expect(screen.getByText("扩展功能仍可独立使用")).toBeInTheDocument();
   });
 });

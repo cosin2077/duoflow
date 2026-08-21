@@ -15,23 +15,16 @@ export function CompanionView({ source = chromeCompanionSource }: { source?: Com
     void source
       .connect()
       .then(setHealth)
-      .catch((cause: unknown) => {
+      .catch(() => {
         setHealth(undefined);
-        setError(cause instanceof Error ? cause.message : "Native Companion is unavailable");
+        setError("无法连接 Native Companion，请确认本机服务已安装并运行");
       })
       .finally(() => setConnecting(false));
   };
   return (
-    <section className="wa-settings-section">
-      <header>
-        <span>04</span>
-        <div className="wa-companion-copy">
-          <h2>Native Companion</h2>
-          <p>可选的 macOS 后台，用于浏览器退出后的任务、受限文件系统、系统 TTS 与大型产物。</p>
-        </div>
-      </header>
+    <div className="wa-companion-connect">
       <div className="wa-companion-state">
-        <Laptop aria-hidden="true" size={28} />
+        <Laptop aria-hidden="true" size={21} />
         <div>
           <strong>{health ? `已连接 · ${health.hostVersion}` : "未连接"}</strong>
           <span>{health ? formatCompanionCapabilities(health) : "扩展功能仍可独立使用"}</span>
@@ -51,6 +44,6 @@ export function CompanionView({ source = chromeCompanionSource }: { source?: Com
           {error}
         </p>
       ) : null}
-    </section>
+    </div>
   );
 }

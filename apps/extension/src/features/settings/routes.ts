@@ -5,12 +5,13 @@ import {
   type ProviderProfile,
   ProviderProfileSchema,
   ServiceSettingsSchema,
-  ShortcutSettingsSchema,
   type SettingsSnapshot,
+  ShortcutSettingsSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
+import type { ProviderConnectionResult, SettingsContext } from "./contracts";
 
 export interface SettingsRouteStore {
   getSnapshot(): Promise<SettingsSnapshot>;
@@ -22,12 +23,24 @@ export interface SettingsRouteStore {
   ): Promise<unknown>;
 }
 
+export interface SettingsRouteServices {
+  testProvider(profile: ProviderProfile): Promise<ProviderConnectionResult>;
+  loadContext(): Promise<SettingsContext>;
+}
+
 export function registerSettingsRoutes<T extends RpcRouter>(
   router: T,
   settings: SettingsRouteStore,
+  services: SettingsRouteServices,
 ): T {
   router
     .register("settings.get", z.object({}).strict(), () => settings.getSnapshot())
+    .register("settings.context.get", z.object({}).strict(), () => services.loadContext())
+    .register(
+      "settings.provider.test",
+      z.object({ profile: ProviderProfileSchema }).strict(),
+      ({ profile }) => services.testProvider(profile),
+    )
     .register(
       "settings.provider.save",
       z.object({ profile: ProviderProfileSchema }).strict(),

@@ -4,15 +4,23 @@ import {
   type ExtensionSettings,
   type ProviderProfile,
   type ServiceSettings,
-  type ShortcutSettings,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
+  type ShortcutSettings,
 } from "@web-assist/contracts";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import {
+  type ProviderConnectionResult,
+  ProviderConnectionResultSchema,
+  type SettingsContext,
+  SettingsContextSchema,
+} from "./contracts";
 
 export interface SettingsSource {
   load(): Promise<SettingsSnapshot>;
+  loadContext(): Promise<SettingsContext>;
+  testProvider(profile: ProviderProfile): Promise<ProviderConnectionResult>;
   saveProvider(profile: ProviderProfile): Promise<SettingsSnapshot>;
   saveEnhanced(settings: EnhancedControlSettings): Promise<SettingsSnapshot>;
   saveCapabilities(settings: CapabilitySettings): Promise<SettingsSnapshot>;
@@ -27,6 +35,12 @@ async function callForSettings(method: string, params: unknown): Promise<Setting
 
 export const chromeSettingsSource: SettingsSource = {
   load: () => callForSettings("settings.get", {}),
+  loadContext: async () =>
+    SettingsContextSchema.parse(await createChromeRpcClient().call("settings.context.get", {})),
+  testProvider: async (profile) =>
+    ProviderConnectionResultSchema.parse(
+      await createChromeRpcClient().call("settings.provider.test", { profile }),
+    ),
   saveProvider: (profile) => callForSettings("settings.provider.save", { profile }),
   saveEnhanced: (settings) => callForSettings("settings.enhanced.save", { settings }),
   saveCapabilities: (settings) => callForSettings("settings.capabilities.save", { settings }),
