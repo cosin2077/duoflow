@@ -20,6 +20,8 @@ import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
 import { registerResearchRoutes } from "../src/features/research/routes";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
+import { loadActiveSettingsContext } from "../src/features/settings/active-context";
+import { testProviderConnection } from "../src/features/settings/provider-connection";
 import { registerSettingsRoutes } from "../src/features/settings/routes";
 import {
   DocumentRegistry,
@@ -36,9 +38,9 @@ import {
   registerRunSnapshotPort,
 } from "../src/platform/messaging/ports";
 import { RpcRouter } from "../src/platform/messaging/router";
+import { configureSidePanel, openExtensionSurface } from "../src/platform/side-panel";
 import { WebAssistDatabase } from "../src/platform/storage/database";
 import { SettingsStore } from "../src/platform/storage/settings";
-import { configureSidePanel, openExtensionSurface } from "../src/platform/side-panel";
 
 export default defineBackground(() => {
   void configureSidePanel().catch(() => undefined);
@@ -139,7 +141,15 @@ export default defineBackground(() => {
       ),
     database,
   );
-  const settingsRouter = registerSettingsRoutes(new RpcRouter(), settings);
+  const settingsRouter = registerSettingsRoutes(new RpcRouter(), settings, {
+    loadContext: () => loadActiveSettingsContext(chrome.tabs),
+    testProvider: (profile) =>
+      testProviderConnection(profile, {
+        createProvider: createModelProvider,
+        now: () => performance.now(),
+        timeoutMs: 20_000,
+      }),
+  });
 
   void settings.restrictToTrustedContexts().catch(() => undefined);
   chrome.runtime.onMessage.addListener((message: unknown, sender) => {

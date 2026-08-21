@@ -109,7 +109,11 @@ describe("RpcRouter", () => {
       saveEnhancedControl: vi.fn(async () => ({ saved: true })),
       saveDomain: vi.fn(async () => ({ saved: true })),
     };
-    const router = registerSettingsRoutes(new RpcRouter(), settings);
+    const services = {
+      testProvider: vi.fn(async () => ({ latencyMs: 42 })),
+      loadContext: vi.fn(async () => ({ siteKey: "docs.example.com" })),
+    };
+    const router = registerSettingsRoutes(new RpcRouter(), settings, services);
 
     const providerResponse = await router.dispatch({
       version: 1,
@@ -123,11 +127,29 @@ describe("RpcRouter", () => {
       method: "settings.enhanced.save",
       params: { settings: { enabled: true } },
     });
+    const testResponse = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.provider.test",
+      params: { profile },
+    });
+    const contextResponse = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.context.get",
+      params: {},
+    });
 
     expect(providerResponse).toMatchObject({ ok: true, value: { saved: true } });
     expect(settings.saveProviderProfile).toHaveBeenCalledWith(profile);
     expect(rejectedResponse).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
     expect(settings.saveEnhancedControl).not.toHaveBeenCalled();
+    expect(testResponse).toMatchObject({ ok: true, value: { latencyMs: 42 } });
+    expect(services.testProvider).toHaveBeenCalledWith(profile);
+    expect(contextResponse).toMatchObject({
+      ok: true,
+      value: { siteKey: "docs.example.com" },
+    });
   });
 });
 
