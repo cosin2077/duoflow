@@ -1,7 +1,12 @@
 import { lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 
-import { domainError } from "@web-assist/contracts";
+import {
+  domainError,
+  NativeFilesystemListParamsSchema,
+  NativeFilesystemReadParamsSchema,
+  NativeFilesystemWriteParamsSchema,
+} from "@web-assist/contracts";
 import { z } from "zod";
 
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
@@ -13,26 +18,9 @@ const RootConfigurationSchema = z
   })
   .strict();
 
-const ReadRequestSchema = z
-  .object({
-    rootId: z.string().min(1),
-    path: z.string().min(1),
-    encoding: z.enum(["utf8", "base64"]).default("utf8"),
-  })
-  .strict();
-
-const WriteRequestSchema = ReadRequestSchema.extend({
-  data: z.string(),
-  overwrite: z.boolean().default(false),
-}).strict();
-
-const ListRequestSchema = z
-  .object({ rootId: z.string().min(1), path: z.string().default(".") })
-  .strict();
-
-export type FilesystemReadRequest = z.infer<typeof ReadRequestSchema>;
-export type FilesystemWriteRequest = z.infer<typeof WriteRequestSchema>;
-export type FilesystemListRequest = z.infer<typeof ListRequestSchema>;
+export type FilesystemReadRequest = z.infer<typeof NativeFilesystemReadParamsSchema>;
+export type FilesystemWriteRequest = z.infer<typeof NativeFilesystemWriteParamsSchema>;
+export type FilesystemListRequest = z.infer<typeof NativeFilesystemListParamsSchema>;
 
 function isWithin(root: string, candidate: string): boolean {
   const path = relative(root, candidate);
@@ -61,7 +49,7 @@ export class FilesystemCapability {
   async read(
     input: unknown,
   ): Promise<{ data: string; encoding: "utf8" | "base64"; bytes: number }> {
-    const request = ReadRequestSchema.parse(input);
+    const request = NativeFilesystemReadParamsSchema.parse(input);
     const target = await this.resolveExisting(request.rootId, request.path);
     const metadata = await stat(target);
     if (!metadata.isFile() || metadata.size > MAX_FILE_BYTES) {
@@ -76,7 +64,7 @@ export class FilesystemCapability {
   }
 
   async write(input: unknown): Promise<{ bytes: number }> {
-    const request = WriteRequestSchema.parse(input);
+    const request = NativeFilesystemWriteParamsSchema.parse(input);
     const root = this.requireRoot(request.rootId);
     const lexical = this.resolveLexical(root, request.path);
     const parent = await realpath(dirname(lexical));
@@ -109,7 +97,7 @@ export class FilesystemCapability {
   async list(
     input: unknown,
   ): Promise<Array<{ name: string; kind: "file" | "directory" | "other" }>> {
-    const request = ListRequestSchema.parse(input);
+    const request = NativeFilesystemListParamsSchema.parse(input);
     const target = await this.resolveExisting(request.rootId, request.path);
     const entries = await readdir(target, { withFileTypes: true });
     return entries.map((entry) => ({

@@ -299,6 +299,48 @@ describe("SettingsStore", () => {
     });
   });
 
+  it("keeps local provider credentials when restoring the same provider", async () => {
+    const settings = new SettingsStore(createStorageArea());
+    await settings.saveProviderProfile({
+      id: "primary",
+      name: "Before restore",
+      kind: "openai-compatible",
+      baseUrl: "https://before.example/v1",
+      model: "before-model",
+      apiKey: "local-api-key",
+      customHeaders: { "X-Local-Auth": "local-header-secret" },
+    });
+
+    await settings.replaceSnapshot({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "Restored",
+            kind: "anthropic",
+            baseUrl: "https://api.anthropic.com",
+            model: "restored-model",
+          },
+        ],
+        activeProfileId: "primary",
+      },
+      enhancedControl: { enabled: false },
+    });
+
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "Restored",
+            apiKey: "local-api-key",
+            customHeaders: { "X-Local-Auth": "local-header-secret" },
+          },
+        ],
+      },
+    });
+  });
+
   it("saves product setting domains atomically and exposes only public status", async () => {
     const settings = new SettingsStore(createStorageArea());
     await settings.saveProviderProfile({

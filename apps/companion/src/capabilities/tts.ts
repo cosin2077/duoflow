@@ -1,21 +1,9 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { domainError } from "@web-assist/contracts";
-import { z } from "zod";
+import { domainError, NativeTtsSpeakParamsSchema } from "@web-assist/contracts";
 
 const execFileAsync = promisify(execFile);
-
-const SpeakRequestSchema = z
-  .object({
-    text: z.string().min(1).max(20_000),
-    voice: z
-      .string()
-      .regex(/^[\p{L}\p{N}_. -]{1,80}$/u)
-      .optional(),
-    rate: z.number().int().min(90).max(500).optional(),
-  })
-  .strict();
 
 export type CommandRunner = (executable: string, arguments_: string[]) => Promise<void>;
 
@@ -27,7 +15,7 @@ export class TtsCapability {
   constructor(private readonly run: CommandRunner = runCommand) {}
 
   async speak(input: unknown): Promise<{ spoken: true }> {
-    const parsed = SpeakRequestSchema.safeParse(input);
+    const parsed = NativeTtsSpeakParamsSchema.safeParse(input);
     if (!parsed.success) throw domainError("INVALID_MESSAGE", "Invalid TTS request");
     const arguments_: string[] = [];
     if (parsed.data.voice) arguments_.push("-v", parsed.data.voice);

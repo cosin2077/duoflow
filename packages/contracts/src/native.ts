@@ -2,14 +2,79 @@ import { z } from "zod";
 
 import { DomainErrorSchema } from "./errors";
 
-export const NativeRequestSchema = z
+const NativeRequestBase = {
+  version: z.literal(1),
+  id: z.string().min(1).max(128),
+};
+
+export const NativeFilesystemReadParamsSchema = z
   .object({
-    version: z.literal(1),
-    id: z.string().min(1).max(128),
-    method: z.string().regex(/^(?:health|[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+)$/),
-    params: z.unknown(),
+    rootId: z.string().min(1),
+    path: z.string().min(1),
+    encoding: z.enum(["utf8", "base64"]).default("utf8"),
   })
   .strict();
+export const NativeFilesystemWriteParamsSchema = NativeFilesystemReadParamsSchema.extend({
+  data: z.string(),
+  overwrite: z.boolean().default(false),
+}).strict();
+export const NativeFilesystemListParamsSchema = z
+  .object({ rootId: z.string().min(1), path: z.string().default(".") })
+  .strict();
+export const NativeTtsSpeakParamsSchema = z
+  .object({
+    text: z.string().min(1).max(20_000),
+    voice: z
+      .string()
+      .regex(/^[\p{L}\p{N}_. -]{1,80}$/u)
+      .optional(),
+    rate: z.number().int().min(90).max(500).optional(),
+  })
+  .strict();
+export const NativeBackupSaveParamsSchema = z
+  .object({
+    name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
+    data: z.string().min(1),
+    overwrite: z.boolean().default(false),
+  })
+  .strict();
+export const NativeBackupLoadParamsSchema = z
+  .object({ name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/) })
+  .strict();
+
+export const NativeRequestSchema = z.discriminatedUnion("method", [
+  z.object({ ...NativeRequestBase, method: z.literal("health"), params: z.object({}).strict() }),
+  z.object({
+    ...NativeRequestBase,
+    method: z.literal("filesystem.read"),
+    params: NativeFilesystemReadParamsSchema,
+  }),
+  z.object({
+    ...NativeRequestBase,
+    method: z.literal("filesystem.write"),
+    params: NativeFilesystemWriteParamsSchema,
+  }),
+  z.object({
+    ...NativeRequestBase,
+    method: z.literal("filesystem.list"),
+    params: NativeFilesystemListParamsSchema,
+  }),
+  z.object({
+    ...NativeRequestBase,
+    method: z.literal("tts.speak"),
+    params: NativeTtsSpeakParamsSchema,
+  }),
+  z.object({
+    ...NativeRequestBase,
+    method: z.literal("backup.save"),
+    params: NativeBackupSaveParamsSchema,
+  }),
+  z.object({
+    ...NativeRequestBase,
+    method: z.literal("backup.load"),
+    params: NativeBackupLoadParamsSchema,
+  }),
+]);
 
 const NativeSuccessSchema = z
   .object({
@@ -63,7 +128,16 @@ export const CompanionHealthSchema = z
   .strict();
 
 export type NativeCapabilityVersions = z.infer<typeof NativeCapabilityVersionsSchema>;
+export type NativeCapability = keyof NativeCapabilityVersions;
 export type CompanionHealth = z.infer<typeof CompanionHealthSchema>;
 export type NativeRequest = z.infer<typeof NativeRequestSchema>;
+export type NativeMethod = NativeRequest["method"];
 export type NativeResponse = z.infer<typeof NativeResponseSchema>;
 export type NativeChunk = z.infer<typeof NativeChunkSchema>;
+
+export function nativeCapabilityForMethod(method: NativeMethod): NativeCapability | undefined {
+  if (method.startsWith("filesystem.")) return "filesystem";
+  if (method.startsWith("tts.")) return "tts";
+  if (method.startsWith("backup.")) return "backup";
+  return undefined;
+}

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -39,5 +39,18 @@ describe("BackupCapability", () => {
     await expect(
       backup.save({ name: "../outside.webassist", data: "YQ==", overwrite: false }),
     ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+  });
+
+  it("rejects a backup symlink that escapes the configured root", async () => {
+    const root = await mkdtemp(join(tmpdir(), "web-assist-backup-"));
+    const outside = await mkdtemp(join(tmpdir(), "web-assist-backup-outside-"));
+    temporaryDirectories.push(root, outside);
+    await writeFile(join(outside, "private.webassist"), "private");
+    await symlink(join(outside, "private.webassist"), join(root, "state.webassist"));
+    const backup = await BackupCapability.create(root);
+
+    await expect(backup.load({ name: "state.webassist" })).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
   });
 });

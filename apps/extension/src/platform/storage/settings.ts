@@ -14,7 +14,7 @@ import {
 } from "@web-assist/contracts";
 import type { z } from "zod";
 
-const SETTINGS_KEY = "settings.v1";
+export const SETTINGS_STORAGE_KEY = "settings.v1";
 const domainSchemas = {
   capabilities: CapabilitySettingsSchema,
   shortcuts: ShortcutSettingsSchema,
@@ -22,6 +22,19 @@ const domainSchemas = {
   services: ServiceSettingsSchema,
 } as const;
 type SettingsDomain = keyof typeof domainSchemas;
+
+function preserveProviderCredentials(
+  incoming: ProviderProfile,
+  stored?: ProviderProfile,
+): ProviderProfile {
+  const apiKey = incoming.apiKey ?? stored?.apiKey;
+  const customHeaders = incoming.customHeaders ?? stored?.customHeaders;
+  return ProviderProfileSchema.parse({
+    ...incoming,
+    ...(apiKey === undefined ? {} : { apiKey }),
+    ...(customHeaders === undefined ? {} : { customHeaders }),
+  });
+}
 
 function defaultSettings(): SettingsSnapshot {
   return SettingsSnapshotSchema.parse({
@@ -64,18 +77,14 @@ export class SettingsStore {
   }
 
   async getSnapshot(): Promise<SettingsSnapshot> {
-    return (await this.get(SETTINGS_KEY, SettingsSnapshotSchema)) ?? defaultSettings();
+    return (await this.get(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema)) ?? defaultSettings();
   }
 
   async saveProviderProfile(input: unknown): Promise<SettingsSnapshot> {
     const incoming = ProviderProfileSchema.parse(input);
     const current = await this.getSnapshot();
     const stored = current.providers.profiles.find((profile) => profile.id === incoming.id);
-    const apiKey = incoming.apiKey ?? stored?.apiKey;
-    const profile: ProviderProfile = ProviderProfileSchema.parse({
-      ...incoming,
-      ...(apiKey === undefined ? {} : { apiKey }),
-    });
+    const profile = preserveProviderCredentials(incoming, stored);
     const profiles = current.providers.profiles.filter((candidate) => candidate.id !== profile.id);
     const next = SettingsSnapshotSchema.parse({
       ...current,
@@ -84,7 +93,7 @@ export class SettingsStore {
         activeProfileId: profile.id,
       },
     });
-    await this.set(SETTINGS_KEY, SettingsSnapshotSchema, next);
+    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, next);
     return next;
   }
 
@@ -102,7 +111,7 @@ export class SettingsStore {
     }
     const current = await this.getSnapshot();
     const next = SettingsSnapshotSchema.parse({ ...current, enhancedControl });
-    await this.set(SETTINGS_KEY, SettingsSnapshotSchema, next);
+    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, next);
     return next;
   }
 
@@ -113,7 +122,7 @@ export class SettingsStore {
     const value = domainSchemas[domain].parse(input);
     const current = await this.getSnapshot();
     const next = SettingsSnapshotSchema.parse({ ...current, [domain]: value });
-    await this.set(SETTINGS_KEY, SettingsSnapshotSchema, next);
+    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, next);
     return next;
   }
 
@@ -132,8 +141,21 @@ export class SettingsStore {
   }
 
   async replaceSnapshot(input: unknown): Promise<SettingsSnapshot> {
-    const snapshot = SettingsSnapshotSchema.parse(input);
-    await this.set(SETTINGS_KEY, SettingsSnapshotSchema, snapshot);
+    const incoming = SettingsSnapshotSchema.parse(input);
+    const current = await this.getSnapshot();
+    const snapshot = SettingsSnapshotSchema.parse({
+      ...incoming,
+      providers: {
+        ...incoming.providers,
+        profiles: incoming.providers.profiles.map((profile) =>
+          preserveProviderCredentials(
+            profile,
+            current.providers.profiles.find((stored) => stored.id === profile.id),
+          ),
+        ),
+      },
+    });
+    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, snapshot);
     return snapshot;
   }
 }

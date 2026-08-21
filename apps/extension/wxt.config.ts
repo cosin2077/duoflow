@@ -12,6 +12,7 @@ export default defineConfig({
       "alarms",
       "contextMenus",
       "debugger",
+      "identity",
       "notifications",
       "scripting",
       "sidePanel",

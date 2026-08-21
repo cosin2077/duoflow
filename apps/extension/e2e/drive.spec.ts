@@ -1,0 +1,74 @@
+import { expect, test } from "./fixtures/extension";
+
+test("backs up, restores, tests, and disconnects Google Drive through the settings UI", async ({
+  extension,
+}) => {
+  const worker = await extension.worker();
+  await worker.evaluate(() => {
+    const fixture = globalThis as typeof globalThis & {
+      driveFixtureUpload?: ArrayBuffer;
+    };
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString());
+      if (url.origin !== "https://www.googleapis.com") {
+        throw new Error(`Drive fixture rejected unexpected request: ${url.href}`);
+      }
+      if (url.pathname === "/drive/v3/files") {
+        return Response.json({
+          files: [
+            {
+              id: "fixture-backup",
+              name: "web-assist-backup.webassist",
+              modifiedTime: "2026-08-21T00:00:00.000Z",
+            },
+          ],
+        });
+      }
+      if (url.pathname === "/upload/drive/v3/files/fixture-backup") {
+        fixture.driveFixtureUpload = await new Response(init?.body).arrayBuffer();
+        return Response.json({
+          id: "fixture-backup",
+          name: "web-assist-backup.webassist",
+          size: String(fixture.driveFixtureUpload.byteLength),
+        });
+      }
+      if (
+        url.pathname === "/drive/v3/files/fixture-backup" &&
+        url.searchParams.get("alt") === "media"
+      ) {
+        return new Response(fixture.driveFixtureUpload, {
+          headers: { "content-type": "application/octet-stream" },
+        });
+      }
+      if (url.pathname === "/drive/v3/about") {
+        return Response.json({ user: { emailAddress: "fixture@example.test" } });
+      }
+      return new Response(null, { status: 404 });
+    };
+  });
+  await extension.configureDriveFixture("fixture-client-id");
+  const options = await extension.openExtensionPage("options.html");
+  const services = options.getByRole("region", { name: "服务与备份" });
+
+  await expect(services.getByText("已连接", { exact: true })).toBeVisible();
+  await services.getByLabel("Drive 备份密码").fill("fixture-passphrase");
+  await services.getByRole("button", { name: "立即备份" }).click();
+  await expect(services.getByRole("status")).toContainText("已备份");
+  await expect
+    .poll(() =>
+      worker.evaluate(
+        () =>
+          (globalThis as typeof globalThis & { driveFixtureUpload?: ArrayBuffer })
+            .driveFixtureUpload?.byteLength ?? 0,
+      ),
+    )
+    .toBeGreaterThan(0);
+
+  await services.getByRole("button", { name: "测试" }).click();
+  await expect(services.getByText("已连接 fixture@example.test")).toBeVisible();
+  await services.getByRole("button", { name: "从云端恢复" }).click();
+  await expect(services.getByRole("status")).toContainText("已从云端恢复");
+
+  await services.getByRole("button", { name: "断开" }).click();
+  await expect(services.getByText("未连接", { exact: true })).toBeVisible();
+});

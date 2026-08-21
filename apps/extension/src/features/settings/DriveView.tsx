@@ -1,23 +1,72 @@
 import type { ServiceSettings } from "@web-assist/contracts";
 import { Cloud, CloudDownload, CloudUpload, Unplug } from "lucide-react";
+import { useEffect, useState } from "react";
+
+import type { DriveConnectionStatus } from "../drive/contracts";
+import { chromeDriveSource, type DriveSource } from "../drive/source";
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function statusLabel(status: DriveConnectionStatus): string {
+  if (status.state === "not-configured") return "未配置";
+  if (status.state === "disconnected") return "未连接";
+  return status.account ? `已连接 ${status.account}` : "已连接";
+}
 
 export function DriveView({
   settings,
   onSave,
+  source = chromeDriveSource,
 }: {
   settings: ServiceSettings;
   onSave(settings: ServiceSettings): void;
+  source?: DriveSource;
 }) {
   const configured = Boolean(settings.drive.clientId);
+  const [connection, setConnection] = useState<DriveConnectionStatus>(
+    configured ? { state: "disconnected" } : { state: "not-configured" },
+  );
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState<string>();
+  const [result, setResult] = useState<string>();
+  const [error, setError] = useState<string>();
+  const connected = connection.state === "connected";
   const update = (drive: ServiceSettings["drive"]) => onSave({ ...settings, drive });
+  useEffect(() => {
+    let active = true;
+    void source
+      .status()
+      .then((status) => {
+        if (active) setConnection(status);
+      })
+      .catch(() => {
+        if (active)
+          setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
+      });
+    return () => {
+      active = false;
+    };
+  }, [configured, source]);
+  const execute = (name: string, operation: () => Promise<void>) => {
+    setBusy(name);
+    setError(undefined);
+    setResult(undefined);
+    void operation()
+      .catch(() => setError("Google Drive 操作失败，请检查授权和网络后重试"))
+      .finally(() => setBusy(undefined));
+  };
   return (
     <div className="wa-service-block">
       <header>
         <div>
           <strong>Google Drive 备份</strong>
-          <small>{configured ? "已配置 OAuth 客户端" : "连接后可备份配置、会话与产物"}</small>
+          <small>{statusLabel(connection)}</small>
         </div>
-        <span className={configured ? "wa-dot is-ready" : "wa-dot"} />
+        <span className={connected ? "wa-dot is-ready" : "wa-dot"} />
       </header>
       <label className="wa-field">
         <span>OAuth Client ID</span>
@@ -27,31 +76,87 @@ export function DriveView({
           onChange={(event) => update({ ...settings.drive, clientId: event.currentTarget.value })}
         />
       </label>
+      <label className="wa-field">
+        <span>Drive 备份密码</span>
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={passphrase}
+          onChange={(event) => setPassphrase(event.currentTarget.value)}
+        />
+      </label>
       <div className="wa-service-actions">
-        <button type="button">
+        <button
+          type="button"
+          disabled={!configured || connected || busy !== undefined}
+          onClick={() =>
+            execute("connect", async () => {
+              setConnection(await source.connect(settings.drive.clientId));
+            })
+          }
+        >
           <Cloud aria-hidden="true" />
-          连接
+          {busy === "connect" ? "连接中" : "连接"}
         </button>
-        <button type="button" disabled={!configured}>
-          测试
+        <button
+          type="button"
+          disabled={!connected || busy !== undefined}
+          onClick={() =>
+            execute("test", async () => {
+              setConnection(await source.test());
+              setResult("连接正常");
+            })
+          }
+        >
+          {busy === "test" ? "测试中" : "测试"}
         </button>
-        <button type="button" disabled={!configured} className="wa-danger-command">
+        <button
+          type="button"
+          disabled={!connected || busy !== undefined}
+          className="wa-danger-command"
+          onClick={() =>
+            execute("disconnect", async () => {
+              await source.disconnect();
+              setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
+              setResult("已断开 Google Drive");
+            })
+          }
+        >
           <Unplug aria-hidden="true" />
-          断开
+          {busy === "disconnect" ? "断开中" : "断开"}
         </button>
-        <button type="button" disabled={!configured} className="wa-primary-command">
+        <button
+          type="button"
+          disabled={!connected || passphrase.length < 8 || busy !== undefined}
+          className="wa-primary-command"
+          onClick={() =>
+            execute("backup", async () => {
+              const backedUp = await source.backup(passphrase);
+              setResult(`已备份 ${formatBytes(backedUp.bytes)}`);
+            })
+          }
+        >
           <CloudUpload aria-hidden="true" />
-          立即备份
+          {busy === "backup" ? "备份中" : "立即备份"}
         </button>
-        <button type="button" disabled={!configured}>
+        <button
+          type="button"
+          disabled={!connected || passphrase.length < 8 || busy !== undefined}
+          onClick={() =>
+            execute("restore", async () => {
+              await source.restore(passphrase);
+              setResult("已从云端恢复");
+            })
+          }
+        >
           <CloudDownload aria-hidden="true" />
-          从云端恢复
+          {busy === "restore" ? "恢复中" : "从云端恢复"}
         </button>
       </div>
       <label className="wa-check-line">
         <input
           type="checkbox"
-          disabled={!configured}
+          disabled={!connected}
           checked={settings.drive.autoBackup}
           onChange={(event) =>
             update({ ...settings.drive, autoBackup: event.currentTarget.checked })
@@ -59,6 +164,8 @@ export function DriveView({
         />
         配置变更后自动备份到 Google Drive
       </label>
+      {result ? <p role="status">{result}</p> : null}
+      {error ? <p role="alert">{error}</p> : null}
     </div>
   );
 }

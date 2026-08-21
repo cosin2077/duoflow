@@ -10,6 +10,7 @@ describe("extension manifest", () => {
     expect(manifest.permissions).toEqual(
       expect.arrayContaining([
         "debugger",
+        "identity",
         "scripting",
         "storage",
         "unlimitedStorage",

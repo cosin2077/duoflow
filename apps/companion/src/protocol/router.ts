@@ -2,31 +2,13 @@ import {
   createId,
   DomainErrorSchema,
   domainError,
+  NativeFilesystemListParamsSchema,
+  NativeFilesystemReadParamsSchema,
+  NativeFilesystemWriteParamsSchema,
   NativeRequestSchema,
   type NativeResponse,
+  NativeTtsSpeakParamsSchema,
 } from "@web-assist/contracts";
-import { z } from "zod";
-
-const EmptySchema = z.object({}).strict();
-const ReadSchema = z
-  .object({
-    rootId: z.string().min(1),
-    path: z.string().min(1),
-    encoding: z.enum(["utf8", "base64"]).default("utf8"),
-  })
-  .strict();
-const WriteSchema = ReadSchema.extend({
-  data: z.string(),
-  overwrite: z.boolean().default(false),
-}).strict();
-const ListSchema = z.object({ rootId: z.string().min(1), path: z.string().default(".") }).strict();
-const SpeakSchema = z
-  .object({
-    text: z.string().min(1).max(20_000),
-    voice: z.string().optional(),
-    rate: z.number().int().optional(),
-  })
-  .strict();
 
 interface FilesystemService {
   read(input: unknown): Promise<unknown>;
@@ -93,7 +75,6 @@ export class CompanionRouter {
   private async invoke(method: string, params: unknown): Promise<unknown> {
     switch (method) {
       case "health":
-        EmptySchema.parse(params);
         return {
           protocolVersion: 1 as const,
           hostVersion: this.hostVersion,
@@ -104,14 +85,14 @@ export class CompanionRouter {
           },
         };
       case "filesystem.read":
-        return this.requireFilesystem().read(ReadSchema.parse(params));
+        return this.requireFilesystem().read(NativeFilesystemReadParamsSchema.parse(params));
       case "filesystem.write":
-        return this.requireFilesystem().write(WriteSchema.parse(params));
+        return this.requireFilesystem().write(NativeFilesystemWriteParamsSchema.parse(params));
       case "filesystem.list":
-        return this.requireFilesystem().list(ListSchema.parse(params));
+        return this.requireFilesystem().list(NativeFilesystemListParamsSchema.parse(params));
       case "tts.speak":
         if (!this.capabilities.tts) throw domainError("NOT_FOUND", "TTS is unavailable");
-        return this.capabilities.tts.speak(SpeakSchema.parse(params));
+        return this.capabilities.tts.speak(NativeTtsSpeakParamsSchema.parse(params));
       case "backup.save":
         if (!this.capabilities.backup) throw domainError("NOT_FOUND", "Backup is unavailable");
         return this.capabilities.backup.save(params);
