@@ -17,6 +17,8 @@ import {
 import { AgentWorkflow } from "../src/features/agent/workflow";
 import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
+import { createChromeDriveBackupService } from "../src/features/drive/backup";
+import { registerDriveRoutes } from "../src/features/drive/routes";
 import { registerEnhancedControlTool } from "../src/features/enhanced-control/tool";
 import {
   getChromeUserScriptsApi,
@@ -48,7 +50,9 @@ import {
 import { RpcRouter } from "../src/platform/messaging/router";
 import { configureSidePanel, openExtensionSurface } from "../src/platform/side-panel";
 import { WebAssistDatabase } from "../src/platform/storage/database";
-import { SettingsStore } from "../src/platform/storage/settings";
+import { SETTINGS_STORAGE_KEY, SettingsStore } from "../src/platform/storage/settings";
+
+const DRIVE_AUTO_BACKUP_ALARM = "web-assist-drive-auto-backup";
 
 export default defineBackground(() => {
   void configureSidePanel().catch(() => undefined);
@@ -58,6 +62,7 @@ export default defineBackground(() => {
   const settings = new SettingsStore(chrome.storage.local, async () => {
     await userScriptsApi.getScripts();
   });
+  const drive = createChromeDriveBackupService(database, settings);
   const documents = new DocumentRegistry();
   const artifacts = new ArtifactService(database);
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
@@ -194,8 +199,18 @@ export default defineBackground(() => {
         timeoutMs: 20_000,
       }),
   });
+  const driveRouter = registerDriveRoutes(new RpcRouter(), drive);
 
   void settings.restrictToTrustedContexts().catch(() => undefined);
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local" || changes[SETTINGS_STORAGE_KEY] === undefined) return;
+    void chrome.alarms.create(DRIVE_AUTO_BACKUP_ALARM, { delayInMinutes: 1 });
+  });
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === DRIVE_AUTO_BACKUP_ALARM) {
+      void drive.runAutomaticBackup().catch(() => undefined);
+    }
+  });
   chrome.runtime.onMessage.addListener((message: unknown, sender) => {
     const request = RpcRequestSchema.safeParse(message);
     if (request.success && request.data.method === "extension.open") {
@@ -218,16 +233,24 @@ export default defineBackground(() => {
         value: { opened: true },
       }));
     }
-    if (request.success && request.data.method.startsWith("settings.")) {
+    if (
+      request.success &&
+      (request.data.method.startsWith("settings.") || request.data.method.startsWith("drive."))
+    ) {
       if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
         return Promise.resolve({
           version: 1 as const,
           id: request.data.id,
           ok: false as const,
-          error: domainError("PERMISSION_DENIED", "Settings require a trusted extension page"),
+          error: domainError(
+            "PERMISSION_DENIED",
+            "This operation requires a trusted extension page",
+          ),
         });
       }
-      return settingsRouter.dispatch(request.data);
+      return request.data.method.startsWith("settings.")
+        ? settingsRouter.dispatch(request.data)
+        : driveRouter.dispatch(request.data);
     }
     if (request.success && request.data.method === "document.register") {
       const registration = DocumentRegistrationSchema.safeParse(request.data.params);

@@ -57,8 +57,8 @@ describe("CompanionClient", () => {
   it("normalizes a missing host disconnect and rejects every pending request", async () => {
     const connection = port();
     const client = new CompanionClient(() => connection.nativePort);
-    const first = client.call("health", {});
-    const second = client.call("health", {});
+    const first = client.health();
+    const second = client.health();
 
     connection.onDisconnect.emit();
 
@@ -95,7 +95,21 @@ describe("CompanionClient", () => {
       path: "large.txt",
       encoding: "utf8",
     });
-    const request = vi.mocked(connection.nativePort.postMessage).mock.calls[0]?.[0] as {
+    const healthRequest = vi.mocked(connection.nativePort.postMessage).mock.calls[0]?.[0] as {
+      id: string;
+    };
+    connection.onMessage.emit({
+      version: 1,
+      id: healthRequest.id,
+      ok: true,
+      value: {
+        protocolVersion: 1,
+        hostVersion: "0.1.0",
+        capabilities: { filesystem: 1 },
+      },
+    });
+    await vi.waitFor(() => expect(connection.nativePort.postMessage).toHaveBeenCalledTimes(2));
+    const request = vi.mocked(connection.nativePort.postMessage).mock.calls[1]?.[0] as {
       id: string;
     };
     const payload = new TextEncoder().encode(
@@ -120,6 +134,28 @@ describe("CompanionClient", () => {
     });
 
     await expect(pending).resolves.toEqual({ data: "large" });
+  });
+
+  it("rejects a method before dispatch when the host does not advertise its capability", async () => {
+    const connection = port();
+    const client = new CompanionClient(() => connection.nativePort);
+    const pending = client.call("filesystem.read", {
+      rootId: "workspace",
+      path: "notes.txt",
+      encoding: "utf8",
+    });
+    const healthRequest = vi.mocked(connection.nativePort.postMessage).mock.calls[0]?.[0] as {
+      id: string;
+    };
+    connection.onMessage.emit({
+      version: 1,
+      id: healthRequest.id,
+      ok: true,
+      value: { protocolVersion: 1, hostVersion: "0.1.0", capabilities: {} },
+    });
+
+    await expect(pending).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(connection.nativePort.postMessage).toHaveBeenCalledOnce();
   });
 });
 

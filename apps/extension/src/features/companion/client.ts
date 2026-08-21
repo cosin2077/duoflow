@@ -4,8 +4,11 @@ import {
   createId,
   domainError,
   NativeChunkSchema,
+  type NativeMethod,
   type NativeRequest,
+  NativeRequestSchema,
   NativeResponseSchema,
+  nativeCapabilityForMethod,
 } from "@web-assist/contracts";
 
 import { RpcClientError } from "../../platform/messaging/client";
@@ -36,6 +39,7 @@ const HOST_NAME = "com.web_assist.companion";
 
 export class CompanionClient {
   private port: NativePort | undefined;
+  private healthPromise: Promise<CompanionHealth> | undefined;
   private readonly pending = new Map<string, PendingRequest>();
   private readonly chunks = new Map<string, PendingChunks>();
 
@@ -55,15 +59,35 @@ export class CompanionClient {
     port.onMessage.removeListener(this.handleMessage);
     port.onDisconnect.removeListener(this.handleDisconnect);
     this.port = undefined;
+    this.healthPromise = undefined;
     port.disconnect();
     this.rejectPending("Native Companion disconnected");
   }
 
   async health(): Promise<CompanionHealth> {
-    return CompanionHealthSchema.parse(await this.call("health", {}));
+    this.healthPromise ??= this.send("health", {})
+      .then((value) => CompanionHealthSchema.parse(value))
+      .catch((error: unknown) => {
+        this.healthPromise = undefined;
+        throw error;
+      });
+    return this.healthPromise;
   }
 
-  call<T = unknown>(method: string, params: unknown): Promise<T> {
+  async call<T = unknown>(method: Exclude<NativeMethod, "health">, params: unknown): Promise<T> {
+    const capability = nativeCapabilityForMethod(method);
+    if (capability) {
+      const health = await this.health();
+      if (health.capabilities[capability] !== 1) {
+        throw new RpcClientError(
+          domainError("NOT_FOUND", `Native Companion capability is unavailable: ${capability}`),
+        );
+      }
+    }
+    return this.send<T>(method, params);
+  }
+
+  private send<T = unknown>(method: NativeMethod, params: unknown): Promise<T> {
     try {
       this.connect();
     } catch {
@@ -73,12 +97,12 @@ export class CompanionClient {
         ),
       );
     }
-    const request: NativeRequest = {
+    const request: NativeRequest = NativeRequestSchema.parse({
       version: 1,
       id: createId("request"),
       method,
       params,
-    };
+    });
     return new Promise<T>((resolve, reject) => {
       this.pending.set(request.id, {
         resolve: (value) => resolve(value as T),
@@ -119,6 +143,7 @@ export class CompanionClient {
       port.onDisconnect.removeListener(this.handleDisconnect);
     }
     this.port = undefined;
+    this.healthPromise = undefined;
     this.rejectPending("Native Companion is unavailable");
   };
 

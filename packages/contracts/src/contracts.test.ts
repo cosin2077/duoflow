@@ -8,6 +8,8 @@ import {
   createId,
   EnhancedControlSettingsSchema,
   MemoryEntrySchema,
+  NativeRequestSchema,
+  nativeCapabilityForMethod,
   ProviderSettingsSchema,
   RpcRequestSchema,
   RpcResponseSchema,
@@ -189,5 +191,20 @@ describe("shared contracts", () => {
         updatedAt: 1,
       }).success,
     ).toBe(false);
+  });
+
+  it("accepts only declared Native Companion methods and maps them to capabilities", () => {
+    expect(
+      NativeRequestSchema.safeParse({
+        version: 1,
+        id: "request_1",
+        method: "shell.execute",
+        params: {},
+      }).success,
+    ).toBe(false);
+    expect(nativeCapabilityForMethod("health")).toBeUndefined();
+    expect(nativeCapabilityForMethod("filesystem.read")).toBe("filesystem");
+    expect(nativeCapabilityForMethod("tts.speak")).toBe("tts");
+    expect(nativeCapabilityForMethod("backup.save")).toBe("backup");
   });
 });

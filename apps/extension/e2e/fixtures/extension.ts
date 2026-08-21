@@ -39,6 +39,7 @@ export interface ExtensionHarness {
   worker(): Promise<Worker>;
   openExtensionPage(path: "options.html" | "sidepanel.html"): Promise<Page>;
   configureProvider(baseUrl: string): Promise<void>;
+  configureDriveFixture(clientId: string): Promise<void>;
   enableEnhancedControl(): Promise<void>;
   enableUserScripts(): Promise<void>;
   runStatuses(): Promise<string[]>;
@@ -133,6 +134,39 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
               apiKey: "e2e-local-key",
             },
           });
+        } finally {
+          await options.close();
+        }
+      },
+      async configureDriveFixture(clientId) {
+        const options = await openExtensionPage("options.html");
+        try {
+          const snapshot = (await trustedRpc(options, "settings.get", {})) as {
+            services: {
+              companion: { enabled: boolean; hostName: string };
+              drive: { clientId: string; autoBackup: boolean };
+            };
+          };
+          await trustedRpc(options, "settings.services.save", {
+            settings: {
+              ...snapshot.services,
+              drive: { clientId, autoBackup: false },
+            },
+          });
+          await options.evaluate(
+            async ({ clientId, expiresAt }) => {
+              await chrome.storage.local.set({
+                "drive.auth.v1": {
+                  clientId,
+                  accessToken: "e2e-drive-token",
+                  refreshToken: "e2e-drive-refresh",
+                  expiresAt,
+                  scope: "https://www.googleapis.com/auth/drive.file",
+                },
+              });
+            },
+            { clientId, expiresAt: Date.now() + 60 * 60 * 1_000 },
+          );
         } finally {
           await options.close();
         }

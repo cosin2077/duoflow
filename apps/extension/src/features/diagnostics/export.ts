@@ -4,6 +4,9 @@ const REDACTED = "[REDACTED]";
 const TRUNCATED = "[TRUNCATED]";
 const MAX_STRING_LENGTH = 4_096;
 const SECRET_KEY = /(api[-_]?key|authorization|cookie|password|secret|token|stack)/i;
+const LOCAL_PATH_KEY = /^(?:cwd|home|path|root|directory|filePath)$/i;
+const LOCAL_PATH =
+  /(?:\/(?:Users|home|private|var|tmp|opt|etc)\/[^\s"'<>]+|[A-Za-z]:\\[^\s"'<>]+)/g;
 
 export interface DiagnosticInput {
   settings: SettingsSnapshot;
@@ -40,6 +43,7 @@ function redactString(value: string, secrets: string[]): string {
   for (const secret of secrets) {
     if (secret.length > 0) redacted = redacted.replaceAll(secret, REDACTED);
   }
+  redacted = redacted.replace(LOCAL_PATH, REDACTED);
   if (redacted.length > MAX_STRING_LENGTH) {
     return `${redacted.slice(0, MAX_STRING_LENGTH - TRUNCATED.length)}${TRUNCATED}`;
   }
@@ -53,7 +57,7 @@ function redact(value: unknown, secrets: string[]): unknown {
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       key,
-      SECRET_KEY.test(key) ? REDACTED : redact(item, secrets),
+      SECRET_KEY.test(key) || LOCAL_PATH_KEY.test(key) ? REDACTED : redact(item, secrets),
     ]),
   );
 }

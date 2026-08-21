@@ -57,6 +57,25 @@ describe("createDiagnosticExport", () => {
     expect((report.runtime.pageText as string).length).toBeLessThan(5_000);
     expect(report.runtime.pageText).toMatch(/\[TRUNCATED\]$/);
   });
+
+  it("redacts local filesystem paths from keys and error messages", () => {
+    const report = createDiagnosticExport({
+      settings: SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        enhancedControl: { enabled: false },
+      }),
+      extensionVersion: "0.1.0",
+      platform: "mac",
+      runtime: {
+        cwd: "/Users/person/private-project",
+        message: "failed at /Users/person/private-project/config.json",
+      },
+    });
+
+    const serialized = JSON.stringify(report);
+    expect(serialized).not.toContain("/Users/person");
+    expect(report.runtime.cwd).toBe("[REDACTED]");
+  });
 });
 
 describe("createDiagnosticSource", () => {

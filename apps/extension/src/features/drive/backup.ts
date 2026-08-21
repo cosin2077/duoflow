@@ -1,0 +1,181 @@
+import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
+import { z } from "zod";
+import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { SettingsStore } from "../../platform/storage/settings";
+import { createPortableBackup, exportEncryptedBackup } from "../backup/export";
+import { importEncryptedBackup, restorePortableBackup } from "../backup/import";
+import { DriveAuthRecordSchema, DriveAuthService, type DriveTokenStore } from "./auth";
+import { DriveClient } from "./client";
+import type { DriveConnectionStatus } from "./contracts";
+
+export const DRIVE_AUTH_STORAGE_KEY = "drive.auth.v1";
+const DRIVE_PASSPHRASE_STORAGE_KEY = "drive.passphrase.v1";
+
+interface StorageArea {
+  get(key: string): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+export interface DriveBackupDependencies {
+  loadSettings(): Promise<SettingsSnapshot>;
+  connectAuth(clientId: string): Promise<void>;
+  isConnected(clientId: string): Promise<boolean>;
+  disconnectAuth(): Promise<void>;
+  testConnection(clientId: string): Promise<{ account?: string }>;
+  createEncryptedBackup(passphrase: string): Promise<Uint8Array>;
+  restoreEncryptedBackup(data: Uint8Array, passphrase: string): Promise<void>;
+  upload(clientId: string, data: Uint8Array): Promise<{ id: string; name: string; bytes: number }>;
+  download(clientId: string): Promise<Uint8Array>;
+  loadPassphrase(): Promise<string | undefined>;
+  savePassphrase(passphrase: string): Promise<void>;
+  clearPassphrase(): Promise<void>;
+}
+
+export class DriveBackupService {
+  constructor(private readonly dependencies: DriveBackupDependencies) {}
+
+  async status(): Promise<DriveConnectionStatus> {
+    const clientId = (await this.dependencies.loadSettings()).services.drive.clientId;
+    if (!clientId) return { state: "not-configured" };
+    return (await this.dependencies.isConnected(clientId))
+      ? { state: "connected" }
+      : { state: "disconnected" };
+  }
+
+  async connect(clientId: string): Promise<DriveConnectionStatus> {
+    await this.dependencies.connectAuth(clientId);
+    const result = await this.dependencies.testConnection(clientId);
+    return { state: "connected", ...(result.account ? { account: result.account } : {}) };
+  }
+
+  async test(): Promise<DriveConnectionStatus> {
+    const { clientId } = await this.requireConfiguration();
+    const result = await this.dependencies.testConnection(clientId);
+    return { state: "connected", ...(result.account ? { account: result.account } : {}) };
+  }
+
+  async disconnect(): Promise<void> {
+    await Promise.all([this.dependencies.disconnectAuth(), this.dependencies.clearPassphrase()]);
+  }
+
+  async backup(passphrase: string): Promise<{ fileId: string; bytes: number }> {
+    const { clientId, autoBackup } = await this.requireConfiguration();
+    await this.requireConnected(clientId);
+    const encrypted = await this.dependencies.createEncryptedBackup(passphrase);
+    const uploaded = await this.dependencies.upload(clientId, encrypted);
+    if (autoBackup) await this.dependencies.savePassphrase(passphrase);
+    return { fileId: uploaded.id, bytes: uploaded.bytes };
+  }
+
+  async restore(passphrase: string): Promise<{ restored: true }> {
+    const { clientId, autoBackup } = await this.requireConfiguration();
+    await this.requireConnected(clientId);
+    const encrypted = await this.dependencies.download(clientId);
+    await this.dependencies.restoreEncryptedBackup(encrypted, passphrase);
+    if (autoBackup) await this.dependencies.savePassphrase(passphrase);
+    return { restored: true };
+  }
+
+  async runAutomaticBackup(): Promise<
+    | { backedUp: false; reason: "disabled" | "disconnected" | "missing-passphrase" }
+    | { backedUp: true; fileId: string; bytes: number }
+  > {
+    const drive = (await this.dependencies.loadSettings()).services.drive;
+    if (!drive.autoBackup || !drive.clientId) return { backedUp: false, reason: "disabled" };
+    if (!(await this.dependencies.isConnected(drive.clientId))) {
+      return { backedUp: false, reason: "disconnected" };
+    }
+    const passphrase = await this.dependencies.loadPassphrase();
+    if (!passphrase) return { backedUp: false, reason: "missing-passphrase" };
+    const encrypted = await this.dependencies.createEncryptedBackup(passphrase);
+    const uploaded = await this.dependencies.upload(drive.clientId, encrypted);
+    return { backedUp: true, fileId: uploaded.id, bytes: uploaded.bytes };
+  }
+
+  private async requireConfiguration(): Promise<SettingsSnapshot["services"]["drive"]> {
+    const drive = (await this.dependencies.loadSettings()).services.drive;
+    if (!drive.clientId) {
+      throw domainError("INVALID_CONFIGURATION", "Google Client ID is not configured");
+    }
+    return drive;
+  }
+
+  private async requireConnected(clientId: string): Promise<void> {
+    if (!(await this.dependencies.isConnected(clientId))) {
+      throw domainError("INVALID_CONFIGURATION", "Google Drive is not connected");
+    }
+  }
+}
+
+function tokenStore(storage: StorageArea): DriveTokenStore {
+  return {
+    async load() {
+      const value = (await storage.get(DRIVE_AUTH_STORAGE_KEY))[DRIVE_AUTH_STORAGE_KEY];
+      return value === undefined ? undefined : DriveAuthRecordSchema.parse(value);
+    },
+    async save(record) {
+      await storage.set({ [DRIVE_AUTH_STORAGE_KEY]: DriveAuthRecordSchema.parse(record) });
+    },
+    async clear() {
+      await storage.remove(DRIVE_AUTH_STORAGE_KEY);
+    },
+  };
+}
+
+export function createChromeDriveBackupService(
+  database: WebAssistDatabase,
+  settings: SettingsStore,
+  persistentStorage: StorageArea = chrome.storage.local,
+  sessionStorage: StorageArea = chrome.storage.session,
+  request: typeof fetch = (input, init) => fetch(input, init),
+): DriveBackupService {
+  const auth = new DriveAuthService(tokenStore(persistentStorage), {
+    now: Date.now,
+    randomBytes(length) {
+      return crypto.getRandomValues(new Uint8Array(length));
+    },
+    redirectUrl: () => chrome.identity.getRedirectURL("google-drive"),
+    async launch(url) {
+      const redirected = await chrome.identity.launchWebAuthFlow({ url, interactive: true });
+      if (!redirected) throw domainError("PERMISSION_DENIED", "Google Drive authorization closed");
+      return redirected;
+    },
+    request,
+  });
+  const client = new DriveClient(auth, request);
+  return new DriveBackupService({
+    loadSettings: () => settings.getSnapshot(),
+    connectAuth: async (clientId) => {
+      await auth.connect(clientId);
+    },
+    isConnected: (clientId) => auth.isConnected(clientId),
+    disconnectAuth: () => auth.disconnect(),
+    testConnection: (clientId) => client.testConnection(clientId),
+    async createEncryptedBackup(passphrase) {
+      const payload = await createPortableBackup(database, await settings.getSnapshot());
+      return exportEncryptedBackup(payload, passphrase);
+    },
+    async restoreEncryptedBackup(data, passphrase) {
+      const backup = await importEncryptedBackup(data, passphrase);
+      const restoredSettings = await restorePortableBackup(database, backup);
+      await settings.replaceSnapshot(restoredSettings);
+    },
+    upload: (clientId, data) => client.upload(clientId, data),
+    download: (clientId) => client.download(clientId),
+    async loadPassphrase() {
+      const value = (await sessionStorage.get(DRIVE_PASSPHRASE_STORAGE_KEY))[
+        DRIVE_PASSPHRASE_STORAGE_KEY
+      ];
+      return value === undefined ? undefined : z.string().min(8).max(1_024).parse(value);
+    },
+    async savePassphrase(passphrase) {
+      await sessionStorage.set({
+        [DRIVE_PASSPHRASE_STORAGE_KEY]: z.string().min(8).max(1_024).parse(passphrase),
+      });
+    },
+    async clearPassphrase() {
+      await sessionStorage.remove(DRIVE_PASSPHRASE_STORAGE_KEY);
+    },
+  });
+}
