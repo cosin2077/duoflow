@@ -37,6 +37,10 @@ describe("agent provider selection", () => {
       name: "Provider",
       baseUrl: "https://provider.example/v1",
       model: "model",
+      translationModel: "",
+      visionModel: "",
+      contextWindow: 1_000_000,
+      maxTurns: 2_000,
       apiKey: "secret",
     };
     expect(createModelProvider({ ...base, kind: "openai-compatible" })).toBeInstanceOf(

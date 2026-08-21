@@ -119,11 +119,8 @@ export default defineBackground(() => {
     new RpcRouter()
       .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
       .register("system.readiness", z.object({}).strict(), async () => {
-        const snapshot = await settings.getSnapshot();
-        const active = snapshot.providers.profiles.find(
-          (profile) => profile.id === snapshot.providers.activeProfileId,
-        );
-        return { providerConfigured: active !== undefined };
+        const status = await settings.getPublicStatus();
+        return { providerConfigured: status.providerConfigured };
       })
       .register("run.list", z.object({}).strict(), async () => (await supervisor).listRuns())
       .register("run.get", z.object({ id: RunIdSchema }).strict(), async ({ id }) =>

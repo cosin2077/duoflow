@@ -3,6 +3,7 @@ import {
   createId,
   ProviderProfileSchema,
   RpcResponseSchema,
+  SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -98,12 +99,15 @@ describe("RpcRouter", () => {
       model: "agent-model",
     });
     const settings = {
-      getSnapshot: vi.fn(async () => ({
-        providers: { profiles: [] },
-        enhancedControl: { enabled: false },
-      })),
+      getSnapshot: vi.fn(async () =>
+        SettingsSnapshotSchema.parse({
+          providers: { profiles: [] },
+          enhancedControl: { enabled: false },
+        }),
+      ),
       saveProviderProfile: vi.fn(async () => ({ saved: true })),
       saveEnhancedControl: vi.fn(async () => ({ saved: true })),
+      saveDomain: vi.fn(async () => ({ saved: true })),
     };
     const router = registerSettingsRoutes(new RpcRouter(), settings);
 
