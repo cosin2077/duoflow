@@ -10,7 +10,7 @@ import {
   Sparkles,
   Volume2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { Trace } from "./Trace";
 
@@ -35,9 +35,22 @@ export function MessageList({
 }: MessageListProps) {
   const [editingId, setEditingId] = useState<string>();
   const [draft, setDraft] = useState("");
+  const scrollBoundaryRef = useRef<HTMLDivElement>(null);
+  const latestMessage = messages.at(-1);
+
+  useEffect(() => {
+    if (!latestMessage) return;
+    const boundary = scrollBoundaryRef.current;
+    if (boundary) boundary.scrollTop = boundary.scrollHeight;
+  }, [latestMessage]);
 
   return (
-    <div className="wa-message-scroll" data-testid="message-scroll-boundary" aria-live="polite">
+    <div
+      ref={scrollBoundaryRef}
+      className="wa-message-scroll"
+      data-testid="message-scroll-boundary"
+      aria-live="polite"
+    >
       {messages.length === 0 ? (
         <div className="wa-empty-state">
           <span className="wa-empty-mark" aria-hidden="true">
@@ -84,6 +97,11 @@ export function MessageList({
                     <button type="submit">保存并重新生成</button>
                   </div>
                 </form>
+              ) : message.role === "tool" ? (
+                <details className="wa-tool-result">
+                  <summary>工具结果</summary>
+                  <pre>{message.content}</pre>
+                </details>
               ) : (
                 <ReactMarkdown
                   components={{

@@ -13,7 +13,7 @@ import { registerSettingsRoutes } from "../../features/settings/routes";
 import { createRpcClient } from "./client";
 import { type RuntimePort, registerPort, registerRunSnapshotPort } from "./ports";
 import { RpcRouter } from "./router";
-import { subscribeRunSnapshots } from "./streams";
+import { subscribeReconnectingRunSnapshots, subscribeRunSnapshots } from "./streams";
 
 class Listener<T extends (...args: never[]) => void> {
   readonly listeners = new Set<T>();
@@ -258,6 +258,51 @@ describe("registerPort", () => {
 });
 
 describe("subscribeRunSnapshots", () => {
+  it("reconnects after the extension worker drops its runtime port", () => {
+    const first = createPort();
+    const second = createPort();
+    const firstDisconnect = vi.fn();
+    const secondDisconnect = vi.fn();
+    const connect = vi
+      .fn()
+      .mockReturnValueOnce({ ...first.port, disconnect: firstDisconnect })
+      .mockReturnValueOnce({ ...second.port, disconnect: secondDisconnect });
+    let reconnect: (() => void) | undefined;
+    const cancelReconnect = vi.fn();
+    const scheduleReconnect = vi.fn((callback: () => void) => {
+      reconnect = callback;
+      return cancelReconnect;
+    });
+    const snapshots: unknown[] = [];
+    const run = AgentRunSchema.parse({
+      id: createId("run"),
+      sessionId: createId("session"),
+      conversationId: createId("conversation"),
+      mode: "autonomous",
+      status: "completed",
+      revision: 2,
+      eventSequence: 1,
+      createdAt: 1,
+      updatedAt: 2,
+    });
+
+    const cleanup = subscribeReconnectingRunSnapshots(
+      connect,
+      (snapshot) => snapshots.push(snapshot),
+      scheduleReconnect,
+    );
+    first.onDisconnect.emit();
+    first.onDisconnect.emit();
+    expect(scheduleReconnect).toHaveBeenCalledOnce();
+    reconnect?.();
+    second.onMessage.emit({ version: 1, type: "run.snapshot", run });
+
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(snapshots).toEqual([run]);
+    cleanup();
+    expect(secondDisconnect).toHaveBeenCalledOnce();
+  });
+
   it("validates snapshots and disconnects the runtime port during cleanup", () => {
     const { onMessage, port } = createPort();
     const disconnect = vi.fn();

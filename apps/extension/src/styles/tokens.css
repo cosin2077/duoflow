@@ -254,6 +254,29 @@
   font-size: 0.86rem;
   line-height: 1.65;
 }
+.wa-tool-result {
+  min-width: 0;
+  color: var(--wa-ink-soft);
+  font-size: 0.75rem;
+}
+.wa-tool-result summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 700;
+}
+.wa-tool-result pre {
+  max-height: 12rem;
+  padding: var(--wa-sm);
+  border: 1px solid var(--wa-line);
+  margin: var(--wa-sm) 0 0;
+  overflow: auto;
+  border-radius: var(--wa-radius-sm);
+  background: var(--wa-paper-raised);
+  font: inherit;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .wa-message-actions {
   display: flex;
   padding: 0;

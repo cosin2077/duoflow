@@ -54,14 +54,25 @@ interface AgentRouteDocuments {
 interface AgentMessageSender {
   id?: string | undefined;
   url?: string | undefined;
+  documentId?: string | undefined;
   frameId?: number | undefined;
   tab?: { id?: number | undefined; windowId?: number | undefined } | undefined;
+}
+
+export interface AgentDocumentRecoveryInput {
+  tabId: number;
+  frameId: number;
+  chromeDocumentId?: string | undefined;
+  url?: string | undefined;
 }
 
 export interface AgentMessageHandlerOptions {
   workflow: Promise<AgentRouteWorkflow>;
   documents: AgentRouteDocuments;
   extensionId: string;
+  recoverDocument?:
+    | ((input: AgentDocumentRecoveryInput) => Promise<DocumentBinding | undefined>)
+    | undefined;
 }
 
 const EmptySchema = z.object({}).strict();
@@ -122,13 +133,26 @@ function requireTab(sender: AgentMessageSender): number {
   return sender.tab.id;
 }
 
-function targetForSender(
+async function targetForSender(
   sender: AgentMessageSender,
   documents: AgentRouteDocuments,
-): StartAgentInput["target"] {
+  recoverDocument?: AgentMessageHandlerOptions["recoverDocument"],
+): Promise<StartAgentInput["target"]> {
   const tabId = requireTab(sender);
   const frameId = sender.frameId ?? 0;
-  const document = documents.get(tabId, frameId);
+  let document = documents.get(tabId, frameId);
+  if (!document && recoverDocument) {
+    try {
+      document = await recoverDocument({
+        tabId,
+        frameId,
+        ...(sender.documentId === undefined ? {} : { chromeDocumentId: sender.documentId }),
+        ...(sender.url === undefined ? {} : { url: sender.url }),
+      });
+    } catch {
+      document = undefined;
+    }
+  }
   if (!document) throw domainError("STALE_TARGET", "The sender document is not registered");
   return {
     tabId,
@@ -153,7 +177,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
       switch (request.method) {
         case "agent.start": {
           const { prompt, runId, artifactIds } = StartSchema.parse(request.params);
-          const target = targetForSender(sender, options.documents);
+          const target = await targetForSender(sender, options.documents, options.recoverDocument);
           if (runId !== undefined) {
             const snapshot = await workflow.getSnapshot(runId);
             if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
@@ -183,7 +207,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           EmptySchema.parse(request.params);
           return success(
             request,
-            await workflow.createDraft(targetForSender(sender, options.documents)),
+            await workflow.createDraft(
+              await targetForSender(sender, options.documents, options.recoverDocument),
+            ),
           );
         }
         case "agent.current": {
@@ -225,7 +251,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                   : RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(parsedRun.runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
-          const target = targetForSender(sender, options.documents);
+          const target = await targetForSender(sender, options.documents, options.recoverDocument);
           if (snapshot.run.target?.tabId !== target.tabId) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }

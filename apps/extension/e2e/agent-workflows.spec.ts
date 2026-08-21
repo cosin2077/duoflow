@@ -21,7 +21,20 @@ test("executes a page tool through the real provider and injected UI", async ({
   await openAgent(extension.page);
   await send(extension.page, "READ_TITLE");
 
-  await expect(extension.page.getByText("标题为 E2E Basic")).toBeVisible();
+  const answer = extension.page.getByText("标题为 E2E Basic");
+  await expect(answer).toBeVisible();
+  await expect
+    .poll(() =>
+      answer.evaluate((element) => {
+        const scroll = element.closest("[data-testid=message-scroll-boundary]");
+        if (!scroll) return false;
+        const messageBounds = element.getBoundingClientRect();
+        const scrollBounds = scroll.getBoundingClientRect();
+        return messageBounds.top >= scrollBounds.top && messageBounds.bottom <= scrollBounds.bottom;
+      }),
+    )
+    .toBe(true);
+  await expect(extension.page.locator(".wa-tool-result pre")).toBeHidden();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
 

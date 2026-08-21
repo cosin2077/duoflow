@@ -268,6 +268,9 @@ export function PageAgentApp({
   const openSettings = () => {
     void browserExtensionSource?.openSettings().catch(() => undefined);
   };
+  const visibleAgentError =
+    agentError ??
+    (session?.run.status === "failed" ? "Agent 运行失败，请检查模型配置和网络后重试" : undefined);
   const sendMessage = (content: string, files: File[] = []): boolean => {
     setAgentError(undefined);
     if (providerConfigured === false) {
@@ -443,7 +446,7 @@ export function PageAgentApp({
                 panel,
               });
             }}
-            {...(agentError === undefined ? {} : { error: agentError })}
+            {...(visibleAgentError === undefined ? {} : { error: visibleAgentError })}
             onSend={sendMessage}
             onSteer={
               session && browserAgentSource
