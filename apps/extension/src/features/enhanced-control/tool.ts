@@ -12,8 +12,8 @@ const ExecuteScriptArgumentsSchema = z
   })
   .strict();
 
-const enhancedExecuteScript = ToolDefinitionSchema.parse({
-  name: "enhanced_execute_script",
+const runJavaScript = ToolDefinitionSchema.parse({
+  name: "run_js",
   description:
     "Execute explicitly approved JavaScript in the current page through Chrome User Scripts",
   parameters: {
@@ -40,7 +40,7 @@ export function registerEnhancedControlTool(
   registry: ToolRegistry,
   executor: UserScriptExecutor,
 ): ToolRegistry {
-  return registry.register(enhancedExecuteScript, async (call, context) => {
+  return registry.register(runJavaScript, async (call, context) => {
     if (!context.target) throw domainError("STALE_TARGET", "The target page is not bound");
     const request = ExecuteScriptArgumentsSchema.parse(call.arguments);
     const executionContext = {

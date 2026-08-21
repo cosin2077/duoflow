@@ -31,16 +31,20 @@ const implicitRoles: Record<string, string> = {
 };
 
 function isHidden(element: Element): boolean {
-  if (element.closest("[data-web-assist-root]")) return true;
-  for (let current: Element | null = element; current; current = current.parentElement) {
+  for (let current: Element | null = element; current; ) {
+    const style = current.ownerDocument.defaultView?.getComputedStyle(current);
     if (
+      current.hasAttribute("data-web-assist-root") ||
       current.hasAttribute("hidden") ||
       current.getAttribute("aria-hidden") === "true" ||
-      (current instanceof HTMLElement &&
-        (current.style.display === "none" || current.style.visibility === "hidden"))
+      style?.display === "none" ||
+      style?.visibility === "hidden" ||
+      style?.visibility === "collapse"
     ) {
       return true;
     }
+    const root = current.getRootNode();
+    current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }
   return false;
 }

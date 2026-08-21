@@ -10,7 +10,9 @@ export interface OptionsPageApi {
   openOptionsPage(): Promise<void>;
 }
 
-export async function configureSidePanel(api: SidePanelBehaviorApi = chrome.sidePanel): Promise<void> {
+export async function configureSidePanel(
+  api: SidePanelBehaviorApi = chrome.sidePanel,
+): Promise<void> {
   await api.setPanelBehavior({ openPanelOnActionClick: true });
 }
 

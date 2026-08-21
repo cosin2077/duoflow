@@ -99,7 +99,7 @@ describe("model provider adapters", () => {
     expect(events).toContainEqual({
       type: "tool-call",
       id: "tool_1",
-      name: "page_click",
+      name: "click_element",
       arguments: { index: 3 },
     });
     expect(events).toContainEqual({

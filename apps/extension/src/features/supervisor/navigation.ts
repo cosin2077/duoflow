@@ -6,6 +6,7 @@ import type { AgentSupervisor } from "./supervisor";
 export interface TabsAdapter {
   update(tabId: number, properties: { url: string }): Promise<void>;
   create(properties: { url: string; active: boolean }): Promise<{ id?: number | undefined }>;
+  goBack(tabId: number): Promise<void>;
 }
 
 export class ChromeTabsAdapter implements TabsAdapter {
@@ -15,6 +16,10 @@ export class ChromeTabsAdapter implements TabsAdapter {
 
   async create(properties: { url: string; active: boolean }): Promise<{ id?: number | undefined }> {
     return chrome.tabs.create(properties);
+  }
+
+  async goBack(tabId: number): Promise<void> {
+    await chrome.tabs.goBack(tabId);
   }
 }
 
@@ -60,6 +65,30 @@ export class NavigationService {
         target: { tabId: tab.id, frameId: 0, url, navigationEpoch: epoch },
       }),
     );
+  }
+
+  async goBack(runId: RunId): Promise<AgentRun> {
+    const run = await this.requireRun(runId);
+    if (!run.target) throw new Error("Run has no target tab");
+    const epoch = this.documents.currentEpoch(run.target.tabId);
+    const waiting = await this.supervisor.transitionWith(
+      runId,
+      "document_waiting",
+      { tabId: run.target.tabId, navigationEpoch: epoch, history: "back" },
+      (next) =>
+        AgentRunSchema.parse({
+          ...next,
+          target: {
+            tabId: run.target?.tabId,
+            frameId: 0,
+            ...(run.target?.windowId === undefined ? {} : { windowId: run.target.windowId }),
+            url: run.target?.url,
+            navigationEpoch: epoch,
+          },
+        }),
+    );
+    await this.tabs.goBack(run.target.tabId);
+    return waiting;
   }
 
   async waitForDocument(runId: RunId, signal?: AbortSignal): Promise<DocumentBinding> {

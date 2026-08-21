@@ -8,7 +8,12 @@ import {
 import { z } from "zod";
 import { createModelProvider, requireActiveProviderProfile } from "../src/features/agent/providers";
 import { createAgentMessageHandler } from "../src/features/agent/routes";
-import { chromePageCommandSender, createBrowserToolRegistry } from "../src/features/agent/tools";
+import { createSubAgentRunner } from "../src/features/agent/sub-agent";
+import {
+  chromePageCommandSender,
+  cleanupPageModifications,
+  createBrowserToolRegistry,
+} from "../src/features/agent/tools";
 import { AgentWorkflow } from "../src/features/agent/workflow";
 import { ArtifactService } from "../src/features/artifacts/service";
 import { registerEnhancedControlTool } from "../src/features/enhanced-control/tool";
@@ -19,6 +24,7 @@ import {
 import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
 import { registerResearchRoutes } from "../src/features/research/routes";
+import { AnySearchProvider } from "../src/features/search/anysearch";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
 import { loadActiveSettingsContext } from "../src/features/settings/active-context";
 import { testProviderConnection } from "../src/features/settings/provider-connection";
@@ -54,19 +60,39 @@ export default defineBackground(() => {
   const artifacts = new ArtifactService(database);
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
   const navigation = supervisor.then((ready) => new NavigationService(ready, documents));
-  const enhancedControl = new UserScriptExecutor(
-    userScriptsApi,
-    async () => (await settings.getSnapshot()).enhancedControl,
-  );
+  const enhancedControl = new UserScriptExecutor(userScriptsApi, async () => {
+    const snapshot = await settings.getSnapshot();
+    return {
+      enabled: snapshot.enhancedControl.enabled && snapshot.capabilities.runJsEnabled,
+      ...(snapshot.enhancedControl.acknowledgedAt === undefined
+        ? {}
+        : { acknowledgedAt: snapshot.enhancedControl.acknowledgedAt }),
+    };
+  });
+  const runSubAgent = createSubAgentRunner({
+    loadProvider: async () =>
+      requireActiveProviderProfile((await settings.getSnapshot()).providers),
+    createProvider: createModelProvider,
+  });
   const pageTools = registerEnhancedControlTool(
     createBrowserToolRegistry(
       chromePageCommandSender,
       {
         navigateRun: async (runId, url) => (await navigation).navigateRun(runId, url),
         openRunTab: async (runId, url) => (await navigation).openRunTab(runId, url),
+        goBack: async (runId) => (await navigation).goBack(runId),
         waitForDocument: async (runId) => (await navigation).waitForDocument(runId),
       },
-      { cdp, artifacts },
+      {
+        database,
+        search: new AnySearchProvider(),
+        fetch,
+        cdp,
+        artifacts,
+        runSubAgent,
+        isPageModificationEnabled: async () =>
+          (await settings.getSnapshot()).capabilities.domToolsEnabled,
+      },
     ),
     enhancedControl,
   );
@@ -100,7 +126,13 @@ export default defineBackground(() => {
             updatedAt: Date.now(),
           });
         },
-        onRunTerminal: (runId) => enhancedControl.cleanupRun(runId),
+        onRunTerminal: async (runId) => {
+          const run = await ready.getRun(runId);
+          await Promise.all([
+            enhancedControl.cleanupRun(runId),
+            cleanupPageModifications(chromePageCommandSender, run?.target, runId),
+          ]);
+        },
       }),
   );
   const handleAgentMessage = createAgentMessageHandler({

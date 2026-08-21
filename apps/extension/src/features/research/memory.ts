@@ -33,4 +33,16 @@ export class MemoryService {
     ]);
     return [...global, ...local].map((memory) => MemoryEntrySchema.parse(memory));
   }
+
+  async update(id: MemoryEntry["id"], content: string): Promise<MemoryEntry> {
+    const current = await this.database.memories.get(id);
+    if (!current) throw new Error("Memory not found");
+    const memory = MemoryEntrySchema.parse({ ...current, content, updatedAt: this.now() });
+    await this.database.memories.put(memory);
+    return memory;
+  }
+
+  async remove(id: MemoryEntry["id"]): Promise<void> {
+    await this.database.memories.delete(id);
+  }
 }

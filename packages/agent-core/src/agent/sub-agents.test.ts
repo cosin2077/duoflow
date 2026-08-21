@@ -26,7 +26,7 @@ function parentContext() {
     id: createId("grant"),
     runId: run.id,
     sitePattern: "https://example.test/*",
-    capabilities: ["page_click"],
+    capabilities: ["click_element"],
     expiresAt: 100,
     replayAllowed: false,
     createdAt: 10,

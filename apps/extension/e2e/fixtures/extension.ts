@@ -134,6 +134,16 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       async enableEnhancedControl() {
         const options = await openExtensionPage("options.html");
         try {
+          const settings = (await trustedRpc(options, "settings.get", {})) as {
+            capabilities: {
+              domToolsEnabled: boolean;
+              runJsEnabled: boolean;
+              showUsageStats: boolean;
+            };
+          };
+          await trustedRpc(options, "settings.capabilities.save", {
+            settings: { ...settings.capabilities, runJsEnabled: true },
+          });
           await trustedRpc(options, "settings.enhanced.save", {
             settings: { enabled: true, acknowledgedAt: Date.now() },
           });

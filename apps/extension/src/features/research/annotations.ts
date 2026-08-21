@@ -48,4 +48,20 @@ export class AnnotationService {
   async remove(id: AnnotationRecord["id"]): Promise<void> {
     await this.database.annotations.delete(id);
   }
+
+  async update(
+    id: AnnotationRecord["id"],
+    input: { color?: AnnotationColor; note?: string },
+  ): Promise<AnnotationRecord> {
+    const current = await this.database.annotations.get(id);
+    if (!current) throw new Error("Annotation not found");
+    const annotation = AnnotationRecordSchema.parse({
+      ...current,
+      ...(input.color === undefined ? {} : { color: input.color }),
+      ...(input.note === undefined ? {} : { note: input.note }),
+      updatedAt: this.now(),
+    });
+    await this.database.annotations.put(annotation);
+    return annotation;
+  }
 }
