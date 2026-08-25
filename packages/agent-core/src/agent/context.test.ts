@@ -1,0 +1,96 @@
+import {
+  type CanonicalMessage,
+  CanonicalMessageSchema,
+  createId,
+  type MessageId,
+  MessageIdSchema,
+  type ToolCallId,
+  ToolCallIdSchema,
+} from "@web-assist/contracts";
+import { describe, expect, it } from "vitest";
+
+import { projectModelContext } from "./context";
+
+const conversationId = createId("conversation");
+
+function message(
+  role: CanonicalMessage["role"],
+  content: string,
+  options: {
+    id?: MessageId;
+    reasoning?: string;
+    toolCallIds?: ToolCallId[];
+    contextSummary?: CanonicalMessage["contextSummary"];
+    createdAt?: number;
+  } = {},
+): CanonicalMessage {
+  return CanonicalMessageSchema.parse({
+    id: options.id ?? createId("message"),
+    conversationId,
+    role,
+    content,
+    ...(options.reasoning === undefined ? {} : { reasoning: options.reasoning }),
+    ...(options.toolCallIds === undefined ? {} : { toolCallIds: options.toolCallIds }),
+    ...(options.contextSummary === undefined ? {} : { contextSummary: options.contextSummary }),
+    createdAt: options.createdAt ?? 1,
+    updatedAt: options.createdAt ?? 1,
+  });
+}
+
+describe("projectModelContext", () => {
+  it("uses the latest summary as the boundary for earlier non-system messages", () => {
+    const oldAssistantId = MessageIdSchema.parse(createId("message"));
+    const messages = [
+      message("system", "Always inspect before acting"),
+      message("user", "obsolete request"),
+      message("assistant", "obsolete answer", { id: oldAssistantId }),
+      message("system", "The user asked for a complete audit", {
+        contextSummary: {
+          throughMessageId: oldAssistantId,
+          originalMessageCount: 2,
+          estimatedTokens: 120,
+        },
+      }),
+      message("user", "recent request"),
+    ];
+
+    const projected = projectModelContext(messages, { contextWindow: 1000 });
+
+    expect(projected.map(({ content }) => content)).toEqual([
+      "Always inspect before acting",
+      "The user asked for a complete audit",
+      "recent request",
+    ]);
+    expect(messages).toHaveLength(5);
+  });
+
+  it("counts assistant reasoning toward the context budget", () => {
+    const messages = [
+      message("system", "system"),
+      message("user", "older user request"),
+      message("assistant", "short answer", { reasoning: "r".repeat(1200) }),
+      message("user", "latest request"),
+    ];
+
+    const projected = projectModelContext(messages, { contextWindow: 120 });
+
+    expect(projected.map(({ content }) => content)).toEqual(["system", "latest request"]);
+  });
+
+  it("never includes a recent tool result without its assistant tool call", () => {
+    const toolCallId = ToolCallIdSchema.parse(createId("tool"));
+    const messages = [
+      message("system", "system"),
+      message("user", "x".repeat(1000)),
+      message("assistant", "checking", { toolCallIds: [toolCallId] }),
+      message("tool", "page title", { toolCallIds: [toolCallId] }),
+      message("user", "latest"),
+    ];
+
+    const projected = projectModelContext(messages, { contextWindow: 120 });
+    const roles = projected.map(({ role }) => role);
+
+    expect(projected.map(({ content }) => content)).toContain("latest");
+    expect(roles.includes("tool")).toBe(roles.includes("assistant"));
+  });
+});

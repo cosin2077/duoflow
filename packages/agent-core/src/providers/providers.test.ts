@@ -6,7 +6,7 @@ import { AnthropicProvider } from "./anthropic";
 import { ProviderStreamError } from "./errors";
 import { GeminiProvider } from "./gemini";
 import { OpenAiCompatibleProvider } from "./openai-compatible";
-import type { ModelEvent, ModelProvider, ProviderFetch } from "./types";
+import type { ModelEvent, ModelProvider, ModelRequest, ProviderFetch } from "./types";
 
 async function fixture(name: string): Promise<string> {
   return readFile(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -59,6 +59,64 @@ function request() {
   };
 }
 
+function imageRequest(): ModelRequest {
+  return {
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "Describe the screenshot" },
+          { type: "image", mediaType: "image/png", data: "aW1hZ2U=" },
+        ],
+      },
+    ],
+    tools: [],
+  } as unknown as ModelRequest;
+}
+
+function toolRoundMessages() {
+  const conversationId = createId("conversation");
+  const base = { conversationId, createdAt: 1, updatedAt: 1 };
+  return [
+    CanonicalMessageSchema.parse({
+      ...base,
+      id: createId("message"),
+      role: "system",
+      content: "Follow the system policy",
+    }),
+    CanonicalMessageSchema.parse({
+      ...base,
+      id: createId("message"),
+      role: "user",
+      content: "Inspect the page",
+    }),
+    CanonicalMessageSchema.parse({
+      ...base,
+      id: createId("message"),
+      role: "assistant",
+      content: "I will inspect it.",
+      toolCalls: [
+        {
+          id: "provider-call-1",
+          name: "page_snapshot",
+          arguments: { depth: 2 },
+        },
+      ],
+    }),
+    CanonicalMessageSchema.parse({
+      ...base,
+      id: createId("message"),
+      role: "tool",
+      content: '{"title":"Fixture"}',
+      toolResult: {
+        toolCallId: "provider-call-1",
+        name: "page_snapshot",
+        result: '{"title":"Fixture"}',
+      },
+    }),
+  ];
+}
+
 async function collect(provider: ModelProvider, signal = new AbortController().signal) {
   const events: ModelEvent[] = [];
   for await (const event of provider.stream(request(), signal)) events.push(event);
@@ -87,6 +145,309 @@ describe("model provider adapters", () => {
       totalTokens: 13,
     });
     expect(events.at(-1)).toEqual({ type: "finish", reason: "tool_calls" });
+  });
+
+  it("normalizes all OpenAI-compatible reasoning delta shapes without duplicating details", async () => {
+    const stream = [
+      'data: {"choices":[{"delta":{"reasoning":"direct"},"finish_reason":null}]}',
+      'data: {"choices":[{"delta":{"thinking":" thinking"},"finish_reason":null}]}',
+      'data: {"choices":[{"delta":{"reasoning_details":[{"text":" details"}]},"finish_reason":null}]}',
+      'data: {"choices":[{"delta":{"reasoning_content":" preferred","reasoning_details":[{"text":" duplicate"}]},"finish_reason":"stop"}]}',
+      "data: [DONE]",
+      "",
+    ].join("\n\n");
+    const fetch: ProviderFetch = vi.fn(async () => fragmentedResponse(stream));
+
+    const events = await collect(new OpenAiCompatibleProvider(profile("openai-compatible"), fetch));
+
+    expect(events.filter(({ type }) => type === "reasoning")).toEqual([
+      { type: "reasoning", delta: "direct" },
+      { type: "reasoning", delta: " thinking" },
+      { type: "reasoning", delta: " details" },
+      { type: "reasoning", delta: " preferred" },
+    ]);
+  });
+
+  it.each([
+    "network_error",
+    "ERROR",
+    "timeout",
+    "server_error",
+    "connection_error",
+    "upstream_error",
+  ])(
+    "treats the OpenAI-compatible %s finish reason as a retryable provider failure",
+    async (reason) => {
+      const stream = [
+        `data: {"choices":[{"delta":{},"finish_reason":"stop","native_finish_reason":"${reason}"}]}`,
+        "data: [DONE]",
+        "",
+      ].join("\n\n");
+      const provider = new OpenAiCompatibleProvider(
+        profile("openai-compatible"),
+        vi.fn(async () => fragmentedResponse(stream)),
+      );
+
+      await expect(collect(provider)).rejects.toMatchObject({
+        name: "ProviderStreamError",
+        code: "PROVIDER_ERROR",
+        retryable: true,
+      });
+    },
+  );
+
+  it("returns prior assistant reasoning to OpenAI-compatible providers", async () => {
+    let body: unknown;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      body = JSON.parse(String(init?.body));
+      return fragmentedResponse(
+        'data: {"choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    const assistant = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: createId("conversation"),
+      role: "assistant",
+      content: "Earlier answer",
+      reasoning: "Earlier reasoning",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const provider = new OpenAiCompatibleProvider(profile("openai-compatible"), fetch);
+    for await (const _event of provider.stream(
+      { messages: [assistant], tools: [] },
+      new AbortController().signal,
+    )) {
+      // Drain the stream so the request body and finish event are both validated.
+    }
+
+    expect(body).toMatchObject({
+      messages: [
+        { role: "assistant", content: "Earlier answer", reasoning_content: "Earlier reasoning" },
+      ],
+    });
+  });
+
+  it("rebuilds an OpenAI-compatible tool round with native call linkage", async () => {
+    let body: unknown;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      body = JSON.parse(String(init?.body)) as unknown;
+      return fragmentedResponse(
+        'data: {"choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    const provider = new OpenAiCompatibleProvider(profile("openai-compatible"), fetch);
+
+    for await (const _event of provider.stream(
+      { messages: toolRoundMessages(), tools: [] },
+      new AbortController().signal,
+    )) {
+      // Drain the provider stream.
+    }
+
+    expect(body).toEqual({
+      model: "test-model",
+      stream: true,
+      stream_options: { include_usage: true },
+      messages: [
+        { role: "system", content: "Follow the system policy" },
+        { role: "user", content: "Inspect the page" },
+        {
+          role: "assistant",
+          content: "I will inspect it.",
+          tool_calls: [
+            {
+              id: "provider-call-1",
+              type: "function",
+              function: { name: "page_snapshot", arguments: '{"depth":2}' },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: '{"title":"Fixture"}',
+          tool_call_id: "provider-call-1",
+        },
+      ],
+      tools: [],
+    });
+  });
+
+  it("maps image input to the OpenAI-compatible image_url contract", async () => {
+    let body: unknown;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      body = JSON.parse(String(init?.body));
+      return fragmentedResponse(
+        'data: {"choices":[{"delta":{"content":"Visible"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    const provider = new OpenAiCompatibleProvider(profile("openai-compatible"), fetch);
+
+    for await (const _event of provider.stream(imageRequest(), new AbortController().signal)) {
+      // Drain the provider stream.
+    }
+
+    expect(body).toMatchObject({
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Describe the screenshot" },
+            { type: "image_url", image_url: { url: "data:image/png;base64,aW1hZ2U=" } },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("rebuilds an Anthropic tool round and preserves the system instruction", async () => {
+    let body: unknown;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      body = JSON.parse(String(init?.body)) as unknown;
+      return fragmentedResponse(await fixture("anthropic-stream.txt"));
+    });
+    const provider = new AnthropicProvider(profile("anthropic"), fetch);
+
+    for await (const _event of provider.stream(
+      { messages: toolRoundMessages(), tools: [] },
+      new AbortController().signal,
+    )) {
+      // Drain the provider stream.
+    }
+
+    expect(body).toEqual({
+      model: "test-model",
+      stream: true,
+      max_tokens: 4_096,
+      system: "Follow the system policy",
+      messages: [
+        { role: "user", content: "Inspect the page" },
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "I will inspect it." },
+            {
+              type: "tool_use",
+              id: "provider-call-1",
+              name: "page_snapshot",
+              input: { depth: 2 },
+            },
+          ],
+        },
+        {
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: "provider-call-1",
+              content: '{"title":"Fixture"}',
+            },
+          ],
+        },
+      ],
+      tools: [],
+    });
+  });
+
+  it("maps image input to the Anthropic image source contract", async () => {
+    let body: unknown;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      body = JSON.parse(String(init?.body));
+      return fragmentedResponse(await fixture("anthropic-stream.txt"));
+    });
+    const provider = new AnthropicProvider(profile("anthropic"), fetch);
+
+    for await (const _event of provider.stream(imageRequest(), new AbortController().signal)) {
+      // Drain the provider stream.
+    }
+
+    expect(body).toMatchObject({
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Describe the screenshot" },
+            {
+              type: "image",
+              source: { type: "base64", media_type: "image/png", data: "aW1hZ2U=" },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("rebuilds a Gemini tool round and preserves the system instruction", async () => {
+    let body: unknown;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      body = JSON.parse(String(init?.body)) as unknown;
+      return fragmentedResponse(await fixture("gemini-stream.txt"));
+    });
+    const provider = new GeminiProvider(profile("gemini"), fetch);
+
+    for await (const _event of provider.stream(
+      { messages: toolRoundMessages(), tools: [] },
+      new AbortController().signal,
+    )) {
+      // Drain the provider stream.
+    }
+
+    expect(body).toEqual({
+      systemInstruction: { parts: [{ text: "Follow the system policy" }] },
+      contents: [
+        { role: "user", parts: [{ text: "Inspect the page" }] },
+        {
+          role: "model",
+          parts: [
+            { text: "I will inspect it." },
+            {
+              functionCall: {
+                id: "provider-call-1",
+                name: "page_snapshot",
+                args: { depth: 2 },
+              },
+            },
+          ],
+        },
+        {
+          role: "user",
+          parts: [
+            {
+              functionResponse: {
+                id: "provider-call-1",
+                name: "page_snapshot",
+                response: { result: '{"title":"Fixture"}' },
+              },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("maps image input to the Gemini inlineData contract", async () => {
+    let body: unknown;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      body = JSON.parse(String(init?.body));
+      return fragmentedResponse(await fixture("gemini-stream.txt"));
+    });
+    const provider = new GeminiProvider(profile("gemini"), fetch);
+
+    for await (const _event of provider.stream(imageRequest(), new AbortController().signal)) {
+      // Drain the provider stream.
+    }
+
+    expect(body).toMatchObject({
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: "Describe the screenshot" },
+            { inlineData: { mimeType: "image/png", data: "aW1hZ2U=" } },
+          ],
+        },
+      ],
+    });
   });
 
   it("normalizes Anthropic tool blocks and token usage", async () => {

@@ -4,13 +4,23 @@ import {
   CanonicalMessageSchema,
   ConversationSchema,
   MemoryEntrySchema,
+  QueuedInstructionSchema,
+  ResearchAnchorRecordSchema,
   RunEventSchema,
+  RuntimePluginSchema,
+  RuntimeTaskSchema,
   SettingsSnapshotSchema,
+  StoredSkillSchema,
   ToolCallSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
 
-import { StoredArtifactSchema } from "../../platform/storage/database";
+import {
+  CrossPageEnvelopeSchema,
+  GlobalStateRecordSchema,
+  StoredArtifactSchema,
+  ToolVariableRecordSchema,
+} from "../../platform/storage/database";
 
 export const PortableArtifactBlobSchema = z
   .object({
@@ -36,7 +46,15 @@ export const PortableBackupSchema = z
         artifacts: z.array(StoredArtifactSchema),
         artifactBlobs: z.array(PortableArtifactBlobSchema),
         annotations: z.array(AnnotationRecordSchema),
+        researchAnchors: z.array(ResearchAnchorRecordSchema),
         memories: z.array(MemoryEntrySchema),
+        skills: z.array(StoredSkillSchema),
+        toolVariables: z.array(ToolVariableRecordSchema),
+        globalState: z.array(GlobalStateRecordSchema),
+        crossPageMailbox: z.array(CrossPageEnvelopeSchema),
+        queuedInstructions: z.array(QueuedInstructionSchema),
+        runtimeTasks: z.array(RuntimeTaskSchema),
+        runtimePlugins: z.array(RuntimePluginSchema),
       })
       .strict(),
   })

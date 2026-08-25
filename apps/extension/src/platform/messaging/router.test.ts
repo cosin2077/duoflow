@@ -231,7 +231,7 @@ describe("registerPort", () => {
       eventSequence: 1,
       updatedAt: 2,
     });
-    let publish: (run: typeof initial) => void = () => undefined;
+    let publish: (run: typeof initial, eventType: "runtime_recovered") => void = () => undefined;
     const unsubscribe = vi.fn();
     const source = {
       listRuns: vi.fn(async () => [initial]),
@@ -244,15 +244,15 @@ describe("registerPort", () => {
 
     registerRunSnapshotPort(port, source);
     await vi.waitFor(() => expect(posted).toHaveLength(1));
-    publish(updated);
+    publish(updated, "runtime_recovered");
 
     expect(posted).toEqual([
       { version: 1, type: "run.snapshot", run: initial },
-      { version: 1, type: "run.snapshot", run: updated },
+      { version: 1, type: "run.snapshot", run: updated, eventType: "runtime_recovered" },
     ]);
     onDisconnect.emit();
     expect(unsubscribe).toHaveBeenCalledOnce();
-    publish(initial);
+    publish(initial, "runtime_recovered");
     expect(posted).toHaveLength(2);
   });
 });
@@ -288,17 +288,22 @@ describe("subscribeRunSnapshots", () => {
 
     const cleanup = subscribeReconnectingRunSnapshots(
       connect,
-      (snapshot) => snapshots.push(snapshot),
+      (snapshot, eventType) => snapshots.push({ snapshot, eventType }),
       scheduleReconnect,
     );
     first.onDisconnect.emit();
     first.onDisconnect.emit();
     expect(scheduleReconnect).toHaveBeenCalledOnce();
     reconnect?.();
-    second.onMessage.emit({ version: 1, type: "run.snapshot", run });
+    second.onMessage.emit({
+      version: 1,
+      type: "run.snapshot",
+      run,
+      eventType: "runtime_recovered",
+    });
 
     expect(connect).toHaveBeenCalledTimes(2);
-    expect(snapshots).toEqual([run]);
+    expect(snapshots).toEqual([{ snapshot: run, eventType: "runtime_recovered" }]);
     cleanup();
     expect(secondDisconnect).toHaveBeenCalledOnce();
   });

@@ -50,6 +50,44 @@ describe("SidePanelApp", () => {
     expect(screen.queryByRole("heading", { name: "浏览器任务" })).not.toBeInTheDocument();
   });
 
+  it("returns from Side Panel settings to the browser task view", async () => {
+    const user = userEvent.setup();
+    render(<SidePanelApp />);
+
+    await user.click(screen.getByRole("button", { name: "关闭设置" }));
+
+    expect(screen.getByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
+  });
+
+  it("switches an existing Side Panel to the view requested by a browser intent", async () => {
+    let publish: (intent: { view: "settings" | "runs" }) => void = () => undefined;
+    const intentSource = {
+      consume: vi.fn(async () => undefined),
+      subscribe(listener: typeof publish) {
+        publish = listener;
+        return () => undefined;
+      },
+    };
+    render(<SidePanelApp intentSource={intentSource} />);
+
+    act(() => publish({ view: "runs" }));
+
+    expect(await screen.findByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
+  });
+
+  it("consumes a pending view intent when the Side Panel mounts", async () => {
+    const intentSource = {
+      consume: vi.fn(async () => ({ view: "runs" as const })),
+      subscribe: vi.fn(() => () => undefined),
+    };
+
+    render(<SidePanelApp intentSource={intentSource} />);
+
+    expect(await screen.findByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
+    expect(intentSource.consume).toHaveBeenCalledOnce();
+  });
+
   it("groups browser-level runs and switches the selected target", async () => {
     const user = userEvent.setup();
     const runs = [run("running", 1), run("paused", 2), run("uncertain", 3), run("completed", 4)];
@@ -62,6 +100,49 @@ describe("SidePanelApp", () => {
 
     expect(screen.getByRole("heading", { name: "需要确认" })).toBeInTheDocument();
     expect(screen.getByText("Tab 3")).toBeInTheDocument();
+  });
+
+  it("runs the new-task and target-focus commands from the Supervisor", async () => {
+    const selected = run("paused", 6);
+    const onNewTask = vi.fn();
+    const onFocusTarget = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <RunsView initialRuns={[selected]} onNewTask={onNewTask} onFocusTarget={onFocusTarget} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "新建浏览器任务" }));
+    await user.click(screen.getByRole("button", { name: "聚焦目标网页" }));
+
+    expect(onNewTask).toHaveBeenCalledOnce();
+    expect(onFocusTarget).toHaveBeenCalledWith(selected);
+  });
+
+  it("shows a visible error when a Supervisor command fails", async () => {
+    const selected = run("paused", 7);
+    const user = userEvent.setup();
+    render(
+      <RunsView
+        initialRuns={[selected]}
+        onNewTask={async () => {
+          throw new Error("当前网页不允许注入 Agent");
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "新建浏览器任务" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("当前网页不允许注入 Agent");
+  });
+
+  it("selects the run requested by an external Side Panel intent", () => {
+    const first = run("paused", 11);
+    const requested = run("failed", 12);
+
+    render(<RunsView initialRuns={[first, requested]} requestedRunId={requested.id} />);
+
+    expect(screen.getByText("Tab 12")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "失败" })).toBeInTheDocument();
   });
 
   it("applies only newer live snapshots and disconnects the feed on unmount", async () => {
@@ -176,6 +257,13 @@ describe("ProviderForm", () => {
     render(
       <ProviderForm
         profile={profile}
+        agent={
+          SettingsSnapshotSchema.parse({
+            providers: { profiles: [] },
+            enhancedControl: { enabled: false },
+          }).agent
+        }
+        onAgentChange={() => undefined}
         onSave={() => undefined}
         onTest={async () => ({ latencyMs: 1 })}
       />,
@@ -186,19 +274,32 @@ describe("ProviderForm", () => {
     expect(screen.getByLabelText("API Key")).toHaveValue("");
   });
 
-  it("validates a provider profile before saving", async () => {
+  it("validates a provider profile before testing the connection", async () => {
     const onSave = vi.fn();
+    const onTest = vi.fn(async () => ({ latencyMs: 1 }));
     const user = userEvent.setup();
     render(
-      <ProviderForm profile={profile} onSave={onSave} onTest={async () => ({ latencyMs: 1 })} />,
+      <ProviderForm
+        profile={profile}
+        agent={
+          SettingsSnapshotSchema.parse({
+            providers: { profiles: [] },
+            enhancedControl: { enabled: false },
+          }).agent
+        }
+        onAgentChange={() => undefined}
+        onSave={onSave}
+        onTest={onTest}
+      />,
     );
     const baseUrl = screen.getByLabelText("API Base");
     await user.clear(baseUrl);
     await user.type(baseUrl, "not-a-url");
 
-    await user.click(screen.getByRole("button", { name: "保存模型配置" }));
+    await user.click(screen.getByRole("button", { name: "测试连接" }));
 
     expect(onSave).not.toHaveBeenCalled();
+    expect(onTest).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("API Base 需要是完整的 URL");
   });
 });
@@ -218,6 +319,7 @@ describe("OptionsApp", () => {
       saveEnhanced: vi.fn(async (enhancedControl) =>
         SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl }),
       ),
+      saveAgent: vi.fn(async () => snapshot),
       saveCapabilities: vi.fn(async () => snapshot),
       saveShortcuts: vi.fn(async () => snapshot),
       saveExtensions: vi.fn(async () => snapshot),
@@ -271,6 +373,7 @@ describe("OptionsApp", () => {
       saveEnhanced: vi.fn(async (enhancedControl: unknown) =>
         SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl }),
       ),
+      saveAgent: vi.fn(async () => snapshot),
       saveCapabilities: vi.fn(async () => snapshot),
       saveShortcuts: vi.fn(async () => snapshot),
       saveExtensions: vi.fn(async () => snapshot),
@@ -280,9 +383,13 @@ describe("OptionsApp", () => {
 
     expect(await screen.findByDisplayValue("已加载模型")).toBeInTheDocument();
     expect(screen.queryByDisplayValue("stored-secret")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "保存模型配置" }));
-    expect(settingsSource.saveProvider).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "saved", name: "已加载模型" }),
+    const profileName = screen.getByLabelText("配置名称");
+    await user.clear(profileName);
+    await user.type(profileName, "新模型配置");
+    await waitFor(() =>
+      expect(settingsSource.saveProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "saved", name: "新模型配置" }),
+      ),
     );
 
     await user.click(screen.getByRole("switch", { name: "启用 run_js 工具" }));
@@ -312,6 +419,7 @@ describe("OptionsApp", () => {
         }
         return SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl });
       }),
+      saveAgent: vi.fn(async () => snapshot),
       saveCapabilities: vi.fn(async () => snapshot),
       saveShortcuts: vi.fn(async () => snapshot),
       saveExtensions: vi.fn(async () => snapshot),
@@ -322,8 +430,9 @@ describe("OptionsApp", () => {
     const enable = screen.getByRole("switch", { name: "启用 run_js 工具" });
     await user.click(enable);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "请在 Chrome 扩展详情中启用 User Scripts",
+    expect(await screen.findByText("请在 Chrome 扩展详情中启用 User Scripts")).toHaveAttribute(
+      "role",
+      "alert",
     );
     expect(enable).not.toBeChecked();
   });
@@ -338,6 +447,8 @@ describe("CompanionView", () => {
         hostVersion: "0.1.0",
         capabilities: { filesystem: 1, tts: 1, backup: 1 },
       })),
+      backup: vi.fn(async () => ({ bytes: 128 })),
+      restore: vi.fn(async () => ({ restored: true as const })),
     };
     render(<CompanionView source={source} />);
 
@@ -346,6 +457,11 @@ describe("CompanionView", () => {
     expect(await screen.findByText("已连接 · 0.1.0")).toBeInTheDocument();
     expect(screen.getByText("文件系统 v1 · TTS v1 · 备份 v1")).toBeInTheDocument();
     expect(source.connect).toHaveBeenCalledOnce();
+
+    await user.type(screen.getByLabelText("Companion 备份密码"), "long-passphrase");
+    await user.click(screen.getByRole("button", { name: "备份到 Companion" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("已加密备份 128 字节");
+    expect(source.backup).toHaveBeenCalledWith("long-passphrase");
   });
 
   it("keeps extension features available when the native host is absent", async () => {
@@ -354,6 +470,8 @@ describe("CompanionView", () => {
       connect: vi.fn(async () => {
         throw new Error("Native Companion is unavailable");
       }),
+      backup: vi.fn(),
+      restore: vi.fn(),
     };
     render(<CompanionView source={source} />);
 
@@ -362,7 +480,7 @@ describe("CompanionView", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "无法连接 Native Companion，请确认本机服务已安装并运行",
     );
-    expect(screen.getByText("扩展功能仍可独立使用")).toBeInTheDocument();
+    expect(screen.getByText("浏览器功能独立可用")).toBeInTheDocument();
   });
 });
 

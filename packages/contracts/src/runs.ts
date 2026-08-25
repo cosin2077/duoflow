@@ -1,7 +1,10 @@
 import { z } from "zod";
 
 import {
+  ArtifactIdSchema,
   ConversationIdSchema,
+  MessageIdSchema,
+  QueuedInstructionIdSchema,
   RunEventIdSchema,
   RunIdSchema,
   SessionIdSchema,
@@ -9,6 +12,20 @@ import {
 } from "./ids";
 
 const TimestampSchema = z.number().int().nonnegative();
+
+export const QueuedInstructionSchema = z
+  .object({
+    id: QueuedInstructionIdSchema,
+    conversationId: ConversationIdSchema,
+    content: z.string().trim().min(1).max(100_000),
+    artifactIds: z.array(ArtifactIdSchema).max(5).default([]),
+    position: z.number().int().nonnegative(),
+    createdAt: TimestampSchema,
+    updatedAt: TimestampSchema,
+  })
+  .strict();
+
+export type QueuedInstruction = z.infer<typeof QueuedInstructionSchema>;
 
 export const RunModeSchema = z.enum(["observe", "autonomous", "full-control"]);
 export const RunStatusSchema = z.enum([
@@ -36,6 +53,16 @@ export const PageTargetSchema = z
   })
   .strict();
 
+export const RunUsageSchema = z
+  .object({
+    turns: z.number().int().nonnegative().default(0),
+    inputTokens: z.number().int().nonnegative().default(0),
+    outputTokens: z.number().int().nonnegative().default(0),
+    totalTokens: z.number().int().nonnegative().default(0),
+    lastTurnMs: z.number().int().nonnegative().default(0),
+  })
+  .strict();
+
 export const AgentRunSchema = z
   .object({
     id: RunIdSchema,
@@ -46,6 +73,16 @@ export const AgentRunSchema = z
     target: PageTargetSchema.optional(),
     activeToolCallId: ToolCallIdSchema.optional(),
     providerProfileId: z.string().min(1).optional(),
+    autoSteeringCount: z.number().int().nonnegative().max(20).default(0),
+    pendingAutoSteering: z.string().trim().min(1).max(100_000).optional(),
+    compactionRequestedThroughMessageId: MessageIdSchema.optional(),
+    usage: RunUsageSchema.default({
+      turns: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      lastTurnMs: 0,
+    }),
     revision: z.number().int().nonnegative(),
     eventSequence: z.number().int().nonnegative(),
     createdAt: TimestampSchema,
@@ -68,6 +105,9 @@ export const RunEventTypeSchema = z.enum([
   "started",
   "model_requested",
   "model_completed",
+  "auto_steered",
+  "compaction_requested",
+  "steering_applied",
   "tool_planned",
   "tool_dispatched",
   "tool_committed",
@@ -98,6 +138,7 @@ export const RunEventSchema = z
 export type RunMode = z.infer<typeof RunModeSchema>;
 export type RunStatus = z.infer<typeof RunStatusSchema>;
 export type PageTarget = z.infer<typeof PageTargetSchema>;
+export type RunUsage = z.infer<typeof RunUsageSchema>;
 export type AgentRun = z.infer<typeof AgentRunSchema>;
 export type RunEventType = z.infer<typeof RunEventTypeSchema>;
 export type RunEvent = z.infer<typeof RunEventSchema>;

@@ -32,10 +32,13 @@ export interface DiagnosticReport {
 }
 
 function collectSecrets(settings: SettingsSnapshot): string[] {
-  return settings.providers.profiles.flatMap((profile) => [
-    ...(profile.apiKey ? [profile.apiKey] : []),
-    ...Object.values(profile.customHeaders ?? {}),
-  ]);
+  return [
+    ...settings.providers.profiles.flatMap((profile) => [
+      ...(profile.apiKey ? [profile.apiKey] : []),
+      ...Object.values(profile.customHeaders ?? {}),
+    ]),
+    ...(settings.services.search.apiKey ? [settings.services.search.apiKey] : []),
+  ];
 }
 
 function redactString(value: string, secrets: string[]): string {
@@ -76,6 +79,10 @@ export function createDiagnosticExport(input: DiagnosticInput): DiagnosticReport
     settings: {
       ...input.settings,
       providers: { ...input.settings.providers, profiles },
+      services: {
+        ...input.settings.services,
+        search: { apiKey: "" },
+      },
     },
     runtime: redact(input.runtime, secrets) as Record<string, unknown>,
   };

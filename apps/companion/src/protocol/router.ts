@@ -5,8 +5,11 @@ import {
   NativeFilesystemListParamsSchema,
   NativeFilesystemReadParamsSchema,
   NativeFilesystemWriteParamsSchema,
+  NativeHttpFetchBatchParamsSchema,
+  NativeHttpFetchParamsSchema,
   NativeRequestSchema,
   type NativeResponse,
+  NativeToolsCallParamsSchema,
   NativeTtsSpeakParamsSchema,
 } from "@web-assist/contracts";
 
@@ -25,10 +28,22 @@ interface BackupService {
   load(input: unknown): Promise<unknown>;
 }
 
+interface DynamicToolsService {
+  list(): Promise<unknown> | unknown;
+  call(input: unknown): Promise<unknown>;
+}
+
+interface HttpService {
+  fetch(input: unknown): Promise<unknown>;
+  fetchBatch(input: unknown): Promise<unknown>;
+}
+
 export interface CompanionCapabilities {
   filesystem?: FilesystemService;
   tts?: TtsService;
   backup?: BackupService;
+  tools?: DynamicToolsService;
+  http?: HttpService;
 }
 
 function responseId(message: unknown): string {
@@ -82,6 +97,8 @@ export class CompanionRouter {
             ...(this.capabilities.filesystem ? { filesystem: 1 } : {}),
             ...(this.capabilities.tts ? { tts: 1 } : {}),
             ...(this.capabilities.backup ? { backup: 1 } : {}),
+            ...(this.capabilities.tools ? { tools: 1 } : {}),
+            ...(this.capabilities.http ? { http: 1 } : {}),
           },
         };
       case "filesystem.read":
@@ -99,6 +116,22 @@ export class CompanionRouter {
       case "backup.load":
         if (!this.capabilities.backup) throw domainError("NOT_FOUND", "Backup is unavailable");
         return this.capabilities.backup.load(params);
+      case "tools.list":
+        if (!this.capabilities.tools)
+          throw domainError("NOT_FOUND", "Dynamic tools are unavailable");
+        return this.capabilities.tools.list();
+      case "tools.call":
+        if (!this.capabilities.tools)
+          throw domainError("NOT_FOUND", "Dynamic tools are unavailable");
+        return this.capabilities.tools.call(NativeToolsCallParamsSchema.parse(params));
+      case "http.fetch":
+        if (!this.capabilities.http)
+          throw domainError("NOT_FOUND", "HTTP capability is unavailable");
+        return this.capabilities.http.fetch(NativeHttpFetchParamsSchema.parse(params));
+      case "http.fetch_batch":
+        if (!this.capabilities.http)
+          throw domainError("NOT_FOUND", "HTTP capability is unavailable");
+        return this.capabilities.http.fetchBatch(NativeHttpFetchBatchParamsSchema.parse(params));
       default:
         throw domainError("NOT_FOUND", "Native Companion method is not available");
     }

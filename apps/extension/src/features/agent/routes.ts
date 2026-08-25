@@ -1,10 +1,12 @@
 import {
+  AgentEnvironmentContextSchema,
   type AgentRun,
   type AgentSessionSnapshot,
   ArtifactIdSchema,
   DomainErrorSchema,
   domainError,
   MessageIdSchema,
+  QueuedInstructionIdSchema,
   type RpcRequest,
   RpcRequestSchema,
   type RpcResponse,
@@ -24,6 +26,7 @@ interface AgentRouteWorkflow {
     prompt: string,
     target: StartAgentInput["target"],
     artifactIds?: StartAgentInput["artifactIds"],
+    environment?: StartAgentInput["environment"],
   ): Promise<AgentSessionSnapshot>;
   listForTab(tabId: number): Promise<AgentSessionSnapshot[]>;
   renameConversation(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
@@ -39,9 +42,34 @@ interface AgentRouteWorkflow {
     target: StartAgentInput["target"],
   ): Promise<AgentSessionSnapshot>;
   deleteConversation(runId: AgentRun["id"]): Promise<void>;
+  compact(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   getSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
+  recoveryPending(runId: AgentRun["id"]): Promise<boolean>;
+  resolveRecovery(
+    runId: AgentRun["id"],
+    decision: "resume" | "discard",
+  ): Promise<AgentSessionSnapshot>;
   findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined>;
   steer(runId: AgentRun["id"], message: string): void;
+  listQueuedInstructions(runId: AgentRun["id"]): Promise<unknown>;
+  enqueueInstruction(runId: AgentRun["id"], content: string): Promise<unknown>;
+  updateQueuedInstruction(
+    runId: AgentRun["id"],
+    instructionId: z.infer<typeof QueuedInstructionIdSchema>,
+    content: string,
+  ): Promise<unknown>;
+  removeQueuedInstruction(
+    runId: AgentRun["id"],
+    instructionId: z.infer<typeof QueuedInstructionIdSchema>,
+  ): Promise<void>;
+  reorderQueuedInstructions(
+    runId: AgentRun["id"],
+    instructionIds: Array<z.infer<typeof QueuedInstructionIdSchema>>,
+  ): Promise<unknown>;
+  steerQueuedInstruction(
+    runId: AgentRun["id"],
+    instructionId: z.infer<typeof QueuedInstructionIdSchema>,
+  ): Promise<void>;
   stop(runId: AgentRun["id"]): Promise<void>;
   getPendingApproval?(runId: AgentRun["id"]): Promise<unknown>;
   resolveApproval?(runId: AgentRun["id"], decision: "approve" | "reject"): Promise<void>;
@@ -81,6 +109,7 @@ const StartSchema = z
     prompt: z.string().trim().min(1).max(100_000),
     runId: RunIdSchema.optional(),
     artifactIds: z.array(ArtifactIdSchema).max(5).default([]),
+    environment: AgentEnvironmentContextSchema.optional(),
   })
   .strict();
 const RunSchema = z.object({ runId: RunIdSchema }).strict();
@@ -108,8 +137,26 @@ const RestartSchema = z.discriminatedUnion("action", [
 const SteerSchema = z
   .object({ runId: RunIdSchema, message: z.string().trim().min(1).max(100_000) })
   .strict();
+const QueueInstructionSchema = z
+  .object({ runId: RunIdSchema, content: z.string().trim().min(1).max(100_000) })
+  .strict();
+const QueueItemSchema = z
+  .object({ runId: RunIdSchema, instructionId: QueuedInstructionIdSchema })
+  .strict();
+const QueueUpdateSchema = QueueItemSchema.extend({
+  content: z.string().trim().min(1).max(100_000),
+}).strict();
+const QueueReorderSchema = z
+  .object({
+    runId: RunIdSchema,
+    instructionIds: z.array(QueuedInstructionIdSchema).max(100),
+  })
+  .strict();
 const ResolveApprovalSchema = z
   .object({ runId: RunIdSchema, decision: z.enum(["approve", "reject"]) })
+  .strict();
+const ResolveRecoverySchema = z
+  .object({ runId: RunIdSchema, decision: z.enum(["resume", "discard"]) })
   .strict();
 
 function success(request: RpcRequest, value: unknown): RpcResponse {
@@ -176,7 +223,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
       const trustedPage = isTrustedExtensionPage(sender, options.extensionId);
       switch (request.method) {
         case "agent.start": {
-          const { prompt, runId, artifactIds } = StartSchema.parse(request.params);
+          const { prompt, runId, artifactIds, environment } = StartSchema.parse(request.params);
           const target = await targetForSender(sender, options.documents, options.recoverDocument);
           if (runId !== undefined) {
             const snapshot = await workflow.getSnapshot(runId);
@@ -186,7 +233,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             }
             return success(
               request,
-              await workflow.continueDraft(runId, prompt, target, artifactIds),
+              environment === undefined
+                ? await workflow.continueDraft(runId, prompt, target, artifactIds)
+                : await workflow.continueDraft(runId, prompt, target, artifactIds, environment),
             );
           }
           return success(
@@ -194,6 +243,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             await workflow.start({
               prompt,
               artifactIds,
+              ...(environment === undefined ? {} : { environment }),
               mode: "autonomous",
               target,
             }),
@@ -214,7 +264,25 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
         case "agent.current": {
           EmptySchema.parse(request.params);
-          return success(request, await workflow.findLatestForTab(requireTab(sender)));
+          return success(request, (await workflow.findLatestForTab(requireTab(sender))) ?? null);
+        }
+        case "agent.recovery.get": {
+          const { runId } = RunSchema.parse(request.params);
+          const snapshot = await workflow.getSnapshot(runId);
+          if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+          if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
+            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          }
+          return success(request, await workflow.recoveryPending(runId));
+        }
+        case "agent.recovery.resolve": {
+          const { runId, decision } = ResolveRecoverySchema.parse(request.params);
+          const snapshot = await workflow.getSnapshot(runId);
+          if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+          if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
+            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          }
+          return success(request, await workflow.resolveRecovery(runId, decision));
         }
         case "agent.approval.get": {
           if (!trustedPage) {
@@ -284,18 +352,68 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           );
         }
         case "agent.get":
+        case "agent.compact":
         case "agent.stop":
-        case "agent.steer": {
+        case "agent.steer":
+        case "agent.queue.list":
+        case "agent.queue.add":
+        case "agent.queue.update":
+        case "agent.queue.remove":
+        case "agent.queue.reorder":
+        case "agent.queue.steer": {
           const runId =
             request.method === "agent.steer"
               ? SteerSchema.parse(request.params).runId
-              : RunSchema.parse(request.params).runId;
+              : request.method === "agent.queue.add"
+                ? QueueInstructionSchema.parse(request.params).runId
+                : request.method === "agent.queue.update"
+                  ? QueueUpdateSchema.parse(request.params).runId
+                  : request.method === "agent.queue.reorder"
+                    ? QueueReorderSchema.parse(request.params).runId
+                    : request.method === "agent.queue.remove" ||
+                        request.method === "agent.queue.steer"
+                      ? QueueItemSchema.parse(request.params).runId
+                      : RunSchema.parse(request.params).runId;
           const snapshot = await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
           if (request.method === "agent.get") return success(request, snapshot);
+          if (request.method === "agent.compact") {
+            return success(request, await workflow.compact(runId));
+          }
+          if (request.method === "agent.queue.list") {
+            return success(request, await workflow.listQueuedInstructions(runId));
+          }
+          if (request.method === "agent.queue.add") {
+            const { content } = QueueInstructionSchema.parse(request.params);
+            return success(request, await workflow.enqueueInstruction(runId, content));
+          }
+          if (request.method === "agent.queue.update") {
+            const { instructionId, content } = QueueUpdateSchema.parse(request.params);
+            return success(
+              request,
+              await workflow.updateQueuedInstruction(runId, instructionId, content),
+            );
+          }
+          if (request.method === "agent.queue.remove") {
+            const { instructionId } = QueueItemSchema.parse(request.params);
+            await workflow.removeQueuedInstruction(runId, instructionId);
+            return success(request, { removed: true });
+          }
+          if (request.method === "agent.queue.reorder") {
+            const { instructionIds } = QueueReorderSchema.parse(request.params);
+            return success(
+              request,
+              await workflow.reorderQueuedInstructions(runId, instructionIds),
+            );
+          }
+          if (request.method === "agent.queue.steer") {
+            const { instructionId } = QueueItemSchema.parse(request.params);
+            await workflow.steerQueuedInstruction(runId, instructionId);
+            return success(request, { accepted: true });
+          }
           if (request.method === "agent.steer") {
             const steer = SteerSchema.parse(request.params);
             workflow.steer(steer.runId, steer.message);

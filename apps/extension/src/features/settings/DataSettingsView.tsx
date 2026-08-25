@@ -35,7 +35,7 @@ export function DataSettingsView({
   const backupSource = () => source ?? createChromeBackupSource();
   const diagnosticSource = () => diagnosticsSource ?? createChromeDiagnosticSource();
   return (
-    <section className="wa-settings-section">
+    <div className="wa-service-block wa-data-service">
       <header>
         <span>03</span>
         <div>
@@ -113,6 +113,6 @@ export function DataSettingsView({
       </div>
       {status ? <p role="status">{status}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-    </section>
+    </div>
   );
 }

@@ -20,6 +20,10 @@ function portableSettings(settings: SettingsSnapshot): SettingsSnapshot {
         ({ apiKey: _, customHeaders: __, ...profile }) => profile,
       ),
     },
+    services: {
+      ...settings.services,
+      search: { apiKey: "" },
+    },
   });
 }
 
@@ -37,7 +41,15 @@ export async function createPortableBackup(
     artifacts,
     blobs,
     annotations,
+    researchAnchors,
     memories,
+    skills,
+    toolVariables,
+    globalState,
+    crossPageMailbox,
+    queuedInstructions,
+    runtimeTasks,
+    runtimePlugins,
   ] = await Promise.all([
     database.runs.toArray(),
     database.runEvents.toArray(),
@@ -47,7 +59,15 @@ export async function createPortableBackup(
     database.artifacts.toArray(),
     database.artifactBlobs.toArray(),
     database.annotations.toArray(),
+    database.researchAnchors.toArray(),
     database.memories.toArray(),
+    database.skills.toArray(),
+    database.toolVariables.toArray(),
+    database.globalState.toArray(),
+    database.crossPageMailbox.toArray(),
+    database.queuedInstructions.toArray(),
+    database.runtimeTasks.toArray(),
+    database.runtimePlugins.toArray(),
   ]);
   const mimeTypes = new Map(artifacts.map((artifact) => [artifact.sha256, artifact.mimeType]));
   const artifactBlobs = await Promise.all(
@@ -71,7 +91,15 @@ export async function createPortableBackup(
       artifacts,
       artifactBlobs,
       annotations,
+      researchAnchors,
       memories,
+      skills,
+      toolVariables,
+      globalState,
+      crossPageMailbox,
+      queuedInstructions,
+      runtimeTasks,
+      runtimePlugins,
     },
   });
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CompanionClient, type NativePort } from "./client";
 
@@ -30,11 +30,15 @@ function port() {
   return { nativePort, onMessage, onDisconnect };
 }
 
+afterEach(() => vi.useRealTimers());
+
 describe("CompanionClient", () => {
   it("discovers exact capability versions through health", async () => {
     const connection = port();
-    const client = new CompanionClient(() => connection.nativePort);
+    const connect = vi.fn(() => connection.nativePort);
+    const client = new CompanionClient(connect, 10_000, "com.example.companion");
     const pending = client.health();
+    expect(connect).toHaveBeenCalledWith("com.example.companion");
     const request = vi.mocked(connection.nativePort.postMessage).mock.calls[0]?.[0];
     connection.onMessage.emit({
       version: 1,
@@ -52,6 +56,23 @@ describe("CompanionClient", () => {
       hostVersion: "0.1.0",
       capabilities: { filesystem: 1, tts: 1, backup: 1 },
     });
+  });
+
+  it("reconnects when the configured Native Messaging host changes", () => {
+    const first = port();
+    const second = port();
+    const connect = vi.fn((hostName?: string) =>
+      hostName === "com.second" ? second.nativePort : first.nativePort,
+    );
+    const client = new CompanionClient(connect);
+
+    client.connect();
+    client.setHostName("com.second");
+    client.connect();
+
+    expect(first.nativePort.disconnect).toHaveBeenCalledOnce();
+    expect(connect).toHaveBeenNthCalledWith(1, "com.web_assist.companion");
+    expect(connect).toHaveBeenNthCalledWith(2, "com.second");
   });
 
   it("normalizes a missing host disconnect and rejects every pending request", async () => {
@@ -75,6 +96,20 @@ describe("CompanionClient", () => {
       code: "COMPANION_UNAVAILABLE",
       message: "Native Companion is unavailable",
     });
+  });
+
+  it("times out a connected native host that never responds", async () => {
+    vi.useFakeTimers();
+    const connection = port();
+    const client = new CompanionClient(() => connection.nativePort, 1_000);
+
+    const pending = expect(client.health()).rejects.toMatchObject({
+      code: "COMPANION_UNAVAILABLE",
+      message: "Native Companion request timed out",
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    await pending;
   });
 
   it("disconnects an idle port explicitly", () => {

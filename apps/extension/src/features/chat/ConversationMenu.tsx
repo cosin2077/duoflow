@@ -1,5 +1,5 @@
 import type { AgentRun, RunStatus } from "@web-assist/contracts";
-import { Check, MessagesSquare, Pencil, Trash2 } from "lucide-react";
+import { Check, Highlighter, MessagesSquare, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 export interface ConversationListItem {
@@ -15,6 +15,8 @@ export interface ConversationMenuProps {
   onSelect?: ((runId: AgentRun["id"]) => void) | undefined;
   onRename?: ((runId: AgentRun["id"], title: string) => void) | undefined;
   onDelete?: ((runId: AgentRun["id"]) => void) | undefined;
+  annotationCount?: number;
+  onOpenAnnotations?: (() => void) | undefined;
 }
 
 const activeStatuses: RunStatus[] = [
@@ -30,25 +32,42 @@ export function ConversationMenu({
   onSelect,
   onRename,
   onDelete,
+  annotationCount = 0,
+  onOpenAnnotations,
 }: ConversationMenuProps) {
   const [open, setOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string>();
   const [renameDraft, setRenameDraft] = useState("");
   const [deletingId, setDeletingId] = useState<string>();
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const close = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const root = rootRef.current;
+      if (!root) return;
+      if (!event.composedPath().includes(root)) setOpen(false);
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [open]);
+
+  const closeAndRestoreFocus = () => {
+    setOpen(false);
+    queueMicrotask(() => triggerRef.current?.focus());
+  };
+
   return (
     <div className="wa-conversation-menu" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         className="wa-header-button"
         aria-label="会话列表"
@@ -60,8 +79,55 @@ export function ConversationMenu({
         <MessagesSquare aria-hidden="true" size={17} />
       </button>
       {open ? (
-        <div className="wa-conversation-popover" role="menu" aria-label="页面会话">
+        <div
+          ref={menuRef}
+          className="wa-conversation-popover"
+          role="menu"
+          aria-label="页面会话"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              closeAndRestoreFocus();
+              return;
+            }
+            if (event.key === "Tab") {
+              setOpen(false);
+              return;
+            }
+            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+            const items = [
+              ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+            ];
+            if (items.length === 0) return;
+            event.preventDefault();
+            const currentIndex = Math.max(0, items.indexOf(document.activeElement as HTMLElement));
+            const nextIndex =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? items.length - 1
+                  : event.key === "ArrowDown"
+                    ? (currentIndex + 1) % items.length
+                    : (currentIndex - 1 + items.length) % items.length;
+            items[nextIndex]?.focus();
+          }}
+        >
           <div className="wa-conversation-popover-title">页面会话</div>
+          <button
+            type="button"
+            role="menuitem"
+            className="wa-conversation-secondary"
+            aria-label={`管理页面批注${annotationCount ? `（${annotationCount}）` : ""}`}
+            onClick={() => {
+              onOpenAnnotations?.();
+              setOpen(false);
+            }}
+          >
+            <Highlighter aria-hidden="true" size={15} />
+            <span>页面批注</span>
+            {annotationCount ? <small>{annotationCount}</small> : null}
+          </button>
           {conversations.length === 0 ? (
             <p className="wa-conversation-empty">还没有会话</p>
           ) : (

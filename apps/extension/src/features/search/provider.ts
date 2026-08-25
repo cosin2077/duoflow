@@ -18,9 +18,11 @@ export const SearchDomainSchema = z.enum([
   "travel",
   "film",
   "gaming",
+  "news",
 ]);
 
 const SubDomainParamsSchema = z.record(z.string(), z.unknown());
+const ContentTypeSchema = z.enum(["news", "video", "image"]);
 
 export const SearchQuerySchema = z
   .object({
@@ -28,17 +30,12 @@ export const SearchQuerySchema = z
     domain: SearchDomainSchema.optional(),
     subDomain: z.string().min(1).optional(),
     subDomainParams: SubDomainParamsSchema.optional(),
+    contentTypes: z.array(ContentTypeSchema).min(1).max(3).optional(),
+    freshness: z.enum(["day", "week", "month"]).optional(),
     maxResults: z.number().int().positive().optional(),
   })
   .strict()
   .superRefine((query, context) => {
-    if (query.domain !== undefined && query.subDomain === undefined) {
-      context.addIssue({
-        code: "custom",
-        path: ["subDomain"],
-        message: "Vertical search requires a sub-domain",
-      });
-    }
     if (query.subDomain !== undefined && query.domain === undefined) {
       context.addIssue({
         code: "custom",

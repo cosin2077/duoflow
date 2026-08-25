@@ -6,6 +6,10 @@ export class SteeringQueue {
     if (content) this.pending.push(content);
   }
 
+  hasPending(): boolean {
+    return this.pending.length > 0;
+  }
+
   drain(): string[] {
     return this.pending.splice(0);
   }

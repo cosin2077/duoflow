@@ -1,10 +1,13 @@
 import {
   type ClickCommand,
+  ClickCommandSchema,
+  type DragCommand,
   type InputCommand,
   PageCommandSchema,
   PageControlError,
   type PageSnapshot,
 } from "../features/page-control/types";
+import { createTextQuoteForText } from "../features/research/text-quote";
 import {
   checkElement,
   clickElement,
@@ -17,7 +20,8 @@ import {
 } from "./dom-actions";
 import { createDomSnapshot } from "./dom-snapshot";
 import { NetworkObserver } from "./network-observer";
-import { PageModificationRegistry } from "./page-modifications";
+import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
+import { closeSandboxVerification, verifyInSandbox } from "./sandbox-verifier";
 
 function elementText(element: Element): string {
   return (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 50_000);
@@ -35,6 +39,72 @@ function pageText(document: Document, maxChars: number): { text: string; truncat
   return { text: complete.slice(0, maxChars), truncated: complete.length > maxChars };
 }
 
+function isVisible(element: Element): boolean {
+  if (!(element instanceof HTMLElement) || !element.isConnected || element.hidden) return false;
+  const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  return style?.display !== "none" && style?.visibility !== "hidden" && style?.opacity !== "0";
+}
+
+const SENSITIVE_STORAGE_TERMS = new Set([
+  "auth",
+  "authentication",
+  "authorization",
+  "cookie",
+  "jwt",
+  "key",
+  "password",
+  "passwd",
+  "secret",
+  "token",
+]);
+
+function containsSensitiveTerm(value: string): boolean {
+  const terms = value
+    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z\d]+/u)
+    .filter(Boolean);
+  return (
+    terms.some((term) => SENSITIVE_STORAGE_TERMS.has(term)) ||
+    terms.some((term) => /^(?:api|access|private|public|client)key$/u.test(term)) ||
+    /\b(?:bearer|basic)\s+[a-z\d._~+/-]+=*/iu.test(value) ||
+    /\beyJ[a-z\d_-]*\.[a-z\d_-]+\.[a-z\d_-]+\b/iu.test(value)
+  );
+}
+
+function redactStorageValue(key: string, value: string) {
+  const redacted = containsSensitiveTerm(key) || containsSensitiveTerm(value);
+  return redacted
+    ? { value: "[redacted]", redacted: true, truncated: false }
+    : { value: value.slice(0, 2_000), truncated: value.length > 2_000 };
+}
+
+function storageEntries(storage: Storage) {
+  return Array.from({ length: storage.length }, (_, index) => storage.key(index))
+    .filter((key): key is string => key !== null)
+    .sort()
+    .map((key) => {
+      const complete = storage.getItem(key) ?? "";
+      return { key, ...redactStorageValue(key, complete) };
+    });
+}
+
+function cookieEntries(document: Document) {
+  return document.cookie
+    .split(";")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const separator = part.indexOf("=");
+      const rawName = separator < 0 ? part : part.slice(0, separator);
+      try {
+        return { key: decodeURIComponent(rawName) };
+      } catch {
+        return { key: rawName };
+      }
+    });
+}
+
 export class ContentPageExecutor {
   private revision = 0;
   private elements = new Map<number, Element>();
@@ -44,8 +114,9 @@ export class ContentPageExecutor {
   constructor(
     private readonly document: Document,
     readonly documentId: string,
+    runUiTool?: RunUiTool,
   ) {
-    this.modifications = new PageModificationRegistry(document);
+    this.modifications = new PageModificationRegistry(document, runUiTool);
     this.network = new NetworkObserver(document.defaultView?.performance ?? performance);
   }
 
@@ -56,8 +127,13 @@ export class ContentPageExecutor {
     return result.snapshot;
   }
 
+  dispose(): void {
+    this.network.dispose();
+  }
+
   async click(command: ClickCommand): Promise<void> {
-    clickElement(this.resolve(command.index, command.revision));
+    const parsed = ClickCommandSchema.parse({ type: "click", ...command });
+    clickElement(this.resolve(parsed.index, parsed.revision), parsed);
   }
 
   async input(command: InputCommand): Promise<void> {
@@ -76,7 +152,11 @@ export class ContentPageExecutor {
         await this.input(command);
         return { input: true };
       case "pressKey":
-        pressElementKey(this.resolve(command.index, command.revision), command.key);
+        pressElementKey(
+          this.resolve(command.index, command.revision),
+          command.key,
+          command.modifiers,
+        );
         return { pressed: command.key };
       case "selectOption":
         selectElementOptions(this.resolve(command.index, command.revision), command.values);
@@ -85,13 +165,11 @@ export class ContentPageExecutor {
         hoverElement(this.resolve(command.index, command.revision));
         return { hovered: true };
       case "check":
-        checkElement(this.resolve(command.index, command.revision), command.checked);
-        return { checked: command.checked };
+        return {
+          checked: checkElement(this.resolve(command.index, command.revision), command.checked),
+        };
       case "drag":
-        dragElement(
-          this.resolve(command.sourceIndex, command.revision),
-          this.resolve(command.targetIndex, command.revision),
-        );
+        this.drag(command);
         return { dragged: true };
       case "uploadFiles":
         uploadElementFiles(this.resolve(command.index, command.revision), command.files);
@@ -102,6 +180,19 @@ export class ContentPageExecutor {
           if ("scrollIntoView" in element && typeof element.scrollIntoView === "function") {
             element.scrollIntoView({ block: "center", inline: "center" });
           }
+        } else if (command.direction === "top") {
+          this.document.defaultView?.scrollTo({ top: 0, behavior: "smooth" });
+        } else if (command.direction === "bottom") {
+          this.document.defaultView?.scrollTo({
+            top: this.document.documentElement.scrollHeight,
+            behavior: "smooth",
+          });
+        } else if (command.direction) {
+          const amount = this.document.defaultView?.innerHeight ?? 0;
+          this.document.defaultView?.scrollBy({
+            top: amount * (command.direction === "up" ? -0.8 : 0.8),
+            behavior: "smooth",
+          });
         } else {
           this.document.defaultView?.scrollBy({ left: command.x, top: command.y });
         }
@@ -111,9 +202,97 @@ export class ContentPageExecutor {
         return { text: elementText(this.resolve(command.index, command.revision)) };
       case "getPageText":
         return pageText(this.document, command.maxChars);
+      case "resolveTextQuote":
+        return createTextQuoteForText(command.text, this.document.body);
       case "wait":
         await new Promise((resolve) => setTimeout(resolve, command.milliseconds));
         return { waited: command.milliseconds };
+      case "waitFor": {
+        const started = Date.now();
+        const matches = () => {
+          let element: Element | null;
+          try {
+            element = this.document.querySelector(command.selector);
+          } catch {
+            throw new PageControlError("NOT_FOUND", "The wait selector is invalid");
+          }
+          if (command.state === "present") return element !== null;
+          if (command.state === "gone") return element === null;
+          if (command.state === "visible") return element !== null && isVisible(element);
+          if (command.state === "hidden") return element !== null && !isVisible(element);
+          if (!element || !isVisible(element)) return false;
+          return !("disabled" in element && Boolean(element.disabled));
+        };
+        while (!matches() && Date.now() - started < command.timeout) {
+          await new Promise((resolve) => setTimeout(resolve, command.poll));
+        }
+        const elapsed = Date.now() - started;
+        return {
+          matched: matches(),
+          state: command.state,
+          elapsed: command.timeout === 0 ? 0 : elapsed,
+        };
+      }
+      case "storage": {
+        if (command.area === "cookie") {
+          const entries = cookieEntries(this.document);
+          if (command.action === "list") {
+            return { area: command.area, count: entries.length, entries };
+          }
+          if (command.action === "get") {
+            return {
+              area: command.area,
+              key: command.key,
+              exists: entries.some(({ key }) => key === command.key),
+            };
+          }
+          if (command.action === "set") {
+            this.document.cookie = `${encodeURIComponent(command.key ?? "")}=${encodeURIComponent(command.value ?? "")}; path=/; max-age=31536000; SameSite=Lax`;
+            return { area: command.area, set: command.key };
+          }
+          const targets =
+            command.action === "clear" ? entries.map(({ key }) => key) : [command.key];
+          for (const key of targets) {
+            if (key) {
+              this.document.cookie = `${encodeURIComponent(key)}=; path=/; max-age=0; SameSite=Lax`;
+            }
+          }
+          return command.action === "clear"
+            ? { area: command.area, cleared: targets.length }
+            : { area: command.area, removed: command.key };
+        }
+        const storage =
+          command.area === "sessionStorage"
+            ? this.document.defaultView?.sessionStorage
+            : this.document.defaultView?.localStorage;
+        if (!storage) throw new PageControlError("NOT_FOUND", "Page storage is unavailable");
+        if (command.action === "list") {
+          const entries = storageEntries(storage);
+          return { area: command.area, count: entries.length, entries };
+        }
+        if (command.action === "get") {
+          const key = command.key ?? "";
+          const value = storage.getItem(key);
+          const exposed = value === null ? { value: null } : redactStorageValue(key, value);
+          return {
+            area: command.area,
+            key: command.key,
+            value: exposed.value,
+            ...("redacted" in exposed ? { redacted: exposed.redacted } : {}),
+          };
+        }
+        if (command.action === "set") {
+          storage.setItem(command.key ?? "", command.value ?? "");
+          return { area: command.area, set: command.key };
+        }
+        if (command.action === "remove") {
+          storage.removeItem(command.key ?? "");
+          return { area: command.area, removed: command.key };
+        }
+        const count = storage.length;
+        storage.clear();
+        return { area: command.area, cleared: count };
+      }
       case "addElement": {
         const reference =
           command.parentIndex === undefined
@@ -145,19 +324,55 @@ export class ContentPageExecutor {
         };
       case "injectCss":
         return { modificationId: this.modifications.injectCss(command.ownerId, command.css) };
-      case "createUi":
+      case "createUi": {
+        let anchor: Element | undefined;
+        if (command.anchorIndex !== undefined && command.revision !== undefined) {
+          anchor = this.resolve(command.anchorIndex, command.revision);
+        } else if (command.anchorSelector !== undefined) {
+          try {
+            anchor = this.document.querySelector(command.anchorSelector) ?? undefined;
+          } catch {
+            throw new PageControlError("NOT_FOUND", "The UI anchor selector is invalid");
+          }
+          if (!anchor) throw new PageControlError("NOT_FOUND", "The UI anchor was not found");
+        }
         return {
           modificationId: this.modifications.createUi(
             command.ownerId,
-            command.title,
-            command.content,
+            command.spec,
+            anchor,
+            command.position,
           ),
         };
+      }
       case "cleanupModifications":
         return { removed: this.modifications.cleanup(command.ownerId) };
       case "networkLog":
-        return { entries: this.network.snapshot() };
+        if (command.action === "clear") return this.network.snapshot({ clear: true });
+        return this.network.snapshot({
+          ...(command.entryType === undefined ? {} : { type: command.entryType }),
+          limit: command.limit,
+        });
+      case "verifyCode":
+        return verifyInSandbox(this.document, command);
+      case "closeVerification":
+        return { closed: closeSandboxVerification(this.document, command.id) };
     }
+  }
+
+  private drag(command: DragCommand): void {
+    const source = this.resolve(command.sourceIndex, command.revision);
+    if (command.targetIndex !== undefined) {
+      dragElement(source, this.resolve(command.targetIndex, command.revision), command.mode);
+      return;
+    }
+    const bounds = source.getBoundingClientRect();
+    const target = this.document.elementFromPoint?.(
+      bounds.left + bounds.width / 2 + command.deltaX,
+      bounds.top + bounds.height / 2 + command.deltaY,
+    );
+    if (!target) throw new PageControlError("NOT_FOUND", "The drag destination is unavailable");
+    dragElement(source, target, command.mode);
   }
 
   private resolve(index: number, revision: number): Element {

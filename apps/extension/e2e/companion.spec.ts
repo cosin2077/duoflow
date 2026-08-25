@@ -9,8 +9,9 @@ test("keeps browser-only features available without Companion access", async ({ 
 
   const options = await extension.openExtensionPage("options.html");
   const services = options.getByRole("region", { name: "服务与备份" });
+  await services.getByText("Native Companion", { exact: true }).click();
   await expect(services.getByText("未连接", { exact: true })).toBeVisible();
-  await expect(services.getByText("扩展功能仍可独立使用")).toBeVisible();
+  await expect(services.getByText("浏览器功能独立可用")).toBeVisible();
   await expect(services.getByRole("button", { name: "连接 Companion" })).toBeEnabled();
 });
 

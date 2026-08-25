@@ -4,7 +4,14 @@ import { z } from "zod";
 import { ProviderStreamError } from "./errors";
 import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
-import type { ModelEvent, ModelProvider, ModelRequest, ProviderFetch } from "./types";
+import type {
+  ModelContentPart,
+  ModelEvent,
+  ModelMessage,
+  ModelProvider,
+  ModelRequest,
+  ProviderFetch,
+} from "./types";
 
 const ToolDeltaSchema = z
   .object({
@@ -26,10 +33,16 @@ const OpenAiChunkSchema = z
             .object({
               content: z.string().nullable().optional(),
               reasoning_content: z.string().nullable().optional(),
+              reasoning: z.string().nullable().optional(),
+              thinking: z.string().nullable().optional(),
+              reasoning_details: z
+                .array(z.object({ text: z.string().optional() }).passthrough())
+                .optional(),
               tool_calls: z.array(ToolDeltaSchema).optional(),
             })
             .passthrough(),
           finish_reason: z.string().nullable().optional(),
+          native_finish_reason: z.string().nullable().optional(),
         })
         .passthrough(),
     ),
@@ -48,6 +61,65 @@ interface PartialToolCall {
   id: string;
   name: string;
   arguments: string;
+}
+
+const retryableFailureReasons = new Set([
+  "network_error",
+  "error",
+  "timeout",
+  "server_error",
+  "connection_error",
+  "upstream_error",
+]);
+
+function reasoningDelta(
+  delta: z.infer<typeof OpenAiChunkSchema>["choices"][number]["delta"],
+): string {
+  for (const value of [delta.reasoning_content, delta.reasoning, delta.thinking]) {
+    if (value) return value;
+  }
+  return (delta.reasoning_details ?? []).map(({ text }) => text ?? "").join("");
+}
+
+function openAiContent(content: ModelMessage["content"]): string | Record<string, unknown>[] {
+  if (typeof content === "string") return content;
+  return content.map((part: ModelContentPart) =>
+    part.type === "text"
+      ? { type: "text", text: part.text }
+      : {
+          type: "image_url",
+          image_url: { url: `data:${part.mediaType};base64,${part.data}` },
+        },
+  );
+}
+
+function openAiMessage(message: ModelMessage): Record<string, unknown> {
+  if (message.role === "tool") {
+    if (!message.toolResult) {
+      throw new ProviderStreamError("PROVIDER_ERROR", "A tool message has no linked tool result");
+    }
+    return {
+      role: "tool",
+      content: message.toolResult.result,
+      tool_call_id: message.toolResult.toolCallId,
+    };
+  }
+  return {
+    role: message.role,
+    content: openAiContent(message.content),
+    ...(message.role === "assistant" && message.reasoning
+      ? { reasoning_content: message.reasoning }
+      : {}),
+    ...(message.role === "assistant" && message.toolCalls
+      ? {
+          tool_calls: message.toolCalls.map((call) => ({
+            id: call.id,
+            type: "function",
+            function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+          })),
+        }
+      : {}),
+  };
 }
 
 export class OpenAiCompatibleProvider implements ModelProvider {
@@ -76,7 +148,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           model: this.profile.model,
           stream: true,
           stream_options: { include_usage: true },
-          messages: request.messages.map(({ role, content }) => ({ role, content })),
+          messages: request.messages.map(openAiMessage),
           tools: request.tools.map((tool) => ({
             type: "function",
             function: {
@@ -113,9 +185,8 @@ export class OpenAiCompatibleProvider implements ModelProvider {
       }
       for (const choice of chunk.choices) {
         if (choice.delta.content) yield { type: "text", delta: choice.delta.content };
-        if (choice.delta.reasoning_content) {
-          yield { type: "reasoning", delta: choice.delta.reasoning_content };
-        }
+        const reasoning = reasoningDelta(choice.delta);
+        if (reasoning) yield { type: "reasoning", delta: reasoning };
         for (const delta of choice.delta.tool_calls ?? []) {
           const current = tools.get(delta.index) ?? { id: "", name: "", arguments: "" };
           if (delta.id) current.id = delta.id;
@@ -124,6 +195,16 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           tools.set(delta.index, current);
         }
         if (choice.finish_reason) {
+          const upstreamReason = (
+            choice.native_finish_reason ?? choice.finish_reason
+          ).toLowerCase();
+          if (retryableFailureReasons.has(upstreamReason)) {
+            throw new ProviderStreamError(
+              "PROVIDER_ERROR",
+              `The upstream model stream failed (${upstreamReason})`,
+              true,
+            );
+          }
           for (const tool of tools.values()) {
             const argumentsValue = parseProviderJson(tool.arguments || "{}");
             if (

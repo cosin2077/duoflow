@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { AnySearchProvider } from "./anysearch";
+import { AnySearchProvider, DynamicAnySearchProvider } from "./anysearch";
 import { HttpMcpConnector } from "./http-mcp";
 
 function mcpText(text: string): Response {
@@ -12,9 +12,78 @@ function mcpText(text: string): Response {
 }
 
 describe("AnySearchProvider", () => {
-  it("calls the AnySearch MCP search tool with bounded results and optional auth", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => mcpText("# Search results"));
+  it("accepts the news vertical declared by the latest web-assist tool contract", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => mcpText("ok"));
+    const provider = new AnySearchProvider({ fetch });
+
+    await expect(
+      provider.search({ query: "Chrome releases", domain: "news" }, new AbortController().signal),
+    ).resolves.toMatchObject({ provider: "anysearch", tool: "search" });
+  });
+
+  it("reloads the trusted API key for each search request", async () => {
+    let apiKey = "first-secret";
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({ data: { results: [] } }),
+    );
+    const provider = new DynamicAnySearchProvider({
+      loadApiKey: async () => apiKey,
+      fetch,
+    });
+
+    await provider.search({ query: "first" }, new AbortController().signal);
+    apiKey = "second-secret";
+    await provider.search({ query: "second" }, new AbortController().signal);
+
+    expect(
+      fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("authorization")),
+    ).toEqual(["Bearer first-secret", "Bearer second-secret"]);
+  });
+
+  it("uses the latest AnySearch REST search contract when an API key is configured", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+      Response.json({
+        data: {
+          results: [
+            { title: "Chrome Extensions", url: "https://example.com", snippet: "Manifest V3" },
+          ],
+        },
+      }),
+    );
     const provider = new AnySearchProvider({ apiKey: "search-secret", fetch });
+
+    await expect(
+      provider.search(
+        {
+          query: "Chrome extension",
+          domain: "security",
+          subDomain: "cve",
+          subDomainParams: { cve_id: "CVE-2026-0001" },
+          contentTypes: ["news", "video"],
+          freshness: "week",
+          maxResults: 5,
+        },
+        new AbortController().signal,
+      ),
+    ).resolves.toMatchObject({ provider: "anysearch", tool: "search" });
+
+    const [url, init] = fetch.mock.calls[0] ?? [];
+    expect(url).toBe("https://api.anysearch.com/v1/search");
+    expect(init?.headers).toMatchObject({ authorization: "Bearer search-secret" });
+    expect(JSON.parse(String(init?.body))).toEqual({
+      query: "Chrome extension",
+      max_results: 5,
+      domain: "security",
+      sub_domain: "cve",
+      sub_domain_params: { cve_id: "CVE-2026-0001" },
+      content_types: ["news", "video"],
+      freshness: "week",
+    });
+  });
+
+  it("uses the MCP search fallback when no REST API key is configured", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => mcpText("# Search results"));
+    const provider = new AnySearchProvider({ fetch });
 
     await expect(
       provider.search({ query: "Chrome extension", maxResults: 99 }, new AbortController().signal),
@@ -23,7 +92,6 @@ describe("AnySearchProvider", () => {
     const [url, init] = fetch.mock.calls[0] ?? [];
     expect(url).toBe("https://api.anysearch.com/mcp");
     expect(init?.headers).toMatchObject({
-      authorization: "Bearer search-secret",
       "content-type": "application/json",
       "x-anysearch-client": "web-assist/0.1.0",
     });

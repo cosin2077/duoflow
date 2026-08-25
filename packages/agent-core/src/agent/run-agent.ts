@@ -10,7 +10,7 @@ import {
   type ToolDefinition,
 } from "@web-assist/contracts";
 
-import type { ModelProvider } from "../providers/types";
+import type { ModelMessage, ModelProvider } from "../providers/types";
 import { projectModelContext } from "./context";
 import type { SteeringQueue } from "./steering";
 
@@ -19,6 +19,7 @@ export interface AgentToolResult {
   observation?: string;
   error?: { code: string; message: string };
   artifactIds?: string[];
+  modelArtifactIds?: string[];
 }
 
 export interface AgentToolDispatcher {
@@ -27,7 +28,7 @@ export interface AgentToolDispatcher {
 
 export type AgentCheckpoint =
   | { type: "steering"; message: CanonicalMessage }
-  | { type: "assistant"; message: CanonicalMessage; usage?: Usage }
+  | { type: "assistant"; message: CanonicalMessage; usage?: Usage; durationMs: number }
   | { type: "tool-planned"; call: ToolCall }
   | { type: "tool-result"; call: ToolCall; message: CanonicalMessage; result: AgentToolResult };
 
@@ -43,11 +44,13 @@ export interface RunAgentOptions {
   tools: ToolDefinition[];
   provider: ModelProvider;
   dispatcher: AgentToolDispatcher;
+  prepareMessages?(messages: CanonicalMessage[]): Promise<ModelMessage[]>;
   checkpoint(checkpoint: AgentCheckpoint): Promise<void>;
   steering?: SteeringQueue;
   signal?: AbortSignal;
   maxTurns?: number;
   maxToolCalls?: number;
+  transientMessages?: CanonicalMessage[];
 }
 
 export interface RunAgentResult {
@@ -63,6 +66,7 @@ interface CollectedRound {
   calls: Array<{ id: string; name: string; arguments: Record<string, unknown> }>;
   usage?: Usage;
   finishReason: string;
+  durationMs: number;
 }
 
 function createMessage(
@@ -72,6 +76,9 @@ function createMessage(
   toolCallIds: CanonicalMessage["toolCallIds"] = [],
   reasoning?: string,
   artifactIds: CanonicalMessage["artifactIds"] = [],
+  toolCalls?: CanonicalMessage["toolCalls"],
+  toolResult?: CanonicalMessage["toolResult"],
+  modelArtifactIds: CanonicalMessage["modelArtifactIds"] = [],
 ): CanonicalMessage {
   const now = Date.now();
   return CanonicalMessageSchema.parse({
@@ -81,7 +88,10 @@ function createMessage(
     content,
     toolCallIds,
     artifactIds,
+    modelArtifactIds,
     ...(reasoning ? { reasoning } : {}),
+    ...(toolCalls ? { toolCalls } : {}),
+    ...(toolResult ? { toolResult } : {}),
     status: "complete",
     createdAt: now,
     updatedAt: now,
@@ -93,6 +103,7 @@ async function collectRound(
   request: Parameters<ModelProvider["stream"]>[0],
   signal: AbortSignal,
 ): Promise<CollectedRound> {
+  const startedAt = Date.now();
   let content = "";
   let reasoning = "";
   let usage: Usage | undefined;
@@ -118,7 +129,14 @@ async function collectRound(
     }
   }
   if (!finishReason) throw new Error("The model stream ended without a finish event");
-  return { content, reasoning, calls, ...(usage ? { usage } : {}), finishReason };
+  return {
+    content,
+    reasoning,
+    calls,
+    ...(usage ? { usage } : {}),
+    finishReason,
+    durationMs: Math.max(0, Date.now() - startedAt),
+  };
 }
 
 export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult> {
@@ -136,9 +154,18 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       transcript.push(message);
       await options.checkpoint({ type: "steering", message });
     }
+    const projectedMessages = projectModelContext(transcript, {
+      contextWindow: options.provider.profile.contextWindow,
+    });
+    const modelMessages = [...projectedMessages, ...(options.transientMessages ?? [])];
     const round = await collectRound(
       options.provider,
-      { messages: projectModelContext(transcript), tools: options.tools },
+      {
+        messages: options.prepareMessages
+          ? await options.prepareMessages(modelMessages)
+          : modelMessages,
+        tools: options.tools,
+      },
       signal,
     );
     const plannedCalls = round.calls.map((proposed) => {
@@ -163,15 +190,25 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       round.content,
       plannedCalls.map((call) => call.id),
       round.reasoning,
+      [],
+      round.calls.length
+        ? round.calls.map(({ id, name, arguments: callArguments }) => ({
+            id,
+            name,
+            arguments: callArguments,
+          }))
+        : undefined,
     );
     transcript.push(assistant);
     await options.checkpoint({
       type: "assistant",
       message: assistant,
       ...(round.usage ? { usage: round.usage } : {}),
+      durationMs: round.durationMs,
     });
 
     if (plannedCalls.length === 0) {
+      if (options.steering?.hasPending()) continue;
       return { status: "completed", messages: transcript, turns, toolCalls };
     }
     if (toolCalls + plannedCalls.length > maxToolCalls) {
@@ -182,15 +219,19 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       await options.checkpoint({ type: "tool-planned", call });
       const result = await options.dispatcher.dispatch(call);
       toolCalls += 1;
+      const resultContent = result.ok
+        ? (result.observation ?? "Tool completed")
+        : (result.error?.message ?? "Tool failed");
       const message = createMessage(
         conversationId,
         "tool",
-        result.ok
-          ? (result.observation ?? "Tool completed")
-          : (result.error?.message ?? "Tool failed"),
+        resultContent,
         [call.id],
         undefined,
         (result.artifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
+        undefined,
+        { toolCallId: call.idempotencyKey, name: call.name, result: resultContent },
+        (result.modelArtifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
       );
       transcript.push(message);
       await options.checkpoint({ type: "tool-result", call, message, result });

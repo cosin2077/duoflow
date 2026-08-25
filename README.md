@@ -9,11 +9,12 @@ Web Assist 是一个面向知情用户的实验性浏览器级 AI Agent。它以
 - OpenAI-compatible、Anthropic 与 Gemini 模型接入
 - 页面快照、点击、输入、滚动、导航与跨域 frame 执行
 - 基于 `chrome.debugger` 的全页截图与高级页面控制
-- 基于 `chrome.userScripts` 的受控 MAIN/USER_SCRIPT world 执行
+- 动态注册的 MAIN world 页面能力与基于 `chrome.userScripts` 的受控脚本执行
 - Side Panel 任务中心、运行恢复、转向、停止与审计轨迹
 - 页面选区翻译、批注、站点记忆、产物与加密导入/导出
 - Google Drive PKCE 授权、加密备份、恢复与可选自动备份
-- 可选 Native Messaging Companion：受限文件系统、系统 TTS 与本地备份
+- 可选 HTTP Server：健康检查、动态工具、抓取、批量抓取、文件读写、Edge TTS、配置同步
+- 可选 Native Messaging Companion：受限文件系统、系统 TTS、加密备份与浏览器外能力
 - Companion 缺失时自动保留浏览器内功能，并回退到浏览器 TTS
 
 ## 开发环境
@@ -34,18 +35,66 @@ pnpm build
 apps/extension/.output/chrome-mv3
 ```
 
-打开扩展设置页，添加模型 Provider。API Key 只保存在扩展自己的存储空间，不会发送给页面
-content script。扩展默认在 `<all_urls>` 注入；Chrome 内部页面和 Chrome Web Store 不允许
+打开扩展设置页，添加模型 Provider，并按需配置 AnySearch API Key。密钥只保存在扩展自己的
+受信任存储空间，不会发送给页面 content script。扩展默认在 `<all_urls>` 注入；Chrome 内部页面和 Chrome Web Store 不允许
 普通扩展注入。
 
 工具栏按钮直接打开或聚焦 Side Panel。页面 Agent 与 Side Panel 只是浏览器级任务的两个界面；
 刷新、跨域导航或 MV3 Service Worker 被回收后，扩展会从持久化状态恢复任务并重新绑定当前文档。
 
+在设置页的“HTTP Server”中填入最新 Server 的基础地址，例如
+`http://127.0.0.1:8787/remote/assist`。扩展会请求其 `/api/health` 和 `/api/tools`，支持
+Bearer Token 或 Unicode 用户名/密码 Basic 鉴权；配置同步只上传全局/站点业务设置，
+不会上传 Server 地址或 Server 鉴权凭据。模型 Provider 配置和 API Key
+属于同步内容；只应连接可信本机 Server，远程连接必须使用受保护的 HTTPS 服务。
+
+Server 是独立的 strict TypeScript 应用。构建后至少配置一个鉴权用户再启动：
+
+```bash
+pnpm --filter @web-assist/server build
+WA_AUTH_USERS='operator|replace-with-password|replace-with-token' \
+  pnpm --filter @web-assist/server start
+```
+
+也可在 `ROOT/wa_auth_users.env` 中按每行 `username|password|token` 配置多用户。默认监听
+`127.0.0.1:8787`；每个用户的配置、状态和会话写入独立目录。未配置鉴权时 Server 拒绝启动。
+
 ## Enhanced Page Control
 
-设置页中的 Enhanced Page Control 会启用 MAIN world、`chrome.userScripts` 与 CDP 能力。
-启用前需要确认风险；MAIN world 写操作仍需运行级授权。首次使用 `chrome.userScripts` 时，还需在
+设置页中的 Enhanced Page Control 会动态注册 MAIN world 页面 API 与网络观察器，并启用
+`chrome.userScripts` 脚本能力。关闭后扩展会注销后续注入，并清理已打开页面中的网络代理与页面
+API；页面 Agent 本身仍按产品设计常驻。高风险写操作仍需运行级授权。首次使用 `chrome.userScripts` 时，还需在
 `chrome://extensions/?id=<扩展 ID>` 为本扩展开启“允许用户脚本”。
+
+HTML 产物默认使用禁止产物脚本的安全预览。用户可显式切换到运行预览；运行预览位于无同源权限的
+唯一源 iframe 中，允许内联脚本，但禁止网络连接、表单提交、子 frame、对象和 Worker。
+
+## 页面动态工具
+
+开启 Enhanced Page Control 与 `run_js` 后，页面应用可为当前文档注册临时工具：
+
+```js
+window.webAssistAgent.registerTools({
+  context: { tenant: "demo" },
+  tools: [
+    {
+      name: "read_app_state",
+      description: "读取当前页面应用公开的状态摘要",
+      parameters: {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      },
+      implementation: async (_args, context) => ({ tenant: context.tenant, ready: true }),
+    },
+  ],
+});
+```
+
+工具只在当前文档会话中存活，刷新或导航后需要页面重新注册。页面内重复名称默认拒绝，传入
+`replace: true` 可替换该页面此前注册的同名工具；扩展内建工具、设置中的自定义工具与 Skill、
+HTTP Server 与 Companion 工具始终保留优先级，页面工具不能覆盖它们。页面消息属于不可信输入，所有定义、参数、
+返回值、文档身份和授权仍由扩展侧校验。
 
 ## Native Companion
 
@@ -62,7 +111,8 @@ node scripts/install-companion.mjs \
   --extension-id <扩展 ID> \
   --host-bundle apps/companion/dist/index.js \
   --root workspace=/absolute/path/to/workspace \
-  --backup-root /absolute/path/to/backups
+  --backup-root /absolute/path/to/backups \
+  --tools-file /absolute/path/to/companion-tools.json
 ```
 
 卸载只会删除 Web Assist 的用户级 Native Messaging manifest 与宿主目录：
@@ -71,13 +121,15 @@ node scripts/install-companion.mjs \
 node scripts/uninstall-companion.mjs
 ```
 
-安装脚本不会自行选择文件系统根目录，也不会以管理员权限运行。
+安装脚本不会自行选择文件系统根目录，也不会以管理员权限运行。`--tools-file` 可省略；启用时，
+清单中的每个工具必须声明绝对可执行文件、固定参数、JSON Schema、风险和重放策略。Companion
+不会通过 shell 执行命令，工具参数只以 JSON 写入子进程标准输入。
 
 ## Google Drive 备份
 
 在设置页填写自己的 Google OAuth Client ID 后，可通过 Authorization Code + PKCE 连接 Drive。
 扩展仅申请 `drive.file` 范围，只管理自身创建的备份文件。备份在上传前使用用户口令加密；Provider
-API Key、自定义鉴权 Header 和备份口令不写入备份。自动备份口令只保存在当前浏览器会话中。
+API Key（含 AnySearch）、自定义鉴权 Header 和备份口令不写入备份。自动备份口令只保存在当前浏览器会话中。
 
 ## 验证
 

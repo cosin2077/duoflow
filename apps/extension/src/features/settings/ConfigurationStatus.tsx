@@ -6,6 +6,7 @@ import { findActiveProvider } from "./model";
 export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }) {
   const provider = findActiveProvider(settings);
   const companion = settings.services.companion.enabled;
+  const server = Boolean(settings.services.server.url);
   const drive = Boolean(settings.services.drive.clientId);
   return (
     <section
@@ -19,14 +20,14 @@ export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }
           <Box aria-hidden="true" />
           <span>
             <strong>模型</strong>
-            <small>{provider ? `已配置 · ${provider.name}` : "未配置模型"}</small>
+            <small>{provider ? `已配置 · ${provider.name}` : "未配置"}</small>
           </span>
         </div>
-        <div className={companion ? "is-ready" : undefined}>
+        <div className={server || companion ? "is-ready" : undefined}>
           <Server aria-hidden="true" />
           <span>
             <strong>服务</strong>
-            <small>{companion ? "已启用" : "未配置"}</small>
+            <small>{server ? "HTTP Server" : companion ? "Native Companion" : "未配置"}</small>
           </span>
         </div>
         <div className={drive ? "is-ready" : undefined}>

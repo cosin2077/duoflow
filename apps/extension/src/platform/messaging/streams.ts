@@ -1,4 +1,4 @@
-import { type AgentRun, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
+import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
 
 import { RUN_SNAPSHOT_PORT, type RuntimePort } from "./ports";
 
@@ -11,13 +11,13 @@ export type ReconnectScheduler = (callback: () => void) => () => void;
 
 export function subscribeRunSnapshots(
   connect: RuntimePortConnector,
-  listener: (run: AgentRun) => void,
+  listener: (run: AgentRun, eventType?: RunEventType) => void,
 ): () => void {
   const port = connect();
   let connected = true;
   const handleMessage = (message: unknown) => {
     const parsed = RunSnapshotEnvelopeSchema.safeParse(message);
-    if (parsed.success) listener(parsed.data.run);
+    if (parsed.success) listener(parsed.data.run, parsed.data.eventType);
   };
   const cleanupListeners = () => {
     if (!connected) return;
@@ -43,7 +43,7 @@ function scheduleReconnect(callback: () => void): () => void {
 
 export function subscribeReconnectingRunSnapshots(
   connect: RuntimePortConnector,
-  listener: (run: AgentRun) => void,
+  listener: (run: AgentRun, eventType?: RunEventType) => void,
   schedule: ReconnectScheduler = scheduleReconnect,
 ): () => void {
   let active = true;
@@ -63,7 +63,7 @@ export function subscribeReconnectingRunSnapshots(
     let connected = true;
     const handleMessage = (message: unknown) => {
       const parsed = RunSnapshotEnvelopeSchema.safeParse(message);
-      if (parsed.success) listener(parsed.data.run);
+      if (parsed.success) listener(parsed.data.run, parsed.data.eventType);
     };
     const detach = () => {
       if (!connected) return;
@@ -93,7 +93,9 @@ export function subscribeReconnectingRunSnapshots(
   };
 }
 
-export function subscribeChromeRunSnapshots(listener: (run: AgentRun) => void): () => void {
+export function subscribeChromeRunSnapshots(
+  listener: (run: AgentRun, eventType?: RunEventType) => void,
+): () => void {
   return subscribeReconnectingRunSnapshots(
     () => chrome.runtime.connect({ name: RUN_SNAPSHOT_PORT }),
     listener,

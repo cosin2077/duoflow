@@ -9,6 +9,7 @@ export interface ToolExecutionContext {
 export interface ToolExecutionResult {
   observation: string;
   artifactIds?: string[];
+  modelArtifactIds?: string[];
 }
 
 export type ToolExecutor = (
@@ -16,7 +17,7 @@ export type ToolExecutor = (
   context: ToolExecutionContext,
 ) => Promise<ToolExecutionResult>;
 
-interface RegisteredTool {
+export interface RegisteredTool {
   definition: ToolDefinition;
   execute: ToolExecutor;
 }

@@ -46,11 +46,48 @@ function unusedConversationMethods() {
     renameConversation: vi.fn(unused),
     forkConversation: vi.fn(unused),
     restartConversation: vi.fn(unused),
+    compact: vi.fn(unused),
     deleteConversation: vi.fn(async () => undefined),
+    listQueuedInstructions: vi.fn(async () => []),
+    enqueueInstruction: vi.fn(unused),
+    updateQueuedInstruction: vi.fn(unused),
+    removeQueuedInstruction: vi.fn(async () => undefined),
+    reorderQueuedInstructions: vi.fn(async () => []),
+    steerQueuedInstruction: vi.fn(async () => undefined),
+    recoveryPending: vi.fn(async () => false),
+    resolveRecovery: vi.fn(unused),
   };
 }
 
 describe("agent message routes", () => {
+  it("serializes an empty current conversation as an explicit null value", async () => {
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(),
+      findLatestForTab: vi.fn(async () => undefined),
+      steer: vi.fn(),
+      stop: vi.fn(async () => undefined),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => undefined },
+      extensionId: "extension-id",
+    });
+
+    const response = await handler(request("agent.current", {}), {
+      id: "extension-id",
+      tab: { id: 7, windowId: 3 },
+    });
+
+    expect(response).toEqual({
+      version: 1,
+      id: expect.any(String),
+      ok: true,
+      value: null,
+    });
+  });
+
   it("recovers a missing document binding after the extension worker restarts", async () => {
     const startedRun = run(7);
     const snapshot = AgentSessionSnapshotSchema.parse({
@@ -176,6 +213,76 @@ describe("agent message routes", () => {
     });
   });
 
+  it("forwards a page selection as transient environment context", async () => {
+    const startedRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: startedRun,
+      conversation: {
+        id: startedRun.conversationId,
+        title: "解释选区",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(async () => snapshot),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(async () => undefined),
+      steer: vi.fn(),
+      stop: vi.fn(async () => undefined),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: {
+        get: () => ({
+          tabId: 7,
+          frameId: 0,
+          documentId: "document-1",
+          url: "https://example.test/article",
+          navigationEpoch: 2,
+          registeredAt: 1,
+        }),
+      },
+      extensionId: "extension-id",
+    });
+    const environment = {
+      selection: {
+        text: "需要解释的原文",
+        elementTag: "p",
+        elementText: "需要解释的原文",
+      },
+    };
+
+    const response = RpcResponseSchema.parse(
+      await handler(request("agent.start", { prompt: "解释它", environment }), {
+        id: "extension-id",
+        url: "https://example.test/article",
+        frameId: 0,
+        tab: { id: 7, windowId: 3 },
+      }),
+    );
+
+    expect(response.ok).toBe(true);
+    expect(workflow.start).toHaveBeenCalledWith({
+      prompt: "解释它",
+      artifactIds: [],
+      environment,
+      mode: "autonomous",
+      target: {
+        tabId: 7,
+        windowId: 3,
+        frameId: 0,
+        documentId: "document-1",
+        url: "https://example.test/article",
+        navigationEpoch: 2,
+      },
+    });
+  });
+
   it("routes the complete page conversation lifecycle through the sender tab", async () => {
     const draftRun = run(7);
     const snapshot = AgentSessionSnapshotSchema.parse({
@@ -192,6 +299,7 @@ describe("agent message routes", () => {
     });
     const messageId = createId("message");
     const workflow = {
+      ...unusedConversationMethods(),
       start: vi.fn(async () => snapshot),
       continueDraft: vi.fn(async () => snapshot),
       createDraft: vi.fn(async () => snapshot),
@@ -199,6 +307,9 @@ describe("agent message routes", () => {
       renameConversation: vi.fn(async () => snapshot),
       forkConversation: vi.fn(async () => snapshot),
       restartConversation: vi.fn(async () => snapshot),
+      compact: vi.fn(async () => snapshot),
+      recoveryPending: vi.fn(async () => true),
+      resolveRecovery: vi.fn(async () => snapshot),
       deleteConversation: vi.fn(async () => undefined),
       getSnapshot: vi.fn(async () => snapshot),
       findLatestForTab: vi.fn(async () => snapshot),
@@ -240,6 +351,12 @@ describe("agent message routes", () => {
       sender,
     );
     await handler(request("agent.delete", { runId: draftRun.id }), sender);
+    await handler(request("agent.compact", { runId: draftRun.id }), sender);
+    await handler(request("agent.recovery.get", { runId: draftRun.id }), sender);
+    await handler(
+      request("agent.recovery.resolve", { runId: draftRun.id, decision: "resume" }),
+      sender,
+    );
 
     const target = {
       tabId: 7,
@@ -261,6 +378,65 @@ describe("agent message routes", () => {
       target,
     );
     expect(workflow.deleteConversation).toHaveBeenCalledWith(draftRun.id);
+    expect(workflow.compact).toHaveBeenCalledWith(draftRun.id);
+    expect(workflow.recoveryPending).toHaveBeenCalledWith(draftRun.id);
+    expect(workflow.resolveRecovery).toHaveBeenCalledWith(draftRun.id, "resume");
+  });
+
+  it("routes durable queue operations independently from immediate steering", async () => {
+    const activeRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: activeRun,
+      conversation: {
+        id: activeRun.conversationId,
+        title: "Queue",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const instructionId = createId("queue");
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: vi.fn() },
+      extensionId: "extension-id",
+    });
+    const sender = { id: "extension-id", url: "https://example.test/", tab: { id: 7 } };
+
+    await handler(request("agent.queue.add", { runId: activeRun.id, content: "下一步" }), sender);
+    await handler(
+      request("agent.queue.update", {
+        runId: activeRun.id,
+        instructionId,
+        content: "修改后的下一步",
+      }),
+      sender,
+    );
+    await handler(
+      request("agent.queue.reorder", { runId: activeRun.id, instructionIds: [instructionId] }),
+      sender,
+    );
+    await handler(request("agent.queue.steer", { runId: activeRun.id, instructionId }), sender);
+
+    expect(workflow.enqueueInstruction).toHaveBeenCalledWith(activeRun.id, "下一步");
+    expect(workflow.updateQueuedInstruction).toHaveBeenCalledWith(
+      activeRun.id,
+      instructionId,
+      "修改后的下一步",
+    );
+    expect(workflow.reorderQueuedInstructions).toHaveBeenCalledWith(activeRun.id, [instructionId]);
+    expect(workflow.steerQueuedInstruction).toHaveBeenCalledWith(activeRun.id, instructionId);
+    expect(workflow.steer).not.toHaveBeenCalled();
   });
 
   it("does not expose another tab's run to a content script", async () => {
@@ -301,6 +477,56 @@ describe("agent message routes", () => {
     );
 
     expect(response).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+  });
+
+  it("does not let a content script recover another tab's run", async () => {
+    const foreign = run(8);
+    const foreignSnapshot = AgentSessionSnapshotSchema.parse({
+      run: foreign,
+      conversation: {
+        id: foreign.conversationId,
+        title: "Foreign recovery",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => foreignSnapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: vi.fn() },
+      extensionId: "extension-id",
+    });
+    const sender = {
+      id: "extension-id",
+      url: "https://example.test/",
+      frameId: 0,
+      tab: { id: 7 },
+    };
+
+    const getResponse = RpcResponseSchema.parse(
+      await handler(request("agent.recovery.get", { runId: foreign.id }), sender),
+    );
+    const resolveResponse = RpcResponseSchema.parse(
+      await handler(
+        request("agent.recovery.resolve", { runId: foreign.id, decision: "discard" }),
+        sender,
+      ),
+    );
+
+    expect(getResponse).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(resolveResponse).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(workflow.recoveryPending).not.toHaveBeenCalled();
+    expect(workflow.resolveRecovery).not.toHaveBeenCalled();
   });
 
   it("allows only trusted extension pages to resolve a pending approval", async () => {

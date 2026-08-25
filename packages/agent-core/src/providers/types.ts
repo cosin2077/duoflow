@@ -1,7 +1,18 @@
 import type { CanonicalMessage, ProviderProfile, ToolDefinition } from "@web-assist/contracts";
 
+export type ModelContentPart =
+  | { type: "text"; text: string }
+  | { type: "image"; mediaType: string; data: string };
+
+export type ModelMessage = Pick<
+  CanonicalMessage,
+  "role" | "reasoning" | "toolCalls" | "toolResult"
+> & {
+  content: string | ModelContentPart[];
+};
+
 export interface ModelRequest {
-  messages: CanonicalMessage[];
+  messages: ModelMessage[];
   tools: ToolDefinition[];
   maxOutputTokens?: number;
   temperature?: number;

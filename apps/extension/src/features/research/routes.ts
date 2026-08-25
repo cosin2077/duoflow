@@ -2,6 +2,8 @@ import {
   AnnotationColorSchema,
   AnnotationIdSchema,
   NewMemoryInputSchema,
+  NewResearchAnchorSchema,
+  ResearchAnchorIdSchema,
   TextQuoteAnchorSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
@@ -11,6 +13,7 @@ import type { WebAssistDatabase } from "../../platform/storage/database";
 import { AnnotationService } from "./annotations";
 import type { ResearchCompletionInput } from "./completion";
 import { MemoryService } from "./memory";
+import { ResearchAnchorService } from "./research-anchors";
 
 const PageUrlSchema = z.string().url();
 
@@ -22,6 +25,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
 ): T {
   const annotations = new AnnotationService(database, now);
   const memories = new MemoryService(database, now);
+  const researchAnchors = new ResearchAnchorService(database, now);
   const registered = router
     .register(
       "research.annotation.create",
@@ -74,6 +78,33 @@ export function registerResearchRoutes<T extends RpcRouter>(
       "research.memory.list",
       z.object({ pageUrl: PageUrlSchema }).strict(),
       ({ pageUrl }) => memories.relevantTo(pageUrl),
+    )
+    .register("research.anchor.create", NewResearchAnchorSchema, (input) =>
+      researchAnchors.create(input),
+    )
+    .register(
+      "research.anchor.update-translation",
+      z
+        .object({
+          id: ResearchAnchorIdSchema,
+          content: z.string().trim().min(1).max(100_000),
+          model: z.string().trim().min(1).max(500),
+        })
+        .strict(),
+      ({ id, content, model }) => researchAnchors.updateTranslation(id, { content, model }),
+    )
+    .register(
+      "research.anchor.list",
+      z.object({ pageUrl: PageUrlSchema }).strict(),
+      ({ pageUrl }) => researchAnchors.list(pageUrl),
+    )
+    .register(
+      "research.anchor.delete",
+      z.object({ id: ResearchAnchorIdSchema }).strict(),
+      async ({ id }) => {
+        await researchAnchors.remove(id);
+        return { deleted: true };
+      },
     );
   if (complete) {
     registered.register(

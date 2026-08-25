@@ -5,6 +5,9 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
   created: new Set(["created", "started", "document_rebound", "aborted", "failed"]),
   running: new Set([
     "model_requested",
+    "auto_steered",
+    "compaction_requested",
+    "steering_applied",
     "tool_planned",
     "tool_committed",
     "document_waiting",
@@ -18,6 +21,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
   ]),
   waiting_model: new Set([
     "model_completed",
+    "compaction_requested",
     "tool_planned",
     "document_rebound",
     "runtime_recovered",
@@ -27,6 +31,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
   ]),
   waiting_tool: new Set([
     "tool_dispatched",
+    "compaction_requested",
     "tool_committed",
     "document_waiting",
     "document_rebound",
@@ -64,10 +69,14 @@ function statusForEvent(type: RunEventType): RunStatus {
       return "created";
     case "started":
     case "model_completed":
+    case "auto_steered":
+    case "steering_applied":
     case "tool_committed":
     case "document_bound":
     case "resumed":
       return "running";
+    case "compaction_requested":
+      return "waiting_tool";
     case "document_rebound":
     case "runtime_recovered":
       return "running";
@@ -114,7 +123,10 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
   return AgentRunSchema.parse({
     ...run,
     ...(target ? { target } : {}),
-    status: event.type === "document_rebound" ? run.status : statusForEvent(event.type),
+    status:
+      event.type === "document_rebound" || event.type === "compaction_requested"
+        ? run.status
+        : statusForEvent(event.type),
     revision: run.revision + 1,
     eventSequence: event.sequence,
     updatedAt: event.createdAt,

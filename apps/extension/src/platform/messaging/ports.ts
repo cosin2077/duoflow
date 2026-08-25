@@ -1,4 +1,4 @@
-import { type AgentRun, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
+import { type AgentRun, type RunEventType, RunSnapshotEnvelopeSchema } from "@web-assist/contracts";
 import type { RpcRouter } from "./router";
 
 export const RUN_SNAPSHOT_PORT = "web-assist.run-snapshots";
@@ -22,7 +22,7 @@ export interface RuntimePort {
 
 export interface RunSnapshotSource {
   listRuns(): Promise<AgentRun[]>;
-  subscribeSnapshots(listener: (run: AgentRun) => void): () => void;
+  subscribeSnapshots(listener: (run: AgentRun, eventType: RunEventType) => void): () => void;
 }
 
 export function registerPort(port: RuntimePort, router: RpcRouter): () => void {
@@ -47,14 +47,21 @@ export function registerPort(port: RuntimePort, router: RpcRouter): () => void {
 export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSource): () => void {
   let connected = true;
   let listing = true;
-  const pending = new Map<string, AgentRun>();
-  const post = (run: AgentRun) => {
+  const pending = new Map<string, { run: AgentRun; eventType: RunEventType }>();
+  const post = (run: AgentRun, eventType?: RunEventType) => {
     if (!connected) return;
-    port.postMessage(RunSnapshotEnvelopeSchema.parse({ version: 1, type: "run.snapshot", run }));
+    port.postMessage(
+      RunSnapshotEnvelopeSchema.parse({
+        version: 1,
+        type: "run.snapshot",
+        run,
+        ...(eventType === undefined ? {} : { eventType }),
+      }),
+    );
   };
-  const unsubscribe = source.subscribeSnapshots((run) => {
-    if (listing) pending.set(run.id, run);
-    else post(run);
+  const unsubscribe = source.subscribeSnapshots((run, eventType) => {
+    if (listing) pending.set(run.id, { run, eventType });
+    else post(run, eventType);
   });
   const cleanup = () => {
     if (!connected) return;
@@ -69,8 +76,8 @@ export function registerRunSnapshotPort(port: RuntimePort, source: RunSnapshotSo
     const revisions = new Map(runs.map((run) => [run.id, run.revision]));
     for (const run of runs) post(run);
     listing = false;
-    for (const run of pending.values()) {
-      if ((revisions.get(run.id) ?? -1) < run.revision) post(run);
+    for (const { run, eventType } of pending.values()) {
+      if ((revisions.get(run.id) ?? -1) < run.revision) post(run, eventType);
     }
     pending.clear();
   });

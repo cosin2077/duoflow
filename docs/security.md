@@ -12,24 +12,28 @@ Web Assist 能读取和操作用户打开的网页，并可调用用户配置的
 - `userScripts`：仅在用户启用 Enhanced Page Control 后执行用户脚本。
 - `storage`、`unlimitedStorage`：保存设置、运行记录、批注和产物。
 - `nativeMessaging`：可选权限，只在用户连接 Companion 时请求。
-- `bookmarks`、`downloads`、`history`：可选权限，相关功能使用时才请求。
+- `downloads`：用于 Agent 生成的明确下载操作；`bookmarks`、`history` 是按需请求的可选权限。
 
 Chrome 禁止扩展注入内部页面及 Chrome Web Store。这些限制不会被绕过。
 
 ## 信任边界
 
-- 页面和 content script 不接收模型 API Key。
+- 页面和 content script 不接收模型、AnySearch 或 Server API Key。
 - Provider 设置只允许受信任的扩展页面读写。
 - 模型不能自行生成授权。高风险工具调用必须绑定站点、运行、能力、有效期和重放策略。
 - 密码字段、凭据形态数据、诊断包和 CDP 数据在边界处进行脱敏。
 - 动态代码不在扩展页或 Service Worker 中使用 `eval`；它只通过 `chrome.userScripts` 执行。
+- 页面通过 `window.postMessage` 提供的动态工具和执行结果一律视为不可信输入。扩展校验工具 schema、
+  当前 `documentId`、名称冲突、参数和返回结构，并把页面工具固定标记为 critical、不可重放能力。
+- 页面 Runtime Plugin 默认关闭；它与 Enhanced Page Control、`run_js` 分别授权，三者必须同时开启。
+  注册与注销还会校验当前标签页、`documentId`、Origin 和 Agent 会话，页面不能把订阅送入其他会话。
 - Companion 消息通过共享 Zod schema 验证，标准输出仅用于 Native Messaging 协议帧。
 
 ## 数据
 
 设置保存在 `chrome.storage.local`，运行、消息、批注和产物保存在扩展来源的 IndexedDB。加密导出
 使用 PBKDF2-SHA-256（310,000 次迭代）派生密钥和 AES-256-GCM 认证加密。备份会排除 Provider
-API Key 与自定义鉴权 Header。
+API Key、AnySearch API Key 与自定义鉴权 Header。
 
 Google Drive 使用 Authorization Code + PKCE，并校验回调地址与 `state`。扩展仅申请
 `drive.file` 范围，OAuth 令牌保存在受信任的 `chrome.storage.local`；自动备份口令只保存在
@@ -45,17 +49,58 @@ MAIN world 代码与页面共享 JavaScript 环境，可能读取页面状态、
 CDP 能观察比普通 content script 更广的页面数据。仅在理解脚本来源、目标站点和操作影响时启用，
 并在运行轨迹中核对授权与工具结果。
 
+MAIN world 脚本不是默认清单 content script。只有 Enhanced Page Control 与 `run_js` 同时开启时，
+后台才通过 `chrome.scripting.registerContentScripts` 动态注册，并补注入当前已打开页面；关闭后会
+注销脚本并调用页面内清理句柄，恢复仍由扩展持有的原始网络对象。页面 Agent 的隔离 world 常驻
+注入与此开关相互独立。
+
+MAIN world 观察器会记录 fetch、XHR、WebSocket、EventSource、用户点击和 DOM 变化，供
+`network_log` 查询。它不采集原始请求 Header；URL、JSON 请求体和响应摘要在进入 content bridge
+前强制脱敏，Cookie、Authorization、API Key、令牌及凭据形态字段不会作为原值返回。页面可以伪造
+自己的应用事件，因此日志是辅助观察，不是可信审计来源。
+
+HTML 产物默认使用禁止产物脚本的安全预览。显式“运行预览”只在无 `allow-same-origin` 的 sandbox
+iframe 中允许内联脚本，并通过 CSP 禁止网络、表单、子 frame、对象和 Worker；它不是页面主世界
+执行入口，也不能访问扩展页面或父页面 DOM。
+
+## HTTP Server
+
+HTTP Server 连接配置只在受信任的扩展设置页和 Service Worker 中使用。请求目标由用户显式填写，
+只支持 Bearer Token 和 UTF-8 Basic；Server 未配置鉴权时拒绝启动。鉴权失败会清除当前运行时
+连接状态，不会把凭据放入工具观察、页面消息、通知或诊断导出。Server 默认绑定
+`127.0.0.1`，远程部署必须使用 HTTPS。
+
+配置同步严格剥离 Server URL、鉴权模式、用户名、密码和 Token；其余业务设置按用户明确点击的
+同步/恢复操作传输到 Server 的 `config` 文件。其中包括模型 Provider 连接配置、API Key 和自定义
+鉴权 Header，且 Server 配置文件不是扩展的加密备份格式。只应同步到可信本机 Server；远程连接
+必须使用受保护的 HTTPS 服务并严格限制 root 文件权限。Server 自行管理 root、配置文件权限和
+鉴权用户，按用户及 Origin 隔离配置、状态和会话目录；扩展不绕过其路径边界。
+
+Server 的抓取、文件读写和 TTS 都通过 `/api` 端点执行；扩展不把 Server 请求伪装成页面请求，
+也不携带页面 Cookie。公网抓取拒绝本机、私网、保留地址、URL 凭据与重定向；域名的全部解析结果
+通过校验后，实际连接固定到其中已验证的 IP，避免请求阶段重新解析造成 DNS rebinding。文件访问
+限制在 Server root 内，读取按 realpath 校验，写入拒绝目标符号链接及父目录符号链接逃逸。公网内容
+本身仍可能恶意，使用时应限制 Server root 和鉴权范围。
+
 ## Native Companion
 
 Companion 只允许访问安装时配置的文件系统根目录，并验证规范化后的路径仍位于根目录内。不要把
 主目录、磁盘根目录或包含大量敏感数据的目录作为允许根。Companion 缺失或断开时，扩展功能继续
 运行；`auto` TTS 模式回退到浏览器语音。
+公开 HTTP 能力只接受 HTTP(S) URL，拒绝 URL 凭据、loopback/私网/链路本地地址、DNS 解析到私网的
+主机和重定向，并对单次响应和批量请求设置字节与数量上限。它不携带浏览器 Cookie 或 Provider
+凭据。
 
 ## Provider 风险
 
 发送给模型或搜索 Provider 的页面内容受相应服务的 API 条款与数据策略约束。不要向不可信 Provider
 发送私密页面、账号数据、医疗信息、财务信息或企业内部内容。生产使用前应配置独立、可撤销、最小
 额度的 API Key。
+
+`spawn_sub_agent` 只获得只读页面、搜索和提取工具，不能点击、输入、修改页面、执行脚本或继续派生；
+每次调用限制为 1-50 轮及 30-900 秒。`open_tab` 会创建新的后台标签页并运行独立 Agent，属于高风险
+浏览器写操作；任务信封与结果回填持久化且幂等，成功时可按调用参数关闭标签页，失败时保留现场。
+后台页面返回的内容仍是不可信网页输入，以不可编辑的用户上下文写入源会话，不能伪装成模型回答。
 
 ## 凭据与报告
 

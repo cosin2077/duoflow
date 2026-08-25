@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ProviderProfileSchema } from "./providers";
+import { CustomToolSchema } from "./tools";
 
 const TimestampSchema = z.number().int().nonnegative();
 const ShortcutSchema = z
@@ -9,24 +10,58 @@ const ShortcutSchema = z
   .toLowerCase()
   .regex(/^(?:(?:ctrl|alt|shift|meta)\+)*(?:[a-z0-9]|f(?:[1-9]|1[0-2]))$/);
 const AnnotationColorSchema = z.enum(["yellow", "green", "blue", "pink"]);
+const ScreenPointSchema = z
+  .object({
+    x: z.number().finite().nonnegative(),
+    y: z.number().finite().nonnegative(),
+  })
+  .strict();
+
+export const PageLayoutSettingsSchema = z
+  .object({
+    launcher: ScreenPointSchema.optional(),
+    panel: ScreenPointSchema.extend({
+      width: z.number().finite().positive(),
+      height: z.number().finite().positive(),
+    })
+      .strict()
+      .optional(),
+  })
+  .strict();
 
 export const CapabilitySettingsSchema = z
   .object({
     domToolsEnabled: z.boolean().default(true),
     runJsEnabled: z.boolean().default(false),
-    showUsageStats: z.boolean().default(true),
+    showUsageStats: z.boolean().default(false),
+    pageRuntimePluginsEnabled: z.boolean().default(false),
+  })
+  .strict();
+
+export const AgentBehaviorSettingsSchema = z
+  .object({
+    resumeInterruptedRuns: z.boolean().default(false),
+    autoSteering: z.boolean().default(false),
+    autoSteeringModel: z.string().trim().max(200).default(""),
+    autoSteeringMax: z.number().int().min(0).max(20).default(3),
+    maxConversations: z.number().int().min(1).max(100_000).default(10_000),
+    historyDisplayMode: z.enum(["context", "full"]).default("context"),
+    reasoningBankEnabled: z.boolean().default(false),
+    desktopNotifications: z.boolean().default(true),
   })
   .strict();
 
 export const ShortcutSettingsSchema = z
   .object({
-    panel: ShortcutSchema.default("x"),
-    translate: ShortcutSchema.default("alt+a"),
+    panel: ShortcutSchema.default("a"),
+    translate: ShortcutSchema.default("alt+t"),
     highlight: ShortcutSchema.default("alt+y"),
-    note: ShortcutSchema.default("ctrl+n"),
+    note: ShortcutSchema.default("alt+n"),
+    screenshot: ShortcutSchema.default("alt+s"),
+    screenshotMode: z.enum(["page", "screen"]).default("page"),
     hostSelectionBySite: z.record(z.string(), z.boolean()).default({}),
     highlightEngine: z.enum(["mark", "highlight"]).default("mark"),
-    highlightColor: AnnotationColorSchema.default("pink"),
+    highlightColor: AnnotationColorSchema.default("yellow"),
     noteColor: AnnotationColorSchema.default("blue"),
   })
   .strict();
@@ -34,9 +69,12 @@ export const ShortcutSettingsSchema = z
 const JsonArrayTextSchema = z.string().superRefine((value, context) => {
   if (!value.trim()) return;
   try {
-    if (!Array.isArray(JSON.parse(value))) throw new Error("not an array");
+    CustomToolSchema.array().parse(JSON.parse(value));
   } catch {
-    context.addIssue({ code: "custom", message: "Custom tools must be a JSON array" });
+    context.addIssue({
+      code: "custom",
+      message: "Custom tools must be an array of executable tool definitions",
+    });
   }
 });
 
@@ -53,6 +91,20 @@ export const ExtensionSettingsSchema = z
 
 export const ServiceSettingsSchema = z
   .object({
+    search: z
+      .object({ apiKey: z.string().max(2_000).default("") })
+      .strict()
+      .default({ apiKey: "" }),
+    server: z
+      .object({
+        url: z.string().trim().max(2_000).default(""),
+        authMode: z.enum(["token", "basic"]).default("token"),
+        username: z.string().max(512).default(""),
+        password: z.string().max(2_000).default(""),
+        token: z.string().max(2_000).default(""),
+      })
+      .strict()
+      .default({ url: "", authMode: "token", username: "", password: "", token: "" }),
     companion: z
       .object({
         enabled: z.boolean().default(false),
@@ -117,16 +169,19 @@ export const SettingsSnapshotSchema = z
     capabilities: CapabilitySettingsSchema.default({
       domToolsEnabled: true,
       runJsEnabled: false,
-      showUsageStats: true,
+      showUsageStats: false,
+      pageRuntimePluginsEnabled: false,
     }),
     shortcuts: ShortcutSettingsSchema.default({
-      panel: "x",
-      translate: "alt+a",
+      panel: "a",
+      translate: "alt+t",
       highlight: "alt+y",
-      note: "ctrl+n",
+      note: "alt+n",
+      screenshot: "alt+s",
+      screenshotMode: "page",
       hostSelectionBySite: {},
       highlightEngine: "mark",
-      highlightColor: "pink",
+      highlightColor: "yellow",
       noteColor: "blue",
     }),
     extensions: ExtensionSettingsSchema.default({
@@ -138,8 +193,21 @@ export const SettingsSnapshotSchema = z
       siteMemory: {},
     }),
     services: ServiceSettingsSchema.default({
+      search: { apiKey: "" },
+      server: { url: "", authMode: "token", username: "", password: "", token: "" },
       companion: { enabled: false, hostName: "com.web_assist.companion" },
       drive: { clientId: "", autoBackup: false },
+    }),
+    pageLayout: PageLayoutSettingsSchema.default({}),
+    agent: AgentBehaviorSettingsSchema.default({
+      resumeInterruptedRuns: false,
+      autoSteering: false,
+      autoSteeringModel: "",
+      autoSteeringMax: 3,
+      maxConversations: 10_000,
+      historyDisplayMode: "context",
+      reasoningBankEnabled: false,
+      desktopNotifications: true,
     }),
   })
   .strict();
@@ -155,10 +223,13 @@ export const PublicSettingsStatusSchema = z
   .strict();
 
 export type CapabilitySettings = z.infer<typeof CapabilitySettingsSchema>;
+export type AgentBehaviorSettings = z.infer<typeof AgentBehaviorSettingsSchema>;
 export type EnhancedControlSettings = z.infer<typeof EnhancedControlSettingsSchema>;
 export type ExtensionSettings = z.infer<typeof ExtensionSettingsSchema>;
 export type ProviderSettings = z.infer<typeof ProviderSettingsSchema>;
 export type PublicSettingsStatus = z.infer<typeof PublicSettingsStatusSchema>;
+export type PageLayoutSettings = z.infer<typeof PageLayoutSettingsSchema>;
 export type ServiceSettings = z.infer<typeof ServiceSettingsSchema>;
+export type ServerSettings = z.infer<typeof ServiceSettingsSchema>["server"];
 export type ShortcutSettings = z.infer<typeof ShortcutSettingsSchema>;
 export type SettingsSnapshot = z.infer<typeof SettingsSnapshotSchema>;

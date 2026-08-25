@@ -10,9 +10,11 @@ import { describe, expect, it } from "vitest";
 import { classifyRecovery } from "./recovery";
 import { RunTransitionError, transitionRun } from "./run-machine";
 
-function createRun(status: "created" | "running" | "waiting_model" | "paused" = "created") {
+function createRun(
+  status: "created" | "running" | "waiting_model" | "waiting_tool" | "paused" = "created",
+) {
   const target =
-    status === "running" || status === "waiting_model"
+    status === "running" || status === "waiting_model" || status === "waiting_tool"
       ? {
           tabId: 1,
           frameId: 0,
@@ -35,13 +37,18 @@ function createRun(status: "created" | "running" | "waiting_model" | "paused" = 
   });
 }
 
-function createEvent(run: AgentRun, type: RunEventType, sequence = 1) {
+function createEvent(
+  run: AgentRun,
+  type: RunEventType,
+  sequence = 1,
+  payload: Record<string, unknown> = {},
+) {
   return RunEventSchema.parse({
     id: createId("event"),
     runId: run.id,
     sequence,
     type,
-    payload: {},
+    payload,
     createdAt: 20,
   });
 }
@@ -93,6 +100,17 @@ describe("transitionRun", () => {
     expect(() => transitionRun(run, createEvent(run, "model_requested"))).toThrow(
       "Cannot apply model_requested while run is paused",
     );
+  });
+
+  it("records a compaction request without changing the active run status", () => {
+    const waiting = createRun("waiting_tool");
+    const throughMessageId = createId("message");
+    const requested = transitionRun(
+      waiting,
+      createEvent(waiting, "compaction_requested", 1, { throughMessageId }),
+    );
+
+    expect(requested).toMatchObject({ status: "waiting_tool", revision: 2, eventSequence: 1 });
   });
 
   it("does not allow a completed run to resume", () => {

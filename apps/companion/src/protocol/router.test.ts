@@ -11,6 +11,8 @@ describe("CompanionRouter", () => {
         list: vi.fn(),
       },
       tts: { speak: vi.fn() },
+      tools: { list: vi.fn(), call: vi.fn() },
+      http: { fetch: vi.fn(), fetchBatch: vi.fn() },
     });
 
     await expect(
@@ -21,9 +23,44 @@ describe("CompanionRouter", () => {
       ok: true,
       value: {
         protocolVersion: 1,
-        capabilities: { filesystem: 1, tts: 1 },
+        capabilities: { filesystem: 1, tts: 1, tools: 1, http: 1 },
       },
     });
+  });
+
+  it("routes HTTP fetch requests through the capability", async () => {
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, text: "ok" }));
+    const router = new CompanionRouter({ http: { fetch, fetchBatch: vi.fn() } });
+
+    await expect(
+      router.dispatch({
+        version: 1,
+        id: "request_1",
+        method: "http.fetch",
+        params: { url: "https://example.test/data", maxBytes: 1024 },
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { text: "ok" } });
+    expect(fetch).toHaveBeenCalledWith({ url: "https://example.test/data", maxBytes: 1024 });
+  });
+
+  it("routes dynamically declared tools through the tools capability", async () => {
+    const list = vi.fn(async () => [{ name: "workspace_summary" }]);
+    const call = vi.fn(async () => ({ observation: "done" }));
+    const router = new CompanionRouter({ tools: { list, call } });
+
+    await expect(
+      router.dispatch({ version: 1, id: "request_1", method: "tools.list", params: {} }),
+    ).resolves.toMatchObject({ ok: true, value: [{ name: "workspace_summary" }] });
+    await expect(
+      router.dispatch({
+        version: 1,
+        id: "request_2",
+        method: "tools.call",
+        params: { name: "workspace_summary", arguments: { depth: 2 } },
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { observation: "done" } });
+    expect(list).toHaveBeenCalledOnce();
+    expect(call).toHaveBeenCalledWith({ name: "workspace_summary", arguments: { depth: 2 } });
   });
 
   it("rejects an invalid message without invoking a capability", async () => {

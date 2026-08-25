@@ -7,7 +7,7 @@ import {
 } from "@web-assist/contracts";
 
 import type { GrantService } from "./grants";
-import type { ToolRegistry } from "./registry";
+import type { RegisteredTool, ToolRegistry } from "./registry";
 
 export interface DispatchContext {
   mode: RunMode;
@@ -16,7 +16,12 @@ export interface DispatchContext {
 }
 
 export type DispatchResult =
-  | { ok: true; observation: string; artifactIds?: string[] }
+  | {
+      ok: true;
+      observation: string;
+      artifactIds?: string[];
+      modelArtifactIds?: string[];
+    }
   | { ok: false; error: ReturnType<typeof domainError> };
 
 export function requiresGrant(call: ToolCall, mode: RunMode): boolean {
@@ -32,6 +37,10 @@ export class ToolDispatcher {
   constructor(
     private readonly registry: ToolRegistry,
     private readonly grants: GrantService,
+    private readonly resolveTool?: (
+      name: string,
+      context: DispatchContext,
+    ) => Promise<RegisteredTool | undefined>,
   ) {}
 
   requiresApproval(call: ToolCall, context: DispatchContext): boolean {
@@ -39,7 +48,8 @@ export class ToolDispatcher {
   }
 
   async dispatch(call: ToolCall, context: DispatchContext): Promise<DispatchResult> {
-    const registered = this.registry.get(call.name);
+    const registered =
+      this.registry.get(call.name) ?? (await this.resolveTool?.(call.name, context));
     if (
       !registered ||
       JSON.stringify(registered.definition.capability) !== JSON.stringify(call.capability)

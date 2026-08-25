@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { ArtifactView } from "./ArtifactView";
-import { ArtifactPreview, createHtmlPreviewDocument } from "./preview";
+import { ArtifactPreview, ArtifactPreviewDialog, createHtmlPreviewDocument } from "./preview";
 import { registerArtifactRoutes } from "./routes";
 import { ArtifactService } from "./service";
 
@@ -153,6 +153,43 @@ describe("safe HTML preview", () => {
     expect(preview.srcDoc).toContain("default-src 'none'");
     expect(preview.srcDoc).toContain("script-src 'nonce-preview-nonce-123'");
     expect(preview.srcDoc).toContain("preview-nonce-123");
+  });
+
+  it("creates an explicit executable preview that remains network-isolated", () => {
+    const preview = createHtmlPreviewDocument(
+      "<!doctype html><html><head><title>Demo</title></head><body><script>document.body.dataset.ran='yes'</script></body></html>",
+      () => "run-nonce-123",
+      "run",
+    );
+
+    expect(preview.mode).toBe("run");
+    expect(preview.sandbox).toBe("allow-scripts");
+    expect(preview.srcDoc).toContain("script-src 'unsafe-inline'");
+    expect(preview.srcDoc).toContain("connect-src 'none'");
+    expect(preview.srcDoc).toContain("form-action 'none'");
+    expect(preview.srcDoc).toContain("document.body.dataset.ran='yes'");
+    expect(preview.srcDoc).not.toContain("allow-same-origin");
+  });
+
+  it("requires an explicit action before switching an HTML artifact to run mode", async () => {
+    const artifact = {
+      id: ArtifactIdSchema.parse("artifact_00000000-0000-4000-8000-000000000002"),
+      kind: "file" as const,
+      mimeType: "text/html",
+      name: "interactive.html",
+      size: 41,
+      sha256: "b".repeat(64),
+      createdAt: 10,
+      blob: new Blob(["<script>document.body.textContent='ran'</script>"], {
+        type: "text/html",
+      }),
+    };
+
+    render(<ArtifactPreviewDialog artifact={artifact} onClose={vi.fn()} onDownload={vi.fn()} />);
+
+    expect(await screen.findByTitle("interactive.html 安全预览")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "运行 HTML 预览" }));
+    expect(screen.getByTitle("interactive.html 运行预览")).toBeInTheDocument();
   });
 
   it("renders the preview in an explicitly titled iframe", () => {

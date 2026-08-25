@@ -1,0 +1,1 @@
+- web-assist 最新实现位于 @../wuji-bot/tampermonkey.web-assist.js

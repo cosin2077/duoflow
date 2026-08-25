@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { AnnotationIdSchema, MemoryIdSchema } from "./ids";
+import {
+  AnnotationIdSchema,
+  ConversationIdSchema,
+  MemoryIdSchema,
+  ResearchAnchorIdSchema,
+} from "./ids";
 
 const TimestampSchema = z.number().int().nonnegative();
 
@@ -18,7 +23,7 @@ export const TextQuoteAnchorSchema = z
     message: "Text quote end must follow its start",
   });
 
-export const AnnotationColorSchema = z.enum(["yellow", "red", "blue", "green"]);
+export const AnnotationColorSchema = z.enum(["yellow", "pink", "red", "blue", "green"]);
 
 export const AnnotationRecordSchema = z
   .object({
@@ -31,6 +36,54 @@ export const AnnotationRecordSchema = z
     updatedAt: TimestampSchema,
   })
   .strict();
+
+const ResearchAnchorBase = {
+  id: ResearchAnchorIdSchema,
+  pageKey: z.string().url(),
+  anchor: TextQuoteAnchorSchema,
+  createdAt: TimestampSchema,
+  updatedAt: TimestampSchema,
+};
+
+export const ResearchAnchorRecordSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      ...ResearchAnchorBase,
+      kind: z.literal("translation"),
+      content: z.string().min(1).max(100_000),
+      model: z.string().min(1).max(500),
+      targetLanguage: z.string().min(1).max(100),
+    })
+    .strict(),
+  z
+    .object({
+      ...ResearchAnchorBase,
+      kind: z.literal("agent"),
+      conversationId: ConversationIdSchema,
+    })
+    .strict(),
+]);
+
+export const NewResearchAnchorSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("translation"),
+      pageUrl: z.string().url(),
+      anchor: TextQuoteAnchorSchema,
+      content: z.string().min(1).max(100_000),
+      model: z.string().min(1).max(500),
+      targetLanguage: z.string().min(1).max(100),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("agent"),
+      pageUrl: z.string().url(),
+      anchor: TextQuoteAnchorSchema,
+      conversationId: ConversationIdSchema,
+    })
+    .strict(),
+]);
 
 export const MemoryEntrySchema = z
   .object({
@@ -69,5 +122,7 @@ export const NewMemoryInputSchema = z.discriminatedUnion("scope", [
 export type TextQuoteAnchor = z.infer<typeof TextQuoteAnchorSchema>;
 export type AnnotationColor = z.infer<typeof AnnotationColorSchema>;
 export type AnnotationRecord = z.infer<typeof AnnotationRecordSchema>;
+export type ResearchAnchorRecord = z.infer<typeof ResearchAnchorRecordSchema>;
+export type NewResearchAnchor = z.infer<typeof NewResearchAnchorSchema>;
 export type MemoryEntry = z.infer<typeof MemoryEntrySchema>;
 export type NewMemoryInput = z.infer<typeof NewMemoryInputSchema>;

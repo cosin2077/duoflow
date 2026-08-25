@@ -7,12 +7,18 @@ import {
   ConversationSchema,
   createId,
   ProviderProfileSchema,
+  RuntimeTaskSchema,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { type StoredArtifact, WebAssistDatabase } from "./database";
-import { ArtifactRepository, ConversationRepository, RunRepository } from "./repositories";
+import {
+  ArtifactRepository,
+  ConversationRepository,
+  RunRepository,
+  RuntimeTaskRepository,
+} from "./repositories";
 import { SettingsStore, type TrustedStorageArea } from "./settings";
 
 const databases: WebAssistDatabase[] = [];
@@ -67,6 +73,148 @@ afterEach(async () => {
 });
 
 describe("storage repositories", () => {
+  it("claims a due runtime task once inside an IndexedDB transaction", async () => {
+    const database = createDatabase();
+    const repository = new RuntimeTaskRepository(database, () => 10_000);
+    const task = RuntimeTaskSchema.parse({
+      id: "task-due",
+      pluginId: "system",
+      schedule: { type: "once", runAt: 10_000 },
+      action: { type: "event", event: "document.ready" },
+      misfire: "coalesce",
+      enabled: true,
+      nextRunAt: 10_000,
+      failureCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await repository.put(task);
+
+    const first = await repository.claimDue("task-due", "owner-a", 10_000, 5_000);
+    const second = await repository.claimDue("task-due", "owner-b", 10_000, 5_000);
+
+    expect(first?.claim?.owner).toBe("owner-a");
+    expect(second).toBeUndefined();
+  });
+
+  it("creates an explicit runtime task atomically instead of replacing an existing task", async () => {
+    const database = createDatabase();
+    const repository = new RuntimeTaskRepository(database, () => 10_000);
+    const original = RuntimeTaskSchema.parse({
+      id: "task-stable",
+      pluginId: "system",
+      schedule: { type: "once", runAt: 10_000 },
+      action: { type: "event", event: "document.ready" },
+      misfire: "coalesce",
+      enabled: true,
+      nextRunAt: 10_000,
+      failureCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await repository.add(original);
+
+    await expect(
+      repository.add({
+        ...original,
+        action: { type: "event", event: "document.changed" },
+      }),
+    ).rejects.toThrow();
+    await expect(repository.get(original.id)).resolves.toEqual(original);
+  });
+
+  it("renews only the current runtime task claim", async () => {
+    let now = 10_000;
+    const database = createDatabase();
+    const repository = new RuntimeTaskRepository(database, () => now);
+    const task = RuntimeTaskSchema.parse({
+      id: "task-renew",
+      pluginId: "system",
+      schedule: { type: "once", runAt: 10_000 },
+      action: { type: "event", event: "document.ready" },
+      misfire: "coalesce",
+      enabled: true,
+      nextRunAt: 10_000,
+      failureCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await repository.put(task);
+    const claimed = await repository.claimDue(task.id, "owner-a", 10_000, 1_000);
+    now = 10_500;
+
+    await expect(repository.renewClaim(task.id, "stale-token", 2_000)).resolves.toBe(false);
+    await expect(repository.renewClaim(task.id, claimed?.claim?.token ?? "", 2_000)).resolves.toBe(
+      true,
+    );
+    await expect(repository.get(task.id)).resolves.toMatchObject({
+      claim: { owner: "owner-a", expiresAt: 12_500 },
+    });
+  });
+
+  it("reclaims a task after an expired claim and rejects stale completion", async () => {
+    let now = 10_000;
+    const database = createDatabase();
+    const repository = new RuntimeTaskRepository(database, () => now);
+    const task = RuntimeTaskSchema.parse({
+      id: "task-recover",
+      pluginId: "system",
+      schedule: { type: "once", runAt: 10_000 },
+      action: { type: "event", event: "document.ready" },
+      misfire: "coalesce",
+      enabled: true,
+      nextRunAt: 10_000,
+      failureCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await repository.put(task);
+    const first = await repository.claimDue("task-recover", "owner-a", 10_000, 1_000);
+    now = 12_000;
+    const recovered = await repository.claimDue("task-recover", "owner-b", 10_000, 1_000);
+
+    expect(recovered?.claim?.owner).toBe("owner-b");
+    await expect(
+      repository.complete("task-recover", first?.claim?.token ?? "", { lastStatus: "completed" }),
+    ).resolves.toBe(false);
+    await expect(
+      repository.complete("task-recover", recovered?.claim?.token ?? "", {
+        lastStatus: "completed",
+        nextRunAt: null,
+        enabled: false,
+      }),
+    ).resolves.toBe(true);
+  });
+
+  it("includes terminal runtime tasks without a next run in diagnostics", async () => {
+    const database = createDatabase();
+    const repository = new RuntimeTaskRepository(database);
+    const terminal = RuntimeTaskSchema.parse({
+      id: "task-terminal",
+      pluginId: "system",
+      schedule: { type: "once", runAt: 10_000 },
+      action: { type: "event", event: "document.ready" },
+      misfire: "coalesce",
+      enabled: false,
+      nextRunAt: null,
+      failureCount: 0,
+      lastStatus: "completed",
+      createdAt: 1,
+      updatedAt: 20,
+    });
+    const pending = RuntimeTaskSchema.parse({
+      ...terminal,
+      id: "task-pending",
+      enabled: true,
+      nextRunAt: 30_000,
+      lastStatus: "pending",
+      updatedAt: 10,
+    });
+    await database.runtimeTasks.bulkPut([terminal, pending]);
+
+    await expect(repository.list()).resolves.toEqual([terminal, pending]);
+  });
+
   it("lists runs from most recently updated to oldest", async () => {
     const repository = new RunRepository(createDatabase());
     const older = makeRun(10);
@@ -357,6 +505,8 @@ describe("SettingsStore", () => {
       translate: "alt+a",
       highlight: "alt+y",
       note: "ctrl+n",
+      screenshot: "alt+s",
+      screenshotMode: "page",
       hostSelectionBySite: { "reader.example": true },
       highlightEngine: "highlight",
       highlightColor: "green",
@@ -379,5 +529,52 @@ describe("SettingsStore", () => {
       driveConfigured: false,
     });
     expect(JSON.stringify(status)).not.toContain("private-key");
+  });
+
+  it("serializes concurrent snapshot updates without losing another settings domain", async () => {
+    const settings = new SettingsStore(createStorageArea());
+
+    await Promise.all([
+      settings.saveDomain("capabilities", {
+        domToolsEnabled: false,
+        runJsEnabled: false,
+        showUsageStats: true,
+        pageRuntimePluginsEnabled: false,
+      }),
+      settings.saveDomain("shortcuts", {
+        panel: "ctrl+shift+x",
+        translate: "alt+a",
+        highlight: "alt+y",
+        note: "ctrl+n",
+        screenshot: "alt+s",
+        screenshotMode: "page",
+        hostSelectionBySite: { "reader.example": true },
+        highlightEngine: "highlight",
+        highlightColor: "green",
+        noteColor: "pink",
+      }),
+    ]);
+
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      capabilities: { domToolsEnabled: false, showUsageStats: true },
+      shortcuts: { panel: "ctrl+shift+x", highlightColor: "green" },
+    });
+  });
+
+  it("keeps invocation order when an older enhanced-control validation is slow", async () => {
+    let finishVerification: () => void = () => undefined;
+    const verification = new Promise<void>((resolve) => {
+      finishVerification = resolve;
+    });
+    const settings = new SettingsStore(createStorageArea(), () => verification);
+
+    const enable = settings.saveEnhancedControl({ enabled: true, acknowledgedAt: 10 });
+    const disable = settings.saveEnhancedControl({ enabled: false });
+    finishVerification();
+    await Promise.all([enable, disable]);
+
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      enhancedControl: { enabled: false },
+    });
   });
 });

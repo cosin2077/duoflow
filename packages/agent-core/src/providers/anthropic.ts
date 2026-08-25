@@ -4,7 +4,14 @@ import { z } from "zod";
 import { ProviderStreamError } from "./errors";
 import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
-import type { ModelEvent, ModelProvider, ModelRequest, ProviderFetch } from "./types";
+import type {
+  ModelContentPart,
+  ModelEvent,
+  ModelMessage,
+  ModelProvider,
+  ModelRequest,
+  ProviderFetch,
+} from "./types";
 
 const AnthropicEventSchema = z.object({ type: z.string() }).passthrough();
 
@@ -12,6 +19,85 @@ interface ToolBlock {
   id: string;
   name: string;
   input: string;
+}
+
+type AnthropicContentBlock =
+  | { type: "text"; text: string }
+  | {
+      type: "image";
+      source: { type: "base64"; media_type: string; data: string };
+    }
+  | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
+  | { type: "tool_result"; tool_use_id: string; content: string };
+
+interface AnthropicMessage {
+  role: "user" | "assistant";
+  content: string | AnthropicContentBlock[];
+}
+
+function anthropicContent(content: ModelMessage["content"]): string | AnthropicContentBlock[] {
+  if (typeof content === "string") return content;
+  return content.map(
+    (part: ModelContentPart): AnthropicContentBlock =>
+      part.type === "text"
+        ? { type: "text", text: part.text }
+        : {
+            type: "image",
+            source: { type: "base64", media_type: part.mediaType, data: part.data },
+          },
+  );
+}
+
+function modelText(content: ModelMessage["content"]): string {
+  if (typeof content === "string") return content;
+  return content
+    .filter((part): part is Extract<ModelContentPart, { type: "text" }> => part.type === "text")
+    .map(({ text }) => text)
+    .join("\n");
+}
+
+function anthropicRequestMessages(messages: ModelMessage[]): AnthropicMessage[] {
+  const mapped: AnthropicMessage[] = [];
+  for (const message of messages) {
+    if (message.role === "system") continue;
+    if (message.role === "tool") {
+      if (!message.toolResult) {
+        throw new ProviderStreamError("PROVIDER_ERROR", "A tool message has no linked tool result");
+      }
+      const block: AnthropicContentBlock = {
+        type: "tool_result",
+        tool_use_id: message.toolResult.toolCallId,
+        content: message.toolResult.result,
+      };
+      const previous = mapped.at(-1);
+      if (
+        previous?.role === "user" &&
+        Array.isArray(previous.content) &&
+        previous.content.every(({ type }) => type === "tool_result")
+      ) {
+        previous.content.push(block);
+      } else {
+        mapped.push({ role: "user", content: [block] });
+      }
+      continue;
+    }
+    if (message.role === "assistant" && message.toolCalls) {
+      const text = modelText(message.content);
+      const content: AnthropicContentBlock[] = [
+        ...(text ? [{ type: "text" as const, text }] : []),
+        ...message.toolCalls.map((call) => ({
+          type: "tool_use" as const,
+          id: call.id,
+          name: call.name,
+          input: call.arguments,
+        })),
+      ];
+      mapped.push({ role: "assistant", content });
+      continue;
+    }
+    mapped.push({ role: message.role, content: anthropicContent(message.content) });
+  }
+  return mapped;
 }
 
 export class AnthropicProvider implements ModelProvider {
@@ -41,9 +127,15 @@ export class AnthropicProvider implements ModelProvider {
           model: this.profile.model,
           stream: true,
           max_tokens: request.maxOutputTokens ?? 4_096,
-          messages: request.messages
-            .filter(({ role }) => role !== "system")
-            .map(({ role, content }) => ({ role, content })),
+          ...(request.messages.some(({ role }) => role === "system")
+            ? {
+                system: request.messages
+                  .filter(({ role }) => role === "system")
+                  .map(({ content }) => modelText(content))
+                  .join("\n\n"),
+              }
+            : {}),
+          messages: anthropicRequestMessages(request.messages),
           tools: request.tools.map((tool) => ({
             name: tool.name,
             description: tool.description,

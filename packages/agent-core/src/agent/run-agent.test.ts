@@ -1,5 +1,5 @@
 import { CanonicalMessageSchema, createId, ToolDefinitionSchema } from "@web-assist/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ModelEvent, ModelProvider, ModelRequest } from "../providers/types";
 import { type AgentCheckpoint, type AgentToolDispatcher, runAgent } from "./run-agent";
 import { SteeringQueue } from "./steering";
@@ -101,6 +101,106 @@ describe("runAgent", () => {
     expect(result.status).toBe("completed");
   });
 
+  it("preserves provider tool protocol data in the second model request", async () => {
+    const provider = new FixtureProvider([
+      [
+        {
+          type: "tool-call",
+          id: "provider-call-1",
+          name: "page_snapshot",
+          arguments: { depth: 2 },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "Done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+
+    await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: '{"title":"Fixture"}' };
+        },
+      },
+      async checkpoint() {},
+    });
+
+    expect(provider.requests[1]?.messages.slice(-2)).toMatchObject([
+      {
+        role: "assistant",
+        toolCalls: [
+          {
+            id: "provider-call-1",
+            name: "page_snapshot",
+            arguments: { depth: 2 },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: '{"title":"Fixture"}',
+        toolResult: {
+          toolCallId: "provider-call-1",
+          name: "page_snapshot",
+          result: '{"title":"Fixture"}',
+        },
+      },
+    ]);
+  });
+
+  it("prepares persisted messages into transient model input before each round", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "provider-call-1", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "The screenshot is visible." },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const prepareMessages = vi.fn(async (messages) => [
+      ...messages,
+      {
+        role: "user" as const,
+        content: [
+          { type: "text" as const, text: "Screenshot from the previous tool" },
+          { type: "image" as const, mediaType: "image/png", data: "aW1hZ2U=" },
+        ],
+      },
+    ]);
+    const options = {
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "Screenshot captured" };
+        },
+      },
+      prepareMessages,
+      async checkpoint() {},
+    } as Parameters<typeof runAgent>[0] & { prepareMessages: typeof prepareMessages };
+
+    await runAgent(options);
+
+    expect(prepareMessages).toHaveBeenCalledTimes(2);
+    expect(provider.requests[1]?.messages.at(-1)).toEqual({
+      role: "user",
+      content: [
+        { type: "text", text: "Screenshot from the previous tool" },
+        { type: "image", mediaType: "image/png", data: "aW1hZ2U=" },
+      ],
+    });
+  });
+
   it("does not commit incomplete assistant output", async () => {
     const provider: ModelProvider = {
       profile: new FixtureProvider([]).profile,
@@ -167,6 +267,47 @@ describe("runAgent", () => {
     expect(projected.filter((content) => content === "补充二")).toHaveLength(1);
     expect(provider.requests[0]?.messages.at(-1)?.content).toBe("补充一");
     expect(provider.requests[1]?.messages.at(-1)?.content).toBe("补充二");
+  });
+
+  it("continues when steering arrives during a terminal model round", async () => {
+    const steering = new SteeringQueue();
+    const requests: ModelRequest[] = [];
+    let round = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(request) {
+        requests.push(request);
+        round += 1;
+        if (round === 1) {
+          yield { type: "text", delta: "Initial answer" };
+          steering.push("继续检查遗漏");
+        } else {
+          yield { type: "text", delta: "Follow-up answer" };
+        }
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "" };
+        },
+      },
+      steering,
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.messages.at(-1)?.content).toBe("继续检查遗漏");
+    expect(
+      requests[1]?.messages.find(({ content }) => content === "Initial answer")?.toolCalls,
+    ).toBe(undefined);
   });
 
   it("stops before exceeding the configured tool limit", async () => {

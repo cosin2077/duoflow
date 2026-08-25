@@ -1,9 +1,11 @@
 import {
+  AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
   domainError,
   type EnhancedControlSettings,
   EnhancedControlSettingsSchema,
   ExtensionSettingsSchema,
+  PageLayoutSettingsSchema,
   type ProviderProfile,
   ProviderProfileSchema,
   type PublicSettingsStatus,
@@ -16,10 +18,12 @@ import type { z } from "zod";
 
 export const SETTINGS_STORAGE_KEY = "settings.v1";
 const domainSchemas = {
+  agent: AgentBehaviorSettingsSchema,
   capabilities: CapabilitySettingsSchema,
   shortcuts: ShortcutSettingsSchema,
   extensions: ExtensionSettingsSchema,
   services: ServiceSettingsSchema,
+  pageLayout: PageLayoutSettingsSchema,
 } as const;
 type SettingsDomain = keyof typeof domainSchemas;
 
@@ -51,6 +55,8 @@ export interface TrustedStorageArea {
 }
 
 export class SettingsStore {
+  private snapshotWrites: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly storage: TrustedStorageArea = chrome.storage.local,
     private readonly verifyUserScripts: () => Promise<void> = async () => undefined,
@@ -80,39 +86,55 @@ export class SettingsStore {
     return (await this.get(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema)) ?? defaultSettings();
   }
 
+  private updateSnapshot(
+    update: (current: SettingsSnapshot) => SettingsSnapshot | Promise<SettingsSnapshot>,
+  ): Promise<SettingsSnapshot> {
+    const operation = this.snapshotWrites.then(async () => {
+      const current = await this.getSnapshot();
+      const next = SettingsSnapshotSchema.parse(await update(current));
+      await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, next);
+      return next;
+    });
+    this.snapshotWrites = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
+  }
+
   async saveProviderProfile(input: unknown): Promise<SettingsSnapshot> {
     const incoming = ProviderProfileSchema.parse(input);
-    const current = await this.getSnapshot();
-    const stored = current.providers.profiles.find((profile) => profile.id === incoming.id);
-    const profile = preserveProviderCredentials(incoming, stored);
-    const profiles = current.providers.profiles.filter((candidate) => candidate.id !== profile.id);
-    const next = SettingsSnapshotSchema.parse({
-      ...current,
-      providers: {
-        profiles: [...profiles, profile],
-        activeProfileId: profile.id,
-      },
+    return this.updateSnapshot((current) => {
+      const stored = current.providers.profiles.find((profile) => profile.id === incoming.id);
+      const profile = preserveProviderCredentials(incoming, stored);
+      const profiles = current.providers.profiles.filter(
+        (candidate) => candidate.id !== profile.id,
+      );
+      return SettingsSnapshotSchema.parse({
+        ...current,
+        providers: {
+          profiles: [...profiles, profile],
+          activeProfileId: profile.id,
+        },
+      });
     });
-    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, next);
-    return next;
   }
 
   async saveEnhancedControl(input: unknown): Promise<SettingsSnapshot> {
     const enhancedControl: EnhancedControlSettings = EnhancedControlSettingsSchema.parse(input);
-    if (enhancedControl.enabled) {
-      try {
-        await this.verifyUserScripts();
-      } catch {
-        throw domainError(
-          "INVALID_CONFIGURATION",
-          "Chrome User Scripts must be enabled for Web Assist",
-        );
+    return this.updateSnapshot(async (current) => {
+      if (enhancedControl.enabled) {
+        try {
+          await this.verifyUserScripts();
+        } catch {
+          throw domainError(
+            "INVALID_CONFIGURATION",
+            "Chrome User Scripts must be enabled for Web Assist",
+          );
+        }
       }
-    }
-    const current = await this.getSnapshot();
-    const next = SettingsSnapshotSchema.parse({ ...current, enhancedControl });
-    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, next);
-    return next;
+      return SettingsSnapshotSchema.parse({ ...current, enhancedControl });
+    });
   }
 
   async saveDomain<K extends SettingsDomain>(
@@ -120,10 +142,9 @@ export class SettingsStore {
     input: SettingsSnapshot[K],
   ): Promise<SettingsSnapshot> {
     const value = domainSchemas[domain].parse(input);
-    const current = await this.getSnapshot();
-    const next = SettingsSnapshotSchema.parse({ ...current, [domain]: value });
-    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, next);
-    return next;
+    return this.updateSnapshot((current) =>
+      SettingsSnapshotSchema.parse({ ...current, [domain]: value }),
+    );
   }
 
   async getPublicStatus(): Promise<PublicSettingsStatus> {
@@ -142,20 +163,19 @@ export class SettingsStore {
 
   async replaceSnapshot(input: unknown): Promise<SettingsSnapshot> {
     const incoming = SettingsSnapshotSchema.parse(input);
-    const current = await this.getSnapshot();
-    const snapshot = SettingsSnapshotSchema.parse({
-      ...incoming,
-      providers: {
-        ...incoming.providers,
-        profiles: incoming.providers.profiles.map((profile) =>
-          preserveProviderCredentials(
-            profile,
-            current.providers.profiles.find((stored) => stored.id === profile.id),
+    return this.updateSnapshot((current) =>
+      SettingsSnapshotSchema.parse({
+        ...incoming,
+        providers: {
+          ...incoming.providers,
+          profiles: incoming.providers.profiles.map((profile) =>
+            preserveProviderCredentials(
+              profile,
+              current.providers.profiles.find((stored) => stored.id === profile.id),
+            ),
           ),
-        ),
-      },
-    });
-    await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, snapshot);
-    return snapshot;
+        },
+      }),
+    );
   }
 }

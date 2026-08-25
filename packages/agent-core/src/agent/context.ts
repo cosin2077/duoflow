@@ -1,18 +1,67 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
 
 export interface ContextProjectionOptions {
-  maxMessages?: number;
+  contextWindow: number;
+  budgetRatio?: number;
+}
+
+function estimateTextTokens(value: string): number {
+  let ascii = 0;
+  let nonAscii = 0;
+  for (const character of value) {
+    if (character.charCodeAt(0) <= 0x7f) ascii += 1;
+    else nonAscii += 1;
+  }
+  return Math.ceil(ascii / 4) + nonAscii;
+}
+
+export function estimateMessageTokens(message: CanonicalMessage): number {
+  return (
+    4 +
+    estimateTextTokens(message.content) +
+    estimateTextTokens(message.reasoning ?? "") +
+    message.toolCallIds.length * 4
+  );
+}
+
+function messageGroups(messages: readonly CanonicalMessage[]): CanonicalMessage[][] {
+  const groups: CanonicalMessage[][] = [];
+  for (const message of messages) {
+    if (message.role === "user" || groups.length === 0) groups.push([]);
+    groups.at(-1)?.push(message);
+  }
+  return groups;
 }
 
 export function projectModelContext(
   messages: readonly CanonicalMessage[],
-  options: ContextProjectionOptions = {},
+  options: ContextProjectionOptions,
 ): CanonicalMessage[] {
   const complete = messages.filter((message) => message.status === "complete");
-  const maxMessages = options.maxMessages ?? 80;
-  if (complete.length <= maxMessages) return [...complete];
+  const latestSummaryIndex = complete.findLastIndex(
+    (message) => message.contextSummary !== undefined,
+  );
+  const latestSummary = latestSummaryIndex < 0 ? undefined : complete[latestSummaryIndex];
+  const system = complete.filter(
+    (message) => message.role === "system" && message.contextSummary === undefined,
+  );
+  const conversation = complete
+    .slice(latestSummaryIndex + 1)
+    .filter((message) => message.role !== "system");
+  const required = [...system, ...(latestSummary === undefined ? [] : [latestSummary])];
+  const budget = Math.max(1, Math.floor(options.contextWindow * (options.budgetRatio ?? 0.8)));
+  let used = required.reduce((total, message) => total + estimateMessageTokens(message), 0);
+  const groups = messageGroups(conversation);
+  const selected: CanonicalMessage[][] = [];
 
-  const system = complete.filter((message) => message.role === "system");
-  const recent = complete.slice(-(maxMessages - system.length));
-  return [...system, ...recent.filter((message) => message.role !== "system")];
+  for (let index = groups.length - 1; index >= 0; index -= 1) {
+    const group = groups[index] ?? [];
+    const groupTokens = group.reduce((total, message) => total + estimateMessageTokens(message), 0);
+    if (selected.length === 0 || used + groupTokens <= budget) {
+      selected.unshift(group);
+      used += groupTokens;
+    }
+  }
+
+  return [...required, ...selected.flat()];
 }

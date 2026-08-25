@@ -1,0 +1,43 @@
+import { expect, test } from "./fixtures/extension";
+
+test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+
+  const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+  await composer.fill("SANDBOX_JS_ERROR");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByText("JavaScript sandbox 捕获完成")).toBeVisible();
+  await expect
+    .poll(() => extension.toolCalls("verify_js"))
+    .toContainEqual(
+      expect.objectContaining({
+        status: "committed",
+        observation: expect.stringContaining("sandbox runtime boom"),
+      }),
+    );
+
+  await composer.fill("SANDBOX_HTML_VISUAL");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByText("HTML sandbox 验证完成")).toBeVisible();
+  await expect
+    .poll(() => extension.toolCalls("verify_html"))
+    .toContainEqual(
+      expect.objectContaining({
+        status: "committed",
+        artifactIds: [expect.any(String)],
+        observation: expect.stringContaining("sandbox network blocked"),
+      }),
+    );
+  expect(providerServer.sandboxPingRequests).toBe(0);
+  await expect
+    .poll(() => extension.screenshotPixelStats())
+    .toContainEqual(expect.objectContaining({ coloredPixels: expect.any(Number) }));
+  const pixels = await extension.screenshotPixelStats();
+  expect(pixels.some(({ coloredPixels }) => coloredPixels > 10_000)).toBe(true);
+  await expect(extension.page.locator('iframe[sandbox="allow-scripts"]')).toHaveCount(0);
+});

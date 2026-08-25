@@ -35,7 +35,8 @@ test("persists annotations across reload and supports editing and deletion", asy
   await extension.page.reload();
   await expect.poll(() => extension.annotations(pageUrl)).toHaveLength(1);
   await openAgent(extension.page);
-  await extension.page.getByRole("button", { name: "管理批注（1）" }).click();
+  await extension.page.getByRole("button", { name: "会话列表" }).click();
+  await extension.page.getByRole("menuitem", { name: "管理页面批注（1）" }).click();
   await expect(extension.page.getByText("首次批注")).toBeVisible();
 
   await extension.page.locator(".wa-annotation-summary").click();
@@ -48,17 +49,75 @@ test("persists annotations across reload and supports editing and deletion", asy
   await expect(extension.page.getByText("当前页面暂无批注")).toBeVisible();
 });
 
-test("translates a selection inline and promotes the result into the main conversation", async ({
+test("translates a selection inline, restores its marker, and promotes the result", async ({
   extension,
-}) => {
+}, testInfo) => {
   await selectText(extension.page, "h1");
   await extension.page.getByRole("button", { name: "翻译选中文本" }).click();
 
+  const translation = extension.page.getByRole("dialog", { name: "翻译" });
+  await expect(translation).toBeVisible();
+  await expect(translation.locator(".wa-xlate-src")).toContainText("Web Assist E2E");
   await expect(extension.page.getByText("网页助手端到端")).toBeVisible();
-  await extension.page.getByRole("button", { name: "转到主会话" }).click();
+  await expect(extension.page.locator("mark.wa-research-text.is-translation")).toContainText(
+    "Web Assist E2E",
+  );
+  await expect
+    .poll(() =>
+      extension.page.evaluate(
+        () => document.querySelectorAll("mark.wa-research-text.is-translation").length,
+      ),
+    )
+    .toBeGreaterThan(0);
+  await extension.page.screenshot({ path: testInfo.outputPath("translation-card.png") });
+  const initial = await translation.boundingBox();
+  if (!initial) throw new Error("Translation card is missing");
+  const header = await translation.locator("header").boundingBox();
+  if (!header) throw new Error("Translation card header is missing");
+  await extension.page.mouse.move(header.x + 70, header.y + 18);
+  await extension.page.mouse.down();
+  await extension.page.mouse.move(header.x + 470, header.y + 260, { steps: 6 });
+  await extension.page.mouse.up();
+  const moved = await translation.boundingBox();
+  expect(moved?.x).toBeGreaterThan(initial.x);
+
+  const resize = translation.getByRole("button", { name: "调整翻译卡片大小" });
+  const resizeBounds = await resize.boundingBox();
+  if (!resizeBounds || !moved) throw new Error("Translation resize handle is missing");
+  await extension.page.mouse.move(resizeBounds.x + 4, resizeBounds.y + 4);
+  await extension.page.mouse.down();
+  await extension.page.mouse.move(resizeBounds.x + 84, resizeBounds.y + 64);
+  await extension.page.mouse.up();
+  const resized = await translation.boundingBox();
+  expect(resized?.width).toBeGreaterThan(moved.width);
+  expect(resized?.height).toBeGreaterThan(moved.height);
+  await extension.page.getByRole("button", { name: "打开主会话" }).click();
 
   await expect(extension.page.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
-  await expect(extension.page.getByText(/研究结果：网页助手端到端/)).toBeVisible();
+  await expect(
+    extension.page.getByTestId("message-scroll-boundary").getByText("翻译结果：网页助手端到端"),
+  ).toBeVisible();
+
+  await extension.page.reload();
+  await expect(extension.page.locator("mark.wa-research-text.is-translation")).toContainText(
+    "Web Assist E2E",
+  );
+  await extension.page.locator("mark.wa-research-text.is-translation").click();
+  await expect(extension.page.getByRole("dialog", { name: "翻译" })).toContainText(
+    "网页助手端到端",
+  );
+});
+
+test("renders the Inline Agent card with the archived interaction model", async ({
+  extension,
+}, testInfo) => {
+  await selectText(extension.page, "h1");
+  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
+  await expect(inline).toBeVisible();
+  await expect(inline.getByRole("heading", { name: "问 Agent" })).toBeVisible();
+  await expect(inline.getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
+  await extension.page.screenshot({ path: testInfo.outputPath("inline-agent-card.png") });
 });
 
 test("restores attachment references and provides safe preview and download", async ({

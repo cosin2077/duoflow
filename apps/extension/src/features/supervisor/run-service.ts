@@ -24,7 +24,7 @@ export class RunService {
   private readonly repository: RunRepository;
   private readonly lease = new KeyedRunLease<RunId>();
   private readonly subscribers = new Map<RunId, Set<Subscriber>>();
-  private readonly snapshotSubscribers = new Set<(run: AgentRun) => void>();
+  private readonly snapshotSubscribers = new Set<(run: AgentRun, event: RunEvent) => void>();
 
   constructor(private readonly database: WebAssistDatabase) {
     this.repository = new RunRepository(database);
@@ -38,7 +38,7 @@ export class RunService {
       const created = transitionRun(seed, event);
       await commitRunTransition(this.database, created, event);
       this.publish(event);
-      for (const listener of this.snapshotSubscribers) listener(created);
+      for (const listener of this.snapshotSubscribers) listener(created, event);
       return created;
     });
   }
@@ -72,12 +72,12 @@ export class RunService {
       const next = AgentRunSchema.parse(mutate(transitionRun(current, event)));
       await commitRunTransition(this.database, next, event);
       this.publish(event);
-      for (const listener of this.snapshotSubscribers) listener(next);
+      for (const listener of this.snapshotSubscribers) listener(next, event);
       return next;
     });
   }
 
-  subscribeSnapshots(listener: (run: AgentRun) => void): () => void {
+  subscribeSnapshots(listener: (run: AgentRun, event: RunEvent) => void): () => void {
     this.snapshotSubscribers.add(listener);
     return () => this.snapshotSubscribers.delete(listener);
   }

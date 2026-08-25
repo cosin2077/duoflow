@@ -134,6 +134,44 @@ describe("CdpPageController", () => {
     ).rejects.toThrow("CDP method is not approved");
     controller.dispose();
   });
+
+  it("captures, filters, and clears bounded page console messages", async () => {
+    const debuggerAdapter = new FakeDebugger();
+    const controller = new CdpPageController(debuggerAdapter);
+    const lease = await controller.acquire(4);
+    await lease.send("Console.enable");
+    debuggerAdapter.emitEvent(4, "Console.messageAdded", {
+      message: {
+        source: "javascript",
+        level: "error",
+        text: "Uncaught fixture failure",
+        url: "https://example.test/app.js",
+        line: 18,
+        column: 7,
+        timestamp: 1_725_000_000_000,
+      },
+    });
+    debuggerAdapter.emitEvent(4, "Console.messageAdded", {
+      message: { source: "console-api", level: "log", text: "ready", timestamp: 2 },
+    });
+
+    expect(controller.consoleLogs(4, { level: "error", limit: 20 })).toEqual([
+      {
+        source: "javascript",
+        level: "error",
+        text: "Uncaught fixture failure",
+        url: "https://example.test/app.js",
+        line: 18,
+        column: 7,
+        timestamp: 1_725_000_000_000,
+      },
+    ]);
+    expect(controller.consoleLogs(4, { limit: 1 })).toMatchObject([{ text: "ready" }]);
+    expect(controller.consoleLogs(4, { clear: true, limit: 20 })).toEqual([]);
+    expect(controller.consoleLogs(4, { limit: 20 })).toEqual([]);
+    lease.release();
+    controller.dispose();
+  });
 });
 
 describe("redactCdpValue", () => {

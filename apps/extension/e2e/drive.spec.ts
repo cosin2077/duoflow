@@ -70,5 +70,7 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
   await expect(services.getByRole("status")).toContainText("已从云端恢复");
 
   await services.getByRole("button", { name: "断开" }).click();
-  await expect(services.getByText("未连接", { exact: true })).toBeVisible();
+  await expect(
+    services.locator("summary").filter({ hasText: "Google Drive 备份" }).getByText("未连接"),
+  ).toBeVisible();
 });

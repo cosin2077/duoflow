@@ -35,6 +35,12 @@ async function requireDirectory(path, label) {
   return canonical;
 }
 
+async function requireFile(path, label) {
+  const canonical = await realpath(path);
+  if (!(await stat(canonical)).isFile()) throw new Error(`${label} must be a file`);
+  return canonical;
+}
+
 async function atomicJson(path, value) {
   const temporary = `${path}.${crypto.randomUUID()}.tmp`;
   await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
@@ -46,6 +52,7 @@ export async function installCompanion({
   sourceExecutable,
   roots,
   backupRoot,
+  toolsFile,
   userHome = homedir(),
 }) {
   if (!EXTENSION_ID.test(extensionId)) throw new Error("A valid Chrome extension ID is required");
@@ -66,6 +73,9 @@ export async function installCompanion({
   const configuredBackupRoot = backupRoot
     ? await requireDirectory(backupRoot, "Backup root")
     : undefined;
+  const configuredToolsFile = toolsFile
+    ? await requireFile(toolsFile, "Dynamic tools configuration")
+    : undefined;
   const paths = resolveCompanionPaths(userHome);
   await mkdir(paths.hostDirectory, { recursive: true, mode: 0o700 });
   await mkdir(dirname(paths.manifest), { recursive: true, mode: 0o700 });
@@ -74,12 +84,14 @@ export async function installCompanion({
   await atomicJson(paths.configuration, {
     roots: configuredRoots,
     ...(configuredBackupRoot ? { backupRoot: configuredBackupRoot } : {}),
+    ...(configuredToolsFile ? { toolsFile: configuredToolsFile } : {}),
   });
   const launcher = `#!/usr/bin/env node
 import { readFile } from "node:fs/promises";
 const config = JSON.parse(await readFile(new URL("./config.json", import.meta.url), "utf8"));
 process.env.WEB_ASSIST_ROOTS = JSON.stringify(config.roots ?? []);
 if (config.backupRoot) process.env.WEB_ASSIST_BACKUP_ROOT = config.backupRoot;
+if (config.toolsFile) process.env.WEB_ASSIST_TOOLS_FILE = config.toolsFile;
 await import("./host.mjs");
 `;
   await writeFile(paths.executable, launcher, { mode: 0o700 });
@@ -103,6 +115,7 @@ function parseArguments(arguments_) {
     if (argument === "--extension-id") options.extensionId = value;
     else if (argument === "--host-bundle") options.sourceExecutable = resolve(value);
     else if (argument === "--backup-root") options.backupRoot = value;
+    else if (argument === "--tools-file") options.toolsFile = value;
     else if (argument === "--root") {
       const separator = value.indexOf("=");
       if (separator <= 0) throw new Error("--root must use id=/absolute/path");

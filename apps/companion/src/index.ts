@@ -5,7 +5,9 @@ import process from "node:process";
 import { z } from "zod";
 
 import { BackupCapability } from "./capabilities/backup.js";
+import { DynamicToolCapability } from "./capabilities/dynamic-tools.js";
 import { FilesystemCapability } from "./capabilities/filesystem.js";
+import { HttpCapability } from "./capabilities/http.js";
 import { TtsCapability } from "./capabilities/tts.js";
 import { NativeHostSession } from "./protocol/host.js";
 import { CompanionRouter } from "./protocol/router.js";
@@ -33,6 +35,7 @@ const EnvironmentSchema = z.object({
       }
     }),
   WEB_ASSIST_BACKUP_ROOT: z.string().min(1).optional(),
+  WEB_ASSIST_TOOLS_FILE: z.string().min(1).optional(),
 });
 
 async function start(): Promise<void> {
@@ -41,10 +44,15 @@ async function start(): Promise<void> {
   const backup = environment.WEB_ASSIST_BACKUP_ROOT
     ? await BackupCapability.create(environment.WEB_ASSIST_BACKUP_ROOT)
     : undefined;
+  const tools = environment.WEB_ASSIST_TOOLS_FILE
+    ? await DynamicToolCapability.fromFile(environment.WEB_ASSIST_TOOLS_FILE)
+    : undefined;
   const router = new CompanionRouter({
     filesystem,
+    http: new HttpCapability(),
     ...(process.platform === "darwin" ? { tts: new TtsCapability() } : {}),
     ...(backup ? { backup } : {}),
+    ...(tools ? { tools } : {}),
   });
   const session = new NativeHostSession(router);
   let queue = Promise.resolve();

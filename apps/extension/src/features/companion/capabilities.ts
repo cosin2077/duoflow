@@ -4,6 +4,8 @@ const labels = {
   filesystem: "文件系统",
   tts: "TTS",
   backup: "备份",
+  tools: "动态工具",
+  http: "HTTP 代理",
 } as const;
 
 export function formatCompanionCapabilities(health: CompanionHealth): string {
