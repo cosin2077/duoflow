@@ -1,0 +1,167 @@
+import "fake-indexeddb/auto";
+
+import { AgentRunSchema, ConversationIdSchema, createId } from "@web-assist/contracts";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { WebAssistDatabase } from "../../platform/storage/database";
+import { RunQueueRepository } from "./run-queue";
+
+const databases: WebAssistDatabase[] = [];
+
+function harness() {
+  const database = new WebAssistDatabase(`web-assist-queue-${crypto.randomUUID()}`);
+  databases.push(database);
+  return new RunQueueRepository(database, () => 100);
+}
+
+afterEach(async () => {
+  await Promise.all(databases.splice(0).map((database) => database.delete()));
+});
+
+describe("RunQueueRepository", () => {
+  it("persists concurrent instructions in a stable order", async () => {
+    const queue = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+
+    await Promise.all([
+      queue.enqueue(conversationId, "第一条"),
+      queue.enqueue(conversationId, "第二条"),
+      queue.enqueue(conversationId, "第三条"),
+    ]);
+
+    const listed = await queue.list(conversationId);
+    expect(listed.map(({ content }) => content)).toEqual(["第一条", "第二条", "第三条"]);
+    expect(listed.map(({ position }) => position)).toEqual([0, 1, 2]);
+  });
+
+  it("updates, removes, and reorders only the selected conversation", async () => {
+    const queue = harness();
+    const firstConversation = ConversationIdSchema.parse(createId("conversation"));
+    const secondConversation = ConversationIdSchema.parse(createId("conversation"));
+    const first = await queue.enqueue(firstConversation, "A");
+    const second = await queue.enqueue(firstConversation, "B");
+    const foreign = await queue.enqueue(secondConversation, "C");
+
+    await queue.update(first.id, "A updated");
+    await queue.reorder(firstConversation, [second.id, first.id]);
+    await queue.remove(second.id);
+
+    await expect(queue.list(firstConversation)).resolves.toMatchObject([
+      { id: first.id, content: "A updated", position: 0 },
+    ]);
+    await expect(queue.list(secondConversation)).resolves.toMatchObject([
+      { id: foreign.id, content: "C", position: 0 },
+    ]);
+  });
+
+  it("takes one instruction atomically and compacts the remaining positions", async () => {
+    const queue = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const first = await queue.enqueue(conversationId, "A");
+    await queue.enqueue(conversationId, "B");
+
+    await expect(queue.takeNext(conversationId)).resolves.toMatchObject({ id: first.id });
+    await expect(queue.list(conversationId)).resolves.toMatchObject([
+      { content: "B", position: 0 },
+    ]);
+    await expect(
+      queue.takeNext(ConversationIdSchema.parse(createId("conversation"))),
+    ).resolves.toBeUndefined();
+  });
+
+  it("keeps a claimed instruction until the continuation confirms completion", async () => {
+    const queue = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const instruction = await queue.enqueue(conversationId, "恢复这条");
+
+    const claim = await queue.claimNext(conversationId, "claim-1");
+    expect(claim).toMatchObject({ instruction: { id: instruction.id }, claimId: "claim-1" });
+    await expect(queue.list(conversationId)).resolves.toHaveLength(1);
+    await expect(queue.claimNext(conversationId, "claim-2")).resolves.toBeUndefined();
+
+    await queue.releaseClaim(conversationId, instruction.id, "claim-1");
+    await expect(queue.claimNext(conversationId, "claim-2")).resolves.toMatchObject({
+      instruction: { id: instruction.id },
+      claimId: "claim-2",
+    });
+    await queue.completeClaim(conversationId, instruction.id, "claim-2");
+    await expect(queue.list(conversationId)).resolves.toEqual([]);
+  });
+
+  it("reorders pending instructions while preserving a claimed instruction", async () => {
+    const queue = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const first = await queue.enqueue(conversationId, "first");
+    const second = await queue.enqueue(conversationId, "second");
+    const third = await queue.enqueue(conversationId, "third");
+    await queue.claimNext(conversationId, "claim");
+
+    const reordered = await queue.reorder(conversationId, [third.id, second.id]);
+    expect(reordered.map(({ id }) => id)).toEqual([first.id, third.id, second.id]);
+  });
+
+  it("clears abandoned claims so a recovered worker can retry the queued item", async () => {
+    const queue = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const instruction = await queue.enqueue(conversationId, "重试这条");
+    await queue.claimNext(conversationId, "abandoned");
+
+    await queue.recoverClaims();
+
+    await expect(queue.claimNext(conversationId, "recovered")).resolves.toMatchObject({
+      instruction: { id: instruction.id },
+      claimId: "recovered",
+    });
+  });
+
+  it("keeps a claim owned by a persisted active run during worker recovery", async () => {
+    const database = new WebAssistDatabase(`web-assist-queue-${crypto.randomUUID()}`);
+    databases.push(database);
+    const queue = new RunQueueRepository(database, () => 100);
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const runId = createId("run");
+    const instruction = await queue.enqueue(conversationId, "正在执行");
+    await queue.claimNext(conversationId, runId);
+    await queue.bindClaim(conversationId, instruction.id, runId, runId);
+    await database.runs.add(
+      AgentRunSchema.parse({
+        id: runId,
+        sessionId: createId("session"),
+        conversationId,
+        mode: "autonomous",
+        status: "running",
+        target: {
+          tabId: 1,
+          frameId: 0,
+          documentId: "document-1",
+          url: "https://example.test/",
+        },
+        revision: 1,
+        eventSequence: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+
+    await queue.recoverClaims();
+
+    await expect(queue.claimNext(conversationId, createId("run"))).resolves.toBeUndefined();
+    await expect(queue.listPending(conversationId)).resolves.toEqual([]);
+  });
+
+  it("rejects duplicate identifiers without changing the queue collection", async () => {
+    const queue = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const first = await queue.enqueue(conversationId, "A");
+    const second = await queue.enqueue(conversationId, "B");
+
+    await expect(queue.reorder(conversationId, [first.id, first.id])).rejects.toThrow(
+      "Queue order must contain every instruction exactly once",
+    );
+
+    const listed = await queue.list(conversationId);
+    expect(listed.map(({ id }) => id)).toEqual([first.id, second.id]);
+    expect(new Set(listed.map(({ id }) => id))).toHaveProperty("size", 2);
+    expect(listed.map(({ position }) => position)).toEqual([0, 1]);
+  });
+});

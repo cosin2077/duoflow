@@ -1,7 +1,9 @@
 import {
+  AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
   EnhancedControlSettingsSchema,
   ExtensionSettingsSchema,
+  PageLayoutSettingsSchema,
   type ProviderProfile,
   ProviderProfileSchema,
   ServiceSettingsSchema,
@@ -17,10 +19,9 @@ export interface SettingsRouteStore {
   getSnapshot(): Promise<SettingsSnapshot>;
   saveProviderProfile(profile: ProviderProfile): Promise<unknown>;
   saveEnhancedControl(settings: unknown): Promise<unknown>;
-  saveDomain<K extends "capabilities" | "shortcuts" | "extensions" | "services">(
-    domain: K,
-    value: SettingsSnapshot[K],
-  ): Promise<unknown>;
+  saveDomain<
+    K extends "agent" | "capabilities" | "shortcuts" | "extensions" | "services" | "pageLayout",
+  >(domain: K, value: SettingsSnapshot[K]): Promise<unknown>;
 }
 
 export interface SettingsRouteServices {
@@ -52,6 +53,11 @@ export function registerSettingsRoutes<T extends RpcRouter>(
       ({ settings: enhancedControl }) => settings.saveEnhancedControl(enhancedControl),
     )
     .register(
+      "settings.agent.save",
+      z.object({ settings: AgentBehaviorSettingsSchema }).strict(),
+      ({ settings: value }) => settings.saveDomain("agent", value),
+    )
+    .register(
       "settings.capabilities.save",
       z.object({ settings: CapabilitySettingsSchema }).strict(),
       ({ settings: value }) => settings.saveDomain("capabilities", value),
@@ -70,6 +76,11 @@ export function registerSettingsRoutes<T extends RpcRouter>(
       "settings.services.save",
       z.object({ settings: ServiceSettingsSchema }).strict(),
       ({ settings: value }) => settings.saveDomain("services", value),
+    )
+    .register(
+      "settings.page-layout.save",
+      z.object({ settings: PageLayoutSettingsSchema }).strict(),
+      ({ settings: value }) => settings.saveDomain("pageLayout", value),
     );
   return router;
 }

@@ -1,4 +1,5 @@
 import {
+  type AgentBehaviorSettings,
   type CapabilitySettings,
   type EnhancedControlSettings,
   type ExtensionSettings,
@@ -23,6 +24,7 @@ export interface SettingsSource {
   testProvider(profile: ProviderProfile): Promise<ProviderConnectionResult>;
   saveProvider(profile: ProviderProfile): Promise<SettingsSnapshot>;
   saveEnhanced(settings: EnhancedControlSettings): Promise<SettingsSnapshot>;
+  saveAgent(settings: AgentBehaviorSettings): Promise<SettingsSnapshot>;
   saveCapabilities(settings: CapabilitySettings): Promise<SettingsSnapshot>;
   saveShortcuts(settings: ShortcutSettings): Promise<SettingsSnapshot>;
   saveExtensions(settings: ExtensionSettings): Promise<SettingsSnapshot>;
@@ -43,6 +45,7 @@ export const chromeSettingsSource: SettingsSource = {
     ),
   saveProvider: (profile) => callForSettings("settings.provider.save", { profile }),
   saveEnhanced: (settings) => callForSettings("settings.enhanced.save", { settings }),
+  saveAgent: (settings) => callForSettings("settings.agent.save", { settings }),
   saveCapabilities: (settings) => callForSettings("settings.capabilities.save", { settings }),
   saveShortcuts: (settings) => callForSettings("settings.shortcuts.save", { settings }),
   saveExtensions: (settings) => callForSettings("settings.extensions.save", { settings }),

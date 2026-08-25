@@ -1,6 +1,6 @@
 # Web Assist Architecture
 
-Date: 2026-08-20
+Date: 2026-08-25
 
 ## Product Definition
 
@@ -28,9 +28,10 @@ agent run.
    translation, memories, and research helpers.
 5. Make page modification, arbitrary user scripts, local file access, and
    external writes visible and controllable through code-enforced grants.
-6. Keep the extension useful without a native component, while allowing a
-   Native Messaging companion to add filesystem, high-quality TTS, local
-   models, large artifacts, and long-running tasks.
+6. Keep the extension useful without a native component, while allowing an
+   optional HTTP Server to add CORS-free fetch, filesystem access,
+   Edge TTS, and configuration sync; Native Companion remains an independent
+   optional capability.
 7. Use a clean TypeScript codebase with focused modules, typed contracts,
    deterministic tests, and no secret-bearing fixtures.
 
@@ -55,6 +56,7 @@ agent run.
 - Formatting and linting: Biome.
 - Tests: Vitest, Testing Library, and Playwright against a built unpacked
   extension.
+- Server: optional HTTP API described in the HTTP Server section below.
 - Companion: Node.js and TypeScript over Chrome Native Messaging.
 
 Dependency versions are pinned by the workspace lockfile.
@@ -64,6 +66,7 @@ Dependency versions are pinned by the workspace lockfile.
 ```text
 apps/
   extension/              WXT extension and Chrome-facing implementations
+  server/                 optional authenticated HTTP service
   companion/              optional Native Messaging host
 packages/
   agent-core/             provider-neutral run loop and context projection
@@ -91,8 +94,8 @@ Injected panel  Side Panel  Options
           - tool routing
                     |
        +------------+-------------+
-       |            |             |
- Content executor  CDP adapter  Native Companion
+       |            |             |              |
+ Content executor  CDP adapter  HTTP Server   Native Companion
 ```
 
 ### Browser Agent Supervisor
@@ -107,10 +110,33 @@ Responsibilities:
 - map runs to tabs, frames, and documents;
 - stream model and tool events to any connected UI;
 - enforce capability grants before dispatch;
-- route tool calls to content, CDP, user-script, background, or companion
+  - route tool calls to content, CDP, user-script, background, Server, or companion
   executors;
 - commit run checkpoints and tool outcomes transactionally;
 - reconcile uncertain work after termination.
+
+### Persistent Runtime Tasks
+
+声明式 Runtime Task 与 Runtime Plugin 存在 IndexedDB，最近一次唤醒交给 `chrome.alarms`；
+Service Worker 不使用常驻定时器维持调度。任务执行前以事务 claim，过期 claim 可恢复，旧 claim
+不能提交。执行期间定时续租；续租失败会中止 Agent，等待在途续租结束后拒绝旧执行者提交。
+Agent 动作只使用 queue、run-if-idle 或经显式授权的 steer，并由会话当前状态决定继续、排队或
+延期。新启动的 Agent 必须等真实 Run 终态；写入活动会话队列的任务记录为 `queued`。interval
+失败直接推进下一周期，不重跑当前 occurrence；结果不确定的单次任务也不自动重放。同时到期的
+任务按 conversation 分组：同一会话保持顺序，不同会话并发执行。取消运行中任务会先触发其
+`AbortSignal`，再删除持久任务记录。
+
+Runtime Plugin 订阅按会话隔离。页面所有的插件还固定到注册 Origin，只接收同 host 事件；
+`document.ready` 同时携带当前 host 与会话。事件 payload 与调用 scope 的会话冲突时不调度，防止
+页面或定时事件把指令送入其他会话。页面 Runtime Plugin 默认关闭，即使已启用 Enhanced Page
+Control 与 `run_js` 仍需用户打开独立授权；注册和注销同时校验当前 tab、document、Origin 与会话。
+
+`open_tab` 是独立的后台标签页任务：先创建并持久化子 Run 与任务信封，再启动子 Agent。信封记录
+源 Run、子 Run、标签页、URL、关闭策略和稳定结果消息 ID。Worker 重启后按信封重建监听；终态
+投递可重试，结果消息按 ID 幂等写入源会话，成功后才完成信封。成功任务可关闭标签页，失败或
+用户手动关闭时保留可诊断终态并回填源会话。
+回填内容以 `user/background-tab-outcome` 进入模型上下文，并在 UI 标为不可编辑的“后台任务”；
+它代表不可信页面结果，而不是 Assistant 已确认的事实。
 
 ### Page Executors
 
@@ -196,13 +222,17 @@ outside restrictions that ordinary page JavaScript encounters.
 The feature requires an explicit acknowledgement checkbox. Enabling it allows:
 
 - `USER_SCRIPT` world scripts supplied by the user;
-- MAIN world scripts for a specifically granted run and site;
+- a dynamically registered MAIN world page API and deep network observer;
 - CDP attachment and advanced page inspection;
 - network and console observation with default secret redaction.
 
-Packaged content scripts remain enabled independently because they are core to
-the product. Arbitrary strings are never evaluated by extension pages or the
-service worker. Dynamic user code runs only through `chrome.userScripts`.
+The page shell and isolated executors remain statically enabled because they are
+core to the product. The MAIN world script is an unlisted build artifact: the
+service worker registers it with `chrome.scripting` only while enhanced control
+and `run_js` are both enabled, injects it into already-open tabs, and unregisters
+and disposes its wrappers when disabled. Arbitrary strings are never evaluated
+by extension pages or the service worker. Dynamic user code runs only through
+`chrome.userScripts` or through an explicitly approved page-provided tool.
 
 ## Tool Model
 
@@ -213,7 +243,7 @@ interface ToolCapability {
   scope: "page" | "browser" | "network" | "local";
   effect: "read" | "reversible-write" | "external-write";
   risk: "low" | "medium" | "high" | "critical";
-  executor: "content" | "cdp" | "background" | "user-script" | "companion";
+  executor: "content" | "cdp" | "background" | "user-script" | "page" | "companion" | "server";
   replay: "safe" | "reconcile" | "never";
   permissions: string[];
 }
@@ -239,6 +269,40 @@ observation from artifact references and audit metadata.
 - Extensibility: declarative tools, user scripts, and companion-provided tools.
 
 There is no direct tool for dumping cookies or password values.
+
+### Runtime Tool Resolution
+
+The built-in registry contains the reference page/research tools plus browser
+native tools for waiting on DOM state, storage, search batching, conversation
+history, downloads, logs, and context compaction. Five DOM modification tools
+are included only while DOM editing is enabled; `run_js` is included only
+while both Enhanced Page Control and the `run_js` setting are enabled. The
+registry keeps every executor installed so a settings change does not require a
+service-worker rebuild, but disabled conditional definitions are not sent to a
+provider.
+
+Each model turn resolves additional tools in this order:
+
+1. built-in extension tools;
+2. global/site configured tools and persisted Skills;
+3. fixed and dynamically declared HTTP Server tools;
+4. fixed and dynamically declared Native Companion tools;
+5. tools registered by the bound document through
+   `window.webAssistAgent.registerTools(...)`.
+
+The first definition for a name wins. A lower layer cannot shadow a higher
+layer. Page-provided tools are tied to the current `documentId`, are rediscovered
+after navigation, and must be registered again by the new document. They carry
+critical, non-replayable page capability metadata because definitions and
+implementations originate in an untrusted MAIN-world application.
+
+### Artifact Preview
+
+HTML artifacts open in safe mode by default. Safe mode uses a per-preview nonce
+and blocks artifact scripts. A separate explicit run mode permits inline scripts
+inside a unique-origin `sandbox="allow-scripts"` iframe while CSP blocks network
+connections, forms, nested frames, objects, and workers. Neither mode grants
+same-origin access to the extension or parent page.
 
 ## Authorization
 
@@ -267,8 +331,12 @@ capabilities and targets. Default child concurrency is three.
 - `chrome.storage.session`: decrypted session-only credentials, active
   connections, and short-lived grants.
 - IndexedDB/Dexie: sessions, conversations, messages, runs, events, tool calls,
-  annotations, memories, and artifact blobs.
+  queues, Runtime Tasks/Plugins, background-tab envelopes, annotations, memories,
+  Skills, run variables, cross-page messages, memos, and artifact blobs.
 - Companion storage: user-selected filesystem roots and a separate backup root.
+
+后台标签页任务信封只用于当前 Chrome 配置中的活动标签页恢复，不进入可移植备份；恢复备份时会清理
+旧信封，避免把失效的 tabId 或旧页面任务带入另一份浏览器状态。
 
 Content scripts never own persistent data and do not receive raw provider
 credentials.
@@ -287,8 +355,11 @@ timestamps. Extension schema versions support future extension releases only.
 
 Each run transition appends a `RunEvent` and updates the run snapshot and
 related tool/message records in one IndexedDB transaction. The Supervisor is
-the normal single writer and uses a time-bounded run lease to reject a stale
-owner.
+the single authoritative writer in the extension Service Worker. Per-conversation
+leases serialize continuation, rename, deletion, compaction and external result
+append operations; per-Run recovery leases prevent two recovery paths from
+replaying the same checkpoint. Durable queue and scheduler claims bind work to
+an owner before execution and reject stale completion.
 
 ### Artifacts
 
@@ -363,23 +434,55 @@ user setting explicitly enables them.
 - Sub-agents publish findings to the parent run and cannot silently inherit
   write grants.
 
+## HTTP Server
+
+`apps/server` is a strict TypeScript, Zod-validated Node.js service built with
+the pnpm workspace and Biome. It defaults to `127.0.0.1:8787` and refuses to
+start without at least one Bearer/Basic identity. `WA_AUTH_USERS` or
+`ROOT/wa_auth_users.env` can declare multiple users; configuration, state, and
+conversation data is isolated below a readable plus SHA-256-derived user and
+Origin directory. JSON configuration writes are atomic and mode `0600`.
+
+The extension joins the configured base URL under `/api`, probes `/health`,
+fetches `/tools`, and exposes only server-declared tools while the connection
+is healthy. The Server implements bounded public fetch and batch fetch,
+root-confined confirmed filesystem writes, Edge TTS, configuration sync, and
+explicit state/conversation endpoints. Public fetch rejects credentials,
+loopback, private, reserved and mapped addresses, redirects, and oversized
+responses. It validates every DNS result and pins the socket to a selected
+validated address while preserving the original HTTP Host and TLS SNI, so the
+request does not re-resolve an attacker-controlled hostname. Filesystem reads
+validate real paths; writes reject symlink targets and ancestor escapes. Client
+requests also reject redirects so authorization headers cannot follow an unexpected target.
+The Server URL and credentials are stripped from `/config/dump`; TTS MP3 bytes
+are forwarded only to the bound extension page for playback.
+
 ## Native Companion
 
 The optional Node.js host uses Chrome Native Messaging over length-prefixed
 JSON. All messages are validated by shared Zod contracts. Standard output is
 reserved for protocol frames; diagnostics use standard error.
 
-Capabilities include filesystem access within user-selected roots, macOS system
-TTS, and backup files within a separate configured root. The extension remains
+Capabilities include filesystem access within user-selected roots, a bounded
+public HTTP fetch/batch-fetch service, macOS system TTS, and backup files within
+a separate configured root. The extension remains
 functional when the host is absent and automatic TTS falls back to browser
 speech synthesis.
+
+The host may additionally expose declarative tools through `tools.list` and
+execute them through `tools.call`. The extension accepts only schema-valid
+Companion capabilities, rejects name collisions, limits observations, and
+continues with fixed Companion tools if dynamic discovery fails.
 
 Messages from the host to Chrome are limited to one megabyte, so large data is
 chunked or represented by an artifact reference. The first installer targets
 macOS user-level registration; protocol and paths remain portable.
 
-The first release pauses runs after Chrome exits. A separately resident
-Companion is a later capability, not an implicit daemon.
+HTTP retrieval rejects credentials, private or loopback targets, redirects, and
+responses over the configured byte limit. Batch retrieval returns one result per
+URL so a single failing target does not hide successful results. The first
+release pauses runs after Chrome exits. A separately resident Companion is a
+later capability, not an implicit daemon.
 
 ## Backup and Portability
 

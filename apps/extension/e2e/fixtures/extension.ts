@@ -16,15 +16,18 @@ import { ProviderFixtureServer } from "./provider-server";
 const EXTENSION_PATH = resolve(".output/chrome-mv3");
 
 interface StoredArtifact {
+  id: string;
   kind: string;
   mimeType: string;
   size: number;
+  sha256: string;
 }
 
 interface StoredToolCall {
   name: string;
   status: string;
   artifactIds: string[];
+  observation?: string;
 }
 
 interface StoredAnnotation {
@@ -39,11 +42,13 @@ export interface ExtensionHarness {
   worker(): Promise<Worker>;
   openExtensionPage(path: "options.html" | "sidepanel.html"): Promise<Page>;
   configureProvider(baseUrl: string): Promise<void>;
+  enableAutomaticRecovery(): Promise<void>;
   configureDriveFixture(clientId: string): Promise<void>;
   enableEnhancedControl(): Promise<void>;
   enableUserScripts(): Promise<void>;
   runStatuses(): Promise<string[]>;
   artifacts(): Promise<StoredArtifact[]>;
+  screenshotPixelStats(): Promise<Array<{ artifactId: string; coloredPixels: number }>>;
   annotations(pageUrl: string): Promise<StoredAnnotation[]>;
   toolCalls(name: string): Promise<StoredToolCall[]>;
   reload(): Promise<void>;
@@ -139,6 +144,19 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
           await options.close();
         }
       },
+      async enableAutomaticRecovery() {
+        const options = await openExtensionPage("options.html");
+        try {
+          const snapshot = (await trustedRpc(options, "settings.get", {})) as {
+            agent: Record<string, unknown>;
+          };
+          await trustedRpc(options, "settings.agent.save", {
+            settings: { ...snapshot.agent, resumeInterruptedRuns: true },
+          });
+        } finally {
+          await options.close();
+        }
+      },
       async configureDriveFixture(clientId) {
         const options = await openExtensionPage("options.html");
         try {
@@ -180,6 +198,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
               domToolsEnabled: boolean;
               runJsEnabled: boolean;
               showUsageStats: boolean;
+              pageRuntimePluginsEnabled: boolean;
             };
           };
           await trustedRpc(options, "settings.capabilities.save", {
@@ -231,6 +250,57 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
                 request.onsuccess = () => resolveArtifacts(request.result as StoredArtifact[]);
                 request.onerror = () => reject(request.error);
               });
+            } finally {
+              database.close();
+            }
+          });
+        } finally {
+          await options.close();
+        }
+      },
+      async screenshotPixelStats() {
+        const options = await openExtensionPage("options.html");
+        try {
+          return await options.evaluate(async () => {
+            const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
+              const request = indexedDB.open("web-assist");
+              request.onsuccess = () => resolveDatabase(request.result);
+              request.onerror = () => reject(request.error);
+            });
+            const readAll = <T>(store: string) =>
+              new Promise<T[]>((resolveRecords, reject) => {
+                const request = database.transaction(store).objectStore(store).getAll();
+                request.onsuccess = () => resolveRecords(request.result as T[]);
+                request.onerror = () => reject(request.error);
+              });
+            try {
+              const artifacts = await readAll<StoredArtifact>("artifacts");
+              const blobs = await readAll<{ sha256: string; blob: Blob }>("artifactBlobs");
+              const byHash = new Map(blobs.map((record) => [record.sha256, record.blob]));
+              const results: Array<{ artifactId: string; coloredPixels: number }> = [];
+              for (const artifact of artifacts.filter(
+                ({ kind, mimeType }) => kind === "screenshot" && mimeType === "image/png",
+              )) {
+                const blob = byHash.get(artifact.sha256);
+                if (!blob) continue;
+                const bitmap = await createImageBitmap(blob);
+                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+                const context = canvas.getContext("2d");
+                if (!context) continue;
+                context.drawImage(bitmap, 0, 0);
+                const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+                let coloredPixels = 0;
+                for (let index = 0; index < pixels.length; index += 4) {
+                  const red = pixels[index] ?? 255;
+                  const green = pixels[index + 1] ?? 255;
+                  const blue = pixels[index + 2] ?? 255;
+                  const alpha = pixels[index + 3] ?? 0;
+                  if (alpha > 0 && (red < 245 || green < 245 || blue < 245)) coloredPixels += 1;
+                }
+                results.push({ artifactId: artifact.id, coloredPixels });
+                bitmap.close();
+              }
+              return results;
             } finally {
               database.close();
             }

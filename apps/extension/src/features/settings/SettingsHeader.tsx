@@ -3,9 +3,11 @@ import { Sparkles, X } from "lucide-react";
 export function SettingsHeader({
   surface,
   version,
+  onClose,
 }: {
   surface: "options" | "sidepanel";
   version: string;
+  onClose?: () => void;
 }) {
   return (
     <header className="wa-settings-header">
@@ -16,12 +18,7 @@ export function SettingsHeader({
       <span className="wa-settings-page-name">插件设置</span>
       <span className="wa-version">v{version}</span>
       {surface === "sidepanel" ? (
-        <button
-          type="button"
-          className="wa-icon-command"
-          aria-label="关闭设置"
-          onClick={() => window.close()}
-        >
+        <button type="button" className="wa-icon-command" aria-label="关闭设置" onClick={onClose}>
           <X aria-hidden="true" size={20} />
         </button>
       ) : null}

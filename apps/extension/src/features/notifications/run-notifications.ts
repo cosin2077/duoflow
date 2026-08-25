@@ -1,0 +1,199 @@
+import { type AgentRun, type RunEventType, type RunId, RunIdSchema } from "@web-assist/contracts";
+
+interface ActionApi {
+  setBadgeText(details: { text: string }): Promise<void>;
+  setBadgeBackgroundColor(details: { color: string }): Promise<void>;
+  setTitle(details: { title: string }): Promise<void>;
+}
+
+interface NotificationOptions {
+  type: "basic";
+  iconUrl: string;
+  title: string;
+  message: string;
+  priority: number;
+}
+
+interface NotificationsApi {
+  create(notificationId: string, options: NotificationOptions): Promise<string>;
+}
+
+interface RunNotificationSettings {
+  desktopNotifications: boolean;
+}
+
+export interface RunNotificationDependencies {
+  action: ActionApi;
+  notifications: NotificationsApi;
+  runtime: { getURL(path: string): string };
+  settings(): Promise<RunNotificationSettings>;
+  isTargetFocused(run: AgentRun): Promise<boolean>;
+}
+
+export interface RunNotificationSource {
+  listRuns(): Promise<AgentRun[]>;
+  subscribeSnapshots(listener: (run: AgentRun, eventType: RunEventType) => void): () => void;
+}
+
+const activeStatuses = new Set<AgentRun["status"]>([
+  "running",
+  "waiting_model",
+  "waiting_tool",
+  "waiting_document",
+]);
+const notificationPrefix = "web-assist.run:";
+
+function safeTargetLabel(run: AgentRun): string {
+  if (!run.target?.url) return "浏览器任务";
+  try {
+    return new URL(run.target.url).hostname || "浏览器任务";
+  } catch {
+    return "浏览器任务";
+  }
+}
+
+function notificationTitle(
+  status: AgentRun["status"],
+  previousStatus?: AgentRun["status"],
+  eventType?: RunEventType,
+): string | undefined {
+  if (
+    eventType === "runtime_recovered" ||
+    (previousStatus === "paused" && activeStatuses.has(status))
+  ) {
+    return "Web Assist 任务已恢复";
+  }
+  switch (status) {
+    case "completed":
+      return "Web Assist 任务已完成";
+    case "failed":
+      return "Web Assist 任务失败";
+    case "uncertain":
+      return "Web Assist 任务需要确认";
+    default:
+      return undefined;
+  }
+}
+
+export function runIdFromNotification(notificationId: string): RunId | undefined {
+  if (!notificationId.startsWith(notificationPrefix)) return undefined;
+  const value = notificationId.slice(notificationPrefix.length).split(":", 1)[0];
+  const parsed = RunIdSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export class RunNotificationService {
+  private readonly runs = new Map<RunId, AgentRun>();
+  private readonly notified = new Set<string>();
+
+  constructor(private readonly dependencies: RunNotificationDependencies) {}
+
+  static notificationId(run: AgentRun): string {
+    return `${notificationPrefix}${run.id}:${run.status}:${run.revision}`;
+  }
+
+  async hydrate(runs: readonly AgentRun[]): Promise<void> {
+    this.runs.clear();
+    for (const run of runs) this.runs.set(run.id, run);
+    await this.refreshBadge();
+  }
+
+  async handleSnapshot(run: AgentRun, eventType?: RunEventType): Promise<void> {
+    const previous = this.runs.get(run.id);
+    if (previous && previous.revision > run.revision) {
+      if (eventType === "runtime_recovered") {
+        await this.notifySnapshot(run, previous.status, eventType);
+      }
+      return;
+    }
+    if (previous && previous.revision === run.revision && eventType === undefined) {
+      return;
+    }
+    this.runs.set(run.id, run);
+    try {
+      await this.refreshBadge();
+      if (!previous || (previous.status === run.status && eventType === undefined)) return;
+      await this.notifySnapshot(run, previous.status, eventType);
+    } catch (error) {
+      if (previous) this.runs.set(run.id, previous);
+      else this.runs.delete(run.id);
+      throw error;
+    }
+  }
+
+  private async notifySnapshot(
+    run: AgentRun,
+    previousStatus: AgentRun["status"],
+    eventType?: RunEventType,
+  ): Promise<void> {
+    const title = notificationTitle(run.status, previousStatus, eventType);
+    if (!title || !(await this.dependencies.settings()).desktopNotifications) return;
+    if (run.status === "completed" && (await this.dependencies.isTargetFocused(run))) return;
+
+    const notificationId = RunNotificationService.notificationId(run);
+    if (this.notified.has(notificationId)) return;
+    const options = {
+      type: "basic",
+      iconUrl: this.dependencies.runtime.getURL("icons/icon-128.png"),
+      title,
+      message: safeTargetLabel(run),
+      priority: run.status === "completed" ? 0 : 2,
+    } as const;
+    try {
+      await this.dependencies.notifications.create(notificationId, options);
+    } catch {
+      await this.dependencies.notifications.create(notificationId, options);
+    }
+    this.notified.add(notificationId);
+  }
+
+  private async refreshBadge(): Promise<void> {
+    const runs = [...this.runs.values()];
+    const uncertain = runs.some((run) => run.status === "uncertain");
+    const failed = runs.some((run) => run.status === "failed");
+    const needsAttention = uncertain || failed;
+    const active = runs.filter((run) => activeStatuses.has(run.status)).length;
+    const text = needsAttention ? "!" : active > 0 ? String(Math.min(active, 99)) : "";
+    const title = uncertain
+      ? "Web Assist：有任务需要确认"
+      : failed
+        ? "Web Assist：有任务失败"
+        : active > 0
+          ? `Web Assist：${active} 个任务运行中`
+          : "Web Assist";
+    await Promise.all([
+      this.dependencies.action.setBadgeText({ text }),
+      this.dependencies.action.setBadgeBackgroundColor({
+        color: needsAttention ? "#dc2626" : "#5b4cf0",
+      }),
+      this.dependencies.action.setTitle({ title }),
+    ]);
+  }
+}
+
+export async function connectRunNotifications(
+  service: RunNotificationService,
+  source: RunNotificationSource,
+): Promise<() => void> {
+  let hydrated = false;
+  const pending: Array<{ run: AgentRun; eventType: RunEventType }> = [];
+  const unsubscribe = source.subscribeSnapshots((run, eventType) => {
+    if (!hydrated) {
+      pending.push({ run, eventType });
+      return;
+    }
+    void service.handleSnapshot(run, eventType).catch(() => undefined);
+  });
+  try {
+    await service.hydrate(await source.listRuns());
+    while (pending.length > 0) {
+      const update = pending.shift();
+      if (update) await service.handleSnapshot(update.run, update.eventType);
+    }
+    hydrated = true;
+    return unsubscribe;
+  } catch (error) {
+    unsubscribe();
+    throw error;
+  }
+}

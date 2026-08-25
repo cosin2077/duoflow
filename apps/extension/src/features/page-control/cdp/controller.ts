@@ -42,6 +42,39 @@ interface AttachmentState {
   sessions: Map<string, string>;
 }
 
+export interface PageConsoleEntry {
+  source: string;
+  level: string;
+  text: string;
+  timestamp: number;
+  url?: string;
+  line?: number;
+  column?: number;
+}
+
+function parseConsoleMessage(params: unknown): PageConsoleEntry | undefined {
+  if (!params || typeof params !== "object") return undefined;
+  const message = (params as Record<string, unknown>).message;
+  if (!message || typeof message !== "object") return undefined;
+  const value = message as Record<string, unknown>;
+  if (
+    typeof value.source !== "string" ||
+    typeof value.level !== "string" ||
+    typeof value.text !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    source: value.source.slice(0, 100),
+    level: value.level.slice(0, 100),
+    text: value.text.slice(0, 20_000),
+    timestamp: typeof value.timestamp === "number" ? value.timestamp : Date.now(),
+    ...(typeof value.url === "string" ? { url: value.url.slice(0, 4_000) } : {}),
+    ...(typeof value.line === "number" ? { line: value.line } : {}),
+    ...(typeof value.column === "number" ? { column: value.column } : {}),
+  };
+}
+
 export interface CdpStatus {
   attached: boolean;
   reason?: string;
@@ -60,6 +93,7 @@ export interface CdpLease {
 export class CdpPageController {
   private readonly states = new Map<number, AttachmentState>();
   private readonly attaching = new Map<number, Promise<AttachmentState>>();
+  private readonly consoleEntries = new Map<number, PageConsoleEntry[]>();
   private readonly onDetach: CdpDetachListener = (source, reason) => {
     const state = source.tabId === undefined ? undefined : this.states.get(source.tabId);
     if (!state) return;
@@ -70,10 +104,20 @@ export class CdpPageController {
     state.sessions.clear();
   };
   private readonly onEvent: CdpDebuggerEventListener = (source, method, params) => {
-    if (method !== "Target.attachedToTarget" || source.tabId === undefined) return;
-    const attached = parseAttachedTarget(params);
-    const state = this.states.get(source.tabId);
-    if (attached && state) state.sessions.set(attached.targetId, attached.sessionId);
+    if (source.tabId === undefined) return;
+    if (method === "Console.messageAdded") {
+      const entry = parseConsoleMessage(params);
+      if (!entry) return;
+      const entries = this.consoleEntries.get(source.tabId) ?? [];
+      entries.push(entry);
+      this.consoleEntries.set(source.tabId, entries.slice(-500));
+      return;
+    }
+    if (method === "Target.attachedToTarget") {
+      const attached = parseAttachedTarget(params);
+      const state = this.states.get(source.tabId);
+      if (attached && state) state.sessions.set(attached.targetId, attached.sessionId);
+    }
   };
 
   constructor(
@@ -115,6 +159,21 @@ export class CdpPageController {
       : { attached: false, ...(state?.reason ? { reason: state.reason } : {}) };
   }
 
+  consoleLogs(
+    tabId: number,
+    options: { level?: string; limit: number; clear?: boolean },
+  ): PageConsoleEntry[] {
+    if (options.clear) {
+      this.consoleEntries.delete(tabId);
+      return [];
+    }
+    const entries = this.consoleEntries.get(tabId) ?? [];
+    const filtered = options.level
+      ? entries.filter(({ level }) => level === options.level)
+      : entries;
+    return filtered.slice(-Math.min(Math.max(options.limit, 1), 500));
+  }
+
   dispose(): void {
     this.debuggerAdapter.removeDetachListener(this.onDetach);
     this.debuggerAdapter.removeEventListener(this.onEvent);
@@ -123,6 +182,7 @@ export class CdpPageController {
       if (state.attached) void this.debuggerAdapter.detach({ tabId: state.tabId });
     }
     this.states.clear();
+    this.consoleEntries.clear();
   }
 
   private async ensureAttached(tabId: number): Promise<AttachmentState> {

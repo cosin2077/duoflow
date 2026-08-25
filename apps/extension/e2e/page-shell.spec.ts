@@ -25,6 +25,19 @@ test("registers the toolbar action and opens Settings as the Side Panel default"
   }
 });
 
+test("returns from Side Panel settings to the persistent task supervisor", async ({
+  extension,
+}) => {
+  const sidepanel = await extension.openExtensionPage("sidepanel.html");
+  try {
+    await sidepanel.getByRole("button", { name: "关闭设置" }).click();
+    await expect(sidepanel.getByRole("heading", { name: "浏览器任务" })).toBeVisible();
+    await expect(sidepanel.getByRole("region", { name: "模型与 API" })).toHaveCount(0);
+  } finally {
+    await sidepanel.close();
+  }
+});
+
 test("injects one persistent page shell and registers the cross-origin frame executor", async ({
   extension,
   providerServer,
@@ -33,7 +46,7 @@ test("injects one persistent page shell and registers the cross-origin frame exe
 
   await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-  await expect(extension.page.getByRole("heading", { name: "E2E Basic" })).toBeVisible();
+  await expect(extension.page.getByRole("heading", { name: "新对话" })).toBeVisible();
 
   await extension.page.reload();
   await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
@@ -74,7 +87,25 @@ test("injects one persistent page shell and registers the cross-origin frame exe
   }
 });
 
-test("keeps the injected agent within a narrow viewport", async ({ extension }) => {
+test("keeps the same page Agent instance when an SPA replaces document.body", async ({
+  extension,
+}) => {
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+  await composer.fill("保留这段未发送的草稿");
+
+  await extension.page.evaluate(() => {
+    const replacement = document.createElement("body");
+    replacement.innerHTML = "<main>SPA replacement</main>";
+    document.body.replaceWith(replacement);
+  });
+
+  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+  await expect(composer).toHaveValue("保留这段未发送的草稿");
+});
+
+test("keeps the injected agent within a narrow viewport", async ({ extension }, testInfo) => {
   await extension.page.setViewportSize({ width: 360, height: 800 });
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
 
@@ -93,16 +124,29 @@ test("keeps the injected agent within a narrow viewport", async ({ extension }) 
   await expect
     .poll(() => extension.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
+  await extension.page.screenshot({ path: testInfo.outputPath("page-agent-360.png") });
 });
 
 test("moves and resizes the desktop page Agent without leaving the viewport", async ({
   extension,
-}) => {
+}, testInfo) => {
   await extension.page.setViewportSize({ width: 1280, height: 900 });
+  const launcher = extension.page.getByRole("button", { name: "打开 Web Assist" });
+  const launcherBounds = await launcher.boundingBox();
+  expect(launcherBounds?.width).toBe(54);
+  expect(launcherBounds?.height).toBe(54);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   const panel = extension.page.locator(".wa-page-panel");
+  await expect
+    .poll(async () => {
+      const bounds = await panel.boundingBox();
+      return { width: Math.round(bounds?.width ?? 0), height: Math.round(bounds?.height ?? 0) };
+    })
+    .toEqual({ width: 400, height: 640 });
   const initial = await panel.boundingBox();
   if (!initial) throw new Error("Page Agent panel is missing");
+  expect(Math.round(initial.width)).toBe(400);
+  expect(Math.round(initial.height)).toBe(640);
 
   const header = extension.page.locator(".wa-chat-header");
   const headerBounds = await header.boundingBox();
@@ -130,6 +174,7 @@ test("moves and resizes the desktop page Agent without leaving the viewport", as
   expect(resized?.height).toBeGreaterThan(moved.height);
   expect((resized?.x ?? 0) + (resized?.width ?? 0)).toBeLessThanOrEqual(1280);
   expect((resized?.y ?? 0) + (resized?.height ?? 0)).toBeLessThanOrEqual(900);
+  await extension.page.screenshot({ path: testInfo.outputPath("page-agent-1280.png") });
 });
 
 test("renders real settings and exports a redacted diagnostic download", async ({ extension }) => {
@@ -138,6 +183,7 @@ test("renders real settings and exports a redacted diagnostic download", async (
   await expect(options.getByRole("region", { name: "服务与备份" })).toBeVisible();
 
   const download = options.waitForEvent("download");
+  await options.getByText("本地数据与诊断").click();
   await options.getByRole("button", { name: "导出脱敏诊断" }).click();
 
   expect((await download).suggestedFilename()).toBe("web-assist-diagnostics.json");

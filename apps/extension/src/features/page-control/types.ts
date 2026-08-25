@@ -2,11 +2,15 @@ import type { DomainErrorCode } from "@web-assist/contracts";
 import { z } from "zod";
 
 export const SnapshotCommandSchema = z.object({ type: z.literal("snapshot") }).strict();
+const ModifierSchema = z.enum(["shift", "ctrl", "alt", "meta"]);
 export const ClickCommandSchema = z
   .object({
     type: z.literal("click"),
     index: z.number().int().positive(),
     revision: z.number().int().positive(),
+    button: z.enum(["left", "right", "middle"]).default("left"),
+    clickCount: z.number().int().min(1).max(3).default(1),
+    modifiers: z.array(ModifierSchema).max(4).default([]),
   })
   .strict();
 export const InputCommandSchema = z
@@ -22,7 +26,12 @@ const IndexedCommandFields = {
   revision: z.number().int().positive(),
 };
 export const PressKeyCommandSchema = z
-  .object({ type: z.literal("pressKey"), ...IndexedCommandFields, key: z.string().min(1).max(64) })
+  .object({
+    type: z.literal("pressKey"),
+    ...IndexedCommandFields,
+    key: z.string().min(1).max(64),
+    modifiers: z.array(ModifierSchema).max(4).default([]),
+  })
   .strict();
 export const SelectOptionCommandSchema = z
   .object({
@@ -35,16 +44,23 @@ export const HoverCommandSchema = z
   .object({ type: z.literal("hover"), ...IndexedCommandFields })
   .strict();
 export const CheckCommandSchema = z
-  .object({ type: z.literal("check"), ...IndexedCommandFields, checked: z.boolean() })
+  .object({ type: z.literal("check"), ...IndexedCommandFields, checked: z.boolean().optional() })
   .strict();
 export const DragCommandSchema = z
   .object({
     type: z.literal("drag"),
     revision: z.number().int().positive(),
     sourceIndex: z.number().int().positive(),
-    targetIndex: z.number().int().positive(),
+    targetIndex: z.number().int().positive().optional(),
+    deltaX: z.number().finite().default(0),
+    deltaY: z.number().finite().default(0),
+    mode: z.enum(["html5", "mouse"]).default("html5"),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ targetIndex, deltaX, deltaY }) => targetIndex !== undefined || deltaX !== 0 || deltaY !== 0,
+    "A drag target or non-zero offset is required",
+  );
 const UploadFileSchema = z
   .object({
     name: z.string().min(1).max(255),
@@ -64,6 +80,7 @@ export const ScrollCommandSchema = z
     type: z.literal("scroll"),
     index: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
+    direction: z.enum(["up", "down", "top", "bottom"]).optional(),
     x: z.number().finite().default(0),
     y: z.number().finite().default(0),
   })
@@ -82,6 +99,32 @@ export const GetPageTextCommandSchema = z
 export const WaitCommandSchema = z
   .object({ type: z.literal("wait"), milliseconds: z.number().int().min(0).max(30_000) })
   .strict();
+export const WaitForCommandSchema = z
+  .object({
+    type: z.literal("waitFor"),
+    selector: z.string().trim().min(1).max(4_000),
+    state: z.enum(["present", "gone", "visible", "hidden", "clickable"]),
+    timeout: z.number().int().min(0).max(60_000),
+    poll: z.number().int().min(10).max(2_000),
+  })
+  .strict();
+export const ResolveTextQuoteCommandSchema = z
+  .object({ type: z.literal("resolveTextQuote"), text: z.string().trim().min(1).max(20_000) })
+  .strict();
+export const StorageCommandSchema = z
+  .object({
+    type: z.literal("storage"),
+    area: z.enum(["cookie", "localStorage", "sessionStorage"]),
+    action: z.enum(["list", "get", "set", "remove", "clear"]),
+    key: z.string().max(4_000).optional(),
+    value: z.string().max(5_000_000).optional(),
+  })
+  .strict()
+  .superRefine((command, context) => {
+    if (["get", "set", "remove"].includes(command.action) && !command.key) {
+      context.addIssue({ code: "custom", path: ["key"], message: "A storage key is required" });
+    }
+  });
 
 const ElementSpecSchema = z
   .object({
@@ -130,19 +173,164 @@ export const InjectCssCommandSchema = z
     ownerId: z.string().min(1),
   })
   .strict();
+
+const UiReferenceSchema = z.object({ ref: z.string().min(1).max(200) }).strict();
+const UiActionValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  UiReferenceSchema,
+]);
+export const UiActionSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("navigate"), url: UiActionValueSchema }).strict(),
+  z.object({ type: z.literal("open_url"), url: UiActionValueSchema }).strict(),
+  z.object({ type: z.literal("scroll_to"), selector: UiActionValueSchema }).strict(),
+  z
+    .object({
+      type: z.literal("set_text"),
+      selector: UiActionValueSchema,
+      value: UiActionValueSchema,
+    })
+    .strict(),
+  z.object({ type: z.literal("notify"), message: UiActionValueSchema }).strict(),
+  z.object({ type: z.literal("copy"), text: UiActionValueSchema }).strict(),
+  z.object({ type: z.literal("ask_agent"), question: UiActionValueSchema }).strict(),
+  z
+    .object({
+      type: z.literal("run_tool"),
+      name: z.string().regex(/^[a-z][a-z0-9_]*$/),
+      args: z.record(z.string(), z.unknown()).default({}),
+    })
+    .strict(),
+]);
+export type UiAction = z.infer<typeof UiActionSchema>;
+
+const UI_TAGS = [
+  "a",
+  "aside",
+  "button",
+  "code",
+  "div",
+  "em",
+  "footer",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "header",
+  "hr",
+  "img",
+  "input",
+  "label",
+  "li",
+  "main",
+  "nav",
+  "ol",
+  "option",
+  "p",
+  "pre",
+  "section",
+  "select",
+  "small",
+  "span",
+  "strong",
+  "table",
+  "tbody",
+  "td",
+  "textarea",
+  "th",
+  "thead",
+  "tr",
+  "ul",
+] as const;
+const UiEventSchema = z.enum([
+  "blur",
+  "change",
+  "click",
+  "focus",
+  "input",
+  "keydown",
+  "keyup",
+  "mousedown",
+  "mouseenter",
+  "mouseleave",
+  "mouseup",
+]);
+type UiTag = (typeof UI_TAGS)[number];
+export interface UiNodeSpec {
+  tag: UiTag;
+  id?: string | undefined;
+  class?: string | undefined;
+  text?: string | undefined;
+  value?: string | undefined;
+  style?: Record<string, string> | undefined;
+  attrs?: Record<string, string | number | boolean> | undefined;
+  on?: Partial<Record<z.infer<typeof UiEventSchema>, UiAction>> | undefined;
+  children?: UiNodeSpec[] | undefined;
+}
+export const UiNodeSpecSchema: z.ZodType<UiNodeSpec> = z.lazy(() =>
+  z
+    .object({
+      tag: z.enum(UI_TAGS),
+      id: z.string().min(1).max(200).optional(),
+      class: z.string().max(2_000).optional(),
+      text: z.string().max(50_000).optional(),
+      value: z.string().max(50_000).optional(),
+      style: z.record(z.string(), z.string()).optional(),
+      attrs: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+      on: z.partialRecord(UiEventSchema, UiActionSchema).optional(),
+      children: z.array(UiNodeSpecSchema).max(100).optional(),
+    })
+    .strict(),
+);
 export const CreateUiCommandSchema = z
   .object({
     type: z.literal("createUi"),
-    title: z.string().min(1).max(200),
-    content: z.string().max(50_000),
+    spec: UiNodeSpecSchema,
+    anchorIndex: z.number().int().positive().optional(),
+    anchorSelector: z.string().trim().min(1).max(4_000).optional(),
+    revision: z.number().int().positive().optional(),
+    position: z.enum(["append", "prepend", "before", "after"]).default("append"),
     ownerId: z.string().min(1),
   })
-  .strict();
+  .strict()
+  .superRefine((command, context) => {
+    if (command.anchorIndex !== undefined && command.revision === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["revision"],
+        message: "Anchor index requires revision",
+      });
+    }
+    if (command.anchorIndex !== undefined && command.anchorSelector !== undefined) {
+      context.addIssue({ code: "custom", message: "Use either anchor index or selector" });
+    }
+  });
 export const CleanupModificationsCommandSchema = z
   .object({ type: z.literal("cleanupModifications"), ownerId: z.string().min(1) })
   .strict();
 export const NetworkLogCommandSchema = z
-  .object({ type: z.literal("networkLog"), action: z.literal("snapshot") })
+  .object({
+    type: z.literal("networkLog"),
+    action: z.enum(["snapshot", "clear"]).default("snapshot"),
+    entryType: z.enum(["resource", "fetch", "xhr", "ws", "sse", "click", "dom"]).optional(),
+    limit: z.number().int().min(1).max(100).default(30),
+  })
+  .strict();
+export const VerifyCodeCommandSchema = z
+  .object({
+    type: z.literal("verifyCode"),
+    kind: z.enum(["html", "javascript"]),
+    source: z.string().min(1).max(2_000_000),
+    timeout: z.number().int().min(500).max(10_000).default(3_000),
+    visual: z.boolean().default(false),
+  })
+  .strict();
+export const CloseVerificationCommandSchema = z
+  .object({ type: z.literal("closeVerification"), id: z.string().min(1) })
   .strict();
 export const PageCommandSchema = z.discriminatedUnion("type", [
   SnapshotCommandSchema,
@@ -157,7 +345,10 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   ScrollCommandSchema,
   GetElementTextCommandSchema,
   GetPageTextCommandSchema,
+  ResolveTextQuoteCommandSchema,
   WaitCommandSchema,
+  WaitForCommandSchema,
+  StorageCommandSchema,
   AddElementCommandSchema,
   RemoveElementCommandSchema,
   SetStyleCommandSchema,
@@ -165,10 +356,13 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   CreateUiCommandSchema,
   CleanupModificationsCommandSchema,
   NetworkLogCommandSchema,
+  VerifyCodeCommandSchema,
+  CloseVerificationCommandSchema,
 ]);
 
-export type ClickCommand = Omit<z.infer<typeof ClickCommandSchema>, "type">;
+export type ClickCommand = Omit<z.input<typeof ClickCommandSchema>, "type">;
 export type InputCommand = Omit<z.infer<typeof InputCommandSchema>, "type">;
+export type DragCommand = Omit<z.infer<typeof DragCommandSchema>, "type">;
 export type PageCommand = z.infer<typeof PageCommandSchema>;
 
 export interface SnapshotNode {

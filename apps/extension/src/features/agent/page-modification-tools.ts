@@ -1,6 +1,7 @@
 import { domainError, type PageTarget } from "@web-assist/contracts";
 import { z } from "zod";
 
+import { UiNodeSpecSchema } from "../page-control/types";
 import type { ToolRegistry } from "../tools/registry";
 import type { PageCommandSender } from "./page-tools";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -43,8 +44,26 @@ const StyleSchema = IndexedSchema.extend({
 }).strict();
 const CssSchema = z.object({ css: z.string().min(1).max(200_000) }).strict();
 const UiSchema = z
-  .object({ title: z.string().min(1).max(200), content: z.string().max(50_000) })
-  .strict();
+  .object({
+    spec: UiNodeSpecSchema,
+    anchorIndex: z.number().int().positive().optional(),
+    anchorSelector: z.string().trim().min(1).max(4_000).optional(),
+    revision: z.number().int().positive().optional(),
+    position: z.enum(["append", "prepend", "before", "after"]).default("append"),
+  })
+  .strict()
+  .superRefine((input, context) => {
+    if (input.anchorIndex !== undefined && input.revision === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["revision"],
+        message: "Anchor index requires revision",
+      });
+    }
+    if (input.anchorIndex !== undefined && input.anchorSelector !== undefined) {
+      context.addIssue({ code: "custom", message: "Use either anchor index or selector" });
+    }
+  });
 
 function requireTarget(target: PageTarget | undefined): PageTarget & { documentId: string } {
   if (!target?.documentId) throw domainError("STALE_TARGET", "The target document is not bound");
@@ -164,13 +183,20 @@ export function registerPageModificationTools(
     .register(
       defineTool(
         "create_ui",
-        "在页面中创建可回滚的结构化信息区域",
+        "在页面中创建可回滚的结构化 UI 树，事件只能执行白名单动作",
         objectParameters(
           {
-            title: { type: "string", maxLength: 200 },
-            content: { type: "string", maxLength: 50_000 },
+            spec: {
+              type: "object",
+              description:
+                "UI 树：tag、id/class/text/value、style、attrs、on 和 children；on 动作支持 navigate/open_url/scroll_to/set_text/notify/copy/ask_agent/run_tool",
+            },
+            anchorIndex: { type: "integer", minimum: 1 },
+            anchorSelector: { type: "string", maxLength: 4_000 },
+            revision: { type: "integer", minimum: 1 },
+            position: { type: "string", enum: ["append", "prepend", "before", "after"] },
           },
-          ["title", "content"],
+          ["spec"],
         ),
         modificationCapability,
       ),

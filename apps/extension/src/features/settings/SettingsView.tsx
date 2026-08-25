@@ -1,7 +1,9 @@
 import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { CloudCog, Save, Server } from "lucide-react";
-import { useEffect, useState } from "react";
-
+import { useEffect, useRef, useState } from "react";
+import { type RuntimeTaskSource, RuntimeTasksView } from "../runtime/RuntimeTasksView";
+import { chromeRuntimeTaskSource } from "../runtime/source";
+import type { ServerSource } from "../server/source";
 import { CompanionView } from "./CompanionView";
 import { ConfigurationStatus } from "./ConfigurationStatus";
 import { DataSettingsView } from "./DataSettingsView";
@@ -10,6 +12,8 @@ import { ExtensionsView } from "./ExtensionsView";
 import { extensionVersion, findActiveProvider } from "./model";
 import { PermissionsView } from "./PermissionsView";
 import { ProviderForm } from "./ProviderForm";
+import { SearchSettingsView } from "./SearchSettingsView";
+import { ServerView } from "./ServerView";
 import { SettingsHeader } from "./SettingsHeader";
 import { ShortcutsView } from "./ShortcutsView";
 import { chromeSettingsSource, type SettingsSource } from "./source";
@@ -23,15 +27,23 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 
 export function SettingsView({
   settingsSource = chromeSettingsSource,
+  serverSource,
+  runtimeTaskSource = chromeRuntimeTaskSource,
   surface = "options",
+  onClose,
 }: {
   settingsSource?: SettingsSource;
+  serverSource?: ServerSource;
+  runtimeTaskSource?: RuntimeTaskSource;
   surface?: "options" | "sidepanel";
+  onClose?: () => void;
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [error, setError] = useState<string>();
   const [siteKey, setSiteKey] = useState<string>();
+  const [companionOpen, setCompanionOpen] = useState(false);
+  const saveSequence = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -53,17 +65,24 @@ export function SettingsView({
       active = false;
     };
   }, [settingsSource]);
+  useEffect(() => {
+    if (settings.services.companion.enabled) setCompanionOpen(true);
+  }, [settings.services.companion.enabled]);
 
   const save = (optimistic: SettingsSnapshot, operation: Promise<SettingsSnapshot>) => {
+    const previous = settings;
+    const sequence = ++saveSequence.current;
     setSettings(optimistic);
     setSaveState("saving");
     setError(undefined);
     void operation
-      .then((saved) => {
-        setSettings(saved);
+      .then(() => {
+        if (sequence !== saveSequence.current) return;
         setSaveState("saved");
       })
       .catch((cause: unknown) => {
+        if (sequence !== saveSequence.current) return;
+        setSettings(previous);
         setSaveState("error");
         setError(cause instanceof Error ? cause.message : "设置保存失败");
       });
@@ -100,7 +119,11 @@ export function SettingsView({
   const profile = findActiveProvider(settings);
   return (
     <main className={`wa-surface wa-settings-view wa-settings-${surface}`}>
-      <SettingsHeader surface={surface} version={extensionVersion()} />
+      <SettingsHeader
+        surface={surface}
+        version={extensionVersion()}
+        {...(onClose === undefined ? {} : { onClose })}
+      />
       <div className="wa-settings-flow">
         <ConfigurationStatus settings={settings} />
         <section
@@ -116,9 +139,10 @@ export function SettingsView({
             </span>
           </header>
           <ProviderForm
-            key={profile?.id ?? "new-provider"}
             {...(profile === undefined ? {} : { profile })}
+            agent={settings.agent}
             onTest={(nextProfile) => settingsSource.testProvider(nextProfile)}
+            onAgentChange={(agent) => save({ ...settings, agent }, settingsSource.saveAgent(agent))}
             onSave={(nextProfile) => {
               const profiles = settings.providers.profiles.filter(
                 (item) => item.id !== nextProfile.id,
@@ -139,13 +163,16 @@ export function SettingsView({
         <PermissionsView
           capabilities={settings.capabilities}
           enhancedControl={settings.enhancedControl}
+          agent={settings.agent}
           onCapabilitiesChange={(capabilities) =>
             save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
           }
           onRunJsChange={saveRunJs}
+          onAgentChange={(agent) => save({ ...settings, agent }, settingsSource.saveAgent(agent))}
         />
         <ShortcutsView
           settings={settings.shortcuts}
+          {...(siteKey === undefined ? {} : { siteKey })}
           onSave={(shortcuts) =>
             save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
           }
@@ -162,59 +189,114 @@ export function SettingsView({
           aria-labelledby="services-title"
           data-settings-section="services"
         >
-          <header className="wa-section-heading">
+          <header className="wa-section-heading wa-section-heading-disclosure">
             <Server aria-hidden="true" />
             <h2 id="services-title">服务与备份</h2>
+            <details className="wa-heading-disclosure">
+              <summary>本地数据与诊断</summary>
+              <div className="wa-heading-disclosure-body">
+                <DataSettingsView />
+              </div>
+            </details>
           </header>
-          <div className="wa-service-block">
-            <label className="wa-switch-line">
-              <span>
-                <strong>Native Companion</strong>
-                <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
-              </span>
-              <input
-                type="checkbox"
-                role="switch"
-                aria-label="启用 Native Companion"
-                aria-checked={settings.services.companion.enabled}
-                checked={settings.services.companion.enabled}
-                onChange={(event) => {
-                  const services = {
-                    ...settings.services,
-                    companion: {
-                      ...settings.services.companion,
-                      enabled: event.currentTarget.checked,
-                    },
-                  };
-                  save({ ...settings, services }, settingsSource.saveServices(services));
-                }}
-              />
-            </label>
-            <label className="wa-field">
-              <span>Native Messaging Host</span>
-              <input
-                value={settings.services.companion.hostName}
-                onChange={(event) => {
-                  const services = {
-                    ...settings.services,
-                    companion: {
-                      ...settings.services.companion,
-                      hostName: event.currentTarget.value,
-                    },
-                  };
-                  save({ ...settings, services }, settingsSource.saveServices(services));
-                }}
-              />
-            </label>
-            <CompanionView />
+          <div className="wa-service-stack">
+            <SearchSettingsView
+              settings={settings.services.search}
+              onSave={(search) => {
+                const services = { ...settings.services, search };
+                save({ ...settings, services }, settingsSource.saveServices(services));
+              }}
+            />
+            <ServerView
+              settings={settings.services}
+              {...(serverSource === undefined ? {} : { source: serverSource })}
+              onSave={(services) =>
+                save({ ...settings, services }, settingsSource.saveServices(services))
+              }
+              onRestore={(restored) => {
+                setSettings(restored);
+                setSaveState("saved");
+                setError(undefined);
+              }}
+            />
+            <details className="wa-service-block wa-service-disclosure">
+              <summary>
+                <span>
+                  <strong>浏览器后台任务</strong>
+                  <small>Service Worker 与 Chrome Alarms 的持久任务</small>
+                </span>
+                <span className="wa-status-pill">诊断</span>
+              </summary>
+              <div className="wa-service-body">
+                <RuntimeTasksView source={runtimeTaskSource} />
+              </div>
+            </details>
+            <details
+              className="wa-service-block wa-service-disclosure"
+              open={companionOpen}
+              onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
+            >
+              <summary>
+                <span>
+                  <strong>Native Companion</strong>
+                  <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
+                </span>
+                <span className="wa-status-pill">
+                  {settings.services.companion.enabled ? "已启用" : "未启用"}
+                </span>
+              </summary>
+              <div className="wa-service-body">
+                <div className="wa-service-companion-grid">
+                  <label className="wa-switch-line wa-service-toggle">
+                    <span>
+                      <strong>浏览器外后台</strong>
+                      <small>连接本机 Companion</small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label="启用 Native Companion"
+                      aria-checked={settings.services.companion.enabled}
+                      checked={settings.services.companion.enabled}
+                      onChange={(event) => {
+                        const services = {
+                          ...settings.services,
+                          companion: {
+                            ...settings.services.companion,
+                            enabled: event.currentTarget.checked,
+                          },
+                        };
+                        save({ ...settings, services }, settingsSource.saveServices(services));
+                      }}
+                    />
+                  </label>
+                  <label className="wa-field">
+                    <span>Native Messaging Host</span>
+                    <input
+                      value={settings.services.companion.hostName}
+                      onChange={(event) => {
+                        const services = {
+                          ...settings.services,
+                          companion: {
+                            ...settings.services.companion,
+                            hostName: event.currentTarget.value,
+                          },
+                        };
+                        save({ ...settings, services }, settingsSource.saveServices(services));
+                      }}
+                    />
+                  </label>
+                  <CompanionView hostName={settings.services.companion.hostName} />
+                </div>
+              </div>
+            </details>
+            <DriveView
+              settings={settings.services}
+              onSave={(services) =>
+                save({ ...settings, services }, settingsSource.saveServices(services))
+              }
+            />
           </div>
-          <DriveView
-            settings={settings.services}
-            onSave={(services) =>
-              save({ ...settings, services }, settingsSource.saveServices(services))
-            }
-          />
-          <DataSettingsView />
         </section>
       </div>
       <footer className={`wa-save-footer is-${saveState}`}>

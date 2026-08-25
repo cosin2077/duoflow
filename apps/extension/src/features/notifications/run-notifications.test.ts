@@ -1,0 +1,249 @@
+import { type AgentRun, AgentRunSchema, createId, type RunEventType } from "@web-assist/contracts";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  connectRunNotifications,
+  RunNotificationService,
+  runIdFromNotification,
+} from "./run-notifications";
+
+function run(status: AgentRun["status"], overrides: Partial<AgentRun> = {}): AgentRun {
+  const now = Date.now();
+  return AgentRunSchema.parse({
+    id: createId("run"),
+    sessionId: createId("session"),
+    conversationId: createId("conversation"),
+    mode: "autonomous",
+    status,
+    target: {
+      tabId: 7,
+      windowId: 3,
+      frameId: 0,
+      documentId: "document-1",
+      url: "https://example.test/private/path?token=secret",
+    },
+    revision: 1,
+    eventSequence: 1,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  });
+}
+
+function harness(input: { focused?: boolean; desktop?: boolean } = {}) {
+  const setBadgeText = vi.fn(async () => undefined);
+  const setBadgeBackgroundColor = vi.fn(async () => undefined);
+  const setTitle = vi.fn(async () => undefined);
+  const create = vi.fn(async (_notificationId: string, _options: unknown) => "created");
+  const service = new RunNotificationService({
+    action: { setBadgeText, setBadgeBackgroundColor, setTitle },
+    notifications: { create },
+    runtime: { getURL: (path) => `chrome-extension://test/${path}` },
+    settings: async () => ({ desktopNotifications: input.desktop ?? true }),
+    isTargetFocused: async () => input.focused ?? false,
+  });
+  return { service, setBadgeText, setBadgeBackgroundColor, setTitle, create };
+}
+
+describe("RunNotificationService", () => {
+  it("replays a recovery event already reflected in the hydrated snapshot", async () => {
+    const { service, create } = harness();
+    const recovered = run("running", { revision: 2 });
+    let listener: ((run: AgentRun, eventType: "runtime_recovered") => void) | undefined;
+
+    await connectRunNotifications(service, {
+      async listRuns() {
+        queueMicrotask(() => listener?.(recovered, "runtime_recovered"));
+        return [recovered];
+      },
+      subscribeSnapshots(next) {
+        listener = next;
+        return () => undefined;
+      },
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.stringContaining(":running:2"),
+      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+    );
+  });
+
+  it("preserves a buffered recovery notification when hydration reads a newer revision", async () => {
+    const { service, create, setBadgeText } = harness();
+    const recovered = run("running", { revision: 2 });
+    const latest = { ...recovered, status: "waiting_model" as const, revision: 3 };
+    let listener: ((run: AgentRun, eventType: RunEventType) => void) | undefined;
+
+    await connectRunNotifications(service, {
+      async listRuns() {
+        queueMicrotask(() => {
+          listener?.(recovered, "runtime_recovered");
+          listener?.(latest, "model_requested");
+        });
+        return [latest];
+      },
+      subscribeSnapshots(next) {
+        listener = next;
+        return () => undefined;
+      },
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.stringContaining(":running:2"),
+      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+    );
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "1" });
+  });
+
+  it("does not lose a recovery transition while persisted runs are hydrating", async () => {
+    const { service, create } = harness();
+    const waiting = run("waiting_model");
+    const recovered = { ...waiting, status: "running" as const, revision: 2 };
+    let listener: ((run: AgentRun, eventType: "runtime_recovered") => void) | undefined;
+
+    await connectRunNotifications(service, {
+      async listRuns() {
+        queueMicrotask(() => listener?.(recovered, "runtime_recovered"));
+        return [waiting];
+      },
+      subscribeSnapshots(next) {
+        listener = next;
+        return () => undefined;
+      },
+    });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+    );
+  });
+
+  it("hydrates existing runs without replaying historical notifications", async () => {
+    const { service, create, setBadgeText } = harness();
+    await service.hydrate([run("completed"), run("waiting_model")]);
+
+    expect(create).not.toHaveBeenCalled();
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "1" });
+  });
+
+  it("shows active counts and gives uncertain work badge precedence", async () => {
+    const { service, setBadgeText, setBadgeBackgroundColor, setTitle } = harness();
+    const first = run("waiting_model");
+    const second = run("waiting_tool");
+    await service.hydrate([first, second]);
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "2" });
+
+    await service.handleSnapshot({ ...second, status: "uncertain", revision: 2 });
+
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
+    expect(setBadgeBackgroundColor).toHaveBeenLastCalledWith({ color: "#dc2626" });
+    expect(setTitle).toHaveBeenLastCalledWith({ title: "Web Assist：有任务需要确认" });
+  });
+
+  it("keeps failed work visible on the action badge", async () => {
+    const { service, setBadgeText, setBadgeBackgroundColor, setTitle } = harness();
+    const active = run("waiting_model");
+    await service.hydrate([active]);
+
+    await service.handleSnapshot({ ...active, status: "failed", revision: 2 });
+
+    expect(setBadgeText).toHaveBeenLastCalledWith({ text: "!" });
+    expect(setBadgeBackgroundColor).toHaveBeenLastCalledWith({ color: "#dc2626" });
+    expect(setTitle).toHaveBeenLastCalledWith({ title: "Web Assist：有任务失败" });
+  });
+
+  it("suppresses completion on the focused target but never suppresses failures", async () => {
+    const { service, create } = harness({ focused: true });
+    const active = run("waiting_model");
+    await service.hydrate([active]);
+
+    await service.handleSnapshot({ ...active, status: "completed", revision: 2 });
+    expect(create).not.toHaveBeenCalled();
+
+    const failed = run("waiting_tool");
+    await service.hydrate([failed]);
+    await service.handleSnapshot({ ...failed, status: "failed", revision: 2 });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]?.[1]).toMatchObject({
+      type: "basic",
+      title: "Web Assist 任务失败",
+      message: "example.test",
+    });
+    expect(JSON.stringify(create.mock.calls[0]?.[1])).not.toContain("private/path");
+    expect(JSON.stringify(create.mock.calls[0]?.[1])).not.toContain("secret");
+  });
+
+  it("notifies when a paused run resumes in the background", async () => {
+    const { service, create } = harness();
+    const paused = run("paused");
+    await service.hydrate([paused]);
+
+    await service.handleSnapshot({ ...paused, status: "running", revision: 2 });
+
+    expect(create).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+    );
+  });
+
+  it("notifies when the service worker recovers an interrupted model request", async () => {
+    const { service, create } = harness();
+    const waiting = run("waiting_model");
+    await service.hydrate([waiting]);
+
+    await service.handleSnapshot(
+      { ...waiting, status: "running", revision: 2 },
+      "runtime_recovered",
+    );
+
+    expect(create).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+    );
+  });
+
+  it("notifies when worker recovery keeps an already-running status", async () => {
+    const { service, create } = harness();
+    const running = run("running");
+    await service.hydrate([running]);
+
+    await service.handleSnapshot({ ...running, revision: 2 }, "runtime_recovered");
+
+    expect(create).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ title: "Web Assist 任务已恢复" }),
+    );
+  });
+
+  it("respects the desktop notification setting and de-duplicates a revision", async () => {
+    const { service, create } = harness({ desktop: false });
+    const active = run("waiting_model");
+    await service.hydrate([active]);
+    const completed = { ...active, status: "completed" as const, revision: 2 };
+
+    await service.handleSnapshot(completed);
+    await service.handleSnapshot(completed);
+
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("retries the same terminal notification after a transient creation failure", async () => {
+    const { service, create } = harness();
+    const active = run("waiting_model");
+    await service.hydrate([active]);
+    const completed = { ...active, status: "completed" as const, revision: 2 };
+    create.mockRejectedValueOnce(new Error("notification unavailable"));
+
+    await service.handleSnapshot(completed);
+
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it("encodes only the run identifier in notification IDs", () => {
+    const current = run("failed");
+    const notificationId = RunNotificationService.notificationId(current);
+
+    expect(runIdFromNotification(notificationId)).toBe(current.id);
+    expect(notificationId).not.toContain("example.test");
+  });
+});

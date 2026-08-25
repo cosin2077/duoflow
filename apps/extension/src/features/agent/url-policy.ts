@@ -1,0 +1,112 @@
+import { domainError } from "@web-assist/contracts";
+
+function parseIpv4(hostname: string): number[] | undefined {
+  const parts = hostname.split(".");
+  if (parts.length !== 4) return undefined;
+  const octets = parts.map(Number);
+  return octets.every((part) => Number.isInteger(part) && part >= 0 && part <= 255)
+    ? octets
+    : undefined;
+}
+
+function isSpecialIpv4([first = -1, second = -1, third = -1]: number[]): boolean {
+  return (
+    first === 0 ||
+    first === 10 ||
+    (first === 100 && second >= 64 && second <= 127) ||
+    first === 127 ||
+    (first === 169 && second === 254) ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 0 && third === 0) ||
+    (first === 192 && second === 0 && third === 2) ||
+    (first === 192 && second === 88 && third === 99) ||
+    (first === 192 && second === 168) ||
+    (first === 198 && (second === 18 || second === 19)) ||
+    (first === 198 && second === 51 && third === 100) ||
+    (first === 203 && second === 0 && third === 113) ||
+    first >= 224
+  );
+}
+
+function parseIpv6(hostname: string): number[] | undefined {
+  const input = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (!input.includes(":")) return undefined;
+  const halves = input.split("::");
+  if (halves.length > 2) return undefined;
+  const parseHalf = (half: string) => {
+    if (!half) return [];
+    const groups = half.split(":");
+    if (groups.some((group) => !/^[\da-f]{1,4}$/u.test(group))) return undefined;
+    return groups.map((group) => Number.parseInt(group, 16));
+  };
+  const left = parseHalf(halves[0] ?? "");
+  const right = parseHalf(halves[1] ?? "");
+  if (!left || !right) return undefined;
+  if (halves.length === 1) return left.length === 8 ? left : undefined;
+  const omitted = 8 - left.length - right.length;
+  return omitted >= 1 ? [...left, ...Array<number>(omitted).fill(0), ...right] : undefined;
+}
+
+function isSpecialIpv6(parts: number[]): boolean {
+  const first = parts.at(0) ?? -1;
+  const second = parts.at(1) ?? -1;
+  const firstSixAreZero = parts.slice(0, 6).every((part) => part === 0);
+  const ipv4Mapped = parts.slice(0, 5).every((part) => part === 0) && parts[5] === 0xffff;
+  return (
+    firstSixAreZero ||
+    ipv4Mapped ||
+    (first === 0x64 && second === 0xff9b) ||
+    (first === 0x100 && second === 0) ||
+    (first === 0x2001 && (second & 0xfe00) === 0) ||
+    first === 0x2002 ||
+    (first === 0x3fff && (second & 0xf000) === 0) ||
+    (first & 0xfe00) === 0xfc00 ||
+    (first & 0xffc0) === 0xfe80 ||
+    (first & 0xffc0) === 0xfec0 ||
+    (first & 0xff00) === 0xff00
+  );
+}
+
+export function assertPublicUrl(input: string): URL {
+  const url = new URL(input);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw domainError("PERMISSION_DENIED", "Only public HTTP(S) URLs are allowed");
+  }
+  const hostname = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/u, "");
+  const ipv4 = parseIpv4(hostname);
+  const ipv6 = parseIpv6(hostname);
+  if (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    hostname.endsWith(".local") ||
+    (ipv4 !== undefined && isSpecialIpv4(ipv4)) ||
+    (ipv6 !== undefined && isSpecialIpv6(ipv6))
+  ) {
+    throw domainError("PERMISSION_DENIED", "Local and private network URLs are not allowed");
+  }
+  return url;
+}
+
+export async function fetchPublicUrl(
+  fetcher: typeof fetch,
+  input: string | URL,
+  init: Omit<RequestInit, "redirect"> = {},
+): Promise<{ response: Response; url: URL }> {
+  const url = assertPublicUrl(input.toString());
+  try {
+    // Browsers hide manual redirect targets behind opaque responses, so rejecting redirects is
+    // the only Fetch API boundary that prevents an unvalidated second request.
+    return { response: await fetcher(url, { ...init, redirect: "error" }), url };
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw domainError(
+        "PERMISSION_DENIED",
+        "The public request failed or redirected; redirects are not allowed",
+      );
+    }
+    throw error;
+  }
+}

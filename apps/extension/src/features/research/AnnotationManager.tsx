@@ -1,8 +1,9 @@
 import type { AnnotationColor, AnnotationRecord } from "@web-assist/contracts";
 import { Save, Trash2, X } from "lucide-react";
 import { useState } from "react";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
-const colors: AnnotationColor[] = ["yellow", "red", "blue", "green"];
+const colors: AnnotationColor[] = ["yellow", "pink", "red", "blue", "green"];
 
 export function AnnotationManager({
   annotations,
@@ -18,8 +19,15 @@ export function AnnotationManager({
   const [editing, setEditing] = useState<AnnotationRecord>();
   const [color, setColor] = useState<AnnotationColor>("yellow");
   const [note, setNote] = useState("");
+  const dialogRef = useManagedDialog<HTMLElement>(onClose, '[aria-label="关闭批注管理"]');
   return (
-    <section className="wa-annotation-manager" role="dialog" aria-label="管理批注">
+    <section
+      ref={dialogRef}
+      className="wa-annotation-manager"
+      role="dialog"
+      aria-modal="true"
+      aria-label="管理批注"
+    >
       <header>
         <strong>页面批注</strong>
         <button type="button" aria-label="关闭批注管理" onClick={onClose}>

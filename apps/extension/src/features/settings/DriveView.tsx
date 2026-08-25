@@ -27,6 +27,7 @@ export function DriveView({
   source?: DriveSource;
 }) {
   const configured = Boolean(settings.drive.clientId);
+  const [open, setOpen] = useState(true);
   const [connection, setConnection] = useState<DriveConnectionStatus>(
     configured ? { state: "disconnected" } : { state: "not-configured" },
   );
@@ -60,112 +61,122 @@ export function DriveView({
       .finally(() => setBusy(undefined));
   };
   return (
-    <div className="wa-service-block">
-      <header>
-        <div>
+    <details
+      className="wa-service-block wa-service-disclosure"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <span>
           <strong>Google Drive 备份</strong>
           <small>{statusLabel(connection)}</small>
-        </div>
+        </span>
         <span className={connected ? "wa-dot is-ready" : "wa-dot"} />
-      </header>
-      <label className="wa-field">
-        <span>OAuth Client ID</span>
-        <input
-          value={settings.drive.clientId}
-          placeholder="Google OAuth Client ID"
-          onChange={(event) => update({ ...settings.drive, clientId: event.currentTarget.value })}
-        />
-      </label>
-      <label className="wa-field">
-        <span>Drive 备份密码</span>
-        <input
-          type="password"
-          autoComplete="new-password"
-          value={passphrase}
-          onChange={(event) => setPassphrase(event.currentTarget.value)}
-        />
-      </label>
-      <div className="wa-service-actions">
-        <button
-          type="button"
-          disabled={!configured || connected || busy !== undefined}
-          onClick={() =>
-            execute("connect", async () => {
-              setConnection(await source.connect(settings.drive.clientId));
-            })
-          }
-        >
-          <Cloud aria-hidden="true" />
-          {busy === "connect" ? "连接中" : "连接"}
-        </button>
-        <button
-          type="button"
-          disabled={!connected || busy !== undefined}
-          onClick={() =>
-            execute("test", async () => {
-              setConnection(await source.test());
-              setResult("连接正常");
-            })
-          }
-        >
-          {busy === "test" ? "测试中" : "测试"}
-        </button>
-        <button
-          type="button"
-          disabled={!connected || busy !== undefined}
-          className="wa-danger-command"
-          onClick={() =>
-            execute("disconnect", async () => {
-              await source.disconnect();
-              setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
-              setResult("已断开 Google Drive");
-            })
-          }
-        >
-          <Unplug aria-hidden="true" />
-          {busy === "disconnect" ? "断开中" : "断开"}
-        </button>
-        <button
-          type="button"
-          disabled={!connected || passphrase.length < 8 || busy !== undefined}
-          className="wa-primary-command"
-          onClick={() =>
-            execute("backup", async () => {
-              const backedUp = await source.backup(passphrase);
-              setResult(`已备份 ${formatBytes(backedUp.bytes)}`);
-            })
-          }
-        >
-          <CloudUpload aria-hidden="true" />
-          {busy === "backup" ? "备份中" : "立即备份"}
-        </button>
-        <button
-          type="button"
-          disabled={!connected || passphrase.length < 8 || busy !== undefined}
-          onClick={() =>
-            execute("restore", async () => {
-              await source.restore(passphrase);
-              setResult("已从云端恢复");
-            })
-          }
-        >
-          <CloudDownload aria-hidden="true" />
-          {busy === "restore" ? "恢复中" : "从云端恢复"}
-        </button>
+      </summary>
+      <div className="wa-service-body">
+        <div className="wa-service-field-grid">
+          <label className="wa-field">
+            <span>OAuth Client ID</span>
+            <input
+              value={settings.drive.clientId}
+              placeholder="Google OAuth Client ID"
+              onChange={(event) =>
+                update({ ...settings.drive, clientId: event.currentTarget.value })
+              }
+            />
+          </label>
+          <label className="wa-field">
+            <span>Drive 备份密码</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={passphrase}
+              onChange={(event) => setPassphrase(event.currentTarget.value)}
+            />
+          </label>
+        </div>
+        <div className="wa-service-actions">
+          <button
+            type="button"
+            disabled={!configured || connected || busy !== undefined}
+            onClick={() =>
+              execute("connect", async () => {
+                setConnection(await source.connect(settings.drive.clientId));
+              })
+            }
+          >
+            <Cloud aria-hidden="true" />
+            {busy === "connect" ? "连接中" : "连接"}
+          </button>
+          <button
+            type="button"
+            disabled={!connected || busy !== undefined}
+            onClick={() =>
+              execute("test", async () => {
+                setConnection(await source.test());
+                setResult("连接正常");
+              })
+            }
+          >
+            {busy === "test" ? "测试中" : "测试"}
+          </button>
+          <button
+            type="button"
+            disabled={!connected || busy !== undefined}
+            className="wa-danger-command"
+            onClick={() =>
+              execute("disconnect", async () => {
+                await source.disconnect();
+                setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
+                setResult("已断开 Google Drive");
+              })
+            }
+          >
+            <Unplug aria-hidden="true" />
+            {busy === "disconnect" ? "断开中" : "断开"}
+          </button>
+          <button
+            type="button"
+            disabled={!connected || passphrase.length < 8 || busy !== undefined}
+            className="wa-primary-command"
+            onClick={() =>
+              execute("backup", async () => {
+                const backedUp = await source.backup(passphrase);
+                setResult(`已备份 ${formatBytes(backedUp.bytes)}`);
+              })
+            }
+          >
+            <CloudUpload aria-hidden="true" />
+            {busy === "backup" ? "备份中" : "立即备份"}
+          </button>
+          <button
+            type="button"
+            disabled={!connected || passphrase.length < 8 || busy !== undefined}
+            onClick={() =>
+              execute("restore", async () => {
+                await source.restore(passphrase);
+                setResult("已从云端恢复");
+              })
+            }
+          >
+            <CloudDownload aria-hidden="true" />
+            {busy === "restore" ? "恢复中" : "从云端恢复"}
+          </button>
+        </div>
+        <label className="wa-check-line wa-service-check">
+          <input
+            type="checkbox"
+            disabled={!connected}
+            checked={settings.drive.autoBackup}
+            onChange={(event) =>
+              update({ ...settings.drive, autoBackup: event.currentTarget.checked })
+            }
+          />
+          配置变更后自动备份到 Google Drive
+        </label>
+        {result ? <p role="status">{result}</p> : null}
+        {error ? <p role="alert">{error}</p> : null}
       </div>
-      <label className="wa-check-line">
-        <input
-          type="checkbox"
-          disabled={!connected}
-          checked={settings.drive.autoBackup}
-          onChange={(event) =>
-            update({ ...settings.drive, autoBackup: event.currentTarget.checked })
-          }
-        />
-        配置变更后自动备份到 Google Drive
-      </label>
-      {result ? <p role="status">{result}</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
-    </div>
+    </details>
   );
 }

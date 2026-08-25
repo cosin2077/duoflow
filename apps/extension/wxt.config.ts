@@ -12,6 +12,7 @@ export default defineConfig({
       "alarms",
       "contextMenus",
       "debugger",
+      "downloads",
       "identity",
       "notifications",
       "scripting",
@@ -23,10 +24,29 @@ export default defineConfig({
       "userScripts",
       "webNavigation",
     ],
-    optional_permissions: ["bookmarks", "downloads", "history", "nativeMessaging"],
+    optional_permissions: ["bookmarks", "history", "nativeMessaging"],
     host_permissions: ["<all_urls>"],
     action: {
       default_title: "Web Assist",
+      default_icon: {
+        "16": "icons/icon-16.png",
+        "32": "icons/icon-32.png",
+      },
+    },
+    icons: {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png",
+    },
+    commands: {
+      "toggle-agent": {
+        suggested_key: { default: "Alt+Shift+X", mac: "Command+Shift+X" },
+        description: "打开或关闭页面 Web Assist",
+      },
+      "open-side-panel": {
+        description: "打开 Web Assist Side Panel",
+      },
     },
     side_panel: {
       default_path: "sidepanel.html",

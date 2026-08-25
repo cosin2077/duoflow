@@ -103,6 +103,24 @@ export function createTextQuote(range: Range, root: Node = document.body): TextQ
   });
 }
 
+export function createTextQuoteForText(input: string, root: Node = document.body): TextQuoteAnchor {
+  const exact = input.trim();
+  if (!exact) throw domainError("INVALID_MESSAGE", "A text quote cannot be empty");
+  const nodes = textNodes(root);
+  const text = nodes.map((node) => node.data).join("");
+  const start = text.indexOf(exact);
+  if (start < 0) throw domainError("NOT_FOUND", "The requested page text was not found");
+  const startPoint = pointAt(nodes, start);
+  const endPoint = pointAt(nodes, start + exact.length);
+  if (!startPoint || !endPoint) {
+    throw domainError("NOT_FOUND", "The requested page text could not be anchored");
+  }
+  const range = (root.ownerDocument ?? document).createRange();
+  range.setStart(...startPoint);
+  range.setEnd(...endPoint);
+  return createTextQuote(range, root);
+}
+
 export function resolveTextQuote(
   input: TextQuoteAnchor,
   root: Node = document.body,

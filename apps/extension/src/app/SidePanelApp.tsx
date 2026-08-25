@@ -9,23 +9,42 @@ import {
   chromeBrowserRunSource,
   mergeRunSnapshot,
 } from "../features/runs/source";
+import {
+  chromeSidePanelBrowserActions,
+  type SidePanelBrowserActions,
+} from "../platform/side-panel-actions";
+import {
+  chromeSidePanelIntentSource,
+  type SidePanelIntent,
+  type SidePanelIntentSource,
+} from "../platform/side-panel-intent";
 import { ExtensionShell } from "./ExtensionShell";
 
 export function RunsView({
   initialRuns = [],
   runSource,
   agentSource,
+  requestedRunId,
+  onNewTask,
+  onFocusTarget,
 }: {
   initialRuns?: AgentRun[];
   runSource?: BrowserRunSource;
   agentSource?: Pick<AgentSource, "get"> &
     Partial<Pick<AgentSource, "getPendingApproval" | "resolveApproval">>;
+  requestedRunId?: AgentRun["id"];
+  onNewTask?: () => void | Promise<void>;
+  onFocusTarget?: (run: AgentRun) => void | Promise<void>;
 }) {
   const [runs, setRuns] = useState(initialRuns);
   const [selectedId, setSelectedId] = useState(initialRuns[0]?.id);
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
   const [pendingApproval, setPendingApproval] = useState<ToolCall>();
   const [approvalError, setApprovalError] = useState<string>();
+  const [actionError, setActionError] = useState<string>();
+  useEffect(() => {
+    if (requestedRunId) setSelectedId(requestedRunId);
+  }, [requestedRunId]);
   useEffect(() => {
     const source = runSource ?? (initialRuns.length === 0 ? chromeBrowserRunSource : undefined);
     if (!source) return;
@@ -109,6 +128,18 @@ export function RunsView({
         setApprovalError(error instanceof Error ? error.message : "无法处理此操作"),
       );
   };
+  const runCommand = (
+    command: (() => void | Promise<void>) | undefined,
+    fallbackMessage: string,
+  ) => {
+    if (!command) return;
+    setActionError(undefined);
+    void Promise.resolve()
+      .then(command)
+      .catch((error: unknown) =>
+        setActionError(error instanceof Error ? error.message : fallbackMessage),
+      );
+  };
   return (
     <main className="wa-surface wa-side-panel">
       <header className="wa-surface-bar">
@@ -116,7 +147,12 @@ export function RunsView({
           <span>WEB ASSIST / SUPERVISOR</span>
           <h1>浏览器任务</h1>
         </div>
-        <button type="button" aria-label="新建浏览器任务" title="新建任务">
+        <button
+          type="button"
+          aria-label="新建浏览器任务"
+          title="新建任务"
+          onClick={() => runCommand(onNewTask, "无法在当前网页打开 Agent")}
+        >
           <Plus aria-hidden="true" />
         </button>
       </header>
@@ -126,6 +162,11 @@ export function RunsView({
         <span>已暂停 {counts.paused}</span>
         <span>已结束 {counts.done}</span>
       </div>
+      {actionError ? (
+        <p className="wa-supervisor-error" role="alert">
+          {actionError}
+        </p>
+      ) : null}
       <div className="wa-task-layout">
         <nav aria-label="运行列表">
           <RunList
@@ -142,7 +183,12 @@ export function RunsView({
                   <span>{selected.target ? `Tab ${selected.target.tabId}` : "未绑定 Tab"}</span>
                   <h2>{runStatusLabel(selected.status)}</h2>
                 </div>
-                <button type="button" aria-label="聚焦目标网页" title="聚焦目标网页">
+                <button
+                  type="button"
+                  aria-label="聚焦目标网页"
+                  title="聚焦目标网页"
+                  onClick={() => runCommand(() => onFocusTarget?.(selected), "无法聚焦目标网页")}
+                >
                   <ExternalLink aria-hidden="true" size={16} />
                 </button>
               </header>
@@ -210,6 +256,42 @@ export function RunsView({
   );
 }
 
-export function SidePanelApp() {
-  return <ExtensionShell runs={<RunsView />} />;
+export function SidePanelApp({
+  intentSource,
+  browserActions = chromeSidePanelBrowserActions,
+}: {
+  intentSource?: SidePanelIntentSource;
+  browserActions?: SidePanelBrowserActions;
+}) {
+  const [intent, setIntent] = useState<SidePanelIntent>();
+  useEffect(() => {
+    const source =
+      intentSource ?? (typeof chrome === "undefined" ? undefined : chromeSidePanelIntentSource);
+    if (!source) return;
+    let active = true;
+    const applyIntent = (nextIntent: SidePanelIntent) => {
+      if (active) setIntent(nextIntent);
+    };
+    const unsubscribe = source.subscribe(applyIntent);
+    void source.consume().then((pendingIntent) => {
+      if (pendingIntent) applyIntent(pendingIntent);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [intentSource]);
+
+  return (
+    <ExtensionShell
+      {...(intent?.view === undefined ? {} : { requestedView: intent.view })}
+      runs={
+        <RunsView
+          {...(intent?.runId === undefined ? {} : { requestedRunId: intent.runId })}
+          onNewTask={() => browserActions.openPageAgent()}
+          onFocusTarget={(run) => browserActions.focusRunTarget(run)}
+        />
+      }
+    />
+  );
 }

@@ -4,7 +4,14 @@ import { z } from "zod";
 import { ProviderStreamError } from "./errors";
 import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
-import type { ModelEvent, ModelProvider, ModelRequest, ProviderFetch } from "./types";
+import type {
+  ModelContentPart,
+  ModelEvent,
+  ModelMessage,
+  ModelProvider,
+  ModelRequest,
+  ProviderFetch,
+} from "./types";
 
 const GeminiChunkSchema = z
   .object({
@@ -47,6 +54,79 @@ const GeminiChunkSchema = z
   })
   .passthrough();
 
+type GeminiPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } }
+  | { functionCall: { id: string; name: string; args: Record<string, unknown> } }
+  | {
+      functionResponse: {
+        id: string;
+        name: string;
+        response: { result: string };
+      };
+    };
+
+interface GeminiContent {
+  role: "user" | "model";
+  parts: GeminiPart[];
+}
+
+function geminiParts(content: ModelMessage["content"]): GeminiPart[] {
+  if (typeof content === "string") return content ? [{ text: content }] : [];
+  return content.map(
+    (part: ModelContentPart): GeminiPart =>
+      part.type === "text"
+        ? { text: part.text }
+        : { inlineData: { mimeType: part.mediaType, data: part.data } },
+  );
+}
+
+function modelText(content: ModelMessage["content"]): string {
+  if (typeof content === "string") return content;
+  return content
+    .filter((part): part is Extract<ModelContentPart, { type: "text" }> => part.type === "text")
+    .map(({ text }) => text)
+    .join("\n");
+}
+
+function geminiContents(messages: ModelMessage[]): GeminiContent[] {
+  return messages.flatMap((message): GeminiContent[] => {
+    if (message.role === "system") return [];
+    if (message.role === "tool") {
+      if (!message.toolResult) {
+        throw new ProviderStreamError("PROVIDER_ERROR", "A tool message has no linked tool result");
+      }
+      return [
+        {
+          role: "user",
+          parts: [
+            {
+              functionResponse: {
+                id: message.toolResult.toolCallId,
+                name: message.toolResult.name,
+                response: { result: message.toolResult.result },
+              },
+            },
+          ],
+        },
+      ];
+    }
+    return [
+      {
+        role: message.role === "assistant" ? "model" : "user",
+        parts: [
+          ...geminiParts(message.content),
+          ...(message.role === "assistant"
+            ? (message.toolCalls ?? []).map((call) => ({
+                functionCall: { id: call.id, name: call.name, args: call.arguments },
+              }))
+            : []),
+        ],
+      },
+    ];
+  });
+}
+
 export class GeminiProvider implements ModelProvider {
   readonly profile;
 
@@ -74,12 +154,21 @@ export class GeminiProvider implements ModelProvider {
         signal,
         headers: { ...commonHeaders(this.profile), "x-goog-api-key": apiKey },
         body: JSON.stringify({
-          contents: request.messages
-            .filter(({ role }) => role !== "system")
-            .map(({ role, content }) => ({
-              role: role === "assistant" ? "model" : "user",
-              parts: [{ text: content }],
-            })),
+          ...(request.messages.some(({ role }) => role === "system")
+            ? {
+                systemInstruction: {
+                  parts: [
+                    {
+                      text: request.messages
+                        .filter(({ role }) => role === "system")
+                        .map(({ content }) => modelText(content))
+                        .join("\n\n"),
+                    },
+                  ],
+                },
+              }
+            : {}),
+          contents: geminiContents(request.messages),
           tools: request.tools.length
             ? [
                 {

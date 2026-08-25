@@ -5,6 +5,7 @@ test("recovers an active run after the extension service worker restarts", async
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
+  await extension.enableAutomaticRecovery();
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("RECOVER_WORKER");
@@ -15,6 +16,15 @@ test("recovers an active run after the extension service worker restarts", async
   await extension.page.reload();
 
   await expect.poll(() => providerServer.requestCount("RECOVER_WORKER")).toBeGreaterThanOrEqual(2);
+  const recoveredWorker = await extension.worker();
+  await expect
+    .poll(async () => {
+      const notifications = await recoveredWorker.evaluate(() => chrome.notifications.getAll());
+      return Object.keys(notifications).some((id) =>
+        /^web-assist\.run:run_[^:]+:running:/u.test(id),
+      );
+    })
+    .toBe(true);
   await expect.poll(() => extension.runStatuses()).toContain("completed");
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await expect(extension.page.getByText("后台恢复完成")).toBeVisible();

@@ -1,0 +1,121 @@
+import type { ModelProvider } from "@web-assist/agent-core";
+import { ProviderProfileSchema } from "@web-assist/contracts";
+import { describe, expect, it, vi } from "vitest";
+
+import type { RegisteredTool } from "../tools/registry";
+import { createSubAgentRunner } from "./sub-agent";
+import { defineTool, objectParameters } from "./tool-definition";
+
+const profile = ProviderProfileSchema.parse({
+  id: "sub-agent",
+  name: "Sub Agent",
+  kind: "openai-compatible",
+  baseUrl: "https://api.example.test/v1",
+  model: "research-model",
+  apiKey: "test-key",
+});
+
+describe("createSubAgentRunner", () => {
+  it("runs a read-only tool loop before returning the research conclusion", async () => {
+    const execute = vi.fn(async () => ({ observation: "页面正文：扩展状态已持久化" }));
+    const readTool: RegisteredTool = {
+      definition: defineTool("get_page_text", "读取页面正文", objectParameters({}), {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+      }),
+      execute,
+    };
+    let round = 0;
+    const provider: ModelProvider = {
+      profile,
+      async *stream(request) {
+        round += 1;
+        expect(request.tools.map(({ name }) => name)).toContain("get_page_text");
+        if (round === 1) {
+          yield { type: "tool-call", id: "call-1", name: "get_page_text", arguments: {} };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        expect(request.messages.at(-1)).toMatchObject({
+          role: "tool",
+          content: "页面正文：扩展状态已持久化",
+        });
+        yield { type: "text", delta: "结论：任务状态可恢复。" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: () => provider,
+      resolveTool: (name) => (name === "get_page_text" ? readTool : undefined),
+    });
+    const target = {
+      tabId: 7,
+      frameId: 0,
+      documentId: "document-1",
+      url: "https://example.test/article",
+    };
+
+    await expect(
+      runner(
+        { task: "判断当前页面任务状态", maxRounds: 50, timeoutSeconds: 900 },
+        new AbortController().signal,
+        {
+          site: target.url,
+          target,
+        },
+      ),
+    ).resolves.toBe("结论：任务状态可恢复。");
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: "get_page_text" }), {
+      site: target.url,
+      target,
+    });
+  });
+
+  it("honors the requested sub-agent turn limit", async () => {
+    let rounds = 0;
+    const execute = vi.fn(async () => ({ observation: "继续分析" }));
+    const readTool: RegisteredTool = {
+      definition: defineTool("get_page_text", "读取页面正文", objectParameters({}), {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+      }),
+      execute,
+    };
+    const provider: ModelProvider = {
+      profile,
+      async *stream() {
+        rounds += 1;
+        yield { type: "text", delta: `第 ${rounds} 轮` };
+        yield {
+          type: "tool-call",
+          id: `call-${rounds}`,
+          name: "get_page_text",
+          arguments: {},
+        };
+        yield { type: "finish", reason: "tool_calls" };
+      },
+    };
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: () => provider,
+      resolveTool: (name) => (name === "get_page_text" ? readTool : undefined),
+    });
+
+    await runner(
+      { task: "持续分析", maxRounds: 3, timeoutSeconds: 300 },
+      new AbortController().signal,
+      { site: "https://example.test" },
+    );
+
+    expect(rounds).toBe(3);
+  });
+});

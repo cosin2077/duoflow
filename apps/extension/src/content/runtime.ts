@@ -6,9 +6,18 @@ import { createChromeRpcClient } from "../platform/messaging/client";
 import { RpcRouter } from "../platform/messaging/router";
 import { createDocumentIdentity, type DocumentIdentity } from "./document-identity";
 import { ContentPageExecutor } from "./executor";
+import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
+import { PageToolBridgeClient } from "./page-tool-bridge";
 
 const PageExecuteParamsSchema = z
   .object({ documentId: z.string().min(1), command: PageCommandSchema })
+  .strict();
+const PageToolExecuteParamsSchema = z
+  .object({
+    documentId: z.string().min(1),
+    name: z.string().regex(/^[a-z][a-z0-9_]*$/),
+    arguments: z.record(z.string(), z.unknown()),
+  })
   .strict();
 
 export interface InstalledContentExecutor {
@@ -32,40 +41,70 @@ export function createContentMessageHandler(
         value: identity,
       });
     }
-    if (parsed.data.method !== "page.execute") return undefined;
+    if (
+      parsed.data.method !== "page.execute" &&
+      parsed.data.method !== "page.tools.list" &&
+      parsed.data.method !== "page.tools.execute"
+    ) {
+      return undefined;
+    }
     return dispatchPageRequest(message);
   };
 }
 
 export function installContentExecutor(): InstalledContentExecutor {
   const identity = createDocumentIdentity();
-  const executor = new ContentPageExecutor(document, identity.documentId);
-  const router = new RpcRouter().register(
-    "page.execute",
-    PageExecuteParamsSchema,
-    async ({ documentId, command }) => {
-      if (documentId !== identity.documentId) {
-        throw domainError("STALE_TARGET", "The target document has been replaced");
-      }
+  const background = createChromeRpcClient();
+  const pageTools = new PageToolBridgeClient();
+  const pageRuntimePlugins = installPageRuntimePluginBridge(identity.documentId, (method, params) =>
+    background.call(method, params),
+  );
+  const executor = new ContentPageExecutor(document, identity.documentId, (runId, name, args) =>
+    background.call("agent.ui.run-tool", { runId, name, arguments: args }),
+  );
+  const assertDocument = (documentId: string) => {
+    if (documentId !== identity.documentId) {
+      throw domainError("STALE_TARGET", "The target document has been replaced");
+    }
+  };
+  const router = new RpcRouter()
+    .register("page.execute", PageExecuteParamsSchema, async ({ documentId, command }) => {
+      assertDocument(documentId);
       try {
         return await executor.execute(command);
       } catch (error) {
         if (error instanceof PageControlError) throw domainError(error.code, error.message);
         throw error;
       }
-    },
-  );
+    })
+    .register(
+      "page.tools.list",
+      z.object({ documentId: z.string().min(1) }).strict(),
+      async ({ documentId }) => {
+        assertDocument(documentId);
+        return pageTools.list();
+      },
+    )
+    .register(
+      "page.tools.execute",
+      PageToolExecuteParamsSchema,
+      async ({ documentId, name, arguments: arguments_ }) => {
+        assertDocument(documentId);
+        return pageTools.execute(name, arguments_);
+      },
+    );
   const onMessage = createContentMessageHandler(identity, (message) => router.dispatch(message));
   chrome.runtime.onMessage.addListener(onMessage);
-  void createChromeRpcClient()
-    .call("document.register", identity)
-    .catch(() => undefined);
+  void background.call("document.register", identity).catch(() => undefined);
 
   return {
     identity,
     executor,
     dispose() {
       chrome.runtime.onMessage.removeListener(onMessage);
+      executor.dispose();
+      pageTools.dispose();
+      pageRuntimePlugins.dispose();
     },
   };
 }

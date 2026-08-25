@@ -8,6 +8,8 @@ import {
   type ConversationId,
   ConversationSchema,
   type RunId,
+  type RuntimeTask,
+  RuntimeTaskSchema,
   type ToolCall,
   type ToolCallId,
   ToolCallSchema,
@@ -146,5 +148,125 @@ export class ToolCallRepository {
   async get(id: ToolCallId): Promise<ToolCall | undefined> {
     const stored = await this.database.toolCalls.get(id);
     return stored === undefined ? undefined : ToolCallSchema.parse(stored);
+  }
+}
+
+export class RuntimeTaskRepository {
+  constructor(
+    private readonly database: WebAssistDatabase,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async put(input: unknown): Promise<RuntimeTask> {
+    const task = RuntimeTaskSchema.parse(input);
+    await this.database.runtimeTasks.put(task);
+    return task;
+  }
+
+  async add(input: unknown): Promise<RuntimeTask> {
+    const task = RuntimeTaskSchema.parse(input);
+    await this.database.runtimeTasks.add(task);
+    return task;
+  }
+
+  async get(id: string): Promise<RuntimeTask | undefined> {
+    const task = await this.database.runtimeTasks.get(id);
+    return task === undefined ? undefined : RuntimeTaskSchema.parse(task);
+  }
+
+  async list(options: { dueAt?: number; pluginId?: string } = {}): Promise<RuntimeTask[]> {
+    const tasks = await this.database.runtimeTasks.toArray();
+    return tasks
+      .filter((task) => options.pluginId === undefined || task.pluginId === options.pluginId)
+      .filter(
+        (task) =>
+          options.dueAt === undefined ||
+          (task.nextRunAt !== null && task.nextRunAt <= options.dueAt),
+      )
+      .map((task) => RuntimeTaskSchema.parse(task))
+      .sort((left, right) =>
+        options.dueAt === undefined
+          ? right.updatedAt - left.updatedAt
+          : (left.nextRunAt ?? Number.MAX_SAFE_INTEGER) -
+            (right.nextRunAt ?? Number.MAX_SAFE_INTEGER),
+      );
+  }
+
+  async claimDue(
+    id: string,
+    owner: string,
+    scheduledAt: number,
+    ttlMs: number,
+  ): Promise<RuntimeTask | undefined> {
+    return this.database.transaction("rw", this.database.runtimeTasks, async () => {
+      const current = await this.database.runtimeTasks.get(id);
+      const now = this.now();
+      if (
+        current === undefined ||
+        !current.enabled ||
+        current.nextRunAt !== scheduledAt ||
+        current.nextRunAt > now ||
+        (current.claim !== undefined && current.claim.expiresAt > now)
+      ) {
+        return undefined;
+      }
+      const claim = {
+        token: `claim_${crypto.randomUUID()}`,
+        owner,
+        scheduledAt,
+        claimedAt: now,
+        expiresAt: now + Math.max(1_000, ttlMs),
+      };
+      const next = RuntimeTaskSchema.parse({
+        ...current,
+        claim,
+        lastStatus: "running",
+        updatedAt: now,
+      });
+      await this.database.runtimeTasks.put(next);
+      return next;
+    });
+  }
+
+  async complete(id: string, claimToken: string, patch: Partial<RuntimeTask>): Promise<boolean> {
+    return this.database.transaction("rw", this.database.runtimeTasks, async () => {
+      const current = await this.database.runtimeTasks.get(id);
+      if (current === undefined || current.claim?.token !== claimToken) return false;
+      const next = RuntimeTaskSchema.parse({
+        ...current,
+        ...patch,
+        claim: undefined,
+        updatedAt: this.now(),
+      });
+      await this.database.runtimeTasks.put(next);
+      return true;
+    });
+  }
+
+  async renewClaim(id: string, claimToken: string, ttlMs: number): Promise<boolean> {
+    return this.database.transaction("rw", this.database.runtimeTasks, async () => {
+      const current = await this.database.runtimeTasks.get(id);
+      if (current === undefined || current.claim?.token !== claimToken) return false;
+      const now = this.now();
+      const next = RuntimeTaskSchema.parse({
+        ...current,
+        claim: {
+          ...current.claim,
+          expiresAt: now + Math.max(1_000, ttlMs),
+        },
+        updatedAt: now,
+      });
+      await this.database.runtimeTasks.put(next);
+      return true;
+    });
+  }
+
+  async remove(id: string): Promise<boolean> {
+    return this.database.transaction("rw", this.database.runtimeTasks, async () => {
+      const current = await this.database.runtimeTasks.get(id);
+      if (current === undefined) return false;
+      await this.database.runtimeTasks.delete(id);
+      return true;
+    });
   }
 }

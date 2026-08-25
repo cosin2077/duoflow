@@ -14,6 +14,7 @@ export const DomainErrorCodeSchema = z.enum([
   "COMPANION_UNAVAILABLE",
   "UNCERTAIN_SIDE_EFFECT",
   "QUOTA_EXCEEDED",
+  "REVISION_CONFLICT",
   "ABORTED",
   "INTERNAL",
 ]);

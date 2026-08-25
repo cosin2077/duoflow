@@ -1,5 +1,29 @@
 import { FileText, X } from "lucide-react";
 
+export const maximumAttachmentCount = 5;
+export const maximumAttachmentBytes = 10 * 1024 * 1024;
+
+export function appendAttachments(current: readonly File[], selected: readonly File[]) {
+  if (selected.some((file) => file.size > maximumAttachmentBytes)) {
+    return { files: [...current], error: "单个附件不能超过 10 MB" };
+  }
+  const combined = [...current, ...selected];
+  return {
+    files: combined.slice(0, maximumAttachmentCount),
+    error: combined.length > maximumAttachmentCount ? "最多只能添加 5 个附件" : undefined,
+  };
+}
+
+export function clipboardImageFiles(clipboardData: DataTransfer | null): File[] {
+  if (!clipboardData) return [];
+  return Array.from(clipboardData.items)
+    .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+    .flatMap((item) => {
+      const file = item.getAsFile();
+      return file ? [file] : [];
+    });
+}
+
 export function AttachmentTray({
   files,
   onRemove,

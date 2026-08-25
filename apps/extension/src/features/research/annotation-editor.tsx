@@ -1,10 +1,12 @@
 import type { AnnotationColor } from "@web-assist/contracts";
 import { Check, X } from "lucide-react";
 import { useState } from "react";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import type { ResearchPopoverPosition } from "./floating-position";
 
 const swatches: { color: AnnotationColor; label: string }[] = [
   { color: "yellow", label: "黄色批注" },
+  { color: "pink", label: "粉色批注" },
   { color: "red", label: "红色批注" },
   { color: "blue", label: "蓝色批注" },
   { color: "green", label: "绿色批注" },
@@ -13,20 +15,25 @@ const swatches: { color: AnnotationColor; label: string }[] = [
 export function AnnotationEditor({
   text,
   position,
+  initialColor = "yellow",
   onSave,
   onCancel,
 }: {
   text: string;
   position: ResearchPopoverPosition;
+  initialColor?: AnnotationColor;
   onSave(value: { color: AnnotationColor; note?: string }): void;
   onCancel(): void;
 }) {
-  const [color, setColor] = useState<AnnotationColor>("yellow");
+  const [color, setColor] = useState<AnnotationColor>(initialColor);
   const [note, setNote] = useState("");
+  const dialogRef = useManagedDialog<HTMLDivElement>(onCancel, "textarea");
   return (
     <div
+      ref={dialogRef}
       className={`wa-annotation-editor is-${position.placement}`}
       role="dialog"
+      aria-modal="true"
       aria-label="编辑批注"
       style={{ left: position.x, top: position.y }}
       onPointerDown={(event) => event.stopPropagation()}

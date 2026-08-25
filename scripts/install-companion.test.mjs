@@ -15,6 +15,7 @@ test("installs a user-level host manifest, executable, and confined configuratio
   const sourceExecutable = join(userHome, "source-host.js");
   await mkdir(join(userHome, "workspace"));
   await mkdir(join(userHome, "backups"));
+  await writeFile(join(userHome, "tools.json"), "[]\n");
   await writeFile(sourceExecutable, "#!/usr/bin/env node\n", { mode: 0o700 });
 
   const paths = await installCompanion({
@@ -22,6 +23,7 @@ test("installs a user-level host manifest, executable, and confined configuratio
     sourceExecutable,
     roots: [{ id: "workspace", path: join(userHome, "workspace") }],
     backupRoot: join(userHome, "backups"),
+    toolsFile: join(userHome, "tools.json"),
     userHome,
   });
   const manifest = JSON.parse(await readFile(paths.manifest, "utf8"));
@@ -37,6 +39,7 @@ test("installs a user-level host manifest, executable, and confined configuratio
   assert.deepEqual(configuration, {
     roots: [{ id: "workspace", path: await realpath(join(userHome, "workspace")) }],
     backupRoot: await realpath(join(userHome, "backups")),
+    toolsFile: await realpath(join(userHome, "tools.json")),
   });
   assert.equal((await stat(paths.executable)).mode & 0o777, 0o700);
 });

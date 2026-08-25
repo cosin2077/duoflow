@@ -56,6 +56,48 @@ function call(approvalGrantId?: string) {
 }
 
 describe("ToolDispatcher grants", () => {
+  it("resolves a configured dynamic tool without allowing it to shadow the registry", async () => {
+    const dynamicDefinition = ToolDefinitionSchema.parse({
+      ...submitDefinition,
+      name: "custom_submit",
+      capability: { ...submitDefinition.capability, risk: "critical", executor: "user-script" },
+    });
+    const storage = memoryStorage();
+    const grants = new GrantService(storage, () => 100);
+    const original = ToolCallSchema.parse({
+      ...call(),
+      name: dynamicDefinition.name,
+      capability: dynamicDefinition.capability,
+    });
+    const grant = await grants.issue({
+      runId: original.runId,
+      sitePattern: "https://example.test",
+      capabilities: [original.name],
+      toolCallId: original.id,
+      ttlMs: 1_000,
+      replayAllowed: false,
+    });
+    const approved = ToolCallSchema.parse({ ...original, approvalGrantId: grant.id });
+    const execute = vi.fn(async () => ({ observation: "dynamic result" }));
+    const resolve = vi.fn(async () => ({ definition: dynamicDefinition, execute }));
+    const dispatcher = new ToolDispatcher(new ToolRegistry(), grants, resolve);
+
+    await expect(
+      dispatcher.dispatch(approved, {
+        mode: "autonomous",
+        site: "https://example.test/page",
+      }),
+    ).resolves.toEqual({ ok: true, observation: "dynamic result" });
+    expect(resolve).toHaveBeenCalledWith("custom_submit", {
+      mode: "autonomous",
+      site: "https://example.test/page",
+    });
+    expect(execute).toHaveBeenCalledWith(approved, {
+      approvalGranted: true,
+      site: "https://example.test/page",
+    });
+  });
+
   it("rejects a model-authored confirmation value", async () => {
     const execute = vi.fn(async () => ({ observation: "submitted" }));
     const registry = new ToolRegistry().register(submitDefinition, execute);

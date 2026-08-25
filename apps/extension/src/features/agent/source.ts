@@ -1,11 +1,17 @@
 import {
+  type AgentEnvironmentContext,
   type AgentRun,
   type AgentSessionSnapshot,
   AgentSessionSnapshotSchema,
   type CanonicalMessage,
+  type QueuedInstruction,
+  type QueuedInstructionId,
+  QueuedInstructionSchema,
+  type RunEventType,
   type ToolCall,
   ToolCallSchema,
 } from "@web-assist/contracts";
+import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { subscribeChromeRunSnapshots } from "../../platform/messaging/streams";
@@ -18,9 +24,11 @@ export interface AgentSource {
     prompt: string,
     draftRunId?: AgentRun["id"],
     artifactIds?: CanonicalMessage["artifactIds"],
+    environment?: AgentEnvironmentContext,
   ): Promise<AgentSessionSnapshot>;
   rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
   delete(runId: AgentRun["id"]): Promise<void>;
+  compact(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   fork(runId: AgentRun["id"], messageId: CanonicalMessage["id"]): Promise<AgentSessionSnapshot>;
   restart(
     runId: AgentRun["id"],
@@ -28,15 +36,35 @@ export interface AgentSource {
     input: { action: "edit"; prompt: string } | { action: "regenerate" },
   ): Promise<AgentSessionSnapshot>;
   get(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
+  recoveryPending(runId: AgentRun["id"]): Promise<boolean>;
+  resolveRecovery(
+    runId: AgentRun["id"],
+    decision: "resume" | "discard",
+  ): Promise<AgentSessionSnapshot>;
   steer(runId: AgentRun["id"], message: string): Promise<void>;
+  listQueue(runId: AgentRun["id"]): Promise<QueuedInstruction[]>;
+  enqueue(runId: AgentRun["id"], content: string): Promise<QueuedInstruction>;
+  updateQueued(
+    runId: AgentRun["id"],
+    instructionId: QueuedInstructionId,
+    content: string,
+  ): Promise<QueuedInstruction>;
+  removeQueued(runId: AgentRun["id"], instructionId: QueuedInstructionId): Promise<void>;
+  reorderQueue(
+    runId: AgentRun["id"],
+    instructionIds: QueuedInstructionId[],
+  ): Promise<QueuedInstruction[]>;
+  steerQueued(runId: AgentRun["id"], instructionId: QueuedInstructionId): Promise<void>;
   stop(runId: AgentRun["id"]): Promise<void>;
   getPendingApproval?(runId: AgentRun["id"]): Promise<ToolCall | undefined>;
   resolveApproval?(runId: AgentRun["id"], decision: "approve" | "reject"): Promise<void>;
-  subscribe(listener: (run: AgentRun) => void): () => void;
+  subscribe(listener: (run: AgentRun, eventType?: RunEventType) => void): () => void;
 }
 
 function parseOptionalSnapshot(value: unknown): AgentSessionSnapshot | undefined {
-  return value === undefined ? undefined : AgentSessionSnapshotSchema.parse(value);
+  return value === undefined || value === null
+    ? undefined
+    : AgentSessionSnapshotSchema.parse(value);
 }
 
 export const chromeAgentSource: AgentSource = {
@@ -51,12 +79,13 @@ export const chromeAgentSource: AgentSource = {
   async create() {
     return AgentSessionSnapshotSchema.parse(await createChromeRpcClient().call("agent.new", {}));
   },
-  async start(prompt, draftRunId, artifactIds = []) {
+  async start(prompt, draftRunId, artifactIds = [], environment) {
     return AgentSessionSnapshotSchema.parse(
       await createChromeRpcClient().call("agent.start", {
         prompt,
         ...(draftRunId === undefined ? {} : { runId: draftRunId }),
         artifactIds,
+        ...(environment === undefined ? {} : { environment }),
       }),
     );
   },
@@ -67,6 +96,11 @@ export const chromeAgentSource: AgentSource = {
   },
   async delete(runId) {
     await createChromeRpcClient().call("agent.delete", { runId });
+  },
+  async compact(runId) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.compact", { runId }),
+    );
   },
   async fork(runId, messageId) {
     return AgentSessionSnapshotSchema.parse(
@@ -81,8 +115,46 @@ export const chromeAgentSource: AgentSource = {
   async get(runId) {
     return parseOptionalSnapshot(await createChromeRpcClient().call("agent.get", { runId }));
   },
+  async recoveryPending(runId) {
+    return z.boolean().parse(await createChromeRpcClient().call("agent.recovery.get", { runId }));
+  },
+  async resolveRecovery(runId, decision) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.recovery.resolve", { runId, decision }),
+    );
+  },
   async steer(runId, message) {
     await createChromeRpcClient().call("agent.steer", { runId, message });
+  },
+  async listQueue(runId) {
+    return QueuedInstructionSchema.array().parse(
+      await createChromeRpcClient().call("agent.queue.list", { runId }),
+    );
+  },
+  async enqueue(runId, content) {
+    return QueuedInstructionSchema.parse(
+      await createChromeRpcClient().call("agent.queue.add", { runId, content }),
+    );
+  },
+  async updateQueued(runId, instructionId, content) {
+    return QueuedInstructionSchema.parse(
+      await createChromeRpcClient().call("agent.queue.update", {
+        runId,
+        instructionId,
+        content,
+      }),
+    );
+  },
+  async removeQueued(runId, instructionId) {
+    await createChromeRpcClient().call("agent.queue.remove", { runId, instructionId });
+  },
+  async reorderQueue(runId, instructionIds) {
+    return QueuedInstructionSchema.array().parse(
+      await createChromeRpcClient().call("agent.queue.reorder", { runId, instructionIds }),
+    );
+  },
+  async steerQueued(runId, instructionId) {
+    await createChromeRpcClient().call("agent.queue.steer", { runId, instructionId });
   },
   async stop(runId) {
     await createChromeRpcClient().call("agent.stop", { runId });

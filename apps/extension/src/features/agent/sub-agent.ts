@@ -1,39 +1,106 @@
-import type { ModelProvider } from "@web-assist/agent-core";
+import { type ModelProvider, runAgent } from "@web-assist/agent-core";
 import {
   CanonicalMessageSchema,
   ConversationIdSchema,
   createId,
   domainError,
   type ProviderProfile,
+  RunIdSchema,
 } from "@web-assist/contracts";
+
+import type { RegisteredTool, ToolExecutionContext } from "../tools/registry";
+
+const SUB_AGENT_TOOL_NAMES = [
+  "page_snapshot",
+  "get_element_text",
+  "get_page_text",
+  "scroll",
+  "wait",
+  "web_search",
+  "web_extract",
+  "fetch_url",
+] as const;
+const SUB_AGENT_SYSTEM_PROMPT = `你是嵌入在浏览器中的只读子代理，独立完成研究或分析任务。
+- 优先阅读当前页面，需要时再联网检索和提取外部资料。
+- 不能点击、输入、改写页面、执行脚本或派生其他子代理。
+- 最终只输出直接结论，不复述工具中间过程；无法完成时如实说明。
+- 使用中文，言简意赅。`;
 
 export interface SubAgentRunnerDependencies {
   loadProvider(): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
+  resolveTool(name: (typeof SUB_AGENT_TOOL_NAMES)[number]): RegisteredTool | undefined;
 }
 
 export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
   return async (
-    input: { prompt: string; context?: string },
+    input: { task: string; context?: string; maxRounds: number; timeoutSeconds: number },
     signal: AbortSignal,
+    context: ToolExecutionContext,
   ): Promise<string> => {
     const provider = dependencies.createProvider(await dependencies.loadProvider());
-    const now = Date.now();
-    const message = CanonicalMessageSchema.parse({
-      id: createId("message"),
-      conversationId: ConversationIdSchema.parse(createId("conversation")),
-      role: "user",
-      content: input.context ? `${input.prompt}\n\n上下文：\n${input.context}` : input.prompt,
-      createdAt: now,
-      updatedAt: now,
-    });
-    let output = "";
-    for await (const event of provider.stream(
-      { messages: [message], tools: [], maxOutputTokens: 8_192, temperature: 0.2 },
+    const executionSignal = AbortSignal.any([
       signal,
-    )) {
-      if (event.type === "text") output += event.delta;
-    }
+      AbortSignal.timeout(input.timeoutSeconds * 1_000),
+    ]);
+    const now = Date.now();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const messages = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "system",
+        content: SUB_AGENT_SYSTEM_PROMPT,
+        createdAt: now,
+        updatedAt: now,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: input.context ? `${input.task}\n\n上下文：\n${input.context}` : input.task,
+        createdAt: now + 1,
+        updatedAt: now + 1,
+      }),
+    ];
+    const tools = SUB_AGENT_TOOL_NAMES.flatMap((name) => {
+      const registered = dependencies.resolveTool(name);
+      return registered ? [registered] : [];
+    });
+    const result = await runAgent({
+      runId: RunIdSchema.parse(createId("run")),
+      messages,
+      tools: tools.map(({ definition }) => definition),
+      provider,
+      dispatcher: {
+        async dispatch(call) {
+          const registered = tools.find(({ definition }) => definition.name === call.name);
+          if (!registered) {
+            return { ok: false, error: domainError("NOT_FOUND", `子代理工具不存在：${call.name}`) };
+          }
+          try {
+            return { ok: true, ...(await registered.execute(call, context)) };
+          } catch (error) {
+            return {
+              ok: false,
+              error: domainError(
+                "INTERNAL",
+                error instanceof Error ? error.message : "子代理工具执行失败",
+                true,
+              ),
+            };
+          }
+        },
+      },
+      checkpoint: async () => undefined,
+      signal: executionSignal,
+      maxTurns: input.maxRounds,
+      maxToolCalls: 50,
+    });
+    const output = result.messages
+      .filter((message) => message.role === "assistant" && message.content.trim())
+      .map(({ content }) => content)
+      .join("\n\n");
     if (!output.trim()) throw domainError("PROVIDER_ERROR", "子任务没有返回文本结果", true);
     return output.slice(0, 200_000);
   };

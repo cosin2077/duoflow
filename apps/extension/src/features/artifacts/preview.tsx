@@ -1,12 +1,16 @@
-import { Download, X } from "lucide-react";
+import { Download, Play, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import type { ResolvedArtifact } from "./service";
 
 export interface HtmlPreviewDocument {
   nonce: string;
+  mode: HtmlPreviewMode;
   sandbox: "allow-scripts";
   srcDoc: string;
 }
+
+export type HtmlPreviewMode = "safe" | "run";
 
 function randomNonce(): string {
   return crypto.randomUUID().replaceAll("-", "");
@@ -15,6 +19,7 @@ function randomNonce(): string {
 export function createHtmlPreviewDocument(
   html: string,
   nonceFactory: () => string = randomNonce,
+  mode: HtmlPreviewMode = "safe",
 ): HtmlPreviewDocument {
   const nonce = nonceFactory();
   const csp = [
@@ -22,15 +27,30 @@ export function createHtmlPreviewDocument(
     "base-uri 'none'",
     "connect-src 'none'",
     "form-action 'none'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "worker-src 'none'",
     "img-src data: blob:",
     "style-src 'unsafe-inline'",
-    `script-src 'nonce-${nonce}'`,
+    mode === "run" ? "script-src 'unsafe-inline'" : `script-src 'nonce-${nonce}'`,
   ].join("; ");
-  const channelScript = `parent.postMessage({channel:${JSON.stringify(nonce)},type:"preview-ready"},"*")`;
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const charset = parsed.createElement("meta");
+  charset.setAttribute("charset", "utf-8");
+  const policy = parsed.createElement("meta");
+  policy.setAttribute("http-equiv", "Content-Security-Policy");
+  policy.setAttribute("content", csp);
+  parsed.head.prepend(policy);
+  parsed.head.prepend(charset);
+  const channelScript = parsed.createElement("script");
+  channelScript.setAttribute("nonce", nonce);
+  channelScript.textContent = `parent.postMessage({channel:${JSON.stringify(nonce)},type:"preview-ready"},"*")`;
+  parsed.body.append(channelScript);
   return {
     nonce,
+    mode,
     sandbox: "allow-scripts",
-    srcDoc: `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"></head><body>${html}<script nonce="${nonce}">${channelScript}</script></body></html>`,
+    srcDoc: `<!doctype html>${parsed.documentElement.outerHTML}`,
   };
 }
 
@@ -38,18 +58,21 @@ export function ArtifactPreview({
   html,
   title,
   nonce,
+  mode = "safe",
 }: {
   html: string;
   title: string;
   nonce?: () => string;
+  mode?: HtmlPreviewMode;
 }) {
-  const preview = useMemo(() => createHtmlPreviewDocument(html, nonce), [html, nonce]);
+  const preview = useMemo(() => createHtmlPreviewDocument(html, nonce, mode), [html, mode, nonce]);
   return (
     <iframe
       className="wa-artifact-preview"
       title={title}
       sandbox={preview.sandbox}
       srcDoc={preview.srcDoc}
+      referrerPolicy="no-referrer"
     />
   );
 }
@@ -65,8 +88,11 @@ export function ArtifactPreviewDialog({
 }) {
   const [text, setText] = useState("");
   const [objectUrl, setObjectUrl] = useState<string>();
+  const [htmlMode, setHtmlMode] = useState<HtmlPreviewMode>("safe");
+  const dialogRef = useManagedDialog<HTMLElement>(onClose, '[aria-label="关闭产物预览"]');
   useEffect(() => {
     let active = true;
+    setHtmlMode("safe");
     if (/^(?:text\/|application\/(?:json|javascript))/i.test(artifact.mimeType)) {
       void artifact.blob.text().then((value) => {
         if (active) setText(value);
@@ -86,10 +112,40 @@ export function ArtifactPreviewDialog({
   }, [artifact]);
   const name = artifact.name ?? "未命名产物";
   return (
-    <section className="wa-artifact-dialog" role="dialog" aria-label={`预览 ${name}`}>
+    <section
+      ref={dialogRef}
+      className="wa-artifact-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`预览 ${name}`}
+    >
       <header>
         <strong>{name}</strong>
         <div>
+          {artifact.mimeType === "text/html" ? (
+            <>
+              <button
+                type="button"
+                className={htmlMode === "safe" ? "is-active" : undefined}
+                aria-label="安全 HTML 预览"
+                aria-pressed={htmlMode === "safe"}
+                title="安全预览"
+                onClick={() => setHtmlMode("safe")}
+              >
+                <ShieldCheck aria-hidden="true" size={15} />
+              </button>
+              <button
+                type="button"
+                className={htmlMode === "run" ? "is-active is-risk" : "is-risk"}
+                aria-label="运行 HTML 预览"
+                aria-pressed={htmlMode === "run"}
+                title="在隔离沙箱中运行"
+                onClick={() => setHtmlMode("run")}
+              >
+                <Play aria-hidden="true" size={15} />
+              </button>
+            </>
+          ) : null}
           <button type="button" aria-label={`下载 ${name}`} onClick={onDownload}>
             <Download aria-hidden="true" size={15} />
           </button>
@@ -99,7 +155,11 @@ export function ArtifactPreviewDialog({
         </div>
       </header>
       {artifact.mimeType === "text/html" ? (
-        <ArtifactPreview html={text} title={`${name} 安全预览`} />
+        <ArtifactPreview
+          html={text}
+          mode={htmlMode}
+          title={`${name} ${htmlMode === "run" ? "运行" : "安全"}预览`}
+        />
       ) : artifact.mimeType.startsWith("image/") && objectUrl ? (
         <img src={objectUrl} alt={name} />
       ) : /^(?:text\/|application\/(?:json|javascript))/i.test(artifact.mimeType) ? (

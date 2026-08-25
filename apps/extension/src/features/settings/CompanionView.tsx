@@ -1,19 +1,28 @@
 import type { CompanionHealth } from "@web-assist/contracts";
-import { Laptop, RefreshCw } from "lucide-react";
+import { Laptop, RefreshCw, RotateCcw, Save } from "lucide-react";
 import { useState } from "react";
 
 import { formatCompanionCapabilities } from "../companion/capabilities";
 import { type CompanionSource, chromeCompanionSource } from "../companion/source";
 
-export function CompanionView({ source = chromeCompanionSource }: { source?: CompanionSource }) {
+export function CompanionView({
+  source = chromeCompanionSource,
+  hostName,
+}: {
+  source?: CompanionSource;
+  hostName?: string;
+}) {
   const [health, setHealth] = useState<CompanionHealth>();
   const [error, setError] = useState<string>();
   const [connecting, setConnecting] = useState(false);
+  const [passphrase, setPassphrase] = useState("");
+  const [backupAction, setBackupAction] = useState<"backup" | "restore">();
+  const [result, setResult] = useState<string>();
   const connect = () => {
     setConnecting(true);
     setError(undefined);
     void source
-      .connect()
+      .connect(hostName)
       .then(setHealth)
       .catch(() => {
         setHealth(undefined);
@@ -21,13 +30,32 @@ export function CompanionView({ source = chromeCompanionSource }: { source?: Com
       })
       .finally(() => setConnecting(false));
   };
+  const runBackup = (action: "backup" | "restore") => {
+    if (passphrase.length < 8) {
+      setError("备份密码至少需要 8 个字符");
+      return;
+    }
+    setError(undefined);
+    setResult(undefined);
+    setBackupAction(action);
+    void source[action](passphrase)
+      .then((value) =>
+        setResult(
+          action === "backup"
+            ? `已加密备份 ${"bytes" in value ? value.bytes : 0} 字节`
+            : "已恢复 Companion 备份",
+        ),
+      )
+      .catch(() => setError(action === "backup" ? "Companion 备份失败" : "Companion 恢复失败"))
+      .finally(() => setBackupAction(undefined));
+  };
   return (
     <div className="wa-companion-connect">
       <div className="wa-companion-state">
         <Laptop aria-hidden="true" size={21} />
         <div>
           <strong>{health ? `已连接 · ${health.hostVersion}` : "未连接"}</strong>
-          <span>{health ? formatCompanionCapabilities(health) : "扩展功能仍可独立使用"}</span>
+          <span>{health ? formatCompanionCapabilities(health) : "浏览器功能独立可用"}</span>
         </div>
         <button
           type="button"
@@ -39,6 +67,38 @@ export function CompanionView({ source = chromeCompanionSource }: { source?: Com
           {connecting ? "连接中" : health ? "重新检测" : "连接"}
         </button>
       </div>
+      {health?.capabilities.backup === 1 ? (
+        <div className="wa-companion-backup">
+          <label>
+            <span>Companion 备份密码</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={passphrase}
+              onChange={(event) => setPassphrase(event.currentTarget.value)}
+            />
+          </label>
+          <div className="wa-inline-actions">
+            <button
+              type="button"
+              disabled={backupAction !== undefined}
+              onClick={() => runBackup("backup")}
+            >
+              <Save aria-hidden="true" size={16} />
+              {backupAction === "backup" ? "备份中" : "备份到 Companion"}
+            </button>
+            <button
+              type="button"
+              disabled={backupAction !== undefined}
+              onClick={() => runBackup("restore")}
+            >
+              <RotateCcw aria-hidden="true" size={16} />
+              {backupAction === "restore" ? "恢复中" : "从 Companion 恢复"}
+            </button>
+          </div>
+          {result ? <p role="status">{result}</p> : null}
+        </div>
+      ) : null}
       {error ? (
         <p className="wa-agent-error" role="alert">
           {error}

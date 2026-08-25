@@ -1,7 +1,47 @@
 import { PageControlError } from "../features/page-control/types";
 import { isSensitiveField } from "./redaction";
 
-export function clickElement(element: Element): void {
+type Modifier = "shift" | "ctrl" | "alt" | "meta";
+
+function modifierFlags(
+  modifiers: Modifier[],
+): Pick<MouseEventInit, "shiftKey" | "ctrlKey" | "altKey" | "metaKey"> {
+  return {
+    shiftKey: modifiers.includes("shift"),
+    ctrlKey: modifiers.includes("ctrl"),
+    altKey: modifiers.includes("alt"),
+    metaKey: modifiers.includes("meta"),
+  };
+}
+
+function dispatchMouseEvent(
+  element: HTMLElement,
+  type: string,
+  init: MouseEventInit,
+  pointer = false,
+): void {
+  const view = element.ownerDocument.defaultView;
+  const EventConstructor =
+    pointer && view?.PointerEvent !== undefined
+      ? view.PointerEvent
+      : (view?.MouseEvent ?? MouseEvent);
+  try {
+    element.dispatchEvent(new EventConstructor(type, { ...init, view }));
+  } catch (error) {
+    if (!(error instanceof TypeError) || !String(error.message).includes("member view"))
+      throw error;
+    element.dispatchEvent(new EventConstructor(type, init));
+  }
+}
+
+export function clickElement(
+  element: Element,
+  options: {
+    button?: "left" | "right" | "middle";
+    clickCount?: number;
+    modifiers?: Modifier[];
+  } = {},
+): void {
   if (!(element instanceof HTMLElement)) {
     throw new PageControlError("NOT_FOUND", "The target cannot be clicked");
   }
@@ -11,24 +51,89 @@ export function clickElement(element: Element): void {
   ) {
     throw new PageControlError("PERMISSION_DENIED", "The target is disabled");
   }
-  element.click();
+  element.scrollIntoView?.({ block: "center", inline: "center" });
+  element.focus();
+  const bounds = element.getBoundingClientRect();
+  const button = options.button === "right" ? 2 : options.button === "middle" ? 1 : 0;
+  const buttons = button === 0 ? 1 : button === 1 ? 4 : 2;
+  const detail = Math.min(Math.max(options.clickCount ?? 1, 1), 3);
+  const base: MouseEventInit = {
+    bubbles: true,
+    cancelable: true,
+    clientX: bounds.left + bounds.width / 2,
+    clientY: bounds.top + bounds.height / 2,
+    button,
+    detail,
+    ...modifierFlags(options.modifiers ?? []),
+  };
+  dispatchMouseEvent(element, "pointerdown", { ...base, buttons }, true);
+  dispatchMouseEvent(element, "mousedown", { ...base, buttons });
+  dispatchMouseEvent(element, "pointerup", { ...base, buttons: 0 }, true);
+  dispatchMouseEvent(element, "mouseup", { ...base, buttons: 0 });
+  if (button === 2) {
+    dispatchMouseEvent(element, "contextmenu", { ...base, buttons: 0 });
+    return;
+  }
+  if (button === 1) {
+    dispatchMouseEvent(element, "auxclick", { ...base, buttons: 0 });
+    return;
+  }
+  dispatchMouseEvent(element, "click", { ...base, buttons: 0 });
+  if (detail > 1) dispatchMouseEvent(element, "dblclick", { ...base, buttons: 0 });
 }
 
 export function inputElement(element: Element, value: string): void {
   if (isSensitiveField(element)) {
     throw new PageControlError("PERMISSION_DENIED", "Sensitive fields require direct user input");
   }
+  const contentEditable =
+    element instanceof HTMLElement &&
+    (element.isContentEditable ||
+      (element.hasAttribute("contenteditable") &&
+        element.getAttribute("contenteditable")?.toLowerCase() !== "false"));
   if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-    element.value = value;
+    const prototype =
+      element instanceof HTMLInputElement
+        ? HTMLInputElement.prototype
+        : HTMLTextAreaElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
+    if (!setter) throw new PageControlError("NOT_FOUND", "The input value setter is unavailable");
+    setter.call(element, value);
   } else if (element instanceof HTMLSelectElement) {
-    element.value = value;
-  } else if (element instanceof HTMLElement && element.isContentEditable) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+    if (!setter) throw new PageControlError("NOT_FOUND", "The select value setter is unavailable");
+    setter.call(element, value);
+  } else if (contentEditable) {
+    element.focus();
+    element.dispatchEvent(
+      new InputEvent("beforeinput", {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        inputType: "deleteContent",
+        data: null,
+      }),
+    );
+    element.dispatchEvent(
+      new InputEvent("beforeinput", {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        inputType: "insertText",
+        data: value,
+      }),
+    );
     element.textContent = value;
   } else {
     throw new PageControlError("NOT_FOUND", "The target does not accept text input");
   }
   element.dispatchEvent(
-    new InputEvent("input", { bubbles: true, inputType: "insertText", data: value }),
+    new InputEvent("input", {
+      bubbles: true,
+      composed: true,
+      inputType: "insertText",
+      data: value,
+    }),
   );
   element.dispatchEvent(new Event("change", { bubbles: true }));
 }
@@ -40,10 +145,51 @@ function requireHtmlElement(element: Element): HTMLElement {
   return element;
 }
 
-export function pressElementKey(element: Element, key: string): void {
+const KEY_SPECS: Record<string, { key: string; code: string; keyCode: number }> = {
+  Enter: { key: "Enter", code: "Enter", keyCode: 13 },
+  Escape: { key: "Escape", code: "Escape", keyCode: 27 },
+  Tab: { key: "Tab", code: "Tab", keyCode: 9 },
+  Backspace: { key: "Backspace", code: "Backspace", keyCode: 8 },
+  Delete: { key: "Delete", code: "Delete", keyCode: 46 },
+  ArrowUp: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
+  ArrowDown: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
+  ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", keyCode: 37 },
+  ArrowRight: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 },
+  Space: { key: " ", code: "Space", keyCode: 32 },
+  Home: { key: "Home", code: "Home", keyCode: 36 },
+  End: { key: "End", code: "End", keyCode: 35 },
+  PageUp: { key: "PageUp", code: "PageUp", keyCode: 33 },
+  PageDown: { key: "PageDown", code: "PageDown", keyCode: 34 },
+};
+
+function keySpec(input: string): { key: string; code: string; keyCode: number } {
+  const normalized = input === " " ? "Space" : input;
+  const known = KEY_SPECS[normalized];
+  if (known) return known;
+  if (/^F(?:[1-9]|1[0-2])$/u.test(input)) {
+    return { key: input, code: input, keyCode: 111 + Number(input.slice(1)) };
+  }
+  if (input.length === 1) {
+    const upper = input.toUpperCase();
+    return {
+      key: input,
+      code: /[A-Z]/u.test(upper) ? `Key${upper}` : /\d/u.test(input) ? `Digit${input}` : "",
+      keyCode: upper.charCodeAt(0),
+    };
+  }
+  return { key: input, code: "", keyCode: 0 };
+}
+
+export function pressElementKey(element: Element, key: string, modifiers: Modifier[] = []): void {
   const target = requireHtmlElement(element);
   target.focus();
-  const init = { key, bubbles: true, cancelable: true };
+  const spec = keySpec(key);
+  const init: KeyboardEventInit = {
+    ...spec,
+    bubbles: true,
+    cancelable: true,
+    ...modifierFlags(modifiers),
+  };
   target.dispatchEvent(new KeyboardEvent("keydown", init));
   target.dispatchEvent(new KeyboardEvent("keypress", init));
   target.dispatchEvent(new KeyboardEvent("keyup", init));
@@ -53,9 +199,16 @@ export function selectElementOptions(element: Element, values: string[]): void {
   if (!(element instanceof HTMLSelectElement)) {
     throw new PageControlError("NOT_FOUND", "The target is not a select element");
   }
-  const requested = new Set(values);
-  const available = new Set([...element.options].map(({ value }) => value));
-  if (values.some((value) => !available.has(value))) {
+  const requested = new Set(
+    values.map((requestedValue) => {
+      const match = [...element.options].find(
+        ({ value, text }) => value === requestedValue || text === requestedValue,
+      );
+      if (!match) throw new PageControlError("NOT_FOUND", "A requested option does not exist");
+      return match.value;
+    }),
+  );
+  if (requested.size !== values.length) {
     throw new PageControlError("NOT_FOUND", "A requested option does not exist");
   }
   for (const option of element.options) option.selected = requested.has(option.value);
@@ -70,24 +223,179 @@ export function hoverElement(element: Element): void {
   target.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
 }
 
-export function checkElement(element: Element, checked: boolean): void {
-  if (!(element instanceof HTMLInputElement) || !["checkbox", "radio"].includes(element.type)) {
+export function checkElement(element: Element, checked?: boolean): boolean {
+  const target = requireHtmlElement(element);
+  const native = target instanceof HTMLInputElement && ["checkbox", "radio"].includes(target.type);
+  const role = target.getAttribute("role");
+  if (!native && !["checkbox", "radio", "switch"].includes(role ?? "")) {
     throw new PageControlError("NOT_FOUND", "The target is not a checkbox or radio input");
   }
-  if (element.disabled) throw new PageControlError("PERMISSION_DENIED", "The target is disabled");
-  element.checked = checked;
-  element.dispatchEvent(new Event("input", { bubbles: true }));
-  element.dispatchEvent(new Event("change", { bubbles: true }));
+  if ((native && target.disabled) || target.getAttribute("aria-disabled") === "true") {
+    throw new PageControlError("PERMISSION_DENIED", "The target is disabled");
+  }
+  const current = native ? target.checked : target.getAttribute("aria-checked") === "true";
+  const desired = checked ?? !current;
+  if (current === desired) return desired;
+  if (native) target.click();
+  else clickElement(target);
+  const after = native ? target.checked : target.getAttribute("aria-checked") === "true";
+  if (after !== desired) {
+    if (native) target.checked = desired;
+    else target.setAttribute("aria-checked", String(desired));
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+    target.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  return desired;
 }
 
-export function dragElement(source: Element, target: Element): void {
+function dispatchDragEvent(
+  element: HTMLElement,
+  type: string,
+  dataTransfer: DataTransfer,
+  init: MouseEventInit,
+): DragEvent | MouseEvent {
+  const view = element.ownerDocument.defaultView;
+  const DragEventConstructor = view?.DragEvent;
+  let event: DragEvent | MouseEvent;
+  try {
+    event =
+      DragEventConstructor === undefined
+        ? new MouseEvent(type, { ...init, view })
+        : new DragEventConstructor(type, { ...init, view, dataTransfer });
+  } catch (error) {
+    if (!(error instanceof TypeError) || !String(error.message).includes("member view"))
+      throw error;
+    event =
+      DragEventConstructor === undefined
+        ? new MouseEvent(type, init)
+        : new DragEventConstructor(type, { ...init, dataTransfer });
+  }
+  if (!("dataTransfer" in event)) {
+    Object.defineProperty(event, "dataTransfer", { configurable: true, value: dataTransfer });
+  }
+  element.dispatchEvent(event);
+  return event;
+}
+
+export function dragElement(
+  source: Element,
+  target: Element,
+  mode: "html5" | "mouse" = "html5",
+): void {
   const sourceElement = requireHtmlElement(source);
   const targetElement = requireHtmlElement(target);
-  sourceElement.dispatchEvent(new MouseEvent("dragstart", { bubbles: true }));
-  targetElement.dispatchEvent(new MouseEvent("dragenter", { bubbles: true }));
-  targetElement.dispatchEvent(new MouseEvent("dragover", { bubbles: true, cancelable: true }));
-  targetElement.dispatchEvent(new MouseEvent("drop", { bubbles: true, cancelable: true }));
-  sourceElement.dispatchEvent(new MouseEvent("dragend", { bubbles: true }));
+  sourceElement.scrollIntoView?.({ block: "center", inline: "center" });
+  const sourceBounds = sourceElement.getBoundingClientRect();
+  const targetBounds = targetElement.getBoundingClientRect();
+  const start = {
+    clientX: sourceBounds.left + sourceBounds.width / 2,
+    clientY: sourceBounds.top + sourceBounds.height / 2,
+  };
+  const end = {
+    clientX: targetBounds.left + targetBounds.width / 2,
+    clientY: targetBounds.top + targetBounds.height / 2,
+  };
+
+  if (mode === "mouse") {
+    dispatchMouseEvent(
+      sourceElement,
+      "pointerdown",
+      { ...start, bubbles: true, cancelable: true, button: 0, buttons: 1 },
+      true,
+    );
+    dispatchMouseEvent(sourceElement, "mousedown", {
+      ...start,
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      buttons: 1,
+    });
+    for (let step = 1; step <= 8; step += 1) {
+      const clientX = start.clientX + ((end.clientX - start.clientX) * step) / 8;
+      const clientY = start.clientY + ((end.clientY - start.clientY) * step) / 8;
+      const over =
+        sourceElement.ownerDocument.elementFromPoint?.(clientX, clientY) ?? targetElement;
+      const overElement = over instanceof HTMLElement ? over : targetElement;
+      dispatchMouseEvent(
+        overElement,
+        "pointermove",
+        { clientX, clientY, bubbles: true, cancelable: true, button: 0, buttons: 1 },
+        true,
+      );
+      dispatchMouseEvent(overElement, "mousemove", {
+        clientX,
+        clientY,
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        buttons: 1,
+      });
+    }
+    dispatchMouseEvent(
+      targetElement,
+      "pointerup",
+      { ...end, bubbles: true, cancelable: true, button: 0, buttons: 0 },
+      true,
+    );
+    dispatchMouseEvent(targetElement, "mouseup", {
+      ...end,
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      buttons: 0,
+    });
+    return;
+  }
+
+  if (typeof DataTransfer === "undefined") {
+    throw new PageControlError("PERMISSION_DENIED", "HTML5 drag transfer is unavailable");
+  }
+  const dataTransfer = new DataTransfer();
+  dispatchDragEvent(sourceElement, "dragstart", dataTransfer, {
+    ...start,
+    bubbles: true,
+    cancelable: true,
+  });
+  dispatchDragEvent(targetElement, "dragenter", dataTransfer, {
+    ...end,
+    bubbles: true,
+    cancelable: true,
+  });
+  let accepted = false;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const event = dispatchDragEvent(targetElement, "dragover", dataTransfer, {
+      ...end,
+      bubbles: true,
+      cancelable: true,
+    });
+    accepted ||= event.defaultPrevented;
+  }
+  if (!accepted) {
+    dispatchDragEvent(targetElement, "dragleave", dataTransfer, {
+      ...end,
+      bubbles: true,
+      cancelable: true,
+    });
+    dispatchDragEvent(sourceElement, "dragend", dataTransfer, {
+      ...start,
+      bubbles: true,
+      cancelable: true,
+    });
+    throw new PageControlError(
+      "NOT_FOUND",
+      'The target did not accept HTML5 drop; retry with mode "mouse"',
+    );
+  }
+  dispatchDragEvent(targetElement, "drop", dataTransfer, {
+    ...end,
+    bubbles: true,
+    cancelable: true,
+  });
+  dispatchDragEvent(sourceElement, "dragend", dataTransfer, {
+    ...end,
+    bubbles: true,
+    cancelable: true,
+  });
 }
 
 function decodeBase64(base64: string): Uint8Array<ArrayBuffer> {

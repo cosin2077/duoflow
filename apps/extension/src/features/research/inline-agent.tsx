@@ -1,11 +1,27 @@
 import {
+  type CanonicalMessage,
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
+  type QueuedInstruction,
+  type QueuedInstructionId,
   type TextQuoteAnchor,
 } from "@web-assist/contracts";
-import { ArrowUpRight, Send, X } from "lucide-react";
-import { useState } from "react";
+import {
+  ArrowUpRight,
+  Globe2,
+  LoaderCircle,
+  Paperclip,
+  RotateCw,
+  Send,
+  Square,
+  X,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import { AttachmentTray, appendAttachments, clipboardImageFiles } from "../chat/AttachmentTray";
+import { MessageList } from "../chat/MessageList";
+import { MessageQueue } from "../chat/MessageQueue";
 import type { ResearchPopoverPosition } from "./floating-position";
 
 export function createInlineAgentSession(
@@ -37,64 +53,519 @@ export function InlineAgentCard({
   mode,
   selectedText,
   response,
+  error,
+  messages,
+  queuedInstructions = [],
+  attachments,
   position,
+  size,
   onAsk,
+  onAttachmentsChange,
+  onSteerQueued,
+  onUpdateQueued,
+  onRemoveQueued,
+  onReorderQueue,
   onPromote,
+  onPositionChange,
+  onSizeChange,
+  onStop,
   onClose,
 }: {
   mode: "question" | "loading" | "answer";
   selectedText: string;
   response?: string;
+  error?: string;
+  messages?: CanonicalMessage[];
+  queuedInstructions?: QueuedInstruction[];
+  attachments: File[];
   position: ResearchPopoverPosition;
-  onAsk(question: string): void;
+  size?: { width: number; height: number };
+  onAsk(question: string, files: File[]): boolean | undefined;
+  onAttachmentsChange(files: File[]): void;
+  onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
+  onUpdateQueued?: ((id: QueuedInstructionId, content: string) => void) | undefined;
+  onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
+  onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
   onPromote(response: string): void;
+  onPositionChange?(position: ResearchPopoverPosition): void;
+  onSizeChange?(size: { width: number; height: number }): void;
+  onStop?: (() => void) | undefined;
   onClose(): void;
 }) {
   const [question, setQuestion] = useState("");
+  const [attachmentError, setAttachmentError] = useState<string>();
+  const dialogRef = useRef<HTMLElement>(null);
+  const questionRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragRef = useRef<
+    | {
+        startX: number;
+        startY: number;
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+        pointerId: number;
+        target: HTMLElement;
+      }
+    | undefined
+  >(undefined);
+  const resizeRef = useRef<
+    | {
+        startX: number;
+        startY: number;
+        width: number;
+        height: number;
+        pointerId: number;
+        target: HTMLElement;
+      }
+    | undefined
+  >(undefined);
+  useEffect(() => {
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    questionRef.current?.focus();
+    return () => previousFocus?.focus();
+  }, []);
+  useEffect(() => {
+    if (attachments.length === 0 && fileInputRef.current) fileInputRef.current.value = "";
+  }, [attachments.length]);
+  useEffect(() => {
+    const onMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (drag) {
+        const width = drag.width;
+        const height = drag.height;
+        const left = Math.min(
+          Math.max(8, drag.left + event.clientX - drag.startX),
+          Math.max(8, window.innerWidth - width - 8),
+        );
+        const top = Math.min(
+          Math.max(8, drag.top + event.clientY - drag.startY),
+          Math.max(8, window.innerHeight - height - 8),
+        );
+        onPositionChange?.({ x: left, y: top, placement: "bottom", alignment: "left" });
+      }
+      const resize = resizeRef.current;
+      if (resize) {
+        const minWidth = Math.min(320, Math.max(0, window.innerWidth - 16));
+        const minHeight = Math.min(280, Math.max(0, window.innerHeight - 16));
+        const width = Math.min(
+          Math.max(minWidth, resize.width + event.clientX - resize.startX),
+          Math.max(minWidth, window.innerWidth - 16),
+        );
+        const height = Math.min(
+          Math.max(minHeight, resize.height + event.clientY - resize.startY),
+          Math.max(minHeight, window.innerHeight - 16),
+        );
+        onSizeChange?.({ width, height });
+      }
+    };
+    const onUp = () => {
+      const interaction = dragRef.current ?? resizeRef.current;
+      if (interaction?.target.hasPointerCapture?.(interaction.pointerId)) {
+        interaction.target.releasePointerCapture(interaction.pointerId);
+      }
+      dragRef.current = undefined;
+      resizeRef.current = undefined;
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, [onPositionChange, onSizeChange]);
   return (
     <section
-      className={`wa-inline-agent is-${position.placement}`}
+      ref={dialogRef}
+      className={`wa-inline-agent is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}`}
       role="dialog"
       aria-label="Inline Agent"
-      style={{ left: position.x, top: position.y }}
+      aria-modal="true"
+      style={{
+        left: position.x,
+        top: position.y,
+        ...(size ? { width: size.width, height: size.height } : {}),
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+          return;
+        }
+        if (event.key !== "Tab") return;
+        const focusable = [
+          ...event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ];
+        const first = focusable[0];
+        const last = focusable.at(-1);
+        if (!first || !last) return;
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }}
     >
-      <header>
-        <strong>Inline Agent</strong>
-        <button type="button" aria-label="关闭 Inline Agent" onClick={onClose}>
-          <X aria-hidden="true" size={15} />
-        </button>
+      <header
+        onPointerDown={(event) => {
+          if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+          const rect = dialogRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+          dragRef.current = {
+            startX: event.clientX,
+            startY: event.clientY,
+            left: rect.left,
+            top: rect.top,
+            width: rect.width,
+            height: rect.height,
+            pointerId: event.pointerId,
+            target: event.currentTarget,
+          };
+        }}
+      >
+        <h2>问 Agent</h2>
+        <span className="wa-inline-head-actions">
+          {response ? (
+            <button
+              type="button"
+              aria-label="打开主会话"
+              title="打开主会话"
+              onClick={() => onPromote(response)}
+            >
+              <ArrowUpRight aria-hidden="true" size={15} />
+            </button>
+          ) : null}
+          <button type="button" aria-label="关闭 Inline Agent" onClick={onClose}>
+            <X aria-hidden="true" size={15} />
+          </button>
+        </span>
       </header>
+      <button
+        type="button"
+        className="wa-inline-resize"
+        aria-label="调整 Inline Agent 大小"
+        title="拖动调整大小"
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const rect = dialogRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          resizeRef.current = {
+            startX: event.clientX,
+            startY: event.clientY,
+            width: size?.width ?? rect.width,
+            height: size?.height ?? rect.height,
+            pointerId: event.pointerId,
+            target: event.currentTarget,
+          };
+          event.currentTarget.setPointerCapture?.(event.pointerId);
+        }}
+      />
       <p className="wa-inline-selection" title={selectedText}>
         {selectedText}
       </p>
-      {mode === "question" ? (
-        <form
-          onSubmit={(event) => {
+      {messages && messages.length > 0 ? (
+        <div className="wa-inline-messages">
+          <MessageList messages={messages} />
+        </div>
+      ) : null}
+      {mode === "loading" ? (
+        <p role="status" className="wa-inline-status">
+          <LoaderCircle aria-hidden="true" size={14} className="wa-spin" /> Agent 正在处理...
+        </p>
+      ) : null}
+      {error ? (
+        <p className="wa-inline-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {mode === "answer" && response && !messages?.length ? (
+        <p className="wa-inline-response">{response}</p>
+      ) : null}
+      <MessageQueue
+        items={queuedInstructions}
+        onSteer={onSteerQueued}
+        onUpdate={onUpdateQueued}
+        onRemove={onRemoveQueued}
+        onReorder={onReorderQueue}
+      />
+      <AttachmentTray
+        files={attachments}
+        onRemove={(index) =>
+          onAttachmentsChange(attachments.filter((_, offset) => offset !== index))
+        }
+      />
+      {attachmentError ? (
+        <p className="wa-inline-error" role="alert">
+          {attachmentError}
+        </p>
+      ) : null}
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = question.trim() || (attachments.length > 0 ? "请分析这些附件" : "");
+          if (!value && mode === "loading" && onStop) {
+            onStop();
+            return;
+          }
+          if (!value) return;
+          if (onAsk(value, attachments) !== false) setQuestion("");
+        }}
+      >
+        <textarea
+          ref={questionRef}
+          aria-label="围绕选区提问"
+          value={question}
+          onChange={(event) => setQuestion(event.currentTarget.value)}
+          onPaste={(event) => {
+            const selected = clipboardImageFiles(event.clipboardData);
+            if (selected.length === 0) return;
             event.preventDefault();
-            const value = question.trim();
-            if (value) onAsk(value);
+            const next = appendAttachments(attachments, selected);
+            setAttachmentError(next.error);
+            onAttachmentsChange(next.files);
           }}
-        >
-          <textarea
-            aria-label="围绕选区提问"
-            value={question}
-            onChange={(event) => setQuestion(event.currentTarget.value)}
-          />
-          <button type="submit" aria-label="发送 Inline 问题" disabled={!question.trim()}>
-            <Send aria-hidden="true" size={15} />
+        />
+        <div className="wa-inline-composer-actions">
+          <label className="wa-icon-button" title="添加 Inline 附件">
+            <Paperclip aria-hidden="true" size={15} />
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              aria-label="添加 Inline 附件"
+              onChange={(event) => {
+                const next = appendAttachments(attachments, [...(event.currentTarget.files ?? [])]);
+                setAttachmentError(next.error);
+                onAttachmentsChange(next.files);
+              }}
+            />
+          </label>
+          <button
+            type="submit"
+            aria-label={mode === "loading" && !question.trim() ? "停止运行" : "发送 Inline 问题"}
+            disabled={mode !== "loading" && !question.trim() && attachments.length === 0}
+          >
+            {mode === "loading" && !question.trim() ? (
+              <Square aria-hidden="true" size={13} fill="currentColor" />
+            ) : (
+              <Send aria-hidden="true" size={15} />
+            )}
           </button>
-        </form>
-      ) : null}
-      {mode === "loading" ? <p role="status">正在处理...</p> : null}
-      {mode === "answer" && response ? (
-        <>
-          <p className="wa-inline-response">{response}</p>
-          <button type="button" onClick={() => onPromote(response)}>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+export function TranslationCard({
+  selectedText,
+  result,
+  error,
+  loading = false,
+  position,
+  size,
+  onClose,
+  onPromote,
+  onRetry,
+  onPositionChange,
+  onSizeChange,
+}: {
+  selectedText: string;
+  result?: string;
+  error?: string;
+  loading?: boolean;
+  position: ResearchPopoverPosition;
+  size?: { width: number; height: number };
+  onClose(): void;
+  onPromote?(result: string): void;
+  onRetry?(): void;
+  onPositionChange?(position: ResearchPopoverPosition): void;
+  onSizeChange?(size: { width: number; height: number }): void;
+}) {
+  const dragRef = useRef<
+    | {
+        startX: number;
+        startY: number;
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+        pointerId: number;
+        target: HTMLElement;
+      }
+    | undefined
+  >(undefined);
+  const resizeRef = useRef<
+    | {
+        startX: number;
+        startY: number;
+        width: number;
+        height: number;
+        pointerId: number;
+        target: HTMLElement;
+      }
+    | undefined
+  >(undefined);
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      if (dragRef.current) {
+        const width = dragRef.current.width;
+        const height = dragRef.current.height;
+        onPositionChange?.({
+          x: Math.min(
+            Math.max(8, dragRef.current.left + event.clientX - dragRef.current.startX),
+            Math.max(8, window.innerWidth - width - 8),
+          ),
+          y: Math.min(
+            Math.max(8, dragRef.current.top + event.clientY - dragRef.current.startY),
+            Math.max(8, window.innerHeight - height - 8),
+          ),
+          placement: "bottom",
+          alignment: "left",
+        });
+      }
+      if (resizeRef.current) {
+        const minWidth = Math.min(280, Math.max(0, window.innerWidth - 16));
+        const minHeight = Math.min(200, Math.max(0, window.innerHeight - 16));
+        onSizeChange?.({
+          width: Math.min(
+            Math.max(minWidth, resizeRef.current.width + event.clientX - resizeRef.current.startX),
+            Math.min(600, Math.max(minWidth, window.innerWidth - 16)),
+          ),
+          height: Math.min(
+            Math.max(
+              minHeight,
+              resizeRef.current.height + event.clientY - resizeRef.current.startY,
+            ),
+            Math.max(minHeight, window.innerHeight - 16),
+          ),
+        });
+      }
+    };
+    const up = () => {
+      const interaction = dragRef.current ?? resizeRef.current;
+      if (interaction?.target.hasPointerCapture?.(interaction.pointerId)) {
+        interaction.target.releasePointerCapture(interaction.pointerId);
+      }
+      dragRef.current = undefined;
+      resizeRef.current = undefined;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [onPositionChange, onSizeChange]);
+  return (
+    <section
+      className={`wa-xlate-card is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}`}
+      role="dialog"
+      aria-label="翻译"
+      style={{
+        left: position.x,
+        top: position.y,
+        ...(size ? { width: size.width, height: size.height } : {}),
+      }}
+    >
+      <header
+        onPointerDown={(event) => {
+          if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+          const rect = event.currentTarget.parentElement?.getBoundingClientRect();
+          if (rect) {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            dragRef.current = {
+              startX: event.clientX,
+              startY: event.clientY,
+              left: rect.left,
+              top: rect.top,
+              width: rect.width,
+              height: rect.height,
+              pointerId: event.pointerId,
+              target: event.currentTarget,
+            };
+          }
+        }}
+      >
+        <strong>
+          <Globe2 aria-hidden="true" size={14} />
+          翻译
+        </strong>
+        <span className="wa-xlate-head-actions">
+          {onRetry ? (
+            <button type="button" aria-label="重新翻译" title="重新翻译" onClick={onRetry}>
+              <RotateCw aria-hidden="true" size={15} />
+            </button>
+          ) : null}
+          <button type="button" aria-label="关闭翻译" onClick={onClose}>
+            <X aria-hidden="true" size={15} />
+          </button>
+        </span>
+      </header>
+      <div className="wa-xlate-body">
+        <div className="wa-xlate-src">「{selectedText}」</div>
+        {loading ? (
+          <p className="wa-xlate-status" role="status">
+            翻译中...
+          </p>
+        ) : null}
+        {error ? (
+          <p className="wa-inline-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {result ? (
+          <section className="wa-xlate-sec">
+            <span className="wa-xlate-label">译文</span>
+            <div className="wa-xlate-result">
+              <ReactMarkdown>{result}</ReactMarkdown>
+            </div>
+          </section>
+        ) : null}
+        {result && onPromote ? (
+          <button type="button" className="wa-xlate-promote" onClick={() => onPromote(result)}>
             <ArrowUpRight aria-hidden="true" size={15} />
-            转到主会话
+            打开主会话
           </button>
-        </>
-      ) : null}
+        ) : null}
+      </div>
+      <button
+        type="button"
+        className="wa-xlate-resize"
+        aria-label="调整翻译卡片大小"
+        title="拖动调整大小"
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const rect = event.currentTarget.parentElement?.getBoundingClientRect();
+          if (rect) {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            resizeRef.current = {
+              startX: event.clientX,
+              startY: event.clientY,
+              width: size?.width ?? rect.width,
+              height: size?.height ?? rect.height,
+              pointerId: event.pointerId,
+              target: event.currentTarget,
+            };
+          }
+        }}
+      />
     </section>
   );
 }

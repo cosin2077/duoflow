@@ -12,6 +12,8 @@ export const IdPrefixSchema = z.enum([
   "request",
   "annotation",
   "memory",
+  "queue",
+  "research",
 ]);
 export type IdPrefix = z.infer<typeof IdPrefixSchema>;
 
@@ -37,6 +39,8 @@ export const ApprovalGrantIdSchema = idSchema("grant").brand<"ApprovalGrantId">(
 export const RequestIdSchema = idSchema("request").brand<"RequestId">();
 export const AnnotationIdSchema = idSchema("annotation").brand<"AnnotationId">();
 export const MemoryIdSchema = idSchema("memory").brand<"MemoryId">();
+export const QueuedInstructionIdSchema = idSchema("queue").brand<"QueuedInstructionId">();
+export const ResearchAnchorIdSchema = idSchema("research").brand<"ResearchAnchorId">();
 
 export type RunId = z.infer<typeof RunIdSchema>;
 export type SessionId = z.infer<typeof SessionIdSchema>;
@@ -49,7 +53,25 @@ export type ApprovalGrantId = z.infer<typeof ApprovalGrantIdSchema>;
 export type RequestId = z.infer<typeof RequestIdSchema>;
 export type AnnotationId = z.infer<typeof AnnotationIdSchema>;
 export type MemoryId = z.infer<typeof MemoryIdSchema>;
+export type QueuedInstructionId = z.infer<typeof QueuedInstructionIdSchema>;
+export type ResearchAnchorId = z.infer<typeof ResearchAnchorIdSchema>;
 
-export function createId<P extends IdPrefix>(prefix: P): `${P}_${string}` {
-  return `${prefix}_${crypto.randomUUID()}`;
+interface IdByPrefix {
+  run: RunId;
+  session: SessionId;
+  conversation: ConversationId;
+  message: MessageId;
+  tool: ToolCallId;
+  event: RunEventId;
+  artifact: ArtifactId;
+  grant: ApprovalGrantId;
+  request: RequestId;
+  annotation: AnnotationId;
+  memory: MemoryId;
+  queue: QueuedInstructionId;
+  research: ResearchAnchorId;
+}
+
+export function createId<P extends keyof IdByPrefix>(prefix: P): IdByPrefix[P] {
+  return `${prefix}_${crypto.randomUUID()}` as IdByPrefix[P];
 }

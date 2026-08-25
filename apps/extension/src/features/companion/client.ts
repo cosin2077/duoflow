@@ -28,6 +28,7 @@ export interface NativePort {
 interface PendingRequest {
   resolve(value: unknown): void;
   reject(error: Error): void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 interface PendingChunks {
@@ -35,19 +36,33 @@ interface PendingChunks {
   parts: Map<number, Uint8Array>;
 }
 
-const HOST_NAME = "com.web_assist.companion";
+const DEFAULT_HOST_NAME = "com.web_assist.companion";
 
 export class CompanionClient {
   private port: NativePort | undefined;
   private healthPromise: Promise<CompanionHealth> | undefined;
+  private hostName: string;
   private readonly pending = new Map<string, PendingRequest>();
   private readonly chunks = new Map<string, PendingChunks>();
 
-  constructor(private readonly connectPort: () => NativePort = connectChromeNativePort) {}
+  constructor(
+    private readonly connectPort: (hostName?: string) => NativePort = connectChromeNativePort,
+    private readonly requestTimeoutMs = 10_000,
+    hostName = DEFAULT_HOST_NAME,
+  ) {
+    this.hostName = hostName;
+  }
+
+  setHostName(hostName: string): void {
+    const next = hostName.trim();
+    if (!next || next === this.hostName) return;
+    this.disconnect();
+    this.hostName = next;
+  }
 
   connect(): void {
     if (this.port) return;
-    const port = this.connectPort();
+    const port = this.connectPort(this.hostName);
     port.onMessage.addListener(this.handleMessage);
     port.onDisconnect.addListener(this.handleDisconnect);
     this.port = port;
@@ -104,13 +119,16 @@ export class CompanionClient {
       params,
     });
     return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => this.timeoutRequest(request.id), this.requestTimeoutMs);
       this.pending.set(request.id, {
         resolve: (value) => resolve(value as T),
         reject,
+        timer,
       });
       try {
         this.port?.postMessage(request);
       } catch {
+        clearTimeout(timer);
         this.pending.delete(request.id);
         reject(
           new RpcClientError(
@@ -131,6 +149,7 @@ export class CompanionClient {
     if (!response.success) return;
     const pending = this.pending.get(response.data.id);
     if (!pending) return;
+    clearTimeout(pending.timer);
     this.pending.delete(response.data.id);
     if (response.data.ok) pending.resolve(response.data.value);
     else pending.reject(new RpcClientError(response.data.error));
@@ -149,7 +168,10 @@ export class CompanionClient {
 
   private rejectPending(message: string): void {
     const error = new RpcClientError(domainError("COMPANION_UNAVAILABLE", message, true));
-    for (const pending of this.pending.values()) pending.reject(error);
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(error);
+    }
     this.pending.clear();
     this.chunks.clear();
   }
@@ -191,14 +213,27 @@ export class CompanionClient {
   private rejectRequest(id: string, message: string): void {
     const pending = this.pending.get(id);
     if (!pending) return;
+    clearTimeout(pending.timer);
     this.pending.delete(id);
     this.chunks.delete(id);
     pending.reject(new RpcClientError(domainError("INVALID_MESSAGE", message)));
   }
+
+  private timeoutRequest(id: string): void {
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    this.pending.delete(id);
+    this.chunks.delete(id);
+    pending.reject(
+      new RpcClientError(
+        domainError("COMPANION_UNAVAILABLE", "Native Companion request timed out", true),
+      ),
+    );
+  }
 }
 
-export function connectChromeNativePort(): NativePort {
-  return chrome.runtime.connectNative(HOST_NAME);
+export function connectChromeNativePort(hostName = DEFAULT_HOST_NAME): NativePort {
+  return chrome.runtime.connectNative(hostName);
 }
 
 function base64ToBytes(value: string): Uint8Array {

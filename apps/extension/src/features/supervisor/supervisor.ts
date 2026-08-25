@@ -51,7 +51,7 @@ export class AgentSupervisor {
     return this.runs.subscribe(id, cursor, listener);
   }
 
-  subscribeSnapshots(listener: (run: AgentRun) => void): () => void {
+  subscribeSnapshots(listener: (run: AgentRun, event: RunEvent) => void): () => void {
     return this.runs.subscribeSnapshots(listener);
   }
 

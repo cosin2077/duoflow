@@ -6,6 +6,8 @@ describe("ContentPageExecutor", () => {
   beforeEach(() => {
     document.documentElement.innerHTML = "<head><title>Fixture</title></head><body></body>";
     history.replaceState({}, "", "/fixture");
+    localStorage.clear();
+    sessionStorage.clear();
   });
 
   it("indexes visible actionable elements with positive integers", () => {
@@ -94,6 +96,56 @@ describe("ContentPageExecutor", () => {
     expect(clicked).toHaveBeenCalledOnce();
   });
 
+  it("dispatches right-click and modified double-click browser event sequences", async () => {
+    document.body.innerHTML = '<button aria-label="Target">Target</button>';
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+    const target = document.querySelector("button");
+    if (!target) throw new Error("click fixture is missing");
+    const observed: Array<{ type: string; detail: number; ctrlKey: boolean }> = [];
+    for (const type of [
+      "pointerdown",
+      "mousedown",
+      "pointerup",
+      "mouseup",
+      "contextmenu",
+      "click",
+      "dblclick",
+    ]) {
+      target.addEventListener(type, (event) => {
+        const mouse = event as MouseEvent;
+        observed.push({ type, detail: mouse.detail, ctrlKey: mouse.ctrlKey });
+      });
+    }
+
+    await executor.execute({
+      type: "click",
+      index: 1,
+      revision: snapshot.revision,
+      button: "right",
+      clickCount: 1,
+      modifiers: ["ctrl"],
+    });
+    await executor.execute({
+      type: "click",
+      index: 1,
+      revision: snapshot.revision,
+      button: "left",
+      clickCount: 2,
+      modifiers: [],
+    });
+
+    expect(observed.slice(0, 5).map(({ type }) => type)).toEqual([
+      "pointerdown",
+      "mousedown",
+      "pointerup",
+      "mouseup",
+      "contextmenu",
+    ]);
+    expect(observed.slice(0, 5).every(({ ctrlKey }) => ctrlKey)).toBe(true);
+    expect(observed.some(({ type, detail }) => type === "dblclick" && detail === 2)).toBe(true);
+  });
+
   it("sets ordinary input values and refuses sensitive fields", async () => {
     document.body.innerHTML = `
       <input aria-label="Query">
@@ -110,6 +162,54 @@ describe("ContentPageExecutor", () => {
       executor.input({ index: 2, revision: snapshot.revision, value: "do-not-write" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect((document.querySelector('[aria-label="Password"]') as HTMLInputElement).value).toBe("");
+  });
+
+  it("uses native setters and beforeinput semantics for controlled and rich-text editors", async () => {
+    document.body.innerHTML = `
+      <input aria-label="Controlled input">
+      <div contenteditable="true" role="textbox" aria-label="Rich editor">old</div>
+    `;
+    const input = document.querySelector("input");
+    const editor = document.querySelector('[contenteditable="true"]');
+    if (!(input instanceof HTMLInputElement) || !(editor instanceof HTMLElement)) {
+      throw new Error("input fixtures are missing");
+    }
+    let nativeSetterCalls = 0;
+    Object.defineProperty(input, "value", {
+      configurable: true,
+      get: () => "tracked-instance-value",
+      set: () => undefined,
+    });
+    const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    if (!nativeSetter) throw new Error("native input setter is unavailable");
+    const setterSpy = vi
+      .spyOn(HTMLInputElement.prototype, "value", "set")
+      .mockImplementation(function (this: HTMLInputElement, value: string) {
+        nativeSetterCalls += 1;
+        nativeSetter.call(this, value);
+      });
+    const editorEvents: Array<{ type: string; inputType?: string; data?: string | null }> = [];
+    for (const type of ["beforeinput", "input", "change"]) {
+      editor.addEventListener(type, (event) => {
+        const inputEvent = event as InputEvent;
+        editorEvents.push({ type, inputType: inputEvent.inputType, data: inputEvent.data });
+      });
+    }
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+
+    await executor.input({ index: 1, revision: snapshot.revision, value: "new input" });
+    await executor.input({ index: 2, revision: snapshot.revision, value: "new rich text" });
+
+    expect(nativeSetterCalls).toBe(1);
+    expect(editor.textContent).toBe("new rich text");
+    expect(editorEvents).toEqual([
+      { type: "beforeinput", inputType: "deleteContent", data: null },
+      { type: "beforeinput", inputType: "insertText", data: "new rich text" },
+      { type: "input", inputType: "insertText", data: "new rich text" },
+      { type: "change", inputType: undefined, data: undefined },
+    ]);
+    setterSpy.mockRestore();
   });
 
   it("executes the complete indexed interaction set against the current revision", async () => {
@@ -137,12 +237,13 @@ describe("ContentPageExecutor", () => {
       index: 1,
       revision: snapshot.revision,
       key: "Enter",
+      modifiers: ["ctrl"],
     });
     await executor.execute({
       type: "selectOption",
       index: 2,
       revision: snapshot.revision,
-      values: ["us"],
+      values: ["美国"],
     });
     await executor.execute({
       type: "check",
@@ -153,12 +254,124 @@ describe("ContentPageExecutor", () => {
     await executor.execute({ type: "hover", index: 4, revision: snapshot.revision });
 
     expect(keydown).toHaveBeenCalledOnce();
+    expect(keydown.mock.calls[0]?.[0]).toMatchObject({
+      key: "Enter",
+      code: "Enter",
+      keyCode: 13,
+      ctrlKey: true,
+    });
     expect((select as HTMLSelectElement).value).toBe("us");
     expect((checkbox as HTMLInputElement).checked).toBe(true);
     expect(hovered).toHaveBeenCalledOnce();
     await expect(
       executor.execute({ type: "getElementText", index: 4, revision: snapshot.revision }),
     ).resolves.toEqual({ text: "Target" });
+  });
+
+  it("toggles ARIA switches and scrolls using page directions", async () => {
+    document.body.innerHTML = '<button role="switch" aria-checked="false">Feature</button>';
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+    const switchElement = document.querySelector('[role="switch"]');
+    if (!switchElement) throw new Error("switch fixture is missing");
+    switchElement.addEventListener("click", () => {
+      switchElement.setAttribute(
+        "aria-checked",
+        switchElement.getAttribute("aria-checked") === "true" ? "false" : "true",
+      );
+    });
+    const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => undefined);
+    const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+
+    await executor.execute({
+      type: "check",
+      index: 1,
+      revision: snapshot.revision,
+    });
+    await executor.execute({ type: "scroll", direction: "down", x: 0, y: 0 });
+    await executor.execute({ type: "scroll", direction: "top", x: 0, y: 0 });
+
+    expect(switchElement.getAttribute("aria-checked")).toBe("true");
+    expect(scrollBy).toHaveBeenCalledWith({ top: window.innerHeight * 0.8, behavior: "smooth" });
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+  });
+
+  it("executes distinct HTML5 and mouse-track drag modes", async () => {
+    document.body.innerHTML = `
+      <button draggable="true" aria-label="Source">Source</button>
+      <button aria-label="Target">Target</button>
+    `;
+    class FixtureDataTransfer {
+      dropEffect = "none";
+      effectAllowed = "all";
+      readonly files = [];
+      readonly items = [];
+      readonly types = [];
+      clearData() {}
+      getData() {
+        return "";
+      }
+      setData() {}
+      setDragImage() {}
+    }
+    vi.stubGlobal("DataTransfer", FixtureDataTransfer);
+    const source = document.querySelector('[aria-label="Source"]');
+    const target = document.querySelector('[aria-label="Target"]');
+    if (!(source instanceof HTMLElement) || !(target instanceof HTMLElement)) {
+      throw new Error("drag fixtures are missing");
+    }
+    const html5Events: string[] = [];
+    let sharedTransfer: unknown;
+    for (const type of ["dragstart", "dragenter", "dragover", "drop", "dragend"]) {
+      const element = type === "dragstart" || type === "dragend" ? source : target;
+      element.addEventListener(type, (event) => {
+        html5Events.push(type);
+        const transfer = (event as DragEvent).dataTransfer;
+        if (sharedTransfer === undefined) sharedTransfer = transfer;
+        else expect(transfer).toBe(sharedTransfer);
+        if (type === "dragover") event.preventDefault();
+      });
+    }
+    const mouseEvents: string[] = [];
+    for (const type of ["pointerdown", "mousedown"]) {
+      source.addEventListener(type, () => mouseEvents.push(type));
+    }
+    for (const type of ["pointermove", "mousemove", "pointerup", "mouseup"]) {
+      target.addEventListener(type, () => mouseEvents.push(type));
+    }
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+
+    await executor.execute({
+      type: "drag",
+      sourceIndex: 1,
+      targetIndex: 2,
+      revision: snapshot.revision,
+      mode: "html5",
+    });
+    await executor.execute({
+      type: "drag",
+      sourceIndex: 1,
+      targetIndex: 2,
+      revision: snapshot.revision,
+      mode: "mouse",
+    });
+
+    expect(html5Events).toEqual([
+      "dragstart",
+      "dragenter",
+      "dragover",
+      "dragover",
+      "dragover",
+      "drop",
+      "dragend",
+    ]);
+    expect(sharedTransfer).toBeInstanceOf(FixtureDataTransfer);
+    expect(mouseEvents.slice(0, 2)).toEqual(["pointerdown", "mousedown"]);
+    expect(mouseEvents.filter((type) => type === "pointermove")).toHaveLength(8);
+    expect(mouseEvents.filter((type) => type === "mousemove")).toHaveLength(8);
+    expect(mouseEvents.slice(-2)).toEqual(["pointerup", "mouseup"]);
+    vi.unstubAllGlobals();
   });
 
   it("refuses disabled, detached, and out-of-range indexed targets", async () => {
@@ -206,6 +419,83 @@ describe("ContentPageExecutor", () => {
     expect(document.querySelector("style[data-web-assist-modification]")).toBeNull();
   });
 
+  it("creates a structured UI tree with local and background-backed actions", async () => {
+    document.body.innerHTML = '<main><button aria-label="Anchor">Anchor</button></main>';
+    const runTool = vi.fn(async () => ({ observation: "tool complete" }));
+    const executor = new ContentPageExecutor(document, "document-1", runTool);
+    const snapshot = executor.snapshot();
+
+    await executor.execute({
+      type: "createUi",
+      revision: snapshot.revision,
+      anchorIndex: 1,
+      position: "after",
+      ownerId: "run-1",
+      spec: {
+        tag: "section",
+        id: "research-form",
+        attrs: { "aria-label": "Research form" },
+        style: { display: "grid", gap: "8px" },
+        children: [
+          { tag: "input", id: "query", value: "browser agent", attrs: { type: "search" } },
+          { tag: "input", id: "result", value: "" },
+          {
+            tag: "button",
+            text: "Apply",
+            on: {
+              click: { type: "set_text", selector: "#result", value: { ref: "#query" } },
+            },
+          },
+          {
+            tag: "button",
+            text: "Run",
+            on: {
+              click: {
+                type: "run_tool",
+                name: "web_search",
+                args: { query: { ref: "#query" } },
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    const anchor = document.querySelector('[aria-label="Anchor"]');
+    const region = document.querySelector('[aria-label="Research form"]');
+    const buttons = region?.querySelectorAll("button");
+    if (!anchor || !region || !buttons) throw new Error("structured UI was not created");
+    expect(anchor.nextElementSibling).toBe(region);
+    expect((region as HTMLElement).style.display).toBe("grid");
+    buttons[0]?.click();
+    expect((region.querySelector("#result") as HTMLInputElement).value).toBe("browser agent");
+    buttons[1]?.click();
+    await vi.waitFor(() =>
+      expect(runTool).toHaveBeenCalledWith("run-1", "web_search", { query: "browser agent" }),
+    );
+
+    await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
+    expect(document.querySelector("#research-form")).toBeNull();
+  });
+
+  it("rejects unsafe structured UI attributes before insertion", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(
+      executor.execute({
+        type: "createUi",
+        position: "append",
+        ownerId: "run-1",
+        spec: {
+          tag: "a",
+          text: "Unsafe",
+          attrs: { href: "javascript:alert(1)" },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(document.body.textContent).not.toContain("Unsafe");
+  });
+
   it("returns page text without extension UI or sensitive field values", async () => {
     document.body.innerHTML = `
       <article>Public article</article>
@@ -219,6 +509,140 @@ describe("ContentPageExecutor", () => {
     expect(result).toEqual({ text: expect.stringContaining("Public article"), truncated: false });
     expect(JSON.stringify(result)).not.toContain("hunter2");
     expect(JSON.stringify(result)).not.toContain("Private extension UI");
+  });
+
+  it("waits for a selector state and reports a bounded timeout without throwing", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    window.setTimeout(() => {
+      const button = document.createElement("button");
+      button.dataset.ready = "true";
+      button.textContent = "Ready";
+      document.body.append(button);
+    }, 10);
+
+    await expect(
+      executor.execute({
+        type: "waitFor",
+        selector: "button[data-ready='true']",
+        state: "present",
+        timeout: 200,
+        poll: 10,
+      }),
+    ).resolves.toMatchObject({ matched: true, state: "present" });
+    await expect(
+      executor.execute({
+        type: "waitFor",
+        selector: ".never-created",
+        state: "visible",
+        timeout: 0,
+        poll: 10,
+      }),
+    ).resolves.toMatchObject({ matched: false, state: "visible", elapsed: 0 });
+  });
+
+  it("reads and writes page storage through structured commands", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await executor.execute({
+      type: "storage",
+      area: "localStorage",
+      action: "set",
+      key: "theme",
+      value: "dark",
+    });
+    await expect(
+      executor.execute({
+        type: "storage",
+        area: "localStorage",
+        action: "get",
+        key: "theme",
+      }),
+    ).resolves.toEqual({ area: "localStorage", key: "theme", value: "dark" });
+    await expect(
+      executor.execute({ type: "storage", area: "localStorage", action: "list" }),
+    ).resolves.toEqual({
+      area: "localStorage",
+      count: 1,
+      entries: [{ key: "theme", value: "dark", truncated: false }],
+    });
+    await executor.execute({
+      type: "storage",
+      area: "localStorage",
+      action: "remove",
+      key: "theme",
+    });
+    expect(localStorage.getItem("theme")).toBeNull();
+  });
+
+  it("never exposes cookie values through list or get", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    await executor.execute({
+      type: "storage",
+      area: "cookie",
+      action: "set",
+      key: "session",
+      value: "browser-cookie-secret",
+    });
+
+    const listed = await executor.execute({ type: "storage", area: "cookie", action: "list" });
+    const loaded = await executor.execute({
+      type: "storage",
+      area: "cookie",
+      action: "get",
+      key: "session",
+    });
+
+    expect(listed).toEqual({ area: "cookie", count: 1, entries: [{ key: "session" }] });
+    expect(loaded).toEqual({ area: "cookie", key: "session", exists: true });
+    expect(JSON.stringify({ listed, loaded })).not.toContain("browser-cookie-secret");
+  });
+
+  it("redacts sensitive storage keys and credential-shaped values", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    localStorage.setItem("accessToken", "opaque-secret-value");
+    localStorage.setItem("profile", '{"password":"hunter2"}');
+    localStorage.setItem("authorization", "Bearer abc.def.ghi");
+    localStorage.setItem("theme", "dark");
+    sessionStorage.setItem("jwt", "eyJhbGciOiJIUzI1NiJ9.payload.signature");
+
+    await expect(
+      executor.execute({ type: "storage", area: "localStorage", action: "list" }),
+    ).resolves.toEqual({
+      area: "localStorage",
+      count: 4,
+      entries: [
+        { key: "accessToken", value: "[redacted]", truncated: false, redacted: true },
+        { key: "authorization", value: "[redacted]", truncated: false, redacted: true },
+        { key: "profile", value: "[redacted]", truncated: false, redacted: true },
+        { key: "theme", value: "dark", truncated: false },
+      ],
+    });
+    await expect(
+      executor.execute({
+        type: "storage",
+        area: "localStorage",
+        action: "get",
+        key: "accessToken",
+      }),
+    ).resolves.toEqual({
+      area: "localStorage",
+      key: "accessToken",
+      value: "[redacted]",
+      redacted: true,
+    });
+    await expect(
+      executor.execute({
+        type: "storage",
+        area: "sessionStorage",
+        action: "get",
+        key: "jwt",
+      }),
+    ).resolves.toEqual({
+      area: "sessionStorage",
+      key: "jwt",
+      value: "[redacted]",
+      redacted: true,
+    });
   });
 
   it("redacts credential-shaped network URL parameters", async () => {
@@ -242,8 +666,34 @@ describe("ContentPageExecutor", () => {
           initiatorType: "fetch",
         }),
       ],
+      total: 1,
+      shown: 1,
     });
     expect(JSON.stringify(result)).not.toContain("network-secret");
     getEntries.mockRestore();
+  });
+
+  it("resolves visible page text into a persistent quote anchor", async () => {
+    document.body.innerHTML = "<article>Before Example text after</article>";
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(
+      executor.execute({ type: "resolveTextQuote", text: "Example text" }),
+    ).resolves.toMatchObject({
+      exact: "Example text",
+      prefix: "Before ",
+      suffix: " after",
+      start: 7,
+      end: 19,
+    });
+  });
+
+  it("does not resolve text from sensitive fields into a quote anchor", async () => {
+    document.body.innerHTML = "<label>API key<textarea>private-value</textarea></label>";
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(
+      executor.execute({ type: "resolveTextQuote", text: "private-value" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });

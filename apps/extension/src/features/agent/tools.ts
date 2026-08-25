@@ -1,4 +1,4 @@
-import type { PageTarget } from "@web-assist/contracts";
+import type { PageTarget, ToolDefinition } from "@web-assist/contracts";
 
 import { createRpcClient } from "../../platform/messaging/client";
 import type { WebAssistDatabase } from "../../platform/storage/database";
@@ -7,6 +7,11 @@ import { AnnotationService } from "../research/annotations";
 import { MemoryService } from "../research/memory";
 import type { SearchProvider } from "../search/provider";
 import { ToolRegistry } from "../tools/registry";
+import {
+  type BrowserRuntimeToolDependencies,
+  registerBrowserRuntimeTools,
+} from "./browser-runtime-tools";
+import { registerConversationTools } from "./conversation-tools";
 import { registerFileTools } from "./file-tools";
 import { registerMemoryTools } from "./memory-tools";
 import { registerPageModificationTools } from "./page-modification-tools";
@@ -24,10 +29,48 @@ export interface BrowserToolDependencies {
   database: WebAssistDatabase;
   search: SearchProvider;
   fetch: typeof fetch;
-  cdp: ResearchToolDependencies["cdp"];
+  cdp: ResearchToolDependencies["cdp"] & BrowserRuntimeToolDependencies["cdp"];
+  downloads: BrowserRuntimeToolDependencies["downloads"];
   artifacts: Pick<ArtifactService, "create" | "get">;
   runSubAgent: ResearchToolDependencies["runSubAgent"];
+  interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
+  requestCompaction: BrowserRuntimeToolDependencies["requestCompaction"];
+  openBackgroundTask?: BrowserRuntimeToolDependencies["openBackgroundTask"];
   isPageModificationEnabled(): Promise<boolean>;
+}
+
+const conditionalDomToolNames = new Set([
+  "add_element",
+  "remove_element",
+  "set_style",
+  "inject_css",
+  "create_ui",
+]);
+
+export function splitBrowserToolDefinitions(
+  definitions: ToolDefinition[],
+  availability: {
+    domToolsEnabled: boolean;
+    runJsEnabled: boolean;
+    enhancedControlEnabled: boolean;
+  },
+): { always: ToolDefinition[]; optional: ToolDefinition[] } {
+  const always: ToolDefinition[] = [];
+  const optional: ToolDefinition[] = [];
+  for (const definition of definitions) {
+    if (conditionalDomToolNames.has(definition.name)) {
+      if (availability.domToolsEnabled) optional.push(definition);
+      continue;
+    }
+    if (definition.name === "run_js") {
+      if (availability.runJsEnabled && availability.enhancedControlEnabled) {
+        optional.push(definition);
+      }
+      continue;
+    }
+    always.push(definition);
+  }
+  return { always, optional };
 }
 
 export function createPageToolRegistry(
@@ -58,10 +101,27 @@ export function createBrowserToolRegistry(
     cdp: dependencies.cdp,
     artifacts: dependencies.artifacts,
     runSubAgent: dependencies.runSubAgent,
+    ...(dependencies.interpretScreenshot === undefined
+      ? {}
+      : { interpretScreenshot: dependencies.interpretScreenshot }),
+  });
+  registerBrowserRuntimeTools(registry, {
+    cdp: dependencies.cdp,
+    downloads: dependencies.downloads,
+    requestCompaction: dependencies.requestCompaction,
+    ...(dependencies.openBackgroundTask === undefined
+      ? {}
+      : { openBackgroundTask: dependencies.openBackgroundTask }),
   });
   registerStateTools(registry, state, navigation);
   registerMemoryTools(registry, memories);
-  registerFileTools(registry, dependencies.artifacts);
+  registerConversationTools(registry, dependencies.database);
+  registerFileTools(registry, dependencies.artifacts, send, {
+    cdp: dependencies.cdp,
+    ...(dependencies.interpretScreenshot === undefined
+      ? {}
+      : { interpretScreenshot: dependencies.interpretScreenshot }),
+  });
   return registry;
 }
 

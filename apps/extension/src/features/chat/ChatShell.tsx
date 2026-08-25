@@ -1,10 +1,16 @@
-import type { AgentRun, CanonicalMessage, RunStatus } from "@web-assist/contracts";
-import { Highlighter, Plus, Settings, Sparkles, X } from "lucide-react";
-import type { PointerEventHandler } from "react";
+import type {
+  AgentRun,
+  CanonicalMessage,
+  QueuedInstruction,
+  QueuedInstructionId,
+  RunStatus,
+} from "@web-assist/contracts";
+import { Minimize2, Plus, Settings, Sparkles, X } from "lucide-react";
+import { type PointerEventHandler, useState } from "react";
 import { Composer } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import { MessageList } from "./MessageList";
-import { RunControls } from "./RunControls";
+import { MessageQueue } from "./MessageQueue";
 
 export interface ChatShellProps {
   messages: CanonicalMessage[];
@@ -12,18 +18,27 @@ export interface ChatShellProps {
   title?: string;
   error?: string;
   configurationRequired?: boolean;
+  recoveryPending?: boolean;
+  recoveryCanResume?: boolean;
   conversations?: ConversationListItem[];
   activeRunId?: string | undefined;
   onConfigure?: (() => void) | undefined;
+  onResolveRecovery?: ((decision: "resume" | "discard") => void) | undefined;
   onSelectConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onNewConversation?: (() => void) | undefined;
   onRenameConversation?: ((runId: AgentRun["id"], title: string) => void) | undefined;
   onDeleteConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
+  onCompact?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
   onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
-  onSend(message: string): boolean | undefined;
-  onSteer?: ((message: string) => void) | undefined;
+  onSend(message: string, files: File[]): boolean | undefined;
+  queuedInstructions?: QueuedInstruction[];
+  onQueue?: ((message: string) => void) | undefined;
+  onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
+  onUpdateQueued?: ((id: QueuedInstructionId, content: string) => void) | undefined;
+  onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
+  onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
   onStop?: (() => void) | undefined;
   onRegenerate?: ((message: CanonicalMessage) => void) | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => void) | undefined;
@@ -33,6 +48,10 @@ export interface ChatShellProps {
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
   annotationCount?: number;
   onOpenAnnotations?: (() => void) | undefined;
+  usage?: AgentRun["usage"] | undefined;
+  usageLimits?: { maxTurns: number; contextWindow: number } | undefined;
+  attachments?: File[] | undefined;
+  onAttachmentsChange?: ((files: File[]) => void) | undefined;
 }
 
 const active: RunStatus[] = ["running", "waiting_model", "waiting_tool", "waiting_document"];
@@ -43,18 +62,27 @@ export function ChatShell({
   title = "当前页面",
   error,
   configurationRequired = false,
+  recoveryPending = false,
+  recoveryCanResume = true,
   conversations = [],
   activeRunId,
   onConfigure,
+  onResolveRecovery,
   onSelectConversation,
   onNewConversation,
   onRenameConversation,
   onDeleteConversation,
   onOpenSettings,
+  onCompact,
   onClose,
   onHeaderPointerDown,
   onSend,
-  onSteer,
+  queuedInstructions = [],
+  onQueue,
+  onSteerQueued,
+  onUpdateQueued,
+  onRemoveQueued,
+  onReorderQueue,
   onStop,
   onRegenerate,
   onEdit,
@@ -64,37 +92,36 @@ export function ChatShell({
   onDownloadArtifact,
   annotationCount = 0,
   onOpenAnnotations,
+  usage,
+  usageLimits,
+  attachments,
+  onAttachmentsChange,
 }: ChatShellProps) {
+  const [followRequest, setFollowRequest] = useState(0);
+  const handleSend = (message: string, files: File[]) => {
+    const accepted = onSend(message, files);
+    if (accepted !== false) setFollowRequest((current) => current + 1);
+    return accepted;
+  };
   return (
     <section className="wa-chat-shell" aria-label="Web Assist 对话">
       <header className="wa-chat-header" onPointerDown={onHeaderPointerDown}>
         <div className="wa-chat-identity">
           <span className="wa-chat-mark" aria-hidden="true">
-            <Sparkles size={18} />
+            <Sparkles size={16} />
           </span>
-          <div>
-            <span className="wa-eyebrow">WEB ASSIST</span>
-            <h1 title={title}>{title}</h1>
-          </div>
+          <h1 title={title}>{title}</h1>
         </div>
         <div className="wa-header-actions">
-          <RunControls status={status} />
           <ConversationMenu
             conversations={conversations}
             activeRunId={activeRunId}
             onSelect={onSelectConversation}
             onRename={onRenameConversation}
             onDelete={onDeleteConversation}
+            annotationCount={annotationCount}
+            onOpenAnnotations={onOpenAnnotations}
           />
-          <button
-            type="button"
-            className="wa-header-button"
-            aria-label={`管理批注${annotationCount ? `（${annotationCount}）` : ""}`}
-            title="管理批注"
-            onClick={onOpenAnnotations}
-          >
-            <Highlighter aria-hidden="true" size={17} />
-          </button>
           <button
             type="button"
             className="wa-header-button"
@@ -104,6 +131,18 @@ export function ChatShell({
           >
             <Plus aria-hidden="true" size={17} />
           </button>
+          {onCompact ? (
+            <button
+              type="button"
+              className="wa-header-button"
+              aria-label="压缩上下文"
+              title="压缩上下文"
+              disabled={messages.length === 0 || active.includes(status)}
+              onClick={onCompact}
+            >
+              <Minimize2 aria-hidden="true" size={17} />
+            </button>
+          ) : null}
           <button
             type="button"
             className="wa-header-button"
@@ -132,7 +171,26 @@ export function ChatShell({
         onSpeak={onSpeak}
         onPreviewArtifact={onPreviewArtifact}
         onDownloadArtifact={onDownloadArtifact}
+        followRequest={followRequest}
       />
+      {recoveryPending ? (
+        <div className="wa-recovery-prompt" role="alert">
+          <div>
+            <strong>检测到未完成任务</strong>
+            <span>上次运行已中断，可以从持久检查点继续。</span>
+          </div>
+          <div className="wa-recovery-actions">
+            <button type="button" onClick={() => onResolveRecovery?.("discard")}>
+              放弃任务
+            </button>
+            {recoveryCanResume ? (
+              <button type="button" onClick={() => onResolveRecovery?.("resume")}>
+                继续任务
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       {configurationRequired ? (
         <div className="wa-configuration-required" role="status">
           <div>
@@ -149,11 +207,32 @@ export function ChatShell({
           {error}
         </p>
       ) : null}
+      <MessageQueue
+        items={queuedInstructions}
+        onSteer={onSteerQueued}
+        onUpdate={onUpdateQueued}
+        onRemove={onRemoveQueued}
+        onReorder={onReorderQueue}
+      />
+      {usage && usageLimits ? (
+        <div className="wa-usage-summary" role="status" aria-label="Agent 用量">
+          <span>
+            轮次 {usage.turns}/{usageLimits.maxTurns}
+          </span>
+          <span>
+            Context {usage.inputTokens}/{usageLimits.contextWindow}
+          </span>
+          <span>累计 {usage.totalTokens}</span>
+          <span>单轮 {(usage.lastTurnMs / 1_000).toFixed(1)}s</span>
+        </div>
+      ) : null}
       <Composer
         running={active.includes(status)}
-        onSend={onSend}
-        onSteer={onSteer}
+        onSend={handleSend}
+        onQueue={onQueue}
         onStop={onStop}
+        files={attachments}
+        onFilesChange={onAttachmentsChange}
       />
     </section>
   );

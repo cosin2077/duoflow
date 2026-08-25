@@ -45,6 +45,16 @@ export async function restorePortableBackup(
   input: PortableBackup,
 ): Promise<PortableBackup["settings"]> {
   const backup = PortableBackupSchema.parse(input);
+  const activeRuns = await database.runs
+    .where("status")
+    .noneOf(["completed", "failed", "aborted"])
+    .count();
+  if (activeRuns > 0) {
+    throw domainError(
+      "INVALID_CONFIGURATION",
+      "Cannot restore backup while an Agent run is active",
+    );
+  }
   const tables = [
     database.runs,
     database.runEvents,
@@ -55,7 +65,17 @@ export async function restorePortableBackup(
     database.artifacts,
     database.artifactBlobs,
     database.annotations,
+    database.researchAnchors,
     database.memories,
+    database.skills,
+    database.toolVariables,
+    database.globalState,
+    database.crossPageMailbox,
+    database.queuedInstructions,
+    database.queueClaims,
+    database.runtimeTasks,
+    database.runtimePlugins,
+    database.backgroundTabTasks,
   ] as const;
   await database.transaction("rw", tables, async () => {
     await Promise.all(tables.map((table) => table.clear()));
@@ -73,7 +93,15 @@ export async function restorePortableBackup(
       })),
     );
     await database.annotations.bulkPut(backup.records.annotations);
+    await database.researchAnchors.bulkPut(backup.records.researchAnchors);
     await database.memories.bulkPut(backup.records.memories);
+    await database.skills.bulkPut(backup.records.skills);
+    await database.toolVariables.bulkPut(backup.records.toolVariables);
+    await database.globalState.bulkPut(backup.records.globalState);
+    await database.crossPageMailbox.bulkPut(backup.records.crossPageMailbox);
+    await database.queuedInstructions.bulkPut(backup.records.queuedInstructions);
+    await database.runtimeTasks.bulkPut(backup.records.runtimeTasks);
+    await database.runtimePlugins.bulkPut(backup.records.runtimePlugins);
   });
   return backup.settings;
 }

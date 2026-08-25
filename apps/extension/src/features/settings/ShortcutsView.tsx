@@ -1,15 +1,30 @@
 import type { ShortcutSettings } from "@web-assist/contracts";
 import { Keyboard } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 export function ShortcutsView({
   settings,
+  siteKey,
   onSave,
 }: {
   settings: ShortcutSettings;
+  siteKey?: string;
   onSave(settings: ShortcutSettings): void;
 }) {
-  const update = <K extends keyof ShortcutSettings>(key: K, value: ShortcutSettings[K]) =>
-    onSave({ ...settings, [key]: value });
+  const [draft, setDraft] = useState(settings);
+  const editing = useRef(false);
+  useEffect(() => {
+    if (!editing.current) setDraft(settings);
+  }, [settings]);
+  const change = <K extends keyof ShortcutSettings>(key: K, value: ShortcutSettings[K]) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+  };
+  const commit = <K extends keyof ShortcutSettings>(key: K, value: ShortcutSettings[K]) => {
+    editing.current = false;
+    const next = { ...draft, [key]: value };
+    setDraft(next);
+    onSave(next);
+  };
   return (
     <section
       className="wa-settings-section"
@@ -25,77 +40,118 @@ export function ShortcutsView({
           <span>面板快捷键</span>
           <input
             aria-label="面板快捷键"
-            value={settings.panel}
-            onChange={(event) => update("panel", event.currentTarget.value)}
-            onBlur={(event) => update("panel", event.currentTarget.value)}
+            value={draft.panel}
+            onFocus={() => {
+              editing.current = true;
+            }}
+            onChange={(event) => change("panel", event.currentTarget.value)}
+            onBlur={(event) => commit("panel", event.currentTarget.value)}
           />
         </label>
         <label className="wa-field">
           <span>翻译</span>
           <input
             aria-label="翻译快捷键"
-            value={settings.translate}
-            onChange={(event) => update("translate", event.currentTarget.value)}
-            onBlur={(event) => update("translate", event.currentTarget.value)}
+            value={draft.translate}
+            onFocus={() => {
+              editing.current = true;
+            }}
+            onChange={(event) => change("translate", event.currentTarget.value)}
+            onBlur={(event) => commit("translate", event.currentTarget.value)}
           />
         </label>
         <label className="wa-field">
           <span>高亮</span>
           <input
             aria-label="高亮快捷键"
-            value={settings.highlight}
-            onChange={(event) => update("highlight", event.currentTarget.value)}
-            onBlur={(event) => update("highlight", event.currentTarget.value)}
+            value={draft.highlight}
+            onFocus={() => {
+              editing.current = true;
+            }}
+            onChange={(event) => change("highlight", event.currentTarget.value)}
+            onBlur={(event) => commit("highlight", event.currentTarget.value)}
           />
         </label>
         <label className="wa-field">
           <span>注释</span>
           <input
             aria-label="注释快捷键"
-            value={settings.note}
-            onChange={(event) => update("note", event.currentTarget.value)}
-            onBlur={(event) => update("note", event.currentTarget.value)}
+            value={draft.note}
+            onFocus={() => {
+              editing.current = true;
+            }}
+            onChange={(event) => change("note", event.currentTarget.value)}
+            onBlur={(event) => commit("note", event.currentTarget.value)}
           />
+        </label>
+        <label className="wa-field">
+          <span>截图</span>
+          <input
+            aria-label="截图快捷键"
+            value={draft.screenshot}
+            onFocus={() => {
+              editing.current = true;
+            }}
+            onChange={(event) => change("screenshot", event.currentTarget.value)}
+            onBlur={(event) => commit("screenshot", event.currentTarget.value)}
+          />
+        </label>
+        <label className="wa-field">
+          <span>截图来源</span>
+          <select
+            aria-label="截图来源"
+            value={draft.screenshotMode}
+            onChange={(event) =>
+              commit(
+                "screenshotMode",
+                event.currentTarget.value as ShortcutSettings["screenshotMode"],
+              )
+            }
+          >
+            <option value="page">当前页面</option>
+            <option value="screen">屏幕共享</option>
+          </select>
         </label>
       </div>
       <label className="wa-check-line">
         <input
           type="checkbox"
-          checked={Boolean(settings.hostSelectionBySite["*"])}
+          disabled={!siteKey}
+          checked={siteKey ? Boolean(draft.hostSelectionBySite[siteKey]) : false}
           onChange={(event) =>
-            update("hostSelectionBySite", {
-              ...settings.hostSelectionBySite,
-              "*": event.currentTarget.checked,
+            commit("hostSelectionBySite", {
+              ...draft.hostSelectionBySite,
+              ...(siteKey ? { [siteKey]: event.currentTarget.checked } : {}),
             })
           }
         />
         <span>
           <strong>当前站点自行实现选中文本交互</strong>
-          <small>隐藏扩展的选中操作条，使用上方快捷键。</small>
+          <small>{siteKey ? `${siteKey} 隐藏扩展选中操作条` : "当前标签页不是网页"}</small>
         </span>
       </label>
       <div className="wa-annotation-grid">
         <label className="wa-field">
           <span>高亮引擎</span>
           <select
-            value={settings.highlightEngine}
+            value={draft.highlightEngine}
             onChange={(event) =>
-              update(
+              commit(
                 "highlightEngine",
                 event.currentTarget.value as ShortcutSettings["highlightEngine"],
               )
             }
           >
-            <option value="mark">mark 标记（兼容性最好）</option>
+            <option value="mark">mark 标记（适用范围最广）</option>
             <option value="highlight">CSS Highlight</option>
           </select>
         </label>
         <label className="wa-field">
           <span>高亮颜色</span>
           <select
-            value={settings.highlightColor}
+            value={draft.highlightColor}
             onChange={(event) =>
-              update(
+              commit(
                 "highlightColor",
                 event.currentTarget.value as ShortcutSettings["highlightColor"],
               )
@@ -110,9 +166,9 @@ export function ShortcutsView({
         <label className="wa-field">
           <span>注释默认颜色</span>
           <select
-            value={settings.noteColor}
+            value={draft.noteColor}
             onChange={(event) =>
-              update("noteColor", event.currentTarget.value as ShortcutSettings["noteColor"])
+              commit("noteColor", event.currentTarget.value as ShortcutSettings["noteColor"])
             }
           >
             <option value="blue">柔蓝</option>

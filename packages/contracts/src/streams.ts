@@ -1,12 +1,13 @@
 import { z } from "zod";
 
-import { AgentRunSchema } from "./runs";
+import { AgentRunSchema, RunEventTypeSchema } from "./runs";
 
 export const RunSnapshotEnvelopeSchema = z
   .object({
     version: z.literal(1),
     type: z.literal("run.snapshot"),
     run: AgentRunSchema,
+    eventType: RunEventTypeSchema.optional(),
   })
   .strict();
 

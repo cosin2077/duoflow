@@ -2,11 +2,24 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 
 interface ProviderMessage {
   role?: string;
-  content?: string;
+  content?: unknown;
 }
 
 interface ProviderRequest {
   messages?: ProviderMessage[];
+}
+
+function latestTaskPrompt(messages: ProviderMessage[]): string {
+  return (
+    [...messages]
+      .reverse()
+      .find(
+        (message): message is ProviderMessage & { content: string } =>
+          message.role === "user" &&
+          typeof message.content === "string" &&
+          !message.content.startsWith("<system-reminder>"),
+      )?.content ?? ""
+  );
 }
 
 function html(title: string, body: string): string {
@@ -66,11 +79,13 @@ async function listen(server: Server, host = "127.0.0.1"): Promise<number> {
 
 export class ProviderFixtureServer {
   readonly requests = new Map<string, number>();
+  sandboxPingRequests = 0;
   private primary?: Server;
   private secondary?: Server;
   private pending = new Set<ServerResponse>();
   primaryUrl = "";
   secondaryUrl = "";
+  private serverConfig?: unknown;
 
   async start(): Promise<void> {
     this.secondary = createServer((request, response) => {
@@ -91,6 +106,108 @@ export class ProviderFixtureServer {
 
     this.primary = createServer(async (request, response) => {
       response.setHeader("access-control-allow-origin", "*");
+      if (request.url?.startsWith("/remote/assist/api/")) {
+        const authorization = request.headers.authorization;
+        if (authorization !== "Bearer e2e-server-token") {
+          response.writeHead(401, { "content-type": "application/json" });
+          response.end(JSON.stringify({ ok: false, error: "unauthorized" }));
+          return;
+        }
+        const route = request.url.slice("/remote/assist/api".length);
+        if (request.method === "GET" && route === "/health") {
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              ok: true,
+              name: "web-assist-e2e-server",
+              version: "0.5.0",
+              capabilities: ["fetch", "fetch_batch", "fs", "config", "tts"],
+              root: "/tmp/web-assist-e2e",
+            }),
+          );
+          return;
+        }
+        if (request.method === "GET" && route === "/tools") {
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              ok: true,
+              tools: [
+                {
+                  type: "function",
+                  function: {
+                    name: "server_info",
+                    description: "Server info",
+                    parameters: { type: "object", properties: {}, required: [] },
+                  },
+                },
+                {
+                  type: "function",
+                  function: {
+                    name: "server_fetch",
+                    description: "Server fetch",
+                    parameters: { type: "object", properties: {}, required: ["url"] },
+                  },
+                },
+                {
+                  type: "function",
+                  function: {
+                    name: "server_fetch_batch",
+                    description: "Server batch fetch",
+                    parameters: { type: "object", properties: {}, required: ["urls"] },
+                  },
+                },
+                {
+                  type: "function",
+                  function: {
+                    name: "server_fs_read",
+                    description: "Server file read",
+                    parameters: { type: "object", properties: {}, required: ["path"] },
+                  },
+                },
+                {
+                  type: "function",
+                  function: {
+                    name: "server_fs_write",
+                    description: "Server file write",
+                    parameters: { type: "object", properties: {}, required: ["path", "content"] },
+                  },
+                },
+                {
+                  type: "function",
+                  function: {
+                    name: "tts",
+                    description: "Server TTS",
+                    parameters: { type: "object", properties: {}, required: ["text"] },
+                  },
+                },
+              ],
+            }),
+          );
+          return;
+        }
+        if (request.method === "POST" && route === "/config/dump") {
+          const body = (await readJson(request)) as { payload?: Record<string, unknown> };
+          this.serverConfig = body.payload;
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ ok: true, saved: true }));
+          return;
+        }
+        if (request.method === "POST" && route === "/config/load") {
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify(
+              this.serverConfig === undefined
+                ? { ok: true, found: false }
+                : { ok: true, found: true, payload: this.serverConfig },
+            ),
+          );
+          return;
+        }
+        response.writeHead(404, { "content-type": "application/json" });
+        response.end(JSON.stringify({ ok: false, error: "not found" }));
+        return;
+      }
       if (request.url === "/basic") {
         response.end(
           html(
@@ -109,6 +226,11 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url === "/sandbox-ping") {
+        this.sandboxPingRequests += 1;
+        response.end("unexpected sandbox network access");
+        return;
+      }
       if (request.url !== "/v1/chat/completions" || request.method !== "POST") {
         response.statusCode = 404;
         response.end("not found");
@@ -122,14 +244,60 @@ export class ProviderFixtureServer {
       });
       const parsed = (await readJson(request)) as ProviderRequest;
       const messages = parsed.messages ?? [];
-      const prompt = messages.find((message) => message.role === "user")?.content ?? "";
+      const prompt = latestTaskPrompt(messages);
       const count = (this.requests.get(prompt) ?? 0) + 1;
       this.requests.set(prompt, count);
       const hasToolResult = messages.some((message) => message.role === "tool");
-      if (prompt === "RECOVER_WORKER" && count === 1) {
+      const lastToolResult = [...messages]
+        .reverse()
+        .find(
+          (message): message is ProviderMessage & { content: string } =>
+            message.role === "tool" && typeof message.content === "string",
+        )?.content;
+      if (prompt === "NOTIFICATION_ACTIVE" || (prompt === "RECOVER_WORKER" && count === 1)) {
         this.pending.add(response);
         response.once("close", () => this.pending.delete(response));
         response.write(": waiting for extension restart\n\n");
+        return;
+      }
+      if (prompt === "SANDBOX_HTML_VISUAL") {
+        if (count === 1) {
+          sendTool(response, "provider-create-html", "create_file", {
+            name: "sandbox-fixture.html",
+            mimeType: "text/html",
+            content: `<!doctype html><html><body style="margin:0;background:#fff"><main style="width:100%;height:100vh;background:#16a34a;color:#fff;font:700 32px sans-serif;display:grid;place-items:center">VISIBLE SANDBOX</main><script>fetch(${JSON.stringify(`${this.primaryUrl}/sandbox-ping`)}).catch(() => console.error("sandbox network blocked"))</script></body></html>`,
+          });
+          return;
+        }
+        if (count === 2) {
+          const artifactId = lastToolResult?.match(/artifact_[a-f0-9-]+/iu)?.[0];
+          if (!artifactId) throw new Error("HTML artifact ID missing from tool result");
+          sendTool(response, "provider-verify-html", "verify_html", {
+            artifactId,
+            timeout: 2_000,
+            visual: true,
+          });
+          return;
+        }
+        sendText(response, "HTML sandbox 验证完成");
+        return;
+      }
+      if (prompt === "SANDBOX_JS_ERROR") {
+        if (count === 1) {
+          sendTool(response, "provider-create-js", "create_file", {
+            name: "sandbox-fixture.js",
+            mimeType: "text/javascript",
+            content: 'throw new Error("sandbox runtime boom")',
+          });
+          return;
+        }
+        if (count === 2) {
+          const artifactId = lastToolResult?.match(/artifact_[a-f0-9-]+/iu)?.[0];
+          if (!artifactId) throw new Error("JavaScript artifact ID missing from tool result");
+          sendTool(response, "provider-verify-js", "verify_js", { artifactId, timeout: 2_000 });
+          return;
+        }
+        sendText(response, "JavaScript sandbox 捕获完成");
         return;
       }
       if (hasToolResult) {
@@ -146,7 +314,9 @@ export class ProviderFixtureServer {
                     ? "增强脚本已完成"
                     : prompt === "CDP_SCREENSHOT"
                       ? "全页截图已保存"
-                      : "工具调用已完成";
+                      : prompt === "PAGE_RUNTIME_TOOL"
+                        ? "页面动态工具已完成"
+                        : "工具调用已完成";
         sendText(response, finalText);
         return;
       }
@@ -177,6 +347,11 @@ export class ProviderFixtureServer {
           return;
         case "CDP_SCREENSHOT":
           sendTool(response, "provider-cdp", "take_screenshot", { fullPage: true });
+          return;
+        case "PAGE_RUNTIME_TOOL":
+          sendTool(response, "provider-page-runtime", "site_runtime_marker", {
+            value: "registered",
+          });
           return;
         default:
           sendText(

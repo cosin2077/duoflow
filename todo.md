@@ -13,8 +13,8 @@
 ---
 - 你的 UI 完全对齐了吗？我怎么觉得差距还非常大？
 - 通知系统实现了吗？
-- 原始 @tampermonkey.web-assist.js 又多了很多功能，看下如何对齐。
 - todo.md 不用删除
+- @../wuji-bot/tampermonkey.web-assist.js 、tampermonkey.web-assist.server.js 新增功能对齐实现。
 
 ---
 
@@ -25,4 +25,3 @@
 ---
 
 ---
-

@@ -10,6 +10,7 @@ describe("extension manifest", () => {
     expect(manifest.permissions).toEqual(
       expect.arrayContaining([
         "debugger",
+        "downloads",
         "identity",
         "scripting",
         "storage",
@@ -18,10 +19,17 @@ describe("extension manifest", () => {
       ]),
     );
     expect(manifest.optional_permissions).toEqual(
-      expect.arrayContaining(["bookmarks", "downloads", "history", "nativeMessaging"]),
+      expect.arrayContaining(["bookmarks", "history", "nativeMessaging"]),
     );
+    expect(manifest.optional_permissions).not.toContain("downloads");
     expect(manifest.host_permissions).toContain("<all_urls>");
-    expect(manifest.action).toEqual({ default_title: "Web Assist" });
+    expect(manifest.action).toEqual({
+      default_title: "Web Assist",
+      default_icon: {
+        "16": "icons/icon-16.png",
+        "32": "icons/icon-32.png",
+      },
+    });
     expect(manifest.side_panel).toEqual({ default_path: "sidepanel.html" });
     expect(manifest.action).not.toHaveProperty("default_popup");
   });

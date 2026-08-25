@@ -21,6 +21,7 @@ describe("createDiagnosticExport", () => {
         activeProfileId: "primary",
       },
       enhancedControl: { enabled: false },
+      services: { search: { apiKey: "search-diagnostic-secret" } },
     });
 
     const report = createDiagnosticExport({
@@ -38,6 +39,7 @@ describe("createDiagnosticExport", () => {
     const serialized = JSON.stringify(report);
 
     expect(serialized).not.toContain("secret-value");
+    expect(serialized).not.toContain("search-diagnostic-secret");
     expect(serialized).not.toContain("sensitive local stack");
     expect(serialized).toContain("[REDACTED]");
     expect(report.settings.providers.profiles[0]).not.toHaveProperty("apiKey");

@@ -21,21 +21,18 @@ test("captures a full-page screenshot through the real CDP controller", async ({
       }),
     );
 
-  const acquireAfterIdleDetach = () =>
-    extension.worker().then((worker) =>
-      worker.evaluate(async (targetUrl) => {
-        const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === targetUrl);
-        if (tab?.id === undefined) throw new Error("CDP E2E tab is missing");
-        try {
-          await chrome.debugger.attach({ tabId: tab.id }, "1.3");
-          await chrome.debugger.detach({ tabId: tab.id });
-          return true;
-        } catch {
-          return false;
-        }
-      }, extension.page.url()),
-    );
-  await expect.poll(acquireAfterIdleDetach, { timeout: 20_000 }).toBe(true);
+  await extension.page.waitForTimeout(16_000);
+  const releasedAfterIdle = await (await extension.worker()).evaluate(async (targetUrl) => {
+    const tab = (await chrome.tabs.query({})).find((candidate) => candidate.url === targetUrl);
+    if (tab?.id === undefined) throw new Error("CDP E2E tab is missing");
+    try {
+      await chrome.debugger.detach({ tabId: tab.id });
+      return false;
+    } catch {
+      return true;
+    }
+  }, extension.page.url());
+  expect(releasedAfterIdle).toBe(true);
   await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 

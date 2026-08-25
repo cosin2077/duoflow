@@ -10,6 +10,11 @@ export interface PanelGeometry {
   height: number;
 }
 
+export interface LauncherPosition {
+  x: number;
+  y: number;
+}
+
 const EDGE_GAP = 12;
 const DEFAULT_RIGHT_GAP = 24;
 const LAUNCHER_CLEARANCE = 92;
@@ -17,6 +22,8 @@ const MIN_WIDTH = 320;
 const MIN_HEIGHT = 360;
 const DEFAULT_WIDTH = 400;
 const DEFAULT_HEIGHT = 640;
+const LAUNCHER_SIZE = 54;
+const LAUNCHER_GAP = 24;
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
@@ -53,6 +60,35 @@ export function createDefaultPanel(viewport: ViewportSize): PanelGeometry {
     },
     viewport,
   );
+}
+
+export function clampLauncher(
+  position: LauncherPosition,
+  viewport: ViewportSize,
+): LauncherPosition {
+  return {
+    x: clamp(position.x, EDGE_GAP, viewport.width - LAUNCHER_SIZE - EDGE_GAP),
+    y: clamp(position.y, EDGE_GAP, viewport.height - LAUNCHER_SIZE - EDGE_GAP),
+  };
+}
+
+export function createDefaultLauncher(viewport: ViewportSize): LauncherPosition {
+  return clampLauncher(
+    {
+      x: viewport.width - LAUNCHER_SIZE - LAUNCHER_GAP,
+      y: viewport.height - LAUNCHER_SIZE - LAUNCHER_GAP,
+    },
+    viewport,
+  );
+}
+
+export function moveLauncher(
+  position: LauncherPosition,
+  deltaX: number,
+  deltaY: number,
+  viewport: ViewportSize,
+): LauncherPosition {
+  return clampLauncher({ x: position.x + deltaX, y: position.y + deltaY }, viewport);
 }
 
 export function movePanel(
