@@ -14,12 +14,16 @@
 - 你的 UI 完全对齐了吗？我怎么觉得差距还非常大？
 - 通知系统实现了吗？
 - todo.md 不用删除
-- @../wuji-bot/tampermonkey.web-assist.js 、tampermonkey.web-assist.server.js 新增功能对齐实现。
+
+ chrome.tabs 扩展API 应该能支持很多操作 tab 的动作吧？
+ chrome 扩展能能看、并且管理页面所有的 html、js、css 源码？
+ 结合上述，以及 chrome 更开放的 API。仔细阅读
+ @../wuji-bot/tampermonkey.web-assist.js 、tampermonkey.web-assist.server.js 新增功能。考虑下如何对齐实现，甚至更好的实现。注意：有很多 tampermonkey 脚本受限制的实现，都可以在 chrome 端实现的更加漂亮、完善。
 
 ---
-
+ chrome.tabs 扩展API 应该能支持很多操作 tab 的动作吧。
 ---
-
+ chrome 扩展能能看、并且管理页面所有的 html、js、css 源码？
 ---
 
 ---
