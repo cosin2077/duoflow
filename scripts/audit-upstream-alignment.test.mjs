@@ -1,0 +1,361 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+const moduleUrl = new URL("./audit-upstream-alignment.mjs", import.meta.url);
+
+async function loadAuditModule() {
+  return import(moduleUrl.href).catch(() => ({}));
+}
+
+async function withFixture(run) {
+  const directory = await mkdtemp(path.join(tmpdir(), "web-assist-upstream-audit-"));
+  const clientPath = path.join(directory, "tampermonkey.web-assist.js");
+  const serverPath = path.join(directory, "tampermonkey.web-assist.server.js");
+  const uiReferencePath = path.join(directory, "tampermonkey.web-assist-ui.png");
+  const behaviorTestsDirectory = path.join(directory, "test");
+  await writeFile(
+    clientPath,
+    [
+      "// @version      0.23.0",
+      'const SCRIPT_VERSION = "0.23.0";',
+      "bindComposerDrop",
+      "fileToPendingAtt",
+      "buildAttachmentParts",
+      "attachmentForTranscript",
+      "buildClipEntries",
+      "filterClipEntries",
+      "setLibraryView",
+      "wa-clip-pane",
+      "conversationAvailable",
+      "sameSite",
+      "原文已变化",
+      "摘录保存失败，记录未修改",
+      "get_mouse_activity",
+      "recordMouseTrail",
+      "MOUSE_TRAIL_LIMIT",
+      "anySearchKeys",
+      "anySearchFetch",
+      "res.status === 401 || res.status === 403 || res.status === 429",
+      "registerTool",
+      "executeToolCall",
+      "withToolTimeout",
+      "makeUntrustedEnvelope",
+      "serializeToolResultForApi",
+      "stableCapabilityHash",
+      "toolDescriptorIdentity",
+      "runtimePluginEventAllowed",
+      "requestToolRegistration",
+      "normalizeCustomToolRuntime",
+      'runtime === "privileged"',
+      'runtime === "page"',
+      "parseNavigableUrl",
+      "prepareNavigationRecovery",
+      "samePageAnchor",
+      'role: "notice"',
+      "options.persist",
+      "pc-system-error",
+      "avoidAgentShellOverlap",
+      "clampFloatingToViewport",
+      "pc-empty-state",
+      "focusContent: false",
+      "normalizeSettingsDensity",
+      "data-settings-density",
+      "setSettingsSaveStatus",
+      "配置保存失败，请重试",
+      "连接成功，但配置保存失败，请重试",
+      "bindSettingsSecretVisibility",
+      "resetSettingsSecretVisibility",
+      "pc-secret-toggle",
+      "总结当前页",
+      "提取要点",
+      "解释页面",
+      "function openSettings()",
+      "closeConvList();",
+      "new AbortController()",
+      "controller.signal",
+      "mainComposerSteerHeld",
+      "inlineComposerSteerHeld",
+      'const DEFAULT_CHAT_SETTINGS = { apiBase: "", model: "", maxTurns: 300, settingsDensity: "medium" };',
+      'const TOOL_DEFS_BASE = [{ function: { name: "page_snapshot", parameters: { type: "object", properties: {}, required: [] } } }];',
+      'const RUN_JS_DEF = { function: { name: "run_js", parameters: { type: "object", properties: { world: { type: "string", enum: ["MAIN", "ISOLATED"] }, code: { type: "string" } }, required: ["code"] } } };',
+      "// ---- D3.2 内置操作工具",
+      'const VAR_STORE_DEFS = [{ function: { name: "var_save" } }];',
+      'const MEMORIZE_DEF = { function: { name: "memorize" } };',
+      "// ---------- D4. 截图引擎",
+    ].join("\n"),
+  );
+  await writeFile(
+    serverPath,
+    [
+      'const VERSION = "0.7.0";',
+      "const FETCH_MAX_REDIRECTS = 5;",
+      "const AUTH_FILE = process.env.WA_AUTH_FILE;",
+      "const authFileExplicit = true;",
+      "const SENSITIVE_FILES = new Set([AUTH_FILE]);",
+      'if (argv[i] === "--auth-file") {}',
+      'files: AUTH_USERS.length ? path.join(base, "files") : ROOT,',
+      "function isPublicIp() {}",
+      "function ipv6ToBigInt() {}",
+      'if (!ipv6InCidr(value, "2000::", 3)) return false;',
+      '["100:0:0:1::", 64];',
+      '["3fff::", 20];',
+      "function resolvePublicAddresses() {}",
+      "function waitWithinDeadline() {}",
+      "if (Date.now() >= deadline) {}",
+      "deadlineTimer = setTimeout(() => {});",
+      "lookup(_hostname, options, callback) {}",
+      "new URL(location, parsed).href;",
+      "truncated = true;",
+      "truncated: result.truncated,",
+      '"cache-control": "no-store",',
+      'requestPath.endsWith("/fs/read");',
+      'requestPath.endsWith("/config/dump");',
+      'throw new Error("拒绝访问 Server 敏感文件");',
+      'throw new Error("鉴权文件必须包含至少一个用户");',
+      'const REMOTE_ACTIONS = new Set(["agent.run", "agent.steer", "tab.open_run"]);',
+      'const TOOL_DEFS = [{ function: { name: "server_info" } }, { function: { name: "tts" } }];',
+      "function parseArgs() {}",
+      'xWebAssist: { risk: "READ", outputTrust: "server", timeoutMs: 8000 },',
+      "function edgeTTS() {}",
+      'if (req.method === "GET" && route === "/health") {}',
+      'if (req.method === "GET" && route === "/tools") {}',
+      'if (req.method === "POST" && route === "/remote-control/tasks") {}',
+      "const remoteTaskRoute = route.match(/^\\/remote-control\\/tasks\\/([^/]+)(?:\\/(accept|event|cancel))?$/);",
+    ].join("\n"),
+  );
+  await writeFile(uiReferencePath, "fixture-ui\n");
+  await mkdir(behaviorTestsDirectory);
+  await Promise.all([
+    writeFile(
+      path.join(behaviorTestsDirectory, "tampermonkey.web-assist.alpha.test.mjs"),
+      "alpha behavior\n",
+    ),
+    writeFile(
+      path.join(behaviorTestsDirectory, "tampermonkey.web-assist.beta.test.mjs"),
+      "beta behavior\n",
+    ),
+    writeFile(path.join(behaviorTestsDirectory, "unrelated.test.mjs"), "ignore me\n"),
+  ]);
+  try {
+    await run({ clientPath, serverPath, uiReferencePath, behaviorTestsDirectory });
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+}
+
+test("upstream audit extracts the current capability groups without legacy UI helper markers", async () => {
+  const module = await loadAuditModule();
+  assert.equal(typeof module.auditUpstreamFiles, "function", "audit module must exist");
+
+  await withFixture(async ({ clientPath, serverPath }) => {
+    const result = await module.auditUpstreamFiles({ clientPath, serverPath });
+
+    assert.equal(result.client.version, "0.23.0");
+    assert.equal(result.client.internalVersion, "0.23.0");
+    assert.match(result.client.sha256, /^[0-9a-f]{64}$/u);
+    assert.deepEqual(result.client.capabilities, {
+      abortableExecution: true,
+      attachments: true,
+      clipLibrary: true,
+      clipReliability: true,
+      composerIsolation: true,
+      dynamicCapabilities: true,
+      dynamicToolRuntimeDomains: true,
+      mouseActivity: true,
+      multiKeySearch: true,
+      navigationRecovery: true,
+      persistentNotices: true,
+      responsiveAgentSurfaces: true,
+      settingsCloseLibrary: true,
+      settingsDensity: true,
+      settingsSaveFailure: true,
+      settingsSecretVisibility: true,
+      emptyConversationPrompts: true,
+      toolRuntime: true,
+      untrustedData: true,
+    });
+    assert.deepEqual(result.client.tools, ["memorize", "page_snapshot", "run_js", "var_save"]);
+    assert.deepEqual(result.client.toolContracts, [
+      { name: "memorize", properties: [], required: [], enums: {} },
+      { name: "page_snapshot", properties: [], required: [], enums: {} },
+      {
+        name: "run_js",
+        properties: ["code", "world"],
+        required: ["code"],
+        enums: { world: ["ISOLATED", "MAIN"] },
+      },
+      { name: "var_save", properties: [], required: [], enums: {} },
+    ]);
+    assert.match(result.client.toolContractSha256, /^[0-9a-f]{64}$/u);
+    assert.deepEqual(result.client.settingsFields, [
+      "apiBase",
+      "maxTurns",
+      "model",
+      "settingsDensity",
+    ]);
+    assert.deepEqual(result.warnings, []);
+    assert.equal(result.server.version, "0.7.0");
+    assert.deepEqual(result.server.remoteActions, ["agent.run", "agent.steer", "tab.open_run"]);
+    assert.deepEqual(result.server.capabilities, {
+      absoluteFetchDeadline: true,
+      authFile: true,
+      boundedRedirects: true,
+      edgeTts: true,
+      failClosedAuthFile: true,
+      ipv6GlobalUnicast: true,
+      noStoreJson: true,
+      perUserFileRoots: true,
+      redactedRequestLogging: true,
+      remoteToolMetadata: true,
+      sensitiveFileProtection: true,
+      ssrfProtection: true,
+      truncatedFetch: true,
+    });
+    assert.deepEqual(result.server.tools, ["server_info", "tts"]);
+    assert.deepEqual(result.server.routes, [
+      "GET /health",
+      "GET /remote-control/tasks/:taskId",
+      "GET /tools",
+      "POST /remote-control/tasks",
+      "POST /remote-control/tasks/:taskId/accept",
+      "POST /remote-control/tasks/:taskId/cancel",
+      "POST /remote-control/tasks/:taskId/event",
+    ]);
+  });
+});
+
+test("upstream audit pins the UI reference and complete Web Assist behavior-test corpus", async () => {
+  const module = await loadAuditModule();
+  assert.equal(typeof module.auditUpstreamFiles, "function", "audit module must exist");
+
+  await withFixture(async (paths) => {
+    const result = await module.auditUpstreamFiles(paths);
+
+    assert.deepEqual(result.uiReference, {
+      path: path.resolve(paths.uiReferencePath),
+      sha256: "5a8c54cf2943a471d669cd736828dbea23d1e082a5f837238a3063c2d5c7d96f",
+    });
+    assert.deepEqual(result.behaviorTests, {
+      directory: path.resolve(paths.behaviorTestsDirectory),
+      count: 2,
+      sha256: "74702e6cc493443d307987299533624497deed9ba99960316b946e02e0699c4d",
+    });
+
+    await assert.rejects(
+      module.auditUpstreamFiles({
+        ...paths,
+        expected: { behaviorTestsSha256: "0".repeat(64) },
+      }),
+      /behavior tests SHA-256 drift/u,
+    );
+  });
+});
+
+test("upstream audit rejects hash drift and missing required capabilities", async () => {
+  const module = await loadAuditModule();
+  assert.equal(typeof module.auditUpstreamFiles, "function", "audit module must exist");
+
+  await withFixture(async ({ clientPath, serverPath }) => {
+    await assert.rejects(
+      module.auditUpstreamFiles({
+        clientPath,
+        serverPath,
+        expected: { clientSha256: "0".repeat(64) },
+      }),
+      /client SHA-256 drift/u,
+    );
+    await writeFile(
+      clientPath,
+      '// @version 0.22.1\nconst SCRIPT_VERSION = "0.22.1";\nconst DEFAULT_CHAT_SETTINGS = {};\n',
+    );
+    await assert.rejects(
+      module.auditUpstreamFiles({ clientPath, serverPath }),
+      /missing capabilities/u,
+    );
+  });
+});
+
+test("upstream audit names missing tools, settings, routes, and remote actions", async () => {
+  const module = await loadAuditModule();
+  const expected = {
+    clientTools: ["memorize", "page_snapshot", "run_js", "var_save"],
+    clientSettingsFields: ["apiBase", "maxTurns", "model", "settingsDensity"],
+    serverTools: ["server_info", "tts"],
+    serverRoutes: [
+      "GET /health",
+      "GET /remote-control/tasks/:taskId",
+      "GET /tools",
+      "POST /remote-control/tasks",
+      "POST /remote-control/tasks/:taskId/accept",
+      "POST /remote-control/tasks/:taskId/cancel",
+      "POST /remote-control/tasks/:taskId/event",
+    ],
+    remoteActions: ["agent.run", "agent.steer", "tab.open_run"],
+  };
+  const cases = [
+    {
+      file: "clientPath",
+      from: 'name: "page_snapshot"',
+      to: 'name: "page_snapshot_removed"',
+      error: /client tools drift: missing \[page_snapshot\]/u,
+    },
+    {
+      file: "clientPath",
+      from: "maxTurns: 300",
+      to: "maxRuns: 300",
+      error: /client settings fields drift: missing \[maxTurns\]/u,
+    },
+    {
+      file: "serverPath",
+      from: 'route === "/tools"',
+      to: 'route === "/tools-removed"',
+      error: /server routes drift: missing \[GET \/tools\]/u,
+    },
+    {
+      file: "serverPath",
+      from: '"agent.steer"',
+      to: '"agent.turn"',
+      error: /server remote actions drift: missing \[agent.steer\]/u,
+    },
+  ];
+
+  for (const drift of cases) {
+    await withFixture(async (paths) => {
+      const target = paths[drift.file];
+      const source = await readFile(target, "utf8");
+      await writeFile(target, source.replace(drift.from, drift.to));
+      await assert.rejects(module.auditUpstreamFiles({ ...paths, expected }), drift.error);
+    });
+  }
+});
+
+test("upstream audit rejects tool parameter contract drift", async () => {
+  const module = await loadAuditModule();
+  await withFixture(async ({ clientPath, serverPath }) => {
+    const baseline = await module.auditUpstreamFiles({ clientPath, serverPath });
+    const source = await readFile(clientPath, "utf8");
+    await writeFile(clientPath, source.replace("world:", "realm:"));
+    await assert.rejects(
+      module.auditUpstreamFiles({
+        clientPath,
+        serverPath,
+        expected: { clientToolContractSha256: baseline.client.toolContractSha256 },
+      }),
+      /client tool contract SHA-256 drift/u,
+    );
+  });
+});
+
+test("extension product metadata follows the pinned client baseline", async () => {
+  const root = path.resolve(import.meta.dirname, "..");
+  const [packageSource, configSource] = await Promise.all([
+    readFile(path.join(root, "apps/extension/package.json"), "utf8"),
+    readFile(path.join(root, "apps/extension/wxt.config.ts"), "utf8"),
+  ]);
+
+  assert.equal(JSON.parse(packageSource).version, "0.26.0");
+  assert.match(configSource, /\bversion:\s*WEB_ASSIST_VERSION/u);
+});

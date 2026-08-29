@@ -16,6 +16,8 @@ import {
   type AgentRun,
   AgentRunSchema,
   type AgentSessionSnapshot,
+  type AgentStopRequest,
+  AgentStopRequestSchema,
   ArtifactIdSchema,
   type CanonicalMessage,
   CanonicalMessageSchema,
@@ -34,15 +36,21 @@ import {
   type QueuedInstructionId,
   RunIdSchema,
   type RunMode,
+  RunModeSchema,
   SessionIdSchema,
   type ToolCall,
   ToolCallSchema,
   type ToolDefinition,
+  toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { z } from "zod";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
-import { ConversationRepository, ToolCallRepository } from "../../platform/storage/repositories";
+import {
+  ConversationAutomationRepository,
+  ConversationRepository,
+  ToolCallRepository,
+} from "../../platform/storage/repositories";
 import { KeyedRunLease } from "../supervisor/run-lease";
 import type { AgentSupervisor } from "../supervisor/supervisor";
 import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
@@ -52,8 +60,9 @@ const StartAgentInputSchema = z
   .object({
     prompt: z.string().trim().min(1).max(100_000),
     target: PageTargetSchema,
-    mode: z.enum(["observe", "autonomous", "full-control"]).default("autonomous"),
-    artifactIds: z.array(ArtifactIdSchema).max(5).default([]),
+    mode: RunModeSchema.optional(),
+    conversationId: ConversationIdSchema.optional(),
+    artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
     environment: AgentEnvironmentContextSchema.optional(),
   })
   .strict();
@@ -75,10 +84,36 @@ const AutoSteeringDecisionSchema = z
 const defaultAgentSettings = AgentBehaviorSettingsSchema.parse({});
 const RUNTIME_TURN_SAFETY_LIMIT = 300;
 
+function isCompactionContent(message: CanonicalMessage): boolean {
+  return (
+    message.kind !== "notice" &&
+    message.status === "complete" &&
+    message.contextSummary === undefined
+  );
+}
+
+function failureNotice(conversationId: Conversation["id"], message: string, now: number) {
+  const content = `请求失败：${message}`
+    .replace(/\b(?:bearer|basic)\s+[a-z\d._~+/-]+=*/giu, "[redacted]")
+    .replace(/\b(?:api[-_ ]?key|token|secret)\s*[:=]\s*[^\s,;]+/giu, "$1: [redacted]")
+    .slice(0, 2_000);
+  return CanonicalMessageSchema.parse({
+    id: MessageIdSchema.parse(createId("message")),
+    conversationId,
+    role: "system",
+    kind: "notice",
+    noticeLevel: "error",
+    content,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
 export interface StartAgentInput {
   prompt: string;
   target: PageTarget;
   mode?: RunMode;
+  conversationId?: Conversation["id"];
   artifactIds?: CanonicalMessage["artifactIds"];
   environment?: AgentEnvironmentContext;
 }
@@ -87,7 +122,7 @@ export interface AgentWorkflowOptions {
   database: WebAssistDatabase;
   supervisor: AgentSupervisor;
   loadProviderProfile(profileId?: string): Promise<ProviderProfile>;
-  loadAgentSettings?(): Promise<AgentBehaviorSettings>;
+  loadAgentSettings?(): Promise<Partial<AgentBehaviorSettings>>;
   loadRuntimeContext?(
     site: string,
     target?: PageTarget,
@@ -96,7 +131,23 @@ export interface AgentWorkflowOptions {
     tools?: ToolDefinition[];
   }>;
   createProvider(profile: ProviderProfile): ModelProvider;
-  prepareModelMessages?(messages: CanonicalMessage[]): Promise<ModelMessage[]>;
+  prepareModelMessages?(
+    messages: CanonicalMessage[],
+    context: {
+      profile: ProviderProfile;
+      signal: AbortSignal;
+      currentMessageId?: CanonicalMessage["id"];
+    },
+  ): Promise<ModelMessage[]>;
+  recoverModelInput?(
+    error: unknown,
+    messages: CanonicalMessage[],
+    context: {
+      profile: ProviderProfile;
+      signal: AbortSignal;
+      currentMessageId?: CanonicalMessage["id"];
+    },
+  ): Promise<CanonicalMessage[] | undefined>;
   tools: ToolDefinition[];
   dispatchTool(call: ToolCall, context: DispatchContext): Promise<DispatchResult>;
   requiresToolApproval?(call: ToolCall, context: DispatchContext): boolean | Promise<boolean>;
@@ -207,6 +258,7 @@ function recoveredToolMessage(
       toolCallId: call.idempotencyKey,
       name: call.name,
       result: resultContent,
+      outputTrust: result.ok ? result.outputTrust : "trusted-status",
     },
     artifactIds: result.ok ? (result.artifactIds ?? []) : [],
     modelArtifactIds: result.ok ? (result.modelArtifactIds ?? []) : [],
@@ -218,10 +270,13 @@ function recoveredToolMessage(
 
 export class AgentWorkflow {
   private readonly conversations: ConversationRepository;
+  private readonly automation: ConversationAutomationRepository;
   private readonly toolCalls: ToolCallRepository;
   private readonly queue: RunQueueRepository;
   private readonly active = new Map<AgentRun["id"], ActiveRun>();
+  private readonly settling = new Map<AgentRun["id"], Promise<void>>();
   private readonly deferredCompactions = new Map<AgentRun["id"], Promise<void>>();
+  private readonly compactingConversations = new Set<Conversation["id"]>();
   private readonly resolvingApprovals = new Set<AgentRun["id"]>();
   private readonly conversationLease = new KeyedRunLease<Conversation["id"]>();
   private readonly recoveryLease = new KeyedRunLease<AgentRun["id"]>();
@@ -230,6 +285,7 @@ export class AgentWorkflow {
   constructor(private readonly options: AgentWorkflowOptions) {
     this.now = options.now ?? Date.now;
     this.conversations = new ConversationRepository(options.database);
+    this.automation = new ConversationAutomationRepository(options.database, this.now);
     this.toolCalls = new ToolCallRepository(options.database);
     this.queue = new RunQueueRepository(options.database, this.now);
   }
@@ -241,8 +297,13 @@ export class AgentWorkflow {
     }
     const profile = await this.options.loadProviderProfile();
     const provider = this.options.createProvider(profile);
+    const settings = AgentBehaviorSettingsSchema.parse({
+      ...defaultAgentSettings,
+      ...(await this.options.loadAgentSettings?.()),
+    });
     const now = this.now();
-    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const conversationId =
+      parsed.conversationId ?? ConversationIdSchema.parse(createId("conversation"));
     const firstMessage = userMessage(conversationId, parsed.prompt, now, parsed.artifactIds);
     const conversation = ConversationSchema.parse({
       id: conversationId,
@@ -258,7 +319,7 @@ export class AgentWorkflow {
         id: RunIdSchema.parse(createId("run")),
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId,
-        mode: parsed.mode,
+        mode: parsed.mode ?? settings.executionMode,
         status: "created",
         target: parsed.target,
         providerProfileId: profile.id,
@@ -297,6 +358,20 @@ export class AgentWorkflow {
     const run = await this.createDraftRun(conversation.id, target, now);
     await this.pruneConversations(conversation.id);
     return { run, conversation, messages: [] };
+  }
+
+  async createConversationDraft(
+    conversationId: Conversation["id"],
+    targetInput: PageTarget,
+  ): Promise<AgentSessionSnapshot> {
+    const target = PageTargetSchema.parse(targetInput);
+    if (!target.documentId) {
+      throw domainError("STALE_TARGET", "The page document is not registered");
+    }
+    const aggregate = await this.conversations.get(conversationId);
+    if (!aggregate) throw domainError("NOT_FOUND", "Conversation not found");
+    const run = await this.createDraftRun(conversationId, target, this.now());
+    return { run, conversation: aggregate.conversation, messages: aggregate.messages };
   }
 
   async continueDraft(
@@ -614,6 +689,17 @@ export class AgentWorkflow {
     });
   }
 
+  async discardDraft(runId: AgentRun["id"]): Promise<void> {
+    const snapshot = await this.requireEditableSnapshot(runId);
+    await this.conversationLease.run(snapshot.conversation.id, async () => {
+      const current = await this.requireEditableSnapshot(runId);
+      if (current.run.status !== "created") {
+        throw domainError("INVALID_CONFIGURATION", "Only an unstarted Draft Run can be discarded");
+      }
+      await this.options.supervisor.deleteDraft(runId);
+    });
+  }
+
   private async removeConversationAggregate(
     snapshot: Pick<AgentSessionSnapshot, "conversation" | "messages">,
     relatedRuns: readonly AgentRun[],
@@ -638,6 +724,7 @@ export class AgentWorkflow {
         this.options.database.messages,
         this.options.database.artifacts,
         this.options.database.artifactBlobs,
+        this.options.database.researchAnchors,
       ],
       async () => {
         const runEvents =
@@ -659,7 +746,10 @@ export class AgentWorkflow {
         const mailboxEntries =
           runIds.length === 0
             ? []
-            : await this.options.database.crossPageMailbox.where("runId").anyOf(runIds).toArray();
+            : await this.options.database.crossPageMailbox
+                .where("sourceRunId")
+                .anyOf(runIds)
+                .toArray();
         const artifactIds = new Set([
           ...snapshot.messages.flatMap((message) => message.artifactIds),
           ...toolCalls.flatMap((call) => call.artifactIds),
@@ -673,6 +763,10 @@ export class AgentWorkflow {
         await this.options.database.queuedInstructions.bulkDelete(queuedInstructionIds);
         await this.options.database.queueClaims.delete(snapshot.conversation.id);
         await this.options.database.messages.bulkDelete(snapshot.conversation.messageIds);
+        await this.options.database.researchAnchors
+          .where("conversationId")
+          .equals(snapshot.conversation.id)
+          .delete();
         await this.options.database.conversations.delete(snapshot.conversation.id);
         await this.options.database.runs.bulkDelete(runIds);
 
@@ -704,7 +798,9 @@ export class AgentWorkflow {
   }
 
   private async pruneConversations(protectedConversationId: Conversation["id"]): Promise<void> {
-    const settings = (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings;
+    const settings = AgentBehaviorSettingsSchema.parse(
+      (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings,
+    );
     const conversations = await this.options.database.conversations.orderBy("updatedAt").toArray();
     let excess = conversations.length - settings.maxConversations;
     if (excess <= 0) return;
@@ -757,9 +853,7 @@ export class AgentWorkflow {
     if (!terminalStatuses.has(snapshot.run.status) || snapshot.messages.length === 0) {
       throw domainError("INVALID_CONFIGURATION", "Only an idle conversation can be compacted");
     }
-    const through = snapshot.messages.findLast(
-      (message) => message.status === "complete" && message.contextSummary === undefined,
-    );
+    const through = snapshot.messages.findLast(isCompactionContent);
     if (!through) throw domainError("INVALID_CONFIGURATION", "No complete context is available");
     return this.compactThrough(snapshot, through.id, signal);
   }
@@ -772,9 +866,7 @@ export class AgentWorkflow {
       );
     }
     const snapshot = await this.requireSnapshot(runId);
-    const through = snapshot.messages.findLast(
-      (message) => message.status === "complete" && message.contextSummary === undefined,
-    );
+    const through = snapshot.messages.findLast(isCompactionContent);
     if (!through) throw domainError("INVALID_CONFIGURATION", "No complete context is available");
     if (this.isCompactedThrough(snapshot, through.id)) {
       throw domainError(
@@ -795,7 +887,17 @@ export class AgentWorkflow {
     return { throughMessageId: through.id };
   }
 
-  private async compactThrough(
+  private compactThrough(
+    snapshot: AgentSessionSnapshot,
+    throughMessageId: MessageId,
+    signal: AbortSignal,
+  ): Promise<AgentSessionSnapshot> {
+    return this.withCompactionGuard(snapshot.conversation.id, () =>
+      this.compactThroughGuarded(snapshot, throughMessageId, signal),
+    );
+  }
+
+  private async compactThroughGuarded(
     snapshot: AgentSessionSnapshot,
     throughMessageId: MessageId,
     signal: AbortSignal,
@@ -863,9 +965,7 @@ export class AgentWorkflow {
         content: summary,
         contextSummary: {
           throughMessageId: through.id,
-          originalMessageCount: boundedMessages.filter(
-            (message) => message.contextSummary === undefined,
-          ).length,
+          originalMessageCount: boundedMessages.filter(isCompactionContent).length,
           estimatedTokens: input.reduce(
             (total, message) => total + estimateMessageTokens(message),
             0,
@@ -901,7 +1001,7 @@ export class AgentWorkflow {
   }
 
   async waitForIdle(runId: AgentRun["id"]): Promise<void> {
-    await this.active.get(runId)?.promise;
+    await this.settling.get(runId);
     await this.deferredCompactions.get(runId);
   }
 
@@ -1042,6 +1142,7 @@ export class AgentWorkflow {
     if (this.active.has(runId)) return false;
     const snapshot = await this.getSnapshot(runId);
     if (!snapshot || terminalStatuses.has(snapshot.run.status)) return false;
+    if (await this.automation.isFrozen(snapshot.conversation.id)) return false;
     if (snapshot.run.status === "paused") return false;
     if (snapshot.run.status === "uncertain") return true;
     return snapshot.run.status !== "created" || snapshot.messages.at(-1)?.role === "user";
@@ -1065,6 +1166,7 @@ export class AgentWorkflow {
       await this.options.supervisor.transition(runId, "aborted", { source: "recovery-discarded" });
       await this.notifyRunTerminal(runId);
     } else {
+      await this.resumeAutomation(snapshot.conversation.id);
       await this.recoverRun(runId);
     }
     return this.requireSnapshot(runId);
@@ -1078,6 +1180,7 @@ export class AgentWorkflow {
     if (this.active.has(runId)) return;
     const snapshot = await this.getSnapshot(runId);
     if (!snapshot || terminalStatuses.has(snapshot.run.status)) return;
+    if (await this.automation.isFrozen(snapshot.conversation.id)) return;
     const lastMessage = snapshot.messages.at(-1);
     if (snapshot.run.status === "created" && lastMessage?.role !== "user") return;
     try {
@@ -1120,6 +1223,7 @@ export class AgentWorkflow {
           snapshot.messages,
           profile,
           new AbortController().signal,
+          "completed",
         );
         if (instruction) {
           recovered = await this.persistAutoSteering(recovered.id, instruction);
@@ -1136,9 +1240,8 @@ export class AgentWorkflow {
         const call = await this.toolCalls.get(snapshot.run.activeToolCallId);
         if (
           call?.capability.replay === "reconcile" &&
-          (call.name === "navigate" ||
-            call.name === "go_back" ||
-            (call.name === "cross_page" && call.arguments.action === "open")) &&
+          (await this.currentToolDefinitionMatches(call)) &&
+          (call.name === "navigate" || call.name === "go_back") &&
           snapshot.run.status === "running" &&
           snapshot.run.target?.documentId
         ) {
@@ -1150,6 +1253,7 @@ export class AgentWorkflow {
           await this.commitRecoveredTool(snapshot, provider, call, {
             ok: true,
             observation: "Navigation reconciled after document binding",
+            outputTrust: "trusted-status",
           });
           return;
         }
@@ -1177,11 +1281,34 @@ export class AgentWorkflow {
     active.steering.push(message);
   }
 
-  async stop(runId: AgentRun["id"]): Promise<void> {
+  async stop(runId: AgentRun["id"], requestInput: AgentStopRequest): Promise<void> {
+    const request = AgentStopRequestSchema.parse(requestInput);
     const active = this.active.get(runId);
     if (!active) throw domainError("NOT_FOUND", "The run is not active");
-    active.controller.abort();
+    const run = await this.options.supervisor.getRun(runId);
+    if (!run) throw domainError("NOT_FOUND", "The run is not available");
+    await this.options.database.transaction(
+      "rw",
+      [
+        this.options.database.conversationAutomationStates,
+        this.options.database.runs,
+        this.options.database.runEvents,
+      ],
+      async () => {
+        if (request.kind === "user") {
+          await this.automation.freeze(run.conversationId, request.code);
+        }
+        if (!terminalStatuses.has(run.status)) {
+          await this.options.supervisor.transition(runId, "aborted", request);
+        }
+      },
+    );
+    active.controller.abort(new DOMException(request.code, "AbortError"));
     await active.promise;
+  }
+
+  async resumeAutomation(conversationId: Conversation["id"]): Promise<void> {
+    await this.conversationLease.run(conversationId, () => this.automation.clear(conversationId));
   }
 
   private launch(
@@ -1205,14 +1332,21 @@ export class AgentWorkflow {
     active.promise = Promise.resolve()
       .then(() => this.execute(snapshot, provider, active, mode))
       .finally(async () => {
-        if (this.active.get(snapshot.run.id) === active) this.active.delete(snapshot.run.id);
-        const terminal = await this.options.supervisor.getRun(snapshot.run.id);
-        if (terminal) {
-          await this.queue.finishClaimForRun(snapshot.run.id, terminal.status === "completed");
+        try {
+          if (this.active.get(snapshot.run.id) === active) this.active.delete(snapshot.run.id);
+          const terminal = await this.options.supervisor.getRun(snapshot.run.id);
+          if (terminal) {
+            await this.queue.finishClaimForRun(snapshot.run.id, terminal.status === "completed");
+          }
+          await this.runRequestedCompaction(snapshot.run.id);
+          await this.continueQueuedInstruction(snapshot.run.id);
+        } finally {
+          if (this.settling.get(snapshot.run.id) === active.promise) {
+            this.settling.delete(snapshot.run.id);
+          }
         }
-        await this.runRequestedCompaction(snapshot.run.id);
-        await this.continueQueuedInstruction(snapshot.run.id);
       });
+    this.settling.set(snapshot.run.id, active.promise);
   }
 
   private async createDraftRun(
@@ -1220,12 +1354,16 @@ export class AgentWorkflow {
     target: PageTarget,
     now: number,
   ): Promise<AgentRun> {
+    const settings = AgentBehaviorSettingsSchema.parse({
+      ...defaultAgentSettings,
+      ...(await this.options.loadAgentSettings?.()),
+    });
     return this.options.supervisor.createRun(
       AgentRunSchema.parse({
         id: RunIdSchema.parse(createId("run")),
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId,
-        mode: "autonomous",
+        mode: settings.executionMode,
         status: "created",
         target,
         revision: 0,
@@ -1244,6 +1382,9 @@ export class AgentWorkflow {
 
   private async requireEditableSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
+    if (this.compactingConversations.has(snapshot.conversation.id)) {
+      throw domainError("CONVERSATION_BUSY", "Conversation history is being compacted");
+    }
     if (
       this.active.has(runId) ||
       (!terminalStatuses.has(snapshot.run.status) && snapshot.run.status !== "created")
@@ -1251,6 +1392,21 @@ export class AgentWorkflow {
       throw domainError("INVALID_CONFIGURATION", "The active conversation cannot be changed");
     }
     return snapshot;
+  }
+
+  private async withCompactionGuard<T>(
+    conversationId: Conversation["id"],
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    if (this.compactingConversations.has(conversationId)) {
+      throw domainError("CONVERSATION_BUSY", "Conversation history is being compacted");
+    }
+    this.compactingConversations.add(conversationId);
+    try {
+      return await operation();
+    } finally {
+      this.compactingConversations.delete(conversationId);
+    }
   }
 
   private cloneMessages(
@@ -1279,6 +1435,10 @@ export class AgentWorkflow {
     if (!target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
     const profile = await this.options.loadProviderProfile();
+    const settings = AgentBehaviorSettingsSchema.parse({
+      ...defaultAgentSettings,
+      ...(await this.options.loadAgentSettings?.()),
+    });
     const now = this.now();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const prefix = this.cloneMessages(history, conversationId, now);
@@ -1298,7 +1458,7 @@ export class AgentWorkflow {
         id: RunIdSchema.parse(createId("run")),
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId,
-        mode: "autonomous",
+        mode: settings.executionMode,
         status: "created",
         target,
         providerProfileId: profile.id,
@@ -1358,7 +1518,9 @@ export class AgentWorkflow {
     const wrappedProvider: ModelProvider = {
       profile: provider.profile,
       async *stream(request: Parameters<ModelProvider["stream"]>[0], signal: AbortSignal) {
-        await supervisor.transition(initial.run.id, "model_requested");
+        if ((await supervisor.getRun(initial.run.id))?.status !== "waiting_model") {
+          await supervisor.transition(initial.run.id, "model_requested");
+        }
         yield* provider.stream(request, signal);
       },
     };
@@ -1368,6 +1530,7 @@ export class AgentWorkflow {
           mode: run.mode,
           site: run.target?.url ?? "about:blank",
           ...(run.target === undefined ? {} : { target: run.target }),
+          signal: active.controller.signal,
         };
         if (await this.options.requiresToolApproval?.(call, context)) {
           await this.options.supervisor.transition(run.id, "paused", {
@@ -1415,7 +1578,22 @@ export class AgentWorkflow {
           provider: wrappedProvider,
           ...(this.options.prepareModelMessages === undefined
             ? {}
-            : { prepareMessages: this.options.prepareModelMessages }),
+            : {
+                prepareMessages: (input, context) =>
+                  this.options.prepareModelMessages?.(input, {
+                    ...context,
+                    profile: provider.profile,
+                  }) ?? Promise.resolve(input),
+              }),
+          ...(this.options.recoverModelInput === undefined
+            ? {}
+            : {
+                recoverModelInput: (error, input, context) =>
+                  this.options.recoverModelInput?.(error, input, {
+                    ...context,
+                    profile: provider.profile,
+                  }) ?? Promise.resolve(undefined),
+              }),
           dispatcher,
           steering: active.steering,
           signal: active.controller.signal,
@@ -1424,13 +1602,18 @@ export class AgentWorkflow {
           checkpoint: (checkpoint) => this.checkpoint(initial.run.id, checkpoint, saveMessage),
         });
         run = await currentRun();
-        if (result.status !== "completed") break;
-        if ((await this.queue.listPending(run.conversationId)).length > 0) break;
+        if (
+          result.status === "completed" &&
+          (await this.queue.listPending(run.conversationId)).length > 0
+        ) {
+          break;
+        }
         const instruction = await this.decideAutoSteering(
           run,
           messages,
           provider.profile,
           active.controller.signal,
+          result.status,
         );
         if (!instruction) break;
         run = await this.persistAutoSteering(run.id, instruction);
@@ -1456,6 +1639,7 @@ export class AgentWorkflow {
         return;
       }
       failureMessage = cause instanceof Error ? cause.message : "Agent workflow failed";
+      await saveMessage(failureNotice(initial.conversation.id, failureMessage, this.now()));
       await this.options.supervisor.transition(current.id, "failed", { message: failureMessage });
     } finally {
       await this.notifyRunTerminal(initial.run.id);
@@ -1481,7 +1665,14 @@ export class AgentWorkflow {
       ) {
         return;
       }
-      await this.compactThrough(snapshot, throughMessageId, AbortSignal.timeout(60_000));
+      const settings = AgentBehaviorSettingsSchema.parse(
+        (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings,
+      );
+      await this.compactThrough(
+        snapshot,
+        throughMessageId,
+        AbortSignal.timeout(settings.compactTimeoutSec * 1_000),
+      );
     })().catch(() => undefined);
     this.deferredCompactions.set(runId, task);
     try {
@@ -1508,6 +1699,7 @@ export class AgentWorkflow {
   private async continueQueuedInstruction(runId: AgentRun["id"]): Promise<void> {
     const snapshot = await this.getSnapshot(runId);
     if (snapshot?.run.status !== "completed" || !snapshot.run.target?.documentId) return;
+    if (await this.automation.isFrozen(snapshot.conversation.id)) return;
     const claim = await this.queue.claimNext(snapshot.conversation.id, crypto.randomUUID());
     if (!claim) return;
     const { instruction: next, claimId } = claim;
@@ -1548,10 +1740,14 @@ export class AgentWorkflow {
     messages: readonly CanonicalMessage[],
     profile: ProviderProfile,
     signal: AbortSignal,
+    stopReason: "completed" | "turn-limit" | "tool-limit",
   ): Promise<string | undefined> {
-    const settings = (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings;
+    const settings = AgentBehaviorSettingsSchema.parse(
+      (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings,
+    );
     if (
       !settings.autoSteering ||
+      (stopReason === "completed" && !settings.autoSteerOnComplete) ||
       settings.autoSteeringMax === 0 ||
       run.autoSteeringCount >= settings.autoSteeringMax
     ) {
@@ -1565,8 +1761,7 @@ export class AgentWorkflow {
       id: MessageIdSchema.parse(createId("message")),
       conversationId: run.conversationId,
       role: "system",
-      content:
-        'Judge whether the browser Agent stopped before fully completing the user task. Return strict JSON only: {"continue":boolean,"instruction":string}. Set continue=false when the task is complete, blocked on the user, or unsafe to continue. When true, instruction must be one concise next action for the Agent.',
+      content: `The browser Agent stopped with reason "${stopReason}". Judge whether it stopped before fully completing the user task. Return strict JSON only: {"continue":boolean,"instruction":string}. Set continue=false when the task is complete, blocked on the user, or unsafe to continue. When true, instruction must be one concise next action for the Agent.`,
       createdAt: this.now(),
       updatedAt: this.now(),
     });
@@ -1713,10 +1908,11 @@ export class AgentWorkflow {
   ): Promise<void> {
     const callId = snapshot.run.activeToolCallId;
     const call = callId === undefined ? undefined : await this.toolCalls.get(callId);
-    if (call?.capability.replay !== "safe") {
+    if (call?.capability.replay !== "safe" || !(await this.currentToolDefinitionMatches(call))) {
       await this.options.supervisor.transition(snapshot.run.id, "uncertain", {
         recovery: true,
         ...(callId === undefined ? {} : { toolCallId: callId }),
+        ...(call === undefined ? {} : { definitionMatched: false }),
       });
       return;
     }
@@ -1745,6 +1941,13 @@ export class AgentWorkflow {
       ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
     });
     await this.commitRecoveredTool(snapshot, provider, call, result);
+  }
+
+  private async currentToolDefinitionMatches(call: ToolCall): Promise<boolean> {
+    const definition = this.options.tools.find(({ name }) => name === call.name);
+    return (
+      definition !== undefined && (await toolDefinitionDigest(definition)) === call.definitionDigest
+    );
   }
 
   private async commitRecoveredTool(

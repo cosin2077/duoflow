@@ -2,11 +2,15 @@ import {
   AgentRunSchema,
   AnnotationRecordSchema,
   CanonicalMessageSchema,
+  ConversationAutomationStateSchema,
+  ConversationDraftSchema,
   ConversationSchema,
   MemoryEntrySchema,
+  PageSourceOverlaySchema,
   QueuedInstructionSchema,
   ResearchAnchorRecordSchema,
   RunEventSchema,
+  RuntimeEventEnvelopeSchema,
   RuntimePluginSchema,
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
@@ -33,7 +37,7 @@ export const PortableArtifactBlobSchema = z
 
 export const PortableBackupSchema = z
   .object({
-    schemaVersion: z.literal(1),
+    schemaVersion: z.literal(2),
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
     records: z
@@ -41,6 +45,8 @@ export const PortableBackupSchema = z
         runs: z.array(AgentRunSchema),
         runEvents: z.array(RunEventSchema),
         conversations: z.array(ConversationSchema),
+        conversationAutomationStates: z.array(ConversationAutomationStateSchema),
+        conversationDrafts: z.array(ConversationDraftSchema),
         messages: z.array(CanonicalMessageSchema),
         toolCalls: z.array(ToolCallSchema),
         artifacts: z.array(StoredArtifactSchema),
@@ -55,6 +61,8 @@ export const PortableBackupSchema = z
         queuedInstructions: z.array(QueuedInstructionSchema),
         runtimeTasks: z.array(RuntimeTaskSchema),
         runtimePlugins: z.array(RuntimePluginSchema),
+        runtimeEvents: z.array(RuntimeEventEnvelopeSchema),
+        pageSourceOverlays: z.array(PageSourceOverlaySchema),
       })
       .strict(),
   })

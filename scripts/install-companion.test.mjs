@@ -57,6 +57,34 @@ test("rejects invalid extension IDs before writing anything", async (context) =>
   await assert.rejects(stat(resolveCompanionPaths(userHome).manifest));
 });
 
+test("installs Chrome for Testing manifests in its isolated user directory", async (context) => {
+  const userHome = await mkdtemp(join(tmpdir(), "web-assist-install-"));
+  context.after(() => rm(userHome, { recursive: true }));
+  const sourceExecutable = join(userHome, "source-host.js");
+  await writeFile(sourceExecutable, "#!/usr/bin/env node\n", { mode: 0o700 });
+
+  const paths = await installCompanion({
+    extensionId,
+    sourceExecutable,
+    roots: [],
+    browser: "chrome-for-testing",
+    userHome,
+  });
+
+  assert.equal(
+    paths.manifest,
+    join(
+      userHome,
+      "Library",
+      "Application Support",
+      "Google",
+      "ChromeForTesting",
+      "NativeMessagingHosts",
+      "com.web_assist.companion.json",
+    ),
+  );
+});
+
 test("uninstalls only the deterministic user-level host files", async (context) => {
   const userHome = await mkdtemp(join(tmpdir(), "web-assist-install-"));
   context.after(() => rm(userHome, { recursive: true }));
@@ -72,4 +100,23 @@ test("uninstalls only the deterministic user-level host files", async (context) 
   await assert.rejects(stat(paths.manifest));
   await assert.rejects(stat(paths.hostDirectory));
   assert.equal(await readFile(unrelated, "utf8"), "keep");
+});
+
+test("uninstalls the manifest for the selected browser", async (context) => {
+  const userHome = await mkdtemp(join(tmpdir(), "web-assist-install-"));
+  context.after(() => rm(userHome, { recursive: true }));
+  const sourceExecutable = join(userHome, "source-host.js");
+  await writeFile(sourceExecutable, "#!/usr/bin/env node\n");
+  const paths = await installCompanion({
+    extensionId,
+    sourceExecutable,
+    roots: [],
+    browser: "chrome-for-testing",
+    userHome,
+  });
+
+  await uninstallCompanion({ userHome, browser: "chrome-for-testing" });
+
+  await assert.rejects(stat(paths.manifest));
+  await assert.rejects(stat(paths.hostDirectory));
 });

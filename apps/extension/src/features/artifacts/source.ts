@@ -2,6 +2,7 @@ import { ArtifactIdSchema } from "@web-assist/contracts";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { type StoredArtifact, StoredArtifactSchema } from "../../platform/storage/database";
+import { readBlobBytes } from "./blob-bytes";
 import type { ResolvedArtifact } from "./service";
 
 function encodeBytes(bytes: Uint8Array): string {
@@ -33,7 +34,7 @@ export const chromeArtifactSource: ArtifactSource = {
       await createChromeRpcClient().call("artifact.create", {
         name: file.name,
         mimeType: file.type || "application/octet-stream",
-        base64: encodeBytes(new Uint8Array(await file.arrayBuffer())),
+        base64: encodeBytes(new Uint8Array(await readBlobBytes(file))),
       }),
     );
   },
@@ -54,3 +55,47 @@ export const chromeArtifactSource: ArtifactSource = {
     };
   },
 };
+
+export function createMemoryArtifactSource(now: () => number = Date.now): ArtifactSource {
+  const artifacts = new Map<string, ResolvedArtifact>();
+  return {
+    async create(file) {
+      const metadata: StoredArtifact = {
+        id: ArtifactIdSchema.parse(`artifact_${crypto.randomUUID()}`),
+        kind: "file",
+        mimeType: file.type || "application/octet-stream",
+        name: file.name,
+        size: file.size,
+        sha256: [
+          ...new Uint8Array(
+            await crypto.subtle.digest("SHA-256", new Uint8Array(await readBlobBytes(file))),
+          ),
+        ]
+          .map((byte) => byte.toString(16).padStart(2, "0"))
+          .join(""),
+        createdAt: now(),
+      };
+      const artifact: ResolvedArtifact = { ...metadata, blob: file };
+      artifacts.set(artifact.id, artifact);
+      return metadata;
+    },
+    async list() {
+      return [...artifacts.values()].map(
+        ({ id, kind, mimeType, name, size, sha256, createdAt }): StoredArtifact => ({
+          id,
+          kind,
+          mimeType,
+          ...(name === undefined ? {} : { name }),
+          size,
+          sha256,
+          createdAt,
+        }),
+      );
+    },
+    async get(id) {
+      const artifact = artifacts.get(ArtifactIdSchema.parse(id));
+      if (artifact === undefined) throw new Error("Artifact not found");
+      return artifact;
+    },
+  };
+}

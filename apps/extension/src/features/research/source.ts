@@ -7,12 +7,17 @@ import {
   ResearchAnchorRecordSchema,
   type TextQuoteAnchor,
 } from "@web-assist/contracts";
+import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 
 export interface ResearchSource {
   listAnnotations(pageUrl: string): Promise<AnnotationRecord[]>;
   listResearchAnchors(pageUrl: string): Promise<ResearchAnchorRecord[]>;
+  listLibrary(pageUrl: string): Promise<{
+    annotations: AnnotationRecord[];
+    researchAnchors: ResearchAnchorRecord[];
+  }>;
   createAnnotation(input: {
     pageUrl: string;
     anchor: TextQuoteAnchor;
@@ -22,8 +27,9 @@ export interface ResearchSource {
   updateAnnotation(
     id: AnnotationRecord["id"],
     input: { color?: AnnotationColor; note?: string },
+    pageUrl: string,
   ): Promise<AnnotationRecord>;
-  deleteAnnotation(id: AnnotationRecord["id"]): Promise<void>;
+  deleteAnnotation(id: AnnotationRecord["id"], pageUrl: string): Promise<void>;
   createResearchAnchor(input: NewResearchAnchor): Promise<ResearchAnchorRecord>;
   updateResearchTranslation(
     id: ResearchAnchorRecord["id"],
@@ -55,13 +61,27 @@ export const chromeResearchSource: ResearchSource = {
     });
     return result.map((record) => ResearchAnchorRecordSchema.parse(record));
   },
-  async updateAnnotation(id, input) {
+  async listLibrary(pageUrl) {
+    const result = z
+      .object({
+        annotations: z.array(AnnotationRecordSchema),
+        researchAnchors: z.array(ResearchAnchorRecordSchema),
+      })
+      .strict()
+      .parse(
+        await createChromeRpcClient().call("research.library.list", {
+          pageUrl,
+        }),
+      );
+    return result;
+  },
+  async updateAnnotation(id, input, pageUrl) {
     return AnnotationRecordSchema.parse(
-      await createChromeRpcClient().call("research.annotation.update", { id, ...input }),
+      await createChromeRpcClient().call("research.annotation.update", { id, pageUrl, ...input }),
     );
   },
-  async deleteAnnotation(id) {
-    await createChromeRpcClient().call("research.annotation.delete", { id });
+  async deleteAnnotation(id, pageUrl) {
+    await createChromeRpcClient().call("research.annotation.delete", { id, pageUrl });
   },
   async createResearchAnchor(input) {
     return ResearchAnchorRecordSchema.parse(

@@ -13,7 +13,7 @@ function run(status: AgentRun["status"], overrides: Partial<AgentRun> = {}): Age
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "autonomous",
+    mode: "guarded",
     status,
     target: {
       tabId: 7,

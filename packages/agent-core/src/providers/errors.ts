@@ -26,6 +26,18 @@ export function normalizeProviderError(error: unknown): ProviderStreamError {
   return new ProviderStreamError("PROVIDER_ERROR", "The model provider request failed", true);
 }
 
+export function isImageInputError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /image|vision|multimodal|图片|图像|视觉|多模态/i.test(message);
+}
+
+export function isUnsupportedVisionCapabilityError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /(?:image|vision|multimodal).{0,50}(?:not supported|unsupported|not accepted|does not accept)|(?:does not support|doesn't support|do not support|don't support|not support|cannot accept|can't accept).{0,50}(?:image|vision|multimodal)|(?:图片|图像|视觉|多模态).{0,30}不支持|不支持.{0,30}(?:图片|图像|视觉|多模态)/i.test(
+    message,
+  );
+}
+
 function redactErrorText(text: string, secret?: string): string {
   let redacted = text
     .replace(/authorization\s*[:=]\s*[^\s,;]+/gi, "authorization: [redacted]")

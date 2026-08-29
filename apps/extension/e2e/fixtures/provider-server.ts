@@ -217,6 +217,34 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url === "/pixel.png") {
+        response.setHeader("content-type", "image/png");
+        response.end(
+          Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+            "base64",
+          ),
+        );
+        return;
+      }
+      if (request.url === "/page-source.css") {
+        response.setHeader("content-type", "text/css; charset=utf-8");
+        response.end(
+          ":root { --page-source-accent: rgb(15, 118, 110); } #page-source-target { color: var(--page-source-accent); }",
+        );
+        return;
+      }
+      if (request.url === "/page-source.js") {
+        response.setHeader("content-type", "text/javascript; charset=utf-8");
+        response.end('window.PAGE_SOURCE_FIXTURE = "indexed JavaScript source";');
+        return;
+      }
+      if (request.url === "/page-source") {
+        response.end(
+          '<!doctype html><html><head><meta charset="utf-8"><title>Page Source Fixture</title><link rel="stylesheet" href="/page-source.css"><script src="/page-source.js"></script></head><body><main><h1>Page Source Fixture</h1><button id="page-source-target">Overlay target</button></main></body></html>',
+        );
+        return;
+      }
       if (request.url === "/tall") {
         response.end(
           html(
@@ -247,14 +275,19 @@ export class ProviderFixtureServer {
       const prompt = latestTaskPrompt(messages);
       const count = (this.requests.get(prompt) ?? 0) + 1;
       this.requests.set(prompt, count);
-      const hasToolResult = messages.some((message) => message.role === "tool");
-      const lastToolResult = [...messages]
-        .reverse()
-        .find(
-          (message): message is ProviderMessage & { content: string } =>
-            message.role === "tool" && typeof message.content === "string",
-        )?.content;
-      if (prompt === "NOTIFICATION_ACTIVE" || (prompt === "RECOVER_WORKER" && count === 1)) {
+      const latestUserIndex = messages.findLastIndex(
+        (message) =>
+          message.role === "user" &&
+          typeof message.content === "string" &&
+          !message.content.startsWith("<system-reminder>"),
+      );
+      const hasToolResult =
+        messages.findLastIndex((message) => message.role === "tool") > latestUserIndex;
+      if (
+        prompt === "NOTIFICATION_ACTIVE" ||
+        prompt === "STOP_FREEZE_ACTIVE" ||
+        (prompt === "RECOVER_WORKER" && count === 1)
+      ) {
         this.pending.add(response);
         response.once("close", () => this.pending.delete(response));
         response.write(": waiting for extension restart\n\n");
@@ -263,17 +296,14 @@ export class ProviderFixtureServer {
       if (prompt === "SANDBOX_HTML_VISUAL") {
         if (count === 1) {
           sendTool(response, "provider-create-html", "create_file", {
-            name: "sandbox-fixture.html",
-            mimeType: "text/html",
+            filename: "sandbox-fixture.html",
             content: `<!doctype html><html><body style="margin:0;background:#fff"><main style="width:100%;height:100vh;background:#16a34a;color:#fff;font:700 32px sans-serif;display:grid;place-items:center">VISIBLE SANDBOX</main><script>fetch(${JSON.stringify(`${this.primaryUrl}/sandbox-ping`)}).catch(() => console.error("sandbox network blocked"))</script></body></html>`,
           });
           return;
         }
         if (count === 2) {
-          const artifactId = lastToolResult?.match(/artifact_[a-f0-9-]+/iu)?.[0];
-          if (!artifactId) throw new Error("HTML artifact ID missing from tool result");
           sendTool(response, "provider-verify-html", "verify_html", {
-            artifactId,
+            html: `<!doctype html><html><body style="margin:0;background:#fff"><main style="width:100%;height:100vh;background:#16a34a;color:#fff;font:700 32px sans-serif;display:grid;place-items:center">VISIBLE SANDBOX</main><script>fetch(${JSON.stringify(`${this.primaryUrl}/sandbox-ping`)}).catch(() => console.error("sandbox network blocked"))</script></body></html>`,
             timeout: 2_000,
             visual: true,
           });
@@ -285,16 +315,16 @@ export class ProviderFixtureServer {
       if (prompt === "SANDBOX_JS_ERROR") {
         if (count === 1) {
           sendTool(response, "provider-create-js", "create_file", {
-            name: "sandbox-fixture.js",
-            mimeType: "text/javascript",
+            filename: "sandbox-fixture.js",
             content: 'throw new Error("sandbox runtime boom")',
           });
           return;
         }
         if (count === 2) {
-          const artifactId = lastToolResult?.match(/artifact_[a-f0-9-]+/iu)?.[0];
-          if (!artifactId) throw new Error("JavaScript artifact ID missing from tool result");
-          sendTool(response, "provider-verify-js", "verify_js", { artifactId, timeout: 2_000 });
+          sendTool(response, "provider-verify-js", "verify_js", {
+            code: 'throw new Error("sandbox runtime boom")',
+            timeout: 2_000,
+          });
           return;
         }
         sendText(response, "JavaScript sandbox 捕获完成");
@@ -310,13 +340,21 @@ export class ProviderFixtureServer {
                 ? "返回上一页已完成"
                 : prompt === "OPEN_TAB"
                   ? "新标签页任务已完成"
-                  : prompt === "ENHANCED_MAIN"
-                    ? "增强脚本已完成"
-                    : prompt === "CDP_SCREENSHOT"
-                      ? "全页截图已保存"
-                      : prompt === "PAGE_RUNTIME_TOOL"
-                        ? "页面动态工具已完成"
-                        : "工具调用已完成";
+                  : prompt === "OPEN_TAB_CHILD"
+                    ? "新标签页子任务已完成"
+                    : prompt === "ENHANCED_MAIN"
+                      ? "增强脚本已完成"
+                      : prompt === "CDP_SCREENSHOT"
+                        ? "全页截图已保存"
+                        : prompt === "PAGE_RUNTIME_TOOL"
+                          ? "页面动态工具已完成"
+                          : prompt === "BROWSER_TAB_LIST"
+                            ? "浏览器标签页已列出"
+                            : prompt === "HOT_REPLACE_TOOL"
+                              ? "页面动态工具身份已重新校验"
+                              : prompt === "MOUSE_ACTIVITY" || prompt === "MOUSE_ACTIVITY_RESET"
+                                ? "鼠标活动已读取"
+                                : "工具调用已完成";
         sendText(response, finalText);
         return;
       }
@@ -333,10 +371,15 @@ export class ProviderFixtureServer {
           sendTool(response, "provider-go-back", "go_back", {});
           return;
         case "OPEN_TAB":
-          sendTool(response, "provider-open-tab", "cross_page", {
-            action: "open",
+          sendTool(response, "provider-open-tab", "open_tab", {
             url: `${this.secondaryUrl}/next`,
+            instruction: "OPEN_TAB_CHILD",
+            wait: false,
+            close_on_done: false,
           });
+          return;
+        case "OPEN_TAB_CHILD":
+          sendTool(response, "provider-open-tab-child", "page_snapshot", {});
           return;
         case "ENHANCED_MAIN":
           sendTool(response, "provider-enhanced", "run_js", {
@@ -346,12 +389,30 @@ export class ProviderFixtureServer {
           });
           return;
         case "CDP_SCREENSHOT":
-          sendTool(response, "provider-cdp", "take_screenshot", { fullPage: true });
+          sendTool(response, "provider-cdp", "take_screenshot", { area: "fullpage" });
           return;
         case "PAGE_RUNTIME_TOOL":
           sendTool(response, "provider-page-runtime", "site_runtime_marker", {
             value: "registered",
           });
+          return;
+        case "BROWSER_TAB_LIST":
+          sendTool(response, "provider-browser-tabs", "browser_tabs_list", {});
+          return;
+        case "HOT_REPLACE_TOOL":
+          sendTool(response, "provider-hot-replace", "site_runtime_marker", { value: "approved" });
+          return;
+        case "MOUSE_ACTIVITY":
+          sendTool(response, "provider-mouse-activity", "get_mouse_activity", { limit: 40 });
+          return;
+        case "MOUSE_ACTIVITY_RESET":
+          sendTool(response, "provider-mouse-activity-reset", "get_mouse_activity", { limit: 40 });
+          return;
+        case "MARKDOWN_IMAGES":
+          sendText(
+            response,
+            `![远程图](${this.primaryUrl}/pixel.png)\n\n![内联图](data:image/png;base64,iVBORw0KGgo=)\n\n![危险图](data:text/html;base64,PHNjcmlwdD4=)`,
+          );
           return;
         default:
           sendText(

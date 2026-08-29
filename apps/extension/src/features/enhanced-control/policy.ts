@@ -1,4 +1,4 @@
-import { domainError, type EnhancedControlSettings, type RunId } from "@web-assist/contracts";
+import { domainError, type PermissionDomain, type RunId } from "@web-assist/contracts";
 
 export type EnhancedExecutionWorld = chrome.userScripts.ExecutionWorld;
 
@@ -10,7 +10,7 @@ export interface EnhancedExecutionContext {
 }
 
 export class EnhancedControlPolicy {
-  assertEnabled(settings: EnhancedControlSettings): void {
+  assertEnabled(settings: PermissionDomain): void {
     if (!settings.enabled || settings.acknowledgedAt === undefined) {
       throw domainError("PERMISSION_DENIED", "Enhanced Page Control is not enabled");
     }

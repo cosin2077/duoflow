@@ -112,6 +112,7 @@ function toolRoundMessages() {
         toolCallId: "provider-call-1",
         name: "page_snapshot",
         result: '{"title":"Fixture"}',
+        outputTrust: "page",
       },
     }),
   ];

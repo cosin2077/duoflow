@@ -36,6 +36,14 @@ export class ResearchAnchorService {
     return records.map((record) => ResearchAnchorRecordSchema.parse(record));
   }
 
+  async listSite(pageUrl: string): Promise<ResearchAnchorRecord[]> {
+    const origin = new URL(normalizePageKey(pageUrl)).origin;
+    const records = await this.database.researchAnchors.toArray();
+    return records
+      .filter((record) => new URL(record.pageKey).origin === origin)
+      .map((record) => ResearchAnchorRecordSchema.parse(record));
+  }
+
   async remove(id: ResearchAnchorRecord["id"]): Promise<void> {
     await this.database.researchAnchors.delete(id);
   }

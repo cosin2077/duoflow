@@ -1,17 +1,31 @@
-import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
+import {
+  type PermissionSettings,
+  type SettingsSnapshot,
+  SettingsSnapshotSchema,
+} from "@web-assist/contracts";
 import { CloudCog, Save, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { type RuntimeTaskSource, RuntimeTasksView } from "../runtime/RuntimeTasksView";
 import { chromeRuntimeTaskSource } from "../runtime/source";
 import type { ServerSource } from "../server/source";
+import { BrowserControlView } from "./BrowserControlView";
+import { CompanionHostField } from "./CompanionHostField";
 import { CompanionView } from "./CompanionView";
 import { ConfigurationStatus } from "./ConfigurationStatus";
 import { DataSettingsView } from "./DataSettingsView";
 import { DriveView } from "./DriveView";
 import { ExtensionsView } from "./ExtensionsView";
 import { extensionVersion, findActiveProvider } from "./model";
+import { PageExtensionsView } from "./PageExtensionsView";
+import { PageSourceControlView } from "./PageSourceControlView";
 import { PermissionsView } from "./PermissionsView";
 import { ProviderForm } from "./ProviderForm";
+import {
+  availablePermissions,
+  type PermissionAvailability,
+  type PermissionName,
+  permissionUpdate,
+} from "./permission-state";
 import { SearchSettingsView } from "./SearchSettingsView";
 import { ServerView } from "./ServerView";
 import { SettingsHeader } from "./SettingsHeader";
@@ -20,7 +34,6 @@ import { chromeSettingsSource, type SettingsSource } from "./source";
 
 const emptySettings = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
-  enhancedControl: { enabled: false },
 });
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -40,10 +53,15 @@ export function SettingsView({
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [formResetRevision, setFormResetRevision] = useState(0);
   const [error, setError] = useState<string>();
   const [siteKey, setSiteKey] = useState<string>();
   const [companionOpen, setCompanionOpen] = useState(false);
+  const [permissionAvailability, setPermissionAvailability] =
+    useState<PermissionAvailability>(availablePermissions);
   const saveSequence = useRef(0);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   useEffect(() => {
     let active = true;
@@ -66,12 +84,26 @@ export function SettingsView({
     };
   }, [settingsSource]);
   useEffect(() => {
-    if (settings.services.companion.enabled) setCompanionOpen(true);
-  }, [settings.services.companion.enabled]);
+    if (settingsSource.loadPermissionAvailability === undefined) return;
+    let active = true;
+    void settingsSource
+      .loadPermissionAvailability()
+      .then((availability) => {
+        if (active) setPermissionAvailability(availability);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [settingsSource]);
+  useEffect(() => {
+    if (settings.permissions.companion.enabled) setCompanionOpen(true);
+  }, [settings.permissions.companion.enabled]);
 
   const save = (optimistic: SettingsSnapshot, operation: Promise<SettingsSnapshot>) => {
-    const previous = settings;
+    const previous = settingsRef.current;
     const sequence = ++saveSequence.current;
+    settingsRef.current = optimistic;
     setSettings(optimistic);
     setSaveState("saving");
     setError(undefined);
@@ -82,46 +114,50 @@ export function SettingsView({
       })
       .catch((cause: unknown) => {
         if (sequence !== saveSequence.current) return;
+        settingsRef.current = previous;
         setSettings(previous);
+        setFormResetRevision((revision) => revision + 1);
         setSaveState("error");
         setError(cause instanceof Error ? cause.message : "设置保存失败");
       });
   };
 
-  const saveRunJs = (enabled: boolean) => {
-    const previous = settings;
-    const capabilities = { ...settings.capabilities, runJsEnabled: enabled };
-    const enhancedControl = enabled
-      ? { enabled: true as const, acknowledgedAt: Date.now() }
-      : {
-          enabled: false as const,
-          ...(settings.enhancedControl.acknowledgedAt === undefined
-            ? {}
-            : { acknowledgedAt: settings.enhancedControl.acknowledgedAt }),
-        };
-    setSettings({ ...settings, capabilities, enhancedControl });
-    setSaveState("saving");
-    setError(undefined);
-    void settingsSource
-      .saveEnhanced(enhancedControl)
-      .then(() => settingsSource.saveCapabilities(capabilities))
-      .then((saved) => {
-        setSettings(saved);
-        setSaveState("saved");
-      })
-      .catch((cause: unknown) => {
-        setSettings(previous);
-        setSaveState("error");
-        setError(cause instanceof Error ? cause.message : "无法保存 run_js 设置");
-      });
+  const saveServices = (patch: Partial<SettingsSnapshot["services"]>) => {
+    const current = settingsRef.current;
+    const services = { ...current.services, ...patch };
+    const operation = settingsSource.saveServices(services);
+    save({ ...current, services }, operation);
+    return operation;
+  };
+
+  const savePermission = (name: PermissionName, enabled: boolean) => {
+    const permissions: PermissionSettings = {
+      ...settings.permissions,
+      [name]:
+        name === "remoteControl"
+          ? {
+              ...permissionUpdate(enabled, settings.permissions.remoteControl),
+              clientName: settings.permissions.remoteControl.clientName,
+            }
+          : permissionUpdate(enabled, settings.permissions[name]),
+    };
+    save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
   };
 
   const profile = findActiveProvider(settings);
   return (
-    <main className={`wa-surface wa-settings-view wa-settings-${surface}`}>
+    <main
+      className={`wa-surface wa-settings-view wa-settings-${surface}`}
+      data-settings-density={settings.agent.settingsDensity}
+    >
       <SettingsHeader
         surface={surface}
         version={extensionVersion()}
+        density={settings.agent.settingsDensity}
+        onDensityChange={(settingsDensity) => {
+          const agent = { ...settings.agent, settingsDensity };
+          save({ ...settings, agent }, settingsSource.saveAgent(agent));
+        }}
         {...(onClose === undefined ? {} : { onClose })}
       />
       <div className="wa-settings-flow">
@@ -147,6 +183,7 @@ export function SettingsView({
               const profiles = settings.providers.profiles.filter(
                 (item) => item.id !== nextProfile.id,
               );
+              const operation = settingsSource.saveProvider(nextProfile);
               save(
                 {
                   ...settings,
@@ -155,23 +192,51 @@ export function SettingsView({
                     activeProfileId: nextProfile.id,
                   },
                 },
-                settingsSource.saveProvider(nextProfile),
+                operation,
               );
+              return operation;
             }}
           />
         </section>
         <PermissionsView
           capabilities={settings.capabilities}
-          enhancedControl={settings.enhancedControl}
+          permissions={settings.permissions}
+          permissionAvailability={permissionAvailability}
           agent={settings.agent}
           onCapabilitiesChange={(capabilities) =>
             save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
           }
-          onRunJsChange={saveRunJs}
+          onPermissionChange={savePermission}
+          onRemoteClientNameChange={(clientName) => {
+            const permissions: PermissionSettings = {
+              ...settings.permissions,
+              remoteControl: {
+                ...settings.permissions.remoteControl,
+                clientName: clientName.trim(),
+              },
+            };
+            save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
+          }}
           onAgentChange={(agent) => save({ ...settings, agent }, settingsSource.saveAgent(agent))}
+        />
+        <BrowserControlView
+          permission={settings.permissions.browserControl}
+          availability={permissionAvailability.browserControl}
+          onChange={(enabled) => savePermission("browserControl", enabled)}
+        />
+        <PageSourceControlView
+          permission={settings.permissions.pageSource}
+          availability={permissionAvailability.pageSource}
+          onChange={(enabled) => savePermission("pageSource", enabled)}
+        />
+        <PageExtensionsView
+          permission={settings.permissions.pageExtensions}
+          availability={permissionAvailability.pageExtensions}
+          onChange={(enabled) => savePermission("pageExtensions", enabled)}
         />
         <ShortcutsView
           settings={settings.shortcuts}
+          resetSignal={formResetRevision}
           {...(siteKey === undefined ? {} : { siteKey })}
           onSave={(shortcuts) =>
             save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
@@ -179,6 +244,7 @@ export function SettingsView({
         />
         <ExtensionsView
           settings={settings.extensions}
+          resetSignal={formResetRevision}
           {...(siteKey === undefined ? {} : { siteKey })}
           onSave={(extensions) =>
             save({ ...settings, extensions }, settingsSource.saveExtensions(extensions))
@@ -202,19 +268,19 @@ export function SettingsView({
           <div className="wa-service-stack">
             <SearchSettingsView
               settings={settings.services.search}
-              onSave={(search) => {
-                const services = { ...settings.services, search };
-                save({ ...settings, services }, settingsSource.saveServices(services));
-              }}
+              resetSignal={formResetRevision}
+              onSave={(search) => saveServices({ search })}
             />
             <ServerView
-              settings={settings.services}
+              settings={settings.services.server}
+              resetSignal={formResetRevision}
               {...(serverSource === undefined ? {} : { source: serverSource })}
-              onSave={(services) =>
-                save({ ...settings, services }, settingsSource.saveServices(services))
-              }
+              onSave={(server) => saveServices({ server })}
               onRestore={(restored) => {
+                saveSequence.current += 1;
+                settingsRef.current = restored;
                 setSettings(restored);
+                setFormResetRevision((revision) => revision + 1);
                 setSaveState("saved");
                 setError(undefined);
               }}
@@ -242,59 +308,24 @@ export function SettingsView({
                   <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
                 </span>
                 <span className="wa-status-pill">
-                  {settings.services.companion.enabled ? "已启用" : "未启用"}
+                  {settings.permissions.companion.enabled ? "已授权" : "未授权"}
                 </span>
               </summary>
               <div className="wa-service-body">
                 <div className="wa-service-companion-grid">
-                  <label className="wa-switch-line wa-service-toggle">
-                    <span>
-                      <strong>浏览器外后台</strong>
-                      <small>连接本机 Companion</small>
-                    </span>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      aria-label="启用 Native Companion"
-                      aria-checked={settings.services.companion.enabled}
-                      checked={settings.services.companion.enabled}
-                      onChange={(event) => {
-                        const services = {
-                          ...settings.services,
-                          companion: {
-                            ...settings.services.companion,
-                            enabled: event.currentTarget.checked,
-                          },
-                        };
-                        save({ ...settings, services }, settingsSource.saveServices(services));
-                      }}
-                    />
-                  </label>
-                  <label className="wa-field">
-                    <span>Native Messaging Host</span>
-                    <input
-                      value={settings.services.companion.hostName}
-                      onChange={(event) => {
-                        const services = {
-                          ...settings.services,
-                          companion: {
-                            ...settings.services.companion,
-                            hostName: event.currentTarget.value,
-                          },
-                        };
-                        save({ ...settings, services }, settingsSource.saveServices(services));
-                      }}
-                    />
-                  </label>
+                  <CompanionHostField
+                    settings={settings.services.companion}
+                    resetSignal={formResetRevision}
+                    onSave={(companion) => saveServices({ companion })}
+                  />
                   <CompanionView hostName={settings.services.companion.hostName} />
                 </div>
               </div>
             </details>
             <DriveView
-              settings={settings.services}
-              onSave={(services) =>
-                save({ ...settings, services }, settingsSource.saveServices(services))
-              }
+              settings={settings.services.drive}
+              resetSignal={formResetRevision}
+              onSave={(drive) => saveServices({ drive })}
             />
           </div>
         </section>

@@ -46,6 +46,217 @@ select:focus-visible {
   border: 0;
   background: transparent;
 }
+.wa-source-workspace {
+  min-height: 100vh;
+  padding-top: 0.25rem;
+  background: var(--wa-paper);
+}
+.wa-source-header {
+  display: grid;
+  min-height: 4.25rem;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  align-items: center;
+  padding: 0.75rem 10rem 0.75rem 1rem;
+  border-bottom: 1px solid var(--wa-line);
+  background: var(--wa-paper-raised);
+}
+.wa-source-header h1,
+.wa-source-header small,
+.wa-source-overlays h2 {
+  margin: 0;
+}
+.wa-source-header h1 {
+  font-size: 1rem;
+}
+.wa-source-header small {
+  display: block;
+  overflow: hidden;
+  color: var(--wa-ink-soft);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-source-mark,
+.wa-source-header > button,
+.wa-source-search > button,
+.wa-source-reader header button,
+.wa-source-overlays li > button {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  padding: 0;
+}
+.wa-source-mark {
+  color: var(--wa-accent-strong);
+  background: var(--wa-accent-soft);
+}
+.wa-source-header > button,
+.wa-source-search > button {
+  color: var(--wa-paper-raised);
+  background: var(--wa-accent);
+}
+.wa-source-error {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--wa-error) 35%, var(--wa-line));
+  color: var(--wa-error);
+  background: color-mix(in oklab, var(--wa-error) 7%, var(--wa-paper));
+  font-size: 0.75rem;
+}
+.wa-source-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--wa-line);
+}
+.wa-source-search input,
+.wa-source-overlay-editor select,
+.wa-source-overlay-editor textarea {
+  min-width: 0;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  padding: 0.5rem 0.65rem;
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
+}
+.wa-source-layout {
+  display: grid;
+  min-height: 24rem;
+  grid-template-columns: minmax(12rem, 34%) minmax(0, 1fr);
+  border-bottom: 1px solid var(--wa-line);
+}
+.wa-source-layout > nav {
+  max-height: 56vh;
+  overflow: auto;
+  border-right: 1px solid var(--wa-line);
+  padding: 0.5rem;
+}
+.wa-source-layout > nav h2 {
+  margin: 0.55rem 0.45rem 0.25rem;
+  color: var(--wa-ink-soft);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+.wa-source-layout > nav button {
+  display: grid;
+  width: 100%;
+  gap: 0.1rem;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  padding: 0.45rem;
+  text-align: left;
+  color: var(--wa-ink);
+  background: transparent;
+}
+.wa-source-layout > nav button:hover {
+  background: var(--wa-paper-muted);
+}
+.wa-source-layout > nav strong,
+.wa-source-layout > nav small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-source-layout > nav small {
+  color: var(--wa-ink-soft);
+  font-size: 0.68rem;
+}
+.wa-source-reader {
+  min-width: 0;
+  max-height: 56vh;
+  overflow: auto;
+  background: var(--wa-paper-raised);
+}
+.wa-source-reader > p {
+  margin: 1rem;
+  color: var(--wa-ink-soft);
+  font-size: 0.78rem;
+}
+.wa-source-reader header {
+  display: flex;
+  min-height: 2.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--wa-line);
+  color: var(--wa-ink-soft);
+  font-size: 0.72rem;
+}
+.wa-source-reader pre {
+  margin: 0;
+  padding: 0.75rem;
+  overflow: auto;
+  font:
+    0.72rem / 1.55 ui-monospace,
+    "SFMono-Regular",
+    monospace;
+  white-space: pre;
+}
+.wa-source-overlays {
+  padding: 0.75rem 1rem 1rem;
+}
+.wa-source-overlays h2 {
+  font-size: 0.85rem;
+}
+.wa-source-overlay-editor {
+  display: grid;
+  grid-template-columns: 8rem auto 1fr auto;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+.wa-source-overlay-editor textarea {
+  min-height: 4rem;
+  resize: vertical;
+  font:
+    0.72rem / 1.5 ui-monospace,
+    "SFMono-Regular",
+    monospace;
+}
+.wa-source-overlay-editor > button {
+  min-height: 2.25rem;
+  border: 0;
+  border-radius: var(--wa-radius-sm);
+  padding: 0.45rem 0.75rem;
+  color: var(--wa-paper-raised);
+  background: var(--wa-accent);
+}
+.wa-source-overlays ol {
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wa-source-overlays li {
+  display: flex;
+  min-height: 2.4rem;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--wa-line);
+  font-size: 0.75rem;
+}
+@media (max-width: 42rem) {
+  .wa-source-header {
+    padding-right: 9rem;
+  }
+  .wa-source-layout,
+  .wa-source-overlay-editor {
+    grid-template-columns: 1fr;
+  }
+  .wa-source-layout > nav {
+    max-height: 15rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--wa-line);
+  }
+  .wa-source-reader {
+    min-height: 18rem;
+  }
+}
 .wa-extension-nav button {
   display: grid;
   width: 2.25rem;
@@ -142,6 +353,7 @@ select:focus-visible {
   color: var(--wa-ink);
   background: transparent;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: run-list and source-nav selectors are independently scoped. */
 .wa-run-list button:hover,
 .wa-run-list button.is-selected {
   background: var(--wa-paper-muted);
@@ -153,6 +365,7 @@ select:focus-visible {
   display: grid;
   min-width: 0;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: run-list and source-nav selectors are independently scoped. */
 .wa-run-copy strong {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -234,6 +447,22 @@ select:focus-visible {
   color: var(--wa-ink-soft);
   text-align: center;
 }
+
+.wa-conversation-empty-state {
+  display: flex;
+  min-height: 7.5rem;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  color: var(--wa-ink-soft);
+  font-size: 0.75rem;
+}
+
+.wa-clip-state {
+  flex: none;
+  color: #b45309;
+  font-weight: 600;
+}
 @media (max-width: 38rem) {
   .wa-task-layout {
     grid-template-columns: 1fr;
@@ -256,8 +485,16 @@ select:focus-visible {
 .wa-settings-header,
 .wa-settings-flow,
 .wa-save-footer {
-  width: min(100%, 43.5rem);
+  width: min(100%, 51.25rem);
   margin-inline: auto;
+}
+.wa-settings-view[data-settings-density="compact"]
+  :is(.wa-settings-header, .wa-settings-flow, .wa-save-footer) {
+  width: min(100%, 45rem);
+}
+.wa-settings-view[data-settings-density="spacious"]
+  :is(.wa-settings-header, .wa-settings-flow, .wa-save-footer) {
+  width: min(100%, 57.5rem);
 }
 .wa-settings-header {
   display: flex;
@@ -281,6 +518,32 @@ select:focus-visible {
 .wa-settings-page-name {
   color: var(--wa-ink-soft);
   font-size: 0.9rem;
+}
+.wa-density-toolbar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 13rem;
+  min-width: 0;
+  padding: 0.2rem;
+  border: 1px solid var(--wa-line);
+  border-radius: 0.55rem;
+  margin-left: auto;
+  background: var(--wa-paper-muted);
+}
+.wa-density-toolbar button {
+  min-height: 1.85rem;
+  border: 0;
+  border-radius: 0.4rem;
+  color: var(--wa-ink-soft);
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 650;
+}
+.wa-density-toolbar button[aria-pressed="true"] {
+  color: var(--wa-accent-strong);
+  background: var(--wa-paper-raised);
+  box-shadow: 0 1px 3px rgb(33 28 70 / 0.1);
 }
 .wa-version,
 .wa-status-pill {
@@ -322,6 +585,20 @@ select:focus-visible {
 }
 .wa-settings-options .wa-settings-section {
   padding-bottom: 0.6rem;
+}
+.wa-settings-view[data-settings-density="compact"] .wa-settings-flow {
+  gap: 0.4rem;
+}
+.wa-settings-view[data-settings-density="compact"] .wa-settings-section {
+  padding-inline: 0.625rem;
+  padding-bottom: 0.5rem;
+}
+.wa-settings-view[data-settings-density="spacious"] .wa-settings-flow {
+  gap: 0.875rem;
+}
+.wa-settings-view[data-settings-density="spacious"] .wa-settings-section {
+  padding-inline: 1.125rem;
+  padding-bottom: 1.125rem;
 }
 .wa-settings-section > h2,
 .wa-section-heading h2 {
@@ -421,6 +698,7 @@ select:focus-visible {
   display: grid;
   min-width: 0;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: status-grid and source-nav selectors are independently scoped. */
 .wa-status-grid strong,
 .wa-status-grid small {
   overflow: hidden;
@@ -745,6 +1023,7 @@ select:focus-visible {
   color: var(--wa-ink-soft);
   font-size: 0.75rem;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: extension settings and source-nav selectors are independently scoped. */
 .wa-extension-block-title strong {
   color: var(--wa-ink);
   font-size: 0.8rem;
@@ -941,6 +1220,7 @@ select:focus-visible {
   margin-left: auto;
   color: var(--wa-accent);
 }
+/* biome-ignore lint/style/noDescendingSpecificity: save-footer and source-nav selectors are independently scoped. */
 .wa-save-footer strong {
   overflow: hidden;
   color: var(--wa-error);
@@ -950,6 +1230,10 @@ select:focus-visible {
 }
 .wa-settings-sidepanel {
   padding-inline: 0.75rem;
+}
+.wa-settings-view.wa-settings-sidepanel
+  :is(.wa-settings-header, .wa-settings-flow, .wa-save-footer) {
+  width: 100%;
 }
 .wa-settings-sidepanel .wa-status-section,
 .wa-settings-sidepanel .wa-form-grid,
@@ -997,6 +1281,17 @@ select:focus-visible {
   }
   .wa-settings-header h1 {
     font-size: 1.2rem;
+  }
+  .wa-settings-header {
+    flex-wrap: wrap;
+    padding-bottom: 0.5rem;
+  }
+  .wa-density-toolbar {
+    order: 2;
+    width: 100%;
+  }
+  .wa-density-toolbar button {
+    min-height: 2.75rem;
   }
   .wa-status-section,
   .wa-form-grid,

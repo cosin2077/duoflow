@@ -1,0 +1,84 @@
+import { createId, RpcRequestSchema } from "@web-assist/contracts";
+import { describe, expect, it, vi } from "vitest";
+
+import { createBackgroundMessageHandler } from "./background-handler";
+
+function request(method: string, params: unknown = {}) {
+  return RpcRequestSchema.parse({ version: 1, id: createId("request"), method, params });
+}
+
+function dependencies() {
+  return {
+    extensionId: "extension-id",
+    pagePluginRoute: vi.fn(() => undefined),
+    openSettings: vi.fn(async () => undefined),
+    openUrl: vi.fn(async () => ({ id: 7 })),
+    captureVisible: vi.fn(async () => "data:image/png;base64,AA=="),
+    isTrusted: vi.fn(() => true),
+    trustedRoutes: {
+      settings: vi.fn(async (input: unknown) => ({ routed: "settings", input })),
+      drive: vi.fn(async (input: unknown) => ({ routed: "drive", input })),
+      companion: vi.fn(async (input: unknown) => ({ routed: "companion", input })),
+      server: vi.fn(async (input: unknown) => ({ routed: "server", input })),
+      runtime: vi.fn(async (input: unknown) => ({ routed: "runtime", input })),
+      "remote-control": vi.fn(async (input: unknown) => ({ routed: "remote", input })),
+      "page.source": vi.fn(async (input: unknown) => ({ routed: "source", input })),
+    },
+    registerDocument: vi.fn(async () => ({ registered: true })),
+    routeAgent: vi.fn(async () => ({ agent: true })),
+    fallback: vi.fn(async () => ({ fallback: true })),
+  };
+}
+
+describe("background runtime message handler", () => {
+  it("routes extension surfaces, URL opening, and visible capture through narrow adapters", async () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+
+    const opened = request("extension.open", { view: "settings" });
+    const url = request("extension.url.open", { url: "https://example.test/source" });
+    const capture = request("capture.visible", {});
+
+    await expect(handle(opened, { tab: { id: 3 } })).resolves.toMatchObject({
+      ok: true,
+      value: { opened: true },
+    });
+    await expect(handle(url, {})).resolves.toMatchObject({
+      ok: true,
+      value: { opened: true, tabId: 7 },
+    });
+    await expect(handle(capture, { tab: { windowId: 9 } })).resolves.toMatchObject({
+      ok: true,
+      value: "data:image/png;base64,AA==",
+    });
+    expect(deps.openSettings).toHaveBeenCalledWith(3);
+    expect(deps.openUrl).toHaveBeenCalledWith("https://example.test/source");
+    expect(deps.captureVisible).toHaveBeenCalledWith(9);
+  });
+
+  it("rejects privileged routes from an untrusted sender before dispatch", async () => {
+    const deps = dependencies();
+    deps.isTrusted.mockReturnValue(false);
+    const handle = createBackgroundMessageHandler(deps);
+
+    await expect(handle(request("settings.read"), { tab: { id: 4 } })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+    expect(deps.trustedRoutes.settings).not.toHaveBeenCalled();
+  });
+
+  it("keeps page plugin, document, agent, and generic routing in explicit order", async () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+    const sender = { tab: { id: 4 }, frameId: 0 };
+
+    await handle(request("document.register"), sender);
+    await handle(request("agent.list"), sender);
+    await handle(request("unknown.route"), sender);
+
+    expect(deps.registerDocument).toHaveBeenCalledOnce();
+    expect(deps.routeAgent).toHaveBeenCalledOnce();
+    expect(deps.fallback).toHaveBeenCalledOnce();
+  });
+});

@@ -7,7 +7,7 @@ export function authorizePageRuntimePlugin(
   sender: { tabId?: number; frameId?: number },
   documents: DocumentRegistry,
   capabilities: { enhancedControl: boolean; runJs: boolean; pageRuntimePlugins: boolean },
-): string {
+): { origin: string; tabId: number; frameId: number; documentId: string } {
   if (!capabilities.enhancedControl || !capabilities.runJs) {
     throw domainError(
       "PERMISSION_DENIED",
@@ -24,5 +24,10 @@ export function authorizePageRuntimePlugin(
   if (binding === undefined || binding.documentId !== params.documentId) {
     throw domainError("STALE_TARGET", "页面 Runtime Plugin 的文档身份已失效");
   }
-  return new URL(binding.url).origin;
+  return {
+    origin: new URL(binding.url).origin,
+    tabId: binding.tabId,
+    frameId: binding.frameId,
+    documentId: binding.documentId,
+  };
 }

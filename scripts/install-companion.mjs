@@ -9,15 +9,21 @@ import { pathToFileURL } from "node:url";
 const HOST_NAME = "com.web_assist.companion";
 const EXTENSION_ID = /^[a-p]{32}$/;
 const ROOT_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+const BROWSER_DIRECTORIES = {
+  chrome: ["Google", "Chrome"],
+  "chrome-for-testing": ["Google", "ChromeForTesting"],
+  chromium: ["Chromium"],
+};
 
-export function resolveCompanionPaths(userHome = homedir()) {
+export function resolveCompanionPaths(userHome = homedir(), browser = "chrome") {
+  const browserDirectory = BROWSER_DIRECTORIES[browser];
+  if (!browserDirectory) throw new Error("Unsupported Companion browser target");
   const hostDirectory = join(userHome, "Library", "Application Support", "Web Assist", "companion");
   const manifestDirectory = join(
     userHome,
     "Library",
     "Application Support",
-    "Google",
-    "Chrome",
+    ...browserDirectory,
     "NativeMessagingHosts",
   );
   return {
@@ -53,6 +59,7 @@ export async function installCompanion({
   roots,
   backupRoot,
   toolsFile,
+  browser = "chrome",
   userHome = homedir(),
 }) {
   if (!EXTENSION_ID.test(extensionId)) throw new Error("A valid Chrome extension ID is required");
@@ -76,7 +83,7 @@ export async function installCompanion({
   const configuredToolsFile = toolsFile
     ? await requireFile(toolsFile, "Dynamic tools configuration")
     : undefined;
-  const paths = resolveCompanionPaths(userHome);
+  const paths = resolveCompanionPaths(userHome, browser);
   await mkdir(paths.hostDirectory, { recursive: true, mode: 0o700 });
   await mkdir(dirname(paths.manifest), { recursive: true, mode: 0o700 });
   await copyFile(source, paths.hostBundle);
@@ -116,6 +123,7 @@ function parseArguments(arguments_) {
     else if (argument === "--host-bundle") options.sourceExecutable = resolve(value);
     else if (argument === "--backup-root") options.backupRoot = value;
     else if (argument === "--tools-file") options.toolsFile = value;
+    else if (argument === "--browser") options.browser = value;
     else if (argument === "--root") {
       const separator = value.indexOf("=");
       if (separator <= 0) throw new Error("--root must use id=/absolute/path");

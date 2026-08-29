@@ -39,10 +39,12 @@ export type DynamicToolRunner = (
   arguments_: string[],
   input: string,
   timeoutMs: number,
+  signal?: AbortSignal,
 ) => Promise<DynamicToolRunResult>;
 
-const runExecutable: DynamicToolRunner = (executable, arguments_, input, timeoutMs) =>
+const runExecutable: DynamicToolRunner = (executable, arguments_, input, timeoutMs, signal) =>
   new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const child = spawn(executable, arguments_, {
       shell: false,
       stdio: ["pipe", "pipe", "pipe"],
@@ -56,6 +58,7 @@ const runExecutable: DynamicToolRunner = (executable, arguments_, input, timeout
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
       if (error) reject(error);
       else
         resolve({
@@ -83,6 +86,15 @@ const runExecutable: DynamicToolRunner = (executable, arguments_, input, timeout
       child.kill("SIGKILL");
       finish(new Error("Dynamic tool timed out"));
     }, timeoutMs);
+    const abort = () => {
+      child.kill("SIGKILL");
+      finish(
+        signal?.reason instanceof Error
+          ? signal.reason
+          : new DOMException("Dynamic tool cancelled", "AbortError"),
+      );
+    };
+    signal?.addEventListener("abort", abort, { once: true });
     child.stdin.on("error", (error) => finish(error));
     child.stdin.end(input);
   });
@@ -119,6 +131,11 @@ export class DynamicToolCapability {
             replay: configuration.replay,
             permissions: ["nativeMessaging"],
           },
+          runtime: {
+            outputTrust: "local-file",
+            timeoutMs: configuration.timeoutMs,
+            surfaces: ["agent"],
+          },
         }),
       );
     }
@@ -134,7 +151,7 @@ export class DynamicToolCapability {
     return NativeDynamicToolDefinitionsSchema.parse(this.definitions);
   }
 
-  async call(input: unknown): Promise<{ observation: string }> {
+  async call(input: unknown, signal?: AbortSignal): Promise<{ observation: string }> {
     const request = NativeToolsCallParamsSchema.parse(input);
     const configuration = this.configurations.get(request.name);
     if (!configuration) throw domainError("NOT_FOUND", "Dynamic tool is not configured");
@@ -143,6 +160,7 @@ export class DynamicToolCapability {
       configuration.arguments,
       JSON.stringify(request.arguments),
       configuration.timeoutMs,
+      signal,
     );
     return { observation: result.stdout.trim() || "null" };
   }

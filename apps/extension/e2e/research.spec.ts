@@ -36,17 +36,88 @@ test("persists annotations across reload and supports editing and deletion", asy
   await expect.poll(() => extension.annotations(pageUrl)).toHaveLength(1);
   await openAgent(extension.page);
   await extension.page.getByRole("button", { name: "会话列表" }).click();
-  await extension.page.getByRole("menuitem", { name: "管理页面批注（1）" }).click();
+  await extension.page.getByRole("tab", { name: "摘录" }).click();
   await expect(extension.page.getByText("首次批注")).toBeVisible();
 
-  await extension.page.locator(".wa-annotation-summary").click();
+  await extension.page.getByRole("button", { name: "编辑注释：Web Assist E2E" }).click();
   await extension.page.getByRole("combobox", { name: "编辑批注颜色" }).selectOption("blue");
   await extension.page.getByRole("textbox", { name: "编辑批注备注" }).fill("刷新后修改");
   await extension.page.getByRole("button", { name: "保存批注修改" }).click();
+  await extension.page.getByRole("button", { name: "关闭批注管理" }).click();
+  await extension.page.getByRole("button", { name: "会话列表" }).click();
   await expect(extension.page.getByText("刷新后修改")).toBeVisible();
 
-  await extension.page.getByRole("button", { name: /删除批注 Web Assis/ }).click();
-  await expect(extension.page.getByText("当前页面暂无批注")).toBeVisible();
+  await extension.page.getByRole("button", { name: "删除注释：Web Assist E2E" }).click();
+  await extension.page.getByRole("button", { name: "确认删除注释：Web Assist E2E" }).click();
+  await expect.poll(() => extension.annotations(pageUrl)).toHaveLength(0);
+  await expect(extension.page.getByText("当前范围暂无摘录")).toBeVisible();
+});
+
+test("projects same-site clips across pages and opens the source through a native tab", async ({
+  extension,
+  providerServer,
+}) => {
+  await selectText(extension.page, "h1");
+  await extension.page.getByRole("button", { name: "高亮选中文本" }).click();
+  await expect.poll(() => extension.annotations(extension.page.url())).toHaveLength(1);
+
+  await extension.page.goto(`${providerServer.primaryUrl}/page-source`);
+  await openAgent(extension.page);
+  await extension.page.getByRole("button", { name: "会话列表" }).click();
+  await extension.page.getByRole("tab", { name: "摘录" }).click();
+  await expect(extension.page.getByText("当前范围暂无摘录")).toBeVisible();
+  await extension.page.getByRole("button", { name: "当前网站" }).click();
+  await expect(extension.page.getByText("Web Assist E2E")).toBeVisible();
+
+  const opened = extension.context.waitForEvent("page");
+  await extension.page.getByRole("button", { name: "打开来源页：Web Assist E2E" }).click();
+  const sourcePage = await opened;
+  await sourcePage.waitForLoadState("domcontentloaded");
+  expect(sourcePage.url()).toBe(`${providerServer.primaryUrl}/basic`);
+  await sourcePage.close();
+});
+
+test("matches the upstream clip-library geometry on desktop and narrow viewports", async ({
+  extension,
+}, testInfo) => {
+  await selectText(extension.page, "h1");
+  await extension.page.getByRole("button", { name: "高亮选中文本" }).click();
+  await extension.page.getByRole("button", { name: "关闭通知：已高亮选中文本" }).click();
+  await openAgent(extension.page);
+  await extension.page.getByRole("button", { name: "会话列表" }).click();
+  await extension.page.getByRole("tab", { name: "摘录" }).click();
+
+  const library = extension.page.getByRole("dialog", { name: "资料" });
+  const action = library.getByRole("button", { name: "定位原文：Web Assist E2E" });
+  await expect(library).toBeVisible();
+  await expect.poll(async () => (await library.boundingBox())?.width).toBeCloseTo(320, 0);
+  await expect
+    .poll(async () => {
+      const bounds = await action.boundingBox();
+      return bounds ? [bounds.width, bounds.height] : [];
+    })
+    .toEqual([26, 26]);
+  expect(await library.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    true,
+  );
+  await library.screenshot({ path: testInfo.outputPath("clip-library-desktop.png") });
+
+  await extension.page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(async () => {
+      const bounds = await action.boundingBox();
+      return bounds ? [bounds.width, bounds.height] : [];
+    })
+    .toEqual([44, 44]);
+  expect(await library.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+    true,
+  );
+  const narrowBounds = await library.boundingBox();
+  expect(narrowBounds?.x).toBeGreaterThanOrEqual(8);
+  expect(narrowBounds?.y).toBeGreaterThanOrEqual(8);
+  expect((narrowBounds?.x ?? 0) + (narrowBounds?.width ?? 0)).toBeLessThanOrEqual(382);
+  expect((narrowBounds?.y ?? 0) + (narrowBounds?.height ?? 0)).toBeLessThanOrEqual(836);
+  await library.screenshot({ path: testInfo.outputPath("clip-library-narrow.png") });
 });
 
 test("translates a selection inline, restores its marker, and promotes the result", async ({
@@ -108,7 +179,7 @@ test("translates a selection inline, restores its marker, and promotes the resul
   );
 });
 
-test("renders the Inline Agent card with the archived interaction model", async ({
+test("renders the Inline Agent card with the reference interaction model", async ({
   extension,
 }, testInfo) => {
   await selectText(extension.page, "h1");
@@ -120,6 +191,37 @@ test("renders the Inline Agent card with the archived interaction model", async 
   await extension.page.screenshot({ path: testInfo.outputPath("inline-agent-card.png") });
 });
 
+test("keeps Inline and translation actions at least 44px on narrow touch layouts", async ({
+  extension,
+}) => {
+  await extension.page.setViewportSize({ width: 390, height: 844 });
+  await selectText(extension.page, "h1");
+  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
+  for (const control of [
+    inline.getByRole("button", { name: "关闭 Inline Agent" }),
+    inline.locator('label[title="添加 Inline 附件"]'),
+    inline.getByRole("button", { name: "发送 Inline 问题" }),
+  ]) {
+    const bounds = await control.boundingBox();
+    expect(bounds?.width).toBeGreaterThanOrEqual(44);
+    expect(bounds?.height).toBeGreaterThanOrEqual(44);
+  }
+  await inline.getByRole("button", { name: "关闭 Inline Agent" }).click();
+
+  await selectText(extension.page, "h1");
+  await extension.page.getByRole("button", { name: "翻译选中文本" }).click();
+  const translation = extension.page.getByRole("dialog", { name: "翻译" });
+  for (const control of [
+    translation.getByRole("button", { name: "重新翻译" }),
+    translation.getByRole("button", { name: "关闭翻译" }),
+  ]) {
+    const bounds = await control.boundingBox();
+    expect(bounds?.width).toBeGreaterThanOrEqual(44);
+    expect(bounds?.height).toBeGreaterThanOrEqual(44);
+  }
+});
+
 test("restores attachment references and provides safe preview and download", async ({
   extension,
 }) => {
@@ -129,9 +231,18 @@ test("restores attachment references and provides safe preview and download", as
     mimeType: "text/plain",
     buffer: Buffer.from("e2e attachment body"),
   });
+  await expect(extension.page.getByText("evidence.txt")).toBeVisible();
+  await expect
+    .poll(() => extension.drafts())
+    .toContainEqual(expect.objectContaining({ artifactIds: [expect.any(String)] }));
   await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("ATTACHMENT_E2E");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
 
+  await expect
+    .poll(() => extension.messages())
+    .toContainEqual(
+      expect.objectContaining({ content: "ATTACHMENT_E2E", artifactIds: [expect.any(String)] }),
+    );
   await expect(extension.page.getByRole("button", { name: "预览附件 1" })).toBeVisible();
   await extension.page.getByRole("button", { name: "预览附件 1" }).click();
   await expect(extension.page.getByRole("dialog", { name: "预览 evidence.txt" })).toBeVisible();
@@ -146,4 +257,36 @@ test("restores attachment references and provides safe preview and download", as
   const download = extension.page.waitForEvent("download");
   await extension.page.getByRole("button", { name: "下载附件 1" }).click();
   expect((await download).suggestedFilename()).toBe("evidence.txt");
+});
+
+test("persists twenty canonical attachment references without embedding file bytes", async ({
+  extension,
+}) => {
+  await openAgent(extension.page);
+  await extension.page.getByLabel("添加附件").setInputFiles(
+    Array.from({ length: 20 }, (_, index) => ({
+      name: `evidence-${index + 1}.txt`,
+      mimeType: "text/plain",
+      buffer: Buffer.from(`attachment-${index + 1}`),
+    })),
+  );
+  await expect(
+    extension.page.getByRole("list", { name: "待发送附件" }).getByRole("listitem"),
+  ).toHaveCount(20);
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("TWENTY_FILES");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+
+  await expect
+    .poll(() => extension.messages())
+    .toContainEqual(
+      expect.objectContaining({ content: "TWENTY_FILES", artifactIds: expect.any(Array) }),
+    );
+  const sent = (await extension.messages()).find(({ content }) => content === "TWENTY_FILES");
+  expect(sent?.artifactIds).toHaveLength(20);
+  expect(JSON.stringify(sent)).not.toContain("attachment-20");
+  await expect(extension.page.getByRole("button", { name: /^预览附件 /u })).toHaveCount(20);
+
+  await extension.page.reload();
+  await openAgent(extension.page);
+  await expect(extension.page.getByRole("button", { name: /^预览附件 /u })).toHaveCount(20);
 });

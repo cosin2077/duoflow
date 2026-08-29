@@ -23,6 +23,15 @@ function portableSettings(settings: SettingsSnapshot): SettingsSnapshot {
     services: {
       ...settings.services,
       search: { apiKey: "" },
+      server: { url: "", authMode: "token", username: "", password: "", token: "" },
+    },
+    permissions: {
+      remoteControl: { enabled: false },
+      browserControl: { enabled: false },
+      pageSource: { enabled: false },
+      enhancedControl: { enabled: false },
+      pageExtensions: { enabled: false },
+      companion: { enabled: false },
     },
   });
 }
@@ -36,6 +45,8 @@ export async function createPortableBackup(
     runs,
     runEvents,
     conversations,
+    conversationAutomationStates,
+    conversationDrafts,
     messages,
     toolCalls,
     artifacts,
@@ -50,10 +61,14 @@ export async function createPortableBackup(
     queuedInstructions,
     runtimeTasks,
     runtimePlugins,
+    runtimeEvents,
+    pageSourceOverlays,
   ] = await Promise.all([
     database.runs.toArray(),
     database.runEvents.toArray(),
     database.conversations.toArray(),
+    database.conversationAutomationStates.toArray(),
+    database.conversationDrafts.toArray(),
     database.messages.toArray(),
     database.toolCalls.toArray(),
     database.artifacts.toArray(),
@@ -68,6 +83,16 @@ export async function createPortableBackup(
     database.queuedInstructions.toArray(),
     database.runtimeTasks.toArray(),
     database.runtimePlugins.toArray(),
+    database.runtimeEvents.toArray(),
+    database.pageSourceOverlays.toArray().then((overlays) =>
+      overlays
+        .filter(({ persistent }) => persistent)
+        .map(({ userScriptId: _, applications: __, ...overlay }) => ({
+          ...overlay,
+          enabled: false,
+          applications: [],
+        })),
+    ),
   ]);
   const mimeTypes = new Map(artifacts.map((artifact) => [artifact.sha256, artifact.mimeType]));
   const artifactBlobs = await Promise.all(
@@ -79,13 +104,15 @@ export async function createPortableBackup(
     })),
   );
   return PortableBackupSchema.parse({
-    schemaVersion: 1,
+    schemaVersion: 2,
     createdAt,
     settings: portableSettings(settings),
     records: {
       runs,
       runEvents,
       conversations,
+      conversationAutomationStates,
+      conversationDrafts,
       messages,
       toolCalls,
       artifacts,
@@ -100,6 +127,8 @@ export async function createPortableBackup(
       queuedInstructions,
       runtimeTasks,
       runtimePlugins,
+      runtimeEvents,
+      pageSourceOverlays,
     },
   });
 }

@@ -112,6 +112,47 @@ describe("CompanionClient", () => {
     await pending;
   });
 
+  it("sends a request-scoped cancel when an active call is aborted", async () => {
+    const connection = port();
+    const client = new CompanionClient(() => connection.nativePort);
+    const controller = new AbortController();
+    const pending = client.call(
+      "filesystem.read",
+      { rootId: "workspace", path: "slow.txt" },
+      {
+        signal: controller.signal,
+        timeoutMs: 60_000,
+      },
+    );
+    const healthRequest = vi.mocked(connection.nativePort.postMessage).mock.calls[0]?.[0] as {
+      id: string;
+    };
+    connection.onMessage.emit({
+      version: 1,
+      id: healthRequest.id,
+      ok: true,
+      value: {
+        protocolVersion: 1,
+        hostVersion: "0.1.0",
+        capabilities: { filesystem: 1 },
+      },
+    });
+    await vi.waitFor(() => expect(connection.nativePort.postMessage).toHaveBeenCalledTimes(2));
+    const nativeRequest = vi.mocked(connection.nativePort.postMessage).mock.calls[1]?.[0] as {
+      id: string;
+    };
+
+    controller.abort(new DOMException("stopped", "AbortError"));
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(connection.nativePort.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        method: "cancel",
+        params: { requestId: nativeRequest.id },
+      }),
+    );
+  });
+
   it("disconnects an idle port explicitly", () => {
     const connection = port();
     const client = new CompanionClient(() => connection.nativePort);

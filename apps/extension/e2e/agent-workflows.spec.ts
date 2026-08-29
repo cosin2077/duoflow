@@ -38,6 +38,25 @@ test("executes a page tool through the real provider and injected UI", async ({
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
 
+test("renders approved Markdown images without leaking the page referrer", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await openAgent(extension.page);
+  await send(extension.page, "MARKDOWN_IMAGES");
+
+  const images = extension.page.locator(".wa-markdown-image");
+  await expect(images).toHaveCount(2);
+  await expect(images.nth(0)).toHaveAttribute("src", `${providerServer.primaryUrl}/pixel.png`);
+  await expect(images.nth(1)).toHaveAttribute("src", /^data:image\/png;base64,/u);
+  for (const image of [images.nth(0), images.nth(1)]) {
+    await expect(image).toHaveAttribute("loading", "lazy");
+    await expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+  }
+  await expect(extension.page.getByRole("img", { name: "危险图" })).toHaveCount(0);
+});
+
 test("keeps the run across a cross-origin navigation", async ({ extension, providerServer }) => {
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await openAgent(extension.page);
@@ -70,17 +89,32 @@ test("moves the run into an agent-created tab and continues there", async ({
 }) => {
   await extension.page.goto(`${providerServer.primaryUrl}/basic`);
   await openAgent(extension.page);
-  const opened = extension.context.waitForEvent(
-    "page",
-    (page) => page.url() === `${providerServer.secondaryUrl}/next`,
-  );
-
   await send(extension.page, "OPEN_TAB");
+  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  const opened = extension.context.waitForEvent("page");
+  await extension.page.getByRole("button", { name: "批准并继续" }).click();
 
   const newPage = await opened;
   await expect(newPage).toHaveURL(`${providerServer.secondaryUrl}/next`);
   await expect(newPage.getByRole("heading", { name: "跨域导航后的页面" })).toBeVisible();
+  await expect
+    .poll(() => extension.backgroundTabTasks())
+    .toContainEqual(
+      expect.objectContaining({
+        phase: "terminal",
+        status: "completed",
+        delivery: "finalized",
+      }),
+    );
+  await expect
+    .poll(() => extension.toolCalls("open_tab"))
+    .toContainEqual(expect.objectContaining({ status: "committed" }));
+  await expect.poll(() => providerServer.requestCount("OPEN_TAB_CHILD")).toBeGreaterThan(0);
+  await expect
+    .poll(() => extension.messages())
+    .toContainEqual(expect.objectContaining({ content: "新标签页子任务已完成" }));
   await openAgent(newPage);
-  await expect(newPage.getByText("新标签页任务已完成")).toBeVisible();
+  await expect(newPage.getByText("新标签页子任务已完成")).toBeVisible();
+  await expect(extension.page.getByText("新标签页任务已完成")).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });

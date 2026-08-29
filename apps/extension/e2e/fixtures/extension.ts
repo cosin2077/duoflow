@@ -1,6 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 
 import {
   type BrowserContext,
@@ -14,6 +16,15 @@ import {
 import { ProviderFixtureServer } from "./provider-server";
 
 const EXTENSION_PATH = resolve(".output/chrome-mv3");
+const COMPANION_INSTALLER = resolve("../../scripts/install-companion.mjs");
+const COMPANION_BUNDLE = resolve("../companion/dist/index.js");
+const execFileAsync = promisify(execFile);
+
+export interface NativeCompanionFixture {
+  root: string;
+  backupRoot: string;
+  home: string;
+}
 
 interface StoredArtifact {
   id: string;
@@ -26,8 +37,39 @@ interface StoredArtifact {
 interface StoredToolCall {
   name: string;
   status: string;
+  idempotencyKey: string;
   artifactIds: string[];
+  approvalGrantId?: string;
+  definitionDigest: string;
   observation?: string;
+}
+
+interface StoredMessage {
+  conversationId: string;
+  content: string;
+  artifactIds: string[];
+}
+
+interface StoredDraft {
+  conversationId: string;
+  text: string;
+  artifactIds: string[];
+}
+
+interface StoredAutomationState {
+  conversationId: string;
+  frozen: boolean;
+  stopCode?: string;
+}
+
+interface StoredBackgroundTabTask {
+  id: string;
+  sourceRunId: string;
+  childRunId?: string;
+  tabId?: number;
+  status: string;
+  phase: string;
+  delivery: string;
 }
 
 interface StoredAnnotation {
@@ -42,8 +84,19 @@ export interface ExtensionHarness {
   worker(): Promise<Worker>;
   openExtensionPage(path: "options.html" | "sidepanel.html"): Promise<Page>;
   configureProvider(baseUrl: string): Promise<void>;
+  configureServer(baseUrl: string, token: string): Promise<void>;
   enableAutomaticRecovery(): Promise<void>;
   configureDriveFixture(clientId: string): Promise<void>;
+  enablePermissions(
+    names: Array<
+      | "remoteControl"
+      | "browserControl"
+      | "pageSource"
+      | "enhancedControl"
+      | "pageExtensions"
+      | "companion"
+    >,
+  ): Promise<void>;
   enableEnhancedControl(): Promise<void>;
   enableUserScripts(): Promise<void>;
   runStatuses(): Promise<string[]>;
@@ -51,11 +104,22 @@ export interface ExtensionHarness {
   screenshotPixelStats(): Promise<Array<{ artifactId: string; coloredPixels: number }>>;
   annotations(pageUrl: string): Promise<StoredAnnotation[]>;
   toolCalls(name: string): Promise<StoredToolCall[]>;
+  messages(): Promise<StoredMessage[]>;
+  drafts(): Promise<StoredDraft[]>;
+  automationStates(): Promise<StoredAutomationState[]>;
+  backgroundTabTasks(): Promise<StoredBackgroundTabTask[]>;
+  rpc<T = unknown>(method: string, params: unknown): Promise<T>;
+  nativeCall<T = unknown>(method: string, params: unknown): Promise<T>;
+  installCompanion(): Promise<NativeCompanionFixture>;
   reload(): Promise<void>;
 }
 
 interface TestFixtures {
   extension: ExtensionHarness;
+}
+
+interface TestOptions {
+  nativeMessagingRequired: boolean;
 }
 
 interface WorkerFixtures {
@@ -82,7 +146,8 @@ async function trustedRpc(page: Page, method: string, params: unknown): Promise<
   );
 }
 
-export const test = base.extend<TestFixtures, WorkerFixtures>({
+export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
+  nativeMessagingRequired: [false, { option: true }],
   providerServer: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixture dependency parameter.
     async ({}, use) => {
@@ -96,16 +161,39 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     },
     { scope: "worker" },
   ],
-  extension: async ({ providerServer }, use) => {
+  extension: async ({ nativeMessagingRequired, providerServer }, use) => {
     const profile = await mkdtemp(join(tmpdir(), "web-assist-e2e-"));
+    const nativeHome = await mkdtemp(join(tmpdir(), "web-assist-native-e2e-"));
+    const processEnvironment = Object.fromEntries(
+      Object.entries(process.env).flatMap(([name, value]) =>
+        value === undefined ? [] : [[name, value]],
+      ),
+    );
+    let extensionPath = EXTENSION_PATH;
+    if (nativeMessagingRequired) {
+      extensionPath = join(nativeHome, "extension");
+      await cp(EXTENSION_PATH, extensionPath, { recursive: true });
+      const manifestPath = join(extensionPath, "manifest.json");
+      const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as {
+        permissions: string[];
+        optional_permissions?: string[];
+        [key: string]: unknown;
+      };
+      manifest.permissions = [...new Set([...manifest.permissions, "nativeMessaging"])];
+      manifest.optional_permissions = (manifest.optional_permissions ?? []).filter(
+        (permission) => permission !== "nativeMessaging",
+      );
+      await writeFile(manifestPath, JSON.stringify(manifest));
+    }
     const context = await chromium.launchPersistentContext(profile, {
       headless: process.env.WEB_ASSIST_E2E_HEADED !== "1",
       channel: "chromium",
       viewport: { width: 1280, height: 900 },
       ignoreDefaultArgs: ["--disable-extensions"],
+      env: { ...processEnvironment, HOME: nativeHome },
       args: [
-        `--disable-extensions-except=${EXTENSION_PATH}`,
-        `--load-extension=${EXTENSION_PATH}`,
+        `--disable-extensions-except=${extensionPath}`,
+        `--load-extension=${extensionPath}`,
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-component-update",
@@ -121,12 +209,34 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       await extensionPage.goto(`chrome-extension://${id}/${path}`);
       return extensionPage;
     };
+    const enablePermissions: ExtensionHarness["enablePermissions"] = async (names) => {
+      const options = await openExtensionPage("options.html");
+      try {
+        const settings = (await trustedRpc(options, "settings.get", {})) as {
+          permissions: Record<string, unknown>;
+        };
+        const acknowledgedAt = Date.now();
+        await trustedRpc(options, "settings.permissions.save", {
+          settings: Object.fromEntries(
+            Object.entries(settings.permissions).map(([name, permission]) => [
+              name,
+              names.includes(name as Parameters<ExtensionHarness["enablePermissions"]>[0][number])
+                ? { enabled: true, acknowledgedAt }
+                : permission,
+            ]),
+          ),
+        });
+      } finally {
+        await options.close();
+      }
+    };
     const harness: ExtensionHarness = {
       context,
       page,
       id,
       worker: () => extensionWorker(context),
       openExtensionPage,
+      enablePermissions,
       async configureProvider(baseUrl) {
         const options = await openExtensionPage("options.html");
         try {
@@ -138,6 +248,28 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
               baseUrl: `${baseUrl}/v1`,
               model: "e2e-agent",
               apiKey: "e2e-local-key",
+            },
+          });
+        } finally {
+          await options.close();
+        }
+      },
+      async configureServer(baseUrl, token) {
+        const options = await openExtensionPage("options.html");
+        try {
+          const snapshot = (await trustedRpc(options, "settings.get", {})) as {
+            services: Record<string, unknown>;
+          };
+          await trustedRpc(options, "settings.services.save", {
+            settings: {
+              ...snapshot.services,
+              server: {
+                url: baseUrl,
+                authMode: "token",
+                username: "",
+                password: "",
+                token,
+              },
             },
           });
         } finally {
@@ -162,7 +294,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         try {
           const snapshot = (await trustedRpc(options, "settings.get", {})) as {
             services: {
-              companion: { enabled: boolean; hostName: string };
+              companion: { hostName: string };
               drive: { clientId: string; autoBackup: boolean };
             };
           };
@@ -191,25 +323,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         }
       },
       async enableEnhancedControl() {
-        const options = await openExtensionPage("options.html");
-        try {
-          const settings = (await trustedRpc(options, "settings.get", {})) as {
-            capabilities: {
-              domToolsEnabled: boolean;
-              runJsEnabled: boolean;
-              showUsageStats: boolean;
-              pageRuntimePluginsEnabled: boolean;
-            };
-          };
-          await trustedRpc(options, "settings.capabilities.save", {
-            settings: { ...settings.capabilities, runJsEnabled: true },
-          });
-          await trustedRpc(options, "settings.enhanced.save", {
-            settings: { enabled: true, acknowledgedAt: Date.now() },
-          });
-        } finally {
-          await options.close();
-        }
+        await enablePermissions(["enhancedControl", "pageExtensions"]);
       },
       async enableUserScripts() {
         const extensions = await context.newPage();
@@ -347,6 +461,186 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
           await options.close();
         }
       },
+      async messages() {
+        const options = await openExtensionPage("options.html");
+        try {
+          return await options.evaluate(async () => {
+            const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
+              const request = indexedDB.open("web-assist");
+              request.onsuccess = () => resolveDatabase(request.result);
+              request.onerror = () => reject(request.error);
+            });
+            try {
+              return await new Promise<StoredMessage[]>((resolveMessages, reject) => {
+                const request = database.transaction("messages").objectStore("messages").getAll();
+                request.onsuccess = () => resolveMessages(request.result as StoredMessage[]);
+                request.onerror = () => reject(request.error);
+              });
+            } finally {
+              database.close();
+            }
+          });
+        } finally {
+          await options.close();
+        }
+      },
+      async drafts() {
+        const options = await openExtensionPage("options.html");
+        try {
+          return await options.evaluate(async () => {
+            const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
+              const request = indexedDB.open("web-assist");
+              request.onsuccess = () => resolveDatabase(request.result);
+              request.onerror = () => reject(request.error);
+            });
+            try {
+              return await new Promise<StoredDraft[]>((resolveDrafts, reject) => {
+                const request = database
+                  .transaction("conversationDrafts")
+                  .objectStore("conversationDrafts")
+                  .getAll();
+                request.onsuccess = () => resolveDrafts(request.result as StoredDraft[]);
+                request.onerror = () => reject(request.error);
+              });
+            } finally {
+              database.close();
+            }
+          });
+        } finally {
+          await options.close();
+        }
+      },
+      async automationStates() {
+        const options = await openExtensionPage("options.html");
+        try {
+          return await options.evaluate(async () => {
+            const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
+              const request = indexedDB.open("web-assist");
+              request.onsuccess = () => resolveDatabase(request.result);
+              request.onerror = () => reject(request.error);
+            });
+            try {
+              return await new Promise<StoredAutomationState[]>((resolveStates, reject) => {
+                const request = database
+                  .transaction("conversationAutomationStates")
+                  .objectStore("conversationAutomationStates")
+                  .getAll();
+                request.onsuccess = () => resolveStates(request.result as StoredAutomationState[]);
+                request.onerror = () => reject(request.error);
+              });
+            } finally {
+              database.close();
+            }
+          });
+        } finally {
+          await options.close();
+        }
+      },
+      async backgroundTabTasks() {
+        const options = await openExtensionPage("options.html");
+        try {
+          return await options.evaluate(async () => {
+            const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
+              const request = indexedDB.open("web-assist");
+              request.onsuccess = () => resolveDatabase(request.result);
+              request.onerror = () => reject(request.error);
+            });
+            try {
+              return await new Promise<StoredBackgroundTabTask[]>((resolveTasks, reject) => {
+                const request = database
+                  .transaction("backgroundTabTasks")
+                  .objectStore("backgroundTabTasks")
+                  .getAll();
+                request.onsuccess = () => resolveTasks(request.result as StoredBackgroundTabTask[]);
+                request.onerror = () => reject(request.error);
+              });
+            } finally {
+              database.close();
+            }
+          });
+        } finally {
+          await options.close();
+        }
+      },
+      async rpc<T = unknown>(method: string, params: unknown) {
+        const options = await openExtensionPage("options.html");
+        try {
+          return (await trustedRpc(options, method, params)) as T;
+        } finally {
+          await options.close();
+        }
+      },
+      async nativeCall<T = unknown>(method: string, params: unknown) {
+        const options = await openExtensionPage("options.html");
+        try {
+          return (await options.evaluate(
+            async ({ method, params }) => {
+              const id = `request_${crypto.randomUUID()}`;
+              return await new Promise<unknown>((resolveResponse, reject) => {
+                const port = chrome.runtime.connectNative("com.web_assist.companion");
+                const timer = window.setTimeout(() => {
+                  port.disconnect();
+                  reject(new Error("Native Companion E2E request timed out"));
+                }, 10_000);
+                port.onDisconnect.addListener(() => {
+                  window.clearTimeout(timer);
+                  reject(
+                    new Error(chrome.runtime.lastError?.message ?? "Native host disconnected"),
+                  );
+                });
+                port.onMessage.addListener((response: unknown) => {
+                  if (
+                    typeof response !== "object" ||
+                    response === null ||
+                    !("id" in response) ||
+                    response.id !== id
+                  ) {
+                    return;
+                  }
+                  window.clearTimeout(timer);
+                  port.disconnect();
+                  if (!("ok" in response) || response.ok !== true || !("value" in response)) {
+                    reject(new Error("Native Companion E2E request failed"));
+                    return;
+                  }
+                  resolveResponse(response.value);
+                });
+                port.postMessage({ version: 1, id, method, params });
+              });
+            },
+            { method, params },
+          )) as T;
+        } finally {
+          await options.close();
+        }
+      },
+      async installCompanion() {
+        const root = join(nativeHome, "workspace");
+        const backupRoot = join(nativeHome, "backups");
+        await Promise.all([mkdir(root), mkdir(backupRoot)]);
+        const installed = await execFileAsync(
+          process.execPath,
+          [
+            COMPANION_INSTALLER,
+            "--extension-id",
+            id,
+            "--host-bundle",
+            COMPANION_BUNDLE,
+            "--browser",
+            "chrome-for-testing",
+            "--root",
+            `workspace=${root}`,
+            "--backup-root",
+            backupRoot,
+          ],
+          { env: { ...processEnvironment, HOME: nativeHome } },
+        );
+        const paths = JSON.parse(installed.stdout) as { manifest: string };
+        const profileManifestDirectory = join(profile, "NativeMessagingHosts");
+        await mkdir(profileManifestDirectory, { recursive: true });
+        await cp(paths.manifest, join(profileManifestDirectory, "com.web_assist.companion.json"));
+        return { root, backupRoot, home: nativeHome };
+      },
       async reload() {
         const current = await extensionWorker(context);
         const cdp = await context.newCDPSession(page);
@@ -375,7 +669,10 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       await use(harness);
     } finally {
       await context.close();
-      await rm(profile, { recursive: true, force: true });
+      await Promise.all([
+        rm(profile, { recursive: true, force: true }),
+        rm(nativeHome, { recursive: true, force: true }),
+      ]);
     }
   },
 });

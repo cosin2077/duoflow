@@ -6,7 +6,7 @@ import type { UserScriptExecutor } from "./user-scripts";
 
 const ExecuteScriptArgumentsSchema = z
   .object({
-    world: z.enum(["USER_SCRIPT", "MAIN"]),
+    world: z.enum(["USER_SCRIPT", "MAIN"]).default("MAIN"),
     code: z.string().min(1).max(200_000),
     persistAcrossNavigation: z.boolean().default(false),
   })
@@ -23,7 +23,7 @@ const runJavaScript = ToolDefinitionSchema.parse({
       code: { type: "string", minLength: 1, maxLength: 200_000 },
       persistAcrossNavigation: { type: "boolean", default: false },
     },
-    required: ["world", "code"],
+    required: ["code"],
     additionalProperties: false,
   },
   capability: {
@@ -34,6 +34,7 @@ const runJavaScript = ToolDefinitionSchema.parse({
     replay: "never",
     permissions: ["userScripts"],
   },
+  runtime: { outputTrust: "page", timeoutMs: 180_000, surfaces: ["agent"] },
 });
 
 export function registerEnhancedControlTool(

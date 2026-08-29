@@ -1,4 +1,5 @@
 import type { DomainErrorCode } from "@web-assist/contracts";
+import { Sha256DigestSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
 export const SnapshotCommandSchema = z.object({ type: z.literal("snapshot") }).strict();
@@ -7,7 +8,7 @@ export const ClickCommandSchema = z
   .object({
     type: z.literal("click"),
     index: z.number().int().positive(),
-    revision: z.number().int().positive(),
+    revision: z.number().int().positive().optional(),
     button: z.enum(["left", "right", "middle"]).default("left"),
     clickCount: z.number().int().min(1).max(3).default(1),
     modifiers: z.array(ModifierSchema).max(4).default([]),
@@ -17,18 +18,19 @@ export const InputCommandSchema = z
   .object({
     type: z.literal("input"),
     index: z.number().int().positive(),
-    revision: z.number().int().positive(),
+    revision: z.number().int().positive().optional(),
     value: z.string(),
   })
   .strict();
 const IndexedCommandFields = {
   index: z.number().int().positive(),
-  revision: z.number().int().positive(),
+  revision: z.number().int().positive().optional(),
 };
 export const PressKeyCommandSchema = z
   .object({
     type: z.literal("pressKey"),
-    ...IndexedCommandFields,
+    index: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
     key: z.string().min(1).max(64),
     modifiers: z.array(ModifierSchema).max(4).default([]),
   })
@@ -49,7 +51,7 @@ export const CheckCommandSchema = z
 export const DragCommandSchema = z
   .object({
     type: z.literal("drag"),
-    revision: z.number().int().positive(),
+    revision: z.number().int().positive().optional(),
     sourceIndex: z.number().int().positive(),
     targetIndex: z.number().int().positive().optional(),
     deltaX: z.number().finite().default(0),
@@ -65,7 +67,7 @@ const UploadFileSchema = z
   .object({
     name: z.string().min(1).max(255),
     mimeType: z.string().min(1).max(255),
-    base64: z.string().min(1).max(20_000_000),
+    base64: z.string().max(20_000_000),
   })
   .strict();
 export const UploadFilesCommandSchema = z
@@ -84,17 +86,21 @@ export const ScrollCommandSchema = z
     x: z.number().finite().default(0),
     y: z.number().finite().default(0),
   })
-  .strict()
-  .superRefine((command, context) => {
-    if ((command.index === undefined) !== (command.revision === undefined)) {
-      context.addIssue({ code: "custom", message: "index and revision must be provided together" });
-    }
-  });
+  .strict();
 export const GetElementTextCommandSchema = z
   .object({ type: z.literal("getElementText"), ...IndexedCommandFields })
   .strict();
+export const GetElementRectCommandSchema = z
+  .object({ type: z.literal("getElementRect"), ...IndexedCommandFields })
+  .strict();
 export const GetPageTextCommandSchema = z
   .object({ type: z.literal("getPageText"), maxChars: z.number().int().min(1).max(200_000) })
+  .strict();
+export const GetMouseActivityCommandSchema = z
+  .object({
+    type: z.literal("getMouseActivity"),
+    limit: z.number().int().min(1).max(200).default(40),
+  })
   .strict();
 export const WaitCommandSchema = z
   .object({ type: z.literal("wait"), milliseconds: z.number().int().min(0).max(30_000) })
@@ -155,6 +161,21 @@ export const AddElementCommandSchema = z
     ownerId: z.string().min(1),
   })
   .strict();
+export const AddHtmlCommandSchema = z
+  .object({
+    type: z.literal("addHtml"),
+    html: z.string().trim().min(1).max(200_000),
+    anchorIndex: z.number().int().positive().optional(),
+    anchorSelector: z.string().trim().min(1).max(4_000).optional(),
+    revision: z.number().int().positive().optional(),
+    position: z.enum(["append", "prepend", "before", "after"]).default("append"),
+    ownerId: z.string().min(1),
+  })
+  .strict()
+  .refine(
+    ({ anchorIndex, anchorSelector }) => anchorIndex === undefined || anchorSelector === undefined,
+    "Use either anchor index or selector",
+  );
 export const RemoveElementCommandSchema = z
   .object({ type: z.literal("removeElement"), ...IndexedCommandFields, ownerId: z.string().min(1) })
   .strict();
@@ -200,6 +221,7 @@ export const UiActionSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("run_tool"),
       name: z.string().regex(/^[a-z][a-z0-9_]*$/),
+      definitionDigest: Sha256DigestSchema.optional(),
       args: z.record(z.string(), z.unknown()).default({}),
     })
     .strict(),
@@ -327,6 +349,8 @@ export const VerifyCodeCommandSchema = z
     source: z.string().min(1).max(2_000_000),
     timeout: z.number().int().min(500).max(10_000).default(3_000),
     visual: z.boolean().default(false),
+    width: z.number().int().min(200).max(4_000).optional(),
+    height: z.number().int().min(200).max(4_000).optional(),
   })
   .strict();
 export const CloseVerificationCommandSchema = z
@@ -344,12 +368,15 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   UploadFilesCommandSchema,
   ScrollCommandSchema,
   GetElementTextCommandSchema,
+  GetElementRectCommandSchema,
   GetPageTextCommandSchema,
+  GetMouseActivityCommandSchema,
   ResolveTextQuoteCommandSchema,
   WaitCommandSchema,
   WaitForCommandSchema,
   StorageCommandSchema,
   AddElementCommandSchema,
+  AddHtmlCommandSchema,
   RemoveElementCommandSchema,
   SetStyleCommandSchema,
   InjectCssCommandSchema,

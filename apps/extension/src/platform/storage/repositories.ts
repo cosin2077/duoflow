@@ -5,8 +5,12 @@ import {
   type CanonicalMessage,
   CanonicalMessageSchema,
   type Conversation,
+  type ConversationAutomationState,
+  ConversationAutomationStateSchema,
   type ConversationId,
   ConversationSchema,
+  type RemoteTask,
+  RemoteTaskSchema,
   type RunId,
   type RuntimeTask,
   RuntimeTaskSchema,
@@ -20,6 +24,7 @@ import {
   ArtifactBlobRecordSchema,
   type StoredArtifact,
   StoredArtifactSchema,
+  type StoredRemoteTask,
   type WebAssistDatabase,
 } from "./database";
 
@@ -46,6 +51,50 @@ export class RunRepository {
 export interface ConversationAggregate {
   conversation: Conversation;
   messages: CanonicalMessage[];
+}
+
+export class ConversationAutomationRepository {
+  constructor(
+    private readonly database: WebAssistDatabase,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async get(conversationId: ConversationId): Promise<ConversationAutomationState> {
+    const stored = await this.database.conversationAutomationStates.get(conversationId);
+    return ConversationAutomationStateSchema.parse(
+      stored ?? { conversationId, frozen: false, updatedAt: 0 },
+    );
+  }
+
+  async freeze(
+    conversationId: ConversationId,
+    stopCode: string,
+  ): Promise<ConversationAutomationState> {
+    const timestamp = this.now();
+    const state = ConversationAutomationStateSchema.parse({
+      conversationId,
+      frozen: true,
+      stopCode,
+      frozenAt: timestamp,
+      updatedAt: timestamp,
+    });
+    await this.database.conversationAutomationStates.put(state);
+    return state;
+  }
+
+  async clear(conversationId: ConversationId): Promise<ConversationAutomationState> {
+    const state = ConversationAutomationStateSchema.parse({
+      conversationId,
+      frozen: false,
+      updatedAt: this.now(),
+    });
+    await this.database.conversationAutomationStates.put(state);
+    return state;
+  }
+
+  async isFrozen(conversationId: ConversationId): Promise<boolean> {
+    return (await this.get(conversationId)).frozen;
+  }
 }
 
 export class ConversationRepository {
@@ -100,12 +149,64 @@ export class ConversationRepository {
 
     return { conversation, messages };
   }
+
+  async saveArtifactDescriptions(
+    messageId: CanonicalMessage["id"],
+    descriptions: Record<string, string>,
+    updatedAt: number,
+    signal?: AbortSignal,
+  ): Promise<CanonicalMessage> {
+    let activeTransaction: { abort(): void } | undefined;
+    const abort = () => activeTransaction?.abort();
+    signal?.throwIfAborted();
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      return await this.database.transaction(
+        "rw",
+        this.database.conversations,
+        this.database.messages,
+        async (transaction) => {
+          activeTransaction = transaction;
+          signal?.throwIfAborted();
+          const stored = await this.database.messages.get(messageId);
+          if (stored === undefined) throw new Error("Attachment message is missing");
+          const message = CanonicalMessageSchema.parse(stored);
+          const allowedIds = new Set(message.artifactIds);
+          if (Object.keys(descriptions).some((id) => !allowedIds.has(id as ArtifactId))) {
+            throw new Error("Attachment description does not belong to the message");
+          }
+          const conversationInput = await this.database.conversations.get(message.conversationId);
+          if (conversationInput === undefined)
+            throw new Error("Attachment conversation is missing");
+          const conversation = ConversationSchema.parse(conversationInput);
+          const nextMessage = CanonicalMessageSchema.parse({
+            ...message,
+            artifactDescriptions: { ...message.artifactDescriptions, ...descriptions },
+            updatedAt,
+          });
+          const nextConversation = ConversationSchema.parse({
+            ...conversation,
+            updatedAt,
+            revision: conversation.revision + 1,
+          });
+          signal?.throwIfAborted();
+          await this.database.messages.put(nextMessage);
+          await this.database.conversations.put(nextConversation);
+          signal?.throwIfAborted();
+          return nextMessage;
+        },
+      );
+    } finally {
+      signal?.removeEventListener("abort", abort);
+    }
+  }
 }
 
 export class ArtifactRepository {
   constructor(private readonly database: WebAssistDatabase) {}
 
-  async put(input: unknown, blobInput: unknown): Promise<StoredArtifact> {
+  async put(input: unknown, blobInput: unknown, signal?: AbortSignal): Promise<StoredArtifact> {
+    signal?.throwIfAborted();
     const artifact = StoredArtifactSchema.parse(input);
     const blob = ArtifactBlobRecordSchema.parse(blobInput);
     if (blob.sha256 !== artifact.sha256 || blob.size !== artifact.size) {
@@ -116,8 +217,11 @@ export class ArtifactRepository {
       this.database.artifacts,
       this.database.artifactBlobs,
       async () => {
+        signal?.throwIfAborted();
         await this.database.artifactBlobs.put(blob);
+        signal?.throwIfAborted();
         await this.database.artifacts.put(artifact);
+        signal?.throwIfAborted();
       },
     );
     return artifact;
@@ -133,6 +237,23 @@ export class ArtifactRepository {
 
   getBlob(sha256: string): Promise<ArtifactBlobRecord | undefined> {
     return this.database.artifactBlobs.get(sha256);
+  }
+
+  async discard(id: ArtifactId): Promise<boolean> {
+    return this.database.transaction(
+      "rw",
+      this.database.artifacts,
+      this.database.artifactBlobs,
+      async () => {
+        const artifact = await this.database.artifacts.get(id);
+        if (!artifact) return false;
+        await this.database.artifacts.delete(id);
+        if ((await this.database.artifacts.where("sha256").equals(artifact.sha256).count()) === 0) {
+          await this.database.artifactBlobs.delete(artifact.sha256);
+        }
+        return true;
+      },
+    );
   }
 }
 
@@ -268,5 +389,246 @@ export class RuntimeTaskRepository {
       await this.database.runtimeTasks.delete(id);
       return true;
     });
+  }
+}
+
+export class RemoteControlTaskRepository {
+  constructor(
+    private readonly database: WebAssistDatabase,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  async receiveClaim(input: unknown): Promise<void> {
+    const task = RemoteTaskSchema.parse(input);
+    if (!task.claimToken) throw new Error("Claimed Remote task has no claim token");
+    await this.database.transaction("rw", this.database.remoteTasks, async () => {
+      const current = await this.database.remoteTasks.get(task.taskId);
+      const prepared = current?.runId !== undefined;
+      await this.database.remoteTasks.put({
+        id: task.taskId,
+        task: prepared
+          ? {
+              ...task,
+              resolvedTabId: current.task.resolvedTabId,
+              resolvedConvId: current.task.resolvedConvId,
+            }
+          : task,
+        ...(current?.tabId === undefined ? {} : { tabId: current.tabId }),
+        ...(current?.runId === undefined ? {} : { runId: current.runId }),
+        ...(current?.runOwnership === undefined ? {} : { runOwnership: current.runOwnership }),
+        createdTab: current?.createdTab ?? false,
+        executionStatus: prepared ? "prepared" : "claimed",
+        receivedAt: current?.receivedAt ?? this.now(),
+        updatedAt: this.now(),
+      });
+    });
+  }
+
+  async savePreparedTab(id: string, tabId: number, createdTab: boolean): Promise<void> {
+    await this.database.transaction("rw", this.database.remoteTasks, async () => {
+      const current = await this.database.remoteTasks.get(id);
+      if (!current) throw new Error("Remote task claim is missing");
+      await this.database.remoteTasks.put({
+        ...current,
+        tabId,
+        createdTab,
+        updatedAt: this.now(),
+      });
+    });
+  }
+
+  async prepare(
+    input: unknown,
+    runId: RunId,
+    createdTab: boolean,
+    runOwnership: "none" | "draft" | "conversation" = "none",
+  ): Promise<void> {
+    const task = RemoteTaskSchema.parse(input);
+    if (!task.claimToken) throw new Error("Prepared Remote task has no claim token");
+    const tabId = Number(task.resolvedTabId);
+    if (!Number.isInteger(tabId) || tabId < 0) {
+      throw new Error("Prepared Remote task has no resolved Tab");
+    }
+    await this.database.transaction("rw", this.database.remoteTasks, async () => {
+      const current = await this.database.remoteTasks.get(task.taskId);
+      await this.database.remoteTasks.put({
+        id: task.taskId,
+        task,
+        tabId,
+        runId,
+        runOwnership,
+        createdTab,
+        executionStatus: "prepared",
+        receivedAt: current?.receivedAt ?? this.now(),
+        updatedAt: this.now(),
+      });
+    });
+  }
+
+  async receive(input: unknown): Promise<RemoteTask> {
+    const task = RemoteTaskSchema.parse(input);
+    await this.database.transaction("rw", this.database.remoteTasks, async () => {
+      const current = await this.database.remoteTasks.get(task.taskId);
+      await this.database.remoteTasks.put({
+        id: task.taskId,
+        task,
+        tabId:
+          current?.tabId ??
+          (() => {
+            throw new Error("Remote task Tab binding is missing");
+          })(),
+        runId:
+          current?.runId ??
+          (() => {
+            throw new Error("Remote task Run binding is missing");
+          })(),
+        ...(current.runOwnership === undefined ? {} : { runOwnership: current.runOwnership }),
+        createdTab: current?.createdTab ?? false,
+        executionStatus:
+          current.executionStatus === "prepared" ? "received" : current.executionStatus,
+        receivedAt: current?.receivedAt ?? this.now(),
+        updatedAt: this.now(),
+      });
+    });
+    return task;
+  }
+
+  discardPrepared(id: string): Promise<void> {
+    return this.database.transaction("rw", this.database.remoteTasks, async () => {
+      const current = await this.database.remoteTasks.get(id);
+      if (current?.executionStatus === "claimed" || current?.executionStatus === "prepared") {
+        await this.database.remoteTasks.delete(id);
+      }
+    });
+  }
+
+  async claimExecution(id: string): Promise<boolean> {
+    return this.database.transaction("rw", this.database.remoteTasks, async () => {
+      const current = await this.database.remoteTasks.get(id);
+      if (current?.executionStatus !== "received") return false;
+      await this.database.remoteTasks.put({
+        ...current,
+        executionStatus: "executing",
+        updatedAt: this.now(),
+      });
+      return true;
+    });
+  }
+
+  async listRecoverable(): Promise<StoredRemoteTask[]> {
+    return this.database.transaction(
+      "r",
+      this.database.remoteTasks,
+      this.database.remoteOutbox,
+      async () => {
+        const [records, outbox] = await Promise.all([
+          this.database.remoteTasks.toArray(),
+          this.database.remoteOutbox.toArray(),
+        ]);
+        const pendingTaskIds = new Set(outbox.map(({ taskId }) => taskId));
+        return records.filter(
+          ({ id, executionStatus }) =>
+            executionStatus === "prepared" ||
+            executionStatus === "claimed" ||
+            executionStatus === "received" ||
+            executionStatus === "executing" ||
+            (executionStatus === "reported" && pendingTaskIds.has(id)),
+        );
+      },
+    );
+  }
+
+  async refreshAcceptance(input: unknown): Promise<void> {
+    const task = RemoteTaskSchema.parse(input);
+    if (!task.executionToken) throw new Error("Recovered Remote task has no execution token");
+    const executionToken = task.executionToken;
+    await this.database.transaction(
+      "rw",
+      this.database.remoteTasks,
+      this.database.remoteOutbox,
+      async () => {
+        const current = await this.database.remoteTasks.get(task.taskId);
+        if (!current) throw new Error("Recovered Remote task is missing from local storage");
+        await this.database.remoteTasks.put({
+          ...current,
+          task,
+          executionStatus:
+            current.executionStatus === "prepared" ? "received" : current.executionStatus,
+          updatedAt: this.now(),
+        });
+        const pending = await this.database.remoteOutbox
+          .where("taskId")
+          .equals(task.taskId)
+          .toArray();
+        await this.database.remoteOutbox.bulkPut(
+          pending.map((record) => ({ ...record, executionToken })),
+        );
+      },
+    );
+  }
+
+  async allocateSequence(taskId: string, observedSequence: number): Promise<number> {
+    return this.database.transaction("rw", this.database.remoteTasks, async () => {
+      const current = await this.database.remoteTasks.get(taskId);
+      if (!current?.task.execution) throw new Error("Remote task execution is missing");
+      if (current.executionStatus === "reported") {
+        throw new Error("Remote task is already terminal");
+      }
+      const sequence = Math.max(current.task.execution.lastSequence, observedSequence) + 1;
+      await this.database.remoteTasks.put({
+        ...current,
+        task: {
+          ...current.task,
+          execution: { ...current.task.execution, lastSequence: sequence },
+        },
+        updatedAt: this.now(),
+      });
+      return sequence;
+    });
+  }
+
+  async recordTerminal(
+    taskId: string,
+    executionToken: string,
+    type: "completed" | "failed" | "cancelled",
+    payload: Record<string, unknown>,
+    outboxId: string,
+  ): Promise<void> {
+    await this.database.transaction(
+      "rw",
+      this.database.remoteTasks,
+      this.database.remoteOutbox,
+      async () => {
+        const current = await this.database.remoteTasks.get(taskId);
+        if (!current) throw new Error("Remote task is missing from local storage");
+        if (current.executionStatus === "reported") return;
+        const sequence = Math.max(current.task.execution?.lastSequence ?? 0, 1) + 1;
+        await this.database.remoteOutbox.put({
+          id: outboxId,
+          taskId,
+          executionToken,
+          sequence,
+          type,
+          payload,
+          createdAt: this.now(),
+        });
+        await this.database.remoteTasks.put({
+          ...current,
+          task:
+            current.task.execution === null
+              ? current.task
+              : {
+                  ...current.task,
+                  execution: { ...current.task.execution, lastSequence: sequence },
+                },
+          executionStatus: "reported",
+          updatedAt: this.now(),
+        });
+      },
+    );
+  }
+
+  acknowledgeTerminal(outboxId: string): Promise<void> {
+    return this.database.remoteOutbox.delete(outboxId).then(() => undefined);
   }
 }

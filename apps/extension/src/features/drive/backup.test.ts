@@ -6,9 +6,8 @@ import { DriveBackupService } from "./backup";
 function settings(autoBackup = false) {
   return SettingsSnapshotSchema.parse({
     providers: { profiles: [] },
-    enhancedControl: { enabled: false },
     services: {
-      companion: { enabled: false, hostName: "com.web_assist.companion" },
+      companion: { hostName: "com.web_assist.companion" },
       drive: { clientId: "client-id", autoBackup },
     },
   });

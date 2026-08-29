@@ -36,6 +36,22 @@ async function expectSettingsFit(page: Page) {
   expect(layout.offenders, JSON.stringify(layout)).toEqual([]);
 }
 
+async function expectSharedSettingsSnapshots(page: Page, suffix: string) {
+  const surfaces = [
+    ["status", page.getByRole("region", { name: "配置状态" })],
+    ["provider", page.getByRole("region", { name: "模型与 API" })],
+    ["capabilities", page.getByRole("region", { name: "能力开关" })],
+    ["shortcuts", page.getByRole("region", { name: "快捷键与标注" })],
+    ["extensions", page.getByRole("region", { name: "自定义扩展" })],
+  ] as const;
+  for (const [name, surface] of surfaces) {
+    await expect(surface).toHaveScreenshot(`settings-${name}-${suffix}.png`, {
+      animations: "disabled",
+      maxDiffPixelRatio: 0.002,
+    });
+  }
+}
+
 test("keeps the complete settings flow aligned at options widths", async ({
   extension,
 }, testInfo) => {
@@ -43,6 +59,7 @@ test("keeps the complete settings flow aligned at options widths", async ({
   try {
     for (const width of [805, 1280]) {
       await options.setViewportSize({ width, height: 1200 });
+      await options.evaluate(() => scrollTo(0, 0));
       await expectSettingsFit(options);
       const geometry = await options.evaluate(() => {
         const flow = document.querySelector<HTMLElement>(".wa-settings-flow");
@@ -59,6 +76,8 @@ test("keeps the complete settings flow aligned at options widths", async ({
           ...document.querySelectorAll<HTMLElement>(".wa-extension-tabs > nav > button"),
         ];
         const statusItems = [...document.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
+        const sections = [...document.querySelectorAll<HTMLElement>(".wa-settings-section")];
+        const sectionBounds = sections.map((item) => item.getBoundingClientRect());
         return {
           flowWidth: Math.round(flow?.getBoundingClientRect().width ?? 0),
           labelRight: Math.round(providerLabel?.getBoundingClientRect().right ?? 0),
@@ -74,9 +93,16 @@ test("keeps the complete settings flow aligned at options widths", async ({
             (button) => getComputedStyle(button).color,
           ),
           pageHeight: document.documentElement.scrollHeight,
+          maxSectionGap: Math.max(
+            0,
+            ...sectionBounds
+              .slice(1)
+              .map((bounds, index) => bounds.top - (sectionBounds[index]?.bottom ?? bounds.top)),
+          ),
+          trailingGap: document.documentElement.scrollHeight - (sectionBounds.at(-1)?.bottom ?? 0),
         };
       });
-      expect(geometry.flowWidth).toBe(696);
+      expect(geometry.flowWidth).toBe(width === 805 ? 773 : 820);
       expect(geometry.controlLeft).toBeGreaterThan(geometry.labelRight);
       expect(new Set(geometry.statusTops).size).toBe(1);
       expect(geometry.pageBackground).toBe("rgb(247, 248, 252)");
@@ -89,7 +115,17 @@ test("keeps the complete settings flow aligned at options widths", async ({
         fullPage: true,
       });
       expect(geometry.pageHeight).toBeGreaterThan(2_000);
-      expect(geometry.pageHeight).toBeLessThan(3_000);
+      expect(geometry.maxSectionGap).toBeLessThanOrEqual(16);
+      expect(geometry.trailingGap).toBeLessThanOrEqual(80);
+      if (width === 805) await expectSharedSettingsSnapshots(options, "desktop");
+      if (width === 1280) {
+        await options.getByRole("button", { name: "紧凑" }).click();
+        await expect(options.locator(".wa-settings-flow")).toHaveCSS("width", "720px");
+        await options.getByRole("button", { name: "宽松" }).click();
+        await expect(options.locator(".wa-settings-flow")).toHaveCSS("width", "920px");
+        await options.getByRole("button", { name: "中等" }).click();
+        await expect(options.locator(".wa-settings-flow")).toHaveCSS("width", "820px");
+      }
     }
   } finally {
     await options.close();
@@ -101,6 +137,7 @@ test("keeps every settings section in the narrow side panel", async ({ extension
   try {
     for (const width of [360, 480, 600]) {
       await sidepanel.setViewportSize({ width, height: 900 });
+      await sidepanel.evaluate(() => scrollTo(0, 0));
       await expectSettingsFit(sidepanel);
       const geometry = await sidepanel.evaluate(() => {
         const label = document.querySelector<HTMLElement>(
@@ -132,13 +169,14 @@ test("keeps every settings section in the narrow side panel", async ({ extension
         path: testInfo.outputPath(`sidepanel-${width}.png`),
         fullPage: true,
       });
+      if (width === 360) await expectSharedSettingsSnapshots(sidepanel, "narrow");
     }
   } finally {
     await sidepanel.close();
   }
 });
 
-test("captures the settings reference at the archived desktop width", async ({
+test("captures the settings reference at the desktop reference width", async ({
   extension,
 }, testInfo) => {
   const options = await extension.openExtensionPage("options.html");
@@ -169,7 +207,7 @@ test("connects to the HTTP Server and restores the complete settings snapshot", 
   try {
     await options.getByLabel("Server 地址").fill(userServerUrl);
     await options.getByLabel("鉴权方式").selectOption("token");
-    await options.getByLabel("Server Token").fill("e2e-server-token");
+    await options.getByLabel("Server Token", { exact: true }).fill("e2e-server-token");
     await expect(options.getByText("所有更改已保存")).toBeVisible();
 
     await options.getByRole("button", { name: "检测连接" }).click();

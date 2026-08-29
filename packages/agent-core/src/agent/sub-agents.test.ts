@@ -8,7 +8,7 @@ function parentContext() {
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "full-control",
+    mode: "autonomous",
     status: "running",
     target: {
       tabId: 1,
@@ -27,6 +27,7 @@ function parentContext() {
     runId: run.id,
     sitePattern: "https://example.test/*",
     capabilities: ["click_element"],
+    definitionDigest: "0".repeat(64),
     expiresAt: 100,
     replayAllowed: false,
     createdAt: 10,
@@ -43,7 +44,7 @@ describe("child run isolation", () => {
     });
 
     expect(child.run).toMatchObject({
-      mode: "observe",
+      mode: "read_only",
       status: "created",
       providerProfileId: "provider-1",
     });

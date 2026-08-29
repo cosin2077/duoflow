@@ -51,7 +51,7 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
   const services = options.getByRole("region", { name: "服务与备份" });
 
   await expect(services.getByText("已连接", { exact: true })).toBeVisible();
-  await services.getByLabel("Drive 备份密码").fill("fixture-passphrase");
+  await services.getByLabel("Drive 备份密码", { exact: true }).fill("fixture-passphrase");
   await services.getByRole("button", { name: "立即备份" }).click();
   await expect(services.getByRole("status")).toContainText("已备份");
   await expect

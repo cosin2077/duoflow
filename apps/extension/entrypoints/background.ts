@@ -2,20 +2,19 @@ import {
   createId,
   DomainErrorSchema,
   domainError,
-  PageProvidedToolSchema,
   type PageTarget,
   RequestIdSchema,
-  RpcRequestSchema,
   RpcResponseSchema,
   RunEventTypeSchema,
   RunIdSchema,
-  RuntimePluginRegistrationSchema,
+  Sha256DigestSchema,
   ToolCallSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { loadCompanionTools } from "../src/features/agent/companion-tools";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
-import { createPageRuntimeTools } from "../src/features/agent/page-runtime-tools";
+import { ModelCapabilityRepository } from "../src/features/agent/model-capabilities";
+import { MultimodalFallback } from "../src/features/agent/multimodal-fallback";
 import {
   createModelMessagePreparer,
   createModelProvider,
@@ -23,26 +22,35 @@ import {
   requireActiveProviderProfile,
 } from "../src/features/agent/providers";
 import { createAgentMessageHandler } from "../src/features/agent/routes";
-import {
-  buildAgentRuntimeCustomization,
-  executeCustomTool,
-} from "../src/features/agent/runtime-customization";
+import { executeCustomTool } from "../src/features/agent/runtime-customization";
+import { RuntimeCustomizationService } from "../src/features/agent/runtime-customization-service";
 import { recoverConfiguredRuns, recoverDocumentRuns } from "../src/features/agent/runtime-recovery";
 import { loadServerTools } from "../src/features/agent/server-tools";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
 import {
+  type BrowserToolDependencies,
+  browserControlToolNames,
   chromePageCommandSender,
   cleanupPageModifications,
   createBrowserToolRegistry,
+  pageSourceToolNames,
   splitBrowserToolDefinitions,
 } from "../src/features/agent/tools";
 import { UiToolRunner } from "../src/features/agent/ui-tool-runner";
 import { AgentWorkflow } from "../src/features/agent/workflow";
 import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
+import { classifyChromeTarget } from "../src/features/browser-control/controller";
+import { createChromeBrowserController } from "../src/features/browser-control/source";
+import { registerConversationDraftRoutes } from "../src/features/chat/draft-routes";
+import { ConversationDraftRepository } from "../src/features/chat/drafts";
 import { createChromeCompanionBackupService } from "../src/features/companion/backup";
 import { CompanionClient } from "../src/features/companion/client";
+import {
+  companionPermissionRevoked,
+  revokeCompanionPermission,
+} from "../src/features/companion/permission-revocation";
 import { registerCompanionRoutes } from "../src/features/companion/routes";
 import { createChromeDriveBackupService } from "../src/features/drive/backup";
 import { registerDriveRoutes } from "../src/features/drive/routes";
@@ -52,22 +60,32 @@ import {
   getChromeUserScriptsApi,
   UserScriptExecutor,
 } from "../src/features/enhanced-control/user-scripts";
+import { DynamicExtensionGateway } from "../src/features/extensions/gateway";
 import {
   connectRunNotifications,
   RunNotificationService,
 } from "../src/features/notifications/run-notifications";
 import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
+import { registerPageSourceRoutes } from "../src/features/page-source/routes";
+import { createChromePageSourceWorkspace } from "../src/features/page-source/source";
+import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
 import { completeResearchRequest } from "../src/features/research/completion";
 import { MemoryService } from "../src/features/research/memory";
 import { registerResearchRoutes } from "../src/features/research/routes";
 import { AgentTaskExecutor } from "../src/features/runtime/agent-task-executor";
 import {
   BackgroundTabTaskService,
+  cancelPersistedRun,
   createBackgroundTabTaskPersistence,
 } from "../src/features/runtime/background-tab-task";
-import { authorizePageRuntimePlugin } from "../src/features/runtime/page-plugin-access";
+import { CrossTabAgentService } from "../src/features/runtime/cross-tab-agent";
+import { RuntimeEventBus } from "../src/features/runtime/event-bus";
+import { connectRunLifecycle } from "../src/features/runtime/lifecycle";
+import { pageCapabilityRevocation } from "../src/features/runtime/page-capability-revocation";
+import { createPagePluginRoute } from "../src/features/runtime/page-plugin-route";
 import { RuntimePluginManager } from "../src/features/runtime/plugins";
+import { RuntimeStartupGate } from "../src/features/runtime/runtime-startup";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/scheduler";
 import { DynamicAnySearchProvider } from "../src/features/search/anysearch";
 import { ServerClient } from "../src/features/server/client";
@@ -87,6 +105,7 @@ import { AgentSupervisor } from "../src/features/supervisor/supervisor";
 import { ToolDispatcher } from "../src/features/tools/dispatcher";
 import { GrantService } from "../src/features/tools/grants";
 import type { ToolRegistry } from "../src/features/tools/registry";
+import { createBackgroundMessageHandler } from "../src/platform/messaging/background-handler";
 import { createRpcClient } from "../src/platform/messaging/client";
 import {
   RUN_SNAPSHOT_PORT,
@@ -98,10 +117,19 @@ import { RpcRouter } from "../src/platform/messaging/router";
 import { configureSidePanel, openExtensionSurface } from "../src/platform/side-panel";
 import { chromeSidePanelIntentSource } from "../src/platform/side-panel-intent";
 import { WebAssistDatabase } from "../src/platform/storage/database";
-import { RuntimeTaskRepository } from "../src/platform/storage/repositories";
-import { SETTINGS_STORAGE_KEY, SettingsStore } from "../src/platform/storage/settings";
+import {
+  ConversationRepository,
+  RemoteControlTaskRepository,
+  RuntimeTaskRepository,
+} from "../src/platform/storage/repositories";
+import {
+  remoteControlConnectionFingerprint,
+  SETTINGS_STORAGE_KEY,
+  SettingsStore,
+} from "../src/platform/storage/settings";
 
 const DRIVE_AUTO_BACKUP_ALARM = "web-assist-drive-auto-backup";
+const REMOTE_CONTROL_ALARM = "web-assist-remote-control";
 const DocumentRegistrationSchema = z
   .object({
     documentId: z.string().min(1),
@@ -114,20 +142,17 @@ const UiToolActionSchema = z
   .object({
     runId: RunIdSchema,
     name: z.string().regex(/^[a-z][a-z0-9_]*$/),
+    definitionDigest: Sha256DigestSchema,
     arguments: z.record(z.string(), z.unknown()),
   })
-  .strict();
-const PageRuntimePluginRegisterSchema = z
-  .object({ documentId: z.string().min(1), plugin: RuntimePluginRegistrationSchema })
-  .strict();
-const PageRuntimePluginUnregisterSchema = z
-  .object({ documentId: z.string().min(1), id: z.string().min(1) })
   .strict();
 
 export default defineBackground(() => {
   void configureSidePanel().catch(() => undefined);
   const database = new WebAssistDatabase();
+  const runtimeEvents = new RuntimeEventBus(database);
   const runtimeTasks = new RuntimeTaskRepository(database);
+  const remoteTasks = new RemoteControlTaskRepository(database);
   let workflow: Promise<AgentWorkflow>;
   const supervisor = AgentSupervisor.open(database);
   const userScriptsApi = getChromeUserScriptsApi();
@@ -137,6 +162,7 @@ export default defineBackground(() => {
   const drive = createChromeDriveBackupService(database, settings);
   const documents = new DocumentRegistry();
   const tabCloseListeners = new Map<number, Set<() => void>>();
+  let remoteControlCoordinator: RemoteControlCoordinator;
   const backgroundTabTasks = new BackgroundTabTaskService({
     ...createBackgroundTabTaskPersistence(database),
     openTab: async (url, active) => {
@@ -151,16 +177,25 @@ export default defineBackground(() => {
         throw error;
       }
     },
-    waitForDocument: async (tabId) => {
+    stopRun: (runId) =>
+      cancelPersistedRun(runId, {
+        getRun: async (id) => (await supervisor).getRun(id),
+        persistAbort: async (id) => {
+          await (await supervisor).transition(id, "aborted", { source: "remote-cancelled" });
+        },
+        stopActiveRun: async (id) =>
+          (await workflow).stop(id, { kind: "programmatic", code: "BACKGROUND_TAB_CANCELLED" }),
+      }),
+    waitForDocument: async (tabId, _signal) => {
       const current = documents.get(tabId, 0);
       return current ?? documents.waitFor(tabId, 0);
     },
-    createChildDraft: async (target) => {
+    createChildDraft: async (target, _signal) => {
       const agent = await workflow;
       const draft = await agent.createDraft(target);
       return draft.run;
     },
-    continueChild: async ({ runId, prompt, target }) => {
+    continueChild: async ({ runId, prompt, target }, _signal) => {
       const agent = await workflow;
       return (await agent.continueDraft(runId, prompt, target)).run;
     },
@@ -177,13 +212,17 @@ export default defineBackground(() => {
     appendOutcome: async (sourceRunId, content, messageId) => {
       await (await workflow).appendExternalOutcome(sourceRunId, content, messageId);
     },
+    reportRemoteTerminal: (remoteTaskId, status) =>
+      remoteControlCoordinator.recordTerminal(remoteTaskId, status, {}),
     subscribe: (listener) => {
       let active = true;
       let unsubscribe: () => void = () => undefined;
-      void supervisor.then((ready) => {
-        if (!active) return;
-        unsubscribe = ready.subscribeSnapshots((run) => listener(run));
-      });
+      void supervisor
+        .then((ready) => {
+          if (!active) return;
+          unsubscribe = ready.subscribeSnapshots((run) => listener(run));
+        })
+        .catch(() => undefined);
       return () => {
         active = false;
         unsubscribe();
@@ -199,13 +238,41 @@ export default defineBackground(() => {
       };
     },
   });
+  remoteControlCoordinator = new RemoteControlCoordinator({
+    database,
+    documents,
+    extensionId: chrome.runtime.id,
+    clientIdStorage: chrome.storage.local,
+    loadSettings: () => settings.getSnapshot(),
+    remoteTasks,
+    runtimeEvents,
+    supervisor,
+    loadWorkflow: () => workflow,
+    tabs: {
+      create: async (properties) => ({ id: (await chrome.tabs.create(properties)).id }),
+      remove: (tabId) => chrome.tabs.remove(tabId),
+      get: async (tabId) => ({ title: (await chrome.tabs.get(tabId)).title }),
+      queryActive: async () =>
+        (await chrome.tabs.query({ active: true, currentWindow: true })).map(({ id }) => ({ id })),
+    },
+    createConversationRepository: (source) => new ConversationRepository(source),
+  });
+  remoteControlCoordinator.start();
+  void chrome.alarms.create(REMOTE_CONTROL_ALARM, { periodInMinutes: 1 });
   const artifacts = new ArtifactService(database);
+  const conversationDrafts = new ConversationDraftRepository(database);
+  const browserControl = createChromeBrowserController();
   const companion = new CompanionClient();
   const server = new ServerClient();
   const companionBackup = createChromeCompanionBackupService(database, settings, companion);
   const runtimeMemories = new MemoryService(database);
   const runtimeState = new ToolStateService(database);
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
+  const pageSource = createChromePageSourceWorkspace(database, artifacts, cdp, async () => {
+    if (!(await settings.getSnapshot()).permissions.enhancedControl.enabled) {
+      throw domainError("PERMISSION_DENIED", "Enhanced Page Control permission is disabled");
+    }
+  });
   const runNotifications = new RunNotificationService({
     action: chrome.action,
     notifications: chrome.notifications,
@@ -269,12 +336,7 @@ export default defineBackground(() => {
   const navigation = supervisor.then((ready) => new NavigationService(ready, documents));
   const enhancedControl = new UserScriptExecutor(userScriptsApi, async () => {
     const snapshot = await settings.getSnapshot();
-    return {
-      enabled: snapshot.enhancedControl.enabled && snapshot.capabilities.runJsEnabled,
-      ...(snapshot.enhancedControl.acknowledgedAt === undefined
-        ? {}
-        : { acknowledgedAt: snapshot.enhancedControl.acknowledgedAt }),
-    };
+    return snapshot.permissions.enhancedControl;
   });
   const enhancedPageScript = new EnhancedPageScriptManager(
     {
@@ -287,12 +349,13 @@ export default defineBackground(() => {
   );
   const reconcileEnhancedPageScript = async () => {
     const snapshot = await settings.getSnapshot();
-    await enhancedPageScript.reconcile(
-      snapshot.enhancedControl.enabled && snapshot.capabilities.runJsEnabled,
-    );
+    await enhancedPageScript.reconcile(snapshot.permissions.enhancedControl.enabled);
   };
   void reconcileEnhancedPageScript().catch(() => undefined);
   let pageTools: ToolRegistry;
+  let resolveUiToolDefinition: NonNullable<
+    BrowserToolDependencies["resolveUiToolDefinition"]
+  > = async (name) => pageTools?.get(name)?.definition;
   const runSubAgent = createSubAgentRunner({
     loadProvider: async () =>
       requireActiveProviderProfile((await settings.getSnapshot()).providers),
@@ -306,10 +369,64 @@ export default defineBackground(() => {
   const prepareModelMessages = createModelMessagePreparer({
     getArtifact: (id) => artifacts.get(id),
   });
+  const modelCapabilities = new ModelCapabilityRepository(database);
+  const conversationRepository = new ConversationRepository(database);
+  const multimodalFallback = new MultimodalFallback({
+    capabilities: modelCapabilities,
+    getArtifact: (id) => artifacts.get(id),
+    describeImage: async ({ blob, question, signal }) => {
+      try {
+        const text = await interpretScreenshot({ blob, question, signal });
+        return text ? { ok: true as const, text } : { ok: false as const, error: "未配置视觉模型" };
+      } catch (error) {
+        if (signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+          throw error;
+        }
+        return {
+          ok: false as const,
+          error: error instanceof Error ? error.message : "视觉描述请求失败",
+        };
+      }
+    },
+    saveDescriptions: async (messageId, descriptions, signal) => {
+      await conversationRepository.saveArtifactDescriptions(
+        messageId,
+        descriptions,
+        Date.now(),
+        signal,
+      );
+    },
+  });
   const reflectOnFailure = createFailureReflector({
     memories: runtimeMemories,
     loadSettings: async () => (await settings.getSnapshot()).agent,
     createProvider: createModelProvider,
+  });
+  const crossTabAgent = new CrossTabAgentService({
+    database,
+    documents,
+    workflow: {
+      listForTab: (tabId) => workflow.then((agent) => agent.listForTab(tabId)),
+      createDraft: (target) => workflow.then((agent) => agent.createDraft(target)),
+      continueDraft: (runId, prompt, target) =>
+        workflow.then((agent) => agent.continueDraft(runId, prompt, target)),
+      enqueueInstruction: (runId, content) =>
+        workflow.then((agent) => agent.enqueueInstruction(runId, content)),
+      steer: (runId, message) => {
+        void workflow.then((agent) => agent.steer(runId, message)).catch(() => undefined);
+      },
+      waitForIdle: (runId) => workflow.then((agent) => agent.waitForIdle(runId)),
+      getSnapshot: (runId) => workflow.then((agent) => agent.getSnapshot(runId)),
+    },
+    loadSettings: async () => (await settings.getSnapshot()).agent,
+    notify: async (title, message) => {
+      await chrome.notifications.create(`cross-tab:${crypto.randomUUID()}`, {
+        type: "basic",
+        iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
+        title,
+        message,
+      });
+    },
   });
   pageTools = registerEnhancedControlTool(
     createBrowserToolRegistry(
@@ -327,144 +444,154 @@ export default defineBackground(() => {
             (await settings.getSnapshot()).services.search.apiKey || undefined,
         }),
         fetch,
+        safeFetchText: async (url, signal) => {
+          const serverSettings = (await settings.getSnapshot()).services.server;
+          if (!serverSettings.url.trim()) {
+            throw domainError(
+              "INVALID_CONFIGURATION",
+              "search_magnet 需要已配置的 HTTP Server 以执行逐跳 DNS/IP 校验",
+            );
+          }
+          const result = z
+            .object({
+              ok: z.boolean(),
+              status: z.number().int(),
+              content: z.string(),
+            })
+            .passthrough()
+            .parse(
+              await server.json(
+                serverSettings,
+                "/fetch",
+                { url, max_bytes: 2 * 1024 * 1024 },
+                signal,
+              ),
+            );
+          if (!result.ok) throw new Error(`Server fetch failed with status ${result.status}`);
+          return result.content;
+        },
         cdp,
         downloads: chrome.downloads,
         artifacts,
+        browserControl,
+        pageSource,
+        storeBrowserCapture: async (dataUrl) => {
+          const blob = await (await fetch(dataUrl)).blob();
+          const artifact = await artifacts.create({
+            kind: "screenshot",
+            mimeType: "image/png",
+            blob,
+          });
+          return { artifactId: artifact.id, size: artifact.size };
+        },
         runSubAgent,
         interpretScreenshot,
         requestCompaction: async (runId) => (await workflow).requestCompaction(runId),
         openBackgroundTask: (runId, input) => backgroundTabTasks.dispatch(runId, input),
         isPageModificationEnabled: async () =>
           (await settings.getSnapshot()).capabilities.domToolsEnabled,
+        resolveUiToolDefinition: (name, context) => resolveUiToolDefinition(name, context),
+        crossTab: crossTabAgent,
       },
     ),
     enhancedControl,
   );
   const allBuiltInToolDefinitions = pageTools.definitions();
-  const builtInToolNames = new Set(allBuiltInToolDefinitions.map(({ name }) => name));
+  const pageExtensions = new DynamicExtensionGateway();
   const alwaysBuiltInToolDefinitions = splitBrowserToolDefinitions(allBuiltInToolDefinitions, {
     domToolsEnabled: false,
     runJsEnabled: false,
     enhancedControlEnabled: false,
+    browserControlEnabled: false,
+    pageSourceEnabled: false,
   }).always;
   const pageToolRpc = (target: PageTarget) =>
     createRpcClient((request) =>
       chrome.tabs.sendMessage(target.tabId, request, { frameId: target.frameId }),
     );
-  const loadRuntimeCustomization = async (site: string, target?: PageTarget) => {
-    const [snapshot, memories, skills] = await Promise.all([
-      settings.getSnapshot(),
-      runtimeMemories.relevantTo(site),
-      runtimeState.relevantSkills(site),
-    ]);
-    companion.setHostName(snapshot.services.companion.hostName);
-    const customization = buildAgentRuntimeCustomization(snapshot, site, builtInToolNames, {
-      memories,
-      skills,
-    });
-    const conditionalBuiltInTools = splitBrowserToolDefinitions(allBuiltInToolDefinitions, {
-      domToolsEnabled: snapshot.capabilities.domToolsEnabled,
-      runJsEnabled: snapshot.capabilities.runJsEnabled,
-      enhancedControlEnabled: snapshot.enhancedControl.enabled,
-    }).optional;
-    const nativePermission: chrome.permissions.Permissions = {
-      permissions: ["nativeMessaging"],
-    };
-    const nativeToolsEnabled =
-      snapshot.services.companion.enabled && (await chrome.permissions.contains(nativePermission));
-    const enabledCompanionTools = nativeToolsEnabled
-      ? await loadCompanionTools(
-          companion,
-          new Set([
-            ...builtInToolNames,
-            ...customization.tools.map(({ definition }) => definition.name),
-          ]),
-        )
-      : [];
-    const enabledServerTools = await loadServerTools(
-      server,
-      snapshot.services.server,
-      new Set([
-        ...builtInToolNames,
-        ...customization.tools.map(({ definition }) => definition.name),
-        ...enabledCompanionTools.map(({ definition }) => definition.name),
-      ]),
-      async (tabId, dataUrl) => {
+  const runtimeCustomization = new RuntimeCustomizationService({
+    allBuiltInToolDefinitions,
+    pageExtensions,
+    loadSettings: () => settings.getSnapshot(),
+    loadMemories: (site) => runtimeMemories.relevantTo(site),
+    loadSkills: (site) => runtimeState.relevantSkills(site),
+    setCompanionHostName: (hostName) => companion.setHostName(hostName),
+    hasNativeMessagingPermission: () =>
+      chrome.permissions.contains({ permissions: ["nativeMessaging"] }),
+    loadCompanionTools: (reservedNames) => loadCompanionTools(companion, reservedNames),
+    loadServerTools: (serverSettings, reservedNames) =>
+      loadServerTools(server, serverSettings, reservedNames, async (tabId, dataUrl) => {
         await chrome.tabs.sendMessage(tabId, { type: "web-assist.server-tts", dataUrl });
-      },
-    );
-    const runtimeReservedNames = new Set([
-      ...builtInToolNames,
-      ...customization.tools.map(({ definition }) => definition.name),
-      ...enabledCompanionTools.map(({ definition }) => definition.name),
-      ...enabledServerTools.map(({ definition }) => definition.name),
-    ]);
-    const runtimePageTools =
-      target?.documentId && snapshot.capabilities.runJsEnabled && snapshot.enhancedControl.enabled
-        ? await pageToolRpc(target)
-            .call("page.tools.list", { documentId: target.documentId })
-            .then((value) =>
-              createPageRuntimeTools(
-                PageProvidedToolSchema.array().max(64).parse(value),
-                runtimeReservedNames,
-                (executionTarget, name, arguments_) =>
-                  pageToolRpc(executionTarget).call("page.tools.execute", {
-                    documentId: executionTarget.documentId,
-                    name,
-                    arguments: arguments_,
-                  }),
-              ),
-            )
-            .catch(() => [])
-        : [];
-    return {
-      ...customization,
-      conditionalBuiltInTools,
-      companionTools: enabledCompanionTools,
-      serverTools: enabledServerTools,
-      pageTools: runtimePageTools,
-    };
-  };
-  const grants = new GrantService();
-  const toolDispatcher = new ToolDispatcher(pageTools, grants, async (name, context) => {
-    const runtime = await loadRuntimeCustomization(context.site, context.target);
-    const custom = runtime.tools.find(({ definition }) => definition.name === name);
-    if (custom) {
-      return {
-        definition: custom.definition,
-        execute: async (call, executionContext) => {
-          if (!executionContext.target) {
-            throw domainError("STALE_TARGET", "The target page is not bound");
-          }
-          return executeCustomTool(enhancedControl, custom, call.arguments, {
-            runId: call.runId,
-            site: executionContext.site,
-            target: {
-              tabId: executionContext.target.tabId,
-              frameId: executionContext.target.frameId,
-            },
-            approvalGranted: executionContext.approvalGranted === true,
-          });
-        },
-      };
-    }
-    return [...runtime.pageTools, ...runtime.companionTools, ...runtime.serverTools].find(
-      ({ definition }) => definition.name === name,
-    );
+      }),
+    listPageTools: (target) =>
+      pageToolRpc(target).call("page.tools.list", { documentId: target.documentId }),
+    executePageTool: (target, input) => pageToolRpc(target).call("page.tools.execute", input),
+    cancelPageTool: (target, input) => pageToolRpc(target).call("page.tools.cancel", input),
   });
+  const loadRuntimeCustomization = (site: string, target?: PageTarget) =>
+    runtimeCustomization.load(site, target);
+  const grants = new GrantService();
+  const toolDispatcher = new ToolDispatcher(
+    pageTools,
+    grants,
+    async (name, context) => {
+      const runtime = await loadRuntimeCustomization(context.site, context.target);
+      const custom = runtime.tools.find(({ definition }) => definition.name === name);
+      if (custom) {
+        return {
+          definition: custom.definition,
+          execute: async (call, executionContext) => {
+            if (!executionContext.target) {
+              throw domainError("STALE_TARGET", "The target page is not bound");
+            }
+            return executeCustomTool(enhancedControl, custom, call.arguments, {
+              runId: call.runId,
+              site: executionContext.site,
+              target: {
+                tabId: executionContext.target.tabId,
+                frameId: executionContext.target.frameId,
+              },
+              approvalGranted: executionContext.approvalGranted === true,
+            });
+          },
+        };
+      }
+      return [...runtime.pageTools, ...runtime.companionTools, ...runtime.serverTools].find(
+        ({ definition }) => definition.name === name,
+      );
+    },
+    async (definition) => {
+      const snapshot = await settings.getSnapshot();
+      if (browserControlToolNames.has(definition.name)) {
+        return snapshot.permissions.browserControl.enabled;
+      }
+      if (pageSourceToolNames.has(definition.name)) {
+        return snapshot.permissions.pageSource.enabled;
+      }
+      return true;
+    },
+  );
+  resolveUiToolDefinition = async (name, context) => {
+    const runtime = await loadRuntimeCustomization(context.site, context.target);
+    const builtIn = pageTools.get(name)?.definition;
+    if (
+      builtIn &&
+      [...alwaysBuiltInToolDefinitions, ...runtime.conditionalBuiltInTools].some(
+        (definition) => definition.name === name,
+      )
+    ) {
+      return builtIn;
+    }
+    return [
+      ...runtime.tools,
+      ...runtime.pageTools,
+      ...runtime.companionTools,
+      ...runtime.serverTools,
+    ].find(({ definition }) => definition.name === name)?.definition;
+  };
   const uiToolRunner = new UiToolRunner({
     getRun: (runId) => supervisor.then((ready) => ready.getRun(runId)),
-    async resolveDefinition(name, context) {
-      const builtIn = pageTools.get(name)?.definition;
-      if (builtIn) return builtIn;
-      const runtime = await loadRuntimeCustomization(context.site, context.target);
-      return [
-        ...runtime.tools,
-        ...runtime.pageTools,
-        ...runtime.companionTools,
-        ...runtime.serverTools,
-      ].find(({ definition }) => definition.name === name)?.definition;
-    },
+    resolveDefinition: resolveUiToolDefinition,
     dispatch: (call, context) => toolDispatcher.dispatch(call, context),
     save: (call) => database.toolCalls.put(call),
   });
@@ -490,7 +617,26 @@ export default defineBackground(() => {
           };
         },
         createProvider: createModelProvider,
-        prepareModelMessages,
+        prepareModelMessages: async (messages, context) =>
+          prepareModelMessages(
+            await multimodalFallback.prepare(messages, {
+              profile: context.profile,
+              signal: context.signal,
+              ...(context.currentMessageId === undefined
+                ? {}
+                : { currentMessageId: context.currentMessageId }),
+            }),
+          ),
+        recoverModelInput: async (error, messages, context) =>
+          (
+            await multimodalFallback.recover(error, messages, {
+              profile: context.profile,
+              signal: context.signal,
+              ...(context.currentMessageId === undefined
+                ? {}
+                : { currentMessageId: context.currentMessageId }),
+            })
+          )?.messages,
         reflectOnFailure,
         tools: alwaysBuiltInToolDefinitions,
         dispatchTool: (call, context) => toolDispatcher.dispatch(call, context),
@@ -501,6 +647,7 @@ export default defineBackground(() => {
             runId: call.runId,
             sitePattern: `${origin}/*`,
             capabilities: [call.name],
+            definitionDigest: call.definitionDigest,
             toolCallId: call.id,
             ttlMs: 10 * 60 * 1_000,
             replayAllowed: false,
@@ -543,6 +690,13 @@ export default defineBackground(() => {
         await runtimePlugins.emit(task.action.event, task.action.payload, {
           source: `timer:${task.pluginId}`,
           ...(host === undefined ? {} : { host }),
+          ...(plugin?.owner.kind !== "page"
+            ? {}
+            : {
+                tabId: plugin.owner.tabId,
+                frameId: plugin.owner.frameId,
+                documentId: plugin.owner.documentId,
+              }),
           ...(task.conversationId === undefined ? {} : { conversationId: task.conversationId }),
         });
         return { status: "handled" };
@@ -551,7 +705,42 @@ export default defineBackground(() => {
     },
   });
   const runtimePlugins = new RuntimePluginManager(database, runtimeScheduler);
-  void runtimeScheduler.start().catch(() => undefined);
+  const runtimeStartup = new RuntimeStartupGate(
+    () => runtimePlugins.reconcilePersistedPageOwners(),
+    () => runtimeScheduler.start(),
+    () => chrome.alarms.create(RUNTIME_TASK_ALARM, { delayInMinutes: 1 }),
+  );
+  for (const type of [
+    "agent.run.requested",
+    "agent.run.started",
+    "agent.run.completed",
+    "agent.run.failed",
+    "agent.run.cancelled",
+    "tool.started",
+    "tool.completed",
+    "tool.failed",
+    "navigation.resume.requested",
+    "navigation.resume.completed",
+    "navigation.resume.failed",
+    "conversation.compact.requested",
+    "conversation.compact.completed",
+    "conversation.compact.failed",
+    "runtime.task.changed",
+    "server.task.received",
+    "server.task.cancel.requested",
+  ] as const) {
+    runtimeEvents.subscribe(type, async (event) => {
+      await runtimePlugins.emit(type, event.payload, {
+        source: event.source,
+        ...(event.scope.host === undefined ? {} : { host: event.scope.host }),
+        ...(event.scope.conversationId === undefined
+          ? {}
+          : { conversationId: event.scope.conversationId }),
+      });
+    });
+  }
+  void supervisor.then((ready) => connectRunLifecycle(ready, runtimeEvents)).catch(() => undefined);
+  void runtimeStartup.ensureReady().catch(() => undefined);
   const handleAgentMessage = createAgentMessageHandler({
     workflow,
     documents,
@@ -590,69 +779,110 @@ export default defineBackground(() => {
   void workflow
     .then((ready) => recoverConfiguredRuns(async () => (await settings.getSnapshot()).agent, ready))
     .catch(() => undefined);
-  const router = registerArtifactRoutes(
-    registerResearchRoutes(
-      new RpcRouter()
-        .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
-        .register("system.readiness", z.object({}).strict(), async () => {
-          const [status, snapshot] = await Promise.all([
-            settings.getPublicStatus(),
-            settings.getSnapshot(),
-          ]);
-          const activeProfile = findActiveProvider(snapshot);
-          return {
-            providerConfigured: status.providerConfigured,
-            historyDisplayMode: snapshot.agent.historyDisplayMode,
-            showUsageStats: snapshot.capabilities.showUsageStats,
-            maxTurns: activeProfile?.maxTurns ?? 2_000,
-            contextWindow: activeProfile?.contextWindow ?? 1_000_000,
-            shortcuts: snapshot.shortcuts,
-            pageLayout: snapshot.pageLayout,
-          };
-        })
-        .register("run.list", z.object({}).strict(), async () => (await supervisor).listRuns())
-        .register("run.get", z.object({ id: RunIdSchema }).strict(), async ({ id }) =>
-          (await supervisor).getRun(id),
-        )
-        .register(
-          "run.transition",
-          z
-            .object({
-              id: RunIdSchema,
-              type: RunEventTypeSchema,
-              payload: z.record(z.string(), z.unknown()).default({}),
+  const requirePermission = async (
+    name: keyof Awaited<ReturnType<SettingsStore["getSnapshot"]>>["permissions"],
+  ): Promise<void> => {
+    const snapshot = await settings.getSnapshot();
+    const permission = snapshot.permissions[name];
+    const remoteAuthorized =
+      name !== "remoteControl" ||
+      permission.connectionFingerprint ===
+        (await remoteControlConnectionFingerprint(snapshot.services.server));
+    if (!permission.enabled || !remoteAuthorized) {
+      throw domainError("PERMISSION_DENIED", `The ${name} permission is disabled`);
+    }
+  };
+  const router = registerPageSourceRoutes(
+    registerConversationDraftRoutes(
+      registerArtifactRoutes(
+        registerResearchRoutes(
+          new RpcRouter()
+            .register("system.status", z.object({}).strict(), async () => ({ connected: true }))
+            .register("system.readiness", z.object({}).strict(), async () => {
+              const [status, snapshot] = await Promise.all([
+                settings.getPublicStatus(),
+                settings.getSnapshot(),
+              ]);
+              const activeProfile = findActiveProvider(snapshot);
+              return {
+                providerConfigured: status.providerConfigured,
+                historyDisplayMode: snapshot.agent.historyDisplayMode,
+                showUsageStats: snapshot.capabilities.showUsageStats,
+                maxTurns: activeProfile?.maxTurns ?? 2_000,
+                contextWindow: activeProfile?.contextWindow ?? 1_000_000,
+                shortcuts: snapshot.shortcuts,
+                pageLayout: snapshot.pageLayout,
+              };
             })
-            .strict(),
-          async ({ id, type, payload }) => (await supervisor).transition(id, type, payload),
-        )
-        .register("runtime.task.list", z.object({}).strict(), async () => runtimeTasks.list())
-        .register("runtime.plugin.list", z.object({}).strict(), async () => runtimePlugins.list())
-        .register("runtime.plugin.register", z.record(z.string(), z.unknown()), async (input) =>
-          runtimePlugins.register(input),
-        )
-        .register(
-          "runtime.plugin.unregister",
-          z.object({ id: z.string().min(1) }).strict(),
-          async ({ id }) => runtimePlugins.unregister(id),
-        )
-        .register("runtime.task.schedule", z.record(z.string(), z.unknown()), async (input) =>
-          runtimeScheduler.schedule(input),
-        )
-        .register(
-          "runtime.task.cancel",
-          z.object({ id: z.string().min(1) }).strict(),
-          async ({ id }) => runtimeScheduler.cancel(id),
+            .register("run.list", z.object({}).strict(), async () => (await supervisor).listRuns())
+            .register("run.get", z.object({ id: RunIdSchema }).strict(), async ({ id }) =>
+              (await supervisor).getRun(id),
+            )
+            .register(
+              "run.transition",
+              z
+                .object({
+                  id: RunIdSchema,
+                  type: RunEventTypeSchema,
+                  payload: z.record(z.string(), z.unknown()).default({}),
+                })
+                .strict(),
+              async ({ id, type, payload }) => (await supervisor).transition(id, type, payload),
+            )
+            .register("runtime.task.list", z.object({}).strict(), async () => runtimeTasks.list())
+            .register("remote-control.status", z.object({}).strict(), async () => ({
+              started:
+                (await settings.getSnapshot()).permissions.remoteControl.enabled &&
+                remoteControlCoordinator.isStarted(),
+            }))
+            .register("remote-control.pull", z.object({}).strict(), async () => {
+              await requirePermission("remoteControl");
+              return remoteControlCoordinator.pull();
+            })
+            .register("runtime.plugin.list", z.object({}).strict(), async () =>
+              runtimePlugins.list(),
+            )
+            .register("runtime.plugin.register", z.record(z.string(), z.unknown()), async (input) =>
+              runtimePlugins.register(input),
+            )
+            .register(
+              "runtime.plugin.unregister",
+              z.object({ id: z.string().min(1) }).strict(),
+              async ({ id }) => runtimePlugins.unregister(id),
+            )
+            .register("runtime.task.schedule", z.record(z.string(), z.unknown()), async (input) =>
+              runtimeScheduler.schedule(input),
+            )
+            .register(
+              "runtime.task.cancel",
+              z.object({ id: z.string().min(1) }).strict(),
+              async ({ id }) => runtimeScheduler.cancel(id),
+            ),
+          database,
+          Date.now,
+          (input) =>
+            completeResearchRequest(input, {
+              loadProfile: async () =>
+                requireActiveProviderProfile((await settings.getSnapshot()).providers),
+              createProvider: createModelProvider,
+            }),
         ),
-      database,
-      Date.now,
-      (input) =>
-        completeResearchRequest(input, {
-          loadProfile: async () =>
-            requireActiveProviderProfile((await settings.getSnapshot()).providers),
-          createProvider: createModelProvider,
-        }),
+        artifacts,
+      ),
+      conversationDrafts,
     ),
-    artifacts,
+    pageSource,
+    async (tabId) => {
+      const binding = documents.get(tabId, 0);
+      if (binding !== undefined) return { documentId: binding.documentId, url: binding.url };
+      const tab = await chrome.tabs.get(tabId);
+      const url = tab.url ?? "";
+      const targetClass = classifyChromeTarget(url);
+      return targetClass === "protected" || targetClass === "extension"
+        ? { documentId: `protected:${tabId}`, url }
+        : undefined;
+    },
+    () => requirePermission("pageSource"),
   );
   const settingsRouter = registerSettingsRoutes(new RpcRouter(), settings, {
     loadContext: () => loadActiveSettingsContext(chrome.tabs),
@@ -664,12 +894,32 @@ export default defineBackground(() => {
       }),
   });
   const driveRouter = registerDriveRoutes(new RpcRouter(), drive);
-  const companionRouter = registerCompanionRoutes(new RpcRouter(), companionBackup);
+  const companionRouter = registerCompanionRoutes(new RpcRouter(), companionBackup, async () => {
+    await requirePermission("companion");
+    if (!(await chrome.permissions.contains({ permissions: ["nativeMessaging"] }))) {
+      throw domainError("PERMISSION_DENIED", "Chrome Native Messaging permission is disabled");
+    }
+  });
   const serverRouter = registerServerRoutes(new RpcRouter(), server, settings);
 
   void settings.restrictToTrustedContexts().catch(() => undefined);
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local" || changes[SETTINGS_STORAGE_KEY] === undefined) return;
+    const settingsChange = changes[SETTINGS_STORAGE_KEY];
+    const revocation = pageCapabilityRevocation(settingsChange);
+    if (revocation.enhancedControl) {
+      void enhancedControl.cleanupAll().catch(() => undefined);
+      void pageSource.revokeJavaScriptOverlays().catch(() => undefined);
+    }
+    if (revocation.pageSource) void pageSource.revoke().catch(() => undefined);
+    if (revocation.pageExtensions) pageExtensions.unregisterAll();
+    if (revocation.runtimePlugins) {
+      void runtimePlugins.unregisterPageOwners({}).catch(() => undefined);
+    }
+    if (companionPermissionRevoked(settingsChange)) {
+      void revokeCompanionPermission(companion, chrome.permissions).catch(() => undefined);
+    }
+    void remoteControlCoordinator.reconcile().catch(() => undefined);
     void reconcileEnhancedPageScript().catch(() => undefined);
     void chrome.alarms.create(DRIVE_AUTO_BACKUP_ALARM, { delayInMinutes: 1 });
     void chrome.tabs
@@ -694,159 +944,58 @@ export default defineBackground(() => {
       void drive.runAutomaticBackup().catch(() => undefined);
     }
     if (alarm.name === RUNTIME_TASK_ALARM) {
-      void runtimeScheduler.handleAlarm(alarm.name).catch(() => undefined);
+      void runtimeStartup
+        .ensureReady()
+        .then(() => runtimeScheduler.handleAlarm(alarm.name))
+        .catch(() => undefined);
+    }
+    if (alarm.name === REMOTE_CONTROL_ALARM) {
+      void remoteControlCoordinator.handleAlarm().catch(() => undefined);
     }
   });
-  chrome.runtime.onMessage.addListener((message: unknown, sender) => {
-    const request = RpcRequestSchema.safeParse(message);
-    if (
-      request.success &&
-      (request.data.method === "page.runtime.plugin.register" ||
-        request.data.method === "page.runtime.plugin.unregister")
-    ) {
-      const respond = async () => {
-        const snapshot = await settings.getSnapshot();
-        const access = {
-          enhancedControl: snapshot.enhancedControl.enabled,
-          runJs: snapshot.capabilities.runJsEnabled,
-          pageRuntimePlugins: snapshot.capabilities.pageRuntimePluginsEnabled,
-        };
-        const senderIdentity = {
-          ...(sender.tab?.id === undefined ? {} : { tabId: sender.tab.id }),
-          ...(sender.frameId === undefined ? {} : { frameId: sender.frameId }),
-        };
-        if (request.data.method === "page.runtime.plugin.register") {
-          const params = PageRuntimePluginRegisterSchema.parse(request.data.params);
-          const origin = authorizePageRuntimePlugin(params, senderIdentity, documents, access);
-          const latest =
-            sender.tab?.id === undefined
-              ? undefined
-              : await (await workflow).findLatestForTab(sender.tab.id);
-          const subscriptions = params.plugin.subscriptions.map((subscription) => ({
-            ...subscription,
-            ...(subscription.conversationId !== undefined
-              ? {}
-              : latest?.conversation.id === undefined
-                ? {}
-                : { conversationId: latest.conversation.id }),
-          }));
-          if (subscriptions.some((subscription) => subscription.conversationId === undefined)) {
-            throw domainError(
-              "INVALID_CONFIGURATION",
-              "页面 Runtime Plugin 订阅需要当前 Agent 会话",
-            );
-          }
-          return runtimePlugins.register({
-            ...params.plugin,
-            subscriptions,
-            owner: { kind: "page", origin },
-          });
-        }
-        const params = PageRuntimePluginUnregisterSchema.parse(request.data.params);
-        const origin = authorizePageRuntimePlugin(params, senderIdentity, documents, access);
-        const plugin = (await runtimePlugins.list()).find(({ id }) => id === params.id);
-        if (plugin?.owner.kind !== "page" || plugin.owner.origin !== origin) {
-          throw domainError("PERMISSION_DENIED", "页面只能注销同源 Runtime Plugin");
-        }
-        return runtimePlugins.unregister(params.id);
+  const pagePluginRoute = createPagePluginRoute({
+    documents,
+    loadAccess: async () => {
+      const snapshot = await settings.getSnapshot();
+      return {
+        enhancedControl: snapshot.permissions.enhancedControl.enabled,
+        runJs: snapshot.permissions.enhancedControl.enabled,
+        pageRuntimePlugins: snapshot.permissions.pageExtensions.enabled,
       };
-      return respond()
-        .then((value) => ({ version: 1 as const, id: request.data.id, ok: true as const, value }))
-        .catch((error: unknown) => ({
-          version: 1 as const,
-          id: request.data.id,
-          ok: false as const,
-          error: DomainErrorSchema.safeParse(error).success
-            ? DomainErrorSchema.parse(error)
-            : domainError(
-                error instanceof z.ZodError ? "INVALID_MESSAGE" : "INTERNAL",
-                error instanceof z.ZodError
-                  ? "页面 Runtime Plugin 参数无效"
-                  : "页面 Runtime Plugin 操作失败",
-              ),
-        }));
-    }
-    if (request.success && request.data.method === "extension.open") {
-      const params = z
-        .object({ view: z.literal("settings") })
-        .strict()
-        .safeParse(request.data.params);
-      if (!params.success) {
-        return Promise.resolve({
-          version: 1 as const,
-          id: request.data.id,
-          ok: false as const,
-          error: domainError("INVALID_MESSAGE", "Invalid extension surface request"),
-        });
-      }
-      return openExtensionSurface(chrome.sidePanel, chrome.runtime, sender.tab?.id).then(() => ({
-        version: 1 as const,
-        id: request.data.id,
-        ok: true as const,
-        value: { opened: true },
-      }));
-    }
-    if (request.success && request.data.method === "capture.visible") {
-      const params = z.object({}).strict().safeParse(request.data.params);
-      if (!params.success || sender.tab?.windowId === undefined) {
-        return Promise.resolve({
-          version: 1 as const,
-          id: request.data.id,
-          ok: false as const,
-          error: domainError("INVALID_MESSAGE", "Invalid visible capture request"),
-        });
-      }
-      return chrome.tabs
-        .captureVisibleTab(sender.tab.windowId, { format: "png" })
-        .then((value) => ({
-          version: 1 as const,
-          id: request.data.id,
-          ok: true as const,
-          value,
-        }))
-        .catch(() => ({
-          version: 1 as const,
-          id: request.data.id,
-          ok: false as const,
-          error: domainError("PERMISSION_DENIED", "The visible page could not be captured"),
-        }));
-    }
-    if (
-      request.success &&
-      (request.data.method.startsWith("settings.") ||
-        request.data.method.startsWith("drive.") ||
-        request.data.method.startsWith("companion.") ||
-        request.data.method.startsWith("server.") ||
-        request.data.method.startsWith("runtime."))
-    ) {
-      if (!isTrustedExtensionPage(sender, chrome.runtime.id)) {
-        return Promise.resolve({
-          version: 1 as const,
-          id: request.data.id,
-          ok: false as const,
-          error: domainError(
-            "PERMISSION_DENIED",
-            "This operation requires a trusted extension page",
-          ),
-        });
-      }
-      if (request.data.method.startsWith("settings.")) return settingsRouter.dispatch(request.data);
-      if (request.data.method.startsWith("drive.")) return driveRouter.dispatch(request.data);
-      if (request.data.method.startsWith("companion."))
-        return companionRouter.dispatch(request.data);
-      if (request.data.method.startsWith("runtime.")) return router.dispatch(request.data);
-      return serverRouter.dispatch(request.data);
-    }
-    if (request.success && request.data.method === "document.register") {
-      const registration = DocumentRegistrationSchema.safeParse(request.data.params);
+    },
+    findLatestForTab: async (tabId) => {
+      const latest = await (await workflow).findLatestForTab(tabId);
+      return latest === undefined ? undefined : { conversationId: latest.conversation.id };
+    },
+    plugins: runtimePlugins,
+  });
+  const handleBackgroundMessage = createBackgroundMessageHandler({
+    extensionId: chrome.runtime.id,
+    pagePluginRoute,
+    openSettings: (tabId) => openExtensionSurface(chrome.sidePanel, chrome.runtime, tabId),
+    openUrl: (url) => chrome.tabs.create({ url, active: true }),
+    captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
+    isTrusted: isTrustedExtensionPage,
+    trustedRoutes: {
+      settings: (request) => settingsRouter.dispatch(request),
+      drive: (request) => driveRouter.dispatch(request),
+      companion: (request) => companionRouter.dispatch(request),
+      server: (request) => serverRouter.dispatch(request),
+      runtime: (request) => router.dispatch(request),
+      "remote-control": (request) => router.dispatch(request),
+      "page.source": (request) => router.dispatch(request),
+    },
+    async registerDocument(request, sender) {
+      const registration = DocumentRegistrationSchema.safeParse(request.params);
       if (!registration.success || sender.tab?.id === undefined) {
-        return Promise.resolve({
+        return {
           version: 1 as const,
-          id: request.data.id,
+          id: request.id,
           ok: false as const,
           error: domainError("INVALID_MESSAGE", "Invalid document registration"),
-        });
+        };
       }
+      const previousBinding = documents.get(sender.tab.id, sender.frameId ?? 0);
       const binding = registerContentDocument(
         documents,
         {
@@ -857,7 +1006,26 @@ export default defineBackground(() => {
         },
         registration.data,
       );
-      void workflow
+      const revokeReplacedOwner =
+        previousBinding !== undefined && previousBinding.documentId !== binding.documentId
+          ? runtimePlugins.unregisterPageOwners({
+              tabId: previousBinding.tabId,
+              frameId: previousBinding.frameId,
+              documentId: previousBinding.documentId,
+            })
+          : Promise.resolve(0);
+      if (binding.frameId === 0) {
+        void settings
+          .getSnapshot()
+          .then((snapshot) =>
+            snapshot.permissions.pageSource.enabled
+              ? pageSource.replayOverlays(binding.tabId, binding.documentId, binding.url)
+              : undefined,
+          )
+          .catch(() => undefined);
+      }
+      void revokeReplacedOwner
+        .then(() => workflow)
         .then(async (agent) => {
           const latest = await agent.findLatestForTab(sender.tab?.id ?? binding.tabId);
           const conversationId = latest?.conversation.id;
@@ -871,53 +1039,60 @@ export default defineBackground(() => {
             {
               source: "content",
               host: new URL(binding.url).hostname,
+              tabId: binding.tabId,
+              frameId: binding.frameId,
+              documentId: binding.documentId,
               ...(conversationId === undefined ? {} : { conversationId }),
             },
           );
         })
         .catch(() => undefined);
-      return navigation.then(async (ready) => {
-        const waitingRuns = await ready.rebindWaitingDocument(binding);
-        await ready.rebindActiveDocument(binding);
-        const agent = await workflow;
-        await recoverDocumentRuns(agent, waitingRuns);
-        return {
-          version: 1 as const,
-          id: request.data.id,
-          ok: true as const,
-          value: { registered: true },
-        };
-      });
-    }
-    if (request.success && request.data.method.startsWith("agent.")) {
-      if (request.data.method === "agent.ui.run-tool") {
-        const input = UiToolActionSchema.safeParse(request.data.params);
+      const ready = await navigation;
+      await revokeReplacedOwner;
+      const waitingRuns = await ready.rebindWaitingDocument(binding);
+      await ready.rebindActiveDocument(binding);
+      const agent = await workflow;
+      await recoverDocumentRuns(agent, waitingRuns);
+      return {
+        version: 1 as const,
+        id: request.id,
+        ok: true as const,
+        value: { registered: true },
+      };
+    },
+    routeAgent(request, sender) {
+      if (request.method === "agent.ui.run-tool") {
+        const input = UiToolActionSchema.safeParse(request.params);
         if (!input.success || sender.tab?.id === undefined) {
           return Promise.resolve({
             version: 1 as const,
-            id: request.data.id,
+            id: request.id,
             ok: false as const,
             error: domainError("INVALID_MESSAGE", "Invalid UI tool action"),
           });
         }
         return uiToolRunner
           .run({ ...input.data, tabId: sender.tab.id })
-          .then((value) => ({ version: 1 as const, id: request.data.id, ok: true as const, value }))
+          .then((value) => ({ version: 1 as const, id: request.id, ok: true as const, value }))
           .catch((error: unknown) => ({
             version: 1 as const,
-            id: request.data.id,
+            id: request.id,
             ok: false as const,
             error: DomainErrorSchema.safeParse(error).success
               ? DomainErrorSchema.parse(error)
               : domainError("INTERNAL", "UI tool action failed"),
           }));
       }
-      return handleAgentMessage(request.data, sender);
-    }
-    return router.dispatch(message);
+      return handleAgentMessage(request, sender);
+    },
+    fallback: (message) => router.dispatch(message),
   });
+  chrome.runtime.onMessage.addListener(handleBackgroundMessage);
   chrome.tabs.onRemoved.addListener((tabId) => {
     documents.removeTab(tabId);
+    pageExtensions.unregisterTab(tabId);
+    void pageSource.releaseOverlayTab(tabId).catch(() => undefined);
+    void runtimePlugins.unregisterPageOwners({ tabId }).catch(() => undefined);
     void backgroundTabTasks.handleTabClosed(tabId).catch(() => undefined);
     for (const listener of tabCloseListeners.get(tabId) ?? []) listener();
     tabCloseListeners.delete(tabId);
@@ -932,10 +1107,12 @@ export default defineBackground(() => {
       subscribeSnapshots(listener) {
         let active = true;
         let unsubscribe: () => void = () => undefined;
-        void supervisor.then((ready) => {
-          if (!active) return;
-          unsubscribe = ready.subscribeSnapshots((run, event) => listener(run, event.type));
-        });
+        void supervisor
+          .then((ready) => {
+            if (!active) return;
+            unsubscribe = ready.subscribeSnapshots((run, event) => listener(run, event.type));
+          })
+          .catch(() => undefined);
         return () => {
           active = false;
           unsubscribe();

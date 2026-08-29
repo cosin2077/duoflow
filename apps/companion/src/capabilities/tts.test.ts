@@ -9,13 +9,11 @@ describe("TtsCapability", () => {
 
     await tts.speak({ text: "hello; touch /tmp/not-executed", voice: "Ting-Ting", rate: 180 });
 
-    expect(run).toHaveBeenCalledWith("/usr/bin/say", [
-      "-v",
-      "Ting-Ting",
-      "-r",
-      "180",
-      "hello; touch /tmp/not-executed",
-    ]);
+    expect(run).toHaveBeenCalledWith(
+      "/usr/bin/say",
+      ["-v", "Ting-Ting", "-r", "180", "hello; touch /tmp/not-executed"],
+      undefined,
+    );
   });
 
   it("rejects unsafe voice names", async () => {

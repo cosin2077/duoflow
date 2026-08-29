@@ -93,4 +93,20 @@ describe("projectModelContext", () => {
     expect(projected.map(({ content }) => content)).toContain("latest");
     expect(roles.includes("tool")).toBe(roles.includes("assistant"));
   });
+
+  it("keeps persistent UI notices out of model context", () => {
+    const messages = [
+      message("system", "system"),
+      CanonicalMessageSchema.parse({
+        ...message("system", "请求失败：provider token: secret"),
+        kind: "notice",
+        noticeLevel: "error",
+      }),
+      message("user", "retry with another provider"),
+    ];
+
+    expect(
+      projectModelContext(messages, { contextWindow: 1_000 }).map(({ content }) => content),
+    ).toEqual(["system", "retry with another provider"]);
+  });
 });

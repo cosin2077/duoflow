@@ -20,7 +20,7 @@ function makeRun(eventSequence = 1) {
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "autonomous",
+    mode: "guarded",
     status: "paused",
     revision: 1,
     eventSequence,

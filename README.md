@@ -45,8 +45,8 @@ apps/extension/.output/chrome-mv3
 在设置页的“HTTP Server”中填入最新 Server 的基础地址，例如
 `http://127.0.0.1:8787/remote/assist`。扩展会请求其 `/api/health` 和 `/api/tools`，支持
 Bearer Token 或 Unicode 用户名/密码 Basic 鉴权；配置同步只上传全局/站点业务设置，
-不会上传 Server 地址或 Server 鉴权凭据。模型 Provider 配置和 API Key
-属于同步内容；只应连接可信本机 Server，远程连接必须使用受保护的 HTTPS 服务。
+不会上传 Server 地址、Server 鉴权凭据、模型 Provider API Key、AnySearch API Key 或自定义鉴权
+Header；只应连接可信本机 Server，远程连接必须使用受保护的 HTTPS 服务。
 
 Server 是独立的 strict TypeScript 应用。构建后至少配置一个鉴权用户再启动：
 
@@ -56,7 +56,8 @@ WA_AUTH_USERS='operator|replace-with-password|replace-with-token' \
   pnpm --filter @web-assist/server start
 ```
 
-也可在 `ROOT/wa_auth_users.env` 中按每行 `username|password|token` 配置多用户。默认监听
+也可在 `ROOT/wa_auth_users.env` 中按每行 `username|password|token` 配置多用户，或通过
+`WA_AUTH_FILE` 指定鉴权文件。默认监听
 `127.0.0.1:8787`；每个用户的配置、状态和会话写入独立目录。未配置鉴权时 Server 拒绝启动。
 
 ## Enhanced Page Control
@@ -110,6 +111,7 @@ pnpm --filter @web-assist/companion build
 node scripts/install-companion.mjs \
   --extension-id <扩展 ID> \
   --host-bundle apps/companion/dist/index.js \
+  --browser chrome \
   --root workspace=/absolute/path/to/workspace \
   --backup-root /absolute/path/to/backups \
   --tools-file /absolute/path/to/companion-tools.json
@@ -118,10 +120,11 @@ node scripts/install-companion.mjs \
 卸载只会删除 Web Assist 的用户级 Native Messaging manifest 与宿主目录：
 
 ```bash
-node scripts/uninstall-companion.mjs
+node scripts/uninstall-companion.mjs --browser chrome
 ```
 
-安装脚本不会自行选择文件系统根目录，也不会以管理员权限运行。`--tools-file` 可省略；启用时，
+`--browser` 可选 `chrome`、`chrome-for-testing` 或 `chromium`，默认安装到当前用户的 Chrome
+Native Messaging 清单目录；卸载非默认目标时应传入安装时相同的 `--browser`。安装脚本不会自行选择文件系统根目录，也不会以管理员权限运行。`--tools-file` 可省略；启用时，
 清单中的每个工具必须声明绝对可执行文件、固定参数、JSON Schema、风险和重放策略。Companion
 不会通过 shell 执行命令，工具参数只以 JSON 写入子进程标准输入。
 
@@ -143,7 +146,8 @@ pnpm test:e2e
 ```
 
 E2E 使用 Playwright 的 Chrome for Testing 加载真实构建产物，覆盖常驻注入、跨域导航、
-Service Worker 恢复、Google Drive、userScripts 授权、CDP 截图以及 Companion/TTS 回退。
+Service Worker 恢复、Google Drive、userScripts 授权、CDP 截图、Companion/TTS 回退，以及
+隔离 Native Messaging Host 的握手、文件、系统 TTS、加密备份、恢复和撤权链路。
 
 安全边界与权限说明见 [docs/security.md](docs/security.md)，系统设计见
 [docs/architecture.md](docs/architecture.md)。`archived/` 仅保存脱敏的早期参考脚本与原始 UI

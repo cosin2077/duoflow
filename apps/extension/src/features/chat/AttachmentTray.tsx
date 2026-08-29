@@ -1,18 +1,5 @@
 import { FileText, X } from "lucide-react";
-
-export const maximumAttachmentCount = 5;
-export const maximumAttachmentBytes = 10 * 1024 * 1024;
-
-export function appendAttachments(current: readonly File[], selected: readonly File[]) {
-  if (selected.some((file) => file.size > maximumAttachmentBytes)) {
-    return { files: [...current], error: "单个附件不能超过 10 MB" };
-  }
-  const combined = [...current, ...selected];
-  return {
-    files: combined.slice(0, maximumAttachmentCount),
-    error: combined.length > maximumAttachmentCount ? "最多只能添加 5 个附件" : undefined,
-  };
-}
+import type { StoredArtifact } from "../../platform/storage/database";
 
 export function clipboardImageFiles(clipboardData: DataTransfer | null): File[] {
   if (!clipboardData) return [];
@@ -25,23 +12,23 @@ export function clipboardImageFiles(clipboardData: DataTransfer | null): File[] 
 }
 
 export function AttachmentTray({
-  files,
+  artifacts,
   onRemove,
 }: {
-  files: readonly File[];
-  onRemove(index: number): void;
+  artifacts: readonly StoredArtifact[];
+  onRemove(id: StoredArtifact["id"]): void;
 }) {
-  if (files.length === 0) return null;
+  if (artifacts.length === 0) return null;
   return (
     <ul className="wa-attachment-tray" aria-label="待发送附件">
-      {files.map((file, index) => (
-        <li key={`${file.name}:${file.size}:${file.lastModified}`}>
+      {artifacts.map((artifact) => (
+        <li key={artifact.id}>
           <FileText aria-hidden="true" size={14} />
-          <span title={file.name}>{file.name}</span>
+          <span title={artifact.name}>{artifact.name ?? "未命名附件"}</span>
           <button
             type="button"
-            aria-label={`移除附件 ${file.name}`}
-            onClick={() => onRemove(index)}
+            aria-label={`移除附件 ${artifact.name ?? "未命名附件"}`}
+            onClick={() => onRemove(artifact.id)}
           >
             <X aria-hidden="true" size={13} />
           </button>

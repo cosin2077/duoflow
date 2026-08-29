@@ -26,4 +26,30 @@ describe("NativeHostSession", () => {
       { version: 1, id, ok: true, value: { protocolVersion: 1 } },
     ]);
   });
+
+  it("dispatches multiple framed requests concurrently", async () => {
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const invoked: string[] = [];
+    const router = {
+      dispatch: vi.fn(async (message: unknown) => {
+        const { id } = message as { id: string };
+        invoked.push(id);
+        if (id === "slow") await released;
+        return { version: 1 as const, id, ok: true as const, value: {} };
+      }),
+    };
+    const session = new NativeHostSession(router);
+    const frames = Buffer.concat([
+      encodeFrame({ version: 1, id: "slow", method: "health", params: {} }),
+      encodeFrame({ version: 1, id: "cancel", method: "health", params: {} }),
+    ]);
+
+    const pending = session.push(frames);
+    await vi.waitFor(() => expect(invoked).toEqual(["slow", "cancel"]));
+    release();
+    await expect(pending).resolves.toHaveLength(2);
+  });
 });

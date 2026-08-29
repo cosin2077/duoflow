@@ -35,7 +35,7 @@ describe("side-panel-actions", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId: createId("conversation"),
-      mode: "autonomous",
+      mode: "guarded",
       status: "paused",
       target: { tabId: 9, windowId: 4, frameId: 0 },
       revision: 1,

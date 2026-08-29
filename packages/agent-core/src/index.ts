@@ -3,6 +3,7 @@ export * from "./agent/forks";
 export * from "./agent/run-agent";
 export * from "./agent/steering";
 export * from "./agent/sub-agents";
+export * from "./agent/tool-output";
 export * from "./providers/anthropic";
 export * from "./providers/errors";
 export * from "./providers/gemini";

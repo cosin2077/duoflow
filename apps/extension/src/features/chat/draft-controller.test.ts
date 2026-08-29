@@ -1,0 +1,200 @@
+import { ConversationDraftSchema, createId } from "@web-assist/contracts";
+import { describe, expect, it, vi } from "vitest";
+
+import type { ArtifactSource } from "../artifacts/source";
+import { ConversationDraftController } from "./draft-controller";
+import type { ConversationDraftSource } from "./draft-source";
+
+function setup() {
+  const stored = new Map<string, ReturnType<typeof ConversationDraftSchema.parse>>();
+  const source: ConversationDraftSource = {
+    async get(conversationId) {
+      const current = stored.get(conversationId);
+      if (current) return current;
+      const created = ConversationDraftSchema.parse({
+        conversationId,
+        text: "",
+        artifactIds: [],
+        revision: 0,
+        updatedAt: 1,
+      });
+      stored.set(conversationId, created);
+      return created;
+    },
+    async update(conversationId, expectedRevision, patch) {
+      const current = await source.get(conversationId);
+      if (current.revision !== expectedRevision) throw new Error("stale");
+      const next = ConversationDraftSchema.parse({
+        ...current,
+        ...patch,
+        revision: current.revision + 1,
+        updatedAt: current.updatedAt + 1,
+      });
+      stored.set(conversationId, next);
+      return next;
+    },
+    async consume(conversationId, expectedRevision, consumed) {
+      const current = await source.get(conversationId);
+      if (current.revision !== expectedRevision || current.text !== consumed.text) {
+        throw new Error("stale");
+      }
+      const ids = new Set(consumed.artifactIds);
+      const next = ConversationDraftSchema.parse({
+        ...current,
+        text: "",
+        artifactIds: current.artifactIds.filter((id) => !ids.has(id)),
+        revision: current.revision + 1,
+        updatedAt: current.updatedAt + 1,
+      });
+      stored.set(conversationId, next);
+      return next;
+    },
+  };
+  const artifacts = new Map<string, Awaited<ReturnType<ArtifactSource["create"]>>>();
+  const artifactSource: ArtifactSource = {
+    async create(file) {
+      const artifact = {
+        id: createId("artifact"),
+        kind: "file" as const,
+        mimeType: file.type || "application/octet-stream",
+        name: file.name,
+        size: file.size,
+        sha256: "a".repeat(64),
+        createdAt: 1,
+      };
+      artifacts.set(artifact.id, artifact);
+      return artifact;
+    },
+    async list() {
+      return [...artifacts.values()];
+    },
+    async get() {
+      throw new Error("not needed");
+    },
+  };
+  return {
+    source,
+    artifactSource,
+    controller: new ConversationDraftController(source, artifactSource),
+  };
+}
+
+describe("ConversationDraftController", () => {
+  it("persists a selected file before appending only its Artifact ID", async () => {
+    const { controller } = setup();
+    const conversationId = createId("conversation");
+    const file = new File(["report"], "report.txt", { type: "text/plain" });
+
+    const view = await controller.addFiles(conversationId, [file]);
+
+    expect(view.draft.artifactIds).toHaveLength(1);
+    expect(view.attachments).toEqual([
+      expect.objectContaining({
+        id: view.draft.artifactIds[0],
+        name: "report.txt",
+        size: file.size,
+      }),
+    ]);
+    expect(JSON.stringify(view.draft)).not.toContain("report");
+  });
+
+  it("binds asynchronous conversion to the originating conversation", async () => {
+    const { artifactSource, controller } = setup();
+    const first = createId("conversation");
+    const second = createId("conversation");
+    let release: (() => void) | undefined;
+    const create = artifactSource.create.bind(artifactSource);
+    vi.spyOn(artifactSource, "create").mockImplementation(async (file) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return create(file);
+    });
+
+    const pending = controller.addFiles(first, [new File(["a"], "first.txt")]);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const secondView = await controller.load(second);
+    release?.();
+    const firstView = await pending;
+
+    expect(firstView.draft.artifactIds).toHaveLength(1);
+    expect(secondView.draft.artifactIds).toEqual([]);
+    await expect(controller.load(second)).resolves.toMatchObject({
+      draft: { artifactIds: [] },
+    });
+  });
+
+  it("preserves text and IDs when artifact persistence fails", async () => {
+    const { artifactSource, controller } = setup();
+    const conversationId = createId("conversation");
+    await controller.setText(conversationId, "keep this");
+    vi.spyOn(artifactSource, "create").mockRejectedValueOnce(new Error("storage failed"));
+
+    await expect(
+      controller.addFiles(conversationId, [new File(["a"], "failed.txt")]),
+    ).rejects.toThrow("storage failed");
+
+    await expect(controller.load(conversationId)).resolves.toMatchObject({
+      draft: { text: "keep this", artifactIds: [] },
+    });
+  });
+
+  it("consumes exactly the submitted draft after the caller reports success", async () => {
+    const { controller } = setup();
+    const conversationId = createId("conversation");
+    await controller.setText(conversationId, "send this");
+    const ready = await controller.addFiles(conversationId, [
+      new File(["a"], "sent.txt"),
+      new File(["b"], "retained.txt"),
+    ]);
+    const sentId = ready.draft.artifactIds[0];
+    if (!sentId) throw new Error("sent artifact is missing");
+
+    const consumed = await controller.consume(conversationId, ready.draft.revision, {
+      text: "send this",
+      artifactIds: [sentId],
+    });
+
+    expect(consumed.draft).toMatchObject({ text: "", artifactIds: [ready.draft.artifactIds[1]] });
+  });
+
+  it("prepares the latest canonical revision when text is submitted immediately after input", async () => {
+    const { controller } = setup();
+    const conversationId = createId("conversation");
+
+    const pendingText = controller.setText(conversationId, "send immediately");
+    const prepared = await controller.prepareSubmission(conversationId, "send immediately");
+
+    await pendingText;
+    expect(prepared.draft).toMatchObject({
+      text: "send immediately",
+      revision: 1,
+    });
+  });
+
+  it("waits for an in-flight attachment before preparing the submitted draft", async () => {
+    const { artifactSource, controller } = setup();
+    const conversationId = createId("conversation");
+    let release: (() => void) | undefined;
+    const create = artifactSource.create.bind(artifactSource);
+    vi.spyOn(artifactSource, "create").mockImplementation(async (file) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return create(file);
+    });
+
+    const pendingAttachment = controller.addFiles(conversationId, [
+      new File(["evidence"], "evidence.txt"),
+    ]);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const pendingSubmission = controller.prepareSubmission(conversationId, "send with evidence");
+    release?.();
+    const [attachmentView, prepared] = await Promise.all([pendingAttachment, pendingSubmission]);
+
+    expect(prepared.draft).toMatchObject({
+      text: "send with evidence",
+      artifactIds: attachmentView.draft.artifactIds,
+    });
+  });
+});

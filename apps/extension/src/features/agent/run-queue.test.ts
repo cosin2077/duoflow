@@ -128,7 +128,7 @@ describe("RunQueueRepository", () => {
         id: runId,
         sessionId: createId("session"),
         conversationId,
-        mode: "autonomous",
+        mode: "guarded",
         status: "running",
         target: {
           tabId: 1,

@@ -1,29 +1,30 @@
-import type { ShortcutSettings } from "@web-assist/contracts";
+import { type ShortcutSettings, ShortcutSettingsSchema } from "@web-assist/contracts";
 import { Keyboard } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useDebouncedCommit } from "./use-debounced-commit";
 
 export function ShortcutsView({
   settings,
   siteKey,
   onSave,
+  resetSignal,
 }: {
   settings: ShortcutSettings;
   siteKey?: string;
   onSave(settings: ShortcutSettings): void;
+  resetSignal?: number;
 }) {
-  const [draft, setDraft] = useState(settings);
-  const editing = useRef(false);
-  useEffect(() => {
-    if (!editing.current) setDraft(settings);
-  }, [settings]);
+  const { draft, setDraft, flush, commitNow } = useDebouncedCommit({
+    value: settings,
+    onCommit: onSave,
+    isValid: (candidate) => ShortcutSettingsSchema.safeParse(candidate).success,
+    resetSignal,
+  });
   const change = <K extends keyof ShortcutSettings>(key: K, value: ShortcutSettings[K]) => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft({ ...draft, [key]: value });
   };
   const commit = <K extends keyof ShortcutSettings>(key: K, value: ShortcutSettings[K]) => {
-    editing.current = false;
     const next = { ...draft, [key]: value };
-    setDraft(next);
-    onSave(next);
+    commitNow(next);
   };
   return (
     <section
@@ -41,11 +42,8 @@ export function ShortcutsView({
           <input
             aria-label="面板快捷键"
             value={draft.panel}
-            onFocus={() => {
-              editing.current = true;
-            }}
             onChange={(event) => change("panel", event.currentTarget.value)}
-            onBlur={(event) => commit("panel", event.currentTarget.value)}
+            onBlur={flush}
           />
         </label>
         <label className="wa-field">
@@ -53,11 +51,8 @@ export function ShortcutsView({
           <input
             aria-label="翻译快捷键"
             value={draft.translate}
-            onFocus={() => {
-              editing.current = true;
-            }}
             onChange={(event) => change("translate", event.currentTarget.value)}
-            onBlur={(event) => commit("translate", event.currentTarget.value)}
+            onBlur={flush}
           />
         </label>
         <label className="wa-field">
@@ -65,11 +60,8 @@ export function ShortcutsView({
           <input
             aria-label="高亮快捷键"
             value={draft.highlight}
-            onFocus={() => {
-              editing.current = true;
-            }}
             onChange={(event) => change("highlight", event.currentTarget.value)}
-            onBlur={(event) => commit("highlight", event.currentTarget.value)}
+            onBlur={flush}
           />
         </label>
         <label className="wa-field">
@@ -77,11 +69,8 @@ export function ShortcutsView({
           <input
             aria-label="注释快捷键"
             value={draft.note}
-            onFocus={() => {
-              editing.current = true;
-            }}
             onChange={(event) => change("note", event.currentTarget.value)}
-            onBlur={(event) => commit("note", event.currentTarget.value)}
+            onBlur={flush}
           />
         </label>
         <label className="wa-field">
@@ -89,11 +78,8 @@ export function ShortcutsView({
           <input
             aria-label="截图快捷键"
             value={draft.screenshot}
-            onFocus={() => {
-              editing.current = true;
-            }}
             onChange={(event) => change("screenshot", event.currentTarget.value)}
-            onBlur={(event) => commit("screenshot", event.currentTarget.value)}
+            onBlur={flush}
           />
         </label>
         <label className="wa-field">

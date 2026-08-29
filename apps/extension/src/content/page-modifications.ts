@@ -5,6 +5,7 @@ type Undo = () => void;
 export type RunUiTool = (
   ownerId: string,
   name: string,
+  definitionDigest: string,
   args: Record<string, unknown>,
 ) => Promise<unknown>;
 
@@ -89,13 +90,60 @@ function applyStyles(element: HTMLElement, styles: Record<string, string>): void
 
 function insertAt(
   anchor: Element,
-  element: Element,
+  element: Node,
   position: "append" | "prepend" | "before" | "after",
 ): void {
   if (position === "append") anchor.append(element);
   else if (position === "prepend") anchor.prepend(element);
   else if (position === "before") anchor.before(element);
   else anchor.after(element);
+}
+
+const BLOCKED_HTML_TAGS = new Set([
+  "BASE",
+  "EMBED",
+  "IFRAME",
+  "LINK",
+  "META",
+  "OBJECT",
+  "SCRIPT",
+  "STYLE",
+]);
+
+function sanitizedHtmlFragment(document: Document, html: string): DocumentFragment {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  let nodeCount = 0;
+  const sanitize = (node: Node, depth: number): Node | undefined => {
+    if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent ?? "");
+    if (!(node instanceof HTMLElement) || BLOCKED_HTML_TAGS.has(node.tagName)) return undefined;
+    nodeCount += 1;
+    if (nodeCount > 500 || depth > 20) {
+      throw new PageControlError("PERMISSION_DENIED", "HTML insertion exceeds the size limit");
+    }
+    const clean = document.createElement(node.tagName.toLowerCase());
+    for (const attribute of node.attributes) {
+      try {
+        applyAttributes(clean, { [attribute.name]: attribute.value });
+      } catch {
+        // Unsafe and unsupported attributes are omitted from model-provided HTML.
+      }
+    }
+    for (const child of node.childNodes) {
+      const sanitized = sanitize(child, depth + 1);
+      if (sanitized) clean.append(sanitized);
+    }
+    return clean;
+  };
+  const fragment = document.createDocumentFragment();
+  for (const child of template.content.childNodes) {
+    const sanitized = sanitize(child, 0);
+    if (sanitized) fragment.append(sanitized);
+  }
+  if (!fragment.childNodes.length) {
+    throw new PageControlError("PERMISSION_DENIED", "HTML insertion contains no safe content");
+  }
+  return fragment;
 }
 
 export class PageModificationRegistry {
@@ -122,6 +170,24 @@ export class PageModificationRegistry {
     else if (position === "before") anchor.before(element);
     else anchor.after(element);
     this.record(ownerId, () => element.remove());
+    return modificationId();
+  }
+
+  addHtml(
+    ownerId: string,
+    reference: Element | undefined,
+    position: "append" | "prepend" | "before" | "after",
+    html: string,
+  ): string {
+    const fragment = sanitizedHtmlFragment(this.document, html);
+    const nodes = [...fragment.childNodes];
+    for (const node of nodes) {
+      if (node instanceof HTMLElement) node.dataset.webAssistModification = ownerId;
+    }
+    insertAt(reference ?? this.document.body, fragment, position);
+    this.record(ownerId, () => {
+      for (const node of nodes) node.parentNode?.removeChild(node);
+    });
     return modificationId();
   }
 
@@ -309,11 +375,19 @@ export class PageModificationRegistry {
       if (!this.runUiTool) {
         throw new PageControlError("PERMISSION_DENIED", "UI tool execution is unavailable");
       }
+      if (action.definitionDigest === undefined) {
+        throw new PageControlError("PERMISSION_DENIED", "UI tool identity is missing");
+      }
       const resolved = this.resolveValue(action.args, idMap);
       if (typeof resolved !== "object" || resolved === null || Array.isArray(resolved)) {
         throw new PageControlError("NOT_FOUND", "UI tool arguments are invalid");
       }
-      await this.runUiTool(ownerId, action.name, resolved as Record<string, unknown>);
+      await this.runUiTool(
+        ownerId,
+        action.name,
+        action.definitionDigest,
+        resolved as Record<string, unknown>,
+      );
       return;
     }
     const url = String(this.resolveValue(action.url, idMap) ?? "");

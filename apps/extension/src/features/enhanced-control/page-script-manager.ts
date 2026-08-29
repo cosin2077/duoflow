@@ -21,7 +21,6 @@ function disposeEnhancedPageControl(): void {
     [key]?: { dispose(): void };
   };
   target[key]?.dispose();
-  delete target[key];
 }
 
 export class EnhancedPageScriptManager {

@@ -35,6 +35,8 @@ export interface RuntimeCustomTool {
   implementation: string;
 }
 
+type RuntimeToolSource = CustomTool & { connectOrigins?: string[] };
+
 export interface AgentRuntimeCustomization {
   systemPrompt: string;
   tools: RuntimeCustomTool[];
@@ -77,7 +79,7 @@ function parseTools(raw: string): CustomTool[] {
   return CustomToolSchema.array().parse(JSON.parse(raw));
 }
 
-function runtimeTool(tool: CustomTool): RuntimeCustomTool {
+function runtimeTool(tool: RuntimeToolSource): RuntimeCustomTool {
   return {
     definition: ToolDefinitionSchema.parse({
       name: tool.name,
@@ -89,8 +91,9 @@ function runtimeTool(tool: CustomTool): RuntimeCustomTool {
         risk: "critical",
         executor: "user-script",
         replay: "never",
-        permissions: ["userScripts"],
+        permissions: ["userScripts", ...(tool.connectOrigins ?? [])],
       },
+      runtime: { outputTrust: "page", timeoutMs: 180_000, surfaces: ["agent"] },
     }),
     implementation: tool.implementation,
   };
@@ -134,7 +137,7 @@ export function buildAgentRuntimeCustomization(
     .filter(Boolean)
     .join("\n\n");
 
-  const customToolsEnabled = settings.enhancedControl.enabled && settings.capabilities.runJsEnabled;
+  const customToolsEnabled = settings.permissions.enhancedControl.enabled;
   const configured = customToolsEnabled
     ? [
         ...parseTools(settings.extensions.globalToolsRaw),
@@ -143,9 +146,10 @@ export function buildAgentRuntimeCustomization(
           .filter(({ scope, site: skillSite }) =>
             scope === "global" ? true : key !== undefined && skillSite === key,
           )
-          .map(({ name, description, parameters, implementation }) =>
-            CustomToolSchema.parse({ name, description, parameters, implementation }),
-          ),
+          .map(({ name, description, parameters, implementation, connectOrigins }) => ({
+            ...CustomToolSchema.parse({ name, description, parameters, implementation }),
+            connectOrigins,
+          })),
       ]
     : [];
   const seen = new Set(reservedNames);

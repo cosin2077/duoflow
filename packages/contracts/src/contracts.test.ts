@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 
 import {
   AgentRunSchema,
+  AgentStopRequestSchema,
   AnnotationRecordSchema,
   ArtifactIdSchema,
+  BrowserTabSummarySchema,
+  BrowserTargetClassSchema,
   CanonicalMessageSchema,
+  ConversationAutomationStateSchema,
   CustomToolSchema,
   createId,
-  EnhancedControlSettingsSchema,
+  DomainErrorCodeSchema,
   MemoryEntrySchema,
   NativeRequestSchema,
   nativeCapabilityForMethod,
@@ -16,15 +20,65 @@ import {
   RpcRequestSchema,
   RpcResponseSchema,
   RunIdSchema,
+  RunModeSchema,
   RunSnapshotEnvelopeSchema,
   RuntimePluginSchema,
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
   ShortcutSettingsSchema,
+  ToolCallSchema,
   ToolCapabilitySchema,
+  ToolDefinitionSchema,
+  ToolOutputTrustSchema,
+  ToolRuntimePolicySchema,
+  ToolSurfaceSchema,
 } from "./index";
 
 describe("shared contracts", () => {
+  it("requires explicit stop provenance and validates durable automation freeze state", () => {
+    expect(AgentStopRequestSchema.parse({ kind: "user", code: "USER_STOPPED" })).toEqual({
+      kind: "user",
+      code: "USER_STOPPED",
+    });
+    expect(AgentStopRequestSchema.safeParse({ code: "USER_STOPPED" }).success).toBe(false);
+
+    const conversationId = createId("conversation");
+    expect(
+      ConversationAutomationStateSchema.parse({
+        conversationId,
+        frozen: true,
+        stopCode: "USER_STOPPED",
+        frozenAt: 10,
+        updatedAt: 10,
+      }),
+    ).toMatchObject({ conversationId, frozen: true, stopCode: "USER_STOPPED" });
+    expect(
+      ConversationAutomationStateSchema.safeParse({
+        conversationId,
+        frozen: true,
+        updatedAt: 10,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates normalized browser tab summaries and target classes", () => {
+    expect(BrowserTargetClassSchema.parse("protected")).toBe("protected");
+    expect(
+      BrowserTabSummarySchema.parse({
+        id: 7,
+        windowId: 2,
+        index: 0,
+        active: true,
+        pinned: false,
+        muted: false,
+        discarded: false,
+        groupId: -1,
+        url: "chrome://extensions/",
+        title: "Extensions",
+        targetClass: "protected",
+      }),
+    ).toMatchObject({ id: 7, targetClass: "protected" });
+  });
   it("rejects an unversioned RPC request", () => {
     const parsed = RpcRequestSchema.safeParse({ id: "request-1", method: "run.list", params: {} });
 
@@ -139,6 +193,22 @@ describe("shared contracts", () => {
     });
   });
 
+  it("stores a persistent UI notice as a system-owned canonical message", () => {
+    const notice = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: createId("conversation"),
+      role: "system",
+      kind: "notice",
+      noticeLevel: "error",
+      content: "请求失败：模型服务暂时不可用",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(notice).toMatchObject({ kind: "notice", noticeLevel: "error" });
+    expect(CanonicalMessageSchema.safeParse({ ...notice, role: "user" }).success).toBe(false);
+  });
+
   it("preserves provider tool calls and their linked results on canonical messages", () => {
     const base = {
       conversationId: createId("conversation"),
@@ -167,6 +237,7 @@ describe("shared contracts", () => {
         toolCallId: "provider-call-1",
         name: "page_snapshot",
         result: '{"title":"Fixture"}',
+        outputTrust: "page",
       },
     });
 
@@ -181,6 +252,7 @@ describe("shared contracts", () => {
       toolCallId: "provider-call-1",
       name: "page_snapshot",
       result: '{"title":"Fixture"}',
+      outputTrust: "page",
     });
   });
 
@@ -209,12 +281,70 @@ describe("shared contracts", () => {
     expect(parsed.success).toBe(false);
   });
 
+  it("keeps tool runtime policy strict and bounded", () => {
+    const valid = {
+      outputTrust: "page",
+      timeoutMs: 100,
+      surfaces: ["agent", "page-ui"],
+    };
+
+    expect(ToolOutputTrustSchema.safeParse("external").success).toBe(false);
+    expect(ToolSurfaceSchema.safeParse("popup").success).toBe(false);
+    expect(ToolRuntimePolicySchema.parse(valid)).toEqual(valid);
+    expect(ToolRuntimePolicySchema.safeParse({ ...valid, timeoutMs: 99 }).success).toBe(false);
+    expect(ToolRuntimePolicySchema.safeParse({ ...valid, timeoutMs: 300_001 }).success).toBe(false);
+    expect(ToolRuntimePolicySchema.safeParse({ ...valid, elevated: true }).success).toBe(false);
+  });
+
+  it("requires runtime policy on definitions and a full digest on durable calls", () => {
+    const definition = {
+      name: "page_snapshot",
+      description: "读取页面快照",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+      capability: {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+      },
+    };
+    const call = {
+      id: createId("tool"),
+      runId: createId("run"),
+      name: definition.name,
+      arguments: {},
+      capability: definition.capability,
+      status: "planned",
+      idempotencyKey: "tool-call-1",
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    expect(ToolDefinitionSchema.safeParse(definition).success).toBe(false);
+    expect(ToolCallSchema.safeParse(call).success).toBe(false);
+    expect(ToolCallSchema.safeParse({ ...call, definitionDigest: "a".repeat(63) }).success).toBe(
+      false,
+    );
+    expect(ToolCallSchema.safeParse({ ...call, definitionDigest: "a".repeat(64) }).success).toBe(
+      true,
+    );
+  });
+
+  it("recognizes stable tool-runtime terminal errors", () => {
+    expect(DomainErrorCodeSchema.parse("STALE_TOOL_DEFINITION")).toBe("STALE_TOOL_DEFINITION");
+    expect(DomainErrorCodeSchema.parse("TOOL_TIMEOUT")).toBe("TOOL_TIMEOUT");
+    expect(DomainErrorCodeSchema.parse("USER_STOPPED")).toBe("USER_STOPPED");
+    expect(DomainErrorCodeSchema.parse("CONVERSATION_BUSY")).toBe("CONVERSATION_BUSY");
+  });
+
   it("rejects a running run without a target document", () => {
     const parsed = AgentRunSchema.safeParse({
       id: createId("run"),
       sessionId: createId("session"),
       conversationId: createId("conversation"),
-      mode: "autonomous",
+      mode: "guarded",
       status: "running",
       revision: 1,
       eventSequence: 0,
@@ -230,7 +360,7 @@ describe("shared contracts", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId: createId("conversation"),
-      mode: "autonomous",
+      mode: "guarded",
       status: "created",
       revision: 0,
       eventSequence: 0,
@@ -245,12 +375,6 @@ describe("shared contracts", () => {
       totalTokens: 0,
       lastTurnMs: 0,
     });
-  });
-
-  it("rejects Enhanced Page Control enabled without a recorded acknowledgement", () => {
-    expect(
-      EnhancedControlSettingsSchema.safeParse({ enabled: true, acknowledgedAt: undefined }).success,
-    ).toBe(false);
   });
 
   it("rejects an active provider that is not present in the profile list", () => {
@@ -276,15 +400,12 @@ describe("shared contracts", () => {
   it("materializes the complete product settings without inventing a provider", () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
-      enhancedControl: { enabled: false },
     });
 
     expect(settings.providers.profiles).toEqual([]);
     expect(settings.capabilities).toEqual({
       domToolsEnabled: true,
-      runJsEnabled: false,
       showUsageStats: false,
-      pageRuntimePluginsEnabled: false,
     });
     expect(settings.shortcuts).toMatchObject({
       panel: "a",
@@ -301,15 +422,87 @@ describe("shared contracts", () => {
     expect(settings.services.drive.autoBackup).toBe(false);
     expect(settings.pageLayout).toEqual({});
     expect(settings.agent).toEqual({
+      executionMode: "guarded",
       resumeInterruptedRuns: false,
+      compactTimeoutSec: 300,
+      crossTabAutoRun: false,
       autoSteering: false,
+      autoSteerOnComplete: false,
       autoSteeringModel: "",
       autoSteeringMax: 3,
       maxConversations: 10_000,
       historyDisplayMode: "context",
+      settingsDensity: "medium",
       reasoningBankEnabled: false,
       desktopNotifications: true,
     });
+  });
+
+  it("uses the upstream execution modes and rejects the replaced run-mode names", () => {
+    expect(RunModeSchema.options).toEqual(["guarded", "read_only", "autonomous"]);
+    expect(RunModeSchema.safeParse("observe").success).toBe(false);
+    expect(RunModeSchema.safeParse("full-control").success).toBe(false);
+  });
+
+  it("defaults each independent high-risk permission to revoked", () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+    });
+
+    expect(settings.permissions).toEqual({
+      remoteControl: { enabled: false, clientName: "Web Assist Browser" },
+      browserControl: { enabled: false },
+      pageSource: { enabled: false },
+      enhancedControl: { enabled: false },
+      pageExtensions: { enabled: false },
+      companion: { enabled: false },
+    });
+  });
+
+  it("requires acknowledgement for enabled permissions and keeps credentials outside them", () => {
+    const base = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+    });
+
+    expect(
+      SettingsSnapshotSchema.safeParse({
+        ...base,
+        permissions: {
+          ...base.permissions,
+          pageSource: { enabled: true },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      SettingsSnapshotSchema.safeParse({
+        ...base,
+        permissions: {
+          ...base.permissions,
+          companion: { enabled: false, apiKey: "secret" },
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects legacy permission fields so permissions remain the only grant source", () => {
+    expect(
+      SettingsSnapshotSchema.safeParse({
+        providers: { profiles: [] },
+        enhancedControl: { enabled: false },
+      }).success,
+    ).toBe(false);
+    expect(
+      SettingsSnapshotSchema.safeParse({
+        providers: { profiles: [] },
+        capabilities: { pageExtensionsEnabled: true },
+      }).success,
+    ).toBe(false);
+    expect(
+      SettingsSnapshotSchema.safeParse({
+        providers: { profiles: [] },
+        services: { companion: { enabled: true } },
+      }).success,
+    ).toBe(false);
   });
 
   it("uses the same canonical shortcut defaults for standalone domain parsing", () => {
@@ -329,7 +522,6 @@ describe("shared contracts", () => {
   it("requires authenticated HTTP Server settings by default", () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
-      enhancedControl: { enabled: false },
     });
 
     expect(settings.services.server.authMode).toBe("token");
@@ -347,7 +539,6 @@ describe("shared contracts", () => {
   it("rejects malformed shortcuts and custom tool JSON", () => {
     const base = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
-      enhancedControl: { enabled: false },
     });
 
     expect(
@@ -403,7 +594,7 @@ describe("shared contracts", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId: createId("conversation"),
-      mode: "autonomous",
+      mode: "guarded",
       status: "running",
       target: { tabId: 7, frameId: 0, documentId: "document-1" },
       revision: 2,

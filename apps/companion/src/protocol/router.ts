@@ -14,28 +14,28 @@ import {
 } from "@web-assist/contracts";
 
 interface FilesystemService {
-  read(input: unknown): Promise<unknown>;
-  write(input: unknown): Promise<unknown>;
-  list(input: unknown): Promise<unknown>;
+  read(input: unknown, signal?: AbortSignal): Promise<unknown>;
+  write(input: unknown, signal?: AbortSignal): Promise<unknown>;
+  list(input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
 interface TtsService {
-  speak(input: unknown): Promise<unknown>;
+  speak(input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
 interface BackupService {
-  save(input: unknown): Promise<unknown>;
-  load(input: unknown): Promise<unknown>;
+  save(input: unknown, signal?: AbortSignal): Promise<unknown>;
+  load(input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
 interface DynamicToolsService {
   list(): Promise<unknown> | unknown;
-  call(input: unknown): Promise<unknown>;
+  call(input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
 interface HttpService {
-  fetch(input: unknown): Promise<unknown>;
-  fetchBatch(input: unknown): Promise<unknown>;
+  fetch(input: unknown, signal?: AbortSignal): Promise<unknown>;
+  fetchBatch(input: unknown, signal?: AbortSignal): Promise<unknown>;
 }
 
 export interface CompanionCapabilities {
@@ -55,6 +55,8 @@ function responseId(message: unknown): string {
 }
 
 export class CompanionRouter {
+  private readonly active = new Map<string, AbortController>();
+
   constructor(
     private readonly capabilities: CompanionCapabilities,
     private readonly hostVersion = "0.1.0",
@@ -71,23 +73,46 @@ export class CompanionRouter {
         error: domainError("INVALID_MESSAGE", "Invalid Native Companion request"),
       };
     }
+    if (request.data.method === "cancel") {
+      const controller = this.active.get(request.data.params.requestId);
+      controller?.abort(new DOMException("Native Companion request cancelled", "AbortError"));
+      return {
+        version: 1,
+        id: request.data.id,
+        ok: true,
+        value: { cancelled: Boolean(controller) },
+      };
+    }
+    const controller = new AbortController();
+    this.active.set(request.data.id, controller);
     try {
-      const value = await this.invoke(request.data.method, request.data.params);
+      const value = await this.invoke(request.data.method, request.data.params, controller.signal);
       return { version: 1, id: request.data.id, ok: true, value };
     } catch (error) {
       const typed = DomainErrorSchema.safeParse(error);
+      const aborted = error instanceof DOMException && error.name === "AbortError";
       return {
         version: 1,
         id: request.data.id,
         ok: false,
         error: typed.success
           ? typed.data
-          : domainError("INTERNAL", "Native Companion operation failed", true),
+          : aborted
+            ? domainError("ABORTED", "Native Companion operation was cancelled", true)
+            : domainError("INTERNAL", "Native Companion operation failed", true),
       };
+    } finally {
+      this.active.delete(request.data.id);
     }
   }
 
-  private async invoke(method: string, params: unknown): Promise<unknown> {
+  cancelAll(): void {
+    for (const controller of this.active.values()) {
+      controller.abort(new DOMException("Native Companion disconnected", "AbortError"));
+    }
+  }
+
+  private async invoke(method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
     switch (method) {
       case "health":
         return {
@@ -102,20 +127,29 @@ export class CompanionRouter {
           },
         };
       case "filesystem.read":
-        return this.requireFilesystem().read(NativeFilesystemReadParamsSchema.parse(params));
+        return this.requireFilesystem().read(
+          NativeFilesystemReadParamsSchema.parse(params),
+          signal,
+        );
       case "filesystem.write":
-        return this.requireFilesystem().write(NativeFilesystemWriteParamsSchema.parse(params));
+        return this.requireFilesystem().write(
+          NativeFilesystemWriteParamsSchema.parse(params),
+          signal,
+        );
       case "filesystem.list":
-        return this.requireFilesystem().list(NativeFilesystemListParamsSchema.parse(params));
+        return this.requireFilesystem().list(
+          NativeFilesystemListParamsSchema.parse(params),
+          signal,
+        );
       case "tts.speak":
         if (!this.capabilities.tts) throw domainError("NOT_FOUND", "TTS is unavailable");
-        return this.capabilities.tts.speak(NativeTtsSpeakParamsSchema.parse(params));
+        return this.capabilities.tts.speak(NativeTtsSpeakParamsSchema.parse(params), signal);
       case "backup.save":
         if (!this.capabilities.backup) throw domainError("NOT_FOUND", "Backup is unavailable");
-        return this.capabilities.backup.save(params);
+        return this.capabilities.backup.save(params, signal);
       case "backup.load":
         if (!this.capabilities.backup) throw domainError("NOT_FOUND", "Backup is unavailable");
-        return this.capabilities.backup.load(params);
+        return this.capabilities.backup.load(params, signal);
       case "tools.list":
         if (!this.capabilities.tools)
           throw domainError("NOT_FOUND", "Dynamic tools are unavailable");
@@ -123,15 +157,18 @@ export class CompanionRouter {
       case "tools.call":
         if (!this.capabilities.tools)
           throw domainError("NOT_FOUND", "Dynamic tools are unavailable");
-        return this.capabilities.tools.call(NativeToolsCallParamsSchema.parse(params));
+        return this.capabilities.tools.call(NativeToolsCallParamsSchema.parse(params), signal);
       case "http.fetch":
         if (!this.capabilities.http)
           throw domainError("NOT_FOUND", "HTTP capability is unavailable");
-        return this.capabilities.http.fetch(NativeHttpFetchParamsSchema.parse(params));
+        return this.capabilities.http.fetch(NativeHttpFetchParamsSchema.parse(params), signal);
       case "http.fetch_batch":
         if (!this.capabilities.http)
           throw domainError("NOT_FOUND", "HTTP capability is unavailable");
-        return this.capabilities.http.fetchBatch(NativeHttpFetchBatchParamsSchema.parse(params));
+        return this.capabilities.http.fetchBatch(
+          NativeHttpFetchBatchParamsSchema.parse(params),
+          signal,
+        );
       default:
         throw domainError("NOT_FOUND", "Native Companion method is not available");
     }

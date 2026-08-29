@@ -30,6 +30,10 @@ export class AgentSupervisor {
     return this.runs.listRuns();
   }
 
+  deleteDraft(id: RunId): Promise<void> {
+    return this.runs.deleteDraft(id);
+  }
+
   transition(
     id: RunId,
     type: RunEventType,

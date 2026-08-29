@@ -1,4 +1,5 @@
 import { domainError } from "@web-assist/contracts";
+import { WEB_ASSIST_VERSION } from "../../version";
 
 import { HttpMcpConnector } from "./http-mcp";
 import {
@@ -22,6 +23,24 @@ export interface AnySearchProviderOptions {
 export interface DynamicAnySearchProviderOptions {
   loadApiKey(): Promise<string | undefined>;
   fetch?: typeof fetch;
+}
+
+function parseApiKeys(value: string | undefined): string[] {
+  return String(value ?? "")
+    .split(",")
+    .map((key) => key.trim())
+    .filter(Boolean);
+}
+
+function rotatesKey(status: number | undefined): boolean {
+  return status === 401 || status === 403 || status === 429;
+}
+
+function errorHttpStatus(error: unknown): number | undefined {
+  if (!error || typeof error !== "object" || !("details" in error)) return undefined;
+  const details = error.details;
+  if (!details || typeof details !== "object" || !("httpStatus" in details)) return undefined;
+  return typeof details.httpStatus === "number" ? details.httpStatus : undefined;
 }
 
 function toArguments(query: SearchQuery): Record<string, unknown> {
@@ -86,35 +105,23 @@ function formatRestResults(value: unknown): string {
 }
 
 export class AnySearchProvider implements SearchProvider {
-  private readonly connector: HttpMcpConnector;
-  private readonly apiKey: string | undefined;
+  private readonly apiKeys: string[];
   private readonly fetchImplementation: typeof fetch;
 
   constructor(options: AnySearchProviderOptions = {}) {
-    this.apiKey = options.apiKey;
+    this.apiKeys = parseApiKeys(options.apiKey);
     this.fetchImplementation = options.fetch ?? fetch;
-    this.connector = new HttpMcpConnector({
-      endpoint: ANYSEARCH_ENDPOINT,
-      headers: {
-        "x-anysearch-client": "web-assist/0.1.0",
-        ...(options.apiKey === undefined ? {} : { authorization: `Bearer ${options.apiKey}` }),
-      },
-      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-    });
   }
 
   async search(input: SearchQuery, signal: AbortSignal): Promise<SearchResult> {
     const query = SearchQuerySchema.parse(input);
-    if (this.apiKey) {
+    if (this.apiKeys.length > 0) {
       let response: Response;
       try {
-        response = await this.fetchImplementation(ANYSEARCH_SEARCH_ENDPOINT, {
+        response = await this.fetchWithApiKeys(ANYSEARCH_SEARCH_ENDPOINT, {
           method: "POST",
           signal,
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${this.apiKey}`,
-          },
+          headers: { "content-type": "application/json" },
           body: JSON.stringify(restArguments(query)),
         });
       } catch (cause) {
@@ -141,7 +148,7 @@ export class AnySearchProvider implements SearchProvider {
     return {
       provider: "anysearch",
       tool: "search",
-      text: await this.connector.call("search", toArguments(query), signal),
+      text: await this.callMcp("search", toArguments(query), signal),
     };
   }
 
@@ -153,11 +160,7 @@ export class AnySearchProvider implements SearchProvider {
     return {
       provider: "anysearch",
       tool: "batch_search",
-      text: await this.connector.call(
-        "batch_search",
-        { queries: batch.queries.map(toArguments) },
-        signal,
-      ),
+      text: await this.callMcp("batch_search", { queries: batch.queries.map(toArguments) }, signal),
     };
   }
 
@@ -169,7 +172,7 @@ export class AnySearchProvider implements SearchProvider {
     return {
       provider: "anysearch",
       tool: "get_sub_domains",
-      text: await this.connector.call("get_sub_domains", request, signal),
+      text: await this.callMcp("get_sub_domains", request, signal),
     };
   }
 
@@ -181,8 +184,54 @@ export class AnySearchProvider implements SearchProvider {
     return {
       provider: "anysearch",
       tool: "extract",
-      text: await this.connector.call("extract", request, signal),
+      text: await this.callMcp("extract", request, signal),
     };
+  }
+
+  private connector(apiKey?: string): HttpMcpConnector {
+    return new HttpMcpConnector({
+      endpoint: ANYSEARCH_ENDPOINT,
+      headers: {
+        "x-anysearch-client": `web-assist/${WEB_ASSIST_VERSION}`,
+        ...(apiKey === undefined ? {} : { authorization: `Bearer ${apiKey}` }),
+      },
+      fetch: this.fetchImplementation,
+    });
+  }
+
+  private async callMcp(
+    tool: string,
+    argumentsValue: unknown,
+    signal: AbortSignal,
+  ): Promise<string> {
+    if (this.apiKeys.length === 0) return this.connector().call(tool, argumentsValue, signal);
+    let lastError: unknown;
+    for (const [index, apiKey] of this.apiKeys.entries()) {
+      try {
+        return await this.connector(apiKey).call(tool, argumentsValue, signal);
+      } catch (error) {
+        lastError = error;
+        if (!rotatesKey(errorHttpStatus(error)) || index === this.apiKeys.length - 1) throw error;
+      }
+    }
+    throw lastError;
+  }
+
+  private async fetchWithApiKeys(endpoint: string, init: RequestInit): Promise<Response> {
+    let lastResponse: Response | undefined;
+    for (const apiKey of this.apiKeys) {
+      const response = await this.fetchImplementation(endpoint, {
+        ...init,
+        headers: {
+          ...Object.fromEntries(new Headers(init.headers).entries()),
+          authorization: `Bearer ${apiKey}`,
+        },
+      });
+      lastResponse = response;
+      if (!rotatesKey(response.status)) return response;
+    }
+    if (lastResponse) return lastResponse;
+    throw domainError("INVALID_CONFIGURATION", "AnySearch API key is not configured");
   }
 }
 
@@ -194,7 +243,7 @@ export class DynamicAnySearchProvider implements SearchProvider {
   }
 
   private async current(): Promise<AnySearchProvider> {
-    const apiKey = (await this.options.loadApiKey())?.trim();
+    const apiKey = await this.options.loadApiKey();
     return new AnySearchProvider({
       fetch: this.fetchImplementation,
       ...(apiKey ? { apiKey } : {}),

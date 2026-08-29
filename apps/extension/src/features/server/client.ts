@@ -13,6 +13,7 @@ export interface ServerFetchResponse {
   ok: boolean;
   status: number;
   headers: Headers;
+  body?: { cancel(): Promise<void> } | null;
   arrayBuffer(): Promise<ArrayBuffer>;
   json(): Promise<unknown>;
 }
@@ -63,14 +64,16 @@ export class ServerClient {
   }
 
   async health(settings: ServerSettings) {
-    const response = await this.request(settings, "/health", { method: "GET" });
-    return ServerHealthSchema.parse(await response.json());
+    return this.request(settings, "/health", { method: "GET" }, async (response) =>
+      ServerHealthSchema.parse(await response.json()),
+    );
   }
 
   async tools(settings: ServerSettings): Promise<ServerToolEnvelope[]> {
     try {
-      const response = await this.request(settings, "/tools", { method: "GET" });
-      const value = ServerToolsResponseSchema.parse(await response.json());
+      const value = await this.request(settings, "/tools", { method: "GET" }, async (response) =>
+        ServerToolsResponseSchema.parse(await response.json()),
+      );
       return value.tools;
     } catch (error) {
       if (error instanceof ServerHttpError && error.status === 401) throw error;
@@ -78,35 +81,65 @@ export class ServerClient {
     }
   }
 
-  async json(settings: ServerSettings, endpoint: string, body: unknown): Promise<unknown> {
-    const response = await this.request(settings, endpoint, {
-      method: "POST",
-      headers: serverRequestHeaders(settings, { "content-type": "application/json" }),
-      body: JSON.stringify(body),
-    });
-    return response.json();
+  async json(
+    settings: ServerSettings,
+    endpoint: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    return this.request(
+      settings,
+      endpoint,
+      {
+        method: "POST",
+        headers: serverRequestHeaders(settings, { "content-type": "application/json" }),
+        body: JSON.stringify(body),
+      },
+      (response) => response.json(),
+      signal,
+    );
   }
 
-  async binary(settings: ServerSettings, endpoint: string, body: unknown): Promise<ArrayBuffer> {
-    const response = await this.request(settings, endpoint, {
-      method: "POST",
-      headers: serverRequestHeaders(settings, { "content-type": "application/json" }),
-      body: JSON.stringify(body),
-    });
-    return response.arrayBuffer();
+  async binary(
+    settings: ServerSettings,
+    endpoint: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<ArrayBuffer> {
+    return this.request(
+      settings,
+      endpoint,
+      {
+        method: "POST",
+        headers: serverRequestHeaders(settings, { "content-type": "application/json" }),
+        body: JSON.stringify(body),
+      },
+      (response) => response.arrayBuffer(),
+      signal,
+    );
   }
 
-  private async request(
+  private async request<T>(
     settings: ServerSettings,
     endpoint: string,
     init: RequestInit,
-  ): Promise<ServerFetchResponse> {
+    consume: (response: ServerFetchResponse) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
     if (!settings.url.trim()) throw new Error("Server 地址未配置");
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    let timedOut = false;
+    let response: ServerFetchResponse | undefined;
+    const onAbort = () => controller.abort(signal?.reason);
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new DOMException("Server request timed out", "TimeoutError"));
+    }, this.timeoutMs);
     try {
       const headers = serverRequestHeaders(settings, init.headers);
-      const response = await this.fetcher(serverApiUrl(settings.url, endpoint), {
+      response = await this.fetcher(serverApiUrl(settings.url, endpoint), {
         ...init,
         headers,
         signal: controller.signal,
@@ -114,15 +147,19 @@ export class ServerClient {
         credentials: "omit",
       });
       if (!response.ok) throw new ServerHttpError(response.status);
-      return response;
+      return await consume(response);
     } catch (error) {
+      await response?.body?.cancel().catch(() => undefined);
       if (error instanceof ServerHttpError) throw error;
-      if (error instanceof DOMException && error.name === "AbortError") {
-        throw new Error("Server 请求超时");
+      if (signal?.aborted) {
+        if (signal.reason !== undefined) throw signal.reason;
+        throw new DOMException("Server request aborted", "AbortError");
       }
+      if (timedOut) throw new Error("Server 请求超时");
       throw error;
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
     }
   }
 }

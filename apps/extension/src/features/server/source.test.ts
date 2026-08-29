@@ -7,7 +7,6 @@ describe("Server settings source", () => {
   it("validates a restored settings snapshot before exposing it to the UI", () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
-      enhancedControl: { enabled: false },
     });
 
     expect(parseServerLoadResult({ found: true, settings })).toEqual({ found: true, settings });

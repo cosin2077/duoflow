@@ -1,0 +1,294 @@
+import { type BrowserTabSummary, domainError } from "@web-assist/contracts";
+import { z } from "zod";
+import { defineTool, objectParameters } from "../agent/tool-definition";
+import type { ToolRegistry } from "../tools/registry";
+
+interface BrowserControlToolController {
+  list(input: { windowId?: number }): Promise<BrowserTabSummary[]>;
+  open(input: { url?: string; active?: boolean; windowId?: number }): Promise<unknown>;
+  activate(tabId: number): Promise<unknown>;
+  update(tabId: number, input: { pinned?: boolean; muted?: boolean }): Promise<unknown>;
+  reload(tabId: number, bypassCache?: boolean): Promise<void>;
+  duplicate(tabId: number): Promise<unknown>;
+  move(tabIds: number[], input: { windowId?: number; index: number }): Promise<unknown>;
+  group(tabIds: number[], input?: { title?: string; color?: string }): Promise<number>;
+  ungroup(tabIds: number[]): Promise<void>;
+  discard(tabId: number): Promise<unknown>;
+  close(tabIds: number[]): Promise<{ closed: number[]; vanished: number[] }>;
+  captureVisible(windowId: number): Promise<{ dataUrl: string }>;
+}
+
+interface StoredCapture {
+  artifactId: string;
+  size: number;
+}
+
+const TabIdSchema = z.number().int().nonnegative();
+const TabIdsSchema = z
+  .array(TabIdSchema)
+  .min(1)
+  .max(50)
+  .transform((ids) => [...new Set(ids)]);
+const ListSchema = z.object({ window_id: TabIdSchema.optional() }).strict();
+const OpenSchema = z
+  .object({
+    url: z.url().optional(),
+    active: z.boolean().default(true),
+    window_id: TabIdSchema.optional(),
+  })
+  .strict();
+const UpdateSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("activate"), tab_id: TabIdSchema }).strict(),
+  z
+    .object({
+      action: z.literal("reload"),
+      tab_id: TabIdSchema,
+      bypass_cache: z.boolean().default(false),
+    })
+    .strict(),
+  z.object({ action: z.literal("duplicate"), tab_id: TabIdSchema }).strict(),
+  z.object({ action: z.literal("discard"), tab_id: TabIdSchema }).strict(),
+  z.object({ action: z.enum(["pin", "mute"]), tab_id: TabIdSchema, value: z.boolean() }).strict(),
+  z
+    .object({
+      action: z.literal("move"),
+      tab_ids: TabIdsSchema,
+      window_id: TabIdSchema.optional(),
+      index: z.number().int().min(-1),
+    })
+    .strict(),
+]);
+const GroupSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("group"),
+      tab_ids: TabIdsSchema,
+      title: z.string().trim().max(128).optional(),
+      color: z
+        .enum(["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"])
+        .optional(),
+    })
+    .strict(),
+  z.object({ action: z.literal("ungroup"), tab_ids: TabIdsSchema }).strict(),
+]);
+const CloseSchema = z.object({ tab_ids: TabIdsSchema }).strict();
+const CaptureSchema = z.object({ window_id: TabIdSchema }).strict();
+
+const browserRead = {
+  scope: "browser",
+  effect: "read",
+  risk: "low",
+  executor: "background",
+  replay: "safe",
+  permissions: ["tabs"],
+  runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent", "page-ui"] },
+} as const;
+const browserWrite = {
+  scope: "browser",
+  effect: "reversible-write",
+  risk: "medium",
+  executor: "background",
+  replay: "reconcile",
+  permissions: ["tabs"],
+  runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent", "page-ui"] },
+} as const;
+
+export function registerBrowserControlTools(
+  registry: ToolRegistry,
+  controller: BrowserControlToolController,
+  storeCapture?: (dataUrl: string) => Promise<StoredCapture>,
+): ToolRegistry {
+  return registry
+    .register(
+      defineTool(
+        "browser_tabs_list",
+        "列出浏览器标签页；返回稳定 tab/window/group ID 与可注入、受保护、扩展或文件目标分类",
+        objectParameters({ window_id: { type: "integer", minimum: 0 } }),
+        browserRead,
+      ),
+      async (call) => {
+        const input = ListSchema.parse(call.arguments);
+        const tabs = await controller.list(
+          input.window_id === undefined ? {} : { windowId: input.window_id },
+        );
+        return { observation: JSON.stringify({ tabs }) };
+      },
+    )
+    .register(
+      defineTool(
+        "browser_tab_open",
+        "原生打开任意 Chrome 可访问目标，包括普通网页和受保护浏览器页面",
+        objectParameters({
+          url: { type: "string", format: "uri" },
+          active: { type: "boolean", default: true },
+          window_id: { type: "integer", minimum: 0 },
+        }),
+        browserWrite,
+      ),
+      async (call) => {
+        const input = OpenSchema.parse(call.arguments);
+        const tab = await controller.open({
+          ...(input.url === undefined ? {} : { url: input.url }),
+          active: input.active,
+          ...(input.window_id === undefined ? {} : { windowId: input.window_id }),
+        });
+        return { observation: JSON.stringify({ tab }) };
+      },
+    )
+    .register(
+      defineTool(
+        "browser_tab_update",
+        "激活、刷新、复制、移动、固定、静音或丢弃精确标签页",
+        objectParameters(
+          {
+            action: {
+              type: "string",
+              enum: ["activate", "reload", "duplicate", "discard", "pin", "mute", "move"],
+            },
+            tab_id: { type: "integer", minimum: 0 },
+            tab_ids: { type: "array", items: { type: "integer", minimum: 0 }, maxItems: 50 },
+            value: { type: "boolean" },
+            bypass_cache: { type: "boolean", default: false },
+            window_id: { type: "integer", minimum: 0 },
+            index: { type: "integer", minimum: -1 },
+          },
+          ["action"],
+        ),
+        browserWrite,
+      ),
+      async (call) => {
+        const input = UpdateSchema.parse(call.arguments);
+        switch (input.action) {
+          case "activate":
+            return {
+              observation: JSON.stringify({ tab: await controller.activate(input.tab_id) }),
+            };
+          case "reload":
+            await controller.reload(input.tab_id, input.bypass_cache);
+            return { observation: JSON.stringify({ reloaded: input.tab_id }) };
+          case "duplicate":
+            return {
+              observation: JSON.stringify({ tab: await controller.duplicate(input.tab_id) }),
+            };
+          case "discard":
+            return { observation: JSON.stringify({ tab: await controller.discard(input.tab_id) }) };
+          case "pin":
+            return {
+              observation: JSON.stringify({
+                tab: await controller.update(input.tab_id, { pinned: input.value }),
+              }),
+            };
+          case "mute":
+            return {
+              observation: JSON.stringify({
+                tab: await controller.update(input.tab_id, { muted: input.value }),
+              }),
+            };
+          case "move":
+            return {
+              observation: JSON.stringify({
+                tabs: await controller.move(input.tab_ids, {
+                  ...(input.window_id === undefined ? {} : { windowId: input.window_id }),
+                  index: input.index,
+                }),
+              }),
+            };
+        }
+      },
+    )
+    .register(
+      defineTool(
+        "browser_tab_group",
+        "创建、命名、着色或取消浏览器标签页分组",
+        objectParameters(
+          {
+            action: { type: "string", enum: ["group", "ungroup"] },
+            tab_ids: {
+              type: "array",
+              items: { type: "integer", minimum: 0 },
+              minItems: 1,
+              maxItems: 50,
+            },
+            title: { type: "string", maxLength: 128 },
+            color: {
+              type: "string",
+              enum: ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"],
+            },
+          },
+          ["action", "tab_ids"],
+        ),
+        browserWrite,
+      ),
+      async (call) => {
+        const input = GroupSchema.parse(call.arguments);
+        if (input.action === "ungroup") {
+          await controller.ungroup(input.tab_ids);
+          return { observation: JSON.stringify({ ungrouped: input.tab_ids }) };
+        }
+        const groupId = await controller.group(input.tab_ids, {
+          ...(input.title === undefined ? {} : { title: input.title }),
+          ...(input.color === undefined ? {} : { color: input.color }),
+        });
+        return { observation: JSON.stringify({ groupId, tabIds: input.tab_ids }) };
+      },
+    )
+    .register(
+      defineTool(
+        "browser_tabs_close",
+        "关闭预先解析出的精确标签页 ID 集合；返回已关闭和执行前已消失的 ID",
+        objectParameters(
+          {
+            tab_ids: {
+              type: "array",
+              items: { type: "integer", minimum: 0 },
+              minItems: 1,
+              maxItems: 50,
+            },
+          },
+          ["tab_ids"],
+        ),
+        {
+          scope: "browser",
+          effect: "external-write",
+          risk: "high",
+          executor: "background",
+          replay: "never",
+          permissions: ["tabs"],
+          runtime: {
+            outputTrust: "trusted-status",
+            timeoutMs: 60_000,
+            surfaces: ["agent", "page-ui"],
+          },
+        },
+      ),
+      async (call) => ({
+        observation: JSON.stringify(
+          await controller.close(CloseSchema.parse(call.arguments).tab_ids),
+        ),
+      }),
+    )
+    .register(
+      defineTool(
+        "browser_capture_visible",
+        "截图指定窗口当前可见标签页并保存为图片 Artifact，不把 base64 放入模型上下文",
+        objectParameters({ window_id: { type: "integer", minimum: 0 } }, ["window_id"]),
+        browserRead,
+      ),
+      async (call) => {
+        const capture = await controller.captureVisible(
+          CaptureSchema.parse(call.arguments).window_id,
+        );
+        if (!storeCapture) throw domainError("INVALID_CONFIGURATION", "截图 Artifact 存储不可用");
+        const stored = await storeCapture(capture.dataUrl);
+        return {
+          observation: JSON.stringify({
+            captured: true,
+            artifactId: stored.artifactId,
+            size: stored.size,
+          }),
+          artifactIds: [stored.artifactId],
+          modelArtifactIds: [stored.artifactId],
+        };
+      },
+    );
+}

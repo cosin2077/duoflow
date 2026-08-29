@@ -37,7 +37,9 @@ export function projectModelContext(
   messages: readonly CanonicalMessage[],
   options: ContextProjectionOptions,
 ): CanonicalMessage[] {
-  const complete = messages.filter((message) => message.status === "complete");
+  const complete = messages.filter(
+    (message) => message.status === "complete" && message.kind !== "notice",
+  );
   const latestSummaryIndex = complete.findLastIndex(
     (message) => message.contextSummary !== undefined,
   );

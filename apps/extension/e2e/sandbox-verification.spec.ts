@@ -11,6 +11,8 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
   const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
   await composer.fill("SANDBOX_JS_ERROR");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await extension.page.getByRole("button", { name: "批准并继续" }).click();
   await expect(extension.page.getByText("JavaScript sandbox 捕获完成")).toBeVisible();
   await expect
     .poll(() => extension.toolCalls("verify_js"))
@@ -23,6 +25,8 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
 
   await composer.fill("SANDBOX_HTML_VISUAL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await extension.page.getByRole("button", { name: "批准并继续" }).click();
   await expect(extension.page.getByText("HTML sandbox 验证完成")).toBeVisible();
   await expect
     .poll(() => extension.toolCalls("verify_html"))

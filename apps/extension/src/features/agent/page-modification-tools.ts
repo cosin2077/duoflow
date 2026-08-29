@@ -1,8 +1,13 @@
-import { domainError, type PageTarget } from "@web-assist/contracts";
+import {
+  domainError,
+  type PageTarget,
+  type ToolDefinition,
+  toolDefinitionDigest,
+} from "@web-assist/contracts";
 import { z } from "zod";
 
-import { UiNodeSpecSchema } from "../page-control/types";
-import type { ToolRegistry } from "../tools/registry";
+import { type UiNodeSpec, UiNodeSpecSchema } from "../page-control/types";
+import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { PageCommandSender } from "./page-tools";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -13,67 +18,86 @@ const modificationCapability = {
   executor: "content",
   replay: "reconcile",
   permissions: [],
+  runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const IndexedSchema = z
-  .object({ index: z.number().int().positive(), revision: z.number().int().positive() })
+  .object({ idx: z.number().int().positive(), revision: z.number().int().positive().optional() })
   .strict();
 const AddSchema = z
   .object({
-    parentIndex: z.number().int().positive().optional(),
-    revision: z.number().int().positive(),
+    html: z.string().trim().min(1).max(200_000),
+    anchor: z.string().trim().max(4_000).optional(),
+    revision: z.number().int().positive().optional(),
     position: z.enum(["append", "prepend", "before", "after"]).default("append"),
-    tag: z.enum([
-      "article",
-      "aside",
-      "button",
-      "div",
-      "input",
-      "label",
-      "li",
-      "p",
-      "section",
-      "span",
-      "ul",
-    ]),
-    text: z.string().max(50_000).default(""),
-    attributes: z.record(z.string(), z.string()).default({}),
   })
   .strict();
 const StyleSchema = IndexedSchema.extend({
-  styles: z.record(z.string(), z.string()).refine((value) => Object.keys(value).length > 0),
+  prop: z.string().trim().min(1).max(100),
+  value: z.string().max(10_000),
 }).strict();
 const CssSchema = z.object({ css: z.string().min(1).max(200_000) }).strict();
 const UiSchema = z
   .object({
     spec: UiNodeSpecSchema,
-    anchorIndex: z.number().int().positive().optional(),
-    anchorSelector: z.string().trim().min(1).max(4_000).optional(),
+    anchor: z.string().trim().max(4_000).optional(),
     revision: z.number().int().positive().optional(),
     position: z.enum(["append", "prepend", "before", "after"]).default("append"),
   })
-  .strict()
-  .superRefine((input, context) => {
-    if (input.anchorIndex !== undefined && input.revision === undefined) {
-      context.addIssue({
-        code: "custom",
-        path: ["revision"],
-        message: "Anchor index requires revision",
-      });
-    }
-    if (input.anchorIndex !== undefined && input.anchorSelector !== undefined) {
-      context.addIssue({ code: "custom", message: "Use either anchor index or selector" });
-    }
-  });
+  .strict();
+
+function anchorFields(anchor: string | undefined): {
+  anchorIndex?: number;
+  anchorSelector?: string;
+} {
+  if (!anchor) return {};
+  return /^\d+$/u.test(anchor) ? { anchorIndex: Number(anchor) } : { anchorSelector: anchor };
+}
 
 function requireTarget(target: PageTarget | undefined): PageTarget & { documentId: string } {
   if (!target?.documentId) throw domainError("STALE_TARGET", "The target document is not bound");
   return { ...target, documentId: target.documentId };
 }
 
+export async function bindUiToolDefinitions(
+  input: UiNodeSpec,
+  resolveDefinition: (name: string) => Promise<ToolDefinition | undefined>,
+): Promise<UiNodeSpec> {
+  const spec = UiNodeSpecSchema.parse(input);
+  const actions = await Promise.all(
+    Object.entries(spec.on ?? {}).map(async ([event, action]) => {
+      if (action.type !== "run_tool") return [event, action] as const;
+      const definition = await resolveDefinition(action.name);
+      if (!definition) throw domainError("NOT_FOUND", `UI tool is not registered: ${action.name}`);
+      if (!definition.runtime.surfaces.includes("page-ui")) {
+        throw domainError("PERMISSION_DENIED", `Tool is unavailable to page UI: ${action.name}`);
+      }
+      return [
+        event,
+        { ...action, definitionDigest: await toolDefinitionDigest(definition) },
+      ] as const;
+    }),
+  );
+  return UiNodeSpecSchema.parse({
+    ...spec,
+    ...(actions.length === 0 ? {} : { on: Object.fromEntries(actions) }),
+    ...(spec.children === undefined
+      ? {}
+      : {
+          children: await Promise.all(
+            spec.children.map((child) => bindUiToolDefinitions(child, resolveDefinition)),
+          ),
+        }),
+  });
+}
+
 export function registerPageModificationTools(
   registry: ToolRegistry,
   send: PageCommandSender,
   isEnabled: () => Promise<boolean>,
+  resolveUiToolDefinition: (
+    name: string,
+    context: ToolExecutionContext,
+  ) => Promise<ToolDefinition | undefined>,
 ): ToolRegistry {
   const requireEnabled = async () => {
     if (!(await isEnabled())) {
@@ -84,27 +108,27 @@ export function registerPageModificationTools(
     .register(
       defineTool(
         "add_element",
-        "向页面安全地添加结构化元素",
+        "解析并净化 HTML 后向页面添加可回滚元素",
         objectParameters(
           {
-            parentIndex: { type: "integer", minimum: 1 },
+            html: { type: "string", minLength: 1, maxLength: 200_000 },
+            anchor: { type: "string", maxLength: 4_000 },
             revision: { type: "integer", minimum: 1 },
             position: { type: "string", enum: ["append", "prepend", "before", "after"] },
-            tag: { type: "string" },
-            text: { type: "string" },
-            attributes: { type: "object", additionalProperties: { type: "string" } },
           },
-          ["revision", "tag"],
+          ["html"],
         ),
         modificationCapability,
       ),
       async (call, context) => {
         await requireEnabled();
-        const { tag, text, attributes, ...args } = AddSchema.parse(call.arguments);
+        const input = AddSchema.parse(call.arguments);
         const result = await send(requireTarget(context.target), {
-          type: "addElement",
-          ...args,
-          element: { tag, text, attributes },
+          type: "addHtml",
+          html: input.html,
+          ...anchorFields(input.anchor),
+          ...(input.revision === undefined ? {} : { revision: input.revision }),
+          position: input.position,
           ownerId: call.runId,
         });
         return { observation: JSON.stringify(result) };
@@ -115,18 +139,20 @@ export function registerPageModificationTools(
         "remove_element",
         "移除快照元素，并允许在运行结束时恢复",
         objectParameters(
-          { index: { type: "integer", minimum: 1 }, revision: { type: "integer", minimum: 1 } },
-          ["index", "revision"],
+          { idx: { type: "integer", minimum: 1 }, revision: { type: "integer", minimum: 1 } },
+          ["idx"],
         ),
         modificationCapability,
       ),
       async (call, context) => {
         await requireEnabled();
+        const input = IndexedSchema.parse(call.arguments);
         return {
           observation: JSON.stringify(
             await send(requireTarget(context.target), {
               type: "removeElement",
-              ...IndexedSchema.parse(call.arguments),
+              index: input.idx,
+              ...(input.revision === undefined ? {} : { revision: input.revision }),
               ownerId: call.runId,
             }),
           ),
@@ -139,21 +165,25 @@ export function registerPageModificationTools(
         "为快照元素设置受限的内联样式",
         objectParameters(
           {
-            index: { type: "integer", minimum: 1 },
+            idx: { type: "integer", minimum: 1 },
             revision: { type: "integer", minimum: 1 },
-            styles: { type: "object", additionalProperties: { type: "string" } },
+            prop: { type: "string" },
+            value: { type: "string" },
           },
-          ["index", "revision", "styles"],
+          ["idx", "prop", "value"],
         ),
         modificationCapability,
       ),
       async (call, context) => {
         await requireEnabled();
+        const input = StyleSchema.parse(call.arguments);
         return {
           observation: JSON.stringify(
             await send(requireTarget(context.target), {
               type: "setStyle",
-              ...StyleSchema.parse(call.arguments),
+              index: input.idx,
+              ...(input.revision === undefined ? {} : { revision: input.revision }),
+              styles: { [input.prop]: input.value },
               ownerId: call.runId,
             }),
           ),
@@ -191,8 +221,7 @@ export function registerPageModificationTools(
               description:
                 "UI 树：tag、id/class/text/value、style、attrs、on 和 children；on 动作支持 navigate/open_url/scroll_to/set_text/notify/copy/ask_agent/run_tool",
             },
-            anchorIndex: { type: "integer", minimum: 1 },
-            anchorSelector: { type: "string", maxLength: 4_000 },
+            anchor: { type: "string", maxLength: 4_000 },
             revision: { type: "integer", minimum: 1 },
             position: { type: "string", enum: ["append", "prepend", "before", "after"] },
           },
@@ -202,11 +231,17 @@ export function registerPageModificationTools(
       ),
       async (call, context) => {
         await requireEnabled();
+        const input = UiSchema.parse(call.arguments);
         return {
           observation: JSON.stringify(
             await send(requireTarget(context.target), {
               type: "createUi",
-              ...UiSchema.parse(call.arguments),
+              ...anchorFields(input.anchor),
+              ...(input.revision === undefined ? {} : { revision: input.revision }),
+              position: input.position,
+              spec: await bindUiToolDefinitions(input.spec, (name) =>
+                resolveUiToolDefinition(name, context),
+              ),
               ownerId: call.runId,
             }),
           ),

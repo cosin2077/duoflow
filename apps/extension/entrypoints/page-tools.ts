@@ -5,5 +5,10 @@ export default defineUnlistedScript(() => {
   const target = window as Window & {
     [key]?: ReturnType<typeof installPageToolApi>;
   };
-  if (!target[key]) target[key] = installPageToolApi();
+  const installed = target[key];
+  if (installed !== undefined) {
+    if (installed.api === window.webAssistAgent) installed.activate();
+  } else {
+    target[key] = installPageToolApi();
+  }
 });

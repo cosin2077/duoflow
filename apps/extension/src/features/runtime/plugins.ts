@@ -1,4 +1,5 @@
 import {
+  domainError,
   type RuntimePlugin,
   RuntimePluginSchema,
   type RuntimePluginSubscription,
@@ -6,6 +7,7 @@ import {
 import { z } from "zod";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
+import { type PageScopeLease, PageScopeRevocations } from "../extensions/page-scope-lease";
 import type { RuntimeScheduler } from "./scheduler";
 
 const RuntimePluginDefinitionSchema = RuntimePluginSchema.omit({
@@ -29,8 +31,18 @@ function hostName(value: string): string {
 
 function sameOwner(left: RuntimePlugin["owner"], right: RuntimePlugin["owner"]): boolean {
   if (left.kind !== right.kind) return false;
-  return left.kind === "trusted" || (right.kind === "page" && left.origin === right.origin);
+  return (
+    left.kind === "trusted" ||
+    (right.kind === "page" &&
+      left.origin === right.origin &&
+      left.tabId === right.tabId &&
+      left.frameId === right.frameId &&
+      left.documentId === right.documentId &&
+      left.capabilityDigest === right.capabilityDigest)
+  );
 }
+
+const PROTECTED_PAGE_EVENT = /^(?:agent|server|navigation)\.|^timer\.due$/u;
 
 function sameSubscription(
   left: RuntimePluginSubscription,
@@ -46,6 +58,9 @@ function sameSubscription(
 }
 
 export class RuntimePluginManager {
+  private readonly pageOwnerRevocations = new PageScopeRevocations();
+  private pageOwnerMutation: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly database: WebAssistDatabase,
     private readonly scheduler: RuntimeScheduler,
@@ -54,6 +69,15 @@ export class RuntimePluginManager {
 
   async register(input: unknown): Promise<RuntimePlugin> {
     const definition = RuntimePluginDefinitionSchema.parse(input);
+    if (definition.owner.kind === "page") {
+      throw domainError("PERMISSION_DENIED", "页面 Runtime Plugin 必须使用页面授权入口");
+    }
+    return this.persist(definition);
+  }
+
+  private async persist(
+    definition: z.infer<typeof RuntimePluginDefinitionSchema>,
+  ): Promise<RuntimePlugin> {
     if (await this.database.runtimePlugins.get(definition.id)) {
       throw new Error(`插件已注册: ${definition.id}`);
     }
@@ -66,6 +90,43 @@ export class RuntimePluginManager {
     });
     await this.database.runtimePlugins.add(plugin);
     return plugin;
+  }
+
+  capturePageOwnerLease(owner: {
+    tabId: number;
+    frameId: number;
+    documentId: string;
+  }): PageScopeLease {
+    return this.pageOwnerRevocations.capture(owner);
+  }
+
+  registerPage(input: unknown, lease: PageScopeLease): Promise<RuntimePlugin> {
+    return this.serializePageOwnerMutation(async () => {
+      const definition = RuntimePluginDefinitionSchema.parse(input);
+      if (definition.owner.kind !== "page") {
+        throw domainError("INVALID_CONFIGURATION", "页面注册必须声明页面所有者");
+      }
+      const declared = new Set(definition.capabilities.subscriptions);
+      if (
+        [...definition.capabilities.subscriptions, ...definition.capabilities.emits].some((event) =>
+          PROTECTED_PAGE_EVENT.test(event),
+        ) ||
+        definition.subscriptions.some(
+          ({ event }) => PROTECTED_PAGE_EVENT.test(event) || !declared.has(event),
+        )
+      ) {
+        throw domainError("PERMISSION_DENIED", "页面 Runtime Plugin 不能使用受保护或未声明的事件");
+      }
+      if (!this.pageOwnerRevocations.isCurrent(definition.owner, lease)) {
+        throw domainError("PERMISSION_DENIED", "页面 Runtime Plugin 授权已撤销");
+      }
+      const plugin = await this.persist(definition);
+      if (!this.pageOwnerRevocations.isCurrent(definition.owner, lease)) {
+        await this.unregister(plugin.id);
+        throw domainError("PERMISSION_DENIED", "页面 Runtime Plugin 授权已撤销");
+      }
+      return plugin;
+    });
   }
 
   async unregister(id: string): Promise<boolean> {
@@ -88,6 +149,57 @@ export class RuntimePluginManager {
     return true;
   }
 
+  async reconcilePersistedPageOwners(): Promise<{
+    removedOwners: number;
+    removedTasks: number;
+  }> {
+    this.pageOwnerRevocations.revoke({});
+    return this.serializePageOwnerMutation(async () => {
+      const removed = await this.database.transaction(
+        "rw",
+        this.database.runtimePlugins,
+        this.database.runtimeTasks,
+        async () => {
+          const owners = (await this.database.runtimePlugins.toArray()).filter(
+            (plugin) => plugin.owner.kind === "page",
+          );
+          const ownerIds = new Set(owners.map(({ id }) => id));
+          const tasks = (await this.database.runtimeTasks.toArray()).filter((task) =>
+            ownerIds.has(task.pluginId),
+          );
+          await this.database.runtimeTasks.bulkDelete(tasks.map(({ id }) => id));
+          await this.database.runtimePlugins.bulkDelete(owners.map(({ id }) => id));
+          return { ownerIds: owners.map(({ id }) => id), taskIds: tasks.map(({ id }) => id) };
+        },
+      );
+      await Promise.all(removed.taskIds.map((taskId) => this.scheduler.cancel(taskId)));
+      await this.scheduler.arm();
+      return {
+        removedOwners: removed.ownerIds.length,
+        removedTasks: removed.taskIds.length,
+      };
+    });
+  }
+
+  unregisterPageOwners(owner: {
+    tabId?: number;
+    frameId?: number;
+    documentId?: string;
+  }): Promise<number> {
+    this.pageOwnerRevocations.revoke(owner);
+    return this.serializePageOwnerMutation(async () => {
+      const plugins = (await this.list()).filter(
+        (plugin) =>
+          plugin.owner.kind === "page" &&
+          (owner.tabId === undefined || plugin.owner.tabId === owner.tabId) &&
+          (owner.frameId === undefined || plugin.owner.frameId === owner.frameId) &&
+          (owner.documentId === undefined || plugin.owner.documentId === owner.documentId),
+      );
+      await Promise.all(plugins.map((plugin) => this.unregister(plugin.id)));
+      return plugins.length;
+    });
+  }
+
   async list(): Promise<RuntimePlugin[]> {
     const plugins = await this.database.runtimePlugins.orderBy("updatedAt").reverse().toArray();
     return plugins.map((plugin) => RuntimePluginSchema.parse(plugin));
@@ -96,7 +208,14 @@ export class RuntimePluginManager {
   async emit(
     event: string,
     payload: unknown,
-    options: { source: string; host?: string; conversationId?: string },
+    options: {
+      source: string;
+      host?: string;
+      conversationId?: string;
+      tabId?: number;
+      frameId?: number;
+      documentId?: string;
+    },
   ): Promise<string[]> {
     const payloadConversationId =
       typeof payload === "object" &&
@@ -119,7 +238,11 @@ export class RuntimePluginManager {
     for (const plugin of plugins) {
       if (
         plugin.owner.kind === "page" &&
-        (!eventHost || eventHost !== hostName(plugin.owner.origin))
+        (!eventHost ||
+          eventHost !== hostName(plugin.owner.origin) ||
+          options.tabId !== plugin.owner.tabId ||
+          options.frameId !== plugin.owner.frameId ||
+          options.documentId !== plugin.owner.documentId)
       ) {
         continue;
       }
@@ -184,5 +307,14 @@ export class RuntimePluginManager {
       return undefined;
     }
     return task;
+  }
+
+  private serializePageOwnerMutation<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.pageOwnerMutation.then(operation, operation);
+    this.pageOwnerMutation = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 }

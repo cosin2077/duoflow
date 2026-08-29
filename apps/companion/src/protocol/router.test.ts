@@ -40,7 +40,10 @@ describe("CompanionRouter", () => {
         params: { url: "https://example.test/data", maxBytes: 1024 },
       }),
     ).resolves.toMatchObject({ ok: true, value: { text: "ok" } });
-    expect(fetch).toHaveBeenCalledWith({ url: "https://example.test/data", maxBytes: 1024 });
+    expect(fetch).toHaveBeenCalledWith(
+      { url: "https://example.test/data", maxBytes: 1024 },
+      expect.any(AbortSignal),
+    );
   });
 
   it("routes dynamically declared tools through the tools capability", async () => {
@@ -60,7 +63,10 @@ describe("CompanionRouter", () => {
       }),
     ).resolves.toMatchObject({ ok: true, value: { observation: "done" } });
     expect(list).toHaveBeenCalledOnce();
-    expect(call).toHaveBeenCalledWith({ name: "workspace_summary", arguments: { depth: 2 } });
+    expect(call).toHaveBeenCalledWith(
+      { name: "workspace_summary", arguments: { depth: 2 } },
+      expect.any(AbortSignal),
+    );
   });
 
   it("rejects an invalid message without invoking a capability", async () => {
@@ -85,10 +91,49 @@ describe("CompanionRouter", () => {
         params: { rootId: "workspace", path: "../outside", encoding: "utf8" },
       }),
     ).resolves.toMatchObject({ ok: true });
-    expect(read).toHaveBeenCalledWith({
-      rootId: "workspace",
-      path: "../outside",
-      encoding: "utf8",
+    expect(read).toHaveBeenCalledWith(
+      {
+        rootId: "workspace",
+        path: "../outside",
+        encoding: "utf8",
+      },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("aborts a specific in-flight native request", async () => {
+    let markStarted: (signal: AbortSignal) => void = () => undefined;
+    const started = new Promise<AbortSignal>((resolve) => {
+      markStarted = resolve;
     });
+    const router = new CompanionRouter({
+      tools: {
+        list: vi.fn(),
+        call: vi.fn(async (_input, signal) => {
+          if (!signal) throw new Error("signal missing");
+          markStarted(signal);
+          await new Promise<void>((_resolve, reject) =>
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+          );
+        }),
+      },
+    });
+    const active = router.dispatch({
+      version: 1,
+      id: "request_slow",
+      method: "tools.call",
+      params: { name: "workspace_summary", arguments: {} },
+    });
+    await started;
+
+    await expect(
+      router.dispatch({
+        version: 1,
+        id: "request_cancel",
+        method: "cancel",
+        params: { requestId: "request_slow" },
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { cancelled: true } });
+    await expect(active).resolves.toMatchObject({ ok: false, error: { code: "ABORTED" } });
   });
 });

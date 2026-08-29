@@ -90,12 +90,44 @@ export function assertPublicUrl(input: string): URL {
   return url;
 }
 
+export function assertBrowserFetchUrl(input: string): URL {
+  const url = assertPublicUrl(input);
+  const hostname = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/u, "");
+  if (parseIpv4(hostname) === undefined && parseIpv6(hostname) === undefined) {
+    throw domainError(
+      "PERMISSION_DENIED",
+      "Direct browser fetches require a public IP address because browser Fetch cannot pin DNS; use Companion or Server fetch for hostnames",
+    );
+  }
+  return url;
+}
+
 export async function fetchPublicUrl(
   fetcher: typeof fetch,
   input: string | URL,
   init: Omit<RequestInit, "redirect"> = {},
 ): Promise<{ response: Response; url: URL }> {
   const url = assertPublicUrl(input.toString());
+  return fetchValidatedUrl(fetcher, url, init);
+}
+
+export async function fetchBrowserPublicUrl(
+  fetcher: typeof fetch,
+  input: string | URL,
+  init: Omit<RequestInit, "redirect"> = {},
+): Promise<{ response: Response; url: URL }> {
+  const url = assertBrowserFetchUrl(input.toString());
+  return fetchValidatedUrl(fetcher, url, init);
+}
+
+async function fetchValidatedUrl(
+  fetcher: typeof fetch,
+  url: URL,
+  init: Omit<RequestInit, "redirect">,
+): Promise<{ response: Response; url: URL }> {
   try {
     // Browsers hide manual redirect targets behind opaque responses, so rejecting redirects is
     // the only Fetch API boundary that prevents an unvalidated second request.

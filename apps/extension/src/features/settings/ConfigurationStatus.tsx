@@ -5,7 +5,7 @@ import { findActiveProvider } from "./model";
 
 export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }) {
   const provider = findActiveProvider(settings);
-  const companion = settings.services.companion.enabled;
+  const companion = settings.permissions.companion.enabled;
   const server = Boolean(settings.services.server.url);
   const drive = Boolean(settings.services.drive.clientId);
   return (

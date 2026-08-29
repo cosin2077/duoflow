@@ -27,7 +27,7 @@ function createRun(
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "autonomous",
+    mode: "guarded",
     status,
     ...(target ? { target } : {}),
     revision: 1,

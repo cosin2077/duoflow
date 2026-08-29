@@ -12,10 +12,9 @@ export class NativeHostSession {
   constructor(private readonly router: NativeMessageRouter) {}
 
   async push(chunk: Uint8Array): Promise<Buffer[]> {
-    const frames: Buffer[] = [];
-    for (const message of this.decoder.push(chunk)) {
-      frames.push(...encodeResponseFrames(await this.router.dispatch(message)));
-    }
-    return frames;
+    const responses = await Promise.all(
+      this.decoder.push(chunk).map((message) => this.router.dispatch(message)),
+    );
+    return responses.flatMap((response) => encodeResponseFrames(response));
   }
 }

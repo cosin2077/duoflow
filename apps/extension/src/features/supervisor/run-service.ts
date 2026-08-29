@@ -51,6 +51,25 @@ export class RunService {
     return this.repository.list();
   }
 
+  deleteDraft(id: RunId): Promise<void> {
+    return this.lease.run(id, async () => {
+      const current = await this.repository.get(id);
+      if (!current) return;
+      if (current.status !== "created")
+        throw new Error("Only an unstarted Draft Run can be deleted");
+      const eventIds = await this.database.runEvents.where("runId").equals(id).primaryKeys();
+      await this.database.transaction(
+        "rw",
+        [this.database.runs, this.database.runEvents],
+        async () => {
+          await this.database.runEvents.bulkDelete(eventIds);
+          await this.database.runs.delete(id);
+        },
+      );
+      this.subscribers.delete(id);
+    });
+  }
+
   transition(
     id: RunId,
     type: RunEventType,

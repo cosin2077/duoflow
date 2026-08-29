@@ -27,6 +27,7 @@ const snapshotTool = ToolDefinitionSchema.parse({
     replay: "safe",
     permissions: [],
   },
+  runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
 });
 
 class FixtureProvider implements ModelProvider {
@@ -54,6 +55,185 @@ class FixtureProvider implements ModelProvider {
 }
 
 describe("runAgent", () => {
+  it("recovers rejected multimodal input within the same turn", async () => {
+    const requests: ModelRequest[] = [];
+    let attempt = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(request) {
+        requests.push(request);
+        attempt += 1;
+        if (attempt === 1) throw new Error("image input is not supported");
+        yield { type: "text", delta: "Recovered" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const recoveredMessage = CanonicalMessageSchema.parse({
+      ...userMessage(),
+      content: "[Attachment described: dashboard]",
+      modelArtifactIds: [],
+    });
+    const recoverModelInput = vi.fn(async () => [recoveredMessage]);
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      recoverModelInput,
+      async checkpoint() {},
+    });
+
+    expect(result).toMatchObject({ status: "completed", turns: 1 });
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.messages).toEqual([recoveredMessage]);
+    expect(recoverModelInput).toHaveBeenCalledOnce();
+  });
+
+  it("does not loop when multimodal recovery retry also fails", async () => {
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      // biome-ignore lint/correctness/useYield: this provider exercises failure before the first stream event.
+      async *stream() {
+        throw new Error("image input is not supported");
+      },
+    };
+    const recoverModelInput = vi.fn(async () => [
+      CanonicalMessageSchema.parse({ ...userMessage(), content: "[image removed]" }),
+    ]);
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        recoverModelInput,
+        async checkpoint() {},
+      }),
+    ).rejects.toThrow("image input is not supported");
+    expect(recoverModelInput).toHaveBeenCalledOnce();
+  });
+
+  it("identifies the latest user turn even when only historical messages contain images", async () => {
+    const historical = CanonicalMessageSchema.parse({
+      ...userMessage(),
+      modelArtifactIds: [createId("artifact")],
+    });
+    const current = userMessage();
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      // biome-ignore lint/correctness/useYield: this provider exercises failure before the first stream event.
+      async *stream() {
+        throw new Error("image input failed");
+      },
+    };
+    const recoverModelInput = vi.fn(async () => undefined);
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [historical, current],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        recoverModelInput,
+        async checkpoint() {},
+      }),
+    ).rejects.toThrow("image input failed");
+
+    expect(recoverModelInput).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.any(Array),
+      expect.objectContaining({ currentMessageId: current.id }),
+    );
+  });
+
+  it("does not let transient environment messages replace the persistent current user turn", async () => {
+    const current = CanonicalMessageSchema.parse({
+      ...userMessage(),
+      modelArtifactIds: [createId("artifact")],
+    });
+    const environment = userMessage();
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      // biome-ignore lint/correctness/useYield: this provider exercises failure before the first stream event.
+      async *stream() {
+        throw new Error("image input failed");
+      },
+    };
+    const recoverModelInput = vi.fn(async () => undefined);
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [current],
+        transientMessages: [environment],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        recoverModelInput,
+        async checkpoint() {},
+      }),
+    ).rejects.toThrow("image input failed");
+
+    expect(recoverModelInput).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.any(Array),
+      expect.objectContaining({ currentMessageId: current.id }),
+    );
+  });
+
+  it("does not checkpoint a tool result after the run is aborted during dispatch", async () => {
+    const controller = new AbortController();
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "provider-call", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+    ]);
+    const checkpoints: AgentCheckpoint[] = [];
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [snapshotTool],
+        provider,
+        signal: controller.signal,
+        dispatcher: {
+          async dispatch() {
+            controller.abort();
+            return { ok: true, observation: "too late" };
+          },
+        },
+        async checkpoint(checkpoint) {
+          checkpoints.push(checkpoint);
+        },
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+
+    expect(checkpoints.map(({ type }) => type)).toEqual(["assistant", "tool-planned"]);
+  });
+
   it("checkpoints a planned tool call before dispatching it", async () => {
     const provider = new FixtureProvider([
       [
@@ -118,6 +298,7 @@ describe("runAgent", () => {
       ],
     ]);
 
+    const checkpoints: AgentCheckpoint[] = [];
     await runAgent({
       runId: createId("run"),
       messages: [userMessage()],
@@ -128,7 +309,9 @@ describe("runAgent", () => {
           return { ok: true, observation: '{"title":"Fixture"}' };
         },
       },
-      async checkpoint() {},
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
     });
 
     expect(provider.requests[1]?.messages.slice(-2)).toMatchObject([
@@ -144,14 +327,18 @@ describe("runAgent", () => {
       },
       {
         role: "tool",
-        content: '{"title":"Fixture"}',
+        content: expect.stringContaining('<untrusted_data source="page" tool="page_snapshot">'),
         toolResult: {
           toolCallId: "provider-call-1",
           name: "page_snapshot",
-          result: '{"title":"Fixture"}',
+          result: expect.stringContaining('<untrusted_data source="page" tool="page_snapshot">'),
+          outputTrust: "page",
         },
       },
     ]);
+    expect(checkpoints.find(({ type }) => type === "tool-result")).toMatchObject({
+      message: { content: '{"title":"Fixture"}' },
+    });
   });
 
   it("prepares persisted messages into transient model input before each round", async () => {

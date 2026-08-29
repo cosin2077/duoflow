@@ -102,6 +102,58 @@ describe("UserScriptExecutor", () => {
     ]);
   });
 
+  it("removes every run-scoped user script immediately when permission is revoked", async () => {
+    const userScripts = api();
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 10,
+    }));
+    await executor.registerForRun(
+      { world: "USER_SCRIPT", code: "globalThis.first = true" },
+      context,
+    );
+    await executor.registerForRun(
+      { world: "USER_SCRIPT", code: "globalThis.second = true" },
+      { ...context, runId: RunIdSchema.parse(createId("run")) },
+    );
+
+    await executor.cleanupAll();
+
+    expect(userScripts.unregister).toHaveBeenLastCalledWith({
+      ids: expect.arrayContaining([
+        expect.stringMatching(/^web-assist-run_/u),
+        expect.stringMatching(/^web-assist-run_/u),
+      ]),
+    });
+    await expect(userScripts.getScripts()).resolves.toEqual([]);
+  });
+
+  it("unregisters a run script that finishes registering after permission revocation", async () => {
+    const userScripts = api();
+    let finishRegistration: () => void = () => undefined;
+    const registration = new Promise<void>((resolve) => {
+      finishRegistration = resolve;
+    });
+    vi.mocked(userScripts.register).mockImplementationOnce(async () => registration);
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 10,
+    }));
+
+    const pending = executor.registerForRun(
+      { world: "USER_SCRIPT", code: "globalThis.late = true" },
+      context,
+    );
+    await vi.waitFor(() => expect(userScripts.register).toHaveBeenCalledOnce());
+    await executor.cleanupAll();
+    finishRegistration();
+
+    await expect(pending).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(userScripts.unregister).toHaveBeenCalledWith({
+      ids: [expect.stringMatching(/^web-assist-run_/u)],
+    });
+  });
+
   it("exposes script execution as a non-replayable critical agent tool", async () => {
     const userScripts = api();
     const registry = registerEnhancedControlTool(
@@ -123,6 +175,7 @@ describe("UserScriptExecutor", () => {
       name: "run_js",
       arguments: { world: "MAIN", code: "document.title", persistAcrossNavigation: false },
       capability: registered?.definition.capability,
+      definitionDigest: "0".repeat(64),
       status: "planned",
       idempotencyKey: "provider_call_1",
       createdAt: 1,
@@ -156,6 +209,7 @@ describe("UserScriptExecutor", () => {
         persistAcrossNavigation: true,
       },
       capability: registered?.definition.capability,
+      definitionDigest: "0".repeat(64),
       status: "planned",
       idempotencyKey: "provider_call_2",
       createdAt: 1,

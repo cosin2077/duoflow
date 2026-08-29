@@ -9,11 +9,15 @@ import {
   type ProviderProfile,
   ResearchAnchorRecordSchema,
 } from "@web-assist/contracts";
-import { useState } from "react";
+import { type ComponentProps, useMemo, useState } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PageAgentApp } from "../../app/PageAgentApp";
 import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import type { ArtifactSource } from "../artifacts/source";
+import { ConversationDraftController } from "../chat/draft-controller";
+import { createMemoryConversationDraftSource } from "../chat/draft-source";
+import { AnnotationManager } from "./AnnotationManager";
 import { AnnotationEditor } from "./annotation-editor";
 import {
   AnnotationRenderer,
@@ -22,7 +26,7 @@ import {
 } from "./annotation-renderer";
 import { AnnotationService } from "./annotations";
 import { completeResearchRequest } from "./completion";
-import { positionResearchPopover } from "./floating-position";
+import { avoidFloatingOverlap, positionResearchPopover } from "./floating-position";
 import { createInlineAgentSession, InlineAgentCard, TranslationCard } from "./inline-agent";
 import { MemoryService } from "./memory";
 import { ResearchAnchorService } from "./research-anchors";
@@ -34,6 +38,50 @@ import { TranslationService } from "./translation";
 
 const databases: WebAssistDatabase[] = [];
 const NativePointerEvent = globalThis.PointerEvent;
+
+function createDraftTestHarness() {
+  const stored: Awaited<ReturnType<ArtifactSource["create"]>>[] = [];
+  const artifacts: ArtifactSource = {
+    create: async (file) => {
+      const artifact = {
+        id: createId("artifact"),
+        kind: "file" as const,
+        mimeType: file.type || "application/octet-stream",
+        name: file.name,
+        size: file.size,
+        sha256: "a".repeat(64),
+        createdAt: 1,
+      };
+      stored.push(artifact);
+      return artifact;
+    },
+    list: async () => stored,
+    get: async () => {
+      throw new Error("not needed");
+    },
+  };
+  const conversationId = createId("conversation");
+  return {
+    conversationId,
+    controller: new ConversationDraftController(
+      createMemoryConversationDraftSource(() => 1),
+      artifacts,
+    ),
+  };
+}
+
+function DraftInlineAgentCard(
+  props: Omit<ComponentProps<typeof InlineAgentCard>, "conversationId" | "draftController">,
+) {
+  const harness = useMemo(createDraftTestHarness, []);
+  return (
+    <InlineAgentCard
+      {...props}
+      conversationId={harness.conversationId}
+      draftController={harness.controller}
+    />
+  );
+}
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
@@ -75,6 +123,7 @@ function researchSource(overrides: Partial<ResearchSource> = {}): ResearchSource
   return {
     listAnnotations: vi.fn(async () => []),
     listResearchAnchors: vi.fn(async () => []),
+    listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [] })),
     createAnnotation: vi.fn(async () => {
       throw new Error("not configured");
     }),
@@ -127,6 +176,16 @@ describe("text quote anchors", () => {
     ).toEqual({ x: 1044, y: 292, placement: "top", alignment: "left" });
   });
 
+  it("moves an overlapping Inline Agent to the nearest visible side of the main panel", () => {
+    expect(
+      avoidFloatingOverlap(
+        { x: 760, y: 220, width: 320, height: 280 },
+        { x: 856, y: 168, width: 400, height: 640 },
+        { width: 1280, height: 900 },
+      ),
+    ).toEqual({ x: 528, y: 220, width: 320, height: 280 });
+  });
+
   it("relocates the same quote after surrounding markup changes", () => {
     document.body.innerHTML = "<article>开头 <strong>目标文本</strong> 结尾</article>";
     const article = document.querySelector("article");
@@ -164,6 +223,49 @@ describe("text quote anchors", () => {
 });
 
 describe("research persistence", () => {
+  it("projects the current site's records across pages without exposing another origin", async () => {
+    const database = createDatabase();
+    const annotations = new AnnotationService(database, () => 10);
+    const anchors = new ResearchAnchorService(database, () => 20);
+    const quote = { exact: "证据", prefix: "", suffix: "", start: 0, end: 2 };
+    const firstAnnotation = await annotations.create({
+      pageUrl: "https://example.test/first",
+      anchor: quote,
+      color: "yellow",
+    });
+    const secondAnnotation = await annotations.create({
+      pageUrl: "https://example.test/second",
+      anchor: quote,
+      color: "blue",
+    });
+    await annotations.create({
+      pageUrl: "https://other.test/private",
+      anchor: quote,
+      color: "red",
+    });
+    const translation = await anchors.create({
+      kind: "translation",
+      pageUrl: "https://example.test/second",
+      anchor: quote,
+      content: "译文",
+      model: "test-model",
+      targetLanguage: "zh-CN",
+    });
+    await anchors.create({
+      kind: "agent",
+      pageUrl: "https://other.test/private",
+      anchor: quote,
+      conversationId: createId("conversation"),
+    });
+
+    const siteAnnotations = await annotations.listSite("https://example.test/first#section");
+    expect(siteAnnotations).toHaveLength(2);
+    expect(siteAnnotations).toEqual(expect.arrayContaining([firstAnnotation, secondAnnotation]));
+    await expect(anchors.listSite("https://example.test/first#section")).resolves.toEqual([
+      translation,
+    ]);
+  });
+
   it("stores validated annotations and lists only the normalized page", async () => {
     const service = new AnnotationService(createDatabase(), () => 10);
     const anchor = { exact: "目标", prefix: "之前", suffix: "之后", start: 3, end: 5 };
@@ -215,6 +317,47 @@ describe("research persistence", () => {
     });
   });
 
+  it("returns the canonical same-site library through one validated RPC call", async () => {
+    const database = createDatabase();
+    const annotations = new AnnotationService(database, () => 30);
+    const anchors = new ResearchAnchorService(database, () => 40);
+    const quote = { exact: "资料", prefix: "", suffix: "", start: 0, end: 2 };
+    const annotation = await annotations.create({
+      pageUrl: "https://example.test/one",
+      anchor: quote,
+      color: "green",
+    });
+    const translation = await anchors.create({
+      kind: "translation",
+      pageUrl: "https://example.test/two",
+      anchor: quote,
+      content: "library",
+      model: "test-model",
+      targetLanguage: "en",
+    });
+    await annotations.create({
+      pageUrl: "https://other.test/private",
+      anchor: quote,
+      color: "red",
+    });
+    const router = registerResearchRoutes(new RpcRouter(), database);
+
+    const result = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.library.list",
+      params: { pageUrl: "https://example.test/current#section" },
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        annotations: [annotation],
+        researchAnchors: [translation],
+      },
+    });
+  });
+
   it("updates and deletes persisted annotations through background RPC routes", async () => {
     const database = createDatabase();
     const router = registerResearchRoutes(new RpcRouter(), database, () => 30);
@@ -229,13 +372,18 @@ describe("research persistence", () => {
       version: 1,
       id: createId("request"),
       method: "research.annotation.update",
-      params: { id: annotation.id, color: "blue", note: "新备注" },
+      params: {
+        id: annotation.id,
+        pageUrl: "https://example.test/article#current",
+        color: "blue",
+        note: "新备注",
+      },
     });
     const removed = await router.dispatch({
       version: 1,
       id: createId("request"),
       method: "research.annotation.delete",
-      params: { id: annotation.id },
+      params: { id: annotation.id, pageUrl: "https://example.test/article#current" },
     });
 
     expect(updated).toMatchObject({ ok: true, value: { color: "blue", note: "新备注" } });
@@ -315,6 +463,33 @@ describe("research persistence", () => {
     });
     expect(updated).toMatchObject({ id: created.id, content: "新译文", model: "new-model" });
     expect(updated.updatedAt).toBe(50);
+  });
+});
+
+describe("AnnotationManager", () => {
+  it("opens the requested annotation directly from a clip action", () => {
+    const annotation = AnnotationRecordSchema.parse({
+      id: createId("annotation"),
+      pageKey: "https://example.test/article",
+      anchor: { exact: "目标摘录", prefix: "", suffix: "", start: 0, end: 4 },
+      color: "blue",
+      note: "原备注",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    render(
+      <AnnotationManager
+        annotations={[annotation]}
+        initialAnnotationId={annotation.id}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "编辑批注颜色" })).toHaveValue("blue");
+    expect(screen.getByRole("textbox", { name: "编辑批注备注" })).toHaveValue("原备注");
   });
 });
 
@@ -503,14 +678,12 @@ describe("translation and inline agent", () => {
     const onPromote = vi.fn();
     const user = userEvent.setup();
     render(
-      <InlineAgentCard
+      <DraftInlineAgentCard
         mode="answer"
         selectedText="目标文本"
         response="这是内联回答"
-        attachments={[]}
         position={{ x: 120, y: 100, placement: "top" }}
         onAsk={() => undefined}
-        onAttachmentsChange={() => undefined}
         onPromote={onPromote}
         onClose={() => undefined}
       />,
@@ -524,13 +697,11 @@ describe("translation and inline agent", () => {
   it("stops the active run from the loading Inline Agent", async () => {
     const onStop = vi.fn();
     render(
-      <InlineAgentCard
+      <DraftInlineAgentCard
         mode="loading"
         selectedText="目标文本"
-        attachments={[]}
         position={{ x: 120, y: 100, placement: "top" }}
         onAsk={() => undefined}
-        onAttachmentsChange={() => undefined}
         onPromote={() => undefined}
         onStop={onStop}
         onClose={() => undefined}
@@ -542,19 +713,168 @@ describe("translation and inline agent", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
-  it("moves and resizes the Inline Agent inside the viewport", async () => {
-    const onPositionChange = vi.fn();
-    const onSizeChange = vi.fn();
+  it("steers a loading Inline Agent immediately with Ctrl or Command Enter", async () => {
+    const onAsk = vi.fn();
+    const onSteer = vi.fn(async () => true);
+    render(
+      <DraftInlineAgentCard
+        mode="loading"
+        selectedText="目标文本"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={onAsk}
+        onSteer={onSteer}
+        onPromote={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    const textbox = screen.getByRole("textbox", { name: "围绕选区提问" });
+    fireEvent.change(textbox, { target: { value: "立即核对另一处证据" } });
+    await waitFor(() => expect(textbox).toHaveValue("立即核对另一处证据"));
+
+    fireEvent.keyDown(textbox, { key: "Enter", metaKey: true });
+
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即核对另一处证据"));
+    expect(onAsk).not.toHaveBeenCalled();
+    await waitFor(() => expect(textbox).toHaveValue(""));
+  });
+
+  it("keeps Inline attachments and text when immediate steering is requested", async () => {
+    const onSteer = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftInlineAgentCard
+        mode="loading"
+        selectedText="目标文本"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onSteer={onSteer}
+        onPromote={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    const textbox = screen.getByRole("textbox", { name: "围绕选区提问" });
+    fireEvent.change(textbox, { target: { value: "结合附件重新检查" } });
+    await user.upload(
+      screen.getByLabelText("添加 Inline 附件"),
+      new File(["evidence"], "evidence.txt", { type: "text/plain" }),
+    );
+    await screen.findByText("evidence.txt");
+
+    fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
+
+    expect(onSteer).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("带附件的消息请等待当前运行结束");
+    expect(textbox).toHaveValue("结合附件重新检查");
+    expect(screen.getByText("evidence.txt")).toBeVisible();
+  });
+
+  it("stores arbitrary dropped files in the shared Inline Draft", async () => {
+    render(
+      <DraftInlineAgentCard
+        mode="question"
+        selectedText="目标文本"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onPromote={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "Inline Agent" });
+    const nested = screen.getByRole("textbox", { name: "围绕选区提问" });
+    const file = new File(["rows"], "evidence.csv", { type: "text/csv" });
+    const dataTransfer = { files: [file], types: ["Files"] };
+
+    fireEvent.dragEnter(dialog, { dataTransfer });
+    fireEvent.dragEnter(nested, { dataTransfer });
+    expect(screen.getByRole("status", { name: "拖放附件" })).toBeVisible();
+
+    fireEvent.dragLeave(nested, { dataTransfer });
+    expect(screen.getByRole("status", { name: "拖放附件" })).toBeVisible();
+
+    fireEvent.drop(dialog, { dataTransfer });
+    expect(screen.queryByRole("status", { name: "拖放附件" })).not.toBeInTheDocument();
+    expect(await screen.findByText("evidence.csv")).toBeVisible();
+  });
+
+  it("waits for a newly selected Inline attachment before sending the draft", async () => {
+    let resolveCreate: (() => void) | undefined;
+    const stored: Awaited<ReturnType<ArtifactSource["create"]>>[] = [];
+    const artifacts: ArtifactSource = {
+      create: async (file) => {
+        await new Promise<void>((resolve) => {
+          resolveCreate = resolve;
+        });
+        const artifact = {
+          id: createId("artifact"),
+          kind: "file" as const,
+          mimeType: file.type || "application/octet-stream",
+          name: file.name,
+          size: file.size,
+          sha256: "a".repeat(64),
+          createdAt: 1,
+        };
+        stored.push(artifact);
+        return artifact;
+      },
+      list: async () => stored,
+      get: async () => {
+        throw new Error("not needed");
+      },
+    };
+    const conversationId = createId("conversation");
+    const controller = new ConversationDraftController(
+      createMemoryConversationDraftSource(() => 1),
+      artifacts,
+    );
+    const onAsk = vi.fn();
+    const user = userEvent.setup();
     render(
       <InlineAgentCard
         mode="question"
         selectedText="目标文本"
-        attachments={[]}
+        conversationId={conversationId}
+        draftController={controller}
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={onAsk}
+        onPromote={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+    const textbox = screen.getByRole("textbox", { name: "围绕选区提问" });
+    await user.type(textbox, "分析附件");
+    await waitFor(() => expect(textbox).toHaveValue("分析附件"));
+    await user.upload(
+      screen.getByLabelText("添加 Inline 附件"),
+      new File(["evidence"], "evidence.txt"),
+    );
+
+    expect(screen.getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
+    expect(onAsk).not.toHaveBeenCalled();
+
+    resolveCreate?.();
+    await screen.findByText("evidence.txt");
+    await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
+    await waitFor(() =>
+      expect(onAsk).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: "分析附件",
+          artifactIds: [expect.stringMatching(/^artifact_/)],
+        }),
+      ),
+    );
+  });
+
+  it("moves and resizes the Inline Agent inside the viewport", async () => {
+    const onPositionChange = vi.fn();
+    const onSizeChange = vi.fn();
+    render(
+      <DraftInlineAgentCard
+        mode="question"
+        selectedText="目标文本"
         position={{ x: 120, y: 100, placement: "top" }}
         onPositionChange={onPositionChange}
         onSizeChange={onSizeChange}
         onAsk={() => undefined}
-        onAttachmentsChange={() => undefined}
         onPromote={() => undefined}
         onClose={() => undefined}
       />,
@@ -598,6 +918,22 @@ describe("translation and inline agent", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("uses the same safe Markdown image policy in translation results", () => {
+    render(
+      <TranslationCard
+        selectedText="原文"
+        result="![翻译配图](https://cdn.example.test/translation.webp)"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(screen.getByRole("img", { name: "翻译配图" })).toHaveAttribute(
+      "referrerpolicy",
+      "no-referrer",
+    );
+  });
+
   it("contains Inline Agent focus, closes with Escape, and restores the trigger", async () => {
     function Harness() {
       const [open, setOpen] = useState(false);
@@ -607,13 +943,11 @@ describe("translation and inline agent", () => {
             打开 Inline Agent
           </button>
           {open ? (
-            <InlineAgentCard
+            <DraftInlineAgentCard
               mode="question"
               selectedText="目标文本"
-              attachments={[]}
               position={{ x: 120, y: 100, placement: "top" }}
               onAsk={() => undefined}
-              onAttachmentsChange={() => undefined}
               onPromote={() => undefined}
               onClose={() => setOpen(false)}
             />

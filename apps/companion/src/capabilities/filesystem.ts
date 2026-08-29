@@ -1,5 +1,15 @@
-import { lstat, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import {
+  link,
+  lstat,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import {
   domainError,
@@ -48,14 +58,17 @@ export class FilesystemCapability {
 
   async read(
     input: unknown,
+    signal?: AbortSignal,
   ): Promise<{ data: string; encoding: "utf8" | "base64"; bytes: number }> {
     const request = NativeFilesystemReadParamsSchema.parse(input);
+    signal?.throwIfAborted();
     const target = await this.resolveExisting(request.rootId, request.path);
     const metadata = await stat(target);
     if (!metadata.isFile() || metadata.size > MAX_FILE_BYTES) {
       throw domainError("QUOTA_EXCEEDED", "File is not readable within the Companion size limit");
     }
     const data = await readFile(target);
+    signal?.throwIfAborted();
     return {
       data: data.toString(request.encoding),
       encoding: request.encoding,
@@ -63,8 +76,9 @@ export class FilesystemCapability {
     };
   }
 
-  async write(input: unknown): Promise<{ bytes: number }> {
+  async write(input: unknown, signal?: AbortSignal): Promise<{ bytes: number }> {
     const request = NativeFilesystemWriteParamsSchema.parse(input);
+    signal?.throwIfAborted();
     const root = this.requireRoot(request.rootId);
     const lexical = this.resolveLexical(root, request.path);
     const parent = await realpath(dirname(lexical));
@@ -90,16 +104,31 @@ export class FilesystemCapability {
     if (data.byteLength > MAX_FILE_BYTES) {
       throw domainError("QUOTA_EXCEEDED", "File exceeds the Companion size limit");
     }
-    await writeFile(lexical, data, { flag: request.overwrite ? "w" : "wx", mode: 0o600 });
+    const temporary = join(parent, `.web-assist-${crypto.randomUUID()}.tmp`);
+    await writeFile(temporary, data, { flag: "wx", mode: 0o600 });
+    try {
+      signal?.throwIfAborted();
+      if (request.overwrite) await rename(temporary, lexical);
+      else {
+        await link(temporary, lexical);
+        await unlink(temporary);
+      }
+    } catch (error) {
+      await unlink(temporary).catch(() => undefined);
+      throw error;
+    }
     return { bytes: data.byteLength };
   }
 
   async list(
     input: unknown,
+    signal?: AbortSignal,
   ): Promise<Array<{ name: string; kind: "file" | "directory" | "other" }>> {
     const request = NativeFilesystemListParamsSchema.parse(input);
+    signal?.throwIfAborted();
     const target = await this.resolveExisting(request.rootId, request.path);
     const entries = await readdir(target, { withFileTypes: true });
+    signal?.throwIfAborted();
     return entries.map((entry) => ({
       name: entry.name,
       kind: entry.isFile() ? "file" : entry.isDirectory() ? "directory" : "other",

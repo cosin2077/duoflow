@@ -1,28 +1,46 @@
 import type { ServiceSettings, SettingsSnapshot } from "@web-assist/contracts";
 import { Download, RefreshCw, Server as ServerIcon, Upload } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { chromeServerSource, type ServerSource } from "../server/source";
+import { SecretInput } from "./SecretInput";
+import { useDebouncedCommit } from "./use-debounced-commit";
 
 export function ServerView({
   settings,
   onSave,
   onRestore,
   source = chromeServerSource,
+  resetSignal,
 }: {
-  settings: ServiceSettings;
-  onSave(settings: ServiceSettings): void;
+  settings: ServiceSettings["server"];
+  onSave(settings: ServiceSettings["server"]): Promise<unknown>;
   onRestore(settings: SettingsSnapshot): void;
   source?: ServerSource;
+  resetSignal?: number;
 }) {
-  const server = settings.server;
+  const pendingSave = useRef<Promise<unknown>>(Promise.resolve());
+  const {
+    draft: server,
+    setDraft,
+    flush,
+    commitNow,
+  } = useDebouncedCommit({
+    value: settings,
+    onCommit: (next) => {
+      pendingSave.current = Promise.resolve(onSave(next));
+    },
+    resetSignal,
+  });
   const [health, setHealth] = useState<Awaited<ReturnType<ServerSource["health"]>>>();
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
-  const update = (next: Partial<typeof server>) => {
+  const update = (next: Partial<typeof server>, immediate = false) => {
     setHealth(undefined);
-    onSave({ ...settings, server: { ...server, ...next } });
+    const candidate = { ...server, ...next };
+    if (immediate) commitNow(candidate);
+    else setDraft(candidate);
   };
   const run = (name: string, operation: () => Promise<void>) => {
     setBusy(name);
@@ -33,6 +51,10 @@ export function ServerView({
         setError(cause instanceof Error ? cause.message : "Server 操作失败"),
       )
       .finally(() => setBusy(undefined));
+  };
+  const flushBeforeAction = async () => {
+    flush();
+    await pendingSave.current;
   };
   return (
     <details className="wa-service-block wa-service-disclosure" open>
@@ -51,6 +73,7 @@ export function ServerView({
               value={server.url}
               placeholder="http://127.0.0.1:8787/remote/assist"
               onChange={(event) => update({ url: event.currentTarget.value })}
+              onBlur={flush}
             />
           </label>
           <label className="wa-field">
@@ -58,7 +81,7 @@ export function ServerView({
             <select
               value={server.authMode}
               onChange={(event) =>
-                update({ authMode: event.currentTarget.value as typeof server.authMode })
+                update({ authMode: event.currentTarget.value as typeof server.authMode }, true)
               }
             >
               <option value="token">Bearer Token</option>
@@ -66,13 +89,15 @@ export function ServerView({
             </select>
           </label>
           {server.authMode === "token" ? (
-            <label className="wa-field">
+            <label className="wa-field" htmlFor="wa-server-token">
               <span>Server Token</span>
-              <input
-                type="password"
+              <SecretInput
+                id="wa-server-token"
+                label="Server Token"
                 autoComplete="new-password"
                 value={server.token}
                 onChange={(event) => update({ token: event.currentTarget.value })}
+                onBlur={flush}
               />
             </label>
           ) : null}
@@ -83,15 +108,18 @@ export function ServerView({
                 <input
                   value={server.username}
                   onChange={(event) => update({ username: event.currentTarget.value })}
+                  onBlur={flush}
                 />
               </label>
-              <label className="wa-field">
+              <label className="wa-field" htmlFor="wa-server-password">
                 <span>密码</span>
-                <input
-                  type="password"
+                <SecretInput
+                  id="wa-server-password"
+                  label="密码"
                   autoComplete="new-password"
                   value={server.password}
                   onChange={(event) => update({ password: event.currentTarget.value })}
+                  onBlur={flush}
                 />
               </label>
             </>
@@ -101,7 +129,12 @@ export function ServerView({
           <button
             type="button"
             disabled={!server.url || busy !== undefined}
-            onClick={() => run("health", async () => setHealth(await source.health()))}
+            onClick={() =>
+              run("health", async () => {
+                await flushBeforeAction();
+                setHealth(await source.health());
+              })
+            }
           >
             <RefreshCw aria-hidden="true" />
             {busy === "health" ? "检测中" : "检测连接"}
@@ -111,6 +144,7 @@ export function ServerView({
             disabled={!health || busy !== undefined}
             onClick={() =>
               run("dump", async () => {
+                await flushBeforeAction();
                 await source.dump();
                 setMessage("配置已同步到 Server");
               })
@@ -124,6 +158,7 @@ export function ServerView({
             disabled={!health || busy !== undefined}
             onClick={() =>
               run("load", async () => {
+                await flushBeforeAction();
                 const result = await source.load();
                 if (result.settings) onRestore(result.settings);
                 setMessage(result.found ? "配置已从 Server 恢复" : "Server 尚无配置备份");
@@ -136,9 +171,7 @@ export function ServerView({
         </div>
         <p className="wa-service-help">
           <ServerIcon aria-hidden="true" size={15} />
-          <span>
-            配置同步会把模型 API 凭据写入 Server；仅连接可信本机服务或受保护的 HTTPS 服务。
-          </span>
+          <span>配置同步会排除模型、搜索与连接凭据；远程服务仍应使用受保护的 HTTPS。</span>
         </p>
         {message ? <p role="status">{message}</p> : null}
         {error ? <p role="alert">{error}</p> : null}

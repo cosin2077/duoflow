@@ -1,4 +1,4 @@
-import { mkdir, open, writeFile } from "node:fs/promises";
+import { open, realpath } from "node:fs/promises";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 
@@ -7,7 +7,7 @@ import { ZodError } from "zod";
 import { authenticate } from "./auth";
 import type { ServerConfig } from "./config";
 import { synthesizeEdgeSpeech } from "./edge-tts";
-import { errorMessage, ServerError } from "./errors";
+import { publicErrorMessage, ServerError } from "./errors";
 import { ServerHttpFetcher } from "./http-fetch";
 import {
   dumpConversations,
@@ -16,29 +16,60 @@ import {
   loadState,
   searchConversations,
 } from "./records";
+import { handleRemoteControlRoute } from "./remote-control/routes";
+import {
+  attachRemoteControlSocket,
+  type RemoteControlSocketNotifier,
+} from "./remote-control/socket";
 import {
   atomicWriteJson,
+  atomicWriteText,
   readJson,
   resolveExistingInRoot,
   resolveWriteInRoot,
   storagePaths,
 } from "./storage";
 
-const VERSION = "0.1.0";
+const VERSION = "0.7.0";
 const API_MOUNT = "/remote/assist/api";
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_FILE_BYTES = 500 * 1024;
 const SERVER_SETTING_KEYS = new Set([
-  "serverUrl",
-  "serverAuthMode",
-  "serverUsername",
-  "serverPassword",
-  "serverToken",
+  "serverurl",
+  "serverauthmode",
+  "serverusername",
+  "serverpassword",
+  "servertoken",
 ]);
+const SENSITIVE_CONFIG_KEYS = new Set([
+  ...SERVER_SETTING_KEYS,
+  "apikey",
+  "searchapikey",
+  "anysearchapikey",
+  "customheaders",
+  "authorization",
+  "cookie",
+  "password",
+  "token",
+  "secret",
+  "credential",
+  "credentials",
+]);
+const SENSITIVE_CONFIG_KEY_SUFFIXES = [
+  "apikey",
+  "password",
+  "token",
+  "secret",
+  "authorization",
+  "cookie",
+  "credential",
+  "credentials",
+] as const;
 
 const TOOL_DEFINITIONS = [
   {
     type: "function",
+    xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
     function: {
       name: "server_info",
       description: "查看 Web Assist Server 的连接状态与能力",
@@ -47,6 +78,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
+    xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
     function: {
       name: "server_fetch",
       description: "通过 Web Assist Server 抓取单个 HTTP(S) URL",
@@ -59,6 +91,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
+    xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 120_000 },
     function: {
       name: "server_fetch_batch",
       description: "通过 Web Assist Server 并发抓取多个 HTTP(S) URL",
@@ -74,6 +107,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
+    xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
     function: {
       name: "server_fs_read",
       description: "读取 Web Assist Server root 内的文本文件",
@@ -86,6 +120,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     type: "function",
+    xWebAssist: { risk: "PERSISTENT_WRITE", outputTrust: "server", timeoutMs: 60_000 },
     function: {
       name: "server_fs_write",
       description: "经用户确认后写入 Web Assist Server root 内的文本文件",
@@ -94,14 +129,14 @@ const TOOL_DEFINITIONS = [
         properties: {
           path: { type: "string" },
           content: { type: "string" },
-          confirmed: { type: "boolean" },
         },
-        required: ["path", "content", "confirmed"],
+        required: ["path", "content"],
       },
     },
   },
   {
     type: "function",
+    xWebAssist: { risk: "PAGE_REVERSIBLE", outputTrust: "trusted-status", timeoutMs: 30_000 },
     function: {
       name: "tts",
       description: "通过 Web Assist Server 合成 Edge TTS 音频",
@@ -156,18 +191,49 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+async function assertNotSensitiveFile(
+  root: string,
+  requestedPath: string,
+  authFile: string,
+): Promise<void> {
+  const sensitive = path.resolve(authFile);
+  const lexical = path.resolve(root, requestedPath);
+  if (lexical === sensitive) throw new ServerError(403, "拒绝访问 Server 敏感文件");
+  try {
+    if ((await realpath(lexical)) === sensitive) {
+      throw new ServerError(403, "拒绝访问 Server 敏感文件");
+    }
+  } catch (error) {
+    if (error instanceof ServerError) throw error;
+  }
+}
+
+function stripConfigSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripConfigSecrets);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, item]) => {
+      const normalizedKey = key.replace(/[^a-z0-9]/giu, "").toLowerCase();
+      const sensitive =
+        SENSITIVE_CONFIG_KEYS.has(normalizedKey) ||
+        SENSITIVE_CONFIG_KEY_SUFFIXES.some((suffix) => normalizedKey.endsWith(suffix));
+      return sensitive ? [] : [[key, stripConfigSecrets(item)]];
+    }),
+  );
+}
+
 function sanitizeConfigPayload(input: unknown): Record<string, unknown> {
   const payload = record(input);
   const chatSettings = record(payload.chatSettings);
   const siteData = record(payload.siteData);
-  const sanitizedChat = { ...chatSettings };
-  for (const key of SERVER_SETTING_KEYS) delete sanitizedChat[key];
+  const sanitizedChat = record(stripConfigSecrets(chatSettings));
+  const sanitizedSiteData = record(stripConfigSecrets(siteData));
   return {
     app: "web-assist",
     version: typeof payload.version === "number" ? payload.version : 3,
     ts: typeof payload.ts === "number" ? payload.ts : Date.now(),
     chatSettings: sanitizedChat,
-    siteData,
+    siteData: sanitizedSiteData,
   };
 }
 
@@ -176,6 +242,8 @@ async function handleApi(
   response: ServerResponse,
   config: ServerConfig,
   dependencies: Required<ServerDependencies>,
+  remoteSocket: RemoteControlSocketNotifier,
+  signal: AbortSignal,
 ): Promise<void> {
   if (request.method === "OPTIONS") {
     sendJson(response, 204, {});
@@ -194,14 +262,39 @@ async function handleApi(
   const route = pathname.slice(API_MOUNT.length) || "/";
   const paths = storagePaths(config.root, user.username);
 
+  if (route.startsWith("/remote-control")) {
+    const result = await handleRemoteControlRoute({
+      method: request.method,
+      route,
+      request,
+      body: request.method === "GET" ? {} : await readBody(request),
+      paths,
+      signal,
+    });
+    if (result) {
+      sendJson(response, result.status, result.body);
+      if (result.notify) remoteSocket.notify(user.username, result.notify.taskId);
+      return;
+    }
+  }
+
   if (request.method === "GET" && route === "/health") {
     sendJson(response, 200, {
       ok: true,
       name: "web-assist-server",
       version: VERSION,
       basePath: API_MOUNT,
-      capabilities: ["fetch", "fetch_batch", "fs", "config", "state", "conversations", "tts"],
-      root: config.root,
+      capabilities: [
+        "fetch",
+        "fetch_batch",
+        "fs",
+        "config",
+        "state",
+        "conversations",
+        "tts",
+        "remote_control",
+      ],
+      root: paths.base,
       uptime: Math.round(process.uptime()),
     });
     return;
@@ -248,7 +341,8 @@ async function handleApi(
   if (request.method === "POST" && route === "/fs/read") {
     const body = record(await readBody(request));
     const relativePath = typeof body.path === "string" ? body.path : "";
-    const file = await resolveExistingInRoot(config.root, relativePath);
+    await assertNotSensitiveFile(paths.base, relativePath, config.authFile);
+    const file = await resolveExistingInRoot(paths.base, relativePath);
     const handle = await open(file, "r");
     try {
       const stats = await handle.stat();
@@ -273,12 +367,11 @@ async function handleApi(
   }
   if (request.method === "POST" && route === "/fs/write") {
     const body = record(await readBody(request));
-    if (body.confirmed !== true) throw new ServerError(403, "文件写入需要用户确认");
     const relativePath = typeof body.path === "string" ? body.path : "";
     const content = typeof body.content === "string" ? body.content : "";
-    const file = await resolveWriteInRoot(config.root, relativePath);
-    await mkdir(path.dirname(file), { recursive: true });
-    await writeFile(file, content, { encoding: "utf8", mode: 0o600 });
+    await assertNotSensitiveFile(paths.base, relativePath, config.authFile);
+    const file = await resolveWriteInRoot(paths.base, relativePath);
+    await atomicWriteText(file, content);
     sendJson(response, 200, {
       ok: true,
       path: relativePath,
@@ -372,11 +465,23 @@ export function createWebAssistServer(
     httpFetcher: dependencies.httpFetcher ?? new ServerHttpFetcher(),
     synthesizeSpeech: dependencies.synthesizeSpeech ?? synthesizeEdgeSpeech,
   };
-  return http.createServer((request, response) => {
-    void handleApi(request, response, config, resolvedDependencies).catch((error: unknown) => {
-      const status =
-        error instanceof ServerError ? error.status : error instanceof ZodError ? 400 : 500;
-      sendJson(response, status, { ok: false, error: errorMessage(error) });
-    });
+  const server = http.createServer((request, response) => {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    request.once("aborted", abort);
+    response.once("close", abort);
+    void handleApi(request, response, config, resolvedDependencies, remoteSocket, controller.signal)
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || response.destroyed) return;
+        const status =
+          error instanceof ServerError ? error.status : error instanceof ZodError ? 400 : 500;
+        sendJson(response, status, { ok: false, error: publicErrorMessage(error) });
+      })
+      .finally(() => {
+        request.off("aborted", abort);
+        response.off("close", abort);
+      });
   });
+  const remoteSocket = attachRemoteControlSocket(server, config);
+  return server;
 }

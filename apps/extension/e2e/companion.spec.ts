@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { expect, test } from "./fixtures/extension";
 
 test("keeps browser-only features available without Companion access", async ({ extension }) => {
@@ -35,4 +38,109 @@ test("falls back to browser speech when Companion TTS is unavailable", async ({
     .toBe(true);
   await expect(extension.page.locator(".wa-agent-error")).toHaveCount(0);
   await extension.page.evaluate(() => speechSynthesis.cancel());
+});
+
+test.describe("isolated Native Companion host", () => {
+  test.use({ nativeMessagingRequired: true });
+
+  test("runs the complete protocol and enforces app revocation after restore", async ({
+    extension,
+  }) => {
+    const companion = await extension.installCompanion();
+    await extension.enablePermissions(["companion"]);
+
+    const options = await extension.openExtensionPage("options.html");
+    try {
+      const services = options.getByRole("region", { name: "服务与备份" });
+      const disclosure = services.locator("details").filter({ hasText: "Native Companion" });
+      await expect(disclosure).toHaveAttribute("open", "");
+      await services.getByRole("button", { name: "连接 Companion" }).click();
+      await expect(services.getByText("已连接 · 0.1.0", { exact: true })).toBeVisible();
+      await expect(
+        services.getByText("文件系统 v1 · TTS v1 · 备份 v1 · HTTP 代理 v1", { exact: true }),
+      ).toBeVisible();
+    } finally {
+      await options.close();
+    }
+
+    await expect(
+      (await extension.worker()).evaluate(() =>
+        chrome.permissions.contains({ permissions: ["nativeMessaging"] }),
+      ),
+    ).resolves.toBe(true);
+
+    await expect(
+      extension.nativeCall("filesystem.write", {
+        rootId: "workspace",
+        path: "native-e2e.txt",
+        data: "native-companion-e2e",
+        encoding: "utf8",
+        overwrite: false,
+      }),
+    ).resolves.toEqual({ bytes: 20 });
+    await expect(
+      extension.nativeCall("filesystem.read", {
+        rootId: "workspace",
+        path: "native-e2e.txt",
+        encoding: "utf8",
+      }),
+    ).resolves.toEqual({ data: "native-companion-e2e", encoding: "utf8", bytes: 20 });
+    await expect(readFile(join(companion.root, "native-e2e.txt"), "utf8")).resolves.toBe(
+      "native-companion-e2e",
+    );
+
+    await expect(extension.nativeCall("tts.speak", { text: " ", rate: 500 })).resolves.toEqual({
+      spoken: true,
+    });
+
+    const marker = "native-e2e-encrypted-marker";
+    const initial = await extension.rpc<{
+      extensions: Record<string, unknown>;
+    }>("settings.get", {});
+    await extension.rpc("settings.extensions.save", {
+      settings: { ...initial.extensions, systemPrompt: marker },
+    });
+    await expect(
+      extension.rpc<{ bytes: number }>("companion.backup", {
+        passphrase: "native-e2e-passphrase",
+      }),
+    ).resolves.toMatchObject({ bytes: expect.any(Number) });
+
+    const encrypted = await readFile(
+      join(companion.backupRoot, "web-assist-state.webassist"),
+      "utf8",
+    );
+    expect(JSON.parse(encrypted)).toMatchObject({
+      format: "web-assist-backup",
+      version: 1,
+      crypto: { cipher: "AES-256-GCM", kdf: "PBKDF2-SHA-256" },
+    });
+    expect(encrypted).not.toContain(marker);
+
+    await extension.rpc("settings.extensions.save", {
+      settings: { ...initial.extensions, systemPrompt: "mutated-after-backup" },
+    });
+    await expect(
+      extension.rpc("companion.restore", { passphrase: "native-e2e-passphrase" }),
+    ).resolves.toEqual({ restored: true });
+    const restored = await extension.rpc<{
+      extensions: { systemPrompt: string };
+      permissions: Record<string, unknown>;
+    }>("settings.get", {});
+    expect(restored.extensions.systemPrompt).toBe(marker);
+    await extension.rpc("settings.permissions.save", {
+      settings: {
+        ...restored.permissions,
+        companion: { enabled: false },
+      },
+    });
+    const revoked = await extension.rpc<{ permissions: { companion: { enabled: boolean } } }>(
+      "settings.get",
+      {},
+    );
+    expect(revoked.permissions.companion.enabled).toBe(false);
+    await expect(
+      extension.rpc("companion.backup", { passphrase: "native-e2e-passphrase" }),
+    ).rejects.toThrow("The companion permission is disabled");
+  });
 });

@@ -15,9 +15,13 @@ const PageExecuteParamsSchema = z
 const PageToolExecuteParamsSchema = z
   .object({
     documentId: z.string().min(1),
+    executionId: z.string().min(1),
     name: z.string().regex(/^[a-z][a-z0-9_]*$/),
     arguments: z.record(z.string(), z.unknown()),
   })
+  .strict();
+const PageToolCancelParamsSchema = z
+  .object({ documentId: z.string().min(1), executionId: z.string().min(1) })
   .strict();
 
 export interface InstalledContentExecutor {
@@ -44,7 +48,8 @@ export function createContentMessageHandler(
     if (
       parsed.data.method !== "page.execute" &&
       parsed.data.method !== "page.tools.list" &&
-      parsed.data.method !== "page.tools.execute"
+      parsed.data.method !== "page.tools.execute" &&
+      parsed.data.method !== "page.tools.cancel"
     ) {
       return undefined;
     }
@@ -56,11 +61,16 @@ export function installContentExecutor(): InstalledContentExecutor {
   const identity = createDocumentIdentity();
   const background = createChromeRpcClient();
   const pageTools = new PageToolBridgeClient();
-  const pageRuntimePlugins = installPageRuntimePluginBridge(identity.documentId, (method, params) =>
-    background.call(method, params),
+  const pageRuntimePlugins = installPageRuntimePluginBridge(
+    identity.documentId,
+    pageTools.channel,
+    (method, params) => background.call(method, params),
   );
-  const executor = new ContentPageExecutor(document, identity.documentId, (runId, name, args) =>
-    background.call("agent.ui.run-tool", { runId, name, arguments: args }),
+  const executor = new ContentPageExecutor(
+    document,
+    identity.documentId,
+    (runId, name, definitionDigest, args) =>
+      background.call("agent.ui.run-tool", { runId, name, definitionDigest, arguments: args }),
   );
   const assertDocument = (documentId: string) => {
     if (documentId !== identity.documentId) {
@@ -88,9 +98,18 @@ export function installContentExecutor(): InstalledContentExecutor {
     .register(
       "page.tools.execute",
       PageToolExecuteParamsSchema,
-      async ({ documentId, name, arguments: arguments_ }) => {
+      async ({ documentId, executionId, name, arguments: arguments_ }) => {
         assertDocument(documentId);
-        return pageTools.execute(name, arguments_);
+        return pageTools.execute(name, arguments_, undefined, executionId);
+      },
+    )
+    .register(
+      "page.tools.cancel",
+      PageToolCancelParamsSchema,
+      async ({ documentId, executionId }) => {
+        assertDocument(documentId);
+        pageTools.cancel(executionId);
+        return { cancelled: true };
       },
     );
   const onMessage = createContentMessageHandler(identity, (message) => router.dispatch(message));

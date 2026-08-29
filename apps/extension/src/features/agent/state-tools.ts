@@ -1,9 +1,14 @@
-import { domainError, type StoredSkill, StoredSkillSchema } from "@web-assist/contracts";
+import {
+  domainError,
+  HttpOriginSchema,
+  type PageTarget,
+  type StoredSkill,
+  StoredSkillSchema,
+} from "@web-assist/contracts";
 import { z } from "zod";
 
-import type { CrossPageEnvelope, WebAssistDatabase } from "../../platform/storage/database";
+import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ToolRegistry } from "../tools/registry";
-import type { BrowserNavigationExecutor } from "./page-tools";
 import { validateCustomToolImplementation } from "./runtime-customization";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -14,9 +19,9 @@ const KeySchema = z
   .max(200)
   .regex(/^[a-zA-Z0-9_.:-]+$/);
 const JsonValueSchema = z.unknown();
-const VarSaveSchema = z.object({ key: KeySchema, value: JsonValueSchema }).strict();
-const VarLoadSchema = z.object({ key: KeySchema }).strict();
-const VarClearSchema = z.object({ key: KeySchema.optional() }).strict();
+const VarSaveSchema = z.object({ name: KeySchema, value: JsonValueSchema }).strict();
+const VarLoadSchema = z.object({ name: KeySchema }).strict();
+const VarClearSchema = z.object({ name: KeySchema.optional() }).strict();
 const GlobalStoreSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("get"), key: KeySchema }).strict(),
   z.object({ action: z.literal("set"), key: KeySchema, value: JsonValueSchema }).strict(),
@@ -39,7 +44,6 @@ const MemoSchema = z.discriminatedUnion("action", [
     .object({
       action: z.literal("delete"),
       title: MemoTitleSchema,
-      confirmed: z.boolean().default(false),
     })
     .strict(),
 ]);
@@ -53,23 +57,6 @@ const MemoRecordSchema = z
   .strict();
 const memoKeyPrefix = "memo:";
 const memoLimit = 50;
-const CrossPageSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("send"), channel: KeySchema, payload: JsonValueSchema }).strict(),
-  z
-    .object({
-      action: z.literal("receive"),
-      channel: KeySchema,
-      limit: z.number().int().min(1).max(100).default(20),
-    })
-    .strict(),
-  z.object({ action: z.literal("clear"), channel: KeySchema }).strict(),
-  z
-    .object({
-      action: z.literal("open"),
-      url: z.url().refine((value) => /^https?:\/\//i.test(value), "HTTP(S) required"),
-    })
-    .strict(),
-]);
 const SaveSkillSchema = z
   .object({
     name: KeySchema,
@@ -81,7 +68,7 @@ const SaveSkillSchema = z
     }),
     implementation: z.string().trim().min(1).max(200_000),
     scope: z.enum(["global", "site"]).default("global"),
-    confirmed: z.boolean().default(false),
+    connect_origins: z.array(HttpOriginSchema).max(32).default([]),
   })
   .strict();
 const SkillTargetShape = {
@@ -92,15 +79,18 @@ const UpdateSkillSchema = z
   .object({
     action: z.literal("update"),
     ...SkillTargetShape,
-    description: z.string().min(1).max(1_000).optional(),
-    parameters: z.record(z.string(), z.unknown()).optional(),
-    implementation: z.string().trim().min(1).max(200_000).optional(),
-    confirmed: z.boolean().default(false),
+    newDescription: z.string().min(1).max(1_000).optional(),
+    newParameters: z.record(z.string(), z.unknown()).optional(),
+    newImplementation: z.string().trim().min(1).max(200_000).optional(),
+    newConnectOrigins: z.array(HttpOriginSchema).max(32).optional(),
   })
   .strict()
   .refine(
-    ({ description, parameters, implementation }) =>
-      description !== undefined || parameters !== undefined || implementation !== undefined,
+    ({ newDescription, newParameters, newImplementation, newConnectOrigins }) =>
+      newDescription !== undefined ||
+      newParameters !== undefined ||
+      newImplementation !== undefined ||
+      newConnectOrigins !== undefined,
     "Skill update requires a changed field",
   );
 const ManageSkillsSchema = z.discriminatedUnion("action", [
@@ -111,7 +101,6 @@ const ManageSkillsSchema = z.discriminatedUnion("action", [
     .object({
       action: z.literal("delete"),
       ...SkillTargetShape,
-      confirmed: z.boolean().default(false),
     })
     .strict(),
 ]);
@@ -190,9 +179,6 @@ export class ToolStateService {
         : { found: false, title: input.title };
     }
     if (input.action === "delete") {
-      if (!input.confirmed) {
-        return { requiresConfirmation: true, message: `确认删除备忘录「${input.title}」？` };
-      }
       const existed = await this.database.globalState.get(key);
       await this.database.globalState.delete(key);
       return { deleted: existed !== undefined, title: input.title };
@@ -217,43 +203,6 @@ export class ToolStateService {
     };
   }
 
-  async crossPage(
-    runId: string,
-    input: Exclude<z.infer<typeof CrossPageSchema>, { action: "open" }>,
-  ): Promise<unknown> {
-    if (input.action === "send") {
-      const envelope: CrossPageEnvelope = {
-        id: `mailbox-${crypto.randomUUID()}`,
-        channel: input.channel,
-        runId,
-        payload: input.payload,
-        status: "pending",
-        createdAt: this.now(),
-      };
-      await this.database.crossPageMailbox.put(envelope);
-      return envelope;
-    }
-    if (input.action === "clear") {
-      return {
-        deleted: await this.database.crossPageMailbox
-          .where("channel")
-          .equals(input.channel)
-          .delete(),
-      };
-    }
-    const messages = await this.database.crossPageMailbox
-      .where("channel")
-      .equals(input.channel)
-      .filter(({ status }) => status === "pending")
-      .limit(input.limit)
-      .toArray();
-    const consumedAt = this.now();
-    await this.database.crossPageMailbox.bulkPut(
-      messages.map((message) => ({ ...message, status: "consumed" as const, consumedAt })),
-    );
-    return messages;
-  }
-
   async saveSkill(input: z.infer<typeof SaveSkillSchema>, pageUrl: string): Promise<StoredSkill> {
     validateCustomToolImplementation(input.implementation);
     const site = input.scope === "site" ? new URL(pageUrl).hostname : undefined;
@@ -266,6 +215,7 @@ export class ToolStateService {
       description: input.description,
       parameters: input.parameters,
       implementation: input.implementation,
+      connectOrigins: input.connect_origins,
       scope: input.scope,
       ...(site === undefined ? {} : { site }),
       createdAt: current?.createdAt ?? now,
@@ -293,23 +243,18 @@ export class ToolStateService {
       return { valid: true, skill };
     }
     if (input.action === "delete") {
-      if (!input.confirmed) {
-        return { requiresConfirmation: true, message: `确认删除 skill「${input.name}」？` };
-      }
       await this.database.skills.delete(id);
       return { deleted: true, name: input.name, scope: input.scope };
     }
-    if (!input.confirmed) {
-      return { requiresConfirmation: true, message: `确认更新 skill「${input.name}」？` };
-    }
-    if (input.implementation !== undefined) {
-      validateCustomToolImplementation(input.implementation);
+    if (input.newImplementation !== undefined) {
+      validateCustomToolImplementation(input.newImplementation);
     }
     const updated = StoredSkillSchema.parse({
       ...skill,
-      ...(input.description === undefined ? {} : { description: input.description }),
-      ...(input.parameters === undefined ? {} : { parameters: input.parameters }),
-      ...(input.implementation === undefined ? {} : { implementation: input.implementation }),
+      ...(input.newDescription === undefined ? {} : { description: input.newDescription }),
+      ...(input.newParameters === undefined ? {} : { parameters: input.newParameters }),
+      ...(input.newImplementation === undefined ? {} : { implementation: input.newImplementation }),
+      ...(input.newConnectOrigins === undefined ? {} : { connectOrigins: input.newConnectOrigins }),
       updatedAt: this.now(),
     });
     await this.database.skills.put(updated);
@@ -324,51 +269,61 @@ const localWrite = {
   executor: "background",
   replay: "reconcile",
   permissions: ["storage"],
+  runtime: { outputTrust: "local-file", timeoutMs: 30_000, surfaces: ["agent"] },
 } as const;
-const browserWrite = { ...localWrite, scope: "browser", risk: "medium" } as const;
+const browserWrite = {
+  ...localWrite,
+  scope: "browser",
+  risk: "medium",
+  runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent"] },
+} as const;
 
 export function registerStateTools(
   registry: ToolRegistry,
   state: ToolStateService,
-  navigation: BrowserNavigationExecutor,
+  crossTab: {
+    execute(runId: string, input: unknown, context: { source?: PageTarget }): Promise<unknown>;
+  },
 ): ToolRegistry {
   return registry
     .register(
       defineTool(
         "var_save",
         "保存当前 Run 的结构化变量",
-        objectParameters({ key: { type: "string" }, value: {} }, ["key", "value"]),
+        objectParameters({ name: { type: "string" }, value: {} }, ["name", "value"]),
         localWrite,
       ),
       async (call) => {
-        const { key, value } = VarSaveSchema.parse(call.arguments);
-        await state.saveVariable(call.runId, key, value);
-        return { observation: `已保存变量 ${key}` };
+        const { name, value } = VarSaveSchema.parse(call.arguments);
+        await state.saveVariable(call.runId, name, value);
+        return { observation: `已保存变量 ${name}` };
       },
     )
     .register(
       defineTool(
         "var_load",
         "读取当前 Run 的变量",
-        objectParameters({ key: { type: "string" } }, ["key"]),
+        objectParameters({ name: { type: "string" } }),
         { ...localWrite, effect: "read", replay: "safe" },
       ),
       async (call) => {
-        const { key } = VarLoadSchema.parse(call.arguments);
-        return { observation: JSON.stringify(await state.loadVariable(call.runId, key)) ?? "null" };
+        const { name } = VarLoadSchema.parse(call.arguments);
+        return {
+          observation: JSON.stringify(await state.loadVariable(call.runId, name)) ?? "null",
+        };
       },
     )
     .register(
       defineTool(
         "var_clear",
         "清除当前 Run 的一个或全部变量",
-        objectParameters({ key: { type: "string" } }),
+        objectParameters({ name: { type: "string" } }),
         localWrite,
       ),
       async (call) => {
-        const { key } = VarClearSchema.parse(call.arguments);
+        const { name } = VarClearSchema.parse(call.arguments);
         return {
-          observation: JSON.stringify({ deleted: await state.clearVariables(call.runId, key) }),
+          observation: JSON.stringify({ deleted: await state.clearVariables(call.runId, name) }),
         };
       },
     )
@@ -401,40 +356,48 @@ export function registerStateTools(
             title: { type: "string", maxLength: 200 },
             description: { type: "string", maxLength: 500 },
             content: { type: "string", maxLength: 20_000 },
-            confirmed: { type: "boolean" },
           },
-          ["action"],
+          [],
         ),
         { ...localWrite, risk: "medium" },
       ),
       async (call) => ({
-        observation: JSON.stringify(await state.memo(MemoSchema.parse(call.arguments))),
+        observation: JSON.stringify(
+          await state.memo(MemoSchema.parse({ action: "list", ...call.arguments })),
+        ),
       }),
     )
     .register(
       defineTool(
         "cross_page",
-        "通过持久邮箱在页面与 Run 之间传递结构化消息",
+        "发现在线页面，并通过持久邮箱向精确 Tab 发送通知、Agent 任务或 Steering",
         objectParameters(
           {
-            action: { type: "string", enum: ["send", "receive", "clear", "open"] },
-            channel: { type: "string" },
-            payload: {},
-            limit: { type: "integer", minimum: 1, maximum: 100 },
+            action: { type: "string", enum: ["send", "inbox", "mark_read", "clear", "peers"] },
+            to: { type: "string" },
+            payload: { type: "string", maxLength: 2_000 },
+            mode: { type: "string", enum: ["notify", "run", "steer"] },
+            target_tab_id: { type: "string" },
+            conversation_mode: { type: "string", enum: ["last", "active", "new", "id"] },
+            target_conv_id: { type: "string" },
+            wait: { type: "boolean" },
+            id: { type: "string" },
           },
           ["action"],
         ),
-        browserWrite,
+        {
+          ...browserWrite,
+          replay: "never",
+          runtime: { outputTrust: "cross-tab", timeoutMs: 300_000, surfaces: ["agent"] },
+        },
       ),
-      async (call) => {
-        const input = CrossPageSchema.parse(call.arguments);
-        if (input.action === "open") {
-          await navigation.openRunTab(call.runId, input.url);
-          await navigation.waitForDocument(call.runId);
-          return { observation: `已在新标签页打开 ${input.url}` };
-        }
-        return { observation: JSON.stringify(await state.crossPage(call.runId, input)) };
-      },
+      async (call, context) => ({
+        observation: JSON.stringify(
+          await crossTab.execute(call.runId, call.arguments, {
+            ...(context.target === undefined ? {} : { source: context.target }),
+          }),
+        ),
+      }),
     )
     .register(
       defineTool(
@@ -447,7 +410,7 @@ export function registerStateTools(
             parameters: { type: "object" },
             implementation: { type: "string" },
             scope: { type: "string", enum: ["global", "site"], default: "global" },
-            confirmed: { type: "boolean" },
+            connect_origins: { type: "array", items: { type: "string", format: "uri" } },
           },
           ["name", "description", "implementation"],
         ),
@@ -457,14 +420,6 @@ export function registerStateTools(
         const input = SaveSkillSchema.parse(call.arguments);
         if (registry.get(input.name)) {
           throw domainError("INVALID_CONFIGURATION", `Tool ${input.name} already exists`);
-        }
-        if (!input.confirmed) {
-          return {
-            observation: JSON.stringify({
-              requiresConfirmation: true,
-              message: `确认固化 ${input.scope} skill「${input.name}」？`,
-            }),
-          };
         }
         return {
           observation: JSON.stringify(await state.saveSkill(input, context.site)),
@@ -480,10 +435,14 @@ export function registerStateTools(
             action: { type: "string", enum: ["list", "verify", "update", "delete"] },
             name: { type: "string" },
             scope: { type: "string", enum: ["global", "site"] },
-            description: { type: "string" },
-            parameters: { type: "object" },
-            implementation: { type: "string" },
-            confirmed: { type: "boolean" },
+            newDescription: { type: "string" },
+            newParameters: { type: "object" },
+            newImplementation: { type: "string" },
+            newConnectOrigins: {
+              type: "array",
+              items: { type: "string", format: "uri" },
+              maxItems: 32,
+            },
           },
           ["action"],
         ),

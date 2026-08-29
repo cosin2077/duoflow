@@ -132,12 +132,13 @@ export interface HttpCapabilityDependencies {
 export class HttpCapability {
   constructor(private readonly dependencies: HttpCapabilityDependencies = {}) {}
 
-  async fetch(input: unknown): Promise<HttpFetchResult> {
+  async fetch(input: unknown, signal?: AbortSignal): Promise<HttpFetchResult> {
     const request = NativeHttpFetchParamsSchema.parse(input);
     const url = await assertPublicUrl(request.url, this.dependencies.resolveHost);
+    const timeout = AbortSignal.timeout(30_000);
     const response = await (this.dependencies.fetch ?? globalThis.fetch)(url, {
       redirect: "manual",
-      signal: AbortSignal.timeout(30_000),
+      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
     });
     if (response.status >= 300 && response.status < 400) {
       throw domainError("PERMISSION_DENIED", "HTTP redirects are not allowed");
@@ -155,12 +156,13 @@ export class HttpCapability {
 
   async fetchBatch(
     input: unknown,
+    signal?: AbortSignal,
   ): Promise<{ results: Array<HttpFetchResult | { ok: false; error: string }> }> {
     const request = NativeHttpFetchBatchParamsSchema.parse(input);
     const results = await Promise.all(
       request.urls.map(async (url) => {
         try {
-          return await this.fetch({ url, maxBytes: request.maxBytes });
+          return await this.fetch({ url, maxBytes: request.maxBytes }, signal);
         } catch (error) {
           return { ok: false as const, error: errorMessage(error) };
         }

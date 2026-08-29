@@ -11,9 +11,8 @@ afterEach(cleanup);
 
 const services = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
-  enhancedControl: { enabled: false },
   services: {
-    companion: { enabled: false, hostName: "com.web_assist.companion" },
+    companion: { hostName: "com.web_assist.companion" },
     drive: { clientId: "client-id", autoBackup: false },
   },
 }).services;
@@ -29,7 +28,7 @@ describe("DriveView", () => {
       backup: vi.fn(async () => ({ fileId: "file-1", bytes: 42 })),
       restore: vi.fn(),
     };
-    render(<DriveView settings={services} onSave={vi.fn()} source={source} />);
+    render(<DriveView settings={services.drive} onSave={vi.fn()} source={source} />);
 
     expect(await screen.findByText("已连接 user@example.test")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Drive 备份密码"), "long-passphrase");
@@ -49,7 +48,7 @@ describe("DriveView", () => {
       backup: vi.fn(),
       restore: vi.fn(),
     };
-    render(<DriveView settings={services} onSave={vi.fn()} source={source} />);
+    render(<DriveView settings={services.drive} onSave={vi.fn()} source={source} />);
 
     const connect = await screen.findByRole("button", { name: "连接" });
     expect(screen.getByRole("button", { name: "测试" })).toBeDisabled();

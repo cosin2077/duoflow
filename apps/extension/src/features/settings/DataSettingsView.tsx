@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { type BackupSource, createChromeBackupSource } from "../backup/source";
 import { createChromeDiagnosticSource, type DiagnosticSource } from "../diagnostics/source";
+import { SecretInput } from "./SecretInput";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -43,10 +44,11 @@ export function DataSettingsView({
           <p>IndexedDB 保存完整会话、运行审计、批注和产物。</p>
         </div>
       </header>
-      <label className="wa-field">
+      <label className="wa-field" htmlFor="wa-local-backup-password">
         <span>备份密码</span>
-        <input
-          type="password"
+        <SecretInput
+          id="wa-local-backup-password"
+          label="备份密码"
           autoComplete="new-password"
           value={passphrase}
           onChange={(event) => setPassphrase(event.currentTarget.value)}

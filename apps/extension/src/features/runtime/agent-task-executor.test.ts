@@ -10,6 +10,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { ConversationAutomationRepository } from "../../platform/storage/repositories";
 import { AgentTaskExecutor } from "./agent-task-executor";
 
 const databases: WebAssistDatabase[] = [];
@@ -35,7 +36,7 @@ async function setup(status: "created" | "running" | "completed", queued = false
       id: runId,
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status,
       target: { tabId: 3, frameId: 0, documentId: "doc-1", url: "https://example.com/" },
       revision: 1,
@@ -208,9 +209,30 @@ describe("AgentTaskExecutor", () => {
     finishStart();
 
     await expect(execution).resolves.toEqual({ status: "deferred", mode: "claim-lost" });
-    expect(stop).toHaveBeenCalledWith(setupResult.runId);
+    expect(stop).toHaveBeenCalledWith(setupResult.runId, {
+      kind: "programmatic",
+      code: "CLAIM_LOST",
+    });
     expect(waitForIdle).not.toHaveBeenCalled();
   });
+
+  it.each(["queue", "run-if-idle", "steer"] as const)(
+    "does not execute a %s runtime task while user automation is frozen",
+    async (trigger) => {
+      const setupResult = await setup(trigger === "steer" ? "running" : "completed");
+      await new ConversationAutomationRepository(setupResult.database).freeze(
+        setupResult.conversationId,
+        "USER_STOPPED",
+      );
+
+      await expect(
+        setupResult.executor.execute(
+          task(setupResult.conversationId, trigger, trigger === "steer"),
+        ),
+      ).resolves.toEqual({ status: "deferred", mode: "busy", retryAfterMs: 5_000 });
+      expect(setupResult.effects).toEqual([]);
+    },
+  );
 
   it("defers run-if-idle while a run or queued instruction exists", async () => {
     const active = await setup("running");

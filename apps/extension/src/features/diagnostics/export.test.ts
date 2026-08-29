@@ -20,7 +20,6 @@ describe("createDiagnosticExport", () => {
         ],
         activeProfileId: "primary",
       },
-      enhancedControl: { enabled: false },
       services: { search: { apiKey: "search-diagnostic-secret" } },
     });
 
@@ -49,7 +48,6 @@ describe("createDiagnosticExport", () => {
     const report = createDiagnosticExport({
       settings: SettingsSnapshotSchema.parse({
         providers: { profiles: [] },
-        enhancedControl: { enabled: false },
       }),
       extensionVersion: "0.1.0",
       platform: "mac",
@@ -64,7 +62,6 @@ describe("createDiagnosticExport", () => {
     const report = createDiagnosticExport({
       settings: SettingsSnapshotSchema.parse({
         providers: { profiles: [] },
-        enhancedControl: { enabled: false },
       }),
       extensionVersion: "0.1.0",
       platform: "mac",
@@ -99,7 +96,6 @@ describe("createDiagnosticSource", () => {
             ],
             activeProfileId: "primary",
           },
-          enhancedControl: { enabled: false },
         }),
       loadRuntime: async () => ({ runs: 2 }),
       getExtensionVersion: () => "0.1.0",
@@ -115,5 +111,47 @@ describe("createDiagnosticSource", () => {
     expect(result).toMatchObject({ fileName: "web-assist-diagnostics.json" });
     expect(serialized).toContain('"runs": 2');
     expect(serialized).not.toContain("diagnostic-secret");
+  });
+
+  it.each([
+    {
+      authMode: "basic" as const,
+      username: "diagnostic-user",
+      password: "basic-diagnostic-secret",
+      token: "",
+      secret: "basic-diagnostic-secret",
+    },
+    {
+      authMode: "token" as const,
+      username: "",
+      password: "",
+      token: "bearer-diagnostic-secret",
+      secret: "bearer-diagnostic-secret",
+    },
+  ])("does not download $authMode Server credentials", async ({ secret, ...server }) => {
+    let downloaded: Uint8Array | undefined;
+    const source = createDiagnosticSource({
+      loadSettings: async () =>
+        SettingsSnapshotSchema.parse({
+          providers: { profiles: [] },
+          services: {
+            server: {
+              url: "https://server.example.test",
+              ...server,
+            },
+          },
+        }),
+      loadRuntime: async () => ({ serverStatus: "configured" }),
+      getExtensionVersion: () => "0.1.0",
+      getPlatform: async () => "mac/arm64",
+      download: (data) => {
+        downloaded = data;
+      },
+    });
+
+    await source.exportDiagnostics();
+    const serialized = new TextDecoder().decode(downloaded);
+
+    expect(serialized).not.toContain(secret);
   });
 });

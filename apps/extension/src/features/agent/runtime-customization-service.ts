@@ -1,0 +1,182 @@
+import {
+  type MemoryEntry,
+  PageProvidedToolSchema,
+  type PageTarget,
+  type ServerSettings,
+  type SettingsSnapshot,
+  type StoredSkill,
+  type ToolDefinition,
+} from "@web-assist/contracts";
+
+import type { DynamicExtensionGateway } from "../extensions/gateway";
+import type { RegisteredTool } from "../tools/registry";
+import { createPageRuntimeTools } from "./page-runtime-tools";
+import {
+  type AgentRuntimeCustomization,
+  buildAgentRuntimeCustomization,
+} from "./runtime-customization";
+import { splitBrowserToolDefinitions } from "./tools";
+
+interface PageRuntimeTarget extends PageTarget {
+  documentId: string;
+  url: string;
+}
+
+export interface LoadedRuntimeCustomization extends AgentRuntimeCustomization {
+  conditionalBuiltInTools: ToolDefinition[];
+  companionTools: RegisteredTool[];
+  serverTools: RegisteredTool[];
+  pageTools: RegisteredTool[];
+}
+
+interface RuntimeCustomizationServiceOptions {
+  allBuiltInToolDefinitions: ToolDefinition[];
+  pageExtensions: DynamicExtensionGateway;
+  loadSettings(): Promise<SettingsSnapshot>;
+  loadMemories(site: string): Promise<MemoryEntry[]>;
+  loadSkills(site: string): Promise<StoredSkill[]>;
+  setCompanionHostName(hostName: string): void;
+  hasNativeMessagingPermission(): Promise<boolean>;
+  loadCompanionTools(reservedNames: ReadonlySet<string>): Promise<RegisteredTool[]>;
+  loadServerTools(
+    settings: ServerSettings,
+    reservedNames: ReadonlySet<string>,
+  ): Promise<RegisteredTool[]>;
+  listPageTools(target: PageRuntimeTarget): PromiseLike<unknown>;
+  executePageTool(
+    target: PageRuntimeTarget,
+    input: {
+      documentId: string;
+      executionId: string;
+      name: string;
+      arguments: Record<string, unknown>;
+    },
+  ): Promise<{ observation: string }>;
+  cancelPageTool?(
+    target: PageRuntimeTarget,
+    input: { documentId: string; executionId: string },
+  ): Promise<unknown>;
+}
+
+function boundPageTarget(target?: PageTarget): PageRuntimeTarget | undefined {
+  return target?.documentId && target.url
+    ? { ...target, documentId: target.documentId, url: target.url }
+    : undefined;
+}
+
+export class RuntimeCustomizationService {
+  private readonly builtInToolNames: ReadonlySet<string>;
+
+  constructor(private readonly options: RuntimeCustomizationServiceOptions) {
+    this.builtInToolNames = new Set(options.allBuiltInToolDefinitions.map(({ name }) => name));
+  }
+
+  async load(site: string, target?: PageTarget): Promise<LoadedRuntimeCustomization> {
+    const runtimePageTarget = boundPageTarget(target);
+    const runtimePageIdentity =
+      runtimePageTarget === undefined
+        ? undefined
+        : {
+            origin: new URL(runtimePageTarget.url).origin,
+            tabId: runtimePageTarget.tabId,
+            frameId: runtimePageTarget.frameId,
+            documentId: runtimePageTarget.documentId,
+          };
+    const runtimePageLease =
+      runtimePageIdentity === undefined
+        ? undefined
+        : this.options.pageExtensions.captureRegistrationLease(runtimePageIdentity);
+    const [snapshot, memories, skills] = await Promise.all([
+      this.options.loadSettings(),
+      this.options.loadMemories(site),
+      this.options.loadSkills(site),
+    ]);
+    this.options.setCompanionHostName(snapshot.services.companion.hostName);
+    const customization = buildAgentRuntimeCustomization(snapshot, site, this.builtInToolNames, {
+      memories,
+      skills,
+    });
+    const conditionalBuiltInTools = splitBrowserToolDefinitions(
+      this.options.allBuiltInToolDefinitions,
+      {
+        domToolsEnabled: snapshot.capabilities.domToolsEnabled,
+        runJsEnabled: snapshot.permissions.enhancedControl.enabled,
+        enhancedControlEnabled: snapshot.permissions.enhancedControl.enabled,
+        browserControlEnabled: snapshot.permissions.browserControl.enabled,
+        pageSourceEnabled: snapshot.permissions.pageSource.enabled,
+      },
+    ).optional;
+    const nativeToolsEnabled =
+      snapshot.permissions.companion.enabled && (await this.options.hasNativeMessagingPermission());
+    const companionTools = nativeToolsEnabled
+      ? await this.options.loadCompanionTools(
+          new Set([
+            ...this.builtInToolNames,
+            ...customization.tools.map(({ definition }) => definition.name),
+          ]),
+        )
+      : [];
+    const serverTools = await this.options.loadServerTools(
+      snapshot.services.server,
+      new Set([
+        ...this.builtInToolNames,
+        ...customization.tools.map(({ definition }) => definition.name),
+        ...companionTools.map(({ definition }) => definition.name),
+      ]),
+    );
+    const runtimeReservedNames = new Set([
+      ...this.builtInToolNames,
+      ...customization.tools.map(({ definition }) => definition.name),
+      ...companionTools.map(({ definition }) => definition.name),
+      ...serverTools.map(({ definition }) => definition.name),
+    ]);
+    const pageTools =
+      runtimePageTarget !== undefined &&
+      runtimePageLease !== undefined &&
+      snapshot.permissions.enhancedControl.enabled &&
+      snapshot.permissions.pageExtensions.enabled
+        ? await createPageRuntimeTools(
+            this.options.pageExtensions,
+            runtimePageTarget,
+            runtimePageLease,
+            Promise.resolve(this.options.listPageTools(runtimePageTarget)).then((value) =>
+              PageProvidedToolSchema.array().max(64).parse(value),
+            ),
+            runtimeReservedNames,
+            async (executionTarget, name, arguments_, signal) => {
+              const executionId = crypto.randomUUID();
+              const cancel = () => {
+                void this.options
+                  .cancelPageTool?.(runtimePageTarget, {
+                    documentId: executionTarget.documentId ?? runtimePageTarget.documentId,
+                    executionId,
+                  })
+                  .catch(() => undefined);
+              };
+              signal.addEventListener("abort", cancel, { once: true });
+              if (signal.aborted) {
+                cancel();
+                signal.throwIfAborted();
+              }
+              try {
+                return await this.options.executePageTool(runtimePageTarget, {
+                  documentId: executionTarget.documentId ?? runtimePageTarget.documentId,
+                  executionId,
+                  name,
+                  arguments: arguments_,
+                });
+              } finally {
+                signal.removeEventListener("abort", cancel);
+              }
+            },
+          ).catch(() => [])
+        : [];
+    return {
+      ...customization,
+      conditionalBuiltInTools,
+      companionTools,
+      serverTools,
+      pageTools,
+    };
+  }
+}

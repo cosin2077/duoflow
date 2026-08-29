@@ -36,8 +36,24 @@ const settings = SettingsSnapshotSchema.parse({
     ],
     activeProfileId: "primary",
   },
-  enhancedControl: { enabled: false },
-  services: { search: { apiKey: "anysearch-secret" } },
+  permissions: {
+    remoteControl: {
+      enabled: true,
+      acknowledgedAt: 10,
+      connectionFingerprint: "a".repeat(64),
+      clientName: "Private Browser",
+    },
+  },
+  services: {
+    search: { apiKey: "anysearch-secret" },
+    server: {
+      url: "https://server.example/assist",
+      authMode: "basic",
+      username: "private-user",
+      password: "server-password",
+      token: "server-token",
+    },
+  },
 });
 
 describe("encrypted backup", () => {
@@ -51,7 +67,7 @@ describe("encrypted backup", () => {
         id: createId("run"),
         sessionId: createId("session"),
         conversationId,
-        mode: "autonomous",
+        mode: "guarded",
         status: "running",
         target: {
           tabId: 1,
@@ -99,7 +115,21 @@ describe("encrypted backup", () => {
       expect.not.objectContaining({ apiKey: expect.anything() }),
     ]);
     expect(restored.settings.services.search.apiKey).toBe("");
+    expect(restored.settings.services.server).toEqual({
+      url: "",
+      authMode: "token",
+      username: "",
+      password: "",
+      token: "",
+    });
+    expect(restored.settings.permissions.remoteControl).toEqual({
+      enabled: false,
+      clientName: "Web Assist Browser",
+    });
     expect(JSON.stringify(restored)).not.toContain("anysearch-secret");
+    expect(JSON.stringify(restored)).not.toMatch(
+      /Private Browser|private-user|server-password|server-token|server\.example/u,
+    );
   });
 
   it("rejects a wrong passphrase without exposing cryptographic details", async () => {
@@ -162,11 +192,17 @@ describe("encrypted backup", () => {
     await source.globalState.add({ key: "project", value: { name: "Web Assist" }, updatedAt: 5 });
     await source.crossPageMailbox.add({
       id: "mail_1",
-      channel: "research",
-      runId: "run_1",
-      payload: { topic: "anchors" },
+      sourceRunId: "run_1",
+      sourceTabId: 1,
+      sourceHost: "source.example",
+      targetTabId: 2,
+      targetHost: "target.example",
+      mode: "notify",
+      payload: "anchors",
       status: "pending",
       createdAt: 6,
+      updatedAt: 6,
+      expiresAt: 604_800_006,
     });
     await source.queuedInstructions.add({
       id: createId("queue"),
@@ -202,6 +238,44 @@ describe("encrypted backup", () => {
         updatedAt: 8,
       }),
     );
+    await source.conversationAutomationStates.add({
+      conversationId,
+      frozen: true,
+      stopCode: "USER_STOPPED",
+      frozenAt: 9,
+      updatedAt: 9,
+    });
+    await source.conversationDrafts.add({
+      conversationId,
+      text: "尚未发送的草稿",
+      artifactIds: [],
+      revision: 1,
+      updatedAt: 10,
+    });
+    await source.runtimeEvents.add({
+      id: "runtime-event-1",
+      type: "agent.run.cancelled",
+      payload: { code: "USER_STOPPED" },
+      source: "workflow",
+      scope: { conversationId },
+      scopeKey: `conversationId=${conversationId}`,
+      sequence: 1,
+      createdAt: 11,
+    });
+    await source.pageSourceOverlays.add({
+      id: "overlay-1",
+      tabId: 1,
+      documentId: "document-1",
+      origin: "https://example.test",
+      urlPattern: "https://example.test/*",
+      kind: "css",
+      code: "body { outline: 1px solid red; }",
+      persistent: true,
+      enabled: true,
+      applications: [{ tabId: 1, documentId: "document-1" }],
+      createdAt: 12,
+      updatedAt: 12,
+    });
     await destination.backgroundTabTasks.add({
       id: "background-tab-task:stale",
       sourceRunId: createId("run"),
@@ -212,10 +286,46 @@ describe("encrypted backup", () => {
       closeOnDone: true,
       instruction: "stale transient task",
       status: "completed",
+      phase: "terminal",
       delivery: "finalized",
       createdAt: 1,
       updatedAt: 1,
       settledAt: 1,
+    });
+    await destination.modelCapabilities.add({
+      key: "https://stale.example/v1:model",
+      vision: "unsupported",
+      updatedAt: 1,
+    });
+    await destination.remoteOutbox.add({
+      id: "stale-remote-outbox",
+      taskId: "stale-remote-task",
+      executionToken: "stale-execution-token",
+      sequence: 1,
+      type: "completed",
+      payload: {},
+      createdAt: 1,
+    });
+    await destination.pageSourceResources.add({
+      id: "stale-resource",
+      tabId: 42,
+      documentId: "stale-document",
+      kind: "dom",
+      source: "dom",
+      url: "https://stale.example/",
+      mimeType: "text/html",
+      size: 4,
+      sha256: "a".repeat(64),
+      capturedAt: 1,
+      availability: "available",
+      redacted: false,
+      truncated: false,
+    });
+    await destination.pageSourceIndexes.add({
+      resourceId: "stale-resource",
+      tabId: 42,
+      documentId: "stale-document",
+      text: "stale",
     });
     const payload = await createPortableBackup(source, settings, 100);
 
@@ -237,7 +347,7 @@ describe("encrypted backup", () => {
       expect.objectContaining({ key: "project" }),
     ]);
     await expect(destination.crossPageMailbox.toArray()).resolves.toEqual([
-      expect.objectContaining({ channel: "research", status: "pending" }),
+      expect.objectContaining({ targetHost: "target.example", status: "pending" }),
     ]);
     await expect(destination.queuedInstructions.toArray()).resolves.toEqual([
       expect.objectContaining({ content: "Continue the research" }),
@@ -248,6 +358,22 @@ describe("encrypted backup", () => {
     await expect(destination.runtimePlugins.toArray()).resolves.toEqual([
       expect.objectContaining({ id: "research-plugin" }),
     ]);
+    await expect(destination.conversationAutomationStates.toArray()).resolves.toEqual([
+      expect.objectContaining({ conversationId, frozen: true, stopCode: "USER_STOPPED" }),
+    ]);
+    await expect(destination.conversationDrafts.toArray()).resolves.toEqual([
+      expect.objectContaining({ conversationId, text: "尚未发送的草稿" }),
+    ]);
+    await expect(destination.runtimeEvents.toArray()).resolves.toEqual([
+      expect.objectContaining({ id: "runtime-event-1", type: "agent.run.cancelled" }),
+    ]);
+    await expect(destination.pageSourceOverlays.toArray()).resolves.toEqual([
+      expect.objectContaining({ id: "overlay-1", persistent: true, enabled: false }),
+    ]);
     await expect(destination.backgroundTabTasks.toArray()).resolves.toEqual([]);
+    await expect(destination.modelCapabilities.toArray()).resolves.toEqual([]);
+    await expect(destination.remoteOutbox.toArray()).resolves.toEqual([]);
+    await expect(destination.pageSourceResources.toArray()).resolves.toEqual([]);
+    await expect(destination.pageSourceIndexes.toArray()).resolves.toEqual([]);
   });
 });

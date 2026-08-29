@@ -29,6 +29,7 @@ interface PendingRequest {
   resolve(value: unknown): void;
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
+  cleanup(): void;
 }
 
 interface PendingChunks {
@@ -37,6 +38,11 @@ interface PendingChunks {
 }
 
 const DEFAULT_HOST_NAME = "com.web_assist.companion";
+
+export interface CompanionCallOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
 
 export class CompanionClient {
   private port: NativePort | undefined;
@@ -89,7 +95,11 @@ export class CompanionClient {
     return this.healthPromise;
   }
 
-  async call<T = unknown>(method: Exclude<NativeMethod, "health">, params: unknown): Promise<T> {
+  async call<T = unknown>(
+    method: Exclude<NativeMethod, "cancel" | "health">,
+    params: unknown,
+    options: CompanionCallOptions = {},
+  ): Promise<T> {
     const capability = nativeCapabilityForMethod(method);
     if (capability) {
       const health = await this.health();
@@ -99,10 +109,15 @@ export class CompanionClient {
         );
       }
     }
-    return this.send<T>(method, params);
+    options.signal?.throwIfAborted();
+    return this.send<T>(method, params, options);
   }
 
-  private send<T = unknown>(method: NativeMethod, params: unknown): Promise<T> {
+  private send<T = unknown>(
+    method: NativeMethod,
+    params: unknown,
+    options: CompanionCallOptions = {},
+  ): Promise<T> {
     try {
       this.connect();
     } catch {
@@ -119,17 +134,22 @@ export class CompanionClient {
       params,
     });
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => this.timeoutRequest(request.id), this.requestTimeoutMs);
+      const timeoutMs = options.timeoutMs ?? this.requestTimeoutMs;
+      const timer = setTimeout(() => this.timeoutRequest(request.id), timeoutMs);
+      const abort = () => this.abortRequest(request.id, options.signal?.reason);
       this.pending.set(request.id, {
         resolve: (value) => resolve(value as T),
         reject,
         timer,
+        cleanup: () => options.signal?.removeEventListener("abort", abort),
       });
+      options.signal?.addEventListener("abort", abort, { once: true });
       try {
         this.port?.postMessage(request);
       } catch {
         clearTimeout(timer);
         this.pending.delete(request.id);
+        options.signal?.removeEventListener("abort", abort);
         reject(
           new RpcClientError(
             domainError("COMPANION_UNAVAILABLE", "Native Companion is unavailable", true),
@@ -150,6 +170,7 @@ export class CompanionClient {
     const pending = this.pending.get(response.data.id);
     if (!pending) return;
     clearTimeout(pending.timer);
+    pending.cleanup();
     this.pending.delete(response.data.id);
     if (response.data.ok) pending.resolve(response.data.value);
     else pending.reject(new RpcClientError(response.data.error));
@@ -170,6 +191,7 @@ export class CompanionClient {
     const error = new RpcClientError(domainError("COMPANION_UNAVAILABLE", message, true));
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
+      pending.cleanup();
       pending.reject(error);
     }
     this.pending.clear();
@@ -214,6 +236,7 @@ export class CompanionClient {
     const pending = this.pending.get(id);
     if (!pending) return;
     clearTimeout(pending.timer);
+    pending.cleanup();
     this.pending.delete(id);
     this.chunks.delete(id);
     pending.reject(new RpcClientError(domainError("INVALID_MESSAGE", message)));
@@ -224,11 +247,44 @@ export class CompanionClient {
     if (!pending) return;
     this.pending.delete(id);
     this.chunks.delete(id);
+    pending.cleanup();
+    this.cancelNativeRequest(id);
     pending.reject(
       new RpcClientError(
         domainError("COMPANION_UNAVAILABLE", "Native Companion request timed out", true),
       ),
     );
+  }
+
+  private abortRequest(id: string, reason: unknown): void {
+    const pending = this.pending.get(id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pending.cleanup();
+    this.pending.delete(id);
+    this.chunks.delete(id);
+    this.cancelNativeRequest(id);
+    pending.reject(
+      reason instanceof Error
+        ? reason
+        : new DOMException("Companion request aborted", "AbortError"),
+    );
+  }
+
+  private cancelNativeRequest(requestId: string): void {
+    if (!this.port) return;
+    try {
+      this.port.postMessage(
+        NativeRequestSchema.parse({
+          version: 1,
+          id: createId("request"),
+          method: "cancel",
+          params: { requestId },
+        }),
+      );
+    } catch {
+      // The local request is already settled; a disconnected host has no remaining work to cancel.
+    }
   }
 }
 

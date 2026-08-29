@@ -1,0 +1,87 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+const DEFAULT_DELAY_MS = 500;
+
+export function useDebouncedCommit<T>({
+  value,
+  onCommit,
+  isValid = () => true,
+  delayMs = DEFAULT_DELAY_MS,
+  resetSignal,
+}: {
+  value: T;
+  onCommit(value: T): void;
+  isValid?(value: T): boolean;
+  delayMs?: number;
+  resetSignal?: number | undefined;
+}) {
+  const [draft, setDraftState] = useState(value);
+  const draftRef = useRef(value);
+  const valueRef = useRef(value);
+  const commitRef = useRef(onCommit);
+  const validRef = useRef(isValid);
+  const dirtyRef = useRef(false);
+  const timerRef = useRef<number | undefined>(undefined);
+  valueRef.current = value;
+
+  useEffect(() => {
+    commitRef.current = onCommit;
+    validRef.current = isValid;
+  }, [isValid, onCommit]);
+
+  useEffect(() => {
+    if (dirtyRef.current) return;
+    draftRef.current = value;
+    setDraftState(value);
+  }, [value]);
+
+  useEffect(() => {
+    if (resetSignal === undefined) return;
+    if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    timerRef.current = undefined;
+    dirtyRef.current = false;
+    draftRef.current = valueRef.current;
+    setDraftState(valueRef.current);
+  }, [resetSignal]);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const commit = useCallback((next: T) => {
+    if (!validRef.current(next)) return false;
+    if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+    timerRef.current = undefined;
+    dirtyRef.current = false;
+    commitRef.current(next);
+    return true;
+  }, []);
+
+  const setDraft = useCallback(
+    (next: T) => {
+      draftRef.current = next;
+      dirtyRef.current = true;
+      setDraftState(next);
+      if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
+      timerRef.current = undefined;
+      if (!validRef.current(next)) return;
+      timerRef.current = window.setTimeout(() => commit(next), delayMs);
+    },
+    [commit, delayMs],
+  );
+
+  const flush = useCallback(() => (dirtyRef.current ? commit(draftRef.current) : false), [commit]);
+  const commitNow = useCallback(
+    (next: T) => {
+      draftRef.current = next;
+      setDraftState(next);
+      return commit(next);
+    },
+    [commit],
+  );
+
+  return { draft, setDraft, flush, commitNow };
+}

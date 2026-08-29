@@ -36,7 +36,7 @@ function harness() {
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "autonomous",
+    mode: "guarded",
     status: "failed",
     target: { tabId: 9, windowId: 4, frameId: 0 },
     revision: 1,

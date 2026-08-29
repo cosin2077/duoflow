@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { formatCompanionCapabilities } from "../companion/capabilities";
 import { type CompanionSource, chromeCompanionSource } from "../companion/source";
+import { SecretInput } from "./SecretInput";
 
 export function CompanionView({
   source = chromeCompanionSource,
@@ -69,10 +70,11 @@ export function CompanionView({
       </div>
       {health?.capabilities.backup === 1 ? (
         <div className="wa-companion-backup">
-          <label>
+          <label htmlFor="wa-companion-backup-password">
             <span>Companion 备份密码</span>
-            <input
-              type="password"
+            <SecretInput
+              id="wa-companion-backup-password"
+              label="Companion 备份密码"
               autoComplete="new-password"
               value={passphrase}
               onChange={(event) => setPassphrase(event.currentTarget.value)}

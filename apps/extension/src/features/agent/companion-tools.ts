@@ -55,9 +55,17 @@ const HttpBatchResultSchema = z
   .strict();
 const MAX_OBSERVATION_CHARS = 200_000;
 
+function callOptions(signal: AbortSignal | undefined, timeoutMs: number) {
+  return { ...(signal === undefined ? {} : { signal }), timeoutMs };
+}
+
 export interface CompanionToolClient {
   health(): Promise<CompanionHealth>;
-  call(method: Exclude<NativeMethod, "health">, params: unknown): Promise<unknown>;
+  call(
+    method: Exclude<NativeMethod, "cancel" | "health">,
+    params: unknown,
+    options?: { signal?: AbortSignal; timeoutMs?: number },
+  ): Promise<unknown>;
 }
 
 const companionRead = {
@@ -67,12 +75,14 @@ const companionRead = {
   executor: "companion",
   replay: "safe",
   permissions: ["nativeMessaging"],
+  runtime: { outputTrust: "local-file", timeoutMs: 60_000, surfaces: ["agent"] },
 } as const;
 const companionWrite = {
   ...companionRead,
   effect: "external-write",
   risk: "high",
   replay: "never",
+  runtime: { outputTrust: "local-file", timeoutMs: 120_000, surfaces: ["agent"] },
 } as const;
 const networkRead = {
   scope: "network",
@@ -81,6 +91,7 @@ const networkRead = {
   executor: "companion",
   replay: "safe",
   permissions: ["nativeMessaging"],
+  runtime: { outputTrust: "web", timeoutMs: 120_000, surfaces: ["agent"] },
 } as const;
 
 export function createCompanionTools(client: CompanionToolClient): RegisteredTool[] {
@@ -107,10 +118,14 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
         ),
         companionRead,
       ),
-      execute: async (call) => {
+      execute: async (call, context) => {
         const input = NativeFilesystemListParamsSchema.parse(call.arguments);
         const result = FilesystemListResultSchema.parse(
-          await client.call("filesystem.list", input),
+          await client.call(
+            "filesystem.list",
+            input,
+            callOptions(context.signal, companionRead.runtime.timeoutMs),
+          ),
         );
         return { observation: JSON.stringify(result) };
       },
@@ -129,10 +144,14 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
         ),
         companionRead,
       ),
-      execute: async (call) => {
+      execute: async (call, context) => {
         const input = NativeFilesystemReadParamsSchema.parse(call.arguments);
         const result = FilesystemReadResultSchema.parse(
-          await client.call("filesystem.read", input),
+          await client.call(
+            "filesystem.read",
+            input,
+            callOptions(context.signal, companionRead.runtime.timeoutMs),
+          ),
         );
         const truncated = result.data.length > MAX_OBSERVATION_CHARS;
         return {
@@ -160,10 +179,14 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
         ),
         companionWrite,
       ),
-      execute: async (call) => {
+      execute: async (call, context) => {
         const input = NativeFilesystemWriteParamsSchema.parse(call.arguments);
         const result = FilesystemWriteResultSchema.parse(
-          await client.call("filesystem.write", input),
+          await client.call(
+            "filesystem.write",
+            input,
+            callOptions(context.signal, companionWrite.runtime.timeoutMs),
+          ),
         );
         return { observation: JSON.stringify(result) };
       },
@@ -182,9 +205,15 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
         ),
         companionWrite,
       ),
-      execute: async (call) => {
+      execute: async (call, context) => {
         const input = NativeTtsSpeakParamsSchema.parse(call.arguments);
-        const result = TtsResultSchema.parse(await client.call("tts.speak", input));
+        const result = TtsResultSchema.parse(
+          await client.call(
+            "tts.speak",
+            input,
+            callOptions(context.signal, companionWrite.runtime.timeoutMs),
+          ),
+        );
         return { observation: JSON.stringify(result) };
       },
     },
@@ -201,9 +230,15 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
         ),
         networkRead,
       ),
-      execute: async (call) => {
+      execute: async (call, context) => {
         const input = NativeHttpFetchParamsSchema.parse(call.arguments);
-        const result = HttpFetchResultSchema.parse(await client.call("http.fetch", input));
+        const result = HttpFetchResultSchema.parse(
+          await client.call(
+            "http.fetch",
+            input,
+            callOptions(context.signal, networkRead.runtime.timeoutMs),
+          ),
+        );
         return { observation: JSON.stringify(result) };
       },
     },
@@ -225,9 +260,15 @@ export function createCompanionTools(client: CompanionToolClient): RegisteredToo
         ),
         networkRead,
       ),
-      execute: async (call) => {
+      execute: async (call, context) => {
         const input = NativeHttpFetchBatchParamsSchema.parse(call.arguments);
-        const result = HttpBatchResultSchema.parse(await client.call("http.fetch_batch", input));
+        const result = HttpBatchResultSchema.parse(
+          await client.call(
+            "http.fetch_batch",
+            input,
+            callOptions(context.signal, networkRead.runtime.timeoutMs),
+          ),
+        );
         return { observation: JSON.stringify(result) };
       },
     },
@@ -273,9 +314,13 @@ export async function loadCompanionTools(
       seen.add(definition.name);
       dynamic.push({
         definition,
-        execute: async (call) => {
+        execute: async (call, context) => {
           const result = DynamicToolResultSchema.parse(
-            await client.call("tools.call", { name: definition.name, arguments: call.arguments }),
+            await client.call(
+              "tools.call",
+              { name: definition.name, arguments: call.arguments },
+              callOptions(context.signal, definition.runtime.timeoutMs),
+            ),
           );
           return {
             observation: result.observation.slice(0, MAX_OBSERVATION_CHARS),

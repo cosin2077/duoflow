@@ -1,16 +1,23 @@
 import "fake-indexeddb/auto";
 
 import { Blob as NodeBlob } from "node:buffer";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
+  ArtifactIdSchema,
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
   ToolCallSchema,
 } from "@web-assist/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { ArtifactService } from "../artifacts/service";
+import { registerEnhancedControlTool } from "../enhanced-control/tool";
+import { UserScriptExecutor } from "../enhanced-control/user-scripts";
+import type { PageSourceWorkspaceApi } from "../page-source/source";
 import type { SearchProvider } from "../search/provider";
 import type { ToolRegistry } from "../tools/registry";
 import type { PageCommandSender } from "./page-tools";
@@ -43,6 +50,12 @@ function createRegistry(
     cdp?: BrowserToolDependencies["cdp"];
     interpretScreenshot?: BrowserToolDependencies["interpretScreenshot"];
     openBackgroundTask?: BrowserToolDependencies["openBackgroundTask"];
+    crossTab?: BrowserToolDependencies["crossTab"];
+    pageSource?: Pick<
+      PageSourceWorkspaceApi,
+      "capture" | "search" | "read" | "list" | "applyOverlay" | "removeOverlay" | "listOverlays"
+    >;
+    safeFetchText?: BrowserToolDependencies["safeFetchText"];
   } = {},
 ) {
   const artifacts = new ArtifactService(database, () => 10);
@@ -79,6 +92,7 @@ function createRegistry(
         })),
       },
       fetch: overrides.fetch ?? vi.fn(),
+      ...(overrides.safeFetchText === undefined ? {} : { safeFetchText: overrides.safeFetchText }),
       cdp: overrides.cdp ?? { acquire: vi.fn(), consoleLogs: vi.fn(() => []) },
       downloads: { download: overrides.download ?? vi.fn(async () => 1) },
       artifacts,
@@ -90,6 +104,8 @@ function createRegistry(
       ...(overrides.openBackgroundTask === undefined
         ? {}
         : { openBackgroundTask: overrides.openBackgroundTask }),
+      ...(overrides.pageSource === undefined ? {} : { pageSource: overrides.pageSource }),
+      ...(overrides.crossTab === undefined ? {} : { crossTab: overrides.crossTab }),
       isPageModificationEnabled: vi.fn(async () => true),
     },
   );
@@ -100,6 +116,8 @@ async function execute(
   name: string,
   args: Record<string, unknown>,
   runId = createId("run"),
+  signal?: AbortSignal,
+  site = "https://example.test/article",
 ) {
   const registered = registry.get(name);
   if (!registered) throw new Error(`missing tool ${name}`);
@@ -109,35 +127,288 @@ async function execute(
     name,
     arguments: args,
     capability: registered.definition.capability,
+    definitionDigest: "0".repeat(64),
     status: "planned",
     idempotencyKey: crypto.randomUUID(),
     createdAt: 1,
     updatedAt: 1,
   });
   return registered.execute(call, {
-    site: "https://example.test/article",
+    site,
     target: {
       tabId: 1,
       frameId: 0,
       documentId: "document-1",
-      url: "https://example.test/article",
+      url: site,
     },
+    ...(signal === undefined ? {} : { signal }),
   });
 }
 
 describe("complete browser Agent tools", () => {
+  it("registers every built-in tool from the pinned upstream baseline", () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = registerEnhancedControlTool(
+      createRegistry(database),
+      new UserScriptExecutor(
+        {
+          getScripts: vi.fn(async () => []),
+          execute: vi.fn(async () => []),
+          register: vi.fn(async () => undefined),
+          unregister: vi.fn(async () => undefined),
+        },
+        async () => ({ enabled: true, acknowledgedAt: 1 }),
+      ),
+    );
+
+    const upstreamTools = [
+      "add_element",
+      "annotate",
+      "check_element",
+      "click_element",
+      "compact_history",
+      "console_logs",
+      "create_file",
+      "create_ui",
+      "cross_page",
+      "download_file",
+      "drag_element",
+      "fetch_url",
+      "get_element_text",
+      "get_mouse_activity",
+      "get_page_text",
+      "global_store",
+      "go_back",
+      "hover_element",
+      "inject_css",
+      "input_text",
+      "manage_annotations",
+      "manage_memory",
+      "manage_skills",
+      "memo",
+      "memorize",
+      "navigate",
+      "network_log",
+      "open_tab",
+      "page_snapshot",
+      "press_key",
+      "remove_element",
+      "run_js",
+      "save_skill",
+      "scroll",
+      "search_magnet",
+      "select_option",
+      "set_style",
+      "spawn_sub_agent",
+      "storage",
+      "take_screenshot",
+      "upload_files",
+      "var_clear",
+      "var_load",
+      "var_save",
+      "verify_html",
+      "verify_js",
+      "wait",
+      "wait_for",
+      "web_extract",
+      "web_search",
+    ];
+    const registered = new Set(registry.definitions().map(({ name }) => name));
+    expect(upstreamTools).toHaveLength(50);
+    expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
+  });
+
+  it("accepts every upstream tool property and enum through the native registry", async () => {
+    const workspaceRoot = path.resolve(process.cwd(), "../..");
+    const auditUrl = pathToFileURL(
+      path.join(workspaceRoot, "scripts/audit-upstream-alignment.mjs"),
+    ).href;
+    const auditModule = (await import(auditUrl)) as {
+      auditUpstreamFiles(input: { clientPath: string; serverPath: string }): Promise<unknown>;
+    };
+    const audit = z
+      .object({
+        client: z.object({
+          toolContracts: z.array(
+            z.object({
+              name: z.string(),
+              properties: z.array(z.string()),
+              required: z.array(z.string()),
+              enums: z.record(z.string(), z.array(z.string())),
+            }),
+          ),
+        }),
+      })
+      .parse(
+        await auditModule.auditUpstreamFiles({
+          clientPath: path.resolve(workspaceRoot, "../wuji-bot/tampermonkey.web-assist.js"),
+          serverPath: path.resolve(workspaceRoot, "../wuji-bot/tampermonkey.web-assist.server.js"),
+        }),
+      );
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = registerEnhancedControlTool(
+      createRegistry(database),
+      new UserScriptExecutor(
+        {
+          getScripts: vi.fn(async () => []),
+          execute: vi.fn(async () => []),
+          register: vi.fn(async () => undefined),
+          unregister: vi.fn(async () => undefined),
+        },
+        async () => ({ enabled: true, acknowledgedAt: 1 }),
+      ),
+    );
+    const gaps: string[] = [];
+    for (const upstream of audit.client.toolContracts) {
+      const definition = registry.get(upstream.name)?.definition;
+      if (!definition) continue;
+      const parameters = z
+        .object({
+          properties: z.record(z.string(), z.unknown()),
+          required: z.array(z.string()).optional(),
+        })
+        .passthrough()
+        .parse(definition.parameters);
+      for (const property of upstream.properties) {
+        if (property === "confirmed") continue;
+        if (!(property in parameters.properties))
+          gaps.push(`${upstream.name}.${property}: missing`);
+      }
+      for (const [property, values] of Object.entries(upstream.enums)) {
+        const schema = z
+          .object({ enum: z.array(z.string()).optional() })
+          .passthrough()
+          .safeParse(parameters.properties[property]);
+        const actual = schema.success ? (schema.data.enum ?? []) : [];
+        const missing = values.filter((value) => !actual.includes(value));
+        if (missing.length > 0)
+          gaps.push(`${upstream.name}.${property}: enum ${missing.join("|")}`);
+      }
+      const upstreamRequired = upstream.required
+        .filter((property) => property !== "confirmed")
+        .sort();
+      const nativeRequired = [...(parameters.required ?? [])].sort();
+      if (JSON.stringify(upstreamRequired) !== JSON.stringify(nativeRequired)) {
+        gaps.push(
+          `${upstream.name}.required: expected ${upstreamRequired.join("|")}, received ${nativeRequired.join("|")}`,
+        );
+      }
+    }
+    expect(gaps).toEqual([]);
+  });
+
+  it("maps upstream indexed page arguments to native content commands", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async (_target, command) => ({ type: command.type }));
+    const registry = createRegistry(database, { send });
+
+    await execute(registry, "click_element", { idx: 2 });
+    await execute(registry, "input_text", { idx: 3, text: "Web Assist" });
+    await execute(registry, "press_key", { key: "Enter", modifiers: ["ctrl"] });
+    await execute(registry, "select_option", { idx: 4, value: "China" });
+    await execute(registry, "drag_element", {
+      from_idx: 5,
+      to_idx: 6,
+      dx: 8,
+      dy: 9,
+      mode: "mouse",
+    });
+    await execute(registry, "upload_files", {
+      idx: 7,
+      files: [{ name: "notes.txt", content: "hello" }, { name: "empty.csv" }],
+    });
+
+    expect(send.mock.calls.map(([, command]) => command)).toEqual([
+      {
+        type: "click",
+        index: 2,
+        button: "left",
+        clickCount: 1,
+        modifiers: [],
+      },
+      { type: "input", index: 3, value: "Web Assist" },
+      { type: "pressKey", key: "Enter", modifiers: ["ctrl"] },
+      { type: "selectOption", index: 4, values: ["China"] },
+      {
+        type: "drag",
+        sourceIndex: 5,
+        targetIndex: 6,
+        deltaX: 8,
+        deltaY: 9,
+        mode: "mouse",
+      },
+      {
+        type: "uploadFiles",
+        index: 7,
+        files: [
+          { name: "notes.txt", mimeType: "text/plain;charset=utf-8", base64: "aGVsbG8=" },
+          { name: "empty.csv", mimeType: "text/csv;charset=utf-8", base64: "" },
+        ],
+      },
+    ]);
+  });
+
+  it("accepts the upstream wait duration field", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = createRegistry(database);
+
+    await expect(execute(registry, "wait", { ms: 0 })).resolves.toEqual({
+      observation: "已等待 0 毫秒",
+    });
+  });
+
+  it("maps upstream DOM modification arguments to owner-scoped native commands", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async (_target, command) => ({ type: command.type }));
+    const registry = createRegistry(database, { send });
+
+    await execute(registry, "add_element", {
+      html: '<aside data-kind="note">Agent note</aside>',
+      anchor: "2",
+      position: "after",
+    });
+    await execute(registry, "remove_element", { idx: 3 });
+    await execute(registry, "set_style", { idx: 4, prop: "color", value: "red" });
+    await execute(registry, "create_ui", {
+      spec: { tag: "button", text: "Run" },
+      anchor: "main > article",
+      position: "prepend",
+    });
+
+    expect(send.mock.calls.map(([, command]) => command)).toEqual([
+      {
+        type: "addHtml",
+        html: '<aside data-kind="note">Agent note</aside>',
+        anchorIndex: 2,
+        position: "after",
+        ownerId: expect.any(String),
+      },
+      { type: "removeElement", index: 3, ownerId: expect.any(String) },
+      { type: "setStyle", index: 4, styles: { color: "red" }, ownerId: expect.any(String) },
+      {
+        type: "createUi",
+        spec: { tag: "button", text: "Run" },
+        anchorSelector: "main > article",
+        position: "prepend",
+        ownerId: expect.any(String),
+      },
+    ]);
+  });
+
   it("searches a selected magnet index and returns bounded magnet candidates", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
-    const controlledFetch = vi.fn(async () =>
-      Promise.resolve(
-        new Response(
-          '<table class="torrent-table"><tr><td class="col-name"><a>SAMPLE-049 -UC</a></td><td class="col-size">1.5 GiB</td><td class="col-date">2026-08-23</td><td><a href="magnet:?xt=urn:btih:ABC123">Magnet</a></td></tr></table>',
-          { status: 200, headers: { "content-type": "text/html" } },
-        ),
-      ),
+    const safeFetchText = vi.fn(
+      async () =>
+        '<table class="torrent-table"><tr><td class="col-name"><a>SAMPLE-049 -UC</a></td><td class="col-size">1.5 GiB</td><td class="col-date">2026-08-23</td><td><a href="magnet:?xt=urn:btih:ABC123">Magnet</a></td></tr></table>',
     );
-    const registry = createRegistry(database, { fetch: controlledFetch });
+    const browserFetch = vi.fn();
+    const registry = createRegistry(database, { fetch: browserFetch, safeFetchText });
 
     const result = await execute(registry, "search_magnet", {
       keyword: "SAMPLE-049",
@@ -165,6 +436,11 @@ describe("complete browser Agent tools", () => {
         },
       ],
     });
+    expect(safeFetchText).toHaveBeenCalledWith(
+      "https://example.test/?f=0&c=0_0&q=SAMPLE-049",
+      expect.any(AbortSignal),
+    );
+    expect(browserFetch).not.toHaveBeenCalled();
   });
 
   it("registers compact_history as a deferred workflow request", async () => {
@@ -226,12 +502,12 @@ describe("complete browser Agent tools", () => {
 
     await expect(
       execute(registry, "download_file", {
-        url: "https://files.example.test/report.pdf",
+        url: "https://8.8.8.8/report.pdf",
         filename: "reports/report.pdf",
       }),
     ).resolves.toEqual({
       observation:
-        '{"downloadId":42,"url":"https://files.example.test/report.pdf","filename":"reports/report.pdf"}',
+        '{"downloadId":42,"url":"https://8.8.8.8/report.pdf","filename":"reports/report.pdf"}',
     });
     await expect(execute(registry, "console_logs", { level: "error", limit: 20 })).resolves.toEqual(
       {
@@ -246,7 +522,7 @@ describe("complete browser Agent tools", () => {
       saveAs: false,
     });
     expect(controlledFetch).toHaveBeenCalledWith(
-      new URL("https://files.example.test/report.pdf"),
+      new URL("https://8.8.8.8/report.pdf"),
       expect.objectContaining({ redirect: "error", credentials: "omit" }),
     );
     expect(send).toHaveBeenCalledWith("Console.enable");
@@ -289,20 +565,14 @@ describe("complete browser Agent tools", () => {
     });
   });
 
-  it("persists run variables, global values, cross-page messages, and executable skills", async () => {
+  it("persists run variables, global values, and executable skills", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const runId = createId("run");
     const first = createRegistry(database);
 
-    await execute(first, "var_save", { key: "result", value: { ok: true } }, runId);
+    await execute(first, "var_save", { name: "result", value: { ok: true } }, runId);
     await execute(first, "global_store", { action: "set", key: "theme", value: "dark" }, runId);
-    await execute(
-      first,
-      "cross_page",
-      { action: "send", channel: "research", payload: [1, 2] },
-      runId,
-    );
     await execute(
       first,
       "save_skill",
@@ -317,30 +587,133 @@ describe("complete browser Agent tools", () => {
         },
         implementation: "async ({ text }) => text.slice(0, 20)",
         scope: "site",
-        confirmed: true,
+        connect_origins: ["https://api.example.test"],
       },
       runId,
     );
 
     const restored = createRegistry(database);
-    await expect(execute(restored, "var_load", { key: "result" }, runId)).resolves.toEqual({
+    await expect(execute(restored, "var_load", { name: "result" }, runId)).resolves.toEqual({
       observation: '{"ok":true}',
     });
     await expect(
       execute(restored, "global_store", { action: "get", key: "theme" }, runId),
     ).resolves.toEqual({ observation: '"dark"' });
-    const received = await execute(
-      restored,
-      "cross_page",
-      { action: "receive", channel: "research" },
-      runId,
-    );
-    expect(received.observation).toContain('"payload":[1,2]');
     const skills = await execute(restored, "manage_skills", { action: "list" }, runId);
     expect(skills.observation).toContain('"name":"summarize"');
     expect(skills.observation).toContain('"scope":"site"');
     expect(skills.observation).toContain(
       '"implementation":"async ({ text }) => text.slice(0, 20)"',
+    );
+    expect(skills.observation).toContain('"connectOrigins":["https://api.example.test"]');
+  });
+
+  it("updates annotations, memory, and skills with upstream management fields", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async (_target, command) =>
+      command.type === "resolveTextQuote"
+        ? { exact: "Example", prefix: "", suffix: "", start: 0, end: 7 }
+        : {},
+    );
+    const registry = createRegistry(database, { send });
+    await execute(registry, "annotate", { text: "Example", color: "yellow" });
+    const listedAnnotations = JSON.parse(
+      (await execute(registry, "manage_annotations", { action: "list" })).observation,
+    ) as Array<{ id: string }>;
+    await execute(registry, "manage_annotations", {
+      action: "update",
+      id: listedAnnotations[0]?.id,
+      newColor: "pink",
+      newNote: "updated",
+    });
+    const updatedAnnotations = await execute(registry, "manage_annotations", { action: "list" });
+    expect(updatedAnnotations.observation).toContain('"color":"pink"');
+    expect(updatedAnnotations.observation).toContain('"note":"updated"');
+
+    await execute(registry, "memorize", {
+      scope: "global",
+      content: "global keep",
+      provenance: "test",
+    });
+    await execute(registry, "memorize", {
+      scope: "site",
+      content: "site remove keyword",
+      provenance: "test",
+    });
+    const siteMemory = await execute(registry, "manage_memory", { action: "list", scope: "site" });
+    expect(siteMemory.observation).toContain("site remove keyword");
+    expect(siteMemory.observation).not.toContain("global keep");
+    await execute(registry, "manage_memory", {
+      action: "delete",
+      scope: "site",
+      contains: "remove",
+    });
+    await expect(
+      execute(registry, "manage_memory", { action: "list", scope: "site" }),
+    ).resolves.toEqual({ observation: "[]" });
+
+    await execute(registry, "save_skill", {
+      name: "summarize",
+      description: "old",
+      implementation: "async () => 'old'",
+    });
+    await execute(registry, "manage_skills", {
+      action: "update",
+      name: "summarize",
+      scope: "global",
+      newDescription: "new",
+      newImplementation: "async () => 'new'",
+      newConnectOrigins: ["https://api.example.test"],
+    });
+    const skills = await execute(registry, "manage_skills", { action: "list" });
+    expect(skills.observation).toContain('"description":"new"');
+    expect(skills.observation).toContain('"connectOrigins":["https://api.example.test"]');
+  });
+
+  it("refuses to update or delete an annotation from another page", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async () => ({
+      exact: "Example",
+      prefix: "",
+      suffix: "",
+      start: 0,
+      end: 7,
+    }));
+    const registry = createRegistry(database, { send });
+    await execute(registry, "annotate", { text: "Example" });
+    const annotations = JSON.parse(
+      (await execute(registry, "manage_annotations", { action: "list" })).observation,
+    ) as Array<{ id: string }>;
+    const id = annotations[0]?.id;
+
+    await expect(
+      execute(
+        registry,
+        "manage_annotations",
+        { action: "update", id, newNote: "wrong page" },
+        createId("run"),
+        undefined,
+        "https://example.test/other",
+      ),
+    ).rejects.toMatchObject({ code: "STALE_TARGET" });
+  });
+
+  it("delegates the current upstream cross_page contract to the browser-level runtime", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const crossTab = { execute: vi.fn(async () => ({ ok: true, peers: [] })) };
+    const registry = createRegistry(database, { crossTab });
+    const runId = createId("run");
+
+    await expect(execute(registry, "cross_page", { action: "peers" }, runId)).resolves.toEqual({
+      observation: '{"ok":true,"peers":[]}',
+    });
+    expect(crossTab.execute).toHaveBeenCalledWith(
+      runId,
+      { action: "peers" },
+      { source: expect.objectContaining({ tabId: 1, documentId: "document-1" }) },
     );
   });
 
@@ -366,7 +739,7 @@ describe("complete browser Agent tools", () => {
     });
 
     const annotations = await execute(registry, "manage_annotations", { action: "list" });
-    const memories = await execute(registry, "manage_memory", { action: "list" });
+    const memories = await execute(registry, "manage_memory", { action: "list", scope: "site" });
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ documentId: "document-1" }), {
       type: "resolveTextQuote",
       text: "Example",
@@ -388,7 +761,7 @@ describe("complete browser Agent tools", () => {
     });
     const listed = await execute(registry, "memo", { action: "list" });
     const loaded = await execute(registry, "memo", { action: "get", title: "站点交接" });
-    const confirmation = await execute(registry, "memo", {
+    const deleted = await execute(registry, "memo", {
       action: "delete",
       title: "站点交接",
     });
@@ -396,36 +769,79 @@ describe("complete browser Agent tools", () => {
     expect(listed.observation).toContain('"title":"站点交接"');
     expect(listed.observation).not.toContain("已经完成登录前检查");
     expect(loaded.observation).toContain("已经完成登录前检查");
-    expect(confirmation.observation).toContain('"requiresConfirmation":true');
-
-    await execute(registry, "memo", { action: "delete", title: "站点交接", confirmed: true });
+    expect(deleted.observation).toContain('"deleted":true');
     await expect(execute(registry, "memo", { action: "get", title: "站点交接" })).resolves.toEqual({
       observation: '{"found":false,"title":"站点交接"}',
     });
   });
 
-  it("creates artifacts and parses HTML and JavaScript without executing them", async () => {
+  it("creates artifacts and parses direct HTML and JavaScript source", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = createRegistry(database);
     const html = await execute(registry, "create_file", {
-      name: "unsafe.html",
-      mimeType: "text/html",
+      filename: "unsafe.html",
       content: '<a href="javascript:alert(1)">link</a>',
     });
     const script = await execute(registry, "create_file", {
-      name: "broken.js",
-      mimeType: "text/javascript",
+      filename: "broken.js",
       content: "const = ;",
     });
-    const htmlId = html.artifactIds?.[0];
-    const scriptId = script.artifactIds?.[0];
-    if (!htmlId || !scriptId) throw new Error("artifact fixture is missing");
-
-    const htmlResult = await execute(registry, "verify_html", { artifactId: htmlId });
-    const scriptResult = await execute(registry, "verify_js", { artifactId: scriptId });
+    expect(html.artifactIds).toHaveLength(1);
+    expect(script.artifactIds).toHaveLength(1);
+    const htmlResult = await execute(registry, "verify_html", {
+      html: '<a href="javascript:alert(1)">link</a>',
+    });
+    const scriptResult = await execute(registry, "verify_js", { code: "const = ;" });
     expect(htmlResult.observation).toContain('"valid":false');
     expect(scriptResult.observation).toContain('"valid":false');
+  });
+
+  it("accepts upstream direct file and verification source arguments", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async (_target, command) => {
+      if (command.type === "verifyCode") return { errors: [], timedOut: false };
+      return {};
+    });
+    const registry = createRegistry(database, { send });
+
+    const created = await execute(registry, "create_file", {
+      filename: "report.md",
+      content: "# Report",
+    });
+    const artifactId = created.artifactIds?.[0];
+    if (!artifactId) throw new Error("artifact fixture is missing");
+    const artifact = await new ArtifactService(database, () => 10).get(
+      ArtifactIdSchema.parse(artifactId),
+    );
+    expect(artifact).toMatchObject({ name: "report.md", mimeType: "text/markdown;charset=utf-8" });
+    await expect(
+      execute(registry, "verify_html", {
+        html: "<!doctype html><main>Ready</main>",
+        width: 800,
+        height: 600,
+      }),
+    ).resolves.toMatchObject({ observation: expect.stringContaining('"valid":true') });
+    await expect(
+      execute(registry, "verify_js", { code: "const ready = true;" }),
+    ).resolves.toMatchObject({ observation: expect.stringContaining('"valid":true') });
+    expect(send).toHaveBeenNthCalledWith(1, expect.anything(), {
+      type: "verifyCode",
+      kind: "html",
+      source: "<!doctype html><main>Ready</main>",
+      timeout: 3_000,
+      visual: false,
+      width: 800,
+      height: 600,
+    });
+    expect(send).toHaveBeenNthCalledWith(2, expect.anything(), {
+      type: "verifyCode",
+      kind: "javascript",
+      source: "const ready = true;",
+      timeout: 3_000,
+      visual: false,
+    });
   });
 
   it("runs syntactically valid artifacts in an isolated page sandbox", async () => {
@@ -437,14 +853,15 @@ describe("complete browser Agent tools", () => {
     }));
     const registry = createRegistry(database, { send });
     const created = await execute(registry, "create_file", {
-      name: "runtime-error.js",
-      mimeType: "text/javascript",
+      filename: "runtime-error.js",
       content: 'throw new Error("runtime boom")',
     });
-    const artifactId = created.artifactIds?.[0];
-    if (!artifactId) throw new Error("script artifact fixture is missing");
+    expect(created.artifactIds).toHaveLength(1);
 
-    const result = await execute(registry, "verify_js", { artifactId, timeout: 2_000 });
+    const result = await execute(registry, "verify_js", {
+      code: 'throw new Error("runtime boom")',
+      timeout: 2_000,
+    });
 
     expect(JSON.parse(result.observation)).toEqual({
       valid: false,
@@ -491,15 +908,13 @@ describe("complete browser Agent tools", () => {
       interpretScreenshot,
     });
     const created = await execute(registry, "create_file", {
-      name: "report.html",
-      mimeType: "text/html",
+      filename: "report.html",
       content: "<main><h1>Report</h1></main>",
     });
-    const artifactId = created.artifactIds?.[0];
-    if (!artifactId) throw new Error("HTML artifact fixture is missing");
+    expect(created.artifactIds).toHaveLength(1);
 
     const result = await execute(registry, "verify_html", {
-      artifactId,
+      html: "<main><h1>Report</h1></main>",
       visual: true,
       timeout: 2_000,
     });
@@ -535,6 +950,146 @@ describe("complete browser Agent tools", () => {
     await expect(
       execute(registry, "fetch_url", { url: "http://127.0.0.1/private" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+
+  it("maps upstream search, extraction, fetch, and network-log arguments", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const search = vi.fn<SearchProvider["search"]>(async () => ({
+      provider: "fixture",
+      tool: "search",
+      text: "搜索结果",
+    }));
+    const extract = vi.fn<SearchProvider["extract"]>(async () => ({
+      provider: "fixture",
+      tool: "extract",
+      text: "0123456789",
+    }));
+    const send = vi.fn(async (_target, command) => ({ type: command.type, masked: true }));
+    const fetch = vi.fn(async () => new Response("abcdefghij", { status: 200 }));
+    const registry = createRegistry(database, {
+      search: {
+        search,
+        extract,
+        batchSearch: vi.fn(),
+        getSubDomains: vi.fn(),
+      },
+      send,
+      fetch,
+    });
+
+    await execute(registry, "web_search", {
+      query: "Chrome",
+      content_types: "news,image",
+      max_results: 5,
+    });
+    await expect(
+      execute(registry, "web_extract", { url: "https://example.test", max_chars: 6 }),
+    ).resolves.toEqual({ observation: "012345" });
+    const fetched = await execute(registry, "fetch_url", {
+      url: "https://8.8.8.8/raw",
+      max_chars: 4,
+    });
+    await execute(registry, "network_log", { clear: true, mask: false, limit: 12 });
+
+    expect(search).toHaveBeenCalledWith(
+      { query: "Chrome", contentTypes: ["news", "image"], maxResults: 5 },
+      expect.any(AbortSignal),
+    );
+    expect(fetched.observation).toContain('"text":"abcd"');
+    expect(send).toHaveBeenCalledWith(expect.anything(), {
+      type: "networkLog",
+      action: "clear",
+      limit: 12,
+    });
+  });
+
+  it("accepts vertical web_search arguments and forwards the active run signal", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const search = vi.fn<SearchProvider["search"]>(async () => ({
+      provider: "fixture",
+      tool: "search",
+      text: "垂直结果",
+    }));
+    const registry = createRegistry(database, {
+      search: {
+        search,
+        extract: vi.fn(),
+        batchSearch: vi.fn(),
+        getSubDomains: vi.fn(),
+      },
+    });
+    const controller = new AbortController();
+
+    await execute(
+      registry,
+      "web_search",
+      {
+        query: "CVE-2026-0001",
+        domain: "security",
+        subDomain: "security.cve",
+        subDomainParams: { cve_id: "CVE-2026-0001" },
+      },
+      createId("run"),
+      controller.signal,
+    );
+
+    expect(search).toHaveBeenCalledWith(
+      {
+        query: "CVE-2026-0001",
+        domain: "security",
+        subDomain: "security.cve",
+        subDomainParams: { cve_id: "CVE-2026-0001" },
+      },
+      expect.any(AbortSignal),
+    );
+    const forwarded = search.mock.calls[0]?.[1];
+    controller.abort();
+    expect(forwarded?.aborted).toBe(true);
+  });
+
+  it("rejects cleartext hostname fetches that can DNS-rebind to a private address", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const fetchStub = vi.fn(async () => new Response("must not be fetched"));
+    const registry = createRegistry(database, { fetch: fetchStub as typeof fetch });
+
+    await expect(
+      execute(registry, "fetch_url", { url: "http://public.example.test/resource" }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it("captures an upstream element screenshot with native CDP scaling", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async (_target, command) => {
+      if (command.type === "getElementRect") {
+        return { x: 10, y: 20, width: 640, height: 480 };
+      }
+      return {};
+    });
+    const cdpSend = vi.fn(async () => ({ data: "cG5n" }));
+    const release = vi.fn();
+    const registry = createRegistry(database, {
+      send,
+      cdp: {
+        acquire: vi.fn(async () => ({ send: cdpSend, release })),
+        consoleLogs: vi.fn(() => []),
+      },
+    });
+
+    await expect(
+      execute(registry, "take_screenshot", { area: "element", idx: 2, maxWidth: 320 }),
+    ).resolves.toMatchObject({ artifactIds: [expect.any(String)] });
+    expect(send).toHaveBeenCalledWith(expect.anything(), { type: "getElementRect", index: 2 });
+    expect(cdpSend).toHaveBeenCalledWith("Page.captureScreenshot", {
+      format: "png",
+      captureBeyondViewport: true,
+      clip: { x: 10, y: 20, width: 640, height: 480, scale: 0.5 },
+    });
+    expect(release).toHaveBeenCalledOnce();
   });
 
   it("dispatches open_tab through the background task service with validated options", async () => {
@@ -625,7 +1180,7 @@ describe("complete browser Agent tools", () => {
       id: createId("message"),
       conversationId,
       role: "user",
-      content: "Plan the Chrome extension migration",
+      content: "Plan the Chrome extension architecture",
       createdAt: 10,
       updatedAt: 10,
     });
@@ -663,7 +1218,7 @@ describe("complete browser Agent tools", () => {
           title: "浏览器重构",
           updatedAt: 20,
           match: "message",
-          snippet: "Plan the Chrome extension migration",
+          snippet: "Plan the Chrome extension architecture",
         },
       ],
     });
@@ -747,10 +1302,35 @@ describe("complete browser Agent tools", () => {
 
     const result = await execute(registry, "fetch_url", {
       url: "http://93.184.216.34/article",
-      maxChars: 16,
+      max_chars: 16,
     });
 
     expect(JSON.parse(result.observation)).toMatchObject({ text: "Useful body text" });
+  });
+
+  it("stops reading fetch_url after its bounded response budget", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls > 100) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(16 * 1024).fill(97));
+      },
+    });
+    const fetchStub = vi.fn(async () => new Response(body, { status: 200 }));
+    const registry = createRegistry(database, { fetch: fetchStub as typeof fetch });
+
+    await execute(registry, "fetch_url", {
+      url: "https://8.8.8.8/resource",
+      max_chars: 10,
+    });
+
+    expect(pulls).toBeLessThan(100);
   });
 
   it("rejects download redirects before invoking Chrome downloads", async () => {
@@ -768,7 +1348,7 @@ describe("complete browser Agent tools", () => {
     });
 
     await expect(
-      execute(registry, "download_file", { url: "https://files.example.test/report.pdf" }),
+      execute(registry, "download_file", { url: "https://8.8.8.8/report.pdf" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(download).not.toHaveBeenCalled();
   });
@@ -791,7 +1371,7 @@ describe("complete browser Agent tools", () => {
     });
 
     await expect(
-      execute(registry, "download_file", { url: "https://files.example.test/large.bin" }),
+      execute(registry, "download_file", { url: "https://8.8.8.8/large.bin" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(download).not.toHaveBeenCalled();
   });
@@ -814,8 +1394,99 @@ describe("complete browser Agent tools", () => {
     });
 
     await expect(
-      execute(registry, "download_file", { url: "https://files.example.test/stream.bin" }),
+      execute(registry, "download_file", { url: "https://8.8.8.8/stream.bin" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(download).not.toHaveBeenCalled();
+  });
+
+  it("cancels an in-flight download stream when the Agent run stops", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const started = Promise.withResolvers<void>();
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      pull() {
+        started.resolve();
+      },
+      cancel,
+    });
+    const fetchStub = vi.fn(async () => new Response(body, { status: 200 }));
+    vi.stubGlobal("fetch", fetchStub);
+    const download = vi.fn(async () => 7);
+    const registry = createRegistry(database, {
+      fetch: fetchStub as typeof fetch,
+      download,
+    });
+    const controller = new AbortController();
+
+    const pending = execute(
+      registry,
+      "download_file",
+      { url: "https://8.8.8.8/pending.bin" },
+      createId("run"),
+      controller.signal,
+    );
+    await started.promise;
+    controller.abort(new DOMException("Agent stopped", "AbortError"));
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it("registers Page Source tools when the native workspace is available", () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = createRegistry(database, {
+      pageSource: {
+        capture: vi.fn<PageSourceWorkspaceApi["capture"]>(),
+        search: vi.fn<PageSourceWorkspaceApi["search"]>(),
+        read: vi.fn<PageSourceWorkspaceApi["read"]>(),
+        list: vi.fn<PageSourceWorkspaceApi["list"]>(),
+        listOverlays: vi.fn<PageSourceWorkspaceApi["listOverlays"]>(),
+        applyOverlay: vi.fn<PageSourceWorkspaceApi["applyOverlay"]>(),
+        removeOverlay: vi.fn<PageSourceWorkspaceApi["removeOverlay"]>(),
+      },
+    });
+
+    expect(registry.get("page_source_capture")?.definition.capability).toMatchObject({
+      executor: "cdp",
+      effect: "read",
+    });
+    expect(registry.get("page_source_overlay_apply")?.definition.capability).toMatchObject({
+      effect: "external-write",
+      risk: "critical",
+      replay: "never",
+    });
+  });
+
+  it("registers mouse activity as a low-risk page read and delegates a bounded limit", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async () => ({ trail: { count: 0 }, segments: [] }));
+    const registry = createRegistry(database, { send });
+
+    const registered = registry.get("get_mouse_activity");
+    expect(registered?.definition.capability).toEqual({
+      scope: "page",
+      effect: "read",
+      risk: "low",
+      executor: "content",
+      replay: "safe",
+      permissions: [],
+    });
+    expect(registered?.definition.runtime).toEqual({
+      outputTrust: "page",
+      timeoutMs: 30_000,
+      surfaces: ["agent", "page-ui"],
+    });
+
+    await expect(execute(registry, "get_mouse_activity", { limit: 12 })).resolves.toEqual({
+      observation: JSON.stringify({ trail: { count: 0 }, segments: [] }),
+    });
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ documentId: "document-1" }), {
+      type: "getMouseActivity",
+      limit: 12,
+    });
   });
 });

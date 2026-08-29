@@ -1,6 +1,11 @@
-import { CustomToolSchema, type ExtensionSettings } from "@web-assist/contracts";
+import {
+  CustomToolSchema,
+  type ExtensionSettings,
+  ExtensionSettingsSchema,
+} from "@web-assist/contracts";
 import { Info, Puzzle } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useDebouncedCommit } from "./use-debounced-commit";
 
 type ExtensionSection = "prompt" | "tools" | "memory";
 
@@ -17,31 +22,29 @@ function CustomToolsEditor({
   label,
   value,
   disabled = false,
-  onSave,
+  onChange,
+  onBlur,
 }: {
   label: string;
   value: string;
   disabled?: boolean;
-  onSave(value: string): void;
+  onChange(value: string): void;
+  onBlur(): void;
 }) {
-  const [draft, setDraft] = useState(value);
-  const [invalid, setInvalid] = useState(false);
-  useEffect(() => setDraft(value), [value]);
+  const invalid = !validCustomTools(value);
   return (
     <label className="wa-field">
       <span>{label}</span>
       <textarea
         className="wa-code-field wa-tools-field"
         disabled={disabled}
-        value={draft}
+        value={value}
         placeholder='[{"name":"my_tool","description":"工具说明","parameters":{"type":"object","properties":{}},"implementation":"async (args) => ({ ok: true })"}]'
         onChange={(event) => {
           const next = event.currentTarget.value;
-          setDraft(next);
-          const valid = validCustomTools(next);
-          setInvalid(!valid);
-          if (valid) onSave(next);
+          onChange(next);
         }}
+        onBlur={onBlur}
       />
       {invalid ? <small role="alert">工具 JSON 未完成或格式不正确</small> : null}
     </label>
@@ -52,12 +55,20 @@ export function ExtensionsView({
   settings,
   siteKey,
   onSave,
+  resetSignal,
 }: {
   settings: ExtensionSettings;
   siteKey?: string;
   onSave(settings: ExtensionSettings): void;
+  resetSignal?: number;
 }) {
   const siteLabel = siteKey ?? "当前网页";
+  const { draft, setDraft, flush } = useDebouncedCommit({
+    value: settings,
+    onCommit: onSave,
+    isValid: (candidate) => ExtensionSettingsSchema.safeParse(candidate).success,
+    resetSignal,
+  });
   const [activeSection, setActiveSection] = useState<ExtensionSection>("prompt");
   const promptRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
@@ -72,7 +83,7 @@ export function ExtensionsView({
   };
   const saveSite = (domain: "sitePrompts" | "siteToolsRaw" | "siteMemory", value: string) => {
     if (!siteKey) return;
-    onSave({ ...settings, [domain]: { ...settings[domain], [siteKey]: value } });
+    setDraft({ ...draft, [domain]: { ...draft[domain], [siteKey]: value } });
   };
   return (
     <section
@@ -112,18 +123,20 @@ export function ExtensionsView({
           <label className="wa-field">
             <span>自定义 System Prompt</span>
             <textarea
-              value={settings.systemPrompt}
+              value={draft.systemPrompt}
               placeholder="例如：回答时先列要点再展开"
-              onChange={(event) => onSave({ ...settings, systemPrompt: event.currentTarget.value })}
+              onChange={(event) => setDraft({ ...draft, systemPrompt: event.currentTarget.value })}
+              onBlur={flush}
             />
           </label>
           <label className="wa-field">
             <span>站点配置 · {siteLabel}</span>
             <textarea
               disabled={!siteKey}
-              value={siteKey ? (settings.sitePrompts[siteKey] ?? "") : ""}
+              value={siteKey ? (draft.sitePrompts[siteKey] ?? "") : ""}
               placeholder="本网站点提示"
               onChange={(event) => saveSite("sitePrompts", event.currentTarget.value)}
+              onBlur={flush}
             />
           </label>
         </div>
@@ -135,14 +148,16 @@ export function ExtensionsView({
           <div className="wa-tab-content">
             <CustomToolsEditor
               label="全局工具 JSON"
-              value={settings.globalToolsRaw}
-              onSave={(globalToolsRaw) => onSave({ ...settings, globalToolsRaw })}
+              value={draft.globalToolsRaw}
+              onChange={(globalToolsRaw) => setDraft({ ...draft, globalToolsRaw })}
+              onBlur={flush}
             />
             <CustomToolsEditor
               label="本站工具 JSON"
               disabled={!siteKey}
-              value={siteKey ? (settings.siteToolsRaw[siteKey] ?? "") : ""}
-              onSave={(value) => saveSite("siteToolsRaw", value)}
+              value={siteKey ? (draft.siteToolsRaw[siteKey] ?? "") : ""}
+              onChange={(value) => saveSite("siteToolsRaw", value)}
+              onBlur={flush}
             />
           </div>
         </div>
@@ -152,10 +167,11 @@ export function ExtensionsView({
               <span>全局长期记忆</span>
               <textarea
                 className="wa-memory-field"
-                value={settings.globalMemory}
+                value={draft.globalMemory}
                 onChange={(event) =>
-                  onSave({ ...settings, globalMemory: event.currentTarget.value })
+                  setDraft({ ...draft, globalMemory: event.currentTarget.value })
                 }
+                onBlur={flush}
               />
             </label>
             <label className="wa-field">
@@ -163,8 +179,9 @@ export function ExtensionsView({
               <textarea
                 className="wa-memory-field"
                 disabled={!siteKey}
-                value={siteKey ? (settings.siteMemory[siteKey] ?? "") : ""}
+                value={siteKey ? (draft.siteMemory[siteKey] ?? "") : ""}
                 onChange={(event) => saveSite("siteMemory", event.currentTarget.value)}
+                onBlur={flush}
               />
             </label>
           </div>

@@ -7,7 +7,7 @@ import type {
   CdpTarget,
 } from "./client";
 import { CdpPageController } from "./controller";
-import { redactCdpValue } from "./redaction";
+import { redactCdpValue, redactSourceText } from "./redaction";
 
 class FakeDebugger implements CdpDebuggerAdapter {
   readonly attached: CdpTarget[] = [];
@@ -19,6 +19,8 @@ class FakeDebugger implements CdpDebuggerAdapter {
   }> = [];
   readonly detachListeners = new Set<CdpDetachListener>();
   readonly eventListeners = new Set<CdpDebuggerEventListener>();
+  failCommand: string | undefined;
+  detachGate: Promise<void> | undefined;
 
   async attach(target: CdpTarget): Promise<void> {
     this.attached.push(target);
@@ -26,6 +28,7 @@ class FakeDebugger implements CdpDebuggerAdapter {
 
   async detach(target: CdpTarget): Promise<void> {
     this.detached.push(target);
+    await this.detachGate;
   }
 
   async sendCommand(
@@ -34,6 +37,7 @@ class FakeDebugger implements CdpDebuggerAdapter {
     params?: Record<string, unknown>,
   ): Promise<unknown> {
     this.commands.push({ target, method, ...(params ? { params } : {}) });
+    if (method === this.failCommand) throw new Error(`Command failed: ${method}`);
     return { ok: true };
   }
 
@@ -101,6 +105,46 @@ describe("CdpPageController", () => {
     controller.dispose();
   });
 
+  it("detaches when CDP session initialization fails", async () => {
+    const debuggerAdapter = new FakeDebugger();
+    debuggerAdapter.failCommand = "Target.setAutoAttach";
+    const controller = new CdpPageController(debuggerAdapter);
+
+    await expect(controller.acquire(5)).rejects.toThrow("Command failed: Target.setAutoAttach");
+
+    expect(debuggerAdapter.attached).toEqual([{ tabId: 5 }]);
+    expect(debuggerAdapter.detached).toEqual([{ tabId: 5 }]);
+    expect(controller.status(5)).toEqual({ attached: false });
+    controller.dispose();
+  });
+
+  it("reattaches when a lease is acquired during idle detach", async () => {
+    vi.useFakeTimers();
+    const debuggerAdapter = new FakeDebugger();
+    const detachGate = Promise.withResolvers<void>();
+    debuggerAdapter.detachGate = detachGate.promise;
+    const controller = new CdpPageController(debuggerAdapter, 100);
+    const first = await controller.acquire(8);
+    first.release();
+    await vi.advanceTimersByTimeAsync(100);
+
+    let acquired = false;
+    const secondLease = controller.acquire(8).then((lease) => {
+      acquired = true;
+      return lease;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(acquired).toBe(false);
+
+    detachGate.resolve();
+    const second = await secondLease;
+    expect(debuggerAdapter.attached).toEqual([{ tabId: 8 }, { tabId: 8 }]);
+    expect(controller.status(8)).toEqual({ attached: true });
+    second.release();
+    controller.dispose();
+    vi.useRealTimers();
+  });
+
   it("routes approved commands to a flattened OOPIF session", async () => {
     const debuggerAdapter = new FakeDebugger();
     const controller = new CdpPageController(debuggerAdapter);
@@ -132,6 +176,43 @@ describe("CdpPageController", () => {
     await expect(
       lease.send("Runtime.evaluate" as never, { expression: "document.cookie" }),
     ).rejects.toThrow("CDP method is not approved");
+    controller.dispose();
+  });
+
+  it("allows only the typed source commands and scopes events to the lease tab", async () => {
+    const debuggerAdapter = new FakeDebugger();
+    const controller = new CdpPageController(debuggerAdapter);
+    const lease = await controller.acquire(12);
+    const events: string[] = [];
+    const unsubscribe = lease.subscribe((method) => events.push(method));
+
+    await lease.send("Debugger.enable");
+    await lease.send("Debugger.getScriptSource", { scriptId: "script-1" });
+    await lease.send("CSS.enable");
+    await lease.send("CSS.getStyleSheetText", { styleSheetId: "style-1" });
+    await lease.send("Network.getResponseBody", { requestId: "request-1" });
+    await lease.send("Page.getResourceTree");
+    await lease.send("Page.getResourceContent", {
+      frameId: "frame-1",
+      url: "https://example.test/app.js",
+    });
+    debuggerAdapter.emitEvent(13, "Debugger.scriptParsed", { scriptId: "ignored" });
+    debuggerAdapter.emitEvent(12, "Debugger.scriptParsed", { scriptId: "script-1" });
+
+    expect(debuggerAdapter.commands.map(({ method }) => method)).toEqual(
+      expect.arrayContaining([
+        "Debugger.enable",
+        "Debugger.getScriptSource",
+        "CSS.enable",
+        "CSS.getStyleSheetText",
+        "Network.getResponseBody",
+        "Page.getResourceTree",
+        "Page.getResourceContent",
+      ]),
+    );
+    expect(events).toEqual(["Debugger.scriptParsed"]);
+    unsubscribe();
+    lease.release();
     controller.dispose();
   });
 
@@ -191,5 +272,32 @@ describe("redactCdpValue", () => {
       },
       cookies: "[redacted]",
     });
+  });
+
+  it("redacts multi-word credentials and form values before source persistence", () => {
+    const source = `
+      token: "alpha beta gamma"
+      csrf_token = 'csrf secret value'
+      <input type="text" name="email" value="person@example.com">
+      <input type="hidden" name="nonce" value="hidden-secret">
+      <input type="password" value="password-secret">
+      <textarea name="notes">private draft</textarea>
+      <input type="submit" value="Save">
+    `;
+
+    const result = redactSourceText(source);
+
+    expect(result.redacted).toBe(true);
+    for (const secret of [
+      "alpha beta gamma",
+      "csrf secret value",
+      "person@example.com",
+      "hidden-secret",
+      "password-secret",
+      "private draft",
+    ]) {
+      expect(result.text).not.toContain(secret);
+    }
+    expect(result.text).toContain('type="submit" value="Save"');
   });
 });

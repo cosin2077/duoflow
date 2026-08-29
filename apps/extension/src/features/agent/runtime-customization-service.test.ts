@@ -1,0 +1,59 @@
+import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { describe, expect, it, vi } from "vitest";
+
+import { DynamicExtensionGateway } from "../extensions/gateway";
+import { RuntimeCustomizationService } from "./runtime-customization-service";
+
+describe("RuntimeCustomizationService", () => {
+  it("assembles persisted customization and reserves its tool names for external providers", async () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: {
+        enhancedControl: { enabled: true, acknowledgedAt: 1 },
+        companion: { enabled: true, acknowledgedAt: 1 },
+      },
+      extensions: {
+        systemPrompt: "先列证据。",
+        globalMemory: "使用中文。",
+        globalToolsRaw: JSON.stringify([
+          {
+            name: "collect_titles",
+            description: "收集标题",
+            parameters: { type: "object", properties: {}, additionalProperties: false },
+            implementation: "async () => document.title",
+          },
+        ]),
+      },
+    });
+    const setCompanionHostName = vi.fn();
+    const loadCompanionTools = vi.fn(async () => []);
+    const loadServerTools = vi.fn(async () => []);
+    const service = new RuntimeCustomizationService({
+      allBuiltInToolDefinitions: [],
+      pageExtensions: new DynamicExtensionGateway(),
+      loadSettings: async () => settings,
+      loadMemories: async () => [],
+      loadSkills: async () => [],
+      setCompanionHostName,
+      hasNativeMessagingPermission: async () => true,
+      loadCompanionTools,
+      loadServerTools,
+      listPageTools: async () => [],
+      executePageTool: async () => ({ observation: "" }),
+    });
+
+    const customization = await service.load("https://example.com/article");
+
+    expect(customization.systemPrompt).toContain("先列证据。");
+    expect(customization.systemPrompt).toContain("使用中文。");
+    expect(customization.tools.map(({ definition }) => definition.name)).toEqual([
+      "collect_titles",
+    ]);
+    expect(setCompanionHostName).toHaveBeenCalledWith(settings.services.companion.hostName);
+    expect(loadCompanionTools).toHaveBeenCalledWith(new Set(["collect_titles"]));
+    expect(loadServerTools).toHaveBeenCalledWith(
+      settings.services.server,
+      new Set(["collect_titles"]),
+    );
+  });
+});

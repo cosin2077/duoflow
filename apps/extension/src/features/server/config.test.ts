@@ -20,7 +20,6 @@ function snapshot() {
       ],
       activeProfileId: "profile-1",
     },
-    enhancedControl: { enabled: false },
     services: {
       server: {
         url: "http://127.0.0.1:8787/remote/assist",
@@ -29,7 +28,7 @@ function snapshot() {
         password: "",
         token: "server-secret",
       },
-      companion: { enabled: false, hostName: "com.web_assist.companion" },
+      companion: { hostName: "com.web_assist.companion" },
       drive: { clientId: "", autoBackup: false },
     },
     extensions: {
@@ -44,11 +43,12 @@ function snapshot() {
 }
 
 describe("Server config sync", () => {
-  it("builds the latest flat config payload without Server connection secrets", () => {
+  it("builds a secret-free Server backup payload", () => {
     const payload = buildServerConfigPayload(snapshot());
     expect(payload.chatSettings.serverUrl).toBeUndefined();
     expect(payload.chatSettings.serverToken).toBeUndefined();
-    expect(payload.chatSettings.apiKey).toBe("provider-secret");
+    expect(payload.chatSettings.apiKey).toBeUndefined();
+    expect(JSON.stringify(payload.chatSettings)).not.toContain("provider-secret");
     expect(payload.siteData["example.com"]).toEqual({
       tools: "[]",
       memory: "site memory",
@@ -75,16 +75,119 @@ describe("Server config sync", () => {
     expect(next.services.server).toEqual(current.services.server);
   });
 
-  it("round-trips the complete provider settings object", () => {
+  it("round-trips provider metadata while preserving local credentials", () => {
     const exported = snapshot();
     const current = SettingsSnapshotSchema.parse({
-      providers: { profiles: [] },
-      enhancedControl: { enabled: false },
+      providers: {
+        profiles: [
+          {
+            ...exported.providers.profiles[0],
+            apiKey: "local-secret",
+            customHeaders: { "x-local-auth": "local-header-secret" },
+          },
+        ],
+        activeProfileId: "profile-1",
+      },
       services: exported.services,
     });
 
     const restored = applyServerConfigPayload(current, buildServerConfigPayload(exported));
 
-    expect(restored.providers).toEqual(exported.providers);
+    expect(restored.providers.profiles[0]).toMatchObject({
+      id: "profile-1",
+      model: "agent-model",
+      apiKey: "local-secret",
+      customHeaders: { "x-local-auth": "local-header-secret" },
+    });
+  });
+
+  it("uses the current upstream field names and shapes for shared settings", () => {
+    const current = snapshot();
+    const exported = SettingsSnapshotSchema.parse({
+      ...current,
+      providers: {
+        ...current.providers,
+        profiles: [
+          {
+            ...current.providers.profiles[0],
+            translationModel: "translation-model",
+            visionModel: "vision-model",
+          },
+        ],
+      },
+      agent: { ...current.agent, autoSteeringModel: "judge-model" },
+      pageLayout: { panel: { x: 10, y: 20, width: 420, height: 620 } },
+    });
+
+    const payload = buildServerConfigPayload(exported);
+
+    expect(payload.chatSettings).toMatchObject({
+      xlateModel: "translation-model",
+      visionModel: "vision-model",
+      autoSteerModel: "judge-model",
+      panelSize: { w: 420, h: 620 },
+    });
+    expect(payload.chatSettings.autoSteeringModel).toBeUndefined();
+  });
+
+  it("imports an upstream client payload without requiring extension-only providerProfiles", () => {
+    const current = snapshot();
+    const next = applyServerConfigPayload(current, {
+      app: "web-assist",
+      version: 3,
+      ts: Date.now(),
+      chatSettings: {
+        apiBase: "https://restored-provider.example/v1",
+        model: "restored-model",
+        xlateModel: "restored-translation-model",
+        visionModel: "restored-vision-model",
+        contextWindow: 200_000,
+        maxTurns: 80,
+        autoSteerModel: "restored-judge-model",
+        panelPos: { x: 30, y: 40 },
+        panelSize: { w: 460, h: 660 },
+      },
+      siteData: {},
+    });
+
+    expect(next.providers.profiles[0]).toMatchObject({
+      baseUrl: "https://restored-provider.example/v1",
+      model: "restored-model",
+      translationModel: "restored-translation-model",
+      visionModel: "restored-vision-model",
+      contextWindow: 200_000,
+      maxTurns: 80,
+      apiKey: "provider-secret",
+    });
+    expect(next.agent.autoSteeringModel).toBe("restored-judge-model");
+    expect(next.pageLayout.panel).toEqual({ x: 30, y: 40, width: 460, height: 660 });
+  });
+
+  it("round-trips the non-secret execution mode", () => {
+    const current = snapshot();
+    const exported = SettingsSnapshotSchema.parse({
+      ...current,
+      agent: { ...current.agent, executionMode: "autonomous" },
+    });
+
+    const payload = buildServerConfigPayload(exported);
+    const restored = applyServerConfigPayload(current, payload);
+
+    expect(payload.chatSettings.executionMode).toBe("autonomous");
+    expect(restored.agent.executionMode).toBe("autonomous");
+  });
+
+  it("round-trips the settings density used by the upstream settings surface", () => {
+    const current = snapshot();
+    const exported = SettingsSnapshotSchema.parse({
+      ...current,
+      agent: { ...current.agent, settingsDensity: "spacious" },
+    });
+
+    const payload = buildServerConfigPayload(exported);
+    const restored = applyServerConfigPayload(current, payload);
+
+    expect(payload.chatSettings.settingsDensity).toBe("spacious");
+    expect(restored.agent.settingsDensity).toBe("spacious");
   });
 });

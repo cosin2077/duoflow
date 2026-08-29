@@ -1,4 +1,5 @@
 import { defineConfig } from "wxt";
+import { WEB_ASSIST_VERSION } from "./src/version";
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
@@ -6,7 +7,7 @@ export default defineConfig({
     name: "Web Assist",
     short_name: "Web Assist",
     description: "Browser-level AI agent for informed users.",
-    version: "0.1.0",
+    version: WEB_ASSIST_VERSION,
     minimum_chrome_version: "138",
     permissions: [
       "alarms",

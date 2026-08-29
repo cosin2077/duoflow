@@ -1,28 +1,33 @@
-import { ArtifactIdSchema, domainError, type PageTarget } from "@web-assist/contracts";
+import { domainError, type PageTarget } from "@web-assist/contracts";
 import { parse as parseJavaScript } from "acorn";
 import { type DefaultTreeAdapterMap, type ParserError, parse as parseHtml } from "parse5";
 import { z } from "zod";
 
-import type { ArtifactService, CreateArtifactInput, ResolvedArtifact } from "../artifacts/service";
+import type { ArtifactService, CreateArtifactInput } from "../artifacts/service";
 import type { CdpLease } from "../page-control/cdp/controller";
 import type { ToolRegistry } from "../tools/registry";
+import { toolAbortSignal } from "../tools/registry";
 import type { PageCommandSender } from "./page-tools";
 import { defineTool, objectParameters } from "./tool-definition";
 
 const CreateFileSchema = z
+  .object({ filename: z.string().min(1).max(255), content: z.string().max(2_000_000) })
+  .strict();
+const VerifyHtmlSchema = z
   .object({
-    name: z.string().min(1).max(255),
-    mimeType: z.string().min(1).max(255),
-    content: z.string().max(2_000_000),
+    html: z.string().min(1).max(2_000_000),
+    timeout: z.number().int().min(500).max(10_000).default(3_000),
+    visual: z.boolean().default(false),
+    width: z.number().int().min(200).max(4_000).optional(),
+    height: z.number().int().min(200).max(4_000).optional(),
   })
   .strict();
-const VerifySchema = z
+const VerifyJsSchema = z
   .object({
-    artifactId: ArtifactIdSchema,
+    code: z.string().min(1).max(2_000_000),
     timeout: z.number().int().min(500).max(10_000).default(3_000),
   })
   .strict();
-const VerifyHtmlSchema = VerifySchema.extend({ visual: z.boolean().default(false) }).strict();
 const SandboxVerificationSchema = z
   .object({
     errors: z.array(
@@ -54,17 +59,9 @@ const fileWrite = {
   executor: "background",
   replay: "reconcile",
   permissions: ["storage"],
+  runtime: { outputTrust: "local-file", timeoutMs: 120_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const fileRead = { ...fileWrite, effect: "read", risk: "low", replay: "safe" } as const;
-
-async function requireArtifact(
-  artifacts: Pick<ArtifactService, "get">,
-  artifactId: string,
-): Promise<ResolvedArtifact> {
-  const artifact = await artifacts.get(ArtifactIdSchema.parse(artifactId));
-  if (!artifact) throw domainError("NOT_FOUND", "Artifact not found");
-  return artifact;
-}
 
 function htmlVerification(source: string): {
   valid: boolean;
@@ -107,22 +104,44 @@ function jsVerification(source: string): { valid: boolean; errors: string[] } {
   }
 }
 
-function readBlobText(blob: Blob): Promise<string> {
-  if (typeof blob.text === "function") return blob.text();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error("Artifact cannot be read"));
-    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
-    reader.readAsText(blob);
-  });
-}
-
 function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value);
   const buffer = new ArrayBuffer(binary.length);
   const bytes = new Uint8Array(buffer);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
   return bytes;
+}
+
+function fileMimeType(name: string): string {
+  const extension = name.split(".").pop()?.toLowerCase();
+  if (extension === "md" || extension === "markdown") return "text/markdown;charset=utf-8";
+  if (extension === "csv") return "text/csv;charset=utf-8";
+  if (extension === "html" || extension === "htm") return "text/html;charset=utf-8";
+  if (extension === "css") return "text/css;charset=utf-8";
+  if (extension === "json") return "application/json;charset=utf-8";
+  if (extension === "js" || extension === "mjs") return "text/javascript;charset=utf-8";
+  if (extension === "png") return "image/png";
+  if (extension === "jpg" || extension === "jpeg") return "image/jpeg";
+  if (extension === "gif") return "image/gif";
+  if (extension === "webp") return "image/webp";
+  if (extension === "svg") return "image/svg+xml";
+  return "text/plain;charset=utf-8";
+}
+
+function artifactBlob(filename: string, content: string, mimeType: string): Blob {
+  if (!mimeType.startsWith("image/") || mimeType === "image/svg+xml") {
+    return new Blob([content], { type: mimeType });
+  }
+  const dataUrl = content.match(/^data:(image\/[a-z0-9.+-]+);base64,([a-z\d+/=\s]+)$/iu);
+  const encoded = dataUrl?.[2] ?? content;
+  if (!/^[a-z\d+/=\s]+$/iu.test(encoded)) {
+    throw domainError("INVALID_MESSAGE", `${filename} must contain base64 image data`);
+  }
+  try {
+    return new Blob([decodeBase64(encoded.replace(/\s+/gu, ""))], { type: mimeType });
+  } catch {
+    throw domainError("INVALID_MESSAGE", `${filename} must contain valid base64 image data`);
+  }
 }
 
 export interface FileToolRuntimeDependencies {
@@ -141,7 +160,7 @@ function requireTarget(target: PageTarget | undefined): PageTarget & { documentI
 
 export function registerFileTools(
   registry: ToolRegistry,
-  artifacts: Pick<ArtifactService, "create" | "get">,
+  artifacts: Pick<ArtifactService, "create">,
   send: PageCommandSender,
   dependencies: FileToolRuntimeDependencies,
 ): ToolRegistry {
@@ -152,21 +171,22 @@ export function registerFileTools(
         "创建文本文件产物并返回 Artifact ID",
         objectParameters(
           {
-            name: { type: "string", maxLength: 255 },
-            mimeType: { type: "string", maxLength: 255 },
+            filename: { type: "string", maxLength: 255 },
             content: { type: "string", maxLength: 2_000_000 },
           },
-          ["name", "mimeType", "content"],
+          ["filename", "content"],
         ),
         fileWrite,
       ),
       async (call) => {
         const input = CreateFileSchema.parse(call.arguments);
+        const name = input.filename;
+        const mimeType = fileMimeType(name);
         const createInput: CreateArtifactInput = {
           kind: "file",
-          name: input.name,
-          mimeType: input.mimeType,
-          blob: new Blob([input.content], { type: input.mimeType }),
+          name,
+          mimeType,
+          blob: artifactBlob(name, input.content, mimeType),
         };
         const artifact = await artifacts.create(createInput);
         return { observation: `文件已保存为产物 ${artifact.id}`, artifactIds: [artifact.id] };
@@ -178,21 +198,19 @@ export function registerFileTools(
         "静态检查 HTML 产物，并在唯一源 sandbox 中捕获运行时与资源错误",
         objectParameters(
           {
-            artifactId: { type: "string" },
+            html: { type: "string", maxLength: 2_000_000 },
             timeout: { type: "integer", minimum: 500, maximum: 10_000, default: 3_000 },
             visual: { type: "boolean", default: false },
+            width: { type: "integer", minimum: 200, maximum: 4_000 },
+            height: { type: "integer", minimum: 200, maximum: 4_000 },
           },
-          ["artifactId"],
+          ["html"],
         ),
         fileRead,
       ),
       async (call, context) => {
-        const { artifactId, timeout, visual } = VerifyHtmlSchema.parse(call.arguments);
-        const artifact = await requireArtifact(artifacts, artifactId);
-        if (!/html/i.test(artifact.mimeType)) {
-          throw domainError("INVALID_MESSAGE", "Artifact is not HTML");
-        }
-        const source = await readBlobText(artifact.blob);
+        const input = VerifyHtmlSchema.parse(call.arguments);
+        const source = input.html;
         const staticResult = htmlVerification(source);
         const runtimeResult = staticResult.valid
           ? SandboxVerificationSchema.parse(
@@ -200,8 +218,10 @@ export function registerFileTools(
                 type: "verifyCode",
                 kind: "html",
                 source,
-                timeout,
-                visual,
+                timeout: input.timeout,
+                visual: input.visual,
+                ...(input.width === undefined ? {} : { width: input.width }),
+                ...(input.height === undefined ? {} : { height: input.height }),
               }),
             )
           : undefined;
@@ -217,7 +237,7 @@ export function registerFileTools(
           ...staticResult.errors,
           ...runtimeErrors,
           ...(runtimeResult?.timedOut ? ["Sandbox verification timed out"] : []),
-          ...(visual && runtimeResult?.preview === undefined
+          ...(input.visual && runtimeResult?.preview === undefined
             ? ["Visual preview was not created"]
             : []),
         ];
@@ -246,7 +266,7 @@ export function registerFileTools(
               blob,
               question:
                 "检查待交付 HTML 的渲染结果：是否空白、错乱、遮挡或布局断裂，并概括主要可见区块。",
-              signal: AbortSignal.timeout(60_000),
+              signal: toolAbortSignal(context, 60_000),
             });
           } finally {
             lease?.release();
@@ -275,23 +295,16 @@ export function registerFileTools(
         "静态解析 JavaScript 产物，并在唯一源 sandbox 中捕获运行时异常",
         objectParameters(
           {
-            artifactId: { type: "string" },
+            code: { type: "string", maxLength: 2_000_000 },
             timeout: { type: "integer", minimum: 500, maximum: 10_000, default: 3_000 },
           },
-          ["artifactId"],
+          ["code"],
         ),
         fileRead,
       ),
       async (call, context) => {
-        const { artifactId, timeout } = VerifySchema.parse(call.arguments);
-        const artifact = await requireArtifact(artifacts, artifactId);
-        if (
-          !/(?:javascript|ecmascript)/i.test(artifact.mimeType) &&
-          !/\.m?js$/i.test(artifact.name ?? "")
-        ) {
-          throw domainError("INVALID_MESSAGE", "Artifact is not JavaScript");
-        }
-        const source = await readBlobText(artifact.blob);
+        const input = VerifyJsSchema.parse(call.arguments);
+        const source = input.code;
         const staticResult = jsVerification(source);
         const runtime = staticResult.valid
           ? SandboxVerificationSchema.parse(
@@ -299,7 +312,7 @@ export function registerFileTools(
                 type: "verifyCode",
                 kind: "javascript",
                 source,
-                timeout,
+                timeout: input.timeout,
                 visual: false,
               }),
             )

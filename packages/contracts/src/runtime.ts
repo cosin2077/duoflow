@@ -112,6 +112,14 @@ export const RuntimePluginSubscriptionSchema = z
     path: ["allowSteer"],
   });
 
+export const RuntimePluginCapabilitiesSchema = z
+  .object({
+    subscriptions: RuntimeIdentifierSchema.array().max(64),
+    emits: RuntimeIdentifierSchema.array().max(64),
+    schedules: z.boolean(),
+  })
+  .strict();
+
 export const RuntimePluginSchema = z
   .object({
     id: RuntimeIdentifierSchema,
@@ -120,9 +128,23 @@ export const RuntimePluginSchema = z
     owner: z
       .union([
         z.object({ kind: z.literal("trusted") }).strict(),
-        z.object({ kind: z.literal("page"), origin: z.string().url() }).strict(),
+        z
+          .object({
+            kind: z.literal("page"),
+            origin: z.string().url(),
+            tabId: z.number().int().nonnegative(),
+            frameId: z.number().int().nonnegative(),
+            documentId: z.string().min(1),
+            capabilityDigest: z.string().regex(/^[0-9a-f]{64}$/),
+          })
+          .strict(),
       ])
       .default({ kind: "trusted" }),
+    capabilities: RuntimePluginCapabilitiesSchema.default({
+      subscriptions: [],
+      emits: [],
+      schedules: false,
+    }),
     subscriptions: RuntimePluginSubscriptionSchema.array().max(64).default([]),
     taskIds: RuntimeIdentifierSchema.array().max(128).default([]),
     createdAt: RuntimeTimestampSchema,
@@ -135,6 +157,11 @@ export const RuntimePluginRegistrationSchema = z
     id: RuntimeIdentifierSchema,
     name: z.string().trim().min(1).max(120),
     enabled: z.boolean().default(true),
+    capabilities: RuntimePluginCapabilitiesSchema.default({
+      subscriptions: [],
+      emits: [],
+      schedules: false,
+    }),
     subscriptions: RuntimePluginSubscriptionSchema.array().max(64).default([]),
   })
   .strict();
@@ -145,6 +172,7 @@ export type RuntimeTaskClaim = z.infer<typeof RuntimeTaskClaimSchema>;
 export type RuntimeTask = z.infer<typeof RuntimeTaskSchema>;
 export type RuntimeTaskDefinition = z.infer<typeof RuntimeTaskDefinitionSchema>;
 export type RuntimePluginSubscription = z.infer<typeof RuntimePluginSubscriptionSchema>;
+export type RuntimePluginCapabilities = z.infer<typeof RuntimePluginCapabilitiesSchema>;
 export type RuntimePlugin = z.infer<typeof RuntimePluginSchema>;
 export type RuntimePluginRegistration = z.infer<typeof RuntimePluginRegistrationSchema>;
 export type RuntimePluginRegistrationInput = z.input<typeof RuntimePluginRegistrationSchema>;

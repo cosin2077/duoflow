@@ -71,7 +71,7 @@ export function createChildRun(
     id: createId("run"),
     sessionId: parent.run.sessionId,
     conversationId: createId("conversation"),
-    mode: "observe",
+    mode: "read_only",
     status: "created",
     ...(parent.run.target ? { target: parent.run.target } : {}),
     ...(parent.run.providerProfileId ? { providerProfileId: parent.run.providerProfileId } : {}),

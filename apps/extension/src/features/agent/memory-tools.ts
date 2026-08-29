@@ -1,4 +1,3 @@
-import { MemoryIdSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
 import type { MemoryService } from "../research/memory";
@@ -7,19 +6,20 @@ import { defineTool, objectParameters } from "./tool-definition";
 
 const MemorizeSchema = z
   .object({
-    scope: z.enum(["site", "global"]),
+    scope: z.enum(["site", "global"]).default("global"),
     content: z.string().min(1).max(50_000),
-    provenance: z.string().min(1).max(500),
+    provenance: z.string().min(1).max(500).default("Agent memory"),
   })
   .strict();
 const ManageMemorySchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("list") }).strict(),
-  z.object({ action: z.literal("delete"), id: MemoryIdSchema }).strict(),
+  z
+    .object({ action: z.literal("list"), scope: z.enum(["global", "site"]).default("global") })
+    .strict(),
   z
     .object({
-      action: z.literal("update"),
-      id: MemoryIdSchema,
-      content: z.string().min(1).max(50_000),
+      action: z.literal("delete"),
+      scope: z.enum(["global", "site"]).default("global"),
+      contains: z.string().trim().min(1).max(1_000),
     })
     .strict(),
 ]);
@@ -30,6 +30,7 @@ const memoryWrite = {
   executor: "background",
   replay: "reconcile",
   permissions: ["storage"],
+  runtime: { outputTrust: "local-file", timeoutMs: 30_000, surfaces: ["agent"] },
 } as const;
 
 export function registerMemoryTools(registry: ToolRegistry, memories: MemoryService): ToolRegistry {
@@ -44,7 +45,7 @@ export function registerMemoryTools(registry: ToolRegistry, memories: MemoryServ
             content: { type: "string", maxLength: 50_000 },
             provenance: { type: "string", maxLength: 500 },
           },
-          ["scope", "content", "provenance"],
+          ["content"],
         ),
         memoryWrite,
       ),
@@ -64,9 +65,9 @@ export function registerMemoryTools(registry: ToolRegistry, memories: MemoryServ
         "列出、修改或删除与当前页面相关的记忆",
         objectParameters(
           {
-            action: { type: "string", enum: ["list", "update", "delete"] },
-            id: { type: "string" },
-            content: { type: "string", maxLength: 50_000 },
+            action: { type: "string", enum: ["list", "delete"] },
+            scope: { type: "string", enum: ["global", "site"], default: "global" },
+            contains: { type: "string", maxLength: 1_000 },
           },
           ["action"],
         ),
@@ -74,14 +75,15 @@ export function registerMemoryTools(registry: ToolRegistry, memories: MemoryServ
       ),
       async (call, context) => {
         const input = ManageMemorySchema.parse(call.arguments);
-        if (input.action === "list") {
-          return { observation: JSON.stringify(await memories.relevantTo(context.site)) };
-        }
-        if (input.action === "delete") {
-          await memories.remove(input.id);
-          return { observation: `已删除记忆 ${input.id}` };
-        }
-        return { observation: JSON.stringify(await memories.update(input.id, input.content)) };
+        const relevant = (await memories.relevantTo(context.site)).filter(
+          ({ scope }) => scope === input.scope,
+        );
+        if (input.action === "list") return { observation: JSON.stringify(relevant) };
+        const matches = relevant.filter(({ content }) => content.includes(input.contains));
+        await Promise.all(matches.map(({ id }) => memories.remove(id)));
+        return {
+          observation: JSON.stringify({ deleted: matches.length, contains: input.contains }),
+        };
       },
     );
 }

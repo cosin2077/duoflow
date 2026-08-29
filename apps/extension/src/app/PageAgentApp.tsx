@@ -1,8 +1,11 @@
 import {
   type AgentEnvironmentContext,
   type AgentSessionSnapshot,
+  type AnnotationRecord,
   type CanonicalMessage,
   CanonicalMessageSchema,
+  type ConversationDraft,
+  type ConversationId,
   createId,
   type PageLayoutSettings,
   type QueuedInstruction,
@@ -12,13 +15,18 @@ import {
   SettingsSnapshotSchema,
   type ShortcutSettings,
   type TextQuoteAnchor,
+  type ToolCall,
 } from "@web-assist/contracts";
 import { Languages, MessageSquareText, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { ArtifactPreviewDialog } from "../features/artifacts/preview";
 import type { ResolvedArtifact } from "../features/artifacts/service";
-import { type ArtifactSource, chromeArtifactSource } from "../features/artifacts/source";
+import {
+  type ArtifactSource,
+  chromeArtifactSource,
+  createMemoryArtifactSource,
+} from "../features/artifacts/source";
 import { browserSpeech, TtsService } from "../features/audio/tts";
 import { RegionCapture } from "../features/capture/RegionCapture";
 import {
@@ -27,8 +35,13 @@ import {
   type ScreenshotCaptureSource,
   type ScreenshotFrame,
 } from "../features/capture/source";
-import { appendAttachments } from "../features/chat/AttachmentTray";
 import { ChatShell } from "../features/chat/ChatShell";
+import { ConversationDraftController } from "../features/chat/draft-controller";
+import {
+  type ConversationDraftSource,
+  chromeConversationDraftSource,
+  createMemoryConversationDraftSource,
+} from "../features/chat/draft-source";
 import { projectHistoryForDisplay } from "../features/chat/history-display";
 import {
   clampLauncher,
@@ -54,7 +67,9 @@ import {
   createBrowserAnnotationRenderer,
   ResearchAnchorRenderer,
 } from "../features/research/annotation-renderer";
+import { buildClipEntries, type ClipEntry } from "../features/research/clips";
 import {
+  avoidFloatingOverlap,
   positionResearchPopover,
   type ResearchPopoverPosition,
 } from "../features/research/floating-position";
@@ -82,7 +97,6 @@ const activeRunStatuses = new Set<AgentSessionSnapshot["run"]["status"]>([
 ]);
 const defaultShortcuts = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
-  enhancedControl: { enabled: false },
 }).shortcuts;
 
 function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
@@ -211,7 +225,7 @@ interface InlineAgentState {
   mode: "question" | "loading" | "answer";
   selectedText: string;
   position: ResearchPopoverPosition;
-  attachments: File[];
+  conversationId: ConversationId;
   anchor?: TextQuoteAnchor;
   researchAnchorId?: ResearchAnchorRecord["id"];
   response?: string;
@@ -291,18 +305,43 @@ function clampResearchCard<
         Math.max(minimumHeight, viewport.height - 16),
       )
     : defaults.height;
-  const position =
-    current.position.alignment === "left"
-      ? {
-          ...current.position,
-          x: Math.min(Math.max(8, current.position.x), Math.max(8, viewport.width - width - 8)),
-          y: Math.min(Math.max(8, current.position.y), Math.max(8, viewport.height - height - 8)),
-        }
-      : current.position;
+  const left =
+    current.position.alignment === "left" ? current.position.x : current.position.x - width / 2;
+  const top =
+    current.position.alignment === "left" || current.position.placement === "bottom"
+      ? current.position.y
+      : current.position.y - height;
+  const position: ResearchPopoverPosition = {
+    x: Math.min(Math.max(8, left), Math.max(8, viewport.width - width - 8)),
+    y: Math.min(Math.max(8, top), Math.max(8, viewport.height - height - 8)),
+    placement: "bottom",
+    alignment: "left",
+  };
   return {
     ...current,
     position,
     ...(current.size === undefined ? {} : { size: { width, height } }),
+  };
+}
+
+function avoidMainPanelOverlap(current: InlineAgentState, panel: PanelGeometry): InlineAgentState {
+  if (window.innerWidth <= 480) return current;
+  const width = current.size?.width ?? 320;
+  const height = current.size?.height ?? 280;
+  const floating = {
+    x: current.position.alignment === "left" ? current.position.x : current.position.x - width / 2,
+    y:
+      current.position.alignment === "left" || current.position.placement === "bottom"
+        ? current.position.y
+        : current.position.y - height,
+    width,
+    height,
+  };
+  const moved = avoidFloatingOverlap(floating, panel, viewportSize());
+  if (moved.x === floating.x && moved.y === floating.y) return current;
+  return {
+    ...current,
+    position: { x: moved.x, y: moved.y, placement: "bottom", alignment: "left" },
   };
 }
 
@@ -354,6 +393,7 @@ export function PageAgentApp({
   researchSource,
   agentSource,
   artifactSource,
+  draftSource,
   extensionSource,
   ttsSource,
   captureSource,
@@ -361,13 +401,23 @@ export function PageAgentApp({
   researchSource?: ResearchSource;
   agentSource?: AgentSource;
   artifactSource?: ArtifactSource;
+  draftSource?: ConversationDraftSource;
   extensionSource?: ExtensionSource;
   ttsSource?: Pick<TtsService, "speak">;
   captureSource?: ScreenshotCaptureSource;
 }) {
   const source = researchSource ?? chromeResearchSource;
+  const memoryArtifacts = useMemo(() => createMemoryArtifactSource(), []);
   const artifacts =
-    artifactSource ?? (typeof chrome === "undefined" ? undefined : chromeArtifactSource);
+    artifactSource ?? (typeof chrome === "undefined" ? memoryArtifacts : chromeArtifactSource);
+  const memoryDraftSource = useMemo(() => createMemoryConversationDraftSource(), []);
+  const drafts =
+    draftSource ??
+    (typeof chrome === "undefined" ? memoryDraftSource : chromeConversationDraftSource);
+  const draftController = useMemo(
+    () => new ConversationDraftController(drafts, artifacts),
+    [artifacts, drafts],
+  );
   const browserAgentSource =
     agentSource ?? (typeof chrome === "undefined" ? undefined : chromeAgentSource);
   const browserExtensionSource =
@@ -380,6 +430,10 @@ export function PageAgentApp({
   const [pageUrl, setPageUrl] = useState(() => location.href);
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
   const [session, setSession] = useState<AgentSessionSnapshot>();
+  const [pendingApproval, setPendingApproval] = useState<ToolCall>();
+  const [approvalError, setApprovalError] = useState<string>();
+  const [inlinePendingApproval, setInlinePendingApproval] = useState<ToolCall>();
+  const [inlineApprovalError, setInlineApprovalError] = useState<string>();
   const [conversations, setConversations] = useState<AgentSessionSnapshot[]>([]);
   const [queuedInstructions, setQueuedInstructions] = useState<QueuedInstruction[]>([]);
   const [agentError, setAgentError] = useState<string>();
@@ -397,17 +451,19 @@ export function PageAgentApp({
   const [launcherInteraction, setLauncherInteraction] = useState<LauncherInteraction>();
   const [selection, setSelection] = useState<SelectionState>();
   const [editingAnnotation, setEditingAnnotation] = useState(false);
-  const [managingAnnotations, setManagingAnnotations] = useState(false);
+  const [managingAnnotationId, setManagingAnnotationId] = useState<AnnotationRecord["id"]>();
   const [inlineAgent, setInlineAgent] = useState<InlineAgentState>();
   const [translationCard, setTranslationCard] = useState<TranslationCardState>();
   const [previewArtifact, setPreviewArtifact] = useState<ResolvedArtifact>();
   const [pageToasts, setPageToasts] = useState<PageToast[]>([]);
   const [captureFrame, setCaptureFrame] = useState<ScreenshotFrame>();
-  const [captureAttachments, setCaptureAttachments] = useState<File[]>([]);
+  const [newConversationId] = useState<ConversationId>(() => createId("conversation"));
   const [annotations, setAnnotations] = useState<
     Awaited<ReturnType<ResearchSource["listAnnotations"]>>
   >([]);
   const [researchAnchors, setResearchAnchors] = useState<ResearchAnchorRecord[]>([]);
+  const [siteAnnotations, setSiteAnnotations] = useState<AnnotationRecord[]>([]);
+  const [siteResearchAnchors, setSiteResearchAnchors] = useState<ResearchAnchorRecord[]>([]);
   const [researchLayoutRevision, setResearchLayoutRevision] = useState(0);
   const selectedRunId = useRef<string | undefined>(undefined);
   const readinessRequest = useRef(0);
@@ -504,6 +560,7 @@ export function PageAgentApp({
           })
           .then((annotation) => {
             setAnnotations((current) => [...current, annotation]);
+            setSiteAnnotations((current) => [...current, annotation]);
             pushPageToast("success", "已高亮选中文本");
           })
           .catch(() => pushPageToast("error", "高亮失败，请重新选择文本后重试"));
@@ -554,6 +611,24 @@ export function PageAgentApp({
     };
   }, [browserAgentSource, session]);
   useEffect(() => {
+    if (!session || !browserAgentSource?.getPendingApproval) {
+      setPendingApproval(undefined);
+      return;
+    }
+    let active = true;
+    void browserAgentSource
+      .getPendingApproval(session.run.id)
+      .then((call) => {
+        if (active) setPendingApproval(call);
+      })
+      .catch(() => {
+        if (active) setPendingApproval(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [browserAgentSource, session]);
+  useEffect(() => {
     const inlineRunId = inlineAgent?.session?.run.id;
     if (!inlineRunId || !browserAgentSource) return;
     let active = true;
@@ -572,11 +647,32 @@ export function PageAgentApp({
       active = false;
     };
   }, [browserAgentSource, inlineAgent?.session?.run.id]);
+  useEffect(() => {
+    const inlineRunId = inlineAgent?.session?.run.id;
+    if (!inlineRunId || !browserAgentSource?.getPendingApproval) {
+      setInlinePendingApproval(undefined);
+      setInlineApprovalError(undefined);
+      return;
+    }
+    let active = true;
+    void browserAgentSource
+      .getPendingApproval(inlineRunId)
+      .then((call) => {
+        if (active) setInlinePendingApproval(call);
+      })
+      .catch(() => {
+        if (active) setInlinePendingApproval(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [browserAgentSource, inlineAgent?.session?.run.id]);
   const savePageLayout = useCallback(() => {
     void browserExtensionSource?.savePageLayout?.(pageLayout.current).catch(() => undefined);
   }, [browserExtensionSource]);
   useEffect(() => {
     const handleResize = () => {
+      if (window.innerWidth <= 480 && inlineAgent) setOpen(false);
       setPanel((current) => {
         const next = clampPanel(current, viewportSize());
         if (pageLayout.current.panel) pageLayout.current = { ...pageLayout.current, panel: next };
@@ -611,10 +707,34 @@ export function PageAgentApp({
             })
           : current,
       );
+      setSelection((current) => {
+        if (!current || typeof current.range.getBoundingClientRect !== "function") return current;
+        const measured = current.range.getBoundingClientRect();
+        const bounds =
+          measured.width > 0 || measured.bottom > measured.top
+            ? measured
+            : {
+                left: current.position.x,
+                top: current.position.y,
+                bottom: current.position.y,
+                width: 0,
+              };
+        return {
+          ...current,
+          position: positionResearchPopover(bounds, window.innerWidth),
+          toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
+            alignment: "left",
+            width: 228,
+          }),
+        };
+      });
     };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
-  }, []);
+  }, [inlineAgent]);
+  useEffect(() => {
+    if (inlineAgent && window.innerWidth <= 480) setOpen(false);
+  }, [inlineAgent]);
   useEffect(() => {
     if (!panelInteraction) return;
     const handleMove = (event: PointerEvent) => {
@@ -782,11 +902,17 @@ export function PageAgentApp({
   }, []);
   useEffect(() => {
     let active = true;
-    void Promise.all([source.listAnnotations(pageUrl), source.listResearchAnchors(pageUrl)])
-      .then(([loadedAnnotations, loadedResearchAnchors]) => {
+    void Promise.all([
+      source.listAnnotations(pageUrl),
+      source.listResearchAnchors(pageUrl),
+      source.listLibrary(pageUrl),
+    ])
+      .then(([loadedAnnotations, loadedResearchAnchors, library]) => {
         if (!active) return;
         setAnnotations(loadedAnnotations);
         setResearchAnchors(loadedResearchAnchors);
+        setSiteAnnotations(library.annotations);
+        setSiteResearchAnchors(library.researchAnchors);
       })
       .catch(() => undefined);
     return () => {
@@ -821,10 +947,28 @@ export function PageAgentApp({
       const range = current.getRangeAt(0).cloneRange();
       try {
         const anchor = createTextQuote(range);
-        const bounds =
+        const measuredBounds =
           typeof range.getBoundingClientRect === "function"
             ? range.getBoundingClientRect()
             : { left: 0, top: 0, bottom: 0, width: 0 };
+        const bounds =
+          measuredBounds.width > 0 || measuredBounds.bottom > measuredBounds.top
+            ? measuredBounds
+            : {
+                left:
+                  event.type === "pointerup" && "clientX" in event
+                    ? Number(event.clientX)
+                    : window.innerWidth / 2,
+                top:
+                  event.type === "pointerup" && "clientY" in event
+                    ? Number(event.clientY)
+                    : window.innerHeight / 2,
+                bottom:
+                  event.type === "pointerup" && "clientY" in event
+                    ? Number(event.clientY)
+                    : window.innerHeight / 2,
+                width: 0,
+              };
         setSelection({
           range,
           anchor,
@@ -872,8 +1016,9 @@ export function PageAgentApp({
   const visibleAgentError =
     agentError ??
     (session?.run.status === "failed" ? "Agent 运行失败，请检查模型配置和网络后重试" : undefined);
-  const sendMessage = useCallback(
-    (content: string, files: File[] = [], forceNew = false): boolean => {
+  const sendDraft = useCallback(
+    async (draft: ConversationDraft, forceNew = false): Promise<boolean> => {
+      const content = draft.text;
       setAgentError(undefined);
       if (providerConfigured === false) {
         setAgentError(CONFIGURATION_ERROR);
@@ -881,64 +1026,91 @@ export function PageAgentApp({
         return false;
       }
       const environment = selection ? environmentForSelection(selection) : undefined;
-      void Promise.all(files.map((file) => artifacts?.create(file)))
-        .then((created) => created.flatMap((artifact) => (artifact ? [artifact.id] : [])))
-        .then((artifactIds) => {
-          if (!browserAgentSource) {
-            addLocalUserMessage(content, artifactIds);
-            return undefined;
-          }
-          const draftRunId =
-            !forceNew && session && resumableStatuses.has(session.run.status)
-              ? session.run.id
-              : undefined;
-          if (environment !== undefined) {
-            return browserAgentSource.start(content, draftRunId, artifactIds, environment);
-          }
-          return artifactIds.length > 0
-            ? browserAgentSource.start(content, draftRunId, artifactIds)
-            : browserAgentSource.start(content, draftRunId);
-        })
-        .then((started) => {
-          if (!started || !browserAgentSource) return;
-          selectSnapshot(started);
-          upsertSnapshot(started);
-          void browserAgentSource
-            .get(started.run.id)
-            .then((latest) => {
-              if (!latest) return;
-              selectSnapshot(latest);
-              upsertSnapshot(latest);
-            })
-            .catch(() => undefined);
-        })
-        .catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : "";
-          if (/no active provider|配置.*模型/i.test(message)) {
-            setProviderConfigured(false);
-            setAgentError(CONFIGURATION_ERROR);
-            openSettings();
-            return;
-          }
+      try {
+        if (!browserAgentSource) {
+          addLocalUserMessage(content, draft.artifactIds);
+          await draftController.consume(draft.conversationId, draft.revision, {
+            text: content,
+            artifactIds: draft.artifactIds,
+          });
+          return true;
+        }
+        const draftRunId =
+          !forceNew && session && resumableStatuses.has(session.run.status)
+            ? session.run.id
+            : undefined;
+        const started = await browserAgentSource.start(
+          content,
+          draftRunId,
+          draft.artifactIds,
+          environment,
+          draft.conversationId,
+        );
+        selectSnapshot(started);
+        upsertSnapshot(started);
+        try {
+          await draftController.consume(draft.conversationId, draft.revision, {
+            text: content,
+            artifactIds: draft.artifactIds,
+          });
+        } catch {
+          await draftController.load(draft.conversationId).catch(() => undefined);
+          pushPageToast("error", "Agent 已启动，但草稿已在其他页面更新，已保留最新内容");
+        }
+        const latest = await browserAgentSource.get(started.run.id);
+        if (latest) {
+          selectSnapshot(latest);
+          upsertSnapshot(latest);
+        }
+        return true;
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "";
+        if (/no active provider|配置.*模型/i.test(message)) {
+          setProviderConfigured(false);
+          setAgentError(CONFIGURATION_ERROR);
+          openSettings();
+        } else {
           setAgentError(visibleError(error, START_ERROR));
-        });
-      return true;
+        }
+        return false;
+      }
     },
     [
       addLocalUserMessage,
-      artifacts,
       browserAgentSource,
+      draftController,
       openSettings,
       providerConfigured,
+      pushPageToast,
       selectSnapshot,
       selection,
       session,
       upsertSnapshot,
     ],
   );
+  const sendMessage = useCallback(
+    (content: string, forceNew = false) => {
+      const conversationId = session?.conversation.id ?? newConversationId;
+      void draftController
+        .load(conversationId)
+        .then((current) =>
+          current.draft.text === content
+            ? current.draft
+            : draftController.setText(conversationId, content).then(({ draft }) => draft),
+        )
+        .then((draft) => sendDraft(draft, forceNew));
+      return true;
+    },
+    [draftController, newConversationId, sendDraft, session?.conversation.id],
+  );
   const completeInline = useCallback(
     (
-      input: { kind: "ask"; text: string; question: string; pageUrl: string; files: File[] },
+      input: {
+        kind: "ask";
+        text: string;
+        draft: ConversationDraft;
+        pageUrl: string;
+      },
       current: InlineAgentState,
     ) => {
       if (!browserAgentSource) {
@@ -955,7 +1127,7 @@ export function PageAgentApp({
         return false;
       }
       if (current.session && activeRunStatuses.has(current.session.run.status)) {
-        if (input.files.length > 0) {
+        if (input.draft.artifactIds.length > 0) {
           setInlineAgent({
             ...current,
             queueError: "带附件的消息请等待当前运行结束；输入与附件已保留",
@@ -965,7 +1137,7 @@ export function PageAgentApp({
         const inlineRunId = current.session.run.id;
         setInlineAgent(withoutInlineQueueError({ ...current, mode: "loading" }));
         void browserAgentSource
-          .enqueue(inlineRunId, input.question)
+          .enqueue(inlineRunId, input.draft.text)
           .then((instruction) =>
             setInlineAgent((active) =>
               active && active.session?.run.id === inlineRunId
@@ -988,29 +1160,28 @@ export function PageAgentApp({
           );
         return true;
       }
-      if (input.files.length > 0 && !artifacts) {
-        setInlineAgent({
-          ...current,
-          queueError: "附件服务不可用，输入与附件已保留",
-        });
-        return false;
-      }
       const prompt = current.session
-        ? input.question
-        : `围绕网页选中文本完成任务。你可以使用页面工具核对证据并执行必要操作。\n\n选中文本：${input.text}\n\n任务：${input.question}`;
+        ? input.draft.text
+        : `围绕网页选中文本完成任务。你可以使用页面工具核对证据并执行必要操作。\n\n选中文本：${input.text}\n\n任务：${input.draft.text}`;
       const draftRunId =
         current.session && resumableStatuses.has(current.session.run.status)
           ? current.session.run.id
           : undefined;
       setInlineAgent(withoutInlineQueueError({ ...current, mode: "loading" }));
-      void Promise.all(input.files.map((file) => artifacts?.create(file)))
-        .then((created) => created.flatMap((artifact) => (artifact ? [artifact.id] : [])))
-        .then((artifactIds) =>
-          artifactIds.length > 0
-            ? browserAgentSource.start(prompt, draftRunId, artifactIds)
-            : browserAgentSource.start(prompt, draftRunId),
-        )
+      void browserAgentSource
+        .start(prompt, draftRunId, input.draft.artifactIds, undefined, input.draft.conversationId)
         .then(async (started) => {
+          upsertSnapshot(started);
+          let draftCleanupFailed = false;
+          try {
+            await draftController.consume(input.draft.conversationId, input.draft.revision, {
+              text: input.draft.text,
+              artifactIds: input.draft.artifactIds,
+            });
+          } catch {
+            draftCleanupFailed = true;
+            await draftController.load(input.draft.conversationId).catch(() => undefined);
+          }
           const persisted =
             current.anchor && !current.researchAnchorId
               ? await source.createResearchAnchor({
@@ -1022,17 +1193,20 @@ export function PageAgentApp({
               : undefined;
           if (persisted) {
             setResearchAnchors((records) => [...records, persisted]);
+            setSiteResearchAnchors((records) => [...records, persisted]);
           }
-          upsertSnapshot(started);
           setInlineAgent((active) =>
             active?.selectedText === current.selectedText
               ? (() => {
                   const next = inlineStateFromSnapshot(active, started);
                   const researchAnchorId = persisted?.id ?? active.researchAnchorId;
-                  const withoutAttachments = { ...next, attachments: [] };
-                  return researchAnchorId === undefined
-                    ? withoutAttachments
-                    : { ...withoutAttachments, researchAnchorId };
+                  return {
+                    ...next,
+                    ...(researchAnchorId === undefined ? {} : { researchAnchorId }),
+                    ...(draftCleanupFailed
+                      ? { queueError: "Agent 已启动，但草稿已在其他页面更新，已保留最新内容" }
+                      : {}),
+                  };
                 })()
               : active,
           );
@@ -1046,7 +1220,7 @@ export function PageAgentApp({
         );
       return true;
     },
-    [artifacts, browserAgentSource, openSettings, providerConfigured, source, upsertSnapshot],
+    [browserAgentSource, draftController, openSettings, providerConfigured, source, upsertSnapshot],
   );
   const completeTranslation = useCallback(
     (
@@ -1067,7 +1241,10 @@ export function PageAgentApp({
                 targetLanguage: input.targetLanguage,
               })
             : undefined;
-          if (persisted) setResearchAnchors((records) => [...records, persisted]);
+          if (persisted) {
+            setResearchAnchors((records) => [...records, persisted]);
+            setSiteResearchAnchors((records) => [...records, persisted]);
+          }
           setTranslationCard((active) =>
             active?.selectedText !== current.selectedText
               ? active
@@ -1115,6 +1292,9 @@ export function PageAgentApp({
             model,
           });
           setResearchAnchors((records) =>
+            records.map((record) => (record.id === updated.id ? updated : record)),
+          );
+          setSiteResearchAnchors((records) =>
             records.map((record) => (record.id === updated.id ? updated : record)),
           );
           setTranslationCard((active) => {
@@ -1243,7 +1423,7 @@ export function PageAgentApp({
           mode: "question",
           selectedText: selectionText,
           position,
-          attachments: [],
+          conversationId: createId("conversation"),
           ...(anchor === undefined ? {} : { anchor }),
         });
         setSelection(undefined);
@@ -1355,7 +1535,7 @@ export function PageAgentApp({
             mode: "answer",
             selectedText: record.anchor.exact,
             position,
-            attachments: [],
+            conversationId: anchoredSession.conversation.id,
             anchor: record.anchor,
             researchAnchorId: record.id,
           },
@@ -1364,6 +1544,33 @@ export function PageAgentApp({
       );
     },
     [conversations, pushPageToast],
+  );
+
+  const clipEntries = useMemo(
+    () =>
+      buildClipEntries({
+        annotations: siteAnnotations,
+        researchAnchors: siteResearchAnchors,
+        currentPageUrl: pageUrl,
+        conversationTitles: new Map(
+          conversations.map(({ conversation }) => [conversation.id, conversation.title]),
+        ),
+        isLocatable: (anchor) => resolveTextQuote(anchor, document.body) !== undefined,
+      }),
+    [conversations, pageUrl, siteAnnotations, siteResearchAnchors],
+  );
+
+  const annotationForClip = (entry: ClipEntry) =>
+    entry.kind === "highlight" || entry.kind === "note"
+      ? siteAnnotations.find(({ id }) => id === entry.sourceId)
+      : undefined;
+  const researchAnchorForClip = (entry: ClipEntry) =>
+    entry.kind === "translation" || entry.kind === "conversation"
+      ? siteResearchAnchors.find(({ id }) => id === entry.sourceId)
+      : undefined;
+  const visibleInlineAgent = useMemo(
+    () => (inlineAgent && open ? avoidMainPanelOverlap(inlineAgent, panel) : inlineAgent),
+    [inlineAgent, open, panel],
   );
 
   useEffect(() => {
@@ -1417,6 +1624,8 @@ export function PageAgentApp({
           <ChatShell
             messages={messages}
             status={session?.run.status ?? "paused"}
+            conversationId={session?.conversation.id ?? newConversationId}
+            draftController={draftController}
             title={session?.conversation.title ?? "新对话"}
             conversations={conversations.map(({ run, conversation }) => ({
               runId: run.id,
@@ -1428,6 +1637,8 @@ export function PageAgentApp({
             configurationRequired={providerConfigured === false}
             recoveryPending={recoveryPending}
             recoveryCanResume={session?.run.status !== "uncertain"}
+            pendingApproval={pendingApproval}
+            approvalError={approvalError}
             usage={showUsageStats ? session?.run.usage : undefined}
             usageLimits={usageLimits}
             onConfigure={openSettings}
@@ -1444,6 +1655,22 @@ export function PageAgentApp({
                 .catch((error: unknown) =>
                   setAgentError(visibleError(error, "无法恢复未完成任务")),
                 );
+            }}
+            onResolveApproval={(decision) => {
+              if (!session || !browserAgentSource?.resolveApproval) return;
+              const runId = session.run.id;
+              setApprovalError(undefined);
+              void browserAgentSource
+                .resolveApproval(runId, decision)
+                .then(async () => {
+                  setPendingApproval(undefined);
+                  const updated = await browserAgentSource.get(runId);
+                  if (updated) {
+                    selectSnapshot(updated);
+                    upsertSnapshot(updated);
+                  }
+                })
+                .catch((error: unknown) => setApprovalError(visibleError(error, "无法处理此操作")));
             }}
             onSelectConversation={(runId) => {
               const selected = conversations.find(({ run }) => run.id === runId);
@@ -1497,8 +1724,139 @@ export function PageAgentApp({
                   }
                 : undefined
             }
-            annotationCount={annotations.length}
-            onOpenAnnotations={() => setManagingAnnotations(true)}
+            clipEntries={clipEntries}
+            onLocateClip={(entry) => {
+              if (!entry.currentPage) {
+                void browserExtensionSource
+                  ?.openUrl?.(entry.pageKey)
+                  .catch((error: unknown) =>
+                    pushPageToast("error", visibleError(error, "无法打开摘录来源页")),
+                  );
+                return;
+              }
+              const sourceRecord = annotationForClip(entry) ?? researchAnchorForClip(entry);
+              const range = sourceRecord
+                ? resolveTextQuote(sourceRecord.anchor, document.body)
+                : null;
+              if (!range) {
+                pushPageToast("warning", "无法定位原文，页面内容可能已变化");
+                return;
+              }
+              const node =
+                range.startContainer instanceof Element
+                  ? range.startContainer
+                  : range.startContainer.parentElement;
+              const target =
+                node?.closest<HTMLElement>(
+                  "mark[data-web-assist-highlight], mark[data-web-assist-research]",
+                ) ?? (node instanceof HTMLElement ? node : undefined);
+              target?.scrollIntoView?.({ behavior: "smooth", block: "center", inline: "nearest" });
+              target?.classList.add("wa-clip-focus");
+              if (target) window.setTimeout(() => target.classList.remove("wa-clip-focus"), 1_800);
+            }}
+            onEditClipAnnotation={(entry) => {
+              const annotation = annotationForClip(entry);
+              if (annotation) setManagingAnnotationId(annotation.id);
+            }}
+            onCycleClipColor={(entry) => {
+              const annotation = annotationForClip(entry);
+              if (!annotation) return;
+              const colors = ["yellow", "pink", "red", "blue", "green"] as const;
+              const nextColor = colors[(colors.indexOf(annotation.color) + 1) % colors.length];
+              if (!nextColor) return;
+              void source
+                .updateAnnotation(annotation.id, { color: nextColor }, window.location.href)
+                .then((updated) => {
+                  setAnnotations((current) =>
+                    current.map((item) => (item.id === updated.id ? updated : item)),
+                  );
+                  setSiteAnnotations((current) =>
+                    current.map((item) => (item.id === updated.id ? updated : item)),
+                  );
+                })
+                .catch((error: unknown) =>
+                  pushPageToast("error", visibleError(error, "无法切换高亮颜色")),
+                );
+            }}
+            onOpenClipTranslation={(entry) => {
+              const record = researchAnchorForClip(entry);
+              if (record?.kind !== "translation") return;
+              setTranslationCard({
+                mode: "answer",
+                selectedText: record.anchor.exact,
+                position: { x: Math.max(8, window.innerWidth - 400), y: 96, placement: "bottom" },
+                anchor: record.anchor,
+                researchAnchorId: record.id,
+                response: record.content,
+              });
+            }}
+            onRetranslateClip={(entry) => {
+              const record = researchAnchorForClip(entry);
+              if (record?.kind !== "translation") return;
+              retryTranslation({
+                mode: "answer",
+                selectedText: record.anchor.exact,
+                position: { x: Math.max(8, window.innerWidth - 400), y: 96, placement: "bottom" },
+                anchor: record.anchor,
+                researchAnchorId: record.id,
+                response: record.content,
+              });
+            }}
+            onOpenClipConversation={(entry) => {
+              if (!entry.conversationId) return;
+              const selected = conversations.find(
+                ({ conversation }) => conversation.id === entry.conversationId,
+              );
+              if (!selected) {
+                pushPageToast("error", "未找到这段 Inline 对话");
+                return;
+              }
+              selectSnapshot(selected);
+              setOpen(true);
+            }}
+            onDeleteClip={(entry) => {
+              const annotation = annotationForClip(entry);
+              if (annotation) {
+                void source
+                  .deleteAnnotation(annotation.id, window.location.href)
+                  .then(() => {
+                    setAnnotations((current) => current.filter(({ id }) => id !== annotation.id));
+                    setSiteAnnotations((current) =>
+                      current.filter(({ id }) => id !== annotation.id),
+                    );
+                  })
+                  .catch((error: unknown) =>
+                    pushPageToast("error", visibleError(error, "无法删除这条摘录")),
+                  );
+                return;
+              }
+              const record = researchAnchorForClip(entry);
+              if (!record) return;
+              const boundConversation =
+                record.kind === "agent"
+                  ? conversations.find(
+                      ({ conversation }) => conversation.id === record.conversationId,
+                    )
+                  : undefined;
+              void (
+                boundConversation && browserAgentSource
+                  ? browserAgentSource.delete(boundConversation.run.id)
+                  : source.deleteResearchAnchor(record.id)
+              )
+                .then(() => {
+                  if (boundConversation) {
+                    setConversations((current) =>
+                      current.filter(({ run }) => run.id !== boundConversation.run.id),
+                    );
+                    if (session?.run.id === boundConversation.run.id) selectSnapshot(undefined);
+                  }
+                  setResearchAnchors((current) => current.filter(({ id }) => id !== record.id));
+                  setSiteResearchAnchors((current) => current.filter(({ id }) => id !== record.id));
+                })
+                .catch((error: unknown) =>
+                  pushPageToast("error", visibleError(error, "无法删除这条摘录")),
+                );
+            }}
             onPreviewArtifact={(artifactId) => {
               setAgentError(undefined);
               void artifacts
@@ -1531,21 +1889,26 @@ export function PageAgentApp({
               });
             }}
             {...(visibleAgentError === undefined ? {} : { error: visibleAgentError })}
-            onSend={sendMessage}
-            attachments={captureAttachments}
-            onAttachmentsChange={setCaptureAttachments}
+            onSend={sendDraft}
             queuedInstructions={queuedInstructions}
             onQueue={
               session && browserAgentSource
-                ? (message) =>
-                    void browserAgentSource
+                ? async (message) => {
+                    await browserAgentSource
                       .enqueue(session.run.id, message)
                       .then((instruction) =>
                         setQueuedInstructions((current) => [...current, instruction]),
-                      )
-                      .catch((error: unknown) =>
-                        setAgentError(visibleError(error, "无法加入待运行队列")),
-                      )
+                      );
+                    return true;
+                  }
+                : undefined
+            }
+            onSteer={
+              session && browserAgentSource
+                ? async (message) => {
+                    await browserAgentSource.steer(session.run.id, message);
+                    return true;
+                  }
                 : undefined
             }
             onSteerQueued={
@@ -1684,7 +2047,7 @@ export function PageAgentApp({
               mode: "question",
               selectedText: selection.text,
               position: selection.position,
-              attachments: [],
+              conversationId: createId("conversation"),
               anchor: selection.anchor,
             });
             setSelection(undefined);
@@ -1712,6 +2075,7 @@ export function PageAgentApp({
               })
               .then((annotation) => {
                 setAnnotations((current) => [...current, annotation]);
+                setSiteAnnotations((current) => [...current, annotation]);
                 setEditingAnnotation(false);
                 setSelection(undefined);
               })
@@ -1740,7 +2104,6 @@ export function PageAgentApp({
             setOpen(true);
             sendMessage(
               `继续讨论以下选中文本和翻译结果：\n\n选中文本：${translationCard.selectedText}\n\n翻译结果：${response}`,
-              [],
               true,
             );
             setTranslationCard(undefined);
@@ -1748,49 +2111,83 @@ export function PageAgentApp({
           onClose={() => setTranslationCard(undefined)}
         />
       ) : null}
-      {inlineAgent ? (
+      {visibleInlineAgent ? (
         <InlineAgentCard
-          {...inlineAgent}
-          {...(inlineAgent.session?.messages === undefined
+          {...visibleInlineAgent}
+          {...(visibleInlineAgent.session?.messages === undefined
             ? {}
-            : { messages: inlineAgent.session.messages })}
-          {...(inlineAgent.queueError === undefined ? {} : { error: inlineAgent.queueError })}
-          queuedInstructions={inlineAgent.queuedInstructions ?? []}
-          attachments={inlineAgent.attachments}
-          {...(inlineAgent.size === undefined ? {} : { size: inlineAgent.size })}
+            : { messages: visibleInlineAgent.session.messages })}
+          {...(visibleInlineAgent.queueError === undefined
+            ? {}
+            : { error: visibleInlineAgent.queueError })}
+          queuedInstructions={visibleInlineAgent.queuedInstructions ?? []}
+          pendingApproval={inlinePendingApproval}
+          approvalError={inlineApprovalError}
+          draftController={draftController}
+          {...(visibleInlineAgent.size === undefined ? {} : { size: visibleInlineAgent.size })}
           onPositionChange={(position) =>
             setInlineAgent((current) => (current ? { ...current, position } : current))
           }
           onSizeChange={(size) =>
             setInlineAgent((current) => (current ? { ...current, size } : current))
           }
-          onAttachmentsChange={(attachments) =>
-            setInlineAgent((current) => (current ? { ...current, attachments } : current))
-          }
-          onAsk={(question, files) =>
+          onAsk={(draft) =>
             completeInline(
               {
                 kind: "ask",
-                text: inlineAgent.selectedText,
-                question,
+                text: visibleInlineAgent.selectedText,
+                draft,
                 pageUrl: location.href,
-                files,
               },
-              inlineAgent,
+              visibleInlineAgent,
             )
+          }
+          onSteer={
+            visibleInlineAgent.session && browserAgentSource
+              ? async (message) => {
+                  const runId = visibleInlineAgent.session?.run.id;
+                  if (!runId) return false;
+                  await browserAgentSource.steer(runId, message);
+                  return true;
+                }
+              : undefined
+          }
+          onResolveApproval={
+            visibleInlineAgent.session && browserAgentSource?.resolveApproval
+              ? (decision) => {
+                  const runId = visibleInlineAgent.session?.run.id;
+                  if (!runId) return;
+                  setInlineApprovalError(undefined);
+                  void browserAgentSource
+                    .resolveApproval?.(runId, decision)
+                    .then(async () => {
+                      setInlinePendingApproval(undefined);
+                      const updated = await browserAgentSource.get(runId);
+                      if (!updated) return;
+                      upsertSnapshot(updated);
+                      setInlineAgent((current) =>
+                        current?.session?.run.id === runId
+                          ? inlineStateFromSnapshot(current, updated)
+                          : current,
+                      );
+                    })
+                    .catch((error: unknown) =>
+                      setInlineApprovalError(visibleError(error, "无法处理此操作")),
+                    );
+                }
+              : undefined
           }
           onPromote={(response) => {
             setOpen(true);
-            if (inlineAgent.session) {
-              selectSnapshot(inlineAgent.session);
-              upsertSnapshot(inlineAgent.session);
+            if (visibleInlineAgent.session) {
+              selectSnapshot(visibleInlineAgent.session);
+              upsertSnapshot(visibleInlineAgent.session);
               setInlineAgent(undefined);
               pushPageToast("success", "已打开同一主会话");
               return;
             }
             sendMessage(
-              `继续讨论以下选中文本和研究结果：\n\n选中文本：${inlineAgent.selectedText}\n\n研究结果：${response}`,
-              [],
+              `继续讨论以下选中文本和研究结果：\n\n选中文本：${visibleInlineAgent.selectedText}\n\n研究结果：${response}`,
               true,
             );
             setInlineAgent(undefined);
@@ -1816,9 +2213,9 @@ export function PageAgentApp({
               : undefined
           }
           onStop={
-            inlineAgent.session && browserAgentSource
+            visibleInlineAgent.session && browserAgentSource
               ? () => {
-                  const runId = inlineAgent.session?.run.id;
+                  const runId = visibleInlineAgent.session?.run.id;
                   if (!runId) return;
                   void browserAgentSource.stop(runId).catch((error: unknown) =>
                     setInlineAgent((current) =>
@@ -1837,28 +2234,36 @@ export function PageAgentApp({
           onClose={() => setInlineAgent(undefined)}
         />
       ) : null}
-      {managingAnnotations ? (
+      {managingAnnotationId ? (
         <AnnotationManager
-          annotations={annotations}
+          annotations={siteAnnotations.filter(({ id }) => id === managingAnnotationId)}
+          initialAnnotationId={managingAnnotationId}
           onUpdate={(id, input) => {
             void source
-              .updateAnnotation(id, input)
-              .then((updated) =>
+              .updateAnnotation(id, input, window.location.href)
+              .then((updated) => {
                 setAnnotations((current) =>
                   current.map((annotation) => (annotation.id === id ? updated : annotation)),
-                ),
-              )
+                );
+                setSiteAnnotations((current) =>
+                  current.map((annotation) => (annotation.id === id ? updated : annotation)),
+                );
+              })
               .catch((error: unknown) => setAgentError(visibleError(error, "无法更新这条批注")));
           }}
           onDelete={(id) => {
             void source
-              .deleteAnnotation(id)
-              .then(() =>
-                setAnnotations((current) => current.filter((annotation) => annotation.id !== id)),
-              )
+              .deleteAnnotation(id, window.location.href)
+              .then(() => {
+                setAnnotations((current) => current.filter((annotation) => annotation.id !== id));
+                setSiteAnnotations((current) =>
+                  current.filter((annotation) => annotation.id !== id),
+                );
+                setManagingAnnotationId(undefined);
+              })
               .catch((error: unknown) => setAgentError(visibleError(error, "无法删除这条批注")));
           }}
-          onClose={() => setManagingAnnotations(false)}
+          onClose={() => setManagingAnnotationId(undefined)}
         />
       ) : null}
       {previewArtifact ? (
@@ -1889,22 +2294,20 @@ export function PageAgentApp({
           onAttach={(region) =>
             runCaptureAction(region, (file) => {
               setCaptureFrame(undefined);
-              if (inlineAgent) {
-                const next = appendAttachments(inlineAgent.attachments, [file]);
-                setInlineAgent({ ...inlineAgent, attachments: next.files });
-                pushPageToast(
-                  next.error ? "error" : "success",
-                  next.error ?? "截图已加入 Inline 待发送附件",
+              if (!inlineAgent) setOpen(true);
+              const conversationId =
+                inlineAgent?.conversationId ?? session?.conversation.id ?? newConversationId;
+              void draftController
+                .addFiles(conversationId, [file])
+                .then(() =>
+                  pushPageToast(
+                    "success",
+                    inlineAgent ? "截图已加入 Inline 待发送附件" : "截图已加入主 Agent 待发送附件",
+                  ),
+                )
+                .catch((error: unknown) =>
+                  pushPageToast("error", visibleError(error, "截图加入草稿失败")),
                 );
-                return;
-              }
-              const next = appendAttachments(captureAttachments, [file]);
-              setCaptureAttachments(next.files);
-              setOpen(true);
-              pushPageToast(
-                next.error ? "error" : "success",
-                next.error ?? "截图已加入主 Agent 待发送附件",
-              );
             })
           }
         />
