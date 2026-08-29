@@ -3,6 +3,7 @@ import {
   type AgentRun,
   type AgentSessionSnapshot,
   ArtifactIdSchema,
+  ConversationIdSchema,
   DomainErrorSchema,
   domainError,
   MessageIdSchema,
@@ -50,6 +51,7 @@ interface AgentRouteWorkflow {
     decision: "resume" | "discard",
   ): Promise<AgentSessionSnapshot>;
   findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined>;
+  resumeAutomation(conversationId: z.infer<typeof ConversationIdSchema>): Promise<void>;
   steer(runId: AgentRun["id"], message: string): void;
   listQueuedInstructions(runId: AgentRun["id"]): Promise<unknown>;
   enqueueInstruction(runId: AgentRun["id"], content: string): Promise<unknown>;
@@ -70,7 +72,10 @@ interface AgentRouteWorkflow {
     runId: AgentRun["id"],
     instructionId: z.infer<typeof QueuedInstructionIdSchema>,
   ): Promise<void>;
-  stop(runId: AgentRun["id"]): Promise<void>;
+  stop(
+    runId: AgentRun["id"],
+    request: { kind: "user" | "programmatic"; code: string },
+  ): Promise<void>;
   getPendingApproval?(runId: AgentRun["id"]): Promise<unknown>;
   resolveApproval?(runId: AgentRun["id"], decision: "approve" | "reject"): Promise<void>;
 }
@@ -108,7 +113,8 @@ const StartSchema = z
   .object({
     prompt: z.string().trim().min(1).max(100_000),
     runId: RunIdSchema.optional(),
-    artifactIds: z.array(ArtifactIdSchema).max(5).default([]),
+    conversationId: ConversationIdSchema.optional(),
+    artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
     environment: AgentEnvironmentContextSchema.optional(),
   })
   .strict();
@@ -221,9 +227,19 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
     try {
       const workflow = await options.workflow;
       const trustedPage = isTrustedExtensionPage(sender, options.extensionId);
+      const authorizeRun = async (runId: AgentRun["id"]) => {
+        if (trustedPage) return;
+        const snapshot = await workflow.getSnapshot(runId);
+        if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+        if (snapshot.run.target?.tabId !== requireTab(sender)) {
+          throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+        }
+      };
       switch (request.method) {
         case "agent.start": {
-          const { prompt, runId, artifactIds, environment } = StartSchema.parse(request.params);
+          const { prompt, runId, artifactIds, environment, conversationId } = StartSchema.parse(
+            request.params,
+          );
           const target = await targetForSender(sender, options.documents, options.recoverDocument);
           if (runId !== undefined) {
             const snapshot = await workflow.getSnapshot(runId);
@@ -231,6 +247,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             if (snapshot.run.target?.tabId !== target.tabId) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }
+            await workflow.resumeAutomation(snapshot.conversation.id);
             return success(
               request,
               environment === undefined
@@ -238,13 +255,14 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                 : await workflow.continueDraft(runId, prompt, target, artifactIds, environment),
             );
           }
+          if (conversationId !== undefined) await workflow.resumeAutomation(conversationId);
           return success(
             request,
             await workflow.start({
               prompt,
               artifactIds,
+              ...(conversationId === undefined ? {} : { conversationId }),
               ...(environment === undefined ? {} : { environment }),
-              mode: "autonomous",
               target,
             }),
           );
@@ -285,20 +303,16 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(request, await workflow.resolveRecovery(runId, decision));
         }
         case "agent.approval.get": {
-          if (!trustedPage) {
-            throw domainError("PERMISSION_DENIED", "Approvals require a trusted extension page");
-          }
           const { runId } = RunSchema.parse(request.params);
+          await authorizeRun(runId);
           if (!workflow.getPendingApproval) {
             throw domainError("NOT_FOUND", "Approval workflow is unavailable");
           }
           return success(request, await workflow.getPendingApproval(runId));
         }
         case "agent.approval.resolve": {
-          if (!trustedPage) {
-            throw domainError("PERMISSION_DENIED", "Approvals require a trusted extension page");
-          }
           const { runId, decision } = ResolveApprovalSchema.parse(request.params);
+          await authorizeRun(runId);
           if (!workflow.resolveApproval) {
             throw domainError("NOT_FOUND", "Approval workflow is unavailable");
           }
@@ -411,15 +425,17 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           }
           if (request.method === "agent.queue.steer") {
             const { instructionId } = QueueItemSchema.parse(request.params);
+            await workflow.resumeAutomation(snapshot.conversation.id);
             await workflow.steerQueuedInstruction(runId, instructionId);
             return success(request, { accepted: true });
           }
           if (request.method === "agent.steer") {
             const steer = SteerSchema.parse(request.params);
+            await workflow.resumeAutomation(snapshot.conversation.id);
             workflow.steer(steer.runId, steer.message);
             return success(request, { accepted: true });
           }
-          await workflow.stop(runId);
+          await workflow.stop(runId, { kind: "user", code: "USER_STOPPED" });
           return success(request, { stopped: true });
         }
         default:

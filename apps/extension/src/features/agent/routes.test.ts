@@ -25,7 +25,7 @@ function run(tabId: number): AgentRun {
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "autonomous",
+    mode: "guarded",
     status: "running",
     target: { tabId, frameId: 0, documentId: "document-1", url: "https://example.test/" },
     revision: 1,
@@ -56,6 +56,7 @@ function unusedConversationMethods() {
     steerQueuedInstruction: vi.fn(async () => undefined),
     recoveryPending: vi.fn(async () => false),
     resolveRecovery: vi.fn(unused),
+    resumeAutomation: vi.fn(async () => undefined),
   };
 }
 
@@ -189,19 +190,26 @@ describe("agent message routes", () => {
     });
 
     const response = RpcResponseSchema.parse(
-      await handler(request("agent.start", { prompt: "Read title", artifactIds: [artifactId] }), {
-        id: "extension-id",
-        url: "https://example.test/",
-        frameId: 0,
-        tab: { id: 7, windowId: 3 },
-      }),
+      await handler(
+        request("agent.start", {
+          prompt: "Read title",
+          artifactIds: [artifactId],
+          conversationId: startedRun.conversationId,
+        }),
+        {
+          id: "extension-id",
+          url: "https://example.test/",
+          frameId: 0,
+          tab: { id: 7, windowId: 3 },
+        },
+      ),
     );
 
     expect(response.ok).toBe(true);
     expect(workflow.start).toHaveBeenCalledWith({
       prompt: "Read title",
       artifactIds: [artifactId],
-      mode: "autonomous",
+      conversationId: startedRun.conversationId,
       target: {
         tabId: 7,
         windowId: 3,
@@ -271,7 +279,6 @@ describe("agent message routes", () => {
       prompt: "解释它",
       artifactIds: [],
       environment,
-      mode: "autonomous",
       target: {
         tabId: 7,
         windowId: 3,
@@ -529,12 +536,24 @@ describe("agent message routes", () => {
     expect(workflow.resolveRecovery).not.toHaveBeenCalled();
   });
 
-  it("allows only trusted extension pages to resolve a pending approval", async () => {
+  it("allows a content script to resolve only its own tab approval", async () => {
     const pendingRun = run(7);
+    const pendingSnapshot = AgentSessionSnapshotSchema.parse({
+      run: pendingRun,
+      conversation: {
+        id: pendingRun.conversationId,
+        title: "Pending approval",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 0,
+      },
+      messages: [],
+    });
     const workflow = {
       ...unusedConversationMethods(),
       start: vi.fn(),
-      getSnapshot: vi.fn(),
+      getSnapshot: vi.fn(async () => pendingSnapshot),
       findLatestForTab: vi.fn(),
       steer: vi.fn(),
       stop: vi.fn(),
@@ -550,9 +569,10 @@ describe("agent message routes", () => {
       runId: pendingRun.id,
       decision: "approve",
     });
+    const getApproval = request("agent.approval.get", { runId: pendingRun.id });
 
-    const denied = RpcResponseSchema.parse(
-      await handler(approval, {
+    const read = RpcResponseSchema.parse(
+      await handler(getApproval, {
         id: "extension-id",
         url: "https://example.test/",
         tab: { id: 7 },
@@ -561,12 +581,28 @@ describe("agent message routes", () => {
     const accepted = RpcResponseSchema.parse(
       await handler(approval, {
         id: "extension-id",
+        url: "https://example.test/",
+        tab: { id: 7 },
+      }),
+    );
+    const denied = RpcResponseSchema.parse(
+      await handler(approval, {
+        id: "extension-id",
+        url: "https://foreign.example/",
+        tab: { id: 9 },
+      }),
+    );
+    const trusted = RpcResponseSchema.parse(
+      await handler(approval, {
+        id: "extension-id",
         url: "chrome-extension://extension-id/sidepanel.html",
       }),
     );
 
-    expect(denied).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(read).toMatchObject({ ok: true });
     expect(accepted).toMatchObject({ ok: true });
-    expect(workflow.resolveApproval).toHaveBeenCalledOnce();
+    expect(denied).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(trusted).toMatchObject({ ok: true });
+    expect(workflow.resolveApproval).toHaveBeenCalledTimes(2);
   });
 });

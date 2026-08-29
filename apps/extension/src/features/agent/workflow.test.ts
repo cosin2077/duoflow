@@ -9,16 +9,24 @@ import {
   createId,
   type MessageId,
   ProviderProfileSchema,
+  ResearchAnchorRecordSchema,
   type ToolCall,
   ToolCallSchema,
   ToolDefinitionSchema,
+  toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
-import { ConversationRepository } from "../../platform/storage/repositories";
+import {
+  ConversationAutomationRepository,
+  ConversationRepository,
+} from "../../platform/storage/repositories";
+import { ArtifactService } from "../artifacts/service";
 import { AgentSupervisor } from "../supervisor/supervisor";
 import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
+import { ModelCapabilityRepository } from "./model-capabilities";
+import { MultimodalFallback } from "./multimodal-fallback";
 import { RunQueueRepository } from "./run-queue";
 import { AgentWorkflow } from "./workflow";
 
@@ -55,6 +63,7 @@ const pageSnapshot = ToolDefinitionSchema.parse({
     replay: "safe",
     permissions: [],
   },
+  runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
 });
 
 const browserNavigate = ToolDefinitionSchema.parse({
@@ -69,6 +78,7 @@ const browserNavigate = ToolDefinitionSchema.parse({
     replay: "reconcile",
     permissions: ["tabs"],
   },
+  runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent"] },
 });
 
 const enhancedScript = ToolDefinitionSchema.parse({
@@ -83,7 +93,10 @@ const enhancedScript = ToolDefinitionSchema.parse({
     replay: "never",
     permissions: ["userScripts"],
   },
+  runtime: { outputTrust: "page", timeoutMs: 180_000, surfaces: ["agent"] },
 });
+const pageSnapshotDigest = await toolDefinitionDigest(pageSnapshot);
+const browserNavigateDigest = await toolDefinitionDigest(browserNavigate);
 
 function provider(rounds: ModelEvent[][]): ModelProvider {
   let index = 0;
@@ -108,6 +121,269 @@ function target() {
 }
 
 describe("AgentWorkflow", () => {
+  it("uses the current execution setting for new runs and drafts", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({ executionMode: "read_only" }),
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "只读完成" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "读取页面", target: target() });
+    const draft = await workflow.createDraft(target());
+
+    expect(started.run.mode).toBe("read_only");
+    expect(draft.run.mode).toBe("read_only");
+    await workflow.waitForIdle(started.run.id);
+  });
+
+  it("persists a user stop freeze and aborted event before aborting the active model stream", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let entered = false;
+    let stateAtAbort: unknown;
+    let eventAtAbort: unknown;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          entered = true;
+          yield { type: "text" as const, delta: "处理中" };
+          await new Promise<void>((resolve) => {
+            signal.addEventListener(
+              "abort",
+              () => {
+                void Promise.all([
+                  database.conversationAutomationStates.toArray(),
+                  database.runEvents.toArray(),
+                ]).then(([states, events]) => {
+                  stateAtAbort = states[0];
+                  eventAtAbort = events.find((event) => event.type === "aborted");
+                  resolve();
+                });
+              },
+              { once: true },
+            );
+          });
+          throw new DOMException("aborted", "AbortError");
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "执行任务", target: target() });
+    await vi.waitFor(() => expect(entered).toBe(true));
+
+    await workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+
+    expect(stateAtAbort).toMatchObject({
+      conversationId: started.conversation.id,
+      frozen: true,
+      stopCode: "USER_STOPPED",
+    });
+    expect(eventAtAbort).toMatchObject({
+      runId: started.run.id,
+      type: "aborted",
+      payload: { kind: "user", code: "USER_STOPPED" },
+    });
+  });
+
+  it("records a programmatic stop without freezing conversation automation", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let entered = false;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(_request, signal) {
+          entered = true;
+          yield { type: "text" as const, delta: "处理中" };
+          await new Promise<void>((resolve) => {
+            signal.addEventListener("abort", () => resolve(), { once: true });
+          });
+          throw new DOMException("aborted", "AbortError");
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "执行任务", target: target() });
+    await vi.waitFor(() => expect(entered).toBe(true));
+
+    await workflow.stop(started.run.id, { kind: "programmatic", code: "CLAIM_LOST" });
+
+    await expect(
+      database.conversationAutomationStates.get(started.conversation.id),
+    ).resolves.toBeUndefined();
+    await expect(
+      database.runEvents.where("runId").equals(started.run.id).sortBy("sequence"),
+    ).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "aborted",
+          payload: { kind: "programmatic", code: "CLAIM_LOST" },
+        }),
+      ]),
+    );
+  });
+
+  it("keeps automatic queue recovery frozen until an explicit user resume", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let modelCalls = 0;
+    const options = {
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          modelCalls += 1;
+          yield { type: "text" as const, delta: `回答 ${modelCalls}` };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    };
+    const first = new AgentWorkflow(options);
+    const started = await first.start({ prompt: "初始任务", target: target() });
+    await first.waitForIdle(started.run.id);
+    await new RunQueueRepository(database).enqueue(started.conversation.id, "自动续跑任务");
+    await new ConversationAutomationRepository(database).freeze(
+      started.conversation.id,
+      "USER_STOPPED",
+    );
+
+    const recovered = new AgentWorkflow(options);
+    await recovered.recover();
+
+    expect(modelCalls).toBe(1);
+    await expect(recovered.listQueuedInstructions(started.run.id)).resolves.toHaveLength(1);
+
+    await recovered.resumeAutomation(started.conversation.id);
+    await recovered.recover();
+    await vi.waitFor(() => expect(modelCalls).toBe(2));
+  });
+
+  it("persists a caller-provided conversation ID for the initial run", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([[{ type: "finish", reason: "stop" }]]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const conversationId = createId("conversation");
+
+    const started = await workflow.start({
+      prompt: "使用已有草稿启动",
+      target: target(),
+      conversationId,
+    });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(started).toMatchObject({
+      run: { conversationId },
+      conversation: { id: conversationId },
+      messages: [expect.objectContaining({ conversationId })],
+    });
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { conversationId },
+      conversation: { id: conversationId },
+    });
+  });
+
+  it("persists a fallback description through the real workflow aggregate", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const artifacts = new ArtifactService(database, () => 10);
+    const artifact = await artifacts.create({
+      kind: "file",
+      mimeType: "image/png",
+      blob: new Blob(["image"], { type: "image/png" }),
+    });
+    const conversations = new ConversationRepository(database);
+    const fallback = new MultimodalFallback({
+      capabilities: new ModelCapabilityRepository(database, () => 20),
+      getArtifact: (id) => artifacts.get(id),
+      describeImage: async () => ({ ok: true, text: "页面显示一张数据仪表盘" }),
+      saveDescriptions: (messageId, descriptions, signal) =>
+        conversations.saveArtifactDescriptions(messageId, descriptions, 20, signal).then(() => {}),
+    });
+    let attempts = 0;
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          attempts += 1;
+          if (attempts === 1) throw new Error("This model does not support image input");
+          yield { type: "text", delta: "已理解附件" };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      prepareModelMessages: async (messages, context) => {
+        const prepared = await fallback.prepare(messages, context);
+        return prepared.map((message) => ({
+          role: message.role,
+          content:
+            message.modelArtifactIds.length === 0
+              ? message.content
+              : [
+                  { type: "text" as const, text: message.content },
+                  { type: "image" as const, mediaType: "image/png", data: "aW1hZ2U=" },
+                ],
+        }));
+      },
+      recoverModelInput: async (error, messages, context) => {
+        return (await fallback.recover(error, messages, context))?.messages;
+      },
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({
+      prompt: "分析附件",
+      target: target(),
+      artifactIds: [artifact.id],
+    });
+    await workflow.waitForIdle(started.run.id);
+
+    const snapshot = await workflow.getSnapshot(started.run.id);
+    expect(requests).toHaveLength(2);
+    expect(snapshot?.run.status).toBe("completed");
+    expect(requests[1]?.messages[0]?.content).toContain("页面显示一张数据仪表盘");
+    expect(snapshot?.messages[0]).toMatchObject({
+      artifactDescriptions: { [artifact.id]: "页面显示一张数据仪表盘" },
+    });
+    expect(snapshot?.conversation.revision).toBe(3);
+  });
+
   it("reports a failed run to the failure reflection hook exactly once", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -137,6 +413,17 @@ describe("AgentWorkflow", () => {
       expect.arrayContaining([expect.objectContaining({ role: "user", content: "完成页面任务" })]),
       "页面结构与预期不一致",
       profile,
+    );
+    const snapshot = await workflow.getSnapshot(started.run.id);
+    expect(snapshot?.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: "system",
+          kind: "notice",
+          noticeLevel: "error",
+          content: "请求失败：页面结构与预期不一致",
+        }),
+      ]),
     );
   });
 
@@ -203,6 +490,7 @@ describe("AgentWorkflow", () => {
         replay: "never",
         permissions: ["userScripts"],
       },
+      runtime: { outputTrust: "page", timeoutMs: 180_000, surfaces: ["agent"] },
     });
     const workflow = new AgentWorkflow({
       database,
@@ -296,6 +584,7 @@ describe("AgentWorkflow", () => {
       async (): Promise<DispatchResult> => ({
         ok: true,
         observation: "页面仍需继续检查",
+        outputTrust: "page",
       }),
     );
     const workflow = new AgentWorkflow({
@@ -333,7 +622,10 @@ describe("AgentWorkflow", () => {
       loadProviderProfile: async () => limitedProfile,
       loadAgentSettings: async () => ({
         resumeInterruptedRuns: true,
+        compactTimeoutSec: 300,
+        crossTabAutoRun: false,
         autoSteering: true,
+        autoSteerOnComplete: true,
         autoSteeringModel: "judge-model",
         autoSteeringMax: 3,
         maxConversations: 10_000,
@@ -366,6 +658,92 @@ describe("AgentWorkflow", () => {
     expect(judgeCalls).toBe(3);
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed", usage: { turns: 4 } },
+    });
+  });
+
+  it("does not judge a normally completed run unless Auto Steering completion checks are enabled", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let judgeCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        resumeInterruptedRuns: false,
+        compactTimeoutSec: 300,
+        crossTabAutoRun: false,
+        autoSteering: true,
+        autoSteerOnComplete: false,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 3,
+        maxConversations: 10_000,
+        historyDisplayMode: "context",
+        reasoningBankEnabled: false,
+        desktopNotifications: true,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream() {
+          if (selected.model === "judge-model") judgeCalls += 1;
+          yield { type: "text" as const, delta: "任务完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(judgeCalls).toBe(0);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed", autoSteeringCount: 0 },
+    });
+  });
+
+  it("judges a tool-limit stop even when normal completion checks are disabled", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let judgeCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: false,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 3,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream() {
+          if (selected.model === "judge-model") {
+            judgeCalls += 1;
+            yield { type: "text" as const, delta: '{"continue":false,"instruction":""}' };
+          } else {
+            yield {
+              type: "tool-call" as const,
+              id: crypto.randomUUID(),
+              name: "page_snapshot",
+              arguments: {},
+            };
+          }
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [pageSnapshot],
+      dispatchTool: async () => ({ ok: true, observation: "snapshot", outputTrust: "page" }),
+    });
+
+    const started = await workflow.start({ prompt: "持续检查页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(judgeCalls).toBe(1);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "failed" },
     });
   });
 
@@ -403,6 +781,7 @@ describe("AgentWorkflow", () => {
 
     const latest = (await workflow.listForTab(target().tabId))[0];
     if (!latest) throw new Error("Queued run is missing");
+    await Promise.all([workflow.waitForIdle(started.run.id), workflow.waitForIdle(latest.run.id)]);
     expect(latest?.conversation.id).toBe(started.conversation.id);
     expect(latest?.messages.map(({ content }) => content)).toEqual([
       "首个任务",
@@ -425,6 +804,7 @@ describe("AgentWorkflow", () => {
       loadAgentSettings: async () => ({
         resumeInterruptedRuns: true,
         autoSteering: true,
+        autoSteerOnComplete: true,
         autoSteeringModel: "judge-model",
         autoSteeringMax: 2,
         maxConversations: 10_000,
@@ -484,6 +864,7 @@ describe("AgentWorkflow", () => {
       loadAgentSettings: async () => ({
         resumeInterruptedRuns: true,
         autoSteering: true,
+        autoSteerOnComplete: true,
         autoSteeringModel: "judge-model",
         autoSteeringMax: 3,
         maxConversations: 10_000,
@@ -531,6 +912,7 @@ describe("AgentWorkflow", () => {
       loadAgentSettings: async () => ({
         resumeInterruptedRuns: false,
         autoSteering: true,
+        autoSteerOnComplete: true,
         autoSteeringModel: "judge-model",
         autoSteeringMax: 3,
         maxConversations: 10_000,
@@ -574,6 +956,9 @@ describe("AgentWorkflow", () => {
         (await supervisor.listRuns()).filter(({ status }) => status === "completed"),
       ).toHaveLength(2);
     });
+    const continued = (await supervisor.listRuns()).find(({ id }) => id !== started.run.id);
+    if (!continued) throw new Error("Queued continuation Run is missing");
+    await Promise.all([workflow.waitForIdle(started.run.id), workflow.waitForIdle(continued.id)]);
 
     expect(agentCalls).toBe(2);
     expect(judgeCalls).toBe(1);
@@ -655,6 +1040,9 @@ describe("AgentWorkflow", () => {
         expect.arrayContaining(["completed", "failed"]),
       );
     });
+    const continued = (await supervisor.listRuns()).find(({ id }) => id !== started.run.id);
+    if (!continued) throw new Error("Queued continuation Run is missing");
+    await workflow.waitForIdle(continued.id);
     await expect(workflow.listQueuedInstructions(started.run.id)).resolves.toMatchObject([
       { content: "失败后仍需保留" },
     ]);
@@ -839,6 +1227,73 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("excludes persistent notices from the compaction boundary, count, and model input", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let modelCall = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          modelCall += 1;
+          yield {
+            type: "text" as const,
+            delta: modelCall === 1 ? "页面读取完成" : "仅包含真实对话的摘要",
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "读取页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const completed = await workflow.getSnapshot(started.run.id);
+    if (!completed) throw new Error("completed fixture is missing");
+    const now = Date.now();
+    const notice = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: completed.conversation.id,
+      role: "system",
+      kind: "notice",
+      noticeLevel: "error",
+      content: "请求失败：该内容只能显示给用户",
+      status: "complete",
+      createdAt: now,
+      updatedAt: now,
+    });
+    const firstMessage = completed.messages[0];
+    if (!firstMessage) throw new Error("completed fixture has no user message");
+    const messagesWithNotice = [firstMessage, notice, ...completed.messages.slice(1)];
+    await new ConversationRepository(database).save(
+      ConversationSchema.parse({
+        ...completed.conversation,
+        messageIds: messagesWithNotice.map((message) => message.id),
+        revision: completed.conversation.revision + 1,
+        updatedAt: now,
+      }),
+      messagesWithNotice,
+    );
+
+    const compacted = await workflow.compact(started.run.id);
+    const assistant = completed.messages.findLast((message) => message.role === "assistant");
+
+    expect(compacted.messages.at(-1)?.contextSummary).toMatchObject({
+      throughMessageId: assistant?.id,
+      originalMessageCount: completed.messages.length,
+    });
+    expect(requests[1]?.messages).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ content: "请求失败：该内容只能显示给用户" }),
+      ]),
+    );
+  });
+
   it("does not persist a partial summary when compaction is interrupted", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -870,6 +1325,66 @@ describe("AgentWorkflow", () => {
     await expect(workflow.compact(started.run.id)).rejects.toThrow("aborted");
 
     await expect(workflow.getSnapshot(started.run.id)).resolves.toEqual(before);
+  });
+
+  it("rejects history mutations while the conversation summary model call is active", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let modelCall = 0;
+    let compactionStarted = false;
+    let releaseCompaction: () => void = () => undefined;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          modelCall += 1;
+          if (modelCall === 1) {
+            yield { type: "text" as const, delta: "页面标题是 Example" };
+          } else {
+            compactionStarted = true;
+            await new Promise<void>((resolve) => {
+              releaseCompaction = resolve;
+            });
+            yield { type: "text" as const, delta: "持久摘要" };
+          }
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "读取页面标题", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const completed = await workflow.getSnapshot(started.run.id);
+    if (!completed) throw new Error("completed fixture is missing");
+    const user = completed.messages.find((message) => message.role === "user");
+    const assistant = completed.messages.find((message) => message.role === "assistant");
+    if (!user || !assistant) throw new Error("history fixture is incomplete");
+    const pendingCompaction = workflow.compact(started.run.id);
+    await vi.waitFor(() => expect(compactionStarted).toBe(true));
+
+    try {
+      await expect(
+        workflow.restartConversation(
+          started.run.id,
+          user.id,
+          { action: "edit", prompt: "修改问题" },
+          target(),
+        ),
+      ).rejects.toMatchObject({ code: "CONVERSATION_BUSY" });
+      await expect(
+        workflow.forkConversation(started.run.id, assistant.id, target()),
+      ).rejects.toMatchObject({ code: "CONVERSATION_BUSY" });
+      await expect(workflow.deleteConversation(started.run.id)).rejects.toMatchObject({
+        code: "CONVERSATION_BUSY",
+      });
+    } finally {
+      releaseCompaction();
+      await pendingCompaction.catch(() => undefined);
+    }
   });
 
   it("defers an Agent-requested compaction until the active run is terminal", async () => {
@@ -922,6 +1437,58 @@ describe("AgentWorkflow", () => {
         },
       ],
     });
+  });
+
+  it("uses the configured timeout for deferred compaction", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let release: () => void = () => undefined;
+    let modelCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        resumeInterruptedRuns: false,
+        compactTimeoutSec: 420,
+        crossTabAutoRun: false,
+        autoSteering: false,
+        autoSteerOnComplete: false,
+        autoSteeringModel: "",
+        autoSteeringMax: 3,
+        maxConversations: 10_000,
+        historyDisplayMode: "context",
+        reasoningBankEnabled: false,
+        desktopNotifications: true,
+      }),
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          modelCalls += 1;
+          if (modelCalls === 1) {
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            yield { type: "text" as const, delta: "任务完成" };
+          } else {
+            yield { type: "text" as const, delta: "压缩摘要" };
+          }
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "执行", target: target() });
+    await vi.waitFor(() => expect(modelCalls).toBe(1));
+    await workflow.requestCompaction(started.run.id);
+    release();
+    await workflow.waitForIdle(started.run.id);
+
+    expect(timeout).toHaveBeenCalledWith(420_000);
+    timeout.mockRestore();
   });
 
   it("persists an empty draft and starts it only after the user sends a message", async () => {
@@ -1050,6 +1617,29 @@ describe("AgentWorkflow", () => {
 
     await expect(database.queueClaims.get(draft.conversation.id)).resolves.toBeUndefined();
     await expect(database.queuedInstructions.get(instruction.id)).resolves.toBeUndefined();
+  });
+
+  it("discards only a prepared Draft Run from an existing conversation", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const original = await workflow.createDraft(target());
+    const prepared = await workflow.createConversationDraft(original.conversation.id, target());
+
+    await workflow.discardDraft(prepared.run.id);
+
+    await expect(workflow.getSnapshot(prepared.run.id)).resolves.toBeUndefined();
+    await expect(workflow.getSnapshot(original.run.id)).resolves.toMatchObject({
+      conversation: { id: original.conversation.id },
+    });
+    await expect(database.conversations.get(original.conversation.id)).resolves.toBeDefined();
   });
 
   it("continues a terminal conversation with its full transcript and one visible list entry", async () => {
@@ -1380,6 +1970,34 @@ describe("AgentWorkflow", () => {
     await expect(database.conversations.get(removed.conversation.id)).resolves.toBeUndefined();
   });
 
+  it("deletes research anchors bound to a removed conversation in the same aggregate", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const removed = await workflow.createDraft(target());
+    const anchor = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      pageKey: "https://example.test/article",
+      anchor: { exact: "绑定会话", prefix: "", suffix: "", start: 0, end: 4 },
+      kind: "agent",
+      conversationId: removed.conversation.id,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await database.researchAnchors.put(anchor);
+
+    await workflow.deleteConversation(removed.run.id);
+
+    await expect(database.researchAnchors.get(anchor.id)).resolves.toBeUndefined();
+  });
+
   it("deletes run-scoped state and only artifacts orphaned by the removed conversation", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -1446,6 +2064,7 @@ describe("AgentWorkflow", () => {
         name: "save_file",
         arguments: {},
         capability: pageSnapshot.capability,
+        definitionDigest: "0".repeat(64),
         status: "committed",
         idempotencyKey: "removed-artifact",
         artifactIds: [orphanArtifactId],
@@ -1462,11 +2081,17 @@ describe("AgentWorkflow", () => {
     });
     await database.crossPageMailbox.put({
       id: "mailbox-removed",
-      channel: "run",
-      runId: removed.run.id,
-      payload: {},
+      sourceRunId: removed.run.id,
+      sourceTabId: 7,
+      sourceHost: "source.example",
+      targetTabId: 8,
+      targetHost: "target.example",
+      mode: "notify",
+      payload: "handoff",
       status: "pending",
       createdAt: 1,
+      updatedAt: 1,
+      expiresAt: 604_800_001,
     });
 
     await workflow.deleteConversation(removed.run.id);
@@ -1475,7 +2100,7 @@ describe("AgentWorkflow", () => {
       database.toolVariables.where("runId").equals(removed.run.id).count(),
     ).resolves.toBe(0);
     await expect(
-      database.crossPageMailbox.where("runId").equals(removed.run.id).count(),
+      database.crossPageMailbox.where("sourceRunId").equals(removed.run.id).count(),
     ).resolves.toBe(0);
     await expect(database.artifacts.get(orphanArtifactId)).resolves.toBeUndefined();
     await expect(database.artifactBlobs.get(orphanSha)).resolves.toBeUndefined();
@@ -1509,7 +2134,7 @@ describe("AgentWorkflow", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status: "waiting_model",
       target: target(),
       providerProfileId: profile.id,
@@ -1580,7 +2205,7 @@ describe("AgentWorkflow", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status: "waiting_model",
       target: target(),
       providerProfileId: profile.id,
@@ -1626,7 +2251,7 @@ describe("AgentWorkflow", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status: "uncertain",
       target: target(),
       providerProfileId: profile.id,
@@ -1681,7 +2306,7 @@ describe("AgentWorkflow", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status: "waiting_model",
       target: target(),
       providerProfileId: profile.id,
@@ -1753,7 +2378,7 @@ describe("AgentWorkflow", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status: "running",
       target: target(),
       providerProfileId: profile.id,
@@ -1774,6 +2399,7 @@ describe("AgentWorkflow", () => {
       loadAgentSettings: async () => ({
         resumeInterruptedRuns: true,
         autoSteering: true,
+        autoSteerOnComplete: true,
         autoSteeringModel: "judge-model",
         autoSteeringMax: 1,
         maxConversations: 10_000,
@@ -1817,6 +2443,7 @@ describe("AgentWorkflow", () => {
       name: "page_snapshot",
       arguments: {},
       capability: pageSnapshot.capability,
+      definitionDigest: pageSnapshotDigest,
       status: "dispatched",
       idempotencyKey: "safe-read",
       createdAt: 1,
@@ -1856,7 +2483,7 @@ describe("AgentWorkflow", () => {
       id: tool.runId,
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status: "waiting_tool",
       target: target(),
       activeToolCallId: tool.id,
@@ -1872,6 +2499,7 @@ describe("AgentWorkflow", () => {
     const dispatchTool = vi.fn(async () => ({
       ok: true as const,
       observation: '{"title":"Recovered"}',
+      outputTrust: "page" as const,
     }));
     const workflow = new AgentWorkflow({
       database,
@@ -1912,6 +2540,7 @@ describe("AgentWorkflow", () => {
       name: "page_snapshot",
       arguments: {},
       capability: pageSnapshot.capability,
+      definitionDigest: pageSnapshotDigest,
       status: "dispatched",
       idempotencyKey: "concurrent-safe-read",
       createdAt: 1,
@@ -1951,7 +2580,7 @@ describe("AgentWorkflow", () => {
       id: tool.runId,
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status: "waiting_tool",
       target: target(),
       activeToolCallId: tool.id,
@@ -1970,7 +2599,11 @@ describe("AgentWorkflow", () => {
     });
     const dispatchTool = vi.fn(async () => {
       await dispatchGate;
-      return { ok: true as const, observation: '{"title":"Recovered once"}' };
+      return {
+        ok: true as const,
+        observation: '{"title":"Recovered once"}',
+        outputTrust: "page" as const,
+      };
     });
     const stream = vi.fn(async function* () {
       yield { type: "text" as const, delta: "只恢复一次" };
@@ -2002,6 +2635,74 @@ describe("AgentWorkflow", () => {
     expect(events.some(({ type }) => type === "failed")).toBe(false);
   });
 
+  it("does not replay a safe read after its persisted tool definition becomes stale", async () => {
+    const database = createDatabase();
+    const conversationId = createId("conversation");
+    const tool = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "page_snapshot",
+      arguments: {},
+      capability: pageSnapshot.capability,
+      definitionDigest: "0".repeat(64),
+      status: "dispatched",
+      idempotencyKey: "stale-safe-read",
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "读取页面",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await new ConversationRepository(database).save(
+      ConversationSchema.parse({
+        id: conversationId,
+        title: "读取页面",
+        messageIds: [message.id],
+        createdAt: 1,
+        updatedAt: 2,
+        revision: 1,
+      }),
+      [message],
+    );
+    await database.runs.put(
+      AgentRunSchema.parse({
+        id: tool.runId,
+        sessionId: createId("session"),
+        conversationId,
+        mode: "guarded",
+        status: "waiting_tool",
+        target: target(),
+        activeToolCallId: tool.id,
+        providerProfileId: profile.id,
+        revision: 3,
+        eventSequence: 3,
+        createdAt: 1,
+        updatedAt: 3,
+      }),
+    );
+    await database.toolCalls.put(tool);
+    const supervisor = await AgentSupervisor.open(database);
+    const dispatchTool = vi.fn();
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([]),
+      tools: [pageSnapshot],
+      dispatchTool,
+    });
+
+    await workflow.recoverRun(tool.runId);
+
+    expect(dispatchTool).not.toHaveBeenCalled();
+    await expect(supervisor.getRun(tool.runId)).resolves.toMatchObject({ status: "uncertain" });
+  });
+
   it("reconciles an interrupted navigation after its replacement document binds", async () => {
     const database = createDatabase();
     const conversationId = createId("conversation");
@@ -2011,6 +2712,7 @@ describe("AgentWorkflow", () => {
       name: "navigate",
       arguments: { url: "https://next.example/" },
       capability: browserNavigate.capability,
+      definitionDigest: browserNavigateDigest,
       status: "dispatched",
       idempotencyKey: "navigate-once",
       createdAt: 1,
@@ -2048,7 +2750,7 @@ describe("AgentWorkflow", () => {
       id: tool.runId,
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status: "running",
       target: {
         ...target(),
@@ -2133,7 +2835,7 @@ describe("AgentWorkflow", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId,
-      mode: "autonomous",
+      mode: "guarded",
       status: "running",
       target: target(),
       providerProfileId: profile.id,
@@ -2168,6 +2870,7 @@ describe("AgentWorkflow", () => {
       async (_call: ToolCall, _context: DispatchContext): Promise<DispatchResult> => ({
         ok: true,
         observation: '{"title":"Example"}',
+        outputTrust: "page",
       }),
     );
     const workflow = new AgentWorkflow({
@@ -2196,7 +2899,12 @@ describe("AgentWorkflow", () => {
     expect(dispatchTool).toHaveBeenCalledOnce();
     expect(dispatchTool).toHaveBeenCalledWith(
       expect.objectContaining({ name: "page_snapshot", status: "planned" }),
-      { mode: "autonomous", site: "https://example.test/article", target: target() },
+      expect.objectContaining({
+        mode: "guarded",
+        site: "https://example.test/article",
+        target: target(),
+        signal: expect.any(AbortSignal),
+      }),
     );
     expect(snapshot?.messages.map(({ role }) => role)).toEqual([
       "user",
@@ -2221,6 +2929,7 @@ describe("AgentWorkflow", () => {
       async (_call: ToolCall, _context: DispatchContext): Promise<DispatchResult> => ({
         ok: true,
         observation: "script completed",
+        outputTrust: "page",
       }),
     );
     const modelProvider = provider([
@@ -2291,6 +3000,7 @@ describe("AgentWorkflow", () => {
             toolCallId: "critical-tool-1",
             name: "run_js",
             result: "script completed",
+            outputTrust: "page",
           },
         },
         { role: "assistant", content: "脚本已完成" },

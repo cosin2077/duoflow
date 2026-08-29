@@ -151,16 +151,15 @@ Companion 通过 `tools.list` / `tools.call` 提供的动态工具。名称冲�
 6. Native Companion、Google Drive、本地数据与诊断。
 7. HTTP Server 地址、Bearer/Basic 鉴权、健康检查与配置同步。
 
-Options 内容列固定为 `696px` 上限；Side Panel 在 `600px`、`480px` 和 `360px`
-完整重排为单列，不隐藏设置且不得产生横向滚动。
+Options 内容列支持紧凑/中等/宽松三档，桌面上限分别为 `720px`、`820px`、`920px`；Side Panel 在 `600px`、`480px` 和 `360px` 完整重排为单列，不隐藏设置且不得产生横向滚动。
 
 ## 安全边界
 
 - Provider、搜索和 Drive 凭据只保存在受信任的扩展存储上下文。
 - content script、通知、诊断、测试夹具和截图不得包含凭据。
 - 页面改写、任意脚本、CDP 与本机能力具有显式风险提示和运行级授权边界。
-- 网络工具拒绝本机、私网、保留地址及非 HTTP(S) 目标，并拒绝所有重定向；下载文件名必须是安全相对路径。
-- 浏览器 Fetch 不暴露域名的实际解析地址，公网域名仍存在无法在扩展内彻底消除的 DNS rebinding 残余风险；高风险环境应通过受控代理解析和转发。
+- 浏览器网络工具只直连明确公网 IP literal；下载文件名必须是安全相对路径。
+- 域名抓取交给 Server/Companion，对全部 DNS 结果和每次重定向重新校验，并把 socket 固定到已验证 IP；`search_magnet` 未配置安全 Server transport 时直接拒绝。
 
 ## 验收标准
 

@@ -19,6 +19,7 @@ import {
   uploadElementFiles,
 } from "./dom-actions";
 import { createDomSnapshot } from "./dom-snapshot";
+import { MouseActivityTracker } from "./mouse-activity";
 import { NetworkObserver } from "./network-observer";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
 import { closeSandboxVerification, verifyInSandbox } from "./sandbox-verifier";
@@ -109,6 +110,7 @@ export class ContentPageExecutor {
   private revision = 0;
   private elements = new Map<number, Element>();
   private readonly modifications: PageModificationRegistry;
+  private readonly mouseActivity: MouseActivityTracker;
   private readonly network: NetworkObserver;
 
   constructor(
@@ -117,6 +119,7 @@ export class ContentPageExecutor {
     runUiTool?: RunUiTool,
   ) {
     this.modifications = new PageModificationRegistry(document, runUiTool);
+    this.mouseActivity = new MouseActivityTracker(document);
     this.network = new NetworkObserver(document.defaultView?.performance ?? performance);
   }
 
@@ -128,6 +131,7 @@ export class ContentPageExecutor {
   }
 
   dispose(): void {
+    this.mouseActivity.dispose();
     this.network.dispose();
   }
 
@@ -153,7 +157,9 @@ export class ContentPageExecutor {
         return { input: true };
       case "pressKey":
         pressElementKey(
-          this.resolve(command.index, command.revision),
+          command.index === undefined
+            ? (this.document.activeElement ?? this.document.body)
+            : this.resolve(command.index, command.revision),
           command.key,
           command.modifiers,
         );
@@ -175,7 +181,7 @@ export class ContentPageExecutor {
         uploadElementFiles(this.resolve(command.index, command.revision), command.files);
         return { uploaded: command.files.map(({ name }) => name) };
       case "scroll": {
-        if (command.index !== undefined && command.revision !== undefined) {
+        if (command.index !== undefined) {
           const element = this.resolve(command.index, command.revision);
           if ("scrollIntoView" in element && typeof element.scrollIntoView === "function") {
             element.scrollIntoView({ block: "center", inline: "center" });
@@ -200,8 +206,19 @@ export class ContentPageExecutor {
       }
       case "getElementText":
         return { text: elementText(this.resolve(command.index, command.revision)) };
+      case "getElementRect": {
+        const rect = this.resolve(command.index, command.revision).getBoundingClientRect();
+        return {
+          x: rect.left + (this.document.defaultView?.scrollX ?? 0),
+          y: rect.top + (this.document.defaultView?.scrollY ?? 0),
+          width: rect.width,
+          height: rect.height,
+        };
+      }
       case "getPageText":
         return pageText(this.document, command.maxChars);
+      case "getMouseActivity":
+        return this.mouseActivity.snapshot(command.limit);
       case "resolveTextQuote":
         return createTextQuoteForText(command.text, this.document.body);
       case "wait":
@@ -307,6 +324,27 @@ export class ContentPageExecutor {
           ),
         };
       }
+      case "addHtml": {
+        let anchor: Element | undefined;
+        if (command.anchorIndex !== undefined) {
+          anchor = this.resolve(command.anchorIndex, command.revision);
+        } else if (command.anchorSelector !== undefined) {
+          try {
+            anchor = this.document.querySelector(command.anchorSelector) ?? undefined;
+          } catch {
+            throw new PageControlError("NOT_FOUND", "The HTML anchor selector is invalid");
+          }
+          if (!anchor) throw new PageControlError("NOT_FOUND", "The HTML anchor was not found");
+        }
+        return {
+          modificationId: this.modifications.addHtml(
+            command.ownerId,
+            anchor,
+            command.position,
+            command.html,
+          ),
+        };
+      }
       case "removeElement":
         return {
           modificationId: this.modifications.removeElement(
@@ -354,7 +392,14 @@ export class ContentPageExecutor {
           limit: command.limit,
         });
       case "verifyCode":
-        return verifyInSandbox(this.document, command);
+        return verifyInSandbox(this.document, {
+          kind: command.kind,
+          source: command.source,
+          timeout: command.timeout,
+          visual: command.visual,
+          ...(command.width === undefined ? {} : { width: command.width }),
+          ...(command.height === undefined ? {} : { height: command.height }),
+        });
       case "closeVerification":
         return { closed: closeSandboxVerification(this.document, command.id) };
     }
@@ -375,8 +420,8 @@ export class ContentPageExecutor {
     dragElement(source, target, command.mode);
   }
 
-  private resolve(index: number, revision: number): Element {
-    if (revision !== this.revision) {
+  private resolve(index: number, revision?: number): Element {
+    if (revision !== undefined && revision !== this.revision) {
       throw new PageControlError("STALE_TARGET", "The page snapshot is stale");
     }
     const element = this.elements.get(index);

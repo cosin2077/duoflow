@@ -5,6 +5,7 @@
   "packageManager": "pnpm@9.15.9",
   "scripts": {
     "audit:repo": "node scripts/audit-repository.mjs",
+    "audit:upstream": "node scripts/audit-upstream-alignment.mjs",
     "build": "pnpm --recursive --if-present run build",
     "check": "biome check .",
     "check:write": "biome check --write .",

@@ -1,9 +1,9 @@
 import {
   AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
-  EnhancedControlSettingsSchema,
   ExtensionSettingsSchema,
   PageLayoutSettingsSchema,
+  PermissionSettingsSchema,
   type ProviderProfile,
   ProviderProfileSchema,
   ServiceSettingsSchema,
@@ -18,7 +18,7 @@ import type { ProviderConnectionResult, SettingsContext } from "./contracts";
 export interface SettingsRouteStore {
   getSnapshot(): Promise<SettingsSnapshot>;
   saveProviderProfile(profile: ProviderProfile): Promise<unknown>;
-  saveEnhancedControl(settings: unknown): Promise<unknown>;
+  savePermissions(settings: unknown): Promise<unknown>;
   saveDomain<
     K extends "agent" | "capabilities" | "shortcuts" | "extensions" | "services" | "pageLayout",
   >(domain: K, value: SettingsSnapshot[K]): Promise<unknown>;
@@ -48,9 +48,9 @@ export function registerSettingsRoutes<T extends RpcRouter>(
       ({ profile }) => settings.saveProviderProfile(profile),
     )
     .register(
-      "settings.enhanced.save",
-      z.object({ settings: EnhancedControlSettingsSchema }).strict(),
-      ({ settings: enhancedControl }) => settings.saveEnhancedControl(enhancedControl),
+      "settings.permissions.save",
+      z.object({ settings: PermissionSettingsSchema }).strict(),
+      ({ settings: permissions }) => settings.savePermissions(permissions),
     )
     .register(
       "settings.agent.save",

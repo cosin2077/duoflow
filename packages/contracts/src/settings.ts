@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { ProviderProfileSchema } from "./providers";
+import { RunModeSchema } from "./runs";
 import { CustomToolSchema } from "./tools";
 
 const TimestampSchema = z.number().int().nonnegative();
@@ -32,20 +33,23 @@ export const PageLayoutSettingsSchema = z
 export const CapabilitySettingsSchema = z
   .object({
     domToolsEnabled: z.boolean().default(true),
-    runJsEnabled: z.boolean().default(false),
     showUsageStats: z.boolean().default(false),
-    pageRuntimePluginsEnabled: z.boolean().default(false),
   })
   .strict();
 
 export const AgentBehaviorSettingsSchema = z
   .object({
+    executionMode: RunModeSchema.default("guarded"),
     resumeInterruptedRuns: z.boolean().default(false),
+    compactTimeoutSec: z.number().int().min(1).max(3_600).default(300),
+    crossTabAutoRun: z.boolean().default(false),
     autoSteering: z.boolean().default(false),
+    autoSteerOnComplete: z.boolean().default(false),
     autoSteeringModel: z.string().trim().max(200).default(""),
     autoSteeringMax: z.number().int().min(0).max(20).default(3),
     maxConversations: z.number().int().min(1).max(100_000).default(10_000),
     historyDisplayMode: z.enum(["context", "full"]).default("context"),
+    settingsDensity: z.enum(["compact", "medium", "spacious"]).default("medium"),
     reasoningBankEnabled: z.boolean().default(false),
     desktopNotifications: z.boolean().default(true),
   })
@@ -107,11 +111,10 @@ export const ServiceSettingsSchema = z
       .default({ url: "", authMode: "token", username: "", password: "", token: "" }),
     companion: z
       .object({
-        enabled: z.boolean().default(false),
         hostName: z.string().min(1).default("com.web_assist.companion"),
       })
       .strict()
-      .default({ enabled: false, hostName: "com.web_assist.companion" }),
+      .default({ hostName: "com.web_assist.companion" }),
     drive: z
       .object({
         clientId: z.string().default(""),
@@ -122,10 +125,14 @@ export const ServiceSettingsSchema = z
   })
   .strict();
 
-export const EnhancedControlSettingsSchema = z
+export const PermissionDomainSchema = z
   .object({
-    enabled: z.boolean(),
+    enabled: z.boolean().default(false),
     acknowledgedAt: TimestampSchema.optional(),
+    connectionFingerprint: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
   })
   .strict()
   .superRefine((settings, context) => {
@@ -133,10 +140,28 @@ export const EnhancedControlSettingsSchema = z
       context.addIssue({
         code: "custom",
         path: ["acknowledgedAt"],
-        message: "Enhanced Page Control requires a recorded acknowledgement",
+        message: "Enabled permissions require a recorded acknowledgement",
       });
     }
   });
+
+export const RemoteControlPermissionSchema = PermissionDomainSchema.extend({
+  clientName: z.string().trim().min(1).max(120).default("Web Assist Browser"),
+}).strict();
+
+export const PermissionSettingsSchema = z
+  .object({
+    remoteControl: RemoteControlPermissionSchema.default({
+      enabled: false,
+      clientName: "Web Assist Browser",
+    }),
+    browserControl: PermissionDomainSchema.default({ enabled: false }),
+    pageSource: PermissionDomainSchema.default({ enabled: false }),
+    enhancedControl: PermissionDomainSchema.default({ enabled: false }),
+    pageExtensions: PermissionDomainSchema.default({ enabled: false }),
+    companion: PermissionDomainSchema.default({ enabled: false }),
+  })
+  .strict();
 
 export const ProviderSettingsSchema = z
   .object({
@@ -165,12 +190,17 @@ export const ProviderSettingsSchema = z
 export const SettingsSnapshotSchema = z
   .object({
     providers: ProviderSettingsSchema,
-    enhancedControl: EnhancedControlSettingsSchema,
+    permissions: PermissionSettingsSchema.default({
+      remoteControl: { enabled: false, clientName: "Web Assist Browser" },
+      browserControl: { enabled: false },
+      pageSource: { enabled: false },
+      enhancedControl: { enabled: false },
+      pageExtensions: { enabled: false },
+      companion: { enabled: false },
+    }),
     capabilities: CapabilitySettingsSchema.default({
       domToolsEnabled: true,
-      runJsEnabled: false,
       showUsageStats: false,
-      pageRuntimePluginsEnabled: false,
     }),
     shortcuts: ShortcutSettingsSchema.default({
       panel: "a",
@@ -195,17 +225,22 @@ export const SettingsSnapshotSchema = z
     services: ServiceSettingsSchema.default({
       search: { apiKey: "" },
       server: { url: "", authMode: "token", username: "", password: "", token: "" },
-      companion: { enabled: false, hostName: "com.web_assist.companion" },
+      companion: { hostName: "com.web_assist.companion" },
       drive: { clientId: "", autoBackup: false },
     }),
     pageLayout: PageLayoutSettingsSchema.default({}),
     agent: AgentBehaviorSettingsSchema.default({
+      executionMode: "guarded",
       resumeInterruptedRuns: false,
+      compactTimeoutSec: 300,
+      crossTabAutoRun: false,
       autoSteering: false,
+      autoSteerOnComplete: false,
       autoSteeringModel: "",
       autoSteeringMax: 3,
       maxConversations: 10_000,
       historyDisplayMode: "context",
+      settingsDensity: "medium",
       reasoningBankEnabled: false,
       desktopNotifications: true,
     }),
@@ -224,7 +259,8 @@ export const PublicSettingsStatusSchema = z
 
 export type CapabilitySettings = z.infer<typeof CapabilitySettingsSchema>;
 export type AgentBehaviorSettings = z.infer<typeof AgentBehaviorSettingsSchema>;
-export type EnhancedControlSettings = z.infer<typeof EnhancedControlSettingsSchema>;
+export type PermissionDomain = z.infer<typeof PermissionDomainSchema>;
+export type PermissionSettings = z.infer<typeof PermissionSettingsSchema>;
 export type ExtensionSettings = z.infer<typeof ExtensionSettingsSchema>;
 export type ProviderSettings = z.infer<typeof ProviderSettingsSchema>;
 export type PublicSettingsStatus = z.infer<typeof PublicSettingsStatusSchema>;

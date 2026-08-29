@@ -15,7 +15,9 @@ import { z } from "zod";
 import { type StoredArtifact, WebAssistDatabase } from "./database";
 import {
   ArtifactRepository,
+  ConversationAutomationRepository,
   ConversationRepository,
+  RemoteControlTaskRepository,
   RunRepository,
   RuntimeTaskRepository,
 } from "./repositories";
@@ -34,7 +36,7 @@ function makeRun(updatedAt: number) {
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "autonomous",
+    mode: "guarded",
     status: "paused",
     revision: 1,
     eventSequence: 1,
@@ -42,6 +44,82 @@ function makeRun(updatedAt: number) {
     updatedAt,
   });
 }
+
+function makeRemoteTask(taskId: string, executionToken = "exec-old") {
+  return {
+    v: 1 as const,
+    taskId,
+    idempotencyKey: "remote-key",
+    action: "agent.run" as const,
+    target: {
+      clientId: "client-1",
+      tabId: "7",
+      host: "example.com",
+      conversation: { mode: "id" as const, id: "conversation-1" },
+    },
+    input: { text: "继续", url: "" },
+    resolvedClientId: "client-1",
+    resolvedTabId: "7",
+    resolvedConvId: "conversation-1",
+    status: "dispatched" as const,
+    blockedReason: "",
+    claim: null,
+    execution: {
+      clientId: "client-1",
+      tabId: "7",
+      convId: "conversation-1",
+      acceptedAt: 1,
+      lastEventAt: 1,
+      lastSequence: 0,
+      lastEventHash: "",
+    },
+    result: "",
+    error: "",
+    createdAt: 1,
+    updatedAt: 1,
+    expiresAt: 60_000,
+    finishedAt: null,
+    claimToken: "claim-1",
+    executionToken,
+  };
+}
+
+async function persistAcceptedRemoteTask(
+  repository: RemoteControlTaskRepository,
+  task: ReturnType<typeof makeRemoteTask>,
+) {
+  await repository.prepare(
+    { ...task, status: "claimed" as const, executionToken: undefined },
+    createId("run"),
+    false,
+  );
+  await repository.receive(task);
+}
+
+describe("ConversationAutomationRepository", () => {
+  it("persists a user freeze and clears it without retaining stop metadata", async () => {
+    const database = createDatabase();
+    const conversationId = createId("conversation");
+    const repository = new ConversationAutomationRepository(database, () => 10);
+
+    await repository.freeze(conversationId, "USER_STOPPED");
+
+    await expect(
+      new ConversationAutomationRepository(database, () => 20).get(conversationId),
+    ).resolves.toMatchObject({
+      conversationId,
+      frozen: true,
+      stopCode: "USER_STOPPED",
+      frozenAt: 10,
+    });
+    await repository.clear(conversationId);
+    await expect(repository.get(conversationId)).resolves.toEqual({
+      conversationId,
+      frozen: false,
+      updatedAt: 10,
+    });
+  });
+});
 
 function createStorageArea(initial: Record<string, unknown> = {}): TrustedStorageArea & {
   accessLevels: chrome.storage.AccessLevel[];
@@ -73,6 +151,172 @@ afterEach(async () => {
 });
 
 describe("storage repositories", () => {
+  it("keeps an executing remote task claimed after a duplicate pull", async () => {
+    const database = createDatabase();
+    const repository = new RemoteControlTaskRepository(database);
+    const task = makeRemoteTask("remote-task-1");
+    await persistAcceptedRemoteTask(repository, task);
+    expect(await repository.claimExecution(task.taskId)).toBe(true);
+    await repository.receive(task);
+
+    expect(await repository.claimExecution(task.taskId)).toBe(false);
+    expect((await database.remoteTasks.get(task.taskId))?.executionStatus).toBe("executing");
+  });
+
+  it("persists the prepared Run binding before Remote acceptance and keeps it on commit", async () => {
+    const database = createDatabase();
+    const repository = new RemoteControlTaskRepository(database);
+    const task = makeRemoteTask("remote-task-prepared");
+    const runId = createId("run");
+    const preparedTask = { ...task, status: "claimed" as const, executionToken: undefined };
+    await repository.prepare(preparedTask, runId, true);
+
+    await expect(database.remoteTasks.get(task.taskId)).resolves.toMatchObject({
+      runId,
+      createdTab: true,
+      executionStatus: "prepared",
+    });
+
+    await repository.receive(task);
+    await expect(database.remoteTasks.get(task.taskId)).resolves.toMatchObject({
+      runId,
+      createdTab: true,
+      executionStatus: "received",
+      task,
+    });
+  });
+
+  it("lists a durable claim with a partially prepared Tab for Worker recovery", async () => {
+    const database = createDatabase();
+    const repository = new RemoteControlTaskRepository(database);
+    const claimed = {
+      ...makeRemoteTask("remote-task-partial"),
+      status: "claimed" as const,
+      resolvedTabId: "",
+      resolvedConvId: "",
+      execution: null,
+      executionToken: undefined,
+    };
+
+    await repository.receiveClaim(claimed);
+    await repository.savePreparedTab(claimed.taskId, 17, true);
+
+    await expect(repository.listRecoverable()).resolves.toEqual([
+      expect.objectContaining({
+        id: claimed.taskId,
+        tabId: 17,
+        createdTab: true,
+        executionStatus: "claimed",
+      }),
+    ]);
+  });
+
+  it("refreshes a recovered acceptance and fences every pending terminal Outbox record", async () => {
+    const database = createDatabase();
+    const repository = new RemoteControlTaskRepository(database, () => 20_000);
+    const task = makeRemoteTask("remote-task-recovered");
+    await persistAcceptedRemoteTask(repository, task);
+    await repository.claimExecution(task.taskId);
+    await repository.recordTerminal(
+      task.taskId,
+      task.executionToken,
+      "completed",
+      {},
+      "terminal-key",
+    );
+
+    const refreshed = {
+      ...task,
+      status: "running" as const,
+      executionToken: "exec-new",
+      updatedAt: 20_000,
+    };
+    await repository.refreshAcceptance(refreshed);
+
+    await expect(repository.listRecoverable()).resolves.toEqual([
+      expect.objectContaining({ id: task.taskId, executionStatus: "reported", task: refreshed }),
+    ]);
+    await expect(database.remoteOutbox.get("terminal-key")).resolves.toMatchObject({
+      taskId: task.taskId,
+      executionToken: "exec-new",
+      sequence: 2,
+    });
+    await repository.acknowledgeTerminal("terminal-key");
+    await expect(repository.listRecoverable()).resolves.toEqual([]);
+  });
+
+  it("keeps one durable terminal when completion and cancellation race", async () => {
+    const database = createDatabase();
+    const repository = new RemoteControlTaskRepository(database, () => 20_000);
+    const task = makeRemoteTask("remote-task-terminal-race");
+    await persistAcceptedRemoteTask(repository, task);
+    await repository.claimExecution(task.taskId);
+
+    await Promise.all([
+      repository.recordTerminal(
+        task.taskId,
+        task.executionToken,
+        "completed",
+        { result: "done" },
+        "completed-terminal",
+      ),
+      repository.recordTerminal(
+        task.taskId,
+        task.executionToken,
+        "cancelled",
+        {},
+        "cancelled-terminal",
+      ),
+    ]);
+
+    await expect(database.remoteOutbox.toArray()).resolves.toEqual([
+      expect.objectContaining({ taskId: task.taskId, sequence: 2 }),
+    ]);
+  });
+
+  it("allocates heartbeat and terminal sequences from one durable counter", async () => {
+    const database = createDatabase();
+    const repository = new RemoteControlTaskRepository(database, () => 20_000);
+    const task = makeRemoteTask("remote-task-heartbeat-sequence");
+    await persistAcceptedRemoteTask(repository, task);
+    await repository.claimExecution(task.taskId);
+
+    await expect(repository.allocateSequence(task.taskId, 0)).resolves.toBe(1);
+    await expect(repository.allocateSequence(task.taskId, 1)).resolves.toBe(2);
+    await repository.recordTerminal(
+      task.taskId,
+      task.executionToken,
+      "completed",
+      {},
+      "heartbeat-terminal",
+    );
+
+    await expect(database.remoteOutbox.get("heartbeat-terminal")).resolves.toMatchObject({
+      sequence: 3,
+    });
+  });
+
+  it("does not allocate a heartbeat after a terminal Outbox record is durable", async () => {
+    const database = createDatabase();
+    const repository = new RemoteControlTaskRepository(database, () => 20_000);
+    const task = makeRemoteTask("remote-task-terminal-fence");
+    await persistAcceptedRemoteTask(repository, task);
+    await repository.claimExecution(task.taskId);
+    await repository.recordTerminal(
+      task.taskId,
+      task.executionToken,
+      "completed",
+      {},
+      "terminal-fence",
+    );
+
+    await expect(repository.allocateSequence(task.taskId, 1)).rejects.toThrow("already terminal");
+    await expect(database.remoteOutbox.get("terminal-fence")).resolves.toMatchObject({
+      sequence: 2,
+      type: "completed",
+    });
+  });
+
   it("claims a due runtime task once inside an IndexedDB transaction", async () => {
     const database = createDatabase();
     const repository = new RuntimeTaskRepository(database, () => 10_000);
@@ -290,6 +534,132 @@ describe("storage repositories", () => {
     expect(await database.messages.count()).toBe(0);
   });
 
+  it("atomically adds artifact descriptions and advances the conversation revision", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database);
+    const conversationId = createId("conversation");
+    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "Inspect the attachment",
+      artifactIds: [artifactId],
+      modelArtifactIds: [artifactId],
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Attachment",
+      messageIds: [message.id],
+      createdAt: 10,
+      updatedAt: 10,
+      revision: 1,
+    });
+    await repository.save(conversation, [message]);
+
+    await repository.saveArtifactDescriptions(
+      message.id,
+      { [artifactId]: "A visible dashboard" },
+      20,
+      new AbortController().signal,
+    );
+
+    await expect(repository.get(conversation.id)).resolves.toMatchObject({
+      conversation: { revision: 2, updatedAt: 20 },
+      messages: [
+        {
+          id: message.id,
+          updatedAt: 20,
+          artifactDescriptions: { [artifactId]: "A visible dashboard" },
+        },
+      ],
+    });
+  });
+
+  it("does not add artifact descriptions after the run signal is aborted", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database);
+    const conversationId = createId("conversation");
+    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "Inspect the attachment",
+      artifactIds: [artifactId],
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Attachment",
+      messageIds: [message.id],
+      createdAt: 10,
+      updatedAt: 10,
+      revision: 1,
+    });
+    await repository.save(conversation, [message]);
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      repository.saveArtifactDescriptions(
+        message.id,
+        { [artifactId]: "Must not persist" },
+        20,
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    await expect(repository.get(conversation.id)).resolves.toEqual({
+      conversation,
+      messages: [message],
+    });
+  });
+
+  it("rolls back both message and conversation when the run aborts during the transaction", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database);
+    const conversationId = createId("conversation");
+    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "Inspect the attachment",
+      artifactIds: [artifactId],
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Attachment",
+      messageIds: [message.id],
+      createdAt: 10,
+      updatedAt: 10,
+      revision: 1,
+    });
+    await repository.save(conversation, [message]);
+    const controller = new AbortController();
+    database.messages.hook("updating", () => {
+      controller.abort();
+    });
+
+    await expect(
+      repository.saveArtifactDescriptions(
+        message.id,
+        { [artifactId]: "Must roll back" },
+        20,
+        controller.signal,
+      ),
+    ).rejects.toBeDefined();
+    await expect(repository.get(conversation.id)).resolves.toEqual({
+      conversation,
+      messages: [message],
+    });
+  });
+
   it("deduplicates artifact blobs by SHA-256", async () => {
     const database = createDatabase();
     const repository = new ArtifactRepository(database);
@@ -319,6 +689,11 @@ describe("storage repositories", () => {
     });
     expect(await database.artifacts.count()).toBe(2);
     expect(await database.artifactBlobs.count()).toBe(1);
+
+    await expect(repository.discard(first.id)).resolves.toBe(true);
+    await expect(database.artifactBlobs.count()).resolves.toBe(1);
+    await expect(repository.discard(duplicate.id)).resolves.toBe(true);
+    await expect(database.artifactBlobs.count()).resolves.toBe(0);
   });
 });
 
@@ -388,16 +763,19 @@ describe("SettingsStore", () => {
         activeProfileId: "primary",
         profiles: [{ id: "primary", name: "更新后的模型", apiKey: "stored-secret" }],
       },
-      enhancedControl: { enabled: false },
+      permissions: { enhancedControl: { enabled: false } },
     });
   });
 
   it("does not enable Enhanced Page Control without a recorded acknowledgement", async () => {
     const settings = new SettingsStore(createStorageArea());
 
-    await expect(settings.saveEnhancedControl({ enabled: true })).rejects.toThrow(
-      "Enhanced Page Control requires a recorded acknowledgement",
-    );
+    await expect(
+      settings.savePermissions({
+        ...(await settings.getSnapshot()).permissions,
+        enhancedControl: { enabled: true },
+      }),
+    ).rejects.toThrow("Enabled permissions require a recorded acknowledgement");
   });
 
   it("does not persist Enhanced Page Control when Chrome User Scripts are unavailable", async () => {
@@ -408,10 +786,13 @@ describe("SettingsStore", () => {
     const settings = new SettingsStore(storage, verifyUserScripts);
 
     await expect(
-      settings.saveEnhancedControl({ enabled: true, acknowledgedAt: 10 }),
+      settings.savePermissions({
+        ...(await settings.getSnapshot()).permissions,
+        enhancedControl: { enabled: true, acknowledgedAt: 10 },
+      }),
     ).rejects.toThrow("Chrome User Scripts must be enabled for Web Assist");
     await expect(settings.getSnapshot()).resolves.toMatchObject({
-      enhancedControl: { enabled: false },
+      permissions: { enhancedControl: { enabled: false } },
     });
     expect(verifyUserScripts).toHaveBeenCalledOnce();
   });
@@ -439,7 +820,6 @@ describe("SettingsStore", () => {
         ],
         activeProfileId: "restored",
       },
-      enhancedControl: { enabled: false },
     });
 
     await expect(settings.getSnapshot()).resolves.toMatchObject({
@@ -472,7 +852,6 @@ describe("SettingsStore", () => {
         ],
         activeProfileId: "primary",
       },
-      enhancedControl: { enabled: false },
     });
 
     await expect(settings.getSnapshot()).resolves.toMatchObject({
@@ -537,9 +916,7 @@ describe("SettingsStore", () => {
     await Promise.all([
       settings.saveDomain("capabilities", {
         domToolsEnabled: false,
-        runJsEnabled: false,
         showUsageStats: true,
-        pageRuntimePluginsEnabled: false,
       }),
       settings.saveDomain("shortcuts", {
         panel: "ctrl+shift+x",
@@ -568,13 +945,54 @@ describe("SettingsStore", () => {
     });
     const settings = new SettingsStore(createStorageArea(), () => verification);
 
-    const enable = settings.saveEnhancedControl({ enabled: true, acknowledgedAt: 10 });
-    const disable = settings.saveEnhancedControl({ enabled: false });
+    const current = (await settings.getSnapshot()).permissions;
+    const enable = settings.savePermissions({
+      ...current,
+      enhancedControl: { enabled: true, acknowledgedAt: 10 },
+    });
+    const disable = settings.savePermissions({
+      ...current,
+      enhancedControl: { enabled: false },
+    });
     finishVerification();
     await Promise.all([enable, disable]);
 
     await expect(settings.getSnapshot()).resolves.toMatchObject({
-      enhancedControl: { enabled: false },
+      permissions: { enhancedControl: { enabled: false } },
+    });
+  });
+
+  it("binds Remote Control approval to the current Server connection and revokes it on change", async () => {
+    const settings = new SettingsStore(createStorageArea());
+    const initial = await settings.getSnapshot();
+    await settings.saveDomain("services", {
+      ...initial.services,
+      server: {
+        url: "https://server-a.example/remote/assist",
+        authMode: "token",
+        username: "",
+        password: "",
+        token: "secret-a",
+      },
+    });
+    const current = await settings.getSnapshot();
+    const approved = await settings.savePermissions({
+      ...current.permissions,
+      remoteControl: { enabled: true, acknowledgedAt: 10 },
+    });
+    expect(approved.permissions.remoteControl).toMatchObject({
+      enabled: true,
+      connectionFingerprint: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+
+    const changed = await settings.saveDomain("services", {
+      ...approved.services,
+      server: { ...approved.services.server, url: "https://server-b.example/remote/assist" },
+    });
+
+    expect(changed.permissions.remoteControl).toEqual({
+      enabled: false,
+      clientName: "Web Assist Browser",
     });
   });
 });

@@ -59,6 +59,8 @@ export async function restorePortableBackup(
     database.runs,
     database.runEvents,
     database.conversations,
+    database.conversationAutomationStates,
+    database.conversationDrafts,
     database.messages,
     database.toolCalls,
     database.approvalGrants,
@@ -75,13 +77,24 @@ export async function restorePortableBackup(
     database.queueClaims,
     database.runtimeTasks,
     database.runtimePlugins,
+    database.runtimeEvents,
+    database.modelCapabilities,
     database.backgroundTabTasks,
+    database.remoteTasks,
+    database.remoteOutbox,
+    database.pageSourceResources,
+    database.pageSourceIndexes,
+    database.pageSourceOverlays,
   ] as const;
   await database.transaction("rw", tables, async () => {
     await Promise.all(tables.map((table) => table.clear()));
     await database.runs.bulkPut(backup.records.runs);
     await database.runEvents.bulkPut(backup.records.runEvents);
     await database.conversations.bulkPut(backup.records.conversations);
+    await database.conversationAutomationStates.bulkPut(
+      backup.records.conversationAutomationStates,
+    );
+    await database.conversationDrafts.bulkPut(backup.records.conversationDrafts);
     await database.messages.bulkPut(backup.records.messages);
     await database.toolCalls.bulkPut(backup.records.toolCalls);
     await database.artifacts.bulkPut(backup.records.artifacts);
@@ -102,6 +115,8 @@ export async function restorePortableBackup(
     await database.queuedInstructions.bulkPut(backup.records.queuedInstructions);
     await database.runtimeTasks.bulkPut(backup.records.runtimeTasks);
     await database.runtimePlugins.bulkPut(backup.records.runtimePlugins);
+    await database.runtimeEvents.bulkPut(backup.records.runtimeEvents);
+    await database.pageSourceOverlays.bulkPut(backup.records.pageSourceOverlays);
   });
   return backup.settings;
 }

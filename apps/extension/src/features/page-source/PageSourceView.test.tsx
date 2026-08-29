@@ -1,0 +1,95 @@
+import "@testing-library/jest-dom/vitest";
+
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { PageSourceView } from "./PageSourceView";
+
+afterEach(cleanup);
+
+describe("PageSourceView", () => {
+  it("captures, searches and reads a selected resource without loading all source text", async () => {
+    const resource = {
+      id: "source-1",
+      tabId: 8,
+      documentId: "document-1",
+      kind: "script" as const,
+      source: "debugger" as const,
+      url: "https://example.test/app.js",
+      mimeType: "text/javascript",
+      size: 42,
+      sha256: "a".repeat(64),
+      capturedAt: 10,
+      availability: "available" as const,
+      redacted: false,
+      truncated: false,
+    };
+    const source = {
+      activeTab: vi.fn(async () => ({ id: 8, url: "https://example.test/", title: "Fixture" })),
+      capture: vi.fn(async () => [resource]),
+      list: vi.fn(async () => []),
+      search: vi.fn(async () => [
+        {
+          resourceId: "source-1",
+          kind: "script" as const,
+          url: "https://example.test/app.js",
+          line: 1,
+          snippet: "const fixture = true;",
+        },
+      ]),
+      read: vi.fn(async () => ({
+        resource,
+        startLine: 1,
+        endLine: 1,
+        text: "const fixture = true;",
+        hasMore: false,
+      })),
+      listOverlays: vi.fn(async () => []),
+      applyOverlay: vi.fn(),
+      removeOverlay: vi.fn(),
+      setOverlayEnabled: vi.fn(),
+      downloadArtifact: vi.fn(),
+    };
+    const user = userEvent.setup();
+    render(<PageSourceView source={source} />);
+
+    await user.click(await screen.findByRole("button", { name: "采集当前页源码" }));
+    await user.type(screen.getByRole("searchbox", { name: "搜索页面源码" }), "fixture");
+    await user.click(screen.getByRole("button", { name: "搜索源码" }));
+    await user.click(await screen.findByRole("button", { name: /打开命中 app\.js/u }));
+
+    expect(await screen.findByText("const fixture = true;")).toBeInTheDocument();
+    expect(source.read).toHaveBeenCalledWith({
+      resourceId: "source-1",
+      startLine: 1,
+      lineCount: 200,
+    });
+  });
+
+  it("shows Chrome's protected-target boundary as a visible state", async () => {
+    const source = {
+      activeTab: vi.fn(async () => ({ id: 9, url: "chrome://extensions/", title: "Extensions" })),
+      capture: vi.fn(async () => {
+        const error = new Error("Chrome 不允许读取这个页面的源码") as Error & { code: string };
+        error.code = "PROTECTED_TARGET";
+        throw error;
+      }),
+      list: vi.fn(async () => []),
+      search: vi.fn(),
+      read: vi.fn(),
+      listOverlays: vi.fn(async () => []),
+      applyOverlay: vi.fn(),
+      removeOverlay: vi.fn(),
+      setOverlayEnabled: vi.fn(),
+      downloadArtifact: vi.fn(),
+    };
+    const user = userEvent.setup();
+    render(<PageSourceView source={source} />);
+
+    await user.click(await screen.findByRole("button", { name: "采集当前页源码" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Chrome 不允许读取这个页面的源码");
+    expect(screen.getByText(/仍可打开、聚焦、刷新或关闭标签页/u)).toBeInTheDocument();
+  });
+});

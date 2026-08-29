@@ -6,6 +6,7 @@ import {
   type WebAssistDatabase,
 } from "../../platform/storage/database";
 import { ArtifactRepository } from "../../platform/storage/repositories";
+import { readBlobBytes } from "./blob-bytes";
 
 export interface CreateArtifactInput {
   kind: StoredArtifact["kind"];
@@ -20,19 +21,6 @@ function toHex(buffer: ArrayBuffer): string {
   return [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function blobBytes(blob: Blob): Promise<ArrayBuffer> {
-  if (typeof blob.arrayBuffer === "function") return blob.arrayBuffer();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error("Artifact blob cannot be read"));
-    reader.onload = () => {
-      if (reader.result instanceof ArrayBuffer) resolve(reader.result);
-      else reject(new Error("Artifact blob did not produce binary data"));
-    };
-    reader.readAsArrayBuffer(blob);
-  });
-}
-
 export class ArtifactService {
   private readonly repository: ArtifactRepository;
 
@@ -43,13 +31,15 @@ export class ArtifactService {
     this.repository = new ArtifactRepository(database);
   }
 
-  async create(input: CreateArtifactInput): Promise<StoredArtifact> {
+  async create(input: CreateArtifactInput, signal?: AbortSignal): Promise<StoredArtifact> {
+    signal?.throwIfAborted();
     if (input.blob.type && input.blob.type !== input.mimeType) {
       throw domainError("INVALID_MESSAGE", "Artifact MIME type does not match its blob");
     }
     const sha256 = toHex(
-      await crypto.subtle.digest("SHA-256", new Uint8Array(await blobBytes(input.blob))),
+      await crypto.subtle.digest("SHA-256", new Uint8Array(await readBlobBytes(input.blob))),
     );
+    signal?.throwIfAborted();
     const artifact = StoredArtifactSchema.parse({
       id: ArtifactIdSchema.parse(createId("artifact")),
       kind: input.kind,
@@ -59,11 +49,15 @@ export class ArtifactService {
       sha256,
       createdAt: this.now(),
     });
-    return this.repository.put(artifact, {
-      sha256,
-      size: input.blob.size,
-      blob: input.blob,
-    });
+    return this.repository.put(
+      artifact,
+      {
+        sha256,
+        size: input.blob.size,
+        blob: input.blob,
+      },
+      signal,
+    );
   }
 
   async get(id: StoredArtifact["id"]): Promise<ResolvedArtifact | undefined> {
@@ -76,5 +70,9 @@ export class ArtifactService {
 
   list(): Promise<StoredArtifact[]> {
     return this.repository.list();
+  }
+
+  discard(id: StoredArtifact["id"]): Promise<boolean> {
+    return this.repository.discard(id);
   }
 }

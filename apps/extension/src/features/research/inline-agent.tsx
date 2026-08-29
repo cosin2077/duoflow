@@ -1,11 +1,14 @@
 import {
   type CanonicalMessage,
   CanonicalMessageSchema,
+  type ConversationDraft,
+  type ConversationId,
   ConversationSchema,
   createId,
   type QueuedInstruction,
   type QueuedInstructionId,
   type TextQuoteAnchor,
+  type ToolCall,
 } from "@web-assist/contracts";
 import {
   ArrowUpRight,
@@ -18,10 +21,14 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import { AttachmentTray, appendAttachments, clipboardImageFiles } from "../chat/AttachmentTray";
+import { ApprovalPrompt } from "../chat/ApprovalPrompt";
+import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
+import { AttachmentTray, clipboardImageFiles } from "../chat/AttachmentTray";
+import type { ConversationDraftController } from "../chat/draft-controller";
 import { MessageList } from "../chat/MessageList";
 import { MessageQueue } from "../chat/MessageQueue";
+import { SafeMarkdown } from "../chat/SafeMarkdown";
+import { useConversationDraft } from "../chat/use-conversation-draft";
 import type { ResearchPopoverPosition } from "./floating-position";
 
 export function createInlineAgentSession(
@@ -56,15 +63,19 @@ export function InlineAgentCard({
   error,
   messages,
   queuedInstructions = [],
-  attachments,
+  pendingApproval,
+  approvalError,
+  conversationId,
+  draftController,
   position,
   size,
   onAsk,
-  onAttachmentsChange,
+  onSteer,
   onSteerQueued,
   onUpdateQueued,
   onRemoveQueued,
   onReorderQueue,
+  onResolveApproval,
   onPromote,
   onPositionChange,
   onSizeChange,
@@ -77,23 +88,42 @@ export function InlineAgentCard({
   error?: string;
   messages?: CanonicalMessage[];
   queuedInstructions?: QueuedInstruction[];
-  attachments: File[];
+  pendingApproval?: ToolCall | undefined;
+  approvalError?: string | undefined;
+  conversationId: ConversationId;
+  draftController: ConversationDraftController;
   position: ResearchPopoverPosition;
   size?: { width: number; height: number };
-  onAsk(question: string, files: File[]): boolean | undefined;
-  onAttachmentsChange(files: File[]): void;
+  onAsk(draft: ConversationDraft): Promise<boolean | undefined> | boolean | undefined;
+  onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onUpdateQueued?: ((id: QueuedInstructionId, content: string) => void) | undefined;
   onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
+  onResolveApproval?: ((decision: "approve" | "reject") => void) | undefined;
   onPromote(response: string): void;
   onPositionChange?(position: ResearchPopoverPosition): void;
   onSizeChange?(size: { width: number; height: number }): void;
   onStop?: (() => void) | undefined;
   onClose(): void;
 }) {
-  const [question, setQuestion] = useState("");
   const [attachmentError, setAttachmentError] = useState<string>();
+  const [pendingAttachments, setPendingAttachments] = useState(0);
+  const draftView = useConversationDraft(draftController, conversationId);
+  const addFiles = async (files: readonly File[]) => {
+    setPendingAttachments((count) => count + 1);
+    try {
+      await draftController.addFiles(conversationId, files);
+    } catch (error) {
+      setAttachmentError(error instanceof Error ? error.message : "无法添加附件");
+      throw error;
+    } finally {
+      setPendingAttachments((count) => count - 1);
+    }
+  };
+  const attachmentDrop = useAttachmentDrop({
+    onFiles: addFiles,
+  });
   const dialogRef = useRef<HTMLElement>(null);
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -127,9 +157,6 @@ export function InlineAgentCard({
     questionRef.current?.focus();
     return () => previousFocus?.focus();
   }, []);
-  useEffect(() => {
-    if (attachments.length === 0 && fileInputRef.current) fileInputRef.current.value = "";
-  }, [attachments.length]);
   useEffect(() => {
     const onMove = (event: PointerEvent) => {
       const drag = dragRef.current;
@@ -181,7 +208,7 @@ export function InlineAgentCard({
   return (
     <section
       ref={dialogRef}
-      className={`wa-inline-agent is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}`}
+      className={`wa-inline-agent is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}${attachmentDrop.dragging ? " is-attachment-dragging" : ""}`}
       role="dialog"
       aria-label="Inline Agent"
       aria-modal="true"
@@ -190,6 +217,7 @@ export function InlineAgentCard({
         top: position.y,
         ...(size ? { width: size.width, height: size.height } : {}),
       }}
+      {...attachmentDrop.handlers}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -215,6 +243,7 @@ export function InlineAgentCard({
         }
       }}
     >
+      {attachmentDrop.dragging ? <AttachmentDropOverlay /> : null}
       <header
         onPointerDown={(event) => {
           if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
@@ -285,6 +314,13 @@ export function InlineAgentCard({
           <LoaderCircle aria-hidden="true" size={14} className="wa-spin" /> Agent 正在处理...
         </p>
       ) : null}
+      {pendingApproval && onResolveApproval ? (
+        <ApprovalPrompt
+          call={pendingApproval}
+          error={approvalError}
+          onResolve={onResolveApproval}
+        />
+      ) : null}
       {error ? (
         <p className="wa-inline-error" role="alert">
           {error}
@@ -301,40 +337,83 @@ export function InlineAgentCard({
         onReorder={onReorderQueue}
       />
       <AttachmentTray
-        files={attachments}
-        onRemove={(index) =>
-          onAttachmentsChange(attachments.filter((_, offset) => offset !== index))
-        }
+        artifacts={draftView?.attachments ?? []}
+        onRemove={(artifactId) => void draftController.removeAttachment(conversationId, artifactId)}
       />
       {attachmentError ? (
         <p className="wa-inline-error" role="alert">
           {attachmentError}
         </p>
       ) : null}
+      {attachmentDrop.error ? (
+        <p className="wa-inline-error" role="alert">
+          {attachmentDrop.error}
+        </p>
+      ) : null}
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          const value = question.trim() || (attachments.length > 0 ? "请分析这些附件" : "");
+          const value =
+            draftView?.draft.text.trim() ||
+            ((draftView?.attachments.length ?? 0) > 0 ? "请分析这些附件" : "");
           if (!value && mode === "loading" && onStop) {
             onStop();
             return;
           }
           if (!value) return;
-          if (onAsk(value, attachments) !== false) setQuestion("");
+          if (!draftView) return;
+          if (pendingAttachments > 0) return;
+          void (async () => {
+            const draft = (await draftController.prepareSubmission(conversationId, value)).draft;
+            await onAsk(draft);
+          })();
         }}
       >
         <textarea
           ref={questionRef}
           aria-label="围绕选区提问"
-          value={question}
-          onChange={(event) => setQuestion(event.currentTarget.value)}
+          value={draftView?.draft.text ?? ""}
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Enter" ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              mode !== "loading" ||
+              (!event.ctrlKey && !event.metaKey)
+            ) {
+              return;
+            }
+            event.preventDefault();
+            if ((draftView?.attachments.length ?? 0) > 0) {
+              setAttachmentError("带附件的消息请等待当前运行结束");
+              return;
+            }
+            const message = draftView?.draft.text.trim();
+            if (!message || pendingAttachments > 0 || !onSteer) return;
+            void (async () => {
+              await draftController.prepareSubmission(conversationId, message);
+              const accepted = await onSteer(message);
+              if (accepted === false) return;
+              await draftController.setText(conversationId, "");
+              setAttachmentError(undefined);
+            })().catch((error: unknown) =>
+              setAttachmentError(error instanceof Error ? error.message : "无法立即调整方向"),
+            );
+          }}
+          onChange={(event) =>
+            void draftController
+              .setText(conversationId, event.currentTarget.value)
+              .catch((error: unknown) =>
+                setAttachmentError(error instanceof Error ? error.message : "无法保存草稿"),
+              )
+          }
           onPaste={(event) => {
             const selected = clipboardImageFiles(event.clipboardData);
             if (selected.length === 0) return;
             event.preventDefault();
-            const next = appendAttachments(attachments, selected);
-            setAttachmentError(next.error);
-            onAttachmentsChange(next.files);
+            void addFiles(selected).catch((error: unknown) =>
+              setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
+            );
           }}
         />
         <div className="wa-inline-composer-actions">
@@ -346,18 +425,25 @@ export function InlineAgentCard({
               multiple
               aria-label="添加 Inline 附件"
               onChange={(event) => {
-                const next = appendAttachments(attachments, [...(event.currentTarget.files ?? [])]);
-                setAttachmentError(next.error);
-                onAttachmentsChange(next.files);
+                void addFiles([...(event.currentTarget.files ?? [])]).catch((error: unknown) =>
+                  setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
+                );
               }}
             />
           </label>
           <button
             type="submit"
-            aria-label={mode === "loading" && !question.trim() ? "停止运行" : "发送 Inline 问题"}
-            disabled={mode !== "loading" && !question.trim() && attachments.length === 0}
+            aria-label={
+              mode === "loading" && !draftView?.draft.text.trim() ? "停止运行" : "发送 Inline 问题"
+            }
+            disabled={
+              pendingAttachments > 0 ||
+              (mode !== "loading" &&
+                !draftView?.draft.text.trim() &&
+                (draftView?.attachments.length ?? 0) === 0)
+            }
           >
-            {mode === "loading" && !question.trim() ? (
+            {mode === "loading" && !draftView?.draft.text.trim() ? (
               <Square aria-hidden="true" size={13} fill="currentColor" />
             ) : (
               <Send aria-hidden="true" size={15} />
@@ -532,7 +618,7 @@ export function TranslationCard({
           <section className="wa-xlate-sec">
             <span className="wa-xlate-label">译文</span>
             <div className="wa-xlate-result">
-              <ReactMarkdown>{result}</ReactMarkdown>
+              <SafeMarkdown>{result}</SafeMarkdown>
             </div>
           </section>
         ) : null}

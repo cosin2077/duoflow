@@ -13,6 +13,7 @@ export interface ServerConfig {
   host: string;
   port: number;
   root: string;
+  authFile: string;
   authUsers: AuthUser[];
 }
 
@@ -22,7 +23,7 @@ const EnvironmentSchema = z
     PORT: z.coerce.number().int().min(1).max(65_535).default(8_787),
     ROOT: z.string().trim().min(1).default(process.cwd()),
     WA_AUTH_USERS: z.string().optional(),
-    WA_AUTH_USERS_FILE: z.string().optional(),
+    WA_AUTH_FILE: z.string().optional(),
     WA_AUTH_TOKEN: z.string().optional(),
     WA_AUTH_USERNAME: z.string().optional(),
     WA_AUTH_PASSWORD: z.string().optional(),
@@ -53,11 +54,12 @@ export function parseAuthUsers(raw: string): AuthUser[] {
   return users;
 }
 
-async function readUsersFile(file: string): Promise<AuthUser[]> {
+async function readUsersFile(file: string, required: boolean): Promise<AuthUser[]> {
   try {
     return parseAuthUsers(await readFile(file, "utf8"));
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      if (required) throw new Error("鉴权文件不存在");
       return [];
     }
     throw error;
@@ -69,13 +71,18 @@ export async function resolveServerConfig(
 ): Promise<ServerConfig> {
   const environment = EnvironmentSchema.parse(input);
   const root = path.resolve(environment.ROOT);
-  let authUsers = environment.WA_AUTH_USERS?.trim()
-    ? parseAuthUsers(environment.WA_AUTH_USERS)
-    : await readUsersFile(
-        path.resolve(
-          environment.WA_AUTH_USERS_FILE?.trim() || path.join(root, "wa_auth_users.env"),
-        ),
-      );
+  const explicitAuthFile = Boolean(environment.WA_AUTH_FILE?.trim());
+  const authFile = path.resolve(
+    environment.WA_AUTH_FILE?.trim() || path.join(root, "wa_auth_users.env"),
+  );
+  let authUsers = explicitAuthFile
+    ? await readUsersFile(authFile, true)
+    : environment.WA_AUTH_USERS?.trim()
+      ? parseAuthUsers(environment.WA_AUTH_USERS)
+      : await readUsersFile(authFile, false);
+  if (explicitAuthFile && authUsers.length === 0) {
+    throw new Error("鉴权文件必须包含至少一个用户");
+  }
   if (authUsers.length === 0) {
     const username = environment.WA_AUTH_USERNAME?.trim() || "default";
     const password = environment.WA_AUTH_PASSWORD ?? "";
@@ -91,6 +98,7 @@ export async function resolveServerConfig(
     host: environment.HOST,
     port: environment.PORT,
     root,
+    authFile,
     authUsers,
   };
 }

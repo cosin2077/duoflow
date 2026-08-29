@@ -24,6 +24,7 @@ export type ExtensionReadiness = z.infer<typeof ReadinessSchema>;
 export interface ExtensionSource {
   readiness(): Promise<ExtensionReadiness>;
   openSettings(): Promise<void>;
+  openUrl?(url: string): Promise<void>;
   savePageLayout?(settings: PageLayoutSettings): Promise<void>;
 }
 
@@ -33,6 +34,9 @@ export const chromeExtensionSource: ExtensionSource = {
   },
   async openSettings() {
     await createChromeRpcClient().call("extension.open", { view: "settings" });
+  },
+  async openUrl(url) {
+    await createChromeRpcClient().call("extension.url.open", { url });
   },
   async savePageLayout(settings) {
     await createChromeRpcClient().call("settings.page-layout.save", { settings });

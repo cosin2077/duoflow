@@ -26,7 +26,7 @@ function run(status: "running" | "paused" | "uncertain" | "failed" | "completed"
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "autonomous",
+    mode: "guarded",
     status,
     target: {
       tabId,
@@ -58,6 +58,15 @@ describe("SidePanelApp", () => {
 
     expect(screen.getByRole("heading", { name: "浏览器任务" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "模型与 API" })).not.toBeInTheDocument();
+  });
+
+  it("opens the page source workspace from the persistent top-level navigation", async () => {
+    const user = userEvent.setup();
+    render(<SidePanelApp />);
+
+    await user.click(screen.getByRole("button", { name: "源码" }));
+
+    expect(screen.getByRole("heading", { name: "页面源码" })).toBeInTheDocument();
   });
 
   it("switches an existing Side Panel to the view requested by a browser intent", async () => {
@@ -223,6 +232,7 @@ describe("SidePanelApp", () => {
             replay: "never" as const,
             permissions: ["userScripts"],
           },
+          definitionDigest: "0".repeat(64),
           status: "planned" as const,
           idempotencyKey: "approval-1",
           artifactIds: [],
@@ -260,7 +270,6 @@ describe("ProviderForm", () => {
         agent={
           SettingsSnapshotSchema.parse({
             providers: { profiles: [] },
-            enhancedControl: { enabled: false },
           }).agent
         }
         onAgentChange={() => undefined}
@@ -284,7 +293,6 @@ describe("ProviderForm", () => {
         agent={
           SettingsSnapshotSchema.parse({
             providers: { profiles: [] },
-            enhancedControl: { enabled: false },
           }).agent
         }
         onAgentChange={() => undefined}
@@ -305,19 +313,18 @@ describe("ProviderForm", () => {
 });
 
 describe("OptionsApp", () => {
-  it("enables run_js only after the User Scripts setting is accepted", async () => {
+  it("enables Enhanced Page Control only after acknowledgement is persisted", async () => {
     const user = userEvent.setup();
     const snapshot = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
-      enhancedControl: { enabled: false },
     });
     const settingsSource = {
       load: vi.fn(async () => snapshot),
       loadContext: vi.fn(async () => ({})),
       testProvider: vi.fn(async () => ({ latencyMs: 1 })),
       saveProvider: vi.fn(async () => snapshot),
-      saveEnhanced: vi.fn(async (enhancedControl) =>
-        SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl }),
+      savePermissions: vi.fn(async (permissions) =>
+        SettingsSnapshotSchema.parse({ ...snapshot, permissions }),
       ),
       saveAgent: vi.fn(async () => snapshot),
       saveCapabilities: vi.fn(async () => snapshot),
@@ -326,16 +333,14 @@ describe("OptionsApp", () => {
       saveServices: vi.fn(async () => snapshot),
     };
     render(<OptionsApp settingsSource={settingsSource} />);
-    const enable = screen.getByRole("switch", { name: "启用 run_js 工具" });
+    const enable = screen.getByRole("switch", { name: "增强页面控制" });
     await user.click(enable);
     await waitFor(() =>
-      expect(settingsSource.saveEnhanced).toHaveBeenCalledWith({
-        enabled: true,
-        acknowledgedAt: expect.any(Number),
-      }),
-    );
-    expect(settingsSource.saveCapabilities).toHaveBeenCalledWith(
-      expect.objectContaining({ runJsEnabled: true }),
+      expect(settingsSource.savePermissions).toHaveBeenCalledWith(
+        expect.objectContaining({
+          enhancedControl: { enabled: true, acknowledgedAt: expect.any(Number) },
+        }),
+      ),
     );
   });
 
@@ -344,7 +349,7 @@ describe("OptionsApp", () => {
 
     expect(screen.getByRole("heading", { name: "模型与 API" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "数据与备份" })).toBeInTheDocument();
-    expect(screen.getByText("Native Companion")).toBeInTheDocument();
+    expect(screen.getAllByText("Native Companion")).not.toHaveLength(0);
   });
 
   it("loads and persists trusted settings through the background source", async () => {
@@ -363,15 +368,14 @@ describe("OptionsApp", () => {
         ],
         activeProfileId: "saved",
       },
-      enhancedControl: { enabled: false },
     });
     const settingsSource = {
       load: vi.fn(async () => snapshot),
       loadContext: vi.fn(async () => ({})),
       testProvider: vi.fn(async () => ({ latencyMs: 1 })),
       saveProvider: vi.fn(async () => snapshot),
-      saveEnhanced: vi.fn(async (enhancedControl: unknown) =>
-        SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl }),
+      savePermissions: vi.fn(async (permissions: unknown) =>
+        SettingsSnapshotSchema.parse({ ...snapshot, permissions }),
       ),
       saveAgent: vi.fn(async () => snapshot),
       saveCapabilities: vi.fn(async () => snapshot),
@@ -392,32 +396,30 @@ describe("OptionsApp", () => {
       ),
     );
 
-    await user.click(screen.getByRole("switch", { name: "启用 run_js 工具" }));
+    await user.click(screen.getByRole("switch", { name: "增强页面控制" }));
 
     await waitFor(() =>
-      expect(settingsSource.saveEnhanced).toHaveBeenLastCalledWith({
-        enabled: true,
-        acknowledgedAt: expect.any(Number),
-      }),
+      expect(settingsSource.savePermissions).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          enhancedControl: { enabled: true, acknowledgedAt: expect.any(Number) },
+        }),
+      ),
     );
   });
 
   it("rolls back Enhanced Page Control and reports when Chrome User Scripts are unavailable", async () => {
     const user = userEvent.setup();
-    const snapshot = SettingsSnapshotSchema.parse({
-      providers: { profiles: [] },
-      enhancedControl: { enabled: false },
-    });
+    const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
     const settingsSource = {
       load: vi.fn(async () => snapshot),
       loadContext: vi.fn(async () => ({})),
       testProvider: vi.fn(async () => ({ latencyMs: 1 })),
       saveProvider: vi.fn(async () => snapshot),
-      saveEnhanced: vi.fn(async (enhancedControl) => {
-        if (enhancedControl.enabled) {
+      savePermissions: vi.fn(async (permissions) => {
+        if (permissions.enhancedControl.enabled) {
           throw new Error("请在 Chrome 扩展详情中启用 User Scripts");
         }
-        return SettingsSnapshotSchema.parse({ ...snapshot, enhancedControl });
+        return SettingsSnapshotSchema.parse({ ...snapshot, permissions });
       }),
       saveAgent: vi.fn(async () => snapshot),
       saveCapabilities: vi.fn(async () => snapshot),
@@ -427,7 +429,7 @@ describe("OptionsApp", () => {
     };
     render(<OptionsApp settingsSource={settingsSource} />);
 
-    const enable = screen.getByRole("switch", { name: "启用 run_js 工具" });
+    const enable = screen.getByRole("switch", { name: "增强页面控制" });
     await user.click(enable);
 
     expect(await screen.findByText("请在 Chrome 扩展详情中启用 User Scripts")).toHaveAttribute(

@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 
 import type { DriveConnectionStatus } from "../drive/contracts";
 import { chromeDriveSource, type DriveSource } from "../drive/source";
+import { SecretInput } from "./SecretInput";
+import { useDebouncedCommit } from "./use-debounced-commit";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -21,12 +23,24 @@ export function DriveView({
   settings,
   onSave,
   source = chromeDriveSource,
+  resetSignal,
 }: {
-  settings: ServiceSettings;
-  onSave(settings: ServiceSettings): void;
+  settings: ServiceSettings["drive"];
+  onSave(settings: ServiceSettings["drive"]): void;
   source?: DriveSource;
+  resetSignal?: number;
 }) {
-  const configured = Boolean(settings.drive.clientId);
+  const {
+    draft: drive,
+    setDraft,
+    flush,
+    commitNow,
+  } = useDebouncedCommit({
+    value: settings,
+    onCommit: onSave,
+    resetSignal,
+  });
+  const configured = Boolean(drive.clientId);
   const [open, setOpen] = useState(true);
   const [connection, setConnection] = useState<DriveConnectionStatus>(
     configured ? { state: "disconnected" } : { state: "not-configured" },
@@ -36,7 +50,6 @@ export function DriveView({
   const [result, setResult] = useState<string>();
   const [error, setError] = useState<string>();
   const connected = connection.state === "connected";
-  const update = (drive: ServiceSettings["drive"]) => onSave({ ...settings, drive });
   useEffect(() => {
     let active = true;
     void source
@@ -78,17 +91,17 @@ export function DriveView({
           <label className="wa-field">
             <span>OAuth Client ID</span>
             <input
-              value={settings.drive.clientId}
+              value={drive.clientId}
               placeholder="Google OAuth Client ID"
-              onChange={(event) =>
-                update({ ...settings.drive, clientId: event.currentTarget.value })
-              }
+              onChange={(event) => setDraft({ ...drive, clientId: event.currentTarget.value })}
+              onBlur={flush}
             />
           </label>
-          <label className="wa-field">
+          <label className="wa-field" htmlFor="wa-drive-backup-password">
             <span>Drive 备份密码</span>
-            <input
-              type="password"
+            <SecretInput
+              id="wa-drive-backup-password"
+              label="Drive 备份密码"
               autoComplete="new-password"
               value={passphrase}
               onChange={(event) => setPassphrase(event.currentTarget.value)}
@@ -101,7 +114,8 @@ export function DriveView({
             disabled={!configured || connected || busy !== undefined}
             onClick={() =>
               execute("connect", async () => {
-                setConnection(await source.connect(settings.drive.clientId));
+                flush();
+                setConnection(await source.connect(drive.clientId));
               })
             }
           >
@@ -167,10 +181,8 @@ export function DriveView({
           <input
             type="checkbox"
             disabled={!connected}
-            checked={settings.drive.autoBackup}
-            onChange={(event) =>
-              update({ ...settings.drive, autoBackup: event.currentTarget.checked })
-            }
+            checked={drive.autoBackup}
+            onChange={(event) => commitNow({ ...drive, autoBackup: event.currentTarget.checked })}
           />
           配置变更后自动备份到 Google Drive
         </label>

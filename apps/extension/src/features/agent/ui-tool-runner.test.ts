@@ -3,6 +3,7 @@ import {
   createId,
   type ToolCall,
   ToolDefinitionSchema,
+  toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
@@ -13,7 +14,7 @@ function fixtureRun(tabId = 7) {
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "autonomous",
+    mode: "guarded",
     status: "completed",
     target: {
       tabId,
@@ -40,13 +41,18 @@ const definition = ToolDefinitionSchema.parse({
     replay: "safe",
     permissions: ["<all_urls>"],
   },
+  runtime: { outputTrust: "web", timeoutMs: 60_000, surfaces: ["agent", "page-ui"] },
 });
 
 describe("UiToolRunner", () => {
   it("dispatches a same-tab UI action and persists its terminal ToolCall", async () => {
     const run = fixtureRun();
     const saved: ToolCall[] = [];
-    const dispatch = vi.fn(async () => ({ ok: true as const, observation: "search result" }));
+    const dispatch = vi.fn(async () => ({
+      ok: true as const,
+      observation: "search result",
+      outputTrust: "web" as const,
+    }));
     const runner = new UiToolRunner({
       getRun: vi.fn(async () => run),
       resolveDefinition: vi.fn(async () => definition),
@@ -62,6 +68,7 @@ describe("UiToolRunner", () => {
         runId: run.id,
         tabId: 7,
         name: "web_search",
+        definitionDigest: await toolDefinitionDigest(definition),
         arguments: { query: "MV3" },
       }),
     ).resolves.toEqual({ observation: "search result" });
@@ -74,7 +81,7 @@ describe("UiToolRunner", () => {
     });
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({ name: "web_search", status: "dispatched" }),
-      { mode: "autonomous", site: "https://example.test/article", target: run.target },
+      { mode: "guarded", site: "https://example.test/article", target: run.target },
     );
   });
 
@@ -89,8 +96,64 @@ describe("UiToolRunner", () => {
     });
 
     await expect(
-      runner.run({ runId: run.id, tabId: 8, name: "web_search", arguments: {} }),
+      runner.run({
+        runId: run.id,
+        tabId: 8,
+        name: "web_search",
+        definitionDigest: await toolDefinitionDigest(definition),
+        arguments: {},
+      }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(resolveDefinition).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale UI action after the tool definition changes", async () => {
+    const run = fixtureRun();
+    const dispatch = vi.fn();
+    const save = vi.fn();
+    const runner = new UiToolRunner({
+      getRun: vi.fn(async () => run),
+      resolveDefinition: vi.fn(async () => definition),
+      dispatch,
+      save,
+    });
+
+    await expect(
+      runner.run({
+        runId: run.id,
+        tabId: 7,
+        name: "web_search",
+        definitionDigest: "0".repeat(64),
+        arguments: {},
+      }),
+    ).rejects.toMatchObject({ code: "STALE_TOOL_DEFINITION" });
+    expect(save).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("rejects tools that do not expose the page-ui surface", async () => {
+    const run = fixtureRun();
+    const agentOnly = ToolDefinitionSchema.parse({
+      ...definition,
+      runtime: { ...definition.runtime, surfaces: ["agent"] },
+    });
+    const dispatch = vi.fn();
+    const runner = new UiToolRunner({
+      getRun: vi.fn(async () => run),
+      resolveDefinition: vi.fn(async () => agentOnly),
+      dispatch,
+      save: vi.fn(),
+    });
+
+    await expect(
+      runner.run({
+        runId: run.id,
+        tabId: 7,
+        name: agentOnly.name,
+        definitionDigest: await toolDefinitionDigest(agentOnly),
+        arguments: {},
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });

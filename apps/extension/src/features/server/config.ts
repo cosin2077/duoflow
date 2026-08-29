@@ -1,4 +1,5 @@
 import {
+  ProviderProfileSchema,
   ProviderSettingsSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
@@ -18,6 +19,69 @@ function activeProfile(settings: SettingsSnapshot) {
       (profile) => profile.id === settings.providers.activeProfileId,
     ) ?? settings.providers.profiles[0]
   );
+}
+
+function secretFreeProviders(settings: SettingsSnapshot): SettingsSnapshot["providers"] {
+  return {
+    ...settings.providers,
+    profiles: settings.providers.profiles.map((profile) =>
+      ProviderProfileSchema.parse(
+        Object.fromEntries(
+          Object.entries(profile).filter(([key]) => key !== "apiKey" && key !== "customHeaders"),
+        ),
+      ),
+    ),
+  };
+}
+
+function preserveLocalProviderSecrets(
+  incoming: SettingsSnapshot["providers"],
+  current: SettingsSnapshot["providers"],
+): SettingsSnapshot["providers"] {
+  return ProviderSettingsSchema.parse({
+    ...incoming,
+    profiles: incoming.profiles.map((profile) => {
+      const local = current.profiles.find(({ id }) => id === profile.id);
+      return {
+        ...profile,
+        ...(local?.apiKey === undefined ? {} : { apiKey: local.apiKey }),
+        ...(local?.customHeaders === undefined ? {} : { customHeaders: local.customHeaders }),
+      };
+    }),
+  });
+}
+
+function upstreamProviderSettings(
+  chat: Record<string, unknown>,
+  current: SettingsSnapshot["providers"],
+): SettingsSnapshot["providers"] | undefined {
+  const keys = ["apiBase", "model", "xlateModel", "visionModel", "contextWindow", "maxTurns"];
+  if (!keys.some((key) => Object.hasOwn(chat, key))) return undefined;
+  const selected =
+    current.profiles.find(({ id }) => id === current.activeProfileId) ?? current.profiles[0];
+  const baseUrl =
+    typeof chat.apiBase === "string" && chat.apiBase ? chat.apiBase : selected?.baseUrl;
+  const model = typeof chat.model === "string" && chat.model ? chat.model : selected?.model;
+  if (!baseUrl || !model) return undefined;
+  const profile = ProviderProfileSchema.parse({
+    ...(selected ?? {
+      id: "server-restored",
+      name: "Server restored",
+      kind: "openai-compatible",
+    }),
+    baseUrl,
+    model,
+    ...(typeof chat.xlateModel === "string" ? { translationModel: chat.xlateModel } : {}),
+    ...(typeof chat.visionModel === "string" ? { visionModel: chat.visionModel } : {}),
+    ...(typeof chat.contextWindow === "number" ? { contextWindow: chat.contextWindow } : {}),
+    ...(typeof chat.maxTurns === "number" ? { maxTurns: chat.maxTurns } : {}),
+  });
+  return ProviderSettingsSchema.parse({
+    profiles: selected
+      ? current.profiles.map((candidate) => (candidate.id === selected.id ? profile : candidate))
+      : [profile],
+    activeProfileId: current.activeProfileId ?? profile.id,
+  });
 }
 
 export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConfigPayload {
@@ -43,18 +107,18 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
     ts: Date.now(),
     chatSettings: {
       apiBase: profile?.baseUrl ?? "",
-      apiKey: profile?.apiKey ?? "",
       model: profile?.model ?? "",
+      xlateModel: profile?.translationModel ?? "",
+      visionModel: profile?.visionModel ?? "",
       contextWindow: profile?.contextWindow ?? 1_000_000,
       maxTurns: profile?.maxTurns ?? 2_000,
       memoryRaw: settings.extensions.globalMemory,
       showUsageStats: settings.capabilities.showUsageStats,
-      pageRuntimePluginsEnabled: settings.capabilities.pageRuntimePluginsEnabled,
       maxConversations: settings.agent.maxConversations,
       historyDisplayMode: settings.agent.historyDisplayMode,
       shortcutKey: settings.shortcuts.panel,
-      runJsEnabled: settings.capabilities.runJsEnabled,
       domToolsEnabled: settings.capabilities.domToolsEnabled,
+      executionMode: settings.agent.executionMode,
       globalToolsRaw: settings.extensions.globalToolsRaw,
       customSystemPrompt: settings.extensions.systemPrompt,
       fabPos: settings.pageLayout.launcher ?? null,
@@ -62,7 +126,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
         ? { x: settings.pageLayout.panel.x, y: settings.pageLayout.panel.y }
         : null,
       panelSize: settings.pageLayout.panel
-        ? { width: settings.pageLayout.panel.width, height: settings.pageLayout.panel.height }
+        ? { w: settings.pageLayout.panel.width, h: settings.pageLayout.panel.height }
         : null,
       hlColor: settings.shortcuts.highlightColor,
       noteColor: settings.shortcuts.noteColor,
@@ -72,13 +136,17 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       selNoteKey: settings.shortcuts.note,
       driveAutoBackup: settings.services.drive.autoBackup,
       autoSteering: settings.agent.autoSteering,
-      autoSteeringModel: settings.agent.autoSteeringModel,
+      autoSteerOnComplete: settings.agent.autoSteerOnComplete,
+      autoSteerModel: settings.agent.autoSteeringModel,
       autoSteerMax: settings.agent.autoSteeringMax,
+      settingsDensity: settings.agent.settingsDensity,
+      compactTimeoutSec: settings.agent.compactTimeoutSec,
+      crossTabAutoRun: settings.agent.crossTabAutoRun,
       reasoningBankEnabled: settings.agent.reasoningBankEnabled,
       resumePending: settings.agent.resumeInterruptedRuns,
       shotKey: settings.shortcuts.screenshot,
       shotMode: settings.shortcuts.screenshotMode,
-      providerProfiles: settings.providers,
+      providerProfiles: secretFreeProviders(settings),
     },
     siteData,
   };
@@ -107,8 +175,11 @@ export function applyServerConfigPayload(
   const chat = payload.chatSettings as Record<string, unknown>;
   const providerSettings =
     chat.providerProfiles === undefined
-      ? undefined
-      : ProviderSettingsSchema.parse(chat.providerProfiles);
+      ? upstreamProviderSettings(chat, current.providers)
+      : preserveLocalProviderSecrets(
+          ProviderSettingsSchema.parse(chat.providerProfiles),
+          current.providers,
+        );
   const next = SettingsSnapshotSchema.parse({
     ...current,
     ...(providerSettings === undefined ? {} : { providers: providerSettings }),
@@ -117,11 +188,7 @@ export function applyServerConfigPayload(
       ...(typeof chat.domToolsEnabled === "boolean"
         ? { domToolsEnabled: chat.domToolsEnabled }
         : {}),
-      ...(typeof chat.runJsEnabled === "boolean" ? { runJsEnabled: chat.runJsEnabled } : {}),
       ...(typeof chat.showUsageStats === "boolean" ? { showUsageStats: chat.showUsageStats } : {}),
-      ...(typeof chat.pageRuntimePluginsEnabled === "boolean"
-        ? { pageRuntimePluginsEnabled: chat.pageRuntimePluginsEnabled }
-        : {}),
     },
     shortcuts: {
       ...current.shortcuts,
@@ -147,6 +214,11 @@ export function applyServerConfigPayload(
     },
     agent: {
       ...current.agent,
+      ...(chat.executionMode === "guarded" ||
+      chat.executionMode === "read_only" ||
+      chat.executionMode === "autonomous"
+        ? { executionMode: chat.executionMode }
+        : {}),
       ...(typeof chat.maxConversations === "number"
         ? { maxConversations: chat.maxConversations }
         : {}),
@@ -154,10 +226,24 @@ export function applyServerConfigPayload(
         ? { historyDisplayMode: chat.historyDisplayMode }
         : {}),
       ...(typeof chat.autoSteering === "boolean" ? { autoSteering: chat.autoSteering } : {}),
-      ...(typeof chat.autoSteeringModel === "string"
-        ? { autoSteeringModel: chat.autoSteeringModel }
+      ...(typeof chat.autoSteerOnComplete === "boolean"
+        ? { autoSteerOnComplete: chat.autoSteerOnComplete }
+        : {}),
+      ...(typeof chat.autoSteerModel === "string"
+        ? { autoSteeringModel: chat.autoSteerModel }
         : {}),
       ...(typeof chat.autoSteerMax === "number" ? { autoSteeringMax: chat.autoSteerMax } : {}),
+      ...(chat.settingsDensity === "compact" ||
+      chat.settingsDensity === "medium" ||
+      chat.settingsDensity === "spacious"
+        ? { settingsDensity: chat.settingsDensity }
+        : {}),
+      ...(typeof chat.compactTimeoutSec === "number"
+        ? { compactTimeoutSec: chat.compactTimeoutSec }
+        : {}),
+      ...(typeof chat.crossTabAutoRun === "boolean"
+        ? { crossTabAutoRun: chat.crossTabAutoRun }
+        : {}),
       ...(typeof chat.reasoningBankEnabled === "boolean"
         ? { reasoningBankEnabled: chat.reasoningBankEnabled }
         : {}),
@@ -179,7 +265,13 @@ export function applyServerConfigPayload(
       chat.panelSize &&
       typeof chat.panelPos === "object" &&
       typeof chat.panelSize === "object"
-        ? { panel: { ...(chat.panelPos as object), ...(chat.panelSize as object) } }
+        ? {
+            panel: {
+              ...(chat.panelPos as object),
+              width: (chat.panelSize as { w?: unknown }).w,
+              height: (chat.panelSize as { h?: unknown }).h,
+            },
+          }
         : {}),
     },
   });

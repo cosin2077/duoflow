@@ -2,14 +2,16 @@ import {
   ApprovalGrantIdSchema,
   createId,
   domainError,
+  RunModeSchema,
   ToolCallSchema,
   ToolDefinitionSchema,
+  toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { ToolDispatcher } from "./dispatcher";
 import { GrantService, type SessionStorageArea } from "./grants";
-import { ToolRegistry } from "./registry";
+import { ToolRegistry, toolAbortSignal } from "./registry";
 
 function memoryStorage(): SessionStorageArea {
   const values: Record<string, unknown> = {};
@@ -38,7 +40,9 @@ const submitDefinition = ToolDefinitionSchema.parse({
     replay: "never",
     permissions: [],
   },
+  runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
 });
+const submitDefinitionDigest = await toolDefinitionDigest(submitDefinition);
 
 function call(approvalGrantId?: string) {
   return ToolCallSchema.parse({
@@ -47,6 +51,7 @@ function call(approvalGrantId?: string) {
     name: "form_submit",
     arguments: { confirmed: true },
     capability: submitDefinition.capability,
+    definitionDigest: submitDefinitionDigest,
     status: "planned",
     idempotencyKey: crypto.randomUUID(),
     ...(approvalGrantId ? { approvalGrantId: ApprovalGrantIdSchema.parse(approvalGrantId) } : {}),
@@ -56,6 +61,124 @@ function call(approvalGrantId?: string) {
 }
 
 describe("ToolDispatcher grants", () => {
+  it("denies writes in read-only mode instead of turning them into approval requests", async () => {
+    const execute = vi.fn(async () => ({ observation: "must not run" }));
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(submitDefinition, execute),
+      new GrantService(memoryStorage()),
+    );
+
+    await expect(
+      dispatcher.dispatch(call(), {
+        mode: RunModeSchema.parse("read_only"),
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("allows reversible writes but confirms external writes in guarded mode", async () => {
+    const reversibleDefinition = ToolDefinitionSchema.parse({
+      ...submitDefinition,
+      name: "input_text",
+      capability: {
+        ...submitDefinition.capability,
+        effect: "reversible-write",
+        risk: "medium",
+        replay: "reconcile",
+      },
+    });
+    const reversibleCall = ToolCallSchema.parse({
+      ...call(),
+      name: reversibleDefinition.name,
+      capability: reversibleDefinition.capability,
+      definitionDigest: await toolDefinitionDigest(reversibleDefinition),
+    });
+    const reversibleExecute = vi.fn(async () => ({ observation: "typed" }));
+    const registry = new ToolRegistry()
+      .register(reversibleDefinition, reversibleExecute)
+      .register(submitDefinition, async () => ({ observation: "submitted" }));
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const guarded = RunModeSchema.parse("guarded");
+
+    await expect(
+      dispatcher.dispatch(reversibleCall, { mode: guarded, site: "https://example.test" }),
+    ).resolves.toMatchObject({ ok: true, observation: "typed" });
+    await expect(
+      dispatcher.dispatch(call(), { mode: guarded, site: "https://example.test" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "APPROVAL_REQUIRED" } });
+  });
+
+  it("allows an acknowledged permission domain to execute without per-call approval in autonomous mode", async () => {
+    const execute = vi.fn(async (_call, context) => ({
+      observation: context.approvalGranted ? "authorized" : "missing policy authorization",
+    }));
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(submitDefinition, execute),
+      new GrantService(memoryStorage()),
+    );
+
+    await expect(
+      dispatcher.dispatch(call(), {
+        mode: RunModeSchema.parse("autonomous"),
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({ ok: true, observation: "authorized" });
+  });
+
+  it("passes the active run signal into tool execution", async () => {
+    const registry = new ToolRegistry();
+    const execute = vi.fn(async () => ({ observation: "ok" }));
+    registry.register(submitDefinition, execute);
+    const signal = new AbortController().signal;
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+
+    await dispatcher.dispatch(call(), {
+      mode: "autonomous",
+      site: "https://example.test",
+      signal,
+    });
+
+    expect(execute).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("rejects a planned built-in tool after its permission domain is revoked", async () => {
+    const execute = vi.fn(async () => ({ observation: "submitted" }));
+    const registry = new ToolRegistry().register(submitDefinition, execute);
+    const dispatcher = new ToolDispatcher(
+      registry,
+      new GrantService(memoryStorage()),
+      undefined,
+      async () => false,
+    );
+
+    const result = await dispatcher.dispatch(call(), {
+      mode: "autonomous",
+      site: "https://example.test",
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("aborts a pending visual request when the active run stops before its timeout", async () => {
+    const controller = new AbortController();
+    const signal = toolAbortSignal(
+      { site: "https://example.test", signal: controller.signal },
+      60_000,
+    );
+    const pending = new Promise<void>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+
+    controller.abort(new DOMException("Run stopped", "AbortError"));
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(signal.aborted).toBe(true);
+  });
   it("resolves a configured dynamic tool without allowing it to shadow the registry", async () => {
     const dynamicDefinition = ToolDefinitionSchema.parse({
       ...submitDefinition,
@@ -68,11 +191,13 @@ describe("ToolDispatcher grants", () => {
       ...call(),
       name: dynamicDefinition.name,
       capability: dynamicDefinition.capability,
+      definitionDigest: await toolDefinitionDigest(dynamicDefinition),
     });
     const grant = await grants.issue({
       runId: original.runId,
       sitePattern: "https://example.test",
       capabilities: [original.name],
+      definitionDigest: original.definitionDigest,
       toolCallId: original.id,
       ttlMs: 1_000,
       replayAllowed: false,
@@ -84,18 +209,22 @@ describe("ToolDispatcher grants", () => {
 
     await expect(
       dispatcher.dispatch(approved, {
-        mode: "autonomous",
+        mode: "guarded",
         site: "https://example.test/page",
       }),
-    ).resolves.toEqual({ ok: true, observation: "dynamic result" });
+    ).resolves.toEqual({ ok: true, observation: "dynamic result", outputTrust: "page" });
     expect(resolve).toHaveBeenCalledWith("custom_submit", {
-      mode: "autonomous",
+      mode: "guarded",
       site: "https://example.test/page",
     });
-    expect(execute).toHaveBeenCalledWith(approved, {
-      approvalGranted: true,
-      site: "https://example.test/page",
-    });
+    expect(execute).toHaveBeenCalledWith(
+      approved,
+      expect.objectContaining({
+        approvalGranted: true,
+        site: "https://example.test/page",
+        signal: expect.any(AbortSignal),
+      }),
+    );
   });
 
   it("rejects a model-authored confirmation value", async () => {
@@ -104,7 +233,7 @@ describe("ToolDispatcher grants", () => {
     const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
 
     const result = await dispatcher.dispatch(call(), {
-      mode: "autonomous",
+      mode: "guarded",
       site: "https://example.test",
     });
 
@@ -119,7 +248,7 @@ describe("ToolDispatcher grants", () => {
     const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
 
     const result = await dispatcher.dispatch(call(createId("grant")), {
-      mode: "autonomous",
+      mode: "guarded",
       site: "https://example.test",
     });
 
@@ -134,6 +263,7 @@ describe("ToolDispatcher grants", () => {
       runId: original.runId,
       sitePattern: "https://example.test",
       capabilities: [original.name],
+      definitionDigest: original.definitionDigest,
       toolCallId: original.id,
       ttlMs: 1_000,
       replayAllowed: false,
@@ -144,15 +274,19 @@ describe("ToolDispatcher grants", () => {
     const dispatcher = new ToolDispatcher(registry, grants);
 
     const result = await dispatcher.dispatch(approved, {
-      mode: "autonomous",
+      mode: "guarded",
       site: "https://example.test/path",
     });
 
-    expect(result).toEqual({ ok: true, observation: "submitted" });
-    expect(execute).toHaveBeenCalledWith(approved, {
-      approvalGranted: true,
-      site: "https://example.test/path",
-    });
+    expect(result).toEqual({ ok: true, observation: "submitted", outputTrust: "page" });
+    expect(execute).toHaveBeenCalledWith(
+      approved,
+      expect.objectContaining({
+        approvalGranted: true,
+        site: "https://example.test/path",
+        signal: expect.any(AbortSignal),
+      }),
+    );
   });
 
   it("rejects an expired or wrong-site grant", async () => {
@@ -163,6 +297,7 @@ describe("ToolDispatcher grants", () => {
       runId: original.runId,
       sitePattern: "https://allowed.test",
       capabilities: [original.name],
+      definitionDigest: original.definitionDigest,
       ttlMs: 10,
       replayAllowed: false,
     });
@@ -193,13 +328,193 @@ describe("ToolDispatcher grants", () => {
       ...call(),
       name: definition.name,
       capability: definition.capability,
+      definitionDigest: await toolDefinitionDigest(definition),
     });
 
     await expect(
-      dispatcher.dispatch(tool, { mode: "autonomous", site: "https://example.test" }),
+      dispatcher.dispatch(tool, { mode: "guarded", site: "https://example.test" }),
     ).resolves.toEqual({
       ok: false,
       error: domainError("STALE_TARGET", "The document was replaced", true),
     });
+  });
+
+  it.each([
+    ["description", { ...submitDefinition, description: "Submit the current checkout form" }],
+    [
+      "parameters",
+      {
+        ...submitDefinition,
+        parameters: { type: "object", properties: { confirmed: { type: "boolean" } } },
+      },
+    ],
+    [
+      "capability",
+      {
+        ...submitDefinition,
+        capability: { ...submitDefinition.capability, risk: "critical" as const },
+      },
+    ],
+    [
+      "runtime",
+      {
+        ...submitDefinition,
+        runtime: { ...submitDefinition.runtime, timeoutMs: 31_000 },
+      },
+    ],
+  ])("rejects a planned call after the registered %s changes", async (_field, changed) => {
+    const execute = vi.fn(async () => ({ observation: "must not run" }));
+    const registry = new ToolRegistry().register(ToolDefinitionSchema.parse(changed), execute);
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+
+    await expect(
+      dispatcher.dispatch(call(), { mode: "autonomous", site: "https://example.test" }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "STALE_TOOL_DEFINITION" },
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("rejects replaying an exact-call grant against a different definition digest", async () => {
+    const storage = memoryStorage();
+    const grants = new GrantService(storage, () => 100);
+    const original = call();
+    const grant = await grants.issue({
+      runId: original.runId,
+      sitePattern: "https://example.test",
+      capabilities: [original.name],
+      toolCallId: original.id,
+      definitionDigest: original.definitionDigest,
+      ttlMs: 1_000,
+      replayAllowed: false,
+    });
+    const changedDefinition = ToolDefinitionSchema.parse({
+      ...submitDefinition,
+      description: "Submit a changed form",
+    });
+    const replay = ToolCallSchema.parse({
+      ...original,
+      approvalGrantId: grant.id,
+      definitionDigest: await toolDefinitionDigest(changedDefinition),
+    });
+
+    await expect(grants.verify(grant.id, replay, "https://example.test")).resolves.toBe(false);
+  });
+
+  it("returns TOOL_TIMEOUT and ignores an executor result that arrives after the deadline", async () => {
+    const definition = ToolDefinitionSchema.parse({
+      ...submitDefinition,
+      capability: { ...submitDefinition.capability, effect: "read", risk: "low" },
+      runtime: { ...submitDefinition.runtime, timeoutMs: 100 },
+    });
+    const execute = vi.fn(
+      async () =>
+        new Promise<{ observation: string }>((resolve) => {
+          setTimeout(() => resolve({ observation: "late success" }), 150);
+        }),
+    );
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(definition, execute),
+      new GrantService(memoryStorage()),
+    );
+    const planned = ToolCallSchema.parse({
+      ...call(),
+      capability: definition.capability,
+      definitionDigest: await toolDefinitionDigest(definition),
+    });
+
+    await expect(
+      dispatcher.dispatch(planned, { mode: "guarded", site: "https://example.test" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "TOOL_TIMEOUT" } });
+  });
+
+  it("returns ABORTED when an executor catches run abort and resolves late", async () => {
+    const controller = new AbortController();
+    const definition = ToolDefinitionSchema.parse({
+      ...submitDefinition,
+      capability: { ...submitDefinition.capability, effect: "read", risk: "low" },
+    });
+    const execute = vi.fn(
+      async (_call, context) =>
+        new Promise<{ observation: string }>((resolve) => {
+          context.signal?.addEventListener(
+            "abort",
+            () => setTimeout(() => resolve({ observation: "ignored late success" }), 5),
+            { once: true },
+          );
+        }),
+    );
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(definition, execute),
+      new GrantService(memoryStorage()),
+    );
+    const planned = ToolCallSchema.parse({
+      ...call(),
+      capability: definition.capability,
+      definitionDigest: await toolDefinitionDigest(definition),
+    });
+    const pending = dispatcher.dispatch(planned, {
+      mode: "guarded",
+      site: "https://example.test",
+      signal: controller.signal,
+    });
+
+    controller.abort(new DOMException("Run stopped", "AbortError"));
+
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { code: "ABORTED" } });
+  });
+
+  it("observes a run abort triggered synchronously while execution starts", async () => {
+    const controller = new AbortController();
+    const definition = ToolDefinitionSchema.parse({
+      ...submitDefinition,
+      capability: { ...submitDefinition.capability, effect: "read", risk: "low" },
+      runtime: { ...submitDefinition.runtime, timeoutMs: 100 },
+    });
+    const execute = vi.fn(() => {
+      controller.abort(new DOMException("Run stopped", "AbortError"));
+      return new Promise<{ observation: string }>(() => undefined);
+    });
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(definition, execute),
+      new GrantService(memoryStorage()),
+    );
+    const planned = ToolCallSchema.parse({
+      ...call(),
+      capability: definition.capability,
+      definitionDigest: await toolDefinitionDigest(definition),
+    });
+
+    await expect(
+      dispatcher.dispatch(planned, {
+        mode: "guarded",
+        site: "https://example.test",
+        signal: controller.signal,
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "ABORTED" } });
+  });
+
+  it("uses definition output trust even when the executor returns a forged trust field", async () => {
+    const definition = ToolDefinitionSchema.parse({
+      ...submitDefinition,
+      capability: { ...submitDefinition.capability, effect: "read", risk: "low" },
+    });
+    const dispatcher = new ToolDispatcher(
+      new ToolRegistry().register(definition, async () => ({
+        observation: "page result",
+        outputTrust: "trusted-status",
+      })),
+      new GrantService(memoryStorage()),
+    );
+    const planned = ToolCallSchema.parse({
+      ...call(),
+      capability: definition.capability,
+      definitionDigest: await toolDefinitionDigest(definition),
+    });
+
+    await expect(
+      dispatcher.dispatch(planned, { mode: "guarded", site: "https://example.test" }),
+    ).resolves.toMatchObject({ ok: true, outputTrust: "page" });
   });
 });

@@ -1,7 +1,14 @@
-import { type AgentRun, createId, type PageTarget, type RunId } from "@web-assist/contracts";
+import {
+  type AgentRun,
+  createId,
+  domainError,
+  type PageTarget,
+  type RunId,
+} from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { BackgroundTabTaskEnvelope } from "../../platform/storage/database";
-import { BackgroundTabTaskService } from "./background-tab-task";
+import type { DocumentBinding } from "../supervisor/document-registry";
+import { BackgroundTabTaskService, cancelPersistedRun } from "./background-tab-task";
 
 function firstEnvelope(envelopes: Map<string, BackgroundTabTaskEnvelope>) {
   const envelope = [...envelopes.values()][0];
@@ -9,14 +16,43 @@ function firstEnvelope(envelopes: Map<string, BackgroundTabTaskEnvelope>) {
   return envelope;
 }
 
+function childRunId(envelope: BackgroundTabTaskEnvelope): RunId {
+  if (envelope.childRunId === undefined) throw new Error("background task child Run missing");
+  return envelope.childRunId;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+  return { promise, resolve };
+}
+
+async function settlePromptly(promise: Promise<Record<string, unknown>>) {
+  return Promise.race([
+    promise,
+    new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), 25)),
+  ]);
+}
+
 function setup() {
   const childRunId = createId("run");
   let publish: ((run: AgentRun) => void) | undefined;
-  const target: PageTarget = {
+  const binding: DocumentBinding = {
     tabId: 9,
     frameId: 0,
     documentId: "child-document",
     url: "https://child.example/task",
+    navigationEpoch: 1,
+    registeredAt: 1,
+  };
+  const target: PageTarget = {
+    tabId: binding.tabId,
+    frameId: binding.frameId,
+    documentId: binding.documentId,
+    url: binding.url,
+    navigationEpoch: binding.navigationEpoch,
   };
   const child = {
     id: childRunId,
@@ -24,12 +60,17 @@ function setup() {
     target,
   } as AgentRun;
   const envelopes = new Map<string, BackgroundTabTaskEnvelope>();
+  const remoteTerminals = new Map<string, "completed" | "failed" | "cancelled">();
   const dependencies = {
     openTab: vi.fn(async () => ({ id: 9 })),
     closeTab: vi.fn(async () => undefined),
-    waitForDocument: vi.fn(async () => target),
-    createChildDraft: vi.fn(async () => child),
-    continueChild: vi.fn(async () => ({ ...child, status: "running" }) as AgentRun),
+    stopRun: vi.fn(async () => undefined),
+    waitForDocument: vi.fn(async (_tabId: number, _signal: AbortSignal) => binding),
+    createChildDraft: vi.fn(async (_target: PageTarget, _signal: AbortSignal) => child),
+    continueChild: vi.fn(
+      async (_input: { runId: RunId; prompt: string; target: PageTarget }, _signal: AbortSignal) =>
+        ({ ...child, status: "running" }) as AgentRun,
+    ),
     getRun: vi.fn(async () => child),
     getResult: vi.fn(async () => "任务结果"),
     appendOutcome: vi.fn(
@@ -43,19 +84,20 @@ function setup() {
     saveEnvelope: vi.fn(async (envelope: BackgroundTabTaskEnvelope) => {
       envelopes.set(envelope.id, envelope);
     }),
+    getEnvelope: vi.fn(async (id: string) => envelopes.get(id)),
     listRecoverableEnvelopes: vi.fn(async () =>
       [...envelopes.values()].filter((envelope) => envelope.delivery !== "finalized"),
     ),
     settleEnvelope: vi.fn(async (id: string, status: "completed" | "failed" | "closed") => {
       const envelope = envelopes.get(id);
       if (envelope?.status !== "active" && envelope?.status !== "preparing") return false;
-      envelopes.set(id, { ...envelope, status, delivery: "pending" });
+      envelopes.set(id, { ...envelope, status, phase: "terminal", delivery: "pending" });
       return true;
     }),
     activateEnvelope: vi.fn(async (id: string) => {
       const envelope = envelopes.get(id);
       if (!envelope) return undefined;
-      const active = { ...envelope, status: "active" as const };
+      const active = { ...envelope, status: "active" as const, phase: "monitoring" as const };
       envelopes.set(id, active);
       return active;
     }),
@@ -82,6 +124,11 @@ function setup() {
       envelopes.set(id, { ...envelope, delivery: "finalized", deliveryClaim: undefined });
       return true;
     }),
+    reportRemoteTerminal: vi.fn(
+      async (remoteTaskId: string, status: "completed" | "failed" | "cancelled") => {
+        remoteTerminals.set(remoteTaskId, status);
+      },
+    ),
   };
   return {
     dependencies,
@@ -90,10 +137,252 @@ function setup() {
     fail: () => publish?.({ ...child, status: "failed" }),
     envelopes,
     child,
+    abort: () => publish?.({ ...child, status: "aborted" }),
+    remoteTerminals,
   };
 }
 
 describe("BackgroundTabTaskService", () => {
+  it("persists an aborted Run before tolerating a missing active workflow", async () => {
+    const { child } = setup();
+    const order: string[] = [];
+    let persisted: AgentRun = { ...child, status: "running" };
+
+    await cancelPersistedRun(child.id, {
+      getRun: async () => persisted,
+      persistAbort: async () => {
+        order.push("persist");
+        persisted = { ...persisted, status: "aborted" };
+      },
+      stopActiveRun: async () => {
+        order.push("stop");
+        throw domainError("NOT_FOUND", "The run is not active");
+      },
+    });
+
+    expect(order).toEqual(["persist", "stop"]);
+    expect(persisted.status).toBe("aborted");
+  });
+
+  it("aborts the child Run and settles a cancelled envelope without restoring it", async () => {
+    const { service, dependencies, envelopes } = setup();
+    const controller = new AbortController();
+    const sourceRunId = createId("run");
+    const dispatched = service.dispatch(
+      sourceRunId,
+      {
+        url: "https://child.example/task",
+        instruction: "完成签到",
+        wait: true,
+        closeOnDone: true,
+      },
+      controller.signal,
+    );
+    await vi.waitFor(() => expect(firstEnvelope(envelopes).childRunId).toBeDefined());
+    controller.abort();
+
+    await expect(dispatched).resolves.toMatchObject({ status: "cancelled" });
+    expect(dependencies.stopRun).toHaveBeenCalledWith(firstEnvelope(envelopes).childRunId);
+    await service.restore();
+    expect(dependencies.continueChild).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels a restored active child by its persisted remote task mapping", async () => {
+    const first = setup();
+    await first.service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "完成签到",
+      wait: false,
+      closeOnDone: true,
+      remoteTaskId: "remote-task-restored",
+    });
+    const envelope = firstEnvelope(first.envelopes);
+    const restored = setup();
+    restored.child.id = childRunId(envelope);
+    restored.envelopes.set(envelope.id, envelope);
+    await restored.service.restore();
+
+    await restored.service.cancelRemoteTask("remote-task-restored");
+
+    expect(restored.dependencies.stopRun).toHaveBeenCalledWith(envelope.childRunId);
+    expect(firstEnvelope(restored.envelopes)).toMatchObject({ status: "cancelled" });
+    await restored.service.restore();
+    expect(restored.dependencies.continueChild).not.toHaveBeenCalled();
+  });
+
+  it("persists a Remote terminal after a service-worker restart without the executor promise", async () => {
+    const first = setup();
+    await first.service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "完成签到",
+      wait: false,
+      closeOnDone: true,
+      remoteTaskId: "remote-task-restarted",
+    });
+    const envelope = firstEnvelope(first.envelopes);
+    const restored = setup();
+    restored.child.id = childRunId(envelope);
+    restored.envelopes.set(envelope.id, envelope);
+
+    await restored.service.restore();
+    restored.complete();
+
+    await vi.waitFor(() =>
+      expect(restored.remoteTerminals.get("remote-task-restarted")).toBe("completed"),
+    );
+  });
+
+  it("persists cancellation before stopping so an aborted watcher cannot replace it with failure", async () => {
+    const first = setup();
+    await first.service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "完成签到",
+      wait: false,
+      closeOnDone: true,
+      remoteTaskId: "remote-task-cancel-race",
+    });
+    const envelope = firstEnvelope(first.envelopes);
+    const restored = setup();
+    restored.child.id = childRunId(envelope);
+    restored.envelopes.set(envelope.id, envelope);
+    restored.dependencies.stopRun.mockImplementation(async () => {
+      restored.abort();
+    });
+    await restored.service.restore();
+
+    await restored.service.cancelRemoteTask("remote-task-cancel-race");
+
+    await vi.waitFor(() =>
+      expect(firstEnvelope(restored.envelopes)).toMatchObject({ status: "cancelled" }),
+    );
+    expect(restored.remoteTerminals.get("remote-task-cancel-race")).toBe("cancelled");
+  });
+
+  it("persists a remote dispatch intent before openTab and closes a tab that arrives after abort", async () => {
+    const { service, dependencies, envelopes } = setup();
+    const opened = deferred<{ id: number }>();
+    dependencies.openTab.mockReturnValue(opened.promise);
+    const controller = new AbortController();
+    const execution = service.dispatch(
+      createId("run"),
+      {
+        url: "https://child.example/task",
+        instruction: "完成签到",
+        wait: true,
+        closeOnDone: true,
+        remoteTaskId: "remote-task-opening",
+      },
+      controller.signal,
+    );
+
+    await vi.waitFor(() =>
+      expect(firstEnvelope(envelopes)).toMatchObject({
+        remoteTaskId: "remote-task-opening",
+        status: "preparing",
+        phase: "opening",
+      }),
+    );
+    controller.abort();
+    await expect(settlePromptly(execution)).resolves.toMatchObject({ status: "cancelled" });
+    opened.resolve({ id: 9 });
+    await vi.waitFor(() => expect(dependencies.closeTab).toHaveBeenCalledWith(9));
+  });
+
+  it("closes a known intermediate tab when a preparing phase cannot be resumed", async () => {
+    const first = setup();
+    await first.service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "完成签到",
+      wait: false,
+      closeOnDone: true,
+    });
+    const envelope = firstEnvelope(first.envelopes);
+    const interrupted = {
+      ...envelope,
+      childRunId: undefined,
+      status: "preparing" as const,
+      phase: "waiting-document" as const,
+      delivery: "pending" as const,
+    };
+    const restored = setup();
+    restored.envelopes.set(envelope.id, interrupted);
+
+    await restored.service.restore();
+
+    await vi.waitFor(() => expect(restored.dependencies.closeTab).toHaveBeenCalledWith(9));
+    expect(firstEnvelope(restored.envelopes)).toMatchObject({
+      status: "failed",
+      phase: "terminal",
+    });
+  });
+
+  it.each([
+    ["waitForDocument", "waitForDocument"],
+    ["createChildDraft", "createChildDraft"],
+    ["continueChild", "continueChild"],
+  ] as const)("aborts a pending %s phase and cleans up the hidden tab", async (_label, phase) => {
+    const { service, dependencies } = setup();
+    const controller = new AbortController();
+    const pending = (signal: AbortSignal) =>
+      new Promise<never>((_, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => reject(new DOMException("Background task phase aborted", "AbortError")),
+          { once: true },
+        );
+      });
+    if (phase === "waitForDocument") {
+      dependencies.waitForDocument.mockImplementation((_tabId, signal) => pending(signal));
+    } else if (phase === "createChildDraft") {
+      dependencies.createChildDraft.mockImplementation((_target, signal) => pending(signal));
+    } else {
+      dependencies.continueChild.mockImplementation((_input, signal) => pending(signal));
+    }
+    const execution = service.dispatch(
+      createId("run"),
+      {
+        url: "https://child.example/task",
+        instruction: "完成签到",
+        wait: true,
+        closeOnDone: true,
+        remoteTaskId: `remote-task-${phase}`,
+      },
+      controller.signal,
+    );
+    await vi.waitFor(() => expect(dependencies[phase]).toHaveBeenCalled());
+
+    controller.abort();
+
+    await expect(settlePromptly(execution)).resolves.toMatchObject({ status: "cancelled" });
+    expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+  });
+
+  it("stops the actual late continuation Run when cancellation wins the race", async () => {
+    const { service, dependencies } = setup();
+    const lateRun = { ...setup().child, id: createId("run"), status: "running" as const };
+    const continued = deferred<AgentRun>();
+    dependencies.continueChild.mockReturnValue(continued.promise);
+    const controller = new AbortController();
+    const execution = service.dispatch(
+      createId("run"),
+      {
+        url: "https://child.example/task",
+        instruction: "完成签到",
+        wait: true,
+        closeOnDone: true,
+        remoteTaskId: "remote-task-late-continuation",
+      },
+      controller.signal,
+    );
+    await vi.waitFor(() => expect(dependencies.continueChild).toHaveBeenCalledOnce());
+
+    controller.abort();
+    await expect(settlePromptly(execution)).resolves.toMatchObject({ status: "cancelled" });
+    continued.resolve(lateRun);
+
+    await vi.waitFor(() => expect(dependencies.stopRun).toHaveBeenCalledWith(lateRun.id));
+  });
+
   it("dispatches fire-and-forget work to an inactive tab and reports completion", async () => {
     const { service, dependencies, complete } = setup();
     const sourceRunId = createId("run");
@@ -116,6 +405,56 @@ describe("BackgroundTabTaskService", () => {
       expect.stringContaining("后台任务完成 · child.example"),
       expect.stringMatching(/^message_/),
     );
+  });
+
+  it("projects a registered document binding to the canonical child PageTarget", async () => {
+    const { service, dependencies } = setup();
+    dependencies.waitForDocument.mockResolvedValue({
+      tabId: 9,
+      frameId: 0,
+      documentId: "child-document",
+      url: "https://child.example/task",
+      navigationEpoch: 2,
+      registeredAt: 123,
+    });
+
+    await service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "完成签到",
+      wait: false,
+      closeOnDone: true,
+    });
+
+    expect(dependencies.createChildDraft).toHaveBeenCalledWith(
+      {
+        tabId: 9,
+        frameId: 0,
+        documentId: "child-document",
+        url: "https://child.example/task",
+        navigationEpoch: 2,
+      },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("settles a preparation failure before returning the tool error", async () => {
+    const { service, dependencies, envelopes } = setup();
+    dependencies.createChildDraft.mockRejectedValue(new Error("draft creation failed"));
+
+    await expect(
+      service.dispatch(createId("run"), {
+        url: "https://child.example/task",
+        instruction: "完成签到",
+        wait: false,
+        closeOnDone: true,
+      }),
+    ).rejects.toThrow("draft creation failed");
+
+    expect(firstEnvelope(envelopes)).toMatchObject({
+      status: "failed",
+      phase: "terminal",
+      delivery: "finalized",
+    });
   });
 
   it("keeps the failed tab open for inspection", async () => {
@@ -152,7 +491,7 @@ describe("BackgroundTabTaskService", () => {
 
     const restored = setup();
     restored.envelopes.set(envelope.id, envelope);
-    restored.child.id = envelope.childRunId;
+    restored.child.id = childRunId(envelope);
     restored.dependencies.getRun.mockResolvedValue(restored.child);
 
     await restored.service.restore();
@@ -228,17 +567,26 @@ describe("BackgroundTabTaskService", () => {
     first.envelopes.set(envelope.id, { ...envelope, status: "preparing" });
 
     const restored = setup();
-    restored.child.id = envelope.childRunId;
+    restored.child.id = childRunId(envelope);
     restored.envelopes.set(envelope.id, { ...envelope, status: "preparing" });
 
     await restored.service.restore();
 
     await vi.waitFor(() => expect(restored.dependencies.continueChild).toHaveBeenCalledTimes(1));
-    expect(restored.dependencies.continueChild).toHaveBeenCalledWith({
-      runId: envelope.childRunId,
-      prompt: envelope.instruction,
-      target: restored.child.target,
-    });
+    expect(restored.dependencies.continueChild).toHaveBeenCalledWith(
+      {
+        runId: childRunId(envelope),
+        prompt: envelope.instruction,
+        target: {
+          tabId: 9,
+          frameId: 0,
+          documentId: "child-document",
+          url: "https://child.example/task",
+          navigationEpoch: 1,
+        },
+      },
+      expect.any(AbortSignal),
+    );
   });
 
   it("settles a manually closed task once even when Chrome delivers duplicate removal events", async () => {

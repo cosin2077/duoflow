@@ -1,3 +1,5 @@
+import { type PageTarget, PageTargetSchema } from "@web-assist/contracts";
+
 export interface DocumentBinding {
   tabId: number;
   frameId: number;
@@ -5,6 +7,16 @@ export interface DocumentBinding {
   url: string;
   navigationEpoch: number;
   registeredAt: number;
+}
+
+export function pageTargetFromDocument(binding: DocumentBinding): PageTarget {
+  return PageTargetSchema.parse({
+    tabId: binding.tabId,
+    frameId: binding.frameId,
+    documentId: binding.documentId,
+    url: binding.url,
+    navigationEpoch: binding.navigationEpoch,
+  });
 }
 
 export interface ContentDocumentSender {
@@ -71,6 +83,10 @@ export class DocumentRegistry {
 
   get(tabId: number, frameId = 0): DocumentBinding | undefined {
     return this.bindings.get(this.key(tabId, frameId));
+  }
+
+  list(): DocumentBinding[] {
+    return [...this.bindings.values()];
   }
 
   waitFor(tabId: number, afterEpoch: number, signal?: AbortSignal): Promise<DocumentBinding> {

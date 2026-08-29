@@ -114,17 +114,21 @@ export async function resolveWriteInRoot(root: string, relativePath: string): Pr
 
 export async function atomicWriteJson(file: string, value: unknown): Promise<number> {
   const serialized = JSON.stringify(value);
+  return atomicWriteText(file, serialized);
+}
+
+export async function atomicWriteText(file: string, value: string): Promise<number> {
   await mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
-    await writeFile(temporary, serialized, { encoding: "utf8", mode: 0o600 });
+    await writeFile(temporary, value, { encoding: "utf8", mode: 0o600 });
     await rename(temporary, file);
     await chmod(file, 0o600);
   } catch (error) {
     await rm(temporary, { force: true }).catch(() => undefined);
     throw error;
   }
-  return Buffer.byteLength(serialized);
+  return Buffer.byteLength(value);
 }
 
 export async function readJson(file: string): Promise<unknown | undefined> {

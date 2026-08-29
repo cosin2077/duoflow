@@ -4,6 +4,7 @@ import {
   type ModelMessage,
   type ModelProvider,
   OpenAiCompatibleProvider,
+  projectToolOutput,
 } from "@web-assist/agent-core";
 import {
   type CanonicalMessage,
@@ -36,21 +37,54 @@ export function createModelProvider(input: ProviderProfile): ModelProvider {
   }
 }
 
-function encodeBase64(buffer: ArrayBuffer): string {
+function encodeBase64(buffer: ArrayBuffer, signal?: AbortSignal): string {
   const bytes = new Uint8Array(buffer);
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 32_768) {
+    signal?.throwIfAborted();
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 32_768));
   }
   return btoa(binary);
 }
 
-function blobBytes(blob: Blob): Promise<ArrayBuffer> {
-  if (typeof blob.arrayBuffer === "function") return blob.arrayBuffer();
+function abortable<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (signal === undefined) return operation;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const abort = () =>
+      reject(signal.reason ?? new DOMException("Operation aborted", "AbortError"));
+    signal.addEventListener("abort", abort, { once: true });
+    operation.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function blobBytes(blob: Blob, signal?: AbortSignal): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === "function") return abortable(blob.arrayBuffer(), signal);
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error("Vision image cannot be read"));
+    const abort = () => reader.abort();
+    signal?.throwIfAborted();
+    signal?.addEventListener("abort", abort, { once: true });
+    const cleanup = () => signal?.removeEventListener("abort", abort);
+    reader.onerror = () => {
+      cleanup();
+      reject(reader.error ?? new Error("Vision image cannot be read"));
+    };
+    reader.onabort = () => {
+      cleanup();
+      reject(signal?.reason ?? new DOMException("Blob read aborted", "AbortError"));
+    };
     reader.onload = () => {
+      cleanup();
       if (reader.result instanceof ArrayBuffer) resolve(reader.result);
       else reject(new Error("Vision image did not produce binary data"));
     };
@@ -91,7 +125,11 @@ export function createVisionInterpreter({
             role: "user",
             content: [
               { type: "text", text: question },
-              { type: "image", mediaType: blob.type, data: encodeBase64(await blobBytes(blob)) },
+              {
+                type: "image",
+                mediaType: blob.type,
+                data: encodeBase64(await blobBytes(blob, signal), signal),
+              },
             ],
           },
         ],
@@ -117,38 +155,143 @@ function toModelMessage(message: CanonicalMessage): ModelMessage {
   };
 }
 
+const MAX_TEXT_ATTACHMENT_CHARACTERS = 200_000;
+const MAX_MODEL_IMAGE_ATTACHMENTS = 4;
+const MAX_MODEL_IMAGE_BYTES = 12 * 1024 * 1024;
+const TEXT_ATTACHMENT_NAME =
+  /\.(?:txt|md|markdown|json|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|less|py|sh|bash|zsh|ya?ml|xml|toml|ini|log|sql|go|rs|java|c|cpp|h|vue|svelte|html?)$/iu;
+
+interface ModelArtifact {
+  mimeType: string;
+  blob: Blob;
+  name?: string | undefined;
+  size?: number | undefined;
+}
+
+function isTextArtifact(artifact: ModelArtifact): boolean {
+  return (
+    artifact.mimeType.startsWith("text/") ||
+    /^(?:application\/(?:json|ld\+json|xml|javascript|x-javascript|yaml|x-yaml|toml|sql))$/iu.test(
+      artifact.mimeType,
+    ) ||
+    (artifact.name !== undefined && TEXT_ATTACHMENT_NAME.test(artifact.name))
+  );
+}
+
+function artifactLabel(id: string, artifact: ModelArtifact): string {
+  return `${artifact.name ?? "未命名文件"}（${artifact.size ?? artifact.blob.size} B，${artifact.mimeType}，Artifact ${id}）`;
+}
+
+async function attachmentNote(
+  id: string,
+  artifact: ModelArtifact,
+  maxCharacters: number,
+  signal?: AbortSignal,
+): Promise<{ note?: string; used: number }> {
+  if (artifact.mimeType.startsWith("image/")) return { used: 0 };
+  const label = artifactLabel(id, artifact);
+  const tool = `attachment:${artifact.name ?? id}`;
+  if (!isTextArtifact(artifact)) {
+    const note = projectToolOutput({
+      tool,
+      trust: "local-file",
+      observation: `附件文件 ${label}：二进制文件，仅提供元数据`,
+    });
+    return { note, used: 0 };
+  }
+  if (maxCharacters <= 0) return { used: 0 };
+  try {
+    const readable = artifact.blob.slice(0, Math.min(artifact.blob.size, maxCharacters * 4));
+    const content = new TextDecoder()
+      .decode(await blobBytes(readable, signal))
+      .slice(0, maxCharacters);
+    const note = projectToolOutput({
+      tool,
+      trust: "local-file",
+      observation: content
+        ? `附件文件 ${label}，内容如下：\n${content}`
+        : `附件文件 ${label}：空文本文件`,
+    });
+    return { note, used: content.length };
+  } catch {
+    signal?.throwIfAborted();
+    const note = projectToolOutput({
+      tool,
+      trust: "local-file",
+      observation: `附件文件 ${label}：文本读取失败，仅提供元数据`,
+    });
+    return { note, used: 0 };
+  }
+}
+
 export function createModelMessagePreparer({
   getArtifact,
 }: {
-  getArtifact(
-    id: CanonicalMessage["modelArtifactIds"][number],
-  ): Promise<{ mimeType: string; blob: Blob } | undefined>;
+  getArtifact(id: CanonicalMessage["modelArtifactIds"][number]): Promise<ModelArtifact | undefined>;
 }) {
-  return async (messages: CanonicalMessage[]): Promise<ModelMessage[]> => {
+  return async (
+    messages: CanonicalMessage[],
+    context?: { signal: AbortSignal; profile?: ProviderProfile },
+  ): Promise<ModelMessage[]> => {
     const prepared: ModelMessage[] = [];
+    const signal = context?.signal;
+    let remainingTextCharacters = Math.min(
+      MAX_TEXT_ATTACHMENT_CHARACTERS,
+      context?.profile === undefined
+        ? MAX_TEXT_ATTACHMENT_CHARACTERS
+        : context.profile.contextWindow,
+    );
+    let remainingImageCount = MAX_MODEL_IMAGE_ATTACHMENTS;
+    let remainingImageBytes = MAX_MODEL_IMAGE_BYTES;
     for (const message of messages) {
+      signal?.throwIfAborted();
       const modelMessage = toModelMessage(message);
-      const images = (
-        await Promise.all(message.modelArtifactIds.map((id) => getArtifact(id)))
-      ).filter(
-        (artifact): artifact is { mimeType: string; blob: Blob } =>
-          artifact?.mimeType.startsWith("image/") === true,
-      );
+      const artifacts: Array<{
+        id: CanonicalMessage["modelArtifactIds"][number];
+        artifact: ModelArtifact;
+      }> = [];
+      for (const id of message.modelArtifactIds) {
+        const artifact = await abortable(getArtifact(id), signal);
+        signal?.throwIfAborted();
+        if (artifact !== undefined) artifacts.push({ id, artifact });
+      }
+      const images: typeof artifacts = [];
+      const notes: string[] = [];
+      let skippedImages = 0;
+      for (const entry of artifacts) {
+        const { artifact, id } = entry;
+        if (artifact.mimeType.startsWith("image/")) {
+          const size = artifact.size ?? artifact.blob.size;
+          if (remainingImageCount <= 0 || size > remainingImageBytes) skippedImages += 1;
+          else {
+            images.push(entry);
+            remainingImageCount -= 1;
+            remainingImageBytes -= size;
+          }
+          continue;
+        }
+        const result = await attachmentNote(id, artifact, remainingTextCharacters, signal);
+        remainingTextCharacters -= result.used;
+        if (result.note !== undefined) notes.push(result.note);
+      }
+      if (skippedImages > 0) {
+        notes.push(`已省略 ${skippedImages} 个超出模型附件预算的图片。`);
+      }
+      const text =
+        notes.length === 0 ? message.content : `${message.content}\n\n${notes.join("\n\n")}`;
       if (images.length === 0) {
-        prepared.push(modelMessage);
+        prepared.push({ ...modelMessage, content: text });
         continue;
       }
-      const imageParts = await Promise.all(
-        images.map(async ({ mimeType, blob }) => ({
-          type: "image" as const,
-          mediaType: mimeType,
-          data: encodeBase64(await blobBytes(blob)),
-        })),
-      );
+      const imageParts = [];
+      for (const { artifact } of images) {
+        const data = encodeBase64(await blobBytes(artifact.blob, signal), signal);
+        imageParts.push({ type: "image" as const, mediaType: artifact.mimeType, data });
+      }
       if (message.role === "user") {
         prepared.push({
           ...modelMessage,
-          content: [{ type: "text", text: message.content }, ...imageParts],
+          content: [{ type: "text", text }, ...imageParts],
         });
       } else {
         prepared.push(modelMessage, {

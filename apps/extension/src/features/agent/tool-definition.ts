@@ -2,19 +2,27 @@ import {
   type ToolCapability,
   type ToolDefinition,
   ToolDefinitionSchema,
+  type ToolRuntimePolicy,
 } from "@web-assist/contracts";
 
 export function defineTool(
   name: string,
   description: string,
   parameters: Record<string, unknown>,
-  capability: Omit<ToolCapability, "permissions"> & { permissions: readonly string[] },
+  policy: Omit<ToolCapability, "permissions"> & {
+    permissions: readonly string[];
+    runtime: Omit<ToolRuntimePolicy, "surfaces"> & {
+      surfaces: readonly ToolRuntimePolicy["surfaces"][number][];
+    };
+  },
 ): ToolDefinition {
+  const { runtime, ...capability } = policy;
   return ToolDefinitionSchema.parse({
     name,
     description,
     parameters,
     capability: { ...capability, permissions: [...capability.permissions] },
+    runtime: { ...runtime, surfaces: [...runtime.surfaces] },
   });
 }
 

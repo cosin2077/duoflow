@@ -25,7 +25,7 @@ function makeRun(status: "paused" | "waiting_tool" = "paused"): AgentRun {
     id: createId("run"),
     sessionId: createId("session"),
     conversationId: createId("conversation"),
-    mode: "autonomous",
+    mode: "guarded",
     status,
     target: {
       tabId: 7,
@@ -61,6 +61,7 @@ describe("AgentSupervisor", () => {
         replay: "never",
         permissions: [],
       },
+      definitionDigest: "0".repeat(64),
       status: "dispatched",
       idempotencyKey: "submit-once",
       createdAt: 10,

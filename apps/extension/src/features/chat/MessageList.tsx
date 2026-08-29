@@ -11,10 +11,18 @@ import {
   Volume2,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";
 
 const MESSAGE_RENDER_BATCH = 100;
+
+const TOOL_SOURCE_LABELS = {
+  page: "页面",
+  web: "网络",
+  server: "服务端",
+  "cross-tab": "跨标签页",
+  "local-file": "本地文件",
+} as const;
 
 export interface MessageListProps {
   messages: CanonicalMessage[];
@@ -24,6 +32,7 @@ export interface MessageListProps {
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
   onPreviewArtifact?: ((artifactId: string) => void) | undefined;
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
+  onEmptyPrompt?: ((prompt: string) => void) | undefined;
   followRequest?: number | undefined;
 }
 
@@ -35,6 +44,7 @@ export function MessageList({
   onSpeak,
   onPreviewArtifact,
   onDownloadArtifact,
+  onEmptyPrompt,
   followRequest,
 }: MessageListProps) {
   const [editingId, setEditingId] = useState<string>();
@@ -92,7 +102,24 @@ export function MessageList({
         setIsFollowing(distanceFromBottom <= 40);
       }}
     >
-      {messages.length === 0 ? null : (
+      {messages.length === 0 ? (
+        <div className="wa-conversation-empty-state">
+          <strong>从当前页面开始</strong>
+          <div>
+            {(
+              [
+                ["总结当前页", "总结当前页面"],
+                ["提取要点", "提取当前页面的关键要点"],
+                ["解释页面", "解释当前页面的主要内容"],
+              ] as const
+            ).map(([label, prompt]) => (
+              <button key={label} type="button" onClick={() => onEmptyPrompt?.(prompt)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
         <>
           {visibleStart > 0 ? (
             <button
@@ -113,145 +140,163 @@ export function MessageList({
             </button>
           ) : null}
           <ol className="wa-message-list">
-            {visibleMessages.map((message) => (
-              <li
-                className={`wa-message wa-message-${message.role}${
-                  message.kind === "background-tab-outcome" ? " wa-message-background-task" : ""
-                }`}
-                key={message.id}
-              >
-                <div className="wa-message-meta">
-                  <span>
-                    {message.kind === "background-tab-outcome"
-                      ? "后台任务"
-                      : message.contextSummary
-                        ? "上下文摘要"
-                        : message.role === "assistant"
-                          ? "Web Assist"
-                          : message.role === "user"
-                            ? "你"
-                            : "工具"}
-                  </span>
-                  <span>{message.status === "streaming" ? "生成中" : ""}</span>
-                </div>
-                {editingId === message.id ? (
-                  <form
-                    className="wa-message-editor"
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      const content = draft.trim();
-                      if (!content) return;
-                      onEdit?.(message, content);
-                      setEditingId(undefined);
-                    }}
-                  >
-                    <textarea
-                      aria-label="编辑消息"
-                      value={draft}
-                      rows={3}
-                      onChange={(event) => setDraft(event.target.value)}
-                    />
-                    <div className="wa-message-editor-actions">
-                      <button type="button" onClick={() => setEditingId(undefined)}>
-                        取消
-                      </button>
-                      <button type="submit">保存并重新生成</button>
-                    </div>
-                  </form>
-                ) : message.role === "tool" ? (
-                  <details className="wa-tool-result">
-                    <summary>工具结果</summary>
-                    <pre>{message.content}</pre>
-                  </details>
-                ) : (
-                  <ReactMarkdown
-                    components={{
-                      p: ({ children }) => <p className="wa-message-content">{children}</p>,
-                    }}
-                  >
-                    {message.content}
-                  </ReactMarkdown>
-                )}
-                <Trace reasoning={message.reasoning} />
-                {message.artifactIds.length > 0 ? (
-                  <ul className="wa-message-artifacts" aria-label="消息附件">
-                    {message.artifactIds.map((artifactId, index) => (
-                      <li key={artifactId}>
-                        <Paperclip aria-hidden="true" size={13} />
-                        <span>附件 {index + 1}</span>
-                        <button
-                          type="button"
-                          aria-label={`预览附件 ${index + 1}`}
-                          onClick={() => onPreviewArtifact?.(artifactId)}
-                        >
-                          <Eye aria-hidden="true" size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`下载附件 ${index + 1}`}
-                          onClick={() => onDownloadArtifact?.(artifactId)}
-                        >
-                          <Download aria-hidden="true" size={13} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                <fieldset className="wa-message-actions" aria-label="消息操作">
-                  <button
-                    type="button"
-                    aria-label="复制这条消息"
-                    title="复制"
-                    onClick={() => void navigator.clipboard.writeText(message.content)}
-                  >
-                    <Copy aria-hidden="true" size={14} />
-                  </button>
-                  {message.role === "assistant" && onSpeak ? (
-                    <button
-                      type="button"
-                      aria-label="朗读这条消息"
-                      title="朗读"
-                      onClick={() => onSpeak(message)}
-                    >
-                      <Volume2 aria-hidden="true" size={14} />
-                    </button>
-                  ) : null}
-                  {message.role === "assistant" ? (
-                    <button
-                      type="button"
-                      aria-label="重新生成这条回复"
-                      title="重新生成"
-                      onClick={() => onRegenerate?.(message)}
-                    >
-                      <RotateCcw aria-hidden="true" size={14} />
-                    </button>
-                  ) : null}
-                  {message.role === "user" && message.kind !== "background-tab-outcome" ? (
-                    <button
-                      type="button"
-                      aria-label="编辑这条消息"
-                      title="编辑"
-                      onClick={() => {
-                        setDraft(message.content);
-                        setEditingId(message.id);
+            {visibleMessages.map((message) =>
+              message.kind === "notice" ? (
+                <li
+                  className={`wa-message-notice is-${message.noticeLevel ?? "info"}`}
+                  key={message.id}
+                  role={message.noticeLevel === "error" ? "alert" : "status"}
+                >
+                  {message.content}
+                </li>
+              ) : (
+                <li
+                  className={`wa-message wa-message-${message.role}${
+                    message.kind === "background-tab-outcome" ? " wa-message-background-task" : ""
+                  }`}
+                  key={message.id}
+                >
+                  <div className="wa-message-meta">
+                    <span>
+                      {message.kind === "background-tab-outcome"
+                        ? "后台任务"
+                        : message.contextSummary
+                          ? "上下文摘要"
+                          : message.role === "assistant"
+                            ? "Web Assist"
+                            : message.role === "user"
+                              ? "你"
+                              : "工具"}
+                    </span>
+                    <span>{message.status === "streaming" ? "生成中" : ""}</span>
+                  </div>
+                  {editingId === message.id ? (
+                    <form
+                      className="wa-message-editor"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const content = draft.trim();
+                        if (!content) return;
+                        onEdit?.(message, content);
+                        setEditingId(undefined);
                       }}
                     >
-                      <Pencil aria-hidden="true" size={14} />
-                    </button>
+                      <textarea
+                        aria-label="编辑消息"
+                        value={draft}
+                        rows={3}
+                        onChange={(event) => setDraft(event.target.value)}
+                      />
+                      <div className="wa-message-editor-actions">
+                        <button type="button" onClick={() => setEditingId(undefined)}>
+                          取消
+                        </button>
+                        <button type="submit">保存并重新生成</button>
+                      </div>
+                    </form>
+                  ) : message.role === "tool" ? (
+                    <details className="wa-tool-result">
+                      <summary>
+                        工具结果
+                        {message.toolResult?.outputTrust === "trusted-status" ||
+                        message.toolResult === undefined ? null : (
+                          <span className="wa-tool-source">
+                            {TOOL_SOURCE_LABELS[message.toolResult.outputTrust]}
+                          </span>
+                        )}
+                      </summary>
+                      <pre>{message.content}</pre>
+                    </details>
+                  ) : (
+                    <SafeMarkdown
+                      components={{
+                        p: ({ children }) => <p className="wa-message-content">{children}</p>,
+                      }}
+                    >
+                      {message.content}
+                    </SafeMarkdown>
+                  )}
+                  <Trace reasoning={message.reasoning} />
+                  {message.artifactIds.length > 0 ? (
+                    <ul className="wa-message-artifacts" aria-label="消息附件">
+                      {message.artifactIds.map((artifactId, index) => (
+                        <li key={artifactId}>
+                          <Paperclip aria-hidden="true" size={13} />
+                          <span>附件 {index + 1}</span>
+                          <button
+                            type="button"
+                            aria-label={`预览附件 ${index + 1}`}
+                            onClick={() => onPreviewArtifact?.(artifactId)}
+                          >
+                            <Eye aria-hidden="true" size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`下载附件 ${index + 1}`}
+                            onClick={() => onDownloadArtifact?.(artifactId)}
+                          >
+                            <Download aria-hidden="true" size={13} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   ) : null}
-                  {message.role === "assistant" ? (
+                  <fieldset className="wa-message-actions" aria-label="消息操作">
                     <button
                       type="button"
-                      aria-label="从这条消息分叉"
-                      title="分叉"
-                      onClick={() => onFork?.(message)}
+                      aria-label="复制这条消息"
+                      title="复制"
+                      onClick={() => void navigator.clipboard.writeText(message.content)}
                     >
-                      <GitFork aria-hidden="true" size={14} />
+                      <Copy aria-hidden="true" size={14} />
                     </button>
-                  ) : null}
-                </fieldset>
-              </li>
-            ))}
+                    {message.role === "assistant" && onSpeak ? (
+                      <button
+                        type="button"
+                        aria-label="朗读这条消息"
+                        title="朗读"
+                        onClick={() => onSpeak(message)}
+                      >
+                        <Volume2 aria-hidden="true" size={14} />
+                      </button>
+                    ) : null}
+                    {message.role === "assistant" ? (
+                      <button
+                        type="button"
+                        aria-label="重新生成这条回复"
+                        title="重新生成"
+                        onClick={() => onRegenerate?.(message)}
+                      >
+                        <RotateCcw aria-hidden="true" size={14} />
+                      </button>
+                    ) : null}
+                    {message.role === "user" && message.kind !== "background-tab-outcome" ? (
+                      <button
+                        type="button"
+                        aria-label="编辑这条消息"
+                        title="编辑"
+                        onClick={() => {
+                          setDraft(message.content);
+                          setEditingId(message.id);
+                        }}
+                      >
+                        <Pencil aria-hidden="true" size={14} />
+                      </button>
+                    ) : null}
+                    {message.role === "assistant" ? (
+                      <button
+                        type="button"
+                        aria-label="从这条消息分叉"
+                        title="分叉"
+                        onClick={() => onFork?.(message)}
+                      >
+                        <GitFork aria-hidden="true" size={14} />
+                      </button>
+                    ) : null}
+                  </fieldset>
+                </li>
+              ),
+            )}
           </ol>
           {!isFollowing ? (
             <button

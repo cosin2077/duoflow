@@ -1,6 +1,15 @@
 import { z } from "zod";
 
 export const ProviderKindSchema = z.enum(["openai-compatible", "anthropic", "gemini"]);
+export const ModelVisionSupportSchema = z.enum(["unknown", "supported", "unsupported"]);
+export const ModelCapabilityKeySchema = z.string().min(3).max(4_096);
+export const ModelCapabilityRecordSchema = z
+  .object({
+    key: ModelCapabilityKeySchema,
+    vision: ModelVisionSupportSchema,
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
 
 export const ProviderProfileSchema = z
   .object({
@@ -20,3 +29,6 @@ export const ProviderProfileSchema = z
 
 export type ProviderKind = z.infer<typeof ProviderKindSchema>;
 export type ProviderProfile = z.infer<typeof ProviderProfileSchema>;
+export type ModelCapabilityKey = z.infer<typeof ModelCapabilityKeySchema>;
+export type ModelCapabilityRecord = z.infer<typeof ModelCapabilityRecordSchema>;
+export type ModelVisionSupport = z.infer<typeof ModelVisionSupportSchema>;

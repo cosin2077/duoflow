@@ -3,10 +3,13 @@ import type { PageTarget, ToolDefinition } from "@web-assist/contracts";
 import { createRpcClient } from "../../platform/messaging/client";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
+import { registerBrowserControlTools } from "../browser-control/tools";
+import type { PageSourceWorkspaceApi } from "../page-source/source";
+import { registerPageSourceTools } from "../page-source/tools";
 import { AnnotationService } from "../research/annotations";
 import { MemoryService } from "../research/memory";
 import type { SearchProvider } from "../search/provider";
-import { ToolRegistry } from "../tools/registry";
+import { type ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import {
   type BrowserRuntimeToolDependencies,
   registerBrowserRuntimeTools,
@@ -29,14 +32,28 @@ export interface BrowserToolDependencies {
   database: WebAssistDatabase;
   search: SearchProvider;
   fetch: typeof fetch;
+  safeFetchText?: ResearchToolDependencies["safeFetchText"];
   cdp: ResearchToolDependencies["cdp"] & BrowserRuntimeToolDependencies["cdp"];
   downloads: BrowserRuntimeToolDependencies["downloads"];
   artifacts: Pick<ArtifactService, "create" | "get">;
+  browserControl?: Parameters<typeof registerBrowserControlTools>[1];
+  storeBrowserCapture?: NonNullable<Parameters<typeof registerBrowserControlTools>[2]>;
+  pageSource?: Pick<
+    PageSourceWorkspaceApi,
+    "capture" | "search" | "read" | "list" | "applyOverlay" | "removeOverlay" | "listOverlays"
+  >;
   runSubAgent: ResearchToolDependencies["runSubAgent"];
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
   requestCompaction: BrowserRuntimeToolDependencies["requestCompaction"];
   openBackgroundTask?: BrowserRuntimeToolDependencies["openBackgroundTask"];
   isPageModificationEnabled(): Promise<boolean>;
+  resolveUiToolDefinition?: (
+    name: string,
+    context: ToolExecutionContext,
+  ) => Promise<ToolDefinition | undefined>;
+  crossTab?: {
+    execute(runId: string, input: unknown, context: { source?: PageTarget }): Promise<unknown>;
+  };
 }
 
 const conditionalDomToolNames = new Set([
@@ -47,17 +64,44 @@ const conditionalDomToolNames = new Set([
   "create_ui",
 ]);
 
+export const browserControlToolNames = new Set([
+  "browser_tabs_list",
+  "browser_tab_open",
+  "browser_tab_update",
+  "browser_tab_group",
+  "browser_tabs_close",
+  "browser_capture_visible",
+]);
+
+export const pageSourceToolNames = new Set([
+  "page_source_capture",
+  "page_source_search",
+  "page_source_read",
+  "page_source_overlay_apply",
+  "page_source_overlay_remove",
+]);
+
 export function splitBrowserToolDefinitions(
   definitions: ToolDefinition[],
   availability: {
     domToolsEnabled: boolean;
     runJsEnabled: boolean;
     enhancedControlEnabled: boolean;
+    browserControlEnabled: boolean;
+    pageSourceEnabled: boolean;
   },
 ): { always: ToolDefinition[]; optional: ToolDefinition[] } {
   const always: ToolDefinition[] = [];
   const optional: ToolDefinition[] = [];
   for (const definition of definitions) {
+    if (browserControlToolNames.has(definition.name)) {
+      if (availability.browserControlEnabled) optional.push(definition);
+      continue;
+    }
+    if (pageSourceToolNames.has(definition.name)) {
+      if (availability.pageSourceEnabled) optional.push(definition);
+      continue;
+    }
     if (conditionalDomToolNames.has(definition.name)) {
       if (availability.domToolsEnabled) optional.push(definition);
       continue;
@@ -77,11 +121,14 @@ export function createPageToolRegistry(
   send: PageCommandSender,
   navigation: BrowserNavigationExecutor,
   isPageModificationEnabled: () => Promise<boolean>,
+  resolveUiToolDefinition?: BrowserToolDependencies["resolveUiToolDefinition"],
 ): ToolRegistry {
+  const registry = registerPageTools(new ToolRegistry(), send, navigation);
   return registerPageModificationTools(
-    registerPageTools(new ToolRegistry(), send, navigation),
+    registry,
     send,
     isPageModificationEnabled,
+    resolveUiToolDefinition ?? (async (name) => registry.get(name)?.definition),
   );
 }
 
@@ -93,11 +140,21 @@ export function createBrowserToolRegistry(
   const annotations = new AnnotationService(dependencies.database);
   const memories = new MemoryService(dependencies.database);
   const state = new ToolStateService(dependencies.database);
-  const registry = createPageToolRegistry(send, navigation, dependencies.isPageModificationEnabled);
+  const registry = createPageToolRegistry(
+    send,
+    navigation,
+    dependencies.isPageModificationEnabled,
+    dependencies.resolveUiToolDefinition,
+  );
   registerResearchTools(registry, send, {
     search: dependencies.search,
     annotations,
     fetch: dependencies.fetch,
+    safeFetchText:
+      dependencies.safeFetchText ??
+      (async () => {
+        throw new Error("配置 HTTP Server 后才能安全访问域名索引");
+      }),
     cdp: dependencies.cdp,
     artifacts: dependencies.artifacts,
     runSubAgent: dependencies.runSubAgent,
@@ -113,7 +170,21 @@ export function createBrowserToolRegistry(
       ? {}
       : { openBackgroundTask: dependencies.openBackgroundTask }),
   });
-  registerStateTools(registry, state, navigation);
+  if (dependencies.browserControl) {
+    registerBrowserControlTools(
+      registry,
+      dependencies.browserControl,
+      dependencies.storeBrowserCapture,
+    );
+  }
+  if (dependencies.pageSource) registerPageSourceTools(registry, dependencies.pageSource);
+  registerStateTools(
+    registry,
+    state,
+    dependencies.crossTab ?? {
+      execute: async () => ({ ok: false, error: "cross_tab_runtime_unavailable" }),
+    },
+  );
   registerMemoryTools(registry, memories);
   registerConversationTools(registry, dependencies.database);
   registerFileTools(registry, dependencies.artifacts, send, {

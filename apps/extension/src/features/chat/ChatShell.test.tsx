@@ -3,21 +3,28 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
+  AnnotationRecordSchema,
   CanonicalMessageSchema,
   createId,
   QueuedInstructionSchema,
+  ResearchAnchorRecordSchema,
   RunIdSchema,
 } from "@web-assist/contracts";
+import { useMemo } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appendAttachments } from "./AttachmentTray";
-import { ChatShell } from "./ChatShell";
-import { Composer } from "./Composer";
+import type { ArtifactSource } from "../artifacts/source";
+import { buildClipEntries } from "../research/clips";
+import { ChatShell, type ChatShellProps } from "./ChatShell";
+import { Composer, type ComposerProps } from "./Composer";
+import { ConversationDraftController } from "./draft-controller";
+import { createMemoryConversationDraftSource } from "./draft-source";
 import { MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
+import { useConversationDraft } from "./use-conversation-draft";
 
 afterEach(cleanup);
 
-function message(role: "user" | "assistant" | "tool", content: string) {
+function message(role: "user" | "assistant" | "system" | "tool", content: string) {
   return CanonicalMessageSchema.parse({
     id: createId("message"),
     conversationId: createId("conversation"),
@@ -28,44 +35,90 @@ function message(role: "user" | "assistant" | "tool", content: string) {
   });
 }
 
+function createDraftTestHarness() {
+  const stored: Awaited<ReturnType<ArtifactSource["create"]>>[] = [];
+  const artifacts: ArtifactSource = {
+    create: async (file) => {
+      const artifact = {
+        id: createId("artifact"),
+        kind: "file" as const,
+        mimeType: file.type || "application/octet-stream",
+        name: file.name,
+        size: file.size,
+        sha256: "a".repeat(64),
+        createdAt: 1,
+      };
+      stored.push(artifact);
+      return artifact;
+    },
+    list: async () => stored,
+    get: async () => {
+      throw new Error("not needed");
+    },
+  };
+  const conversationId = createId("conversation");
+  return {
+    conversationId,
+    controller: new ConversationDraftController(
+      createMemoryConversationDraftSource(() => 1),
+      artifacts,
+    ),
+  };
+}
+
+function DraftComposer(
+  props: Omit<ComposerProps, "conversationId" | "draft" | "attachments" | "draftController">,
+) {
+  const harness = useMemo(createDraftTestHarness, []);
+  const view = useConversationDraft(harness.controller, harness.conversationId);
+  return view ? (
+    <Composer
+      {...props}
+      conversationId={harness.conversationId}
+      draft={view.draft}
+      attachments={view.attachments}
+      draftController={harness.controller}
+    />
+  ) : null;
+}
+
+function DraftChatShell(props: Omit<ChatShellProps, "conversationId" | "draftController">) {
+  const harness = useMemo(createDraftTestHarness, []);
+  return (
+    <ChatShell
+      {...props}
+      conversationId={harness.conversationId}
+      draftController={harness.controller}
+    />
+  );
+}
+
 describe("Composer", () => {
-  it("enforces the shared attachment size and count limits", () => {
-    const oversized = new File(["large"], "large.bin");
-    Object.defineProperty(oversized, "size", { value: 10 * 1024 * 1024 + 1 });
-    expect(appendAttachments([], [oversized])).toEqual({
-      files: [],
-      error: "单个附件不能超过 10 MB",
-    });
-
-    const files = Array.from(
-      { length: 6 },
-      (_, index) => new File([String(index)], `${index + 1}.txt`),
-    );
-    expect(appendAttachments(files.slice(0, 4), files.slice(4))).toEqual({
-      files: files.slice(0, 5),
-      error: "最多只能添加 5 个附件",
-    });
-  });
-
   it("keeps selected files in an attachment tray and submits them with the message", async () => {
     const onSend = vi.fn(() => true);
     const user = userEvent.setup();
-    render(<Composer onSend={onSend} />);
+    render(<DraftComposer onSend={onSend} />);
     const file = new File(["report"], "report.txt", { type: "text/plain" });
 
-    await user.upload(screen.getByLabelText("添加附件"), file);
+    await user.upload(await screen.findByLabelText("添加附件"), file);
     await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "分析附件");
     await user.click(screen.getByRole("button", { name: "发送指令" }));
 
-    expect(screen.queryByText("report.txt")).not.toBeInTheDocument();
-    expect(onSend).toHaveBeenCalledWith("分析附件", [file]);
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    expect(onSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "分析附件",
+        artifactIds: [expect.stringMatching(/^artifact_/)],
+      }),
+    );
   });
 
-  it("does not send Enter during IME composition", () => {
+  it("does not send Enter during IME composition", async () => {
     const onSend = vi.fn();
-    render(<Composer onSend={onSend} />);
-    const textbox = screen.getByRole("textbox", { name: "给 Agent 的指令" });
+    render(<DraftComposer onSend={onSend} />);
+    const textbox = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
     fireEvent.change(textbox, { target: { value: "继续分析" } });
+    await waitFor(() => expect(textbox).toHaveValue("继续分析"));
 
     fireEvent.keyDown(textbox, { key: "Enter", isComposing: true });
 
@@ -73,18 +126,22 @@ describe("Composer", () => {
     expect(textbox).toHaveValue("继续分析");
   });
 
-  it("sends a trimmed message with Enter and keeps Shift+Enter for a new line", () => {
+  it("sends a trimmed message with Enter and keeps Shift+Enter for a new line", async () => {
     const onSend = vi.fn();
-    render(<Composer onSend={onSend} />);
-    const textbox = screen.getByRole("textbox", { name: "给 Agent 的指令" });
+    render(<DraftComposer onSend={onSend} />);
+    const textbox = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
     fireEvent.change(textbox, { target: { value: "  检查标题  " } });
+    await waitFor(() => expect(textbox).toHaveValue("  检查标题  "));
     fireEvent.keyDown(textbox, { key: "Enter", shiftKey: true });
     expect(onSend).not.toHaveBeenCalled();
 
     fireEvent.keyDown(textbox, { key: "Enter" });
 
-    expect(onSend).toHaveBeenCalledWith("检查标题", []);
-    expect(textbox).toHaveValue("");
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "检查标题", artifactIds: [] }),
+      ),
+    );
   });
 
   it("queues running input and exposes a stop control", async () => {
@@ -92,9 +149,12 @@ describe("Composer", () => {
     const onQueue = vi.fn();
     const onStop = vi.fn();
     const user = userEvent.setup();
-    render(<Composer running onSend={onSend} onQueue={onQueue} onStop={onStop} />);
+    render(<DraftComposer running onSend={onSend} onQueue={onQueue} onStop={onStop} />);
 
-    await user.type(screen.getByRole("textbox", { name: "给 Agent 的补充指令" }), "先看第二段");
+    await user.type(
+      await screen.findByRole("textbox", { name: "给 Agent 的补充指令" }),
+      "先看第二段",
+    );
     await user.click(screen.getByRole("button", { name: "加入待运行队列" }));
     await user.click(screen.getByRole("button", { name: "停止运行" }));
 
@@ -103,29 +163,60 @@ describe("Composer", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it("steers text-only running input immediately with Ctrl or Command Enter", async () => {
+    const onSend = vi.fn();
+    const onQueue = vi.fn();
+    const onSteer = vi.fn(async () => true);
+    render(<DraftComposer running onSend={onSend} onQueue={onQueue} onSteer={onSteer} />);
+    const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    fireEvent.change(textbox, { target: { value: "立即改为检查来源" } });
+    await waitFor(() => expect(textbox).toHaveValue("立即改为检查来源"));
+
+    fireEvent.keyDown(textbox, { key: "Enter", ctrlKey: true });
+
+    await waitFor(() => expect(onSteer).toHaveBeenCalledWith("立即改为检查来源"));
+    expect(onQueue).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+    await waitFor(() => expect(textbox).toHaveValue(""));
+  });
+
+  it("does not steer or consume a running Draft with attachments", async () => {
+    const onSteer = vi.fn();
+    const onQueue = vi.fn();
+    const user = userEvent.setup();
+    render(<DraftComposer running onSend={vi.fn()} onQueue={onQueue} onSteer={onSteer} />);
+    await user.upload(
+      await screen.findByLabelText("添加附件"),
+      new File(["image"], "evidence.png", { type: "image/png" }),
+    );
+    await screen.findByText("evidence.png");
+    const textbox = screen.getByRole("textbox", { name: "给 Agent 的补充指令" });
+    fireEvent.change(textbox, { target: { value: "结合附件调整" } });
+    await waitFor(() => expect(textbox).toHaveValue("结合附件调整"));
+
+    fireEvent.keyDown(textbox, { key: "Enter", metaKey: true });
+
+    expect(onSteer).not.toHaveBeenCalled();
+    expect(onQueue).not.toHaveBeenCalled();
+    expect(textbox).toHaveValue("结合附件调整");
+    expect(screen.getByText("evidence.png")).toBeInTheDocument();
+  });
+
   it("preserves the running message and attachments instead of dropping them into a text queue", async () => {
     const onSend = vi.fn();
     const onQueue = vi.fn();
-    const onFilesChange = vi.fn();
     const file = new File(["image"], "running.png", { type: "image/png" });
     const user = userEvent.setup();
-    render(
-      <Composer
-        running
-        files={[file]}
-        onFilesChange={onFilesChange}
-        onSend={onSend}
-        onQueue={onQueue}
-      />,
-    );
+    render(<DraftComposer running onSend={onSend} onQueue={onQueue} />);
 
+    await user.upload(await screen.findByLabelText("添加附件"), file);
+    await screen.findByText("running.png");
     const textbox = screen.getByRole("textbox", { name: "给 Agent 的补充指令" });
     await user.type(textbox, "结合截图继续检查");
     await user.click(screen.getByRole("button", { name: "加入待运行队列" }));
 
     expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).not.toHaveBeenCalled();
-    expect(onFilesChange).not.toHaveBeenCalled();
     expect(textbox).toHaveValue("结合截图继续检查");
     expect(screen.getByText("running.png")).toBeInTheDocument();
     expect(screen.getByText("带附件的消息请等待当前运行结束")).toBeInTheDocument();
@@ -133,6 +224,32 @@ describe("Composer", () => {
 });
 
 describe("MessageList", () => {
+  it("shows the source of every untrusted tool result", () => {
+    const labels = [
+      ["page", "页面"],
+      ["web", "网络"],
+      ["server", "服务端"],
+      ["cross-tab", "跨标签页"],
+      ["local-file", "本地文件"],
+    ] as const;
+    const messages = labels.map(([outputTrust], index) =>
+      CanonicalMessageSchema.parse({
+        ...message("tool", `result-${index}`),
+        id: createId("message"),
+        toolResult: {
+          toolCallId: `provider-call-${index}`,
+          name: `fixture_tool_${index}`,
+          result: `result-${index}`,
+          outputTrust,
+        },
+      }),
+    );
+
+    render(<MessageList messages={messages} />);
+
+    for (const [, label] of labels) expect(screen.getByText(label)).toBeVisible();
+  });
+
   it("labels a background-tab outcome as untrusted task context and does not offer editing", () => {
     const outcome = CanonicalMessageSchema.parse({
       ...message("user", "后台任务完成"),
@@ -143,6 +260,40 @@ describe("MessageList", () => {
 
     expect(screen.getByText("后台任务")).toBeVisible();
     expect(screen.queryByRole("button", { name: "编辑这条消息" })).toBeNull();
+  });
+
+  it("renders a persistent failure notice without message actions", () => {
+    const notice = CanonicalMessageSchema.parse({
+      ...message("system", "请求失败：模型服务暂时不可用"),
+      kind: "notice",
+      noticeLevel: "error",
+    });
+
+    render(<MessageList messages={[notice]} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("请求失败：模型服务暂时不可用");
+    expect(screen.queryByRole("group", { name: "消息操作" })).not.toBeInTheDocument();
+  });
+
+  it("renders only approved Markdown images without leaking the page referrer", () => {
+    const remote = message(
+      "assistant",
+      "![远程图](https://cdn.example.test/image.png)\n\n![内联图](data:image/png;base64,iVBORw0KGgo=)\n\n![危险图](data:text/html;base64,PHNjcmlwdD4=)",
+    );
+
+    render(<MessageList messages={[remote]} />);
+
+    const images = screen.getAllByRole("img");
+    expect(images).toHaveLength(2);
+    expect(images.map((image) => image.getAttribute("src"))).toEqual([
+      "https://cdn.example.test/image.png",
+      "data:image/png;base64,iVBORw0KGgo=",
+    ]);
+    for (const image of images) {
+      expect(image).toHaveAttribute("loading", "lazy");
+      expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+    }
+    expect(screen.queryByRole("img", { name: "危险图" })).not.toBeInTheDocument();
   });
 
   it("pauses auto-scroll away from the bottom and offers an explicit return", async () => {
@@ -168,10 +319,99 @@ describe("MessageList", () => {
 });
 
 describe("ChatShell", () => {
-  it("restores message following after the user sends an accepted instruction", async () => {
+  it("stores selected files through the shared draft controller and sends only Artifact IDs", async () => {
+    const stored: Awaited<ReturnType<ArtifactSource["create"]>>[] = [];
+    const artifacts: ArtifactSource = {
+      create: async (file) => {
+        const artifact = {
+          id: createId("artifact"),
+          kind: "file" as const,
+          mimeType: file.type || "application/octet-stream",
+          name: file.name,
+          size: file.size,
+          sha256: "a".repeat(64),
+          createdAt: 1,
+        };
+        stored.push(artifact);
+        return artifact;
+      },
+      list: async () => stored,
+      get: async () => {
+        throw new Error("not needed");
+      },
+    };
+    const controller = new ConversationDraftController(
+      createMemoryConversationDraftSource(() => 1),
+      artifacts,
+    );
+    const conversationId = createId("conversation");
+    const onSend = vi.fn(async () => true);
     const user = userEvent.setup();
     render(
       <ChatShell
+        messages={[]}
+        status="paused"
+        conversationId={conversationId}
+        draftController={controller}
+        onSend={onSend}
+      />,
+    );
+
+    await user.upload(
+      await screen.findByLabelText("添加附件"),
+      new File(["evidence"], "evidence.txt", { type: "text/plain" }),
+    );
+    await screen.findByText("evidence.txt");
+    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "分析附件");
+    await user.click(screen.getByRole("button", { name: "发送指令" }));
+
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    const sentDraft = (onSend.mock.calls as unknown as Array<[unknown]>)[0]?.[0];
+    if (!sentDraft || typeof sentDraft !== "object") throw new Error("draft was not sent");
+    const sent = sentDraft as { text: string; artifactIds: string[] };
+    expect(sent).toMatchObject({ text: "分析附件" });
+    expect(sent.artifactIds).toHaveLength(1);
+    expect(sent.artifactIds[0]).toMatch(/^artifact_/);
+    expect(JSON.stringify(sent)).not.toContain("evidence");
+  });
+
+  it("stores arbitrary dropped files in the Draft without flickering over nested content", async () => {
+    render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
+    const shell = screen.getByRole("region", { name: "Web Assist 对话" });
+    const nested = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+    const file = new File(['{"ok":true}'], "evidence.json", {
+      type: "application/json",
+    });
+    const dataTransfer = { files: [file], types: ["Files"] };
+
+    fireEvent.dragEnter(shell, { dataTransfer });
+    fireEvent.dragEnter(nested, { dataTransfer });
+    expect(screen.getByRole("status", { name: "拖放附件" })).toBeVisible();
+
+    fireEvent.dragLeave(nested, { dataTransfer });
+    expect(screen.getByRole("status", { name: "拖放附件" })).toBeVisible();
+
+    fireEvent.drop(shell, { dataTransfer });
+    expect(screen.queryByRole("status", { name: "拖放附件" })).not.toBeInTheDocument();
+    await screen.findByText("evidence.json");
+  });
+
+  it("reports the shared attachment limits for whole-panel drops", async () => {
+    render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
+    const oversized = new File(["large"], "large.bin");
+    Object.defineProperty(oversized, "size", { value: 10 * 1024 * 1024 + 1 });
+
+    fireEvent.drop(screen.getByRole("region", { name: "Web Assist 对话" }), {
+      dataTransfer: { files: [oversized], types: ["Files"] },
+    });
+
+    expect(await screen.findByText("单个附件不能超过 10 MB")).toBeVisible();
+  });
+
+  it("restores message following after the user sends an accepted instruction", async () => {
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
         messages={[message("assistant", "已有回复")]}
         status="paused"
         onSend={() => true}
@@ -185,7 +425,7 @@ describe("ChatShell", () => {
     boundary.scrollTop = 200;
     fireEvent.scroll(boundary);
 
-    await user.type(screen.getByRole("textbox", { name: "给 Agent 的指令" }), "继续");
+    await user.type(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), "继续");
     await user.click(screen.getByRole("button", { name: "发送指令" }));
 
     expect(boundary.scrollTop).toBe(1_000);
@@ -193,7 +433,7 @@ describe("ChatShell", () => {
 
   it("offers only discard when an uncertain run cannot be resumed safely", () => {
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[]}
         status="uncertain"
         recoveryPending
@@ -209,7 +449,7 @@ describe("ChatShell", () => {
 
   it("shows the durable usage summary above the composer", () => {
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[]}
         status="completed"
         usage={{
@@ -236,7 +476,7 @@ describe("ChatShell", () => {
     const onCompact = vi.fn();
     const user = userEvent.setup();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[message("assistant", "已完成初步检查")]}
         status="completed"
         onCompact={onCompact}
@@ -262,7 +502,7 @@ describe("ChatShell", () => {
     const onRemoveQueued = vi.fn();
     const user = userEvent.setup();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[]}
         status="running"
         queuedInstructions={[instruction]}
@@ -327,7 +567,7 @@ describe("ChatShell", () => {
     const secondRunId = RunIdSchema.parse(createId("run"));
     const user = userEvent.setup();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[]}
         status="paused"
         title="页面研究"
@@ -340,8 +580,6 @@ describe("ChatShell", () => {
         onNewConversation={onNewConversation}
         onRenameConversation={onRenameConversation}
         onDeleteConversation={onDeleteConversation}
-        annotationCount={2}
-        onOpenAnnotations={vi.fn()}
         onOpenSettings={onOpenSettings}
         onClose={onClose}
         onSend={() => undefined}
@@ -349,7 +587,6 @@ describe("ChatShell", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "会话列表" }));
-    expect(screen.getByRole("menuitem", { name: "管理页面批注（2）" })).toBeInTheDocument();
     await user.click(screen.getByRole("menuitem", { name: "切换到 表单填写" }));
     await user.click(screen.getByRole("button", { name: "新建会话" }));
     await user.click(screen.getByRole("button", { name: "打开设置" }));
@@ -374,42 +611,183 @@ describe("ChatShell", () => {
     expect(screen.queryByText("已暂停")).not.toBeInTheDocument();
   });
 
-  it("keeps the conversation menu open for events retargeted across a shadow root", async () => {
+  it("closes the library when settings is opened without a pointer event", async () => {
+    const onOpenSettings = vi.fn();
     const user = userEvent.setup();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[]}
         status="paused"
-        annotationCount={1}
-        onOpenAnnotations={vi.fn()}
+        onOpenSettings={onOpenSettings}
         onSend={() => undefined}
       />,
     );
+
     await user.click(screen.getByRole("button", { name: "会话列表" }));
-    const annotationItem = screen.getByRole("menuitem", { name: "管理页面批注（1）" });
-    const menuRoot = annotationItem.closest(".wa-conversation-menu");
+    expect(screen.getByRole("dialog", { name: "资料" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
+
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: "资料" })).not.toBeInTheDocument();
+  });
+
+  it("uses the upstream unified library tabs for conversations and clips", async () => {
+    const user = userEvent.setup();
+    const clipEntries = buildClipEntries({
+      currentPageUrl: "https://example.test/article",
+      annotations: [
+        AnnotationRecordSchema.parse({
+          id: createId("annotation"),
+          pageKey: "https://example.test/article",
+          anchor: { exact: "资料摘录", prefix: "", suffix: "", start: 0, end: 4 },
+          color: "yellow",
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+      ],
+      researchAnchors: [],
+    });
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        clipEntries={clipEntries}
+        onLocateClip={vi.fn()}
+        onEditClipAnnotation={vi.fn()}
+        onCycleClipColor={vi.fn()}
+        onOpenClipTranslation={vi.fn()}
+        onRetranslateClip={vi.fn()}
+        onOpenClipConversation={vi.fn()}
+        onDeleteClip={vi.fn()}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    expect(screen.getByRole("heading", { name: "资料" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "会话" })).toHaveAttribute("aria-selected", "true");
+    screen.getByRole("tab", { name: "会话" }).focus();
+    await user.keyboard("{ArrowRight}");
+
+    expect(screen.getByRole("tab", { name: "摘录" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "摘录" })).toHaveFocus();
+    expect(screen.getByText("资料摘录")).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "管理页面批注" })).not.toBeInTheDocument();
+  });
+
+  it("filters every conversation by title before rendering the conversation view", async () => {
+    const conversations = [
+      {
+        runId: RunIdSchema.parse(createId("run")),
+        title: "Release Notes",
+        status: "completed" as const,
+        updatedAt: 3,
+      },
+      {
+        runId: RunIdSchema.parse(createId("run")),
+        title: "页面研究",
+        status: "completed" as const,
+        updatedAt: 2,
+      },
+    ];
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        conversations={conversations}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    const search = screen.getByRole("searchbox", { name: "搜索会话" });
+    await waitFor(() => expect(search).toHaveFocus());
+
+    await user.type(search, "release");
+    expect(screen.getByRole("menuitem", { name: "切换到 Release Notes" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "切换到 页面研究" })).not.toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, "不存在");
+    expect(screen.getByText("没有匹配的会话")).toBeInTheDocument();
+
+    await user.clear(search);
+    expect(screen.getAllByRole("menuitem")).toHaveLength(2);
+  });
+
+  it("closes the library before opening a saved translation card", async () => {
+    const user = userEvent.setup();
+    const onOpenClipTranslation = vi.fn();
+    const clipEntries = buildClipEntries({
+      currentPageUrl: "https://example.test/article",
+      annotations: [],
+      researchAnchors: [
+        ResearchAnchorRecordSchema.parse({
+          id: createId("research"),
+          kind: "translation",
+          pageKey: "https://example.test/article",
+          anchor: { exact: "翻译摘录", prefix: "", suffix: "", start: 0, end: 4 },
+          content: "Translated clip",
+          model: "translation-model",
+          targetLanguage: "zh-CN",
+          createdAt: 1,
+          updatedAt: 1,
+        }),
+      ],
+    });
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        clipEntries={clipEntries}
+        onOpenClipTranslation={onOpenClipTranslation}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("tab", { name: "摘录" }));
+    await user.click(screen.getByRole("button", { name: "查看翻译：翻译摘录" }));
+
+    expect(onOpenClipTranslation).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: "资料" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the library open while Tab follows normal focus navigation", async () => {
+    const user = userEvent.setup();
+    render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
+
+    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    screen.getByRole("tab", { name: "会话" }).focus();
+    await user.tab();
+
+    expect(screen.getByRole("dialog", { name: "资料" })).toBeInTheDocument();
+  });
+
+  it("keeps the conversation menu open for events retargeted across a shadow root", async () => {
+    const user = userEvent.setup();
+    render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
+    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    const libraryTab = screen.getByRole("tab", { name: "会话" });
+    const menuRoot = libraryTab.closest(".wa-conversation-menu");
     if (!menuRoot) throw new Error("conversation menu root is missing");
     const pointerDown = new Event("pointerdown", { bubbles: true, composed: true });
     Object.defineProperty(pointerDown, "composedPath", {
-      value: () => [
-        annotationItem,
-        annotationItem.parentElement,
-        menuRoot,
-        document.body,
-        document,
-      ],
+      value: () => [libraryTab, libraryTab.parentElement, menuRoot, document.body, document],
     });
 
     fireEvent(document, pointerDown);
 
-    expect(annotationItem).toBeInTheDocument();
+    expect(libraryTab).toBeInTheDocument();
   });
 
-  it("navigates the conversation menu by keyboard and restores the trigger on Escape", async () => {
+  it("focuses conversation search and restores the trigger on Escape", async () => {
     const runId = RunIdSchema.parse(createId("run"));
     const user = userEvent.setup();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[]}
         status="paused"
         conversations={[{ runId, title: "页面研究", status: "completed", updatedAt: 1 }]}
@@ -420,32 +798,33 @@ describe("ChatShell", () => {
 
     await user.click(trigger);
 
-    const annotations = screen.getByRole("menuitem", { name: "管理页面批注" });
-    const conversation = screen.getByRole("menuitem", { name: "切换到 页面研究" });
-    await waitFor(() => expect(annotations).toHaveFocus());
-    await user.keyboard("{ArrowDown}");
-    expect(conversation).toHaveFocus();
-    await user.keyboard("{Home}");
-    expect(annotations).toHaveFocus();
+    const search = screen.getByRole("searchbox", { name: "搜索会话" });
+    await waitFor(() => expect(search).toHaveFocus());
     await user.keyboard("{Escape}");
 
-    expect(screen.queryByRole("menu", { name: "页面会话" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "资料" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
 
-  it("keeps an empty conversation visually quiet like the original page Agent", () => {
-    render(<ChatShell messages={[]} status="paused" onSend={() => undefined} />);
+  it("fills the composer from the upstream empty-conversation shortcuts", async () => {
+    const user = userEvent.setup();
+    render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
 
-    expect(screen.queryByRole("heading", { name: "告诉我你想完成什么" })).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("我可以读取页面、查找信息，也可以按你的要求操作当前网页。"),
-    ).not.toBeInTheDocument();
-    expect(screen.getByTestId("message-scroll-boundary")).toBeEmptyDOMElement();
+    expect(screen.getByText("从当前页面开始")).toBeVisible();
+    expect(screen.getByRole("button", { name: "总结当前页" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "提取要点" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "解释页面" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "提取要点" }));
+
+    expect(await screen.findByRole("textbox", { name: "给 Agent 的指令" })).toHaveValue(
+      "提取当前页面的关键要点",
+    );
   });
 
   it("keeps long message content inside a scroll boundary", () => {
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[message("assistant", "x".repeat(2_000))]}
         status="paused"
         onSend={() => undefined}
@@ -459,7 +838,7 @@ describe("ChatShell", () => {
   it("collapses verbose tool results until the user opens them", async () => {
     const user = userEvent.setup();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[message("tool", '{"nodes":[{"index":1,"name":"Primary action"}]}')]}
         status="completed"
         onSend={() => undefined}
@@ -475,7 +854,7 @@ describe("ChatShell", () => {
   it("keeps the newest message in view when the transcript updates", async () => {
     const first = message("user", "读取标题");
     const { rerender } = render(
-      <ChatShell messages={[first]} status="running" onSend={() => undefined} />,
+      <DraftChatShell messages={[first]} status="running" onSend={() => undefined} />,
     );
     const boundary = screen.getByTestId("message-scroll-boundary");
     Object.defineProperties(boundary, {
@@ -484,7 +863,7 @@ describe("ChatShell", () => {
     });
 
     rerender(
-      <ChatShell
+      <DraftChatShell
         messages={[first, message("assistant", "标题为 Example")]}
         status="completed"
         onSend={() => undefined}
@@ -499,7 +878,7 @@ describe("ChatShell", () => {
       message(index % 2 === 0 ? "user" : "assistant", `历史消息 ${index + 1}`),
     );
     const user = userEvent.setup();
-    render(<ChatShell messages={messages} status="completed" onSend={() => undefined} />);
+    render(<DraftChatShell messages={messages} status="completed" onSend={() => undefined} />);
 
     expect(screen.queryByText("历史消息 105")).not.toBeInTheDocument();
     expect(screen.getByText("历史消息 106")).toBeInTheDocument();
@@ -519,7 +898,7 @@ describe("ChatShell", () => {
       message(index % 2 === 0 ? "user" : "assistant", `锚定消息 ${index + 1}`),
     );
     const user = userEvent.setup();
-    render(<ChatShell messages={messages} status="completed" onSend={() => undefined} />);
+    render(<DraftChatShell messages={messages} status="completed" onSend={() => undefined} />);
     const boundary = screen.getByTestId("message-scroll-boundary");
     Object.defineProperties(boundary, {
       scrollHeight: {
@@ -541,7 +920,7 @@ describe("ChatShell", () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[assistant]}
         status="paused"
         onSend={() => undefined}
@@ -564,7 +943,7 @@ describe("ChatShell", () => {
     const onEdit = vi.fn();
     const user = userEvent.setup();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[userMessage]}
         status="completed"
         onSend={() => undefined}
@@ -586,7 +965,7 @@ describe("ChatShell", () => {
     const onSpeak = vi.fn();
     const user = userEvent.setup();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[assistant]}
         status="paused"
         onSend={() => undefined}
@@ -609,7 +988,7 @@ describe("ChatShell", () => {
     const onDownloadArtifact = vi.fn();
     const user = userEvent.setup();
     render(
-      <ChatShell
+      <DraftChatShell
         messages={[assistant]}
         status="completed"
         onSend={() => undefined}

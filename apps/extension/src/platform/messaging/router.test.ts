@@ -102,11 +102,10 @@ describe("RpcRouter", () => {
       getSnapshot: vi.fn(async () =>
         SettingsSnapshotSchema.parse({
           providers: { profiles: [] },
-          enhancedControl: { enabled: false },
         }),
       ),
       saveProviderProfile: vi.fn(async () => ({ saved: true })),
-      saveEnhancedControl: vi.fn(async () => ({ saved: true })),
+      savePermissions: vi.fn(async () => ({ saved: true })),
       saveDomain: vi.fn(async () => ({ saved: true })),
     };
     const services = {
@@ -124,8 +123,8 @@ describe("RpcRouter", () => {
     const rejectedResponse = await router.dispatch({
       version: 1,
       id: createId("request"),
-      method: "settings.enhanced.save",
-      params: { settings: { enabled: true } },
+      method: "settings.permissions.save",
+      params: { settings: { enhancedControl: { enabled: true } } },
     });
     const testResponse = await router.dispatch({
       version: 1,
@@ -143,7 +142,7 @@ describe("RpcRouter", () => {
     expect(providerResponse).toMatchObject({ ok: true, value: { saved: true } });
     expect(settings.saveProviderProfile).toHaveBeenCalledWith(profile);
     expect(rejectedResponse).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
-    expect(settings.saveEnhancedControl).not.toHaveBeenCalled();
+    expect(settings.savePermissions).not.toHaveBeenCalled();
     expect(testResponse).toMatchObject({ ok: true, value: { latencyMs: 42 } });
     expect(services.testProvider).toHaveBeenCalledWith(profile);
     expect(contextResponse).toMatchObject({
@@ -217,7 +216,7 @@ describe("registerPort", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId: createId("conversation"),
-      mode: "autonomous",
+      mode: "guarded",
       status: "paused",
       revision: 1,
       eventSequence: 0,
@@ -278,7 +277,7 @@ describe("subscribeRunSnapshots", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId: createId("conversation"),
-      mode: "autonomous",
+      mode: "guarded",
       status: "completed",
       revision: 2,
       eventSequence: 1,
@@ -316,7 +315,7 @@ describe("subscribeRunSnapshots", () => {
       id: createId("run"),
       sessionId: createId("session"),
       conversationId: createId("conversation"),
-      mode: "autonomous",
+      mode: "guarded",
       status: "paused",
       revision: 1,
       eventSequence: 0,

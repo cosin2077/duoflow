@@ -3,7 +3,7 @@ import { z } from "zod";
 
 export const SidePanelIntentSchema = z
   .object({
-    view: z.enum(["settings", "runs"]),
+    view: z.enum(["settings", "runs", "source"]),
     runId: RunIdSchema.optional(),
   })
   .strict();

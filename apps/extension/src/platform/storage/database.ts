@@ -4,10 +4,17 @@ import type {
   ApprovalGrant,
   CanonicalMessage,
   Conversation,
+  ConversationAutomationState,
+  ConversationDraft,
   MemoryEntry,
+  ModelCapabilityRecord,
+  PageSourceOverlay,
+  PageSourceResource,
   QueuedInstruction,
+  RemoteTask,
   ResearchAnchorRecord,
   RunEvent,
+  RuntimeEventEnvelope,
   RuntimePlugin,
   RuntimeTask,
   StoredSkill,
@@ -26,7 +33,7 @@ import { z } from "zod";
 export const StoredArtifactSchema = z
   .object({
     id: ArtifactIdSchema,
-    kind: z.enum(["file", "screenshot", "export"]),
+    kind: z.enum(["file", "screenshot", "export", "source"]),
     mimeType: z.string().min(1),
     name: z.string().min(1).optional(),
     size: z.number().int().nonnegative(),
@@ -70,18 +77,37 @@ export const GlobalStateRecordSchema = z
 export const CrossPageEnvelopeSchema = z
   .object({
     id: z.string().min(1),
-    channel: z.string().min(1),
-    runId: z.string().min(1),
-    payload: z.unknown(),
-    status: z.enum(["pending", "consumed"]),
+    sourceRunId: z.string().min(1),
+    sourceTabId: z.number().int().nonnegative(),
+    sourceHost: z.string().min(1),
+    targetTabId: z.number().int().nonnegative().optional(),
+    targetHost: z.string().min(1),
+    mode: z.enum(["notify", "run", "steer"]),
+    payload: z.string().min(1).max(2_000),
+    status: z.enum(["pending", "running", "completed", "failed", "rejected", "read"]),
+    targetConversationId: z.string().min(1).optional(),
+    result: z.string().max(2_000).optional(),
+    error: z.string().max(300).optional(),
     createdAt: StorageTimestampSchema,
-    consumedAt: StorageTimestampSchema.optional(),
+    updatedAt: StorageTimestampSchema,
+    expiresAt: StorageTimestampSchema,
+    readAt: StorageTimestampSchema.optional(),
   })
   .strict();
 
 export type ToolVariableRecord = z.infer<typeof ToolVariableRecordSchema>;
 export type GlobalStateRecord = z.infer<typeof GlobalStateRecordSchema>;
 export type CrossPageEnvelope = z.infer<typeof CrossPageEnvelopeSchema>;
+
+export const PageSourceIndexRecordSchema = z
+  .object({
+    resourceId: z.string().min(1),
+    tabId: z.number().int().nonnegative(),
+    documentId: z.string().min(1),
+    text: z.string().max(2_000_000),
+  })
+  .strict();
+export type PageSourceIndexRecord = z.infer<typeof PageSourceIndexRecordSchema>;
 
 export const QueueClaimRecordSchema = z
   .object({
@@ -99,13 +125,22 @@ export const BackgroundTabTaskEnvelopeSchema = z
   .object({
     id: z.string().min(1),
     sourceRunId: RunIdSchema,
-    childRunId: RunIdSchema,
+    childRunId: RunIdSchema.optional(),
     outcomeMessageId: MessageIdSchema,
-    tabId: z.number().int().nonnegative(),
+    tabId: z.number().int().nonnegative().optional(),
     url: z.string().url(),
     closeOnDone: z.boolean(),
     instruction: z.string().trim().min(1).max(32_000),
-    status: z.enum(["preparing", "active", "completed", "failed", "closed"]),
+    remoteTaskId: z.string().min(1).optional(),
+    status: z.enum(["preparing", "active", "completed", "failed", "closed", "cancelled"]),
+    phase: z.enum([
+      "opening",
+      "waiting-document",
+      "creating-draft",
+      "continuing",
+      "monitoring",
+      "terminal",
+    ]),
     delivery: z.enum(["pending", "claimed", "finalized"]),
     deliveryClaim: z
       .object({
@@ -123,10 +158,40 @@ export const BackgroundTabTaskEnvelopeSchema = z
 
 export type BackgroundTabTaskEnvelope = z.infer<typeof BackgroundTabTaskEnvelopeSchema>;
 
+export const StoredRemoteTaskSchema = z
+  .object({
+    id: z.string().min(1),
+    task: z.custom<RemoteTask>(),
+    tabId: z.number().int().nonnegative().optional(),
+    runId: RunIdSchema.optional(),
+    runOwnership: z.enum(["none", "draft", "conversation"]).optional(),
+    createdTab: z.boolean(),
+    executionStatus: z.enum(["claimed", "prepared", "received", "executing", "reported"]),
+    receivedAt: StorageTimestampSchema,
+    updatedAt: StorageTimestampSchema,
+  })
+  .strict();
+export type StoredRemoteTask = z.infer<typeof StoredRemoteTaskSchema>;
+
+export const RemoteOutboxRecordSchema = z
+  .object({
+    id: z.string().min(1),
+    taskId: z.string().min(1),
+    executionToken: z.string().min(1),
+    sequence: z.number().int().positive(),
+    type: z.enum(["completed", "failed", "cancelled"]),
+    payload: z.record(z.string(), z.unknown()),
+    createdAt: StorageTimestampSchema,
+  })
+  .strict();
+export type RemoteOutboxRecord = z.infer<typeof RemoteOutboxRecordSchema>;
+
 export class WebAssistDatabase extends Dexie {
   runs!: EntityTable<AgentRun, "id">;
   runEvents!: EntityTable<RunEvent, "id">;
   conversations!: EntityTable<Conversation, "id">;
+  conversationAutomationStates!: EntityTable<ConversationAutomationState, "conversationId">;
+  conversationDrafts!: EntityTable<ConversationDraft, "conversationId">;
   messages!: EntityTable<CanonicalMessage, "id">;
   toolCalls!: EntityTable<ToolCall, "id">;
   approvalGrants!: EntityTable<ApprovalGrant, "id">;
@@ -143,7 +208,14 @@ export class WebAssistDatabase extends Dexie {
   queueClaims!: EntityTable<QueueClaimRecord, "conversationId">;
   runtimeTasks!: EntityTable<RuntimeTask, "id">;
   runtimePlugins!: EntityTable<RuntimePlugin, "id">;
+  runtimeEvents!: EntityTable<RuntimeEventEnvelope, "id">;
+  modelCapabilities!: EntityTable<ModelCapabilityRecord, "key">;
   backgroundTabTasks!: EntityTable<BackgroundTabTaskEnvelope, "id">;
+  remoteTasks!: EntityTable<StoredRemoteTask, "id">;
+  remoteOutbox!: EntityTable<RemoteOutboxRecord, "id">;
+  pageSourceResources!: EntityTable<PageSourceResource, "id">;
+  pageSourceIndexes!: EntityTable<PageSourceIndexRecord, "resourceId">;
+  pageSourceOverlays!: EntityTable<PageSourceOverlay, "id">;
 
   constructor(name = "web-assist") {
     super(name);
@@ -195,5 +267,34 @@ export class WebAssistDatabase extends Dexie {
           deliveryClaim: undefined,
         }),
       );
+    this.version(10).stores({
+      runtimeEvents: "id,type,correlationId,scopeKey,[scopeKey+sequence],createdAt",
+    });
+    this.version(11).stores({
+      modelCapabilities: "key,vision,updatedAt",
+    });
+    this.version(12).stores({
+      remoteTasks: "id,task.status,updatedAt",
+      remoteOutbox: "id,taskId,createdAt",
+    });
+    this.version(13).stores({
+      pageSourceResources: "id,tabId,documentId,kind,url,capturedAt",
+      pageSourceIndexes: "resourceId,tabId,documentId",
+      pageSourceOverlays: "id,tabId,documentId,origin,kind,persistent,enabled,updatedAt",
+    });
+    this.version(14).stores({
+      conversationDrafts: "conversationId,updatedAt",
+    });
+    this.version(15).stores({
+      conversationAutomationStates: "conversationId,frozen,updatedAt",
+    });
+    this.version(16)
+      .stores({
+        crossPageMailbox: "id,sourceRunId,targetTabId,status,createdAt,expiresAt",
+      })
+      .upgrade((transaction) => transaction.table("crossPageMailbox").clear());
+    this.version(17).stores({
+      crossPageMailbox: "id,sourceRunId,targetTabId,targetHost,status,createdAt,expiresAt",
+    });
   }
 }

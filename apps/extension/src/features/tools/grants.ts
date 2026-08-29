@@ -16,6 +16,7 @@ export interface GrantRequest {
   runId: ToolCall["runId"];
   sitePattern: string;
   capabilities: string[];
+  definitionDigest: ToolCall["definitionDigest"];
   toolCallId?: ToolCall["id"];
   ttlMs: number;
   replayAllowed: boolean;
@@ -30,6 +31,7 @@ function grantPayload(grant: Omit<ApprovalGrant, "signature">): string {
     grant.runId,
     grant.sitePattern,
     [...grant.capabilities].sort(),
+    grant.definitionDigest,
     grant.toolCallId ?? null,
     grant.expiresAt,
     grant.replayAllowed,
@@ -73,6 +75,7 @@ export class GrantService {
       runId: request.runId,
       sitePattern: request.sitePattern,
       capabilities: [...new Set(request.capabilities)].sort(),
+      definitionDigest: request.definitionDigest,
       ...(request.toolCallId ? { toolCallId: request.toolCallId } : {}),
       expiresAt: createdAt + request.ttlMs,
       replayAllowed: request.replayAllowed,
@@ -93,6 +96,7 @@ export class GrantService {
       grant.expiresAt < this.now() ||
       grant.runId !== call.runId ||
       !grant.capabilities.includes(call.name) ||
+      grant.definitionDigest !== call.definitionDigest ||
       (grant.toolCallId !== undefined && grant.toolCallId !== call.id) ||
       !siteMatches(grant.sitePattern, site)
     ) {

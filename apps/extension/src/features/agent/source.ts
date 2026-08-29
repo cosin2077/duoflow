@@ -25,6 +25,7 @@ export interface AgentSource {
     draftRunId?: AgentRun["id"],
     artifactIds?: CanonicalMessage["artifactIds"],
     environment?: AgentEnvironmentContext,
+    conversationId?: import("@web-assist/contracts").ConversationId,
   ): Promise<AgentSessionSnapshot>;
   rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
   delete(runId: AgentRun["id"]): Promise<void>;
@@ -79,13 +80,14 @@ export const chromeAgentSource: AgentSource = {
   async create() {
     return AgentSessionSnapshotSchema.parse(await createChromeRpcClient().call("agent.new", {}));
   },
-  async start(prompt, draftRunId, artifactIds = [], environment) {
+  async start(prompt, draftRunId, artifactIds = [], environment, conversationId) {
     return AgentSessionSnapshotSchema.parse(
       await createChromeRpcClient().call("agent.start", {
         prompt,
         ...(draftRunId === undefined ? {} : { runId: draftRunId }),
         artifactIds,
         ...(environment === undefined ? {} : { environment }),
+        ...(conversationId === undefined ? {} : { conversationId }),
       }),
     );
   },

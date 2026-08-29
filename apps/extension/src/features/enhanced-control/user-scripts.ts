@@ -1,4 +1,4 @@
-import { domainError, type EnhancedControlSettings, type RunId } from "@web-assist/contracts";
+import { domainError, type PermissionDomain, type RunId } from "@web-assist/contracts";
 
 import {
   EnhancedControlPolicy,
@@ -35,14 +35,18 @@ function runPrefix(runId: RunId): string {
   return `web-assist-${runId}-`;
 }
 
+const RUN_SCRIPT_PREFIX = "web-assist-run_";
+
 function serializeResult(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 
 export class UserScriptExecutor {
+  private generation = 0;
+
   constructor(
     private readonly api: UserScriptsApi,
-    private readonly loadSettings: () => Promise<EnhancedControlSettings>,
+    private readonly loadSettings: () => Promise<PermissionDomain>,
     private readonly policy = new EnhancedControlPolicy(),
   ) {}
 
@@ -73,6 +77,7 @@ export class UserScriptExecutor {
     request: UserScriptRequest,
     context: EnhancedExecutionContext,
   ): Promise<{ id: string }> {
+    const generation = this.generation;
     await this.assertAvailable(request.world, context);
     const id = `${runPrefix(context.runId)}${crypto.randomUUID()}`;
     await this.api.register([
@@ -84,12 +89,23 @@ export class UserScriptExecutor {
         world: request.world,
       },
     ]);
+    if (generation !== this.generation) {
+      await this.api.unregister({ ids: [id] }).catch(() => undefined);
+      throw domainError("PERMISSION_DENIED", "Enhanced Page Control permission was revoked");
+    }
     return { id };
   }
 
   async cleanupRun(runId: RunId): Promise<void> {
     const scripts = await this.api.getScripts();
     const ids = scripts.map((script) => script.id).filter((id) => id.startsWith(runPrefix(runId)));
+    if (ids.length > 0) await this.api.unregister({ ids });
+  }
+
+  async cleanupAll(): Promise<void> {
+    this.generation += 1;
+    const scripts = await this.api.getScripts();
+    const ids = scripts.map((script) => script.id).filter((id) => id.startsWith(RUN_SCRIPT_PREFIX));
     if (ids.length > 0) await this.api.unregister({ ids });
   }
 

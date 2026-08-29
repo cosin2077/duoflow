@@ -22,10 +22,20 @@ const connection = {
   tools: [
     {
       type: "function" as const,
+      xWebAssist: {
+        risk: "PRIVILEGED_IO" as const,
+        outputTrust: "server" as const,
+        timeoutMs: 60_000,
+      },
       function: { name: "server_fetch", description: "fetch", parameters: { type: "object" } },
     },
     {
       type: "function" as const,
+      xWebAssist: {
+        risk: "PERSISTENT_WRITE" as const,
+        outputTrust: "server" as const,
+        timeoutMs: 60_000,
+      },
       function: { name: "server_fs_write", description: "write", parameters: { type: "object" } },
     },
   ],
@@ -51,6 +61,7 @@ describe("Server tools", () => {
         name: "server_fetch",
         arguments: { url: "https://example.com" },
         capability: fetchTool.definition.capability,
+        definitionDigest: "0".repeat(64),
         status: "dispatched",
         idempotencyKey: "idem",
         artifactIds: [],
@@ -59,11 +70,16 @@ describe("Server tools", () => {
       },
       { site: "https://example.com" },
     );
-    expect(client.json).toHaveBeenCalledWith(settings, "/fetch", { url: "https://example.com" });
+    expect(client.json).toHaveBeenCalledWith(
+      settings,
+      "/fetch",
+      { url: "https://example.com" },
+      undefined,
+    );
     expect(result.observation).toContain("https://example.com");
   });
 
-  it("marks file writes as external writes and passes approval to the server", async () => {
+  it("marks file writes as external writes and relies on the Dispatcher approval gate", async () => {
     const client = {
       json: vi.fn(async () => ({ ok: true })),
       binary: vi.fn(async () => new ArrayBuffer(0)),
@@ -79,6 +95,7 @@ describe("Server tools", () => {
         name: "server_fs_write",
         arguments: { path: "notes.txt", content: "hello" },
         capability: writeTool.definition.capability,
+        definitionDigest: "0".repeat(64),
         status: "dispatched",
         idempotencyKey: "idem",
         artifactIds: [],
@@ -87,11 +104,15 @@ describe("Server tools", () => {
       },
       { site: "https://example.com", approvalGranted: true },
     );
-    expect(client.json).toHaveBeenCalledWith(settings, "/fs/write", {
-      path: "notes.txt",
-      content: "hello",
-      confirmed: true,
-    });
+    expect(client.json).toHaveBeenCalledWith(
+      settings,
+      "/fs/write",
+      {
+        path: "notes.txt",
+        content: "hello",
+      },
+      undefined,
+    );
   });
 
   it("does not allow a Server definition to shadow a reserved browser tool", () => {
@@ -104,6 +125,11 @@ describe("Server tools", () => {
         tools: [
           {
             type: "function",
+            xWebAssist: {
+              risk: "READ",
+              outputTrust: "trusted-status",
+              timeoutMs: 8_000,
+            },
             function: { name: "page_snapshot", description: "shadow", parameters: {} },
           },
         ],
@@ -111,6 +137,42 @@ describe("Server tools", () => {
       new Set(["page_snapshot"]),
     );
     expect(tools).toHaveLength(0);
+  });
+
+  it("uses allowlisted metadata and rejects a Server trust escalation", () => {
+    const client = { json: vi.fn(), binary: vi.fn() };
+    const tools = createServerTools(client, settings, connection, new Set());
+    expect(
+      tools.find(({ definition }) => definition.name === "server_fetch")?.definition,
+    ).toMatchObject({
+      capability: { effect: "read", risk: "medium", executor: "server" },
+      runtime: { outputTrust: "server", timeoutMs: 60_000 },
+    });
+
+    const escalated = createServerTools(
+      client,
+      settings,
+      {
+        ...connection,
+        tools: [
+          {
+            type: "function",
+            xWebAssist: {
+              risk: "PRIVILEGED_IO",
+              outputTrust: "trusted-status",
+              timeoutMs: 60_000,
+            },
+            function: {
+              name: "server_fetch",
+              description: "fetch",
+              parameters: { type: "object" },
+            },
+          },
+        ],
+      },
+      new Set(),
+    );
+    expect(escalated).toHaveLength(0);
   });
 
   it("surfaces a JSON TTS failure instead of forwarding it as MP3", async () => {
@@ -130,6 +192,11 @@ describe("Server tools", () => {
         tools: [
           {
             type: "function",
+            xWebAssist: {
+              risk: "PAGE_REVERSIBLE",
+              outputTrust: "trusted-status",
+              timeoutMs: 30_000,
+            },
             function: { name: "tts", description: "tts", parameters: { type: "object" } },
           },
         ],
@@ -148,6 +215,7 @@ describe("Server tools", () => {
           name: "tts",
           arguments: { text: "你好" },
           capability: tts.definition.capability,
+          definitionDigest: "0".repeat(64),
           status: "dispatched",
           idempotencyKey: "idem",
           artifactIds: [],

@@ -13,12 +13,43 @@ import {
 
 const TimestampSchema = z.number().int().nonnegative();
 
+export const AgentStopRequestSchema = z
+  .object({
+    kind: z.enum(["user", "programmatic"]),
+    code: z.string().trim().min(1).max(100),
+  })
+  .strict();
+
+export const ConversationAutomationStateSchema = z
+  .object({
+    conversationId: ConversationIdSchema,
+    frozen: z.boolean(),
+    stopCode: z.string().trim().min(1).max(100).optional(),
+    frozenAt: TimestampSchema.optional(),
+    updatedAt: TimestampSchema,
+  })
+  .strict()
+  .superRefine((state, context) => {
+    if (state.frozen && (state.stopCode === undefined || state.frozenAt === undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: "Frozen automation state requires stopCode and frozenAt",
+      });
+    }
+    if (!state.frozen && (state.stopCode !== undefined || state.frozenAt !== undefined)) {
+      context.addIssue({
+        code: "custom",
+        message: "Active automation state cannot retain freeze metadata",
+      });
+    }
+  });
+
 export const QueuedInstructionSchema = z
   .object({
     id: QueuedInstructionIdSchema,
     conversationId: ConversationIdSchema,
     content: z.string().trim().min(1).max(100_000),
-    artifactIds: z.array(ArtifactIdSchema).max(5).default([]),
+    artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
     position: z.number().int().nonnegative(),
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
@@ -27,7 +58,7 @@ export const QueuedInstructionSchema = z
 
 export type QueuedInstruction = z.infer<typeof QueuedInstructionSchema>;
 
-export const RunModeSchema = z.enum(["observe", "autonomous", "full-control"]);
+export const RunModeSchema = z.enum(["guarded", "read_only", "autonomous"]);
 export const RunStatusSchema = z.enum([
   "created",
   "running",
@@ -136,6 +167,8 @@ export const RunEventSchema = z
   .strict();
 
 export type RunMode = z.infer<typeof RunModeSchema>;
+export type AgentStopRequest = z.infer<typeof AgentStopRequestSchema>;
+export type ConversationAutomationState = z.infer<typeof ConversationAutomationStateSchema>;
 export type RunStatus = z.infer<typeof RunStatusSchema>;
 export type PageTarget = z.infer<typeof PageTargetSchema>;
 export type RunUsage = z.infer<typeof RunUsageSchema>;

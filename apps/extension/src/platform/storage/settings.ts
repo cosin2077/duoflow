@@ -2,13 +2,14 @@ import {
   AgentBehaviorSettingsSchema,
   CapabilitySettingsSchema,
   domainError,
-  type EnhancedControlSettings,
-  EnhancedControlSettingsSchema,
   ExtensionSettingsSchema,
   PageLayoutSettingsSchema,
+  type PermissionSettings,
+  PermissionSettingsSchema,
   type ProviderProfile,
   ProviderProfileSchema,
   type PublicSettingsStatus,
+  type ServerSettings,
   ServiceSettingsSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
@@ -27,6 +28,18 @@ const domainSchemas = {
 } as const;
 type SettingsDomain = keyof typeof domainSchemas;
 
+export async function remoteControlConnectionFingerprint(server: ServerSettings): Promise<string> {
+  const identity = JSON.stringify({
+    url: server.url,
+    authMode: server.authMode,
+    username: server.username,
+    password: server.password,
+    token: server.token,
+  });
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function preserveProviderCredentials(
   incoming: ProviderProfile,
   stored?: ProviderProfile,
@@ -43,7 +56,6 @@ function preserveProviderCredentials(
 function defaultSettings(): SettingsSnapshot {
   return SettingsSnapshotSchema.parse({
     providers: { profiles: [] },
-    enhancedControl: { enabled: false },
   });
 }
 
@@ -120,10 +132,10 @@ export class SettingsStore {
     });
   }
 
-  async saveEnhancedControl(input: unknown): Promise<SettingsSnapshot> {
-    const enhancedControl: EnhancedControlSettings = EnhancedControlSettingsSchema.parse(input);
+  async savePermissions(input: unknown): Promise<SettingsSnapshot> {
+    const permissions: PermissionSettings = PermissionSettingsSchema.parse(input);
     return this.updateSnapshot(async (current) => {
-      if (enhancedControl.enabled) {
+      if (permissions.enhancedControl.enabled) {
         try {
           await this.verifyUserScripts();
         } catch {
@@ -133,7 +145,18 @@ export class SettingsStore {
           );
         }
       }
-      return SettingsSnapshotSchema.parse({ ...current, enhancedControl });
+      const boundPermissions: PermissionSettings = permissions.remoteControl.enabled
+        ? {
+            ...permissions,
+            remoteControl: {
+              ...permissions.remoteControl,
+              connectionFingerprint: await remoteControlConnectionFingerprint(
+                current.services.server,
+              ),
+            },
+          }
+        : permissions;
+      return SettingsSnapshotSchema.parse({ ...current, permissions: boundPermissions });
     });
   }
 
@@ -142,9 +165,18 @@ export class SettingsStore {
     input: SettingsSnapshot[K],
   ): Promise<SettingsSnapshot> {
     const value = domainSchemas[domain].parse(input);
-    return this.updateSnapshot((current) =>
-      SettingsSnapshotSchema.parse({ ...current, [domain]: value }),
-    );
+    return this.updateSnapshot(async (current) => {
+      if (domain !== "services" || !current.permissions.remoteControl.enabled) {
+        return SettingsSnapshotSchema.parse({ ...current, [domain]: value });
+      }
+      const services = ServiceSettingsSchema.parse(value);
+      const fingerprint = await remoteControlConnectionFingerprint(services.server);
+      const permissions =
+        fingerprint === current.permissions.remoteControl.connectionFingerprint
+          ? current.permissions
+          : { ...current.permissions, remoteControl: { enabled: false as const } };
+      return SettingsSnapshotSchema.parse({ ...current, services, permissions });
+    });
   }
 
   async getPublicStatus(): Promise<PublicSettingsStatus> {
@@ -155,17 +187,23 @@ export class SettingsStore {
     return {
       providerConfigured: active !== undefined,
       ...(active === undefined ? {} : { providerName: active.name }),
-      enhancedControlEnabled: current.enhancedControl.enabled,
-      companionEnabled: current.services.companion.enabled,
+      enhancedControlEnabled: current.permissions.enhancedControl.enabled,
+      companionEnabled: current.permissions.companion.enabled,
       driveConfigured: Boolean(current.services.drive.clientId),
     };
   }
 
   async replaceSnapshot(input: unknown): Promise<SettingsSnapshot> {
     const incoming = SettingsSnapshotSchema.parse(input);
-    return this.updateSnapshot((current) =>
-      SettingsSnapshotSchema.parse({
+    return this.updateSnapshot(async (current) => {
+      return SettingsSnapshotSchema.parse({
         ...incoming,
+        permissions: current.permissions,
+        services: {
+          ...incoming.services,
+          search: current.services.search,
+          server: current.services.server,
+        },
         providers: {
           ...incoming.providers,
           profiles: incoming.providers.profiles.map((profile) =>
@@ -175,7 +213,7 @@ export class SettingsStore {
             ),
           ),
         },
-      }),
-    );
+      });
+    });
   }
 }

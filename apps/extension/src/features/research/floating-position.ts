@@ -25,3 +25,43 @@ export function positionResearchPopover(
   }
   return { ...position, y: bounds.top - 8, placement: "top" };
 }
+
+export interface FloatingRectangle {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function overlaps(left: FloatingRectangle, right: FloatingRectangle): boolean {
+  return (
+    left.x < right.x + right.width &&
+    left.x + left.width > right.x &&
+    left.y < right.y + right.height &&
+    left.y + left.height > right.y
+  );
+}
+
+export function avoidFloatingOverlap(
+  floating: FloatingRectangle,
+  occupied: FloatingRectangle,
+  viewport: { width: number; height: number },
+  gap = 8,
+): FloatingRectangle {
+  if (!overlaps(floating, occupied)) return floating;
+  const maxX = Math.max(gap, viewport.width - floating.width - gap);
+  const maxY = Math.max(gap, viewport.height - floating.height - gap);
+  const candidates = [
+    { ...floating, x: occupied.x - floating.width - gap },
+    { ...floating, x: occupied.x + occupied.width + gap },
+    { ...floating, y: occupied.y - floating.height - gap },
+    { ...floating, y: occupied.y + occupied.height + gap },
+  ].filter(({ x, y }) => x >= gap && x <= maxX && y >= gap && y <= maxY);
+  return (
+    candidates.sort(
+      (left, right) =>
+        Math.hypot(left.x - floating.x, left.y - floating.y) -
+        Math.hypot(right.x - floating.x, right.y - floating.y),
+    )[0] ?? floating
+  );
+}

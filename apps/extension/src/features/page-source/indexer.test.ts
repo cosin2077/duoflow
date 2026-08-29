@@ -1,0 +1,145 @@
+import "fake-indexeddb/auto";
+
+import { Blob as NodeBlob } from "node:buffer";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { WebAssistDatabase } from "../../platform/storage/database";
+import { ArtifactService } from "../artifacts/service";
+import { PageSourceIndexer } from "./indexer";
+
+const databases: WebAssistDatabase[] = [];
+
+beforeAll(() => vi.stubGlobal("Blob", NodeBlob));
+afterAll(() => vi.unstubAllGlobals());
+afterEach(async () => Promise.all(databases.splice(0).map((database) => database.delete())));
+
+function setup(artifactThreshold = 32) {
+  const database = new WebAssistDatabase(`web-assist-page-source-${crypto.randomUUID()}`);
+  databases.push(database);
+  return {
+    database,
+    indexer: new PageSourceIndexer(database, new ArtifactService(database, () => 10), {
+      artifactThreshold,
+      indexLimit: 128,
+      now: () => 10,
+    }),
+  };
+}
+
+describe("PageSourceIndexer", () => {
+  it("stores large source as an Artifact and returns bounded search and line windows", async () => {
+    const { database, indexer } = setup(16);
+    const resource = await indexer.store({
+      tabId: 4,
+      documentId: "document-1",
+      kind: "script",
+      source: "debugger",
+      url: "https://example.test/app.js",
+      mimeType: "text/javascript",
+      text: "const publicValue = 1;\nconst secretValue = 2;\nconsole.log(secretValue);",
+      redacted: false,
+    });
+
+    expect(resource.artifactId).toMatch(/^artifact_/u);
+    expect(await database.artifacts.count()).toBe(1);
+    await expect(
+      indexer.search({ tabId: 4, text: "secretValue", regex: false, limit: 10 }),
+    ).resolves.toEqual([
+      expect.objectContaining({ resourceId: resource.id, line: 2, snippet: expect.any(String) }),
+      expect.objectContaining({ resourceId: resource.id, line: 3, snippet: expect.any(String) }),
+    ]);
+    await expect(
+      indexer.read({ resourceId: resource.id, startLine: 2, lineCount: 1, maxBytes: 16 * 1024 }),
+    ).resolves.toMatchObject({
+      startLine: 2,
+      endLine: 2,
+      text: "const secretValue = 2;",
+    });
+  });
+
+  it("records unavailable resources with a reason instead of empty source", async () => {
+    const { indexer } = setup();
+    const resource = await indexer.store({
+      tabId: 4,
+      documentId: "document-1",
+      kind: "response",
+      source: "network",
+      url: "https://example.test/api",
+      mimeType: "application/json",
+      unavailableReason: "response_body_evicted",
+      redacted: false,
+    });
+
+    expect(resource).toMatchObject({
+      availability: "unavailable",
+      unavailableReason: "response_body_evicted",
+    });
+    await expect(
+      indexer.read({ resourceId: resource.id, startLine: 1, lineCount: 100, maxBytes: 16 * 1024 }),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("rolls back an unavailable resource when permission is revoked during its write", async () => {
+    const { database, indexer } = setup();
+    const controller = new AbortController();
+    const put = database.pageSourceResources.put.bind(database.pageSourceResources);
+    vi.spyOn(database.pageSourceResources, "put").mockImplementationOnce((resource) => {
+      controller.abort(new DOMException("revoked", "AbortError"));
+      return put(resource);
+    });
+
+    await expect(
+      indexer.store(
+        {
+          tabId: 4,
+          documentId: "document-revoked",
+          kind: "response",
+          source: "network",
+          url: "https://example.test/late",
+          mimeType: "application/json",
+          unavailableReason: "response_body_evicted",
+          redacted: false,
+        },
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    await expect(database.pageSourceResources.count()).resolves.toBe(0);
+  });
+
+  it("discards a large-source Artifact when revocation wins before source metadata commits", async () => {
+    const database = new WebAssistDatabase(`web-assist-page-source-${crypto.randomUUID()}`);
+    databases.push(database);
+    const artifacts = new ArtifactService(database, () => 10);
+    const controller = new AbortController();
+    const create = artifacts.create.bind(artifacts);
+    vi.spyOn(artifacts, "create").mockImplementation(async (...arguments_) => {
+      const artifact = await create(...arguments_);
+      controller.abort(new DOMException("revoked", "AbortError"));
+      return artifact;
+    });
+    const indexer = new PageSourceIndexer(database, artifacts, {
+      artifactThreshold: 1,
+      now: () => 10,
+    });
+
+    await expect(
+      indexer.store(
+        {
+          tabId: 4,
+          documentId: "document-revoked",
+          kind: "script",
+          source: "debugger",
+          url: "https://example.test/large.js",
+          mimeType: "text/javascript",
+          text: "const value = 1;",
+          redacted: false,
+        },
+        controller.signal,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    await expect(database.artifacts.count()).resolves.toBe(0);
+    await expect(database.artifactBlobs.count()).resolves.toBe(0);
+    await expect(database.pageSourceResources.count()).resolves.toBe(0);
+  });
+});

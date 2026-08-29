@@ -12,12 +12,10 @@ describe("Agent runtime customization", () => {
   it("injects global and site prompts and memory while exposing scoped custom tools", () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
-      enhancedControl: { enabled: true, acknowledgedAt: 1 },
+      permissions: { enhancedControl: { enabled: true, acknowledgedAt: 1 } },
       capabilities: {
         domToolsEnabled: true,
-        runJsEnabled: true,
         showUsageStats: true,
-        pageRuntimePluginsEnabled: false,
       },
       extensions: {
         systemPrompt: "全局要求：先列证据。",
@@ -74,12 +72,10 @@ describe("Agent runtime customization", () => {
   it("injects Agent-created memory and exposes persisted executable skills for the current site", () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
-      enhancedControl: { enabled: true, acknowledgedAt: 1 },
+      permissions: { enhancedControl: { enabled: true, acknowledgedAt: 1 } },
       capabilities: {
         domToolsEnabled: true,
-        runJsEnabled: true,
         showUsageStats: false,
-        pageRuntimePluginsEnabled: false,
       },
     });
     const runtime = buildAgentRuntimeCustomization(
@@ -168,7 +164,7 @@ describe("Agent runtime customization", () => {
     const runtime = buildAgentRuntimeCustomization(
       SettingsSnapshotSchema.parse({
         providers: { profiles: [] },
-        enhancedControl: { enabled: false },
+        permissions: { enhancedControl: { enabled: false } },
         extensions: {
           globalToolsRaw: JSON.stringify([
             {
@@ -192,12 +188,10 @@ describe("Agent runtime customization", () => {
     const runtime = buildAgentRuntimeCustomization(
       SettingsSnapshotSchema.parse({
         providers: { profiles: [] },
-        enhancedControl: { enabled: true, acknowledgedAt: 1 },
+        permissions: { enhancedControl: { enabled: true, acknowledgedAt: 1 } },
         capabilities: {
           domToolsEnabled: true,
-          runJsEnabled: true,
           showUsageStats: true,
-          pageRuntimePluginsEnabled: false,
         },
         extensions: {
           globalToolsRaw: JSON.stringify([

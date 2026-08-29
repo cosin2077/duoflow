@@ -77,6 +77,11 @@ export const NativeRequestSchema = z.discriminatedUnion("method", [
   z.object({ ...NativeRequestBase, method: z.literal("health"), params: z.object({}).strict() }),
   z.object({
     ...NativeRequestBase,
+    method: z.literal("cancel"),
+    params: z.object({ requestId: z.string().min(1).max(128) }).strict(),
+  }),
+  z.object({
+    ...NativeRequestBase,
     method: z.literal("filesystem.read"),
     params: NativeFilesystemReadParamsSchema,
   }),

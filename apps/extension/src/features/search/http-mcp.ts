@@ -90,12 +90,15 @@ export class HttpMcpConnector {
     if (!response.ok) {
       const message = redact((await response.text()).slice(0, 2048), this.secrets);
       if (response.status === 429) {
-        throw domainError("QUOTA_EXCEEDED", `Search quota exceeded: ${message}`, true);
+        throw domainError("QUOTA_EXCEEDED", `Search quota exceeded: ${message}`, true, {
+          httpStatus: response.status,
+        });
       }
       throw domainError(
         "PROVIDER_ERROR",
         `Search provider returned HTTP ${response.status}: ${message}`,
         response.status >= 500,
+        { httpStatus: response.status },
       );
     }
 

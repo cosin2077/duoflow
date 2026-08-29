@@ -11,11 +11,19 @@ import { parseAttachedTarget } from "./targets";
 export type ApprovedCdpMethod =
   | "Accessibility.getFullAXTree"
   | "Console.enable"
+  | "CSS.enable"
+  | "CSS.getStyleSheetText"
+  | "Debugger.enable"
+  | "Debugger.getScriptSource"
+  | "DOM.enable"
   | "DOMSnapshot.captureSnapshot"
   | "Input.dispatchKeyEvent"
   | "Input.dispatchMouseEvent"
   | "Network.enable"
+  | "Network.getResponseBody"
   | "Page.captureScreenshot"
+  | "Page.getResourceContent"
+  | "Page.getResourceTree"
   | "Page.getLayoutMetrics"
   | "Performance.getMetrics"
   | "Target.setAutoAttach";
@@ -23,11 +31,19 @@ export type ApprovedCdpMethod =
 const approvedMethods = new Set<ApprovedCdpMethod>([
   "Accessibility.getFullAXTree",
   "Console.enable",
+  "CSS.enable",
+  "CSS.getStyleSheetText",
+  "Debugger.enable",
+  "Debugger.getScriptSource",
+  "DOM.enable",
   "DOMSnapshot.captureSnapshot",
   "Input.dispatchKeyEvent",
   "Input.dispatchMouseEvent",
   "Network.enable",
+  "Network.getResponseBody",
   "Page.captureScreenshot",
+  "Page.getResourceContent",
+  "Page.getResourceTree",
   "Page.getLayoutMetrics",
   "Performance.getMetrics",
   "Target.setAutoAttach",
@@ -39,7 +55,9 @@ interface AttachmentState {
   references: number;
   reason?: string;
   idleTimer?: ReturnType<typeof setTimeout>;
+  detaching?: Promise<void>;
   sessions: Map<string, string>;
+  subscribers: Set<CdpLeaseEventListener>;
 }
 
 export interface PageConsoleEntry {
@@ -87,8 +105,11 @@ export interface CdpLease {
     method: ApprovedCdpMethod,
     params?: Record<string, unknown>,
   ): Promise<unknown>;
+  subscribe(listener: CdpLeaseEventListener): () => void;
   release(): void;
 }
+
+export type CdpLeaseEventListener = (method: string, params: unknown) => void;
 
 export class CdpPageController {
   private readonly states = new Map<number, AttachmentState>();
@@ -111,12 +132,18 @@ export class CdpPageController {
       const entries = this.consoleEntries.get(source.tabId) ?? [];
       entries.push(entry);
       this.consoleEntries.set(source.tabId, entries.slice(-500));
+      for (const listener of this.states.get(source.tabId)?.subscribers ?? []) {
+        listener(method, params);
+      }
       return;
     }
     if (method === "Target.attachedToTarget") {
       const attached = parseAttachedTarget(params);
       const state = this.states.get(source.tabId);
       if (attached && state) state.sessions.set(attached.targetId, attached.sessionId);
+    }
+    for (const listener of this.states.get(source.tabId)?.subscribers ?? []) {
+      listener(method, params);
     }
   };
 
@@ -142,6 +169,10 @@ export class CdpPageController {
         if (!sessionId)
           return Promise.reject(domainError("NOT_FOUND", "CDP target is not attached"));
         return this.send(state, { tabId, sessionId }, method, params);
+      },
+      subscribe: (listener) => {
+        state.subscribers.add(listener);
+        return () => state.subscribers.delete(listener);
       },
       release: () => {
         if (released) return;
@@ -187,6 +218,10 @@ export class CdpPageController {
 
   private async ensureAttached(tabId: number): Promise<AttachmentState> {
     const current = this.states.get(tabId);
+    if (current?.detaching) {
+      await current.detaching;
+      return this.ensureAttached(tabId);
+    }
     if (current?.attached) return current;
     const pending = this.attaching.get(tabId);
     if (pending) return pending;
@@ -199,14 +234,22 @@ export class CdpPageController {
         attached: true,
         references: 0,
         sessions: new Map(),
+        subscribers: new Set(),
       };
       this.states.set(tabId, state);
-      await this.debuggerAdapter.sendCommand(target, "Target.setAutoAttach", {
-        autoAttach: true,
-        waitForDebuggerOnStart: false,
-        flatten: true,
-      });
-      return state;
+      try {
+        await this.debuggerAdapter.sendCommand(target, "Target.setAutoAttach", {
+          autoAttach: true,
+          waitForDebuggerOnStart: false,
+          flatten: true,
+        });
+        return state;
+      } catch (error) {
+        state.attached = false;
+        if (this.states.get(tabId) === state) this.states.delete(tabId);
+        await this.debuggerAdapter.detach(target).catch(() => undefined);
+        throw error;
+      }
     })();
     this.attaching.set(tabId, attachment);
     try {
@@ -238,12 +281,24 @@ export class CdpPageController {
   private scheduleIdleDetach(state: AttachmentState): void {
     state.idleTimer = setTimeout(() => {
       delete state.idleTimer;
-      if (!state.attached || state.references > 0) return;
-      void this.debuggerAdapter.detach({ tabId: state.tabId }).then(() => {
-        state.attached = false;
-        state.reason = "idle";
-        state.sessions.clear();
-      });
+      if (!state.attached || state.references > 0 || state.detaching) return;
+      const detaching = this.debuggerAdapter
+        .detach({ tabId: state.tabId })
+        .then(() => {
+          state.attached = false;
+          state.reason = "idle";
+          state.sessions.clear();
+        })
+        .catch(() => {
+          state.reason = "idle detach failed";
+        })
+        .finally(() => {
+          if (state.detaching === detaching) delete state.detaching;
+          if (this.states.get(state.tabId) === state && state.attached && state.references === 0) {
+            this.scheduleIdleDetach(state);
+          }
+        });
+      state.detaching = detaching;
     }, this.idleTimeoutMs);
   }
 }

@@ -33,6 +33,7 @@ const localRead = {
   executor: "background",
   replay: "safe",
   permissions: [],
+  runtime: { outputTrust: "cross-tab", timeoutMs: 30_000, surfaces: ["agent"] },
 } as const;
 
 function normalizedText(value: string): string {

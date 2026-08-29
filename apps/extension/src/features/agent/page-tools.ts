@@ -21,6 +21,7 @@ const contentRead = {
   executor: "content",
   replay: "safe",
   permissions: [],
+  runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const contentWrite = {
   scope: "page",
@@ -29,6 +30,7 @@ const contentWrite = {
   executor: "content",
   replay: "reconcile",
   permissions: [],
+  runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const sensitivePageWrite = {
   scope: "page",
@@ -37,6 +39,7 @@ const sensitivePageWrite = {
   executor: "content",
   replay: "never",
   permissions: [],
+  runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const browserWrite = {
   scope: "browser",
@@ -45,49 +48,56 @@ const browserWrite = {
   executor: "background",
   replay: "reconcile",
   permissions: ["tabs"],
+  runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent", "page-ui"] },
 } as const;
 
 const IndexedSchema = z
-  .object({ index: z.number().int().positive(), revision: z.number().int().positive() })
+  .object({ idx: z.number().int().positive(), revision: z.number().int().positive().optional() })
   .strict();
-const InputSchema = IndexedSchema.extend({ value: z.string().max(200_000) }).strict();
+const InputSchema = IndexedSchema.extend({ text: z.string().max(200_000) }).strict();
 const ModifierSchema = z.enum(["shift", "ctrl", "alt", "meta"]);
 const ClickSchema = IndexedSchema.extend({
   button: z.enum(["left", "right", "middle"]).default("left"),
   clickCount: z.number().int().min(1).max(3).default(1),
   modifiers: z.array(ModifierSchema).max(4).default([]),
 }).strict();
-const PressKeySchema = IndexedSchema.extend({
-  key: z.string().min(1).max(64),
-  modifiers: z.array(ModifierSchema).max(4).default([]),
-}).strict();
-const SelectSchema = IndexedSchema.extend({ values: z.array(z.string()).min(1).max(100) }).strict();
+const PressKeySchema = z
+  .object({
+    idx: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+    key: z.string().min(1).max(64),
+    modifiers: z.array(ModifierSchema).max(4).default([]),
+  })
+  .strict();
+const SelectSchema = IndexedSchema.extend({ value: z.string().max(50_000) }).strict();
 const CheckSchema = IndexedSchema.extend({ checked: z.boolean().optional() }).strict();
 const DragSchema = z
   .object({
-    sourceIndex: z.number().int().positive(),
-    targetIndex: z.number().int().positive().optional(),
-    revision: z.number().int().positive(),
-    deltaX: z.number().finite().default(0),
-    deltaY: z.number().finite().default(0),
+    from_idx: z.number().int().positive(),
+    to_idx: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+    dx: z.number().finite().default(0),
+    dy: z.number().finite().default(0),
     mode: z.enum(["html5", "mouse"]).default("html5"),
   })
   .strict()
   .refine(
-    ({ targetIndex, deltaX, deltaY }) => targetIndex !== undefined || deltaX !== 0 || deltaY !== 0,
+    ({ to_idx, dx, dy }) => to_idx !== undefined || dx !== 0 || dy !== 0,
     "A drag target or non-zero offset is required",
   );
+const TextUploadFileSchema = z
+  .object({ name: z.string().min(1).max(255), content: z.string().max(5_000_000).default("") })
+  .strict();
+const BinaryUploadFileSchema = z
+  .object({
+    name: z.string().min(1).max(255),
+    mimeType: z.string().min(1).max(255),
+    base64: z.string().max(20_000_000),
+  })
+  .strict();
 const UploadSchema = IndexedSchema.extend({
   files: z
-    .array(
-      z
-        .object({
-          name: z.string().min(1).max(255),
-          mimeType: z.string().min(1).max(255),
-          base64: z.string().min(1).max(20_000_000),
-        })
-        .strict(),
-    )
+    .array(z.union([TextUploadFileSchema, BinaryUploadFileSchema]))
     .min(1)
     .max(20),
 }).strict();
@@ -95,20 +105,18 @@ const ScrollSchema = z
   .object({
     index: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
-    direction: z.enum(["up", "down", "top", "bottom"]).optional(),
+    direction: z.enum(["up", "down", "top", "bottom"]),
     x: z.number().finite().default(0),
     y: z.number().finite().default(0),
   })
-  .strict()
-  .superRefine((value, context) => {
-    if ((value.index === undefined) !== (value.revision === undefined)) {
-      context.addIssue({ code: "custom", message: "index and revision must be provided together" });
-    }
-  });
+  .strict();
 const PageTextSchema = z
   .object({ maxChars: z.number().int().min(1).max(200_000).default(50_000) })
   .strict();
-const WaitSchema = z.object({ milliseconds: z.number().int().min(0).max(30_000) }).strict();
+const MouseActivitySchema = z
+  .object({ limit: z.number().int().min(1).max(200).default(40) })
+  .strict();
+const WaitSchema = z.object({ ms: z.number().int().min(0).max(30_000) }).strict();
 const WaitForSchema = z
   .object({
     selector: z.string().trim().min(1).max(4_000),
@@ -135,9 +143,35 @@ const UrlSchema = z
   .strict();
 
 const indexedParameters = objectParameters(
-  { index: { type: "integer", minimum: 1 }, revision: { type: "integer", minimum: 1 } },
-  ["index", "revision"],
+  { idx: { type: "integer", minimum: 1 }, revision: { type: "integer", minimum: 1 } },
+  ["idx"],
 );
+
+function indexed(input: z.infer<typeof IndexedSchema>) {
+  return {
+    index: input.idx,
+    ...(input.revision === undefined ? {} : { revision: input.revision }),
+  };
+}
+
+function textMimeType(name: string): string {
+  const extension = name.split(".").pop()?.toLowerCase();
+  if (extension === "csv") return "text/csv;charset=utf-8";
+  if (extension === "html" || extension === "htm") return "text/html;charset=utf-8";
+  if (extension === "css") return "text/css;charset=utf-8";
+  if (extension === "json") return "application/json;charset=utf-8";
+  if (extension === "js" || extension === "mjs") return "text/javascript;charset=utf-8";
+  return "text/plain;charset=utf-8";
+}
+
+function utf8Base64(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
 
 function requireTarget(target: PageTarget | undefined): PageTarget & { documentId: string } {
   if (!target?.documentId) throw domainError("STALE_TARGET", "The target document is not bound");
@@ -185,12 +219,20 @@ export function registerPageTools(
               maxItems: 4,
             },
           },
-          ["index", "revision"],
+          ["idx"],
         ),
         contentWrite,
       ),
-      async (call, context) =>
-        execute(context, { type: "click", ...ClickSchema.parse(call.arguments) }),
+      async (call, context) => {
+        const input = ClickSchema.parse(call.arguments);
+        return execute(context, {
+          type: "click",
+          ...indexed(input),
+          button: input.button,
+          clickCount: input.clickCount,
+          modifiers: input.modifiers,
+        });
+      },
     )
     .register(
       defineTool(
@@ -199,14 +241,16 @@ export function registerPageTools(
         objectParameters(
           {
             ...(indexedParameters.properties as Record<string, unknown>),
-            value: { type: "string" },
+            text: { type: "string" },
           },
-          ["index", "revision", "value"],
+          ["idx", "text"],
         ),
         contentWrite,
       ),
-      async (call, context) =>
-        execute(context, { type: "input", ...InputSchema.parse(call.arguments) }),
+      async (call, context) => {
+        const input = InputSchema.parse(call.arguments);
+        return execute(context, { type: "input", ...indexed(input), value: input.text });
+      },
     )
     .register(
       defineTool(
@@ -222,12 +266,20 @@ export function registerPageTools(
               maxItems: 4,
             },
           },
-          ["index", "revision", "key"],
+          ["key"],
         ),
         contentWrite,
       ),
-      async (call, context) =>
-        execute(context, { type: "pressKey", ...PressKeySchema.parse(call.arguments) }),
+      async (call, context) => {
+        const input = PressKeySchema.parse(call.arguments);
+        return execute(context, {
+          type: "pressKey",
+          ...(input.idx === undefined ? {} : { index: input.idx }),
+          ...(input.revision === undefined ? {} : { revision: input.revision }),
+          key: input.key,
+          modifiers: input.modifiers,
+        });
+      },
     )
     .register(
       defineTool(
@@ -236,19 +288,25 @@ export function registerPageTools(
         objectParameters(
           {
             ...(indexedParameters.properties as Record<string, unknown>),
-            values: { type: "array", items: { type: "string" }, minItems: 1 },
+            value: { type: "string" },
           },
-          ["index", "revision", "values"],
+          ["idx", "value"],
         ),
         contentWrite,
       ),
-      async (call, context) =>
-        execute(context, { type: "selectOption", ...SelectSchema.parse(call.arguments) }),
+      async (call, context) => {
+        const input = SelectSchema.parse(call.arguments);
+        return execute(context, {
+          type: "selectOption",
+          ...indexed(input),
+          values: [input.value],
+        });
+      },
     )
     .register(
       defineTool("hover_element", "悬停最新页面快照中的元素", indexedParameters, contentWrite),
       async (call, context) =>
-        execute(context, { type: "hover", ...IndexedSchema.parse(call.arguments) }),
+        execute(context, { type: "hover", ...indexed(IndexedSchema.parse(call.arguments)) }),
     )
     .register(
       defineTool(
@@ -259,12 +317,18 @@ export function registerPageTools(
             ...(indexedParameters.properties as Record<string, unknown>),
             checked: { type: "boolean" },
           },
-          ["index", "revision"],
+          ["idx"],
         ),
         contentWrite,
       ),
-      async (call, context) =>
-        execute(context, { type: "check", ...CheckSchema.parse(call.arguments) }),
+      async (call, context) => {
+        const input = CheckSchema.parse(call.arguments);
+        return execute(context, {
+          type: "check",
+          ...indexed(input),
+          ...(input.checked === undefined ? {} : { checked: input.checked }),
+        });
+      },
     )
     .register(
       defineTool(
@@ -272,19 +336,29 @@ export function registerPageTools(
         "将快照元素拖到另一元素或相对偏移位置",
         objectParameters(
           {
-            sourceIndex: { type: "integer", minimum: 1 },
-            targetIndex: { type: "integer", minimum: 1 },
+            from_idx: { type: "integer", minimum: 1 },
+            to_idx: { type: "integer", minimum: 1 },
             revision: { type: "integer", minimum: 1 },
-            deltaX: { type: "number", default: 0 },
-            deltaY: { type: "number", default: 0 },
+            dx: { type: "number", default: 0 },
+            dy: { type: "number", default: 0 },
             mode: { type: "string", enum: ["html5", "mouse"], default: "html5" },
           },
-          ["sourceIndex", "revision"],
+          ["from_idx"],
         ),
         contentWrite,
       ),
-      async (call, context) =>
-        execute(context, { type: "drag", ...DragSchema.parse(call.arguments) }),
+      async (call, context) => {
+        const input = DragSchema.parse(call.arguments);
+        return execute(context, {
+          type: "drag",
+          sourceIndex: input.from_idx,
+          ...(input.to_idx === undefined ? {} : { targetIndex: input.to_idx }),
+          ...(input.revision === undefined ? {} : { revision: input.revision }),
+          deltaX: input.dx,
+          deltaY: input.dy,
+          mode: input.mode,
+        });
+      },
     )
     .register(
       defineTool(
@@ -295,24 +369,37 @@ export function registerPageTools(
             ...(indexedParameters.properties as Record<string, unknown>),
             files: { type: "array", items: { type: "object" }, minItems: 1, maxItems: 20 },
           },
-          ["index", "revision", "files"],
+          ["idx", "files"],
         ),
         { ...contentWrite, risk: "high" },
       ),
-      async (call, context) =>
-        execute(context, { type: "uploadFiles", ...UploadSchema.parse(call.arguments) }),
+      async (call, context) => {
+        const input = UploadSchema.parse(call.arguments);
+        return execute(context, {
+          type: "uploadFiles",
+          ...indexed(input),
+          files: input.files.map((file) =>
+            "base64" in file
+              ? file
+              : {
+                  name: file.name,
+                  mimeType: textMimeType(file.name),
+                  base64: utf8Base64(file.content),
+                },
+          ),
+        });
+      },
     )
     .register(
       defineTool(
         "scroll",
         "滚动页面或把快照元素滚动到视口内",
-        objectParameters({
-          index: { type: "integer", minimum: 1 },
-          revision: { type: "integer", minimum: 1 },
-          direction: { type: "string", enum: ["up", "down", "top", "bottom"] },
-          x: { type: "number", default: 0 },
-          y: { type: "number", default: 0 },
-        }),
+        objectParameters(
+          {
+            direction: { type: "string", enum: ["up", "down", "top", "bottom"] },
+          },
+          ["direction"],
+        ),
         contentWrite,
       ),
       async (call, context) =>
@@ -321,7 +408,10 @@ export function registerPageTools(
     .register(
       defineTool("get_element_text", "读取快照元素的可见文本", indexedParameters, contentRead),
       async (call, context) =>
-        execute(context, { type: "getElementText", ...IndexedSchema.parse(call.arguments) }),
+        execute(context, {
+          type: "getElementText",
+          ...indexed(IndexedSchema.parse(call.arguments)),
+        }),
     )
     .register(
       defineTool(
@@ -337,17 +427,30 @@ export function registerPageTools(
     )
     .register(
       defineTool(
+        "get_mouse_activity",
+        "读取当前页面内存中的脱敏鼠标活动聚合；不读取表单值，也不跨刷新保留",
+        objectParameters({
+          limit: { type: "integer", minimum: 1, maximum: 200, default: 40 },
+        }),
+        contentRead,
+      ),
+      async (call, context) =>
+        execute(context, {
+          type: "getMouseActivity",
+          ...MouseActivitySchema.parse(call.arguments),
+        }),
+    )
+    .register(
+      defineTool(
         "wait",
         "等待页面状态变化一段有限时间",
-        objectParameters({ milliseconds: { type: "integer", minimum: 0, maximum: 30_000 } }, [
-          "milliseconds",
-        ]),
+        objectParameters({ ms: { type: "integer", minimum: 0, maximum: 30_000 } }, ["ms"]),
         contentRead,
       ),
       async (call) => {
-        const { milliseconds } = WaitSchema.parse(call.arguments);
-        await new Promise((resolve) => setTimeout(resolve, milliseconds));
-        return { observation: `已等待 ${milliseconds} 毫秒` };
+        const { ms } = WaitSchema.parse(call.arguments);
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        return { observation: `已等待 ${ms} 毫秒` };
       },
     )
     .register(

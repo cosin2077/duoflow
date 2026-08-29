@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { ArtifactIdSchema, ConversationIdSchema, MessageIdSchema, ToolCallIdSchema } from "./ids";
 import { AgentRunSchema } from "./runs";
+import { ToolOutputTrustSchema } from "./tools";
 
 const TimestampSchema = z.number().int().nonnegative();
 
@@ -41,6 +42,7 @@ export const CanonicalToolResultSchema = z
     toolCallId: z.string().min(1),
     name: z.string().min(1),
     result: z.string(),
+    outputTrust: ToolOutputTrustSchema,
   })
   .strict();
 
@@ -49,7 +51,8 @@ export const CanonicalMessageSchema = z
     id: MessageIdSchema,
     conversationId: ConversationIdSchema,
     role: MessageRoleSchema,
-    kind: z.enum(["background-tab-outcome"]).optional(),
+    kind: z.enum(["background-tab-outcome", "notice"]).optional(),
+    noticeLevel: z.enum(["info", "warn", "error"]).optional(),
     content: z.string(),
     reasoning: z.string().optional(),
     contextSummary: ContextSummaryBoundarySchema.optional(),
@@ -58,6 +61,7 @@ export const CanonicalMessageSchema = z
     toolCallIds: z.array(ToolCallIdSchema).default([]),
     artifactIds: z.array(ArtifactIdSchema).default([]),
     modelArtifactIds: z.array(ArtifactIdSchema).default([]),
+    artifactDescriptions: z.record(ArtifactIdSchema, z.string().trim().min(1).max(300)).default({}),
     status: MessageStatusSchema.default("complete"),
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
@@ -85,6 +89,27 @@ export const CanonicalMessageSchema = z
         message: "Tool results must use the tool role",
       });
     }
+    if (message.kind === "notice" && message.role !== "system") {
+      context.addIssue({
+        code: "custom",
+        path: ["kind"],
+        message: "Persistent notices must use the system role",
+      });
+    }
+    if (message.kind === "notice" && message.noticeLevel === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["noticeLevel"],
+        message: "Persistent notices require a notice level",
+      });
+    }
+    if (message.noticeLevel !== undefined && message.kind !== "notice") {
+      context.addIssue({
+        code: "custom",
+        path: ["noticeLevel"],
+        message: "Notice levels require the notice kind",
+      });
+    }
   });
 
 export const ConversationSchema = z
@@ -95,6 +120,20 @@ export const ConversationSchema = z
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
     revision: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const ConversationDraftSchema = z
+  .object({
+    conversationId: ConversationIdSchema,
+    text: z.string().max(100_000).default(""),
+    artifactIds: z
+      .array(ArtifactIdSchema)
+      .max(20)
+      .refine((ids) => new Set(ids).size === ids.length, "Draft artifact IDs must be unique")
+      .default([]),
+    revision: z.number().int().nonnegative(),
+    updatedAt: TimestampSchema,
   })
   .strict();
 
@@ -122,4 +161,5 @@ export type CanonicalToolCall = z.infer<typeof CanonicalToolCallSchema>;
 export type CanonicalToolResult = z.infer<typeof CanonicalToolResultSchema>;
 export type ContextSummaryBoundary = z.infer<typeof ContextSummaryBoundarySchema>;
 export type Conversation = z.infer<typeof ConversationSchema>;
+export type ConversationDraft = z.infer<typeof ConversationDraftSchema>;
 export type AgentSessionSnapshot = z.infer<typeof AgentSessionSnapshotSchema>;

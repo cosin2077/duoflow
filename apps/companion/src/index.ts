@@ -55,18 +55,23 @@ async function start(): Promise<void> {
     ...(tools ? { tools } : {}),
   });
   const session = new NativeHostSession(router);
-  let queue = Promise.resolve();
+  let writes = Promise.resolve();
   process.stdin.on("data", (chunk: Buffer) => {
-    queue = queue
-      .then(async () => {
-        for (const frame of await session.push(chunk)) {
-          if (!process.stdout.write(frame)) {
-            await new Promise<void>((resolve) => process.stdout.once("drain", resolve));
+    void session
+      .push(chunk)
+      .then((frames) => {
+        writes = writes.then(async () => {
+          for (const frame of frames) {
+            if (!process.stdout.write(frame)) {
+              await new Promise<void>((resolve) => process.stdout.once("drain", resolve));
+            }
           }
-        }
+        });
+        return writes;
       })
       .catch(fail);
   });
+  process.stdin.on("end", () => router.cancelAll());
   process.stdin.on("error", fail);
 }
 

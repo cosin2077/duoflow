@@ -1,8 +1,8 @@
 import {
   type AgentBehaviorSettings,
   type CapabilitySettings,
-  type EnhancedControlSettings,
   type ExtensionSettings,
+  type PermissionSettings,
   type ProviderProfile,
   type ServiceSettings,
   type SettingsSnapshot,
@@ -17,13 +17,15 @@ import {
   type SettingsContext,
   SettingsContextSchema,
 } from "./contracts";
+import { availablePermissions, type PermissionAvailability } from "./permission-state";
 
 export interface SettingsSource {
   load(): Promise<SettingsSnapshot>;
   loadContext(): Promise<SettingsContext>;
+  loadPermissionAvailability?(): Promise<PermissionAvailability>;
   testProvider(profile: ProviderProfile): Promise<ProviderConnectionResult>;
   saveProvider(profile: ProviderProfile): Promise<SettingsSnapshot>;
-  saveEnhanced(settings: EnhancedControlSettings): Promise<SettingsSnapshot>;
+  savePermissions(settings: PermissionSettings): Promise<SettingsSnapshot>;
   saveAgent(settings: AgentBehaviorSettings): Promise<SettingsSnapshot>;
   saveCapabilities(settings: CapabilitySettings): Promise<SettingsSnapshot>;
   saveShortcuts(settings: ShortcutSettings): Promise<SettingsSnapshot>;
@@ -39,12 +41,23 @@ export const chromeSettingsSource: SettingsSource = {
   load: () => callForSettings("settings.get", {}),
   loadContext: async () =>
     SettingsContextSchema.parse(await createChromeRpcClient().call("settings.context.get", {})),
+  loadPermissionAvailability: async () => ({
+    ...availablePermissions,
+    enhancedControl:
+      chrome.userScripts === undefined
+        ? { available: false, reason: "当前浏览器未提供 Chrome User Scripts" }
+        : { available: true },
+    pageExtensions:
+      chrome.userScripts === undefined
+        ? { available: false, reason: "当前浏览器未提供 Chrome User Scripts" }
+        : { available: true },
+  }),
   testProvider: async (profile) =>
     ProviderConnectionResultSchema.parse(
       await createChromeRpcClient().call("settings.provider.test", { profile }),
     ),
   saveProvider: (profile) => callForSettings("settings.provider.save", { profile }),
-  saveEnhanced: (settings) => callForSettings("settings.enhanced.save", { settings }),
+  savePermissions: (settings) => callForSettings("settings.permissions.save", { settings }),
   saveAgent: (settings) => callForSettings("settings.agent.save", { settings }),
   saveCapabilities: (settings) => callForSettings("settings.capabilities.save", { settings }),
   saveShortcuts: (settings) => callForSettings("settings.shortcuts.save", { settings }),

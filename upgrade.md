@@ -1,0 +1,148 @@
+# Web Assist 原生 Chrome 扩展升级方向
+
+本项目以 `../wuji-bot/tampermonkey.web-assist.js` 和
+`../wuji-bot/tampermonkey.web-assist.server.js` 的当前内容为业务基线。目标不是在扩展中模拟
+Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
+
+## 原生能力升级
+
+| 原实现受限点 | Chrome 扩展实现 | 可进一步增强 |
+| --- | --- | --- |
+| 每个页面各自运行，靠 GM 存储、心跳和 URL hash 协调 | 可重建的 Service Worker 统一调度，IndexedDB 持久化 Run、事件、任务和投递状态 | 刷新、新建/关闭 Tab、Worker 重启后恢复，按 `tabId/frameId/documentId` 精确寻址 |
+| 只能间接新开页面并等待目标脚本认领 | `chrome.tabs`、`chrome.windows`、`chrome.tabGroups` 原生控制 | 查询、打开、聚焦、刷新、复制、移动、分组、静音、固定、丢弃和关闭 Tab |
+| 页面源码主要依赖 DOM 与页面脚本可见信息 | `chrome.scripting` 获取实时 DOM；`chrome.debugger` 按需读取 Network、Debugger、CSS、Page 资源 | 建立可搜索的源码工作区，保存为 Artifact，支持临时修改和按站点持久 Overlay |
+| 跨页消息依赖 GM value listener，实时性和恢复语义有限 | Port/RPC 负责在线流，IndexedDB Outbox 负责离线投递，`chrome.alarms` 负责唤醒 | 统一 Agent、工具、导航、压缩、定时任务和 Server Remote Control 生命周期事件 |
+| 后台任务受页面存活、计时器节流和 leader 选举影响 | 浏览器级 Supervisor、持久 lease、幂等 checkpoint 与导航重绑定 | 多 Tab 并行子任务、准确取消、失败回填、结果仅投递一次 |
+| 页面截图依赖可视区域与脚本权限 | `chrome.tabs.captureVisibleTab`、CDP 截图与区域选择 | 全页截图、元素截图、截图 Artifact、视觉模型解读及无视觉主模型自动降级 |
+| 自定义 JS 依赖动态执行 | 受用户明确启用的 `chrome.userScripts` | 独立授权、作用域、超时、结果校验和禁用开关；生产代码不使用 `eval/new Function` |
+| 系统能力只能绕行本地 HTTP 服务 | Native Messaging Companion | 文件系统、系统 TTS、加密备份和诊断作为独立授权的高级能力 |
+| Server 主要提供同步、抓取、文件与 TTS | 原生 Remote Control 协议和持久任务队列 | 对齐 `agent.run`、`agent.steer`、`tab.open_run`，支持 claim、事件、取消、重连和 HTTP fallback |
+| 广泛权限与敏感信息容易混在页面上下文 | 扩展隔离世界、能力分级、确认授权、采集边界脱敏 | Cookie、Authorization、Token、密码和 Storage 凭据默认不进入日志、Artifact 或模型上下文 |
+
+## 平台边界
+
+- 默认 `<all_urls>` 常驻注入是本实验性浏览器 Agent 的产品要求；设置页明确展示权限、风险和当前状态。
+- MV3 Service Worker 是浏览器级后台控制面，但 Chrome 可随时回收它；“跨网页存活”由持久状态、事件唤醒和幂等恢复实现，不依赖进程常驻。
+- `chrome://` 内部页、Chrome Web Store 及其他受保护页面不能注入脚本，也不能读取或修改其 HTML、JS、CSS；`chrome.debugger` 不能绕过该平台限制。
+- 对受保护页面仍可使用 `chrome.tabs` 打开、聚焦、刷新和关闭；其他浏览器级设置应使用 `chrome.management`、`chrome.proxy`、`chrome.privacy`、`chrome.contentSettings` 等专用 API。
+- Native Companion 的浏览器外能力始终是独立授权、清晰告警、可随时撤销的高风险可选能力，不能伪装成普通网页控制。
+- “页面源码”包括实时 DOM、响应 HTML、已加载脚本、CSS 文本和仍可取得的网络响应；压缩代码、动态脚本、闭包状态、缺失 source map 或已回收响应无法保证还原为原始工程源码。
+- 大型源码和二进制响应保存为 Artifact，仅把索引、摘要和用户选择的片段送入模型上下文。
+
+## Remote Control 对齐
+
+- Server 以认证用户目录内的 `remote-control/` 原子状态文件持久化任务、客户端注册与事件；扩展当前使用 25 秒 HTTP long-poll 作为可恢复事实通道，并由 alarm 为活动任务续租。Server 已保留认证 WebSocket 提示端点，但浏览器客户端尚未接线，不把它记为已用能力。
+- 扩展以 Dexie 保存已接收任务及终态 Outbox，重复 pull 和 Service Worker 重建不会重复派发；`tab.open_run` 复用原生后台 Tab 任务信封。
+- HTTP 客户端断开会通过请求级 `AbortSignal` 立即终止 Server 长轮询，不再等待超时或重建已清理的状态目录；完成与取消竞态采用首个持久终态，避免生成同序号冲突 Outbox。
+- 远端 claim 接受前创建的目标使用可回滚准备事务：新会话失败时删除整个会话，既有会话只删除新 Draft，新建 Tab 同时关闭；复用活动 Run 或 steer 不触碰既有状态。
+- 扩展仅上报 URL、标题、最近会话标题和能力，不上传 Server 凭据；远端 `agent.steer` 只会落到活动 Run。
+- heartbeat 与终态共用 IndexedDB 持久单调序号；任务已进入 `reported` 后不能再分配 heartbeat 序号，避免晚到 `running` 越过终态。
+
+## Page Source Workspace 已实现
+
+- Side Panel 提供页面源码入口，可采集并分类实时 DOM、响应 HTML、已加载 JavaScript、CSS、source map 和仍可取得的 Network body。
+- 源码以 SHA-256 去重并按阈值保存为 Artifact；Agent 只通过最多 50 个搜索命中和受限行/字节窗口读取，不会把整库塞进上下文。
+- CSS Overlay 使用 `chrome.scripting.insertCSS/removeCSS`，可应用、禁用、持久重放和回滚；JavaScript Overlay 仅通过用户明确启用的 `chrome.userScripts`。
+- JavaScript Overlay 同时要求独立 Enhanced Page Control 授权；撤权会停用持久脚本、立即结束在途 CDP 等待，并通过事务后置检查阻止晚到索引写入。Agent 只能删除当前 Tab、Origin 与 Document 授权范围内的 Overlay。
+- `chrome://`、Chrome Web Store 等页面返回明确 `PROTECTED_TARGET`，不尝试注入或 CDP 读取；浏览器级 Tab 操作仍可用。
+- 真实独立 Chromium E2E 已覆盖 HTML/JS/CSS 搜索、分段读取、Overlay 应用/撤销以及 debugger lease 释放。
+
+## 0.23.0 原生能力内核
+
+- AnySearch 配置支持逗号分隔多个 Key；REST 与 MCP 工具在 401/403/429 时按序切换，普通服务错误、网络失败和用户中止不会无谓消耗其他 Key，错误与日志不包含密钥。
+
+- 工具不再由各入口自行执行：完整 `ToolDefinition` 使用 SHA-256 固定身份，授权、页面 UI 动作、超时、中止、错误脱敏和输出信任统一收敛到 Tool Runtime。
+- 页面、网络、Server、跨 Tab 与本地文件结果一律作为不可信材料投影，只有扩展自身生成且不携带外部载荷的短状态可以标记为可信。
+- Page Tool 与 Runtime Plugin 先声明 capability manifest，再绑定 Origin、Tab、Frame 和 Document；页面 bridge 不可覆盖，用户脚本只通过独立授权的 `chrome.userScripts` 执行。
+- 动态工具按原生信任边界拆成两条入口：设置内可信工具进入独立授权的 `chrome.userScripts`，页面注册工具只能使用声明过的页面能力和 scoped lease，不能升级为扩展全权限。
+- 页面导航由持久 Run、`waiting_document`、DocumentRegistry 和 Runtime Event 重绑定恢复；同页锚点不触发重建，整页或跨源导航不使用 URL hash 传递状态。
+- 附件先保存为 Artifact，Main 与 Inline 投影同一个持久 Draft；目标为最多 20 个、单文件 10 MB、草稿总量 50 MB，二进制不进入普通消息和日志。
+- `get_mouse_activity` 使用 Content Script 的 Pointer Events 纯内存聚合，不读取输入值，不跨 Document 保存；Server `xWebAssist` 元数据必须经扩展严格校验并受本地 allowlist 限制。
+
+## 0.23 全面对齐实施基线
+
+- 上游 0.23.1 的 50 个内置工具全部保留同名业务能力，并统一进入扩展 Tool Runtime；页面事件由 Content Script 与 CDP 实现，Tab/导航/下载/截图等由 Chrome API 实现。
+- 0.23.1 新增的“资料/摘录”视图在扩展中直接投影 canonical 会话、高亮、注释、翻译与 Inline 问答，不新增重复持久化；验收覆盖页面/站点范围、类型筛选、搜索、跳转、编辑和删除。
+- Server `0.7.0` 的 health、动态 tools、抓取、文件、配置、状态、会话、Edge TTS 与 Remote Control 端点由 TypeScript Server 提供；鉴权、用户隔离、root confinement、原子写和错误脱敏是强制契约。
+- MV3 Worker 启动先核对持久化 Page Tool/Runtime Plugin owner 与当前 Document、权限 epoch；撤权会阻止在途异步注册晚到提交，避免旧页面能力在重启或撤权后复活。
+- 启动 reconciliation 或 Scheduler 初始化瞬时失败时会清除失败门禁并主动创建一次性 `chrome.alarms` 重试；不依赖下一次页面事件或 Worker 重建碰巧恢复。
+- 页面 Agent、Inline Agent、Side Panel 与设置页使用一套 canonical 会话、Draft、Artifact、权限和设计 token；视觉验收同时覆盖桌面双列设置与窄屏单列设置，不以单一截图代表全部响应式状态。
+- 浏览器级能力作为独立增强：Tab/分组/窗口管理、页面源码工作区、可回滚 Overlay、CDP 全页与元素截图、通知、`chrome.userScripts`、Native Companion。它们不通过兼容别名模拟页面脚本能力。
+
+## 0.23.1 资料与摘录原生升级
+
+- 页面 Agent 的“资料”弹层已提供“会话 / 摘录”双视图，统一展示高亮、注释、翻译和 Inline 问答；支持当前页面/当前网站范围、搜索和类型筛选。
+- 摘录视图直接查询 canonical Annotation、Research Anchor 与 Conversation 数据，不建立重复存储。站点级查询在扩展后台按 Origin 限定，页面只收到本 Origin 的投影结果。
+- 当前页面可定位原文；跨页面来源通过 `chrome.tabs.create` 原生打开。注释可编辑与切换颜色，翻译可查看/重译，Inline 问答可回到原会话，所有删除均需确认。
+- 视觉尺寸逐项对齐上游 0.23.1：桌面弹层 320px、动作按钮 26px；390px 窄屏使用 44px 触控目标，并保证弹层四边处于视口内、无横向溢出。
+- 独立 Chromium E2E 已覆盖刷新持久化、同站跨页投影、原生打开来源、翻译恢复、Inline、附件恢复，以及桌面/窄屏截图和几何断言。
+
+## 0.24.1 会话搜索对齐
+
+- “资料 → 会话”新增按标题实时搜索，使用 `trim + toLocaleLowerCase` 做不区分大小写匹配，不读取消息正文参与筛选。
+- 搜索在完整会话集合进入渲染前完成，不受可视列表窗口影响；无匹配时显示“没有匹配的会话”，清空搜索立即恢复列表。
+- 打开会话视图或从“摘录”切回时，焦点进入搜索框；搜索框保持在可滚动会话列表之外，Main Agent 与 Side Panel 共享同一组件实现。
+
+## 0.26.0 设置与可靠性对齐
+
+- Options 设置流提供紧凑/中等/宽松三档，桌面宽度分别为 720/820/920px，Side Panel 始终适配可用宽度；密度是 canonical Settings 字段并参与 Server 配置双向同步。
+- Provider、AnySearch、Server、Drive、Companion 和本地备份的敏感输入均可独立显隐；关闭对应设置组件后恢复密码态，不把明文写入页面、日志或诊断。
+- Provider 连接成功后必须等待配置保存完成；保存失败显示“连接成功，但配置保存失败”。Server 测试先保存当前表单凭据，保存失败立即停止，不使用旧配置发起探测。
+- 空会话提供“总结当前页 / 提取要点 / 解释页面”三个快捷入口，只写入 canonical Draft，由用户发送；打开设置会显式关闭资料浮层。
+- Shadow DOM 页面 UI 与扩展页统一 reset、字体和 token，宿主页面不能通过通用 `div/input/button` 规则改写 Agent 控件。
+
+## 原生可靠性补强
+
+- Page Source Overlay 记录精确 `tabId + documentId` 应用事实；同 Document 重放幂等，新 Document 会释放旧绑定，撤权、删除和 Tab 关闭只清理对应作用域。Overlay 写入与索引提交均有撤权后的事务后置检查。
+- Companion 请求、下载、模型附件准备和 Page Source 采集贯穿同一 `AbortSignal`；真实 timeout/取消会停止读取并拒绝晚到提交。模型附件同时受单文件、数量与总预算限制。
+- 批注更新与删除同时携带当前页 URL，在后台按当前页面作用域核验；页面不能用已知 ID 修改其他页面记录。
+- 浏览器直接 `fetch_url` / `download_file` 只接受明确公网 IP literal。需要域名解析的 `search_magnet` 强制走已配置 Server `/fetch`，由 Server 对每次 DNS、重定向和实际 socket 执行公网校验与 pinning；未配置 Server 时明确拒绝，不退回浏览器 hostname fetch。
+
+## 0.23.1 同版本可靠性补强
+
+- 最新上游在版本号不变的情况下新增摘录事务回滚、持久错误 notice、失效 Inline 会话、原文变化状态、浮层避让、空会话态和键盘语义；审计同时固定文件哈希与行为测试，避免只看 `@version` 漏检。
+- 摘录新增、编辑、删除和重译以 IndexedDB 成功提交为 UI 变更边界；失败时保留原数据库记录和页面标记，并显示明确错误。
+- 请求失败使用独立 canonical notice 持久化，Main 与 Inline 均可恢复显示，但 Provider 上下文会显式过滤它。
+- 摘录站点范围按 URL Origin 精确过滤；主会话已删除的 Inline 摘录显示“会话已失效”，当前页无法重新定位的记录显示“原文已变化”。
+- Main Agent、Inline Agent、翻译卡、资料弹层和选择工具条统一执行 viewport clamp；桌面 Main/Inline 相交时选择移动距离最短的合法候选位置，窄屏继续使用单 Shell。
+- 资料 Tab 使用 roving `tabIndex` 并支持方向键/Home/End；输入样式隔离、空会话提示和粗指针 44px 触控目标纳入同一视觉验收。
+- 浏览器返回 0×0 选区矩形时，Pointer 触发使用松手坐标定位，键盘触发使用视口中心回退；窗口缩放会重新计算选择工具条和批注浮层位置。
+- 删除绑定 Inline 摘录只执行一次会话聚合事务，由后台同时清理 Conversation、Run、消息、队列、Artifact 引用与 Research Anchor；独立翻译记录才单独删除 Anchor。
+- Remote Control 授权可设置浏览器客户端名称；名称、客户端 ID、Server 指纹与风险确认均属于本地授权事实，不进入 Server 或 Drive 配置备份。
+- Server 配置同步保持最新上游字段与数据形状，可双向读取 `autoSteerModel`、`panelSize {w,h}` 及主/翻译/视觉模型配置；扩展额外同步多 Provider 非敏感元数据，但 Provider、AnySearch 与 Server 凭据仍只保存在本地受信任存储。
+- Server 对 `chatSettings` 与 `siteData` 整棵配置树按规范化键名递归剥离 API Key、Token、Secret、Password、Cookie、Authorization、自定义 Header 和 Server 连接字段，大小写或嵌套层级不能绕过清洗。
+- 主消息、Inline 与翻译结果统一使用安全 Markdown 图片渲染：仅接受 HTTP(S) 和白名单 `data:image`，外链图片强制 `no-referrer` 与懒加载；非法 Data URL 不创建空 `src` 图片节点。
+- 队列续跑验收显式等待父 Run 的 claim 收尾和子 Run 的 settling，避免测试或关闭数据库时仍有晚到生命周期写入，也使 Worker 恢复测试准确覆盖完整终态。
+
+## Server 0.7.0 原生安全升级
+
+- `WA_AUTH_FILE` 明确指定鉴权用户文件；显式文件缺失或不含用户时 fail closed，不能回退成其他弱鉴权模式。文件工具在通用越界判断前识别该敏感文件并返回 403，不在响应或日志中暴露其内容。
+- 每个认证用户使用独立文件、配置、状态、会话和 Remote Control 根目录；读取按 realpath 校验，写入同时拒绝目标 symlink 与父目录 symlink 逃逸，落盘文件权限为 `0600`。
+- 所有 JSON API 响应，包括鉴权失败与错误响应，统一声明 `Cache-Control: no-store`；请求日志不记录文件正文、配置载荷或密钥。
+- Server 抓取拒绝 URL 凭据、localhost、loopback、链路本地、私网、共享、文档、基准、多播和保留地址；IPv6 默认只允许 global-unicast `2000::/3`，并额外拒绝 IPv4-mapped、`100::/64`、`100:0:0:1::/64`、`64:ff9b:1::/48`、`2001::/23`、`3fff::/20`、`5f00::/16` 等特殊网段，同时保留 IANA 指定的公网例外。域名全部解析结果必须为公网，实际 socket 固定到已验证 IP，并保留原 Host 与 TLS SNI，防止 DNS rebinding。
+- 文本响应达到字节上限后返回精确前缀和 `truncated: true`，不把大响应误判为整个请求失败；单请求仍有 2 MiB 硬上限，批量请求最多 20 个、并发最多 5 个。
+- 最多跟随 5 次 HTTP 重定向；每个 Location 都重新执行协议、凭据、DNS 与 IP 校验并重新固定连接。单一绝对 deadline 覆盖 DNS、所有重定向和响应体读取，持续滴流不能续命；重定向到本机、私网或保留地址会在发出下一跳请求前终止。
+- 当前审计快照按业务内容固定：Client 0.26.0 `781be2...`、Server 0.7.0 `91e410...`、UI `7bf62b...`、38 个行为测试语料 `d79894...`。版本号不变但实现、能力 marker 或测试改变时，`pnpm audit:upstream` 会直接失败；上游仓库的无关提交不会误触发业务漂移。
+
+## 已吸收的 0.18.0 能力
+
+- 用户主动停止会先持久化停止原因，再中止请求与工具；它冻结队列接管、Auto Steering 和刷新恢复，直到下一次明确用户发送、继续或恢复。Scheduler、Remote Control 和 claim 丢失属于程序化取消，不写成用户停止。
+- 图片输入统一经过选择、粘贴和拖拽校验；异步解码结果写入当前附件集合，数量、体积和错误语义在 Side Panel 与页面 Inline Agent 保持一致。
+- 附件入口覆盖任意文件并作用于整个对话面板：文件统一保存为 Artifact；文本类最多提取 200,000 字符供模型阅读，其他二进制只提供名称、MIME、大小和 Artifact ID，不把原始字节塞入消息文本。
+- Side Panel 与 Inline Agent 打开同一 canonical 会话时共享运行、压缩、队列和草稿状态；压缩期间文本排队、附件留在草稿，历史编辑/重新生成被阻止，lease 竞争失败恢复原输入。
+- 工具生成图片和 `create_file` 图片只保存为 Blob/Artifact，data URL/base64 不进入消息文本、日志或模型请求。Markdown 与远程图片只允许 `data:image` 或 HTTP(S)，远程资源使用无 referrer 展示。
+- Toast 的进入、退出和堆叠收缩必须稳定，且遵守 reduced-motion；通知事实仍来自持久 Runtime Event，而不是 DOM 动画状态。
+
+## Native Companion 原生验证
+
+- `nativeMessaging` 保持可选权限；用户在设置页开启 Companion 时才请求，拒绝不会影响浏览器内能力，关闭业务授权时先断开 Port 再移除 Chrome 权限。
+- 安装器支持 `chrome`、`chrome-for-testing` 和 `chromium` 三种 macOS 用户级清单目录，并限制文件根、备份根和动态工具清单为显式路径。
+- 一次性 Chrome for Testing profile 已真实验证 Host 发现与握手、能力协商、受限文件读写、系统 TTS、AES-GCM/PBKDF2 加密备份与恢复，以及业务撤权后的后台路由拒绝；测试结束会删除临时 HOME、profile、Host 清单、文件根和备份根。
+- Chrome for Testing 没有公开的 headless 原生权限气泡确认接口；真实 Host E2E 的测试副本临时把 `nativeMessaging` 提升为必需权限，生产清单仍为 optional。权限请求、拒绝、先断 Port 后移除权限分别由适配器测试验证，不把它们误写成生产权限气泡 E2E。
+
+## 重构原则
+
+- 不保留 GM API、`unsafeWindow`、旧存储迁移、URL hash 信封或油猴兼容分支。
+- 不照搬上游单文件结构；按 Contracts、Agent Core、Browser Runtime、Content Runtime、Server、Companion 和 UI 分责。
+- 上游每次变化先做契约与行为差异审计，再按 Chrome 原生边界实现，不以复制源码行数作为对齐证据。
+- 功能完成必须同时具备单元测试、独立 Chromium E2E、Service Worker 重启恢复验证、视觉截图证据和最终代码审查。

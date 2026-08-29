@@ -8,11 +8,13 @@ import {
   ToolCallIdSchema,
   ToolCallSchema,
   type ToolDefinition,
+  toolDefinitionDigest,
 } from "@web-assist/contracts";
 
 import type { ModelMessage, ModelProvider } from "../providers/types";
 import { projectModelContext } from "./context";
 import type { SteeringQueue } from "./steering";
+import { projectToolOutput } from "./tool-output";
 
 export interface AgentToolResult {
   ok: boolean;
@@ -44,7 +46,15 @@ export interface RunAgentOptions {
   tools: ToolDefinition[];
   provider: ModelProvider;
   dispatcher: AgentToolDispatcher;
-  prepareMessages?(messages: CanonicalMessage[]): Promise<ModelMessage[]>;
+  prepareMessages?(
+    messages: CanonicalMessage[],
+    context: { signal: AbortSignal; currentMessageId?: CanonicalMessage["id"] },
+  ): Promise<ModelMessage[]>;
+  recoverModelInput?(
+    error: unknown,
+    messages: CanonicalMessage[],
+    context: { signal: AbortSignal; currentMessageId?: CanonicalMessage["id"] },
+  ): Promise<CanonicalMessage[] | undefined>;
   checkpoint(checkpoint: AgentCheckpoint): Promise<void>;
   steering?: SteeringQueue;
   signal?: AbortSignal;
@@ -67,6 +77,23 @@ interface CollectedRound {
   usage?: Usage;
   finishReason: string;
   durationMs: number;
+}
+
+function projectToolMessages(messages: readonly CanonicalMessage[]): CanonicalMessage[] {
+  return messages.map((message) => {
+    const result = message.toolResult;
+    if (message.role !== "tool" || result === undefined) return message;
+    const projected = projectToolOutput({
+      tool: result.name,
+      trust: result.outputTrust,
+      observation: result.result,
+    });
+    return {
+      ...message,
+      content: projected,
+      toolResult: { ...result, result: projected },
+    };
+  });
 }
 
 function createMessage(
@@ -158,32 +185,63 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       contextWindow: options.provider.profile.contextWindow,
     });
     const modelMessages = [...projectedMessages, ...(options.transientMessages ?? [])];
-    const round = await collectRound(
-      options.provider,
-      {
-        messages: options.prepareMessages
-          ? await options.prepareMessages(modelMessages)
-          : modelMessages,
-        tools: options.tools,
-      },
+    const currentMessageId = [...projectedMessages]
+      .reverse()
+      .find((message) => message.role === "user")?.id;
+    const context = {
       signal,
+      ...(currentMessageId === undefined ? {} : { currentMessageId }),
+    };
+    const prepareRequest = (messages: CanonicalMessage[]) => {
+      const safeMessages = projectToolMessages(messages);
+      return options.prepareMessages
+        ? options.prepareMessages(safeMessages, context)
+        : Promise.resolve(safeMessages);
+    };
+    let requestMessages = await prepareRequest(modelMessages);
+    let round: CollectedRound;
+    try {
+      round = await collectRound(
+        options.provider,
+        { messages: requestMessages, tools: options.tools },
+        signal,
+      );
+    } catch (error) {
+      const recovered = await options.recoverModelInput?.(error, modelMessages, context);
+      if (recovered === undefined) throw error;
+      const updates = new Map(recovered.map((message) => [message.id, message]));
+      for (let index = 0; index < transcript.length; index += 1) {
+        const message = transcript[index];
+        if (message === undefined) continue;
+        const update = updates.get(message.id);
+        if (update !== undefined) transcript[index] = update;
+      }
+      requestMessages = await prepareRequest(recovered);
+      round = await collectRound(
+        options.provider,
+        { messages: requestMessages, tools: options.tools },
+        signal,
+      );
+    }
+    const plannedCalls = await Promise.all(
+      round.calls.map(async (proposed) => {
+        const definition = options.tools.find((tool) => tool.name === proposed.name);
+        if (!definition) throw new Error(`Model requested an unknown tool: ${proposed.name}`);
+        const now = Date.now();
+        return ToolCallSchema.parse({
+          id: ToolCallIdSchema.parse(createId("tool")),
+          runId: options.runId,
+          name: proposed.name,
+          arguments: proposed.arguments,
+          capability: definition.capability,
+          definitionDigest: await toolDefinitionDigest(definition),
+          status: "planned",
+          idempotencyKey: proposed.id,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }),
     );
-    const plannedCalls = round.calls.map((proposed) => {
-      const definition = options.tools.find((tool) => tool.name === proposed.name);
-      if (!definition) throw new Error(`Model requested an unknown tool: ${proposed.name}`);
-      const now = Date.now();
-      return ToolCallSchema.parse({
-        id: ToolCallIdSchema.parse(createId("tool")),
-        runId: options.runId,
-        name: proposed.name,
-        arguments: proposed.arguments,
-        capability: definition.capability,
-        status: "planned",
-        idempotencyKey: proposed.id,
-        createdAt: now,
-        updatedAt: now,
-      });
-    });
     const assistant = createMessage(
       conversationId,
       "assistant",
@@ -218,7 +276,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     for (const call of plannedCalls) {
       await options.checkpoint({ type: "tool-planned", call });
       const result = await options.dispatcher.dispatch(call);
+      signal.throwIfAborted();
       toolCalls += 1;
+      const definition = options.tools.find((tool) => tool.name === call.name);
+      if (!definition) throw new Error(`Planned tool definition disappeared: ${call.name}`);
       const resultContent = result.ok
         ? (result.observation ?? "Tool completed")
         : (result.error?.message ?? "Tool failed");
@@ -230,7 +291,12 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         undefined,
         (result.artifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
         undefined,
-        { toolCallId: call.idempotencyKey, name: call.name, result: resultContent },
+        {
+          toolCallId: call.idempotencyKey,
+          name: call.name,
+          result: resultContent,
+          outputTrust: definition.runtime.outputTrust,
+        },
         (result.modelArtifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
       );
       transcript.push(message);

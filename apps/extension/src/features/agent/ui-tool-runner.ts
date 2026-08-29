@@ -5,6 +5,7 @@ import {
   type ToolCall,
   ToolCallSchema,
   type ToolDefinition,
+  toolDefinitionDigest,
 } from "@web-assist/contracts";
 
 import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
@@ -28,6 +29,7 @@ export class UiToolRunner {
     runId: AgentRun["id"];
     tabId: number;
     name: string;
+    definitionDigest: string;
     arguments: Record<string, unknown>;
   }): Promise<{ observation: string; artifactIds?: string[]; modelArtifactIds?: string[] }> {
     const run = await this.dependencies.getRun(input.runId);
@@ -39,6 +41,13 @@ export class UiToolRunner {
     const context: DispatchContext = { mode: run.mode, site: run.target.url, target: run.target };
     const definition = await this.dependencies.resolveDefinition(input.name, context);
     if (!definition) throw domainError("NOT_FOUND", "UI tool is not registered");
+    if (!definition.runtime.surfaces.includes("page-ui")) {
+      throw domainError("PERMISSION_DENIED", "The tool is unavailable to page UI actions");
+    }
+    const currentDigest = await toolDefinitionDigest(definition);
+    if (currentDigest !== input.definitionDigest) {
+      throw domainError("STALE_TOOL_DEFINITION", "The UI tool definition changed");
+    }
     const timestamp = this.now();
     const call = ToolCallSchema.parse({
       id: createId("tool"),
@@ -46,6 +55,7 @@ export class UiToolRunner {
       name: input.name,
       arguments: input.arguments,
       capability: definition.capability,
+      definitionDigest: currentDigest,
       status: "dispatched",
       idempotencyKey: `ui:${crypto.randomUUID()}`,
       createdAt: timestamp,

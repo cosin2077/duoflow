@@ -27,6 +27,13 @@ test("executes an explicitly approved page-provided runtime tool", async ({
         {
           name: "site_runtime_marker",
           description: "写入页面运行时标记",
+          manifest: {
+            dom: "write",
+            connectOrigins: [],
+            storage: "none",
+            surfaces: ["agent"],
+            timeoutMs: 10_000,
+          },
           parameters: {
             type: "object",
             properties: { value: { type: "string" } },

@@ -96,6 +96,24 @@ describe("ContentPageExecutor", () => {
     expect(clicked).toHaveBeenCalledOnce();
   });
 
+  it("resolves an upstream idx against the latest snapshot when revision is omitted", async () => {
+    document.body.innerHTML = '<input aria-label="Search"><button>Run</button>';
+    const executor = new ContentPageExecutor(document, "document-1");
+    executor.snapshot();
+    const input = document.querySelector("input");
+    if (!input) throw new Error("input fixture is missing");
+    input.focus();
+    const pressed = vi.fn();
+    input.addEventListener("keydown", pressed);
+
+    await executor.execute({ type: "input", index: 1, value: "query" });
+    await executor.execute({ type: "pressKey", key: "Enter", modifiers: [] });
+    await executor.execute({ type: "click", index: 2 });
+
+    expect(input.value).toBe("query");
+    expect(pressed).toHaveBeenCalledOnce();
+  });
+
   it("dispatches right-click and modified double-click browser event sequences", async () => {
     document.body.innerHTML = '<button aria-label="Target">Target</button>';
     const executor = new ContentPageExecutor(document, "document-1");
@@ -419,6 +437,30 @@ describe("ContentPageExecutor", () => {
     expect(document.querySelector("style[data-web-assist-modification]")).toBeNull();
   });
 
+  it("sanitizes upstream HTML insertion and rolls it back by owner", async () => {
+    document.body.innerHTML = '<main><button aria-label="Anchor">Anchor</button></main>';
+    const executor = new ContentPageExecutor(document, "document-1");
+    executor.snapshot();
+
+    await executor.execute({
+      type: "addHtml",
+      html: '<section data-kind="safe"><script>window.pwned=1</script><a href="javascript:alert(1)" onclick="alert(1)">Open</a></section>',
+      anchorIndex: 1,
+      position: "after",
+      ownerId: "run-1",
+    });
+
+    const section = document.querySelector('[data-kind="safe"]');
+    const link = section?.querySelector("a");
+    expect(section).not.toBeNull();
+    expect(section?.querySelector("script")).toBeNull();
+    expect(link?.hasAttribute("onclick")).toBe(false);
+    expect(link?.hasAttribute("href")).toBe(false);
+
+    await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
+    expect(document.querySelector('[data-kind="safe"]')).toBeNull();
+  });
+
   it("creates a structured UI tree with local and background-backed actions", async () => {
     document.body.innerHTML = '<main><button aria-label="Anchor">Anchor</button></main>';
     const runTool = vi.fn(async () => ({ observation: "tool complete" }));
@@ -453,6 +495,7 @@ describe("ContentPageExecutor", () => {
               click: {
                 type: "run_tool",
                 name: "web_search",
+                definitionDigest: "0".repeat(64),
                 args: { query: { ref: "#query" } },
               },
             },
@@ -471,7 +514,9 @@ describe("ContentPageExecutor", () => {
     expect((region.querySelector("#result") as HTMLInputElement).value).toBe("browser agent");
     buttons[1]?.click();
     await vi.waitFor(() =>
-      expect(runTool).toHaveBeenCalledWith("run-1", "web_search", { query: "browser agent" }),
+      expect(runTool).toHaveBeenCalledWith("run-1", "web_search", "0".repeat(64), {
+        query: "browser agent",
+      }),
     );
 
     await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
@@ -695,5 +740,26 @@ describe("ContentPageExecutor", () => {
     await expect(
       executor.execute({ type: "resolveTextQuote", text: "private-value" }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("returns the current document mouse activity through the page command boundary", async () => {
+    document.body.innerHTML = '<button aria-label="Tracked action"></button>';
+    const button = document.querySelector("button");
+    if (!button) throw new Error("mouse activity fixture is missing");
+    const executor = new ContentPageExecutor(document, "document-1");
+    button.dispatchEvent(
+      new MouseEvent("pointermove", {
+        bubbles: true,
+        composed: true,
+        clientX: 18,
+        clientY: 24,
+      }),
+    );
+
+    await expect(executor.execute({ type: "getMouseActivity", limit: 10 })).resolves.toMatchObject({
+      trail: { count: 1, segmentCount: 1 },
+      hover: { x: 18, y: 24, element: 'button "Tracked action"' },
+      segments: [{ element: 'button "Tracked action"' }],
+    });
   });
 });

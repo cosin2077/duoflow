@@ -55,21 +55,26 @@ export function registerResearchRoutes<T extends RpcRouter>(
       z
         .object({
           id: AnnotationIdSchema,
+          pageUrl: PageUrlSchema,
           color: AnnotationColorSchema.optional(),
           note: z.string().max(10_000).optional(),
         })
         .strict(),
-      ({ id, color, note }) =>
-        annotations.update(id, {
-          ...(color === undefined ? {} : { color }),
-          ...(note === undefined ? {} : { note }),
-        }),
+      ({ id, pageUrl, color, note }) =>
+        annotations.update(
+          id,
+          {
+            ...(color === undefined ? {} : { color }),
+            ...(note === undefined ? {} : { note }),
+          },
+          pageUrl,
+        ),
     )
     .register(
       "research.annotation.delete",
-      z.object({ id: AnnotationIdSchema }).strict(),
-      async ({ id }) => {
-        await annotations.remove(id);
+      z.object({ id: AnnotationIdSchema, pageUrl: PageUrlSchema }).strict(),
+      async ({ id, pageUrl }) => {
+        await annotations.remove(id, pageUrl);
         return { deleted: true };
       },
     )
@@ -97,6 +102,20 @@ export function registerResearchRoutes<T extends RpcRouter>(
       "research.anchor.list",
       z.object({ pageUrl: PageUrlSchema }).strict(),
       ({ pageUrl }) => researchAnchors.list(pageUrl),
+    )
+    .register(
+      "research.library.list",
+      z.object({ pageUrl: PageUrlSchema }).strict(),
+      async ({ pageUrl }) => {
+        const [siteAnnotations, siteResearchAnchors] = await Promise.all([
+          annotations.listSite(pageUrl),
+          researchAnchors.listSite(pageUrl),
+        ]);
+        return {
+          annotations: siteAnnotations,
+          researchAnchors: siteResearchAnchors,
+        };
+      },
     )
     .register(
       "research.anchor.delete",

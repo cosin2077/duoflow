@@ -1,6 +1,7 @@
 export const PAGE_TOOL_CHANNEL = "web-assist-page-tools.v1";
 
 import {
+  PageToolCapabilityManifestSchema,
   type RuntimePluginRegistrationInput,
   RuntimePluginRegistrationSchema,
 } from "@web-assist/contracts";
@@ -10,6 +11,13 @@ export interface PageToolRegistration {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
+  manifest: {
+    dom: "none" | "read" | "write";
+    connectOrigins: string[];
+    storage: "none" | "read" | "write";
+    surfaces: Array<"agent" | "page-ui">;
+    timeoutMs: number;
+  };
   implementation(
     args: Record<string, unknown>,
     context: Record<string, unknown>,
@@ -54,19 +62,20 @@ type PendingPluginRequest = {
 };
 
 function isRequest(value: unknown): value is {
-  channel: typeof PAGE_TOOL_CHANNEL;
+  channel: string;
   direction: "request";
   id: string;
-  method: "list" | "execute";
+  method: "list" | "execute" | "cancel";
   params: Record<string, unknown>;
 } {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
   return (
-    record.channel === PAGE_TOOL_CHANNEL &&
+    typeof record.channel === "string" &&
+    record.channel.startsWith(`${PAGE_TOOL_CHANNEL}:`) &&
     record.direction === "request" &&
     typeof record.id === "string" &&
-    (record.method === "list" || record.method === "execute") &&
+    (record.method === "list" || record.method === "execute" || record.method === "cancel") &&
     typeof record.params === "object" &&
     record.params !== null
   );
@@ -82,17 +91,22 @@ function serialize(value: unknown): string {
 
 export function installPageToolApi(target: PageApiWindow = window): {
   api: WebAssistAgentPageApi;
+  activate(): void;
   dispose(): void;
 } {
-  if (target.webAssistAgent?.version === 1) {
-    return { api: target.webAssistAgent, dispose() {} };
+  if (target.webAssistAgent !== undefined) {
+    throw new Error("window.webAssistAgent 已被页面占用，拒绝安装不可信桥接");
   }
-  const pageObserver = installPageNetworkObserver(target);
+  let pageObserver: ReturnType<typeof installPageNetworkObserver> | undefined;
+  let active = false;
   const tools = new Map<string, InstalledPageTool>();
+  const activeExecutions = new Map<string, AbortController>();
   const pendingPlugins = new Map<string, PendingPluginRequest>();
+  let bridgeChannel: string | undefined;
   const api: WebAssistAgentPageApi = Object.freeze<WebAssistAgentPageApi>({
     version: 1 as const,
     registerTools(input: RegisterPageToolsInput) {
+      if (!active) return { ok: false, registered: [], errors: ["页面工具桥接未启用"] };
       if (!input || !Array.isArray(input.tools)) {
         return { ok: false, registered: [], errors: ["tools 必须是数组"] };
       }
@@ -111,6 +125,11 @@ export function installPageToolApi(target: PageApiWindow = window): {
           errors.push(`工具 ${tool.name} 的 implementation 必须是函数`);
           continue;
         }
+        const manifest = PageToolCapabilityManifestSchema.safeParse(tool.manifest);
+        if (!manifest.success) {
+          errors.push(`工具 ${tool.name} 的 capability manifest 无效`);
+          continue;
+        }
         if (tools.has(tool.name) && input.replace !== true) {
           errors.push(`工具 ${tool.name} 已存在`);
           continue;
@@ -120,6 +139,7 @@ export function installPageToolApi(target: PageApiWindow = window): {
             name: tool.name,
             description: tool.description,
             parameters: tool.parameters,
+            manifest: manifest.data,
           },
           implementation: tool.implementation,
           context: input.context ?? {},
@@ -133,9 +153,14 @@ export function installPageToolApi(target: PageApiWindow = window): {
       return removed.filter((name) => tools.delete(name));
     },
     listTools() {
+      if (!active) return [];
       return [...tools.values()].map(({ definition }) => structuredClone(definition));
     },
     registerRuntimePlugin(plugin) {
+      if (!active) return Promise.reject(new Error("页面工具桥接未启用"));
+      if (bridgeChannel === undefined) {
+        return Promise.reject(new Error("页面工具桥接尚未与扩展建立连接"));
+      }
       const parsed = RuntimePluginRegistrationSchema.parse(plugin);
       return requestPlugin("page.runtime.plugin.register", { plugin: parsed });
     },
@@ -144,16 +169,17 @@ export function installPageToolApi(target: PageApiWindow = window): {
     },
   });
   Object.defineProperty(target, "webAssistAgent", {
-    configurable: true,
+    configurable: false,
     enumerable: false,
     value: api,
+    writable: false,
   });
 
-  const respond = (id: string, value: unknown, error?: string) => {
+  const respond = (channel: string, id: string, value: unknown, error?: string) => {
     target.postMessage(
       error === undefined
-        ? { channel: PAGE_TOOL_CHANNEL, direction: "response", id, ok: true, value }
-        : { channel: PAGE_TOOL_CHANNEL, direction: "response", id, ok: false, error },
+        ? { channel, direction: "response", id, ok: true, value }
+        : { channel, direction: "response", id, ok: false, error },
       "*",
     );
   };
@@ -162,7 +188,7 @@ export function installPageToolApi(target: PageApiWindow = window): {
     if (typeof message === "object" && message !== null) {
       const response = message as Record<string, unknown>;
       if (
-        response.channel === PAGE_TOOL_CHANNEL &&
+        response.channel === bridgeChannel &&
         response.direction === "response" &&
         typeof response.id === "string"
       ) {
@@ -180,42 +206,79 @@ export function installPageToolApi(target: PageApiWindow = window): {
     }
     if ((event.source !== null && event.source !== target) || !isRequest(message)) return;
     if (message.method === "list") {
-      respond(message.id, api.listTools());
+      bridgeChannel = message.channel;
+      respond(message.channel, message.id, api.listTools());
+      return;
+    }
+    if (message.channel !== bridgeChannel) return;
+    if (message.method === "cancel") {
+      const executionId = message.params.executionId;
+      if (typeof executionId === "string") {
+        activeExecutions
+          .get(executionId)
+          ?.abort(new DOMException("Page tool cancelled", "AbortError"));
+      }
+      respond(message.channel, message.id, { cancelled: typeof executionId === "string" });
       return;
     }
     const name = message.params.name;
     const args = message.params.arguments;
     if (typeof name !== "string" || typeof args !== "object" || args === null) {
-      respond(message.id, undefined, "页面工具调用参数无效");
+      respond(message.channel, message.id, undefined, "页面工具调用参数无效");
       return;
     }
     const tool = tools.get(name);
     if (!tool) {
-      respond(message.id, undefined, `页面工具不存在：${name}`);
+      respond(message.channel, message.id, undefined, `页面工具不存在：${name}`);
       return;
     }
-    void Promise.resolve(tool.implementation(args as Record<string, unknown>, tool.context))
-      .then((value) => respond(message.id, { observation: serialize(value) }))
+    const controller = new AbortController();
+    activeExecutions.set(message.id, controller);
+    void Promise.resolve(
+      tool.implementation(args as Record<string, unknown>, {
+        ...tool.context,
+        signal: controller.signal,
+      }),
+    )
+      .then((value) => respond(message.channel, message.id, { observation: serialize(value) }))
       .catch((error: unknown) =>
-        respond(message.id, undefined, error instanceof Error ? error.message : "页面工具执行失败"),
-      );
+        respond(
+          message.channel,
+          message.id,
+          undefined,
+          error instanceof Error ? error.message : "页面工具执行失败",
+        ),
+      )
+      .finally(() => {
+        if (activeExecutions.get(message.id) === controller) activeExecutions.delete(message.id);
+      });
   };
-  target.addEventListener("message", onMessage);
-  target.dispatchEvent(new Event("web-assist-agent-ready"));
-  return {
-    api,
-    dispose() {
-      target.removeEventListener("message", onMessage);
-      if (target.webAssistAgent === api) delete target.webAssistAgent;
-      tools.clear();
-      for (const pending of pendingPlugins.values()) {
-        clearTimeout(pending.timer);
-        pending.reject(new Error("页面插件桥接已关闭"));
-      }
-      pendingPlugins.clear();
-      pageObserver.dispose();
-    },
+  const activate = () => {
+    if (active) return;
+    active = true;
+    pageObserver = installPageNetworkObserver(target);
+    target.addEventListener("message", onMessage);
+    target.dispatchEvent(new Event("web-assist-agent-ready"));
   };
+  const dispose = () => {
+    if (!active) return;
+    active = false;
+    target.removeEventListener("message", onMessage);
+    tools.clear();
+    for (const controller of activeExecutions.values()) {
+      controller.abort(new DOMException("Page tool bridge disposed", "AbortError"));
+    }
+    activeExecutions.clear();
+    for (const pending of pendingPlugins.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error("页面插件桥接已关闭"));
+    }
+    pendingPlugins.clear();
+    pageObserver?.dispose();
+    pageObserver = undefined;
+  };
+  activate();
+  return { api, activate, dispose };
 
   function requestPlugin(
     method: "page.runtime.plugin.register" | "page.runtime.plugin.unregister",
@@ -228,10 +291,7 @@ export function installPageToolApi(target: PageApiWindow = window): {
         reject(new Error("页面插件桥接响应超时"));
       }, 5_000);
       pendingPlugins.set(id, { resolve, reject, timer });
-      target.postMessage(
-        { channel: PAGE_TOOL_CHANNEL, direction: "request", id, method, params },
-        "*",
-      );
+      target.postMessage({ channel: bridgeChannel, direction: "request", id, method, params }, "*");
     });
   }
 }

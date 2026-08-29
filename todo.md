@@ -25,7 +25,8 @@
 ---
  chrome 扩展能能看、并且管理页面所有的 html、js、css 源码？
 ---
-
+再次全面对齐：@../wuji-bot/tampermonkey.web-assist.js 、tampermonkey.web-assist.server.js 等 web-assist 相关功能。
+不止UI 要 100% 对齐，还需要功能100% 对齐，并且考虑到本项目是基于 chrome 扩展的，相应升级、能实现的更好、更强大的功能也要考虑实现，并且记录到 [upgrade.md](/Users/conan/Desktop/conan-work/web-assist/upgrade.md)
 ---
 
 ---

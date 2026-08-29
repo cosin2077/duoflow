@@ -25,7 +25,12 @@ describe("page runtime plugin access", () => {
         registry(),
         { enhancedControl: true, runJs: true, pageRuntimePlugins: true },
       ),
-    ).toBe("https://example.com");
+    ).toEqual({
+      origin: "https://example.com",
+      tabId: 7,
+      frameId: 0,
+      documentId: "document-1",
+    });
   });
 
   it("rejects a stale document identity and a disabled enhanced-control boundary", () => {

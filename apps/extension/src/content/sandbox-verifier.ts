@@ -71,7 +71,14 @@ export function buildSandboxVerificationDocument(
 
 export function verifyInSandbox(
   document: Document,
-  input: { kind: "html" | "javascript"; source: string; timeout: number; visual?: boolean },
+  input: {
+    kind: "html" | "javascript";
+    source: string;
+    timeout: number;
+    visual?: boolean;
+    width?: number;
+    height?: number;
+  },
 ): Promise<SandboxVerificationResult> {
   return new Promise((resolve) => {
     const view = document.defaultView;
@@ -88,9 +95,11 @@ export function verifyInSandbox(
     const iframe = document.createElement("iframe");
     iframe.setAttribute("sandbox", "allow-scripts");
     if (!input.visual) iframe.setAttribute("aria-hidden", "true");
+    const width = input.width ?? 480;
+    const height = input.height ?? 640;
     iframe.style.cssText = input.visual
-      ? "position:fixed;left:12px;top:18px;width:480px;height:640px;border:1px solid #ccc;background:#fff;z-index:2147483647"
-      : "position:fixed;left:-10000px;top:0;width:480px;height:640px;border:0;visibility:hidden";
+      ? `position:fixed;left:12px;top:18px;width:${width}px;height:${height}px;border:1px solid #ccc;background:#fff;z-index:2147483647`
+      : `position:fixed;left:-10000px;top:0;width:${width}px;height:${height}px;border:0;visibility:hidden`;
     const errors: SandboxVerificationIssue[] = [];
     let finished = false;
     let settleTimer: number | undefined;

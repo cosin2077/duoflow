@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assertPublicUrl } from "./url-policy";
+import { assertBrowserFetchUrl, assertPublicUrl } from "./url-policy";
 
 describe("public URL policy", () => {
   it.each([
@@ -31,5 +31,13 @@ describe("public URL policy", () => {
 
   it("allows a hostname for policies that do not issue a direct browser request", () => {
     expect(assertPublicUrl("https://example.test/resource").hostname).toBe("example.test");
+    expect(assertPublicUrl("http://example.test/resource").hostname).toBe("example.test");
+  });
+
+  it("rejects hostnames for direct browser fetches because DNS cannot be pinned", () => {
+    expect(() => assertBrowserFetchUrl("https://example.test/resource")).toThrowError(
+      expect.objectContaining({ code: "PERMISSION_DENIED" }),
+    );
+    expect(assertBrowserFetchUrl("https://8.8.8.8/resource").hostname).toBe("8.8.8.8");
   });
 });

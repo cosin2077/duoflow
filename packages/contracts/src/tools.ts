@@ -3,6 +3,24 @@ import { z } from "zod";
 import { ApprovalGrantIdSchema, ArtifactIdSchema, RunIdSchema, ToolCallIdSchema } from "./ids";
 
 const TimestampSchema = z.number().int().nonnegative();
+export const Sha256DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const ToolOutputTrustSchema = z.enum([
+  "trusted-status",
+  "page",
+  "web",
+  "server",
+  "cross-tab",
+  "local-file",
+]);
+export const ToolSurfaceSchema = z.enum(["agent", "page-ui", "settings", "runtime"]);
+export const ToolRuntimePolicySchema = z
+  .object({
+    outputTrust: ToolOutputTrustSchema,
+    timeoutMs: z.number().int().min(100).max(300_000),
+    surfaces: z.array(ToolSurfaceSchema).min(1),
+  })
+  .strict();
 
 export const ToolCapabilitySchema = z
   .object({
@@ -29,6 +47,7 @@ export const ToolDefinitionSchema = z
     description: z.string().min(1),
     parameters: z.record(z.string(), z.unknown()),
     capability: ToolCapabilitySchema,
+    runtime: ToolRuntimePolicySchema,
   })
   .strict();
 
@@ -45,12 +64,40 @@ export const CustomToolSchema = z
   })
   .strict();
 
-export const PageProvidedToolSchema = CustomToolSchema.omit({ implementation: true }).strict();
+export const HttpOriginSchema = z
+  .string()
+  .url()
+  .refine((value) => {
+    const url = new URL(value);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.origin === value &&
+      url.username === "" &&
+      url.password === ""
+    );
+  }, "Connect permissions must be exact HTTP(S) origins");
+export const PageToolCapabilityManifestSchema = z
+  .object({
+    dom: z.enum(["none", "read", "write"]),
+    connectOrigins: z.array(HttpOriginSchema).max(32),
+    storage: z.enum(["none", "read", "write"]),
+    surfaces: z
+      .array(z.enum(["agent", "page-ui"]))
+      .min(1)
+      .max(2),
+    timeoutMs: z.number().int().min(100).max(300_000),
+  })
+  .strict();
+
+export const PageProvidedToolSchema = CustomToolSchema.omit({ implementation: true })
+  .extend({ manifest: PageToolCapabilityManifestSchema })
+  .strict();
 
 export const StoredSkillSchema = CustomToolSchema.extend({
   id: z.string().min(1).max(800),
   scope: z.enum(["global", "site"]),
   site: z.string().min(1).max(500).optional(),
+  connectOrigins: z.array(HttpOriginSchema).max(32).default([]),
   createdAt: TimestampSchema,
   updatedAt: TimestampSchema,
 })
@@ -85,6 +132,7 @@ export const ToolCallSchema = z
     name: z.string().min(1),
     arguments: z.record(z.string(), z.unknown()),
     capability: ToolCapabilitySchema,
+    definitionDigest: Sha256DigestSchema,
     status: ToolCallStatusSchema,
     idempotencyKey: z.string().min(1),
     approvalGrantId: ApprovalGrantIdSchema.optional(),
@@ -101,6 +149,7 @@ export const ApprovalGrantSchema = z
     runId: RunIdSchema,
     sitePattern: z.string().min(1),
     capabilities: z.array(z.string().min(1)).min(1),
+    definitionDigest: Sha256DigestSchema,
     toolCallId: ToolCallIdSchema.optional(),
     expiresAt: TimestampSchema,
     replayAllowed: z.boolean(),
@@ -110,8 +159,12 @@ export const ApprovalGrantSchema = z
   .strict();
 
 export type ToolCapability = z.infer<typeof ToolCapabilitySchema>;
+export type ToolOutputTrust = z.infer<typeof ToolOutputTrustSchema>;
+export type ToolSurface = z.infer<typeof ToolSurfaceSchema>;
+export type ToolRuntimePolicy = z.infer<typeof ToolRuntimePolicySchema>;
 export type ToolDefinition = z.infer<typeof ToolDefinitionSchema>;
 export type CustomTool = z.infer<typeof CustomToolSchema>;
+export type PageToolCapabilityManifest = z.infer<typeof PageToolCapabilityManifestSchema>;
 export type PageProvidedTool = z.infer<typeof PageProvidedToolSchema>;
 export type StoredSkill = z.infer<typeof StoredSkillSchema>;
 export type ToolCallStatus = z.infer<typeof ToolCallStatusSchema>;

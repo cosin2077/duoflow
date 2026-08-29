@@ -17,6 +17,7 @@ function call(
     name,
     arguments: arguments_,
     capability,
+    definitionDigest: "0".repeat(64),
     status: "planned",
     idempotencyKey: crypto.randomUUID(),
     createdAt: 1,
@@ -226,6 +227,7 @@ describe("Native Companion Agent tools", () => {
                 replay: "safe",
                 permissions: ["nativeMessaging"],
               },
+              runtime: { outputTrust: "local-file", timeoutMs: 30_000, surfaces: ["agent"] },
             },
             {
               name: "workspace_summary",
@@ -239,6 +241,7 @@ describe("Native Companion Agent tools", () => {
                 replay: "safe",
                 permissions: ["nativeMessaging"],
               },
+              runtime: { outputTrust: "local-file", timeoutMs: 30_000, surfaces: ["agent"] },
             },
           ];
         }

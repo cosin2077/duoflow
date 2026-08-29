@@ -1,8 +1,10 @@
 import type { AgentRun, CanonicalMessage, ToolCall } from "@web-assist/contracts";
-import { AlertTriangle, ExternalLink, PanelLeft, Plus } from "lucide-react";
+import { ExternalLink, PanelLeft, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
+import { ApprovalPrompt } from "../features/chat/ApprovalPrompt";
 import { MessageList } from "../features/chat/MessageList";
+import { PageSourceView } from "../features/page-source/PageSourceView";
 import { RunList, runStatusLabel } from "../features/runs/RunList";
 import {
   type BrowserRunSource,
@@ -201,10 +203,10 @@ export function RunsView({
                   <dt>模式</dt>
                   <dd>
                     {selected.mode === "autonomous"
-                      ? "自主"
-                      : selected.mode === "full-control"
-                        ? "全权"
-                        : "观察"}
+                      ? "自动执行"
+                      : selected.mode === "read_only"
+                        ? "只读"
+                        : "智能保护"}
                   </dd>
                 </div>
                 <div className="wa-run-fact">
@@ -213,27 +215,11 @@ export function RunsView({
                 </div>
               </dl>
               {pendingApproval ? (
-                <section className="wa-approval-prompt" aria-labelledby="approval-title">
-                  <AlertTriangle aria-hidden="true" />
-                  <div>
-                    <h3 id="approval-title">需要批准的操作</h3>
-                    <strong>{pendingApproval.name}</strong>
-                    <p>
-                      {pendingApproval.capability.risk} · {pendingApproval.capability.effect} · 当前
-                      Run 与站点
-                    </p>
-                    <pre>{JSON.stringify(pendingApproval.arguments, null, 2)}</pre>
-                    {approvalError ? <p role="alert">{approvalError}</p> : null}
-                    <div className="wa-approval-actions">
-                      <button type="button" onClick={() => resolveApproval("reject")}>
-                        拒绝
-                      </button>
-                      <button type="button" onClick={() => resolveApproval("approve")}>
-                        批准并继续
-                      </button>
-                    </div>
-                  </div>
-                </section>
+                <ApprovalPrompt
+                  call={pendingApproval}
+                  error={approvalError}
+                  onResolve={resolveApproval}
+                />
               ) : null}
               {messages.length > 0 ? (
                 <MessageList messages={messages} />
@@ -292,6 +278,7 @@ export function SidePanelApp({
           onFocusTarget={(run) => browserActions.focusRunTarget(run)}
         />
       }
+      source={<PageSourceView />}
     />
   );
 }

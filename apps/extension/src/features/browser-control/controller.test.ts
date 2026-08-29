@@ -1,0 +1,126 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { BrowserController, classifyChromeTarget } from "./controller";
+
+function tab(id: number, url = "https://example.com/") {
+  return {
+    id,
+    windowId: id < 3 ? 1 : 2,
+    index: id - 1,
+    active: id === 1,
+    pinned: false,
+    mutedInfo: { muted: false },
+    discarded: false,
+    groupId: -1,
+    url,
+    title: `Tab ${id}`,
+  };
+}
+
+function setup() {
+  const tabs = new Map([1, 2, 3].map((id) => [id, tab(id)]));
+  const api = {
+    query: vi.fn(async () => [...tabs.values()]),
+    get: vi.fn(async (id: number) => {
+      const value = tabs.get(id);
+      if (!value) throw new Error(`No tab with id: ${id}`);
+      return value;
+    }),
+    create: vi.fn(async (input: { url?: string; active?: boolean }) => ({
+      ...tab(4, input.url),
+      active: input.active ?? true,
+    })),
+    update: vi.fn(async (id: number, input: Record<string, unknown>) => {
+      const current = tabs.get(id);
+      if (!current) throw new Error(`No tab with id: ${id}`);
+      return { ...current, ...input };
+    }),
+    reload: vi.fn(async () => undefined),
+    duplicate: vi.fn(async (id: number) => {
+      const current = tabs.get(id);
+      if (!current) throw new Error(`No tab with id: ${id}`);
+      return { ...current, id: 5 };
+    }),
+    move: vi.fn(async (ids: number[], input: { windowId?: number; index: number }) =>
+      ids.map((id, index) => {
+        const current = tabs.get(id);
+        if (!current) throw new Error(`No tab with id: ${id}`);
+        return { ...current, windowId: input.windowId ?? 1, index };
+      }),
+    ),
+    group: vi.fn(async () => 8),
+    updateGroup: vi.fn(async () => undefined),
+    ungroup: vi.fn(async () => undefined),
+    discard: vi.fn(async (id: number) => {
+      const current = tabs.get(id);
+      if (!current) throw new Error(`No tab with id: ${id}`);
+      return { ...current, discarded: true };
+    }),
+    remove: vi.fn(async (ids: number[]) => {
+      for (const id of ids) tabs.delete(id);
+    }),
+    captureVisibleTab: vi.fn(async () => "data:image/png;base64,AAAA"),
+  };
+  return { controller: new BrowserController(api), api, tabs };
+}
+
+describe("BrowserController", () => {
+  it("classifies protected and injectable Chrome targets without entering injection paths", () => {
+    expect(classifyChromeTarget("https://example.com/")).toBe("injectable");
+    expect(classifyChromeTarget("chrome://extensions/")).toBe("protected");
+    expect(classifyChromeTarget("https://chromewebstore.google.com/detail/example/id")).toBe(
+      "protected",
+    );
+    expect(classifyChromeTarget("chrome-extension://id/options.html")).toBe("extension");
+    expect(classifyChromeTarget("file:///tmp/report.html")).toBe("file");
+  });
+
+  it("lists a selected window and returns normalized stable tab fields", async () => {
+    const { controller } = setup();
+
+    await expect(controller.list({ windowId: 2 })).resolves.toEqual([
+      expect.objectContaining({ id: 3, windowId: 2, targetClass: "injectable" }),
+    ]);
+  });
+
+  it("updates, groups, ungroups, discards, moves and captures through native APIs", async () => {
+    const { controller, api } = setup();
+
+    await controller.activate(2);
+    await controller.update(2, { pinned: true, muted: true });
+    await controller.reload(2, true);
+    await controller.duplicate(2);
+    await controller.move([2, 3], { windowId: 2, index: 0 });
+    await expect(controller.group([2, 3], { title: "Research", color: "blue" })).resolves.toBe(8);
+    await controller.ungroup([2, 3]);
+    await controller.discard(2);
+    await expect(controller.captureVisible(1)).resolves.toMatchObject({
+      dataUrl: "data:image/png;base64,AAAA",
+    });
+
+    expect(api.update).toHaveBeenCalledWith(2, { active: true });
+    expect(api.update).toHaveBeenCalledWith(2, { pinned: true, muted: true });
+    expect(api.group).toHaveBeenCalledWith({ tabIds: [2, 3] });
+    expect(api.updateGroup).toHaveBeenCalledWith(8, { title: "Research", color: "blue" });
+    expect(api.ungroup).toHaveBeenCalledWith([2, 3]);
+  });
+
+  it("freezes exact batch-close targets before removal and tolerates a vanished tab", async () => {
+    const { controller, api, tabs } = setup();
+    api.get.mockImplementation(async (id: number) => {
+      if (id === 2) {
+        tabs.delete(2);
+        throw new Error("No tab with id: 2");
+      }
+      const value = tabs.get(id);
+      if (!value) throw new Error(`No tab with id: ${id}`);
+      return value;
+    });
+
+    await expect(controller.close([1, 2, 3])).resolves.toMatchObject({
+      closed: [1, 3],
+      vanished: [2],
+    });
+    expect(api.remove).toHaveBeenCalledWith([1, 3]);
+  });
+});

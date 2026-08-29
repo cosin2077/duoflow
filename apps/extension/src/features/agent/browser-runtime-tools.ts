@@ -3,8 +3,9 @@ import { z } from "zod";
 
 import type { CdpLease, PageConsoleEntry } from "../page-control/cdp/controller";
 import type { ToolRegistry } from "../tools/registry";
+import { toolAbortSignal } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
-import { fetchPublicUrl } from "./url-policy";
+import { fetchBrowserPublicUrl } from "./url-policy";
 
 interface DownloadsApi {
   download(options: {
@@ -72,24 +73,35 @@ const OpenTabSchema = z
 
 const MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
 
-async function readBoundedBody(response: Response): Promise<Uint8Array> {
+async function readBoundedBody(response: Response, signal: AbortSignal): Promise<Uint8Array> {
   const declaredLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_DOWNLOAD_BYTES) {
     throw domainError("PERMISSION_DENIED", "Downloads larger than 20 MiB are not allowed");
   }
   if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
+  if (signal.aborted) {
+    await reader.cancel(signal.reason).catch(() => undefined);
+    signal.throwIfAborted();
+  }
+  const cancel = () => void reader.cancel(signal.reason).catch(() => undefined);
+  signal.addEventListener("abort", cancel, { once: true });
   const chunks: Uint8Array[] = [];
   let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_DOWNLOAD_BYTES) {
-      await reader.cancel();
-      throw domainError("PERMISSION_DENIED", "Downloads larger than 20 MiB are not allowed");
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_DOWNLOAD_BYTES) {
+        await reader.cancel();
+        throw domainError("PERMISSION_DENIED", "Downloads larger than 20 MiB are not allowed");
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    signal.removeEventListener("abort", cancel);
   }
   const bytes = new Uint8Array(total);
   let offset = 0;
@@ -122,6 +134,7 @@ const downloadWrite = {
   executor: "background",
   replay: "never",
   permissions: ["downloads"],
+  runtime: { outputTrust: "web", timeoutMs: 120_000, surfaces: ["agent"] },
 } as const;
 const consoleRead = {
   scope: "page",
@@ -130,6 +143,7 @@ const consoleRead = {
   executor: "cdp",
   replay: "safe",
   permissions: ["debugger"],
+  runtime: { outputTrust: "page", timeoutMs: 60_000, surfaces: ["agent"] },
 } as const;
 
 export function registerBrowserRuntimeTools(
@@ -157,6 +171,11 @@ export function registerBrowserRuntimeTools(
           executor: "background",
           replay: "never",
           permissions: ["tabs"],
+          runtime: {
+            outputTrust: "cross-tab",
+            timeoutMs: 300_000,
+            surfaces: ["agent"],
+          },
         },
       ),
       async (call) => {
@@ -188,6 +207,11 @@ export function registerBrowserRuntimeTools(
           executor: "background",
           replay: "reconcile",
           permissions: [],
+          runtime: {
+            outputTrust: "trusted-status",
+            timeoutMs: 60_000,
+            surfaces: ["agent"],
+          },
         },
       ),
       async (call) => {
@@ -204,7 +228,7 @@ export function registerBrowserRuntimeTools(
     .register(
       defineTool(
         "download_file",
-        "受控获取不允许重定向且不超过 20 MiB 的公开 HTTP(S) 文件",
+        "浏览器直抓不允许重定向且不超过 20 MiB 的公网 IP HTTP(S) 文件；域名请使用 Companion 或 Server",
         objectParameters(
           {
             url: { type: "string", format: "uri" },
@@ -214,16 +238,21 @@ export function registerBrowserRuntimeTools(
         ),
         downloadWrite,
       ),
-      async (call) => {
+      async (call, context) => {
         const input = DownloadSchema.parse(call.arguments);
-        const { response, url: finalUrl } = await fetchPublicUrl(globalThis.fetch, input.url, {
-          credentials: "omit",
-          signal: AbortSignal.timeout(30_000),
-        });
+        const signal = toolAbortSignal(context, 30_000);
+        const { response, url: finalUrl } = await fetchBrowserPublicUrl(
+          globalThis.fetch,
+          input.url,
+          {
+            credentials: "omit",
+            signal,
+          },
+        );
         if (!response.ok) {
           throw domainError("INTERNAL", `Download request failed with status ${response.status}`);
         }
-        const bytes = await readBoundedBody(response);
+        const bytes = await readBoundedBody(response, signal);
         const url = finalUrl.toString();
         let fallback: string;
         try {

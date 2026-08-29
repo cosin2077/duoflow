@@ -4,92 +4,112 @@ import {
   ToolDefinitionSchema,
 } from "@web-assist/contracts";
 import type { ServerClient } from "../server/client";
-import type { ServerConnection, ServerToolEnvelope } from "../server/types";
+import type {
+  ServerConnection,
+  ServerToolEnvelope,
+  ServerToolRuntimeMetadata,
+} from "../server/types";
 import type { RegisteredTool } from "../tools/registry";
-import { defineTool, objectParameters } from "./tool-definition";
 
 const MAX_OBSERVATION_CHARS = 200_000;
 
 export interface ServerToolClient {
-  json(settings: ServerSettings, endpoint: string, body: unknown): Promise<unknown>;
-  binary(settings: ServerSettings, endpoint: string, body: unknown): Promise<ArrayBuffer>;
+  json(
+    settings: ServerSettings,
+    endpoint: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<unknown>;
+  binary(
+    settings: ServerSettings,
+    endpoint: string,
+    body: unknown,
+    signal?: AbortSignal,
+  ): Promise<ArrayBuffer>;
 }
 
-const readCapability = {
+const networkReadCapability: ToolDefinition["capability"] = {
   scope: "network",
   effect: "read",
   risk: "medium",
   executor: "server",
   replay: "safe",
   permissions: ["server"],
-} as const;
-const writeCapability = {
+};
+const localReadCapability: ToolDefinition["capability"] = {
+  ...networkReadCapability,
+  scope: "local",
+};
+const writeCapability: ToolDefinition["capability"] = {
   scope: "local",
   effect: "external-write",
   risk: "high",
   executor: "server",
   replay: "never",
   permissions: ["server"],
-} as const;
+};
+
+const serverToolPolicies = {
+  server_info: {
+    metadata: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
+    capability: networkReadCapability,
+    runtime: { outputTrust: "server", timeoutMs: 8_000, surfaces: ["agent"] },
+  },
+  server_fetch: {
+    metadata: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+    capability: networkReadCapability,
+    runtime: { outputTrust: "server", timeoutMs: 60_000, surfaces: ["agent"] },
+  },
+  server_fetch_batch: {
+    metadata: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 120_000 },
+    capability: networkReadCapability,
+    runtime: { outputTrust: "server", timeoutMs: 120_000, surfaces: ["agent"] },
+  },
+  server_fs_read: {
+    metadata: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+    capability: localReadCapability,
+    runtime: { outputTrust: "server", timeoutMs: 60_000, surfaces: ["agent"] },
+  },
+  server_fs_write: {
+    metadata: { risk: "PERSISTENT_WRITE", outputTrust: "server", timeoutMs: 60_000 },
+    capability: writeCapability,
+    runtime: { outputTrust: "server", timeoutMs: 60_000, surfaces: ["agent"] },
+  },
+  tts: {
+    metadata: { risk: "PAGE_REVERSIBLE", outputTrust: "trusted-status", timeoutMs: 30_000 },
+    capability: networkReadCapability,
+    runtime: { outputTrust: "trusted-status", timeoutMs: 30_000, surfaces: ["agent"] },
+  },
+} as const satisfies Record<
+  string,
+  {
+    metadata: ServerToolRuntimeMetadata;
+    capability: ToolDefinition["capability"];
+    runtime: ToolDefinition["runtime"];
+  }
+>;
 
 function observation(value: unknown): { observation: string } {
   return { observation: JSON.stringify(value).slice(0, MAX_OBSERVATION_CHARS) };
 }
 
-function fixedDefinition(envelope: ServerToolEnvelope["function"], write = false): ToolDefinition {
+function fixedDefinition(envelope: ServerToolEnvelope): ToolDefinition | undefined {
+  const policy = serverToolPolicies[envelope.function.name as keyof typeof serverToolPolicies];
+  if (
+    policy === undefined ||
+    policy.metadata.risk !== envelope.xWebAssist.risk ||
+    policy.metadata.outputTrust !== envelope.xWebAssist.outputTrust ||
+    policy.metadata.timeoutMs !== envelope.xWebAssist.timeoutMs
+  ) {
+    return undefined;
+  }
   return ToolDefinitionSchema.parse({
-    name: envelope.name,
-    description: envelope.description,
-    parameters: envelope.parameters,
-    capability: write ? writeCapability : readCapability,
+    name: envelope.function.name,
+    description: envelope.function.description,
+    parameters: envelope.function.parameters,
+    capability: policy.capability,
+    runtime: policy.runtime,
   });
-}
-
-function fallbackDefinitions(): ToolDefinition[] {
-  return [
-    defineTool(
-      "server_info",
-      "查看本地 Web Assist Server 的连接状态与能力",
-      objectParameters({}),
-      readCapability,
-    ),
-    defineTool(
-      "server_fetch",
-      "通过 Web Assist Server 抓取单个 HTTP(S) URL",
-      objectParameters({ url: { type: "string" }, max_bytes: { type: "integer" } }, ["url"]),
-      readCapability,
-    ),
-    defineTool(
-      "server_fetch_batch",
-      "通过 Web Assist Server 并发抓取多个 URL",
-      objectParameters(
-        { urls: { type: "array", items: { type: "string" } }, max_bytes: { type: "integer" } },
-        ["urls"],
-      ),
-      readCapability,
-    ),
-    defineTool(
-      "server_fs_read",
-      "读取 Web Assist Server root 内的文本文件",
-      objectParameters({ path: { type: "string" } }, ["path"]),
-      { ...readCapability, scope: "local" },
-    ),
-    defineTool(
-      "server_fs_write",
-      "写入 Web Assist Server root 内的文本文件",
-      objectParameters({ path: { type: "string" }, content: { type: "string" } }, [
-        "path",
-        "content",
-      ]),
-      writeCapability,
-    ),
-    defineTool(
-      "tts",
-      "通过 Web Assist Server 的 Edge TTS 播放文本",
-      objectParameters({ text: { type: "string" }, voice: { type: "string" } }, ["text"]),
-      readCapability,
-    ),
-  ];
 }
 
 function canExpose(name: string, capabilities: readonly string[]): boolean {
@@ -108,20 +128,13 @@ export function createServerTools(
   reservedNames: ReadonlySet<string>,
   playAudio?: (tabId: number, dataUrl: string) => Promise<void>,
 ): RegisteredTool[] {
-  const envelopes = connection.tools.length
-    ? connection.tools
-    : fallbackDefinitions().map((definition) => ({
-        type: "function" as const,
-        function: {
-          name: definition.name,
-          description: definition.description,
-          parameters: definition.parameters,
-        },
-      }));
-  const definitions = envelopes
+  const definitions = connection.tools
     .filter(({ function: tool }) => canExpose(tool.name, connection.health.capabilities))
     .filter(({ function: tool }) => !reservedNames.has(tool.name))
-    .map(({ function: tool }) => fixedDefinition(tool, tool.name === "server_fs_write"));
+    .flatMap((envelope) => {
+      const definition = fixedDefinition(envelope);
+      return definition === undefined ? [] : [definition];
+    });
   const built: RegisteredTool[] = [];
   for (const definition of definitions) {
     const execute = async (
@@ -141,36 +154,60 @@ export function createServerTools(
           });
         case "server_fetch":
           return observation(
-            await client.json(settings, "/fetch", {
-              url: String(args.url ?? ""),
-              ...(args.max_bytes === undefined ? {} : { max_bytes: Number(args.max_bytes) }),
-            }),
+            await client.json(
+              settings,
+              "/fetch",
+              {
+                url: String(args.url ?? ""),
+                ...(args.max_bytes === undefined ? {} : { max_bytes: Number(args.max_bytes) }),
+              },
+              context.signal,
+            ),
           );
         case "server_fetch_batch":
           return observation(
-            await client.json(settings, "/fetch-batch", {
-              urls: Array.isArray(args.urls) ? args.urls.map(String) : [],
-              ...(args.max_bytes === undefined ? {} : { max_bytes: Number(args.max_bytes) }),
-            }),
+            await client.json(
+              settings,
+              "/fetch-batch",
+              {
+                urls: Array.isArray(args.urls) ? args.urls.map(String) : [],
+                ...(args.max_bytes === undefined ? {} : { max_bytes: Number(args.max_bytes) }),
+              },
+              context.signal,
+            ),
           );
         case "server_fs_read":
           return observation(
-            await client.json(settings, "/fs/read", { path: String(args.path ?? "") }),
+            await client.json(
+              settings,
+              "/fs/read",
+              { path: String(args.path ?? "") },
+              context.signal,
+            ),
           );
         case "server_fs_write":
           return observation(
-            await client.json(settings, "/fs/write", {
-              path: String(args.path ?? ""),
-              content: String(args.content ?? ""),
-              confirmed: context.approvalGranted === true,
-            }),
+            await client.json(
+              settings,
+              "/fs/write",
+              {
+                path: String(args.path ?? ""),
+                content: String(args.content ?? ""),
+              },
+              context.signal,
+            ),
           );
         case "tts":
           {
-            const bytes = await client.binary(settings, "/tts/edge", {
-              text: String(args.text ?? ""),
-              ...(args.voice === undefined ? {} : { voice: String(args.voice) }),
-            });
+            const bytes = await client.binary(
+              settings,
+              "/tts/edge",
+              {
+                text: String(args.text ?? ""),
+                ...(args.voice === undefined ? {} : { voice: String(args.voice) }),
+              },
+              context.signal,
+            );
             const serverError = parseBinaryServerError(bytes);
             if (serverError) throw new Error(serverError);
             if (context.target === undefined || playAudio === undefined) {

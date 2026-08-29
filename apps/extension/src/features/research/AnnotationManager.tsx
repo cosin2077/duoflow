@@ -7,18 +7,21 @@ const colors: AnnotationColor[] = ["yellow", "pink", "red", "blue", "green"];
 
 export function AnnotationManager({
   annotations,
+  initialAnnotationId,
   onUpdate,
   onDelete,
   onClose,
 }: {
   annotations: readonly AnnotationRecord[];
+  initialAnnotationId?: AnnotationRecord["id"];
   onUpdate(id: AnnotationRecord["id"], input: { color: AnnotationColor; note?: string }): void;
   onDelete(id: AnnotationRecord["id"]): void;
   onClose(): void;
 }) {
-  const [editing, setEditing] = useState<AnnotationRecord>();
-  const [color, setColor] = useState<AnnotationColor>("yellow");
-  const [note, setNote] = useState("");
+  const initialAnnotation = annotations.find(({ id }) => id === initialAnnotationId);
+  const [editing, setEditing] = useState<AnnotationRecord | undefined>(initialAnnotation);
+  const [color, setColor] = useState<AnnotationColor>(initialAnnotation?.color ?? "yellow");
+  const [note, setNote] = useState(initialAnnotation?.note ?? "");
   const dialogRef = useManagedDialog<HTMLElement>(onClose, '[aria-label="关闭批注管理"]');
   return (
     <section

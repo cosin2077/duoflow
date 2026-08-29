@@ -13,9 +13,18 @@ export const ServerHealthSchema = z
   })
   .passthrough();
 
+export const ServerToolRuntimeMetadataSchema = z
+  .object({
+    risk: z.enum(["READ", "PRIVILEGED_IO", "PERSISTENT_WRITE", "PAGE_REVERSIBLE"]),
+    outputTrust: z.enum(["trusted-status", "server"]),
+    timeoutMs: z.number().int().min(100).max(300_000),
+  })
+  .strict();
+
 export const ServerToolEnvelopeSchema = z
   .object({
     type: z.literal("function"),
+    xWebAssist: ServerToolRuntimeMetadataSchema,
     function: z
       .object({
         name: z.string().regex(/^[a-z][a-z0-9_]*$/),
@@ -35,6 +44,7 @@ export const ServerToolsResponseSchema = z
   .strict();
 
 export type ServerHealth = z.infer<typeof ServerHealthSchema>;
+export type ServerToolRuntimeMetadata = z.infer<typeof ServerToolRuntimeMetadataSchema>;
 export type ServerToolEnvelope = z.infer<typeof ServerToolEnvelopeSchema>;
 export type ServerConnection = {
   settings: ServerSettings;

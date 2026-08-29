@@ -70,17 +70,20 @@ HTTP Server 连接配置只在受信任的扩展设置页和 Service Worker 中�
 连接状态，不会把凭据放入工具观察、页面消息、通知或诊断导出。Server 默认绑定
 `127.0.0.1`，远程部署必须使用 HTTPS。
 
-配置同步严格剥离 Server URL、鉴权模式、用户名、密码和 Token；其余业务设置按用户明确点击的
-同步/恢复操作传输到 Server 的 `config` 文件。其中包括模型 Provider 连接配置、API Key 和自定义
-鉴权 Header，且 Server 配置文件不是扩展的加密备份格式。只应同步到可信本机 Server；远程连接
+配置同步严格剥离 Server URL、鉴权模式、用户名、密码和 Token，以及模型 Provider API Key、
+AnySearch API Key 和自定义鉴权 Header；其余业务设置按用户明确点击的同步/恢复操作传输到 Server
+的 `config` 文件。Server 配置文件不是扩展的加密备份格式。只应同步到可信本机 Server；远程连接
 必须使用受保护的 HTTPS 服务并严格限制 root 文件权限。Server 自行管理 root、配置文件权限和
 鉴权用户，按用户及 Origin 隔离配置、状态和会话目录；扩展不绕过其路径边界。
 
 Server 的抓取、文件读写和 TTS 都通过 `/api` 端点执行；扩展不把 Server 请求伪装成页面请求，
-也不携带页面 Cookie。公网抓取拒绝本机、私网、保留地址、URL 凭据与重定向；域名的全部解析结果
-通过校验后，实际连接固定到其中已验证的 IP，避免请求阶段重新解析造成 DNS rebinding。文件访问
-限制在 Server root 内，读取按 realpath 校验，写入拒绝目标符号链接及父目录符号链接逃逸。公网内容
-本身仍可能恶意，使用时应限制 Server root 和鉴权范围。
+也不携带页面 Cookie。公网抓取拒绝本机、私网、保留地址和 URL 凭据；域名的全部解析结果通过校验后，
+实际连接固定到其中已验证的 IP，避免请求阶段重新解析造成 DNS rebinding。最多 5 次重定向，且每一跳
+都重新校验协议、凭据、DNS 和 IP。响应按字节截断并显式标记。文件访问按认证用户隔离，读取按
+realpath 校验，写入拒绝目标符号链接及父目录符号链接逃逸；鉴权文件被视为敏感文件并显式禁止访问。
+公网内容本身仍可能恶意，使用时应限制 Server root 和鉴权范围。
+
+扩展内的 `fetch_url` 与 `download_file` 不自行信任 hostname，只允许明确的公网 IP literal；域名抓取必须交给 Server 或 Companion 的 DNS/IP 校验边界。`search_magnet` 固定走已配置 Server 的 `/fetch`，未配置时失败关闭，不回退为无法抵御 DNS rebinding 的浏览器 hostname 请求。
 
 ## Native Companion
 

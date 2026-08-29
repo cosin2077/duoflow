@@ -30,7 +30,7 @@ export function ProviderForm({
 }: {
   profile?: ProviderProfile;
   agent: AgentBehaviorSettings;
-  onSave(profile: ProviderProfile): void | Promise<void>;
+  onSave(profile: ProviderProfile): unknown;
   onTest(profile: ProviderProfile): Promise<ProviderConnectionResult>;
   onAgentChange(settings: AgentBehaviorSettings): void;
 }) {
@@ -115,7 +115,12 @@ export function ProviderForm({
     if (!parsed) return;
     try {
       const result = await onTest(parsed);
-      setTestStatus(`连接成功（耗时 ${result.latencyMs}ms）`);
+      try {
+        await onSave(parsed);
+        setTestStatus(`连接成功（耗时 ${result.latencyMs}ms）`);
+      } catch {
+        setTestStatus("连接成功，但配置保存失败，请重试");
+      }
     } catch {
       setTestStatus("连接测试失败，请检查 API 地址、密钥和模型");
     }
@@ -212,6 +217,31 @@ export function ProviderForm({
       <details className="wa-advanced-settings">
         <summary>高级模型与运行设置</summary>
         <div className="wa-form-grid">
+          <label className="wa-field wa-span-two">
+            <span>工具执行模式</span>
+            <select
+              aria-label="工具执行模式"
+              value={agent.executionMode}
+              onChange={(event) => {
+                const executionMode = event.currentTarget
+                  .value as AgentBehaviorSettings["executionMode"];
+                if (
+                  executionMode === "autonomous" &&
+                  !window.confirm(
+                    "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
+                  )
+                ) {
+                  return;
+                }
+                onAgentChange({ ...agent, executionMode });
+              }}
+            >
+              <option value="guarded">智能保护（推荐）</option>
+              <option value="read_only">只读</option>
+              <option value="autonomous">自动执行</option>
+            </select>
+            <small>智能保护确认提交、持久化写入和代码执行；子代理与翻译始终只读。</small>
+          </label>
           <label className="wa-field">
             <span>配置名称</span>
             <input
@@ -273,6 +303,23 @@ export function ProviderForm({
               }}
             />
             <small>保留的主会话上限；运行中的会话不会被淘汰。</small>
+          </label>
+          <label className="wa-field">
+            <span>压缩超时（秒）</span>
+            <input
+              aria-label="压缩超时（秒）"
+              type="number"
+              min={1}
+              max={3_600}
+              defaultValue={agent.compactTimeoutSec}
+              onBlur={(event) => {
+                const compactTimeoutSec = Number.parseInt(event.currentTarget.value, 10);
+                if (Number.isInteger(compactTimeoutSec)) {
+                  onAgentChange({ ...agent, compactTimeoutSec });
+                }
+              }}
+            />
+            <small>主动与自动压缩的总时限，范围 1–3600 秒，默认 300 秒。</small>
           </label>
           <label className="wa-field wa-span-two">
             <span>压缩后的历史显示</span>

@@ -47,6 +47,7 @@ describe("DynamicToolCapability", () => {
       ["--json"],
       '{"depth":2}',
       12_000,
+      undefined,
     );
   });
 

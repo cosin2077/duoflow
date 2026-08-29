@@ -29,3 +29,28 @@ test("recovers an active run after the extension service worker restarts", async
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await expect(extension.page.getByText("后台恢复完成")).toBeVisible();
 });
+
+test("keeps a user-stopped conversation frozen across a service worker restart", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.enableAutomaticRecovery();
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STOP_FREEZE_ACTIVE");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect.poll(() => providerServer.requestCount("STOP_FREEZE_ACTIVE")).toBe(1);
+  await extension.page.getByRole("button", { name: "停止运行" }).click();
+
+  await expect.poll(() => extension.runStatuses()).toContain("aborted");
+  await expect
+    .poll(() => extension.automationStates())
+    .toContainEqual(expect.objectContaining({ frozen: true, stopCode: "USER_STOPPED" }));
+
+  await extension.reload();
+  await extension.page.reload();
+  await expect.poll(() => providerServer.requestCount("STOP_FREEZE_ACTIVE")).toBe(1);
+  await expect
+    .poll(() => extension.automationStates())
+    .toContainEqual(expect.objectContaining({ frozen: true, stopCode: "USER_STOPPED" }));
+});

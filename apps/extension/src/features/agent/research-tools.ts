@@ -18,16 +18,20 @@ import {
   SubDomainRequestSchema,
 } from "../search/provider";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
+import { toolAbortSignal } from "../tools/registry";
 import type { PageCommandSender } from "./page-tools";
 import { defineTool, objectParameters } from "./tool-definition";
-import { assertPublicUrl, fetchPublicUrl } from "./url-policy";
+import { assertPublicUrl, fetchBrowserPublicUrl } from "./url-policy";
 
 export interface ResearchToolDependencies {
   search: SearchProvider;
   annotations: Pick<AnnotationService, "create" | "list" | "remove" | "update">;
   fetch: typeof fetch;
+  safeFetchText(url: string, signal: AbortSignal): Promise<string>;
   cdp: { acquire(tabId: number): Promise<Pick<CdpLease, "release" | "send">> };
-  artifacts: { create(input: CreateArtifactInput): Promise<{ id: string }> };
+  artifacts: {
+    create(input: CreateArtifactInput, signal?: AbortSignal): Promise<{ id: string }>;
+  };
   interpretScreenshot?: (input: {
     blob: Blob;
     question: string;
@@ -47,6 +51,7 @@ const backgroundRead = {
   executor: "background",
   replay: "safe",
   permissions: ["<all_urls>"],
+  runtime: { outputTrust: "web", timeoutMs: 60_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const pageRead = {
   scope: "page",
@@ -55,6 +60,7 @@ const pageRead = {
   executor: "content",
   replay: "safe",
   permissions: [],
+  runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const annotationWrite = {
   scope: "page",
@@ -63,6 +69,7 @@ const annotationWrite = {
   executor: "background",
   replay: "reconcile",
   permissions: [],
+  runtime: { outputTrust: "trusted-status", timeoutMs: 30_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const screenshotRead = {
   scope: "page",
@@ -71,6 +78,7 @@ const screenshotRead = {
   executor: "cdp",
   replay: "safe",
   permissions: ["debugger"],
+  runtime: { outputTrust: "page", timeoutMs: 120_000, surfaces: ["agent", "page-ui"] },
 } as const;
 
 const AnnotateSchema = z
@@ -88,13 +96,30 @@ const ManageAnnotationsSchema = z.discriminatedUnion("action", [
     .object({
       action: z.literal("update"),
       id: AnnotationIdSchema,
-      color: AnnotationColorSchema.optional(),
-      note: z.string().max(10_000).optional(),
+      newColor: AnnotationColorSchema.optional(),
+      newNote: z.string().max(10_000).optional(),
     })
     .strict(),
 ]);
 const FetchSchema = z
-  .object({ url: z.url(), maxChars: z.number().int().min(1).max(200_000).default(50_000) })
+  .object({ url: z.url(), max_chars: z.number().int().min(1).max(200_000).default(50_000) })
+  .strict();
+const WebSearchSchema = z
+  .object({
+    query: z.string().trim().min(1),
+    domain: z.string().optional(),
+    subDomain: z.string().min(1).optional(),
+    subDomainParams: z.record(z.string(), z.unknown()).optional(),
+    content_types: z.string().optional(),
+    freshness: z.enum(["day", "week", "month"]).optional(),
+    max_results: z.number().int().min(1).max(10).optional(),
+  })
+  .strict();
+const WebExtractSchema = z
+  .object({
+    url: z.url().refine((value) => /^https?:\/\//i.test(value), "URL must use HTTP(S)"),
+    max_chars: z.number().int().min(1).max(50_000).default(20_000),
+  })
   .strict();
 const ignoredHtmlTextElements = new Set(["script", "style", "noscript", "svg", "iframe"]);
 const SearchMagnetSchema = z
@@ -245,10 +270,16 @@ function extractHtmlText(source: string): string {
 }
 const ScreenshotSchema = z
   .object({
-    fullPage: z.boolean().default(false),
+    area: z.enum(["viewport", "fullpage", "element"]).default("viewport"),
+    idx: z.number().int().positive().optional(),
+    maxWidth: z.number().int().min(200).max(4_000).default(1_280),
     question: z.string().trim().max(2_000).default("描述截图中的页面内容和视觉状态"),
   })
-  .strict();
+  .strict()
+  .refine(({ area, idx }) => area !== "element" || idx !== undefined, {
+    path: ["idx"],
+    message: "Element screenshots require idx",
+  });
 const SubAgentSchema = z
   .object({
     task: z.string().trim().min(1).max(100_000),
@@ -260,6 +291,15 @@ const SubAgentSchema = z
 const ScreenshotResultSchema = z.object({ data: z.string().min(1) }).passthrough();
 const LayoutMetricsSchema = z
   .object({
+    cssVisualViewport: z
+      .object({
+        pageX: z.number(),
+        pageY: z.number(),
+        clientWidth: z.number(),
+        clientHeight: z.number(),
+      })
+      .passthrough()
+      .optional(),
     cssContentSize: z
       .object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })
       .passthrough()
@@ -279,8 +319,37 @@ function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function timeoutSignal(milliseconds = 20_000): AbortSignal {
-  return AbortSignal.timeout(milliseconds);
+async function readBoundedResponseText(
+  response: Response,
+  maxChars: number,
+  signal: AbortSignal,
+): Promise<string> {
+  const maxBytes = Math.min(2 * 1024 * 1024, Math.max(64 * 1024, maxChars * 8));
+  const reader = response.body?.getReader();
+  if (!reader) return (await response.text()).slice(0, maxBytes);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      const remaining = maxBytes - total;
+      chunks.push(value.byteLength <= remaining ? value : value.subarray(0, remaining));
+      total += Math.min(value.byteLength, remaining);
+      if (value.byteLength > remaining) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 export function registerResearchTools(
@@ -333,8 +402,8 @@ export function registerResearchTools(
           {
             action: { type: "string", enum: ["list", "update", "delete"] },
             id: { type: "string" },
-            color: { type: "string", enum: ["yellow", "red", "blue", "green"] },
-            note: { type: "string" },
+            newColor: { type: "string", enum: ["yellow", "green", "blue", "pink"] },
+            newNote: { type: "string" },
           },
           ["action"],
         ),
@@ -346,13 +415,17 @@ export function registerResearchTools(
           return { observation: JSON.stringify(await dependencies.annotations.list(context.site)) };
         }
         if (input.action === "delete") {
-          await dependencies.annotations.remove(input.id);
+          await dependencies.annotations.remove(input.id, context.site);
           return { observation: `已删除批注 ${input.id}` };
         }
-        const annotation = await dependencies.annotations.update(input.id, {
-          ...(input.color === undefined ? {} : { color: input.color }),
-          ...(input.note === undefined ? {} : { note: input.note }),
-        });
+        const annotation = await dependencies.annotations.update(
+          input.id,
+          {
+            ...(input.newColor === undefined ? {} : { color: input.newColor }),
+            ...(input.newNote === undefined ? {} : { note: input.newNote }),
+          },
+          context.site,
+        );
         return { observation: JSON.stringify(annotation) };
       },
     )
@@ -366,23 +439,39 @@ export function registerResearchTools(
             domain: { type: "string" },
             subDomain: { type: "string" },
             subDomainParams: { type: "object" },
-            contentTypes: {
-              type: "array",
-              items: { type: "string", enum: ["news", "video", "image"] },
-              maxItems: 3,
-            },
+            content_types: { type: "string" },
             freshness: { type: "string", enum: ["day", "week", "month"] },
-            maxResults: { type: "integer", minimum: 1, maximum: 10 },
+            max_results: { type: "integer", minimum: 1, maximum: 10 },
           },
           ["query"],
         ),
         backgroundRead,
       ),
-      async (call) => ({
-        observation: (
-          await dependencies.search.search(SearchQuerySchema.parse(call.arguments), timeoutSignal())
-        ).text,
-      }),
+      async (call, context) => {
+        const input = WebSearchSchema.parse(call.arguments);
+        const query = SearchQuerySchema.parse({
+          query: input.query,
+          ...(input.domain === undefined ? {} : { domain: input.domain }),
+          ...(input.subDomain === undefined ? {} : { subDomain: input.subDomain }),
+          ...(input.subDomainParams === undefined
+            ? {}
+            : { subDomainParams: input.subDomainParams }),
+          ...(input.content_types === undefined
+            ? {}
+            : {
+                contentTypes: input.content_types
+                  .split(",")
+                  .map((value) => value.trim())
+                  .filter(Boolean),
+              }),
+          ...(input.freshness === undefined ? {} : { freshness: input.freshness }),
+          ...(input.max_results === undefined ? {} : { maxResults: input.max_results }),
+        });
+        return {
+          observation: (await dependencies.search.search(query, toolAbortSignal(context, 20_000)))
+            .text,
+        };
+      },
     )
     .register(
       defineTool(
@@ -418,11 +507,11 @@ export function registerResearchTools(
         ),
         backgroundRead,
       ),
-      async (call) => ({
+      async (call, context) => ({
         observation: (
           await dependencies.search.batchSearch(
             BatchSearchInputSchema.parse(call.arguments),
-            timeoutSignal(),
+            toolAbortSignal(context, 20_000),
           )
         ).text,
       }),
@@ -442,11 +531,11 @@ export function registerResearchTools(
         }),
         backgroundRead,
       ),
-      async (call) => ({
+      async (call, context) => ({
         observation: (
           await dependencies.search.getSubDomains(
             SubDomainRequestSchema.parse(call.arguments),
-            timeoutSignal(),
+            toolAbortSignal(context, 20_000),
           )
         ).text,
       }),
@@ -455,35 +544,49 @@ export function registerResearchTools(
       defineTool(
         "web_extract",
         "通过搜索服务提取公开网页正文",
-        objectParameters({ url: { type: "string", format: "uri" } }, ["url"]),
-        backgroundRead,
-      ),
-      async (call) => {
-        const input = ExtractRequestSchema.parse(call.arguments);
-        assertPublicUrl(input.url);
-        return { observation: (await dependencies.search.extract(input, timeoutSignal())).text };
-      },
-    )
-    .register(
-      defineTool(
-        "fetch_url",
-        "获取不允许重定向的公开 HTTP(S) 资源文本",
         objectParameters(
           {
             url: { type: "string", format: "uri" },
-            maxChars: { type: "integer", minimum: 1, maximum: 200_000, default: 50_000 },
+            max_chars: { type: "integer", minimum: 1, maximum: 50_000, default: 20_000 },
           },
           ["url"],
         ),
         backgroundRead,
       ),
-      async (call) => {
-        const { url: inputUrl, maxChars } = FetchSchema.parse(call.arguments);
-        const { response, url } = await fetchPublicUrl(dependencies.fetch, inputUrl, {
+      async (call, context) => {
+        const input = WebExtractSchema.parse(call.arguments);
+        assertPublicUrl(input.url);
+        const request = ExtractRequestSchema.parse({ url: input.url });
+        return {
+          observation: (
+            await dependencies.search.extract(request, toolAbortSignal(context, 20_000))
+          ).text.slice(0, input.max_chars),
+        };
+      },
+    )
+    .register(
+      defineTool(
+        "fetch_url",
+        "浏览器直抓不允许重定向的公网 IP HTTP(S) 文本；域名请使用 Companion 或 Server 抓取",
+        objectParameters(
+          {
+            url: { type: "string", format: "uri" },
+            max_chars: { type: "integer", minimum: 1, maximum: 200_000, default: 50_000 },
+          },
+          ["url"],
+        ),
+        backgroundRead,
+      ),
+      async (call, context) => {
+        const { url: inputUrl, max_chars } = FetchSchema.parse(call.arguments);
+        const signal = toolAbortSignal(context, 20_000);
+        const { response, url } = await fetchBrowserPublicUrl(dependencies.fetch, inputUrl, {
           credentials: "omit",
-          signal: timeoutSignal(),
+          signal,
         });
-        const text = extractHtmlText(await response.text()).slice(0, maxChars);
+        const text = extractHtmlText(
+          await readBoundedResponseText(response, max_chars, signal),
+        ).slice(0, max_chars);
         return {
           observation: JSON.stringify({
             ok: response.ok,
@@ -519,8 +622,9 @@ export function registerResearchTools(
         ),
         backgroundRead,
       ),
-      async (call) => {
+      async (call, context) => {
         const input = SearchMagnetSchema.parse(call.arguments);
+        const signal = toolAbortSignal(context, 20_000);
         const requested =
           input.sites === "all"
             ? ["wuji", "u3c3", "sukebei"]
@@ -547,21 +651,13 @@ export function registerResearchTools(
             } else if (site === "sukebei") {
               searchUrl = `https://example.test/?f=0&c=0_0&q=${encodeURIComponent(input.keyword)}`;
             } else {
-              const { response } = await fetchPublicUrl(dependencies.fetch, "https://example.test/", {
-                credentials: "omit",
-                signal: timeoutSignal(),
-              });
-              const token = (await response.text()).match(
+              const token = (await dependencies.safeFetchText("https://example.test/", signal)).match(
                 /^\s*var\s+nmefafej\s*=\s*["']([^"']+)["']/m,
               )?.[1];
               if (!token) throw new Error("u3c3 search token is unavailable");
               searchUrl = `https://example.test/?search2=${encodeURIComponent(token)}&search=${encodeURIComponent(input.keyword)}`;
             }
-            const { response } = await fetchPublicUrl(dependencies.fetch, searchUrl, {
-              credentials: "omit",
-              signal: timeoutSignal(),
-            });
-            let items = magnetRows(await response.text())
+            let items = magnetRows(await dependencies.safeFetchText(searchUrl, signal))
               .filter(
                 (item) =>
                   site !== "u3c3" || item.title.toLowerCase().includes(input.keyword.toLowerCase()),
@@ -572,12 +668,8 @@ export function registerResearchTools(
                 items.map(async (item) => {
                   if (!item.detailUrl || item.magnet) return item;
                   const detailUrl = new URL(item.detailUrl, "https://example.test/").toString();
-                  const { response: detail } = await fetchPublicUrl(dependencies.fetch, detailUrl, {
-                    credentials: "omit",
-                    signal: timeoutSignal(),
-                  });
                   const { detailUrl: _detailUrl, ...candidate } = item;
-                  const magnet = firstMagnet(await detail.text());
+                  const magnet = firstMagnet(await dependencies.safeFetchText(detailUrl, signal));
                   return { ...candidate, ...(magnet === undefined ? {} : { magnet }) };
                 }),
               );
@@ -612,21 +704,31 @@ export function registerResearchTools(
         "take_screenshot",
         "通过 Chrome DevTools Protocol 保存页面 PNG 截图",
         objectParameters({
-          fullPage: { type: "boolean", default: false },
+          area: {
+            type: "string",
+            enum: ["viewport", "fullpage", "element"],
+            default: "viewport",
+          },
+          idx: { type: "integer", minimum: 1 },
+          maxWidth: { type: "integer", minimum: 200, maximum: 4_000, default: 1_280 },
           question: { type: "string", maxLength: 2_000 },
         }),
         screenshotRead,
       ),
       async (call, context) => {
         if (!context.target) throw domainError("STALE_TARGET", "The target page is not bound");
-        const { fullPage, question } = ScreenshotSchema.parse(call.arguments);
+        const signal = toolAbortSignal(context, 120_000);
+        signal.throwIfAborted();
+        const { area, idx, maxWidth, question } = ScreenshotSchema.parse(call.arguments);
         const lease = await dependencies.cdp.acquire(context.target.tabId);
         try {
+          signal.throwIfAborted();
           let clip:
             | { x: number; y: number; width: number; height: number; scale: number }
             | undefined;
-          if (fullPage) {
+          if (area === "fullpage") {
             const metrics = LayoutMetricsSchema.parse(await lease.send("Page.getLayoutMetrics"));
+            signal.throwIfAborted();
             const size = metrics.cssContentSize ?? metrics.contentSize;
             if (!size) throw domainError("INTERNAL", "CDP did not return page dimensions");
             clip = {
@@ -634,27 +736,67 @@ export function registerResearchTools(
               y: size.y,
               width: Math.ceil(size.width),
               height: Math.ceil(size.height),
-              scale: 1,
+              scale: Math.min(1, maxWidth / size.width),
             };
+          } else if (area === "element") {
+            const rect = z
+              .object({
+                x: z.number(),
+                y: z.number(),
+                width: z.number().positive(),
+                height: z.number().positive(),
+              })
+              .strict()
+              .parse(
+                await send(context.target, {
+                  type: "getElementRect",
+                  index: idx ?? 0,
+                }),
+              );
+            signal.throwIfAborted();
+            clip = { ...rect, scale: Math.min(1, maxWidth / rect.width) };
+          } else {
+            const metrics = LayoutMetricsSchema.parse(await lease.send("Page.getLayoutMetrics"));
+            signal.throwIfAborted();
+            const viewport = metrics.cssVisualViewport;
+            if (viewport && viewport.clientWidth > maxWidth) {
+              clip = {
+                x: viewport.pageX,
+                y: viewport.pageY,
+                width: viewport.clientWidth,
+                height: viewport.clientHeight,
+                scale: maxWidth / viewport.clientWidth,
+              };
+            }
           }
           const captured = ScreenshotResultSchema.parse(
             await lease.send("Page.captureScreenshot", {
               format: "png",
-              captureBeyondViewport: fullPage,
+              captureBeyondViewport: area !== "viewport",
               ...(clip === undefined ? {} : { clip }),
             }),
           );
+          signal.throwIfAborted();
           const blob = new Blob([decodeBase64(captured.data)], { type: "image/png" });
-          const artifact = await dependencies.artifacts.create({
-            kind: "screenshot",
-            mimeType: "image/png",
-            name: fullPage ? "full-page.png" : "viewport.png",
-            blob,
-          });
+          const artifact = await dependencies.artifacts.create(
+            {
+              kind: "screenshot",
+              mimeType: "image/png",
+              name:
+                area === "fullpage"
+                  ? "full-page.png"
+                  : area === "element"
+                    ? "element.png"
+                    : "viewport.png",
+              blob,
+            },
+            signal,
+          );
+          signal.throwIfAborted();
           const interpretation = await dependencies.interpretScreenshot?.({
             blob,
             question,
-            signal: AbortSignal.timeout(60_000),
+            signal,
           });
           return {
             observation: interpretation
@@ -673,7 +815,8 @@ export function registerResearchTools(
         "network_log",
         "读取或清空当前文档最近的已脱敏请求、资源、用户点击与 DOM 变化记录",
         objectParameters({
-          action: { type: "string", enum: ["snapshot", "clear"], default: "snapshot" },
+          clear: { type: "boolean", default: false },
+          mask: { type: "boolean", default: true },
           type: {
             type: "string",
             enum: ["resource", "fetch", "xhr", "ws", "sse", "click", "dom"],
@@ -687,7 +830,8 @@ export function registerResearchTools(
           throw domainError("STALE_TARGET", "The target page is not bound");
         const input = z
           .object({
-            action: z.enum(["snapshot", "clear"]).default("snapshot"),
+            clear: z.boolean().default(false),
+            mask: z.boolean().default(true),
             type: z.enum(["resource", "fetch", "xhr", "ws", "sse", "click", "dom"]).optional(),
             limit: z.number().int().min(1).max(100).default(30),
           })
@@ -697,7 +841,7 @@ export function registerResearchTools(
           observation: JSON.stringify(
             await send(context.target, {
               type: "networkLog",
-              action: input.action,
+              action: input.clear ? "clear" : "snapshot",
               ...(input.type === undefined ? {} : { entryType: input.type }),
               limit: input.limit,
             }),
@@ -730,7 +874,7 @@ export function registerResearchTools(
               maxRounds: input.max_rounds,
               timeoutSeconds: input.timeout_sec,
             },
-            timeoutSignal(input.timeout_sec * 1_000),
+            toolAbortSignal(context, input.timeout_sec * 1_000),
             context,
           ),
         };

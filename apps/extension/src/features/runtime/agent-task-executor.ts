@@ -8,6 +8,7 @@ import type {
 } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
+import { ConversationAutomationRepository } from "../../platform/storage/repositories";
 import { isAgentRuntimeAction } from "./scheduler";
 
 interface AgentTaskWorkflow {
@@ -20,7 +21,7 @@ interface AgentTaskWorkflow {
   ): Promise<{ run: Pick<AgentRun, "id"> }>;
   steer(runId: RunId, message: string): void;
   waitForIdle(runId: RunId): Promise<void>;
-  stop(runId: RunId): Promise<void>;
+  stop(runId: RunId, request: { kind: "programmatic"; code: string }): Promise<void>;
 }
 
 const terminalStatuses = new Set<AgentRun["status"]>(["completed", "failed", "aborted"]);
@@ -48,6 +49,9 @@ export class AgentTaskExecutor {
     ]);
     if (conversation === undefined || latestRun === undefined) {
       throw new Error("Runtime task conversation is unavailable");
+    }
+    if (await new ConversationAutomationRepository(this.database).isFrozen(task.conversationId)) {
+      return { status: "deferred", mode: "busy", retryAfterMs: 5_000 };
     }
     const isDraft = latestRun.status === "created" && conversation.messageIds.length === 0;
     const active = !terminalStatuses.has(latestRun.status) && !isDraft;
@@ -84,7 +88,10 @@ export class AgentTaskExecutor {
       task.action.instruction,
       latestRun.target,
     );
-    const stopRun = () => this.workflow.stop(started.run.id).catch(() => undefined);
+    const stopRun = () =>
+      this.workflow
+        .stop(started.run.id, { kind: "programmatic", code: "CLAIM_LOST" })
+        .catch(() => undefined);
     if (signal.aborted) {
       await stopRun();
       return { status: "deferred", mode: "claim-lost" };

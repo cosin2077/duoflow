@@ -30,14 +30,16 @@ export class BackupCapability {
     return new BackupCapability(canonical);
   }
 
-  async save(input: unknown): Promise<{ bytes: number }> {
+  async save(input: unknown, signal?: AbortSignal): Promise<{ bytes: number }> {
     const parsed = NativeBackupSaveParamsSchema.safeParse(input);
     if (!parsed.success) throw domainError("INVALID_MESSAGE", "Invalid backup save request");
     const data = decodeBase64(parsed.data.data);
+    signal?.throwIfAborted();
     const target = join(this.root, parsed.data.name);
     const temporary = join(this.root, `.web-assist-${crypto.randomUUID()}.tmp`);
     await writeFile(temporary, data, { flag: "wx", mode: 0o600 });
     try {
+      signal?.throwIfAborted();
       if (parsed.data.overwrite) await rename(temporary, target);
       else {
         await link(temporary, target);
@@ -50,8 +52,9 @@ export class BackupCapability {
     return { bytes: data.byteLength };
   }
 
-  async load(input: unknown): Promise<{ data: string; bytes: number }> {
+  async load(input: unknown, signal?: AbortSignal): Promise<{ data: string; bytes: number }> {
     const parsed = NativeBackupLoadParamsSchema.safeParse(input);
+    signal?.throwIfAborted();
     if (!parsed.success) throw domainError("INVALID_MESSAGE", "Invalid backup load request");
     const target = await realpath(join(this.root, parsed.data.name));
     const relativePath = relative(this.root, target);
@@ -59,6 +62,7 @@ export class BackupCapability {
       throw domainError("PERMISSION_DENIED", "Backup path escapes the configured root");
     }
     const data = await readFile(target);
+    signal?.throwIfAborted();
     if (data.byteLength > MAX_BACKUP_BYTES) {
       throw domainError("QUOTA_EXCEEDED", "Backup exceeds the Companion size limit");
     }

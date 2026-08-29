@@ -1,0 +1,140 @@
+import {
+  domainError,
+  type RpcRequest,
+  RpcRequestSchema,
+  type RpcResponse,
+} from "@web-assist/contracts";
+import { z } from "zod";
+
+export interface BackgroundMessageSender {
+  id?: string | undefined;
+  url?: string | undefined;
+  documentId?: string | undefined;
+  frameId?: number | undefined;
+  tab?: { id?: number | undefined; windowId?: number | undefined } | undefined;
+}
+
+type Route = (request: RpcRequest) => Promise<unknown>;
+
+export interface BackgroundMessageHandlerDependencies {
+  extensionId: string;
+  pagePluginRoute(
+    message: unknown,
+    sender: { tabId?: number; frameId?: number },
+  ): Promise<unknown> | undefined;
+  openSettings(tabId: number | undefined): Promise<void>;
+  openUrl(url: string): Promise<{ id?: number | undefined }>;
+  captureVisible(windowId: number): Promise<string>;
+  isTrusted(sender: BackgroundMessageSender, extensionId: string): boolean;
+  trustedRoutes: {
+    settings: Route;
+    drive: Route;
+    companion: Route;
+    server: Route;
+    runtime: Route;
+    "remote-control": Route;
+    "page.source": Route;
+  };
+  registerDocument(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
+  routeAgent(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
+  fallback(message: unknown): Promise<unknown>;
+}
+
+const OpenSettingsSchema = z.object({ view: z.literal("settings") }).strict();
+const OpenUrlSchema = z.object({ url: z.string().url() }).strict();
+const EmptySchema = z.object({}).strict();
+
+function success(request: RpcRequest, value: unknown): RpcResponse {
+  return { version: 1, id: request.id, ok: true, value };
+}
+
+function failure(
+  request: RpcRequest,
+  code: "INVALID_MESSAGE" | "PERMISSION_DENIED",
+  message: string,
+) {
+  return Promise.resolve<RpcResponse>({
+    version: 1,
+    id: request.id,
+    ok: false,
+    error: domainError(code, message),
+  });
+}
+
+function trustedRoute(
+  method: string,
+  routes: BackgroundMessageHandlerDependencies["trustedRoutes"],
+): Route | undefined {
+  if (method.startsWith("settings.")) return routes.settings;
+  if (method.startsWith("drive.")) return routes.drive;
+  if (method.startsWith("companion.")) return routes.companion;
+  if (method.startsWith("server.")) return routes.server;
+  if (method.startsWith("runtime.")) return routes.runtime;
+  if (method.startsWith("remote-control.")) return routes["remote-control"];
+  if (method.startsWith("page.source.")) return routes["page.source"];
+  return undefined;
+}
+
+export function createBackgroundMessageHandler(dependencies: BackgroundMessageHandlerDependencies) {
+  return (message: unknown, sender: BackgroundMessageSender): Promise<unknown> => {
+    const pagePluginResponse = dependencies.pagePluginRoute(message, {
+      ...(sender.tab?.id === undefined ? {} : { tabId: sender.tab.id }),
+      ...(sender.frameId === undefined ? {} : { frameId: sender.frameId }),
+    });
+    if (pagePluginResponse !== undefined) return pagePluginResponse;
+
+    const parsed = RpcRequestSchema.safeParse(message);
+    if (!parsed.success) return dependencies.fallback(message);
+    const request = parsed.data;
+
+    if (request.method === "extension.open") {
+      if (!OpenSettingsSchema.safeParse(request.params).success) {
+        return failure(request, "INVALID_MESSAGE", "Invalid extension surface request");
+      }
+      return dependencies
+        .openSettings(sender.tab?.id)
+        .then(() => success(request, { opened: true }));
+    }
+
+    if (request.method === "extension.url.open") {
+      const params = OpenUrlSchema.safeParse(request.params);
+      if (!params.success) return failure(request, "INVALID_MESSAGE", "Invalid URL request");
+      return dependencies.openUrl(params.data.url).then((tab) =>
+        success(request, {
+          opened: true,
+          ...(tab.id === undefined ? {} : { tabId: tab.id }),
+        }),
+      );
+    }
+
+    if (request.method === "capture.visible") {
+      if (!EmptySchema.safeParse(request.params).success || sender.tab?.windowId === undefined) {
+        return failure(request, "INVALID_MESSAGE", "Invalid visible capture request");
+      }
+      return dependencies
+        .captureVisible(sender.tab.windowId)
+        .then((value) => success(request, value))
+        .catch(() =>
+          failure(request, "PERMISSION_DENIED", "The visible page could not be captured"),
+        );
+    }
+
+    const route = trustedRoute(request.method, dependencies.trustedRoutes);
+    if (route !== undefined) {
+      if (!dependencies.isTrusted(sender, dependencies.extensionId)) {
+        return failure(
+          request,
+          "PERMISSION_DENIED",
+          "This operation requires a trusted extension page",
+        );
+      }
+      return route(request);
+    }
+
+    if (request.method === "document.register") {
+      return dependencies.registerDocument(request, sender);
+    }
+    if (request.method.startsWith("agent.")) return dependencies.routeAgent(request, sender);
+    return dependencies.fallback(message);
+  };
+}

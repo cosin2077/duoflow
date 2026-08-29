@@ -3,6 +3,7 @@ import {
   type AnnotationRecord,
   AnnotationRecordSchema,
   createId,
+  domainError,
   type TextQuoteAnchor,
 } from "@web-assist/contracts";
 
@@ -45,16 +46,25 @@ export class AnnotationService {
     return stored.map((annotation) => AnnotationRecordSchema.parse(annotation));
   }
 
-  async remove(id: AnnotationRecord["id"]): Promise<void> {
+  async listSite(pageUrl: string): Promise<AnnotationRecord[]> {
+    const origin = new URL(normalizePageKey(pageUrl)).origin;
+    const stored = await this.database.annotations.toArray();
+    return stored
+      .filter((annotation) => new URL(annotation.pageKey).origin === origin)
+      .map((annotation) => AnnotationRecordSchema.parse(annotation));
+  }
+
+  async remove(id: AnnotationRecord["id"], pageUrl: string): Promise<void> {
+    await this.requirePage(id, pageUrl);
     await this.database.annotations.delete(id);
   }
 
   async update(
     id: AnnotationRecord["id"],
     input: { color?: AnnotationColor; note?: string },
+    pageUrl: string,
   ): Promise<AnnotationRecord> {
-    const current = await this.database.annotations.get(id);
-    if (!current) throw new Error("Annotation not found");
+    const current = await this.requirePage(id, pageUrl);
     const annotation = AnnotationRecordSchema.parse({
       ...current,
       ...(input.color === undefined ? {} : { color: input.color }),
@@ -63,5 +73,17 @@ export class AnnotationService {
     });
     await this.database.annotations.put(annotation);
     return annotation;
+  }
+
+  private async requirePage(
+    id: AnnotationRecord["id"],
+    pageUrl: string,
+  ): Promise<AnnotationRecord> {
+    const current = await this.database.annotations.get(id);
+    if (!current) throw domainError("NOT_FOUND", "Annotation not found");
+    if (current.pageKey !== normalizePageKey(pageUrl)) {
+      throw domainError("STALE_TARGET", "Annotation does not belong to the current page");
+    }
+    return AnnotationRecordSchema.parse(current);
   }
 }

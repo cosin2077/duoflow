@@ -447,13 +447,15 @@ The extension joins the configured base URL under `/api`, probes `/health`,
 fetches `/tools`, and exposes only server-declared tools while the connection
 is healthy. The Server implements bounded public fetch and batch fetch,
 root-confined confirmed filesystem writes, Edge TTS, configuration sync, and
-explicit state/conversation endpoints. Public fetch rejects credentials,
-loopback, private, reserved and mapped addresses, redirects, and oversized
-responses. It validates every DNS result and pins the socket to a selected
-validated address while preserving the original HTTP Host and TLS SNI, so the
-request does not re-resolve an attacker-controlled hostname. Filesystem reads
-validate real paths; writes reject symlink targets and ancestor escapes. Client
-requests also reject redirects so authorization headers cannot follow an unexpected target.
+explicit state/conversation endpoints. Public fetch rejects credentials and
+loopback, private, reserved and mapped addresses. It validates every DNS result
+and pins the socket to a selected validated address while preserving the
+original HTTP Host and TLS SNI, so the request does not re-resolve an
+attacker-controlled hostname. Up to five redirects are accepted only after each
+target repeats the full URL, DNS and IP validation. Responses are byte-bounded
+and explicitly marked when truncated. Filesystem reads validate real paths;
+writes reject symlink targets and ancestor escapes. The authentication file is
+an explicit sensitive-file boundary.
 The Server URL and credentials are stripped from `/config/dump`; TTS MP3 bytes
 are forwarded only to the bound extension page for playback.
 

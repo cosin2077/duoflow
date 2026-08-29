@@ -11,3 +11,8 @@ export class ServerError extends Error {
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Server 请求失败";
 }
+
+export function publicErrorMessage(error: unknown): string {
+  if (error instanceof ServerError) return error.message;
+  return "Server 请求失败";
+}

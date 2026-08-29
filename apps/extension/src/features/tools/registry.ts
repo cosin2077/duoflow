@@ -4,6 +4,12 @@ export interface ToolExecutionContext {
   site: string;
   target?: PageTarget;
   approvalGranted?: boolean;
+  signal?: AbortSignal;
+}
+
+export function toolAbortSignal(context: ToolExecutionContext, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return context.signal === undefined ? timeout : AbortSignal.any([context.signal, timeout]);
 }
 
 export interface ToolExecutionResult {
