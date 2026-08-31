@@ -4,10 +4,9 @@ import type {
   PermissionDomain,
   PermissionSettings,
 } from "@web-assist/contracts";
-import { Puzzle } from "lucide-react";
+import { WebAssistIcon } from "../chat/WebAssistIcon";
 
 import type { PermissionAvailability, PermissionName } from "./permission-state";
-import { useDebouncedCommit } from "./use-debounced-commit";
 
 export function PermissionSwitch({
   label,
@@ -52,19 +51,23 @@ function CapabilitySwitch({
   description,
   checked,
   risk,
+  code,
   onChange,
 }: {
   label: string;
   description: string;
   checked: boolean;
   risk?: boolean;
+  code?: string;
   onChange(value: boolean): void;
 }) {
   const className = risk ? "wa-switch-line is-risk" : "wa-switch-line";
   return (
     <label className={className}>
       <span>
-        <strong>{label}</strong>
+        <strong>
+          {label} {code ? <code>{code}</code> : null}
+        </strong>
         {description ? <small>{description}</small> : null}
       </span>
       <input
@@ -82,20 +85,16 @@ function CapabilitySwitch({
 export function PermissionsView({
   capabilities,
   permissions,
-  permissionAvailability,
   agent,
   onCapabilitiesChange,
   onPermissionChange,
-  onRemoteClientNameChange,
   onAgentChange,
 }: {
   capabilities: CapabilitySettings;
   permissions: PermissionSettings;
-  permissionAvailability: PermissionAvailability;
   agent: AgentBehaviorSettings;
   onCapabilitiesChange(settings: CapabilitySettings): void;
   onPermissionChange(name: PermissionName, enabled: boolean): void;
-  onRemoteClientNameChange(clientName: string): void;
   onAgentChange(settings: AgentBehaviorSettings): void;
 }) {
   return (
@@ -105,79 +104,128 @@ export function PermissionsView({
       data-settings-section="capabilities"
     >
       <header className="wa-section-heading">
-        <Puzzle aria-hidden="true" />
+        <WebAssistIcon name="puzzle" aria-hidden="true" />
         <h2 id="capabilities-title">能力开关</h2>
       </header>
-      <CapabilitySwitch
-        label="启用 DOM 编辑工具组"
-        description="add_element / remove_element / set_style / inject_css / create_ui"
-        checked={capabilities.domToolsEnabled}
-        onChange={(domToolsEnabled) => onCapabilitiesChange({ ...capabilities, domToolsEnabled })}
-      />
-      <PermissionSwitch
-        label="远程控制"
-        description="允许来自已配置远程端的任务请求本地浏览器操作。"
-        permission={permissions.remoteControl}
-        availability={permissionAvailability.remoteControl}
-        onChange={(enabled) => onPermissionChange("remoteControl", enabled)}
-      />
-      <RemoteClientNameField
-        value={permissions.remoteControl.clientName}
-        onSave={onRemoteClientNameChange}
-      />
-      <PermissionSwitch
-        label="增强页面控制"
-        description="允许 Agent 通过 Chrome User Scripts 执行页面脚本。"
-        permission={permissions.enhancedControl}
-        availability={permissionAvailability.enhancedControl}
-        onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
-      />
-      <PermissionSwitch
-        label="Native Companion"
-        description="允许扩展连接本机 Companion，以访问浏览器外的本地能力。"
-        permission={permissions.companion}
-        availability={permissionAvailability.companion}
-        onChange={(enabled) => onPermissionChange("companion", enabled)}
-      />
-      <details className="wa-capability-advanced">
-        <summary>Agent 自动化与通知</summary>
+      <div className="wa-capability-list">
+        <label className="wa-field wa-capability-mode">
+          <span>工具执行模式</span>
+          <select
+            aria-label="工具执行模式"
+            value={agent.executionMode}
+            onChange={(event) => {
+              const executionMode = event.currentTarget
+                .value as AgentBehaviorSettings["executionMode"];
+              if (
+                executionMode === "autonomous" &&
+                !window.confirm(
+                  "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
+                )
+              ) {
+                return;
+              }
+              onAgentChange({ ...agent, executionMode });
+            }}
+          >
+            <option value="guarded">智能保护（推荐）</option>
+            <option value="read_only">只读</option>
+            <option value="autonomous">自动执行</option>
+          </select>
+          <small>
+            智能保护只确认提交、持久化写入和代码执行；子代理与翻译始终只读。自动执行仍受工具开关、导航恢复和
+            Remote Control 授权约束。
+          </small>
+        </label>
         <CapabilitySwitch
-          label="显示用量总览"
-          description="输入框上方展示轮次、上下文、累计 token 与单轮耗时"
-          checked={capabilities.showUsageStats}
-          onChange={(showUsageStats) => onCapabilitiesChange({ ...capabilities, showUsageStats })}
+          label="启用 DOM 编辑工具组"
+          code="add_element / remove_element / set_style / inject_css"
+          description="允许 Agent 改动页面结构"
+          checked={capabilities.domToolsEnabled}
+          onChange={(domToolsEnabled) => onCapabilitiesChange({ ...capabilities, domToolsEnabled })}
         />
         <CapabilitySwitch
-          label="自动恢复中断任务"
-          description="页面刷新、导航或 Service Worker 重启后恢复可继续的运行"
+          label="启用 run_js 工具"
+          description="允许 Agent 执行任意页面 JS，能力强，请谨慎开启"
+          checked={permissions.enhancedControl.enabled}
+          risk
+          onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
+        />
+        <CapabilitySwitch
+          label="刷新/重开后自动继续上次任务"
+          description="刷新页面或重新打开页面时，继续上一次未完成的任务（关闭时刷新后弹框确认）"
           checked={agent.resumeInterruptedRuns}
           onChange={(resumeInterruptedRuns) => onAgentChange({ ...agent, resumeInterruptedRuns })}
         />
         <CapabilitySwitch
-          label="允许跨 Tab 自动运行"
-          description="允许其他已打开页面按精确 Tab ID 投递 Agent 任务或 Steering；默认只接收通知"
+          label="允许跨 Tab Agent 自动运行"
+          description="开启后任何页面均可自动派发任务到本页；普通未读通知不受影响。"
           checked={agent.crossTabAutoRun}
           risk
           onChange={(crossTabAutoRun) => onAgentChange({ ...agent, crossTabAutoRun })}
         />
         <CapabilitySwitch
           label="启用 Auto Steering"
-          description="由判断模型检查任务是否过早停止，并在上限内自动继续"
+          description="对话停止时（错误/正常结束/轮数上限等，用户主动停止除外），对照任务目标分析停止原因，判断是否自动模拟用户继续推进任务（可能自动推进，请谨慎开启）"
           checked={agent.autoSteering}
           risk
           onChange={(autoSteering) => onAgentChange({ ...agent, autoSteering })}
         />
         <CapabilitySwitch
           label="正常完成也判断"
-          description="Agent 正常结束后仍调用判断模型识别假完成；默认关闭以避免额外请求"
+          description="默认关闭：对话正常结束时不做判断（省一次请求）。勾选后正常完成也会评估，用于发现「声称完成但实际未完成」的任务"
           checked={agent.autoSteerOnComplete}
           onChange={(autoSteerOnComplete) => onAgentChange({ ...agent, autoSteerOnComplete })}
         />
         <CapabilitySwitch
-          label="失败后自动反思"
-          description="对非瞬时失败蒸馏可复用经验并写入站点或全局长期记忆"
+          label="失败后自动总结经验"
+          description="请求因可迁移问题失败时，使用模型提炼一条受限经验并追加到长期记忆"
           checked={agent.reasoningBankEnabled}
+          risk
           onChange={(reasoningBankEnabled) => onAgentChange({ ...agent, reasoningBankEnabled })}
+        />
+        <CapabilitySwitch
+          label="显示用量总览"
+          description="输入框上方一行展示轮次 / 上下文 / 累计 token / 单轮耗时"
+          checked={capabilities.showUsageStats}
+          onChange={(showUsageStats) => onCapabilitiesChange({ ...capabilities, showUsageStats })}
+        />
+      </div>
+    </section>
+  );
+}
+
+interface NativePermissionsViewProps {
+  permissions: PermissionSettings;
+  permissionAvailability: PermissionAvailability;
+  agent: AgentBehaviorSettings;
+  onPermissionChange(name: PermissionName, enabled: boolean): void;
+  onAgentChange(settings: AgentBehaviorSettings): void;
+}
+
+export function NativePermissionsView({
+  permissions,
+  permissionAvailability,
+  agent,
+  onPermissionChange,
+  onAgentChange,
+}: NativePermissionsViewProps) {
+  return (
+    <section className="wa-settings-section" data-settings-section="native-permissions">
+      <details className="wa-capability-advanced">
+        <summary>Chrome 原生授权与通知</summary>
+        <PermissionSwitch
+          label="增强页面控制"
+          description="允许 Agent 通过 Chrome User Scripts 执行页面脚本。"
+          permission={permissions.enhancedControl}
+          availability={permissionAvailability.enhancedControl}
+          onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
+        />
+        <PermissionSwitch
+          label="Native Companion"
+          description="允许扩展连接本机 Companion，以访问浏览器外的本地能力。"
+          permission={permissions.companion}
+          availability={permissionAvailability.companion}
+          onChange={(enabled) => onPermissionChange("companion", enabled)}
         />
         <CapabilitySwitch
           label="桌面运行通知"
@@ -187,26 +235,5 @@ export function PermissionsView({
         />
       </details>
     </section>
-  );
-}
-
-function RemoteClientNameField({ value, onSave }: { value: string; onSave(value: string): void }) {
-  const { draft, setDraft, flush } = useDebouncedCommit({
-    value,
-    onCommit: onSave,
-    isValid: (next) => next.trim().length > 0 && next.trim().length <= 120,
-  });
-  return (
-    <label className="wa-field wa-remote-client-name">
-      <span>远程控制客户端名称</span>
-      <input
-        aria-label="远程控制客户端名称"
-        value={draft}
-        maxLength={120}
-        onChange={(event) => setDraft(event.currentTarget.value)}
-        onBlur={flush}
-      />
-      <small>仅用于已授权 Server 识别这台浏览器，不进入配置或云端备份。</small>
-    </label>
   );
 }

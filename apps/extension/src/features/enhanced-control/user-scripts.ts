@@ -14,17 +14,21 @@ interface UserScriptInjectionResult {
 }
 
 export interface UserScriptsApi {
+  configureWorld?(properties: chrome.userScripts.WorldProperties): Promise<void>;
   getScripts(
     filter?: chrome.userScripts.UserScriptFilter,
   ): Promise<chrome.userScripts.RegisteredUserScript[]>;
   execute(injection: chrome.userScripts.UserScriptInjection): Promise<UserScriptInjectionResult[]>;
   register(scripts: chrome.userScripts.RegisteredUserScript[]): Promise<void>;
+  resetWorldConfiguration?(worldId?: string): Promise<void>;
   unregister(filter: chrome.userScripts.UserScriptFilter): Promise<void>;
 }
 
 export interface UserScriptRequest {
   world: EnhancedExecutionWorld;
   code: string;
+  messaging?: boolean;
+  worldId?: string;
 }
 
 export interface UserScriptObservation {
@@ -53,24 +57,46 @@ export class UserScriptExecutor {
   async execute(
     request: UserScriptRequest,
     context: EnhancedExecutionContext,
+    brokerResult?: Promise<UserScriptObservation>,
   ): Promise<UserScriptObservation> {
     await this.assertAvailable(request.world, context);
-    const results = await this.api.execute({
-      injectImmediately: true,
-      js: [{ code: request.code }],
-      target: { tabId: context.target.tabId, frameIds: [context.target.frameId] },
-      world: request.world,
-    });
-    const failure = results.find((result) => result.error !== undefined);
-    if (failure?.error !== undefined) {
-      throw domainError("INTERNAL", "User script execution failed", false, {
-        error: failure.error,
-        frameId: failure.frameId,
-      });
+    const worldId = request.worldId;
+    if (request.messaging === true) {
+      if (request.world !== "USER_SCRIPT" || !worldId || this.api.configureWorld === undefined) {
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "User-script messaging requires an isolated world",
+        );
+      }
+      await this.api.configureWorld({ worldId, messaging: true });
     }
-    const value =
-      results.length === 1 ? results[0]?.result : results.map((result) => result.result);
-    return { observation: serializeResult(value) };
+    try {
+      const results = await this.api.execute({
+        injectImmediately: true,
+        js: [{ code: request.code }],
+        target:
+          context.target.chromeDocumentId === undefined
+            ? { tabId: context.target.tabId, frameIds: [context.target.frameId] }
+            : { tabId: context.target.tabId, documentIds: [context.target.chromeDocumentId] },
+        world: request.world,
+        ...(request.worldId === undefined ? {} : { worldId: request.worldId }),
+      });
+      const failure = results.find((result) => result.error !== undefined);
+      if (failure?.error !== undefined) {
+        throw domainError("INTERNAL", "User script execution failed", false, {
+          error: failure.error,
+          frameId: failure.frameId,
+        });
+      }
+      if (brokerResult !== undefined) return await brokerResult;
+      const value =
+        results.length === 1 ? results[0]?.result : results.map((result) => result.result);
+      return { observation: serializeResult(value) };
+    } finally {
+      if (request.messaging === true && worldId !== undefined) {
+        await this.api.resetWorldConfiguration?.(worldId).catch(() => undefined);
+      }
+    }
   }
 
   async registerForRun(

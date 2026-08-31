@@ -713,6 +713,23 @@ describe("translation and inline agent", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it("shows an immediate disabled stopping state in the Inline Agent", () => {
+    render(
+      <DraftInlineAgentCard
+        mode="loading"
+        stopping
+        selectedText="目标文本"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onPromote={() => undefined}
+        onStop={vi.fn()}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "停止中" })).toBeDisabled();
+  });
+
   it("steers a loading Inline Agent immediately with Ctrl or Command Enter", async () => {
     const onAsk = vi.fn();
     const onSteer = vi.fn(async () => true);
@@ -862,6 +879,61 @@ describe("translation and inline agent", () => {
         }),
       ),
     );
+  });
+
+  it("keeps Inline stop available while a running attachment is still processing", async () => {
+    const pending = Promise.withResolvers<void>();
+    const stored: Awaited<ReturnType<ArtifactSource["create"]>>[] = [];
+    const artifacts: ArtifactSource = {
+      create: async (file) => {
+        await pending.promise;
+        const artifact = {
+          id: createId("artifact"),
+          kind: "file" as const,
+          mimeType: file.type || "application/octet-stream",
+          name: file.name,
+          size: file.size,
+          sha256: "a".repeat(64),
+          createdAt: 1,
+        };
+        stored.push(artifact);
+        return artifact;
+      },
+      list: async () => stored,
+      get: async () => {
+        throw new Error("not needed");
+      },
+    };
+    const conversationId = createId("conversation");
+    const controller = new ConversationDraftController(
+      createMemoryConversationDraftSource(() => 1),
+      artifacts,
+    );
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <InlineAgentCard
+        mode="loading"
+        selectedText="目标文本"
+        conversationId={conversationId}
+        draftController={controller}
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onStop={onStop}
+        onPromote={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    await user.upload(
+      screen.getByLabelText("添加 Inline 附件"),
+      new File(["evidence"], "pending-inline.txt"),
+    );
+    const stop = screen.getByRole("button", { name: "停止运行" });
+    expect(stop).toBeEnabled();
+    await user.click(stop);
+    expect(onStop).toHaveBeenCalledOnce();
+    pending.resolve();
   });
 
   it("moves and resizes the Inline Agent inside the viewport", async () => {

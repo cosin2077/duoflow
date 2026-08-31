@@ -1,5 +1,12 @@
 import { classifyRecovery } from "@web-assist/agent-core";
-import type { AgentRun, RunEvent, RunEventType, RunId, ToolCall } from "@web-assist/contracts";
+import type {
+  AgentRun,
+  ConversationActivityPhase,
+  RunEvent,
+  RunEventType,
+  RunId,
+  ToolCall,
+} from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import { RunService } from "./run-service";
@@ -40,6 +47,10 @@ export class AgentSupervisor {
     payload: Record<string, unknown> = {},
   ): Promise<AgentRun> {
     return this.runs.transition(id, type, payload);
+  }
+
+  setActivity(id: RunId, phase: ConversationActivityPhase, detail = ""): Promise<AgentRun> {
+    return this.runs.transition(id, "activity_changed", { phase, detail });
   }
 
   transitionWith(

@@ -3,7 +3,9 @@ import {
   domainError,
   type PageTarget,
   type RunMode,
+  type ToolApprovalContext,
   type ToolCall,
+  type ToolCapability,
   type ToolDefinition,
   toolDefinitionDigest,
 } from "@web-assist/contracts";
@@ -21,6 +23,7 @@ export interface DispatchContext {
   site: string;
   target?: PageTarget;
   signal?: AbortSignal;
+  approvalContext?: ToolApprovalContext;
 }
 
 export type DispatchResult =
@@ -33,14 +36,17 @@ export type DispatchResult =
     }
   | { ok: false; error: ReturnType<typeof domainError> };
 
-export function requiresGrant(call: ToolCall, mode: RunMode): boolean {
-  if (mode !== "guarded" || call.capability.effect === "read") return false;
-  if (call.capability.risk === "high" || call.capability.risk === "critical") return true;
-  if (call.capability.executor === "user-script" || call.capability.executor === "companion") {
+export function requiresGrant(capability: ToolCapability, mode: RunMode): boolean {
+  if (capability.effect === "read") {
+    return mode !== "autonomous" && (capability.risk === "high" || capability.risk === "critical");
+  }
+  if (mode !== "guarded") return false;
+  if (capability.risk === "high" || capability.risk === "critical") return true;
+  if (capability.executor === "user-script" || capability.executor === "companion") {
     return true;
   }
-  if (call.capability.scope === "local") return true;
-  return call.capability.effect === "external-write";
+  if (capability.scope === "local") return true;
+  return capability.effect === "external-write";
 }
 
 export class ToolDispatcher {
@@ -58,7 +64,9 @@ export class ToolDispatcher {
   ) {}
 
   requiresApproval(call: ToolCall, context: DispatchContext): boolean {
-    return requiresGrant(call, context.mode);
+    const registered = this.registry.get(call.name);
+    const capability = registered?.classifyCapability?.(call) ?? call.capability;
+    return requiresGrant(capability, context.mode);
   }
 
   async prepare(
@@ -94,7 +102,9 @@ export class ToolDispatcher {
       };
     }
 
-    if (context.mode === "read_only" && call.capability.effect !== "read") {
+    const capability = registered.classifyCapability?.(call) ?? call.capability;
+
+    if (context.mode === "read_only" && capability.effect !== "read") {
       return {
         ok: false,
         error: {
@@ -104,8 +114,12 @@ export class ToolDispatcher {
       };
     }
 
-    let approvalGranted = context.mode === "autonomous" && call.capability.effect !== "read";
-    if (requiresGrant(call, context.mode)) {
+    let approvalGranted =
+      context.mode === "autonomous" &&
+      (capability.effect !== "read" ||
+        capability.risk === "high" ||
+        capability.risk === "critical");
+    if (requiresGrant(capability, context.mode)) {
       if (
         !call.approvalGrantId ||
         !(await this.grants.verify(call.approvalGrantId, call, context.site))
@@ -142,6 +156,9 @@ export class ToolDispatcher {
       if (signal.aborted) throw signal.reason;
       const execution = registered.execute(call, {
         approvalGranted,
+        ...(context.approvalContext === undefined
+          ? {}
+          : { approvalContext: context.approvalContext }),
         site: context.site,
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,

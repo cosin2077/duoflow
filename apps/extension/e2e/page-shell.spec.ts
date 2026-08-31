@@ -142,11 +142,11 @@ test("moves and resizes the desktop page Agent without leaving the viewport", as
       const bounds = await panel.boundingBox();
       return { width: Math.round(bounds?.width ?? 0), height: Math.round(bounds?.height ?? 0) };
     })
-    .toEqual({ width: 400, height: 640 });
+    .toEqual({ width: 400, height: 630 });
   const initial = await panel.boundingBox();
   if (!initial) throw new Error("Page Agent panel is missing");
   expect(Math.round(initial.width)).toBe(400);
-  expect(Math.round(initial.height)).toBe(640);
+  expect(Math.round(initial.height)).toBe(630);
 
   const header = extension.page.locator(".wa-chat-header");
   const headerBounds = await header.boundingBox();
@@ -182,9 +182,14 @@ test("renders real settings and exports a redacted diagnostic download", async (
   await expect(options.getByRole("heading", { name: "Web Assist" })).toBeVisible();
   await expect(options.getByRole("region", { name: "服务与备份" })).toBeVisible();
 
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
+  const nativeServices = options.getByRole("region", {
+    name: "Chrome 原生服务、数据与诊断",
+  });
+  await nativeServices.locator("details.wa-capability-advanced > summary").click();
   const download = options.waitForEvent("download");
-  await options.getByText("本地数据与诊断").click();
-  await options.getByRole("button", { name: "导出脱敏诊断" }).click();
+  await expect(nativeServices.getByRole("heading", { name: "数据与备份" })).toBeVisible();
+  await nativeServices.getByRole("button", { name: "导出脱敏诊断" }).click();
 
   expect((await download).suggestedFilename()).toBe("web-assist-diagnostics.json");
 });

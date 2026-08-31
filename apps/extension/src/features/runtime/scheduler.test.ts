@@ -99,6 +99,26 @@ describe("RuntimeScheduler", () => {
     });
   });
 
+  it("disables and re-enables a persisted task while re-arming its alarm", async () => {
+    const { scheduler, repository, alarms, setNow } = setup();
+    await repository.put(
+      task({ schedule: { type: "interval", intervalMs: 5_000 }, nextRunAt: null, enabled: false }),
+    );
+
+    await expect(scheduler.setEnabled("task-1", true)).resolves.toMatchObject({
+      enabled: true,
+      nextRunAt: 15_000,
+    });
+    expect(alarms.create).toHaveBeenLastCalledWith(RUNTIME_TASK_ALARM, { when: 15_000 });
+
+    setNow(11_000);
+    await expect(scheduler.setEnabled("task-1", false)).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: 15_000,
+    });
+    expect(alarms.clear).toHaveBeenLastCalledWith(RUNTIME_TASK_ALARM);
+  });
+
   it("executes a due once task exactly once and disables it", async () => {
     const { repository, scheduler, execute } = setup();
     await repository.put(task());

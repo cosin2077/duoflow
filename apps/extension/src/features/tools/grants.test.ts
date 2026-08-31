@@ -61,6 +61,79 @@ function call(approvalGrantId?: string) {
 }
 
 describe("ToolDispatcher grants", () => {
+  it("classifies each invocation before enforcing guarded and read-only policy", async () => {
+    const dynamicDefinition = ToolDefinitionSchema.parse({
+      ...submitDefinition,
+      name: "manage_cookies",
+      capability: {
+        ...submitDefinition.capability,
+        effect: "read",
+        risk: "low",
+        executor: "background",
+        replay: "safe",
+        permissions: ["cookies"],
+      },
+    });
+    const execute = vi.fn(async (_call, context) => ({
+      observation: context.approvalGranted ? "approved" : "read",
+    }));
+    const registry = new ToolRegistry().register(dynamicDefinition, execute, (planned) => {
+      const action = String(planned.arguments.action ?? "list");
+      if (action === "list" && planned.arguments.reveal !== true) {
+        return dynamicDefinition.capability;
+      }
+      return {
+        ...dynamicDefinition.capability,
+        effect: action === "list" ? "read" : "external-write",
+        risk: "high",
+        replay: "never",
+      };
+    });
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const dynamicDigest = await toolDefinitionDigest(dynamicDefinition);
+    const dynamicCall = (arguments_: Record<string, unknown>) =>
+      ToolCallSchema.parse({
+        ...call(),
+        name: dynamicDefinition.name,
+        arguments: arguments_,
+        capability: dynamicDefinition.capability,
+        definitionDigest: dynamicDigest,
+      });
+
+    expect(
+      dispatcher.requiresApproval(dynamicCall({ action: "list", reveal: true }), {
+        mode: "read_only",
+        site: "https://example.test",
+      }),
+    ).toBe(true);
+    expect(
+      dispatcher.requiresApproval(dynamicCall({ action: "set", name: "sid", value: "secret" }), {
+        mode: "read_only",
+        site: "https://example.test",
+      }),
+    ).toBe(false);
+
+    await expect(
+      dispatcher.dispatch(dynamicCall({ action: "list" }), {
+        mode: "guarded",
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({ ok: true, observation: "read" });
+    await expect(
+      dispatcher.dispatch(dynamicCall({ action: "list", reveal: true }), {
+        mode: "guarded",
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "APPROVAL_REQUIRED" } });
+    await expect(
+      dispatcher.dispatch(dynamicCall({ action: "set", name: "sid", value: "secret" }), {
+        mode: "read_only",
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it("denies writes in read-only mode instead of turning them into approval requests", async () => {
     const execute = vi.fn(async () => ({ observation: "must not run" }));
     const dispatcher = new ToolDispatcher(

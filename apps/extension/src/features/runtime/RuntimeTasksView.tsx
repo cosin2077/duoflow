@@ -1,13 +1,20 @@
 import type { RuntimeTask } from "@web-assist/contracts";
-import { CalendarClock, CircleX, RefreshCw } from "lucide-react";
+import { CirclePause, CirclePlay, CircleX } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export interface RuntimeTaskSource {
   list(): Promise<RuntimeTask[]>;
   cancel(id: string): Promise<boolean>;
+  setEnabled(id: string, enabled: boolean): Promise<RuntimeTask | undefined>;
 }
 
-const statusLabel: Record<RuntimeTask["lastStatus"], string> = {
+export interface RuntimeTaskSummary {
+  count: number;
+  enabledCount: number;
+  nextRunAt: number | null;
+}
+
+export const runtimeTaskStatusLabel: Record<RuntimeTask["lastStatus"], string> = {
   pending: "等待中",
   running: "运行中",
   queued: "已交付到会话队列",
@@ -18,18 +25,43 @@ const statusLabel: Record<RuntimeTask["lastStatus"], string> = {
   cancelled: "已取消",
 };
 
-export function RuntimeTasksView({ source }: { source: RuntimeTaskSource }) {
+export function RuntimeTasksView({
+  source,
+  onSummaryChange,
+}: {
+  source: RuntimeTaskSource;
+  onSummaryChange?(summary: RuntimeTaskSummary): void;
+}) {
   const [tasks, setTasks] = useState<RuntimeTask[]>([]);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
-  const load = () => {
+  useEffect(() => {
+    let active = true;
     setError(undefined);
     void source
       .list()
-      .then(setTasks)
-      .catch(() => setError("无法读取后台任务"));
-  };
-  useEffect(load, [source]);
+      .then((listed) => {
+        if (active) setTasks(listed);
+      })
+      .catch(() => {
+        if (active) setError("无法读取后台任务");
+      });
+    return () => {
+      active = false;
+    };
+  }, [source]);
+  useEffect(() => {
+    const enabled = tasks.filter((task) => task.enabled);
+    onSummaryChange?.({
+      count: tasks.length,
+      enabledCount: enabled.length,
+      nextRunAt:
+        enabled
+          .map((task) => task.nextRunAt)
+          .filter((value): value is number => value !== null)
+          .sort((left, right) => left - right)[0] ?? null,
+    });
+  }, [onSummaryChange, tasks]);
   const cancel = (id: string) => {
     void source
       .cancel(id)
@@ -40,25 +72,18 @@ export function RuntimeTasksView({ source }: { source: RuntimeTaskSource }) {
       })
       .catch(() => setError("取消任务失败"));
   };
+  const setEnabled = (id: string, enabled: boolean) => {
+    void source
+      .setEnabled(id, enabled)
+      .then((updated) => {
+        if (updated === undefined) return;
+        setTasks((current) => current.map((task) => (task.id === id ? updated : task)));
+        setNotice(enabled ? "任务已启用" : "任务已停用");
+      })
+      .catch(() => setError(enabled ? "启用任务失败" : "停用任务失败"));
+  };
   return (
-    <section className="wa-service-block wa-runtime-tasks" aria-labelledby="runtime-tasks-title">
-      <header>
-        <CalendarClock aria-hidden="true" />
-        <div>
-          <h2 id="runtime-tasks-title">浏览器后台任务</h2>
-          <p>任务由 Service Worker 与 Chrome Alarms 持久调度，页面刷新后仍会恢复。</p>
-        </div>
-        <button
-          type="button"
-          className="wa-icon-button"
-          title="刷新任务"
-          aria-label="刷新任务"
-          onClick={load}
-        >
-          <RefreshCw aria-hidden="true" />
-        </button>
-      </header>
-      {tasks.length === 0 ? <p className="wa-empty-state">当前没有持久任务</p> : null}
+    <div className="wa-runtime-tasks">
       <ul className="wa-runtime-task-list">
         {tasks.map((task) => (
           <li key={task.id}>
@@ -67,27 +92,42 @@ export function RuntimeTasksView({ source }: { source: RuntimeTaskSource }) {
                 {task.action.type === "agent" ? task.action.instruction : task.action.event}
               </strong>
               <small>
-                {task.pluginId} · {statusLabel[task.lastStatus]} ·{" "}
+                {task.pluginId} · {runtimeTaskStatusLabel[task.lastStatus]} ·{" "}
                 {task.nextRunAt === null ? "已结束" : new Date(task.nextRunAt).toLocaleString()}
               </small>
               {task.lastError ? <small className="wa-agent-error">{task.lastError}</small> : null}
             </div>
-            {task.lastStatus === "queued" ? null : (
-              <button
-                type="button"
-                className="wa-icon-button"
-                title="取消任务"
-                aria-label="取消任务"
-                onClick={() => cancel(task.id)}
-              >
-                <CircleX aria-hidden="true" />
-              </button>
+            {task.lastStatus === "queued" || task.lastStatus === "running" ? null : (
+              <div className="wa-runtime-task-actions">
+                <button
+                  type="button"
+                  className="wa-icon-button"
+                  title={task.enabled ? "停用任务" : "启用任务"}
+                  aria-label={task.enabled ? "停用任务" : "启用任务"}
+                  onClick={() => setEnabled(task.id, !task.enabled)}
+                >
+                  {task.enabled ? (
+                    <CirclePause aria-hidden="true" />
+                  ) : (
+                    <CirclePlay aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="wa-icon-button"
+                  title="取消任务"
+                  aria-label="取消任务"
+                  onClick={() => cancel(task.id)}
+                >
+                  <CircleX aria-hidden="true" />
+                </button>
+              </div>
             )}
           </li>
         ))}
       </ul>
       {notice ? <p role="status">{notice}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
-    </section>
+    </div>
   );
 }

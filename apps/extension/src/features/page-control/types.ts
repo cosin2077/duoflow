@@ -14,6 +14,52 @@ export const ClickCommandSchema = z
     modifiers: z.array(ModifierSchema).max(4).default([]),
   })
   .strict();
+const ClickAtCoordinateFields = {
+  x: z.number().finite(),
+  y: z.number().finite(),
+  space: z.enum(["viewport", "document", "element"]).default("viewport"),
+  originX: z.number().finite().optional(),
+  originY: z.number().finite().optional(),
+};
+
+function requireElementCoordinateOrigin(
+  command: {
+    space: "viewport" | "document" | "element";
+    originX?: number | undefined;
+    originY?: number | undefined;
+  },
+  context: z.RefinementCtx,
+): void {
+  if (command.space === "element" && command.originX === undefined) {
+    context.addIssue({ code: "custom", path: ["originX"], message: "Element origin is required" });
+  }
+  if (command.space === "element" && command.originY === undefined) {
+    context.addIssue({ code: "custom", path: ["originY"], message: "Element origin is required" });
+  }
+}
+
+export const ClickAtCommandSchema = z
+  .object({
+    type: z.literal("clickAt"),
+    ...ClickAtCoordinateFields,
+    button: z.enum(["left", "right", "middle"]).default("left"),
+    clickCount: z.number().int().min(1).max(3).default(1),
+    modifiers: z.array(ModifierSchema).max(4).default([]),
+    expectedTargetToken: z.string().min(1).optional(),
+  })
+  .strict()
+  .superRefine(requireElementCoordinateOrigin);
+export const ResolveClickAtCommandSchema = z
+  .object({ type: z.literal("resolveClickAt"), ...ClickAtCoordinateFields })
+  .strict()
+  .superRefine(requireElementCoordinateOrigin);
+export const ClickAtTargetResolutionSchema = z
+  .object({
+    hit: z.string().min(1),
+    risk: z.enum(["page-reversible", "navigation", "page-commit"]),
+    targetToken: z.string().min(1),
+  })
+  .strict();
 export const InputCommandSchema = z
   .object({
     type: z.literal("input"),
@@ -359,6 +405,8 @@ export const CloseVerificationCommandSchema = z
 export const PageCommandSchema = z.discriminatedUnion("type", [
   SnapshotCommandSchema,
   ClickCommandSchema,
+  ClickAtCommandSchema,
+  ResolveClickAtCommandSchema,
   InputCommandSchema,
   PressKeyCommandSchema,
   SelectOptionCommandSchema,
@@ -388,6 +436,9 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
 ]);
 
 export type ClickCommand = Omit<z.input<typeof ClickCommandSchema>, "type">;
+export type ClickAtCommand = Omit<z.infer<typeof ClickAtCommandSchema>, "type">;
+export type ResolveClickAtCommand = z.infer<typeof ResolveClickAtCommandSchema>;
+export type ClickAtTargetResolution = z.infer<typeof ClickAtTargetResolutionSchema>;
 export type InputCommand = Omit<z.infer<typeof InputCommandSchema>, "type">;
 export type DragCommand = Omit<z.infer<typeof DragCommandSchema>, "type">;
 export type PageCommand = z.infer<typeof PageCommandSchema>;

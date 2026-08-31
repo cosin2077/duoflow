@@ -1,6 +1,11 @@
 import { type AgentRun, AgentRunSchema, type RunId } from "@web-assist/contracts";
 
-import type { DocumentBinding, DocumentRegistry } from "./document-registry";
+import {
+  type DocumentBinding,
+  type DocumentRegistry,
+  type HistoryDocumentRegistration,
+  registerHistoryDocument,
+} from "./document-registry";
 import type { AgentSupervisor } from "./supervisor";
 
 export interface TabsAdapter {
@@ -109,6 +114,9 @@ export class NavigationService {
       tabId: binding.tabId,
       frameId: binding.frameId,
       documentId: binding.documentId,
+      ...(binding.chromeDocumentId === undefined
+        ? {}
+        : { chromeDocumentId: binding.chromeDocumentId }),
       url: binding.url,
       navigationEpoch: binding.navigationEpoch,
     };
@@ -138,7 +146,9 @@ export class NavigationService {
         statuses.has(run.status) &&
         run.target?.tabId === binding.tabId &&
         run.target.frameId === binding.frameId &&
-        run.target.documentId !== binding.documentId,
+        (run.target.documentId !== binding.documentId ||
+          run.target.url !== binding.url ||
+          (run.target.navigationEpoch ?? 0) < binding.navigationEpoch),
     );
     for (const run of runs) {
       const target = {
@@ -146,6 +156,9 @@ export class NavigationService {
         tabId: binding.tabId,
         frameId: binding.frameId,
         documentId: binding.documentId,
+        ...(binding.chromeDocumentId === undefined
+          ? {}
+          : { chromeDocumentId: binding.chromeDocumentId }),
         url: binding.url,
         navigationEpoch: binding.navigationEpoch,
       };
@@ -156,6 +169,24 @@ export class NavigationService {
         (next) => AgentRunSchema.parse({ ...next, target }),
       );
     }
+  }
+
+  async rebindHistoryDocument(
+    registration: HistoryDocumentRegistration,
+    recoverDocument: () => Promise<DocumentBinding | undefined>,
+  ): Promise<{ binding: DocumentBinding; waitingRuns: AgentRun[] } | undefined> {
+    let binding = registerHistoryDocument(this.documents, registration);
+    if (
+      binding === undefined &&
+      this.documents.get(registration.tabId, registration.frameId) === undefined
+    ) {
+      await recoverDocument();
+      binding = registerHistoryDocument(this.documents, registration);
+    }
+    if (binding === undefined) return undefined;
+    const waitingRuns = await this.rebindWaitingDocument(binding);
+    await this.rebindActiveDocument(binding);
+    return { binding, waitingRuns };
   }
 
   async rebindWaitingDocument(binding: DocumentBinding): Promise<AgentRun[]> {

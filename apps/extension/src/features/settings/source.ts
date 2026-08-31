@@ -9,6 +9,7 @@ import {
   SettingsSnapshotSchema,
   type ShortcutSettings,
 } from "@web-assist/contracts";
+import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import {
@@ -20,6 +21,7 @@ import {
 import { availablePermissions, type PermissionAvailability } from "./permission-state";
 
 export interface SettingsSource {
+  countConversations(): Promise<number>;
   load(): Promise<SettingsSnapshot>;
   loadContext(): Promise<SettingsContext>;
   loadPermissionAvailability?(): Promise<PermissionAvailability>;
@@ -38,6 +40,12 @@ async function callForSettings(method: string, params: unknown): Promise<Setting
 }
 
 export const chromeSettingsSource: SettingsSource = {
+  countConversations: async () =>
+    z
+      .number()
+      .int()
+      .nonnegative()
+      .parse(await createChromeRpcClient().call("settings.conversations.count", {})),
   load: () => callForSettings("settings.get", {}),
   loadContext: async () =>
     SettingsContextSchema.parse(await createChromeRpcClient().call("settings.context.get", {})),

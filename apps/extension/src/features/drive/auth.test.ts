@@ -1,10 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { DriveAuthService, type DriveTokenStore } from "./auth";
+import {
+  DriveAuthService,
+  type DrivePendingAuthRecord,
+  type DrivePendingAuthStore,
+  type DriveTokenStore,
+} from "./auth";
 
 function tokenStore(initial?: Awaited<ReturnType<DriveTokenStore["load"]>>) {
   let current = initial;
   const store: DriveTokenStore = {
+    load: vi.fn(async () => current),
+    save: vi.fn(async (value) => {
+      current = value;
+    }),
+    clear: vi.fn(async () => {
+      current = undefined;
+    }),
+  };
+  return store;
+}
+
+function pendingStore(initial?: DrivePendingAuthRecord) {
+  let current = initial;
+  const store: DrivePendingAuthStore = {
     load: vi.fn(async () => current),
     save: vi.fn(async (value) => {
       current = value;
@@ -33,7 +52,7 @@ describe("DriveAuthService", () => {
           { status: 200, headers: { "content-type": "application/json" } },
         ),
     );
-    const auth = new DriveAuthService(store, {
+    const auth = new DriveAuthService(store, pendingStore(), {
       now: () => 1_000,
       randomBytes: (length) => new Uint8Array(length).fill(7),
       redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
@@ -42,6 +61,7 @@ describe("DriveAuthService", () => {
         const state = new URL(url).searchParams.get("state");
         return `https://extension-id.chromiumapp.org/google-drive?code=code-1&state=${state}`;
       },
+      open: vi.fn(),
       request,
     });
 
@@ -63,12 +83,13 @@ describe("DriveAuthService", () => {
 
   it("rejects an OAuth callback with a mismatched state before token exchange", async () => {
     const request = vi.fn();
-    const auth = new DriveAuthService(tokenStore(), {
+    const auth = new DriveAuthService(tokenStore(), pendingStore(), {
       now: () => 1_000,
       randomBytes: (length) => new Uint8Array(length).fill(9),
       redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
       launch: async () =>
         "https://extension-id.chromiumapp.org/google-drive?code=code-1&state=attacker-state",
+      open: vi.fn(),
       request,
     });
 
@@ -98,11 +119,12 @@ describe("DriveAuthService", () => {
           { status: 200, headers: { "content-type": "application/json" } },
         ),
     );
-    const auth = new DriveAuthService(store, {
+    const auth = new DriveAuthService(store, pendingStore(), {
       now: () => 1_000,
       randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
       redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
       launch: vi.fn(),
+      open: vi.fn(),
       request,
     });
 
@@ -110,5 +132,144 @@ describe("DriveAuthService", () => {
     expect(store.save).toHaveBeenCalledWith(
       expect.objectContaining({ accessToken: "fresh", refreshToken: "refresh-1" }),
     );
+  });
+
+  it("persists a PKCE manual authorization and completes it from a pasted code", async () => {
+    const tokens = tokenStore();
+    const pending = pendingStore();
+    let authorizationUrl = "";
+    const request = vi.fn<typeof fetch>(async () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            access_token: "manual-access",
+            refresh_token: "manual-refresh",
+            expires_in: 3600,
+            scope: "https://www.googleapis.com/auth/drive.file",
+            token_type: "Bearer",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+    const auth = new DriveAuthService(tokens, pending, {
+      now: () => 1_000,
+      randomBytes: (length) => new Uint8Array(length).fill(11),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: async (url) => {
+        authorizationUrl = url;
+      },
+      request,
+    });
+
+    await auth.startManual("client-id.apps.googleusercontent.com");
+    const authorization = new URL(authorizationUrl);
+    expect(authorization.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authorization.searchParams.get("state")).toBeTruthy();
+    expect(pending.save).toHaveBeenCalledOnce();
+
+    await expect(auth.completeManual(" pasted-code ")).resolves.toMatchObject({
+      accessToken: "manual-access",
+      refreshToken: "manual-refresh",
+    });
+    const tokenBody = String(vi.mocked(request).mock.calls[0]?.[1]?.body);
+    expect(tokenBody).toContain("code=pasted-code");
+    expect(tokenBody).toContain("code_verifier=");
+    expect(tokens.save).toHaveBeenCalledOnce();
+    expect(pending.clear).toHaveBeenCalledOnce();
+  });
+
+  it("expires and clears a stale manual authorization before token exchange", async () => {
+    const pending = pendingStore({
+      clientId: "client-id.apps.googleusercontent.com",
+      createdAt: 1_000,
+      redirectUrl: "https://extension-id.chromiumapp.org/google-drive",
+      state: "expected-state",
+      verifier: "pkce-verifier",
+    });
+    const request = vi.fn();
+    const auth = new DriveAuthService(tokenStore(), pending, {
+      now: () => 601_001,
+      randomBytes: (length) => new Uint8Array(length),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: vi.fn(),
+      request,
+    });
+
+    await expect(auth.completeManual("oauth-code")).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+    expect(request).not.toHaveBeenCalled();
+    expect(pending.clear).toHaveBeenCalledOnce();
+  });
+
+  it("restores a pending manual authorization after service recreation", async () => {
+    const tokens = tokenStore();
+    const pending = pendingStore();
+    let authorizationUrl = "";
+    const request = vi.fn<typeof fetch>(async () =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({
+            access_token: "recovered-access",
+            expires_in: 3600,
+            scope: "https://www.googleapis.com/auth/drive.file",
+            token_type: "Bearer",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      ),
+    );
+    const adapters = {
+      now: () => 1_000,
+      randomBytes: (length: number) => new Uint8Array(length).fill(13),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: async (url: string) => {
+        authorizationUrl = url;
+      },
+      request,
+    };
+    await new DriveAuthService(tokens, pending, adapters).startManual(
+      "client-id.apps.googleusercontent.com",
+    );
+    const state = new URL(authorizationUrl).searchParams.get("state");
+    const restarted = new DriveAuthService(tokens, pending, adapters);
+
+    await expect(
+      restarted.completeManual(
+        `https://extension-id.chromiumapp.org/google-drive?code=recovered-code&state=${state}`,
+      ),
+    ).resolves.toMatchObject({ accessToken: "recovered-access" });
+    expect(String(vi.mocked(request).mock.calls[0]?.[1]?.body)).toContain("code=recovered-code");
+    expect(pending.clear).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a pasted callback URL with a mismatched state before token exchange", async () => {
+    const pending = pendingStore({
+      clientId: "client-id.apps.googleusercontent.com",
+      createdAt: 1_000,
+      redirectUrl: "https://extension-id.chromiumapp.org/google-drive",
+      state: "expected-state",
+      verifier: "pkce-verifier",
+    });
+    const request = vi.fn();
+    const auth = new DriveAuthService(tokenStore(), pending, {
+      now: () => 2_000,
+      randomBytes: (length) => new Uint8Array(length),
+      redirectUrl: () => "https://extension-id.chromiumapp.org/google-drive",
+      launch: vi.fn(),
+      open: vi.fn(),
+      request,
+    });
+
+    await expect(
+      auth.completeManual(
+        "https://extension-id.chromiumapp.org/google-drive?code=oauth-code&state=attacker-state",
+      ),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(request).not.toHaveBeenCalled();
   });
 });

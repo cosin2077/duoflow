@@ -122,6 +122,58 @@ describe("transitionRun", () => {
     );
   });
 
+  it("allows a completed run to expose and clear compaction activity without reopening it", () => {
+    const running = createRun("running");
+    const completed = transitionRun(running, createEvent(running, "completed"));
+    const compacting = transitionRun(
+      completed,
+      createEvent(completed, "activity_changed", 2, {
+        phase: "compacting",
+        detail: "自动压缩历史",
+      }),
+    );
+    const idle = transitionRun(
+      compacting,
+      createEvent(compacting, "activity_changed", 3, { phase: "idle", detail: "" }),
+    );
+
+    expect(compacting).toMatchObject({
+      status: "completed",
+      activity: { phase: "compacting", detail: "自动压缩历史" },
+    });
+    expect(idle).toMatchObject({ status: "completed" });
+    expect(idle).not.toHaveProperty("activity");
+    expect(() => transitionRun(idle, createEvent(idle, "resumed", 4))).toThrow(RunTransitionError);
+  });
+
+  it("records and clears a task error on a terminal run without reopening it", () => {
+    const running = createRun("running");
+    const failed = transitionRun(running, createEvent(running, "failed"));
+    const recorded = transitionRun(
+      failed,
+      createEvent(failed, "task_error_recorded", 2, {
+        taskError: {
+          message: "会话最终状态未确认保存",
+          at: 20,
+          retry: { kind: "save" },
+        },
+      }),
+    );
+    const cleared = transitionRun(recorded, createEvent(recorded, "task_error_cleared", 3));
+
+    expect(recorded).toMatchObject({
+      status: "failed",
+      taskError: {
+        message: "会话最终状态未确认保存",
+        retry: { kind: "save" },
+      },
+      revision: 3,
+      eventSequence: 2,
+    });
+    expect(cleared).toMatchObject({ status: "failed", revision: 4, eventSequence: 3 });
+    expect(cleared).not.toHaveProperty("taskError");
+  });
+
   it("preserves the active status while rebinding a manually refreshed document", () => {
     const run = createRun("waiting_model");
     const event = RunEventSchema.parse({
@@ -140,6 +192,47 @@ describe("transitionRun", () => {
       status: "waiting_model",
       target: { documentId: "document-after-refresh" },
     });
+  });
+
+  it("persists activity detail without resetting the same phase start time", () => {
+    const run = createRun("waiting_model");
+    const requesting = transitionRun(
+      run,
+      createEvent(run, "activity_changed", 1, {
+        phase: "requesting",
+        detail: "请求模型",
+      }),
+    );
+    const waiting = transitionRun(
+      requesting,
+      RunEventSchema.parse({
+        ...createEvent(requesting, "activity_changed", 2, {
+          phase: "requesting",
+          detail: "等待首个响应",
+        }),
+        createdAt: 30,
+      }),
+    );
+
+    expect(waiting).toMatchObject({
+      status: "waiting_model",
+      activity: {
+        phase: "requesting",
+        detail: "等待首个响应",
+        startedAt: 20,
+      },
+    });
+  });
+
+  it("clears persisted activity when an idle activity event arrives", () => {
+    const run = AgentRunSchema.parse({
+      ...createRun("running"),
+      activity: { phase: "streaming", detail: "模型正在生成回复", startedAt: 10 },
+    });
+
+    expect(
+      transitionRun(run, createEvent(run, "activity_changed", 1, { phase: "idle", detail: "" })),
+    ).not.toHaveProperty("activity");
   });
 });
 

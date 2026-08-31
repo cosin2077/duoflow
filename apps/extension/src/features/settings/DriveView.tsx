@@ -23,12 +23,16 @@ export function DriveView({
   settings,
   onSave,
   source = chromeDriveSource,
+  onRestore,
   resetSignal,
+  variant = "native",
 }: {
   settings: ServiceSettings["drive"];
   onSave(settings: ServiceSettings["drive"]): void;
   source?: DriveSource;
+  onRestore?(): Promise<void> | void;
   resetSignal?: number;
+  variant?: "shared" | "native";
 }) {
   const {
     draft: drive,
@@ -46,6 +50,7 @@ export function DriveView({
     configured ? { state: "disconnected" } : { state: "not-configured" },
   );
   const [passphrase, setPassphrase] = useState("");
+  const [authorizationCode, setAuthorizationCode] = useState("");
   const [busy, setBusy] = useState<string>();
   const [result, setResult] = useState<string>();
   const [error, setError] = useState<string>();
@@ -73,6 +78,147 @@ export function DriveView({
       .catch(() => setError("Google Drive 操作失败，请检查授权和网络后重试"))
       .finally(() => setBusy(undefined));
   };
+  const submitManualCode = () => {
+    const code = authorizationCode.trim();
+    if (!code || connected || busy !== undefined) return;
+    execute("manualComplete", async () => {
+      setConnection(await source.completeManual(code));
+      setAuthorizationCode("");
+      setResult("Google Drive 已连接");
+    });
+  };
+  const disconnect = () => {
+    if (!window.confirm("断开 Google Drive 将清除本地授权和自动备份密码。确认继续？")) return;
+    execute("disconnect", async () => {
+      await source.disconnect();
+      setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
+      setResult("已断开 Google Drive");
+    });
+  };
+  const restore = () => {
+    if (
+      !window.confirm(
+        "将用 Google Drive 备份覆盖扩展设置、会话与本地数据。当前 Drive 连接凭据会保留。确认继续？",
+      )
+    ) {
+      return;
+    }
+    execute("restore", async () => {
+      await source.restore(passphrase);
+      await onRestore?.();
+      setResult("已从云端恢复");
+    });
+  };
+  if (variant === "shared") {
+    return (
+      <div className="wa-service-box">
+        <div className="wa-service-head">
+          <div>
+            <div className="wa-service-title">Google Drive 备份</div>
+            <div className="wa-service-meta">OAuth 授权后可手动或自动备份配置与会话。</div>
+          </div>
+          <span
+            className={connected ? "wa-service-status-icon is-ready" : "wa-service-status-icon"}
+          />
+        </div>
+        {!connected ? (
+          <div className="wa-drive-code-row">
+            <input
+              className="wa-input-f"
+              aria-label="Google Drive OAuth 授权码"
+              placeholder="授权后粘贴地址栏 URL 中 code= 的参数"
+              spellCheck={false}
+              value={authorizationCode}
+              disabled={busy !== undefined}
+              onChange={(event) => setAuthorizationCode(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) submitManualCode();
+              }}
+            />
+            <button
+              className="wa-settings-button wa-primary-command"
+              type="button"
+              disabled={busy !== undefined}
+              onClick={submitManualCode}
+            >
+              {busy === "manualComplete" ? "提交中" : "提交"}
+            </button>
+          </div>
+        ) : null}
+        <div className="wa-drive-actions">
+          <button
+            className="wa-settings-button wa-primary-command"
+            type="button"
+            disabled={connected || busy !== undefined}
+            onClick={() =>
+              execute("manualStart", async () => {
+                flush();
+                await source.startManual(drive.clientId);
+                setResult("已打开 Google 授权页，授权后请粘贴回调 URL 中的 code 参数");
+              })
+            }
+          >
+            {busy === "manualStart" ? "连接中" : "连接"}
+          </button>
+          <button
+            className="wa-settings-button"
+            type="button"
+            disabled={!connected || busy !== undefined}
+            onClick={() =>
+              execute("test", async () => {
+                setConnection(await source.test());
+                setResult("连接正常");
+              })
+            }
+          >
+            {busy === "test" ? "测试中" : "测试"}
+          </button>
+          <button
+            className="wa-settings-button wa-danger-command"
+            type="button"
+            disabled={!connected || busy !== undefined}
+            onClick={disconnect}
+          >
+            {busy === "disconnect" ? "断开中" : "断开"}
+          </button>
+        </div>
+        <div className="wa-drive-actions wa-drive-backup-actions">
+          <button
+            className="wa-settings-button wa-primary-command"
+            type="button"
+            disabled={!connected || passphrase.length < 8 || busy !== undefined}
+            onClick={() =>
+              execute("backup", async () => {
+                const backedUp = await source.backup(passphrase);
+                setResult(`已备份 ${formatBytes(backedUp.bytes)}`);
+              })
+            }
+          >
+            {busy === "backup" ? "备份中" : "立即备份"}
+          </button>
+          <button
+            className="wa-settings-button"
+            type="button"
+            disabled={!connected || passphrase.length < 8 || busy !== undefined}
+            onClick={restore}
+          >
+            {busy === "restore" ? "恢复中" : "从云端恢复"}
+          </button>
+        </div>
+        <div className="wa-shortcut-check-row wa-drive-auto-row">
+          <input
+            id="wa-drive-auto"
+            type="checkbox"
+            checked={drive.autoBackup}
+            onChange={(event) => commitNow({ ...drive, autoBackup: event.currentTarget.checked })}
+          />
+          <label htmlFor="wa-drive-auto">会话变更后自动备份到 Google Drive</label>
+        </div>
+        {result ? <p role="status">{result}</p> : null}
+        {error ? <p role="alert">{error}</p> : null}
+      </div>
+    );
+  }
   return (
     <details
       className="wa-service-block wa-service-disclosure"
@@ -138,13 +284,7 @@ export function DriveView({
             type="button"
             disabled={!connected || busy !== undefined}
             className="wa-danger-command"
-            onClick={() =>
-              execute("disconnect", async () => {
-                await source.disconnect();
-                setConnection(configured ? { state: "disconnected" } : { state: "not-configured" });
-                setResult("已断开 Google Drive");
-              })
-            }
+            onClick={disconnect}
           >
             <Unplug aria-hidden="true" />
             {busy === "disconnect" ? "断开中" : "断开"}
@@ -166,12 +306,7 @@ export function DriveView({
           <button
             type="button"
             disabled={!connected || passphrase.length < 8 || busy !== undefined}
-            onClick={() =>
-              execute("restore", async () => {
-                await source.restore(passphrase);
-                setResult("已从云端恢复");
-              })
-            }
+            onClick={restore}
           >
             <CloudDownload aria-hidden="true" />
             {busy === "restore" ? "恢复中" : "从云端恢复"}

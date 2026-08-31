@@ -34,6 +34,7 @@ export interface MessageListProps {
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
   onEmptyPrompt?: ((prompt: string) => void) | undefined;
   followRequest?: number | undefined;
+  searchTarget?: { messageId: CanonicalMessage["id"]; request: number } | undefined;
 }
 
 export function MessageList({
@@ -46,10 +47,12 @@ export function MessageList({
   onDownloadArtifact,
   onEmptyPrompt,
   followRequest,
+  searchTarget,
 }: MessageListProps) {
   const [editingId, setEditingId] = useState<string>();
   const [draft, setDraft] = useState("");
   const [isFollowing, setIsFollowing] = useState(true);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<CanonicalMessage["id"]>();
   const scrollBoundaryRef = useRef<HTMLDivElement>(null);
   const pendingScrollAnchor = useRef<{ height: number; top: number } | undefined>(undefined);
   const latestMessage = messages.at(-1);
@@ -58,10 +61,17 @@ export function MessageList({
     key: transcriptKey,
     count: MESSAGE_RENDER_BATCH,
   });
-  const visibleCount =
+  const configuredVisibleCount =
     renderWindow.key === transcriptKey ? renderWindow.count : MESSAGE_RENDER_BATCH;
   const leadingSummary = messages[0]?.contextSummary ? messages[0] : undefined;
   const transcript = leadingSummary ? messages.slice(1) : messages;
+  const targetIndex = searchTarget
+    ? transcript.findIndex(({ id }) => id === searchTarget.messageId)
+    : -1;
+  const visibleCount =
+    targetIndex < 0
+      ? configuredVisibleCount
+      : Math.max(configuredVisibleCount, transcript.length - targetIndex);
   const visibleStart = Math.max(0, transcript.length - visibleCount);
   const visibleMessages = [
     ...(leadingSummary ? [leadingSummary] : []),
@@ -88,6 +98,24 @@ export function MessageList({
     boundary.scrollTop = anchor.top + Math.max(0, boundary.scrollHeight - anchor.height);
     pendingScrollAnchor.current = undefined;
   });
+
+  useLayoutEffect(() => {
+    if (!searchTarget || targetIndex < 0) return;
+    const boundary = scrollBoundaryRef.current;
+    if (!boundary) return;
+    const target = [...boundary.querySelectorAll<HTMLElement>("[data-message-id]")].find(
+      (element) => element.dataset.messageId === searchTarget.messageId,
+    );
+    if (!target) return;
+    setIsFollowing(false);
+    boundary.scrollTop = Math.max(
+      0,
+      target.offsetTop - Math.max(0, (boundary.clientHeight - target.offsetHeight) / 2),
+    );
+    setHighlightedMessageId(searchTarget.messageId);
+    const timer = window.setTimeout(() => setHighlightedMessageId(undefined), 1_600);
+    return () => window.clearTimeout(timer);
+  }, [searchTarget, targetIndex]);
 
   return (
     <div
@@ -151,9 +179,10 @@ export function MessageList({
                 </li>
               ) : (
                 <li
+                  data-message-id={message.id}
                   className={`wa-message wa-message-${message.role}${
                     message.kind === "background-tab-outcome" ? " wa-message-background-task" : ""
-                  }`}
+                  }${message.id === highlightedMessageId ? " wa-search-hit" : ""}`}
                   key={message.id}
                 >
                   <div className="wa-message-meta">

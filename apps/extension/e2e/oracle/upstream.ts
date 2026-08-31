@@ -1,0 +1,401 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+const upstreamPath = resolve(
+  import.meta.dirname,
+  "../../../../../wuji-bot/tampermonkey.web-assist.js",
+);
+const upstreamServerPath = resolve(
+  import.meta.dirname,
+  "../../../../../wuji-bot/tampermonkey.web-assist.server.js",
+);
+const upstreamUiPath = resolve(
+  import.meta.dirname,
+  "../../../../../wuji-bot/tampermonkey.web-assist-ui.png",
+);
+
+const expectedBaseline = {
+  clientSha256: "95f56a329136093bc065f20320269af449eb6d03adbfd2a67aa3bd193c85cc2d",
+  serverSha256: "91e410390b866978a3b3785e687cb93bbd862a1d1801d294416c2ffbd29d3fda",
+  uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
+} as const;
+
+export const supportedGmApis = new Set([
+  "GM_addValueChangeListener",
+  "GM_cookie",
+  "GM_deleteValue",
+  "GM_download",
+  "GM_getTab",
+  "GM_getValue",
+  "GM_listValues",
+  "GM_notification",
+  "GM_openInTab",
+  "GM_removeValueChangeListener",
+  "GM_saveTab",
+  "GM_setClipboard",
+  "GM_setValue",
+  "GM_xmlhttpRequest",
+]);
+
+export interface UpstreamOracleSource {
+  source: string;
+  sha256: string;
+  version: string;
+  grantedGmApis: string[];
+  serverVersion: string;
+  serverSha256: string;
+  uiSha256: string;
+}
+
+export interface UpstreamOracleSeed {
+  storage?: Record<string, unknown>;
+  tab?: Record<string, unknown>;
+  cookies?: OracleCookie[];
+}
+
+interface OracleCookie {
+  name: string;
+  value: string;
+  domain?: string;
+  path?: string;
+  expires?: number;
+  session?: boolean;
+  httpOnly?: boolean;
+  secure?: boolean;
+}
+
+export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
+  const [source, serverSource, uiSource] = await Promise.all([
+    readFile(upstreamPath, "utf8"),
+    readFile(upstreamServerPath, "utf8"),
+    readFile(upstreamUiPath),
+  ]);
+  const version = source.match(/^\s*\/\/\s*@version\s+([^\s]+)\s*$/mu)?.[1];
+  if (!version) throw new Error("Upstream userscript version is missing");
+  const serverVersion = serverSource.match(/^const VERSION = "([^"]+)";$/mu)?.[1];
+  if (!serverVersion) throw new Error("Upstream Server version is missing");
+  const grantedGmApis = [...source.matchAll(/^\s*\/\/\s*@grant\s+(GM_[A-Za-z0-9_]+)\s*$/gmu)]
+    .map((match) => match[1])
+    .filter((name): name is string => name !== undefined)
+    .sort();
+  const unsupported = grantedGmApis.filter((name) => !supportedGmApis.has(name));
+  if (unsupported.length > 0) {
+    throw new Error(`Unsupported upstream GM APIs: ${unsupported.join(", ")}`);
+  }
+  const sha256 = createHash("sha256").update(source).digest("hex");
+  const serverSha256 = createHash("sha256").update(serverSource).digest("hex");
+  const uiSha256 = createHash("sha256").update(uiSource).digest("hex");
+  const mismatches = [
+    sha256 === expectedBaseline.clientSha256 ? undefined : `Client ${sha256}`,
+    serverSha256 === expectedBaseline.serverSha256 ? undefined : `Server ${serverSha256}`,
+    uiSha256 === expectedBaseline.uiSha256 ? undefined : `UI ${uiSha256}`,
+  ].filter((value): value is string => value !== undefined);
+  if (mismatches.length > 0) {
+    throw new Error(`Upstream Oracle baseline drifted: ${mismatches.join(", ")}`);
+  }
+  return {
+    source,
+    sha256,
+    version,
+    grantedGmApis,
+    serverVersion,
+    serverSha256,
+    uiSha256,
+  };
+}
+
+function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
+  const oracleWindow = window as typeof window & {
+    __waOracle?: {
+      clipboard: string[];
+      cookies: OracleCookie[];
+      downloads: Array<{ name: string; url: string }>;
+      notifications: Array<{ text: string; title?: string }>;
+      operations: Array<{ key?: string; name: string; value?: unknown }>;
+      openedTabs: Array<{ options: unknown; url: string }>;
+      requests: Array<{
+        body?: string;
+        headers: Record<string, string>;
+        method: string;
+        outcome?: "aborted" | "error" | "loaded" | "timeout";
+        status?: number;
+        url: string;
+      }>;
+      storage: Record<string, unknown>;
+      tab: Record<string, unknown>;
+      unsupportedCalls: string[];
+    };
+    unsafeWindow?: Window;
+    GM_getValue?: (key: string, fallback?: unknown) => unknown;
+    GM_setValue?: (key: string, value: unknown) => void;
+    GM_deleteValue?: (key: string) => void;
+    GM_listValues?: () => string[];
+    GM_addValueChangeListener?: (
+      key: string,
+      listener: (key: string, oldValue: unknown, newValue: unknown, remote: boolean) => void,
+    ) => number;
+    GM_removeValueChangeListener?: (id: number) => void;
+    GM_getTab?: (callback: (tab: Record<string, unknown>) => void) => void;
+    GM_saveTab?: (tab: Record<string, unknown>, callback?: () => void) => void;
+    GM_openInTab?: (url: string, options?: unknown) => { close(): void };
+    GM_download?: (options: {
+      name?: string;
+      onerror?: (error: unknown) => void;
+      url: string;
+    }) => void;
+    GM_cookie?: {
+      list(
+        details: { domain?: string; name?: string },
+        callback: (cookies: OracleCookie[], error?: unknown) => void,
+      ): void;
+      set(details: OracleCookie & { url?: string }, callback: (error?: unknown) => void): void;
+      delete(
+        details: { domain?: string; name: string; url?: string },
+        callback: (error?: unknown) => void,
+      ): void;
+    };
+    GM_notification?: (details: { text: string; title?: string }) => void;
+    GM_setClipboard?: (text: string, type?: string) => void;
+    GM_xmlhttpRequest?: (options: {
+      data?: BodyInit;
+      headers?: Record<string, string>;
+      method?: string;
+      onabort?: () => void;
+      onerror?: (error: unknown) => void;
+      onload?: (response: unknown) => void;
+      onprogress?: (response: unknown) => void;
+      ontimeout?: () => void;
+      responseType?: string;
+      timeout?: number;
+      url: string;
+    }) => { abort(): void };
+  };
+  const state = {
+    clipboard: [] as string[],
+    cookies: structuredClone(seed.cookies ?? []) as OracleCookie[],
+    downloads: [] as Array<{ name: string; url: string }>,
+    notifications: [] as Array<{ text: string; title?: string }>,
+    operations: [] as Array<{ key?: string; name: string; value?: unknown }>,
+    openedTabs: [] as Array<{ options: unknown; url: string }>,
+    requests: [] as Array<{
+      body?: string;
+      headers: Record<string, string>;
+      method: string;
+      outcome?: "aborted" | "error" | "loaded" | "timeout";
+      status?: number;
+      url: string;
+    }>,
+    storage: {} as Record<string, unknown>,
+    tab: {} as Record<string, unknown>,
+    unsupportedCalls: [] as string[],
+  };
+  oracleWindow.__waOracle = state;
+  oracleWindow.unsafeWindow = window;
+  const values = new Map<string, unknown>(Object.entries(structuredClone(seed.storage ?? {})));
+  const tab: Record<string, unknown> = structuredClone(seed.tab ?? {});
+  const listeners = new Map<
+    number,
+    {
+      key: string;
+      listener: (key: string, oldValue: unknown, newValue: unknown, remote: boolean) => void;
+    }
+  >();
+  let listenerId = 0;
+  const clone = <Value>(value: Value): Value =>
+    value === undefined ? value : structuredClone(value);
+  const refreshSnapshots = () => {
+    state.storage = Object.fromEntries(
+      [...values.entries()].map(([key, value]) => [key, clone(value)]),
+    );
+    state.tab = clone(tab);
+    state.cookies = clone(state.cookies);
+  };
+  refreshSnapshots();
+
+  oracleWindow.GM_getValue = (key, fallback) => {
+    const value = clone(values.has(key) ? values.get(key) : fallback);
+    state.operations.push({ name: "GM_getValue", key, value: clone(value) });
+    return value;
+  };
+  oracleWindow.GM_setValue = (key, value) => {
+    const oldValue = clone(values.get(key));
+    const nextValue = clone(value);
+    values.set(key, nextValue);
+    state.operations.push({ name: "GM_setValue", key, value: clone(nextValue) });
+    refreshSnapshots();
+    for (const entry of listeners.values()) {
+      if (entry.key === key) entry.listener(key, oldValue, clone(nextValue), false);
+    }
+  };
+  oracleWindow.GM_deleteValue = (key) => {
+    const oldValue = clone(values.get(key));
+    values.delete(key);
+    state.operations.push({ name: "GM_deleteValue", key });
+    refreshSnapshots();
+    for (const entry of listeners.values()) {
+      if (entry.key === key) entry.listener(key, oldValue, undefined, false);
+    }
+  };
+  oracleWindow.GM_listValues = () => {
+    const keys = [...values.keys()];
+    state.operations.push({ name: "GM_listValues", value: keys });
+    return keys;
+  };
+  oracleWindow.GM_addValueChangeListener = (key, listener) => {
+    const id = ++listenerId;
+    listeners.set(id, { key, listener });
+    state.operations.push({ name: "GM_addValueChangeListener", key, value: id });
+    return id;
+  };
+  oracleWindow.GM_removeValueChangeListener = (id) => {
+    listeners.delete(id);
+    state.operations.push({ name: "GM_removeValueChangeListener", value: id });
+  };
+  oracleWindow.GM_getTab = (callback) => {
+    state.operations.push({ name: "GM_getTab", value: clone(tab) });
+    callback(clone(tab));
+  };
+  oracleWindow.GM_saveTab = (next, callback) => {
+    for (const key of Object.keys(tab)) delete tab[key];
+    Object.assign(tab, clone(next));
+    state.operations.push({ name: "GM_saveTab", value: clone(tab) });
+    refreshSnapshots();
+    callback?.();
+  };
+  oracleWindow.GM_openInTab = (url, options) => {
+    state.openedTabs.push({ url, options: clone(options) });
+    state.operations.push({ name: "GM_openInTab", value: { url, options: clone(options) } });
+    return { close() {} };
+  };
+  oracleWindow.GM_download = (options) => {
+    try {
+      state.downloads.push({ name: options.name ?? "download", url: options.url });
+      state.operations.push({
+        name: "GM_download",
+        value: { name: options.name ?? "download", url: options.url },
+      });
+    } catch (error) {
+      options.onerror?.(error);
+    }
+  };
+  oracleWindow.GM_cookie = {
+    list(details, callback) {
+      const cookies = state.cookies.filter(
+        (cookie) =>
+          (!details.domain || cookie.domain === details.domain) &&
+          (!details.name || cookie.name === details.name),
+      );
+      state.operations.push({ name: "GM_cookie.list", value: clone(details) });
+      callback(clone(cookies));
+    },
+    set(details, callback) {
+      const domain = details.domain ?? new URL(details.url ?? location.href).hostname;
+      const path = details.path ?? "/";
+      const next = { ...clone(details), domain, path };
+      delete next.url;
+      const index = state.cookies.findIndex(
+        (cookie) => cookie.name === next.name && cookie.domain === domain && cookie.path === path,
+      );
+      if (index === -1) state.cookies.push(next);
+      else state.cookies[index] = next;
+      state.operations.push({ name: "GM_cookie.set", value: clone(next) });
+      refreshSnapshots();
+      callback();
+    },
+    delete(details, callback) {
+      const domain = details.domain ?? (details.url ? new URL(details.url).hostname : undefined);
+      state.cookies = state.cookies.filter(
+        (cookie) =>
+          cookie.name !== details.name || (domain !== undefined && cookie.domain !== domain),
+      );
+      state.operations.push({ name: "GM_cookie.delete", value: clone(details) });
+      refreshSnapshots();
+      callback();
+    },
+  };
+  oracleWindow.GM_notification = (details) => {
+    state.notifications.push(clone(details));
+    state.operations.push({ name: "GM_notification", value: clone(details) });
+  };
+  oracleWindow.GM_setClipboard = (text, type) => {
+    state.clipboard.push(text);
+    state.operations.push({ name: "GM_setClipboard", value: { text, type } });
+  };
+  oracleWindow.GM_xmlhttpRequest = (options) => {
+    const controller = new AbortController();
+    let completed = false;
+    let timedOut = false;
+    const method = options.method ?? "GET";
+    const request = {
+      ...(options.data === undefined ? {} : { body: String(options.data) }),
+      headers: clone(options.headers ?? {}),
+      method,
+      url: options.url,
+    } as (typeof state.requests)[number];
+    state.requests.push(request);
+    state.operations.push({ name: "GM_xmlhttpRequest", value: clone(request) });
+    const timeout = options.timeout
+      ? window.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+          request.outcome = "timeout";
+          options.ontimeout?.();
+        }, options.timeout)
+      : undefined;
+    void fetch(options.url, {
+      method,
+      ...(options.headers === undefined ? {} : { headers: options.headers }),
+      ...(options.data === undefined ? {} : { body: options.data }),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        const body = await response.arrayBuffer();
+        const responseText = new TextDecoder().decode(body);
+        const result = {
+          finalUrl: response.url,
+          readyState: 4,
+          response:
+            options.responseType === "arraybuffer"
+              ? body
+              : options.responseType === "blob"
+                ? new Blob([body], {
+                    type: response.headers.get("content-type") ?? "application/octet-stream",
+                  })
+                : responseText,
+          responseHeaders: [...response.headers.entries()]
+            .map(([name, value]) => `${name}: ${value}`)
+            .join("\r\n"),
+          responseText,
+          status: response.status,
+          statusText: response.statusText,
+        };
+        options.onprogress?.(result);
+        completed = true;
+        request.status = response.status;
+        request.outcome = "loaded";
+        options.onload?.(result);
+      })
+      .catch((error: unknown) => {
+        if (!timedOut && !controller.signal.aborted) {
+          request.outcome = "error";
+          options.onerror?.(error);
+        }
+      })
+      .finally(() => {
+        if (timeout !== undefined) window.clearTimeout(timeout);
+      });
+    return {
+      abort() {
+        if (completed || controller.signal.aborted) return;
+        controller.abort();
+        request.outcome = "aborted";
+        options.onabort?.();
+      },
+    };
+  };
+}
+
+export function buildUpstreamInitScript(source: string, seed: UpstreamOracleSeed = {}): string {
+  return `if (window.top === window) {\n;(${installGmOracleShim.toString()})(${JSON.stringify(seed)});\n${source}\n}`;
+}

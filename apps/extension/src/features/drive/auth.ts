@@ -17,9 +17,27 @@ export const DriveAuthRecordSchema = z
 
 export type DriveAuthRecord = z.infer<typeof DriveAuthRecordSchema>;
 
+export const DrivePendingAuthRecordSchema = z
+  .object({
+    clientId: z.string().min(1),
+    createdAt: z.number().int().nonnegative(),
+    redirectUrl: z.string().url(),
+    state: z.string().min(1),
+    verifier: z.string().min(1),
+  })
+  .strict();
+
+export type DrivePendingAuthRecord = z.infer<typeof DrivePendingAuthRecordSchema>;
+
 export interface DriveTokenStore {
   load(): Promise<DriveAuthRecord | undefined>;
   save(record: DriveAuthRecord): Promise<void>;
+  clear(): Promise<void>;
+}
+
+export interface DrivePendingAuthStore {
+  load(): Promise<DrivePendingAuthRecord | undefined>;
+  save(record: DrivePendingAuthRecord): Promise<void>;
   clear(): Promise<void>;
 }
 
@@ -28,8 +46,11 @@ export interface DriveAuthAdapters {
   randomBytes(length: number): Uint8Array;
   redirectUrl(): string;
   launch(url: string): Promise<string>;
+  open(url: string): Promise<void>;
   request: typeof fetch;
 }
+
+const MANUAL_AUTH_TTL_MS = 10 * 60 * 1_000;
 
 const TokenResponseSchema = z
   .object({
@@ -68,44 +89,70 @@ function assertCallback(callback: URL, redirect: URL, state: string): string {
 export class DriveAuthService {
   constructor(
     private readonly store: DriveTokenStore,
+    private readonly pendingStore: DrivePendingAuthStore,
     private readonly adapters: DriveAuthAdapters,
   ) {}
 
   async connect(clientId: string): Promise<DriveAuthRecord> {
-    if (!clientId.trim())
-      throw domainError("INVALID_CONFIGURATION", "Google Client ID is required");
-    const state = base64Url(this.adapters.randomBytes(24));
-    const verifier = base64Url(this.adapters.randomBytes(48));
-    const redirectUrl = this.adapters.redirectUrl();
-    const authorization = new URL(AUTHORIZATION_ENDPOINT);
-    authorization.searchParams.set("client_id", clientId);
-    authorization.searchParams.set("redirect_uri", redirectUrl);
-    authorization.searchParams.set("response_type", "code");
-    authorization.searchParams.set("scope", DRIVE_SCOPE);
-    authorization.searchParams.set("access_type", "offline");
-    authorization.searchParams.set("prompt", "consent");
-    authorization.searchParams.set("state", state);
-    authorization.searchParams.set("code_challenge", base64Url(await sha256(verifier)));
-    authorization.searchParams.set("code_challenge_method", "S256");
-    const callback = new URL(await this.adapters.launch(authorization.href));
-    const code = assertCallback(callback, new URL(redirectUrl), state);
+    const pending = await this.createPending(clientId);
+    const callback = new URL(await this.adapters.launch(pending.authorizationUrl));
+    const code = assertCallback(
+      callback,
+      new URL(pending.record.redirectUrl),
+      pending.record.state,
+    );
     const token = await this.exchange(
       new URLSearchParams({
-        client_id: clientId,
+        client_id: pending.record.clientId,
         code,
-        code_verifier: verifier,
-        redirect_uri: redirectUrl,
+        code_verifier: pending.record.verifier,
+        redirect_uri: pending.record.redirectUrl,
         grant_type: "authorization_code",
       }),
     );
-    const record = DriveAuthRecordSchema.parse({
-      clientId,
-      accessToken: token.access_token,
-      ...(token.refresh_token ? { refreshToken: token.refresh_token } : {}),
-      expiresAt: this.adapters.now() + token.expires_in * 1_000,
-      scope: token.scope,
-    });
-    await this.store.save(record);
+    return this.saveToken(pending.record.clientId, token);
+  }
+
+  async startManual(clientId: string): Promise<void> {
+    const pending = await this.createPending(clientId);
+    await this.pendingStore.save(pending.record);
+    try {
+      await this.adapters.open(pending.authorizationUrl);
+    } catch (error) {
+      await this.pendingStore.clear();
+      throw error;
+    }
+  }
+
+  async completeManual(codeOrCallback: string): Promise<DriveAuthRecord> {
+    const pending = await this.pendingStore.load();
+    if (!pending) {
+      throw domainError("INVALID_CONFIGURATION", "Google Drive authorization was not started");
+    }
+    if (pending.createdAt + MANUAL_AUTH_TTL_MS < this.adapters.now()) {
+      await this.pendingStore.clear();
+      throw domainError("PERMISSION_DENIED", "Google Drive authorization has expired");
+    }
+    const input = codeOrCallback.trim();
+    if (!input) throw domainError("INVALID_MESSAGE", "Google Drive OAuth code is missing");
+    let code = input;
+    try {
+      const callback = new URL(input);
+      code = assertCallback(callback, new URL(pending.redirectUrl), pending.state);
+    } catch (error) {
+      if (/^https?:/iu.test(input)) throw error;
+    }
+    const token = await this.exchange(
+      new URLSearchParams({
+        client_id: pending.clientId,
+        code,
+        code_verifier: pending.verifier,
+        redirect_uri: pending.redirectUrl,
+        grant_type: "authorization_code",
+      }),
+    );
+    const record = await this.saveToken(pending.clientId, token);
+    await this.pendingStore.clear();
     return record;
   }
 
@@ -146,7 +193,56 @@ export class DriveAuthService {
   }
 
   async disconnect(): Promise<void> {
-    await this.store.clear();
+    await Promise.all([this.store.clear(), this.pendingStore.clear()]);
+  }
+
+  private async createPending(clientId: string): Promise<{
+    authorizationUrl: string;
+    record: DrivePendingAuthRecord;
+  }> {
+    const normalizedClientId = clientId.trim();
+    if (!normalizedClientId) {
+      throw domainError("INVALID_CONFIGURATION", "Google Client ID is required");
+    }
+    const state = base64Url(this.adapters.randomBytes(24));
+    const verifier = base64Url(this.adapters.randomBytes(48));
+    const redirectUrl = this.adapters.redirectUrl();
+    const authorization = new URL(AUTHORIZATION_ENDPOINT);
+    authorization.searchParams.set("client_id", normalizedClientId);
+    authorization.searchParams.set("redirect_uri", redirectUrl);
+    authorization.searchParams.set("response_type", "code");
+    authorization.searchParams.set("scope", DRIVE_SCOPE);
+    authorization.searchParams.set("access_type", "offline");
+    authorization.searchParams.set("prompt", "consent");
+    authorization.searchParams.set("include_granted_scopes", "true");
+    authorization.searchParams.set("state", state);
+    authorization.searchParams.set("code_challenge", base64Url(await sha256(verifier)));
+    authorization.searchParams.set("code_challenge_method", "S256");
+    return {
+      authorizationUrl: authorization.href,
+      record: DrivePendingAuthRecordSchema.parse({
+        clientId: normalizedClientId,
+        createdAt: this.adapters.now(),
+        redirectUrl,
+        state,
+        verifier,
+      }),
+    };
+  }
+
+  private async saveToken(
+    clientId: string,
+    token: z.infer<typeof TokenResponseSchema>,
+  ): Promise<DriveAuthRecord> {
+    const record = DriveAuthRecordSchema.parse({
+      clientId,
+      accessToken: token.access_token,
+      ...(token.refresh_token ? { refreshToken: token.refresh_token } : {}),
+      expiresAt: this.adapters.now() + token.expires_in * 1_000,
+      scope: token.scope,
+    });
+    await this.store.save(record);
+    return record;
   }
 
   private async exchange(body: URLSearchParams): Promise<z.infer<typeof TokenResponseSchema>> {

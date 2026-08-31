@@ -12,16 +12,25 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { loadCompanionTools } from "../src/features/agent/companion-tools";
+import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
 import { ModelCapabilityRepository } from "../src/features/agent/model-capabilities";
 import { MultimodalFallback } from "../src/features/agent/multimodal-fallback";
+import {
+  PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
+  PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE,
+  PrivilegedCustomToolFetchBroker,
+} from "../src/features/agent/privileged-custom-tool-fetch";
 import {
   createModelMessagePreparer,
   createModelProvider,
   createVisionInterpreter,
   requireActiveProviderProfile,
 } from "../src/features/agent/providers";
-import { createAgentMessageHandler } from "../src/features/agent/routes";
+import {
+  type AgentDocumentRecoveryInput,
+  createAgentMessageHandler,
+} from "../src/features/agent/routes";
 import { executeCustomTool } from "../src/features/agent/runtime-customization";
 import { RuntimeCustomizationService } from "../src/features/agent/runtime-customization-service";
 import { recoverConfiguredRuns, recoverDocumentRuns } from "../src/features/agent/runtime-recovery";
@@ -45,6 +54,7 @@ import { classifyChromeTarget } from "../src/features/browser-control/controller
 import { createChromeBrowserController } from "../src/features/browser-control/source";
 import { registerConversationDraftRoutes } from "../src/features/chat/draft-routes";
 import { ConversationDraftRepository } from "../src/features/chat/drafts";
+import { OffscreenClipboardService } from "../src/features/clipboard/offscreen";
 import { createChromeCompanionBackupService } from "../src/features/companion/backup";
 import { CompanionClient } from "../src/features/companion/client";
 import {
@@ -52,6 +62,10 @@ import {
   revokeCompanionPermission,
 } from "../src/features/companion/permission-revocation";
 import { registerCompanionRoutes } from "../src/features/companion/routes";
+import {
+  DRIVE_AUTO_BACKUP_ALARM,
+  DriveAutoBackupScheduler,
+} from "../src/features/drive/auto-backup-scheduler";
 import { createChromeDriveBackupService } from "../src/features/drive/backup";
 import { registerDriveRoutes } from "../src/features/drive/routes";
 import { EnhancedPageScriptManager } from "../src/features/enhanced-control/page-script-manager";
@@ -97,6 +111,7 @@ import { testProviderConnection } from "../src/features/settings/provider-connec
 import { registerSettingsRoutes } from "../src/features/settings/routes";
 import { registerBrowserEntrypoints } from "../src/features/shell/browser-entrypoints";
 import {
+  type DocumentBinding,
   DocumentRegistry,
   registerContentDocument,
 } from "../src/features/supervisor/document-registry";
@@ -128,7 +143,6 @@ import {
   SettingsStore,
 } from "../src/platform/storage/settings";
 
-const DRIVE_AUTO_BACKUP_ALARM = "web-assist-drive-auto-backup";
 const REMOTE_CONTROL_ALARM = "web-assist-remote-control";
 const DocumentRegistrationSchema = z
   .object({
@@ -160,6 +174,18 @@ export default defineBackground(() => {
     await userScriptsApi.getScripts();
   });
   const drive = createChromeDriveBackupService(database, settings);
+  const driveAutoBackup = new DriveAutoBackupScheduler(chrome.alarms, () =>
+    drive.runAutomaticBackup(),
+  );
+  database.conversations.hook("creating", () => {
+    void driveAutoBackup.schedule().catch(() => undefined);
+  });
+  database.conversations.hook("updating", () => {
+    void driveAutoBackup.schedule().catch(() => undefined);
+  });
+  database.conversations.hook("deleting", () => {
+    void driveAutoBackup.schedule().catch(() => undefined);
+  });
   const documents = new DocumentRegistry();
   const tabCloseListeners = new Map<number, Set<() => void>>();
   let remoteControlCoordinator: RemoteControlCoordinator;
@@ -262,6 +288,28 @@ export default defineBackground(() => {
   const artifacts = new ArtifactService(database);
   const conversationDrafts = new ConversationDraftRepository(database);
   const browserControl = createChromeBrowserController();
+  const clipboard = new OffscreenClipboardService({
+    offscreen: {
+      hasDocument: () => chrome.offscreen.hasDocument(),
+      createDocument: (input) =>
+        chrome.offscreen.createDocument({
+          url: input.url,
+          reasons: input.reasons as `${chrome.offscreen.Reason}`[],
+          justification: input.justification,
+        }),
+      closeDocument: () => chrome.offscreen.closeDocument(),
+    },
+    permissions: {
+      contains: (input) =>
+        chrome.permissions.contains({
+          permissions: input.permissions as chrome.runtime.ManifestPermissions[],
+        }),
+    },
+    runtime: {
+      getURL: (path) => chrome.runtime.getURL(path),
+      sendMessage: (message) => chrome.runtime.sendMessage(message),
+    },
+  });
   const companion = new CompanionClient();
   const server = new ServerClient();
   const companionBackup = createChromeCompanionBackupService(database, settings, companion);
@@ -337,6 +385,31 @@ export default defineBackground(() => {
   const enhancedControl = new UserScriptExecutor(userScriptsApi, async () => {
     const snapshot = await settings.getSnapshot();
     return snapshot.permissions.enhancedControl;
+  });
+  const privilegedCustomToolFetch = new PrivilegedCustomToolFetchBroker({
+    extensionId: chrome.runtime.id,
+  });
+  chrome.runtime.onUserScriptMessage.addListener((message, sender, sendResponse) => {
+    if (
+      typeof message !== "object" ||
+      message === null ||
+      !("type" in message) ||
+      ![PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE, PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE].includes(
+        String(message.type),
+      )
+    ) {
+      return undefined;
+    }
+    void privilegedCustomToolFetch
+      .handleMessage(message, sender)
+      .then(sendResponse)
+      .catch(() =>
+        sendResponse({
+          ok: false,
+          error: domainError("INTERNAL", "Custom tool network request failed", true),
+        }),
+      );
+    return true;
   });
   const enhancedPageScript = new EnhancedPageScriptManager(
     {
@@ -474,6 +547,19 @@ export default defineBackground(() => {
         downloads: chrome.downloads,
         artifacts,
         browserControl,
+        nativeBrowser: {
+          cookies: {
+            getAll: (details) => chrome.cookies.getAll(details),
+            set: (details) => chrome.cookies.set(details).then((cookie) => cookie ?? undefined),
+            remove: (details) => chrome.cookies.remove(details),
+          },
+          notifications: {
+            create: (notificationId, options) =>
+              chrome.notifications.create(notificationId, options),
+          },
+          clipboard,
+          runtime: { getURL: (path) => chrome.runtime.getURL(path) },
+        },
         pageSource,
         storeBrowserCapture: async (dataUrl) => {
           const blob = await (await fetch(dataUrl)).blob();
@@ -544,15 +630,30 @@ export default defineBackground(() => {
             if (!executionContext.target) {
               throw domainError("STALE_TARGET", "The target page is not bound");
             }
-            return executeCustomTool(enhancedControl, custom, call.arguments, {
-              runId: call.runId,
-              site: executionContext.site,
-              target: {
-                tabId: executionContext.target.tabId,
-                frameId: executionContext.target.frameId,
+            return executeCustomTool(
+              enhancedControl,
+              custom,
+              call.arguments,
+              {
+                runId: call.runId,
+                site: executionContext.site,
+                target: {
+                  tabId: executionContext.target.tabId,
+                  frameId: executionContext.target.frameId,
+                  ...(executionContext.target.documentId === undefined
+                    ? {}
+                    : { documentId: executionContext.target.documentId }),
+                  ...(executionContext.target.chromeDocumentId === undefined
+                    ? {}
+                    : { chromeDocumentId: executionContext.target.chromeDocumentId }),
+                },
+                approvalGranted: executionContext.approvalGranted === true,
+                ...(executionContext.signal === undefined
+                  ? {}
+                  : { signal: executionContext.signal }),
               },
-              approvalGranted: executionContext.approvalGranted === true,
-            });
+              privilegedCustomToolFetch,
+            );
           },
         };
       }
@@ -606,6 +707,7 @@ export default defineBackground(() => {
         loadRuntimeContext: async (site, target) => {
           const runtime = await loadRuntimeCustomization(site, target);
           return {
+            contextMessages: runtime.contextMessages,
             systemPrompt: runtime.systemPrompt,
             tools: [
               ...runtime.conditionalBuiltInTools,
@@ -638,9 +740,13 @@ export default defineBackground(() => {
             })
           )?.messages,
         reflectOnFailure,
+        leaseOwner: `worker:${chrome.runtime.id}`,
         tools: alwaysBuiltInToolDefinitions,
         dispatchTool: (call, context) => toolDispatcher.dispatch(call, context),
-        requiresToolApproval: (call, context) => toolDispatcher.requiresApproval(call, context),
+        requiresToolApproval: async (call, context) => {
+          if (toolDispatcher.requiresApproval(call, context)) return true;
+          return evaluateCoordinateClickApproval(chromePageCommandSender, call, context);
+        },
         authorizeTool: async (call, context) => {
           const origin = new URL(context.site).origin;
           const grant = await grants.issue({
@@ -663,6 +769,7 @@ export default defineBackground(() => {
           const run = await ready.getRun(runId);
           await Promise.all([
             enhancedControl.cleanupRun(runId),
+            Promise.resolve(privilegedCustomToolFetch.revokeRun(runId)),
             cleanupPageModifications(chromePageCommandSender, run?.target, runId),
           ]);
         },
@@ -741,40 +848,70 @@ export default defineBackground(() => {
   }
   void supervisor.then((ready) => connectRunLifecycle(ready, runtimeEvents)).catch(() => undefined);
   void runtimeStartup.ensureReady().catch(() => undefined);
+  const recoverRegisteredDocument = async ({
+    tabId,
+    frameId,
+    chromeDocumentId,
+    url,
+  }: AgentDocumentRecoveryInput) => {
+    const requestId = RequestIdSchema.parse(createId("request"));
+    const response = RpcResponseSchema.safeParse(
+      await chrome.tabs.sendMessage(
+        tabId,
+        {
+          version: 1,
+          id: requestId,
+          method: "document.identity",
+          params: {},
+        },
+        {
+          frameId,
+          ...(chromeDocumentId === undefined ? {} : { documentId: chromeDocumentId }),
+        },
+      ),
+    );
+    if (!response.success || response.data.id !== requestId || !response.data.ok) {
+      return undefined;
+    }
+    const registration = DocumentRegistrationSchema.safeParse(response.data.value);
+    if (!registration.success) return undefined;
+    return registerContentDocument(
+      documents,
+      {
+        tabId,
+        frameId,
+        ...(chromeDocumentId === undefined ? {} : { chromeDocumentId }),
+        ...(url === undefined ? {} : { url }),
+      },
+      registration.data,
+    );
+  };
+  const emitDocumentReady = async (binding: DocumentBinding, source: string) => {
+    const agent = await workflow;
+    const latest = await agent.findLatestForTab(binding.tabId);
+    const conversationId = latest?.conversation.id;
+    await runtimePlugins.emit(
+      "document.ready",
+      {
+        documentId: binding.documentId,
+        url: binding.url,
+        ...(conversationId === undefined ? {} : { conversationId }),
+      },
+      {
+        source,
+        host: new URL(binding.url).hostname,
+        tabId: binding.tabId,
+        frameId: binding.frameId,
+        documentId: binding.documentId,
+        ...(conversationId === undefined ? {} : { conversationId }),
+      },
+    );
+  };
   const handleAgentMessage = createAgentMessageHandler({
     workflow,
     documents,
     extensionId: chrome.runtime.id,
-    async recoverDocument({ tabId, frameId, chromeDocumentId, url }) {
-      const requestId = RequestIdSchema.parse(createId("request"));
-      const response = RpcResponseSchema.safeParse(
-        await chrome.tabs.sendMessage(
-          tabId,
-          {
-            version: 1,
-            id: requestId,
-            method: "document.identity",
-            params: {},
-          },
-          { frameId },
-        ),
-      );
-      if (!response.success || response.data.id !== requestId || !response.data.ok) {
-        return undefined;
-      }
-      const registration = DocumentRegistrationSchema.safeParse(response.data.value);
-      if (!registration.success) return undefined;
-      return registerContentDocument(
-        documents,
-        {
-          tabId,
-          frameId,
-          ...(chromeDocumentId === undefined ? {} : { chromeDocumentId }),
-          ...(url === undefined ? {} : { url }),
-        },
-        registration.data,
-      );
-    },
+    recoverDocument: recoverRegisteredDocument,
   });
   void workflow
     .then((ready) => recoverConfiguredRuns(async () => (await settings.getSnapshot()).agent, ready))
@@ -857,6 +994,11 @@ export default defineBackground(() => {
               "runtime.task.cancel",
               z.object({ id: z.string().min(1) }).strict(),
               async ({ id }) => runtimeScheduler.cancel(id),
+            )
+            .register(
+              "runtime.task.enabled",
+              z.object({ id: z.string().min(1), enabled: z.boolean() }).strict(),
+              async ({ id, enabled }) => runtimeScheduler.setEnabled(id, enabled),
             ),
           database,
           Date.now,
@@ -885,6 +1027,10 @@ export default defineBackground(() => {
     () => requirePermission("pageSource"),
   );
   const settingsRouter = registerSettingsRoutes(new RpcRouter(), settings, {
+    countConversations: () => database.conversations.count(),
+    afterAgentSave: async ({ maxConversations }) => {
+      await (await workflow).enforceConversationLimit(maxConversations);
+    },
     loadContext: () => loadActiveSettingsContext(chrome.tabs),
     testProvider: (profile) =>
       testProviderConnection(profile, {
@@ -909,6 +1055,7 @@ export default defineBackground(() => {
     const revocation = pageCapabilityRevocation(settingsChange);
     if (revocation.enhancedControl) {
       void enhancedControl.cleanupAll().catch(() => undefined);
+      privilegedCustomToolFetch.revokeAll();
       void pageSource.revokeJavaScriptOverlays().catch(() => undefined);
     }
     if (revocation.pageSource) void pageSource.revoke().catch(() => undefined);
@@ -921,7 +1068,10 @@ export default defineBackground(() => {
     }
     void remoteControlCoordinator.reconcile().catch(() => undefined);
     void reconcileEnhancedPageScript().catch(() => undefined);
-    void chrome.alarms.create(DRIVE_AUTO_BACKUP_ALARM, { delayInMinutes: 1 });
+    void settings
+      .getSnapshot()
+      .then((snapshot) => driveAutoBackup.reconcile(snapshot.services.drive.autoBackup))
+      .catch(() => undefined);
     void chrome.tabs
       .query({})
       .then((tabs) =>
@@ -941,7 +1091,7 @@ export default defineBackground(() => {
   });
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === DRIVE_AUTO_BACKUP_ALARM) {
-      void drive.runAutomaticBackup().catch(() => undefined);
+      void driveAutoBackup.handleAlarm().catch(() => undefined);
     }
     if (alarm.name === RUNTIME_TASK_ALARM) {
       void runtimeStartup
@@ -1025,27 +1175,7 @@ export default defineBackground(() => {
           .catch(() => undefined);
       }
       void revokeReplacedOwner
-        .then(() => workflow)
-        .then(async (agent) => {
-          const latest = await agent.findLatestForTab(sender.tab?.id ?? binding.tabId);
-          const conversationId = latest?.conversation.id;
-          await runtimePlugins.emit(
-            "document.ready",
-            {
-              documentId: binding.documentId,
-              url: binding.url,
-              ...(conversationId === undefined ? {} : { conversationId }),
-            },
-            {
-              source: "content",
-              host: new URL(binding.url).hostname,
-              tabId: binding.tabId,
-              frameId: binding.frameId,
-              documentId: binding.documentId,
-              ...(conversationId === undefined ? {} : { conversationId }),
-            },
-          );
-        })
+        .then(() => emitDocumentReady(binding, "content"))
         .catch(() => undefined);
       const ready = await navigation;
       await revokeReplacedOwner;
@@ -1088,6 +1218,46 @@ export default defineBackground(() => {
     fallback: (message) => router.dispatch(message),
   });
   chrome.runtime.onMessage.addListener(handleBackgroundMessage);
+  const handleHistoryDocument = (
+    details: chrome.webNavigation.WebNavigationTransitionCallbackDetails,
+  ) => {
+    void navigation
+      .then(async (ready) => {
+        const result = await ready.rebindHistoryDocument(
+          {
+            tabId: details.tabId,
+            frameId: details.frameId,
+            ...(details.documentId === undefined ? {} : { chromeDocumentId: details.documentId }),
+            url: details.url,
+            registeredAt: details.timeStamp,
+          },
+          async () => {
+            const frame = await chrome.webNavigation.getFrame({
+              tabId: details.tabId,
+              frameId: details.frameId,
+            });
+            if (
+              frame === null ||
+              (details.documentId !== undefined && frame.documentId !== details.documentId)
+            ) {
+              return undefined;
+            }
+            return recoverRegisteredDocument({
+              tabId: details.tabId,
+              frameId: details.frameId,
+              chromeDocumentId: frame.documentId,
+              url: frame.url,
+            });
+          },
+        );
+        if (result === undefined) return;
+        await recoverDocumentRuns(await workflow, result.waitingRuns);
+        await emitDocumentReady(result.binding, "web-navigation-history");
+      })
+      .catch(() => undefined);
+  };
+  chrome.webNavigation.onHistoryStateUpdated.addListener(handleHistoryDocument);
+  chrome.webNavigation.onReferenceFragmentUpdated.addListener(handleHistoryDocument);
   chrome.tabs.onRemoved.addListener((tabId) => {
     documents.removeTab(tabId);
     pageExtensions.unregisterTab(tabId);

@@ -186,6 +186,19 @@ export const RemoteOutboxRecordSchema = z
   .strict();
 export type RemoteOutboxRecord = z.infer<typeof RemoteOutboxRecordSchema>;
 
+export const ConversationLeaseRecordSchema = z
+  .object({
+    conversationId: ConversationIdSchema,
+    owner: z.string().min(1),
+    token: z.string().min(1),
+    kind: z.enum(["running", "compacting"]),
+    expiresAt: StorageTimestampSchema,
+    updatedAt: StorageTimestampSchema,
+  })
+  .strict();
+export type ConversationLeaseRecord = z.infer<typeof ConversationLeaseRecordSchema>;
+export type ConversationLeaseAuthority = Pick<ConversationLeaseRecord, "owner" | "token">;
+
 export class WebAssistDatabase extends Dexie {
   runs!: EntityTable<AgentRun, "id">;
   runEvents!: EntityTable<RunEvent, "id">;
@@ -216,6 +229,7 @@ export class WebAssistDatabase extends Dexie {
   pageSourceResources!: EntityTable<PageSourceResource, "id">;
   pageSourceIndexes!: EntityTable<PageSourceIndexRecord, "resourceId">;
   pageSourceOverlays!: EntityTable<PageSourceOverlay, "id">;
+  conversationLeases!: EntityTable<ConversationLeaseRecord, "conversationId">;
 
   constructor(name = "web-assist") {
     super(name);
@@ -295,6 +309,9 @@ export class WebAssistDatabase extends Dexie {
       .upgrade((transaction) => transaction.table("crossPageMailbox").clear());
     this.version(17).stores({
       crossPageMailbox: "id,sourceRunId,targetTabId,targetHost,status,createdAt,expiresAt",
+    });
+    this.version(18).stores({
+      conversationLeases: "conversationId,owner,expiresAt",
     });
   }
 }

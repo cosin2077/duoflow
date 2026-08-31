@@ -5,7 +5,12 @@ export type EnhancedExecutionWorld = chrome.userScripts.ExecutionWorld;
 export interface EnhancedExecutionContext {
   runId: RunId;
   site: string;
-  target: { tabId: number; frameId: number };
+  target: {
+    tabId: number;
+    frameId: number;
+    documentId?: string;
+    chromeDocumentId?: string;
+  };
   approvalGranted: boolean;
 }
 

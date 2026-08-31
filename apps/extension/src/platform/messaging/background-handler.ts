@@ -5,6 +5,7 @@ import {
   type RpcResponse,
 } from "@web-assist/contracts";
 import { z } from "zod";
+import { isOffscreenClipboardMessage } from "../../features/clipboard/messages";
 
 export interface BackgroundMessageSender {
   id?: string | undefined;
@@ -76,7 +77,8 @@ function trustedRoute(
 }
 
 export function createBackgroundMessageHandler(dependencies: BackgroundMessageHandlerDependencies) {
-  return (message: unknown, sender: BackgroundMessageSender): Promise<unknown> => {
+  return (message: unknown, sender: BackgroundMessageSender): Promise<unknown> | undefined => {
+    if (isOffscreenClipboardMessage(message)) return undefined;
     const pagePluginResponse = dependencies.pagePluginRoute(message, {
       ...(sender.tab?.id === undefined ? {} : { tabId: sender.tab.id }),
       ...(sender.frameId === undefined ? {} : { frameId: sender.frameId }),

@@ -79,6 +79,7 @@ async function listen(server: Server, host = "127.0.0.1"): Promise<number> {
 
 export class ProviderFixtureServer {
   readonly requests = new Map<string, number>();
+  readonly customToolFetchRequests: Array<{ cookie?: string; marker?: string }> = [];
   sandboxPingRequests = 0;
   private primary?: Server;
   private secondary?: Server;
@@ -90,6 +91,17 @@ export class ProviderFixtureServer {
   async start(): Promise<void> {
     this.secondary = createServer((request, response) => {
       response.setHeader("access-control-allow-origin", "*");
+      if (request.url === "/custom-tool-data") {
+        this.customToolFetchRequests.push({
+          ...(request.headers.cookie === undefined ? {} : { cookie: request.headers.cookie }),
+          ...(request.headers["x-web-assist-tool"] === undefined
+            ? {}
+            : { marker: String(request.headers["x-web-assist-tool"]) }),
+        });
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify({ fixture: "privileged-network" }));
+        return;
+      }
       if (request.url === "/frame") {
         response.end(html("E2E Frame", '<button id="frame-button">Frame action</button>'));
         return;
@@ -213,6 +225,24 @@ export class ProviderFixtureServer {
           html(
             "E2E Basic",
             `<main><h1>Web Assist E2E</h1><button id="primary-button">Primary action</button><input aria-label="E2E input"><iframe src="${this.secondaryUrl}/frame"></iframe></main>`,
+          ),
+        );
+        return;
+      }
+      if (request.url === "/coordinate") {
+        response.end(
+          html(
+            "Coordinate Fixture",
+            '<button id="coordinate-target" style="position:fixed;left:300px;top:220px;width:100px;height:60px" onclick="document.body.dataset.coordinateClick=event.clientX+\',\'+event.clientY+\',\'+event.ctrlKey">Coordinate action</button>',
+          ),
+        );
+        return;
+      }
+      if (request.url === "/wide") {
+        response.end(
+          html(
+            "Wide Screenshot Fixture",
+            '<main style="width:3000px;height:1400px;background:#fff"><h1 style="color:#0f766e">Wide screenshot</h1></main>',
           ),
         );
         return;
@@ -346,15 +376,19 @@ export class ProviderFixtureServer {
                       ? "增强脚本已完成"
                       : prompt === "CDP_SCREENSHOT"
                         ? "全页截图已保存"
-                        : prompt === "PAGE_RUNTIME_TOOL"
-                          ? "页面动态工具已完成"
-                          : prompt === "BROWSER_TAB_LIST"
-                            ? "浏览器标签页已列出"
-                            : prompt === "HOT_REPLACE_TOOL"
-                              ? "页面动态工具身份已重新校验"
-                              : prompt === "MOUSE_ACTIVITY" || prompt === "MOUSE_ACTIVITY_RESET"
-                                ? "鼠标活动已读取"
-                                : "工具调用已完成";
+                        : prompt === "CLICK_AT"
+                          ? "坐标点击已完成"
+                          : prompt === "PAGE_RUNTIME_TOOL"
+                            ? "页面动态工具已完成"
+                            : prompt === "PRIVILEGED_CUSTOM_FETCH"
+                              ? "特权自定义工具已完成"
+                              : prompt === "BROWSER_TAB_LIST"
+                                ? "浏览器标签页已列出"
+                                : prompt === "HOT_REPLACE_TOOL"
+                                  ? "页面动态工具身份已重新校验"
+                                  : prompt === "MOUSE_ACTIVITY" || prompt === "MOUSE_ACTIVITY_RESET"
+                                    ? "鼠标活动已读取"
+                                    : "工具调用已完成";
         sendText(response, finalText);
         return;
       }
@@ -391,9 +425,21 @@ export class ProviderFixtureServer {
         case "CDP_SCREENSHOT":
           sendTool(response, "provider-cdp", "take_screenshot", { area: "fullpage" });
           return;
+        case "CLICK_AT":
+          sendTool(response, "provider-click-at", "click_at", {
+            x: 350,
+            y: 250,
+            modifiers: ["ctrl"],
+          });
+          return;
         case "PAGE_RUNTIME_TOOL":
           sendTool(response, "provider-page-runtime", "site_runtime_marker", {
             value: "registered",
+          });
+          return;
+        case "PRIVILEGED_CUSTOM_FETCH":
+          sendTool(response, "provider-privileged-custom-fetch", "fetch_fixture", {
+            url: `${this.secondaryUrl}/custom-tool-data`,
           });
           return;
         case "BROWSER_TAB_LIST":

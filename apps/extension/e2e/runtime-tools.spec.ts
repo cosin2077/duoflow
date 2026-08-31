@@ -1,5 +1,35 @@
 import { expect, test } from "./fixtures/extension";
 
+test("clicks a visual target by viewport coordinates and verifies the page effect", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/coordinate`);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CLICK_AT");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+
+  await expect(extension.page.locator("body")).toHaveAttribute(
+    "data-coordinate-click",
+    "350,250,true",
+  );
+  await expect(extension.page.getByText("坐标点击已完成")).toBeVisible();
+  await expect
+    .poll(() => extension.toolCalls("click_at"))
+    .toContainEqual(
+      expect.objectContaining({
+        status: "committed",
+        observation: expect.stringContaining('"hit":"button#coordinate-target"'),
+      }),
+    );
+  await expect
+    .poll(() => extension.toolCalls("click_at"))
+    .toContainEqual(
+      expect.objectContaining({ observation: expect.stringContaining('"verified":true') }),
+    );
+});
+
 test("executes an explicitly approved page-provided runtime tool", async ({
   extension,
   providerServer,
@@ -54,10 +84,18 @@ test("executes an explicitly approved page-provided runtime tool", async ({
   await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("PAGE_RUNTIME_TOOL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("paused");
+  const runs = await extension.rpc<Array<{ target?: { chromeDocumentId?: string } }>>(
+    "run.list",
+    {},
+  );
+  expect(runs.at(-1)?.target?.chromeDocumentId).toMatch(/^[0-9A-F-]+$/iu);
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel.getByRole("button", { name: "任务" }).click();
+    await sidepanel
+      .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("button", { name: "任务" })
+      .click();
     await sidepanel.getByRole("button", { name: "批准并继续" }).click();
   } finally {
     await sidepanel.close();
@@ -68,4 +106,71 @@ test("executes an explicitly approved page-provided runtime tool", async ({
     "page-closure:registered",
   );
   await expect(extension.page.getByText("页面动态工具已完成")).toBeVisible();
+});
+
+test("executes an approved privileged custom tool through the background origin broker", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  await extension.configureProvider(providerServer.primaryUrl);
+  const snapshot = await extension.rpc<{ extensions: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.extensions.save", {
+    settings: {
+      ...snapshot.extensions,
+      globalToolsRaw: JSON.stringify([
+        {
+          name: "fetch_fixture",
+          description: "读取已批准的 E2E 数据源",
+          parameters: {
+            type: "object",
+            properties: { url: { type: "string" } },
+            required: ["url"],
+            additionalProperties: false,
+          },
+          implementation:
+            "async (args, wa) => { const response = await wa.fetch(args.url, { headers: { 'x-web-assist-tool': 'approved' } }); return { status: response.status, data: await response.json() }; }",
+          runtime: "privileged",
+          connectOrigins: [providerServer.secondaryUrl],
+        },
+      ]),
+    },
+  });
+
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page
+    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .fill("PRIVILEGED_CUSTOM_FETCH");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("paused");
+
+  const privilegedRuns = await extension.rpc<Array<{ target?: { chromeDocumentId?: string } }>>(
+    "run.list",
+    {},
+  );
+  expect(privilegedRuns.at(-1)?.target?.chromeDocumentId).toMatch(/^[0-9A-F-]+$/iu);
+
+  const sidepanel = await extension.openExtensionPage("sidepanel.html");
+  try {
+    await sidepanel
+      .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("button", { name: "任务" })
+      .click();
+    await sidepanel.getByRole("button", { name: "批准并继续" }).click();
+  } finally {
+    await sidepanel.close();
+  }
+
+  await expect
+    .poll(() => extension.toolCalls("fetch_fixture"))
+    .toEqual([
+      expect.objectContaining({
+        status: "committed",
+        observation: expect.stringContaining('"fixture":"privileged-network"'),
+      }),
+    ]);
+  await expect.poll(() => providerServer.customToolFetchRequests).toEqual([{ marker: "approved" }]);
+  await expect(extension.page.getByText("特权自定义工具已完成")).toBeVisible();
 });

@@ -1,12 +1,13 @@
 import type { ConversationDraft, ConversationId } from "@web-assist/contracts";
-import { CornerDownLeft, Paperclip, Send, Square } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
 import type { StoredArtifact } from "../../platform/storage/database";
 import { AttachmentTray, clipboardImageFiles } from "./AttachmentTray";
 import type { ConversationDraftController } from "./draft-controller";
+import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ComposerProps {
   running?: boolean;
+  stopping?: boolean;
   disabled?: boolean;
   conversationId: ConversationId;
   draft: ConversationDraft;
@@ -15,11 +16,11 @@ export interface ComposerProps {
   onSend(draft: ConversationDraft): Promise<boolean | undefined> | boolean | undefined;
   onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
-  onStop?: (() => void) | undefined;
 }
 
 export function Composer({
   running = false,
+  stopping = false,
   disabled = false,
   conversationId,
   draft,
@@ -28,11 +29,12 @@ export function Composer({
   onSend,
   onQueue,
   onSteer,
-  onStop,
 }: ComposerProps) {
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
+  const [runningMode, setRunningMode] = useState<"queue" | "steer">("queue");
   const fileInput = useRef<HTMLInputElement>(null);
+  const hasText = Boolean(draft.text.trim());
   const submit = () => {
     const message = draft.text.trim() || (attachments.length > 0 ? "请分析这些附件" : "");
     if (!message || disabled || pendingAttachments > 0) return;
@@ -42,7 +44,11 @@ export function Composer({
     }
     void (async () => {
       const prepared = (await draftController.prepareSubmission(conversationId, message)).draft;
-      const accepted = await (running ? onQueue?.(message) : onSend(prepared));
+      const accepted = await (running
+        ? runningMode === "steer"
+          ? onSteer?.(message)
+          : onQueue?.(message)
+        : onSend(prepared));
       if (accepted === false) return;
       if (running) await draftController.setText(conversationId, "");
       setAttachmentError(undefined);
@@ -90,6 +96,25 @@ export function Composer({
 
   return (
     <form className="wa-composer" onSubmit={handleSubmit}>
+      {running ? (
+        <fieldset className="wa-composer-mode">
+          <legend className="wa-sr-only">运行中发送方式</legend>
+          <button
+            type="button"
+            aria-pressed={runningMode === "queue"}
+            onClick={() => setRunningMode("queue")}
+          >
+            排队
+          </button>
+          <button
+            type="button"
+            aria-pressed={runningMode === "steer"}
+            onClick={() => setRunningMode("steer")}
+          >
+            调整当前任务
+          </button>
+        </fieldset>
+      ) : null}
       <AttachmentTray
         artifacts={attachments}
         onRemove={(artifactId) =>
@@ -104,14 +129,26 @@ export function Composer({
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
       </label>
+      <label className="wa-icon-button wa-attach-button" title="添加附件">
+        <WebAssistIcon name="image" aria-hidden="true" />
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          aria-label="添加附件"
+          onChange={(event) => {
+            addFiles([...(event.currentTarget.files ?? [])]);
+          }}
+        />
+      </label>
       <textarea
         id="wa-agent-composer"
         aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
         disabled={disabled}
         placeholder={
-          running ? "添加后续任务；可在队列中选择立即转向" : "描述目标，或要求 Agent 操作当前页面"
+          running ? "添加后续任务；可按住 Ctrl/Cmd 立即调整方向" : "告诉我你想在这页面上做什么…"
         }
-        rows={2}
+        rows={1}
         value={draft.text}
         onChange={(event) =>
           void draftController
@@ -128,47 +165,42 @@ export function Composer({
           addFiles(selected);
         }}
       />
-      <div className="wa-composer-footer">
-        <span className="wa-composer-hint">
-          <CornerDownLeft aria-hidden="true" size={14} /> Enter 发送 · Shift + Enter 换行
-        </span>
-        <div className="wa-composer-actions">
-          <label className="wa-icon-button" title="添加附件">
-            <Paperclip aria-hidden="true" size={16} />
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              aria-label="添加附件"
-              onChange={(event) => {
-                addFiles([...(event.currentTarget.files ?? [])]);
-              }}
-            />
-          </label>
-          {running ? (
-            <button
-              className="wa-icon-button wa-stop-button"
-              type="button"
-              aria-label="停止运行"
-              title="停止运行"
-              onClick={onStop}
-            >
-              <Square aria-hidden="true" size={16} fill="currentColor" />
-            </button>
-          ) : null}
-          <button
-            className="wa-icon-button wa-send-button"
-            type="submit"
-            disabled={
-              disabled || pendingAttachments > 0 || (!draft.text.trim() && attachments.length === 0)
-            }
-            aria-label={running ? "加入待运行队列" : "发送指令"}
-            title={running ? "加入待运行队列" : "发送指令"}
-          >
-            <Send aria-hidden="true" size={17} />
-          </button>
-        </div>
-      </div>
+      <button
+        className="wa-send-button"
+        type="submit"
+        disabled={
+          stopping ||
+          disabled ||
+          pendingAttachments > 0 ||
+          (running && !hasText && attachments.length === 0)
+        }
+        aria-label={
+          stopping
+            ? "停止中"
+            : running
+              ? runningMode === "steer"
+                ? "立即调整当前任务"
+                : "加入待运行队列"
+              : "发送指令"
+        }
+        title={
+          stopping
+            ? "停止中"
+            : running
+              ? runningMode === "steer"
+                ? "立即调整当前任务"
+                : "加入待运行队列"
+              : "发送指令"
+        }
+      >
+        {stopping
+          ? "停止中…"
+          : running && hasText
+            ? runningMode === "steer"
+              ? "调整 ↵"
+              : "排队 ↵"
+            : "发送"}
+      </button>
     </form>
   );
 }

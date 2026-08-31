@@ -1,9 +1,25 @@
 import type { AgentRun, RunEvent, RunEventType, RunStatus } from "@web-assist/contracts";
-import { AgentRunSchema, PageTargetSchema, RunEventSchema } from "@web-assist/contracts";
+import {
+  AgentRunSchema,
+  AgentTaskErrorSchema,
+  ConversationActivityChangeSchema,
+  PageTargetSchema,
+  RunEventSchema,
+} from "@web-assist/contracts";
+
+import { setConversationActivity } from "./agent/conversation-activity";
 
 const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
-  created: new Set(["created", "started", "document_rebound", "aborted", "failed"]),
+  created: new Set([
+    "created",
+    "started",
+    "activity_changed",
+    "document_rebound",
+    "aborted",
+    "failed",
+  ]),
   running: new Set([
+    "activity_changed",
     "model_requested",
     "auto_steered",
     "compaction_requested",
@@ -20,6 +36,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
     "uncertain",
   ]),
   waiting_model: new Set([
+    "activity_changed",
     "model_completed",
     "compaction_requested",
     "tool_planned",
@@ -30,6 +47,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
     "aborted",
   ]),
   waiting_tool: new Set([
+    "activity_changed",
     "tool_dispatched",
     "compaction_requested",
     "tool_committed",
@@ -42,6 +60,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
     "uncertain",
   ]),
   waiting_document: new Set([
+    "activity_changed",
     "document_bound",
     "tab_opened",
     "paused",
@@ -49,9 +68,16 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
     "aborted",
     "uncertain",
   ]),
-  paused: new Set(["document_rebound", "resumed", "aborted"]),
-  uncertain: new Set(["document_rebound", "resumed", "paused", "aborted", "failed"]),
-  completed: new Set(),
+  paused: new Set(["activity_changed", "document_rebound", "resumed", "aborted"]),
+  uncertain: new Set([
+    "activity_changed",
+    "document_rebound",
+    "resumed",
+    "paused",
+    "aborted",
+    "failed",
+  ]),
+  completed: new Set(["activity_changed"]),
   failed: new Set(),
   aborted: new Set(),
 };
@@ -63,7 +89,7 @@ export class RunTransitionError extends Error {
   }
 }
 
-function statusForEvent(type: RunEventType): RunStatus {
+function statusForEvent(currentStatus: RunStatus, type: RunEventType): RunStatus {
   switch (type) {
     case "created":
       return "created";
@@ -75,6 +101,10 @@ function statusForEvent(type: RunEventType): RunStatus {
     case "document_bound":
     case "resumed":
       return "running";
+    case "activity_changed":
+    case "task_error_recorded":
+    case "task_error_cleared":
+      return currentStatus;
     case "compaction_requested":
       return "waiting_tool";
     case "document_rebound":
@@ -111,7 +141,9 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
   if (event.sequence !== run.eventSequence + 1) {
     throw new RunTransitionError("Run event sequence is not contiguous");
   }
-  if (!allowedEvents[run.status].has(event.type)) {
+  const taskErrorEvent =
+    event.type === "task_error_recorded" || event.type === "task_error_cleared";
+  if (!taskErrorEvent && !allowedEvents[run.status].has(event.type)) {
     throw new RunTransitionError(`Cannot apply ${event.type} while run is ${run.status}`);
   }
 
@@ -120,13 +152,40 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
       ? PageTargetSchema.parse(event.payload.target)
       : run.target;
 
+  const activity =
+    event.type === "activity_changed"
+      ? (() => {
+          const change = ConversationActivityChangeSchema.parse(event.payload);
+          return setConversationActivity(
+            run.activity,
+            change.phase,
+            change.detail,
+            event.createdAt,
+          );
+        })()
+      : run.activity;
+  const terminal = ["completed", "failed", "aborted"].includes(event.type);
+  const taskError =
+    event.type === "task_error_recorded"
+      ? AgentTaskErrorSchema.parse(event.payload.taskError)
+      : event.type === "task_error_cleared"
+        ? undefined
+        : run.taskError;
+  const {
+    activity: _previousActivity,
+    taskError: _previousTaskError,
+    ...withoutTransientState
+  } = run;
+
   return AgentRunSchema.parse({
-    ...run,
+    ...withoutTransientState,
+    ...(activity !== undefined && !terminal ? { activity } : {}),
+    ...(taskError === undefined ? {} : { taskError }),
     ...(target ? { target } : {}),
     status:
       event.type === "document_rebound" || event.type === "compaction_requested"
         ? run.status
-        : statusForEvent(event.type),
+        : statusForEvent(run.status, event.type),
     revision: run.revision + 1,
     eventSequence: event.sequence,
     updatedAt: event.createdAt,

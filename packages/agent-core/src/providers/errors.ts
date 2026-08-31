@@ -38,7 +38,7 @@ export function isUnsupportedVisionCapabilityError(error: unknown): boolean {
   );
 }
 
-function redactErrorText(text: string, secret?: string): string {
+export function redactProviderErrorText(text: string, secret?: string): string {
   let redacted = text
     .replace(/authorization\s*[:=]\s*[^\s,;]+/gi, "authorization: [redacted]")
     .replace(/(?:api[-_ ]?key|token|secret)\s*[:=]\s*[^\s,;]+/gi, "$1: [redacted]");
@@ -77,7 +77,7 @@ export async function providerHttpError(
   response: Response,
   secret?: string,
 ): Promise<ProviderStreamError> {
-  const body = redactErrorText(await readCappedBody(response), secret).trim();
+  const body = redactProviderErrorText(await readCappedBody(response), secret).trim();
   const suffix = body ? `: ${body}` : "";
   return new ProviderStreamError(
     "PROVIDER_ERROR",

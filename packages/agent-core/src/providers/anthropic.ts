@@ -111,6 +111,12 @@ export class AnthropicProvider implements ModelProvider {
   }
 
   async *stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
+    if (request.responseFormat !== undefined) {
+      throw new ProviderStreamError(
+        "PROVIDER_ERROR",
+        "Anthropic does not support response_format JSON Schema structured output",
+      );
+    }
     const apiKey = requireApiKey(this.profile);
     const response = await fetchProviderStream(
       this.fetchImplementation,

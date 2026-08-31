@@ -1,0 +1,383 @@
+import {
+  type DomainError,
+  DomainErrorCodeSchema,
+  domainError,
+  type RunId,
+} from "@web-assist/contracts";
+import { z } from "zod";
+
+const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
+const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
+const DEFAULT_RESPONSE_BYTES = 2 * 1024 * 1024;
+const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_TIMEOUT_MS = 120_000;
+const GRANT_TTL_MS = 5 * 60_000;
+const MAX_OBSERVATION_CHARS = 200_000;
+export const PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE = "web-assist.custom-tool.fetch";
+export const PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE = "web-assist.custom-tool.result";
+
+const HeaderSchema = z.tuple([z.string().trim().min(1).max(256), z.string().max(8_192)]);
+const FetchMessageSchema = z
+  .object({
+    type: z.literal(PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE),
+    token: z.string().min(1).max(128),
+    request: z
+      .object({
+        url: z.string().url().max(8_000),
+        method: z.enum(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
+        headers: z.array(HeaderSchema).max(64).default([]),
+        body: z
+          .object({
+            encoding: z.enum(["utf8", "base64"]),
+            data: z.string().max(Math.ceil((MAX_REQUEST_BYTES * 4) / 3) + 8),
+          })
+          .strict()
+          .optional(),
+        maxBytes: z
+          .number()
+          .int()
+          .positive()
+          .max(MAX_RESPONSE_BYTES)
+          .default(DEFAULT_RESPONSE_BYTES),
+        timeoutMs: z.number().int().min(100).max(MAX_TIMEOUT_MS).default(DEFAULT_TIMEOUT_MS),
+      })
+      .strict(),
+  })
+  .strict();
+const ResultMessageSchema = z
+  .object({
+    type: z.literal(PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE),
+    token: z.string().min(1).max(128),
+    result: z.discriminatedUnion("ok", [
+      z
+        .object({
+          ok: z.literal(true),
+          observation: z.string().max(MAX_OBSERVATION_CHARS),
+        })
+        .strict(),
+      z
+        .object({
+          ok: z.literal(false),
+          error: z
+            .object({
+              code: z.string().max(64).optional(),
+              message: z.string().min(1).max(8_192),
+            })
+            .strict(),
+        })
+        .strict(),
+    ]),
+  })
+  .strict();
+
+export interface PrivilegedCustomToolFetchTarget {
+  tabId: number;
+  frameId: number;
+  chromeDocumentId: string;
+  origin: string;
+}
+
+interface Grant {
+  connectOrigins: ReadonlySet<string>;
+  controller: AbortController;
+  expiresAt: number;
+  rejectResult(error: DomainError): void;
+  resolveResult(result: { observation: string }): void;
+  settled: boolean;
+  runId: RunId;
+  signal?: AbortSignal;
+  signalListener?: () => void;
+  target: PrivilegedCustomToolFetchTarget;
+}
+
+export interface PrivilegedCustomToolFetchGrant {
+  result: Promise<{ observation: string }>;
+  token: string;
+  revoke(): void;
+}
+
+export interface PrivilegedCustomToolFetchGrantIssuer {
+  issue(input: {
+    runId: RunId;
+    target: PrivilegedCustomToolFetchTarget;
+    connectOrigins: string[];
+    signal?: AbortSignal;
+  }): PrivilegedCustomToolFetchGrant;
+}
+
+type FetchSuccess = {
+  ok: true;
+  response: {
+    body: { encoding: "base64"; data: string };
+    headers: [string, string][];
+    status: number;
+    statusText: string;
+    url: string;
+  };
+};
+type FetchFailure = { ok: false; error: DomainError };
+export type PrivilegedCustomToolFetchResult = FetchSuccess | FetchFailure;
+type ResultAcknowledgement = { ok: true } | FetchFailure;
+
+interface BrokerOptions {
+  extensionId: string;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  now?: () => number;
+}
+
+function failure(error: DomainError): FetchFailure {
+  return { ok: false, error };
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+function requestBody(
+  method: string,
+  body: { encoding: "utf8" | "base64"; data: string } | undefined,
+): BodyInit | undefined {
+  if (body === undefined) return undefined;
+  if (method === "GET" || method === "HEAD") {
+    throw domainError("INVALID_MESSAGE", `${method} requests cannot include a body`);
+  }
+  const value =
+    body.encoding === "utf8" ? new TextEncoder().encode(body.data) : base64ToBytes(body.data);
+  if (value.byteLength > MAX_REQUEST_BYTES) {
+    throw domainError("QUOTA_EXCEEDED", "Custom tool request body exceeds 2 MiB");
+  }
+  return body.encoding === "utf8" ? body.data : value;
+}
+
+function requestHeaders(entries: [string, string][]): Headers {
+  const headers = new Headers();
+  for (const [name, value] of entries) {
+    const normalized = name.toLowerCase();
+    if (
+      ["cookie", "host", "origin", "referer"].includes(normalized) ||
+      normalized.startsWith("proxy-") ||
+      normalized.startsWith("sec-")
+    ) {
+      throw domainError("PERMISSION_DENIED", `Custom tool cannot set the ${name} header`);
+    }
+    headers.append(name, value);
+  }
+  return headers;
+}
+
+function senderMatches(
+  extensionId: string,
+  sender: chrome.runtime.MessageSender,
+  target: PrivilegedCustomToolFetchTarget,
+): boolean {
+  return (
+    sender.id === extensionId &&
+    sender.tab?.id === target.tabId &&
+    sender.frameId === target.frameId &&
+    sender.documentId === target.chromeDocumentId &&
+    sender.origin === target.origin
+  );
+}
+
+export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetchGrantIssuer {
+  private readonly grants = new Map<string, Grant>();
+  private readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
+  private readonly now: () => number;
+
+  constructor(private readonly options: BrokerOptions) {
+    this.fetch = options.fetch ?? ((url, init) => globalThis.fetch(url, init));
+    this.now = options.now ?? Date.now;
+  }
+
+  issue({
+    runId,
+    target,
+    connectOrigins,
+    signal,
+  }: {
+    runId: RunId;
+    target: PrivilegedCustomToolFetchTarget;
+    connectOrigins: string[];
+    signal?: AbortSignal;
+  }): PrivilegedCustomToolFetchGrant {
+    const token = crypto.randomUUID();
+    const controller = new AbortController();
+    const revoke = () => this.revoke(token);
+    let rejectResult: (error: DomainError) => void = () => undefined;
+    let resolveResult: (result: { observation: string }) => void = () => undefined;
+    const result = new Promise<{ observation: string }>((resolve, reject) => {
+      resolveResult = resolve;
+      rejectResult = reject;
+    });
+    void result.catch(() => undefined);
+    const grant: Grant = {
+      runId,
+      target: { ...target },
+      connectOrigins: new Set(connectOrigins),
+      controller,
+      expiresAt: this.now() + GRANT_TTL_MS,
+      rejectResult,
+      resolveResult,
+      settled: false,
+      ...(signal === undefined ? {} : { signal, signalListener: revoke }),
+    };
+    this.grants.set(token, grant);
+    if (signal !== undefined) {
+      signal.addEventListener("abort", revoke, { once: true });
+      if (signal.aborted) revoke();
+    }
+    return { token, result, revoke };
+  }
+
+  async handleMessage(
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+  ): Promise<PrivilegedCustomToolFetchResult | ResultAcknowledgement | undefined> {
+    if (
+      typeof message !== "object" ||
+      message === null ||
+      !("type" in message) ||
+      ![PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE, PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE].includes(
+        String(message.type),
+      )
+    ) {
+      return undefined;
+    }
+    if (message.type === PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE) {
+      return this.handleResultMessage(message, sender);
+    }
+    const parsed = FetchMessageSchema.safeParse(message);
+    if (!parsed.success) {
+      return failure(domainError("INVALID_MESSAGE", "Invalid custom tool fetch request"));
+    }
+    const grant = this.grants.get(parsed.data.token);
+    if (grant === undefined || grant.expiresAt <= this.now()) {
+      if (grant !== undefined) this.revoke(parsed.data.token);
+      return failure(domainError("PERMISSION_DENIED", "Custom tool network grant is unavailable"));
+    }
+    if (!senderMatches(this.options.extensionId, sender, grant.target)) {
+      return failure(domainError("STALE_TARGET", "Custom tool network grant target changed"));
+    }
+    const requestOrigin = new URL(parsed.data.request.url).origin;
+    if (!grant.connectOrigins.has(requestOrigin)) {
+      return failure(domainError("PERMISSION_DENIED", "Custom tool origin was not approved"));
+    }
+
+    try {
+      const body = requestBody(parsed.data.request.method, parsed.data.request.body);
+      const timeoutMs = Math.min(
+        parsed.data.request.timeoutMs,
+        Math.max(100, grant.expiresAt - this.now()),
+      );
+      const response = await this.fetch(parsed.data.request.url, {
+        method: parsed.data.request.method,
+        headers: requestHeaders(parsed.data.request.headers),
+        ...(body === undefined ? {} : { body }),
+        credentials: "omit",
+        redirect: "error",
+        signal: AbortSignal.any([grant.controller.signal, AbortSignal.timeout(timeoutMs)]),
+      });
+      const declaredLength = Number(response.headers.get("content-length"));
+      if (Number.isFinite(declaredLength) && declaredLength > parsed.data.request.maxBytes) {
+        return failure(domainError("QUOTA_EXCEEDED", "Custom tool response exceeds its limit"));
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.byteLength > parsed.data.request.maxBytes) {
+        return failure(domainError("QUOTA_EXCEEDED", "Custom tool response exceeds its limit"));
+      }
+      return {
+        ok: true,
+        response: {
+          body: { encoding: "base64", data: bytesToBase64(bytes) },
+          headers: [...response.headers.entries()],
+          status: response.status,
+          statusText: response.statusText,
+          url: response.url,
+        },
+      };
+    } catch (error) {
+      if (grant.controller.signal.aborted) {
+        return failure(domainError("PERMISSION_DENIED", "Custom tool network grant was revoked"));
+      }
+      if (error instanceof DOMException && error.name === "TimeoutError") {
+        return failure(domainError("TOOL_TIMEOUT", "Custom tool network request timed out", true));
+      }
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        "message" in error &&
+        "retryable" in error
+      ) {
+        return failure(error as DomainError);
+      }
+      return failure(domainError("INTERNAL", "Custom tool network request failed", true));
+    }
+  }
+
+  private handleResultMessage(
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+  ): ResultAcknowledgement {
+    const parsed = ResultMessageSchema.safeParse(message);
+    if (!parsed.success) {
+      return failure(domainError("INVALID_MESSAGE", "Invalid custom tool result"));
+    }
+    const grant = this.grants.get(parsed.data.token);
+    if (grant === undefined || grant.expiresAt <= this.now() || grant.settled) {
+      if (grant !== undefined && grant.expiresAt <= this.now()) this.revoke(parsed.data.token);
+      return failure(domainError("PERMISSION_DENIED", "Custom tool result grant is unavailable"));
+    }
+    if (!senderMatches(this.options.extensionId, sender, grant.target)) {
+      return failure(domainError("STALE_TARGET", "Custom tool result grant target changed"));
+    }
+    grant.settled = true;
+    if (parsed.data.result.ok) {
+      grant.resolveResult({ observation: parsed.data.result.observation });
+    } else {
+      const code = DomainErrorCodeSchema.safeParse(parsed.data.result.error.code);
+      grant.rejectResult(
+        domainError(code.success ? code.data : "INTERNAL", parsed.data.result.error.message, false),
+      );
+    }
+    return { ok: true };
+  }
+
+  revoke(token: string): boolean {
+    const grant = this.grants.get(token);
+    if (grant === undefined) return false;
+    this.grants.delete(token);
+    if (grant.signal !== undefined && grant.signalListener !== undefined) {
+      grant.signal.removeEventListener("abort", grant.signalListener);
+    }
+    if (!grant.settled) {
+      grant.settled = true;
+      grant.rejectResult(domainError("PERMISSION_DENIED", "Custom tool grant was revoked"));
+    }
+    grant.controller.abort(new DOMException("Custom tool grant revoked", "AbortError"));
+    return true;
+  }
+
+  revokeRun(runId: RunId): number {
+    const tokens = [...this.grants]
+      .filter(([, grant]) => grant.runId === runId)
+      .map(([token]) => token);
+    for (const token of tokens) this.revoke(token);
+    return tokens.length;
+  }
+
+  revokeAll(): number {
+    const tokens = [...this.grants.keys()];
+    for (const token of tokens) this.revoke(token);
+    return tokens.length;
+  }
+}

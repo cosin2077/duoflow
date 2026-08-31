@@ -4,6 +4,7 @@ import { ContentPageExecutor } from "./executor";
 
 describe("ContentPageExecutor", () => {
   beforeEach(() => {
+    Reflect.deleteProperty(document, "elementFromPoint");
     document.documentElement.innerHTML = "<head><title>Fixture</title></head><body></body>";
     history.replaceState({}, "", "/fixture");
     localStorage.clear();
@@ -162,6 +163,150 @@ describe("ContentPageExecutor", () => {
     ]);
     expect(observed.slice(0, 5).every(({ ctrlKey }) => ctrlKey)).toBe(true);
     expect(observed.some(({ type, detail }) => type === "dblclick" && detail === 2)).toBe(true);
+  });
+
+  it("converts document coordinates to viewport coordinates and reports the hit and effect", async () => {
+    document.body.innerHTML = '<button id="canvas-target">Canvas action</button>';
+    const target = document.querySelector("button");
+    if (!(target instanceof HTMLButtonElement)) throw new Error("coordinate target is missing");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => target),
+    });
+    vi.spyOn(window, "scrollX", "get").mockReturnValue(20);
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(50);
+    const observed = vi.fn();
+    target.addEventListener("click", (event) => {
+      observed({ x: event.clientX, y: event.clientY, ctrlKey: event.ctrlKey });
+      target.setAttribute("aria-pressed", "true");
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(
+      executor.execute({
+        type: "clickAt",
+        x: 120,
+        y: 250,
+        space: "document",
+        button: "left",
+        clickCount: 1,
+        modifiers: ["ctrl"],
+      }),
+    ).resolves.toEqual({
+      clicked: true,
+      verified: true,
+      hit: "button#canvas-target",
+    });
+    expect(document.elementFromPoint).toHaveBeenCalledWith(100, 200);
+    expect(observed).toHaveBeenCalledWith({ x: 100, y: 200, ctrlKey: true });
+  });
+
+  it("reports a coordinate click without an observed page effect as unverified", async () => {
+    document.body.innerHTML = '<canvas class="map-layer"></canvas>';
+    const target = document.querySelector("canvas");
+    if (!(target instanceof HTMLCanvasElement)) throw new Error("canvas target is missing");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => target),
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(executor.execute({ type: "clickAt", x: 40, y: 60 })).resolves.toEqual({
+      clicked: true,
+      verified: false,
+      hit: "canvas.map-layer",
+      message:
+        "点击事件已派发，但未观察到页面变化；请调用 page_snapshot 或 wait_for 验证结果后再继续。",
+    });
+  });
+
+  it("maps element screenshot coordinates from their document origin", async () => {
+    document.body.innerHTML = '<button id="element-shot-target">Element action</button>';
+    const target = document.querySelector("button");
+    if (!(target instanceof HTMLButtonElement)) throw new Error("element target is missing");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => target),
+    });
+    vi.spyOn(window, "scrollX", "get").mockReturnValue(200);
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(300);
+    const observed = vi.fn();
+    target.addEventListener("click", (event) => observed(event.clientX, event.clientY));
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await executor.execute({
+      type: "clickAt",
+      x: 25,
+      y: 40,
+      space: "element",
+      originX: 500,
+      originY: 700,
+    });
+
+    expect(document.elementFromPoint).toHaveBeenCalledWith(325, 440);
+    expect(observed).toHaveBeenCalledWith(325, 440);
+    await expect(
+      executor.execute({ type: "clickAt", x: 25, y: 40, space: "element" }),
+    ).rejects.toThrow();
+  });
+
+  it("rejects an approved coordinate click when the resolved target changed", async () => {
+    document.body.innerHTML =
+      '<button id="first" type="submit">提交订单</button><button id="second">取消</button>';
+    const first = document.querySelector("#first");
+    const second = document.querySelector("#second");
+    if (!(first instanceof HTMLButtonElement) || !(second instanceof HTMLButtonElement)) {
+      throw new Error("fixture buttons missing");
+    }
+    let hit: Element = first;
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: () => hit,
+    });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 });
+    const executor = new ContentPageExecutor(document, "document-1");
+    const resolution = await executor.execute({ type: "resolveClickAt", x: 20, y: 30 });
+
+    expect(resolution).toMatchObject({
+      hit: "button#first",
+      risk: "page-commit",
+      targetToken: expect.any(String),
+    });
+
+    hit = second;
+    const clicked = vi.fn();
+    second.addEventListener("click", clicked);
+    await expect(
+      executor.execute({
+        type: "clickAt",
+        x: 20,
+        y: 30,
+        expectedTargetToken: (resolution as { targetToken: string }).targetToken,
+      }),
+    ).rejects.toMatchObject({
+      code: "STALE_TARGET",
+      message: "审批后坐标命中目标已变化，请重新截图并重试",
+    });
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
+  it("refuses coordinate clicks outside the viewport or on extension UI", async () => {
+    document.body.innerHTML = "<div data-web-assist-root><button>Stop</button></div>";
+    const target = document.querySelector("button");
+    if (!(target instanceof HTMLButtonElement)) throw new Error("extension target is missing");
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => target),
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(executor.execute({ type: "clickAt", x: -1, y: 20 })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    await expect(executor.execute({ type: "clickAt", x: 20, y: 20 })).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
   });
 
   it("sets ordinary input values and refuses sensitive fields", async () => {

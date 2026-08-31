@@ -1,0 +1,61 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { DRIVE_AUTO_BACKUP_ALARM, DriveAutoBackupScheduler } from "./auto-backup-scheduler";
+
+function alarmApi() {
+  return {
+    clear: vi.fn(async () => true),
+    create: vi.fn(async () => undefined),
+  };
+}
+
+describe("DriveAutoBackupScheduler", () => {
+  it("debounces changes with one replaceable 30-second Chrome alarm", async () => {
+    const alarms = alarmApi();
+    const scheduler = new DriveAutoBackupScheduler(
+      alarms,
+      vi.fn(async () => undefined),
+    );
+
+    await scheduler.schedule();
+    await scheduler.schedule();
+
+    expect(alarms.create).toHaveBeenCalledTimes(2);
+    expect(alarms.create).toHaveBeenLastCalledWith(DRIVE_AUTO_BACKUP_ALARM, {
+      delayInMinutes: 0.5,
+    });
+  });
+
+  it("coalesces changes during upload into one queued follow-up alarm", async () => {
+    const alarms = alarmApi();
+    const release = Promise.withResolvers<void>();
+    const runBackup = vi
+      .fn<() => Promise<void>>()
+      .mockImplementationOnce(() => release.promise)
+      .mockResolvedValue(undefined);
+    const scheduler = new DriveAutoBackupScheduler(alarms, runBackup);
+
+    const first = scheduler.handleAlarm();
+    const queued = scheduler.handleAlarm();
+    expect(runBackup).toHaveBeenCalledOnce();
+    release.resolve();
+    await Promise.all([first, queued]);
+
+    expect(alarms.create).toHaveBeenCalledOnce();
+    await scheduler.handleAlarm();
+    expect(runBackup).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears a pending alarm when automatic backup is disabled", async () => {
+    const alarms = alarmApi();
+    const scheduler = new DriveAutoBackupScheduler(
+      alarms,
+      vi.fn(async () => undefined),
+    );
+
+    await scheduler.reconcile(false);
+
+    expect(alarms.clear).toHaveBeenCalledWith(DRIVE_AUTO_BACKUP_ALARM);
+    expect(alarms.create).not.toHaveBeenCalled();
+  });
+});

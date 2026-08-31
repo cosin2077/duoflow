@@ -4,6 +4,7 @@ export interface DocumentBinding {
   tabId: number;
   frameId: number;
   documentId: string;
+  chromeDocumentId?: string;
   url: string;
   navigationEpoch: number;
   registeredAt: number;
@@ -14,6 +15,9 @@ export function pageTargetFromDocument(binding: DocumentBinding): PageTarget {
     tabId: binding.tabId,
     frameId: binding.frameId,
     documentId: binding.documentId,
+    ...(binding.chromeDocumentId === undefined
+      ? {}
+      : { chromeDocumentId: binding.chromeDocumentId }),
     url: binding.url,
     navigationEpoch: binding.navigationEpoch,
   });
@@ -41,8 +45,47 @@ export function registerContentDocument(
     tabId: sender.tabId,
     frameId: sender.frameId,
     documentId: registration.documentId,
+    ...(sender.chromeDocumentId === undefined ? {} : { chromeDocumentId: sender.chromeDocumentId }),
     url: sender.url ?? registration.url,
     registeredAt,
+  });
+}
+
+export interface HistoryDocumentRegistration {
+  tabId: number;
+  frameId: number;
+  chromeDocumentId?: string;
+  url: string;
+  registeredAt: number;
+}
+
+export function registerHistoryDocument(
+  registry: DocumentRegistry,
+  registration: HistoryDocumentRegistration,
+): DocumentBinding | undefined {
+  const current = registry.get(registration.tabId, registration.frameId);
+  if (current === undefined) return undefined;
+  if (
+    current.chromeDocumentId !== undefined &&
+    registration.chromeDocumentId !== undefined &&
+    current.chromeDocumentId !== registration.chromeDocumentId
+  ) {
+    return undefined;
+  }
+  const chromeDocumentId = registration.chromeDocumentId ?? current.chromeDocumentId;
+  const matchesCurrent =
+    current.url === registration.url && current.chromeDocumentId === chromeDocumentId;
+  if (registration.registeredAt < current.registeredAt) {
+    return matchesCurrent ? current : undefined;
+  }
+  if (registration.registeredAt === current.registeredAt && matchesCurrent) return current;
+  return registry.registerNew({
+    tabId: current.tabId,
+    frameId: current.frameId,
+    documentId: current.documentId,
+    ...(chromeDocumentId === undefined ? {} : { chromeDocumentId }),
+    url: registration.url,
+    registeredAt: registration.registeredAt,
   });
 }
 

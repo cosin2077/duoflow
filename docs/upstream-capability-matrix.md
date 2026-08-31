@@ -1,18 +1,26 @@
 # 上游能力对齐矩阵
 
-基线由 `pnpm audit:upstream` 按业务内容校验：Client metadata / `SCRIPT_VERSION` 均为 `0.26.0`，Server 为 `0.7.0`。Client、Server、UI 参考与 38 个 Web Assist 行为测试均按内容哈希固定，不受上游仓库中无关提交影响；审计还检查密度、保存失败、敏感字段显隐、空会话入口和浮层关闭能力 marker。状态含义：`missing` 尚未实现，`implemented` 已有代码但本轮证据不完整，`verified` 已通过对应行为验收，`native-upgrade` 为已验证的 Chrome 原生增强。
+> **当前结论：未完成，全部能力等待严格 Oracle 复验。** 现有测试只证明扩展内部实现存在或流程可运行，尚未证明与上游逐分支、逐状态、逐像素等价。
+
+基线由 `pnpm audit:upstream` 固定当前工作树 Client `0.30.4`、Server `0.7.0`、UI 参考与 40 个上游行为测试的内容哈希。该审计只能发现基线漂移和部分结构缺失，不能证明功能或 UI 已对齐。严格验收由 `docs/upstream-source-ledger.json`、双运行时行为 Oracle 和视觉 Oracle 共同完成。
+
+状态含义：`unreviewed` 尚未逐行审阅；`mapped` 已映射上游控制流；`implemented-awaiting-oracle` 已有候选实现但未通过双运行时 Oracle；`oracle-verified` 已通过源码、行为和适用视觉证据；`native-upgrade-verified` 为已验证的 Chrome 原生增强；`platform-limited` 为 Chrome 明确不可实现且已记录的边界。下表尚未逐行重建，遗留的 `verified` 与 `native-upgrade` 标记全部失效并统一解释为 `implemented-awaiting-oracle`，不得用于完成声明。
 
 | 上游能力 | 当前实现 | Chrome 原生目标 | 验收证据 | 状态 |
 | --- | --- | --- | --- | --- |
-| 0.26.0 设置与空会话 | 设置支持紧凑/中等/宽松三档并以 720/820/920px 投影；全部密码字段可显隐；Provider/Server 测试严格区分连接与保存结果；空会话提供总结、要点、解释三个 Draft 快捷入口；打开设置显式关闭资料浮层 | 密度进入 canonical Settings 与 Server 配置往返；保存失败保留当前表单并显示明确错误；Side Panel 固定使用可用宽度 | `contracts.test.ts`、`SettingsView.test.tsx`、`server/config.test.ts`、`ChatShell.test.tsx`、`settings.spec.ts` | verified |
-| 0.24.1 会话标题搜索 | “资料 → 会话”提供标题实时搜索，不区分大小写；搜索发生在完整会话集合投影阶段，无匹配时显示专用空状态，打开视图后焦点进入搜索框 | 仅过滤已加载的会话标题，不读取消息正文或复制索引；Main Agent 与 Side Panel 复用同一组件行为 | `ChatShell.test.tsx` | verified |
+| 0.30.4 活动栏、任务中心、持久错误与正文定位 | 已有活动阶段、停止反馈、会话任务错误、重试/清除、待恢复会话、Runtime Tasks 和消息正文精确定位候选实现 | 任务事实由 IndexedDB/Supervisor 持久化，页面、Side Panel 与 Worker 重启后共享；Chrome 定时任务直接并入任务中心 | `conversation-activity.test.ts`、`workflow.test.ts`、`ChatShell.test.tsx`、`PageAgentApp.test.tsx`；待双运行时行为与视觉 Oracle | implemented-awaiting-oracle |
+| 0.29.1 Prompt Envelope 与 Auto Steering 安全边界 | 上游已改为统一 `__wa_message` control/context/data envelope，并禁止 Judge 自由文本成为主 Agent 指令；扩展尚待逐分支映射 | 在 canonical message projector 中表达来源、信任和 ephemeral 控制；Judge 结构化输出只映射到运行时固定续跑动作 | 上游源码账本、Agent Core 差分测试与双运行时 Oracle 待补 | unreviewed |
+| 0.29.0 Cookie、系统通知与剪贴板 | 已有 Chrome 原生候选实现：Cookie 默认打码并按参数动态审批；通知使用稳定 ID；剪贴板使用串行 Offscreen Document 并在每次事务后关闭 | `chrome.cookies` 可处理 HttpOnly/会话属性；`chrome.notifications` 不依赖页面可见性；`chrome.offscreen` 不依赖页面焦点 | `native-tools.test.ts`、`offscreen.test.ts`、`grants.test.ts`、`complete-tools.test.ts`；待真实扩展行为 Oracle | implemented-awaiting-oracle |
+| 0.26.1 设置、空会话与 Remote 恢复 | 已存在设置密度、密码显隐、连接/保存结果、空会话快捷入口，以及 Remote outbox/刷新恢复候选实现 | 密度进入 canonical Settings；Remote 任务由浏览器后台持久恢复并防止重复交付 | 现有扩展测试；待双运行时 Oracle | implemented-awaiting-oracle |
+| 0.26.3 LLM 流传输与协议诊断 | 跨源 LLM 请求避开页面 CSP/Service Worker；无 choices 的伪 SSE 成功必须拒绝并报告响应元数据 | Provider 在扩展后台发起；诊断包含 HTTP 状态、content-type、脱敏响应预览 | `packages/agent-core/src/providers/providers.test.ts`；待完整运行时 Oracle | implemented-awaiting-oracle |
+| 0.24.1/0.30.4 会话搜索 | “资料 → 会话”按标题和 user/assistant 正文实时搜索，不区分大小写；正文命中返回消息 ID 和有界片段，并只滚动内部消息容器到精确历史消息 | Main Agent 与 Side Panel 复用 canonical 会话投影，不建立重复全文索引 | `ChatShell.test.tsx`、`MessageList` 定向回归；待双运行时行为与视觉 Oracle | implemented-awaiting-oracle |
 | 0.23.1 资料/摘录库 | 会话/摘录双 Tab 统一投影高亮、注释、翻译与 Inline 问答；写入失败回滚、失效会话、原文变化、严格同源筛选和绑定会话原子删除均已覆盖 | 后台按 Origin 查询 canonical Conversation、Annotation 与 Research Anchor；Dexie 事务先提交事实再更新页面投影，不复制第四份持久状态 | `clips.test.ts`、`ClipLibrary.test.tsx`、`research.test.tsx`、`PageAgentApp.test.tsx`、`research.spec.ts` | verified |
 | 0.23.1 持久错误与浮层可靠性 | canonical notice 可恢复显示且不会进入模型、摘要边界或消息计数；Main/Inline 碰撞、Inline/翻译/选择浮层 resize clamp、零尺寸选区回退和 44px 触控目标已实现 | 持久 UI notice 与模型消息分层；浮层布局统一使用 viewport/collision policy | `workflow.test.ts`、`ChatShell.test.tsx`、`PageAgentApp.test.tsx`、`research.test.tsx`、`research.spec.ts` | verified |
 | Remote Control 独立授权身份 | 客户端 ID、Server 指纹、确认时间和用户可编辑名称独立保存；注册 payload 使用该名称 | 授权记录保存 client name，且客户端 ID、指纹和授权事实不进入 Server/Drive 备份 | `SettingsView.test.tsx`、`client.test.ts`、`backup.test.ts`、`remote-control.spec.ts` | verified |
 | Agent/工具/导航/压缩生命周期 | RunEvent、Supervisor、Runtime Plugin 与持久仓库已统一持久化并通过重启恢复；启动 reconciliation 瞬时失败会主动安排 Alarm 重试 | 持久 Runtime EventBus、可重放与幂等终态 | `event-bus.test.ts`、`runtime-startup.test.ts`、`runtime.test.ts`、`service-worker-recovery.spec.ts` | verified |
 | 0.23.0 AnySearch 多 Key | REST search 与 MCP search/batch/domain/extract 共用逗号分隔 Key 池；只在 401/403/429 时按序轮换，其他失败不扩散请求，错误脱敏 | 受信任扩展存储保管原始 Key 串，Provider 每次请求读取最新值并实施确定性 failover | `search.test.ts`、`SettingsView.test.tsx` | verified |
-| 50 个上游内置工具 | 最终内置注册表具备 0.23.1 全部工具名、属性、required 与 enum 契约，并额外提供会话搜索、AnySearch 批量/领域和 Chrome 原生工具 | 全部工具经统一 Dispatcher，页面操作使用原生 Content/CDP/Tab 能力 | `audit-upstream-alignment.test.mjs`、`complete-tools.test.ts`、`executor.test.ts`、`agent-workflows.spec.ts` | verified |
-| 0.22.2 统一工具运行时 | Registry、Dispatcher、Grant、definition digest、统一 timeout/abort 与迟到提交门禁已落地 | 所有工具经唯一 Dispatcher 执行；身份、精确授权、超时、中止、脱敏终态和输出信任由静态定义固定 | `identity.test.ts`、`grants.test.ts`、`workflow.test.ts`、`tool-runtime.spec.ts`、`runtime-tools.spec.ts` | verified |
+| 54 个上游内置工具 | 最终内置注册表具备 0.30.4 全部工具名、属性、required 与 enum 契约，并额外提供会话搜索、AnySearch 批量/领域和 Chrome 原生工具 | 全部工具经统一 Dispatcher，页面操作使用原生 Content/CDP/Tab 能力 | `audit-upstream-alignment.test.mjs`、`complete-tools.test.ts`、`executor.test.ts`；逐工具行为 Oracle 未完成 | implemented-awaiting-oracle |
+| 0.22.2 统一工具运行时 | Registry、Dispatcher、Grant、definition digest、统一 timeout/abort 与迟到提交门禁已落地；Cookie 进一步支持按调用参数动态分类风险 | 所有工具经唯一 Dispatcher 执行；身份、精确授权、超时、中止、脱敏终态和输出信任由定义与受测动态分类器固定 | `identity.test.ts`、`grants.test.ts`、`workflow.test.ts`、`tool-runtime.spec.ts`、`runtime-tools.spec.ts` | implemented-awaiting-oracle |
 | 0.22.2 外部数据不可信边界 | 页面、网络、Server、跨 Tab 与本地文件结果已统一通过 projector | 除扩展自身短状态外均使用转义后的 `untrusted_data` envelope，Provider 不得绕过 | `tool-output.test.ts`、`run-agent.test.ts`、`runtime.test.ts`、`agent-workflows.spec.ts` | verified |
 | 0.22.2 动态扩展运行域 | 设置内可信脚本由独立授权的 `chrome.userScripts` 执行；页面工具和 Runtime Plugin 使用受限 manifest、Document identity、scoped lease、启动 reconciliation 与撤权提交门禁 | 原生隔离 trusted/page 入口；Worker 启动先清除未重新证明的页面 owner/task，撤权 epoch 中止在途注册与执行 | `gateway.test.ts`、`page-runtime-tools.test.ts`、`plugins.test.ts`、`enhanced-control.spec.ts`、`runtime-tools.spec.ts`、`tool-runtime.spec.ts` | verified |
 | 0.22.2 导航恢复 | Supervisor 持久化 Run，导航工具进入 `waiting_document` 并按新 Document 重新绑定 | 同页锚点留在页面；整页与跨源导航由 `tabs`、DocumentRegistry、Run Event 和幂等恢复处理，不使用 URL hash 信封 | `navigation.test.ts`、`runtime-recovery.test.ts`、`agent-workflows.spec.ts`、`service-worker-recovery.spec.ts` | verified |
@@ -36,4 +44,4 @@
 | Native Companion 协议 | 隔离 Chrome for Testing profile 与真实 Native Host 已覆盖发现、握手、能力协商、受限文件、系统 TTS、加密备份、恢复和业务撤权后的路由拒绝 | 测试副本只为绕过不可自动确认的 Chrome 原生权限气泡而提升 `nativeMessaging`；生产清单保持 optional | `companion.spec.ts`、`install-companion.test.mjs` | verified |
 | Native Companion 可选权限生命周期 | 生产清单声明 optional；设置页连接时调用 `chrome.permissions.request`，拒绝不接触 Host；关闭业务授权时先断开 Port 再调用 `chrome.permissions.remove` | Chrome for Testing 没有公开的 headless 原生权限气泡确认接口，因此请求/拒绝/撤销由适配器测试验证，真实 Host 行为由上一行独立验证 | `source.test.ts`、`permission-revocation.test.ts`、生产 `manifest.json` | verified |
 
-只有状态、对应测试和真实运行证据同时更新后，能力才能标记为 `verified`。
+只有源码账本、上游/扩展行为差分、适用视觉状态和真实运行证据全部更新后，能力才能标记为 `oracle-verified` 或 `native-upgrade-verified`。工具名、marker、单元测试或扩展自身 E2E 均不能单独升级状态。

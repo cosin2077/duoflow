@@ -2,12 +2,15 @@ import {
   type AgentBehaviorSettings,
   type ProviderProfile,
   ProviderProfileSchema,
+  type ServiceSettings,
 } from "@web-assist/contracts";
-import { Eye, EyeOff, Wifi } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 
 import type { ProviderConnectionResult } from "./contracts";
+import { SecretInput } from "./SecretInput";
+import { useDebouncedCommit } from "./use-debounced-commit";
 
 interface ProviderFormValues {
   name: string;
@@ -27,16 +30,32 @@ export function ProviderForm({
   onSave,
   onTest,
   onAgentChange,
+  search,
+  onSearchSave,
+  onConversationCount,
+  resetSignal,
 }: {
   profile?: ProviderProfile;
   agent: AgentBehaviorSettings;
   onSave(profile: ProviderProfile): unknown;
   onTest(profile: ProviderProfile): Promise<ProviderConnectionResult>;
   onAgentChange(settings: AgentBehaviorSettings): void;
+  search: ServiceSettings["search"];
+  onSearchSave(settings: ServiceSettings["search"]): void;
+  onConversationCount(): Promise<number>;
+  resetSignal?: number;
 }) {
   const [showSecret, setShowSecret] = useState(false);
   const [testStatus, setTestStatus] = useState<string>();
+  const [maxConversationsDraft, setMaxConversationsDraft] = useState(
+    String(agent.maxConversations),
+  );
   const saveTimer = useRef<number | undefined>(undefined);
+  const {
+    draft: searchDraft,
+    setDraft: setSearchDraft,
+    flush: flushSearch,
+  } = useDebouncedCommit({ value: search, onCommit: onSearchSave, resetSignal });
   const {
     register,
     handleSubmit,
@@ -76,6 +95,9 @@ export function ProviderForm({
     },
     [],
   );
+  useEffect(() => {
+    setMaxConversationsDraft(String(agent.maxConversations));
+  }, [agent.maxConversations]);
 
   const parse = (values: ProviderFormValues, silent = false): ProviderProfile | undefined => {
     const parsed = ProviderProfileSchema.safeParse({
@@ -189,7 +211,23 @@ export function ProviderForm({
           />
           <small>主模型不支持图片时配置，截图将先由视觉模型解读。</small>
         </label>
-        <label className="wa-field">
+        <label className="wa-field" htmlFor="wa-provider-anysearch-api-key">
+          <span>AnySearch Key（可选）</span>
+          <SecretInput
+            id="wa-provider-anysearch-api-key"
+            label="AnySearch API Key"
+            autoComplete="new-password"
+            value={searchDraft.apiKey}
+            placeholder="用于 web_search / web_extract"
+            onChange={(event) => setSearchDraft({ apiKey: event.currentTarget.value })}
+            onBlur={flushSearch}
+          />
+          <small>
+            逗号分隔可填多个 Key：按序自动轮换，单个 Key
+            配额不足/限流时换下一个。仅保存在扩展本地设置，不同步到自定义 Server。
+          </small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced">
           <span>Context 窗口</span>
           <input
             aria-label="Context 窗口"
@@ -199,9 +237,26 @@ export function ProviderForm({
             max={10_000_000}
             {...register("contextWindow", { valueAsNumber: true })}
           />
-          <small>token，超过窗口 80% 自动压缩历史。</small>
+          <small>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</small>
         </label>
-        <label className="wa-field">
+        <label className="wa-field" data-settings-level="advanced">
+          <span>压缩超时</span>
+          <input
+            aria-label="压缩超时（秒）"
+            type="number"
+            min={10}
+            max={3_600}
+            defaultValue={agent.compactTimeoutSec}
+            onBlur={(event) => {
+              const compactTimeoutSec = Number.parseInt(event.currentTarget.value, 10);
+              if (Number.isInteger(compactTimeoutSec)) {
+                onAgentChange({ ...agent, compactTimeoutSec });
+              }
+            }}
+          />
+          <small>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced">
           <span>最大轮次</span>
           <input
             aria-label="最大轮次"
@@ -211,136 +266,88 @@ export function ProviderForm({
             max={10_000}
             {...register("maxTurns", { valueAsNumber: true })}
           />
-          <small>仅用于用量展示；单次运行另有独立安全阈值。</small>
+          <small>用量总览中「轮次 x/上限」的上限，默认 2000。仅显示，不打断运行。</small>
         </label>
-      </div>
-      <details className="wa-advanced-settings">
-        <summary>高级模型与运行设置</summary>
-        <div className="wa-form-grid">
-          <label className="wa-field wa-span-two">
-            <span>工具执行模式</span>
-            <select
-              aria-label="工具执行模式"
-              value={agent.executionMode}
-              onChange={(event) => {
-                const executionMode = event.currentTarget
-                  .value as AgentBehaviorSettings["executionMode"];
+        <label className="wa-field" data-settings-level="advanced">
+          <span>Auto Steering 判断模型</span>
+          <input
+            aria-label="Auto Steering 判断模型（可选）"
+            defaultValue={agent.autoSteeringModel}
+            placeholder="留空用主模型"
+            onBlur={(event) =>
+              onAgentChange({ ...agent, autoSteeringModel: event.currentTarget.value.trim() })
+            }
+          />
+          <small>对话停止时判断是否继续所用的轻量模型（可选）；留空用主模型。</small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced">
+          <span>Auto Steering 最大连续次数</span>
+          <input
+            aria-label="Auto Steering 连续上限"
+            type="number"
+            min={0}
+            max={20}
+            defaultValue={agent.autoSteeringMax}
+            onBlur={(event) => {
+              const autoSteeringMax = Number.parseInt(event.currentTarget.value, 10);
+              if (Number.isInteger(autoSteeringMax)) {
+                onAgentChange({ ...agent, autoSteeringMax });
+              }
+            }}
+          />
+          <small>连续自动模拟用户继续的上限（0 = 禁用），默认 3；超限即停，防无限循环。</small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced">
+          <span>每站点会话上限</span>
+          <input
+            aria-label="最大会话数"
+            type="number"
+            min={1}
+            max={100_000}
+            value={maxConversationsDraft}
+            onChange={(event) => setMaxConversationsDraft(event.currentTarget.value)}
+            onBlur={async (event) => {
+              const maxConversations = Number.parseInt(event.currentTarget.value, 10);
+              if (!Number.isInteger(maxConversations) || maxConversations < 1) {
+                setMaxConversationsDraft(String(agent.maxConversations));
+                return;
+              }
+              if (maxConversations < agent.maxConversations) {
+                const conversationCount = await onConversationCount();
                 if (
-                  executionMode === "autonomous" &&
+                  conversationCount > maxConversations &&
                   !window.confirm(
-                    "自动执行模式会让主 Agent 在不逐项确认的情况下执行页面提交、持久化写入和代码工具。确认启用？",
+                    `当前有 ${conversationCount} 个会话。保存后将立即删除最旧的空闲会话，只保留 ${maxConversations} 个。继续？`,
                   )
                 ) {
+                  setMaxConversationsDraft(String(agent.maxConversations));
                   return;
                 }
-                onAgentChange({ ...agent, executionMode });
-              }}
-            >
-              <option value="guarded">智能保护（推荐）</option>
-              <option value="read_only">只读</option>
-              <option value="autonomous">自动执行</option>
-            </select>
-            <small>智能保护确认提交、持久化写入和代码执行；子代理与翻译始终只读。</small>
-          </label>
-          <label className="wa-field">
-            <span>配置名称</span>
-            <input
-              aria-label="配置名称"
-              data-provider-field="true"
-              {...register("name", { required: true })}
-            />
-          </label>
-          <label className="wa-field">
-            <span>Provider 协议</span>
-            <select aria-label="Provider 协议" data-provider-field="true" {...register("kind")}>
-              <option value="openai-compatible">OpenAI-compatible</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="gemini">Gemini</option>
-            </select>
-          </label>
-          <label className="wa-field wa-span-two">
-            <span>Auto Steering 判断模型（可选）</span>
-            <input
-              aria-label="Auto Steering 判断模型（可选）"
-              defaultValue={agent.autoSteeringModel}
-              placeholder="留空使用主模型"
-              onBlur={(event) =>
-                onAgentChange({ ...agent, autoSteeringModel: event.currentTarget.value.trim() })
               }
-            />
-            <small>对话停止后判断是否继续所用的轻量模型；留空使用主模型。</small>
-          </label>
-          <label className="wa-field">
-            <span>Auto Steering 连续上限</span>
-            <input
-              aria-label="Auto Steering 连续上限"
-              type="number"
-              min={0}
-              max={20}
-              defaultValue={agent.autoSteeringMax}
-              onBlur={(event) => {
-                const autoSteeringMax = Number.parseInt(event.currentTarget.value, 10);
-                if (Number.isInteger(autoSteeringMax)) {
-                  onAgentChange({ ...agent, autoSteeringMax });
-                }
-              }}
-            />
-            <small>0 表示禁用自动继续，默认最多连续 3 次。</small>
-          </label>
-          <label className="wa-field">
-            <span>最大会话数</span>
-            <input
-              aria-label="最大会话数"
-              type="number"
-              min={1}
-              max={100_000}
-              defaultValue={agent.maxConversations}
-              onBlur={(event) => {
-                const maxConversations = Number.parseInt(event.currentTarget.value, 10);
-                if (Number.isInteger(maxConversations)) {
-                  onAgentChange({ ...agent, maxConversations });
-                }
-              }}
-            />
-            <small>保留的主会话上限；运行中的会话不会被淘汰。</small>
-          </label>
-          <label className="wa-field">
-            <span>压缩超时（秒）</span>
-            <input
-              aria-label="压缩超时（秒）"
-              type="number"
-              min={1}
-              max={3_600}
-              defaultValue={agent.compactTimeoutSec}
-              onBlur={(event) => {
-                const compactTimeoutSec = Number.parseInt(event.currentTarget.value, 10);
-                if (Number.isInteger(compactTimeoutSec)) {
-                  onAgentChange({ ...agent, compactTimeoutSec });
-                }
-              }}
-            />
-            <small>主动与自动压缩的总时限，范围 1–3600 秒，默认 300 秒。</small>
-          </label>
-          <label className="wa-field wa-span-two">
-            <span>压缩后的历史显示</span>
-            <select
-              aria-label="压缩后的历史显示"
-              value={agent.historyDisplayMode}
-              onChange={(event) =>
-                onAgentChange({
-                  ...agent,
-                  historyDisplayMode: event.currentTarget
-                    .value as AgentBehaviorSettings["historyDisplayMode"],
-                })
-              }
-            >
-              <option value="context">模型上下文（推荐）</option>
-              <option value="full">完整历史</option>
-            </select>
-            <small>模型上下文显示摘要与近期原文；完整历史保留全部记录。</small>
-          </label>
-        </div>
-      </details>
+              onAgentChange({ ...agent, maxConversations });
+            }}
+          />
+          <small>当前 origin 最多保存的独立主会话数，默认 10000；调低并触发删除时会先确认。</small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced">
+          <span>压缩后的历史显示</span>
+          <select
+            aria-label="压缩后的历史显示"
+            value={agent.historyDisplayMode}
+            onChange={(event) =>
+              onAgentChange({
+                ...agent,
+                historyDisplayMode: event.currentTarget
+                  .value as AgentBehaviorSettings["historyDisplayMode"],
+              })
+            }
+          >
+            <option value="context">模型上下文（推荐）</option>
+            <option value="full">完整历史</option>
+          </select>
+          <small>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</small>
+        </label>
+      </div>
       {errors.root ? (
         <p className="wa-form-error" role="alert">
           {errors.root.message}
@@ -348,15 +355,73 @@ export function ProviderForm({
       ) : null}
       <div className="wa-provider-actions">
         <button type="button" className="wa-outline-command" onClick={() => void test()}>
-          <Wifi aria-hidden="true" />
           测试连接
         </button>
       </div>
-      {testStatus ? (
-        <p className="wa-inline-status" role="status">
-          {testStatus}
-        </p>
-      ) : null}
+      <p className="wa-inline-status" role="status">
+        {testStatus}
+      </p>
     </form>
+  );
+}
+
+export function NativeProviderSettings({
+  profile,
+  onSave,
+}: {
+  profile?: ProviderProfile;
+  onSave(profile: ProviderProfile): void;
+}) {
+  const {
+    draft: profileName,
+    setDraft: setProfileName,
+    flush: flushProfileName,
+  } = useDebouncedCommit({
+    value: profile?.name ?? "主模型",
+    isValid: (name) => profile !== undefined && name.trim().length > 0,
+    onCommit: (name) => {
+      if (profile) onSave({ ...profile, name: name.trim() });
+    },
+  });
+
+  return (
+    <section className="wa-settings-section" data-settings-section="native-provider">
+      <details className="wa-advanced-settings">
+        <summary>Chrome Provider 高级设置</summary>
+        <div className="wa-form-grid">
+          <label className="wa-field">
+            <span>配置名称</span>
+            <input
+              aria-label="配置名称"
+              value={profileName}
+              disabled={profile === undefined}
+              onChange={(event) => setProfileName(event.currentTarget.value)}
+              onBlur={flushProfileName}
+            />
+          </label>
+          <label className="wa-field">
+            <span>Provider 协议</span>
+            <select
+              key={`${profile?.id ?? "empty"}:${profile?.kind ?? ""}`}
+              aria-label="Provider 协议"
+              defaultValue={profile?.kind ?? "openai-compatible"}
+              disabled={profile === undefined}
+              onChange={(event) => {
+                if (profile) {
+                  onSave({
+                    ...profile,
+                    kind: event.currentTarget.value as ProviderProfile["kind"],
+                  });
+                }
+              }}
+            >
+              <option value="openai-compatible">OpenAI-compatible</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Gemini</option>
+            </select>
+          </label>
+        </div>
+      </details>
+    </section>
   );
 }

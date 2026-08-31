@@ -197,6 +197,41 @@ describe("model provider adapters", () => {
     },
   );
 
+  it("rejects a successful HTTP response that contains no OpenAI-compatible SSE events", async () => {
+    const provider = new OpenAiCompatibleProvider(
+      profile("openai-compatible"),
+      vi.fn(
+        async () =>
+          new Response('{"success":true}', {
+            status: 202,
+            statusText: "CachedForSync",
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+
+    await expect(collect(provider)).rejects.toMatchObject({
+      name: "ProviderStreamError",
+      code: "PROVIDER_ERROR",
+      message: expect.stringMatching(
+        /invalid.*stream.*202.*CachedForSync.*application\/json.*success/iu,
+      ),
+    });
+  });
+
+  it("does not accept an OpenAI-compatible DONE marker without a choices event", async () => {
+    const provider = new OpenAiCompatibleProvider(
+      profile("openai-compatible"),
+      vi.fn(async () => fragmentedResponse("data: [DONE]\n\n")),
+    );
+
+    await expect(collect(provider)).rejects.toMatchObject({
+      name: "ProviderStreamError",
+      code: "PROVIDER_ERROR",
+      message: expect.stringMatching(/invalid.*stream.*no SSE choices events.*\[DONE\]/iu),
+    });
+  });
+
   it("returns prior assistant reasoning to OpenAI-compatible providers", async () => {
     let body: unknown;
     const fetch: ProviderFetch = vi.fn(async (_input, init) => {
@@ -227,6 +262,39 @@ describe("model provider adapters", () => {
         { role: "assistant", content: "Earlier answer", reasoning_content: "Earlier reasoning" },
       ],
     });
+  });
+
+  it("forwards a strict JSON Schema response format to OpenAI-compatible providers", async () => {
+    let body: unknown;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      body = JSON.parse(String(init?.body));
+      return fragmentedResponse(
+        'data: {"choices":[{"delta":{"content":"{\\"decision\\":\\"stop\\"}"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+      );
+    });
+    const provider = new OpenAiCompatibleProvider(profile("openai-compatible"), fetch);
+    const responseFormat = {
+      type: "json_schema" as const,
+      json_schema: {
+        name: "auto_steering_decision",
+        strict: true,
+        schema: {
+          type: "object",
+          properties: { decision: { type: "string", enum: ["continue", "stop"] } },
+          required: ["decision"],
+          additionalProperties: false,
+        },
+      },
+    };
+
+    for await (const _event of provider.stream(
+      { ...request(), responseFormat } as ModelRequest,
+      new AbortController().signal,
+    )) {
+      // Drain the stream so the serialized request body is available.
+    }
+
+    expect(body).toMatchObject({ response_format: responseFormat });
   });
 
   it("rebuilds an OpenAI-compatible tool round with native call linkage", async () => {

@@ -48,7 +48,11 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
   });
   await extension.configureDriveFixture("fixture-client-id");
   const options = await extension.openExtensionPage("options.html");
-  const services = options.getByRole("region", { name: "服务与备份" });
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
+  const services = options.getByRole("region", {
+    name: "Chrome 原生服务、数据与诊断",
+  });
+  await services.locator("details.wa-capability-advanced > summary").click();
 
   await expect(services.getByText("已连接", { exact: true })).toBeVisible();
   await services.getByLabel("Drive 备份密码", { exact: true }).fill("fixture-passphrase");
@@ -66,9 +70,11 @@ test("backs up, restores, tests, and disconnects Google Drive through the settin
 
   await services.getByRole("button", { name: "测试" }).click();
   await expect(services.getByText("已连接 fixture@example.test")).toBeVisible();
+  options.once("dialog", (dialog) => dialog.accept());
   await services.getByRole("button", { name: "从云端恢复" }).click();
   await expect(services.getByRole("status")).toContainText("已从云端恢复");
 
+  options.once("dialog", (dialog) => dialog.accept());
   await services.getByRole("button", { name: "断开" }).click();
   await expect(
     services.locator("summary").filter({ hasText: "Google Drive 备份" }).getByText("未连接"),

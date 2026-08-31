@@ -101,6 +101,16 @@ function createRegistry(
         ? {}
         : { interpretScreenshot: overrides.interpretScreenshot }),
       requestCompaction: vi.fn(async () => ({ throughMessageId: createId("message") })),
+      nativeBrowser: {
+        cookies: {
+          getAll: vi.fn(async () => []),
+          set: vi.fn(async () => undefined),
+          remove: vi.fn(async () => undefined),
+        },
+        notifications: { create: vi.fn(async (id) => id) },
+        clipboard: { writeText: vi.fn(async () => undefined) },
+        runtime: { getURL: (path) => `chrome-extension://test/${path}` },
+      },
       ...(overrides.openBackgroundTask === undefined
         ? {}
         : { openBackgroundTask: overrides.openBackgroundTask }),
@@ -166,9 +176,11 @@ describe("complete browser Agent tools", () => {
       "add_element",
       "annotate",
       "check_element",
+      "click_at",
       "click_element",
       "compact_history",
       "console_logs",
+      "copy_text",
       "create_file",
       "create_ui",
       "cross_page",
@@ -184,12 +196,14 @@ describe("complete browser Agent tools", () => {
       "inject_css",
       "input_text",
       "manage_annotations",
+      "manage_cookies",
       "manage_memory",
       "manage_skills",
       "memo",
       "memorize",
       "navigate",
       "network_log",
+      "notify_user",
       "open_tab",
       "page_snapshot",
       "press_key",
@@ -215,7 +229,7 @@ describe("complete browser Agent tools", () => {
       "web_search",
     ];
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstreamTools).toHaveLength(50);
+    expect(upstreamTools).toHaveLength(54);
     expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
   });
 
@@ -306,6 +320,16 @@ describe("complete browser Agent tools", () => {
     const registry = createRegistry(database, { send });
 
     await execute(registry, "click_element", { idx: 2 });
+    await execute(registry, "click_at", {
+      x: 120.5,
+      y: 640.25,
+      space: "element",
+      origin_x: 400,
+      origin_y: 500,
+      button: "right",
+      clickCount: 2,
+      modifiers: ["ctrl"],
+    });
     await execute(registry, "input_text", { idx: 3, text: "Web Assist" });
     await execute(registry, "press_key", { key: "Enter", modifiers: ["ctrl"] });
     await execute(registry, "select_option", { idx: 4, value: "China" });
@@ -328,6 +352,17 @@ describe("complete browser Agent tools", () => {
         button: "left",
         clickCount: 1,
         modifiers: [],
+      },
+      {
+        type: "clickAt",
+        x: 120.5,
+        y: 640.25,
+        space: "element",
+        originX: 400,
+        originY: 500,
+        button: "right",
+        clickCount: 2,
+        modifiers: ["ctrl"],
       },
       { type: "input", index: 3, value: "Web Assist" },
       { type: "pressKey", key: "Enter", modifiers: ["ctrl"] },
@@ -1080,14 +1115,25 @@ describe("complete browser Agent tools", () => {
       },
     });
 
-    await expect(
-      execute(registry, "take_screenshot", { area: "element", idx: 2, maxWidth: 320 }),
-    ).resolves.toMatchObject({ artifactIds: [expect.any(String)] });
+    const result = await execute(registry, "take_screenshot", {
+      area: "element",
+      idx: 2,
+      maxWidth: 320,
+    });
+    expect(result).toMatchObject({
+      artifactIds: [expect.any(String)],
+      observation: expect.stringContaining("origin_x=10; origin_y=20"),
+    });
     expect(send).toHaveBeenCalledWith(expect.anything(), { type: "getElementRect", index: 2 });
-    expect(cdpSend).toHaveBeenCalledWith("Page.captureScreenshot", {
+    expect(cdpSend).toHaveBeenNthCalledWith(1, "Page.captureScreenshot", {
       format: "png",
       captureBeyondViewport: true,
       clip: { x: 10, y: 20, width: 640, height: 480, scale: 0.5 },
+    });
+    expect(cdpSend).toHaveBeenNthCalledWith(2, "Page.captureScreenshot", {
+      format: "png",
+      captureBeyondViewport: true,
+      clip: { x: 10, y: 20, width: 640, height: 480, scale: 1 },
     });
     expect(release).toHaveBeenCalledOnce();
   });

@@ -4,7 +4,11 @@ import { type AgentRun, AgentRunSchema, createId } from "@web-assist/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
-import { DocumentRegistry, registerContentDocument } from "./document-registry";
+import {
+  DocumentRegistry,
+  registerContentDocument,
+  registerHistoryDocument,
+} from "./document-registry";
 import { NavigationService, type TabsAdapter } from "./navigation";
 import { AgentSupervisor } from "./supervisor";
 
@@ -62,6 +66,129 @@ describe("NavigationService", () => {
       registeredAt: 10,
     });
   });
+  it("registers an SPA history URL on the existing executor document", () => {
+    const documents = new DocumentRegistry();
+    registerContentDocument(
+      documents,
+      {
+        tabId: 5,
+        frameId: 0,
+        chromeDocumentId: "chrome-document-id",
+        url: "https://origin.example/start",
+      },
+      { documentId: "old-document", url: "https://origin.example/start" },
+      10,
+    );
+    const updated = registerHistoryDocument(documents, {
+      tabId: 5,
+      frameId: 0,
+      chromeDocumentId: "chrome-document-id",
+      url: "https://origin.example/spa-next",
+      registeredAt: 20,
+    });
+
+    expect(updated).toMatchObject({
+      tabId: 5,
+      frameId: 0,
+      documentId: "old-document",
+      chromeDocumentId: "chrome-document-id",
+      url: "https://origin.example/spa-next",
+      navigationEpoch: 2,
+      registeredAt: 20,
+    });
+    expect(documents.get(5)).toEqual(updated);
+  });
+  it("ignores a delayed history event from a replaced Chrome document", () => {
+    const documents = new DocumentRegistry();
+    registerContentDocument(
+      documents,
+      {
+        tabId: 5,
+        frameId: 0,
+        chromeDocumentId: "current-chrome-document",
+        url: "https://origin.example/current",
+      },
+      { documentId: "current-executor-document", url: "https://origin.example/current" },
+      10,
+    );
+
+    const updated = registerHistoryDocument(documents, {
+      tabId: 5,
+      frameId: 0,
+      chromeDocumentId: "replaced-chrome-document",
+      url: "https://origin.example/stale-history",
+      registeredAt: 20,
+    });
+
+    expect(updated).toBeUndefined();
+    expect(documents.get(5)).toMatchObject({
+      documentId: "current-executor-document",
+      chromeDocumentId: "current-chrome-document",
+      url: "https://origin.example/current",
+      navigationEpoch: 1,
+    });
+  });
+  it("ignores an older history event from the current Chrome document", () => {
+    const documents = new DocumentRegistry();
+    registerContentDocument(
+      documents,
+      {
+        tabId: 5,
+        frameId: 0,
+        chromeDocumentId: "chrome-document-id",
+        url: "https://origin.example/latest",
+      },
+      { documentId: "executor-document", url: "https://origin.example/latest" },
+      30,
+    );
+
+    const updated = registerHistoryDocument(documents, {
+      tabId: 5,
+      frameId: 0,
+      chromeDocumentId: "chrome-document-id",
+      url: "https://origin.example/stale",
+      registeredAt: 20,
+    });
+
+    expect(updated).toBeUndefined();
+    expect(documents.get(5)).toMatchObject({
+      documentId: "executor-document",
+      chromeDocumentId: "chrome-document-id",
+      url: "https://origin.example/latest",
+      navigationEpoch: 1,
+      registeredAt: 30,
+    });
+  });
+  it("advances the epoch for a newer same-URL history state update", () => {
+    const documents = new DocumentRegistry();
+    registerContentDocument(
+      documents,
+      {
+        tabId: 5,
+        frameId: 0,
+        chromeDocumentId: "chrome-document-id",
+        url: "https://origin.example/same-url",
+      },
+      { documentId: "executor-document", url: "https://origin.example/same-url" },
+      10,
+    );
+
+    const updated = registerHistoryDocument(documents, {
+      tabId: 5,
+      frameId: 0,
+      chromeDocumentId: "chrome-document-id",
+      url: "https://origin.example/same-url",
+      registeredAt: 20,
+    });
+
+    expect(updated).toMatchObject({
+      documentId: "executor-document",
+      chromeDocumentId: "chrome-document-id",
+      url: "https://origin.example/same-url",
+      navigationEpoch: 2,
+      registeredAt: 20,
+    });
+  });
   it("rebinds an active run when the user refreshes its tab", async () => {
     const database = createDatabase();
     const run = runningRun();
@@ -81,6 +208,81 @@ describe("NavigationService", () => {
     await expect(supervisor.getRun(run.id)).resolves.toMatchObject({
       status: "running",
       target: { documentId: "document-after-refresh", navigationEpoch: 2 },
+    });
+  });
+  it("rebinds an active run when SPA history changes the URL in the same document", async () => {
+    const database = createDatabase();
+    const run = runningRun();
+    await database.runs.put(run);
+    const supervisor = await AgentSupervisor.open(database);
+    const navigation = new NavigationService(supervisor, new DocumentRegistry());
+
+    await navigation.rebindActiveDocument({
+      tabId: 5,
+      frameId: 0,
+      documentId: "old-document",
+      chromeDocumentId: "chrome-document-id",
+      url: "https://origin.example/spa-next",
+      navigationEpoch: 2,
+      registeredAt: 20,
+    });
+
+    await expect(supervisor.getRun(run.id)).resolves.toMatchObject({
+      status: "running",
+      target: {
+        documentId: "old-document",
+        url: "https://origin.example/spa-next",
+        navigationEpoch: 2,
+      },
+    });
+  });
+  it("recovers the content document before applying SPA history after worker restart", async () => {
+    const database = createDatabase();
+    const run = runningRun();
+    await database.runs.put(run);
+    const supervisor = await AgentSupervisor.open(database);
+    const documents = new DocumentRegistry();
+    const navigation = new NavigationService(supervisor, documents);
+    const result = await navigation.rebindHistoryDocument(
+      {
+        tabId: 5,
+        frameId: 0,
+        chromeDocumentId: "chrome-document-id",
+        url: "https://origin.example/spa-after-restart",
+        registeredAt: 20,
+      },
+      async () =>
+        registerContentDocument(
+          documents,
+          {
+            tabId: 5,
+            frameId: 0,
+            chromeDocumentId: "chrome-document-id",
+            url: "https://origin.example/spa-after-restart",
+          },
+          {
+            documentId: "recovered-executor-document",
+            url: "https://origin.example/start",
+          },
+          20,
+        ),
+    );
+
+    expect(result).toMatchObject({
+      binding: {
+        documentId: "recovered-executor-document",
+        chromeDocumentId: "chrome-document-id",
+        url: "https://origin.example/spa-after-restart",
+        navigationEpoch: 1,
+      },
+      waitingRuns: [],
+    });
+    await expect(supervisor.getRun(run.id)).resolves.toMatchObject({
+      target: {
+        documentId: "recovered-executor-document",
+        url: "https://origin.example/spa-after-restart",
+        navigationEpoch: 1,
+      },
     });
   });
   it("returns recovered runs that were waiting for a document across worker restart", async () => {

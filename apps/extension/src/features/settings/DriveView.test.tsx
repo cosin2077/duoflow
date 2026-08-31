@@ -7,7 +7,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DriveView } from "./DriveView";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 const services = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
@@ -23,6 +26,8 @@ describe("DriveView", () => {
     const source = {
       status: vi.fn(async () => ({ state: "connected" as const, account: "user@example.test" })),
       connect: vi.fn(),
+      startManual: vi.fn(),
+      completeManual: vi.fn(),
       test: vi.fn(async () => ({ state: "connected" as const })),
       disconnect: vi.fn(),
       backup: vi.fn(async () => ({ fileId: "file-1", bytes: 42 })),
@@ -43,6 +48,8 @@ describe("DriveView", () => {
     const source = {
       status: vi.fn(async () => ({ state: "disconnected" as const })),
       connect: vi.fn(async () => ({ state: "connected" as const })),
+      startManual: vi.fn(),
+      completeManual: vi.fn(),
       test: vi.fn(),
       disconnect: vi.fn(),
       backup: vi.fn(),
@@ -57,5 +64,103 @@ describe("DriveView", () => {
     expect(source.connect).toHaveBeenCalledWith("client-id");
     expect(await screen.findByText("已连接")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "测试" })).toBeEnabled();
+  });
+
+  it("submits the pasted OAuth code through the manual Drive protocol", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const user = userEvent.setup();
+    const source = {
+      status: vi.fn(async () => ({ state: "disconnected" as const })),
+      connect: vi.fn(),
+      startManual: vi.fn(async () => ({ started: true as const })),
+      completeManual: vi.fn(async () => ({ state: "connected" as const })),
+      test: vi.fn(),
+      disconnect: vi.fn(),
+      backup: vi.fn(),
+      restore: vi.fn(),
+    };
+    render(
+      <DriveView variant="shared" settings={services.drive} onSave={vi.fn()} source={source} />,
+    );
+
+    const code = await screen.findByLabelText("Google Drive OAuth 授权码");
+    await user.type(code, "oauth-code");
+    await user.click(screen.getByRole("button", { name: "提交" }));
+
+    expect(source.completeManual).toHaveBeenCalledWith("oauth-code");
+    expect(screen.queryByLabelText("Google Drive OAuth 授权码")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "测试" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "断开" }));
+    expect(await screen.findByLabelText("Google Drive OAuth 授权码")).toHaveValue("");
+  });
+
+  it("requires confirmation before disconnect and restore, then refreshes restored settings", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    const onRestore = vi.fn(async () => undefined);
+    const source = {
+      status: vi.fn(async () => ({ state: "connected" as const })),
+      connect: vi.fn(),
+      startManual: vi.fn(),
+      completeManual: vi.fn(),
+      test: vi.fn(),
+      disconnect: vi.fn(async () => undefined),
+      backup: vi.fn(),
+      restore: vi.fn(async () => ({ restored: true as const })),
+    };
+    const user = userEvent.setup();
+    render(
+      <DriveView
+        settings={services.drive}
+        onSave={vi.fn()}
+        onRestore={onRestore}
+        source={source}
+      />,
+    );
+    await screen.findByText("已连接");
+
+    await user.click(screen.getByRole("button", { name: "断开" }));
+    expect(source.disconnect).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText("Drive 备份密码"), "long-passphrase");
+    await user.click(screen.getByRole("button", { name: "从云端恢复" }));
+
+    expect(source.restore).toHaveBeenCalledWith("long-passphrase");
+    expect(onRestore).toHaveBeenCalledOnce();
+    expect(await screen.findByRole("status")).toHaveTextContent("已从云端恢复");
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the pasted callback available when manual authorization fails", async () => {
+    const user = userEvent.setup();
+    const source = {
+      status: vi.fn(async () => ({ state: "disconnected" as const })),
+      connect: vi.fn(),
+      startManual: vi.fn(async () => ({ started: true as const })),
+      completeManual: vi.fn(async () => {
+        throw new Error("state mismatch");
+      }),
+      test: vi.fn(),
+      disconnect: vi.fn(),
+      backup: vi.fn(),
+      restore: vi.fn(),
+    };
+    render(
+      <DriveView variant="shared" settings={services.drive} onSave={vi.fn()} source={source} />,
+    );
+
+    const code = await screen.findByLabelText("Google Drive OAuth 授权码");
+    await user.type(
+      code,
+      "https://extension-id.chromiumapp.org/google-drive?code=oauth-code&state=bad",
+    );
+    await user.click(screen.getByRole("button", { name: "提交" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Google Drive 操作失败，请检查授权和网络后重试",
+    );
+    expect(code).toHaveValue(
+      "https://extension-id.chromiumapp.org/google-drive?code=oauth-code&state=bad",
+    );
+    expect(screen.getByRole("button", { name: "测试" })).toBeDisabled();
   });
 });

@@ -177,7 +177,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
 
   for (let turns = 1; turns <= maxTurns; turns += 1) {
     for (const steer of options.steering?.drain() ?? []) {
-      const message = createMessage(conversationId, "user", steer);
+      const message = CanonicalMessageSchema.parse({
+        ...createMessage(conversationId, "user", steer.message),
+        promptEnvelope: steer.promptEnvelope,
+      });
       transcript.push(message);
       await options.checkpoint({ type: "steering", message });
     }

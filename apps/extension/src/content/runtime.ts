@@ -30,6 +30,34 @@ export interface InstalledContentExecutor {
   dispose(): void;
 }
 
+export function installDocumentRegistrationLifecycle(
+  currentWindow: EventTarget,
+  register: () => void | Promise<void>,
+): { dispose(): void } {
+  let suspendedInBfCache = false;
+  const registerSafely = () =>
+    void Promise.resolve()
+      .then(register)
+      .catch(() => undefined);
+  const onPageHide = (event: Event) => {
+    if ("persisted" in event && event.persisted === true) suspendedInBfCache = true;
+  };
+  const onPageShow = (event: Event) => {
+    if (!("persisted" in event) || event.persisted !== true || !suspendedInBfCache) return;
+    suspendedInBfCache = false;
+    registerSafely();
+  };
+  currentWindow.addEventListener("pagehide", onPageHide);
+  currentWindow.addEventListener("pageshow", onPageShow);
+  registerSafely();
+  return {
+    dispose() {
+      currentWindow.removeEventListener("pagehide", onPageHide);
+      currentWindow.removeEventListener("pageshow", onPageShow);
+    },
+  };
+}
+
 export function createContentMessageHandler(
   identity: DocumentIdentity,
   dispatchPageRequest: (message: unknown) => Promise<RpcResponse>,
@@ -114,7 +142,9 @@ export function installContentExecutor(): InstalledContentExecutor {
     );
   const onMessage = createContentMessageHandler(identity, (message) => router.dispatch(message));
   chrome.runtime.onMessage.addListener(onMessage);
-  void background.call("document.register", identity).catch(() => undefined);
+  const registration = installDocumentRegistrationLifecycle(window, () =>
+    background.call("document.register", identity),
+  );
 
   return {
     identity,
@@ -124,6 +154,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       executor.dispose();
       pageTools.dispose();
       pageRuntimePlugins.dispose();
+      registration.dispose();
     },
   };
 }

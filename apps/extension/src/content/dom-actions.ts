@@ -15,7 +15,7 @@ function modifierFlags(
 }
 
 function dispatchMouseEvent(
-  element: HTMLElement,
+  element: Element,
   type: string,
   init: MouseEventInit,
   pointer = false,
@@ -32,6 +32,44 @@ function dispatchMouseEvent(
       throw error;
     element.dispatchEvent(new EventConstructor(type, init));
   }
+}
+
+function dispatchClickSequence(
+  element: Element,
+  clientX: number,
+  clientY: number,
+  options: {
+    button?: "left" | "right" | "middle";
+    clickCount?: number;
+    modifiers?: Modifier[];
+  },
+): void {
+  const button = options.button === "right" ? 2 : options.button === "middle" ? 1 : 0;
+  const buttons = button === 0 ? 1 : button === 1 ? 4 : 2;
+  const detail = Math.min(Math.max(options.clickCount ?? 1, 1), 3);
+  const base: MouseEventInit = {
+    bubbles: true,
+    cancelable: true,
+    clientX,
+    clientY,
+    button,
+    detail,
+    ...modifierFlags(options.modifiers ?? []),
+  };
+  dispatchMouseEvent(element, "pointerdown", { ...base, buttons }, true);
+  dispatchMouseEvent(element, "mousedown", { ...base, buttons });
+  dispatchMouseEvent(element, "pointerup", { ...base, buttons: 0 }, true);
+  dispatchMouseEvent(element, "mouseup", { ...base, buttons: 0 });
+  if (button === 2) {
+    dispatchMouseEvent(element, "contextmenu", { ...base, buttons: 0 });
+    return;
+  }
+  if (button === 1) {
+    dispatchMouseEvent(element, "auxclick", { ...base, buttons: 0 });
+    return;
+  }
+  dispatchMouseEvent(element, "click", { ...base, buttons: 0 });
+  if (detail > 1) dispatchMouseEvent(element, "dblclick", { ...base, buttons: 0 });
 }
 
 export function clickElement(
@@ -54,32 +92,32 @@ export function clickElement(
   element.scrollIntoView?.({ block: "center", inline: "center" });
   element.focus();
   const bounds = element.getBoundingClientRect();
-  const button = options.button === "right" ? 2 : options.button === "middle" ? 1 : 0;
-  const buttons = button === 0 ? 1 : button === 1 ? 4 : 2;
-  const detail = Math.min(Math.max(options.clickCount ?? 1, 1), 3);
-  const base: MouseEventInit = {
-    bubbles: true,
-    cancelable: true,
-    clientX: bounds.left + bounds.width / 2,
-    clientY: bounds.top + bounds.height / 2,
-    button,
-    detail,
-    ...modifierFlags(options.modifiers ?? []),
-  };
-  dispatchMouseEvent(element, "pointerdown", { ...base, buttons }, true);
-  dispatchMouseEvent(element, "mousedown", { ...base, buttons });
-  dispatchMouseEvent(element, "pointerup", { ...base, buttons: 0 }, true);
-  dispatchMouseEvent(element, "mouseup", { ...base, buttons: 0 });
-  if (button === 2) {
-    dispatchMouseEvent(element, "contextmenu", { ...base, buttons: 0 });
-    return;
+  dispatchClickSequence(
+    element,
+    bounds.left + bounds.width / 2,
+    bounds.top + bounds.height / 2,
+    options,
+  );
+}
+
+export function clickElementAt(
+  element: Element,
+  clientX: number,
+  clientY: number,
+  options: {
+    button?: "left" | "right" | "middle";
+    clickCount?: number;
+    modifiers?: Modifier[];
+  } = {},
+): void {
+  if (
+    ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
+    element.getAttribute("aria-disabled") === "true"
+  ) {
+    throw new PageControlError("PERMISSION_DENIED", "The target is disabled");
   }
-  if (button === 1) {
-    dispatchMouseEvent(element, "auxclick", { ...base, buttons: 0 });
-    return;
-  }
-  dispatchMouseEvent(element, "click", { ...base, buttons: 0 });
-  if (detail > 1) dispatchMouseEvent(element, "dblclick", { ...base, buttons: 0 });
+  if (element instanceof HTMLElement) element.focus();
+  dispatchClickSequence(element, clientX, clientY, options);
 }
 
 export function inputElement(element: Element, value: string): void {

@@ -1,5 +1,5 @@
 import { type ShortcutSettings, ShortcutSettingsSchema } from "@web-assist/contracts";
-import { Keyboard } from "lucide-react";
+import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
 export function ShortcutsView({
@@ -33,74 +33,103 @@ export function ShortcutsView({
       data-settings-section="shortcuts"
     >
       <header className="wa-section-heading">
-        <Keyboard aria-hidden="true" />
+        <WebAssistIcon name="keyboard" aria-hidden="true" />
         <h2 id="shortcuts-title">快捷键与标注</h2>
       </header>
-      <div className="wa-shortcut-grid">
-        <label className="wa-field wa-panel-shortcut">
-          <span>面板快捷键</span>
-          <input
-            aria-label="面板快捷键"
-            value={draft.panel}
-            onChange={(event) => change("panel", event.currentTarget.value)}
-            onBlur={flush}
-          />
-        </label>
-        <label className="wa-field">
-          <span>翻译</span>
-          <input
-            aria-label="翻译快捷键"
-            value={draft.translate}
-            onChange={(event) => change("translate", event.currentTarget.value)}
-            onBlur={flush}
-          />
-        </label>
-        <label className="wa-field">
-          <span>高亮</span>
-          <input
-            aria-label="高亮快捷键"
-            value={draft.highlight}
-            onChange={(event) => change("highlight", event.currentTarget.value)}
-            onBlur={flush}
-          />
-        </label>
-        <label className="wa-field">
-          <span>注释</span>
-          <input
-            aria-label="注释快捷键"
-            value={draft.note}
-            onChange={(event) => change("note", event.currentTarget.value)}
-            onBlur={flush}
-          />
-        </label>
-        <label className="wa-field">
-          <span>截图</span>
-          <input
-            aria-label="截图快捷键"
-            value={draft.screenshot}
-            onChange={(event) => change("screenshot", event.currentTarget.value)}
-            onBlur={flush}
-          />
-        </label>
-        <label className="wa-field">
-          <span>截图来源</span>
-          <select
-            aria-label="截图来源"
-            value={draft.screenshotMode}
-            onChange={(event) =>
-              commit(
-                "screenshotMode",
-                event.currentTarget.value as ShortcutSettings["screenshotMode"],
-              )
-            }
-          >
-            <option value="page">当前页面</option>
-            <option value="screen">屏幕共享</option>
-          </select>
-        </label>
+      <div className="wa-shortcuts-layout">
+        <div>
+          <div className="wa-subtitle">面板快捷键</div>
+          <div className="wa-shortcut-main">
+            <input
+              className="wa-input-f"
+              type="text"
+              aria-label="面板快捷键"
+              placeholder="a 或 ctrl+shift+a"
+              spellCheck={false}
+              value={draft.panel}
+              onChange={(event) => change("panel", event.currentTarget.value)}
+              onBlur={flush}
+            />
+            <span className="wa-shortcut-suffix">打开/关闭</span>
+          </div>
+        </div>
+        <div>
+          <div className="wa-subtitle">截图识别</div>
+          <div className="wa-shortcut-main">
+            <input
+              className="wa-input-f"
+              type="text"
+              aria-label="截图识别快捷键"
+              placeholder="alt+s"
+              spellCheck={false}
+              value={draft.screenshot}
+              onChange={(event) => change("screenshot", event.currentTarget.value)}
+              onBlur={flush}
+            />
+            <span className="wa-shortcut-suffix">选区截图</span>
+          </div>
+          <div className="wa-shot-mode">
+            <select
+              className="wa-input-f"
+              aria-label="截图识别模式"
+              value={draft.screenshotMode}
+              onChange={(event) =>
+                commit(
+                  "screenshotMode",
+                  event.currentTarget.value as ShortcutSettings["screenshotMode"],
+                )
+              }
+            >
+              <option value="page">页面内选区</option>
+              <option value="screen">屏幕级（需授权共享）</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <div className="wa-subtitle">选中文本后的快捷操作</div>
+          <div className="wa-quick-grid">
+            <label className="wa-quick-field">
+              <span>翻译</span>
+              <input
+                className="wa-input-f"
+                aria-label="翻译快捷键"
+                placeholder="alt+t"
+                spellCheck={false}
+                value={draft.translate}
+                onChange={(event) => change("translate", event.currentTarget.value)}
+                onBlur={flush}
+              />
+            </label>
+            <label className="wa-quick-field">
+              <span>高亮</span>
+              <input
+                className="wa-input-f"
+                aria-label="高亮快捷键"
+                placeholder="alt+y"
+                spellCheck={false}
+                value={draft.highlight}
+                onChange={(event) => change("highlight", event.currentTarget.value)}
+                onBlur={flush}
+              />
+            </label>
+            <label className="wa-quick-field">
+              <span>注释</span>
+              <input
+                className="wa-input-f"
+                aria-label="注释快捷键"
+                placeholder="alt+n"
+                spellCheck={false}
+                value={draft.note}
+                onChange={(event) => change("note", event.currentTarget.value)}
+                onBlur={flush}
+              />
+            </label>
+          </div>
+        </div>
       </div>
-      <label className="wa-check-line">
+      <div className="wa-shortcut-check-row">
         <input
+          id="wa-host-selection"
           type="checkbox"
           disabled={!siteKey}
           checked={siteKey ? Boolean(draft.hostSelectionBySite[siteKey]) : false}
@@ -111,15 +140,19 @@ export function ShortcutsView({
             })
           }
         />
-        <span>
-          <strong>当前站点自行实现选中文本交互</strong>
-          <small>{siteKey ? `${siteKey} 隐藏扩展选中操作条` : "当前标签页不是网页"}</small>
-        </span>
-      </label>
-      <div className="wa-annotation-grid">
-        <label className="wa-field">
-          <span>高亮引擎</span>
+        <label htmlFor="wa-host-selection">
+          当前站点自行实现选中文本交互
+          <small>
+            隐藏脚本的选中操作条，改用上方快捷键；适合微信读书等已有划线/笔记功能的站点。
+          </small>
+        </label>
+      </div>
+      <div className="wa-select-grid">
+        <div className="wa-select-field">
+          <label htmlFor="wa-highlight-engine">高亮引擎</label>
           <select
+            id="wa-highlight-engine"
+            className="wa-input-f"
             value={draft.highlightEngine}
             onChange={(event) =>
               commit(
@@ -128,13 +161,15 @@ export function ShortcutsView({
               )
             }
           >
-            <option value="mark">mark 标记（适用范围最广）</option>
-            <option value="highlight">CSS Highlight</option>
+            <option value="mark">mark 标记（兼容性最好）</option>
+            <option value="highlight">CSS Highlight（零 DOM 污染）</option>
           </select>
-        </label>
-        <label className="wa-field">
-          <span>高亮颜色</span>
+        </div>
+        <div className="wa-select-field">
+          <label htmlFor="wa-highlight-color">高亮颜色</label>
           <select
+            id="wa-highlight-color"
+            className="wa-input-f"
             value={draft.highlightColor}
             onChange={(event) =>
               commit(
@@ -143,26 +178,28 @@ export function ShortcutsView({
               )
             }
           >
-            <option value="pink">柔粉</option>
-            <option value="yellow">暖黄</option>
+            <option value="yellow">柔黄</option>
             <option value="green">柔绿</option>
             <option value="blue">柔蓝</option>
+            <option value="pink">柔粉</option>
           </select>
-        </label>
-        <label className="wa-field">
-          <span>注释默认颜色</span>
+        </div>
+        <div className="wa-select-field">
+          <label htmlFor="wa-note-color">注释默认颜色</label>
           <select
+            id="wa-note-color"
+            className="wa-input-f"
             value={draft.noteColor}
             onChange={(event) =>
               commit("noteColor", event.currentTarget.value as ShortcutSettings["noteColor"])
             }
           >
+            <option value="yellow">柔黄</option>
+            <option value="green">柔绿</option>
             <option value="blue">柔蓝</option>
             <option value="pink">柔粉</option>
-            <option value="yellow">暖黄</option>
-            <option value="green">柔绿</option>
           </select>
-        </label>
+        </div>
       </div>
     </section>
   );

@@ -10,7 +10,10 @@ import type { ServerSource } from "../server/source";
 import type { ServerHealth } from "../server/types";
 import type { SettingsSource } from "./source";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function snapshot(input: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
   const base = SettingsSnapshotSchema.parse({
@@ -21,6 +24,7 @@ function snapshot(input: Partial<SettingsSnapshot> = {}): SettingsSnapshot {
 
 function sourceFor(initial: SettingsSnapshot): SettingsSource {
   return {
+    countConversations: vi.fn(async () => 0),
     load: vi.fn(async () => initial),
     loadContext: vi.fn(async () => ({ siteKey: "docs.example.com" })),
     testProvider: vi.fn(async () => ({ latencyMs: 42 })),
@@ -80,6 +84,38 @@ describe("SettingsView", () => {
     );
   });
 
+  it("provides the upstream category navigation, text search, and advanced disclosure", async () => {
+    render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
+
+    const navigation = await screen.findByRole("navigation", { name: "设置分类" });
+    expect(
+      within(navigation)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["概览", "模型", "Agent 与安全", "交互", "扩展", "任务", "服务与备份"]);
+    const contextWindow = screen.getByLabelText("Context 窗口").closest(".wa-field");
+    expect(contextWindow).toHaveAttribute("data-settings-level", "advanced");
+    expect(contextWindow).not.toBeVisible();
+
+    const search = screen.getByRole("searchbox", { name: "搜索设置" });
+    fireEvent.change(search, { target: { value: "Context 窗口" } });
+    expect(contextWindow).toBeVisible();
+    expect(document.querySelector('[data-settings-category="services"]')).not.toBeVisible();
+    expect(screen.getByText("没有匹配的设置")).not.toBeVisible();
+
+    fireEvent.change(search, { target: { value: "完全不存在的设置" } });
+    expect(screen.getByText("没有匹配的设置")).toBeVisible();
+
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
+    expect(contextWindow).toBeVisible();
+    fireEvent.click(within(navigation).getByRole("button", { name: "服务与备份" }));
+    expect(within(navigation).getByRole("button", { name: "服务与备份" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
   it("reveals every sensitive settings field on demand", async () => {
     const base = snapshot();
     const initial = snapshot({
@@ -117,16 +153,47 @@ describe("SettingsView", () => {
       "status",
       "provider",
       "capabilities",
-      "browser-control",
-      "page-source-control",
-      "page-extensions",
+      "runtime",
       "shortcuts",
       "extensions",
       "services",
+      "native-services",
+      "browser-control",
+      "page-source-control",
+      "page-extensions",
     ]);
     expect(screen.getByRole("heading", { name: "Web Assist" })).toBeInTheDocument();
     expect(screen.queryByDisplayValue("https://api.example.com/v1")).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue("agent-model")).not.toBeInTheDocument();
+  });
+
+  it("renders the upstream shortcut and annotation hierarchy without native substitutions", async () => {
+    render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
+
+    const section = await screen.findByRole("region", { name: "快捷键与标注" });
+    expect(within(section).getByText("面板快捷键")).toBeVisible();
+    expect(within(section).getByText("打开/关闭")).toBeVisible();
+    expect(within(section).getByText("截图识别")).toBeVisible();
+    expect(within(section).getByText("选区截图")).toBeVisible();
+    expect(within(section).getByLabelText("截图识别快捷键")).toHaveAttribute(
+      "placeholder",
+      "alt+s",
+    );
+    expect(within(section).getByLabelText("截图识别模式")).toHaveDisplayValue("页面内选区");
+    expect(within(section).getByText("选中文本后的快捷操作")).toBeVisible();
+    expect(within(section).getByPlaceholderText("alt+t")).toBeVisible();
+    expect(within(section).getByPlaceholderText("alt+y")).toBeVisible();
+    expect(within(section).getByPlaceholderText("alt+n")).toBeVisible();
+    expect(
+      within(section).getByText(
+        "隐藏脚本的选中操作条，改用上方快捷键；适合微信读书等已有划线/笔记功能的站点。",
+      ),
+    ).toBeVisible();
+    expect(within(section).getByLabelText("高亮引擎")).toHaveDisplayValue(
+      "mark 标记（兼容性最好）",
+    );
+    expect(within(section).getByLabelText("高亮颜色")).toHaveDisplayValue("柔黄");
+    expect(within(section).getByLabelText("注释默认颜色")).toHaveDisplayValue("柔蓝");
   });
 
   it("shows browser control as a separately revoked risky permission", async () => {
@@ -140,14 +207,8 @@ describe("SettingsView", () => {
   it("keeps every high-risk capability in its own revoked setting", async () => {
     render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 
-    for (const name of [
-      "远程控制",
-      "浏览器控制",
-      "页面源码",
-      "增强页面控制",
-      "页面扩展",
-      "Native Companion",
-    ]) {
+    expect(screen.getByRole("checkbox", { name: "允许 Server Remote Control" })).not.toBeChecked();
+    for (const name of ["浏览器控制", "页面源码", "增强页面控制", "页面扩展", "Native Companion"]) {
       expect(await screen.findByRole("switch", { name })).not.toBeChecked();
     }
   });
@@ -245,7 +306,9 @@ describe("SettingsView", () => {
     expect(screen.getByLabelText("视觉模型（可选）")).toBeInTheDocument();
     expect(screen.getByLabelText("Context 窗口")).toBeInTheDocument();
     expect(screen.getByLabelText("最大轮次").closest("details")).toBeNull();
-    expect(screen.getByText("仅用于用量展示；单次运行另有独立安全阈值。")).toBeInTheDocument();
+    expect(
+      screen.getByText("用量总览中「轮次 x/上限」的上限，默认 2000。仅显示，不打断运行。"),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText("API Key")).toHaveAttribute("name", "apiKey");
     expect(screen.getByLabelText("主模型")).toHaveAttribute("name", "model");
 
@@ -291,7 +354,7 @@ describe("SettingsView", () => {
         }),
       ),
     );
-    expect(screen.getByRole("status")).toHaveTextContent("连接成功（耗时 42ms）");
+    expect(screen.getByText("连接成功（耗时 42ms）")).toBeVisible();
   });
 
   it("reports a successful API probe separately when saving the tested profile fails", async () => {
@@ -308,8 +371,8 @@ describe("SettingsView", () => {
 
     await waitFor(() => expect(source.testProvider).toHaveBeenCalledOnce());
     await waitFor(() => expect(source.saveProvider).toHaveBeenCalled());
-    expect(screen.getByRole("status")).toHaveTextContent("连接成功，但配置保存失败，请重试");
-    expect(screen.getByRole("status")).not.toHaveTextContent("已保存");
+    expect(screen.getByText("连接成功，但配置保存失败，请重试")).toBeVisible();
+    expect(screen.getByText("连接成功，但配置保存失败，请重试")).not.toHaveTextContent("已保存");
   });
 
   it("does not probe the Server with stale credentials when saving the current form fails", async () => {
@@ -324,7 +387,9 @@ describe("SettingsView", () => {
     await user.click(screen.getByRole("button", { name: "检测连接" }));
 
     await waitFor(() => expect(source.saveServices).toHaveBeenCalled());
-    await screen.findByText("storage unavailable");
+    expect(
+      await screen.findByText("storage unavailable", { selector: 'strong[role="alert"]' }),
+    ).toBeVisible();
     expect(serverSource.health).not.toHaveBeenCalled();
   });
 
@@ -356,9 +421,9 @@ describe("SettingsView", () => {
     await waitFor(() => expect(input).toHaveValue("before-secret"));
     await userEvent.setup().click(screen.getByRole("button", { name: "检测连接" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "从 Server 恢复" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled(),
     );
-    await userEvent.setup().click(screen.getByRole("button", { name: "从 Server 恢复" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "从 Server 恢复配置" }));
 
     await waitFor(() => expect(input).toHaveValue("restored-secret"));
   });
@@ -440,11 +505,15 @@ describe("SettingsView", () => {
 
     await screen.findByRole("region", { name: "能力开关" });
     const executionMode = screen.getByLabelText("工具执行模式");
-    const recovery = screen.getByRole("switch", { name: "自动恢复中断任务" });
-    const crossTabAutoRun = screen.getByRole("switch", { name: "允许跨 Tab 自动运行" });
+    const recovery = screen.getByRole("switch", {
+      name: "刷新/重开后自动继续上次任务",
+    });
+    const crossTabAutoRun = screen.getByRole("switch", {
+      name: "允许跨 Tab Agent 自动运行",
+    });
     const autoSteering = screen.getByRole("switch", { name: "启用 Auto Steering" });
     const autoSteerOnComplete = screen.getByRole("switch", { name: "正常完成也判断" });
-    const failureReflection = screen.getByRole("switch", { name: "失败后自动反思" });
+    const failureReflection = screen.getByRole("switch", { name: "失败后自动总结经验" });
     const notifications = screen.getByRole("switch", { name: "桌面运行通知" });
     expect(recovery).not.toBeChecked();
     expect(crossTabAutoRun).not.toBeChecked();
@@ -507,16 +576,50 @@ describe("SettingsView", () => {
     );
   });
 
+  it("confirms destructive conversation-limit reductions and restores a cancelled draft", async () => {
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    vi.mocked(source.countConversations).mockResolvedValue(12);
+    const confirm = vi
+      .spyOn(window, "confirm")
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    const capacity = await screen.findByLabelText("最大会话数");
+    await user.clear(capacity);
+    await user.type(capacity, "5");
+    await user.tab();
+
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(source.saveAgent).not.toHaveBeenCalledWith(
+      expect.objectContaining({ maxConversations: 5 }),
+    );
+    expect(capacity).toHaveValue(initial.agent.maxConversations);
+
+    await user.clear(capacity);
+    await user.type(capacity, "5");
+    await user.tab();
+
+    await waitFor(() =>
+      expect(source.saveAgent).toHaveBeenCalledWith(
+        expect.objectContaining({ maxConversations: 5 }),
+      ),
+    );
+    expect(source.countConversations).toHaveBeenCalledTimes(2);
+  });
+
   it("persists the screenshot shortcut and capture source", async () => {
     const source = sourceFor(snapshot());
     const user = userEvent.setup();
     render(<OptionsApp settingsSource={source} />);
 
-    const shortcut = await screen.findByLabelText("截图快捷键");
+    const shortcut = await screen.findByLabelText("截图识别快捷键");
     await user.clear(shortcut);
     await user.type(shortcut, "ctrl+shift+s");
     await user.tab();
-    await user.selectOptions(screen.getByLabelText("截图来源"), "screen");
+    await user.selectOptions(screen.getByLabelText("截图识别模式"), "screen");
 
     await waitFor(() =>
       expect(source.saveShortcuts).toHaveBeenCalledWith(
@@ -591,6 +694,7 @@ describe("SettingsView", () => {
   });
 
   it("keeps incomplete custom tool JSON as a draft and saves only valid executable tools", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     const source = sourceFor(snapshot());
     render(<OptionsApp settingsSource={source} />);
 
@@ -616,13 +720,40 @@ describe("SettingsView", () => {
     );
   });
 
+  it("does not save changed custom-tool code until its capability manifest is approved", async () => {
+    const source = sourceFor(snapshot());
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<OptionsApp settingsSource={source} />);
+    const editor = await screen.findByLabelText("全局工具 JSON");
+    const privileged = JSON.stringify([
+      {
+        name: "fetch_docs",
+        description: "读取文档",
+        implementation: "async () => 'ok'",
+        runtime: "privileged",
+        connectOrigins: ["https://docs.example.com"],
+      },
+    ]);
+
+    fireEvent.change(editor, { target: { value: privileged } });
+
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(confirm.mock.calls[0]?.[0]).toMatch(/内容标识：[0-9a-f]{64}/);
+    expect(confirm.mock.calls[0]?.[0]).toContain("Web Assist 扩展权限（fetch_docs）");
+    expect(confirm.mock.calls[0]?.[0]).toContain("https://docs.example.com");
+    expect(source.saveExtensions).not.toHaveBeenCalledWith(
+      expect.objectContaining({ globalToolsRaw: privileged }),
+    );
+    await waitFor(() => expect(editor).toHaveValue(""));
+  });
+
   it("keeps all extension sections visible and exposes scroll navigation without tab semantics", async () => {
     const user = userEvent.setup();
     render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 
     const extensions = await screen.findByRole("region", { name: "自定义扩展" });
     const navigation = within(extensions).getByRole("navigation", {
-      name: "自定义扩展分类",
+      name: "扩展配置导航",
     });
     expect(within(navigation).getByRole("button", { name: "Prompt" })).toHaveAttribute(
       "aria-current",
@@ -649,33 +780,28 @@ describe("SettingsView", () => {
 
     const provider = await screen.findByRole("region", { name: "模型与 API" });
     const capabilities = screen.getByRole("region", { name: "能力开关" });
-    const advancedProvider = within(provider).getByText("高级模型与运行设置").closest("details");
-    expect(advancedProvider).not.toHaveAttribute("open");
-    if (!advancedProvider) throw new Error("advanced provider disclosure missing");
-    advancedProvider
-      .querySelector("summary")
-      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
     expect(within(provider).getByLabelText("Auto Steering 判断模型（可选）")).toBeVisible();
     expect(within(provider).getByLabelText("Auto Steering 连续上限")).toBeVisible();
     expect(within(provider).getByLabelText("最大会话数")).toBeVisible();
     expect(within(provider).getByLabelText("压缩后的历史显示")).toBeVisible();
     expect(within(capabilities).queryByLabelText("Auto Steering 连续上限")).toBeNull();
 
-    const advancedAgent = within(capabilities).getByText("Agent 自动化与通知").closest("details");
+    const advancedAgent = screen.getByText("Chrome 原生授权与通知").closest("details");
     expect(advancedAgent).not.toHaveAttribute("open");
     if (!advancedAgent) throw new Error("advanced agent disclosure missing");
     advancedAgent
       .querySelector("summary")
       ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(
-      within(capabilities).queryByRole("switch", { name: "自动恢复中断任务" }),
+      within(capabilities).queryByRole("switch", {
+        name: "刷新/重开后自动继续上次任务",
+      }),
     ).toBeInTheDocument();
     expect(
       within(capabilities).queryByRole("switch", { name: "启用 Auto Steering" }),
     ).toBeInTheDocument();
-    expect(
-      within(capabilities).queryByRole("switch", { name: "桌面运行通知" }),
-    ).toBeInTheDocument();
+    expect(within(advancedAgent).getByRole("switch", { name: "桌面运行通知" })).toBeInTheDocument();
     expect(
       within(capabilities).queryByRole("switch", { name: "显示用量总览" }),
     ).toBeInTheDocument();
@@ -685,19 +811,14 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 
     const services = await screen.findByRole("region", { name: "服务与备份" });
-    const serviceDisclosures = services.querySelectorAll(".wa-service-disclosure");
-    expect(serviceDisclosures).toHaveLength(5);
-    expect(serviceDisclosures[0]).toHaveAttribute("open");
-    expect(serviceDisclosures[1]).toHaveAttribute("open");
-    expect(serviceDisclosures[2]).not.toHaveAttribute("open");
-    expect(serviceDisclosures[3]).not.toHaveAttribute("open");
-    expect(serviceDisclosures[4]).toHaveAttribute("open");
-    expect(within(services).getByText("AnySearch 联网搜索")).toBeVisible();
-    expect(within(services).getByText(/逗号分隔多个 Key/)).toBeVisible();
-    expect(within(services).getByText("HTTP Server")).toBeVisible();
-    expect(within(services).getAllByText("Native Companion")).toHaveLength(1);
-    expect(within(services).getByText("Native Messaging Host")).toBeInTheDocument();
-    expect(within(services).getByText("OAuth Client ID")).toBeVisible();
+    expect(services.querySelectorAll(".wa-service-box")).toHaveLength(2);
+    expect(screen.getByLabelText("AnySearch API Key")).toBeVisible();
+    expect(within(services).getByText("本地服务")).toBeVisible();
+    expect(within(services).queryByText("Native Companion")).toBeNull();
+    expect(within(services).getByLabelText("Google Drive OAuth 授权码")).toBeVisible();
+    const nativeServices = screen.getByRole("region", { name: "Chrome 原生服务、数据与诊断" });
+    expect(within(nativeServices).getByText("Native Companion")).toBeInTheDocument();
+    expect(within(nativeServices).getByText("OAuth Client ID")).toBeInTheDocument();
   });
 
   it("refreshes the complete settings snapshot after restoring from Server", async () => {
@@ -744,9 +865,9 @@ describe("SettingsView", () => {
 
     await user.click(await screen.findByRole("button", { name: "检测连接" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "从 Server 恢复" })).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled(),
     );
-    await user.click(screen.getByRole("button", { name: "从 Server 恢复" }));
+    await user.click(screen.getByRole("button", { name: "从 Server 恢复配置" }));
 
     expect(await screen.findByDisplayValue("https://remote.example/v1")).toBeInTheDocument();
     expect(screen.getByDisplayValue("remote-model")).toBeInTheDocument();
@@ -779,7 +900,7 @@ describe("SettingsView", () => {
     await user.clear(shortcut);
     await user.type(shortcut, "alt+shift+stale");
     await user.click(screen.getByRole("button", { name: "检测连接" }));
-    await user.click(await screen.findByRole("button", { name: "从 Server 恢复" }));
+    await user.click(await screen.findByRole("button", { name: "从 Server 恢复配置" }));
     await vi.advanceTimersByTimeAsync(600);
 
     expect(screen.getByDisplayValue("alt+shift+r")).toBeInTheDocument();
@@ -828,10 +949,19 @@ describe("SettingsView", () => {
 
     await user.click(await screen.findByRole("button", { name: "检测连接" }));
     expect(await screen.findByText("已连接 · 0.5.0")).toBeVisible();
-    expect(screen.getByRole("button", { name: "从 Server 恢复" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled();
 
     await user.type(screen.getByLabelText("Server 地址"), "/next");
-    expect(await screen.findByText("未检测")).toBeVisible();
-    expect(screen.getByRole("button", { name: "从 Server 恢复" })).toBeDisabled();
+    expect(document.querySelector(".wa-service-status-icon")).toHaveAttribute("title", "未检测");
+    expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeDisabled();
+  });
+
+  it("keeps the Server connection test available when the URL is empty", async () => {
+    const initial = snapshot();
+    render(
+      <OptionsApp settingsSource={sourceFor(initial)} serverSource={serverSourceFor(initial)} />,
+    );
+
+    expect(await screen.findByRole("button", { name: "检测连接" })).toBeEnabled();
   });
 });

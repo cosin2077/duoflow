@@ -109,6 +109,8 @@ describe("RpcRouter", () => {
       saveDomain: vi.fn(async () => ({ saved: true })),
     };
     const services = {
+      afterAgentSave: vi.fn(async () => undefined),
+      countConversations: vi.fn(async () => 7),
       testProvider: vi.fn(async () => ({ latencyMs: 42 })),
       loadContext: vi.fn(async () => ({ siteKey: "docs.example.com" })),
     };
@@ -138,11 +140,29 @@ describe("RpcRouter", () => {
       method: "settings.context.get",
       params: {},
     });
+    const countResponse = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.conversations.count",
+      params: {},
+    });
+    const agent = SettingsSnapshotSchema.parse({ providers: { profiles: [] } }).agent;
+    const agentResponse = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "settings.agent.save",
+      params: { settings: { ...agent, maxConversations: 5 } },
+    });
 
     expect(providerResponse).toMatchObject({ ok: true, value: { saved: true } });
     expect(settings.saveProviderProfile).toHaveBeenCalledWith(profile);
     expect(rejectedResponse).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
     expect(settings.savePermissions).not.toHaveBeenCalled();
+    expect(countResponse).toMatchObject({ ok: true, value: 7 });
+    expect(agentResponse).toMatchObject({ ok: true, value: { saved: true } });
+    expect(services.afterAgentSave).toHaveBeenCalledWith(
+      expect.objectContaining({ maxConversations: 5 }),
+    );
     expect(testResponse).toMatchObject({ ok: true, value: { latencyMs: 42 } });
     expect(services.testProvider).toHaveBeenCalledWith(profile);
     expect(contextResponse).toMatchObject({

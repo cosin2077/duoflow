@@ -30,6 +30,8 @@ export interface AgentSource {
   rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
   delete(runId: AgentRun["id"]): Promise<void>;
   compact(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  dismissTaskError(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   fork(runId: AgentRun["id"], messageId: CanonicalMessage["id"]): Promise<AgentSessionSnapshot>;
   restart(
     runId: AgentRun["id"],
@@ -56,6 +58,7 @@ export interface AgentSource {
     instructionIds: QueuedInstructionId[],
   ): Promise<QueuedInstruction[]>;
   steerQueued(runId: AgentRun["id"], instructionId: QueuedInstructionId): Promise<void>;
+  runQueued(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   stop(runId: AgentRun["id"]): Promise<void>;
   getPendingApproval?(runId: AgentRun["id"]): Promise<ToolCall | undefined>;
   resolveApproval?(runId: AgentRun["id"], decision: "approve" | "reject"): Promise<void>;
@@ -102,6 +105,16 @@ export const chromeAgentSource: AgentSource = {
   async compact(runId) {
     return AgentSessionSnapshotSchema.parse(
       await createChromeRpcClient().call("agent.compact", { runId }),
+    );
+  },
+  async retryConversationSave(runId) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.save.retry", { runId }),
+    );
+  },
+  async dismissTaskError(runId) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.error.dismiss", { runId }),
     );
   },
   async fork(runId, messageId) {
@@ -157,6 +170,11 @@ export const chromeAgentSource: AgentSource = {
   },
   async steerQueued(runId, instructionId) {
     await createChromeRpcClient().call("agent.queue.steer", { runId, instructionId });
+  },
+  async runQueued(runId) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.queue.run", { runId }),
+    );
   },
   async stop(runId) {
     await createChromeRpcClient().call("agent.stop", { runId });

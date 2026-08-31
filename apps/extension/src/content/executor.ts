@@ -1,4 +1,6 @@
 import {
+  type ClickAtCommand,
+  type ClickAtTargetResolution,
   type ClickCommand,
   ClickCommandSchema,
   type DragCommand,
@@ -6,11 +8,13 @@ import {
   PageCommandSchema,
   PageControlError,
   type PageSnapshot,
+  type ResolveClickAtCommand,
 } from "../features/page-control/types";
 import { createTextQuoteForText } from "../features/research/text-quote";
 import {
   checkElement,
   clickElement,
+  clickElementAt,
   dragElement,
   hoverElement,
   inputElement,
@@ -23,6 +27,70 @@ import { MouseActivityTracker } from "./mouse-activity";
 import { NetworkObserver } from "./network-observer";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
 import { closeSandboxVerification, verifyInSandbox } from "./sandbox-verifier";
+
+interface ClickOutcome {
+  clicked: true;
+  verified: boolean;
+  hit?: string;
+  message?: string;
+}
+
+function clickEffectSignature(element: Element): string {
+  const stateful = element as Element & {
+    value?: unknown;
+    checked?: unknown;
+    selectedIndex?: unknown;
+    open?: unknown;
+  };
+  return JSON.stringify({
+    connected: element.isConnected,
+    value: "value" in stateful ? String(stateful.value) : "",
+    checked: "checked" in stateful ? Boolean(stateful.checked) : null,
+    selectedIndex: "selectedIndex" in stateful ? Number(stateful.selectedIndex) : null,
+    open: "open" in stateful ? Boolean(stateful.open) : null,
+    expanded: element.getAttribute("aria-expanded"),
+    pressed: element.getAttribute("aria-pressed"),
+    text: (element.textContent ?? "").slice(0, 500),
+  });
+}
+
+function isExtensionMutationTarget(node: Node): boolean {
+  const element = node instanceof Element ? node : node.parentElement;
+  return element?.closest("[data-web-assist-root], .wa-root") !== null;
+}
+
+function hitDescription(element: Element): string {
+  const className = typeof element.className === "string" ? element.className.trim() : "";
+  const classHint = className
+    ? `.${className.split(/\s+/u).filter(Boolean).slice(0, 2).join(".")}`
+    : "";
+  return `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : classHint}`;
+}
+
+function clickTargetRisk(element: Element): ClickAtTargetResolution["risk"] {
+  if (element.closest("a[href]")) return "navigation";
+  const control = element.closest("button,input,select,textarea,[role='button']") ?? element;
+  const tag = control.tagName.toLowerCase();
+  const type = control.getAttribute("type")?.toLowerCase() ?? "";
+  if (type === "submit" || type === "password" || type === "file") return "page-commit";
+  if (tag === "button" && (!type || type === "submit") && control.closest("form")) {
+    return "page-commit";
+  }
+  const semantics = [
+    control.textContent,
+    control.getAttribute("value"),
+    control.getAttribute("aria-label"),
+    control.getAttribute("title"),
+    control.getAttribute("name"),
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return /(?:submit|send|delete|remove|purchase|checkout|pay|buy|upload|confirm|提交|发送|删除|移除|购买|支付|上传|确认)/iu.test(
+    semantics,
+  )
+    ? "page-commit"
+    : "page-reversible";
+}
 
 function elementText(element: Element): string {
   return (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 50_000);
@@ -112,6 +180,7 @@ export class ContentPageExecutor {
   private readonly modifications: PageModificationRegistry;
   private readonly mouseActivity: MouseActivityTracker;
   private readonly network: NetworkObserver;
+  private readonly coordinateTargetTokens = new WeakMap<Element, string>();
 
   constructor(
     private readonly document: Document,
@@ -135,9 +204,10 @@ export class ContentPageExecutor {
     this.network.dispose();
   }
 
-  async click(command: ClickCommand): Promise<void> {
+  async click(command: ClickCommand): Promise<ClickOutcome> {
     const parsed = ClickCommandSchema.parse({ type: "click", ...command });
-    clickElement(this.resolve(parsed.index, parsed.revision), parsed);
+    const target = this.resolve(parsed.index, parsed.revision);
+    return this.observeClickEffect(target, () => clickElement(target, parsed));
   }
 
   async input(command: InputCommand): Promise<void> {
@@ -150,8 +220,11 @@ export class ContentPageExecutor {
       case "snapshot":
         return this.snapshot();
       case "click":
-        await this.click(command);
-        return { clicked: true };
+        return this.click(command);
+      case "clickAt":
+        return this.clickAt(command);
+      case "resolveClickAt":
+        return this.resolveClickAt(command).resolution;
       case "input":
         await this.input(command);
         return { input: true };
@@ -418,6 +491,123 @@ export class ContentPageExecutor {
     );
     if (!target) throw new PageControlError("NOT_FOUND", "The drag destination is unavailable");
     dragElement(source, target, command.mode);
+  }
+
+  private async clickAt(command: ClickAtCommand): Promise<ClickOutcome> {
+    const { target, clientX, clientY, resolution } = this.resolveClickAt({
+      type: "resolveClickAt",
+      x: command.x,
+      y: command.y,
+      space: command.space,
+      ...(command.originX === undefined ? {} : { originX: command.originX }),
+      ...(command.originY === undefined ? {} : { originY: command.originY }),
+    });
+    if (
+      command.expectedTargetToken !== undefined &&
+      command.expectedTargetToken !== resolution.targetToken
+    ) {
+      throw new PageControlError("STALE_TARGET", "审批后坐标命中目标已变化，请重新截图并重试");
+    }
+    return this.observeClickEffect(
+      target,
+      () => clickElementAt(target, clientX, clientY, command),
+      resolution.hit,
+    );
+  }
+
+  private resolveClickAt(command: ResolveClickAtCommand): {
+    target: Element;
+    clientX: number;
+    clientY: number;
+    resolution: ClickAtTargetResolution;
+  } {
+    const view = this.document.defaultView;
+    if (!view) throw new PageControlError("NOT_FOUND", "The page viewport is unavailable");
+    const documentX =
+      command.space === "viewport"
+        ? command.x + view.scrollX
+        : command.space === "element"
+          ? (command.originX ?? 0) + command.x
+          : command.x;
+    const documentY =
+      command.space === "viewport"
+        ? command.y + view.scrollY
+        : command.space === "element"
+          ? (command.originY ?? 0) + command.y
+          : command.y;
+    const clientX = documentX - view.scrollX;
+    const clientY = documentY - view.scrollY;
+    if (clientX < 0 || clientY < 0 || clientX >= view.innerWidth || clientY >= view.innerHeight) {
+      throw new PageControlError("NOT_FOUND", "The coordinate is outside the visible viewport");
+    }
+    const target = this.document.elementFromPoint?.(clientX, clientY);
+    if (!target)
+      throw new PageControlError("NOT_FOUND", "No page element exists at the coordinate");
+    if (target.closest("[data-web-assist-root], .wa-root")) {
+      throw new PageControlError(
+        "PERMISSION_DENIED",
+        "Coordinate clicks cannot target Web Assist UI",
+      );
+    }
+    let targetToken = this.coordinateTargetTokens.get(target);
+    if (targetToken === undefined) {
+      targetToken = crypto.randomUUID();
+      this.coordinateTargetTokens.set(target, targetToken);
+    }
+    return {
+      target,
+      clientX,
+      clientY,
+      resolution: {
+        hit: hitDescription(target),
+        risk: clickTargetRisk(target),
+        targetToken,
+      },
+    };
+  }
+
+  private async observeClickEffect(
+    target: Element,
+    dispatch: () => void,
+    hit?: string,
+  ): Promise<ClickOutcome> {
+    const beforeUrl = this.document.location.href;
+    const beforeSignature = clickEffectSignature(target);
+    let observedMutation = false;
+    const MutationObserverConstructor =
+      this.document.defaultView?.MutationObserver ?? MutationObserver;
+    const observer = new MutationObserverConstructor((records) => {
+      if (records.some((record) => !isExtensionMutationTarget(record.target))) {
+        observedMutation = true;
+      }
+    });
+    observer.observe(this.document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+    try {
+      dispatch();
+      await Promise.resolve();
+    } finally {
+      observer.disconnect();
+    }
+    const verified =
+      this.document.location.href !== beforeUrl ||
+      clickEffectSignature(target) !== beforeSignature ||
+      observedMutation;
+    return {
+      clicked: true,
+      verified,
+      ...(hit === undefined ? {} : { hit }),
+      ...(verified
+        ? {}
+        : {
+            message:
+              "点击事件已派发，但未观察到页面变化；请调用 page_snapshot 或 wait_for 验证结果后再继续。",
+          }),
+    };
   }
 
   private resolve(index: number, revision?: number): Element {

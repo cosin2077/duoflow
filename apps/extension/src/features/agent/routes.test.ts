@@ -47,6 +47,8 @@ function unusedConversationMethods() {
     forkConversation: vi.fn(unused),
     restartConversation: vi.fn(unused),
     compact: vi.fn(unused),
+    retryConversationSave: vi.fn(unused),
+    dismissTaskError: vi.fn(unused),
     deleteConversation: vi.fn(async () => undefined),
     listQueuedInstructions: vi.fn(async () => []),
     enqueueInstruction: vi.fn(unused),
@@ -54,6 +56,7 @@ function unusedConversationMethods() {
     removeQueuedInstruction: vi.fn(async () => undefined),
     reorderQueuedInstructions: vi.fn(async () => []),
     steerQueuedInstruction: vi.fn(async () => undefined),
+    runQueuedInstruction: vi.fn(unused),
     recoveryPending: vi.fn(async () => false),
     resolveRecovery: vi.fn(unused),
     resumeAutomation: vi.fn(async () => undefined),
@@ -181,6 +184,7 @@ describe("agent message routes", () => {
           tabId: 7,
           frameId: 0,
           documentId: "document-1",
+          chromeDocumentId: "chrome-document-1",
           url: "https://example.test/",
           navigationEpoch: 2,
           registeredAt: 1,
@@ -215,6 +219,7 @@ describe("agent message routes", () => {
         windowId: 3,
         frameId: 0,
         documentId: "document-1",
+        chromeDocumentId: "chrome-document-1",
         url: "https://example.test/",
         navigationEpoch: 2,
       },
@@ -315,6 +320,8 @@ describe("agent message routes", () => {
       forkConversation: vi.fn(async () => snapshot),
       restartConversation: vi.fn(async () => snapshot),
       compact: vi.fn(async () => snapshot),
+      retryConversationSave: vi.fn(async () => snapshot),
+      dismissTaskError: vi.fn(async () => snapshot),
       recoveryPending: vi.fn(async () => true),
       resolveRecovery: vi.fn(async () => snapshot),
       deleteConversation: vi.fn(async () => undefined),
@@ -359,6 +366,8 @@ describe("agent message routes", () => {
     );
     await handler(request("agent.delete", { runId: draftRun.id }), sender);
     await handler(request("agent.compact", { runId: draftRun.id }), sender);
+    await handler(request("agent.save.retry", { runId: draftRun.id }), sender);
+    await handler(request("agent.error.dismiss", { runId: draftRun.id }), sender);
     await handler(request("agent.recovery.get", { runId: draftRun.id }), sender);
     await handler(
       request("agent.recovery.resolve", { runId: draftRun.id, decision: "resume" }),
@@ -386,6 +395,8 @@ describe("agent message routes", () => {
     );
     expect(workflow.deleteConversation).toHaveBeenCalledWith(draftRun.id);
     expect(workflow.compact).toHaveBeenCalledWith(draftRun.id);
+    expect(workflow.retryConversationSave).toHaveBeenCalledWith(draftRun.id);
+    expect(workflow.dismissTaskError).toHaveBeenCalledWith(draftRun.id);
     expect(workflow.recoveryPending).toHaveBeenCalledWith(draftRun.id);
     expect(workflow.resolveRecovery).toHaveBeenCalledWith(draftRun.id, "resume");
   });
@@ -444,6 +455,60 @@ describe("agent message routes", () => {
     expect(workflow.reorderQueuedInstructions).toHaveBeenCalledWith(activeRun.id, [instructionId]);
     expect(workflow.steerQueuedInstruction).toHaveBeenCalledWith(activeRun.id, instructionId);
     expect(workflow.steer).not.toHaveBeenCalled();
+  });
+
+  it("runs a queued instruction against the sender's current document", async () => {
+    const completedRun = AgentRunSchema.parse({ ...run(7), status: "completed" });
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: completedRun,
+      conversation: {
+        id: completedRun.conversationId,
+        title: "Queue",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+      runQueuedInstruction: vi.fn(async () => snapshot),
+    };
+    const currentDocument = {
+      tabId: 7,
+      frameId: 0,
+      documentId: "document-current",
+      url: "https://example.test/current",
+      navigationEpoch: 3,
+      registeredAt: 4,
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => currentDocument },
+      extensionId: "extension-id",
+    });
+
+    const response = await handler(request("agent.queue.run", { runId: completedRun.id }), {
+      id: "extension-id",
+      url: currentDocument.url,
+      tab: { id: 7, windowId: 2 },
+    });
+
+    expect(response).toMatchObject({ ok: true, value: snapshot });
+    expect(workflow.runQueuedInstruction).toHaveBeenCalledWith(completedRun.id, {
+      tabId: 7,
+      windowId: 2,
+      frameId: 0,
+      documentId: "document-current",
+      url: currentDocument.url,
+      navigationEpoch: 3,
+    });
   });
 
   it("does not expose another tab's run to a content script", async () => {

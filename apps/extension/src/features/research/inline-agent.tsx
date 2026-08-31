@@ -80,6 +80,7 @@ export function InlineAgentCard({
   onPositionChange,
   onSizeChange,
   onStop,
+  stopping = false,
   onClose,
 }: {
   mode: "question" | "loading" | "answer";
@@ -105,11 +106,16 @@ export function InlineAgentCard({
   onPositionChange?(position: ResearchPopoverPosition): void;
   onSizeChange?(size: { width: number; height: number }): void;
   onStop?: (() => void) | undefined;
+  stopping?: boolean;
   onClose(): void;
 }) {
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const draftView = useConversationDraft(draftController, conversationId);
+  const hasDraftText = Boolean(draftView?.draft.text.trim());
+  const hasDraftAttachments = (draftView?.attachments.length ?? 0) > 0;
+  const stopAvailable =
+    mode === "loading" && (pendingAttachments > 0 || (!hasDraftText && !hasDraftAttachments));
   const addFiles = async (files: readonly File[]) => {
     setPendingAttachments((count) => count + 1);
     try {
@@ -353,6 +359,10 @@ export function InlineAgentCard({
       <form
         onSubmit={(event) => {
           event.preventDefault();
+          if (stopAvailable && onStop) {
+            onStop();
+            return;
+          }
           const value =
             draftView?.draft.text.trim() ||
             ((draftView?.attachments.length ?? 0) > 0 ? "请分析这些附件" : "");
@@ -432,19 +442,23 @@ export function InlineAgentCard({
             />
           </label>
           <button
-            type="submit"
-            aria-label={
-              mode === "loading" && !draftView?.draft.text.trim() ? "停止运行" : "发送 Inline 问题"
-            }
+            type={stopping ? "button" : "submit"}
+            aria-label={stopping ? "停止中" : stopAvailable ? "停止运行" : "发送 Inline 问题"}
             disabled={
-              pendingAttachments > 0 ||
+              stopping ||
+              (pendingAttachments > 0 && !stopAvailable) ||
               (mode !== "loading" &&
                 !draftView?.draft.text.trim() &&
                 (draftView?.attachments.length ?? 0) === 0)
             }
           >
-            {mode === "loading" && !draftView?.draft.text.trim() ? (
-              <Square aria-hidden="true" size={13} fill="currentColor" />
+            {stopping ? (
+              "停止中…"
+            ) : stopAvailable ? (
+              <>
+                <Square aria-hidden="true" size={13} fill="currentColor" />
+                停止
+              </>
             ) : (
               <Send aria-hidden="true" size={15} />
             )}
