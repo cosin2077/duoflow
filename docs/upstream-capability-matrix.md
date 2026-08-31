@@ -2,7 +2,7 @@
 
 > **当前结论：未完成，全部能力等待严格 Oracle 复验。** 现有测试只证明扩展内部实现存在或流程可运行，尚未证明与上游逐分支、逐状态、逐像素等价。
 
-基线由 `pnpm audit:upstream` 固定当前工作树 Client `0.30.4`、Server `0.7.0`、UI 参考与 40 个上游行为测试的内容哈希。该审计只能发现基线漂移和部分结构缺失，不能证明功能或 UI 已对齐。严格验收由 `docs/upstream-source-ledger.json`、双运行时行为 Oracle 和视觉 Oracle 共同完成。
+基线由 `pnpm audit:upstream` 固定当前工作树 Client `0.33.3`、Server `0.8.2`（TS 项目）、UI 参考与 36 个上游行为测试的内容哈希。该审计只能发现基线漂移和部分结构缺失，不能证明功能或 UI 已对齐。严格验收由 `docs/upstream-source-ledger.json`、双运行时行为 Oracle 和视觉 Oracle 共同完成。
 
 状态含义：`unreviewed` 尚未逐行审阅；`mapped` 已映射上游控制流；`implemented-awaiting-oracle` 已有候选实现但未通过双运行时 Oracle；`oracle-verified` 已通过源码、行为和适用视觉证据；`native-upgrade-verified` 为已验证的 Chrome 原生增强；`platform-limited` 为 Chrome 明确不可实现且已记录的边界。下表尚未逐行重建，遗留的 `verified` 与 `native-upgrade` 标记全部失效并统一解释为 `implemented-awaiting-oracle`，不得用于完成声明。
 
@@ -19,7 +19,7 @@
 | Remote Control 独立授权身份 | 客户端 ID、Server 指纹、确认时间和用户可编辑名称独立保存；注册 payload 使用该名称 | 授权记录保存 client name，且客户端 ID、指纹和授权事实不进入 Server/Drive 备份 | `SettingsView.test.tsx`、`client.test.ts`、`backup.test.ts`、`remote-control.spec.ts` | verified |
 | Agent/工具/导航/压缩生命周期 | RunEvent、Supervisor、Runtime Plugin 与持久仓库已统一持久化并通过重启恢复；启动 reconciliation 瞬时失败会主动安排 Alarm 重试 | 持久 Runtime EventBus、可重放与幂等终态 | `event-bus.test.ts`、`runtime-startup.test.ts`、`runtime.test.ts`、`service-worker-recovery.spec.ts` | verified |
 | 0.23.0 AnySearch 多 Key | REST search 与 MCP search/batch/domain/extract 共用逗号分隔 Key 池；只在 401/403/429 时按序轮换，其他失败不扩散请求，错误脱敏 | 受信任扩展存储保管原始 Key 串，Provider 每次请求读取最新值并实施确定性 failover | `search.test.ts`、`SettingsView.test.tsx` | verified |
-| 54 个上游内置工具 | 最终内置注册表具备 0.30.4 全部工具名、属性、required 与 enum 契约，并额外提供会话搜索、AnySearch 批量/领域和 Chrome 原生工具 | 全部工具经统一 Dispatcher，页面操作使用原生 Content/CDP/Tab 能力 | `audit-upstream-alignment.test.mjs`、`complete-tools.test.ts`、`executor.test.ts`；逐工具行为 Oracle 未完成 | implemented-awaiting-oracle |
+| 55 个上游内置工具 | 最终内置注册表具备 0.33.3 全部工具名、属性、required 与 enum 契约（含新增 `get_page_html` 与 `download_file.path`），并额外提供会话搜索、AnySearch 批量/领域和 Chrome 原生工具 | 全部工具经统一 Dispatcher，页面操作使用原生 Content/CDP/Tab 能力 | `audit-upstream-alignment.test.mjs`、`complete-tools.test.ts`、`executor.test.ts`；逐工具行为 Oracle 未完成 | implemented-awaiting-oracle |
 | 0.22.2 统一工具运行时 | Registry、Dispatcher、Grant、definition digest、统一 timeout/abort 与迟到提交门禁已落地；Cookie 进一步支持按调用参数动态分类风险 | 所有工具经唯一 Dispatcher 执行；身份、精确授权、超时、中止、脱敏终态和输出信任由定义与受测动态分类器固定 | `identity.test.ts`、`grants.test.ts`、`workflow.test.ts`、`tool-runtime.spec.ts`、`runtime-tools.spec.ts` | implemented-awaiting-oracle |
 | 0.22.2 外部数据不可信边界 | 页面、网络、Server、跨 Tab 与本地文件结果已统一通过 projector | 除扩展自身短状态外均使用转义后的 `untrusted_data` envelope，Provider 不得绕过 | `tool-output.test.ts`、`run-agent.test.ts`、`runtime.test.ts`、`agent-workflows.spec.ts` | verified |
 | 0.22.2 动态扩展运行域 | 设置内可信脚本由独立授权的 `chrome.userScripts` 执行；页面工具和 Runtime Plugin 使用受限 manifest、Document identity、scoped lease、启动 reconciliation 与撤权提交门禁 | 原生隔离 trusted/page 入口；Worker 启动先清除未重新证明的页面 owner/task，撤权 epoch 中止在途注册与执行 | `gateway.test.ts`、`page-runtime-tools.test.ts`、`plugins.test.ts`、`enhanced-control.spec.ts`、`runtime-tools.spec.ts`、`tool-runtime.spec.ts` | verified |

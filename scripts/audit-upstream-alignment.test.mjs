@@ -13,7 +13,7 @@ async function loadAuditModule() {
 async function withFixture(run) {
   const directory = await mkdtemp(path.join(tmpdir(), "web-assist-upstream-audit-"));
   const clientPath = path.join(directory, "tampermonkey.web-assist.js");
-  const serverPath = path.join(directory, "tampermonkey.web-assist.server.js");
+  const serverDir = path.join(directory, "web-assist-server");
   const uiReferencePath = path.join(directory, "tampermonkey.web-assist-ui.png");
   const behaviorTestsDirectory = path.join(directory, "test");
   await writeFile(
@@ -126,43 +126,56 @@ async function withFixture(run) {
       "// ---------- D4. 截图引擎",
     ].join("\n"),
   );
+  await mkdir(path.join(serverDir, "src"), { recursive: true });
   await writeFile(
-    serverPath,
+    path.join(serverDir, "package.json"),
+    JSON.stringify({ name: "web-assist-server", version: "0.8.2" }),
+  );
+  await writeFile(
+    path.join(serverDir, "src", "index.ts"),
     [
-      'const VERSION = "0.7.0";',
       "const FETCH_MAX_REDIRECTS = 5;",
       "const AUTH_FILE = process.env.WA_AUTH_FILE;",
       "const authFileExplicit = true;",
       "const SENSITIVE_FILES = new Set([AUTH_FILE]);",
       'if (argv[i] === "--auth-file") {}',
-      'files: AUTH_USERS.length ? path.join(base, "files") : ROOT,',
+      'files: multiUser ? path.join(base, "files") : root,',
       "function isPublicIp() {}",
       "function ipv6ToBigInt() {}",
       'if (!ipv6InCidr(value, "2000::", 3)) return false;',
       '["100:0:0:1::", 64];',
       '["3fff::", 20];',
       "function resolvePublicAddresses() {}",
-      "function waitWithinDeadline() {}",
+      "function withinDeadline() {}",
       "if (Date.now() >= deadline) {}",
       "deadlineTimer = setTimeout(() => {});",
-      "lookup(_hostname, options, callback) {}",
+      "(options.resolveAddresses ?? resolvePublicAddresses)(parsed.hostname);",
       "new URL(location, parsed).href;",
       "truncated = true;",
       "truncated: result.truncated,",
-      '"cache-control": "no-store",',
-      'requestPath.endsWith("/fs/read");',
-      'requestPath.endsWith("/config/dump");',
+      'reply.header("cache-control", "no-store");',
+      'request.log.error({ err: error, requestId: request.id }, "request failed");',
       'throw new Error("拒绝访问 Server 敏感文件");',
+      "// #isSensitive guard for sensitive files",
       'throw new Error("鉴权文件必须包含至少一个用户");',
-      'const REMOTE_ACTIONS = new Set(["agent.run", "agent.steer", "tab.open_run"]);',
-      'const TOOL_DEFS = [{ function: { name: "server_info" } }, { function: { name: "tts" } }];',
-      "function parseArgs() {}",
-      'xWebAssist: { risk: "READ", outputTrust: "server", timeoutMs: 8000 },',
-      "function edgeTTS() {}",
-      'if (req.method === "GET" && route === "/health") {}',
-      'if (req.method === "GET" && route === "/tools") {}',
-      'if (req.method === "POST" && route === "/remote-control/tasks") {}',
-      "const remoteTaskRoute = route.match(/^\\/remote-control\\/tasks\\/([^/]+)(?:\\/(accept|event|cancel))?$/);",
+      "class EdgeTtsAdapter {}",
+      'export type RemoteAction = "agent.run" | "agent.steer" | "tab.open_run";',
+      "export const TOOL_DEFINITIONS = [",
+      '  { type: "function", xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8000 }, function: { name: "server_info" } },',
+      '  { type: "function", function: { name: "tts" } },',
+      "];",
+      ...[
+        ["app", "get", "/health"],
+        ["app", "get", "/tools"],
+        ["api", "post", "/remote-control/tasks"],
+        ["api", "get", "/remote-control/tasks/:taskId"],
+        ["api", "post", "/remote-control/tasks/:taskId/accept"],
+        ["api", "post", "/remote-control/tasks/:taskId/cancel"],
+        ["api", "post", "/remote-control/tasks/:taskId/event"],
+      ].map(
+        ([receiver, method, route]) =>
+          `${receiver}.${method}(\`\${apiMount}${route}\`, async () => ({}));`,
+      ),
     ].join("\n"),
   );
   await writeFile(uiReferencePath, "fixture-ui\n");
@@ -179,7 +192,13 @@ async function withFixture(run) {
     writeFile(path.join(behaviorTestsDirectory, "unrelated.test.mjs"), "ignore me\n"),
   ]);
   try {
-    await run({ clientPath, serverPath, uiReferencePath, behaviorTestsDirectory });
+    await run({
+      clientPath,
+      serverDir,
+      serverFile: path.join(serverDir, "src", "index.ts"),
+      uiReferencePath,
+      behaviorTestsDirectory,
+    });
   } finally {
     await rm(directory, { recursive: true });
   }
@@ -189,8 +208,8 @@ test("upstream audit extracts the current capability groups without legacy UI he
   const module = await loadAuditModule();
   assert.equal(typeof module.auditUpstreamFiles, "function", "audit module must exist");
 
-  await withFixture(async ({ clientPath, serverPath }) => {
-    const result = await module.auditUpstreamFiles({ clientPath, serverPath });
+  await withFixture(async ({ clientPath, serverDir }) => {
+    const result = await module.auditUpstreamFiles({ clientPath, serverDir });
 
     assert.equal(result.client.version, "0.23.0");
     assert.equal(result.client.internalVersion, "0.23.0");
@@ -248,7 +267,7 @@ test("upstream audit extracts the current capability groups without legacy UI he
       "settingsDensity",
     ]);
     assert.deepEqual(result.warnings, []);
-    assert.equal(result.server.version, "0.7.0");
+    assert.equal(result.server.version, "0.8.2");
     assert.deepEqual(result.server.remoteActions, ["agent.run", "agent.steer", "tab.open_run"]);
     assert.deepEqual(result.server.capabilities, {
       absoluteFetchDeadline: true,
@@ -309,11 +328,11 @@ test("upstream audit rejects hash drift and missing required capabilities", asyn
   const module = await loadAuditModule();
   assert.equal(typeof module.auditUpstreamFiles, "function", "audit module must exist");
 
-  await withFixture(async ({ clientPath, serverPath }) => {
+  await withFixture(async ({ clientPath, serverDir }) => {
     await assert.rejects(
       module.auditUpstreamFiles({
         clientPath,
-        serverPath,
+        serverDir,
         expected: { clientSha256: "0".repeat(64) },
       }),
       /client SHA-256 drift/u,
@@ -323,7 +342,7 @@ test("upstream audit rejects hash drift and missing required capabilities", asyn
       '// @version 0.22.1\nconst SCRIPT_VERSION = "0.22.1";\nconst DEFAULT_CHAT_SETTINGS = {};\n',
     );
     await assert.rejects(
-      module.auditUpstreamFiles({ clientPath, serverPath }),
+      module.auditUpstreamFiles({ clientPath, serverDir }),
       /missing capabilities/u,
     );
   });
@@ -360,13 +379,13 @@ test("upstream audit names missing tools, settings, routes, and remote actions",
       error: /client settings fields drift: missing \[maxTurns\]/u,
     },
     {
-      file: "serverPath",
-      from: 'route === "/tools"',
-      to: 'route === "/tools-removed"',
+      file: "serverFile",
+      from: `\${apiMount}/tools`,
+      to: `\${apiMount}/tools-removed`,
       error: /server routes drift: missing \[GET \/tools\]/u,
     },
     {
-      file: "serverPath",
+      file: "serverFile",
       from: '"agent.steer"',
       to: '"agent.turn"',
       error: /server remote actions drift: missing \[agent.steer\]/u,
@@ -385,14 +404,14 @@ test("upstream audit names missing tools, settings, routes, and remote actions",
 
 test("upstream audit rejects tool parameter contract drift", async () => {
   const module = await loadAuditModule();
-  await withFixture(async ({ clientPath, serverPath }) => {
-    const baseline = await module.auditUpstreamFiles({ clientPath, serverPath });
+  await withFixture(async ({ clientPath, serverDir }) => {
+    const baseline = await module.auditUpstreamFiles({ clientPath, serverDir });
     const source = await readFile(clientPath, "utf8");
     await writeFile(clientPath, source.replace("world:", "realm:"));
     await assert.rejects(
       module.auditUpstreamFiles({
         clientPath,
-        serverPath,
+        serverDir,
         expected: { clientToolContractSha256: baseline.client.toolContractSha256 },
       }),
       /client tool contract SHA-256 drift/u,

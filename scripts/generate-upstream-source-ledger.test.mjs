@@ -145,22 +145,17 @@ test("each modular Server source is hashed and reviewed independently", async ()
   const reviewed = structuredClone(initial);
   for (const region of reviewed.regions) region.status = "mapped";
 
-  const changed = generate(
-    module,
-    "BEGIN\nmetadata\nRUNTIME\nbody\nSTARTUP\nboot\n",
-    reviewed,
-    [
-      initialSources[0],
-      { ...initialSources[1], source: "export const port = 8787;\n" },
-      {
-        key: "server/remote-control/model",
-        path: "server/src/remote-control/model.ts",
-        source: "export type Task = {};\n",
-        id: "server-module-remote-control-model",
-        domain: "server-remote",
-      },
-    ],
-  );
+  const changed = generate(module, "BEGIN\nmetadata\nRUNTIME\nbody\nSTARTUP\nboot\n", reviewed, [
+    initialSources[0],
+    { ...initialSources[1], source: "export const port = 8787;\n" },
+    {
+      key: "server/remote-control/model",
+      path: "server/src/remote-control/model.ts",
+      source: "export type Task = {};\n",
+      id: "server-module-remote-control-model",
+      domain: "server-remote",
+    },
+  ]);
   const byId = new Map(changed.regions.map((region) => [region.id, region]));
   assert.equal(byId.get("server-module-app").status, "mapped");
   assert.equal(byId.get("server-module-config-config").status, "unreviewed");

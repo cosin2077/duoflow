@@ -90,7 +90,7 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 
 ## 0.23 对齐候选实现
 
-- 扩展注册表当前覆盖上游 0.30.4 的 54 个工具名称并统一进入 Tool Runtime；这只证明结构映射，参数分支、异常和可观察行为仍须逐工具通过双运行时 Oracle。页面事件候选实现使用 Content Script 与 CDP，Tab/导航/下载/截图候选实现使用 Chrome API。
+- 扩展注册表当前覆盖上游 0.33.3 的 55 个工具名称并统一进入 Tool Runtime（0.33.3 新增 `get_page_html`，`download_file` 增加 `path` 保存子目录参数）；这只证明结构映射，参数分支、异常和可观察行为仍须逐工具通过双运行时 Oracle。页面事件候选实现使用 Content Script 与 CDP，Tab/导航/下载/截图候选实现使用 Chrome API。
 - 0.23.1 新增的“资料/摘录”视图在扩展中直接投影 canonical 会话、高亮、注释、翻译与 Inline 问答，不新增重复持久化；验收覆盖页面/站点范围、类型筛选、搜索、跳转、编辑和删除。
 - Server `0.7.0` 的 health、动态 tools、抓取、文件、配置、状态、会话、Edge TTS 与 Remote Control 端点由 TypeScript Server 提供；鉴权、用户隔离、root confinement、原子写和错误脱敏是强制契约。
 - MV3 Worker 启动先核对持久化 Page Tool/Runtime Plugin owner 与当前 Document、权限 epoch；撤权会阻止在途异步注册晚到提交，避免旧页面能力在重启或撤权后复活。
@@ -162,7 +162,7 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - Server 抓取拒绝 URL 凭据、localhost、loopback、链路本地、私网、共享、文档、基准、多播和保留地址；IPv6 默认只允许 global-unicast `2000::/3`，并额外拒绝 IPv4-mapped、`100::/64`、`100:0:0:1::/64`、`64:ff9b:1::/48`、`2001::/23`、`3fff::/20`、`5f00::/16` 等特殊网段，同时保留 IANA 指定的公网例外。域名全部解析结果必须为公网，实际 socket 固定到已验证 IP，并保留原 Host 与 TLS SNI，防止 DNS rebinding。
 - 文本响应达到字节上限后返回精确前缀和 `truncated: true`，不把大响应误判为整个请求失败；单请求仍有 2 MiB 硬上限，批量请求最多 20 个、并发最多 5 个。
 - 最多跟随 5 次 HTTP 重定向；每个 Location 都重新执行协议、凭据、DNS 与 IP 校验并重新固定连接。单一绝对 deadline 覆盖 DNS、所有重定向和响应体读取，持续滴流不能续命；重定向到本机、私网或保留地址会在发出下一跳请求前终止。
-- 当前审计快照按业务内容固定：Client 0.30.4 `95f56a...`、Server 0.7.0 `91e410...`、UI `7bf62b...`、40 个行为测试语料 `ae4ffd...`。版本号不变但实现、结构索引或测试改变时，`pnpm audit:upstream` 与源码账本会直接失败；这些哈希固定的是当前 sibling 工作树内容，不等同于 Git revision。
+- 当前审计快照按业务内容固定：Client 0.33.3 `15c3b5...`、Server 0.8.2 `dadf23...`、UI `7bf62b...`、36 个行为测试语料 `292975...`。版本号不变但实现、结构索引或测试改变时，`pnpm audit:upstream` 与源码账本会直接失败；这些哈希固定的是当前 sibling 工作树内容，不等同于 Git revision。
 
 ## 0.18.0 能力候选实现
 

@@ -142,6 +142,13 @@ export const GetElementRectCommandSchema = z
 export const GetPageTextCommandSchema = z
   .object({ type: z.literal("getPageText"), maxChars: z.number().int().min(1).max(200_000) })
   .strict();
+export const GetPageHtmlCommandSchema = z
+  .object({
+    type: z.literal("getPageHtml"),
+    selector: z.string().trim().min(1).max(4_000).optional(),
+    maxLength: z.number().int().min(1).max(200_000),
+  })
+  .strict();
 export const GetMouseActivityCommandSchema = z
   .object({
     type: z.literal("getMouseActivity"),
@@ -418,6 +425,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   GetElementTextCommandSchema,
   GetElementRectCommandSchema,
   GetPageTextCommandSchema,
+  GetPageHtmlCommandSchema,
   GetMouseActivityCommandSchema,
   ResolveTextQuoteCommandSchema,
   WaitCommandSchema,

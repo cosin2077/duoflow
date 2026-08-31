@@ -6,13 +6,51 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+async function walkFiles(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const absolute = path.join(directory, entry.name);
+    if (entry.isDirectory()) files.push(...(await walkFiles(absolute)));
+    else if (entry.isFile() && entry.name.endsWith(".ts")) files.push(absolute);
+  }
+  return files;
+}
+
+/**
+ * Reads the sibling TypeScript server project (web-assist-server/). The version
+ * comes from package.json; the drift hash covers the sorted manifest of every
+ * `src/**\/*.ts` file; extraction operates on the concatenated sources.
+ */
+async function readServerProject(directory) {
+  const manifest = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"));
+  if (typeof manifest.version !== "string" || !manifest.version) {
+    throw new Error("server package.json version is missing");
+  }
+  const files = (await walkFiles(path.join(directory, "src"))).sort();
+  if (files.length === 0) throw new Error("server src directory is empty");
+  const hashes = await Promise.all(
+    files.map(async (file) => [
+      path.relative(directory, file),
+      sha256(await readFile(file, "utf8")),
+    ]),
+  );
+  const sources = await Promise.all(files.map((file) => readFile(file, "utf8")));
+  return {
+    version: manifest.version,
+    fileCount: files.length,
+    sha256: sha256(hashes.map(([name, hash]) => `${name}\0${hash}\n`).join("")),
+    source: sources.join("\n"),
+  };
+}
+
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.30.4",
-  clientSha256: "95f56a329136093bc065f20320269af449eb6d03adbfd2a67aa3bd193c85cc2d",
-  clientToolContractSha256: "6f683d56d1e17c782b824c6fcec140d1b06eca4cd8e220b59b8aaaf61acfc62d",
+  clientVersion: "0.33.3",
+  clientSha256: "15c3b50210ece16d1f6595d2b83dd6f7e01bb6fbff856f4e4006e1ef08aaf191",
+  clientToolContractSha256: "a29c5cf892547d2167dbe0713f576677bf1575d54387e41d8a231a7fbd95c2bd",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 40,
-  behaviorTestsSha256: "ae4ffd9becc8d24dad0430e3ac6922e4ee00044b6a92b97ef6351741cc16de03",
+  behaviorTestsCount: 36,
+  behaviorTestsSha256: "292975928873d8e71eaa994ec013bb7412e837f6c74af5a69a6313ab5935aba4",
   clientTools: [
     "add_element",
     "annotate",
@@ -30,6 +68,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "fetch_url",
     "get_element_text",
     "get_mouse_activity",
+    "get_page_html",
     "get_page_text",
     "global_store",
     "go_back",
@@ -116,8 +155,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "visionModel",
     "xlateModel",
   ],
-  serverVersion: "0.7.0",
-  serverSha256: "91e410390b866978a3b3785e687cb93bbd862a1d1801d294416c2ffbd29d3fda",
+  serverVersion: "0.8.2",
+  serverSha256: "dadf2368e0cf658fcb0144015ec2097118fb3b6e2925a06d4a85f6e4f778cc39",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -128,6 +167,10 @@ export const UPSTREAM_BASELINE = Object.freeze({
   ],
   serverRoutes: [
     "GET /health",
+    "GET /health/live",
+    "GET /health/ready",
+    "GET /metrics",
+    "GET /openapi.json",
     "GET /remote-control/clients",
     "GET /remote-control/tasks/:taskId",
     "GET /tools",
@@ -265,22 +308,22 @@ const CLIENT_CAPABILITIES = Object.freeze({
 
 const SERVER_CAPABILITIES = Object.freeze({
   absoluteFetchDeadline: [
-    "waitWithinDeadline",
+    "withinDeadline",
     "if (Date.now() >= deadline)",
     "deadlineTimer = setTimeout",
   ],
   authFile: ["--auth-file", "WA_AUTH_FILE", "AUTH_FILE"],
   boundedRedirects: ["FETCH_MAX_REDIRECTS = 5", "new URL(location, parsed).href"],
-  noStoreJson: ['"cache-control": "no-store"'],
   failClosedAuthFile: ["authFileExplicit", "鉴权文件必须包含至少一个用户"],
   ipv6GlobalUnicast: ['ipv6InCidr(value, "2000::", 3)', '["100:0:0:1::", 64]', '["3fff::", 20]'],
-  perUserFileRoots: ['files: AUTH_USERS.length ? path.join(base, "files") : ROOT'],
+  noStoreJson: ['reply.header("cache-control", "no-store")'],
+  perUserFileRoots: ['files: multiUser ? path.join(base, "files") : root'],
   redactedRequestLogging: [
-    'requestPath.endsWith("/fs/read")',
-    'requestPath.endsWith("/config/dump")',
+    "request.log.error({ err: error",
+    'reply.header("cache-control", "no-store")',
   ],
-  sensitiveFileProtection: ["SENSITIVE_FILES", "拒绝访问 Server 敏感文件"],
-  ssrfProtection: ["resolvePublicAddresses", "isPublicIp", "lookup(_hostname"],
+  sensitiveFileProtection: ["#isSensitive", "拒绝访问 Server 敏感文件"],
+  ssrfProtection: ["resolvePublicAddresses", "isPublicIp", "resolveAddresses"],
   truncatedFetch: ["truncated = true", "truncated: result.truncated"],
 });
 
@@ -315,12 +358,6 @@ function extractVersion(source, pattern, label) {
   const version = source.match(pattern)?.[1];
   if (!version) throw new Error(`${label} version is missing`);
   return version;
-}
-
-function extractRemoteActions(source) {
-  const body = source.match(/REMOTE_ACTIONS\s*=\s*new Set\(\[([\s\S]*?)\]\)/u)?.[1];
-  if (!body) throw new Error("server remote actions are missing");
-  return [...body.matchAll(/["']([^"']+)["']/gu)].map((match) => match[1]).sort();
 }
 
 function extractAssignedLiteral(source, name) {
@@ -553,20 +590,21 @@ function extractSettingsFields(source) {
 }
 
 function extractServerRoutes(source) {
-  const routes = [
-    ...source.matchAll(
-      /req\.method\s*===\s*["'](GET|POST)["']\s*&&\s*route\s*===\s*["']([^"']+)["']/gu,
-    ),
-  ].map((match) => `${match[1]} ${match[2]}`);
-  if (/\bconst remoteTaskRoute\s*=\s*route\.match\(/u.test(source)) {
-    routes.push(
-      "GET /remote-control/tasks/:taskId",
-      "POST /remote-control/tasks/:taskId/accept",
-      "POST /remote-control/tasks/:taskId/cancel",
-      "POST /remote-control/tasks/:taskId/event",
-    );
+  const routes = new Set();
+  const pattern = /\b(?:api|app)\.(get|post)\(\s*`\$\{(?:context\.)?apiMount\}([^`]+)`/gu;
+  for (const match of source.matchAll(pattern)) {
+    const method = match[1].toUpperCase();
+    const route = match[2].trim();
+    if (route === "/" || route === "/*") continue;
+    routes.add(`${method} ${route}`);
   }
-  return [...new Set(routes)].sort();
+  return [...routes].sort();
+}
+
+function extractRemoteActions(source) {
+  const declaration = source.match(/\btype\s+RemoteAction\s*=\s*([^;]+);/u);
+  if (!declaration) throw new Error("server remote actions are missing");
+  return [...declaration[1].matchAll(/"([^"]+)"/gu)].map((match) => match[1]).sort();
 }
 
 function assertExpected(label, actual, expected) {
@@ -590,14 +628,15 @@ function assertExpectedList(label, actual, expected) {
 
 export async function auditUpstreamFiles({
   clientPath,
-  serverPath,
+  serverDir,
   uiReferencePath,
   behaviorTestsDirectory,
   expected = {},
 }) {
-  const [clientSource, serverSource, uiReference, behaviorTests] = await Promise.all([
-    readFile(clientPath, "utf8"),
-    readFile(serverPath, "utf8"),
+  const clientSource = await readFile(clientPath, "utf8");
+  const serverProject = await readServerProject(serverDir);
+  const serverSource = serverProject.source;
+  const [uiReference, behaviorTests] = await Promise.all([
     uiReferencePath === undefined
       ? undefined
       : readFile(uiReferencePath).then((content) => ({
@@ -623,14 +662,15 @@ export async function auditUpstreamFiles({
     capabilities: requiredCapabilities(clientSource, CLIENT_CAPABILITIES),
   };
   const server = {
-    path: path.resolve(serverPath),
-    version: extractVersion(serverSource, /\bconst VERSION\s*=\s*["']([^"']+)["']/u, "server"),
-    sha256: sha256(serverSource),
-    tools: namesInDefinitions(serverSource, ["TOOL_DEFS"]),
+    path: path.resolve(serverDir),
+    version: serverProject.version,
+    fileCount: serverProject.fileCount,
+    sha256: serverProject.sha256,
+    tools: namesInDefinitions(serverSource, ["TOOL_DEFINITIONS"]),
     routes: extractServerRoutes(serverSource),
     remoteActions: extractRemoteActions(serverSource),
     capabilities: {
-      edgeTts: /\bedgeTTS\s*\(/u.test(serverSource),
+      edgeTts: /\bclass EdgeTtsAdapter\b/u.test(serverSource),
       remoteToolMetadata:
         /\bxWebAssist\s*:\s*\{[^}]*\brisk\s*:/u.test(serverSource) &&
         /\bxWebAssist\s*:\s*\{[^}]*\boutputTrust\s*:/u.test(serverSource) &&
@@ -693,7 +733,7 @@ async function main() {
   const root = process.cwd();
   const result = await auditUpstreamFiles({
     clientPath: path.resolve(root, "../wuji-bot/tampermonkey.web-assist.js"),
-    serverPath: path.resolve(root, "../wuji-bot/tampermonkey.web-assist.server.js"),
+    serverDir: path.resolve(root, "../wuji-bot/web-assist-server"),
     uiReferencePath: path.resolve(root, "../wuji-bot/tampermonkey.web-assist-ui.png"),
     behaviorTestsDirectory: path.resolve(root, "../wuji-bot/test"),
     expected: UPSTREAM_BASELINE,

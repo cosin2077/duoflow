@@ -53,6 +53,19 @@ const DownloadSchema = z
         "The download filename must be relative",
       )
       .optional(),
+    path: z
+      .string()
+      .trim()
+      .min(1)
+      .max(240)
+      .refine(
+        (value) =>
+          !value.startsWith("/") &&
+          !value.startsWith("\\") &&
+          !value.split(/[\\/]/u).includes(".."),
+        "The download path must be a relative subdirectory",
+      )
+      .optional(),
   })
   .strict();
 const ConsoleLogsSchema = z
@@ -233,6 +246,11 @@ export function registerBrowserRuntimeTools(
           {
             url: { type: "string", format: "uri" },
             filename: { type: "string", maxLength: 240 },
+            path: {
+              type: "string",
+              description:
+                "保存文件夹：相对浏览器默认下载目录的子目录（如 reports/2026，自动创建）；仅相对路径",
+            },
           },
           ["url"],
         ),
@@ -263,9 +281,10 @@ export function registerBrowserRuntimeTools(
           fallback = "download";
         }
         const filename = input.filename ?? (fallback.slice(0, 240) || "download");
+        const downloadPath = input.path === undefined ? undefined : `${input.path}/${filename}`;
         const downloadId = await dependencies.downloads.download({
           url: `data:${responseMimeType(response)};base64,${encodeBase64(bytes)}`,
-          filename,
+          filename: downloadPath ?? filename,
           conflictAction: "uniquify",
           saveAs: false,
         });

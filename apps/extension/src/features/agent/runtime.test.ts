@@ -409,6 +409,7 @@ describe("page tool registry", () => {
         "fetch_url",
         "get_element_text",
         "get_mouse_activity",
+        "get_page_html",
         "get_page_text",
         "global_store",
         "go_back",

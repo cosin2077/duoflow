@@ -143,6 +143,12 @@ const ScrollSchema = z
 const PageTextSchema = z
   .object({ maxChars: z.number().int().min(1).max(200_000).default(50_000) })
   .strict();
+const PageHtmlSchema = z
+  .object({
+    selector: z.string().trim().min(1).max(4_000).optional(),
+    maxLength: z.number().int().min(1).max(200_000).default(10_000),
+  })
+  .strict();
 const MouseActivitySchema = z
   .object({ limit: z.number().int().min(1).max(200).default(40) })
   .strict();
@@ -503,6 +509,28 @@ export function registerPageTools(
       ),
       async (call, context) =>
         execute(context, { type: "getPageText", ...PageTextSchema.parse(call.arguments) }),
+    )
+    .register(
+      defineTool(
+        "get_page_html",
+        "获取当前页面 HTML 源码；selector 限定为匹配元素的 outerHTML 拼接，maxLength 控制返回上限",
+        objectParameters({
+          selector: {
+            type: "string",
+            description: "CSS 选择器，限定只返回匹配元素的 outerHTML（按文档序拼接）",
+          },
+          maxLength: {
+            type: "integer",
+            minimum: 1,
+            maximum: 200_000,
+            default: 10_000,
+            description: "返回长度上限（字符），默认 10000，最大 200000",
+          },
+        }),
+        contentRead,
+      ),
+      async (call, context) =>
+        execute(context, { type: "getPageHtml", ...PageHtmlSchema.parse(call.arguments) }),
     )
     .register(
       defineTool(

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { readFile, readdir, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -476,7 +476,10 @@ export async function discoverServerSources(root, serverRootPath) {
   return Promise.all(
     relativeFiles.map(async (relativePath) => ({
       ...serverSourceIdentity(relativePath),
-      path: path.posix.join(serverRootPath.replaceAll(path.sep, "/"), relativePath.replaceAll(path.sep, "/")),
+      path: path.posix.join(
+        serverRootPath.replaceAll(path.sep, "/"),
+        relativePath.replaceAll(path.sep, "/"),
+      ),
       source: await readFile(path.join(absoluteRoot, relativePath), "utf8"),
     })),
   );
@@ -499,8 +502,10 @@ export function generateSourceLedger({
     if (!descriptor.key || !descriptor.path || !descriptor.id || !descriptor.domain) {
       throw new Error("invalid server source descriptor");
     }
-    if (serverKeys.has(descriptor.key)) throw new Error(`duplicate server file key: ${descriptor.key}`);
-    if (serverIds.has(descriptor.id)) throw new Error(`duplicate server region id: ${descriptor.id}`);
+    if (serverKeys.has(descriptor.key))
+      throw new Error(`duplicate server file key: ${descriptor.key}`);
+    if (serverIds.has(descriptor.id))
+      throw new Error(`duplicate server region id: ${descriptor.id}`);
     serverKeys.add(descriptor.key);
     serverIds.add(descriptor.id);
   }
