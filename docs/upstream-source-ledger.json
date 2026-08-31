@@ -1222,14 +1222,29 @@
       "endLine": 19970,
       "sourceSha256": "af1214fa7ce213411d46b40bdc99f8f3f4dd453d2daf450d14600fe125a09d00",
       "domain": "agent",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "AUTO_STEERING_JUDGE_PROMPT",
+        "auto_steering_decision",
+        "maybeAutoSteer",
+        "AUTO_STEER_JUDGE_PROMPT",
+        "sendAgentSteer",
+        "autoSteerMax"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/agent/prompt-envelope.ts",
+        "packages/agent-core/src/agent/steering.ts",
+        "apps/extension/src/features/agent/workflow.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/agent/context.test.ts",
+        "packages/agent-core/src/agent/tool-output.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
+      "nativeUpgrade": "Auto Steering judge emits a strict JSON Schema decision (decision/reason_code/evidence) and continuation instructions are runtime-generated from a fixed reason_code map (AUTO_STEERING_CONTINUATIONS), so judge free text can never become a user message or authorization; prompt envelopes carry version/kind/source/trust and tool/page data is projected as untrusted.",
+      "reviewNotes": "Reviewed 19676-19970. Extension prompt-envelope.ts matches upstream makePromptEnvelope 1:1 (version 1, kinds control/context/data, trusts runtime/user/persistent/untrusted, reserved meta filtering, {__wa_message,payload} shape). workflow.ts uses strict JSON Schema for auto_steering_decision with reason_code paired to decision, and steers via fixed AUTO_STEERING_CONTINUATIONS[reasonCode]; workflow.test.ts proves malicious judge evidence does not become the injected user message."
     },
     {
       "file": "client",
