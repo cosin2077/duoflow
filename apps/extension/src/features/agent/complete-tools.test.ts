@@ -189,6 +189,7 @@ describe("complete browser Agent tools", () => {
       "fetch_url",
       "get_element_text",
       "get_mouse_activity",
+      "get_page_html",
       "get_page_text",
       "global_store",
       "go_back",
@@ -229,7 +230,7 @@ describe("complete browser Agent tools", () => {
       "web_search",
     ];
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstreamTools).toHaveLength(54);
+    expect(upstreamTools).toHaveLength(55);
     expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
   });
 
@@ -239,7 +240,7 @@ describe("complete browser Agent tools", () => {
       path.join(workspaceRoot, "scripts/audit-upstream-alignment.mjs"),
     ).href;
     const auditModule = (await import(auditUrl)) as {
-      auditUpstreamFiles(input: { clientPath: string; serverPath: string }): Promise<unknown>;
+      auditUpstreamFiles(input: { clientPath: string; serverDir: string }): Promise<unknown>;
     };
     const audit = z
       .object({
@@ -257,7 +258,7 @@ describe("complete browser Agent tools", () => {
       .parse(
         await auditModule.auditUpstreamFiles({
           clientPath: path.resolve(workspaceRoot, "../wuji-bot/tampermonkey.web-assist.js"),
-          serverPath: path.resolve(workspaceRoot, "../wuji-bot/tampermonkey.web-assist.server.js"),
+          serverDir: path.resolve(workspaceRoot, "../wuji-bot/web-assist-server"),
         }),
       );
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);

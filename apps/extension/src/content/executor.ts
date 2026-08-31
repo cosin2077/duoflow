@@ -108,6 +108,30 @@ function pageText(document: Document, maxChars: number): { text: string; truncat
   return { text: complete.slice(0, maxChars), truncated: complete.length > maxChars };
 }
 
+function pageHtml(
+  document: Document,
+  selector: string | undefined,
+  maxLength: number,
+): { html: string; totalLength: number; truncated: boolean } {
+  let complete: string;
+  if (selector) {
+    let elements: Element[];
+    try {
+      elements = [...document.querySelectorAll(selector)];
+    } catch {
+      throw new PageControlError("NOT_FOUND", "The html selector is invalid");
+    }
+    complete = elements.map((element) => element.outerHTML).join("");
+  } else {
+    complete = document.documentElement?.outerHTML ?? "";
+  }
+  return {
+    html: complete.slice(0, maxLength),
+    totalLength: complete.length,
+    truncated: complete.length > maxLength,
+  };
+}
+
 function isVisible(element: Element): boolean {
   if (!(element instanceof HTMLElement) || !element.isConnected || element.hidden) return false;
   const style = element.ownerDocument.defaultView?.getComputedStyle(element);
@@ -290,6 +314,8 @@ export class ContentPageExecutor {
       }
       case "getPageText":
         return pageText(this.document, command.maxChars);
+      case "getPageHtml":
+        return pageHtml(this.document, command.selector, command.maxLength);
       case "getMouseActivity":
         return this.mouseActivity.snapshot(command.limit);
       case "resolveTextQuote":
