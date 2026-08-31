@@ -1,23 +1,47 @@
-import type { AgentRun, RunStatus } from "@web-assist/contracts";
-import { Check, MessagesSquare, Pencil, Trash2, X } from "lucide-react";
+import { conversationActivityLabels, deriveConversationActivity } from "@web-assist/agent-core";
+import type {
+  AgentRun,
+  AgentTaskError,
+  CanonicalMessage,
+  ConversationActivityState,
+  RunStatus,
+  RuntimeTask,
+} from "@web-assist/contracts";
+import { Check, Eye, Pencil, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ClipLibrary } from "../research/ClipLibrary";
 import type { ClipEntry, ClipFilterState } from "../research/clips";
+import { runtimeTaskStatusLabel } from "../runtime/RuntimeTasksView";
+import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ConversationListItem {
   runId: AgentRun["id"];
   title: string;
   status: RunStatus;
   updatedAt: number;
+  activity?: ConversationActivityState;
+  messages?: CanonicalMessage[];
+  queueCount?: number;
+  storageStatus?: "saved" | "dirty" | "saving";
+  taskError?: AgentTaskError;
+  recoveryPending?: boolean;
 }
 
 export interface ConversationMenuProps {
   closeRequest?: number;
   conversations: ConversationListItem[];
   activeRunId?: string | undefined;
-  onSelect?: ((runId: AgentRun["id"]) => void) | undefined;
+  onSelect?: ((runId: AgentRun["id"], messageId?: CanonicalMessage["id"]) => void) | undefined;
   onRename?: ((runId: AgentRun["id"], title: string) => void) | undefined;
   onDelete?: ((runId: AgentRun["id"]) => void) | undefined;
+  onStop?: ((runId: AgentRun["id"]) => void) | undefined;
+  onRunQueued?: ((runId: AgentRun["id"]) => void) | undefined;
+  onRetryTask?: ((runId: AgentRun["id"], messageId: CanonicalMessage["id"]) => void) | undefined;
+  onRetrySave?: ((runId: AgentRun["id"]) => void) | undefined;
+  onDismissTaskError?: ((runId: AgentRun["id"]) => void) | undefined;
+  onResolveRecovery?: ((runId: AgentRun["id"], decision: "resume" | "discard") => void) | undefined;
+  runtimeTasks?: RuntimeTask[];
+  onDisableRuntimeTask?: ((id: RuntimeTask["id"]) => void) | undefined;
   clipEntries?: readonly ClipEntry[];
   onLocateClip?: ((entry: ClipEntry) => void) | undefined;
   onEditClipAnnotation?: ((entry: ClipEntry) => void) | undefined;
@@ -26,6 +50,19 @@ export interface ConversationMenuProps {
   onRetranslateClip?: ((entry: ClipEntry) => void) | undefined;
   onOpenClipConversation?: ((entry: ClipEntry) => void) | undefined;
   onDeleteClip?: ((entry: ClipEntry) => void) | undefined;
+}
+
+interface ConversationSearchResult {
+  conversation: ConversationListItem;
+  snippet: string;
+  messageId?: CanonicalMessage["id"] | undefined;
+}
+
+interface TaskConversationItem {
+  conversation: ConversationListItem;
+  recoveryPending: boolean;
+  taskError?: AgentTaskError | undefined;
+  activity?: ReturnType<typeof deriveConversationActivity> | undefined;
 }
 
 const activeStatuses: RunStatus[] = [
@@ -42,6 +79,14 @@ export function ConversationMenu({
   onSelect,
   onRename,
   onDelete,
+  onStop,
+  onRunQueued,
+  onRetryTask,
+  onRetrySave,
+  onDismissTaskError,
+  onResolveRecovery,
+  runtimeTasks = [],
+  onDisableRuntimeTask,
   clipEntries = [],
   onLocateClip,
   onEditClipAnnotation,
@@ -52,8 +97,11 @@ export function ConversationMenu({
   onDeleteClip,
 }: ConversationMenuProps) {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<"conversations" | "clips">("conversations");
+  const [view, setView] = useState<"conversations" | "clips" | "tasks">("conversations");
   const [conversationQuery, setConversationQuery] = useState("");
+  const [conversationStatus, setConversationStatus] = useState<
+    "all" | "running" | "completed" | "unsaved"
+  >("all");
   const [clipState, setClipState] = useState<ClipFilterState>({
     scope: "page",
     kind: "all",
@@ -88,16 +136,102 @@ export function ConversationMenu({
       view === "clips"
         ? (menu?.querySelector<HTMLElement>(".wa-clip-search") ??
           menu?.querySelector<HTMLElement>(".wa-clip-action"))
-        : menu?.querySelector<HTMLElement>(".wa-conversation-search");
+        : view === "tasks"
+          ? menu?.querySelector<HTMLElement>(".wa-task-action")
+          : menu?.querySelector<HTMLElement>(".wa-conversation-search");
     (target ?? menu?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
   }, [open, view]);
 
   const normalizedConversationQuery = conversationQuery.trim().toLocaleLowerCase();
-  const visibleConversations = normalizedConversationQuery
-    ? conversations.filter(({ title }) =>
-        title.toLocaleLowerCase().includes(normalizedConversationQuery),
-      )
-    : conversations;
+  const visibleConversations = conversations.flatMap<ConversationSearchResult>((conversation) => {
+    const statusMatches =
+      conversationStatus === "all" ||
+      (conversationStatus === "running" && activeStatuses.includes(conversation.status)) ||
+      (conversationStatus === "completed" && conversation.status === "completed") ||
+      (conversationStatus === "unsaved" &&
+        (conversation.storageStatus === "dirty" || conversation.storageStatus === "saving"));
+    if (!statusMatches) return [];
+    if (!normalizedConversationQuery) return [{ conversation, snippet: "", messageId: undefined }];
+    if (conversation.title.toLocaleLowerCase().includes(normalizedConversationQuery)) {
+      return [{ conversation, snippet: "", messageId: undefined }];
+    }
+    for (const message of conversation.messages ?? []) {
+      if (message.role !== "user" && message.role !== "assistant") continue;
+      const text = message.content.replace(/\s+/gu, " ").trim();
+      const index = text.toLocaleLowerCase().indexOf(normalizedConversationQuery);
+      if (index < 0) continue;
+      const start = Math.max(0, index - 52);
+      const end = Math.min(text.length, index + normalizedConversationQuery.length + 68);
+      return [
+        {
+          conversation,
+          messageId: message.id,
+          snippet: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`,
+        },
+      ];
+    }
+    return [];
+  });
+  const taskConversations = conversations.flatMap<TaskConversationItem>((conversation) => {
+    if (conversation.recoveryPending) {
+      return [
+        {
+          conversation,
+          recoveryPending: true,
+          taskError: undefined,
+          activity: undefined,
+        },
+      ];
+    }
+    if (conversation.taskError) {
+      return [
+        {
+          conversation,
+          recoveryPending: false,
+          taskError: conversation.taskError,
+          activity: undefined,
+        },
+      ];
+    }
+    if (conversation.activity) {
+      const activity = deriveConversationActivity({ activity: conversation.activity });
+      return activity.active
+        ? [{ conversation, activity, recoveryPending: false, taskError: undefined }]
+        : [];
+    }
+    if (activeStatuses.includes(conversation.status)) {
+      const phase =
+        conversation.status === "waiting_model"
+          ? "requesting"
+          : conversation.status === "waiting_tool"
+            ? "tool"
+            : conversation.status === "waiting_document"
+              ? "waiting"
+              : "streaming";
+      return [
+        {
+          conversation,
+          recoveryPending: false,
+          taskError: undefined,
+          activity: deriveConversationActivity({
+            activity: { phase, detail: "", startedAt: conversation.updatedAt },
+          }),
+        },
+      ];
+    }
+    if ((conversation.queueCount ?? 0) > 0) {
+      return [
+        {
+          conversation,
+          recoveryPending: false,
+          taskError: undefined,
+          activity: deriveConversationActivity({ queuedCount: conversation.queueCount ?? 0 }),
+        },
+      ];
+    }
+    return [];
+  });
+  const visibleRuntimeTasks = runtimeTasks.filter((task) => task.enabled);
 
   const closeAndRestoreFocus = () => {
     setOpen(false);
@@ -110,20 +244,20 @@ export function ConversationMenu({
         ref={triggerRef}
         type="button"
         className="wa-header-button"
-        aria-label="会话列表"
+        aria-label="工作台"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title="会话列表"
+        title="工作台"
         onClick={() => setOpen((current) => !current)}
       >
-        <MessagesSquare aria-hidden="true" size={17} />
+        <WebAssistIcon name="menu" aria-hidden="true" />
       </button>
       {open ? (
         <div
           ref={menuRef}
           className="wa-conversation-popover"
           role="dialog"
-          aria-label="资料"
+          aria-label="工作台"
           onKeyDown={(event) => {
             if (event.key === "Escape") {
               event.preventDefault();
@@ -135,7 +269,7 @@ export function ConversationMenu({
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
             const items = [
               ...event.currentTarget.querySelectorAll<HTMLElement>(
-                '[role="menuitem"]:not([hidden]), [role="tab"], .wa-clip-segment, .wa-clip-action',
+                '[role="menuitem"]:not([hidden]), [role="tab"], .wa-clip-segment, .wa-clip-action, .wa-task-action',
               ),
             ];
             if (items.length === 0) return;
@@ -153,15 +287,20 @@ export function ConversationMenu({
           }}
         >
           <div className="wa-conversation-popover-title">
-            <h2>资料</h2>
-            <button type="button" aria-label="关闭资料" title="关闭" onClick={closeAndRestoreFocus}>
+            <h2>工作台</h2>
+            <button
+              type="button"
+              aria-label="关闭工作台"
+              title="关闭"
+              onClick={closeAndRestoreFocus}
+            >
               <X aria-hidden="true" size={15} />
             </button>
           </div>
           <div
             className="wa-library-tabs"
             role="tablist"
-            aria-label="资料视图"
+            aria-label="工作台视图"
             onKeyDown={(event) => {
               const tabs = [
                 ...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
@@ -182,7 +321,7 @@ export function ConversationMenu({
               event.preventDefault();
               const tab = tabs[next];
               if (!tab) return;
-              setView(next === 0 ? "conversations" : "clips");
+              setView(next === 0 ? "conversations" : next === 1 ? "clips" : "tasks");
               queueMicrotask(() => tab.focus());
             }}
           >
@@ -208,6 +347,17 @@ export function ConversationMenu({
             >
               摘录
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "tasks"}
+              tabIndex={view === "tasks" ? 0 : -1}
+              aria-controls="wa-task-library-panel"
+              className={view === "tasks" ? "is-active" : ""}
+              onClick={() => setView("tasks")}
+            >
+              任务
+            </button>
           </div>
           <div
             id="wa-conversation-library-panel"
@@ -216,21 +366,44 @@ export function ConversationMenu({
             aria-label="会话"
             hidden={view !== "conversations"}
           >
-            <input
-              type="search"
-              className="wa-conversation-search"
-              aria-label="搜索会话"
-              placeholder="搜索会话"
-              value={conversationQuery}
-              onChange={(event) => setConversationQuery(event.target.value)}
-            />
+            <div className="wa-conversation-tools">
+              <input
+                type="search"
+                className="wa-conversation-search"
+                aria-label="搜索会话"
+                placeholder="搜索会话"
+                value={conversationQuery}
+                onChange={(event) => setConversationQuery(event.target.value)}
+              />
+              <fieldset className="wa-conversation-filters">
+                <legend className="wa-sr-only">按会话状态筛选</legend>
+                {(
+                  [
+                    ["all", "全部"],
+                    ["running", "运行中"],
+                    ["completed", "已完成"],
+                    ["unsaved", "未保存"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    type="button"
+                    key={value}
+                    aria-pressed={conversationStatus === value}
+                    className={conversationStatus === value ? "is-active" : ""}
+                    onClick={() => setConversationStatus(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </fieldset>
+            </div>
             <div className="wa-conversation-list">
               {visibleConversations.length === 0 ? (
                 <p className="wa-conversation-empty">
                   {normalizedConversationQuery ? "没有匹配的会话" : "暂无会话"}
                 </p>
               ) : (
-                visibleConversations.map((conversation) => (
+                visibleConversations.map(({ conversation, snippet, messageId }) => (
                   <div className="wa-conversation-row" key={conversation.runId}>
                     {renamingId === conversation.runId ? (
                       <form
@@ -260,7 +433,7 @@ export function ConversationMenu({
                           className="wa-conversation-item"
                           aria-label={`切换到 ${conversation.title}`}
                           onClick={() => {
-                            onSelect?.(conversation.runId);
+                            onSelect?.(conversation.runId, messageId);
                             setOpen(false);
                           }}
                         >
@@ -269,6 +442,9 @@ export function ConversationMenu({
                             <small>
                               {activeStatuses.includes(conversation.status) ? "运行中" : "已保存"}
                             </small>
+                            {snippet ? (
+                              <small className="wa-conversation-snippet">{snippet}</small>
+                            ) : null}
                           </span>
                           {conversation.runId === activeRunId ? (
                             <Check aria-hidden="true" size={15} />
@@ -354,6 +530,175 @@ export function ConversationMenu({
               }}
               onDelete={(entry) => onDeleteClip?.(entry)}
             />
+          </div>
+          <div
+            id="wa-task-library-panel"
+            className="wa-task-pane"
+            role="tabpanel"
+            aria-label="任务"
+            hidden={view !== "tasks"}
+          >
+            <div className="wa-task-list" aria-live="polite">
+              {taskConversations.length === 0 && visibleRuntimeTasks.length === 0 ? (
+                <p className="wa-task-empty">当前没有运行、排队或待恢复任务</p>
+              ) : (
+                <>
+                  {taskConversations.map(
+                    ({ conversation, activity, recoveryPending, taskError }) => (
+                      <article
+                        key={conversation.runId}
+                        className={`wa-task-item${conversation.runId === activeRunId ? " is-current" : ""}${taskError ? " is-error" : ""}`}
+                        aria-label={conversation.title}
+                      >
+                        <div className="wa-task-copy">
+                          <strong>{conversation.title}</strong>
+                          <span>
+                            {recoveryPending
+                              ? "等待恢复"
+                              : taskError
+                                ? "运行失败"
+                                : activity
+                                  ? conversationActivityLabels[activity.phase]
+                                  : "等待运行"}
+                          </span>
+                          {recoveryPending ? (
+                            <>
+                              <button
+                                type="button"
+                                className="wa-task-action"
+                                aria-label={`继续任务：${conversation.title}`}
+                                title="继续任务"
+                                onClick={() => onResolveRecovery?.(conversation.runId, "resume")}
+                              >
+                                <RotateCcw aria-hidden="true" size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="wa-task-action"
+                                aria-label={`放弃任务：${conversation.title}`}
+                                title="放弃任务"
+                                onClick={() => onResolveRecovery?.(conversation.runId, "discard")}
+                              >
+                                <Trash2 aria-hidden="true" size={13} />
+                              </button>
+                            </>
+                          ) : taskError ? (
+                            <small>{taskError.message}</small>
+                          ) : activity?.detail ? (
+                            <small>{activity.detail}</small>
+                          ) : null}
+                        </div>
+                        <div className="wa-task-actions">
+                          <button
+                            type="button"
+                            className="wa-task-action"
+                            aria-label={`打开会话：${conversation.title}`}
+                            title="打开会话"
+                            onClick={() => {
+                              onSelect?.(conversation.runId);
+                              setOpen(false);
+                            }}
+                          >
+                            <Eye aria-hidden="true" size={13} />
+                          </button>
+                          {taskError ? (
+                            <>
+                              {taskError.retry.kind === "rerun" && onRetryTask ? (
+                                <button
+                                  type="button"
+                                  className="wa-task-action"
+                                  aria-label={`重试任务：${conversation.title}`}
+                                  title="重试任务"
+                                  onClick={() => {
+                                    if (taskError.retry.kind !== "rerun") return;
+                                    onRetryTask(conversation.runId, taskError.retry.messageId);
+                                  }}
+                                >
+                                  <RotateCcw aria-hidden="true" size={13} />
+                                </button>
+                              ) : taskError.retry.kind === "save" && onRetrySave ? (
+                                <button
+                                  type="button"
+                                  className="wa-task-action"
+                                  aria-label={`重试保存：${conversation.title}`}
+                                  title="重试保存"
+                                  onClick={() => onRetrySave(conversation.runId)}
+                                >
+                                  <RotateCcw aria-hidden="true" size={13} />
+                                </button>
+                              ) : null}
+                              {onDismissTaskError ? (
+                                <button
+                                  type="button"
+                                  className="wa-task-action"
+                                  aria-label={`清除错误：${conversation.title}`}
+                                  title="清除错误"
+                                  onClick={() => onDismissTaskError(conversation.runId)}
+                                >
+                                  <X aria-hidden="true" size={13} />
+                                </button>
+                              ) : null}
+                            </>
+                          ) : activeStatuses.includes(conversation.status) && onStop ? (
+                            <button
+                              type="button"
+                              className="wa-task-action"
+                              aria-label={`停止任务：${conversation.title}`}
+                              title="停止任务"
+                              onClick={() => onStop(conversation.runId)}
+                            >
+                              <Square aria-hidden="true" size={12} fill="currentColor" />
+                            </button>
+                          ) : (conversation.queueCount ?? 0) > 0 && onRunQueued ? (
+                            <button
+                              type="button"
+                              className="wa-task-action"
+                              aria-label={`运行队首消息：${conversation.title}`}
+                              title="运行队首消息"
+                              onClick={() => onRunQueued(conversation.runId)}
+                            >
+                              <Play aria-hidden="true" size={13} />
+                            </button>
+                          ) : null}
+                        </div>
+                      </article>
+                    ),
+                  )}
+                  {visibleRuntimeTasks.map((task) => {
+                    const title =
+                      task.action.type === "agent" ? task.action.instruction : task.action.event;
+                    return (
+                      <article
+                        key={`runtime:${task.id}`}
+                        className="wa-task-item wa-task-runtime"
+                        aria-label={title}
+                      >
+                        <div className="wa-task-copy">
+                          <strong>{title}</strong>
+                          <span>{runtimeTaskStatusLabel[task.lastStatus]}</span>
+                          <small>
+                            {task.nextRunAt === null
+                              ? "已结束"
+                              : `下次 ${new Date(task.nextRunAt).toLocaleString()}`}
+                          </small>
+                        </div>
+                        <div className="wa-task-actions">
+                          <button
+                            type="button"
+                            className="wa-task-action"
+                            aria-label={`停用定时任务：${title}`}
+                            title="停用定时任务"
+                            onClick={() => onDisableRuntimeTask?.(task.id)}
+                          >
+                            <X aria-hidden="true" size={13} />
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </>
+              )}
+            </div>
           </div>
         </div>
       ) : null}

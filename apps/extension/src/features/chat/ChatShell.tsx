@@ -1,15 +1,17 @@
 import type {
   AgentRun,
   CanonicalMessage,
+  ConversationActivityState,
   ConversationId,
   QueuedInstruction,
   QueuedInstructionId,
   RunStatus,
+  RuntimeTask,
   ToolCall,
 } from "@web-assist/contracts";
-import { Minimize2, Plus, Settings, Sparkles, X } from "lucide-react";
 import { type PointerEventHandler, useState } from "react";
 import type { ClipEntry } from "../research/clips";
+import { ActivityBar } from "./ActivityBar";
 import { ApprovalPrompt } from "./ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
 import { Composer } from "./Composer";
@@ -18,26 +20,38 @@ import type { ConversationDraftController } from "./draft-controller";
 import { MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
 import { useConversationDraft } from "./use-conversation-draft";
+import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ChatShellProps {
   messages: CanonicalMessage[];
   status: RunStatus;
   title?: string;
   error?: string;
-  configurationRequired?: boolean;
   recoveryPending?: boolean;
   recoveryCanResume?: boolean;
   pendingApproval?: ToolCall | undefined;
   approvalError?: string | undefined;
   conversations?: ConversationListItem[];
   activeRunId?: string | undefined;
-  onConfigure?: (() => void) | undefined;
+  activity?: ConversationActivityState | undefined;
   onResolveRecovery?: ((decision: "resume" | "discard") => void) | undefined;
   onResolveApproval?: ((decision: "approve" | "reject") => void) | undefined;
   onSelectConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onNewConversation?: (() => void) | undefined;
   onRenameConversation?: ((runId: AgentRun["id"], title: string) => void) | undefined;
   onDeleteConversation?: ((runId: AgentRun["id"]) => void) | undefined;
+  onStopConversation?: ((runId: AgentRun["id"]) => void) | undefined;
+  onRunQueuedConversation?: ((runId: AgentRun["id"]) => void) | undefined;
+  onRetryConversationTask?:
+    | ((runId: AgentRun["id"], messageId: CanonicalMessage["id"]) => void)
+    | undefined;
+  onRetryConversationSave?: ((runId: AgentRun["id"]) => void) | undefined;
+  onDismissTaskError?: ((runId: AgentRun["id"]) => void) | undefined;
+  onResolveConversationRecovery?:
+    | ((runId: AgentRun["id"], decision: "resume" | "discard") => void)
+    | undefined;
+  runtimeTasks?: RuntimeTask[];
+  onDisableRuntimeTask?: ((id: RuntimeTask["id"]) => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
   onCompact?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
@@ -55,6 +69,7 @@ export interface ChatShellProps {
   onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
   onStop?: (() => void) | undefined;
+  stopping?: boolean;
   onRegenerate?: ((message: CanonicalMessage) => void) | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => void) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
@@ -80,20 +95,27 @@ export function ChatShell({
   status,
   title = "当前页面",
   error,
-  configurationRequired = false,
   recoveryPending = false,
   recoveryCanResume = true,
   pendingApproval,
   approvalError,
   conversations = [],
   activeRunId,
-  onConfigure,
+  activity,
   onResolveRecovery,
   onResolveApproval,
   onSelectConversation,
   onNewConversation,
   onRenameConversation,
   onDeleteConversation,
+  onStopConversation,
+  onRunQueuedConversation,
+  onRetryConversationTask,
+  onRetryConversationSave,
+  onDismissTaskError,
+  onResolveConversationRecovery,
+  runtimeTasks = [],
+  onDisableRuntimeTask,
   onOpenSettings,
   onCompact,
   onClose,
@@ -109,6 +131,7 @@ export function ChatShell({
   onRemoveQueued,
   onReorderQueue,
   onStop,
+  stopping = false,
   onRegenerate,
   onEdit,
   onFork,
@@ -127,6 +150,9 @@ export function ChatShell({
   usageLimits,
 }: ChatShellProps) {
   const [followRequest, setFollowRequest] = useState(0);
+  const [searchTarget, setSearchTarget] = useState<
+    { messageId: CanonicalMessage["id"]; request: number } | undefined
+  >();
   const [libraryCloseRequest, setLibraryCloseRequest] = useState(0);
   const [shortcutError, setShortcutError] = useState<string>();
   const draftView = useConversationDraft(draftController, conversationId);
@@ -148,7 +174,33 @@ export function ChatShell({
       <header className="wa-chat-header" onPointerDown={onHeaderPointerDown}>
         <div className="wa-chat-identity">
           <span className="wa-chat-mark" aria-hidden="true">
-            <Sparkles size={16} />
+            <svg viewBox="0 0 24 24" width="16" height="16" focusable="false" aria-hidden="true">
+              <rect x="1.5" y="2.5" width="21" height="19" rx="5" fill="var(--wa-accent)" />
+              <path
+                d="M2 8h20"
+                fill="none"
+                stroke="var(--wa-on-accent)"
+                strokeOpacity=".55"
+                strokeWidth="1.5"
+              />
+              <circle cx="5.3" cy="5.4" r=".9" fill="var(--wa-on-accent)" opacity=".9" />
+              <circle cx="8.2" cy="5.4" r=".9" fill="var(--wa-on-accent)" opacity=".55" />
+              <path
+                d="m8.2 10.1 8.1 3.15-3.25 1.25-1.35 3.2-3.5-7.6Z"
+                fill="var(--wa-on-accent)"
+                stroke="var(--wa-on-accent)"
+                strokeLinejoin="round"
+                strokeWidth=".65"
+              />
+              <circle
+                cx="18.1"
+                cy="17.5"
+                r="2.35"
+                fill="#34d399"
+                stroke="var(--wa-paper-raised)"
+                strokeWidth="1.15"
+              />
+            </svg>
           </span>
           <h1 title={title}>{title}</h1>
         </div>
@@ -157,9 +209,27 @@ export function ChatShell({
             closeRequest={libraryCloseRequest}
             conversations={conversations}
             activeRunId={activeRunId}
-            onSelect={onSelectConversation}
+            onSelect={(runId, messageId) => {
+              if (messageId) {
+                setSearchTarget((current) => ({
+                  messageId,
+                  request: (current?.request ?? 0) + 1,
+                }));
+              } else {
+                setSearchTarget(undefined);
+              }
+              onSelectConversation?.(runId);
+            }}
             onRename={onRenameConversation}
             onDelete={onDeleteConversation}
+            onStop={onStopConversation}
+            onRunQueued={onRunQueuedConversation}
+            onRetryTask={onRetryConversationTask}
+            onRetrySave={onRetryConversationSave}
+            onDismissTaskError={onDismissTaskError}
+            onResolveRecovery={onResolveConversationRecovery}
+            runtimeTasks={runtimeTasks}
+            onDisableRuntimeTask={onDisableRuntimeTask}
             clipEntries={clipEntries}
             onLocateClip={onLocateClip}
             onEditClipAnnotation={onEditClipAnnotation}
@@ -176,20 +246,18 @@ export function ChatShell({
             title="新建会话"
             onClick={onNewConversation}
           >
-            <Plus aria-hidden="true" size={17} />
+            <WebAssistIcon name="plus" aria-hidden="true" />
           </button>
-          {onCompact ? (
-            <button
-              type="button"
-              className="wa-header-button"
-              aria-label="压缩上下文"
-              title="压缩上下文"
-              disabled={messages.length === 0 || active.includes(status)}
-              onClick={onCompact}
-            >
-              <Minimize2 aria-hidden="true" size={17} />
-            </button>
-          ) : null}
+          <button
+            type="button"
+            className="wa-header-button"
+            aria-label="压缩上下文"
+            title="压缩上下文"
+            disabled={active.includes(status)}
+            onClick={onCompact}
+          >
+            <WebAssistIcon name="archive" aria-hidden="true" />
+          </button>
           <button
             type="button"
             className="wa-header-button"
@@ -200,7 +268,7 @@ export function ChatShell({
               onOpenSettings?.();
             }}
           >
-            <Settings aria-hidden="true" size={17} />
+            <WebAssistIcon name="settings" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -209,7 +277,7 @@ export function ChatShell({
             title="关闭 Web Assist"
             onClick={onClose}
           >
-            <X aria-hidden="true" size={17} />
+            <WebAssistIcon name="x" aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -222,6 +290,7 @@ export function ChatShell({
         onPreviewArtifact={onPreviewArtifact}
         onDownloadArtifact={onDownloadArtifact}
         followRequest={followRequest}
+        searchTarget={searchTarget}
         onEmptyPrompt={(prompt) => {
           setShortcutError(undefined);
           void draftController
@@ -252,17 +321,6 @@ export function ChatShell({
               </button>
             ) : null}
           </div>
-        </div>
-      ) : null}
-      {configurationRequired ? (
-        <div className="wa-configuration-required" role="status">
-          <div>
-            <strong>配置模型后即可开始使用 Web Assist</strong>
-            <span>API 信息只保存在扩展中，不会发送给当前网页。</span>
-          </div>
-          <button type="button" onClick={onConfigure}>
-            打开设置
-          </button>
         </div>
       ) : null}
       {error ? (
@@ -299,9 +357,16 @@ export function ChatShell({
           <span>单轮 {(usage.lastTurnMs / 1_000).toFixed(1)}s</span>
         </div>
       ) : null}
+      <ActivityBar
+        {...(activity === undefined ? {} : { activity })}
+        status={status}
+        stopping={stopping}
+        onStop={onStop}
+      />
       {draftView ? (
         <Composer
           running={active.includes(status)}
+          stopping={stopping}
           conversationId={conversationId}
           draft={draftView.draft}
           attachments={draftView.attachments}
@@ -309,7 +374,6 @@ export function ChatShell({
           onSend={handleSend}
           onQueue={onQueue}
           onSteer={onSteer}
-          onStop={onStop}
         />
       ) : null}
     </section>

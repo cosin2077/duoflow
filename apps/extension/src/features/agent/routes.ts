@@ -44,6 +44,8 @@ interface AgentRouteWorkflow {
   ): Promise<AgentSessionSnapshot>;
   deleteConversation(runId: AgentRun["id"]): Promise<void>;
   compact(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  dismissTaskError(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   getSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
   recoveryPending(runId: AgentRun["id"]): Promise<boolean>;
   resolveRecovery(
@@ -72,6 +74,10 @@ interface AgentRouteWorkflow {
     runId: AgentRun["id"],
     instructionId: z.infer<typeof QueuedInstructionIdSchema>,
   ): Promise<void>;
+  runQueuedInstruction(
+    runId: AgentRun["id"],
+    target: StartAgentInput["target"],
+  ): Promise<AgentSessionSnapshot>;
   stop(
     runId: AgentRun["id"],
     request: { kind: "user" | "programmatic"; code: string },
@@ -212,6 +218,9 @@ async function targetForSender(
     ...(sender.tab?.windowId === undefined ? {} : { windowId: sender.tab.windowId }),
     frameId,
     documentId: document.documentId,
+    ...(document.chromeDocumentId === undefined
+      ? {}
+      : { chromeDocumentId: document.chromeDocumentId }),
     url: document.url,
     navigationEpoch: document.navigationEpoch,
   };
@@ -367,6 +376,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
         case "agent.get":
         case "agent.compact":
+        case "agent.save.retry":
+        case "agent.error.dismiss":
         case "agent.stop":
         case "agent.steer":
         case "agent.queue.list":
@@ -374,7 +385,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.queue.update":
         case "agent.queue.remove":
         case "agent.queue.reorder":
-        case "agent.queue.steer": {
+        case "agent.queue.steer":
+        case "agent.queue.run": {
           const runId =
             request.method === "agent.steer"
               ? SteerSchema.parse(request.params).runId
@@ -397,8 +409,25 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (request.method === "agent.compact") {
             return success(request, await workflow.compact(runId));
           }
+          if (request.method === "agent.save.retry") {
+            return success(request, await workflow.retryConversationSave(runId));
+          }
+          if (request.method === "agent.error.dismiss") {
+            return success(request, await workflow.dismissTaskError(runId));
+          }
           if (request.method === "agent.queue.list") {
             return success(request, await workflow.listQueuedInstructions(runId));
+          }
+          if (request.method === "agent.queue.run") {
+            const target = await targetForSender(
+              sender,
+              options.documents,
+              options.recoverDocument,
+            );
+            if (snapshot.run.target?.tabId !== target.tabId) {
+              throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+            }
+            return success(request, await workflow.runQueuedInstruction(runId, target));
           }
           if (request.method === "agent.queue.add") {
             const { content } = QueueInstructionSchema.parse(request.params);

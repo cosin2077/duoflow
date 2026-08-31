@@ -71,7 +71,10 @@ test("rejects a hot-replaced page tool even after the old definition was approve
   );
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
-    await sidepanel.getByRole("button", { name: "任务" }).click();
+    await sidepanel
+      .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("button", { name: "任务" })
+      .click();
     await sidepanel.getByRole("button", { name: "批准并继续" }).click();
   } finally {
     await sidepanel.close();

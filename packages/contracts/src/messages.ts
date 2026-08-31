@@ -8,6 +8,17 @@ const TimestampSchema = z.number().int().nonnegative();
 
 export const MessageRoleSchema = z.enum(["system", "user", "assistant", "tool"]);
 export const MessageStatusSchema = z.enum(["streaming", "complete", "aborted", "error"]);
+export const PromptMessageKindSchema = z.enum(["control", "context", "data"]);
+export const PromptMessageTrustSchema = z.enum(["runtime", "user", "persistent", "untrusted"]);
+export const PromptEnvelopeProjectionSchema = z
+  .object({
+    kind: PromptMessageKindSchema,
+    source: z.string().trim().min(1).max(100),
+    trust: PromptMessageTrustSchema,
+    payload: z.unknown(),
+    meta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
 export const AgentEnvironmentContextSchema = z
   .object({
     selection: z
@@ -54,6 +65,7 @@ export const CanonicalMessageSchema = z
     kind: z.enum(["background-tab-outcome", "notice"]).optional(),
     noticeLevel: z.enum(["info", "warn", "error"]).optional(),
     content: z.string(),
+    promptEnvelope: PromptEnvelopeProjectionSchema.optional(),
     reasoning: z.string().optional(),
     contextSummary: ContextSummaryBoundarySchema.optional(),
     toolCalls: z.array(CanonicalToolCallSchema).optional(),
@@ -156,6 +168,9 @@ export const AgentSessionSnapshotSchema = z
   });
 
 export type CanonicalMessage = z.infer<typeof CanonicalMessageSchema>;
+export type PromptMessageKind = z.infer<typeof PromptMessageKindSchema>;
+export type PromptMessageTrust = z.infer<typeof PromptMessageTrustSchema>;
+export type PromptEnvelopeProjection = z.infer<typeof PromptEnvelopeProjectionSchema>;
 export type AgentEnvironmentContext = z.infer<typeof AgentEnvironmentContextSchema>;
 export type CanonicalToolCall = z.infer<typeof CanonicalToolCallSchema>;
 export type CanonicalToolResult = z.infer<typeof CanonicalToolResultSchema>;

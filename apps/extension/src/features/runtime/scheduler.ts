@@ -124,6 +124,29 @@ export class RuntimeScheduler {
     return removed;
   }
 
+  async setEnabled(id: string, enabled: boolean): Promise<RuntimeTask | undefined> {
+    const current = await this.options.repository.get(id);
+    if (current === undefined) return undefined;
+    const now = this.now();
+    const nextRunAt =
+      !enabled || current.nextRunAt !== null
+        ? current.nextRunAt
+        : current.schedule.type === "interval"
+          ? now + current.schedule.intervalMs
+          : current.schedule.type === "delay"
+            ? now + current.schedule.delayMs
+            : Math.max(now, current.schedule.runAt);
+    const next = await this.options.repository.put({
+      ...current,
+      enabled,
+      nextRunAt,
+      ...(enabled && current.lastStatus === "cancelled" ? { lastStatus: "pending" } : {}),
+      updatedAt: now,
+    });
+    await this.arm();
+    return next;
+  }
+
   async arm(): Promise<void> {
     const tasks = await this.options.repository.list();
     const next = tasks

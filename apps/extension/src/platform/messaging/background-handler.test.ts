@@ -31,6 +31,19 @@ function dependencies() {
 }
 
 describe("background runtime message handler", () => {
+  it("does not consume messages addressed to the offscreen clipboard document", () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+    const message = {
+      type: "web-assist.offscreen.clipboard.write",
+      requestId: "request-1",
+      text: "content",
+    };
+
+    expect(handle(message, { id: "extension-id" })).toBeUndefined();
+    expect(deps.fallback).not.toHaveBeenCalled();
+  });
+
   it("routes extension surfaces, URL opening, and visible capture through narrow adapters", async () => {
     const deps = dependencies();
     const handle = createBackgroundMessageHandler(deps);

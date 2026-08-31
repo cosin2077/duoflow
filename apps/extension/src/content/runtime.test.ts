@@ -2,9 +2,33 @@ import { createId, RequestIdSchema, RpcResponseSchema } from "@web-assist/contra
 import { describe, expect, it, vi } from "vitest";
 
 import type { DocumentIdentity } from "./document-identity";
-import { createContentMessageHandler } from "./runtime";
+import { createContentMessageHandler, installDocumentRegistrationLifecycle } from "./runtime";
 
 describe("content runtime messaging", () => {
+  it("keeps the same document alive through BFCache and registers it again on restore", async () => {
+    const currentWindow = new EventTarget();
+    const register = vi.fn(async () => undefined);
+    const lifecycle = installDocumentRegistrationLifecycle(currentWindow, register);
+    await Promise.resolve();
+    expect(register).toHaveBeenCalledTimes(1);
+
+    const pagehide = new Event("pagehide");
+    Object.defineProperty(pagehide, "persisted", { value: true });
+    currentWindow.dispatchEvent(pagehide);
+    expect(register).toHaveBeenCalledTimes(1);
+
+    const pageshow = new Event("pageshow");
+    Object.defineProperty(pageshow, "persisted", { value: true });
+    currentWindow.dispatchEvent(pageshow);
+    await Promise.resolve();
+
+    expect(register).toHaveBeenCalledTimes(2);
+    lifecycle.dispose();
+    currentWindow.dispatchEvent(pageshow);
+    await Promise.resolve();
+    expect(register).toHaveBeenCalledTimes(2);
+  });
+
   it("returns the live document identity so a restarted worker can rebuild its registry", async () => {
     const identity: DocumentIdentity = {
       documentId: "content-document",

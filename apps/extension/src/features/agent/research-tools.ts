@@ -723,20 +723,17 @@ export function registerResearchTools(
         const lease = await dependencies.cdp.acquire(context.target.tabId);
         try {
           signal.throwIfAborted();
-          let clip:
-            | { x: number; y: number; width: number; height: number; scale: number }
-            | undefined;
+          let bounds: { x: number; y: number; width: number; height: number } | undefined;
           if (area === "fullpage") {
             const metrics = LayoutMetricsSchema.parse(await lease.send("Page.getLayoutMetrics"));
             signal.throwIfAborted();
             const size = metrics.cssContentSize ?? metrics.contentSize;
             if (!size) throw domainError("INTERNAL", "CDP did not return page dimensions");
-            clip = {
+            bounds = {
               x: size.x,
               y: size.y,
               width: Math.ceil(size.width),
               height: Math.ceil(size.height),
-              scale: Math.min(1, maxWidth / size.width),
             };
           } else if (area === "element") {
             const rect = z
@@ -754,56 +751,84 @@ export function registerResearchTools(
                 }),
               );
             signal.throwIfAborted();
-            clip = { ...rect, scale: Math.min(1, maxWidth / rect.width) };
+            bounds = rect;
           } else {
             const metrics = LayoutMetricsSchema.parse(await lease.send("Page.getLayoutMetrics"));
             signal.throwIfAborted();
             const viewport = metrics.cssVisualViewport;
-            if (viewport && viewport.clientWidth > maxWidth) {
-              clip = {
+            if (viewport) {
+              bounds = {
                 x: viewport.pageX,
                 y: viewport.pageY,
                 width: viewport.clientWidth,
                 height: viewport.clientHeight,
-                scale: maxWidth / viewport.clientWidth,
               };
             }
           }
-          const captured = ScreenshotResultSchema.parse(
-            await lease.send("Page.captureScreenshot", {
-              format: "png",
-              captureBeyondViewport: area !== "viewport",
-              ...(clip === undefined ? {} : { clip }),
-            }),
-          );
+          const modelScale = bounds === undefined ? 1 : Math.min(1, maxWidth / bounds.width);
+          const hdScale = bounds === undefined ? 1 : Math.min(1, 2_048 / bounds.width);
+          const capture = async (scale: number) => {
+            const clip = bounds === undefined ? undefined : { ...bounds, scale };
+            return ScreenshotResultSchema.parse(
+              await lease.send("Page.captureScreenshot", {
+                format: "png",
+                captureBeyondViewport: area !== "viewport",
+                ...(clip === undefined || (area === "viewport" && scale === 1) ? {} : { clip }),
+              }),
+            );
+          };
+          const modelCapture = await capture(modelScale);
           signal.throwIfAborted();
-          const blob = new Blob([decodeBase64(captured.data)], { type: "image/png" });
-          const artifact = await dependencies.artifacts.create(
+          const hdCapture = modelScale === hdScale ? modelCapture : await capture(hdScale);
+          signal.throwIfAborted();
+          const modelBlob = new Blob([decodeBase64(modelCapture.data)], { type: "image/png" });
+          const hdBlob =
+            hdCapture === modelCapture
+              ? modelBlob
+              : new Blob([decodeBase64(hdCapture.data)], { type: "image/png" });
+          const baseName =
+            area === "fullpage" ? "full-page" : area === "element" ? "element" : "viewport";
+          const sameArtifact = modelBlob === hdBlob;
+          const modelArtifact = await dependencies.artifacts.create(
             {
               kind: "screenshot",
               mimeType: "image/png",
-              name:
-                area === "fullpage"
-                  ? "full-page.png"
-                  : area === "element"
-                    ? "element.png"
-                    : "viewport.png",
-              blob,
+              name: `${baseName}${sameArtifact ? "" : "-model"}.png`,
+              blob: modelBlob,
             },
             signal,
           );
           signal.throwIfAborted();
+          const hdArtifact = sameArtifact
+            ? modelArtifact
+            : await dependencies.artifacts.create(
+                {
+                  kind: "screenshot",
+                  mimeType: "image/png",
+                  name: `${baseName}-hd.png`,
+                  blob: hdBlob,
+                },
+                signal,
+              );
+          signal.throwIfAborted();
           const interpretation = await dependencies.interpretScreenshot?.({
-            blob,
+            blob: modelBlob,
             question,
             signal,
           });
+          const coordScale = Number((1 / modelScale).toFixed(3));
+          const coordinateHint =
+            area === "fullpage"
+              ? `coord_scale=${coordScale}; coord_space=fullpage; 图内坐标乘 coord_scale 后调用 click_at space="document"`
+              : area === "element"
+                ? `coord_scale=${coordScale}; coord_space=element; origin_x=${bounds?.x}; origin_y=${bounds?.y}; 图内坐标乘 coord_scale 后调用 click_at space="element"`
+                : `coord_scale=${coordScale}; coord_space=viewport; 图内坐标乘 coord_scale 后调用 click_at`;
           return {
             observation: interpretation
-              ? `截图已保存为产物 ${artifact.id}\n\n视觉模型解读：\n${interpretation}`
-              : `截图已保存为产物 ${artifact.id}`,
-            artifactIds: [artifact.id],
-            modelArtifactIds: interpretation ? [] : [artifact.id],
+              ? `截图已保存为高清产物 ${hdArtifact.id}\n${coordinateHint}\n\n视觉模型解读：\n${interpretation}`
+              : `截图已保存为高清产物 ${hdArtifact.id}\n${coordinateHint}`,
+            artifactIds: [hdArtifact.id],
+            modelArtifactIds: interpretation ? [] : [modelArtifact.id],
           };
         } finally {
           lease.release();

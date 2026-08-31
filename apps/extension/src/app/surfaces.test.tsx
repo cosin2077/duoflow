@@ -272,7 +272,10 @@ describe("ProviderForm", () => {
             providers: { profiles: [] },
           }).agent
         }
+        search={{ apiKey: "" }}
         onAgentChange={() => undefined}
+        onSearchSave={() => undefined}
+        onConversationCount={async () => 0}
         onSave={() => undefined}
         onTest={async () => ({ latencyMs: 1 })}
       />,
@@ -295,7 +298,10 @@ describe("ProviderForm", () => {
             providers: { profiles: [] },
           }).agent
         }
+        search={{ apiKey: "" }}
         onAgentChange={() => undefined}
+        onSearchSave={() => undefined}
+        onConversationCount={async () => 0}
         onSave={onSave}
         onTest={onTest}
       />,
@@ -319,6 +325,7 @@ describe("OptionsApp", () => {
       providers: { profiles: [] },
     });
     const settingsSource = {
+      countConversations: vi.fn(async () => 0),
       load: vi.fn(async () => snapshot),
       loadContext: vi.fn(async () => ({})),
       testProvider: vi.fn(async () => ({ latencyMs: 1 })),
@@ -370,6 +377,7 @@ describe("OptionsApp", () => {
       },
     });
     const settingsSource = {
+      countConversations: vi.fn(async () => 0),
       load: vi.fn(async () => snapshot),
       loadContext: vi.fn(async () => ({})),
       testProvider: vi.fn(async () => ({ latencyMs: 1 })),
@@ -386,6 +394,7 @@ describe("OptionsApp", () => {
     render(<OptionsApp settingsSource={settingsSource} />);
 
     expect(await screen.findByDisplayValue("已加载模型")).toBeInTheDocument();
+    expect(screen.getByLabelText("Provider 协议")).toHaveValue("anthropic");
     expect(screen.queryByDisplayValue("stored-secret")).not.toBeInTheDocument();
     const profileName = screen.getByLabelText("配置名称");
     await user.clear(profileName);
@@ -411,6 +420,7 @@ describe("OptionsApp", () => {
     const user = userEvent.setup();
     const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
     const settingsSource = {
+      countConversations: vi.fn(async () => 0),
       load: vi.fn(async () => snapshot),
       loadContext: vi.fn(async () => ({})),
       testProvider: vi.fn(async () => ({ latencyMs: 1 })),

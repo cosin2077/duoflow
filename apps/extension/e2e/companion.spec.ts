@@ -3,6 +3,15 @@ import { join } from "node:path";
 
 import { expect, test } from "./fixtures/extension";
 
+async function openNativeServices(options: import("@playwright/test").Page) {
+  await options.getByRole("checkbox", { name: "显示高级选项" }).check();
+  const nativeServices = options.getByRole("region", {
+    name: "Chrome 原生服务、数据与诊断",
+  });
+  await nativeServices.locator("details.wa-capability-advanced > summary").click();
+  return nativeServices;
+}
+
 test("keeps browser-only features available without Companion access", async ({ extension }) => {
   await expect(
     (await extension.worker()).evaluate(() =>
@@ -11,11 +20,11 @@ test("keeps browser-only features available without Companion access", async ({ 
   ).resolves.toBe(false);
 
   const options = await extension.openExtensionPage("options.html");
-  const services = options.getByRole("region", { name: "服务与备份" });
-  await services.getByText("Native Companion", { exact: true }).click();
-  await expect(services.getByText("未连接", { exact: true })).toBeVisible();
-  await expect(services.getByText("浏览器功能独立可用")).toBeVisible();
-  await expect(services.getByRole("button", { name: "连接 Companion" })).toBeEnabled();
+  const nativeServices = await openNativeServices(options);
+  await nativeServices.getByText("Native Companion", { exact: true }).click();
+  await expect(nativeServices.getByText("未连接", { exact: true })).toBeVisible();
+  await expect(nativeServices.getByText("浏览器功能独立可用")).toBeVisible();
+  await expect(nativeServices.getByRole("button", { name: "连接 Companion" })).toBeEnabled();
 });
 
 test("falls back to browser speech when Companion TTS is unavailable", async ({
@@ -51,13 +60,17 @@ test.describe("isolated Native Companion host", () => {
 
     const options = await extension.openExtensionPage("options.html");
     try {
-      const services = options.getByRole("region", { name: "服务与备份" });
-      const disclosure = services.locator("details").filter({ hasText: "Native Companion" });
+      const nativeServices = await openNativeServices(options);
+      const disclosure = nativeServices.locator("details.wa-service-disclosure").filter({
+        hasText: "Native Companion",
+      });
       await expect(disclosure).toHaveAttribute("open", "");
-      await services.getByRole("button", { name: "连接 Companion" }).click();
-      await expect(services.getByText("已连接 · 0.1.0", { exact: true })).toBeVisible();
+      await nativeServices.getByRole("button", { name: "连接 Companion" }).click();
+      await expect(nativeServices.getByText("已连接 · 0.1.0", { exact: true })).toBeVisible();
       await expect(
-        services.getByText("文件系统 v1 · TTS v1 · 备份 v1 · HTTP 代理 v1", { exact: true }),
+        nativeServices.getByText("文件系统 v1 · TTS v1 · 备份 v1 · HTTP 代理 v1", {
+          exact: true,
+        }),
       ).toBeVisible();
     } finally {
       await options.close();

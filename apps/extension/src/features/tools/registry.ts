@@ -1,10 +1,17 @@
-import type { PageTarget, ToolCall, ToolDefinition } from "@web-assist/contracts";
+import type {
+  PageTarget,
+  ToolApprovalContext,
+  ToolCall,
+  ToolCapability,
+  ToolDefinition,
+} from "@web-assist/contracts";
 
 export interface ToolExecutionContext {
   site: string;
   target?: PageTarget;
   approvalGranted?: boolean;
   signal?: AbortSignal;
+  approvalContext?: ToolApprovalContext;
 }
 
 export function toolAbortSignal(context: ToolExecutionContext, timeoutMs: number): AbortSignal {
@@ -26,15 +33,24 @@ export type ToolExecutor = (
 export interface RegisteredTool {
   definition: ToolDefinition;
   execute: ToolExecutor;
+  classifyCapability?: (call: ToolCall) => ToolCapability;
 }
 
 export class ToolRegistry {
   private readonly tools = new Map<string, RegisteredTool>();
 
-  register(definition: ToolDefinition, execute: ToolExecutor): this {
+  register(
+    definition: ToolDefinition,
+    execute: ToolExecutor,
+    classifyCapability?: RegisteredTool["classifyCapability"],
+  ): this {
     if (this.tools.has(definition.name))
       throw new Error(`Tool already registered: ${definition.name}`);
-    this.tools.set(definition.name, { definition, execute });
+    this.tools.set(definition.name, {
+      definition,
+      execute,
+      ...(classifyCapability === undefined ? {} : { classifyCapability }),
+    });
     return this;
   }
 

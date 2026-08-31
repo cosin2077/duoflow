@@ -13,6 +13,8 @@ import {
   type Worker,
 } from "@playwright/test";
 
+import { WEB_ASSIST_VERSION } from "../../src/version";
+import { assertExtensionBuild } from "./extension-build";
 import { ProviderFixtureServer } from "./provider-server";
 
 const EXTENSION_PATH = resolve(".output/chrome-mv3");
@@ -30,6 +32,7 @@ interface StoredArtifact {
   id: string;
   kind: string;
   mimeType: string;
+  name?: string;
   size: number;
   sha256: string;
 }
@@ -162,6 +165,10 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     { scope: "worker" },
   ],
   extension: async ({ nativeMessagingRequired, providerServer }, use) => {
+    await assertExtensionBuild({
+      extensionPath: EXTENSION_PATH,
+      expectedVersion: WEB_ASSIST_VERSION,
+    });
     const profile = await mkdtemp(join(tmpdir(), "web-assist-e2e-"));
     const nativeHome = await mkdtemp(join(tmpdir(), "web-assist-native-e2e-"));
     const processEnvironment = Object.fromEntries(

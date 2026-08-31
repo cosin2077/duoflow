@@ -180,6 +180,14 @@ export class GeminiProvider implements ModelProvider {
                 },
               ]
             : undefined,
+          ...(request.responseFormat === undefined
+            ? {}
+            : {
+                generationConfig: {
+                  responseMimeType: "application/json",
+                  responseJsonSchema: request.responseFormat.json_schema.schema,
+                },
+              }),
         }),
       },
       apiKey,

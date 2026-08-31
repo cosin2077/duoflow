@@ -12,6 +12,7 @@ import {
   createId,
   QueuedInstructionSchema,
   ResearchAnchorRecordSchema,
+  RuntimeTaskSchema,
   SettingsSnapshotSchema,
   ToolCallSchema,
 } from "@web-assist/contracts";
@@ -94,6 +95,8 @@ function agentSource(overrides: Partial<AgentSource>): AgentSource {
     rename: vi.fn(async () => session("created", [])),
     delete: vi.fn(async () => undefined),
     compact: vi.fn(async () => session("completed", [])),
+    retryConversationSave: vi.fn(async () => session("completed", [])),
+    dismissTaskError: vi.fn(async () => session("completed", [])),
     fork: vi.fn(async () => session("created", [])),
     restart: vi.fn(async () => session("running", [])),
     get: vi.fn(async () => undefined),
@@ -110,6 +113,7 @@ function agentSource(overrides: Partial<AgentSource>): AgentSource {
     removeQueued: vi.fn(async () => undefined),
     reorderQueue: vi.fn(async () => []),
     steerQueued: vi.fn(async () => undefined),
+    runQueued: vi.fn(async () => session("running", [])),
     stop: vi.fn(async () => undefined),
     subscribe: () => () => undefined,
     ...overrides,
@@ -173,6 +177,135 @@ function artifactSource(id = "artifact_00000000-0000-4000-8000-000000000001") {
 }
 
 describe("PageAgentApp agent workflow", () => {
+  it("loads persisted runtime tasks into the page workbench and disables one", async () => {
+    const task = RuntimeTaskSchema.parse({
+      id: "daily-check",
+      pluginId: "system",
+      schedule: { type: "interval", intervalMs: 60_000 },
+      action: { type: "agent", instruction: "定时检查页面", trigger: "queue" },
+      misfire: "coalesce",
+      enabled: true,
+      nextRunAt: 60_000,
+      failureCount: 0,
+      lastStatus: "pending",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const disabled = RuntimeTaskSchema.parse({ ...task, enabled: false, updatedAt: 2 });
+    const runtimeTaskSource = {
+      list: vi.fn(async () => [task]),
+      cancel: vi.fn(async () => true),
+      setEnabled: vi.fn(async () => disabled),
+    };
+    const user = userEvent.setup();
+    render(<PageAgentApp runtimeTaskSource={runtimeTaskSource} />);
+
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(screen.getByRole("tab", { name: "任务" }));
+    await user.click(screen.getByRole("button", { name: "停用定时任务：定时检查页面" }));
+
+    expect(runtimeTaskSource.setEnabled).toHaveBeenCalledWith("daily-check", false);
+    expect(screen.queryByRole("article", { name: "定时检查页面" })).not.toBeInTheDocument();
+  });
+
+  it("retries only the final save from the task center", async () => {
+    const failed = session("completed", ["执行任务", "任务完成"]);
+    const failedRun = AgentRunSchema.parse({
+      ...failed.run,
+      taskError: {
+        message: "会话最终状态未确认保存",
+        at: 4,
+        retry: { kind: "save" },
+      },
+    });
+    const failedSnapshot = { ...failed, run: failedRun };
+    const clearedSnapshot = {
+      ...failedSnapshot,
+      run: AgentRunSchema.parse({
+        ...failedRun,
+        taskError: undefined,
+        revision: 4,
+        eventSequence: 4,
+      }),
+    };
+    const source = agentSource({
+      current: vi.fn(async () => failedSnapshot),
+      list: vi.fn(async () => [failedSnapshot]),
+      retryConversationSave: vi.fn(async () => clearedSnapshot),
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={source} />);
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(screen.getByRole("tab", { name: "任务" }));
+
+    await user.click(screen.getByRole("button", { name: /^重试保存：/u }));
+    await waitFor(() => expect(source.retryConversationSave).toHaveBeenCalledWith(failed.run.id));
+  });
+
+  it("persistently dismisses a terminal task error from the task center", async () => {
+    const failed = session("completed", ["执行任务", "任务完成"]);
+    const failedRun = AgentRunSchema.parse({
+      ...failed.run,
+      taskError: {
+        message: "会话最终状态未确认保存",
+        at: 4,
+        retry: { kind: "save" },
+      },
+    });
+    const failedSnapshot = { ...failed, run: failedRun };
+    const clearedSnapshot = {
+      ...failedSnapshot,
+      run: AgentRunSchema.parse({
+        ...failedRun,
+        taskError: undefined,
+        revision: 4,
+        eventSequence: 4,
+      }),
+    };
+    const source = agentSource({
+      current: vi.fn(async () => failedSnapshot),
+      list: vi.fn(async () => [failedSnapshot]),
+      dismissTaskError: vi.fn(async () => clearedSnapshot),
+    });
+    const user = userEvent.setup();
+
+    render(<PageAgentApp agentSource={source} />);
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(screen.getByRole("tab", { name: "任务" }));
+    await user.click(screen.getByRole("button", { name: /^清除错误：/u }));
+
+    await waitFor(() => expect(source.dismissTaskError).toHaveBeenCalledWith(failed.run.id));
+  });
+
+  it("rehydrates background state when the document returns from BFCache", async () => {
+    const source = agentSource({
+      current: vi.fn(async () => undefined),
+      list: vi.fn(async () => []),
+    });
+    const extensionSource = {
+      readiness: vi.fn(async () => extensionReadiness()),
+      openSettings: vi.fn(async () => undefined),
+    };
+    render(<PageAgentApp agentSource={source} extensionSource={extensionSource} />);
+    await waitFor(() => expect(source.current).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalledTimes(1));
+
+    const pagehide = new Event("pagehide");
+    Object.defineProperty(pagehide, "persisted", { value: true });
+    const pageshow = new Event("pageshow");
+    Object.defineProperty(pageshow, "persisted", { value: true });
+    act(() => {
+      window.dispatchEvent(pagehide);
+      window.dispatchEvent(pageshow);
+    });
+
+    await waitFor(() => expect(source.current).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalledTimes(2));
+  });
+
   it("shows and resolves the exact pending guarded tool approval in the page Agent", async () => {
     const paused = session("paused", ["生成文件", ""]);
     const pending = ToolCallSchema.parse({
@@ -1570,7 +1703,7 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp researchSource={research} />);
 
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    await user.click(await screen.findByRole("button", { name: "会话列表" }));
+    await user.click(await screen.findByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("tab", { name: "摘录" }));
     await user.click(screen.getByRole("button", { name: "编辑注释：目标文本" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "编辑批注颜色" }), "blue");
@@ -1590,7 +1723,7 @@ describe("PageAgentApp agent workflow", () => {
       ),
     );
     await user.click(screen.getByRole("button", { name: "关闭批注管理" }));
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "删除注释：目标文本" }));
     await user.click(screen.getByRole("button", { name: "确认删除注释：目标文本" }));
     await waitFor(() =>
@@ -1623,7 +1756,7 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={source} researchSource={research} />);
 
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
-    await user.click(await screen.findByRole("button", { name: "会话列表" }));
+    await user.click(await screen.findByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("tab", { name: "摘录" }));
     await user.click(await screen.findByRole("button", { name: "删除问 Agent：目标原文" }));
     await user.click(screen.getByRole("button", { name: "确认删除问 Agent：目标原文" }));
@@ -1688,6 +1821,52 @@ describe("PageAgentApp agent workflow", () => {
     act(() => publish(completed.run));
     await waitFor(() => expect(screen.getByText("页面标题是 Example")).toBeInTheDocument());
     await waitFor(() => expect(source.get).toHaveBeenCalledWith(running.run.id));
+  });
+
+  it("shows stopping immediately while the main stop request is settling", async () => {
+    const running = session("running", ["检查页面"]);
+    const stop = vi.fn<AgentSource["stop"]>(() => new Promise<void>(() => undefined));
+    const source = agentSource({
+      current: vi.fn(async () => running),
+      list: vi.fn(async () => [running]),
+      stop,
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={source} />);
+
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    await user.click(await screen.findByRole("button", { name: "停止当前任务" }));
+
+    expect(stop).toHaveBeenCalledWith(running.run.id);
+    expect(screen.getByRole("button", { name: "停止当前任务" })).toBeDisabled();
+    expect(screen.getByRole("status", { name: "Agent 活动" })).toHaveTextContent("停止中");
+  });
+
+  it("shows stopping immediately while the Inline stop request is settling", async () => {
+    const running = session("running", ["正在核对选区"]);
+    const stop = vi.fn<AgentSource["stop"]>(() => new Promise<void>(() => undefined));
+    const source = agentSource({
+      start: vi.fn(async () => running),
+      stop,
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={source} researchSource={researchSource()} />);
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("web-assist:shell-command", {
+          detail: {
+            type: "web-assist.shell.ask-selection",
+            selectionText: "需要持续检查的文本",
+          },
+        }),
+      );
+    });
+    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "先检查页面");
+    await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
+    await user.click(await screen.findByRole("button", { name: "停止运行" }));
+
+    expect(stop).toHaveBeenCalledWith(running.run.id);
+    expect(screen.getByRole("button", { name: "停止中" })).toBeDisabled();
   });
 
   it("marks hidden tabs while a run is active and restores the site title and favicon on focus", async () => {
@@ -1846,6 +2025,63 @@ describe("PageAgentApp agent workflow", () => {
     expect(await screen.findByText("无法打开设置，请重新加载扩展后重试")).toBeInTheDocument();
   });
 
+  it("wires persisted activity, conversation bodies, every queue, and task actions", async () => {
+    const currentBase = session("running", ["当前任务", "正在执行页面快照"]);
+    const current: AgentSessionSnapshot = {
+      ...currentBase,
+      run: AgentRunSchema.parse({
+        ...currentBase.run,
+        activity: { phase: "tool", detail: "page_snapshot", startedAt: Date.now() - 1_000 },
+      }),
+    };
+    const background = session("running", ["后台抓取", "检查 Cloudflare Tunnel 生产状态"]);
+    const queued = session("completed", ["待运行整理", "整理发布记录"]);
+    const queuedInstruction = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: queued.conversation.id,
+      content: "生成最终摘要",
+      position: 0,
+      createdAt: 4,
+      updatedAt: 4,
+    });
+    const stop = vi.fn(async () => undefined);
+    const runQueued = vi.fn(async () => queued);
+    const listQueue = vi.fn(async (runId: string) =>
+      runId === queued.run.id ? [queuedInstruction] : [],
+    );
+    const source = agentSource({
+      current: vi.fn(async () => current),
+      list: vi.fn(async () => [current, background, queued]),
+      listQueue,
+      stop,
+      runQueued,
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={source} />);
+
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    expect(await screen.findByRole("status", { name: "Agent 活动" })).toHaveTextContent(
+      "page_snapshot",
+    );
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    const search = screen.getByRole("searchbox", { name: "搜索会话" });
+    await user.type(search, "cloudflare tunnel");
+    expect(screen.getByRole("menuitem", { name: "切换到 后台抓取" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "切换到 当前任务" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "任务" }));
+    expect(screen.getByRole("article", { name: "待运行整理" })).toHaveTextContent(
+      "等待运行1 条待运行",
+    );
+    await user.click(screen.getByRole("button", { name: "停止任务：后台抓取" }));
+    expect(stop).toHaveBeenCalledWith(background.run.id);
+    await user.click(screen.getByRole("button", { name: "运行队首消息：待运行整理" }));
+    expect(runQueued).toHaveBeenCalledWith(queued.run.id);
+    expect(listQueue).toHaveBeenCalledWith(current.run.id);
+    expect(listQueue).toHaveBeenCalledWith(background.run.id);
+    expect(listQueue).toHaveBeenCalledWith(queued.run.id);
+  });
+
   it("loads, switches, creates, renames, and deletes page conversations through the source", async () => {
     const first = session("completed", ["读取标题", "页面标题是 Example"]);
     const second = session("completed", ["填写表单", "表单已填写"]);
@@ -1877,11 +2113,11 @@ describe("PageAgentApp agent workflow", () => {
 
     await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
     expect(await screen.findByText("页面标题是 Example")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("menuitem", { name: "切换到 填写表单" }));
     expect(await screen.findByText("表单已填写")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "重命名 填写表单" }));
     const editor = screen.getByRole("textbox", { name: "重命名会话" });
     await user.clear(editor);
@@ -1894,7 +2130,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.getByTestId("message-scroll-boundary")).toHaveTextContent("从当前页面开始");
     expect(screen.getByRole("button", { name: "总结当前页" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "删除 读取标题" }));
     await user.click(screen.getByRole("button", { name: "确认删除 读取标题" }));
     await waitFor(() => expect(source.delete).toHaveBeenCalledWith(first.run.id));
@@ -1940,7 +2176,7 @@ describe("PageAgentApp agent workflow", () => {
         expect.any(String),
       ),
     );
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
 
     expect(screen.getAllByRole("menuitem", { name: "切换到 读取标题" })).toHaveLength(1);
   });
@@ -1982,7 +2218,7 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(source.get).toHaveBeenCalledWith(background.run.id));
     expect(screen.getByText("页面标题是 Example")).toBeInTheDocument();
     expect(screen.queryByText("等待执行")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     expect(screen.getByRole("menuitem", { name: "切换到 填写表单" })).toHaveTextContent("运行中");
   });
 
@@ -2033,9 +2269,8 @@ describe("PageAgentApp agent workflow", () => {
     render(<PageAgentApp agentSource={source} extensionSource={extensionSource} />);
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
     const composer = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
-    await waitFor(() =>
-      expect(screen.getByText("配置模型后即可开始使用 Web Assist")).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalled());
+    expect(screen.queryByText("配置模型后即可开始使用 Web Assist")).not.toBeInTheDocument();
     fireEvent.change(composer, { target: { value: "读取标题" } });
     fireEvent.click(screen.getByRole("button", { name: "发送指令" }));
 

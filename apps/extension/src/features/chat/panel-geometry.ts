@@ -16,17 +16,22 @@ export interface LauncherPosition {
 }
 
 const EDGE_GAP = 12;
-const DEFAULT_RIGHT_GAP = 24;
-const LAUNCHER_CLEARANCE = 92;
 const MIN_WIDTH = 320;
 const MIN_HEIGHT = 360;
 const DEFAULT_WIDTH = 400;
 const DEFAULT_HEIGHT = 640;
+const DEFAULT_PANEL_VIEWPORT_RATIO = 0.7;
+const PANEL_ENTRY_SCALE = 0.97;
+const PANEL_LAUNCHER_GAP = 12;
 const LAUNCHER_SIZE = 54;
 const LAUNCHER_GAP = 24;
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(Math.max(value, minimum), Math.max(minimum, maximum));
+}
+
+function cssPixel(value: number): number {
+  return Math.round(value * 10) / 10;
 }
 
 export function clampPanel(panel: PanelGeometry, viewport: ViewportSize): PanelGeometry {
@@ -49,17 +54,23 @@ export function clampPanel(panel: PanelGeometry, viewport: ViewportSize): PanelG
 }
 
 export function createDefaultPanel(viewport: ViewportSize): PanelGeometry {
-  const width = Math.min(DEFAULT_WIDTH, Math.max(0, viewport.width - EDGE_GAP * 2));
-  const height = Math.min(DEFAULT_HEIGHT, Math.max(0, viewport.height - EDGE_GAP * 2));
-  return clampPanel(
-    {
-      x: viewport.width - width - DEFAULT_RIGHT_GAP,
-      y: viewport.height - height - LAUNCHER_CLEARANCE,
-      width,
-      height,
-    },
-    viewport,
-  );
+  const width = Math.min(DEFAULT_WIDTH, Math.max(0, viewport.width - LAUNCHER_GAP * 2));
+  const height = Math.min(DEFAULT_HEIGHT, viewport.height * DEFAULT_PANEL_VIEWPORT_RATIO);
+  const launcher = createDefaultLauncher(viewport);
+  const openingWidth = width * PANEL_ENTRY_SCALE;
+  const openingHeight = height * PANEL_ENTRY_SCALE;
+  const marginX = openingWidth >= viewport.width - 4 ? 0 : 8;
+  const marginY = openingHeight >= viewport.height - 4 ? 0 : 8;
+  let x = launcher.x + LAUNCHER_SIZE - openingWidth;
+  if (x < marginX) x = launcher.x;
+  let y = launcher.y - openingHeight - PANEL_LAUNCHER_GAP;
+  if (y < marginY) y = launcher.y + LAUNCHER_SIZE + PANEL_LAUNCHER_GAP;
+  return {
+    x: cssPixel(clamp(x, marginX, viewport.width - openingWidth - marginX)),
+    y: cssPixel(clamp(y, marginY, viewport.height - openingHeight - marginY)),
+    width,
+    height,
+  };
 }
 
 export function clampLauncher(

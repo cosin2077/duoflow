@@ -71,6 +71,51 @@ export const RunStatusSchema = z.enum([
   "failed",
   "aborted",
 ]);
+export const ConversationActivityPhaseSchema = z.enum([
+  "idle",
+  "queued",
+  "preparing",
+  "requesting",
+  "streaming",
+  "tool",
+  "waiting",
+  "retrying",
+  "compacting",
+  "steering",
+  "stopping",
+  "completed",
+  "failed",
+]);
+export const ConversationActivityStateSchema = z
+  .object({
+    phase: ConversationActivityPhaseSchema.exclude(["idle"]),
+    detail: z.string().max(1_000),
+    startedAt: TimestampSchema,
+  })
+  .strict();
+export const ConversationActivityChangeSchema = z
+  .object({
+    phase: ConversationActivityPhaseSchema,
+    detail: z.string().max(1_000).default(""),
+  })
+  .strict();
+export const AgentTaskRetrySchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("rerun"), messageId: MessageIdSchema }).strict(),
+  z.object({ kind: z.literal("save") }).strict(),
+  z.object({ kind: z.literal("source") }).strict(),
+]);
+export const AgentTaskErrorSchema = z
+  .object({
+    message: z.string().trim().min(1).max(240),
+    at: TimestampSchema,
+    retry: AgentTaskRetrySchema,
+  })
+  .strict();
+export const AutoSteeringContinueReasonSchema = z.enum([
+  "transient_failure",
+  "iteration_limit",
+  "task_incomplete",
+]);
 
 export const PageTargetSchema = z
   .object({
@@ -78,6 +123,7 @@ export const PageTargetSchema = z
     windowId: z.number().int().nonnegative().optional(),
     frameId: z.number().int().nonnegative().default(0),
     documentId: z.string().min(1).optional(),
+    chromeDocumentId: z.string().min(1).optional(),
     url: z.string().url().optional(),
     navigationEpoch: z.number().int().nonnegative().optional(),
     snapshotRevision: z.number().int().nonnegative().optional(),
@@ -101,11 +147,15 @@ export const AgentRunSchema = z
     conversationId: ConversationIdSchema,
     mode: RunModeSchema,
     status: RunStatusSchema,
+    activity: ConversationActivityStateSchema.optional(),
+    taskError: AgentTaskErrorSchema.optional(),
     target: PageTargetSchema.optional(),
     activeToolCallId: ToolCallIdSchema.optional(),
     providerProfileId: z.string().min(1).optional(),
     autoSteeringCount: z.number().int().nonnegative().max(20).default(0),
     pendingAutoSteering: z.string().trim().min(1).max(100_000).optional(),
+    pendingAutoSteeringReasonCode: AutoSteeringContinueReasonSchema.optional(),
+    pendingAutoSteeringStopReason: z.string().trim().min(1).max(100).optional(),
     compactionRequestedThroughMessageId: MessageIdSchema.optional(),
     usage: RunUsageSchema.default({
       turns: 0,
@@ -121,6 +171,21 @@ export const AgentRunSchema = z
   })
   .strict()
   .superRefine((run, context) => {
+    const pendingAutoSteeringFields = [
+      run.pendingAutoSteering,
+      run.pendingAutoSteeringReasonCode,
+      run.pendingAutoSteeringStopReason,
+    ];
+    if (
+      pendingAutoSteeringFields.some((value) => value !== undefined) &&
+      pendingAutoSteeringFields.some((value) => value === undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["pendingAutoSteering"],
+        message: "Pending Auto Steering requires its reason code and stop reason",
+      });
+    }
     const requiresDocument = ["running", "waiting_model", "waiting_tool"].includes(run.status);
     if (requiresDocument && !run.target?.documentId) {
       context.addIssue({
@@ -134,6 +199,7 @@ export const AgentRunSchema = z
 export const RunEventTypeSchema = z.enum([
   "created",
   "started",
+  "activity_changed",
   "model_requested",
   "model_completed",
   "auto_steered",
@@ -149,6 +215,8 @@ export const RunEventTypeSchema = z.enum([
   "paused",
   "resumed",
   "runtime_recovered",
+  "task_error_recorded",
+  "task_error_cleared",
   "completed",
   "failed",
   "aborted",
@@ -170,6 +238,12 @@ export type RunMode = z.infer<typeof RunModeSchema>;
 export type AgentStopRequest = z.infer<typeof AgentStopRequestSchema>;
 export type ConversationAutomationState = z.infer<typeof ConversationAutomationStateSchema>;
 export type RunStatus = z.infer<typeof RunStatusSchema>;
+export type ConversationActivityPhase = z.infer<typeof ConversationActivityPhaseSchema>;
+export type ConversationActivityState = z.infer<typeof ConversationActivityStateSchema>;
+export type ConversationActivityChange = z.infer<typeof ConversationActivityChangeSchema>;
+export type AgentTaskRetry = z.infer<typeof AgentTaskRetrySchema>;
+export type AgentTaskError = z.infer<typeof AgentTaskErrorSchema>;
+export type AutoSteeringContinueReason = z.infer<typeof AutoSteeringContinueReasonSchema>;
 export type PageTarget = z.infer<typeof PageTargetSchema>;
 export type RunUsage = z.infer<typeof RunUsageSchema>;
 export type AgentRun = z.infer<typeof AgentRunSchema>;

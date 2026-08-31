@@ -18,6 +18,8 @@ function dependencies(autoBackup = false) {
   return {
     loadSettings: vi.fn(async () => settings(autoBackup)),
     connectAuth: vi.fn(async () => undefined),
+    startManualAuth: vi.fn(async () => undefined),
+    completeManualAuth: vi.fn(async () => undefined),
     isConnected: vi.fn(async () => true),
     disconnectAuth: vi.fn(async () => undefined),
     testConnection: vi.fn(async () => ({ account: "user@example.test" })),

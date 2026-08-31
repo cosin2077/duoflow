@@ -9,6 +9,7 @@ import {
   QueuedInstructionSchema,
   ResearchAnchorRecordSchema,
   RunIdSchema,
+  RuntimeTaskSchema,
 } from "@web-assist/contracts";
 import { useMemo } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -144,23 +145,82 @@ describe("Composer", () => {
     );
   });
 
-  it("queues running input and exposes a stop control", async () => {
+  it("queues running input while leaving stop to the independent activity bar", async () => {
     const onSend = vi.fn();
     const onQueue = vi.fn();
-    const onStop = vi.fn();
     const user = userEvent.setup();
-    render(<DraftComposer running onSend={onSend} onQueue={onQueue} onStop={onStop} />);
+    render(<DraftComposer running onSend={onSend} onQueue={onQueue} />);
 
     await user.type(
       await screen.findByRole("textbox", { name: "给 Agent 的补充指令" }),
       "先看第二段",
     );
     await user.click(screen.getByRole("button", { name: "加入待运行队列" }));
-    await user.click(screen.getByRole("button", { name: "停止运行" }));
 
     expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).toHaveBeenCalledWith("先看第二段");
-    expect(onStop).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument();
+  });
+
+  it("shows an immediate disabled stopping state", async () => {
+    render(<DraftComposer running stopping onSend={vi.fn()} />);
+
+    expect(await screen.findByRole("button", { name: "停止中" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "停止中" })).toHaveTextContent("停止中…");
+  });
+
+  it("keeps running submission disabled while an attachment is still processing", async () => {
+    const pending = Promise.withResolvers<void>();
+    const stored: Awaited<ReturnType<ArtifactSource["create"]>>[] = [];
+    const artifacts: ArtifactSource = {
+      create: async (file) => {
+        await pending.promise;
+        const artifact = {
+          id: createId("artifact"),
+          kind: "file" as const,
+          mimeType: file.type || "application/octet-stream",
+          name: file.name,
+          size: file.size,
+          sha256: "a".repeat(64),
+          createdAt: 1,
+        };
+        stored.push(artifact);
+        return artifact;
+      },
+      list: async () => stored,
+      get: async () => {
+        throw new Error("not needed");
+      },
+    };
+    const conversationId = createId("conversation");
+    const controller = new ConversationDraftController(
+      createMemoryConversationDraftSource(() => 1),
+      artifacts,
+    );
+    const user = userEvent.setup();
+
+    function PendingComposer() {
+      const view = useConversationDraft(controller, conversationId);
+      return view ? (
+        <Composer
+          running
+          conversationId={conversationId}
+          draft={view.draft}
+          attachments={view.attachments}
+          draftController={controller}
+          onSend={vi.fn()}
+        />
+      ) : null;
+    }
+
+    render(<PendingComposer />);
+    await user.upload(
+      await screen.findByLabelText("添加附件"),
+      new File(["evidence"], "pending.txt", { type: "text/plain" }),
+    );
+    expect(screen.getByRole("button", { name: "加入待运行队列" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument();
+    pending.resolve();
   });
 
   it("steers text-only running input immediately with Ctrl or Command Enter", async () => {
@@ -178,6 +238,25 @@ describe("Composer", () => {
     expect(onQueue).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
     await waitFor(() => expect(textbox).toHaveValue(""));
+  });
+
+  it("uses the visible running mode to queue or steer ordinary submissions", async () => {
+    const onQueue = vi.fn(async () => true);
+    const onSteer = vi.fn(async () => true);
+    const user = userEvent.setup();
+    render(<DraftComposer running onSend={vi.fn()} onQueue={onQueue} onSteer={onSteer} />);
+    const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+
+    expect(screen.getByRole("button", { name: "排队" })).toHaveAttribute("aria-pressed", "true");
+    await user.type(textbox, "稍后整理结果");
+    await user.click(screen.getByRole("button", { name: "加入待运行队列" }));
+    expect(onQueue).toHaveBeenCalledWith("稍后整理结果");
+
+    await user.click(screen.getByRole("button", { name: "调整当前任务" }));
+    await user.type(textbox, "先停止翻页");
+    await user.click(screen.getByRole("button", { name: "立即调整当前任务" }));
+    expect(onSteer).toHaveBeenCalledWith("先停止翻页");
+    expect(onQueue).toHaveBeenCalledOnce();
   });
 
   it("does not steer or consume a running Draft with attachments", async () => {
@@ -224,6 +303,32 @@ describe("Composer", () => {
 });
 
 describe("MessageList", () => {
+  it("reveals and highlights a search target outside the latest message batch", async () => {
+    const messages = Array.from({ length: 205 }, (_, index) =>
+      message("assistant", index === 4 ? "很早以前的 Cloudflare Tunnel 证据" : `历史消息 ${index}`),
+    );
+    const target = messages[4];
+    if (!target) throw new Error("search target fixture is missing");
+    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    try {
+      render(
+        <MessageList messages={messages} searchTarget={{ messageId: target.id, request: 1 }} />,
+      );
+
+      const revealed = await screen.findByText("很早以前的 Cloudflare Tunnel 证据");
+      expect(revealed.closest(".wa-message")).toHaveClass("wa-search-hit");
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      if (descriptor) Object.defineProperty(Element.prototype, "scrollIntoView", descriptor);
+      else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  });
+
   it("shows the source of every untrusted tool result", () => {
     const labels = [
       ["page", "页面"],
@@ -472,6 +577,27 @@ describe("ChatShell", () => {
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("单轮 2.4s");
   });
 
+  it("shows durable activity with an independent stop control", async () => {
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="waiting_tool"
+        activity={{ phase: "tool", detail: "click_at", startedAt: Date.now() - 2_500 }}
+        onStop={onStop}
+        onSend={() => undefined}
+      />,
+    );
+
+    const activity = screen.getByRole("status", { name: "Agent 活动" });
+    expect(activity).toHaveTextContent("执行工具");
+    expect(activity).toHaveTextContent("click_at");
+    expect(activity).toHaveTextContent(/^[\s\S]*[23]s[\s\S]*$/);
+    await user.click(screen.getByRole("button", { name: "停止当前任务" }));
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
   it("exposes explicit context compaction for an idle conversation", async () => {
     const onCompact = vi.fn();
     const user = userEvent.setup();
@@ -586,13 +712,13 @@ describe("ChatShell", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("menuitem", { name: "切换到 表单填写" }));
     await user.click(screen.getByRole("button", { name: "新建会话" }));
     await user.click(screen.getByRole("button", { name: "打开设置" }));
     await user.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
 
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("button", { name: "重命名 表单填写" }));
     const titleEditor = screen.getByRole("textbox", { name: "重命名会话" });
     await user.clear(titleEditor);
@@ -623,16 +749,16 @@ describe("ChatShell", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
-    expect(screen.getByRole("dialog", { name: "资料" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    expect(screen.getByRole("dialog", { name: "工作台" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
 
     expect(onOpenSettings).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("dialog", { name: "资料" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
   });
 
-  it("uses the upstream unified library tabs for conversations and clips", async () => {
+  it("uses the upstream workbench tabs for conversations, clips, and tasks", async () => {
     const user = userEvent.setup();
     const clipEntries = buildClipEntries({
       currentPageUrl: "https://example.test/article",
@@ -664,9 +790,10 @@ describe("ChatShell", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
-    expect(screen.getByRole("heading", { name: "资料" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    expect(screen.getByRole("heading", { name: "工作台" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "会话" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "任务" })).toBeInTheDocument();
     screen.getByRole("tab", { name: "会话" }).focus();
     await user.keyboard("{ArrowRight}");
 
@@ -674,6 +801,207 @@ describe("ChatShell", () => {
     expect(screen.getByRole("tab", { name: "摘录" })).toHaveFocus();
     expect(screen.getByText("资料摘录")).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "管理页面批注" })).not.toBeInTheDocument();
+  });
+
+  it("finds conversation body matches, filters running work, and exposes task actions", async () => {
+    const currentRunId = RunIdSchema.parse(createId("run"));
+    const queuedRunId = RunIdSchema.parse(createId("run"));
+    const onSelectConversation = vi.fn();
+    const onStopConversation = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        conversations={[
+          {
+            runId: currentRunId,
+            title: "当前抓取",
+            status: "waiting_tool",
+            updatedAt: 2,
+            activity: { phase: "tool", detail: "page_snapshot", startedAt: 1 },
+            messages: [message("assistant", "检查 Cloudflare Tunnel 的生产状态")],
+          },
+          {
+            runId: queuedRunId,
+            title: "后台整理",
+            status: "completed",
+            updatedAt: 1,
+            queueCount: 1,
+            messages: [message("user", "整理结果")],
+          },
+        ]}
+        activeRunId={currentRunId}
+        onSelectConversation={onSelectConversation}
+        onStopConversation={onStopConversation}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    const search = screen.getByRole("searchbox", { name: "搜索会话" });
+    await user.type(search, "cloudflare tunnel");
+    expect(screen.getByRole("menuitem", { name: "切换到 当前抓取" })).toHaveTextContent(
+      "Cloudflare Tunnel",
+    );
+    expect(screen.queryByRole("menuitem", { name: "切换到 后台整理" })).not.toBeInTheDocument();
+
+    await user.clear(search);
+    await user.click(screen.getByRole("button", { name: "运行中" }));
+    expect(screen.getByRole("menuitem", { name: "切换到 当前抓取" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "切换到 后台整理" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "任务" }));
+    expect(screen.getByRole("article", { name: "当前抓取" })).toHaveTextContent(
+      "执行工具page_snapshot",
+    );
+    expect(screen.getByRole("article", { name: "后台整理" })).toHaveTextContent(
+      "等待运行1 条待运行",
+    );
+    await user.click(screen.getByRole("button", { name: "停止任务：当前抓取" }));
+    expect(onStopConversation).toHaveBeenCalledWith(currentRunId);
+    await user.click(screen.getByRole("button", { name: "打开会话：后台整理" }));
+    expect(onSelectConversation).toHaveBeenCalledWith(queuedRunId);
+  });
+
+  it("opens a body search match at the exact historical message", async () => {
+    const runId = RunIdSchema.parse(createId("run"));
+    const history = Array.from({ length: 205 }, (_, index) =>
+      message("assistant", index === 4 ? "正文里的精准定位词" : `历史消息 ${index}`),
+    );
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={history}
+        status="completed"
+        conversations={[
+          {
+            runId,
+            title: "历史会话",
+            status: "completed",
+            updatedAt: 1,
+            messages: history,
+          },
+        ]}
+        activeRunId={runId}
+        onSelectConversation={vi.fn()}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.type(screen.getByRole("searchbox", { name: "搜索会话" }), "精准定位词");
+    await user.click(screen.getByRole("menuitem", { name: "切换到 历史会话" }));
+
+    const revealed = await screen.findByText("正文里的精准定位词");
+    expect(revealed.closest(".wa-message")).toHaveClass("wa-search-hit");
+  });
+
+  it("offers only save retry and dismissal for a terminal save failure", async () => {
+    const failedRunId = RunIdSchema.parse(createId("run"));
+    const onRetryConversationSave = vi.fn();
+    const onDismissTaskError = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        conversations={[
+          {
+            runId: failedRunId,
+            title: "资料整理",
+            status: "completed",
+            updatedAt: 2,
+            taskError: {
+              message: "会话最终状态未确认保存",
+              at: 2,
+              retry: { kind: "save" },
+            },
+          },
+        ]}
+        onRetryConversationSave={onRetryConversationSave}
+        onDismissTaskError={onDismissTaskError}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(screen.getByRole("tab", { name: "任务" }));
+
+    expect(screen.getByRole("article", { name: "资料整理" })).toHaveTextContent(
+      "运行失败会话最终状态未确认保存",
+    );
+    expect(screen.queryByRole("button", { name: "重试任务：资料整理" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重试保存：资料整理" }));
+    expect(onRetryConversationSave).toHaveBeenCalledWith(failedRunId);
+    await user.click(screen.getByRole("button", { name: "清除错误：资料整理" }));
+    expect(onDismissTaskError).toHaveBeenCalledWith(failedRunId);
+  });
+
+  it("offers resume and discard for every interrupted conversation in the task center", async () => {
+    const interruptedRunId = RunIdSchema.parse(createId("run"));
+    const onResolveConversationRecovery = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="completed"
+        conversations={[
+          {
+            runId: interruptedRunId,
+            title: "后台未完成任务",
+            status: "waiting_model",
+            updatedAt: 2,
+            recoveryPending: true,
+          },
+        ]}
+        onResolveConversationRecovery={onResolveConversationRecovery}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(screen.getByRole("tab", { name: "任务" }));
+    expect(screen.getByRole("article", { name: "后台未完成任务" })).toHaveTextContent("等待恢复");
+    await user.click(screen.getByRole("button", { name: "继续任务：后台未完成任务" }));
+    await user.click(screen.getByRole("button", { name: "放弃任务：后台未完成任务" }));
+
+    expect(onResolveConversationRecovery).toHaveBeenNthCalledWith(1, interruptedRunId, "resume");
+    expect(onResolveConversationRecovery).toHaveBeenNthCalledWith(2, interruptedRunId, "discard");
+  });
+
+  it("shows enabled runtime tasks and disables them from the task center", async () => {
+    const task = RuntimeTaskSchema.parse({
+      id: "daily-check",
+      pluginId: "system",
+      schedule: { type: "interval", intervalMs: 60_000 },
+      action: { type: "agent", instruction: "定时检查页面", trigger: "queue" },
+      misfire: "coalesce",
+      enabled: true,
+      nextRunAt: 60_000,
+      failureCount: 0,
+      lastStatus: "pending",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const onDisableRuntimeTask = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="completed"
+        runtimeTasks={[task]}
+        onDisableRuntimeTask={onDisableRuntimeTask}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(screen.getByRole("tab", { name: "任务" }));
+    expect(screen.getByRole("article", { name: "定时检查页面" })).toHaveTextContent("等待中");
+    await user.click(screen.getByRole("button", { name: "停用定时任务：定时检查页面" }));
+
+    expect(onDisableRuntimeTask).toHaveBeenCalledWith("daily-check");
   });
 
   it("filters every conversation by title before rendering the conversation view", async () => {
@@ -701,7 +1029,7 @@ describe("ChatShell", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     const search = screen.getByRole("searchbox", { name: "搜索会话" });
     await waitFor(() => expect(search).toHaveFocus());
 
@@ -747,29 +1075,29 @@ describe("ChatShell", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.click(screen.getByRole("tab", { name: "摘录" }));
     await user.click(screen.getByRole("button", { name: "查看翻译：翻译摘录" }));
 
     expect(onOpenClipTranslation).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("dialog", { name: "资料" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
   });
 
   it("keeps the library open while Tab follows normal focus navigation", async () => {
     const user = userEvent.setup();
     render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
 
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     screen.getByRole("tab", { name: "会话" }).focus();
     await user.tab();
 
-    expect(screen.getByRole("dialog", { name: "资料" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "工作台" })).toBeInTheDocument();
   });
 
   it("keeps the conversation menu open for events retargeted across a shadow root", async () => {
     const user = userEvent.setup();
     render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
-    await user.click(screen.getByRole("button", { name: "会话列表" }));
+    await user.click(screen.getByRole("button", { name: "工作台" }));
     const libraryTab = screen.getByRole("tab", { name: "会话" });
     const menuRoot = libraryTab.closest(".wa-conversation-menu");
     if (!menuRoot) throw new Error("conversation menu root is missing");
@@ -794,7 +1122,7 @@ describe("ChatShell", () => {
         onSend={() => undefined}
       />,
     );
-    const trigger = screen.getByRole("button", { name: "会话列表" });
+    const trigger = screen.getByRole("button", { name: "工作台" });
 
     await user.click(trigger);
 
@@ -802,7 +1130,7 @@ describe("ChatShell", () => {
     await waitFor(() => expect(search).toHaveFocus());
     await user.keyboard("{Escape}");
 
-    expect(screen.queryByRole("dialog", { name: "资料" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
   });
 

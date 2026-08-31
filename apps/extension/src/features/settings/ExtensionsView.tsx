@@ -3,8 +3,9 @@ import {
   type ExtensionSettings,
   ExtensionSettingsSchema,
 } from "@web-assist/contracts";
-import { Info, Puzzle } from "lucide-react";
 import { useRef, useState } from "react";
+import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
 type ExtensionSection = "prompt" | "tools" | "memory";
@@ -20,12 +21,16 @@ function validCustomTools(value: string): boolean {
 
 function CustomToolsEditor({
   label,
+  accessibleLabel,
+  placeholder,
   value,
   disabled = false,
   onChange,
   onBlur,
 }: {
   label: string;
+  accessibleLabel: string;
+  placeholder: string;
   value: string;
   disabled?: boolean;
   onChange(value: string): void;
@@ -33,13 +38,15 @@ function CustomToolsEditor({
 }) {
   const invalid = !validCustomTools(value);
   return (
-    <label className="wa-field">
+    <label className="wa-extension-field">
       <span>{label}</span>
       <textarea
-        className="wa-code-field wa-tools-field"
+        className="wa-input-f wa-textarea wa-tools-textarea"
+        aria-label={accessibleLabel}
         disabled={disabled}
         value={value}
-        placeholder='[{"name":"my_tool","description":"工具说明","parameters":{"type":"object","properties":{}},"implementation":"async (args) => ({ ok: true })"}]'
+        placeholder={placeholder}
+        spellCheck={false}
         onChange={(event) => {
           const next = event.currentTarget.value;
           onChange(next);
@@ -63,11 +70,54 @@ export function ExtensionsView({
   resetSignal?: number;
 }) {
   const siteLabel = siteKey ?? "当前网页";
+  const [approvalResetRevision, setApprovalResetRevision] = useState(0);
+  const approvalSequence = useRef(0);
   const { draft, setDraft, flush } = useDebouncedCommit({
     value: settings,
-    onCommit: onSave,
+    onCommit: (candidate) => {
+      const sequence = ++approvalSequence.current;
+      void (async () => {
+        const configurations = [
+          {
+            scope: "global" as const,
+            host: "*",
+            current: settings.globalToolsRaw,
+            next: candidate.globalToolsRaw,
+          },
+          ...[
+            ...new Set([
+              ...Object.keys(settings.siteToolsRaw),
+              ...Object.keys(candidate.siteToolsRaw),
+            ]),
+          ]
+            .sort()
+            .map((host) => ({
+              scope: "site" as const,
+              host,
+              current: settings.siteToolsRaw[host] ?? "",
+              next: candidate.siteToolsRaw[host] ?? "",
+            })),
+        ];
+        for (const configuration of configurations) {
+          const [current, next] = await Promise.all([
+            buildCustomToolApproval(configuration.current, configuration.scope, configuration.host),
+            buildCustomToolApproval(configuration.next, configuration.scope, configuration.host),
+          ]);
+          if (sequence !== approvalSequence.current) return;
+          if (
+            next.manifest.tools.length > 0 &&
+            current.capabilityHash !== next.capabilityHash &&
+            !window.confirm(customToolApprovalSummary(next))
+          ) {
+            setApprovalResetRevision((revision) => revision + 1);
+            return;
+          }
+        }
+        if (sequence === approvalSequence.current) onSave(candidate);
+      })();
+    },
     isValid: (candidate) => ExtensionSettingsSchema.safeParse(candidate).success,
-    resetSignal,
+    resetSignal: (resetSignal ?? 0) * 1_000_000 + approvalResetRevision,
   });
   const [activeSection, setActiveSection] = useState<ExtensionSection>("prompt");
   const promptRef = useRef<HTMLDivElement>(null);
@@ -92,105 +142,121 @@ export function ExtensionsView({
       data-settings-section="extensions"
     >
       <header className="wa-section-heading">
-        <Puzzle aria-hidden="true" />
+        <WebAssistIcon name="puzzle" aria-hidden="true" />
         <h2 id="extensions-title">自定义扩展</h2>
       </header>
-      <div className="wa-extension-tabs">
-        <nav aria-label="自定义扩展分类">
-          <button
-            type="button"
-            aria-current={activeSection === "prompt" ? "location" : undefined}
-            onClick={() => navigate("prompt")}
-          >
-            Prompt
-          </button>
-          <button
-            type="button"
-            aria-current={activeSection === "tools" ? "location" : undefined}
-            onClick={() => navigate("tools")}
-          >
-            工具
-          </button>
-          <button
-            type="button"
-            aria-current={activeSection === "memory" ? "location" : undefined}
-            onClick={() => navigate("memory")}
-          >
-            记忆
-          </button>
-        </nav>
-        <div ref={promptRef} id="wa-extension-prompt" className="wa-extension-block wa-tab-content">
-          <label className="wa-field">
+      <nav className="wa-settings-tabs" aria-label="扩展配置导航">
+        <button
+          type="button"
+          aria-current={activeSection === "prompt" ? "location" : undefined}
+          onClick={() => navigate("prompt")}
+        >
+          Prompt
+        </button>
+        <button
+          type="button"
+          aria-current={activeSection === "tools" ? "location" : undefined}
+          onClick={() => navigate("tools")}
+        >
+          工具
+        </button>
+        <button
+          type="button"
+          aria-current={activeSection === "memory" ? "location" : undefined}
+          onClick={() => navigate("memory")}
+        >
+          记忆
+        </button>
+      </nav>
+      <div ref={promptRef} id="wa-extension-prompt" className="wa-extension-block">
+        <div className="wa-extension-grid">
+          <label className="wa-extension-field">
             <span>自定义 System Prompt</span>
             <textarea
+              className="wa-input-f wa-textarea"
               value={draft.systemPrompt}
-              placeholder="例如：回答时先列要点再展开"
+              placeholder="例如：回答时先列要点再展开；操作页面先说明影响…"
+              spellCheck={false}
               onChange={(event) => setDraft({ ...draft, systemPrompt: event.currentTarget.value })}
               onBlur={flush}
             />
           </label>
-          <label className="wa-field">
+          <label className="wa-extension-field">
             <span>站点配置 · {siteLabel}</span>
             <textarea
+              className="wa-input-f wa-textarea"
               disabled={!siteKey}
               value={siteKey ? (draft.sitePrompts[siteKey] ?? "") : ""}
-              placeholder="本网站点提示"
+              placeholder="例如：本站回答必须引用页面内数据…"
+              spellCheck={false}
               onChange={(event) => saveSite("sitePrompts", event.currentTarget.value)}
               onBlur={flush}
             />
           </label>
         </div>
-        <div ref={toolsRef} id="wa-extension-tools" className="wa-extension-block">
-          <div className="wa-extension-block-title">
-            <strong>工具（JSON）</strong>
-            <span>保存后立即生效</span>
-          </div>
-          <div className="wa-tab-content">
-            <CustomToolsEditor
-              label="全局工具 JSON"
-              value={draft.globalToolsRaw}
-              onChange={(globalToolsRaw) => setDraft({ ...draft, globalToolsRaw })}
-              onBlur={flush}
-            />
-            <CustomToolsEditor
-              label="本站工具 JSON"
-              disabled={!siteKey}
-              value={siteKey ? (draft.siteToolsRaw[siteKey] ?? "") : ""}
-              onChange={(value) => saveSite("siteToolsRaw", value)}
-              onBlur={flush}
-            />
-          </div>
+      </div>
+      <div ref={toolsRef} id="wa-extension-tools" className="wa-extension-block">
+        <div className="wa-extension-block-title">
+          <strong>工具（JSON）</strong>
+          <span className="wa-extension-count">保存后立即生效</span>
         </div>
-        <div ref={memoryRef} id="wa-extension-memory" className="wa-extension-block">
-          <div className="wa-tab-content">
-            <label className="wa-field">
-              <span>全局长期记忆</span>
-              <textarea
-                className="wa-memory-field"
-                value={draft.globalMemory}
-                onChange={(event) =>
-                  setDraft({ ...draft, globalMemory: event.currentTarget.value })
-                }
-                onBlur={flush}
-              />
-            </label>
-            <label className="wa-field">
-              <span>本站长期记忆</span>
-              <textarea
-                className="wa-memory-field"
-                disabled={!siteKey}
-                value={siteKey ? (draft.siteMemory[siteKey] ?? "") : ""}
-                onChange={(event) => saveSite("siteMemory", event.currentTarget.value)}
-                onBlur={flush}
-              />
-            </label>
-          </div>
+        <div className="wa-extension-grid">
+          <CustomToolsEditor
+            label="全局工具"
+            accessibleLabel="全局工具 JSON"
+            placeholder='[{"name":"my_global_tool","description":"全局工具说明","implementation":"async (args) => ({ ok: true })"}]'
+            value={draft.globalToolsRaw}
+            onChange={(globalToolsRaw) => setDraft({ ...draft, globalToolsRaw })}
+            onBlur={flush}
+          />
+          <CustomToolsEditor
+            label="本站工具"
+            accessibleLabel="本站工具 JSON"
+            placeholder='[{"name":"my_site_tool","description":"本站工具说明","implementation":"async (args) => ({ ok: true })"}]'
+            disabled={!siteKey}
+            value={siteKey ? (draft.siteToolsRaw[siteKey] ?? "") : ""}
+            onChange={(value) => saveSite("siteToolsRaw", value)}
+            onBlur={flush}
+          />
         </div>
       </div>
-      <p className="wa-info-band">
-        <Info aria-hidden="true" />
-        Agent 可在流程中使用记忆与自定义工具；动态代码只通过 Chrome User Scripts 执行。
-      </p>
+      <div ref={memoryRef} id="wa-extension-memory" className="wa-extension-block">
+        <div className="wa-extension-grid">
+          <label className="wa-extension-field">
+            <span>长期记忆 · 全局</span>
+            <textarea
+              className="wa-input-f wa-textarea wa-memory-textarea"
+              aria-label="全局长期记忆"
+              value={draft.globalMemory}
+              placeholder={"- 用户偏好：TypeScript + pnpm\n- 全局常用流程说明…"}
+              spellCheck={false}
+              onChange={(event) => setDraft({ ...draft, globalMemory: event.currentTarget.value })}
+              onBlur={flush}
+            />
+          </label>
+          <label className="wa-extension-field">
+            <span>长期记忆 · 本站</span>
+            <textarea
+              className="wa-input-f wa-textarea wa-memory-textarea"
+              aria-label="本站长期记忆"
+              disabled={!siteKey}
+              value={siteKey ? (draft.siteMemory[siteKey] ?? "") : ""}
+              placeholder="- 本站操作流程：定位回复区域后插入…"
+              spellCheck={false}
+              onChange={(event) => saveSite("siteMemory", event.currentTarget.value)}
+              onBlur={flush}
+            />
+          </label>
+        </div>
+      </div>
+      <div className="wa-extension-help">
+        <WebAssistIcon name="messageSquare" aria-hidden="true" />
+        <span>
+          Agent 可在流程层及后用 memorize
+          自动追加，也可直接在此编辑。自定义工具默认在页面域执行；声明 privileged 运行域或跨域
+          Origin 时，保存前会展示完整能力清单和内容标识并重新确认。
+        </span>
+      </div>
     </section>
   );
 }

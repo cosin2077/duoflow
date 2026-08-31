@@ -17,6 +17,7 @@ import {
 import { registerConversationTools } from "./conversation-tools";
 import { registerFileTools } from "./file-tools";
 import { registerMemoryTools } from "./memory-tools";
+import { type NativeBrowserToolDependencies, registerNativeBrowserTools } from "./native-tools";
 import { registerPageModificationTools } from "./page-modification-tools";
 import {
   type BrowserNavigationExecutor,
@@ -37,6 +38,7 @@ export interface BrowserToolDependencies {
   downloads: BrowserRuntimeToolDependencies["downloads"];
   artifacts: Pick<ArtifactService, "create" | "get">;
   browserControl?: Parameters<typeof registerBrowserControlTools>[1];
+  nativeBrowser?: NativeBrowserToolDependencies;
   storeBrowserCapture?: NonNullable<Parameters<typeof registerBrowserControlTools>[2]>;
   pageSource?: Pick<
     PageSourceWorkspaceApi,
@@ -193,6 +195,7 @@ export function createBrowserToolRegistry(
       ? {}
       : { interpretScreenshot: dependencies.interpretScreenshot }),
   });
+  if (dependencies.nativeBrowser) registerNativeBrowserTools(registry, dependencies.nativeBrowser);
   return registry;
 }
 

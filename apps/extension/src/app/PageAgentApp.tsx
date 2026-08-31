@@ -12,12 +12,13 @@ import {
   type QueuedInstructionId,
   type ResearchAnchorRecord,
   type RunEventType,
+  type RuntimeTask,
   SettingsSnapshotSchema,
   type ShortcutSettings,
   type TextQuoteAnchor,
   type ToolCall,
 } from "@web-assist/contracts";
-import { Languages, MessageSquareText, Sparkles } from "lucide-react";
+import { Languages, MessageSquareText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { ArtifactPreviewDialog } from "../features/artifacts/preview";
@@ -54,11 +55,14 @@ import {
   type PanelGeometry,
   resizePanel,
 } from "../features/chat/panel-geometry";
+import { WebAssistIcon } from "../features/chat/WebAssistIcon";
 import { CompanionClient } from "../features/companion/client";
 import {
   type PageToast,
   PageToastViewport,
   pageToastForTransition,
+  dismissPageToast as removePageToast,
+  upsertPageToast,
 } from "../features/notifications/page-toasts";
 import { TabStatusController } from "../features/notifications/tab-status";
 import { AnnotationManager } from "../features/research/AnnotationManager";
@@ -77,6 +81,8 @@ import { InlineAgentCard, TranslationCard } from "../features/research/inline-ag
 import { SelectionToolbar } from "../features/research/selection-toolbar";
 import { chromeResearchSource, type ResearchSource } from "../features/research/source";
 import { createTextQuote, resolveTextQuote } from "../features/research/text-quote";
+import type { RuntimeTaskSource } from "../features/runtime/RuntimeTasksView";
+import { chromeRuntimeTaskSource } from "../features/runtime/source";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import styles from "../styles/tokens.css?inline";
 
@@ -397,6 +403,7 @@ export function PageAgentApp({
   extensionSource,
   ttsSource,
   captureSource,
+  runtimeTaskSource,
 }: {
   researchSource?: ResearchSource;
   agentSource?: AgentSource;
@@ -405,6 +412,7 @@ export function PageAgentApp({
   extensionSource?: ExtensionSource;
   ttsSource?: Pick<TtsService, "speak">;
   captureSource?: ScreenshotCaptureSource;
+  runtimeTaskSource?: RuntimeTaskSource;
 }) {
   const source = researchSource ?? chromeResearchSource;
   const memoryArtifacts = useMemo(() => createMemoryArtifactSource(), []);
@@ -425,6 +433,8 @@ export function PageAgentApp({
   const speech = ttsSource ?? tts;
   const browserCaptureSource =
     captureSource ?? (typeof chrome === "undefined" ? undefined : chromeScreenshotCaptureSource);
+  const browserRuntimeTaskSource =
+    runtimeTaskSource ?? (typeof chrome === "undefined" ? undefined : chromeRuntimeTaskSource);
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [pageUrl, setPageUrl] = useState(() => location.href);
@@ -436,9 +446,12 @@ export function PageAgentApp({
   const [inlineApprovalError, setInlineApprovalError] = useState<string>();
   const [conversations, setConversations] = useState<AgentSessionSnapshot[]>([]);
   const [queuedInstructions, setQueuedInstructions] = useState<QueuedInstruction[]>([]);
+  const [queueCounts, setQueueCounts] = useState<Record<string, number>>({});
+  const [recoveryRunIds, setRecoveryRunIds] = useState<Set<string>>(() => new Set());
+  const [runtimeTasks, setRuntimeTasks] = useState<RuntimeTask[]>([]);
   const [agentError, setAgentError] = useState<string>();
+  const [stoppingRunIds, setStoppingRunIds] = useState<Set<string>>(() => new Set());
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
-  const [recoveryPending, setRecoveryPending] = useState(false);
   const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
   const [showUsageStats, setShowUsageStats] = useState(false);
   const [usageLimits, setUsageLimits] = useState({ maxTurns: 2_000, contextWindow: 1_000_000 });
@@ -465,6 +478,7 @@ export function PageAgentApp({
   const [siteAnnotations, setSiteAnnotations] = useState<AnnotationRecord[]>([]);
   const [siteResearchAnchors, setSiteResearchAnchors] = useState<ResearchAnchorRecord[]>([]);
   const [researchLayoutRevision, setResearchLayoutRevision] = useState(0);
+  const [bfcacheRevision, setBfcacheRevision] = useState(0);
   const selectedRunId = useRef<string | undefined>(undefined);
   const readinessRequest = useRef(0);
   const pageLayout = useRef<PageLayoutSettings>({});
@@ -525,12 +539,43 @@ export function PageAgentApp({
     );
   }, []);
   const dismissPageToast = useCallback((id: string) => {
-    setPageToasts((current) => current.filter((toast) => toast.id !== id));
+    setPageToasts((current) => removePageToast(current, id));
   }, []);
-  const pushPageToast = useCallback((kind: PageToast["kind"], title: string) => {
-    const toast: PageToast = { id: `local:${crypto.randomUUID()}`, kind, title };
-    setPageToasts((current) => [...current, toast].slice(-4));
+  const pushPageToast = useCallback(
+    (
+      kind: PageToast["kind"],
+      title: string,
+      options: Omit<PageToast, "id" | "kind" | "title"> = {},
+    ) => {
+      const toast: PageToast = { id: `local:${crypto.randomUUID()}`, kind, title, ...options };
+      setPageToasts((current) => upsertPageToast(current, toast));
+    },
+    [],
+  );
+  const setRunStopping = useCallback((runId: string, stopping: boolean) => {
+    setStoppingRunIds((current) => {
+      const next = new Set(current);
+      if (stopping) next.add(runId);
+      else next.delete(runId);
+      return next;
+    });
   }, []);
+  const setConversationQueueCount = useCallback((conversationId: string, count: number) => {
+    setQueueCounts((current) =>
+      current[conversationId] === count ? current : { ...current, [conversationId]: count },
+    );
+  }, []);
+  const stopRun = useCallback(
+    (runId: AgentSessionSnapshot["run"]["id"]) => {
+      if (!browserAgentSource) return;
+      setRunStopping(runId, true);
+      void browserAgentSource
+        .stop(runId)
+        .catch((error: unknown) => setAgentError(visibleError(error, "无法停止运行")))
+        .finally(() => setRunStopping(runId, false));
+    },
+    [browserAgentSource, setRunStopping],
+  );
   const beginRegionCapture = useCallback(async () => {
     if (!browserCaptureSource) return;
     const rootNode = rootRef.current?.getRootNode();
@@ -586,9 +631,7 @@ export function PageAgentApp({
       if (!previous) return;
       const toast = pageToastForTransition(previous, run, eventType);
       if (!toast) return;
-      setPageToasts((current) =>
-        current.some(({ id }) => id === toast.id) ? current : [...current, toast].slice(-4),
-      );
+      setPageToasts((current) => upsertPageToast(current, toast));
     },
     [],
   );
@@ -601,7 +644,9 @@ export function PageAgentApp({
     void browserAgentSource
       .listQueue(session.run.id)
       .then((items) => {
-        if (active) setQueuedInstructions(items);
+        if (!active) return;
+        setQueuedInstructions(items);
+        setConversationQueueCount(session.conversation.id, items.length);
       })
       .catch(() => {
         if (active) setQueuedInstructions([]);
@@ -609,7 +654,7 @@ export function PageAgentApp({
     return () => {
       active = false;
     };
-  }, [browserAgentSource, session]);
+  }, [browserAgentSource, session, setConversationQueueCount]);
   useEffect(() => {
     if (!session || !browserAgentSource?.getPendingApproval) {
       setPendingApproval(undefined);
@@ -787,8 +832,16 @@ export function PageAgentApp({
     };
   }, [launcherInteraction, savePageLayout]);
   useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setBfcacheRevision((revision) => revision + 1);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+  useEffect(() => {
+    void bfcacheRevision;
     void refreshReadiness();
-  }, [refreshReadiness]);
+  }, [bfcacheRevision, refreshReadiness]);
   useEffect(() => {
     if (open) void refreshReadiness();
   }, [open, refreshReadiness]);
@@ -801,24 +854,49 @@ export function PageAgentApp({
     if (session) setMessages(projectHistoryForDisplay(session.messages, historyDisplayMode));
   }, [historyDisplayMode, session]);
   useEffect(() => {
-    if (!session || !browserAgentSource) {
-      setRecoveryPending(false);
+    if (!browserAgentSource) {
+      setRecoveryRunIds(new Set());
       return;
     }
     let active = true;
-    void browserAgentSource
-      .recoveryPending(session.run.id)
-      .then((pending) => {
-        if (active) setRecoveryPending(pending);
+    void Promise.all(
+      conversations.map(
+        async ({ run }) => [run.id, await browserAgentSource.recoveryPending(run.id)] as const,
+      ),
+    )
+      .then((results) => {
+        if (!active) return;
+        setRecoveryRunIds(
+          new Set(results.filter(([, pending]) => pending).map(([runId]) => runId)),
+        );
       })
       .catch(() => {
-        if (active) setRecoveryPending(false);
+        if (active) setRecoveryRunIds(new Set());
       });
     return () => {
       active = false;
     };
-  }, [browserAgentSource, session]);
+  }, [browserAgentSource, conversations]);
   useEffect(() => {
+    if (!browserRuntimeTaskSource) {
+      setRuntimeTasks([]);
+      return;
+    }
+    let active = true;
+    void browserRuntimeTaskSource
+      .list()
+      .then((listed) => {
+        if (active) setRuntimeTasks(listed);
+      })
+      .catch(() => {
+        if (active) setRuntimeTasks([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [browserRuntimeTaskSource]);
+  useEffect(() => {
+    void bfcacheRevision;
     if (!browserAgentSource) return;
     let active = true;
     let hydrated = false;
@@ -845,20 +923,31 @@ export function PageAgentApp({
           );
           void browserAgentSource
             .listQueue(updated.run.id)
-            .then((items) =>
+            .then((items) => {
+              setConversationQueueCount(updated.conversation.id, items.length);
               setInlineAgent((current) =>
                 current?.session?.conversation.id === updated.conversation.id
                   ? { ...current, queuedInstructions: items }
                   : current,
-              ),
-            )
+              );
+            })
             .catch(() => undefined);
         })
         .catch(() => undefined);
     };
     void Promise.all([browserAgentSource.current(), browserAgentSource.list()])
-      .then(([current, listed]) => {
+      .then(async ([current, listed]) => {
+        const loadedQueueCounts = await Promise.all(
+          listed.map(async ({ run, conversation }) => {
+            const count = await browserAgentSource
+              .listQueue(run.id)
+              .then((items) => items.length)
+              .catch(() => 0);
+            return [conversation.id, count] as const;
+          }),
+        );
         if (!active) return;
+        setQueueCounts(Object.fromEntries(loadedQueueCounts));
         knownRuns.current = new Map(listed.map(({ run }) => [run.id, run]));
         if (current) knownRuns.current.set(current.run.id, current.run);
         setConversations(
@@ -878,7 +967,14 @@ export function PageAgentApp({
       active = false;
       unsubscribe();
     };
-  }, [browserAgentSource, observeLiveRun, selectSnapshot, upsertSnapshot]);
+  }, [
+    bfcacheRevision,
+    browserAgentSource,
+    observeLiveRun,
+    selectSnapshot,
+    setConversationQueueCount,
+    upsertSnapshot,
+  ]);
   useEffect(() => {
     tabStatus.update(conversations.map(({ run }) => run));
   }, [conversations, tabStatus]);
@@ -901,6 +997,7 @@ export function PageAgentApp({
     };
   }, []);
   useEffect(() => {
+    void bfcacheRevision;
     let active = true;
     void Promise.all([
       source.listAnnotations(pageUrl),
@@ -918,7 +1015,7 @@ export function PageAgentApp({
     return () => {
       active = false;
     };
-  }, [pageUrl, source]);
+  }, [bfcacheRevision, pageUrl, source]);
   useEffect(() => {
     renderer.render(annotations, document.body);
     return () => renderer.clear();
@@ -1627,28 +1724,36 @@ export function PageAgentApp({
             conversationId={session?.conversation.id ?? newConversationId}
             draftController={draftController}
             title={session?.conversation.title ?? "新对话"}
-            conversations={conversations.map(({ run, conversation }) => ({
+            activity={session?.run.activity}
+            conversations={conversations.map(({ run, conversation, messages: history }) => ({
               runId: run.id,
               title: conversation.title,
               status: run.status,
               updatedAt: conversation.updatedAt,
+              ...(run.activity === undefined ? {} : { activity: run.activity }),
+              ...(run.taskError === undefined ? {} : { taskError: run.taskError }),
+              recoveryPending: recoveryRunIds.has(run.id),
+              messages: history,
+              queueCount: queueCounts[conversation.id] ?? 0,
             }))}
             activeRunId={session?.run.id}
-            configurationRequired={providerConfigured === false}
-            recoveryPending={recoveryPending}
+            recoveryPending={session ? recoveryRunIds.has(session.run.id) : false}
             recoveryCanResume={session?.run.status !== "uncertain"}
             pendingApproval={pendingApproval}
             approvalError={approvalError}
             usage={showUsageStats ? session?.run.usage : undefined}
             usageLimits={usageLimits}
-            onConfigure={openSettings}
             onResolveRecovery={(decision) => {
               if (!session || !browserAgentSource) return;
               setAgentError(undefined);
               void browserAgentSource
                 .resolveRecovery(session.run.id, decision)
                 .then((resolved) => {
-                  setRecoveryPending(false);
+                  setRecoveryRunIds((current) => {
+                    const next = new Set(current);
+                    next.delete(session.run.id);
+                    return next;
+                  });
                   selectSnapshot(resolved);
                   upsertSnapshot(resolved);
                 })
@@ -1704,8 +1809,107 @@ export function PageAgentApp({
                     if (session?.run.id === runId) selectSnapshot(remaining[0]);
                     return remaining;
                   });
+                  setQueueCounts((current) => {
+                    const deleted = conversations.find(({ run }) => run.id === runId);
+                    if (!deleted || current[deleted.conversation.id] === undefined) return current;
+                    const next = { ...current };
+                    delete next[deleted.conversation.id];
+                    return next;
+                  });
                 })
                 .catch((error: unknown) => setAgentError(visibleError(error, "无法删除会话")));
+            }}
+            onStopConversation={stopRun}
+            onRunQueuedConversation={(runId) => {
+              if (!browserAgentSource) return;
+              setAgentError(undefined);
+              void browserAgentSource
+                .runQueued(runId)
+                .then(async (started) => {
+                  upsertSnapshot(started);
+                  if (session?.conversation.id === started.conversation.id) {
+                    selectSnapshot(started);
+                  }
+                  const items = await browserAgentSource.listQueue(started.run.id);
+                  setConversationQueueCount(started.conversation.id, items.length);
+                  if (session?.conversation.id === started.conversation.id) {
+                    setQueuedInstructions(items);
+                  }
+                })
+                .catch((error: unknown) => setAgentError(visibleError(error, "无法运行队首消息")));
+            }}
+            onRetryConversationTask={(runId, messageId) => {
+              if (!browserAgentSource) return;
+              const selected = conversations.find(({ run }) => run.id === runId);
+              const message = selected?.messages.find(
+                (item) => item.id === messageId && item.role === "user",
+              );
+              if (!message) {
+                setAgentError("无法找到失败任务的原始指令");
+                return;
+              }
+              setAgentError(undefined);
+              void browserAgentSource
+                .restart(runId, messageId, { action: "edit", prompt: message.content })
+                .then((restarted) => {
+                  upsertSnapshot(restarted);
+                  if (session?.run.id === runId) selectSnapshot(restarted);
+                })
+                .catch((error: unknown) => setAgentError(visibleError(error, "无法重试任务")));
+            }}
+            onRetryConversationSave={(runId) => {
+              if (!browserAgentSource) return;
+              setAgentError(undefined);
+              void browserAgentSource
+                .retryConversationSave(runId)
+                .then((saved) => {
+                  upsertSnapshot(saved);
+                  if (session?.run.id === runId) selectSnapshot(saved);
+                })
+                .catch((error: unknown) => setAgentError(visibleError(error, "无法重试保存")));
+            }}
+            onDismissTaskError={(runId) => {
+              if (!browserAgentSource) return;
+              setAgentError(undefined);
+              void browserAgentSource
+                .dismissTaskError(runId)
+                .then((dismissed) => {
+                  upsertSnapshot(dismissed);
+                  if (session?.run.id === runId) selectSnapshot(dismissed);
+                })
+                .catch((error: unknown) => setAgentError(visibleError(error, "无法清除任务错误")));
+            }}
+            onResolveConversationRecovery={(runId, decision) => {
+              if (!browserAgentSource) return;
+              setAgentError(undefined);
+              void browserAgentSource
+                .resolveRecovery(runId, decision)
+                .then((resolved) => {
+                  setRecoveryRunIds((current) => {
+                    const next = new Set(current);
+                    next.delete(runId);
+                    return next;
+                  });
+                  upsertSnapshot(resolved);
+                  if (session?.run.id === runId) selectSnapshot(resolved);
+                })
+                .catch((error: unknown) =>
+                  setAgentError(visibleError(error, "无法处理待恢复任务")),
+                );
+            }}
+            runtimeTasks={runtimeTasks}
+            onDisableRuntimeTask={(id) => {
+              if (!browserRuntimeTaskSource) return;
+              setAgentError(undefined);
+              void browserRuntimeTaskSource
+                .setEnabled(id, false)
+                .then((updated) => {
+                  if (!updated) return;
+                  setRuntimeTasks((current) =>
+                    current.map((task) => (task.id === updated.id ? updated : task)),
+                  );
+                })
+                .catch((error: unknown) => setAgentError(visibleError(error, "无法停用定时任务")));
             }}
             onOpenSettings={openSettings}
             onCompact={
@@ -1931,14 +2135,8 @@ export function PageAgentApp({
                 ? (instructionIds) => mainQueueActions.reorder(instructionIds)
                 : undefined
             }
-            onStop={
-              session && browserAgentSource
-                ? () =>
-                    void browserAgentSource
-                      .stop(session.run.id)
-                      .catch((error: unknown) => setAgentError(visibleError(error, "无法停止运行")))
-                : undefined
-            }
+            onStop={session && browserAgentSource ? () => stopRun(session.run.id) : undefined}
+            stopping={session ? stoppingRunIds.has(session.run.id) : false}
             onEdit={(message, content) => {
               if (!session || !browserAgentSource) return;
               void browserAgentSource
@@ -2217,19 +2415,28 @@ export function PageAgentApp({
               ? () => {
                   const runId = visibleInlineAgent.session?.run.id;
                   if (!runId) return;
-                  void browserAgentSource.stop(runId).catch((error: unknown) =>
-                    setInlineAgent((current) =>
-                      current
-                        ? {
-                            ...current,
-                            mode: "answer",
-                            response: visibleError(error, "无法停止 Inline Agent"),
-                          }
-                        : current,
-                    ),
-                  );
+                  setRunStopping(runId, true);
+                  void browserAgentSource
+                    .stop(runId)
+                    .catch((error: unknown) =>
+                      setInlineAgent((current) =>
+                        current
+                          ? {
+                              ...current,
+                              mode: "answer",
+                              response: visibleError(error, "无法停止 Inline Agent"),
+                            }
+                          : current,
+                      ),
+                    )
+                    .finally(() => setRunStopping(runId, false));
                 }
               : undefined
+          }
+          stopping={
+            visibleInlineAgent.session
+              ? stoppingRunIds.has(visibleInlineAgent.session.run.id)
+              : false
           }
           onClose={() => setInlineAgent(undefined)}
         />
@@ -2332,7 +2539,7 @@ export function PageAgentApp({
           setOpen((current) => !current);
         }}
       >
-        <Sparkles aria-hidden="true" size={24} />
+        <WebAssistIcon name="chat" aria-hidden="true" width="26" height="26" />
       </button>
     </div>
   );

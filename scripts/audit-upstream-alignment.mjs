@@ -7,19 +7,21 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.26.0",
-  clientSha256: "781be2c146a722af1ec037b16359f868a833df75b09685dba249517a955e14c1",
-  clientToolContractSha256: "23f03c0e82cd5039c9c6e296bd6dcd297f9e148f7929f8e02961d1432ee508a1",
+  clientVersion: "0.30.4",
+  clientSha256: "95f56a329136093bc065f20320269af449eb6d03adbfd2a67aa3bd193c85cc2d",
+  clientToolContractSha256: "6f683d56d1e17c782b824c6fcec140d1b06eca4cd8e220b59b8aaaf61acfc62d",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 38,
-  behaviorTestsSha256: "d798946d7bc0138ec07bd7faae9d45c25faf6e8728d918e7feb0823a271f595e",
+  behaviorTestsCount: 40,
+  behaviorTestsSha256: "ae4ffd9becc8d24dad0430e3ac6922e4ee00044b6a92b97ef6351741cc16de03",
   clientTools: [
     "add_element",
     "annotate",
     "check_element",
+    "click_at",
     "click_element",
     "compact_history",
     "console_logs",
+    "copy_text",
     "create_file",
     "create_ui",
     "cross_page",
@@ -35,12 +37,14 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "inject_css",
     "input_text",
     "manage_annotations",
+    "manage_cookies",
     "manage_memory",
     "manage_skills",
     "memo",
     "memorize",
     "navigate",
     "network_log",
+    "notify_user",
     "open_tab",
     "page_snapshot",
     "press_key",
@@ -167,6 +171,12 @@ const CLIENT_TOOL_DEFINITION_NAMES = [
 ];
 
 const CLIENT_CAPABILITIES = Object.freeze({
+  activityTaskCenter: [
+    "CONVERSATION_ACTIVITY_LABELS",
+    "deriveConversationActivity",
+    "buildTaskCenterSnapshot",
+    "wa-task-pane",
+  ],
   abortableExecution: ["new AbortController", "withToolTimeout", "controller.signal"],
   attachments: [
     "bindComposerDrop",
@@ -176,7 +186,20 @@ const CLIENT_CAPABILITIES = Object.freeze({
   ],
   clipLibrary: ["buildClipEntries", "filterClipEntries", "setLibraryView", "wa-clip-pane"],
   clipReliability: ["conversationAvailable", "sameSite", "原文已变化", "摘录保存失败，记录未修改"],
+  conversationContentSearch: [
+    "findConversationContentMatch",
+    "startConversationContentSearch",
+    "wa-conv-snippet",
+    "data-conv-status",
+  ],
   composerIsolation: ["mainComposerSteerHeld", "inlineComposerSteerHeld"],
+  bfcacheLifecycle: ["event && event.persisted", 'window.addEventListener("pageshow"'],
+  coordinateClick: ['name: "click_at"', "coord_scale", "coord_space", "origin_x", "origin_y"],
+  coordinateClickStability: [
+    "clickAtResolution",
+    "审批后坐标命中目标已变化",
+    "点击前坐标命中目标已变化",
+  ],
   dynamicCapabilities: [
     "stableCapabilityHash",
     "toolDescriptorIdentity",
@@ -188,6 +211,12 @@ const CLIENT_CAPABILITIES = Object.freeze({
     'runtime === "privileged"',
     'runtime === "page"',
   ],
+  highDefinitionScreenshots: ["hdUrl", "meta.hdUrl || shotDataUrl"],
+  leaseConflictClassification: [
+    '"local-acquiring"',
+    '"local-lease"',
+    "classifyConversationLeaseFailure",
+  ],
   mouseActivity: ["get_mouse_activity", "recordMouseTrail", "MOUSE_TRAIL_LIMIT"],
   multiKeySearch: [
     "anySearchKeys",
@@ -196,13 +225,26 @@ const CLIENT_CAPABILITIES = Object.freeze({
   ],
   navigationRecovery: ["parseNavigableUrl", "prepareNavigationRecovery", "samePageAnchor"],
   persistentNotices: ['role: "notice"', "options.persist", "pc-system-error"],
+  persistentActionToasts: [
+    "options.persistent === true",
+    "options.action",
+    "dataset.toastKey",
+    "pc-toast-action",
+  ],
   responsiveAgentSurfaces: [
     "avoidAgentShellOverlap",
     "clampFloatingToViewport",
     "pc-empty-state",
     "focusContent: false",
   ],
+  runFinalization: ["finalizeRunStorageWithin", "RUN_FINALIZE_TIMEOUT_MS", "abandonLease"],
   settingsDensity: ["normalizeSettingsDensity", "data-settings-density", "settingsDensity"],
+  settingsDiscovery: [
+    "SETTINGS_CATEGORIES",
+    "pc-settings-search",
+    "pc-settings-advanced",
+    "data-settings-category-target",
+  ],
   settingsSaveFailure: [
     "setSettingsSaveStatus",
     "配置保存失败，请重试",
@@ -213,10 +255,12 @@ const CLIENT_CAPABILITIES = Object.freeze({
     "resetSettingsSecretVisibility",
     "pc-secret-toggle",
   ],
+  stoppingFeedback: ["st.stopping", '"停止中…"'],
   emptyConversationPrompts: ["总结当前页", "提取要点", "解释页面"],
   settingsCloseLibrary: ["function openSettings()", "closeConvList();"],
   toolRuntime: ["registerTool", "executeToolCall", "toolDescriptorIdentity"],
   untrustedData: ["makeUntrustedEnvelope", "serializeToolResultForApi"],
+  verifiedClicks: ["beginClickEffectObservation", "effectProbe.verify()", "navigation_pending"],
 });
 
 const SERVER_CAPABILITIES = Object.freeze({

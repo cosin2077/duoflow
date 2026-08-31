@@ -5,7 +5,7 @@ test("captures a full-page screenshot through the real CDP controller", async ({
   providerServer,
 }) => {
   await extension.configureProvider(providerServer.primaryUrl);
-  await extension.page.goto(`${providerServer.primaryUrl}/tall`);
+  await extension.page.goto(`${providerServer.primaryUrl}/wide`);
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CDP_SCREENSHOT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
@@ -18,6 +18,17 @@ test("captures a full-page screenshot through the real CDP controller", async ({
         kind: "screenshot",
         mimeType: "image/png",
         size: expect.any(Number),
+      }),
+    );
+  await expect
+    .poll(async () => (await extension.artifacts()).map(({ name }) => name).sort())
+    .toEqual(["full-page-hd.png", "full-page-model.png"]);
+  await expect
+    .poll(() => extension.toolCalls("take_screenshot"))
+    .toContainEqual(
+      expect.objectContaining({
+        observation: expect.stringContaining("coord_space=fullpage"),
+        artifactIds: [expect.any(String)],
       }),
     );
 

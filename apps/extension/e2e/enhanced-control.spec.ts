@@ -18,7 +18,10 @@ test("requires trusted approval before a MAIN-world user script runs", async ({
   ).toBeNull();
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
-  await sidepanel.getByRole("button", { name: "任务" }).click();
+  await sidepanel
+    .getByRole("navigation", { name: "Web Assist 导航" })
+    .getByRole("button", { name: "任务" })
+    .click();
   await expect(sidepanel.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
   await sidepanel.getByRole("button", { name: "批准并继续" }).click();
 

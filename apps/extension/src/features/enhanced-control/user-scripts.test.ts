@@ -8,11 +8,13 @@ import { UserScriptExecutor } from "./user-scripts";
 function api(): UserScriptsApi {
   const scripts: chrome.userScripts.RegisteredUserScript[] = [];
   return {
+    configureWorld: vi.fn(async () => undefined),
     getScripts: vi.fn(async () => [...scripts]),
     execute: vi.fn(async () => [{ documentId: "doc_1", frameId: 0, result: "Example" }]),
     register: vi.fn(async (registered) => {
       scripts.push(...registered);
     }),
+    resetWorldConfiguration: vi.fn(async () => undefined),
     unregister: vi.fn(async ({ ids }) => {
       for (const id of ids ?? []) {
         const index = scripts.findIndex((script) => script.id === id);
@@ -55,6 +57,84 @@ describe("UserScriptExecutor", () => {
       target: { tabId: 7, frameIds: [0] },
       world: "USER_SCRIPT",
     });
+  });
+
+  it("opens messaging only in a temporary isolated user-script world", async () => {
+    const userScripts = api();
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 10,
+    }));
+
+    await executor.execute(
+      {
+        world: "USER_SCRIPT",
+        worldId: "wa-custom-fixture",
+        messaging: true,
+        code: "chrome.runtime.sendMessage({ type: 'fixture' })",
+      },
+      {
+        ...context,
+        target: {
+          ...context.target,
+          documentId: "web-assist-document-7",
+          chromeDocumentId: "chrome-document-7",
+        },
+      },
+    );
+
+    expect(userScripts.configureWorld).toHaveBeenCalledWith({
+      worldId: "wa-custom-fixture",
+      messaging: true,
+    });
+    expect(userScripts.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        target: { tabId: 7, documentIds: ["chrome-document-7"] },
+        world: "USER_SCRIPT",
+        worldId: "wa-custom-fixture",
+      }),
+    );
+    expect(userScripts.resetWorldConfiguration).toHaveBeenCalledWith("wa-custom-fixture");
+  });
+
+  it("keeps the temporary messaging world open until its broker result settles", async () => {
+    const userScripts = api();
+    vi.mocked(userScripts.execute).mockResolvedValueOnce([
+      { documentId: "chrome-document-7", frameId: 0, result: undefined },
+    ]);
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 10,
+    }));
+    let settleResult: (result: { observation: string }) => void = () => undefined;
+    const brokerResult = new Promise<{ observation: string }>((resolve) => {
+      settleResult = resolve;
+    });
+
+    const pending = executor.execute(
+      {
+        world: "USER_SCRIPT",
+        worldId: "wa-custom-fixture",
+        messaging: true,
+        code: "void chrome.runtime.sendMessage({ type: 'fixture' })",
+      },
+      {
+        ...context,
+        target: {
+          ...context.target,
+          documentId: "web-assist-document-7",
+          chromeDocumentId: "chrome-document-7",
+        },
+      },
+      brokerResult,
+    );
+    await vi.waitFor(() => expect(userScripts.execute).toHaveBeenCalledOnce());
+
+    expect(userScripts.resetWorldConfiguration).not.toHaveBeenCalled();
+    settleResult({ observation: '{"fixture":"privileged-network"}' });
+
+    await expect(pending).resolves.toEqual({ observation: '{"fixture":"privileged-network"}' });
+    expect(userScripts.resetWorldConfiguration).toHaveBeenCalledWith("wa-custom-fixture");
   });
 
   it("rejects MAIN world execution without a verified run-scoped grant", async () => {

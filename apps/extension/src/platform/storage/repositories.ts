@@ -22,6 +22,9 @@ import {
 import {
   type ArtifactBlobRecord,
   ArtifactBlobRecordSchema,
+  type ConversationLeaseAuthority,
+  type ConversationLeaseRecord,
+  ConversationLeaseRecordSchema,
   type StoredArtifact,
   StoredArtifactSchema,
   type StoredRemoteTask,
@@ -51,6 +54,88 @@ export class RunRepository {
 export interface ConversationAggregate {
   conversation: Conversation;
   messages: CanonicalMessage[];
+}
+
+export type ConversationLeaseAcquireResult =
+  | { acquired: true; lease: ConversationLeaseRecord }
+  | { acquired: false; reason: "remote-lease"; conflict: ConversationLeaseRecord };
+
+export class ConversationLeaseRepository {
+  constructor(
+    private readonly database: WebAssistDatabase,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  acquire(
+    conversationId: ConversationId,
+    owner: string,
+    kind: ConversationLeaseRecord["kind"],
+    ttlMs: number,
+  ): Promise<ConversationLeaseAcquireResult> {
+    return this.database.transaction("rw", this.database.conversationLeases, async () => {
+      const now = this.now();
+      const current = await this.database.conversationLeases.get(conversationId);
+      if (current !== undefined && current.expiresAt > now && current.owner !== owner) {
+        return { acquired: false, reason: "remote-lease", conflict: current };
+      }
+      const lease = ConversationLeaseRecordSchema.parse({
+        conversationId,
+        owner,
+        token: `lease_${crypto.randomUUID()}`,
+        kind,
+        expiresAt: now + Math.max(1_000, ttlMs),
+        updatedAt: now,
+      });
+      await this.database.conversationLeases.put(lease);
+      return { acquired: true, lease };
+    });
+  }
+
+  renew(
+    conversationId: ConversationId,
+    authority: ConversationLeaseAuthority,
+    ttlMs: number,
+  ): Promise<boolean> {
+    return this.database.transaction("rw", this.database.conversationLeases, async () => {
+      const current = await this.database.conversationLeases.get(conversationId);
+      if (!this.matches(current, authority)) return false;
+      const now = this.now();
+      await this.database.conversationLeases.put({
+        ...current,
+        expiresAt: now + Math.max(1_000, ttlMs),
+        updatedAt: now,
+      });
+      return true;
+    });
+  }
+
+  async verify(
+    conversationId: ConversationId,
+    authority: ConversationLeaseAuthority | undefined,
+  ): Promise<boolean> {
+    if (authority === undefined) return false;
+    return this.matches(await this.database.conversationLeases.get(conversationId), authority);
+  }
+
+  release(
+    conversationId: ConversationId,
+    authority: ConversationLeaseAuthority | undefined,
+  ): Promise<boolean> {
+    return this.database.transaction("rw", this.database.conversationLeases, async () => {
+      if (authority === undefined) return false;
+      const current = await this.database.conversationLeases.get(conversationId);
+      if (!this.matches(current, authority)) return false;
+      await this.database.conversationLeases.delete(conversationId);
+      return true;
+    });
+  }
+
+  private matches(
+    lease: ConversationLeaseRecord | undefined,
+    authority: ConversationLeaseAuthority,
+  ): lease is ConversationLeaseRecord {
+    return lease?.owner === authority.owner && lease.token === authority.token;
+  }
 }
 
 export class ConversationAutomationRepository {
@@ -100,7 +185,11 @@ export class ConversationAutomationRepository {
 export class ConversationRepository {
   constructor(private readonly database: WebAssistDatabase) {}
 
-  async save(conversationInput: unknown, messageInputs: readonly unknown[]): Promise<void> {
+  async save(
+    conversationInput: unknown,
+    messageInputs: readonly unknown[],
+    options: { lease?: ConversationLeaseAuthority } = {},
+  ): Promise<void> {
     const conversation = ConversationSchema.parse(conversationInput);
     const messages = messageInputs.map((message) => CanonicalMessageSchema.parse(message));
     const messageIds = new Set(messages.map((message) => message.id));
@@ -115,9 +204,18 @@ export class ConversationRepository {
 
     await this.database.transaction(
       "rw",
-      this.database.conversations,
-      this.database.messages,
+      [
+        this.database.conversations,
+        this.database.messages,
+        ...(options.lease === undefined ? [] : [this.database.conversationLeases]),
+      ],
       async () => {
+        if (options.lease !== undefined) {
+          const lease = await this.database.conversationLeases.get(conversation.id);
+          if (lease?.owner !== options.lease.owner || lease.token !== options.lease.token) {
+            throw new Error("Conversation lease authority is stale");
+          }
+        }
         const obsoleteMessageIds = await this.database.messages
           .where("conversationId")
           .equals(conversation.id)

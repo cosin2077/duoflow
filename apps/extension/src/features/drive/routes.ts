@@ -5,6 +5,8 @@ import type { RpcRouter } from "../../platform/messaging/router";
 export interface DriveRouteService {
   status(): Promise<unknown>;
   connect(clientId: string): Promise<unknown>;
+  startManual(clientId: string): Promise<unknown>;
+  completeManual(code: string): Promise<unknown>;
   test(): Promise<unknown>;
   disconnect(): Promise<void>;
   backup(passphrase: string): Promise<unknown>;
@@ -22,6 +24,16 @@ export function registerDriveRoutes<T extends RpcRouter>(router: T, service: Dri
       "drive.connect",
       z.object({ clientId: z.string().trim().min(1).max(500) }).strict(),
       ({ clientId }) => service.connect(clientId),
+    )
+    .register(
+      "drive.manual.start",
+      z.object({ clientId: z.string().trim().min(1).max(500) }).strict(),
+      ({ clientId }) => service.startManual(clientId),
+    )
+    .register(
+      "drive.manual.complete",
+      z.object({ code: z.string().trim().min(1).max(8_192) }).strict(),
+      ({ code }) => service.completeManual(code),
     )
     .register("drive.test", EmptySchema, () => service.test())
     .register("drive.disconnect", EmptySchema, async () => {

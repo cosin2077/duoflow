@@ -35,7 +35,7 @@ test("persists annotations across reload and supports editing and deletion", asy
   await extension.page.reload();
   await expect.poll(() => extension.annotations(pageUrl)).toHaveLength(1);
   await openAgent(extension.page);
-  await extension.page.getByRole("button", { name: "会话列表" }).click();
+  await extension.page.getByRole("button", { name: "工作台" }).click();
   await extension.page.getByRole("tab", { name: "摘录" }).click();
   await expect(extension.page.getByText("首次批注")).toBeVisible();
 
@@ -44,7 +44,7 @@ test("persists annotations across reload and supports editing and deletion", asy
   await extension.page.getByRole("textbox", { name: "编辑批注备注" }).fill("刷新后修改");
   await extension.page.getByRole("button", { name: "保存批注修改" }).click();
   await extension.page.getByRole("button", { name: "关闭批注管理" }).click();
-  await extension.page.getByRole("button", { name: "会话列表" }).click();
+  await extension.page.getByRole("button", { name: "工作台" }).click();
   await expect(extension.page.getByText("刷新后修改")).toBeVisible();
 
   await extension.page.getByRole("button", { name: "删除注释：Web Assist E2E" }).click();
@@ -63,7 +63,7 @@ test("projects same-site clips across pages and opens the source through a nativ
 
   await extension.page.goto(`${providerServer.primaryUrl}/page-source`);
   await openAgent(extension.page);
-  await extension.page.getByRole("button", { name: "会话列表" }).click();
+  await extension.page.getByRole("button", { name: "工作台" }).click();
   await extension.page.getByRole("tab", { name: "摘录" }).click();
   await expect(extension.page.getByText("当前范围暂无摘录")).toBeVisible();
   await extension.page.getByRole("button", { name: "当前网站" }).click();
@@ -84,10 +84,10 @@ test("matches the upstream clip-library geometry on desktop and narrow viewports
   await extension.page.getByRole("button", { name: "高亮选中文本" }).click();
   await extension.page.getByRole("button", { name: "关闭通知：已高亮选中文本" }).click();
   await openAgent(extension.page);
-  await extension.page.getByRole("button", { name: "会话列表" }).click();
+  await extension.page.getByRole("button", { name: "工作台" }).click();
   await extension.page.getByRole("tab", { name: "摘录" }).click();
 
-  const library = extension.page.getByRole("dialog", { name: "资料" });
+  const library = extension.page.getByRole("dialog", { name: "工作台" });
   const action = library.getByRole("button", { name: "定位原文：Web Assist E2E" });
   await expect(library).toBeVisible();
   await expect.poll(async () => (await library.boundingBox())?.width).toBeCloseTo(320, 0);

@@ -1,0 +1,219 @@
+import { createId, RunIdSchema } from "@web-assist/contracts";
+import { describe, expect, it, vi } from "vitest";
+
+import { PrivilegedCustomToolFetchBroker } from "./privileged-custom-tool-fetch";
+
+const runId = RunIdSchema.parse(createId("run"));
+const target = {
+  tabId: 7,
+  frameId: 0,
+  chromeDocumentId: "document-7",
+  origin: "https://page.example",
+};
+const sender = {
+  id: "extension-id",
+  tab: { id: 7 },
+  frameId: 0,
+  documentId: "document-7",
+  origin: "https://page.example",
+} as chrome.runtime.MessageSender;
+
+function request(token: string, url: string) {
+  return {
+    type: "web-assist.custom-tool.fetch" as const,
+    token,
+    request: {
+      url,
+      method: "POST" as const,
+      headers: [["content-type", "text/plain"]] as [string, string][],
+      body: { encoding: "utf8" as const, data: "hello" },
+      maxBytes: 1_024,
+    },
+  };
+}
+
+function result(token: string, observation: string) {
+  return {
+    type: "web-assist.custom-tool.result" as const,
+    token,
+    result: { ok: true as const, observation },
+  };
+}
+
+describe("PrivilegedCustomToolFetchBroker", () => {
+  it("invokes the default fetch with the worker global receiver", async () => {
+    const nativeFetch = vi.fn(function (this: unknown) {
+      if (this !== globalThis) throw new TypeError("Illegal invocation");
+      return Promise.resolve(new Response("bound"));
+    });
+    vi.stubGlobal("fetch", nativeFetch);
+    try {
+      const broker = new PrivilegedCustomToolFetchBroker({ extensionId: "extension-id" });
+      const grant = broker.issue({
+        runId,
+        target,
+        connectOrigins: ["https://api.example"],
+      });
+
+      await expect(
+        broker.handleMessage(request(grant.token, "https://api.example/data"), sender),
+      ).resolves.toMatchObject({ ok: true, response: { status: 200 } });
+      expect(nativeFetch).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("performs an approved request only for the exact user-script document", async () => {
+    const fetch_ = vi.fn(
+      async () =>
+        new Response("world", {
+          status: 201,
+          headers: { "content-type": "text/plain", "x-result": "fixture" },
+        }),
+    );
+    const broker = new PrivilegedCustomToolFetchBroker({
+      extensionId: "extension-id",
+      fetch: fetch_,
+    });
+    const grant = broker.issue({
+      runId,
+      target,
+      connectOrigins: ["https://api.example"],
+    });
+
+    await expect(
+      broker.handleMessage(request(grant.token, "https://api.example/data"), sender),
+    ).resolves.toEqual({
+      ok: true,
+      response: {
+        body: { encoding: "base64", data: "d29ybGQ=" },
+        headers: [
+          ["content-type", "text/plain"],
+          ["x-result", "fixture"],
+        ],
+        status: 201,
+        statusText: "",
+        url: "",
+      },
+    });
+    expect(fetch_).toHaveBeenCalledWith(
+      "https://api.example/data",
+      expect.objectContaining({
+        body: "hello",
+        credentials: "omit",
+        method: "POST",
+        redirect: "error",
+        signal: expect.any(AbortSignal),
+      }),
+    );
+  });
+
+  it("rejects undeclared origins before starting a request", async () => {
+    const fetch_ = vi.fn();
+    const broker = new PrivilegedCustomToolFetchBroker({
+      extensionId: "extension-id",
+      fetch: fetch_,
+    });
+    const grant = broker.issue({
+      runId,
+      target,
+      connectOrigins: ["https://api.example"],
+    });
+
+    await expect(
+      broker.handleMessage(request(grant.token, "https://other.example/data"), sender),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+    expect(fetch_).not.toHaveBeenCalled();
+  });
+
+  it("rejects a token replayed from another document", async () => {
+    const fetch_ = vi.fn();
+    const broker = new PrivilegedCustomToolFetchBroker({
+      extensionId: "extension-id",
+      fetch: fetch_,
+    });
+    const grant = broker.issue({
+      runId,
+      target,
+      connectOrigins: ["https://api.example"],
+    });
+
+    await expect(
+      broker.handleMessage(request(grant.token, "https://api.example/data"), {
+        ...sender,
+        documentId: "document-replaced",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "STALE_TARGET" } });
+    expect(fetch_).not.toHaveBeenCalled();
+  });
+
+  it("settles a tool result only from the exact granted document", async () => {
+    const broker = new PrivilegedCustomToolFetchBroker({ extensionId: "extension-id" });
+    const grant = broker.issue({
+      runId,
+      target,
+      connectOrigins: ["https://api.example"],
+    });
+
+    await expect(
+      broker.handleMessage(result(grant.token, '"wrong-document"'), {
+        ...sender,
+        documentId: "document-replaced",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "STALE_TARGET" } });
+    await expect(
+      broker.handleMessage(result(grant.token, '{"fixture":"privileged-network"}'), sender),
+    ).resolves.toEqual({ ok: true });
+    await expect(grant.result).resolves.toEqual({
+      observation: '{"fixture":"privileged-network"}',
+    });
+  });
+
+  it("rejects a pending tool result when its grant is revoked", async () => {
+    const broker = new PrivilegedCustomToolFetchBroker({ extensionId: "extension-id" });
+    const grant = broker.issue({
+      runId,
+      target,
+      connectOrigins: ["https://api.example"],
+    });
+
+    grant.revoke();
+
+    await expect(grant.result).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+
+  it("aborts active requests when the run ends", async () => {
+    let observedSignal: AbortSignal | undefined;
+    const fetch_ = vi.fn(async (_url: string, init?: RequestInit) => {
+      observedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        observedSignal?.addEventListener("abort", () => reject(observedSignal?.reason), {
+          once: true,
+        });
+      });
+    });
+    const broker = new PrivilegedCustomToolFetchBroker({
+      extensionId: "extension-id",
+      fetch: fetch_,
+    });
+    const grant = broker.issue({
+      runId,
+      target,
+      connectOrigins: ["https://api.example"],
+    });
+    const pending = broker.handleMessage(request(grant.token, "https://api.example/data"), sender);
+    await vi.waitFor(() => expect(observedSignal).toBeDefined());
+
+    broker.revokeRun(runId);
+
+    expect(observedSignal?.aborted).toBe(true);
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+  });
+});

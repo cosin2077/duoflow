@@ -40,7 +40,7 @@ test("keeps a user-stopped conversation frozen across a service worker restart",
   await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STOP_FREEZE_ACTIVE");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => providerServer.requestCount("STOP_FREEZE_ACTIVE")).toBe(1);
-  await extension.page.getByRole("button", { name: "停止运行" }).click();
+  await extension.page.getByRole("button", { name: "停止当前任务" }).click();
 
   await expect.poll(() => extension.runStatuses()).toContain("aborted");
   await expect

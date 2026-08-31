@@ -60,7 +60,37 @@ const ClickSchema = IndexedSchema.extend({
   button: z.enum(["left", "right", "middle"]).default("left"),
   clickCount: z.number().int().min(1).max(3).default(1),
   modifiers: z.array(ModifierSchema).max(4).default([]),
+  confirmed: z.boolean().optional(),
 }).strict();
+export const ClickAtArgumentsSchema = z
+  .object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+    space: z.enum(["viewport", "document", "element"]).default("viewport"),
+    origin_x: z.number().finite().optional(),
+    origin_y: z.number().finite().optional(),
+    button: z.enum(["left", "right", "middle"]).default("left"),
+    clickCount: z.number().int().min(1).max(3).default(1),
+    modifiers: z.array(ModifierSchema).max(4).default([]),
+    confirmed: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((input, context) => {
+    if (input.space === "element" && input.origin_x === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["origin_x"],
+        message: "Element origin is required",
+      });
+    }
+    if (input.space === "element" && input.origin_y === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["origin_y"],
+        message: "Element origin is required",
+      });
+    }
+  });
 const PressKeySchema = z
   .object({
     idx: z.number().int().positive().optional(),
@@ -218,6 +248,7 @@ export function registerPageTools(
               items: { type: "string", enum: ["shift", "ctrl", "alt", "meta"] },
               maxItems: 4,
             },
+            confirmed: { type: "boolean" },
           },
           ["idx"],
         ),
@@ -231,6 +262,54 @@ export function registerPageTools(
           button: input.button,
           clickCount: input.clickCount,
           modifiers: input.modifiers,
+        });
+      },
+    )
+    .register(
+      defineTool(
+        "click_at",
+        "按截图换算后的视口或文档坐标点击页面，并返回实际命中元素和效果验证结果",
+        objectParameters(
+          {
+            x: { type: "number" },
+            y: { type: "number" },
+            space: {
+              type: "string",
+              enum: ["viewport", "document", "element"],
+              default: "viewport",
+            },
+            origin_x: { type: "number" },
+            origin_y: { type: "number" },
+            button: { type: "string", enum: ["left", "right", "middle"], default: "left" },
+            clickCount: { type: "integer", minimum: 1, maximum: 3, default: 1 },
+            modifiers: {
+              type: "array",
+              items: { type: "string", enum: ["shift", "ctrl", "alt", "meta"] },
+              maxItems: 4,
+            },
+            confirmed: { type: "boolean" },
+          },
+          ["x", "y"],
+        ),
+        contentWrite,
+      ),
+      async (call, context) => {
+        const input = ClickAtArgumentsSchema.parse(call.arguments);
+        const approvalContext =
+          context.approvalContext?.kind === "click_at_target" ? context.approvalContext : undefined;
+        return execute(context, {
+          type: "clickAt",
+          x: input.x,
+          y: input.y,
+          space: input.space,
+          ...(input.origin_x === undefined ? {} : { originX: input.origin_x }),
+          ...(input.origin_y === undefined ? {} : { originY: input.origin_y }),
+          button: input.button,
+          clickCount: input.clickCount,
+          modifiers: input.modifiers,
+          ...(approvalContext === undefined
+            ? {}
+            : { expectedTargetToken: approvalContext.targetToken }),
         });
       },
     )

@@ -1,5 +1,7 @@
 # Web Assist
 
+> 当前开发状态：扩展已有可构建、可测试的候选实现，但尚未完成与最新上游 Web Assist 的逐行功能和双运行时像素级等价验收。现有测试通过不得解释为“UI/功能 100% 对齐”。
+
 Web Assist 是一个面向知情用户的实验性浏览器级 AI Agent。它以 Chrome Manifest V3
 扩展运行，在普通网页中默认注入页面 Agent，并由扩展 Service Worker 管理跨刷新、跨页面和
 跨标签页的持久化任务状态。

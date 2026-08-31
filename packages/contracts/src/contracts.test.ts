@@ -15,10 +15,12 @@ import {
   MemoryEntrySchema,
   NativeRequestSchema,
   nativeCapabilityForMethod,
+  PageProvidedToolSchema,
   ProviderProfileSchema,
   ProviderSettingsSchema,
   RpcRequestSchema,
   RpcResponseSchema,
+  RunEventSchema,
   RunIdSchema,
   RunModeSchema,
   RunSnapshotEnvelopeSchema,
@@ -35,6 +37,52 @@ import {
 } from "./index";
 
 describe("shared contracts", () => {
+  it("persists a sanitized task error with an explicit recovery action on a run", () => {
+    const messageId = createId("message");
+    const run = AgentRunSchema.parse({
+      id: createId("run"),
+      sessionId: createId("session"),
+      conversationId: createId("conversation"),
+      mode: "guarded",
+      status: "failed",
+      taskError: {
+        message: "模型请求超时",
+        at: 20,
+        retry: { kind: "rerun", messageId },
+      },
+      revision: 2,
+      eventSequence: 1,
+      createdAt: 10,
+      updatedAt: 20,
+    });
+
+    expect(run.taskError).toEqual({
+      message: "模型请求超时",
+      at: 20,
+      retry: { kind: "rerun", messageId },
+    });
+  });
+
+  it("accepts durable task-error lifecycle events", () => {
+    const runId = createId("run");
+    expect(
+      RunEventSchema.parse({
+        id: createId("event"),
+        runId,
+        sequence: 1,
+        type: "task_error_recorded",
+        payload: {
+          taskError: {
+            message: "会话最终状态未确认保存",
+            at: 20,
+            retry: { kind: "save" },
+          },
+        },
+        createdAt: 20,
+      }),
+    ).toMatchObject({ type: "task_error_recorded" });
+  });
+
   it("requires explicit stop provenance and validates durable automation freeze state", () => {
     expect(AgentStopRequestSchema.parse({ kind: "user", code: "USER_STOPPED" })).toEqual({
       kind: "user",
@@ -191,6 +239,30 @@ describe("shared contracts", () => {
       originalMessageCount: 24,
       estimatedTokens: 6400,
     });
+  });
+
+  it("keeps a typed prompt projection beside the human-readable transcript", () => {
+    const parsed = CanonicalMessageSchema.safeParse({
+      id: createId("message"),
+      conversationId: createId("conversation"),
+      role: "user",
+      content: "继续检查遗漏",
+      promptEnvelope: {
+        kind: "control",
+        source: "user-steer",
+        trust: "user",
+        payload: {
+          type: "steer",
+          message: "继续检查遗漏",
+          instruction: "据此调整当前任务方向，并在完成当前步骤后优先处理与回应",
+        },
+        meta: { ephemeral: true },
+      },
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(parsed.success).toBe(true);
   });
 
   it("stores a persistent UI notice as a system-owned canonical message", () => {
@@ -568,7 +640,24 @@ describe("shared contracts", () => {
         implementation:
           "async (args) => [...document.querySelectorAll('h1,h2')].slice(0, args.limit)",
       }),
-    ).toMatchObject({ name: "collect_headings" });
+    ).toMatchObject({ name: "collect_headings", runtime: "page", connectOrigins: [] });
+    expect(
+      CustomToolSchema.parse({
+        name: "fetch_docs",
+        description: "Fetch docs",
+        implementation: "async () => 'ok'",
+        runtime: "privileged",
+        connectOrigins: ["https://docs.example.com"],
+      }),
+    ).toMatchObject({ runtime: "privileged", connectOrigins: ["https://docs.example.com"] });
+    expect(
+      CustomToolSchema.safeParse({
+        name: "bad_origin",
+        description: "Bad origin",
+        implementation: "async () => 'no'",
+        connectOrigins: ["https://docs.example.com/path"],
+      }).success,
+    ).toBe(false);
     expect(
       CustomToolSchema.safeParse({
         name: "page_snapshot",
@@ -577,6 +666,34 @@ describe("shared contracts", () => {
         implementation: "",
       }).success,
     ).toBe(false);
+  });
+
+  it("keeps page-provided tool authority inside its manifest", () => {
+    expect(
+      PageProvidedToolSchema.parse({
+        name: "inspect_page",
+        description: "Inspect the current page",
+        parameters: { type: "object", properties: {} },
+        manifest: {
+          dom: "read",
+          connectOrigins: ["https://api.example.test"],
+          storage: "none",
+          surfaces: ["agent"],
+          timeoutMs: 10_000,
+        },
+      }),
+    ).toEqual({
+      name: "inspect_page",
+      description: "Inspect the current page",
+      parameters: { type: "object", properties: {} },
+      manifest: {
+        dom: "read",
+        connectOrigins: ["https://api.example.test"],
+        storage: "none",
+        surfaces: ["agent"],
+        timeoutMs: 10_000,
+      },
+    });
   });
 
   it("rejects a run snapshot event without a valid run record", () => {

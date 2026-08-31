@@ -45,7 +45,12 @@ describe("RuntimeCustomizationService", () => {
     const customization = await service.load("https://example.com/article");
 
     expect(customization.systemPrompt).toContain("先列证据。");
-    expect(customization.systemPrompt).toContain("使用中文。");
+    expect(customization.systemPrompt).not.toContain("<MEMORY>");
+    const contextMessages = Reflect.get(customization, "contextMessages");
+    expect(JSON.parse(String(contextMessages?.[0]))).toMatchObject({
+      __wa_message: { kind: "context", source: "memory", trust: "persistent" },
+      payload: { global: ["使用中文。"] },
+    });
     expect(customization.tools.map(({ definition }) => definition.name)).toEqual([
       "collect_titles",
     ]);

@@ -4,12 +4,19 @@ import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "../backup/export";
 import { importEncryptedBackup, restorePortableBackup } from "../backup/import";
-import { DriveAuthRecordSchema, DriveAuthService, type DriveTokenStore } from "./auth";
+import {
+  DriveAuthRecordSchema,
+  DriveAuthService,
+  DrivePendingAuthRecordSchema,
+  type DrivePendingAuthStore,
+  type DriveTokenStore,
+} from "./auth";
 import { DriveClient } from "./client";
 import type { DriveConnectionStatus } from "./contracts";
 
 export const DRIVE_AUTH_STORAGE_KEY = "drive.auth.v1";
 const DRIVE_PASSPHRASE_STORAGE_KEY = "drive.passphrase.v1";
+const DRIVE_PENDING_AUTH_STORAGE_KEY = "drive.auth.pending.v1";
 
 interface StorageArea {
   get(key: string): Promise<Record<string, unknown>>;
@@ -20,6 +27,8 @@ interface StorageArea {
 export interface DriveBackupDependencies {
   loadSettings(): Promise<SettingsSnapshot>;
   connectAuth(clientId: string): Promise<void>;
+  startManualAuth(clientId: string): Promise<void>;
+  completeManualAuth(code: string): Promise<void>;
   isConnected(clientId: string): Promise<boolean>;
   disconnectAuth(): Promise<void>;
   testConnection(clientId: string): Promise<{ account?: string }>;
@@ -45,6 +54,18 @@ export class DriveBackupService {
 
   async connect(clientId: string): Promise<DriveConnectionStatus> {
     await this.dependencies.connectAuth(clientId);
+    const result = await this.dependencies.testConnection(clientId);
+    return { state: "connected", ...(result.account ? { account: result.account } : {}) };
+  }
+
+  async startManual(clientId: string): Promise<{ started: true }> {
+    await this.dependencies.startManualAuth(clientId);
+    return { started: true };
+  }
+
+  async completeManual(code: string): Promise<DriveConnectionStatus> {
+    await this.dependencies.completeManualAuth(code);
+    const { clientId } = await this.requireConfiguration();
     const result = await this.dependencies.testConnection(clientId);
     return { state: "connected", ...(result.account ? { account: result.account } : {}) };
   }
@@ -123,6 +144,25 @@ function tokenStore(storage: StorageArea): DriveTokenStore {
   };
 }
 
+function pendingAuthStore(storage: StorageArea): DrivePendingAuthStore {
+  return {
+    async load() {
+      const value = (await storage.get(DRIVE_PENDING_AUTH_STORAGE_KEY))[
+        DRIVE_PENDING_AUTH_STORAGE_KEY
+      ];
+      return value === undefined ? undefined : DrivePendingAuthRecordSchema.parse(value);
+    },
+    async save(record) {
+      await storage.set({
+        [DRIVE_PENDING_AUTH_STORAGE_KEY]: DrivePendingAuthRecordSchema.parse(record),
+      });
+    },
+    async clear() {
+      await storage.remove(DRIVE_PENDING_AUTH_STORAGE_KEY);
+    },
+  };
+}
+
 export function createChromeDriveBackupService(
   database: WebAssistDatabase,
   settings: SettingsStore,
@@ -130,24 +170,36 @@ export function createChromeDriveBackupService(
   sessionStorage: StorageArea = chrome.storage.session,
   request: typeof fetch = (input, init) => fetch(input, init),
 ): DriveBackupService {
-  const auth = new DriveAuthService(tokenStore(persistentStorage), {
-    now: Date.now,
-    randomBytes(length) {
-      return crypto.getRandomValues(new Uint8Array(length));
+  const auth = new DriveAuthService(
+    tokenStore(persistentStorage),
+    pendingAuthStore(sessionStorage),
+    {
+      now: Date.now,
+      randomBytes(length) {
+        return crypto.getRandomValues(new Uint8Array(length));
+      },
+      redirectUrl: () => chrome.identity.getRedirectURL("google-drive"),
+      async launch(url) {
+        const redirected = await chrome.identity.launchWebAuthFlow({ url, interactive: true });
+        if (!redirected)
+          throw domainError("PERMISSION_DENIED", "Google Drive authorization closed");
+        return redirected;
+      },
+      async open(url) {
+        await chrome.tabs.create({ url, active: true });
+      },
+      request,
     },
-    redirectUrl: () => chrome.identity.getRedirectURL("google-drive"),
-    async launch(url) {
-      const redirected = await chrome.identity.launchWebAuthFlow({ url, interactive: true });
-      if (!redirected) throw domainError("PERMISSION_DENIED", "Google Drive authorization closed");
-      return redirected;
-    },
-    request,
-  });
+  );
   const client = new DriveClient(auth, request);
   return new DriveBackupService({
     loadSettings: () => settings.getSnapshot(),
     connectAuth: async (clientId) => {
       await auth.connect(clientId);
+    },
+    startManualAuth: (clientId) => auth.startManual(clientId),
+    completeManualAuth: async (code) => {
+      await auth.completeManual(code);
     },
     isConnected: (clientId) => auth.isConnected(clientId),
     disconnectAuth: () => auth.disconnect(),

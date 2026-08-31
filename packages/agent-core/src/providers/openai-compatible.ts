@@ -1,7 +1,7 @@
 import { ProviderProfileSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
-import { ProviderStreamError } from "./errors";
+import { ProviderStreamError, redactProviderErrorText } from "./errors";
 import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
 import type {
@@ -161,6 +161,9 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             ? {}
             : { max_completion_tokens: request.maxOutputTokens }),
           ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+          ...(request.responseFormat === undefined
+            ? {}
+            : { response_format: request.responseFormat }),
         }),
       },
       apiKey,
@@ -168,13 +171,16 @@ export class OpenAiCompatibleProvider implements ModelProvider {
 
     const tools = new Map<number, PartialToolCall>();
     let finishReason: string | undefined;
-    for await (const event of parseEventStream(response)) {
+    let sawChoiceEvent = false;
+    const diagnostics = { rawPreview: "" };
+    for await (const event of parseEventStream(response, diagnostics)) {
       if (event.data === "[DONE]") break;
       const parsed = OpenAiChunkSchema.safeParse(parseProviderJson(event.data));
       if (!parsed.success) {
         throw new ProviderStreamError("PROVIDER_ERROR", "The OpenAI-compatible stream is invalid");
       }
       const chunk = parsed.data;
+      if (chunk.choices.length > 0) sawChoiceEvent = true;
       if (chunk.usage) {
         yield {
           type: "usage",
@@ -229,6 +235,19 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           finishReason = choice.finish_reason;
         }
       }
+    }
+    if (!sawChoiceEvent) {
+      const contentType = response.headers.get("content-type")?.trim() ?? "";
+      const statusText = response.statusText.trim();
+      const preview =
+        redactProviderErrorText(diagnostics.rawPreview, apiKey)
+          .replace(/\s+/gu, " ")
+          .trim()
+          .slice(0, 240) || "<empty>";
+      throw new ProviderStreamError(
+        "PROVIDER_ERROR",
+        `Invalid OpenAI-compatible stream: HTTP ${response.status || "unknown"}${statusText ? ` ${statusText}` : ""}${contentType ? `, content-type ${contentType}` : ""}; no SSE choices events; response: ${preview}`,
+      );
     }
     if (!finishReason)
       throw new ProviderStreamError(

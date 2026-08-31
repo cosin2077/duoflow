@@ -6,6 +6,8 @@ import { type DriveConnectionStatus, DriveConnectionStatusSchema } from "./contr
 export interface DriveSource {
   status(): Promise<DriveConnectionStatus>;
   connect(clientId: string): Promise<DriveConnectionStatus>;
+  startManual(clientId: string): Promise<{ started: true }>;
+  completeManual(code: string): Promise<DriveConnectionStatus>;
   test(): Promise<DriveConnectionStatus>;
   disconnect(): Promise<void>;
   backup(passphrase: string): Promise<{ fileId: string; bytes: number }>;
@@ -20,6 +22,17 @@ export const chromeDriveSource: DriveSource = {
   },
   async connect(clientId) {
     return DriveConnectionStatusSchema.parse(await client().call("drive.connect", { clientId }));
+  },
+  async startManual(clientId) {
+    return z
+      .object({ started: z.literal(true) })
+      .strict()
+      .parse(await client().call("drive.manual.start", { clientId }));
+  },
+  async completeManual(code) {
+    return DriveConnectionStatusSchema.parse(
+      await client().call("drive.manual.complete", { code }),
+    );
   },
   async test() {
     return DriveConnectionStatusSchema.parse(await client().call("drive.test", {}));

@@ -139,6 +139,25 @@ describe("AgentSupervisor", () => {
     await expect(reconstructed.getRun(run.id)).resolves.toMatchObject({ status: "aborted" });
   });
 
+  it("persists detailed activity so worker reconstruction retains the current phase", async () => {
+    const database = createDatabase();
+    const run = makeRun("waiting_tool");
+    await database.runs.put(run);
+    const first = await AgentSupervisor.open(database);
+
+    await first.setActivity(run.id, "tool", "page_snapshot");
+    const reconstructed = await AgentSupervisor.open(database);
+
+    await expect(reconstructed.getRun(run.id)).resolves.toMatchObject({
+      status: "waiting_tool",
+      activity: { phase: "tool", detail: "page_snapshot" },
+    });
+    await expect(database.runEvents.where("runId").equals(run.id).first()).resolves.toMatchObject({
+      type: "activity_changed",
+      payload: { phase: "tool", detail: "page_snapshot" },
+    });
+  });
+
   it("publishes committed run snapshots until the subscriber disconnects", async () => {
     const database = createDatabase();
     const run = makeRun();

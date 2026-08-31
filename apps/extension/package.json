@@ -1,11 +1,12 @@
 {
   "name": "@web-assist/extension",
-  "version": "0.26.0",
+  "version": "0.30.4",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "wxt build",
     "dev": "wxt",
+    "pretest:e2e": "pnpm run build",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "typecheck": "wxt prepare && tsc --noEmit"
@@ -33,11 +34,14 @@
     "@testing-library/react": "16.3.2",
     "@testing-library/user-event": "14.6.5",
     "@types/chrome": "0.1.4",
+    "@types/pngjs": "6.0.5",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.4",
     "fake-indexeddb": "6.2.5",
     "jsdom": "26.1.0",
+    "pixelmatch": "7.1.0",
+    "pngjs": "7.0.0",
     "vitest": "4.1.11"
   }
 }

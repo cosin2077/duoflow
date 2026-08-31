@@ -25,6 +25,8 @@ export interface SettingsRouteStore {
 }
 
 export interface SettingsRouteServices {
+  afterAgentSave?(settings: SettingsSnapshot["agent"]): Promise<void>;
+  countConversations(): Promise<number>;
   testProvider(profile: ProviderProfile): Promise<ProviderConnectionResult>;
   loadContext(): Promise<SettingsContext>;
 }
@@ -37,6 +39,9 @@ export function registerSettingsRoutes<T extends RpcRouter>(
   router
     .register("settings.get", z.object({}).strict(), () => settings.getSnapshot())
     .register("settings.context.get", z.object({}).strict(), () => services.loadContext())
+    .register("settings.conversations.count", z.object({}).strict(), () =>
+      services.countConversations(),
+    )
     .register(
       "settings.provider.test",
       z.object({ profile: ProviderProfileSchema }).strict(),
@@ -55,7 +60,11 @@ export function registerSettingsRoutes<T extends RpcRouter>(
     .register(
       "settings.agent.save",
       z.object({ settings: AgentBehaviorSettingsSchema }).strict(),
-      ({ settings: value }) => settings.saveDomain("agent", value),
+      async ({ settings: value }) => {
+        const snapshot = await settings.saveDomain("agent", value);
+        await services.afterAgentSave?.(value);
+        return snapshot;
+      },
     )
     .register(
       "settings.capabilities.save",

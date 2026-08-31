@@ -23,6 +23,7 @@ async function expectSettingsFit(page: Page) {
       .map((element) => {
         const bounds = element.getBoundingClientRect();
         return {
+          intentionallyScrollable: element.closest(".wa-settings-category-nav") !== null,
           tag: element.tagName.toLowerCase(),
           className: element.getAttribute("class") ?? "",
           left: Math.round(bounds.left),
@@ -30,7 +31,10 @@ async function expectSettingsFit(page: Page) {
           width: Math.round(bounds.width),
         };
       })
-      .filter(({ left, right }) => left < 0 || right > innerWidth)
+      .filter(
+        ({ intentionallyScrollable, left, right }) =>
+          !intentionallyScrollable && (left < 0 || right > innerWidth),
+      )
       .slice(0, 12),
   }));
   expect(layout.offenders, JSON.stringify(layout)).toEqual([]);
@@ -63,6 +67,7 @@ test("keeps the complete settings flow aligned at options widths", async ({
       await expectSettingsFit(options);
       const geometry = await options.evaluate(() => {
         const flow = document.querySelector<HTMLElement>(".wa-settings-flow");
+        const settingsBody = document.querySelector<HTMLElement>(".wa-settings-body");
         const settings = document.querySelector<HTMLElement>(".wa-settings-view");
         const section = document.querySelector<HTMLElement>(".wa-settings-section");
         const providerLabel = document.querySelector<HTMLElement>(
@@ -71,9 +76,9 @@ test("keeps the complete settings flow aligned at options widths", async ({
         const providerControl = document.querySelector<HTMLElement>(
           ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
         );
-        const extensionNavigation = document.querySelector<HTMLElement>(".wa-extension-tabs > nav");
+        const extensionNavigation = document.querySelector<HTMLElement>(".wa-settings-tabs");
         const extensionNavigationButtons = [
-          ...document.querySelectorAll<HTMLElement>(".wa-extension-tabs > nav > button"),
+          ...document.querySelectorAll<HTMLElement>(".wa-settings-tabs > button"),
         ];
         const statusItems = [...document.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
         const sections = [...document.querySelectorAll<HTMLElement>(".wa-settings-section")];
@@ -93,19 +98,24 @@ test("keeps the complete settings flow aligned at options widths", async ({
             (button) => getComputedStyle(button).color,
           ),
           pageHeight: document.documentElement.scrollHeight,
+          contentHeight: settingsBody?.scrollHeight ?? 0,
           maxSectionGap: Math.max(
             0,
             ...sectionBounds
               .slice(1)
               .map((bounds, index) => bounds.top - (sectionBounds[index]?.bottom ?? bounds.top)),
           ),
-          trailingGap: document.documentElement.scrollHeight - (sectionBounds.at(-1)?.bottom ?? 0),
+          trailingGap:
+            (flow?.scrollHeight ?? 0) -
+            ((sections.at(-1)?.offsetTop ?? 0) -
+              (flow?.offsetTop ?? 0) +
+              (sections.at(-1)?.offsetHeight ?? 0)),
         };
       });
-      expect(geometry.flowWidth).toBe(width === 805 ? 773 : 820);
+      expect(geometry.flowWidth).toBe(width === 805 ? 751 : 800);
       expect(geometry.controlLeft).toBeGreaterThan(geometry.labelRight);
       expect(new Set(geometry.statusTops).size).toBe(1);
-      expect(geometry.pageBackground).toBe("rgb(247, 248, 252)");
+      expect(geometry.pageBackground).toBe("rgba(30, 32, 48, 0.28)");
       expect(geometry.sectionBackground).toBe("rgb(253, 253, 255)");
       expect(geometry.sectionRadius).toBe("12px");
       expect(geometry.extensionNavigationDisplay).toBe("grid");
@@ -114,17 +124,18 @@ test("keeps the complete settings flow aligned at options widths", async ({
         path: testInfo.outputPath(`options-${width}.png`),
         fullPage: true,
       });
-      expect(geometry.pageHeight).toBeGreaterThan(2_000);
+      expect(geometry.pageHeight).toBe(1_200);
+      expect(geometry.contentHeight).toBeGreaterThan(2_000);
       expect(geometry.maxSectionGap).toBeLessThanOrEqual(16);
       expect(geometry.trailingGap).toBeLessThanOrEqual(80);
       if (width === 805) await expectSharedSettingsSnapshots(options, "desktop");
       if (width === 1280) {
         await options.getByRole("button", { name: "紧凑" }).click();
-        await expect(options.locator(".wa-settings-flow")).toHaveCSS("width", "720px");
+        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "720px");
         await options.getByRole("button", { name: "宽松" }).click();
-        await expect(options.locator(".wa-settings-flow")).toHaveCSS("width", "920px");
+        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "920px");
         await options.getByRole("button", { name: "中等" }).click();
-        await expect(options.locator(".wa-settings-flow")).toHaveCSS("width", "820px");
+        await expect(options.locator(".wa-settings-card")).toHaveCSS("width", "820px");
       }
     }
   } finally {
@@ -135,6 +146,10 @@ test("keeps the complete settings flow aligned at options widths", async ({
 test("keeps every settings section in the narrow side panel", async ({ extension }, testInfo) => {
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
+    const nativeServices = sidepanel.getByRole("region", {
+      name: "Chrome 原生服务、数据与诊断",
+    });
+    await nativeServices.locator("details.wa-capability-advanced > summary").click();
     for (const width of [360, 480, 600]) {
       await sidepanel.setViewportSize({ width, height: 900 });
       await sidepanel.evaluate(() => scrollTo(0, 0));
@@ -185,10 +200,20 @@ test("captures the settings reference at the desktop reference width", async ({
     await expectSettingsFit(options);
     const geometry = await options.locator(".wa-settings-view").evaluate((element) => {
       const bounds = element.getBoundingClientRect();
-      return { width: Math.round(bounds.width), height: Math.round(bounds.height) };
+      const card = element.querySelector<HTMLElement>(".wa-settings-card");
+      const body = element.querySelector<HTMLElement>(".wa-settings-body");
+      return {
+        width: Math.round(bounds.width),
+        height: Math.round(bounds.height),
+        cardHeight: Math.round(card?.getBoundingClientRect().height ?? 0),
+        bodyClientHeight: body?.clientHeight ?? 0,
+        bodyScrollHeight: body?.scrollHeight ?? 0,
+      };
     });
     expect(geometry.width).toBe(805);
-    expect(geometry.height).toBeGreaterThan(2_000);
+    expect(geometry.height).toBe(1_200);
+    expect(geometry.cardHeight).toBe(1_170);
+    expect(geometry.bodyScrollHeight).toBeGreaterThan(geometry.bodyClientHeight);
     await options.screenshot({
       path: testInfo.outputPath("settings-reference-805.png"),
       fullPage: true,
@@ -213,7 +238,7 @@ test("connects to the HTTP Server and restores the complete settings snapshot", 
     await options.getByRole("button", { name: "检测连接" }).click();
     await expect(options.getByText("已连接 · 0.5.0")).toBeVisible();
     await options.getByRole("button", { name: "同步配置" }).click();
-    await expect(options.getByRole("status")).toContainText("配置已同步到 Server");
+    await expect(options.getByText("配置已同步到 Server", { exact: true })).toBeVisible();
 
     await options.getByLabel("面板快捷键").fill("alt+z");
     await options.getByLabel("面板快捷键").blur();
@@ -221,7 +246,7 @@ test("connects to the HTTP Server and restores the complete settings snapshot", 
     await expect(options.getByLabel("面板快捷键")).toHaveValue("alt+z");
 
     await options.getByRole("button", { name: "从 Server 恢复" }).click();
-    await expect(options.getByRole("status")).toContainText("配置已从 Server 恢复");
+    await expect(options.getByText("配置已从 Server 恢复", { exact: true })).toBeVisible();
     await expect(options.getByLabel("面板快捷键")).toHaveValue("a");
     await expect(options.getByLabel("Server 地址")).toHaveValue(userServerUrl);
   } finally {

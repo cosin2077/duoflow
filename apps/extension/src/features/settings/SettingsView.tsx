@@ -3,9 +3,13 @@ import {
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
-import { CloudCog, Save, Server } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { type RuntimeTaskSource, RuntimeTasksView } from "../runtime/RuntimeTasksView";
+import { WebAssistIcon } from "../chat/WebAssistIcon";
+import {
+  type RuntimeTaskSource,
+  type RuntimeTaskSummary,
+  RuntimeTasksView,
+} from "../runtime/RuntimeTasksView";
 import { chromeRuntimeTaskSource } from "../runtime/source";
 import type { ServerSource } from "../server/source";
 import { BrowserControlView } from "./BrowserControlView";
@@ -18,15 +22,14 @@ import { ExtensionsView } from "./ExtensionsView";
 import { extensionVersion, findActiveProvider } from "./model";
 import { PageExtensionsView } from "./PageExtensionsView";
 import { PageSourceControlView } from "./PageSourceControlView";
-import { PermissionsView } from "./PermissionsView";
-import { ProviderForm } from "./ProviderForm";
+import { NativePermissionsView, PermissionsView } from "./PermissionsView";
+import { NativeProviderSettings, ProviderForm } from "./ProviderForm";
 import {
   availablePermissions,
   type PermissionAvailability,
   type PermissionName,
   permissionUpdate,
 } from "./permission-state";
-import { SearchSettingsView } from "./SearchSettingsView";
 import { ServerView } from "./ServerView";
 import { SettingsHeader } from "./SettingsHeader";
 import { ShortcutsView } from "./ShortcutsView";
@@ -35,6 +38,40 @@ import { chromeSettingsSource, type SettingsSource } from "./source";
 const emptySettings = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
 });
+
+const settingsCategories = [
+  ["overview", "概览"],
+  ["model", "模型"],
+  ["agent", "Agent 与安全"],
+  ["interaction", "交互"],
+  ["extensions", "扩展"],
+  ["tasks", "任务"],
+  ["services", "服务与备份"],
+] as const;
+
+const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> = {
+  status: "overview",
+  provider: "model",
+  "native-provider": "model",
+  capabilities: "agent",
+  "native-permissions": "agent",
+  "browser-control": "agent",
+  shortcuts: "interaction",
+  extensions: "extensions",
+  "page-extensions": "extensions",
+  "page-source-control": "extensions",
+  runtime: "tasks",
+  services: "services",
+  "native-services": "services",
+};
+
+function runtimeTaskSummaryLabel(summary: RuntimeTaskSummary): string {
+  if (summary.count === 0) return "暂无定时任务";
+  if (summary.enabledCount === 0) return `${summary.count} 个 · 均停用`;
+  return summary.nextRunAt === null
+    ? `${summary.count} 个 · ${summary.enabledCount} 个启用`
+    : `${summary.count} 个 · 下次 ${new Date(summary.nextRunAt).toLocaleString()}`;
+}
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -57,9 +94,19 @@ export function SettingsView({
   const [error, setError] = useState<string>();
   const [siteKey, setSiteKey] = useState<string>();
   const [companionOpen, setCompanionOpen] = useState(false);
+  const [settingsQuery, setSettingsQuery] = useState("");
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [activeCategory, setActiveCategory] = useState("overview");
+  const [runtimeTaskSummary, setRuntimeTaskSummary] = useState<RuntimeTaskSummary>({
+    count: 0,
+    enabledCount: 0,
+    nextRunAt: null,
+  });
   const [permissionAvailability, setPermissionAvailability] =
     useState<PermissionAvailability>(availablePermissions);
   const saveSequence = useRef(0);
+  const settingsFlow = useRef<HTMLDivElement>(null);
+  const settingsSearchEmpty = useRef<HTMLParagraphElement>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
@@ -99,6 +146,46 @@ export function SettingsView({
   useEffect(() => {
     if (settings.permissions.companion.enabled) setCompanionOpen(true);
   }, [settings.permissions.companion.enabled]);
+  useEffect(() => {
+    const flow = settingsFlow.current;
+    if (!flow) return;
+    const query = settingsQuery.trim().toLocaleLowerCase();
+    let visibleSections = 0;
+    for (const section of flow.querySelectorAll<HTMLElement>("[data-settings-section]")) {
+      const sectionKey = section.dataset.settingsSection ?? "";
+      const category = categoryBySection[sectionKey] ?? "services";
+      section.dataset.settingsCategory = category;
+      const units = [
+        ...section.querySelectorAll<HTMLElement>(
+          ".wa-field,.wa-capability-row,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block",
+        ),
+      ].filter(
+        (unit) => !unit.parentElement?.closest(".wa-field,.wa-capability-row,.wa-toggle-row"),
+      );
+      if (!query) {
+        section.hidden = false;
+        for (const unit of units) {
+          unit.hidden = unit.dataset.settingsLevel === "advanced" && !showAdvanced;
+        }
+        visibleSections += 1;
+        continue;
+      }
+      const heading = section.querySelector("h2,summary");
+      const headingMatches = heading?.textContent?.toLocaleLowerCase().includes(query) ?? false;
+      let matchingUnits = 0;
+      for (const unit of units) {
+        const matches = unit.textContent?.toLocaleLowerCase().includes(query) ?? false;
+        unit.hidden = !headingMatches && !matches;
+        if (matches) matchingUnits += 1;
+      }
+      const sectionMatches = section.textContent?.toLocaleLowerCase().includes(query) ?? false;
+      section.hidden = !headingMatches && matchingUnits === 0 && !sectionMatches;
+      if (!section.hidden) visibleSections += 1;
+    }
+    if (settingsSearchEmpty.current) {
+      settingsSearchEmpty.current.hidden = !query || visibleSections > 0;
+    }
+  }, [settingsQuery, showAdvanced]);
 
   const save = (optimistic: SettingsSnapshot, operation: Promise<SettingsSnapshot>) => {
     const previous = settingsRef.current;
@@ -145,205 +232,322 @@ export function SettingsView({
   };
 
   const profile = findActiveProvider(settings);
+  const saveProviderProfile = (nextProfile: NonNullable<typeof profile>) => {
+    const profiles = settings.providers.profiles.filter((item) => item.id !== nextProfile.id);
+    const operation = settingsSource.saveProvider(nextProfile);
+    save(
+      {
+        ...settings,
+        providers: {
+          profiles: [...profiles, nextProfile],
+          activeProfileId: nextProfile.id,
+        },
+      },
+      operation,
+    );
+    return operation;
+  };
   return (
     <main
       className={`wa-surface wa-settings-view wa-settings-${surface}`}
       data-settings-density={settings.agent.settingsDensity}
     >
-      <SettingsHeader
-        surface={surface}
-        version={extensionVersion()}
-        density={settings.agent.settingsDensity}
-        onDensityChange={(settingsDensity) => {
-          const agent = { ...settings.agent, settingsDensity };
-          save({ ...settings, agent }, settingsSource.saveAgent(agent));
-        }}
-        {...(onClose === undefined ? {} : { onClose })}
-      />
-      <div className="wa-settings-flow">
-        <ConfigurationStatus settings={settings} />
-        <section
-          className="wa-settings-section"
-          aria-labelledby="provider-title"
-          data-settings-section="provider"
-        >
-          <header className="wa-section-heading">
-            <CloudCog aria-hidden="true" />
-            <h2 id="provider-title">模型与 API</h2>
-            <span className={profile ? "wa-status-pill is-ready" : "wa-status-pill"}>
-              {profile ? "已配置" : "未配置"}
-            </span>
-          </header>
-          <ProviderForm
-            {...(profile === undefined ? {} : { profile })}
-            agent={settings.agent}
-            onTest={(nextProfile) => settingsSource.testProvider(nextProfile)}
-            onAgentChange={(agent) => save({ ...settings, agent }, settingsSource.saveAgent(agent))}
-            onSave={(nextProfile) => {
-              const profiles = settings.providers.profiles.filter(
-                (item) => item.id !== nextProfile.id,
-              );
-              const operation = settingsSource.saveProvider(nextProfile);
-              save(
-                {
-                  ...settings,
-                  providers: {
-                    profiles: [...profiles, nextProfile],
-                    activeProfileId: nextProfile.id,
-                  },
-                },
-                operation,
-              );
-              return operation;
-            }}
-          />
-        </section>
-        <PermissionsView
-          capabilities={settings.capabilities}
-          permissions={settings.permissions}
-          permissionAvailability={permissionAvailability}
-          agent={settings.agent}
-          onCapabilitiesChange={(capabilities) =>
-            save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
-          }
-          onPermissionChange={savePermission}
-          onRemoteClientNameChange={(clientName) => {
-            const permissions: PermissionSettings = {
-              ...settings.permissions,
-              remoteControl: {
-                ...settings.permissions.remoteControl,
-                clientName: clientName.trim(),
-              },
-            };
-            save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
-          }}
-          onAgentChange={(agent) => save({ ...settings, agent }, settingsSource.saveAgent(agent))}
+      <div className="wa-settings-card">
+        <SettingsHeader
+          version={extensionVersion()}
+          {...(onClose === undefined ? {} : { onClose })}
         />
-        <BrowserControlView
-          permission={settings.permissions.browserControl}
-          availability={permissionAvailability.browserControl}
-          onChange={(enabled) => savePermission("browserControl", enabled)}
-        />
-        <PageSourceControlView
-          permission={settings.permissions.pageSource}
-          availability={permissionAvailability.pageSource}
-          onChange={(enabled) => savePermission("pageSource", enabled)}
-        />
-        <PageExtensionsView
-          permission={settings.permissions.pageExtensions}
-          availability={permissionAvailability.pageExtensions}
-          onChange={(enabled) => savePermission("pageExtensions", enabled)}
-        />
-        <ShortcutsView
-          settings={settings.shortcuts}
-          resetSignal={formResetRevision}
-          {...(siteKey === undefined ? {} : { siteKey })}
-          onSave={(shortcuts) =>
-            save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
-          }
-        />
-        <ExtensionsView
-          settings={settings.extensions}
-          resetSignal={formResetRevision}
-          {...(siteKey === undefined ? {} : { siteKey })}
-          onSave={(extensions) =>
-            save({ ...settings, extensions }, settingsSource.saveExtensions(extensions))
-          }
-        />
-        <section
-          className="wa-settings-section"
-          aria-labelledby="services-title"
-          data-settings-section="services"
-        >
-          <header className="wa-section-heading wa-section-heading-disclosure">
-            <Server aria-hidden="true" />
-            <h2 id="services-title">服务与备份</h2>
-            <details className="wa-heading-disclosure">
-              <summary>本地数据与诊断</summary>
-              <div className="wa-heading-disclosure-body">
-                <DataSettingsView />
-              </div>
-            </details>
-          </header>
-          <div className="wa-service-stack">
-            <SearchSettingsView
-              settings={settings.services.search}
-              resetSignal={formResetRevision}
-              onSave={(search) => saveServices({ search })}
+        <div className="wa-settings-body">
+          <div className="wa-settings-discovery">
+            <div className="wa-settings-toolbar">
+              <label className="wa-settings-search-wrap">
+                <span className="wa-sr-only">搜索设置</span>
+                <input
+                  type="search"
+                  aria-label="搜索设置"
+                  placeholder="搜索设置"
+                  value={settingsQuery}
+                  onChange={(event) => setSettingsQuery(event.currentTarget.value)}
+                />
+              </label>
+              <label className="wa-settings-advanced-control">
+                <input
+                  type="checkbox"
+                  aria-label="显示高级选项"
+                  checked={showAdvanced}
+                  onChange={(event) => setShowAdvanced(event.currentTarget.checked)}
+                />
+                <span>显示高级</span>
+              </label>
+              <fieldset className="wa-density-toolbar">
+                <legend className="wa-sr-only">设置布局</legend>
+                {(
+                  [
+                    ["compact", "紧凑"],
+                    ["medium", "中等"],
+                    ["spacious", "宽松"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={settings.agent.settingsDensity === value}
+                    onClick={() => {
+                      const agent = { ...settings.agent, settingsDensity: value };
+                      save({ ...settings, agent }, settingsSource.saveAgent(agent));
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </fieldset>
+            </div>
+            <nav className="wa-settings-category-nav" aria-label="设置分类">
+              {settingsCategories.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-current={activeCategory === key ? "true" : "false"}
+                  onClick={() => {
+                    setSettingsQuery("");
+                    setActiveCategory(key);
+                    queueMicrotask(() => {
+                      const section = settingsFlow.current?.querySelector<HTMLElement>(
+                        `[data-settings-category="${key}"]`,
+                      );
+                      if (typeof section?.scrollIntoView === "function") {
+                        section.scrollIntoView({ block: "start", behavior: "smooth" });
+                      }
+                    });
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </nav>
+          </div>
+          <p ref={settingsSearchEmpty} className="wa-settings-search-empty" hidden>
+            没有匹配的设置
+          </p>
+          <div className="wa-settings-flow" ref={settingsFlow}>
+            <ConfigurationStatus settings={settings} />
+            <section
+              className="wa-settings-section"
+              aria-labelledby="provider-title"
+              data-settings-section="provider"
+            >
+              <header className="wa-section-heading">
+                <WebAssistIcon name="cube" aria-hidden="true" />
+                <h2 id="provider-title">模型与 API</h2>
+                <span className={profile ? "wa-status-pill is-ready" : "wa-status-pill"}>
+                  {profile ? "已配置" : "未配置"}
+                </span>
+              </header>
+              <ProviderForm
+                {...(profile === undefined ? {} : { profile })}
+                agent={settings.agent}
+                onTest={(nextProfile) => settingsSource.testProvider(nextProfile)}
+                search={settings.services.search}
+                onSearchSave={(search) => saveServices({ search })}
+                onConversationCount={() => settingsSource.countConversations()}
+                resetSignal={formResetRevision}
+                onAgentChange={(agent) =>
+                  save({ ...settings, agent }, settingsSource.saveAgent(agent))
+                }
+                onSave={(nextProfile) => {
+                  return saveProviderProfile(nextProfile);
+                }}
+              />
+            </section>
+            <PermissionsView
+              capabilities={settings.capabilities}
+              permissions={settings.permissions}
+              agent={settings.agent}
+              onCapabilitiesChange={(capabilities) =>
+                save({ ...settings, capabilities }, settingsSource.saveCapabilities(capabilities))
+              }
+              onPermissionChange={savePermission}
+              onAgentChange={(agent) =>
+                save({ ...settings, agent }, settingsSource.saveAgent(agent))
+              }
             />
-            <ServerView
-              settings={settings.services.server}
+            <section
+              className="wa-settings-section"
+              aria-labelledby="runtime-title"
+              data-settings-section="runtime"
+            >
+              <header className="wa-section-heading">
+                <WebAssistIcon name="clock" aria-hidden="true" />
+                <h2 id="runtime-title">定时任务</h2>
+                <span className="wa-status-pill">
+                  {runtimeTaskSummaryLabel(runtimeTaskSummary)}
+                </span>
+              </header>
+              <RuntimeTasksView
+                source={runtimeTaskSource}
+                onSummaryChange={setRuntimeTaskSummary}
+              />
+              <div className="wa-info-band wa-runtime-help">
+                <WebAssistIcon name="messageSquare" aria-hidden="true" />
+                <span>
+                  任务由 Runtime 插件或页面 API
+                  创建；浏览器关闭且没有匹配页面时不会后台执行，重新打开后按任务策略补偿。
+                </span>
+              </div>
+            </section>
+            <ShortcutsView
+              settings={settings.shortcuts}
               resetSignal={formResetRevision}
-              {...(serverSource === undefined ? {} : { source: serverSource })}
-              onSave={(server) => saveServices({ server })}
-              onRestore={(restored) => {
-                saveSequence.current += 1;
-                settingsRef.current = restored;
-                setSettings(restored);
-                setFormResetRevision((revision) => revision + 1);
-                setSaveState("saved");
-                setError(undefined);
+              {...(siteKey === undefined ? {} : { siteKey })}
+              onSave={(shortcuts) =>
+                save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
+              }
+            />
+            <ExtensionsView
+              settings={settings.extensions}
+              resetSignal={formResetRevision}
+              {...(siteKey === undefined ? {} : { siteKey })}
+              onSave={(extensions) =>
+                save({ ...settings, extensions }, settingsSource.saveExtensions(extensions))
+              }
+            />
+            <section
+              className="wa-settings-section"
+              aria-labelledby="services-title"
+              data-settings-section="services"
+            >
+              <header className="wa-section-heading">
+                <WebAssistIcon name="server" aria-hidden="true" />
+                <h2 id="services-title">服务与备份</h2>
+              </header>
+              <div className="wa-service-stack">
+                <ServerView
+                  settings={settings.services.server}
+                  resetSignal={formResetRevision}
+                  {...(serverSource === undefined ? {} : { source: serverSource })}
+                  remoteControlEnabled={settings.permissions.remoteControl.enabled}
+                  remoteClientName={settings.permissions.remoteControl.clientName}
+                  onRemoteControlChange={(enabled) => savePermission("remoteControl", enabled)}
+                  onRemoteClientNameChange={(clientName) => {
+                    const permissions: PermissionSettings = {
+                      ...settings.permissions,
+                      remoteControl: { ...settings.permissions.remoteControl, clientName },
+                    };
+                    save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
+                  }}
+                  onSave={(server) => saveServices({ server })}
+                  onRestore={(restored) => {
+                    saveSequence.current += 1;
+                    settingsRef.current = restored;
+                    setSettings(restored);
+                    setFormResetRevision((revision) => revision + 1);
+                    setSaveState("saved");
+                    setError(undefined);
+                  }}
+                />
+                <DriveView
+                  variant="shared"
+                  settings={settings.services.drive}
+                  resetSignal={formResetRevision}
+                  onSave={(drive) => saveServices({ drive })}
+                  onRestore={async () => {
+                    const restored = await settingsSource.load();
+                    saveSequence.current += 1;
+                    settingsRef.current = restored;
+                    setSettings(restored);
+                    setFormResetRevision((revision) => revision + 1);
+                    setSaveState("saved");
+                    setError(undefined);
+                  }}
+                />
+              </div>
+            </section>
+            <NativeProviderSettings
+              {...(profile === undefined ? {} : { profile })}
+              onSave={(nextProfile) => {
+                void saveProviderProfile(nextProfile);
               }}
             />
-            <details className="wa-service-block wa-service-disclosure">
-              <summary>
-                <span>
-                  <strong>浏览器后台任务</strong>
-                  <small>Service Worker 与 Chrome Alarms 的持久任务</small>
-                </span>
-                <span className="wa-status-pill">诊断</span>
-              </summary>
-              <div className="wa-service-body">
-                <RuntimeTasksView source={runtimeTaskSource} />
-              </div>
-            </details>
-            <details
-              className="wa-service-block wa-service-disclosure"
-              open={companionOpen}
-              onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
+            <NativePermissionsView
+              permissions={settings.permissions}
+              permissionAvailability={permissionAvailability}
+              agent={settings.agent}
+              onPermissionChange={savePermission}
+              onAgentChange={(agent) =>
+                save({ ...settings, agent }, settingsSource.saveAgent(agent))
+              }
+            />
+            <section
+              className="wa-settings-section"
+              aria-label="Chrome 原生服务、数据与诊断"
+              data-settings-section="native-services"
             >
-              <summary>
-                <span>
-                  <strong>Native Companion</strong>
-                  <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
-                </span>
-                <span className="wa-status-pill">
-                  {settings.permissions.companion.enabled ? "已授权" : "未授权"}
-                </span>
-              </summary>
-              <div className="wa-service-body">
-                <div className="wa-service-companion-grid">
-                  <CompanionHostField
-                    settings={settings.services.companion}
-                    resetSignal={formResetRevision}
-                    onSave={(companion) => saveServices({ companion })}
-                  />
-                  <CompanionView hostName={settings.services.companion.hostName} />
-                </div>
-              </div>
-            </details>
-            <DriveView
-              settings={settings.services.drive}
-              resetSignal={formResetRevision}
-              onSave={(drive) => saveServices({ drive })}
+              <details className="wa-capability-advanced">
+                <summary>Chrome 原生服务、数据与诊断</summary>
+                <details
+                  className="wa-service-block wa-service-disclosure"
+                  open={companionOpen}
+                  onToggle={(event) => setCompanionOpen(event.currentTarget.open)}
+                >
+                  <summary>
+                    <span>
+                      <strong>Native Companion</strong>
+                      <small>本地文件、系统 TTS、加密备份与浏览器外后台能力</small>
+                    </span>
+                    <span className="wa-status-pill">
+                      {settings.permissions.companion.enabled ? "已授权" : "未授权"}
+                    </span>
+                  </summary>
+                  <div className="wa-service-body">
+                    <div className="wa-service-companion-grid">
+                      <CompanionHostField
+                        settings={settings.services.companion}
+                        resetSignal={formResetRevision}
+                        onSave={(companion) => saveServices({ companion })}
+                      />
+                      <CompanionView hostName={settings.services.companion.hostName} />
+                    </div>
+                  </div>
+                </details>
+                <DriveView
+                  settings={settings.services.drive}
+                  resetSignal={formResetRevision}
+                  onSave={(drive) => saveServices({ drive })}
+                />
+                <DataSettingsView />
+              </details>
+            </section>
+            <BrowserControlView
+              permission={settings.permissions.browserControl}
+              availability={permissionAvailability.browserControl}
+              onChange={(enabled) => savePermission("browserControl", enabled)}
+            />
+            <PageSourceControlView
+              permission={settings.permissions.pageSource}
+              availability={permissionAvailability.pageSource}
+              onChange={(enabled) => savePermission("pageSource", enabled)}
+            />
+            <PageExtensionsView
+              permission={settings.permissions.pageExtensions}
+              availability={permissionAvailability.pageExtensions}
+              onChange={(enabled) => savePermission("pageExtensions", enabled)}
             />
           </div>
-        </section>
+          <footer className={`wa-save-footer is-${saveState}`} role="status">
+            <span className="wa-save-dot" aria-hidden="true" />
+            <span className="wa-save-copy">
+              {saveState === "saving"
+                ? "正在保存更改"
+                : saveState === "error"
+                  ? "部分更改未保存"
+                  : saveState === "saved"
+                    ? "所有更改已保存"
+                    : "所有更改都会实时保存"}
+            </span>
+            {error ? <strong role="alert">{error}</strong> : null}
+          </footer>
+        </div>
       </div>
-      <footer className={`wa-save-footer is-${saveState}`}>
-        <span>
-          <span className="wa-save-dot" />
-          {saveState === "saving"
-            ? "正在保存更改"
-            : saveState === "error"
-              ? "部分更改未保存"
-              : saveState === "saved"
-                ? "所有更改已保存"
-                : "所有更改都会实时保存"}
-        </span>
-        {error ? <strong role="alert">{error}</strong> : null}
-        <Save aria-hidden="true" size={17} />
-      </footer>
     </main>
   );
 }
