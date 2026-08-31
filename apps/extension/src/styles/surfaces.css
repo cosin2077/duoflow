@@ -534,6 +534,11 @@ select:focus-visible {
   background: var(--wa-settings-backdrop);
   -webkit-font-smoothing: antialiased;
 }
+/* Hidden advanced/search-filtered settings units must never be overridden by
+   display rules on .wa-field etc. (upstream relies on the same hidden attribute). */
+.wa-settings-view [hidden] {
+  display: none;
+}
 .wa-settings-header,
 .wa-settings-flow {
   width: 100%;
