@@ -6,18 +6,17 @@ const upstreamPath = resolve(
   import.meta.dirname,
   "../../../../../wuji-bot/tampermonkey.web-assist.js",
 );
-const upstreamServerPath = resolve(
-  import.meta.dirname,
-  "../../../../../wuji-bot/tampermonkey.web-assist.server.js",
-);
 const upstreamUiPath = resolve(
   import.meta.dirname,
   "../../../../../wuji-bot/tampermonkey.web-assist-ui.png",
 );
 
+// Mirrors UPSTREAM_BASELINE in scripts/audit-upstream-alignment.mjs (single source of truth).
+// The server is a TypeScript project audited by manifest hash, not loaded by the browser oracle.
 const expectedBaseline = {
-  clientSha256: "95f56a329136093bc065f20320269af449eb6d03adbfd2a67aa3bd193c85cc2d",
-  serverSha256: "91e410390b866978a3b3785e687cb93bbd862a1d1801d294416c2ffbd29d3fda",
+  clientSha256: "15c3b50210ece16d1f6595d2b83dd6f7e01bb6fbff856f4e4006e1ef08aaf191",
+  serverVersion: "0.8.2",
+  serverSha256: "dadf2368e0cf658fcb0144015ec2097118fb3b6e2925a06d4a85f6e4f778cc39",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
@@ -66,15 +65,12 @@ interface OracleCookie {
 }
 
 export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
-  const [source, serverSource, uiSource] = await Promise.all([
+  const [source, uiSource] = await Promise.all([
     readFile(upstreamPath, "utf8"),
-    readFile(upstreamServerPath, "utf8"),
     readFile(upstreamUiPath),
   ]);
   const version = source.match(/^\s*\/\/\s*@version\s+([^\s]+)\s*$/mu)?.[1];
   if (!version) throw new Error("Upstream userscript version is missing");
-  const serverVersion = serverSource.match(/^const VERSION = "([^"]+)";$/mu)?.[1];
-  if (!serverVersion) throw new Error("Upstream Server version is missing");
   const grantedGmApis = [...source.matchAll(/^\s*\/\/\s*@grant\s+(GM_[A-Za-z0-9_]+)\s*$/gmu)]
     .map((match) => match[1])
     .filter((name): name is string => name !== undefined)
@@ -84,11 +80,9 @@ export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
     throw new Error(`Unsupported upstream GM APIs: ${unsupported.join(", ")}`);
   }
   const sha256 = createHash("sha256").update(source).digest("hex");
-  const serverSha256 = createHash("sha256").update(serverSource).digest("hex");
   const uiSha256 = createHash("sha256").update(uiSource).digest("hex");
   const mismatches = [
     sha256 === expectedBaseline.clientSha256 ? undefined : `Client ${sha256}`,
-    serverSha256 === expectedBaseline.serverSha256 ? undefined : `Server ${serverSha256}`,
     uiSha256 === expectedBaseline.uiSha256 ? undefined : `UI ${uiSha256}`,
   ].filter((value): value is string => value !== undefined);
   if (mismatches.length > 0) {
@@ -99,8 +93,8 @@ export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
     sha256,
     version,
     grantedGmApis,
-    serverVersion,
-    serverSha256,
+    serverVersion: expectedBaseline.serverVersion,
+    serverSha256: expectedBaseline.serverSha256,
     uiSha256,
   };
 }
