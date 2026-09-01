@@ -6,6 +6,8 @@
 
 状态含义：`unreviewed` 尚未逐行审阅；`mapped` 已映射上游控制流；`implemented-awaiting-oracle` 已有候选实现但未通过双运行时 Oracle；`oracle-verified` 已通过源码、行为和适用视觉证据；`native-upgrade-verified` 为已验证的 Chrome 原生增强；`platform-limited` 为 Chrome 明确不可实现且已记录的边界。下表尚未逐行重建，遗留的 `verified` 与 `native-upgrade` 标记全部失效并统一解释为 `implemented-awaiting-oracle`，不得用于完成声明。
 
+**账本进度（2026-09-01）**：`docs/upstream-source-ledger.json` 80/80 区块已逐区块审阅并标记 `mapped`（含逐区块 upstreamSymbols / 扩展路径 / 测试路径 / 审阅笔记；6 个 server 内部模块如实标记为无客户端映射）。剩余 gate 是逐能力双运行时行为 Oracle（`mapped` → `oracle-verified`），任何 `mapped` 不得解释为已完成等价验收。
+
 | 上游能力 | 当前实现 | Chrome 原生目标 | 验收证据 | 状态 |
 | --- | --- | --- | --- | --- |
 | 0.30.4 活动栏、任务中心、持久错误与正文定位 | 已有活动阶段、停止反馈、会话任务错误、重试/清除、待恢复会话、Runtime Tasks 和消息正文精确定位候选实现 | 任务事实由 IndexedDB/Supervisor 持久化，页面、Side Panel 与 Worker 重启后共享；Chrome 定时任务直接并入任务中心 | `conversation-activity.test.ts`、`workflow.test.ts`、`ChatShell.test.tsx`、`PageAgentApp.test.tsx`；待双运行时行为与视觉 Oracle | implemented-awaiting-oracle |
