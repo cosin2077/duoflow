@@ -507,6 +507,42 @@ describe("storage repositories", () => {
     });
   });
 
+  it("rejects an aggregate write after its matching conversation lease expires", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database, () => 100);
+    const conversationId = createId("conversation");
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "Must not persist",
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Expired lease",
+      messageIds: [message.id],
+      createdAt: 10,
+      updatedAt: 10,
+      revision: 1,
+    });
+    const authority = { owner: "worker-a", token: "lease-expired" };
+    await database.conversationLeases.put({
+      conversationId,
+      ...authority,
+      kind: "running",
+      expiresAt: 100,
+      updatedAt: 10,
+    });
+
+    await expect(repository.save(conversation, [message], { lease: authority })).rejects.toThrow(
+      "Conversation lease authority is stale",
+    );
+    expect(await database.conversations.count()).toBe(0);
+    expect(await database.messages.count()).toBe(0);
+  });
+
   it("does not save a conversation containing a foreign message", async () => {
     const database = createDatabase();
     const repository = new ConversationRepository(database);
@@ -767,6 +803,39 @@ describe("SettingsStore", () => {
     });
   });
 
+  it("saves and removes a provider site override with the provider profile atomically", async () => {
+    const settings = new SettingsStore(createStorageArea());
+    const profile = ProviderProfileSchema.parse({
+      id: "primary",
+      name: "主模型",
+      kind: "openai-compatible",
+      baseUrl: "https://provider.example/v1",
+      model: "global-model",
+      apiKey: "global-secret",
+    });
+
+    await settings.saveProviderProfile(profile, {
+      siteKey: "docs.example.com",
+      override: { model: "site-model", apiKey: "site-secret" },
+    });
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      providers: {
+        profiles: [{ id: "primary", model: "global-model", apiKey: "global-secret" }],
+        siteOverrides: {
+          "docs.example.com": { model: "site-model", apiKey: "site-secret" },
+        },
+      },
+    });
+
+    await settings.saveProviderProfile(profile, {
+      siteKey: "docs.example.com",
+      override: undefined,
+    });
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      providers: { siteOverrides: {} },
+    });
+  });
+
   it("does not enable Enhanced Page Control without a recorded acknowledgement", async () => {
     const settings = new SettingsStore(createStorageArea());
 
@@ -864,6 +933,49 @@ describe("SettingsStore", () => {
             customHeaders: { "X-Local-Auth": "local-header-secret" },
           },
         ],
+      },
+    });
+  });
+
+  it("keeps a local site API key when restoring the same provider override", async () => {
+    const settings = new SettingsStore(createStorageArea());
+    const profile = ProviderProfileSchema.parse({
+      id: "primary",
+      name: "Before restore",
+      kind: "openai-compatible",
+      baseUrl: "https://before.example/v1",
+      model: "before-model",
+    });
+    await settings.saveProviderProfile(profile, {
+      siteKey: "docs.example.com",
+      override: { model: "local-site-model", apiKey: "local-site-secret" },
+    });
+
+    await settings.replaceSnapshot({
+      providers: {
+        profiles: [
+          {
+            ...profile,
+            name: "Restored",
+            baseUrl: "https://restored.example/v1",
+            model: "restored-model",
+          },
+        ],
+        activeProfileId: "primary",
+        siteOverrides: {
+          "docs.example.com": { model: "restored-site-model" },
+        },
+      },
+    });
+
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      providers: {
+        siteOverrides: {
+          "docs.example.com": {
+            model: "restored-site-model",
+            apiKey: "local-site-secret",
+          },
+        },
       },
     });
   });

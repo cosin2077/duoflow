@@ -96,19 +96,17 @@ export function createVisionInterpreter({
   loadProfile,
   createProvider,
 }: {
-  loadProfile(): Promise<ProviderProfile>;
+  loadProfile(site?: string): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
 }) {
   return async ({
     blob,
     question,
     signal,
-  }: {
-    blob: Blob;
-    question: string;
-    signal: AbortSignal;
-  }): Promise<string | undefined> => {
-    const profile = await loadProfile();
+    site,
+    profile: providedProfile,
+  }: VisionInterpretationInput): Promise<string | undefined> => {
+    const profile = providedProfile ?? (await loadProfile(site));
     const visionModel = profile.visionModel.trim();
     if (!visionModel) return undefined;
     if (!blob.type.startsWith("image/")) {
@@ -143,6 +141,14 @@ export function createVisionInterpreter({
     if (!result) throw domainError("PROVIDER_ERROR", "Vision model returned no description", true);
     return result;
   };
+}
+
+export interface VisionInterpretationInput {
+  blob: Blob;
+  question: string;
+  signal: AbortSignal;
+  site?: string;
+  profile?: ProviderProfile;
 }
 
 function toModelMessage(message: CanonicalMessage): ModelMessage {

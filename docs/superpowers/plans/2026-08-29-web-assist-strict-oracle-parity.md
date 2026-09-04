@@ -1,6 +1,6 @@
 # Web Assist 严格 Oracle 对齐实施计划
 
-**目标：** 以当前 31,414 行上游 Client/Server 和真实渲染为唯一 Oracle，完成 Chrome 扩展的 UI、行为、协议、持久化和异常分支对齐，并交付经验证的 Chrome 原生升级。
+**目标：** 以当前 31,185 行 Client、3,527 行 TypeScript Server 和真实渲染为唯一 Oracle，完成 Chrome 扩展的 UI、行为、协议、持久化和异常分支对齐，并交付经验证的 Chrome 原生升级。
 
 **技术栈：** pnpm workspace、TypeScript 5.9 strict、WXT/Chrome MV3、React、Zod、Dexie、Biome、Vitest/Node Test、Playwright Chromium、Node TypeScript Server、可选 Native Messaging Companion。
 
@@ -8,7 +8,7 @@
 
 ## 全局约束
 
-- 上游只读取 `../wuji-bot/tampermonkey.web-assist.js`、`tampermonkey.web-assist.server.js`、`tampermonkey.web-assist-ui.png` 及其现有测试，生产代码不得依赖 sibling 或 `archived/`。
+- 上游只读取 `../wuji-bot/tampermonkey.web-assist.js`、`../wuji-bot/web-assist-server`、`../wuji-bot/tampermonkey.web-assist-ui.png` 及其现有测试，生产代码不得依赖 sibling 或 `archived/`。
 - 默认 `<all_urls>` 常驻注入；不改成 `activeTab` 优先。
 - 先产生正确失败的 Oracle 测试，再修改生产实现。
 - 只使用隔离、可删除的 Chromium profile；不得启动或控制用户日常 Chrome。
@@ -27,8 +27,8 @@
 
 - [x] RED：空账本、行号空洞、重叠、越界、区块哈希漂移、未审阅区块和缺少证据均必须失败。
 - [x] GREEN：实现严格账本解析与审计，输出每文件总行数、覆盖率、状态计数和未完成区块。
-- [x] 将当前 Client 29,509 行和 Server 1,905 行按语义控制流建立连续区块；上游漂移后受影响区块自动回退为 `unreviewed`。
-- [ ] 逐区块阅读源码，记录函数/状态/存储/RPC/UI/异常/依赖；完成阅读后改为 `mapped`，不得批量猜测。
+- [x] 将当前 Client 31,185 行和 Server 3,527 行按语义控制流建立连续区块；上游漂移后受影响区块自动回退为 `unreviewed`。
+- [x] 逐区块阅读源码，记录函数/状态/存储/RPC/UI/异常/依赖；当前 80/80 区块为 `mapped`，不得把 mapped 解释为 Oracle 等价。
 - [ ] 生成工具、设置、存储键、路由、CSS/DOM selector、事件和错误文案索引，用于发现漏项，不用于直接标记完成。
 
 ## 阶段 2：真实上游运行 Harness

@@ -8,7 +8,7 @@ import { z } from "zod";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "../backup/export";
-import { importEncryptedBackup, restorePortableBackup } from "../backup/import";
+import { importEncryptedBackup, restorePortableBackupAndSettings } from "../backup/import";
 import { base64ToBytes, bytesToBase64 } from "../backup/types";
 
 const BACKUP_NAME = "web-assist-state.webassist";
@@ -70,8 +70,7 @@ export function createChromeCompanionBackupService(
     },
     async restoreEncryptedBackup(data, passphrase) {
       const backup = await importEncryptedBackup(data, passphrase);
-      const restoredSettings = await restorePortableBackup(database, backup);
-      await settings.replaceSnapshot(restoredSettings);
+      await restorePortableBackupAndSettings(database, settings, backup);
     },
   });
 }

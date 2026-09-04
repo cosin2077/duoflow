@@ -1,16 +1,36 @@
 import {
   ProviderProfileSchema,
   ProviderSettingsSchema,
+  ProviderSiteOverrideSchema,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
+import {
+  preserveLocalProviderSecrets,
+  withoutProviderSecrets,
+} from "../../platform/storage/provider-secrets";
+
+interface ServerSiteSettings {
+  apiBase?: string;
+  model?: string;
+  xlateModel?: string;
+  visionModel?: string;
+  customSystemPrompt?: string;
+}
+
+interface ServerSiteData {
+  tools: string;
+  memory: string;
+  customPrompt: string;
+  settings?: ServerSiteSettings;
+}
 
 export interface ServerConfigPayload {
   app: "web-assist";
   version: 3;
   ts: number;
   chatSettings: Record<string, unknown>;
-  siteData: Record<string, { tools: string; memory: string; customPrompt: string }>;
+  siteData: Record<string, ServerSiteData>;
 }
 
 function activeProfile(settings: SettingsSnapshot) {
@@ -19,36 +39,6 @@ function activeProfile(settings: SettingsSnapshot) {
       (profile) => profile.id === settings.providers.activeProfileId,
     ) ?? settings.providers.profiles[0]
   );
-}
-
-function secretFreeProviders(settings: SettingsSnapshot): SettingsSnapshot["providers"] {
-  return {
-    ...settings.providers,
-    profiles: settings.providers.profiles.map((profile) =>
-      ProviderProfileSchema.parse(
-        Object.fromEntries(
-          Object.entries(profile).filter(([key]) => key !== "apiKey" && key !== "customHeaders"),
-        ),
-      ),
-    ),
-  };
-}
-
-function preserveLocalProviderSecrets(
-  incoming: SettingsSnapshot["providers"],
-  current: SettingsSnapshot["providers"],
-): SettingsSnapshot["providers"] {
-  return ProviderSettingsSchema.parse({
-    ...incoming,
-    profiles: incoming.profiles.map((profile) => {
-      const local = current.profiles.find(({ id }) => id === profile.id);
-      return {
-        ...profile,
-        ...(local?.apiKey === undefined ? {} : { apiKey: local.apiKey }),
-        ...(local?.customHeaders === undefined ? {} : { customHeaders: local.customHeaders }),
-      };
-    }),
-  });
 }
 
 function upstreamProviderSettings(
@@ -81,6 +71,7 @@ function upstreamProviderSettings(
       ? current.profiles.map((candidate) => (candidate.id === selected.id ? profile : candidate))
       : [profile],
     activeProfileId: current.activeProfileId ?? profile.id,
+    siteOverrides: current.siteOverrides,
   });
 }
 
@@ -90,16 +81,32 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
     ...Object.keys(settings.extensions.sitePrompts),
     ...Object.keys(settings.extensions.siteToolsRaw),
     ...Object.keys(settings.extensions.siteMemory),
+    ...Object.keys(settings.extensions.systemPromptOverrides),
+    ...Object.keys(settings.providers.siteOverrides),
   ]);
   const siteData = Object.fromEntries(
-    [...siteKeys].map((site) => [
-      site,
-      {
-        tools: settings.extensions.siteToolsRaw[site] ?? "",
-        memory: settings.extensions.siteMemory[site] ?? "",
-        customPrompt: settings.extensions.sitePrompts[site] ?? "",
-      },
-    ]),
+    [...siteKeys].map((site) => {
+      const override = settings.providers.siteOverrides[site];
+      const systemPromptOverride = settings.extensions.systemPromptOverrides[site];
+      const siteSettings: ServerSiteSettings = {
+        ...(override?.baseUrl !== undefined ? { apiBase: override.baseUrl } : {}),
+        ...(override?.model !== undefined ? { model: override.model } : {}),
+        ...(override?.translationModel !== undefined
+          ? { xlateModel: override.translationModel }
+          : {}),
+        ...(override?.visionModel !== undefined ? { visionModel: override.visionModel } : {}),
+        ...(systemPromptOverride === undefined ? {} : { customSystemPrompt: systemPromptOverride }),
+      };
+      return [
+        site,
+        {
+          tools: settings.extensions.siteToolsRaw[site] ?? "",
+          memory: settings.extensions.siteMemory[site] ?? "",
+          customPrompt: settings.extensions.sitePrompts[site] ?? "",
+          ...(Object.keys(siteSettings).length === 0 ? {} : { settings: siteSettings }),
+        },
+      ];
+    }),
   );
   return {
     app: "web-assist",
@@ -146,7 +153,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       resumePending: settings.agent.resumeInterruptedRuns,
       shotKey: settings.shortcuts.screenshot,
       shotMode: settings.shortcuts.screenshotMode,
-      providerProfiles: secretFreeProviders(settings),
+      providerProfiles: withoutProviderSecrets(settings.providers),
     },
     siteData,
   };
@@ -284,16 +291,56 @@ export function applyServerConfigPayload(
     const sitePrompts = { ...next.extensions.sitePrompts };
     const siteToolsRaw = { ...next.extensions.siteToolsRaw };
     const siteMemory = { ...next.extensions.siteMemory };
+    const systemPromptOverrides = { ...next.extensions.systemPromptOverrides };
+    const providerSiteOverrides = { ...next.providers.siteOverrides };
     for (const [site, rawSite] of Object.entries(siteData)) {
       if (!rawSite || typeof rawSite !== "object" || Array.isArray(rawSite)) continue;
       const value = rawSite as Record<string, unknown>;
-      sitePrompts[site] = stringValue(value.customPrompt, sitePrompts[site] ?? "");
-      siteToolsRaw[site] = stringValue(value.tools, siteToolsRaw[site] ?? "");
-      siteMemory[site] = stringValue(value.memory, siteMemory[site] ?? "");
+      if (Object.hasOwn(value, "customPrompt")) {
+        sitePrompts[site] = stringValue(value.customPrompt, sitePrompts[site] ?? "");
+      }
+      if (Object.hasOwn(value, "tools")) {
+        siteToolsRaw[site] = stringValue(value.tools, siteToolsRaw[site] ?? "");
+      }
+      if (Object.hasOwn(value, "memory")) {
+        siteMemory[site] = stringValue(value.memory, siteMemory[site] ?? "");
+      }
+      if (!value.settings || typeof value.settings !== "object" || Array.isArray(value.settings)) {
+        continue;
+      }
+      const remoteSettings = value.settings as Record<string, unknown>;
+      let providerOverride = ProviderSiteOverrideSchema.parse(providerSiteOverrides[site] ?? {});
+      const providerFields = [
+        ["apiBase", "baseUrl"],
+        ["model", "model"],
+        ["xlateModel", "translationModel"],
+        ["visionModel", "visionModel"],
+      ] as const;
+      for (const [remoteKey, localKey] of providerFields) {
+        const remoteValue = remoteSettings[remoteKey];
+        if (typeof remoteValue !== "string") continue;
+        const parsed = ProviderSiteOverrideSchema.safeParse({
+          ...providerOverride,
+          [localKey]: remoteValue,
+        });
+        if (parsed.success) providerOverride = parsed.data;
+      }
+      if (Object.keys(providerOverride).length === 0) delete providerSiteOverrides[site];
+      else providerSiteOverrides[site] = providerOverride;
+      if (typeof remoteSettings.customSystemPrompt === "string") {
+        systemPromptOverrides[site] = remoteSettings.customSystemPrompt;
+      }
     }
     return SettingsSnapshotSchema.parse({
       ...next,
-      extensions: { ...next.extensions, sitePrompts, siteToolsRaw, siteMemory },
+      providers: { ...next.providers, siteOverrides: providerSiteOverrides },
+      extensions: {
+        ...next.extensions,
+        systemPromptOverrides,
+        sitePrompts,
+        siteToolsRaw,
+        siteMemory,
+      },
     });
   }
   return next;

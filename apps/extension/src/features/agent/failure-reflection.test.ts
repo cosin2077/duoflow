@@ -130,6 +130,24 @@ describe("failure reflection", () => {
     ]);
   });
 
+  it("defaults an omitted reflection scope to the current site", async () => {
+    const { database, run, messages } = fixture();
+    const reflector = createFailureReflector({
+      memories: new MemoryService(database, () => 10),
+      loadSettings: async () => AgentBehaviorSettingsSchema.parse({ reasoningBankEnabled: true }),
+      createProvider: () =>
+        providerReturning(
+          '{"skip":false,"title":"定位过期","cause":"复用旧索引","prevention":"重新获取快照"}',
+        ),
+    });
+
+    await reflector(run, messages, "目标元素不存在", profile);
+
+    await expect(database.memories.toArray()).resolves.toMatchObject([
+      { scope: "site", site: "docs.example.test" },
+    ]);
+  });
+
   it("redacts provider credentials and bearer tokens before persisting a lesson", async () => {
     const { database, run, messages } = fixture();
     const memories = new MemoryService(database, () => 10);

@@ -1,6 +1,7 @@
 import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
+import { withoutProviderSecrets } from "../../platform/storage/provider-secrets";
 import {
   bytesToBase64,
   deriveBackupKey,
@@ -14,12 +15,7 @@ const DEFAULT_PBKDF2_ITERATIONS = 310_000;
 function portableSettings(settings: SettingsSnapshot): SettingsSnapshot {
   return SettingsSnapshotSchema.parse({
     ...settings,
-    providers: {
-      ...settings.providers,
-      profiles: settings.providers.profiles.map(
-        ({ apiKey: _, customHeaders: __, ...profile }) => profile,
-      ),
-    },
+    providers: withoutProviderSecrets(settings.providers),
     services: {
       ...settings.services,
       search: { apiKey: "" },

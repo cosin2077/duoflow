@@ -224,6 +224,21 @@ describe("transitionRun", () => {
     });
   });
 
+  it("publishes a transcript update without changing the waiting model state", () => {
+    const run = createRun("waiting_model");
+
+    expect(
+      transitionRun(
+        run,
+        createEvent(run, "transcript_updated", 1, { messageId: createId("message") }),
+      ),
+    ).toMatchObject({
+      status: "waiting_model",
+      revision: 2,
+      eventSequence: 1,
+    });
+  });
+
   it("clears persisted activity when an idle activity event arrives", () => {
     const run = AgentRunSchema.parse({
       ...createRun("running"),

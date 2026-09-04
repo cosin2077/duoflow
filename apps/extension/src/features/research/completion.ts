@@ -21,7 +21,7 @@ export type ResearchCompletionInput =
     };
 
 export interface ResearchCompletionDependencies {
-  loadProfile(): Promise<ProviderProfile>;
+  loadProfile(pageUrl: string): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
 }
 
@@ -30,7 +30,7 @@ export async function completeResearchRequest(
   dependencies: ResearchCompletionDependencies,
   signal: AbortSignal = AbortSignal.timeout(60_000),
 ): Promise<{ text: string; model: string }> {
-  const profile = await dependencies.loadProfile();
+  const profile = await dependencies.loadProfile(input.pageUrl);
   const model =
     input.kind === "translate" && profile.translationModel
       ? profile.translationModel

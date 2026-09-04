@@ -9,8 +9,8 @@ export async function loadActiveSettingsContext(tabs: TabsQuery): Promise<Settin
   if (!tab?.url) return {};
   try {
     const url = new URL(tab.url);
-    if (!["http:", "https:"].includes(url.protocol) || !url.hostname) return {};
-    return { siteKey: url.hostname };
+    if (!["http:", "https:"].includes(url.protocol) || !url.host) return {};
+    return { siteKey: url.host };
   } catch {
     return {};
   }

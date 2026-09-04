@@ -42,6 +42,24 @@ export class MemoryService {
     return memory;
   }
 
+  async removeMatching(
+    pageUrl: string,
+    scopes: readonly MemoryEntry["scope"][],
+    contains: string,
+  ): Promise<Array<{ scope: MemoryEntry["scope"]; removed: number }>> {
+    const selectedScopes = new Set(scopes);
+    return this.database.transaction("rw", this.database.memories, async () => {
+      const matches = (await this.relevantTo(pageUrl)).filter(
+        (memory) => selectedScopes.has(memory.scope) && memory.content.includes(contains),
+      );
+      await this.database.memories.bulkDelete(matches.map(({ id }) => id));
+      return scopes.flatMap((scope) => {
+        const removed = matches.filter((memory) => memory.scope === scope).length;
+        return removed === 0 ? [] : [{ scope, removed }];
+      });
+    });
+  }
+
   async remove(id: MemoryEntry["id"]): Promise<void> {
     await this.database.memories.delete(id);
   }

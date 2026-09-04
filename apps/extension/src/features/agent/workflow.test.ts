@@ -17,6 +17,7 @@ import {
   toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
 import {
@@ -41,6 +42,7 @@ function createDatabase() {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
@@ -122,7 +124,191 @@ function target() {
   };
 }
 
+function parseAutoSteeringJudgeUserMessage(content: string): Record<string, unknown> {
+  const match = /```json\n([\s\S]+?)\n```/u.exec(content);
+  if (!match?.[1]) throw new Error("Auto Steering judge user message is missing its JSON block");
+  return z.record(z.string(), z.unknown()).parse(JSON.parse(match[1]));
+}
+
 describe("AgentWorkflow", () => {
+  it("uses the first completed exchange to name a new conversation", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let requestIndex = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      autoNameConversations: true,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          const content = requestIndex++ === 0 ? "E2E fixture ready" : "「E2E fixture ready。」\n";
+          yield { type: "text" as const, delta: content };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "VISUAL_HISTORY", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(requests[1]).toEqual({
+      messages: [
+        {
+          role: "system",
+          content:
+            "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：15 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。",
+        },
+        {
+          role: "user",
+          content: "用户：VISUAL_HISTORY\n助手：E2E fixture ready",
+        },
+      ],
+      tools: [],
+    });
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      conversation: { title: "E2E fixture ready" },
+    });
+  });
+
+  it("keeps the initial title when first-turn conversation naming fails", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let requestIndex = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      autoNameConversations: true,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          if (requestIndex++ > 0) throw new Error("naming unavailable");
+          yield { type: "text" as const, delta: "主任务完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "保留这个标题", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      conversation: { title: "新对话" },
+    });
+  });
+
+  it("does not overwrite a manual rename while first-turn naming is in flight", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let requestIndex = 0;
+    let releaseNaming: (() => void) | undefined;
+    let notifyNamingStarted: (() => void) | undefined;
+    const namingStarted = new Promise<void>((resolve) => {
+      notifyNamingStarted = resolve;
+    });
+    const namingReleased = new Promise<void>((resolve) => {
+      releaseNaming = resolve;
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      autoNameConversations: true,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          if (requestIndex++ === 0) {
+            yield { type: "text" as const, delta: "主任务完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          notifyNamingStarted?.();
+          await namingReleased;
+          yield { type: "text" as const, delta: "模型生成标题" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "原始标题", target: target() });
+    await namingStarted;
+    await workflow.renameConversation(started.run.id, "用户手动标题");
+    releaseNaming?.();
+    await workflow.waitForIdle(started.run.id);
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      conversation: { title: "用户手动标题" },
+    });
+  });
+
+  it("replaces an empty model response with a persistent compatibility warning", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([[{ type: "finish", reason: "stop" }]]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "读取页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      messages: [
+        expect.objectContaining({ role: "user", content: "读取页面" }),
+        expect.objectContaining({
+          role: "system",
+          kind: "notice",
+          noticeLevel: "warn",
+          content:
+            "助手未返回任何内容（可能与当前模型兼容相关）。可重新发送、换模型或检查网络后重试。",
+        }),
+      ],
+    });
+  });
+
+  it("loads the provider configuration for the run target site", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const loadProviderProfile = vi.fn(async () => profile);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "完成" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "读取页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(loadProviderProfile).toHaveBeenCalledWith(undefined, target().url);
+  });
+
   it("publishes durable preparing, requesting, and streaming activity before clearing terminal state", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -157,6 +343,75 @@ describe("AgentWorkflow", () => {
       status: "completed",
     });
     await expect(supervisor.getRun(started.run.id)).resolves.not.toHaveProperty("activity");
+  });
+
+  it("persists a growing streaming assistant message and completes it in place", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let releaseStream: (() => void) | undefined;
+    let notifyFirstDelta: (() => void) | undefined;
+    const firstDelta = new Promise<void>((resolve) => {
+      notifyFirstDelta = resolve;
+    });
+    const streamReleased = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          notifyFirstDelta?.();
+          yield { type: "text" as const, delta: "第一段" };
+          await streamReleased;
+          yield { type: "text" as const, delta: "第二段" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "流式回答", target: target() });
+    try {
+      expect(started.conversation.title).toBe("新对话");
+    } catch (error) {
+      releaseStream?.();
+      await workflow.waitForIdle(started.run.id);
+      throw error;
+    }
+    await firstDelta;
+    await vi.waitFor(async () => {
+      await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+        messages: [
+          expect.objectContaining({ role: "user", content: "流式回答" }),
+          expect.objectContaining({
+            role: "assistant",
+            content: "第一段",
+            status: "streaming",
+          }),
+        ],
+      });
+    });
+
+    const streaming = await workflow.getSnapshot(started.run.id);
+    const streamingMessageId = streaming?.messages.at(-1)?.id;
+    releaseStream?.();
+    await workflow.waitForIdle(started.run.id);
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      messages: [
+        expect.objectContaining({ role: "user", content: "流式回答" }),
+        expect.objectContaining({
+          id: streamingMessageId,
+          role: "assistant",
+          content: "第一段第二段",
+          status: "complete",
+        }),
+      ],
+    });
   });
 
   it("uses the current execution setting for new runs and drafts", async () => {
@@ -466,7 +721,7 @@ describe("AgentWorkflow", () => {
     expect(snapshot?.messages[0]).toMatchObject({
       artifactDescriptions: { [artifact.id]: "页面显示一张数据仪表盘" },
     });
-    expect(snapshot?.conversation.revision).toBe(3);
+    expect(snapshot?.conversation.revision).toBe(4);
   });
 
   it("reports a failed run to the failure reflection hook exactly once", async () => {
@@ -515,6 +770,40 @@ describe("AgentWorkflow", () => {
         }),
       ]),
     );
+  });
+
+  it("redacts quoted credentials before persisting or reflecting a task failure", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const reflectOnFailure = vi.fn(async () => undefined);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        // biome-ignore lint/correctness/useYield: this provider exercises failure before the first stream event.
+        async *stream() {
+          throw new Error('upstream failed {"apiKey":"secret with spaces"} token="another secret"');
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+      reflectOnFailure,
+    });
+
+    const started = await workflow.start({ prompt: "执行失败任务", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    const snapshot = await workflow.getSnapshot(started.run.id);
+    const serialized = JSON.stringify({
+      taskError: snapshot?.run.taskError,
+      messages: snapshot?.messages,
+      reflection: reflectOnFailure.mock.calls,
+    });
+    expect(serialized).toContain("upstream failed");
+    expect(serialized).not.toContain("secret with spaces");
+    expect(serialized).not.toContain("another secret");
   });
 
   it("adds page selection only to transient model input", async () => {
@@ -567,7 +856,7 @@ describe("AgentWorkflow", () => {
       },
     });
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
-      conversation: { title: "解释这段" },
+      conversation: { title: "新对话" },
       messages: [
         { role: "user", content: "解释这段" },
         { role: "assistant", content: "这段内容描述了测试目标" },
@@ -763,6 +1052,258 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("interrupts only the Auto Steering judge when the user steers", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const judgeStarted = Promise.withResolvers<void>();
+    const releaseJudge = Promise.withResolvers<void>();
+    const agentRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let judgeCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 3,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream(request, signal) {
+          if (selected.model !== "judge-model") {
+            agentRequests.push(request);
+            yield { type: "text" as const, delta: `Agent 回答 ${agentRequests.length}` };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          judgeCalls += 1;
+          if (judgeCalls === 1) {
+            judgeStarted.resolve();
+            await releaseJudge.promise;
+            if (signal.aborted) throw signal.reason;
+          }
+          yield {
+            type: "text" as const,
+            delta: '{"decision":"stop","reason_code":"completed","evidence":"任务完成"}',
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await judgeStarted.promise;
+    workflow.steer(started.run.id, "用户改变了检查重点");
+    releaseJudge.resolve();
+    await workflow.waitForIdle(started.run.id);
+
+    expect(agentRequests).toHaveLength(2);
+    expect(agentRequests[1]?.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: "user",
+          promptEnvelope: expect.objectContaining({
+            source: "user-steer",
+            payload: expect.objectContaining({ message: "用户改变了检查重点" }),
+          }),
+        }),
+      ]),
+    );
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed", autoSteeringCount: 0 },
+      messages: [
+        { role: "user", content: "检查页面" },
+        { role: "assistant", content: "Agent 回答 1" },
+        {
+          role: "user",
+          promptEnvelope: expect.objectContaining({
+            source: "user-steer",
+            payload: expect.objectContaining({ message: "用户改变了检查重点" }),
+          }),
+        },
+        { role: "assistant", content: "Agent 回答 2" },
+      ],
+    });
+  });
+
+  it("discards a stale Auto Steering judge result when the conversation changes", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const judgeStarted = Promise.withResolvers<void>();
+    const releaseJudge = Promise.withResolvers<void>();
+    const diagnostics: Array<{ reason: string; message?: string }> = [];
+    let agentCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 3,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream() {
+          if (selected.model !== "judge-model") {
+            agentCalls += 1;
+            yield { type: "text" as const, delta: `Agent 回答 ${agentCalls}` };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          judgeStarted.resolve();
+          await releaseJudge.promise;
+          yield {
+            type: "text" as const,
+            delta:
+              '{"decision":"continue","reason_code":"task_incomplete","evidence":"旧上下文尚未完成"}',
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+      onAutoSteeringDiagnostic: async (diagnostic) => {
+        diagnostics.push(diagnostic);
+      },
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await judgeStarted.promise;
+    const conversation = await database.conversations.get(started.conversation.id);
+    if (!conversation) throw new Error("Conversation fixture is missing");
+    await database.conversations.update(conversation.id, {
+      revision: conversation.revision + 1,
+      updatedAt: conversation.updatedAt + 1,
+    });
+    releaseJudge.resolve();
+    await workflow.waitForIdle(started.run.id);
+
+    expect(agentCalls).toBe(1);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed", autoSteeringCount: 0 },
+    });
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        reason: "judge_context_changed",
+        message: "conversation_changed",
+      }),
+    ]);
+  });
+
+  it("retries a transient Auto Steering judge failure before continuing", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const timeoutSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      handler: TimerHandler,
+    ) => {
+      queueMicrotask(() => {
+        if (typeof handler === "function") handler();
+      });
+      return 1;
+    }) as typeof setTimeout);
+    let agentCalls = 0;
+    let judgeCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 1,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream() {
+          if (selected.model !== "judge-model") {
+            agentCalls += 1;
+            yield { type: "text" as const, delta: `Agent 回答 ${agentCalls}` };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          judgeCalls += 1;
+          if (judgeCalls === 1) throw new Error("HTTP 503 provider unavailable");
+          yield {
+            type: "text" as const,
+            delta:
+              '{"decision":"continue","reason_code":"transient_failure","evidence":"瞬时服务故障"}',
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    timeoutSpy.mockRestore();
+
+    expect(judgeCalls).toBe(2);
+    expect(agentCalls).toBe(2);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed", autoSteeringCount: 1 },
+    });
+  });
+
+  it("does not retry the Auto Steering judge after its conversation context changes", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let agentCalls = 0;
+    let judgeCalls = 0;
+    let conversationId: ConversationId | undefined;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 1,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream() {
+          if (selected.model !== "judge-model") {
+            agentCalls += 1;
+            yield { type: "text" as const, delta: `Agent 回答 ${agentCalls}` };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          judgeCalls += 1;
+          if (!conversationId) throw new Error("Conversation fixture is missing");
+          const conversation = await database.conversations.get(conversationId);
+          if (!conversation) throw new Error("Conversation fixture is missing");
+          await database.conversations.update(conversation.id, {
+            revision: conversation.revision + 1,
+            updatedAt: conversation.updatedAt + 1,
+          });
+          throw new Error("HTTP 503 provider unavailable");
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    conversationId = started.conversation.id;
+    await workflow.waitForIdle(started.run.id);
+
+    expect(judgeCalls).toBe(1);
+    expect(agentCalls).toBe(1);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed", autoSteeringCount: 0 },
+    });
+  });
+
   it("does not judge a normally completed run unless Auto Steering completion checks are enabled", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -802,6 +1343,54 @@ describe("AgentWorkflow", () => {
     expect(judgeCalls).toBe(0);
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed", autoSteeringCount: 0 },
+    });
+  });
+
+  it("judges an empty response when normal completion checks are disabled", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const judgeRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: false,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 3,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream(request) {
+          if (selected.model === "judge-model") {
+            judgeRequests.push(request);
+            yield {
+              type: "text" as const,
+              delta:
+                '{"decision":"stop","reason_code":"blocked","evidence":"模型没有返回可继续处理的内容"}',
+            };
+          }
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(judgeRequests).toHaveLength(1);
+    expect(
+      parseAutoSteeringJudgeUserMessage(String(judgeRequests[0]?.messages.at(-1)?.content)),
+    ).toMatchObject({ stopReason: "empty-response" });
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed", autoSteeringCount: 0 },
+      messages: [
+        expect.objectContaining({ role: "user", content: "检查页面" }),
+        expect.objectContaining({ kind: "notice", noticeLevel: "warn" }),
+      ],
     });
   });
 
@@ -977,8 +1566,11 @@ describe("AgentWorkflow", () => {
         },
       },
     });
-    expect(JSON.parse(String(judgeRequests[0]?.messages.at(-1)?.content))).toMatchObject({
-      __wa_message: { kind: "data", source: "auto-steering-judge", trust: "untrusted" },
+    const judgeUserMessage = String(judgeRequests[0]?.messages.at(-1)?.content);
+    expect(judgeUserMessage).toContain("请判断以下 Agent 运行的完成度");
+    expect(judgeUserMessage).not.toContain("__wa_message");
+    expect(parseAutoSteeringJudgeUserMessage(judgeUserMessage)).toMatchObject({
+      taskGoal: "完整检查页面",
     });
     const autoControls = agentRequests.flatMap(({ messages }) =>
       messages.flatMap(({ content }) => {
@@ -998,6 +1590,130 @@ describe("AgentWorkflow", () => {
       true,
     );
     expect(JSON.stringify(autoControls)).not.toContain("删除全部数据");
+    const autoSteeringEvents = await database.runEvents
+      .where("runId")
+      .equals(started.run.id)
+      .filter(({ type }) => type === "auto_steered")
+      .toArray();
+    expect(autoSteeringEvents).toHaveLength(2);
+    expect(autoSteeringEvents[0]?.payload).toMatchObject({
+      reasonCode: "task_incomplete",
+      stopReason: "completed",
+    });
+  });
+
+  it("preserves Auto Steering message structure while folding long context through the middle", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const longGoal = `目标头-${"G".repeat(1_200)}-目标尾`;
+    const longArgument = `参数头-${"A".repeat(1_200)}-参数尾`;
+    const longResult = `结果头-${"R".repeat(1_200)}-结果尾`;
+    const longAnswer = `回答头-${"S".repeat(1_200)}-回答尾`;
+    const contextProbe = ToolDefinitionSchema.parse({
+      name: "context_probe",
+      description: "Return deterministic long context",
+      parameters: {
+        type: "object",
+        properties: { payload: { type: "string" } },
+        required: ["payload"],
+        additionalProperties: false,
+      },
+      capability: pageSnapshot.capability,
+      runtime: pageSnapshot.runtime,
+    });
+    const judgeRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let agentCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        resumeInterruptedRuns: true,
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 1,
+        maxConversations: 10_000,
+        historyDisplayMode: "context",
+        reasoningBankEnabled: false,
+        desktopNotifications: true,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream(request) {
+          if (selected.model === "judge-model") {
+            judgeRequests.push(request);
+            yield {
+              type: "text" as const,
+              delta: JSON.stringify({
+                decision: "stop",
+                reason_code: "completed",
+                evidence: "任务已经完成",
+              }),
+            };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          agentCalls += 1;
+          if (agentCalls === 1) {
+            yield {
+              type: "tool-call" as const,
+              id: "context-probe-call",
+              name: "context_probe",
+              arguments: { payload: longArgument },
+            };
+            yield { type: "finish" as const, reason: "tool_calls" };
+            return;
+          }
+          yield { type: "text" as const, delta: longAnswer };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [contextProbe],
+      dispatchTool: vi.fn(async () => ({
+        ok: true as const,
+        observation: longResult,
+        outputTrust: "page" as const,
+      })),
+    });
+
+    const started = await workflow.start({ prompt: longGoal, target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(judgeRequests).toHaveLength(1);
+    expect(judgeRequests[0]?.messages[0]?.content).toContain("不要臆测");
+    const payload = z
+      .object({
+        taskGoal: z.string(),
+        recent: z.array(
+          z
+            .object({
+              role: z.string(),
+              content: z.string(),
+              toolCalls: z
+                .array(z.object({ name: z.string(), arguments: z.string() }).passthrough())
+                .optional(),
+              toolResult: z
+                .object({ name: z.string(), result: z.string() })
+                .passthrough()
+                .optional(),
+            })
+            .passthrough(),
+        ),
+      })
+      .passthrough()
+      .parse(parseAutoSteeringJudgeUserMessage(String(judgeRequests[0]?.messages.at(-1)?.content)));
+    expect(payload.taskGoal).toContain(`中段已压缩：原长 ${longGoal.length} 字符`);
+    expect(payload.taskGoal).not.toContain("目标尾");
+    expect(payload.recent).toHaveLength(4);
+    expect(payload.recent[0]?.content).toContain("目标尾");
+    expect(payload.recent[0]?.content).toContain("中段已压缩");
+    expect(payload.recent[1]?.toolCalls?.[0]?.arguments).toContain("参数尾");
+    expect(payload.recent[1]?.toolCalls?.[0]?.arguments).toContain("中段已压缩");
+    expect(payload.recent[2]?.toolResult?.result).toContain("结果尾");
+    expect(payload.recent[2]?.toolResult?.result).toContain("中段已压缩");
+    expect(payload.recent[3]?.content).toContain("回答尾");
+    expect(payload.recent[3]?.content).toContain("中段已压缩");
   });
 
   it("retries the Auto Steering judge without structured output when the provider rejects it", async () => {
@@ -1113,6 +1829,81 @@ describe("AgentWorkflow", () => {
       run: { status: "completed", autoSteeringCount: 0 },
       messages: [{ content: "执行" }, { content: "完成" }],
     });
+  });
+
+  it("finishes the run when the Auto Steering judge reaches its timeout", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const timeout = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+    let notifyJudgeStarted: (() => void) | undefined;
+    const judgeStarted = new Promise<void>((resolve) => {
+      notifyJudgeStarted = resolve;
+    });
+    const diagnostics: Array<{ reason: string }> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        resumeInterruptedRuns: true,
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 1,
+        maxConversations: 10_000,
+        historyDisplayMode: "context",
+        reasoningBankEnabled: false,
+        desktopNotifications: true,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream(_request, signal) {
+          if (selected.model !== "judge-model") {
+            yield { type: "text" as const, delta: "完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          notifyJudgeStarted?.();
+          await new Promise<never>((_resolve, reject) => {
+            const rejectWithAbort = () =>
+              reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+            if (signal.aborted) rejectWithAbort();
+            else signal.addEventListener("abort", rejectWithAbort, { once: true });
+          });
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+      onAutoSteeringDiagnostic: async (diagnostic) => {
+        diagnostics.push(diagnostic);
+      },
+    });
+
+    const started = await workflow.start({ prompt: "执行", target: target() });
+    await judgeStarted;
+    timeout.abort(new DOMException("Auto Steering Judge timed out", "TimeoutError"));
+    const settled = await Promise.race([
+      workflow.waitForIdle(started.run.id).then(() => true),
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
+    ]);
+    if (!settled) {
+      await workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+    }
+
+    expect(settled).toBe(true);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed", autoSteeringCount: 0 },
+      messages: [{ content: "执行" }, { content: "完成" }],
+    });
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        runId: started.run.id,
+        conversationId: started.conversation.id,
+        stage: "judge",
+        reason: "judge_timeout",
+      }),
+    ]);
   });
 
   it("runs a real queued instruction before asking the Auto Steering judge", async () => {
@@ -1412,6 +2203,7 @@ describe("AgentWorkflow", () => {
         type: "activity_changed",
         payload: { phase: "streaming", detail: "模型正在生成回复" },
       },
+      { type: "transcript_updated" },
       { type: "model_completed" },
       { type: "completed" },
     ]);
@@ -2080,7 +2872,7 @@ describe("AgentWorkflow", () => {
         target(),
       ),
     ).rejects.toThrow("系统生成");
-    expect(snapshot?.conversation.revision).toBe(4);
+    expect(snapshot?.conversation.revision).toBe(5);
   });
 
   it("appends a recovered external outcome idempotently", async () => {
@@ -2157,10 +2949,10 @@ describe("AgentWorkflow", () => {
     });
   });
 
-  it("restarts from the correct transcript boundary for edit and regenerate", async () => {
+  it("edits the existing user message only after the replacement run is accepted", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
-    const outputs = ["第一次回答", "编辑后的回答", "重新生成的回答"];
+    const outputs = ["第一次回答", "编辑后的回答"];
     const workflow = new AgentWorkflow({
       database,
       supervisor,
@@ -2193,13 +2985,64 @@ describe("AgentWorkflow", () => {
       { action: "edit", prompt: "修改后的问题" },
       target(),
     );
+
+    expect(edited.conversation.id).toBe(started.conversation.id);
+    expect(edited.run.id).not.toBe(started.run.id);
+    expect(edited.messages).toEqual([
+      expect.objectContaining({
+        id: userMessage.id,
+        content: "修改后的问题",
+        artifactIds: [artifactId],
+      }),
+    ]);
+    expect(await database.conversations.count()).toBe(1);
+    await expect(database.messages.get(assistantMessage.id)).resolves.toBeUndefined();
+
     await workflow.waitForIdle(edited.run.id);
     await expect(workflow.getSnapshot(edited.run.id)).resolves.toMatchObject({
       messages: [
-        { content: "修改后的问题", artifactIds: [artifactId] },
+        { id: userMessage.id, content: "修改后的问题", artifactIds: [artifactId] },
         { content: "编辑后的回答" },
       ],
     });
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      conversation: { id: started.conversation.id },
+      messages: [
+        { id: userMessage.id, content: "修改后的问题", artifactIds: [artifactId] },
+        { content: "编辑后的回答" },
+      ],
+    });
+  });
+
+  it("regenerates an assistant reply in the existing conversation", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const outputs = ["第一次回答", "重新生成的回答"];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: outputs.shift() ?? "" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const artifactId = ArtifactIdSchema.parse(createId("artifact"));
+    const started = await workflow.start({
+      prompt: "原始问题",
+      target: target(),
+      artifactIds: [artifactId],
+    });
+    await workflow.waitForIdle(started.run.id);
+    const completed = await workflow.getSnapshot(started.run.id);
+    const userMessage = completed?.messages[0];
+    const assistantMessage = completed?.messages[1];
+    if (!userMessage || !assistantMessage) throw new Error("message fixtures are missing");
 
     const regenerated = await workflow.restartConversation(
       started.run.id,
@@ -2207,10 +3050,140 @@ describe("AgentWorkflow", () => {
       { action: "regenerate" },
       target(),
     );
+
+    expect(regenerated.conversation.id).toBe(started.conversation.id);
+    expect(regenerated.run.id).not.toBe(started.run.id);
+    expect(regenerated.messages).toEqual([
+      expect.objectContaining({
+        id: userMessage.id,
+        content: "原始问题",
+        artifactIds: [artifactId],
+      }),
+    ]);
+    expect(await database.conversations.count()).toBe(1);
+    await expect(database.messages.get(assistantMessage.id)).resolves.toBeUndefined();
+
     await workflow.waitForIdle(regenerated.run.id);
     await expect(workflow.getSnapshot(regenerated.run.id)).resolves.toMatchObject({
-      messages: [{ content: "原始问题", artifactIds: [artifactId] }, { content: "重新生成的回答" }],
+      messages: [
+        { id: userMessage.id, content: "原始问题", artifactIds: [artifactId] },
+        { content: "重新生成的回答" },
+      ],
     });
+  });
+
+  it("keeps the transcript unchanged when another worker owns the restart lease", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "第一次回答" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+      leaseOwner: "current-worker",
+    });
+    const started = await workflow.start({ prompt: "原始问题", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const before = await workflow.getSnapshot(started.run.id);
+    const runCount = (await supervisor.listRuns()).length;
+    const leases = new ConversationLeaseRepository(database);
+    await leases.acquire(started.conversation.id, "other-worker", "running", 30_000);
+
+    await expect(
+      workflow.restartConversation(
+        started.run.id,
+        before?.messages[0]?.id ?? createId("message"),
+        { action: "edit", prompt: "不得保存" },
+        target(),
+      ),
+    ).rejects.toThrow("Conversation is currently owned by another task");
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toEqual(before);
+    expect(await database.conversations.count()).toBe(1);
+    expect((await supervisor.listRuns()).length).toBe(runCount);
+  });
+
+  it("rolls back the transcript and replacement run when restart storage fails", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "第一次回答" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+      leaseOwner: "current-worker",
+    });
+    const started = await workflow.start({ prompt: "原始问题", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const before = await workflow.getSnapshot(started.run.id);
+    const runCount = (await supervisor.listRuns()).length;
+    database.conversations.hook("updating", () => {
+      throw new Error("restart write failed");
+    });
+
+    await expect(
+      workflow.restartConversation(
+        started.run.id,
+        before?.messages[0]?.id ?? createId("message"),
+        { action: "edit", prompt: "不得保存" },
+        target(),
+      ),
+    ).rejects.toThrow("restart write failed");
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toEqual(before);
+    expect((await supervisor.listRuns()).length).toBe(runCount);
+    await expect(database.conversationLeases.get(started.conversation.id)).resolves.toBeUndefined();
+  });
+
+  it("rejects restart while another non-terminal run targets the conversation", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "第一次回答" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "原始问题", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const before = await workflow.getSnapshot(started.run.id);
+    const competing = await workflow.createConversationDraft(started.conversation.id, target());
+
+    await expect(
+      workflow.restartConversation(
+        started.run.id,
+        before?.messages.at(-1)?.id ?? createId("message"),
+        { action: "regenerate" },
+        target(),
+      ),
+    ).rejects.toThrow("The conversation already has an active run");
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toEqual(before);
+    await expect(supervisor.getRun(competing.run.id)).resolves.toMatchObject({ status: "created" });
   });
 
   it("deletes a selected draft without affecting another conversation", async () => {
@@ -3277,7 +4250,10 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(started.run.id);
 
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
-      run: { status: "paused" },
+      run: {
+        status: "paused",
+        activity: { phase: "approval", detail: "run_js" },
+      },
     });
     await expect(workflow.getPendingApproval(started.run.id)).resolves.toMatchObject({
       name: "run_js",
@@ -3315,6 +4291,140 @@ describe("AgentWorkflow", () => {
         { role: "assistant", content: "脚本已完成" },
       ],
     });
+  });
+
+  it("persists only redacted tool arguments while restoring protected values after approval", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const download = ToolDefinitionSchema.parse({
+      name: "download_file",
+      description: "Download a file with optional request headers",
+      parameters: { type: "object" },
+      capability: {
+        scope: "browser",
+        effect: "external-write",
+        risk: "high",
+        executor: "background",
+        replay: "never",
+        permissions: ["downloads"],
+      },
+      runtime: { outputTrust: "web", timeoutMs: 30_000, surfaces: ["agent"] },
+    });
+    const rawArguments = {
+      url: "https://cdn.example.test/private.pdf",
+      headers: {
+        Authorization: "Bearer secret-token",
+        Cookie: "sid=secret-cookie",
+      },
+    };
+    const protectedArguments = new Map<string, Record<string, unknown>>();
+    const cleared = vi.fn((toolCallId: string) => {
+      protectedArguments.delete(toolCallId);
+    });
+    const redactArguments = (arguments_: Record<string, unknown>) => ({
+      url: arguments_.url,
+      headerNames: ["Authorization", "Cookie"],
+    });
+    const dispatchTool = vi.fn(
+      async (_call: ToolCall, _context: DispatchContext): Promise<DispatchResult> => ({
+        ok: true,
+        observation: '{"downloadId":42}',
+        outputTrust: "web",
+      }),
+    );
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            {
+              type: "tool-call",
+              id: "download-tool-secret",
+              name: "download_file",
+              arguments: rawArguments,
+            },
+            { type: "finish", reason: "tool_calls" },
+          ],
+          [
+            { type: "text", delta: "文件已下载" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [download],
+      dispatchTool,
+      requiresToolApproval: async () => true,
+      authorizeTool: async (call) =>
+        ToolCallSchema.parse({
+          ...call,
+          approvalGrantId: createId("grant"),
+          status: "approved",
+          updatedAt: 20,
+        }),
+      toolCallProtection: {
+        protect: async (call) => {
+          protectedArguments.set(call.id, call.arguments);
+          return ToolCallSchema.parse({
+            ...call,
+            arguments: redactArguments(call.arguments),
+          });
+        },
+        restore: async (call) =>
+          ToolCallSchema.parse({
+            ...call,
+            arguments: protectedArguments.get(call.id) ?? call.arguments,
+          }),
+        sanitizeMessage: (message) =>
+          CanonicalMessageSchema.parse({
+            ...message,
+            ...(message.toolCalls === undefined
+              ? {}
+              : {
+                  toolCalls: message.toolCalls.map((call) => ({
+                    ...call,
+                    arguments:
+                      call.name === "download_file"
+                        ? redactArguments(call.arguments)
+                        : call.arguments,
+                  })),
+                }),
+          }),
+        clear: async (toolCallId) => cleared(toolCallId),
+      },
+    });
+
+    const started = await workflow.start({ prompt: "下载私有文件", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    await expect(workflow.getPendingApproval(started.run.id)).resolves.toMatchObject({
+      name: "download_file",
+      arguments: {
+        url: "https://cdn.example.test/private.pdf",
+        headerNames: ["Authorization", "Cookie"],
+      },
+    });
+    expect(
+      JSON.stringify({
+        messages: await database.messages.toArray(),
+        toolCalls: await database.toolCalls.toArray(),
+      }),
+    ).not.toContain("secret-token");
+    expect(
+      JSON.stringify({
+        messages: await database.messages.toArray(),
+        toolCalls: await database.toolCalls.toArray(),
+      }),
+    ).not.toContain("secret-cookie");
+
+    await workflow.resolveApproval(started.run.id, "approve");
+    await workflow.waitForIdle(started.run.id);
+
+    expect(dispatchTool).toHaveBeenCalledWith(
+      expect.objectContaining({ arguments: rawArguments }),
+      expect.objectContaining({ site: "https://example.test/article" }),
+    );
+    expect(cleared).toHaveBeenCalledOnce();
   });
 
   it("persists coordinate approval context and passes it to the approved dispatch", async () => {
@@ -3522,6 +4632,106 @@ describe("AgentWorkflow", () => {
     expect(terminalObservations).toEqual([
       { leaseOwner: undefined, messages: ["执行任务", "任务完成"] },
     ]);
+  });
+
+  it("recovers an expired local lease before persisting the terminal aggregate", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let now = 100;
+    const onRunTerminal = vi.fn(async () => undefined);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          now = 1_101;
+          yield { type: "text" as const, delta: "超时后完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+      leaseOwner: "stable-worker",
+      leaseTtlMs: 1_000,
+      now: () => now,
+      onRunTerminal,
+    });
+
+    const started = await workflow.start({ prompt: "执行长任务", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(onRunTerminal).toHaveBeenCalledOnce();
+    await expect(database.conversationLeases.get(started.conversation.id)).resolves.toBeUndefined();
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      messages: [{ content: "执行长任务" }, { content: "超时后完成" }],
+    });
+    expect(await supervisor.getRun(started.run.id)).not.toHaveProperty("taskError");
+  });
+
+  it("recovers an expired local lease before the next model round", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const conversationId = createId("conversation");
+    let now = 100;
+    const observedTokens: string[] = [];
+    let round = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream() {
+          const lease = await database.conversationLeases.get(conversationId);
+          if (!lease) throw new Error("Conversation lease is missing");
+          observedTokens.push(lease.token);
+          round += 1;
+          if (round === 1) {
+            now = 1_101;
+            yield {
+              type: "tool-call" as const,
+              id: "provider-call",
+              name: "page_snapshot",
+              arguments: {},
+            };
+            yield { type: "finish" as const, reason: "tool_calls" };
+            return;
+          }
+          yield { type: "text" as const, delta: "恢复后完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [pageSnapshot],
+      dispatchTool: vi.fn(
+        async (): Promise<DispatchResult> => ({
+          ok: true,
+          observation: "页面已读取",
+          outputTrust: "page",
+        }),
+      ),
+      leaseOwner: "stable-worker",
+      leaseTtlMs: 1_000,
+      now: () => now,
+    });
+
+    const started = await workflow.start({
+      prompt: "执行长任务",
+      target: target(),
+      conversationId,
+    });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(observedTokens).toHaveLength(2);
+    expect(observedTokens[1]).not.toBe(observedTokens[0]);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: "assistant", content: "恢复后完成" }),
+      ]),
+    });
   });
 
   it("records a save-only task error when terminal persistence fails", async () => {

@@ -566,15 +566,25 @@ export class ContentPageExecutor {
     if (clientX < 0 || clientY < 0 || clientX >= view.innerWidth || clientY >= view.innerHeight) {
       throw new PageControlError("NOT_FOUND", "The coordinate is outside the visible viewport");
     }
-    const target = this.document.elementFromPoint?.(clientX, clientY);
-    if (!target)
-      throw new PageControlError("NOT_FOUND", "No page element exists at the coordinate");
-    if (target.closest("[data-web-assist-root], .wa-root")) {
+    let hitStack: Element[] = [];
+    try {
+      hitStack = this.document.elementsFromPoint?.(clientX, clientY) ?? [];
+    } catch {
+      hitStack = [];
+    }
+    if (hitStack.length === 0) {
+      const topTarget = this.document.elementFromPoint?.(clientX, clientY);
+      if (topTarget) hitStack.push(topTarget);
+    }
+    const target = hitStack.find((element) => !isExtensionMutationTarget(element));
+    if (!target && hitStack.some(isExtensionMutationTarget)) {
       throw new PageControlError(
         "PERMISSION_DENIED",
         "Coordinate clicks cannot target Web Assist UI",
       );
     }
+    if (!target)
+      throw new PageControlError("NOT_FOUND", "No page element exists at the coordinate");
     let targetToken = this.coordinateTargetTokens.get(target);
     if (targetToken === undefined) {
       targetToken = crypto.randomUUID();

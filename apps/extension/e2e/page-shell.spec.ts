@@ -105,6 +105,20 @@ test("keeps the same page Agent instance when an SPA replaces document.body", as
   await expect(composer).toHaveValue("保留这段未发送的草稿");
 });
 
+test("reattaches the live page Agent when the host page removes its shadow host", async ({
+  extension,
+}) => {
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+  await composer.fill("主面板重挂后仍需保留的草稿");
+
+  await extension.page.locator("[data-web-assist-root]").evaluate((host) => host.remove());
+
+  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
+  await expect(composer).toHaveValue("主面板重挂后仍需保留的草稿");
+});
+
 test("keeps the injected agent within a narrow viewport", async ({ extension }, testInfo) => {
   await extension.page.setViewportSize({ width: 360, height: 800 });
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();

@@ -27,7 +27,7 @@ const SUB_AGENT_SYSTEM_PROMPT = `你是嵌入在浏览器中的只读子代理�
 - 使用中文，言简意赅。`;
 
 export interface SubAgentRunnerDependencies {
-  loadProvider(): Promise<ProviderProfile>;
+  loadProvider(site: string): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
   resolveTool(name: (typeof SUB_AGENT_TOOL_NAMES)[number]): RegisteredTool | undefined;
 }
@@ -38,7 +38,9 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
     signal: AbortSignal,
     context: ToolExecutionContext,
   ): Promise<string> => {
-    const provider = dependencies.createProvider(await dependencies.loadProvider());
+    const provider = dependencies.createProvider(
+      await dependencies.loadProvider(context.target?.url ?? context.site),
+    );
     const executionSignal = AbortSignal.any([
       signal,
       AbortSignal.timeout(input.timeoutSeconds * 1_000),

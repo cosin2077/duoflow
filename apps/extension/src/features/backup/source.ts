@@ -1,11 +1,11 @@
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "./export";
-import { importEncryptedBackup, restorePortableBackup } from "./import";
+import { importEncryptedBackup, restorePortableBackupAndSettings } from "./import";
 
 export interface BackupSource {
   exportBackup(passphrase: string): Promise<{ fileName: string; bytes: number }>;
-  importBackup(file: File, passphrase: string): Promise<void>;
+  importBackup(file: { arrayBuffer(): Promise<ArrayBuffer> }, passphrase: string): Promise<void>;
   estimateStorage(): Promise<{ usage: number; quota: number }>;
 }
 
@@ -35,8 +35,7 @@ export function createChromeBackupSource(
         new Uint8Array(await file.arrayBuffer()),
         passphrase,
       );
-      await restorePortableBackup(database, backup);
-      await settings.replaceSnapshot(backup.settings);
+      await restorePortableBackupAndSettings(database, settings, backup);
     },
     async estimateStorage() {
       const estimate = await navigator.storage.estimate();

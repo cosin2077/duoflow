@@ -6,6 +6,8 @@ import {
   PermissionSettingsSchema,
   type ProviderProfile,
   ProviderProfileSchema,
+  type ProviderSiteConfiguration,
+  ProviderSiteConfigurationSchema,
   ServiceSettingsSchema,
   type SettingsSnapshot,
   ShortcutSettingsSchema,
@@ -17,7 +19,10 @@ import type { ProviderConnectionResult, SettingsContext } from "./contracts";
 
 export interface SettingsRouteStore {
   getSnapshot(): Promise<SettingsSnapshot>;
-  saveProviderProfile(profile: ProviderProfile): Promise<unknown>;
+  saveProviderProfile(
+    profile: ProviderProfile,
+    siteConfiguration?: ProviderSiteConfiguration,
+  ): Promise<unknown>;
   savePermissions(settings: unknown): Promise<unknown>;
   saveDomain<
     K extends "agent" | "capabilities" | "shortcuts" | "extensions" | "services" | "pageLayout",
@@ -49,8 +54,13 @@ export function registerSettingsRoutes<T extends RpcRouter>(
     )
     .register(
       "settings.provider.save",
-      z.object({ profile: ProviderProfileSchema }).strict(),
-      ({ profile }) => settings.saveProviderProfile(profile),
+      z
+        .object({
+          profile: ProviderProfileSchema,
+          siteConfiguration: ProviderSiteConfigurationSchema.optional(),
+        })
+        .strict(),
+      ({ profile, siteConfiguration }) => settings.saveProviderProfile(profile, siteConfiguration),
     )
     .register(
       "settings.permissions.save",

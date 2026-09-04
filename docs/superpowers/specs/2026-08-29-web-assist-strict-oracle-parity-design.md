@@ -3,10 +3,10 @@
 ## 状态与基线
 
 - 用户已于 2026-08-29 要求废止“工具名存在、扩展自身测试通过即可视为完成”的验收方式。
-- Client 唯一业务基线：`../wuji-bot/tampermonkey.web-assist.js` 当前工作树，29,509 行，版本 `0.30.4`，SHA-256 `95f56a329136093bc065f20320269af449eb6d03adbfd2a67aa3bd193c85cc2d`。任意继续漂移都会使账本审计失败。
-- Server 唯一业务基线：`../wuji-bot/tampermonkey.web-assist.server.js`，1,905 行，版本 `0.7.0`，SHA-256 `91e410390b866978a3b3785e687cb93bbd862a1d1801d294416c2ffbd29d3fda`。
+- Client 唯一业务基线：`../wuji-bot/tampermonkey.web-assist.js` 当前工作树，31,185 行，版本 `0.37.2`，SHA-256 `e56389592735e4c816e40196d5bc5bc9f2990bbad4449140384ab0b689bf31dd`。任意继续漂移都会使账本审计失败。
+- Server 唯一业务基线：`../wuji-bot/web-assist-server` TypeScript 项目，27 个源文件、3,527 行，版本 `0.8.2`，源文件清单 SHA-256 `dadf2368e0cf658fcb0144015ec2097118fb3b6e2925a06d4a85f6e4f778cc39`。
 - UI 参考：`../wuji-bot/tampermonkey.web-assist-ui.png`，805×1954，SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df`；窄屏设置参考保留在 `archived/web-assist-settings.jpg`。
-- 必须审阅并映射的 Client/Server 源码共 31,414 行。现有扩展实现和测试只能作为候选实现，不能作为上游等价的 Oracle。
+- 必须审阅并映射的 Client/Server 源码共 34,712 行。现有扩展实现和测试只能作为候选实现，不能作为上游等价的 Oracle。
 
 ## 目标
 
@@ -19,7 +19,7 @@
 - 不把 Chrome Web Store 审核作为第一阶段约束；先保证内部实际可用。
 - 不操作用户日常 Chrome，不复用其 profile、登录态或扩展状态。
 - 不以旧截图、组件快照、字符串 marker、工具同名或扩展内部 golden 代替上游实时 Oracle。
-- 不通过复制 27,498 行 userscript 到生产扩展来伪装迁移；上游代码只在隔离测试 harness 中直接加载。
+- 不通过复制 userscript 到生产扩展来伪装迁移；上游代码只在隔离测试 harness 中直接加载。
 - Chrome 受保护页面的平台限制保持明确：可以执行浏览器级 Tab 操作，但不能注入或读取其 DOM/源码。
 
 ## 三层 Oracle

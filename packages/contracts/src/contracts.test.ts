@@ -491,6 +491,8 @@ describe("shared contracts", () => {
       noteColor: "blue",
     });
     expect(settings.extensions.globalToolsRaw).toBe("");
+    expect(settings.extensions.systemPromptOverrides).toEqual({});
+    expect(settings.providers.siteOverrides).toEqual({});
     expect(settings.services.drive.autoBackup).toBe(false);
     expect(settings.pageLayout).toEqual({});
     expect(settings.agent).toEqual({
@@ -508,6 +510,43 @@ describe("shared contracts", () => {
       reasoningBankEnabled: false,
       desktopNotifications: true,
     });
+  });
+
+  it("accepts only the provider fields that can be overridden for one site", () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: {
+        profiles: [],
+        siteOverrides: {
+          "docs.example.com": {
+            baseUrl: "https://site-provider.example/v1",
+            apiKey: "",
+            model: "site-model",
+            translationModel: "site-translate",
+            visionModel: "site-vision",
+          },
+        },
+      },
+      extensions: {
+        systemPromptOverrides: { "docs.example.com": "仅在文档站引用原文" },
+      },
+    });
+
+    expect(settings.providers.siteOverrides["docs.example.com"]).toEqual({
+      baseUrl: "https://site-provider.example/v1",
+      apiKey: "",
+      model: "site-model",
+      translationModel: "site-translate",
+      visionModel: "site-vision",
+    });
+    expect(settings.extensions.systemPromptOverrides["docs.example.com"]).toBe(
+      "仅在文档站引用原文",
+    );
+    expect(
+      ProviderSettingsSchema.safeParse({
+        profiles: [],
+        siteOverrides: { "docs.example.com": { contextWindow: 123 } },
+      }).success,
+    ).toBe(false);
   });
 
   it("uses the upstream execution modes and rejects the replaced run-mode names", () => {

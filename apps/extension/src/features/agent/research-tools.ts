@@ -20,6 +20,7 @@ import {
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
 import type { PageCommandSender } from "./page-tools";
+import type { VisionInterpretationInput } from "./providers";
 import { defineTool, objectParameters } from "./tool-definition";
 import { assertPublicUrl, fetchBrowserPublicUrl } from "./url-policy";
 
@@ -32,11 +33,7 @@ export interface ResearchToolDependencies {
   artifacts: {
     create(input: CreateArtifactInput, signal?: AbortSignal): Promise<{ id: string }>;
   };
-  interpretScreenshot?: (input: {
-    blob: Blob;
-    question: string;
-    signal: AbortSignal;
-  }) => Promise<string | undefined>;
+  interpretScreenshot?: (input: VisionInterpretationInput) => Promise<string | undefined>;
   runSubAgent(
     input: { task: string; context?: string; maxRounds: number; timeoutSeconds: number },
     signal: AbortSignal,
@@ -815,6 +812,7 @@ export function registerResearchTools(
             blob: modelBlob,
             question,
             signal,
+            site: context.target?.url ?? context.site,
           });
           const coordScale = Number((1 / modelScale).toFixed(3));
           const coordinateHint =

@@ -43,8 +43,8 @@ function createRegistry(
     download?: (options: {
       url: string;
       filename?: string;
-      conflictAction: "uniquify";
-      saveAs: false;
+      conflictAction: "uniquify" | "overwrite" | "prompt";
+      saveAs: boolean;
     }) => Promise<number>;
     search?: SearchProvider;
     cdp?: BrowserToolDependencies["cdp"];
@@ -128,6 +128,7 @@ async function execute(
   runId = createId("run"),
   signal?: AbortSignal,
   site = "https://example.test/article",
+  approvalGranted = false,
 ) {
   const registered = registry.get(name);
   if (!registered) throw new Error(`missing tool ${name}`);
@@ -144,6 +145,7 @@ async function execute(
     updatedAt: 1,
   });
   return registered.execute(call, {
+    approvalGranted,
     site,
     target: {
       tabId: 1,
@@ -232,6 +234,15 @@ describe("complete browser Agent tools", () => {
     const registered = new Set(registry.definitions().map(({ name }) => name));
     expect(upstreamTools).toHaveLength(55);
     expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
+  });
+
+  it("guides coordinate clicks toward snapshot-backed DOM targets", () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const definition = createRegistry(database).get("click_at")?.definition;
+
+    expect(definition?.description).toMatch(/优先.*page_snapshot.*click_element/u);
+    expect(definition?.description).toMatch(/canvas|地图/u);
   });
 
   it("accepts every upstream tool property and enum through the native registry", async () => {
@@ -566,6 +577,111 @@ describe("complete browser Agent tools", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it("maps native saveAs and conflictAction download options", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const download = vi.fn(async () => 43);
+    const fetchStub = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new Uint8Array([1]), {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchStub);
+    const registry = createRegistry(database, { fetch: fetchStub as typeof fetch, download });
+
+    await expect(
+      execute(registry, "download_file", {
+        url: "https://8.8.8.8/report.bin",
+        saveAs: true,
+        conflictAction: "overwrite",
+      }),
+    ).resolves.toEqual({
+      observation:
+        '{"downloadId":43,"url":"https://8.8.8.8/report.bin","filename":"report.bin","saveAs":true,"conflictAction":"overwrite"}',
+    });
+    expect(download).toHaveBeenCalledWith(
+      expect.objectContaining({ saveAs: true, conflictAction: "overwrite" }),
+    );
+  });
+
+  it("requires approval for download headers and redacts accepted sensitive values", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const download = vi.fn(async () => 44);
+    const fetchStub = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new Uint8Array([1]), {
+          status: 200,
+          headers: { "content-type": "application/octet-stream" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchStub);
+    const registry = createRegistry(database, { fetch: fetchStub as typeof fetch, download });
+    const args = {
+      url: "https://8.8.8.8/private.bin",
+      headers: {
+        Authorization: "Bearer secret",
+        Referer: "https://example.test/library",
+        "X-Trace": "trace-1",
+        Empty: "",
+        Ignored: null,
+        Numeric: 42,
+      },
+    };
+
+    await expect(execute(registry, "download_file", args)).rejects.toMatchObject({
+      code: "APPROVAL_REQUIRED",
+    });
+    await expect(
+      execute(
+        registry,
+        "download_file",
+        args,
+        createId("run"),
+        undefined,
+        "https://example.test/article",
+        true,
+      ),
+    ).resolves.toEqual({
+      observation:
+        '{"downloadId":44,"url":"https://8.8.8.8/private.bin","filename":"private.bin","headers":{"Authorization":"[redacted]","Referer":"https://example.test/library","X-Trace":"trace-1","Numeric":"42"}}',
+    });
+    const requestInit = fetchStub.mock.calls[0]?.[1];
+    const requestHeaders = new Headers(requestInit?.headers);
+    expect(requestHeaders.get("authorization")).toBe("Bearer secret");
+    expect(requestHeaders.get("x-trace")).toBe("trace-1");
+    expect(requestHeaders.get("numeric")).toBe("42");
+    expect(requestInit?.referrer).toBe("https://example.test/library");
+    expect(download).toHaveBeenCalledOnce();
+  });
+
+  it.each(["Cookie", "Host", "Origin", "Sec-Fetch-Site", "Proxy-Authorization"])(
+    "rejects the managed %s download header even with approval",
+    async (header) => {
+      const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+      databases.push(database);
+      const download = vi.fn(async () => 45);
+      const fetchStub = vi.fn();
+      const registry = createRegistry(database, { fetch: fetchStub as typeof fetch, download });
+
+      await expect(
+        execute(
+          registry,
+          "download_file",
+          { url: "https://8.8.8.8/private.bin", headers: { [header]: "secret" } },
+          createId("run"),
+          undefined,
+          "https://example.test/article",
+          true,
+        ),
+      ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+      expect(fetchStub).not.toHaveBeenCalled();
+      expect(download).not.toHaveBeenCalled();
+    },
+  );
+
   it("waits for page state and accesses page storage through content commands", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
@@ -677,8 +793,13 @@ describe("complete browser Agent tools", () => {
       content: "site remove keyword",
       provenance: "test",
     });
+    await execute(registry, "memorize", {
+      content: "site default keyword",
+      provenance: "test",
+    });
     const siteMemory = await execute(registry, "manage_memory", { action: "list", scope: "site" });
     expect(siteMemory.observation).toContain("site remove keyword");
+    expect(siteMemory.observation).toContain("site default keyword");
     expect(siteMemory.observation).not.toContain("global keep");
     await execute(registry, "manage_memory", {
       action: "delete",
@@ -687,7 +808,18 @@ describe("complete browser Agent tools", () => {
     });
     await expect(
       execute(registry, "manage_memory", { action: "list", scope: "site" }),
-    ).resolves.toEqual({ observation: "[]" });
+    ).resolves.toEqual({ observation: expect.stringContaining("site default keyword") });
+
+    const allMemory = await execute(registry, "manage_memory", { action: "list" });
+    expect(allMemory.observation).toContain('"scope":"global"');
+    expect(allMemory.observation).toContain('"scope":"site"');
+    await execute(registry, "manage_memory", {
+      action: "delete",
+      contains: "keyword",
+      confirmed: true,
+    });
+    const afterCombinedDelete = await execute(registry, "manage_memory", { action: "list" });
+    expect(afterCombinedDelete.observation).not.toContain("keyword");
 
     await execute(registry, "save_skill", {
       name: "summarize",
@@ -697,12 +829,13 @@ describe("complete browser Agent tools", () => {
     await execute(registry, "manage_skills", {
       action: "update",
       name: "summarize",
-      scope: "global",
+      scope: "site",
       newDescription: "new",
       newImplementation: "async () => 'new'",
       newConnectOrigins: ["https://api.example.test"],
     });
     const skills = await execute(registry, "manage_skills", { action: "list" });
+    expect(skills.observation).toContain('"scope":"site"');
     expect(skills.observation).toContain('"description":"new"');
     expect(skills.observation).toContain('"connectOrigins":["https://api.example.test"]');
   });

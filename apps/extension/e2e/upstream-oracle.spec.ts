@@ -33,8 +33,8 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.33.3");
-  expect(oracle.sha256).toBe("15c3b50210ece16d1f6595d2b83dd6f7e01bb6fbff856f4e4006e1ef08aaf191");
+  expect(oracle.version).toBe("0.37.2");
+  expect(oracle.sha256).toBe("e56389592735e4c816e40196d5bc5bc9f2990bbad4449140384ab0b689bf31dd");
   expect(oracle.serverVersion).toBe("0.8.2");
   expect(oracle.serverSha256).toBe(
     "dadf2368e0cf658fcb0144015ec2097118fb3b6e2925a06d4a85f6e4f778cc39",

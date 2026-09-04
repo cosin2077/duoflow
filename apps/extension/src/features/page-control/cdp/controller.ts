@@ -82,6 +82,7 @@ function parseConsoleMessage(params: unknown): PageConsoleEntry | undefined {
   ) {
     return undefined;
   }
+  if (/^(?:%c)?\[web-assist\](?:\s|$)/iu.test(value.text.trim())) return undefined;
   return {
     source: value.source.slice(0, 100),
     level: value.level.slice(0, 100),

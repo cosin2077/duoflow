@@ -87,7 +87,9 @@ function browserDependencies(
 
 describe("agent provider selection", () => {
   it("requires an explicitly active configured profile", () => {
-    expect(() => requireActiveProviderProfile({ profiles: [] })).toThrow("active provider");
+    expect(() => requireActiveProviderProfile({ profiles: [], siteOverrides: {} })).toThrow(
+      "active provider",
+    );
     const profile = ProviderProfileSchema.parse({
       id: "gemini",
       name: "Gemini",
@@ -97,7 +99,11 @@ describe("agent provider selection", () => {
       apiKey: "secret",
     });
     expect(
-      requireActiveProviderProfile({ profiles: [profile], activeProfileId: "gemini" }),
+      requireActiveProviderProfile({
+        profiles: [profile],
+        activeProfileId: "gemini",
+        siteOverrides: {},
+      }),
     ).toEqual(profile);
   });
 
@@ -144,13 +150,15 @@ describe("agent provider selection", () => {
         },
       }),
     );
+    const loadProfile = vi.fn(async () => textProfile);
     const interpret = factory({
-      loadProfile: vi.fn(async () => textProfile),
+      loadProfile,
       createProvider,
     }) as (input: {
       blob: Blob;
       question: string;
       signal: AbortSignal;
+      site?: string;
     }) => Promise<string | undefined>;
 
     await expect(
@@ -158,8 +166,10 @@ describe("agent provider selection", () => {
         blob: new Blob([new TextEncoder().encode("image")], { type: "image/png" }),
         question: "页面顶部有什么？",
         signal: new AbortController().signal,
+        site: "https://docs.example.test/guide",
       }),
     ).resolves.toBe("顶部有导航栏");
+    expect(loadProfile).toHaveBeenCalledWith("https://docs.example.test/guide");
     expect(createProvider).toHaveBeenCalledWith(
       expect.objectContaining({ model: "vision-model", visionModel: "vision-model" }),
     );
@@ -900,6 +910,7 @@ describe("page tool registry", () => {
       blob: expect.any(Blob),
       question: "页面顶部有什么？",
       signal: expect.any(AbortSignal),
+      site: target.url,
     });
     expect(result).toMatchObject({
       artifactIds: [artifactId],

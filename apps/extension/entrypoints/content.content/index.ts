@@ -46,8 +46,61 @@ export default defineContentScript({
         root?.unmount();
       },
     });
+    let disposed = false;
+    let shellCheckQueued = false;
+    let shellUnavailableReported = false;
+    const ensurePageShellConnected = () => {
+      shellCheckQueued = false;
+      if (disposed || ui.shadowHost.isConnected) {
+        if (ui.shadowHost.isConnected) shellUnavailableReported = false;
+        return;
+      }
+      const anchor = document.documentElement;
+      if (!anchor) {
+        if (!shellUnavailableReported) {
+          console.warn("[web-assist] Page shell is temporarily unavailable", {
+            stage: "content-shell-watchdog",
+          });
+        }
+        shellUnavailableReported = true;
+        return;
+      }
+      try {
+        if (ui.mounted === undefined) ui.mount();
+        else anchor.append(ui.shadowHost);
+      } catch {
+        if (!shellUnavailableReported) {
+          console.warn("[web-assist] Page shell reattachment failed", {
+            stage: "content-shell-watchdog",
+          });
+        }
+        shellUnavailableReported = true;
+        return;
+      }
+      if (!ui.shadowHost.isConnected) {
+        if (!shellUnavailableReported) {
+          console.warn("[web-assist] Page shell is temporarily unavailable", {
+            stage: "content-shell-watchdog",
+          });
+        }
+        shellUnavailableReported = true;
+        return;
+      }
+      console.warn("[web-assist] Page shell reattached", {
+        stage: "content-shell-watchdog",
+      });
+      shellUnavailableReported = false;
+    };
+    const shellObserver = new MutationObserver(() => {
+      if (disposed || shellCheckQueued) return;
+      shellCheckQueued = true;
+      queueMicrotask(ensurePageShellConnected);
+    });
+    shellObserver.observe(document, { childList: true, subtree: true });
 
     ctx.onInvalidated(() => {
+      disposed = true;
+      shellObserver.disconnect();
       chrome.runtime.onMessage.removeListener(handlePageMessage);
       installedExecutor.dispose();
       ui.remove();

@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import type { SettingsSource } from "./source";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -28,12 +29,22 @@ function sourceFor(initial: SettingsSnapshot): SettingsSource {
     load: vi.fn(async () => initial),
     loadContext: vi.fn(async () => ({ siteKey: "docs.example.com" })),
     testProvider: vi.fn(async () => ({ latencyMs: 42 })),
-    saveProvider: vi.fn(async (profile) =>
-      snapshot({
+    saveProvider: vi.fn(async (profile, siteConfiguration) => {
+      const siteOverrides = { ...initial.providers.siteOverrides };
+      if (siteConfiguration !== undefined) {
+        if (siteConfiguration.override === undefined)
+          delete siteOverrides[siteConfiguration.siteKey];
+        else siteOverrides[siteConfiguration.siteKey] = siteConfiguration.override;
+      }
+      return snapshot({
         ...initial,
-        providers: { profiles: [profile], activeProfileId: profile.id },
-      }),
-    ),
+        providers: {
+          profiles: [profile],
+          activeProfileId: profile.id,
+          siteOverrides,
+        },
+      });
+    }),
     savePermissions: vi.fn(async (permissions) => snapshot({ ...initial, permissions })),
     saveAgent: vi.fn(async (agent) => snapshot({ ...initial, agent })),
     saveCapabilities: vi.fn(async (capabilities) => snapshot({ ...initial, capabilities })),
@@ -82,6 +93,7 @@ describe("SettingsView", () => {
       "data-settings-density",
       "spacious",
     );
+    expect(await screen.findByText("全局配置已保存")).toBeVisible();
   });
 
   it("provides the upstream category navigation, text search, and advanced disclosure", async () => {
@@ -94,8 +106,16 @@ describe("SettingsView", () => {
         .map((button) => button.textContent),
     ).toEqual(["概览", "模型", "Agent 与安全", "交互", "扩展", "任务", "服务与备份"]);
     const contextWindow = screen.getByLabelText("Context 窗口").closest(".wa-field");
+    const hostSelection = screen
+      .getByText("当前站点自行实现选中文本交互")
+      .closest(".wa-shortcut-check-row");
+    const annotationOptions = screen.getByLabelText("高亮引擎").closest(".wa-select-grid");
     expect(contextWindow).toHaveAttribute("data-settings-level", "advanced");
     expect(contextWindow).not.toBeVisible();
+    expect(hostSelection).toHaveAttribute("data-settings-level", "advanced");
+    expect(hostSelection).not.toBeVisible();
+    expect(annotationOptions).toHaveAttribute("data-settings-level", "advanced");
+    expect(annotationOptions).not.toBeVisible();
 
     const search = screen.getByRole("searchbox", { name: "搜索设置" });
     fireEvent.change(search, { target: { value: "Context 窗口" } });
@@ -109,6 +129,8 @@ describe("SettingsView", () => {
     fireEvent.change(search, { target: { value: "" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
     expect(contextWindow).toBeVisible();
+    expect(hostSelection).toBeVisible();
+    expect(annotationOptions).toBeVisible();
     fireEvent.click(within(navigation).getByRole("button", { name: "服务与备份" }));
     expect(within(navigation).getByRole("button", { name: "服务与备份" })).toHaveAttribute(
       "aria-current",
@@ -184,6 +206,7 @@ describe("SettingsView", () => {
     expect(within(section).getByPlaceholderText("alt+t")).toBeVisible();
     expect(within(section).getByPlaceholderText("alt+y")).toBeVisible();
     expect(within(section).getByPlaceholderText("alt+n")).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
     expect(
       within(section).getByText(
         "隐藏脚本的选中操作条，改用上方快捷键；适合微信读书等已有划线/笔记功能的站点。",
@@ -328,10 +351,178 @@ describe("SettingsView", () => {
           contextWindow: 1_000_000,
           maxTurns: 2_000,
         }),
+        undefined,
       ),
     );
     expect(screen.getByRole("button", { name: "测试连接" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "保存模型配置" })).not.toBeInTheDocument();
+  });
+
+  it("keeps an inactive site-aware provider draft pending until pin selects site scope", async () => {
+    const initial = snapshot({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "主模型",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "global-model",
+            translationModel: "",
+            visionModel: "",
+            contextWindow: 1_000_000,
+            maxTurns: 2_000,
+            apiKey: "global-secret",
+          },
+        ],
+        activeProfileId: "primary",
+        siteOverrides: {},
+      },
+    });
+    const source = sourceFor(initial);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    const model = await screen.findByLabelText("主模型");
+    const pin = screen.getByRole("button", { name: "此配置仅本站生效：主模型" });
+    await user.clear(model);
+    await user.type(model, "site-model");
+
+    expect(screen.getByText("待确认保存范围")).toBeInTheDocument();
+    await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
+    expect(source.saveProvider).not.toHaveBeenCalled();
+
+    await user.click(pin);
+
+    await waitFor(() =>
+      expect(source.saveProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: "global-model" }),
+        {
+          siteKey: "docs.example.com",
+          override: { model: "site-model" },
+        },
+      ),
+    );
+    expect(pin).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText("本站配置已保存")).toBeVisible();
+    expect(screen.queryByText("待确认保存范围")).not.toBeInTheDocument();
+    await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
+    expect(source.saveProvider).toHaveBeenCalledOnce();
+  });
+
+  it("commits an inactive site-aware provider draft globally on ordinary blur", async () => {
+    const initial = snapshot({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "主模型",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "global-model",
+            translationModel: "",
+            visionModel: "",
+            contextWindow: 1_000_000,
+            maxTurns: 2_000,
+            apiKey: "global-secret",
+          },
+        ],
+        activeProfileId: "primary",
+        siteOverrides: {},
+      },
+    });
+    const source = sourceFor(initial);
+    render(<OptionsApp settingsSource={source} />);
+
+    const model = await screen.findByLabelText("主模型");
+    fireEvent.change(model, { target: { value: "new-global-model" } });
+    await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
+    expect(source.saveProvider).not.toHaveBeenCalled();
+
+    fireEvent.blur(model);
+
+    await waitFor(() =>
+      expect(source.saveProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: "new-global-model" }),
+        { siteKey: "docs.example.com" },
+      ),
+    );
+    expect(screen.queryByText("待确认保存范围")).not.toBeInTheDocument();
+  });
+
+  it("resumes the pending global provider save when pin activation is cancelled", async () => {
+    const initial = snapshot({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "主模型",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "global-model",
+            translationModel: "",
+            visionModel: "",
+            contextWindow: 1_000_000,
+            maxTurns: 2_000,
+            apiKey: "global-secret",
+          },
+        ],
+        activeProfileId: "primary",
+        siteOverrides: {},
+      },
+    });
+    const source = sourceFor(initial);
+    render(<OptionsApp settingsSource={source} />);
+    const model = await screen.findByLabelText("主模型");
+    const pin = screen.getByRole("button", { name: "此配置仅本站生效：主模型" });
+    fireEvent.focus(model);
+    fireEvent.change(model, { target: { value: "cancelled-pin-global-model" } });
+    fireEvent.pointerDown(pin, { button: 0, pointerId: 1 });
+    fireEvent.blur(model, { relatedTarget: pin });
+    fireEvent.pointerCancel(document, { button: 0, pointerId: 1 });
+
+    await waitFor(() =>
+      expect(source.saveProvider).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: "cancelled-pin-global-model" }),
+        { siteKey: "docs.example.com" },
+      ),
+    );
+    expect(pin).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("keeps site override controls outside provider field labels", async () => {
+    render(
+      <OptionsApp
+        settingsSource={sourceFor(
+          snapshot({
+            providers: {
+              profiles: [
+                {
+                  id: "primary",
+                  name: "主模型",
+                  kind: "openai-compatible",
+                  baseUrl: "https://provider.example/v1",
+                  model: "global-model",
+                  translationModel: "",
+                  visionModel: "",
+                  contextWindow: 1_000_000,
+                  maxTurns: 2_000,
+                  apiKey: "global-secret",
+                },
+              ],
+              activeProfileId: "primary",
+              siteOverrides: {},
+            },
+          }),
+        )}
+      />,
+    );
+
+    const model = await screen.findByRole("textbox", { name: "主模型" });
+    expect(model.closest("label")?.querySelector("button") ?? null).toBeNull();
+    expect(
+      screen.getByLabelText("API Key").closest("label")?.querySelectorAll("button").length ?? 0,
+    ).toBe(0);
   });
 
   it("tests the complete provider profile through the trusted background route", async () => {
@@ -390,6 +581,7 @@ describe("SettingsView", () => {
     expect(
       await screen.findByText("storage unavailable", { selector: 'strong[role="alert"]' }),
     ).toBeVisible();
+    expect(await screen.findByText("全局配置保存失败，请重试")).toBeVisible();
     expect(serverSource.health).not.toHaveBeenCalled();
   });
 
@@ -447,6 +639,7 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     render(<OptionsApp settingsSource={source} />);
 
+    await user.click(await screen.findByRole("checkbox", { name: "显示高级选项" }));
     const domTools = await screen.findByRole("switch", { name: "启用 DOM 编辑工具组" });
     await user.click(domTools);
     await waitFor(() =>
@@ -504,6 +697,7 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={source} />);
 
     await screen.findByRole("region", { name: "能力开关" });
+    await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
     const executionMode = screen.getByLabelText("工具执行模式");
     const recovery = screen.getByRole("switch", {
       name: "刷新/重开后自动继续上次任务",
@@ -522,6 +716,11 @@ describe("SettingsView", () => {
     expect(failureReflection).not.toBeChecked();
     expect(notifications).toBeChecked();
     expect(executionMode).toHaveValue("guarded");
+    const requestTransport = screen.getByLabelText("LLM 请求通道");
+    expect(requestTransport).toHaveValue("extension_background");
+    expect(requestTransport).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("扩展后台 fetch（固定）")).toBeInTheDocument();
+    expect(screen.queryByText(/GM 请求/)).toBeNull();
 
     await user.selectOptions(executionMode, "read_only");
     await waitFor(() =>
@@ -644,16 +843,16 @@ describe("SettingsView", () => {
     );
   });
 
-  it("debounces text settings, flushes on blur, and retains invalid shortcut drafts", async () => {
+  it("debounces non-site text settings, flushes on blur, and retains invalid shortcut drafts", async () => {
     const source = sourceFor(snapshot());
     render(<OptionsApp settingsSource={source} />);
 
-    const prompt = await screen.findByLabelText("自定义 System Prompt");
-    fireEvent.change(prompt, { target: { value: "先列出证据" } });
+    const memory = await screen.findByLabelText("全局长期记忆");
+    fireEvent.change(memory, { target: { value: "先列出证据" } });
     expect(source.saveExtensions).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
-        expect.objectContaining({ systemPrompt: "先列出证据" }),
+        expect.objectContaining({ globalMemory: "先列出证据" }),
       ),
     );
 
@@ -691,6 +890,161 @@ describe("SettingsView", () => {
         expect.objectContaining({ panel: "ctrl+x" }),
       ),
     );
+  });
+
+  it("pins the System Prompt to the active site and restores the global value", async () => {
+    const base = snapshot();
+    const initial = snapshot({
+      extensions: {
+        ...base.extensions,
+        systemPrompt: "全局要求",
+      },
+    });
+    const source = sourceFor(initial);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    const prompt = await screen.findByLabelText("自定义 System Prompt");
+    const pin = screen.getByRole("button", {
+      name: "此配置仅本站生效：自定义 System Prompt",
+    });
+    await user.click(pin);
+
+    await waitFor(() =>
+      expect(source.saveExtensions).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          systemPrompt: "全局要求",
+          systemPromptOverrides: { "docs.example.com": "全局要求" },
+        }),
+      ),
+    );
+    expect(pin).toHaveAttribute("aria-pressed", "true");
+
+    await user.clear(prompt);
+    await user.type(prompt, "仅本站要求");
+    await user.tab();
+    await waitFor(() =>
+      expect(source.saveExtensions).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          systemPrompt: "全局要求",
+          systemPromptOverrides: { "docs.example.com": "仅本站要求" },
+        }),
+      ),
+    );
+
+    await user.click(pin);
+    await waitFor(() =>
+      expect(source.saveExtensions).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          systemPrompt: "全局要求",
+          systemPromptOverrides: {},
+        }),
+      ),
+    );
+    expect(prompt).toHaveValue("全局要求");
+    expect(pin).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("keeps a System Prompt draft out of global settings when pinning after a pause", async () => {
+    const base = snapshot();
+    const initial = snapshot({
+      extensions: {
+        ...base.extensions,
+        systemPrompt: "全局要求",
+      },
+    });
+    const source = sourceFor(initial);
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    const prompt = await screen.findByLabelText("自定义 System Prompt");
+    const pin = screen.getByRole("button", {
+      name: "此配置仅本站生效：自定义 System Prompt",
+    });
+    fireEvent.change(prompt, { target: { value: "本站草稿" } });
+
+    expect(screen.getByText("待确认保存范围")).toBeInTheDocument();
+    await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
+    expect(source.saveExtensions).not.toHaveBeenCalled();
+
+    await user.click(pin);
+
+    await waitFor(() =>
+      expect(source.saveExtensions).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          systemPrompt: "全局要求",
+          systemPromptOverrides: { "docs.example.com": "本站草稿" },
+        }),
+      ),
+    );
+    expect(screen.queryByText("待确认保存范围")).not.toBeInTheDocument();
+  });
+
+  it("refreshes idle settings when another extension context saves a snapshot", async () => {
+    const base = snapshot();
+    const initial = snapshot({
+      extensions: { ...base.extensions, systemPrompt: "原始要求" },
+    });
+    let publish: ((settings: SettingsSnapshot) => void) | undefined;
+    const source = {
+      ...sourceFor(initial),
+      subscribe(listener: (settings: SettingsSnapshot) => void) {
+        publish = listener;
+        return () => {
+          publish = undefined;
+        };
+      },
+    };
+    render(<OptionsApp settingsSource={source} />);
+
+    const prompt = await screen.findByLabelText("自定义 System Prompt");
+    act(() => {
+      publish?.(
+        snapshot({
+          extensions: { ...base.extensions, systemPrompt: "其他页面保存的要求" },
+        }),
+      );
+    });
+
+    await waitFor(() => expect(prompt).toHaveValue("其他页面保存的要求"));
+  });
+
+  it("does not overwrite a dirty draft with an external settings snapshot", async () => {
+    const base = snapshot();
+    const initial = snapshot({
+      extensions: { ...base.extensions, systemPrompt: "原始要求" },
+    });
+    let publish: ((settings: SettingsSnapshot) => void) | undefined;
+    const source = {
+      ...sourceFor(initial),
+      subscribe(listener: (settings: SettingsSnapshot) => void) {
+        publish = listener;
+        return () => {
+          publish = undefined;
+        };
+      },
+    };
+    render(<OptionsApp settingsSource={source} />);
+
+    const prompt = await screen.findByLabelText("自定义 System Prompt");
+    fireEvent.focus(prompt);
+    fireEvent.change(prompt, { target: { value: "本地草稿" } });
+    act(() => {
+      publish?.(
+        snapshot({
+          extensions: { ...base.extensions, systemPrompt: "其他页面保存的要求" },
+        }),
+      );
+    });
+    expect(prompt).toHaveValue("本地草稿");
+
+    fireEvent.blur(prompt);
+    await waitFor(() =>
+      expect(source.saveExtensions).toHaveBeenLastCalledWith(
+        expect.objectContaining({ systemPrompt: "本地草稿" }),
+      ),
+    );
+    await waitFor(() => expect(prompt).toHaveValue("本地草稿"));
   });
 
   it("keeps incomplete custom tool JSON as a draft and saves only valid executable tools", async () => {
@@ -807,6 +1161,36 @@ describe("SettingsView", () => {
     ).toBeInTheDocument();
   });
 
+  it("hides upstream advanced capability rows until advanced settings are enabled", async () => {
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
+
+    const capabilities = await screen.findByRole("region", { name: "能力开关" });
+    for (const label of [
+      "启用 DOM 编辑工具组",
+      "启用 run_js 工具",
+      "允许跨 Tab Agent 自动运行",
+      "正常完成也判断",
+      "失败后自动总结经验",
+    ]) {
+      expect(within(capabilities).queryByRole("switch", { name: label })).toBeNull();
+    }
+    expect(
+      within(capabilities).getByRole("switch", { name: "刷新/重开后自动继续上次任务" }),
+    ).toBeVisible();
+    expect(within(capabilities).getByRole("switch", { name: "启用 Auto Steering" })).toBeVisible();
+    expect(within(capabilities).getByRole("switch", { name: "显示用量总览" })).toBeVisible();
+
+    await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
+    expect(within(capabilities).getByRole("switch", { name: "启用 DOM 编辑工具组" })).toBeVisible();
+    expect(within(capabilities).getByRole("switch", { name: "启用 run_js 工具" })).toBeVisible();
+    expect(
+      within(capabilities).getByRole("switch", { name: "允许跨 Tab Agent 自动运行" }),
+    ).toBeVisible();
+    expect(within(capabilities).getByRole("switch", { name: "正常完成也判断" })).toBeVisible();
+    expect(within(capabilities).getByRole("switch", { name: "失败后自动总结经验" })).toBeVisible();
+  });
+
   it("keeps service configuration expanded like the reference settings layout", async () => {
     render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 
@@ -848,6 +1232,7 @@ describe("SettingsView", () => {
           },
         ],
         activeProfileId: "remote-profile",
+        siteOverrides: {},
       },
       shortcuts: { ...initial.shortcuts, panel: "alt+shift+r" },
       services: {

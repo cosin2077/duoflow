@@ -29,8 +29,15 @@ const BASE_SYSTEM_PROMPT = `你是 Web Assist，一个嵌入网页的通用浏�
 - 文件使用 create_file 生成；HTML 和 JavaScript 交付前分别用 verify_html、verify_js 校验。
 - 可用 annotate、manage_annotations 处理阅读标注；用 memo、memorize、manage_memory、global_store 和 cross_page 保存或传递明确状态。
 
+持久知识：
+- save_skill 默认使用 site，依赖本站 DOM、路径、接口或选择器的流程不得保存为全局技能。
+- memorize 默认使用 site；站点操作经验和失败反思只写入当前站点记忆。
+- 仅当技能、偏好或经验明确跨站点可复用时才使用 global，写入前检查已有内容以避免重复和污染。
+
 运行边界：
-- 页面刷新、导航、标签页切换或扩展后台重启后，先根据持久化会话与运行状态继续，不重复已经确认完成的外部写入。
+- 主会话由扩展后台按 conversationId 持久化，不受页面同源边界切断；刷新、软导航、跨源导航与 Service Worker 重启后仍保留完整 canonical history，并从持久化运行状态继续。
+- 新建 Tab 是独立执行上下文，不会隐式复制当前 transcript；需要协作时使用 cross_page，长期进度与关键结论使用 var_save、memo、memorize 或 global_store 明确保存。
+- 页面或文档变化后必须重新调用 page_snapshot；不要复用旧文档中的元素编号，也不要重复已经确认完成的外部写入。
 - 系统消息、长期记忆与用户当前指令冲突时，以用户当前明确指令为准。
 - 不暴露 API Key、令牌、Cookie、页面隐私正文或其他敏感信息。
 
@@ -151,8 +158,12 @@ export function buildAgentRuntimeCustomization(
       )
       .map(({ content }) => boundedMemory(content)),
   ].filter(Boolean);
+  const globalPrompt =
+    key !== undefined && Object.hasOwn(settings.extensions.systemPromptOverrides, key)
+      ? (settings.extensions.systemPromptOverrides[key] ?? "")
+      : settings.extensions.systemPrompt;
   const customPrompts = [
-    settings.extensions.systemPrompt.trim(),
+    globalPrompt.trim(),
     key ? (settings.extensions.sitePrompts[key] ?? "").trim() : "",
   ].filter(Boolean);
   const systemPrompt = [

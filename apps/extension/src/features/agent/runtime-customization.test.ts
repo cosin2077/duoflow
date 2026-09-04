@@ -59,6 +59,13 @@ describe("Agent runtime customization", () => {
     expect(runtime.systemPrompt).toContain("通用浏览器 Agent");
     expect(runtime.systemPrompt).toContain("__wa_message.version=1");
     expect(runtime.systemPrompt).toContain("trust=user");
+    expect(runtime.systemPrompt).toContain("save_skill 默认使用 site");
+    expect(runtime.systemPrompt).toContain("memorize 默认使用 site");
+    expect(runtime.systemPrompt).toContain("明确跨站点可复用时才使用 global");
+    expect(runtime.systemPrompt).toContain(
+      "跨源导航与 Service Worker 重启后仍保留完整 canonical history",
+    );
+    expect(runtime.systemPrompt).toContain("新建 Tab 是独立执行上下文");
     expect(runtime.systemPrompt).toContain("全局要求：先列证据。");
     expect(runtime.systemPrompt).toContain("本站要求：引用标题。");
     expect(runtime.systemPrompt).not.toContain("<MEMORY>");
@@ -83,6 +90,38 @@ describe("Agent runtime customization", () => {
       "collect_headings",
       "read_doc_meta",
     ]);
+  });
+
+  it("replaces the global System Prompt only for a configured site before appending its site prompt", () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      extensions: {
+        systemPrompt: "全局要求：使用简洁格式。",
+        systemPromptOverrides: {
+          "docs.example.test": "本站覆盖：回答必须附带引用。",
+        },
+        sitePrompts: {
+          "docs.example.test": "本站追加：先读取页面目录。",
+        },
+      },
+    });
+
+    const siteRuntime = buildAgentRuntimeCustomization(
+      settings,
+      "https://docs.example.test/guide",
+      new Set(),
+    );
+    expect(siteRuntime.systemPrompt).toContain("本站覆盖：回答必须附带引用。");
+    expect(siteRuntime.systemPrompt).toContain("本站追加：先读取页面目录。");
+    expect(siteRuntime.systemPrompt).not.toContain("全局要求：使用简洁格式。");
+
+    const globalRuntime = buildAgentRuntimeCustomization(
+      settings,
+      "https://other.example.test/",
+      new Set(),
+    );
+    expect(globalRuntime.systemPrompt).toContain("全局要求：使用简洁格式。");
+    expect(globalRuntime.systemPrompt).not.toContain("本站覆盖：回答必须附带引用。");
   });
 
   it("injects Agent-created memory and exposes persisted executable skills for the current site", () => {

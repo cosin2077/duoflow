@@ -57,6 +57,14 @@ export function makePromptEnvelope<Payload>(
   };
 }
 
+export function escapePromptJson(serialized: string): string {
+  return serialized
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e")
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029");
+}
+
 export function stringifyPromptEnvelope<Payload>(
   kind: PromptMessageKind,
   source: string,
@@ -64,11 +72,7 @@ export function stringifyPromptEnvelope<Payload>(
   payload: Payload,
   meta?: Readonly<Record<string, unknown>>,
 ): string {
-  return JSON.stringify(makePromptEnvelope(kind, source, trust, payload, meta))
-    .replaceAll("<", "\\u003c")
-    .replaceAll(">", "\\u003e")
-    .replaceAll("\u2028", "\\u2028")
-    .replaceAll("\u2029", "\\u2029");
+  return escapePromptJson(JSON.stringify(makePromptEnvelope(kind, source, trust, payload, meta)));
 }
 
 export function stringifyUntrustedEnvelope(

@@ -25,7 +25,6 @@ import {
   createModelMessagePreparer,
   createModelProvider,
   createVisionInterpreter,
-  requireActiveProviderProfile,
 } from "../src/features/agent/providers";
 import {
   type AgentDocumentRecoveryInput,
@@ -106,7 +105,7 @@ import { ServerClient } from "../src/features/server/client";
 import { registerServerRoutes } from "../src/features/server/routes";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
 import { loadActiveSettingsContext } from "../src/features/settings/active-context";
-import { findActiveProvider } from "../src/features/settings/model";
+import { findActiveProvider, findProviderForSite } from "../src/features/settings/model";
 import { testProviderConnection } from "../src/features/settings/provider-connection";
 import { registerSettingsRoutes } from "../src/features/settings/routes";
 import { registerBrowserEntrypoints } from "../src/features/shell/browser-entrypoints";
@@ -120,6 +119,8 @@ import { AgentSupervisor } from "../src/features/supervisor/supervisor";
 import { ToolDispatcher } from "../src/features/tools/dispatcher";
 import { GrantService } from "../src/features/tools/grants";
 import type { ToolRegistry } from "../src/features/tools/registry";
+import { createSessionToolCallProtection } from "../src/features/tools/tool-call-protection";
+import { safeErrorMessage } from "../src/platform/logging/safe-error";
 import { createBackgroundMessageHandler } from "../src/platform/messaging/background-handler";
 import { createRpcClient } from "../src/platform/messaging/client";
 import {
@@ -144,6 +145,19 @@ import {
 } from "../src/platform/storage/settings";
 
 const REMOTE_CONTROL_ALARM = "web-assist-remote-control";
+
+function reportBackgroundFailure(
+  stage: string,
+  error: unknown,
+  context: Record<string, unknown> = {},
+): void {
+  console.error("[web-assist] Background operation failed", {
+    stage,
+    ...context,
+    error: safeErrorMessage(error, "Background operation failed"),
+  });
+}
+
 const DocumentRegistrationSchema = z
   .object({
     documentId: z.string().min(1),
@@ -165,6 +179,7 @@ export default defineBackground(() => {
   void configureSidePanel().catch(() => undefined);
   const database = new WebAssistDatabase();
   const runtimeEvents = new RuntimeEventBus(database);
+  const toolCallProtection = createSessionToolCallProtection(chrome.storage.session);
   const runtimeTasks = new RuntimeTaskRepository(database);
   const remoteTasks = new RemoteControlTaskRepository(database);
   let workflow: Promise<AgentWorkflow>;
@@ -173,6 +188,12 @@ export default defineBackground(() => {
   const settings = new SettingsStore(chrome.storage.local, async () => {
     await userScriptsApi.getScripts();
   });
+  const loadProviderProfile = async (profileId?: string, site?: string) => {
+    const snapshot = await settings.getSnapshot();
+    const profile = findProviderForSite(snapshot, site ?? "about:blank", profileId);
+    if (!profile) throw domainError("INVALID_CONFIGURATION", "The provider profile does not exist");
+    return profile;
+  };
   const drive = createChromeDriveBackupService(database, settings);
   const driveAutoBackup = new DriveAutoBackupScheduler(chrome.alarms, () =>
     drive.runAutomaticBackup(),
@@ -430,13 +451,12 @@ export default defineBackground(() => {
     BrowserToolDependencies["resolveUiToolDefinition"]
   > = async (name) => pageTools?.get(name)?.definition;
   const runSubAgent = createSubAgentRunner({
-    loadProvider: async () =>
-      requireActiveProviderProfile((await settings.getSnapshot()).providers),
+    loadProvider: (site) => loadProviderProfile(undefined, site),
     createProvider: createModelProvider,
     resolveTool: (name) => pageTools.get(name),
   });
   const interpretScreenshot = createVisionInterpreter({
-    loadProfile: async () => requireActiveProviderProfile((await settings.getSnapshot()).providers),
+    loadProfile: (site) => loadProviderProfile(undefined, site),
     createProvider: createModelProvider,
   });
   const prepareModelMessages = createModelMessagePreparer({
@@ -447,9 +467,9 @@ export default defineBackground(() => {
   const multimodalFallback = new MultimodalFallback({
     capabilities: modelCapabilities,
     getArtifact: (id) => artifacts.get(id),
-    describeImage: async ({ blob, question, signal }) => {
+    describeImage: async ({ blob, question, signal, profile }) => {
       try {
-        const text = await interpretScreenshot({ blob, question, signal });
+        const text = await interpretScreenshot({ blob, question, signal, profile });
         return text ? { ok: true as const, text } : { ok: false as const, error: "未配置视觉模型" };
       } catch (error) {
         if (signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
@@ -701,8 +721,8 @@ export default defineBackground(() => {
       new AgentWorkflow({
         database,
         supervisor: ready,
-        loadProviderProfile: async () =>
-          requireActiveProviderProfile((await settings.getSnapshot()).providers),
+        autoNameConversations: true,
+        loadProviderProfile,
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
         loadRuntimeContext: async (site, target) => {
           const runtime = await loadRuntimeCustomization(site, target);
@@ -765,17 +785,25 @@ export default defineBackground(() => {
             updatedAt: Date.now(),
           });
         },
+        toolCallProtection,
         onRunTerminal: async (runId) => {
           const run = await ready.getRun(runId);
+          const toolCalls = await database.toolCalls.where("runId").equals(runId).toArray();
           await Promise.all([
             enhancedControl.cleanupRun(runId),
             Promise.resolve(privilegedCustomToolFetch.revokeRun(runId)),
             cleanupPageModifications(chromePageCommandSender, run?.target, runId),
+            ...toolCalls.map(({ id }) => toolCallProtection.clear(id)),
           ]);
+        },
+        onAutoSteeringDiagnostic: async (diagnostic) => {
+          console.warn("[web-assist] Auto Steering diagnostic", diagnostic);
         },
       }),
   );
-  void backgroundTabTasks.restore().catch(() => undefined);
+  void backgroundTabTasks
+    .restore()
+    .catch((error: unknown) => reportBackgroundFailure("background-tab-restore", error));
   const runtimeScheduler = new RuntimeScheduler({
     repository: runtimeTasks,
     alarms: {
@@ -816,6 +844,7 @@ export default defineBackground(() => {
     () => runtimePlugins.reconcilePersistedPageOwners(),
     () => runtimeScheduler.start(),
     () => chrome.alarms.create(RUNTIME_TASK_ALARM, { delayInMinutes: 1 }),
+    (error, stage) => reportBackgroundFailure(`runtime-${stage}`, error),
   );
   for (const type of [
     "agent.run.requested",
@@ -846,7 +875,17 @@ export default defineBackground(() => {
       });
     });
   }
-  void supervisor.then((ready) => connectRunLifecycle(ready, runtimeEvents)).catch(() => undefined);
+  void supervisor
+    .then((ready) =>
+      connectRunLifecycle(ready, runtimeEvents, {
+        onError: (error, context) =>
+          reportBackgroundFailure(context.stage, error, {
+            eventType: context.eventType,
+            runId: context.runId,
+          }),
+      }),
+    )
+    .catch((error: unknown) => reportBackgroundFailure("runtime-lifecycle-connect", error));
   void runtimeStartup.ensureReady().catch(() => undefined);
   const recoverRegisteredDocument = async ({
     tabId,
@@ -1004,8 +1043,7 @@ export default defineBackground(() => {
           Date.now,
           (input) =>
             completeResearchRequest(input, {
-              loadProfile: async () =>
-                requireActiveProviderProfile((await settings.getSnapshot()).providers),
+              loadProfile: (pageUrl) => loadProviderProfile(undefined, pageUrl),
               createProvider: createModelProvider,
             }),
         ),
@@ -1097,7 +1135,7 @@ export default defineBackground(() => {
       void runtimeStartup
         .ensureReady()
         .then(() => runtimeScheduler.handleAlarm(alarm.name))
-        .catch(() => undefined);
+        .catch((error: unknown) => reportBackgroundFailure("runtime-alarm", error));
     }
     if (alarm.name === REMOTE_CONTROL_ALARM) {
       void remoteControlCoordinator.handleAlarm().catch(() => undefined);

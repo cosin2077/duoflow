@@ -85,6 +85,7 @@ const JsonArrayTextSchema = z.string().superRefine((value, context) => {
 export const ExtensionSettingsSchema = z
   .object({
     systemPrompt: z.string().default(""),
+    systemPromptOverrides: z.record(z.string().min(1), z.string()).default({}),
     sitePrompts: z.record(z.string(), z.string()).default({}),
     globalToolsRaw: JsonArrayTextSchema.default(""),
     siteToolsRaw: z.record(z.string(), JsonArrayTextSchema).default({}),
@@ -163,10 +164,28 @@ export const PermissionSettingsSchema = z
   })
   .strict();
 
+export const ProviderSiteOverrideSchema = z
+  .object({
+    baseUrl: z.string().url().optional(),
+    apiKey: z.string().max(2_000).optional(),
+    model: z.string().min(1).max(200).optional(),
+    translationModel: z.string().max(200).optional(),
+    visionModel: z.string().max(200).optional(),
+  })
+  .strict();
+
+export const ProviderSiteConfigurationSchema = z
+  .object({
+    siteKey: z.string().trim().min(1),
+    override: ProviderSiteOverrideSchema.optional(),
+  })
+  .strict();
+
 export const ProviderSettingsSchema = z
   .object({
     profiles: z.array(ProviderProfileSchema).max(20),
     activeProfileId: z.string().min(1).optional(),
+    siteOverrides: z.record(z.string().min(1), ProviderSiteOverrideSchema).default({}),
   })
   .strict()
   .superRefine((settings, context) => {
@@ -216,6 +235,7 @@ export const SettingsSnapshotSchema = z
     }),
     extensions: ExtensionSettingsSchema.default({
       systemPrompt: "",
+      systemPromptOverrides: {},
       sitePrompts: {},
       globalToolsRaw: "",
       siteToolsRaw: {},
@@ -262,6 +282,8 @@ export type AgentBehaviorSettings = z.infer<typeof AgentBehaviorSettingsSchema>;
 export type PermissionDomain = z.infer<typeof PermissionDomainSchema>;
 export type PermissionSettings = z.infer<typeof PermissionSettingsSchema>;
 export type ExtensionSettings = z.infer<typeof ExtensionSettingsSchema>;
+export type ProviderSiteOverride = z.infer<typeof ProviderSiteOverrideSchema>;
+export type ProviderSiteConfiguration = z.infer<typeof ProviderSiteConfigurationSchema>;
 export type ProviderSettings = z.infer<typeof ProviderSettingsSchema>;
 export type PublicSettingsStatus = z.infer<typeof PublicSettingsStatusSchema>;
 export type PageLayoutSettings = z.infer<typeof PageLayoutSettingsSchema>;

@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AnnotationRecordSchema,
@@ -145,7 +145,7 @@ describe("Composer", () => {
     );
   });
 
-  it("queues running input while leaving stop to the independent activity bar", async () => {
+  it("queues running input and restores the composer stop control", async () => {
     const onSend = vi.fn();
     const onQueue = vi.fn();
     const user = userEvent.setup();
@@ -159,7 +159,7 @@ describe("Composer", () => {
 
     expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).toHaveBeenCalledWith("先看第二段");
-    expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "停止运行" })).toBeDisabled();
   });
 
   it("shows an immediate disabled stopping state", async () => {
@@ -198,6 +198,7 @@ describe("Composer", () => {
       artifacts,
     );
     const user = userEvent.setup();
+    const onStop = vi.fn();
 
     function PendingComposer() {
       const view = useConversationDraft(controller, conversationId);
@@ -209,6 +210,7 @@ describe("Composer", () => {
           attachments={view.attachments}
           draftController={controller}
           onSend={vi.fn()}
+          onStop={onStop}
         />
       ) : null;
     }
@@ -218,8 +220,10 @@ describe("Composer", () => {
       await screen.findByLabelText("添加附件"),
       new File(["evidence"], "pending.txt", { type: "text/plain" }),
     );
-    expect(screen.getByRole("button", { name: "加入待运行队列" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument();
+    const stop = screen.getByRole("button", { name: "停止运行" });
+    expect(stop).toBeEnabled();
+    await user.click(stop);
+    expect(onStop).toHaveBeenCalledOnce();
     pending.resolve();
   });
 
@@ -238,25 +242,6 @@ describe("Composer", () => {
     expect(onQueue).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
     await waitFor(() => expect(textbox).toHaveValue(""));
-  });
-
-  it("uses the visible running mode to queue or steer ordinary submissions", async () => {
-    const onQueue = vi.fn(async () => true);
-    const onSteer = vi.fn(async () => true);
-    const user = userEvent.setup();
-    render(<DraftComposer running onSend={vi.fn()} onQueue={onQueue} onSteer={onSteer} />);
-    const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
-
-    expect(screen.getByRole("button", { name: "排队" })).toHaveAttribute("aria-pressed", "true");
-    await user.type(textbox, "稍后整理结果");
-    await user.click(screen.getByRole("button", { name: "加入待运行队列" }));
-    expect(onQueue).toHaveBeenCalledWith("稍后整理结果");
-
-    await user.click(screen.getByRole("button", { name: "调整当前任务" }));
-    await user.type(textbox, "先停止翻页");
-    await user.click(screen.getByRole("button", { name: "立即调整当前任务" }));
-    expect(onSteer).toHaveBeenCalledWith("先停止翻页");
-    expect(onQueue).toHaveBeenCalledOnce();
   });
 
   it("does not steer or consume a running Draft with attachments", async () => {
@@ -355,6 +340,55 @@ describe("MessageList", () => {
     for (const [, label] of labels) expect(screen.getByText(label)).toBeVisible();
   });
 
+  it("folds a completed tool round into the upstream assistant execution trace", async () => {
+    const user = userEvent.setup();
+    const conversationId = createId("conversation");
+    const userMessage = CanonicalMessageSchema.parse({
+      ...message("user", "READ_TITLE"),
+      conversationId,
+    });
+    const toolAssistant = CanonicalMessageSchema.parse({
+      ...message("assistant", ""),
+      conversationId,
+      toolCalls: [{ id: "provider-read-title", name: "page_snapshot", arguments: {} }],
+    });
+    const toolResult = CanonicalMessageSchema.parse({
+      ...message("tool", '{"title":"E2E Basic"}'),
+      conversationId,
+      toolResult: {
+        toolCallId: "provider-read-title",
+        name: "page_snapshot",
+        result: '{"title":"E2E Basic"}',
+        outputTrust: "page",
+      },
+    });
+    const finalAssistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "标题为 E2E Basic"),
+      conversationId,
+    });
+
+    const { container } = render(
+      <MessageList messages={[userMessage, toolAssistant, toolResult, finalAssistant]} />,
+    );
+
+    expect(container.querySelectorAll(".wa-message")).toHaveLength(3);
+    expect(screen.queryByText("工具结果")).not.toBeInTheDocument();
+    expect(screen.getByText("✓ 完成")).toBeVisible();
+    expect(screen.getByText("1 tools")).toBeVisible();
+    expect(screen.queryByText("page_snapshot")).not.toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "展开执行过程" }));
+    expect(screen.getByText("page_snapshot")).toBeVisible();
+    expect(screen.getByText("获取页面快照")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "展开工具 page_snapshot 详情" }));
+    expect(screen.getByText("Input")).toBeVisible();
+    expect(screen.getByText("Output")).toBeVisible();
+    expect(screen.getByText('{"title":"E2E Basic"}')).toBeVisible();
+    expect(screen.getByText("页面")).toBeVisible();
+    expect(screen.getByText("标题为 E2E Basic")).toBeVisible();
+  });
+
   it("labels a background-tab outcome as untrusted task context and does not offer editing", () => {
     const outcome = CanonicalMessageSchema.parse({
       ...message("user", "后台任务完成"),
@@ -399,6 +433,53 @@ describe("MessageList", () => {
       expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
     }
     expect(screen.queryByRole("img", { name: "危险图" })).not.toBeInTheDocument();
+  });
+
+  it("opens Markdown images in a zoomable body lightbox without making the chat inert", async () => {
+    const user = userEvent.setup();
+    const remote = message("assistant", "![页面截图](https://cdn.example.test/shot.png)");
+
+    const { container } = render(<MessageList messages={[remote]} />);
+    await user.click(screen.getByRole("img", { name: "页面截图" }));
+
+    const lightbox = screen.getByRole("dialog", { name: "截图放大预览" });
+    expect(document.body.lastElementChild).toBe(lightbox);
+    expect(container).not.toHaveAttribute("inert");
+    expect(document.body).toHaveStyle({ overflow: "hidden" });
+    expect(screen.getByRole("button", { name: "重置图片缩放" })).toHaveTextContent("100%");
+
+    await user.click(screen.getByRole("button", { name: "放大图片" }));
+    expect(screen.getByRole("img", { name: "页面截图，125%" })).toHaveStyle({
+      transform: "scale(1.25)",
+    });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "截图放大预览" })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveStyle({ overflow: "hidden" });
+  });
+
+  it("keeps the Markdown lightbox inside the Agent shadow root", async () => {
+    const user = userEvent.setup();
+    const host = document.createElement("div");
+    const shadowRoot = host.attachShadow({ mode: "open" });
+    const mount = document.createElement("div");
+    shadowRoot.append(mount);
+    document.documentElement.append(host);
+    const remote = message("assistant", "![页面截图](https://cdn.example.test/shot.png)");
+
+    const view = render(<MessageList messages={[remote]} />, { container: mount });
+    const image = shadowRoot.querySelector<HTMLImageElement>('[alt="页面截图"]');
+    if (!image) throw new Error("shadow-root Markdown image is missing");
+    await user.click(image);
+
+    const lightbox = shadowRoot.querySelector('[role="dialog"][aria-label="截图放大预览"]');
+    expect(lightbox).toBeInTheDocument();
+    expect(lightbox?.getRootNode()).toBe(shadowRoot);
+    expect(document.body.querySelector(".wa-shot-lb")).toBeNull();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    view.unmount();
+    host.remove();
   });
 
   it("pauses auto-scroll away from the bottom and offers an explicit return", async () => {
@@ -536,6 +617,116 @@ describe("ChatShell", () => {
     expect(boundary.scrollTop).toBe(1_000);
   });
 
+  it("restores message following before regenerating an assistant response", async () => {
+    const assistant = message("assistant", "已有回复");
+    const onRegenerate = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[assistant]}
+        status="completed"
+        onSend={() => undefined}
+        onRegenerate={onRegenerate}
+      />,
+    );
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    boundary.scrollTop = 200;
+    fireEvent.scroll(boundary);
+
+    await user.click(screen.getByRole("button", { name: "重新生成这条回复" }));
+
+    expect(onRegenerate).toHaveBeenCalledWith(assistant);
+    await waitFor(() => expect(boundary.scrollTop).toBe(1_000));
+  });
+
+  it("restores message following before rerunning an edited user message", async () => {
+    const userMessage = message("user", "读取标题");
+    const onEdit = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[userMessage]}
+        status="completed"
+        onSend={() => undefined}
+        onEdit={onEdit}
+      />,
+    );
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    boundary.scrollTop = 200;
+    fireEvent.scroll(boundary);
+
+    await user.click(screen.getByRole("button", { name: "编辑这条消息" }));
+    const editor = screen.getByRole("textbox", { name: "编辑消息" });
+    await user.clear(editor);
+    await user.type(editor, "读取标题和副标题");
+    await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
+
+    expect(onEdit).toHaveBeenCalledWith(userMessage, "读取标题和副标题");
+    await waitFor(() => expect(boundary.scrollTop).toBe(1_000));
+  });
+
+  it("keeps the current scroll position when regeneration is not accepted", async () => {
+    const assistant = message("assistant", "已有回复");
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[assistant]}
+        status="completed"
+        onSend={() => undefined}
+        onRegenerate={() => false}
+      />,
+    );
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    boundary.scrollTop = 200;
+    fireEvent.scroll(boundary);
+
+    await user.click(screen.getByRole("button", { name: "重新生成这条回复" }));
+
+    expect(boundary.scrollTop).toBe(200);
+    expect(screen.getByRole("button", { name: "回到底部" })).toBeInTheDocument();
+  });
+
+  it("keeps an edited draft open when the replacement run is not accepted", async () => {
+    const userMessage = message("user", "读取标题");
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[userMessage]}
+        status="completed"
+        onSend={() => undefined}
+        onEdit={() => false}
+      />,
+    );
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+    });
+    boundary.scrollTop = 200;
+    fireEvent.scroll(boundary);
+
+    await user.click(screen.getByRole("button", { name: "编辑这条消息" }));
+    const editor = screen.getByRole("textbox", { name: "编辑消息" });
+    await user.clear(editor);
+    await user.type(editor, "读取标题和副标题");
+    await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
+
+    expect(screen.getByRole("textbox", { name: "编辑消息" })).toHaveValue("读取标题和副标题");
+    expect(boundary.scrollTop).toBe(200);
+  });
+
   it("offers only discard when an uncertain run cannot be resumed safely", () => {
     render(
       <DraftChatShell
@@ -596,6 +787,71 @@ describe("ChatShell", () => {
     expect(activity).toHaveTextContent(/^[\s\S]*[23]s[\s\S]*$/);
     await user.click(screen.getByRole("button", { name: "停止当前任务" }));
     expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("renders streaming activity inside the active assistant message", () => {
+    render(
+      <DraftChatShell
+        messages={[message("user", "检查页面"), message("assistant", "第一段")]}
+        status="running"
+        activity={{ phase: "streaming", detail: "模型正在生成回复", startedAt: 1 }}
+        onStop={vi.fn()}
+        onSend={() => undefined}
+      />,
+    );
+
+    const assistant = screen.getByText("第一段").closest(".wa-message-assistant");
+    expect(assistant).toHaveTextContent("◉ 生成中…");
+    expect(assistant?.querySelector(".wa-execution-trace")).toBeInTheDocument();
+    const head = assistant?.querySelector(".wa-execution-trace-head");
+    const toggle = assistant?.querySelector(".wa-execution-trace-toggle");
+    expect(head?.tagName).toBe("DIV");
+    expect(toggle?.tagName).toBe("BUTTON");
+    expect(head).toContainElement(toggle as HTMLElement);
+  });
+
+  it("turns the empty running composer submit button into the stop control", async () => {
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        activity={{ phase: "streaming", detail: "模型正在生成回复", startedAt: 1 }}
+        onStop={onStop}
+        onSend={() => undefined}
+      />,
+    );
+
+    const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const composer = textbox.closest(".wa-composer");
+    if (!(composer instanceof HTMLElement)) throw new Error("composer fixture is missing");
+    const stop = within(composer).getByRole("button", { name: "停止运行" });
+    expect(stop).toHaveTextContent("停止");
+    await user.click(stop);
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("shows Auto Steering state and sends typed text as immediate steering", async () => {
+    const onSteer = vi.fn(async () => true);
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        activity={{ phase: "steering", detail: "判断是否继续", startedAt: 1 }}
+        onSend={vi.fn()}
+        onQueue={vi.fn()}
+        onSteer={onSteer}
+        onStop={vi.fn()}
+      />,
+    );
+    const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    await user.type(textbox, "改查第二部分");
+    await user.click(screen.getByRole("button", { name: "Auto Steering 运行中，发送新指令" }));
+
+    expect(onSteer).toHaveBeenCalledWith("改查第二部分");
+    expect(textbox).toHaveValue("");
   });
 
   it("exposes explicit context compaction for an idle conversation", async () => {
@@ -1199,6 +1455,30 @@ describe("ChatShell", () => {
     );
 
     await waitFor(() => expect(boundary.scrollTop).toBe(640));
+  });
+
+  it("restores each conversation's independent reading position and follow state", async () => {
+    const first = message("assistant", "会话 A");
+    const second = message("assistant", "会话 B");
+    const view = render(<MessageList conversationKey="conversation-a" messages={[first]} />);
+    const boundary = screen.getByTestId("message-scroll-boundary");
+    Object.defineProperties(boundary, {
+      scrollHeight: { configurable: true, value: 1_000 },
+      clientHeight: { configurable: true, value: 200 },
+      scrollTop: { configurable: true, value: 0, writable: true },
+    });
+    boundary.scrollTop = 200;
+    fireEvent.scroll(boundary);
+
+    view.rerender(<MessageList conversationKey="conversation-b" messages={[second]} />);
+    expect(boundary.scrollTop).toBe(1_000);
+    boundary.scrollTop = 700;
+    fireEvent.scroll(boundary);
+
+    view.rerender(<MessageList conversationKey="conversation-a" messages={[first]} />);
+
+    expect(boundary.scrollTop).toBe(200);
+    expect(screen.getByRole("button", { name: "回到底部" })).toBeInTheDocument();
   });
 
   it("renders long transcripts in 100-message batches", async () => {

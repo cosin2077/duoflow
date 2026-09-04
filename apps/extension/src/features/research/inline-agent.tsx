@@ -25,7 +25,7 @@ import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
 import { AttachmentTray, clipboardImageFiles } from "../chat/AttachmentTray";
 import type { ConversationDraftController } from "../chat/draft-controller";
-import { MessageList } from "../chat/MessageList";
+import { type MessageActionResult, MessageList } from "../chat/MessageList";
 import { MessageQueue } from "../chat/MessageQueue";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
 import { useConversationDraft } from "../chat/use-conversation-draft";
@@ -71,6 +71,8 @@ export function InlineAgentCard({
   size,
   onAsk,
   onSteer,
+  onEdit,
+  onRegenerate,
   onSteerQueued,
   onUpdateQueued,
   onRemoveQueued,
@@ -97,6 +99,8 @@ export function InlineAgentCard({
   size?: { width: number; height: number };
   onAsk(draft: ConversationDraft): Promise<boolean | undefined> | boolean | undefined;
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
+  onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
+  onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
   onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onUpdateQueued?: ((id: QueuedInstructionId, content: string) => void) | undefined;
   onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
@@ -111,6 +115,7 @@ export function InlineAgentCard({
 }) {
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
+  const [followRequest, setFollowRequest] = useState(0);
   const draftView = useConversationDraft(draftController, conversationId);
   const hasDraftText = Boolean(draftView?.draft.text.trim());
   const hasDraftAttachments = (draftView?.attachments.length ?? 0) > 0;
@@ -312,7 +317,28 @@ export function InlineAgentCard({
       </p>
       {messages && messages.length > 0 ? (
         <div className="wa-inline-messages">
-          <MessageList messages={messages} />
+          <MessageList
+            messages={messages}
+            followRequest={followRequest}
+            onEdit={
+              onEdit
+                ? async (message, content) => {
+                    const accepted = await onEdit(message, content);
+                    if (accepted !== false) setFollowRequest((request) => request + 1);
+                    return accepted;
+                  }
+                : undefined
+            }
+            onRegenerate={
+              onRegenerate
+                ? async (message) => {
+                    const accepted = await onRegenerate(message);
+                    if (accepted !== false) setFollowRequest((request) => request + 1);
+                    return accepted;
+                  }
+                : undefined
+            }
+          />
         </div>
       ) : null}
       {mode === "loading" ? (

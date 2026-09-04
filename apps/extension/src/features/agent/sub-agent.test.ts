@@ -58,8 +58,9 @@ describe("createSubAgentRunner", () => {
         yield { type: "finish", reason: "stop" };
       },
     };
+    const loadProvider = vi.fn(async () => profile);
     const runner = createSubAgentRunner({
-      loadProvider: async () => profile,
+      loadProvider,
       createProvider: () => provider,
       resolveTool: (name) => (name === "get_page_text" ? readTool : undefined),
     });
@@ -80,6 +81,7 @@ describe("createSubAgentRunner", () => {
         },
       ),
     ).resolves.toBe("结论：任务状态可恢复。");
+    expect(loadProvider).toHaveBeenCalledWith(target.url);
     expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: "get_page_text" }), {
       site: target.url,
       target,

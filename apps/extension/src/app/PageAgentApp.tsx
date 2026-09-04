@@ -2138,26 +2138,32 @@ export function PageAgentApp({
             onStop={session && browserAgentSource ? () => stopRun(session.run.id) : undefined}
             stopping={session ? stoppingRunIds.has(session.run.id) : false}
             onEdit={(message, content) => {
-              if (!session || !browserAgentSource) return;
-              void browserAgentSource
+              if (!session || !browserAgentSource) return false;
+              return browserAgentSource
                 .restart(session.run.id, message.id, { action: "edit", prompt: content })
                 .then((restarted) => {
                   selectSnapshot(restarted);
                   upsertSnapshot(restarted);
+                  return true;
                 })
-                .catch((error: unknown) =>
-                  setAgentError(visibleError(error, "无法编辑并重新生成")),
-                );
+                .catch((error: unknown) => {
+                  setAgentError(visibleError(error, "无法编辑并重新生成"));
+                  return false;
+                });
             }}
             onRegenerate={(message) => {
-              if (!session || !browserAgentSource) return;
-              void browserAgentSource
+              if (!session || !browserAgentSource) return false;
+              return browserAgentSource
                 .restart(session.run.id, message.id, { action: "regenerate" })
                 .then((restarted) => {
                   selectSnapshot(restarted);
                   upsertSnapshot(restarted);
+                  return true;
                 })
-                .catch((error: unknown) => setAgentError(visibleError(error, "无法重新生成回复")));
+                .catch((error: unknown) => {
+                  setAgentError(visibleError(error, "无法重新生成回复"));
+                  return false;
+                });
             }}
             onFork={(message) => {
               if (!session || !browserAgentSource) return;
@@ -2347,6 +2353,68 @@ export function PageAgentApp({
                   if (!runId) return false;
                   await browserAgentSource.steer(runId, message);
                   return true;
+                }
+              : undefined
+          }
+          onEdit={
+            visibleInlineAgent.session && browserAgentSource
+              ? (message, content) => {
+                  const runId = visibleInlineAgent.session?.run.id;
+                  const conversationId = visibleInlineAgent.session?.conversation.id;
+                  if (!runId || !conversationId) return false;
+                  return browserAgentSource
+                    .restart(runId, message.id, { action: "edit", prompt: content })
+                    .then((restarted) => {
+                      upsertSnapshot(restarted);
+                      setInlineAgent((current) =>
+                        current?.session?.conversation.id === conversationId
+                          ? withoutInlineQueueError(inlineStateFromSnapshot(current, restarted))
+                          : current,
+                      );
+                      return true;
+                    })
+                    .catch((error: unknown) => {
+                      setInlineAgent((current) =>
+                        current?.session?.conversation.id === conversationId
+                          ? {
+                              ...current,
+                              queueError: visibleError(error, "无法编辑并重新生成 Inline 消息"),
+                            }
+                          : current,
+                      );
+                      return false;
+                    });
+                }
+              : undefined
+          }
+          onRegenerate={
+            visibleInlineAgent.session && browserAgentSource
+              ? (message) => {
+                  const runId = visibleInlineAgent.session?.run.id;
+                  const conversationId = visibleInlineAgent.session?.conversation.id;
+                  if (!runId || !conversationId) return false;
+                  return browserAgentSource
+                    .restart(runId, message.id, { action: "regenerate" })
+                    .then((restarted) => {
+                      upsertSnapshot(restarted);
+                      setInlineAgent((current) =>
+                        current?.session?.conversation.id === conversationId
+                          ? withoutInlineQueueError(inlineStateFromSnapshot(current, restarted))
+                          : current,
+                      );
+                      return true;
+                    })
+                    .catch((error: unknown) => {
+                      setInlineAgent((current) =>
+                        current?.session?.conversation.id === conversationId
+                          ? {
+                              ...current,
+                              queueError: visibleError(error, "无法重新生成 Inline 回复"),
+                            }
+                          : current,
+                      );
+                      return false;
+                    });
                 }
               : undefined
           }

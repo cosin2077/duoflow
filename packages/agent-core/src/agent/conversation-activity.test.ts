@@ -30,6 +30,19 @@ describe("conversation activity", () => {
     expect(
       deriveConversationActivity(
         {
+          activity: { phase: "approval", detail: "run_js", startedAt: 1_100 },
+        },
+        2_000,
+      ),
+    ).toMatchObject({
+      phase: "approval",
+      label: "等待授权",
+      detail: "run_js",
+      active: true,
+    });
+    expect(
+      deriveConversationActivity(
+        {
           stopping: true,
           streaming: true,
           activity: { phase: "tool", detail: "click_at", startedAt: 1_000 },

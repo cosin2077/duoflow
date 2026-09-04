@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "../backup/export";
-import { importEncryptedBackup, restorePortableBackup } from "../backup/import";
+import { importEncryptedBackup, restorePortableBackupAndSettings } from "../backup/import";
 import {
   DriveAuthRecordSchema,
   DriveAuthService,
@@ -210,8 +210,7 @@ export function createChromeDriveBackupService(
     },
     async restoreEncryptedBackup(data, passphrase) {
       const backup = await importEncryptedBackup(data, passphrase);
-      const restoredSettings = await restorePortableBackup(database, backup);
-      await settings.replaceSnapshot(restoredSettings);
+      await restorePortableBackupAndSettings(database, settings, backup);
     },
     upload: (clientId, data) => client.upload(clientId, data),
     download: (clientId) => client.download(clientId),

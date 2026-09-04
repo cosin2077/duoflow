@@ -1,6 +1,7 @@
-import { domainError } from "@web-assist/contracts";
+import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
+import { createPortableBackup } from "./export";
 import {
   base64ToBytes,
   deriveBackupKey,
@@ -119,4 +120,34 @@ export async function restorePortableBackup(
     await database.pageSourceOverlays.bulkPut(backup.records.pageSourceOverlays);
   });
   return backup.settings;
+}
+
+interface BackupSettingsStore {
+  getSnapshot(): Promise<SettingsSnapshot>;
+  replaceSnapshot(settings: SettingsSnapshot): Promise<SettingsSnapshot>;
+}
+
+export async function restorePortableBackupAndSettings(
+  database: WebAssistDatabase,
+  settings: BackupSettingsStore,
+  input: PortableBackup,
+): Promise<void> {
+  const backup = PortableBackupSchema.parse(input);
+  const previousSettings = await settings.getSnapshot();
+  const previousDatabase = await createPortableBackup(database, previousSettings);
+  await restorePortableBackup(database, backup);
+  try {
+    await settings.replaceSnapshot(backup.settings);
+  } catch (error) {
+    try {
+      await restorePortableBackup(database, previousDatabase);
+      await settings.replaceSnapshot(previousSettings);
+    } catch {
+      throw domainError(
+        "UNCERTAIN_SIDE_EFFECT",
+        "Backup restore failed and rollback could not be confirmed",
+      );
+    }
+    throw error;
+  }
 }

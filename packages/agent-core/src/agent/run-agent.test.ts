@@ -55,6 +55,104 @@ class FixtureProvider implements ModelProvider {
 }
 
 describe("runAgent", () => {
+  it("checkpoints one stable streaming assistant message before the model finishes", async () => {
+    const original = userMessage();
+    const checkpoints: AgentCheckpoint[] = [];
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [original],
+      tools: [],
+      provider: new FixtureProvider([
+        [
+          { type: "text", delta: "第一段" },
+          { type: "text", delta: "第二段" },
+          { type: "finish", reason: "stop" },
+        ],
+      ]),
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+
+    const assistantCheckpoints = checkpoints.filter(
+      (checkpoint): checkpoint is Extract<AgentCheckpoint, { message: unknown }> =>
+        checkpoint.type === "assistant-stream" || checkpoint.type === "assistant",
+    );
+    expect(
+      assistantCheckpoints.map(({ type, message }) => [type, message.content, message.status]),
+    ).toEqual([
+      ["assistant-stream", "第一段", "streaming"],
+      ["assistant-stream", "第一段第二段", "streaming"],
+      ["assistant", "第一段第二段", "complete"],
+    ]);
+    expect(new Set(assistantCheckpoints.map(({ message }) => message.id)).size).toBe(1);
+    expect(result.messages).toEqual([original, assistantCheckpoints.at(-1)?.message]);
+  });
+
+  it("returns an empty-response stop without checkpointing a blank assistant message", async () => {
+    const original = userMessage();
+    const checkpoints: AgentCheckpoint[] = [];
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [original],
+      tools: [],
+      provider: new FixtureProvider([[{ type: "finish", reason: "stop" }]]),
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+
+    expect(result).toMatchObject({ status: "empty-response", turns: 1, toolCalls: 0 });
+    expect(result.messages).toEqual([original]);
+    expect(checkpoints).toEqual([
+      expect.objectContaining({ type: "empty-response", durationMs: expect.any(Number) }),
+    ]);
+  });
+
+  it("treats whitespace-only content and reasoning as an empty response", async () => {
+    const original = userMessage();
+    const checkpoints: AgentCheckpoint[] = [];
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [original],
+      tools: [],
+      provider: new FixtureProvider([
+        [
+          { type: "text", delta: " \n " },
+          { type: "reasoning", delta: "\t" },
+          { type: "finish", reason: "stop" },
+        ],
+      ]),
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+
+    expect(result).toMatchObject({ status: "empty-response", turns: 1, toolCalls: 0 });
+    expect(result.messages).toEqual([original]);
+    expect(checkpoints).toEqual([
+      expect.objectContaining({ type: "empty-response", durationMs: expect.any(Number) }),
+    ]);
+  });
+
   it("recovers rejected multimodal input within the same turn", async () => {
     const requests: ModelRequest[] = [];
     let attempt = 0;
@@ -231,7 +329,11 @@ describe("runAgent", () => {
       }),
     ).rejects.toMatchObject({ name: "AbortError" });
 
-    expect(checkpoints.map(({ type }) => type)).toEqual(["assistant", "tool-planned"]);
+    expect(checkpoints.map(({ type }) => type)).toEqual([
+      "assistant-stream",
+      "assistant",
+      "tool-planned",
+    ]);
   });
 
   it("checkpoints a planned tool call before dispatching it", async () => {
@@ -273,9 +375,11 @@ describe("runAgent", () => {
 
     expect(order).toEqual(["checkpoint", "dispatch"]);
     expect(checkpoints.map(({ type }) => type)).toEqual([
+      "assistant-stream",
       "assistant",
       "tool-planned",
       "tool-result",
+      "assistant-stream",
       "assistant",
     ]);
     expect(result.status).toBe("completed");
@@ -427,7 +531,16 @@ describe("runAgent", () => {
         },
       }),
     ).rejects.toThrow("stream disconnected");
-    expect(checkpoints).toEqual([]);
+    expect(checkpoints).toEqual([
+      expect.objectContaining({
+        type: "assistant-stream",
+        message: expect.objectContaining({
+          content: "partial secret",
+          status: "streaming",
+        }),
+      }),
+    ]);
+    expect(checkpoints.some(({ type }) => type === "assistant")).toBe(false);
   });
 
   it("injects each steering message once at the next model boundary", async () => {
