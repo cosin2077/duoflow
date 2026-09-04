@@ -8,6 +8,8 @@ import {
   PermissionSettingsSchema,
   type ProviderProfile,
   ProviderProfileSchema,
+  type ProviderSiteConfiguration,
+  ProviderSiteOverrideSchema,
   type PublicSettingsStatus,
   type ServerSettings,
   ServiceSettingsSchema,
@@ -16,6 +18,7 @@ import {
   ShortcutSettingsSchema,
 } from "@web-assist/contracts";
 import type { z } from "zod";
+import { preserveLocalProviderSecrets } from "./provider-secrets";
 
 export const SETTINGS_STORAGE_KEY = "settings.v1";
 const domainSchemas = {
@@ -114,19 +117,37 @@ export class SettingsStore {
     return operation;
   }
 
-  async saveProviderProfile(input: unknown): Promise<SettingsSnapshot> {
+  async saveProviderProfile(
+    input: unknown,
+    siteConfiguration?: ProviderSiteConfiguration,
+  ): Promise<SettingsSnapshot> {
     const incoming = ProviderProfileSchema.parse(input);
+    const siteKey = siteConfiguration?.siteKey.trim();
+    if (siteConfiguration !== undefined && !siteKey) {
+      throw domainError("INVALID_CONFIGURATION", "Provider site key is required");
+    }
+    const override =
+      siteConfiguration?.override === undefined
+        ? undefined
+        : ProviderSiteOverrideSchema.parse(siteConfiguration.override);
     return this.updateSnapshot((current) => {
       const stored = current.providers.profiles.find((profile) => profile.id === incoming.id);
       const profile = preserveProviderCredentials(incoming, stored);
       const profiles = current.providers.profiles.filter(
         (candidate) => candidate.id !== profile.id,
       );
+      const siteOverrides = { ...current.providers.siteOverrides };
+      if (siteKey !== undefined) {
+        if (override === undefined || Object.keys(override).length === 0)
+          delete siteOverrides[siteKey];
+        else siteOverrides[siteKey] = override;
+      }
       return SettingsSnapshotSchema.parse({
         ...current,
         providers: {
           profiles: [...profiles, profile],
           activeProfileId: profile.id,
+          siteOverrides,
         },
       });
     });
@@ -204,15 +225,7 @@ export class SettingsStore {
           search: current.services.search,
           server: current.services.server,
         },
-        providers: {
-          ...incoming.providers,
-          profiles: incoming.providers.profiles.map((profile) =>
-            preserveProviderCredentials(
-              profile,
-              current.providers.profiles.find((stored) => stored.id === profile.id),
-            ),
-          ),
-        },
+        providers: preserveLocalProviderSecrets(incoming.providers, current.providers),
       });
     });
   }

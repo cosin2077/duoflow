@@ -30,7 +30,9 @@ export interface AgentToolDispatcher {
 
 export type AgentCheckpoint =
   | { type: "steering"; message: CanonicalMessage }
+  | { type: "assistant-stream"; message: CanonicalMessage }
   | { type: "assistant"; message: CanonicalMessage; usage?: Usage; durationMs: number }
+  | { type: "empty-response"; usage?: Usage; durationMs: number }
   | { type: "tool-planned"; call: ToolCall }
   | { type: "tool-result"; call: ToolCall; message: CanonicalMessage; result: AgentToolResult };
 
@@ -56,6 +58,7 @@ export interface RunAgentOptions {
     context: { signal: AbortSignal; currentMessageId?: CanonicalMessage["id"] },
   ): Promise<CanonicalMessage[] | undefined>;
   checkpoint(checkpoint: AgentCheckpoint): Promise<void>;
+  verifyAuthority?(): Promise<boolean>;
   steering?: SteeringQueue;
   signal?: AbortSignal;
   maxTurns?: number;
@@ -64,7 +67,7 @@ export interface RunAgentOptions {
 }
 
 export interface RunAgentResult {
-  status: "completed" | "turn-limit" | "tool-limit";
+  status: "completed" | "empty-response" | "turn-limit" | "tool-limit";
   messages: CanonicalMessage[];
   turns: number;
   toolCalls: number;
@@ -106,10 +109,15 @@ function createMessage(
   toolCalls?: CanonicalMessage["toolCalls"],
   toolResult?: CanonicalMessage["toolResult"],
   modelArtifactIds: CanonicalMessage["modelArtifactIds"] = [],
+  identity?: {
+    id: CanonicalMessage["id"];
+    createdAt: number;
+    status: CanonicalMessage["status"];
+  },
 ): CanonicalMessage {
   const now = Date.now();
   return CanonicalMessageSchema.parse({
-    id: MessageIdSchema.parse(createId("message")),
+    id: identity?.id ?? MessageIdSchema.parse(createId("message")),
     conversationId,
     role,
     content,
@@ -119,8 +127,8 @@ function createMessage(
     ...(reasoning ? { reasoning } : {}),
     ...(toolCalls ? { toolCalls } : {}),
     ...(toolResult ? { toolResult } : {}),
-    status: "complete",
-    createdAt: now,
+    status: identity?.status ?? "complete",
+    createdAt: identity?.createdAt ?? now,
     updatedAt: now,
   });
 }
@@ -129,6 +137,7 @@ async function collectRound(
   provider: ModelProvider,
   request: Parameters<ModelProvider["stream"]>[0],
   signal: AbortSignal,
+  onProgress?: (progress: Pick<CollectedRound, "content" | "reasoning" | "calls">) => Promise<void>,
 ): Promise<CollectedRound> {
   const startedAt = Date.now();
   let content = "";
@@ -137,15 +146,19 @@ async function collectRound(
   let finishReason: string | undefined;
   const calls: CollectedRound["calls"] = [];
   for await (const event of provider.stream(request, signal)) {
+    let changed = false;
     switch (event.type) {
       case "text":
         content += event.delta;
+        changed = true;
         break;
       case "reasoning":
         reasoning += event.delta;
+        changed = true;
         break;
       case "tool-call":
         calls.push(event);
+        changed = true;
         break;
       case "usage":
         usage = event;
@@ -154,6 +167,7 @@ async function collectRound(
         finishReason = event.reason;
         break;
     }
+    if (changed) await onProgress?.({ content, reasoning, calls: [...calls] });
   }
   if (!finishReason) throw new Error("The model stream ended without a finish event");
   return {
@@ -174,8 +188,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const maxTurns = options.maxTurns ?? 20;
   const maxToolCalls = options.maxToolCalls ?? 50;
   let toolCalls = 0;
+  const verifyAuthority = async () => {
+    if (options.verifyAuthority && !(await options.verifyAuthority())) {
+      throw new Error("Agent run authority is no longer valid");
+    }
+  };
 
   for (let turns = 1; turns <= maxTurns; turns += 1) {
+    await verifyAuthority();
     for (const steer of options.steering?.drain() ?? []) {
       const message = CanonicalMessageSchema.parse({
         ...createMessage(conversationId, "user", steer.message),
@@ -202,12 +222,45 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         : Promise.resolve(safeMessages);
     };
     let requestMessages = await prepareRequest(modelMessages);
+    const assistantIdentity = {
+      id: MessageIdSchema.parse(createId("message")),
+      createdAt: Date.now(),
+    };
+    const checkpointProgress = async (
+      progress: Pick<CollectedRound, "content" | "reasoning" | "calls">,
+    ) => {
+      if (!progress.content.trim() && !progress.reasoning.trim() && progress.calls.length === 0) {
+        return;
+      }
+      await options.checkpoint({
+        type: "assistant-stream",
+        message: createMessage(
+          conversationId,
+          "assistant",
+          progress.content,
+          [],
+          progress.reasoning,
+          [],
+          progress.calls.length > 0
+            ? progress.calls.map(({ id, name, arguments: callArguments }) => ({
+                id,
+                name,
+                arguments: callArguments,
+              }))
+            : undefined,
+          undefined,
+          [],
+          { ...assistantIdentity, status: "streaming" },
+        ),
+      });
+    };
     let round: CollectedRound;
     try {
       round = await collectRound(
         options.provider,
         { messages: requestMessages, tools: options.tools },
         signal,
+        checkpointProgress,
       );
     } catch (error) {
       const recovered = await options.recoverModelInput?.(error, modelMessages, context);
@@ -224,8 +277,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         options.provider,
         { messages: requestMessages, tools: options.tools },
         signal,
+        checkpointProgress,
       );
     }
+    await verifyAuthority();
     const plannedCalls = await Promise.all(
       round.calls.map(async (proposed) => {
         const definition = options.tools.find((tool) => tool.name === proposed.name);
@@ -245,6 +300,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         });
       }),
     );
+    if (!round.content.trim() && !round.reasoning.trim() && plannedCalls.length === 0) {
+      await options.checkpoint({
+        type: "empty-response",
+        ...(round.usage ? { usage: round.usage } : {}),
+        durationMs: round.durationMs,
+      });
+      return { status: "empty-response", messages: transcript, turns, toolCalls };
+    }
     const assistant = createMessage(
       conversationId,
       "assistant",
@@ -259,6 +322,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             arguments: callArguments,
           }))
         : undefined,
+      undefined,
+      [],
+      { ...assistantIdentity, status: "complete" },
     );
     transcript.push(assistant);
     await options.checkpoint({
@@ -277,9 +343,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     }
 
     for (const call of plannedCalls) {
+      await verifyAuthority();
       await options.checkpoint({ type: "tool-planned", call });
       const result = await options.dispatcher.dispatch(call);
       signal.throwIfAborted();
+      await verifyAuthority();
       toolCalls += 1;
       const definition = options.tools.find((tool) => tool.name === call.name);
       if (!definition) throw new Error(`Planned tool definition disappeared: ${call.name}`);

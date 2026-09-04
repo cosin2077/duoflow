@@ -131,6 +131,7 @@ describe("MultimodalFallback", () => {
     );
 
     expect(describeImage).toHaveBeenCalledOnce();
+    expect(describeImage).toHaveBeenCalledWith(expect.objectContaining({ profile }));
     expect(saveDescriptions).toHaveBeenCalledWith(
       current.id,
       { [currentId]: "visible dashboard" },

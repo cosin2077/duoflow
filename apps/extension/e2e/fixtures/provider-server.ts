@@ -40,6 +40,23 @@ function sendText(response: ServerResponse, content: string): void {
   response.end("data: [DONE]\n\n");
 }
 
+async function sendStreamedText(
+  response: ServerResponse,
+  first: string,
+  second: string,
+  delayMs = 500,
+): Promise<void> {
+  response.write(jsonChunk({ choices: [{ delta: { content: first }, finish_reason: null }] }));
+  await new Promise((resolve) => setTimeout(resolve, delayMs));
+  response.write(
+    jsonChunk({
+      choices: [{ delta: { content: second }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 8, completion_tokens: 4, total_tokens: 12 },
+    }),
+  );
+  response.end("data: [DONE]\n\n");
+}
+
 function sendTool(
   response: ServerResponse,
   id: string,
@@ -388,11 +405,22 @@ export class ProviderFixtureServer {
                                   ? "页面动态工具身份已重新校验"
                                   : prompt === "MOUSE_ACTIVITY" || prompt === "MOUSE_ACTIVITY_RESET"
                                     ? "鼠标活动已读取"
-                                    : "工具调用已完成";
+                                    : prompt === "TOOL_REATTACH"
+                                      ? "工具重挂完成"
+                                      : "工具调用已完成";
         sendText(response, finalText);
         return;
       }
       switch (prompt) {
+        case "STREAM_VISUAL":
+          await sendStreamedText(response, "第一段", "第二段", 3_000);
+          return;
+        case "STREAM_REATTACH":
+          await sendStreamedText(response, "第一段", "第二段");
+          return;
+        case "TOOL_REATTACH":
+          sendTool(response, "provider-tool-reattach", "wait", { ms: 500 });
+          return;
         case "READ_TITLE":
           sendTool(response, "provider-read-title", "page_snapshot", {});
           return;

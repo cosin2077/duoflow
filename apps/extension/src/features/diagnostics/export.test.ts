@@ -19,6 +19,9 @@ describe("createDiagnosticExport", () => {
           },
         ],
         activeProfileId: "primary",
+        siteOverrides: {
+          "docs.example.com": { apiKey: "site-diagnostic-secret" },
+        },
       },
       services: { search: { apiKey: "search-diagnostic-secret" } },
     });
@@ -30,6 +33,7 @@ describe("createDiagnosticExport", () => {
       runtime: {
         lastError: {
           message: "request failed with secret-value",
+          siteMessage: "site request failed with site-diagnostic-secret",
           authorization: "Bearer secret-value",
           stack: "sensitive local stack",
         },
@@ -39,6 +43,7 @@ describe("createDiagnosticExport", () => {
 
     expect(serialized).not.toContain("secret-value");
     expect(serialized).not.toContain("search-diagnostic-secret");
+    expect(serialized).not.toContain("site-diagnostic-secret");
     expect(serialized).not.toContain("sensitive local stack");
     expect(serialized).toContain("[REDACTED]");
     expect(report.settings.providers.profiles[0]).not.toHaveProperty("apiKey");

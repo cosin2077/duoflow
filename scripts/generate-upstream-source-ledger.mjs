@@ -6,6 +6,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { readStableTextFile } from "./read-stable-file.mjs";
+
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
@@ -550,7 +552,9 @@ async function main() {
   const clientPath = "../wuji-bot/tampermonkey.web-assist.js";
   const serverRootPath = "../wuji-bot/web-assist-server/src";
   const [clientSource, serverSources, existingSource] = await Promise.all([
-    readFile(path.resolve(root, clientPath), "utf8"),
+    readStableTextFile(path.resolve(root, clientPath), {
+      validate: (source) => /^\s*\/\/\s*@version\s+[^\s]+\s*$/mu.test(source),
+    }),
     discoverServerSources(root, serverRootPath),
     readFile(ledgerPath, "utf8").catch(() => '{"regions":[]}'),
   ]);

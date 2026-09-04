@@ -1133,6 +1133,112 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.getByText("内联完整 Agent 回答")).toBeInTheDocument();
   });
 
+  it("restarts Inline edits and regeneration inside the canonical conversation", async () => {
+    const original = session("completed", ["解释原文", "原始回答"]);
+    const originalUser = original.messages[0];
+    const originalAssistant = original.messages[1];
+    if (!originalUser || !originalAssistant) throw new Error("Inline message fixtures are missing");
+    const editedUser = CanonicalMessageSchema.parse({
+      ...originalUser,
+      content: "解释原文并给出例子",
+      updatedAt: 4,
+    });
+    const editedAssistant = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: original.conversation.id,
+      role: "assistant",
+      content: "编辑后的回答",
+      createdAt: 5,
+      updatedAt: 5,
+    });
+    const edited: AgentSessionSnapshot = {
+      run: AgentRunSchema.parse({
+        ...original.run,
+        id: createId("run"),
+        sessionId: createId("session"),
+        revision: 3,
+        eventSequence: 3,
+        createdAt: 4,
+        updatedAt: 5,
+      }),
+      conversation: ConversationSchema.parse({
+        ...original.conversation,
+        messageIds: [editedUser.id, editedAssistant.id],
+        revision: original.conversation.revision + 1,
+        updatedAt: 5,
+      }),
+      messages: [editedUser, editedAssistant],
+    };
+    const regenerated: AgentSessionSnapshot = {
+      run: AgentRunSchema.parse({
+        ...original.run,
+        id: createId("run"),
+        sessionId: createId("session"),
+        status: "running",
+        revision: 2,
+        eventSequence: 2,
+        createdAt: 6,
+        updatedAt: 6,
+      }),
+      conversation: ConversationSchema.parse({
+        ...edited.conversation,
+        messageIds: [editedUser.id],
+        revision: edited.conversation.revision + 1,
+        updatedAt: 6,
+      }),
+      messages: [editedUser],
+    };
+    const restart = vi.fn<AgentSource["restart"]>(async (_runId, _messageId, input) =>
+      input.action === "edit" ? edited : regenerated,
+    );
+    const agents = agentSource({
+      start: vi.fn(async () => original),
+      restart,
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={agents} researchSource={researchSource()} />);
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("web-assist:shell-command", {
+          detail: {
+            type: "web-assist.shell.ask-selection",
+            selectionText: "需要解释的原文",
+          },
+        }),
+      );
+    });
+    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "解释原文");
+    await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
+    await screen.findByText("原始回答");
+
+    await user.click(screen.getByRole("button", { name: "编辑这条消息" }));
+    const editor = screen.getByRole("textbox", { name: "编辑消息" });
+    await user.clear(editor);
+    await user.type(editor, "解释原文并给出例子");
+    await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
+    await waitFor(() =>
+      expect(restart).toHaveBeenCalledWith(original.run.id, originalUser.id, {
+        action: "edit",
+        prompt: "解释原文并给出例子",
+      }),
+    );
+    expect(await screen.findByText("编辑后的回答")).toBeInTheDocument();
+
+    const editedAssistantItem = screen.getByText("编辑后的回答").closest("li");
+    if (!editedAssistantItem) throw new Error("Edited Inline assistant message is missing");
+    await user.click(
+      within(editedAssistantItem).getByRole("button", { name: "重新生成这条回复" }),
+    );
+    await waitFor(() =>
+      expect(restart).toHaveBeenCalledWith(edited.run.id, editedAssistant.id, {
+        action: "regenerate",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText("编辑后的回答")).not.toBeInTheDocument());
+    expect(screen.getByText("解释原文并给出例子")).toBeInTheDocument();
+  });
+
   it("shows and resolves a guarded tool approval inside the Inline Agent", async () => {
     const paused = session("paused", ["生成 Inline 文件", ""]);
     const completed = session("completed", ["生成 Inline 文件", "文件已生成"]);

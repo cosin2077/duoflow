@@ -1,4 +1,3 @@
-import { X } from "lucide-react";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 
 export function SettingsHeader({ version, onClose }: { version: string; onClose?: () => void }) {
@@ -16,7 +15,7 @@ export function SettingsHeader({ version, onClose }: { version: string; onClose?
         aria-label="关闭设置"
         onClick={onClose ?? (() => window.close())}
       >
-        <X aria-hidden="true" size={20} />
+        <WebAssistIcon name="x" aria-hidden="true" />
       </button>
     </header>
   );

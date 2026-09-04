@@ -17,7 +17,7 @@ import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
 import { Composer } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import type { ConversationDraftController } from "./draft-controller";
-import { MessageList } from "./MessageList";
+import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
 import { useConversationDraft } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -70,8 +70,8 @@ export interface ChatShellProps {
   onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
   onStop?: (() => void) | undefined;
   stopping?: boolean;
-  onRegenerate?: ((message: CanonicalMessage) => void) | undefined;
-  onEdit?: ((message: CanonicalMessage, content: string) => void) | undefined;
+  onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
+  onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
   onPreviewArtifact?: ((artifactId: string) => void) | undefined;
@@ -159,11 +159,28 @@ export function ChatShell({
   const attachmentDrop = useAttachmentDrop({
     onFiles: (files) => draftController.addFiles(conversationId, files).then(() => undefined),
   });
+  const hasStreamingAssistant =
+    active.includes(status) &&
+    messages.some((message) => message.role === "assistant" && message.status === "streaming");
   const handleSend = async (draft: import("@web-assist/contracts").ConversationDraft) => {
     const accepted = await onSend(draft);
     if (accepted !== false) setFollowRequest((current) => current + 1);
     return accepted;
   };
+  const handleRegenerate = onRegenerate
+    ? async (message: CanonicalMessage) => {
+        const accepted = await onRegenerate(message);
+        if (accepted !== false) setFollowRequest((current) => current + 1);
+        return accepted;
+      }
+    : undefined;
+  const handleEdit = onEdit
+    ? async (message: CanonicalMessage, content: string) => {
+        const accepted = await onEdit(message, content);
+        if (accepted !== false) setFollowRequest((current) => current + 1);
+        return accepted;
+      }
+    : undefined;
   return (
     <section
       className={`wa-chat-shell${attachmentDrop.dragging ? " is-attachment-dragging" : ""}`}
@@ -282,15 +299,18 @@ export function ChatShell({
         </div>
       </header>
       <MessageList
+        conversationKey={conversationId}
         messages={messages}
-        onRegenerate={onRegenerate}
-        onEdit={onEdit}
+        onRegenerate={handleRegenerate}
+        onEdit={handleEdit}
         onFork={onFork}
         onSpeak={onSpeak}
         onPreviewArtifact={onPreviewArtifact}
         onDownloadArtifact={onDownloadArtifact}
         followRequest={followRequest}
         searchTarget={searchTarget}
+        streaming={active.includes(status)}
+        activity={activity}
         onEmptyPrompt={(prompt) => {
           setShortcutError(undefined);
           void draftController
@@ -357,16 +377,19 @@ export function ChatShell({
           <span>单轮 {(usage.lastTurnMs / 1_000).toFixed(1)}s</span>
         </div>
       ) : null}
-      <ActivityBar
-        {...(activity === undefined ? {} : { activity })}
-        status={status}
-        stopping={stopping}
-        onStop={onStop}
-      />
+      {hasStreamingAssistant ? null : (
+        <ActivityBar
+          {...(activity === undefined ? {} : { activity })}
+          status={status}
+          stopping={stopping}
+          onStop={onStop}
+        />
+      )}
       {draftView ? (
         <Composer
           running={active.includes(status)}
           stopping={stopping}
+          activityPhase={activity?.phase}
           conversationId={conversationId}
           draft={draftView.draft}
           attachments={draftView.attachments}
@@ -374,6 +397,7 @@ export function ChatShell({
           onSend={handleSend}
           onQueue={onQueue}
           onSteer={onSteer}
+          onStop={onStop}
         />
       ) : null}
     </section>

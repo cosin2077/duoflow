@@ -10,6 +10,7 @@ export const conversationActivityLabels: Record<ConversationActivityPhase, strin
   preparing: "准备任务",
   requesting: "请求模型",
   streaming: "生成回复",
+  approval: "等待授权",
   tool: "执行工具",
   waiting: "等待响应",
   retrying: "自动重试",

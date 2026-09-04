@@ -6,6 +6,8 @@ export type WebAssistIconName =
   | "clock"
   | "cloud"
   | "cube"
+  | "eye"
+  | "eyeOff"
   | "image"
   | "keyboard"
   | "menu"
@@ -13,6 +15,7 @@ export type WebAssistIconName =
   | "plus"
   | "puzzle"
   | "refresh"
+  | "search"
   | "sparkles"
   | "settings"
   | "server"
@@ -28,6 +31,8 @@ const iconTitles: Record<WebAssistIconName, string> = {
   clock: "时间",
   cloud: "云端",
   cube: "模型",
+  eye: "显示",
+  eyeOff: "隐藏",
   image: "图片",
   keyboard: "快捷键",
   menu: "菜单",
@@ -35,6 +40,7 @@ const iconTitles: Record<WebAssistIconName, string> = {
   plus: "新建",
   puzzle: "扩展",
   refresh: "刷新",
+  search: "搜索",
   sparkles: "Agent",
   settings: "设置",
   server: "服务器",
@@ -58,6 +64,26 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
           <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
           <circle cx="8.5" cy="8.5" r="1.5" />
           <polyline points="21 15 16 10 5 21" />
+        </>
+      ) : null}
+      {name === "search" ? (
+        <>
+          <circle cx="11" cy="11" r="7" />
+          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+        </>
+      ) : null}
+      {name === "eye" ? (
+        <>
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+          <circle cx="12" cy="12" r="3" />
+        </>
+      ) : null}
+      {name === "eyeOff" ? (
+        <>
+          <path d="m2 2 20 20" />
+          <path d="M6.7 6.7C3.9 8.6 2 12 2 12s4 8 10 8c1.6 0 3-.5 4.3-1.2" />
+          <path d="M10.7 4.2A9 9 0 0 1 12 4c7 0 10 8 10 8a15 15 0 0 1-2.2 3.2" />
+          <path d="M14.1 14.1a3 3 0 0 1-4.2-4.2" />
         </>
       ) : null}
       {name === "archive" ? (

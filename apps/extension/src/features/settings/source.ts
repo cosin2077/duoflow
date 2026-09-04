@@ -4,6 +4,7 @@ import {
   type ExtensionSettings,
   type PermissionSettings,
   type ProviderProfile,
+  type ProviderSiteConfiguration,
   type ServiceSettings,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
@@ -12,6 +13,7 @@ import {
 import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import { SETTINGS_STORAGE_KEY } from "../../platform/storage/settings";
 import {
   type ProviderConnectionResult,
   ProviderConnectionResultSchema,
@@ -24,9 +26,13 @@ export interface SettingsSource {
   countConversations(): Promise<number>;
   load(): Promise<SettingsSnapshot>;
   loadContext(): Promise<SettingsContext>;
+  subscribe?(listener: (settings: SettingsSnapshot) => void): () => void;
   loadPermissionAvailability?(): Promise<PermissionAvailability>;
   testProvider(profile: ProviderProfile): Promise<ProviderConnectionResult>;
-  saveProvider(profile: ProviderProfile): Promise<SettingsSnapshot>;
+  saveProvider(
+    profile: ProviderProfile,
+    siteConfiguration?: ProviderSiteConfiguration,
+  ): Promise<SettingsSnapshot>;
   savePermissions(settings: PermissionSettings): Promise<SettingsSnapshot>;
   saveAgent(settings: AgentBehaviorSettings): Promise<SettingsSnapshot>;
   saveCapabilities(settings: CapabilitySettings): Promise<SettingsSnapshot>;
@@ -49,6 +55,20 @@ export const chromeSettingsSource: SettingsSource = {
   load: () => callForSettings("settings.get", {}),
   loadContext: async () =>
     SettingsContextSchema.parse(await createChromeRpcClient().call("settings.context.get", {})),
+  subscribe: (listener) => {
+    if (typeof chrome === "undefined") return () => undefined;
+    const handleChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== "local") return;
+      const next = changes[SETTINGS_STORAGE_KEY]?.newValue;
+      const parsed = SettingsSnapshotSchema.safeParse(next);
+      if (parsed.success) listener(parsed.data);
+    };
+    chrome.storage.onChanged.addListener(handleChange);
+    return () => chrome.storage.onChanged.removeListener(handleChange);
+  },
   loadPermissionAvailability: async () => ({
     ...availablePermissions,
     enhancedControl:
@@ -64,7 +84,11 @@ export const chromeSettingsSource: SettingsSource = {
     ProviderConnectionResultSchema.parse(
       await createChromeRpcClient().call("settings.provider.test", { profile }),
     ),
-  saveProvider: (profile) => callForSettings("settings.provider.save", { profile }),
+  saveProvider: (profile, siteConfiguration) =>
+    callForSettings("settings.provider.save", {
+      profile,
+      ...(siteConfiguration === undefined ? {} : { siteConfiguration }),
+    }),
   savePermissions: (settings) => callForSettings("settings.permissions.save", { settings }),
   saveAgent: (settings) => callForSettings("settings.agent.save", { settings }),
   saveCapabilities: (settings) => callForSettings("settings.capabilities.save", { settings }),

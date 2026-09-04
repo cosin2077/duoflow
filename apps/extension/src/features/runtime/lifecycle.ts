@@ -21,6 +21,13 @@ interface RuntimeEventSink {
   ): Promise<RuntimeEventEnvelope | undefined>;
 }
 
+interface RunLifecycleOptions {
+  onError?: (
+    error: unknown,
+    context: { stage: "runtime-event-emit"; eventType: RuntimeLifecycleEventType; runId: string },
+  ) => void;
+}
+
 const eventTypeMap: Partial<Record<RunEvent["type"], RuntimeLifecycleEventType>> = {
   started: "agent.run.started",
   completed: "agent.run.completed",
@@ -34,7 +41,11 @@ const eventTypeMap: Partial<Record<RunEvent["type"], RuntimeLifecycleEventType>>
   compaction_requested: "conversation.compact.requested",
 };
 
-export function connectRunLifecycle(source: RunSnapshotSource, sink: RuntimeEventSink): () => void {
+export function connectRunLifecycle(
+  source: RunSnapshotSource,
+  sink: RuntimeEventSink,
+  options: RunLifecycleOptions = {},
+): () => void {
   return source.subscribeSnapshots((run, event) => {
     const type = eventTypeMap[event.type];
     if (type === undefined) return;
@@ -52,6 +63,16 @@ export function connectRunLifecycle(source: RunSnapshotSource, sink: RuntimeEven
           correlationId: event.id,
         },
       )
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        try {
+          options.onError?.(error, {
+            stage: "runtime-event-emit",
+            eventType: type,
+            runId: run.id,
+          });
+        } catch {
+          // Event delivery remains isolated from supervisor commits.
+        }
+      });
   });
 }

@@ -274,7 +274,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "click_at",
-        "按截图换算后的视口或文档坐标点击页面，并返回实际命中元素和效果验证结果",
+        "按坐标点击，仅作为视觉定位兜底。优先调用 page_snapshot，并用 click_element(idx) 操作已有编号的 DOM 元素；只有 canvas、地图等快照无法覆盖的视觉目标才使用 click_at。坐标按截图返回的缩放与原点换算，截图和坐标命中都会忽略 Web Assist 自身 UI，并返回实际命中元素和效果验证结果。",
         objectParameters(
           {
             x: { type: "number" },

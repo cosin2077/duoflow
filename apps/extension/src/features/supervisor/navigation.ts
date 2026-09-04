@@ -42,7 +42,7 @@ export class NavigationService {
     const waiting = await this.supervisor.transitionWith(
       runId,
       "document_waiting",
-      { tabId: run.target.tabId, url, navigationEpoch: epoch },
+      { tabId: run.target.tabId, navigationEpoch: epoch, stage: "navigation_prepare" },
       (next) =>
         AgentRunSchema.parse({
           ...next,
@@ -60,7 +60,11 @@ export class NavigationService {
   }
 
   async openRunTab(runId: RunId, url: string): Promise<AgentRun> {
-    await this.supervisor.transition(runId, "document_waiting", { url, openTab: true });
+    await this.supervisor.transition(runId, "document_waiting", {
+      url,
+      openTab: true,
+      stage: "navigation_prepare",
+    });
     const tab = await this.tabs.create({ url, active: true });
     if (tab.id === undefined) throw new Error("Chrome did not return the created tab ID");
     const epoch = this.documents.currentEpoch(tab.id);
@@ -79,7 +83,12 @@ export class NavigationService {
     const waiting = await this.supervisor.transitionWith(
       runId,
       "document_waiting",
-      { tabId: run.target.tabId, navigationEpoch: epoch, history: "back" },
+      {
+        tabId: run.target.tabId,
+        navigationEpoch: epoch,
+        history: "back",
+        stage: "navigation_prepare",
+      },
       (next) =>
         AgentRunSchema.parse({
           ...next,

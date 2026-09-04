@@ -6,6 +6,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { readStableTextFile } from "./read-stable-file.mjs";
+
 async function walkFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
   const files = [];
@@ -45,12 +47,12 @@ async function readServerProject(directory) {
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.33.3",
-  clientSha256: "15c3b50210ece16d1f6595d2b83dd6f7e01bb6fbff856f4e4006e1ef08aaf191",
-  clientToolContractSha256: "a29c5cf892547d2167dbe0713f576677bf1575d54387e41d8a231a7fbd95c2bd",
+  clientVersion: "0.37.2",
+  clientSha256: "e56389592735e4c816e40196d5bc5bc9f2990bbad4449140384ab0b689bf31dd",
+  clientToolContractSha256: "6b9a9e14a7c36dc457c26b74843b28aeec6169ac6b4f57e9f6273dad6f573754",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 36,
-  behaviorTestsSha256: "292975928873d8e71eaa994ec013bb7412e837f6c74af5a69a6313ab5935aba4",
+  behaviorTestsCount: 38,
+  behaviorTestsSha256: "24c6cd42903fb418677f8560beff7fa577999c23787c57bc19fb8525cc7c1942",
   clientTools: [
     "add_element",
     "annotate",
@@ -127,6 +129,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "historyDisplayMode",
     "hlColor",
     "hlEngine",
+    "llmRequestMode",
     "maxConversations",
     "maxTurns",
     "memoryRaw",
@@ -151,6 +154,9 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "shotKey",
     "shotMode",
     "showUsageStats",
+    "siteCustomSystemPrompt",
+    "siteMemoryRaw",
+    "siteOverrides",
     "siteToolsRaw",
     "visionModel",
     "xlateModel",
@@ -280,6 +286,12 @@ const CLIENT_CAPABILITIES = Object.freeze({
     "pc-empty-state",
     "focusContent: false",
   ],
+  recoveryDiagnostics: [
+    "runPendingTaskResumeBatch",
+    "observeNavigationResumeRun",
+    "scheduleAutoSteer",
+    "startBootChat",
+  ],
   runFinalization: ["finalizeRunStorageWithin", "RUN_FINALIZE_TIMEOUT_MS", "abandonLease"],
   settingsDensity: ["normalizeSettingsDensity", "data-settings-density", "settingsDensity"],
   settingsDiscovery: [
@@ -287,6 +299,12 @@ const CLIENT_CAPABILITIES = Object.freeze({
     "pc-settings-search",
     "pc-settings-advanced",
     "data-settings-category-target",
+  ],
+  perSiteProviderSettings: [
+    "PER_SITE_SETTING_KEYS",
+    "saveSettingsFromUi",
+    "setupSiteOverrideControls",
+    "pc-site-toggle",
   ],
   settingsSaveFailure: [
     "setSettingsSaveStatus",
@@ -339,7 +357,14 @@ async function hashBehaviorTests(directory) {
     .map(({ name }) => name)
     .sort();
   const hashes = await Promise.all(
-    names.map(async (name) => [name, sha256(await readFile(path.join(directory, name)))]),
+    names.map(async (name) => [
+      name,
+      sha256(
+        await readStableTextFile(path.join(directory, name), {
+          validate: (source) => source.trim().length > 0,
+        }),
+      ),
+    ]),
   );
   const manifest = hashes.map(([name, hash]) => `${name}\0${hash}\n`).join("");
   return { directory: path.resolve(directory), count: names.length, sha256: sha256(manifest) };
@@ -628,12 +653,17 @@ function assertExpectedList(label, actual, expected) {
 
 export async function auditUpstreamFiles({
   clientPath,
+  clientSource: providedClientSource,
   serverDir,
   uiReferencePath,
   behaviorTestsDirectory,
   expected = {},
 }) {
-  const clientSource = await readFile(clientPath, "utf8");
+  const clientSource =
+    providedClientSource ??
+    (await readStableTextFile(clientPath, {
+      validate: (source) => /^\s*\/\/\s*@version\s+[^\s]+\s*$/mu.test(source),
+    }));
   const serverProject = await readServerProject(serverDir);
   const serverSource = serverProject.source;
   const [uiReference, behaviorTests] = await Promise.all([

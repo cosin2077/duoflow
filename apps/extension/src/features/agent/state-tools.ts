@@ -67,7 +67,7 @@ const SaveSkillSchema = z
       additionalProperties: false,
     }),
     implementation: z.string().trim().min(1).max(200_000),
-    scope: z.enum(["global", "site"]).default("global"),
+    scope: z.enum(["global", "site"]).default("site"),
     connect_origins: z.array(HttpOriginSchema).max(32).default([]),
   })
   .strict();
@@ -409,7 +409,7 @@ export function registerStateTools(
             description: { type: "string" },
             parameters: { type: "object" },
             implementation: { type: "string" },
-            scope: { type: "string", enum: ["global", "site"], default: "global" },
+            scope: { type: "string", enum: ["global", "site"], default: "site" },
             connect_origins: { type: "array", items: { type: "string", format: "uri" } },
           },
           ["name", "description", "implementation"],

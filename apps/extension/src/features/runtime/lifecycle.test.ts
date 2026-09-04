@@ -89,6 +89,7 @@ describe("connectRunLifecycle", () => {
       .fn<Emit>()
       .mockRejectedValueOnce(new Error("storage unavailable"))
       .mockResolvedValue(undefined);
+    const onError = vi.fn();
     connectRunLifecycle(
       {
         subscribeSnapshots(current) {
@@ -97,6 +98,7 @@ describe("connectRunLifecycle", () => {
         },
       },
       { emit },
+      { onError },
     );
 
     expect(() => listener?.(run("failed"), event("failed"))).not.toThrow();
@@ -106,5 +108,10 @@ describe("connectRunLifecycle", () => {
       "agent.run.failed",
       "agent.run.cancelled",
     ]);
+    expect(onError).toHaveBeenCalledWith(expect.any(Error), {
+      eventType: "agent.run.failed",
+      runId: expect.any(String),
+      stage: "runtime-event-emit",
+    });
   });
 });

@@ -37,6 +37,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
   ]),
   waiting_model: new Set([
     "activity_changed",
+    "transcript_updated",
     "model_completed",
     "compaction_requested",
     "tool_planned",
@@ -102,6 +103,7 @@ function statusForEvent(currentStatus: RunStatus, type: RunEventType): RunStatus
     case "resumed":
       return "running";
     case "activity_changed":
+    case "transcript_updated":
     case "task_error_recorded":
     case "task_error_cleared":
       return currentStatus;

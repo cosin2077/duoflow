@@ -235,6 +235,14 @@ describe("CdpPageController", () => {
     debuggerAdapter.emitEvent(4, "Console.messageAdded", {
       message: { source: "console-api", level: "log", text: "ready", timestamp: 2 },
     });
+    debuggerAdapter.emitEvent(4, "Console.messageAdded", {
+      message: {
+        source: "console-api",
+        level: "log",
+        text: "%c[web-assist] 导航恢复 · 保存完成",
+        timestamp: 3,
+      },
+    });
 
     expect(controller.consoleLogs(4, { level: "error", limit: 20 })).toEqual([
       {
@@ -247,7 +255,10 @@ describe("CdpPageController", () => {
         timestamp: 1_725_000_000_000,
       },
     ]);
-    expect(controller.consoleLogs(4, { limit: 1 })).toMatchObject([{ text: "ready" }]);
+    expect(controller.consoleLogs(4, { limit: 20 })).toMatchObject([
+      { text: "Uncaught fixture failure" },
+      { text: "ready" },
+    ]);
     expect(controller.consoleLogs(4, { clear: true, limit: 20 })).toEqual([]);
     expect(controller.consoleLogs(4, { limit: 20 })).toEqual([]);
     lease.release();

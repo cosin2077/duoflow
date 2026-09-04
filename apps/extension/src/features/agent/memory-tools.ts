@@ -6,20 +6,21 @@ import { defineTool, objectParameters } from "./tool-definition";
 
 const MemorizeSchema = z
   .object({
-    scope: z.enum(["site", "global"]).default("global"),
+    scope: z.enum(["site", "global"]).default("site"),
     content: z.string().min(1).max(50_000),
     provenance: z.string().min(1).max(500).default("Agent memory"),
   })
   .strict();
 const ManageMemorySchema = z.discriminatedUnion("action", [
   z
-    .object({ action: z.literal("list"), scope: z.enum(["global", "site"]).default("global") })
+    .object({ action: z.literal("list"), scope: z.enum(["global", "site", "all"]).default("all") })
     .strict(),
   z
     .object({
       action: z.literal("delete"),
-      scope: z.enum(["global", "site"]).default("global"),
+      scope: z.enum(["global", "site", "both"]).default("both"),
       contains: z.string().trim().min(1).max(1_000),
+      confirmed: z.boolean().optional(),
     })
     .strict(),
 ]);
@@ -41,7 +42,7 @@ export function registerMemoryTools(registry: ToolRegistry, memories: MemoryServ
         "保存带来源的站点或全局记忆",
         objectParameters(
           {
-            scope: { type: "string", enum: ["site", "global"] },
+            scope: { type: "string", enum: ["site", "global"], default: "site" },
             content: { type: "string", maxLength: 50_000 },
             provenance: { type: "string", maxLength: 500 },
           },
@@ -62,12 +63,17 @@ export function registerMemoryTools(registry: ToolRegistry, memories: MemoryServ
     .register(
       defineTool(
         "manage_memory",
-        "列出、修改或删除与当前页面相关的记忆",
+        "列出或删除与当前页面相关的结构化记忆；list 可同时读取两域，delete 可跨两域匹配",
         objectParameters(
           {
             action: { type: "string", enum: ["list", "delete"] },
-            scope: { type: "string", enum: ["global", "site"], default: "global" },
+            scope: {
+              type: "string",
+              enum: ["global", "site", "all", "both"],
+              description: "list 缺省 all；delete 缺省 both",
+            },
             contains: { type: "string", maxLength: 1_000 },
+            confirmed: { type: "boolean" },
           },
           ["action"],
         ),
@@ -75,14 +81,19 @@ export function registerMemoryTools(registry: ToolRegistry, memories: MemoryServ
       ),
       async (call, context) => {
         const input = ManageMemorySchema.parse(call.arguments);
-        const relevant = (await memories.relevantTo(context.site)).filter(
-          ({ scope }) => scope === input.scope,
-        );
-        if (input.action === "list") return { observation: JSON.stringify(relevant) };
-        const matches = relevant.filter(({ content }) => content.includes(input.contains));
-        await Promise.all(matches.map(({ id }) => memories.remove(id)));
+        if (input.action === "list") {
+          const relevant = await memories.relevantTo(context.site);
+          const selected =
+            input.scope === "all"
+              ? relevant
+              : relevant.filter(({ scope }) => scope === input.scope);
+          return { observation: JSON.stringify(selected) };
+        }
+        const scopes = input.scope === "both" ? (["global", "site"] as const) : [input.scope];
+        const removed = await memories.removeMatching(context.site, scopes, input.contains);
+        const deleted = removed.reduce((total, item) => total + item.removed, 0);
         return {
-          observation: JSON.stringify({ deleted: matches.length, contains: input.contains }),
+          observation: JSON.stringify({ deleted, contains: input.contains, removed }),
         };
       },
     );

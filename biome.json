@@ -16,6 +16,8 @@
       "!**/dist",
       "!**/playwright-report",
       "!**/test-results",
+      "!docs/upstream-source-ledger.json",
+      "!docs/upstream-surface-index.json",
       "!archived"
     ]
   },

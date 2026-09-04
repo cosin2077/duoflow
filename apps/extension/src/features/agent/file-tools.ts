@@ -8,6 +8,7 @@ import type { CdpLease } from "../page-control/cdp/controller";
 import type { ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
 import type { PageCommandSender } from "./page-tools";
+import type { VisionInterpretationInput } from "./providers";
 import { defineTool, objectParameters } from "./tool-definition";
 
 const CreateFileSchema = z
@@ -146,11 +147,7 @@ function artifactBlob(filename: string, content: string, mimeType: string): Blob
 
 export interface FileToolRuntimeDependencies {
   cdp: { acquire(tabId: number): Promise<Pick<CdpLease, "release" | "send">> };
-  interpretScreenshot?: (input: {
-    blob: Blob;
-    question: string;
-    signal: AbortSignal;
-  }) => Promise<string | undefined>;
+  interpretScreenshot?: (input: VisionInterpretationInput) => Promise<string | undefined>;
 }
 
 function requireTarget(target: PageTarget | undefined): PageTarget & { documentId: string } {
@@ -267,6 +264,7 @@ export function registerFileTools(
               question:
                 "检查待交付 HTML 的渲染结果：是否空白、错乱、遮挡或布局断裂，并概括主要可见区块。",
               signal: toolAbortSignal(context, 60_000),
+              ...(target.url === undefined ? {} : { site: target.url }),
             });
           } finally {
             lease?.release();

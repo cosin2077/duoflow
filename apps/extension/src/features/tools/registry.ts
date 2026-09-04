@@ -1,5 +1,6 @@
 import type {
   PageTarget,
+  RunMode,
   ToolApprovalContext,
   ToolCall,
   ToolCapability,
@@ -34,6 +35,10 @@ export interface RegisteredTool {
   definition: ToolDefinition;
   execute: ToolExecutor;
   classifyCapability?: (call: ToolCall) => ToolCapability;
+  requiresApproval?: (
+    call: ToolCall,
+    context: { mode: RunMode; site: string; target?: PageTarget },
+  ) => boolean;
 }
 
 export class ToolRegistry {
@@ -43,6 +48,7 @@ export class ToolRegistry {
     definition: ToolDefinition,
     execute: ToolExecutor,
     classifyCapability?: RegisteredTool["classifyCapability"],
+    requiresApproval?: RegisteredTool["requiresApproval"],
   ): this {
     if (this.tools.has(definition.name))
       throw new Error(`Tool already registered: ${definition.name}`);
@@ -50,6 +56,7 @@ export class ToolRegistry {
       definition,
       execute,
       ...(classifyCapability === undefined ? {} : { classifyCapability }),
+      ...(requiresApproval === undefined ? {} : { requiresApproval }),
     });
     return this;
   }

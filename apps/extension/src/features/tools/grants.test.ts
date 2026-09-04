@@ -61,6 +61,38 @@ function call(approvalGrantId?: string) {
 }
 
 describe("ToolDispatcher grants", () => {
+  it("requires an exact-call grant for parameter-sensitive tools in autonomous mode", async () => {
+    const execute = vi.fn(async () => ({ observation: "must not run" }));
+    const registry = new ToolRegistry().register(
+      submitDefinition,
+      execute,
+      undefined,
+      (planned, context) =>
+        context.mode === "autonomous" &&
+        planned.arguments.destination === "cross-origin" &&
+        planned.arguments.hasSecrets === true,
+    );
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const sensitiveCall = ToolCallSchema.parse({
+      ...call(),
+      arguments: { destination: "cross-origin", hasSecrets: true },
+    });
+
+    expect(
+      dispatcher.requiresApproval(sensitiveCall, {
+        mode: "autonomous",
+        site: "https://example.test",
+      }),
+    ).toBe(true);
+    await expect(
+      dispatcher.dispatch(sensitiveCall, {
+        mode: "autonomous",
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "APPROVAL_REQUIRED" } });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("classifies each invocation before enforcing guarded and read-only policy", async () => {
     const dynamicDefinition = ToolDefinitionSchema.parse({
       ...submitDefinition,

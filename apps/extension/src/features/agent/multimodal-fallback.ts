@@ -31,6 +31,7 @@ interface MultimodalFallbackOptions {
     blob: Blob;
     question: string;
     signal: AbortSignal;
+    profile: ProviderProfile;
   }): Promise<DescriptionResult | DescriptionFailure>;
   saveDescriptions(
     messageId: CanonicalMessage["id"],
@@ -140,6 +141,7 @@ export class MultimodalFallback {
           blob: artifact.blob,
           question: "请用两三句中文概括图片的主体、场景和可见关键文字，只描述真实可见内容。",
           signal: context.signal,
+          profile: context.profile,
         });
         if (context.signal.aborted) throw abortError();
         if (!result.ok) return;

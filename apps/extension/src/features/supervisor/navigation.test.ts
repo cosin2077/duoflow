@@ -363,6 +363,40 @@ describe("NavigationService", () => {
     });
   });
 
+  it("keeps a safe diagnostic event when Chrome rejects navigation", async () => {
+    const database = createDatabase();
+    const run = runningRun();
+    await database.runs.put(run);
+    const supervisor = await AgentSupervisor.open(database);
+    const service = new NavigationService(supervisor, new DocumentRegistry(), {
+      async update() {
+        throw new Error("navigation rejected");
+      },
+      async create() {
+        throw new Error("not used");
+      },
+      async goBack() {
+        throw new Error("not used");
+      },
+    });
+
+    await expect(service.navigateRun(run.id, "https://secret.example/next")).rejects.toThrow(
+      "navigation rejected",
+    );
+    const events = await database.runEvents.where("runId").equals(run.id).sortBy("sequence");
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: "document_waiting",
+        payload: {
+          tabId: 5,
+          navigationEpoch: 0,
+          stage: "navigation_prepare",
+        },
+      }),
+    ]);
+    expect(JSON.stringify(events)).not.toContain("secret.example");
+  });
+
   it("persists intent before creating a tab and records the returned tab ID", async () => {
     const database = createDatabase();
     const run = runningRun();

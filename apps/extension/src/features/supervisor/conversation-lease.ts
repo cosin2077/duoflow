@@ -5,11 +5,13 @@ import type {
 } from "../../platform/storage/database";
 import type {
   ConversationLeaseAcquireResult,
+  ConversationLeaseRecoverResult,
   ConversationLeaseRepository,
 } from "../../platform/storage/repositories";
 
 export type ConversationLeaseFailure =
-  | { reason: "local-acquiring" | "local-lease" }
+  | { reason: "local-acquiring" | "local-lease" | "missing-local-lease" }
+  | { reason: "missing-lease" }
   | { reason: "remote-lease"; lease: ConversationLeaseRecord }
   | { reason: "storage-error"; error: unknown };
 
@@ -26,6 +28,12 @@ interface ConversationLeaseStore {
     kind: ConversationLeaseRecord["kind"],
     ttlMs: number,
   ): Promise<ConversationLeaseAcquireResult>;
+  recover(
+    conversationId: ConversationId,
+    authority: ConversationLeaseAuthority,
+    kind: ConversationLeaseRecord["kind"],
+    ttlMs: number,
+  ): Promise<ConversationLeaseRecoverResult>;
   renew(
     conversationId: ConversationId,
     authority: ConversationLeaseAuthority,
@@ -43,6 +51,7 @@ interface ConversationLeaseStore {
 
 interface LocalLease {
   authority: ConversationLeaseAuthority;
+  kind: ConversationLeaseRecord["kind"];
   timer: ReturnType<typeof setInterval>;
 }
 
@@ -55,6 +64,39 @@ export class ConversationLeaseCoordinator {
     private readonly repository: ConversationLeaseStore | ConversationLeaseRepository,
     private readonly options: { owner: string; ttlMs: number },
   ) {}
+
+  private isCurrent(
+    conversationId: ConversationId,
+    authority: ConversationLeaseAuthority,
+  ): boolean {
+    const current = this.local.get(conversationId)?.authority;
+    return current?.owner === authority.owner && current.token === authority.token;
+  }
+
+  private install(
+    conversationId: ConversationId,
+    kind: ConversationLeaseRecord["kind"],
+    authority: ConversationLeaseAuthority,
+  ): void {
+    const timer = setInterval(
+      () => {
+        void this.repository
+          .renew(conversationId, authority, this.options.ttlMs)
+          .then((renewed) => {
+            if (!renewed && this.isCurrent(conversationId, authority)) {
+              this.abandon(conversationId);
+            }
+          })
+          .catch((error) => {
+            if (!this.isCurrent(conversationId, authority)) return;
+            this.failure = { reason: "storage-error", error };
+            this.abandon(conversationId);
+          });
+      },
+      Math.max(500, Math.floor(this.options.ttlMs / 3)),
+    );
+    this.local.set(conversationId, { authority, kind, timer });
+  }
 
   async acquire(
     conversationId: ConversationId,
@@ -87,21 +129,58 @@ export class ConversationLeaseCoordinator {
         return false;
       }
       const authority = { owner: acquired.lease.owner, token: acquired.lease.token };
-      const timer = setInterval(
-        () => {
-          void this.repository
-            .renew(conversationId, authority, this.options.ttlMs)
-            .then((renewed) => {
-              if (!renewed) this.abandon(conversationId);
-            })
-            .catch((error) => {
-              this.failure = { reason: "storage-error", error };
-              this.abandon(conversationId);
-            });
-        },
-        Math.max(500, Math.floor(this.options.ttlMs / 3)),
-      );
-      this.local.set(conversationId, { authority, timer });
+      this.install(conversationId, acquired.lease.kind, authority);
+      this.failure = undefined;
+      return true;
+    } finally {
+      this.acquiring.delete(conversationId);
+    }
+  }
+
+  async recover(
+    conversationId: ConversationId,
+    kind?: ConversationLeaseRecord["kind"],
+  ): Promise<boolean> {
+    const local = this.local.get(conversationId);
+    if (local === undefined) {
+      this.failure = { reason: "missing-local-lease" };
+      return false;
+    }
+    if (this.acquiring.has(conversationId)) {
+      this.failure = { reason: "local-acquiring" };
+      return false;
+    }
+    this.acquiring.add(conversationId);
+    try {
+      let recovered: ConversationLeaseRecoverResult;
+      try {
+        recovered = await this.repository.recover(
+          conversationId,
+          local.authority,
+          kind ?? local.kind,
+          this.options.ttlMs,
+        );
+      } catch (error) {
+        this.failure = { reason: "storage-error", error };
+        return false;
+      }
+      if (!recovered.acquired) {
+        if (recovered.reason === "missing-lease") {
+          this.failure = { reason: "missing-lease" };
+          return false;
+        }
+        this.failure = { reason: "remote-lease", lease: recovered.conflict };
+        return false;
+      }
+      if (recovered.lease.token !== local.authority.token) {
+        clearInterval(local.timer);
+        this.install(conversationId, recovered.lease.kind, {
+          owner: recovered.lease.owner,
+          token: recovered.lease.token,
+        });
+      } else {
+        local.kind = recovered.lease.kind;
+      }
       this.failure = undefined;
       return true;
     } finally {

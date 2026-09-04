@@ -25,9 +25,13 @@
 ---
  chrome 扩展能能看、并且管理页面所有的 html、js、css 源码？
 ---
-再次全面对齐：@../wuji-bot/tampermonkey.web-assist.js 、tampermonkey.web-assist.server.js 等 web-assist 相关功能。
+再次全面对齐：@../wuji-bot/tampermonkey.web-assist.js 、@../wuji-bot/web-assist-server 等 web-assist 相关功能。
 不止UI 要 100% 对齐，还需要功能100% 对齐，并且考虑到本项目是基于 chrome 扩展的，相应升级、能实现的更好、更强大的功能也要考虑实现，并且记录到 [upgrade.md](/Users/conan/Desktop/conan-work/web-assist/upgrade.md)
 ---
 chrome 扩展应该能跳过浏览器的 event.isTrusted 检查吧
 ---
-
+第二阶段，未来 Chrome 扩展版再迁移到 Shadow DOM：
+- 主 Agent、Inline Agent、设置和内部弹窗统一放入一个 open Shadow Root；
+- 页面高亮、锚点仍保留在 Light DOM；
+- 通过统一的 $ui() 查询函数替代目前大量 document.getElementById()；
+- 这样可以真正阻断宿主页面 CSS，而不是继续依赖选择器前缀和 !important。

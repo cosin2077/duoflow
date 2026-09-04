@@ -38,6 +38,39 @@ test("executes a page tool through the real provider and injected UI", async ({
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
 
+test("continues streaming into the same Agent after its shadow host is reattached", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await openAgent(extension.page);
+  await send(extension.page, "STREAM_REATTACH");
+  await expect(extension.page.getByText("第一段")).toBeVisible();
+
+  await extension.page.locator("[data-web-assist-root]").evaluate((host) => host.remove());
+
+  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.getByText("第一段第二段")).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+});
+
+test("renders one tool result after reattaching the Agent during tool execution", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await openAgent(extension.page);
+  await send(extension.page, "TOOL_REATTACH");
+  await expect(extension.page.getByRole("status", { name: "Agent 活动" })).toContainText("wait");
+
+  await extension.page.locator("[data-web-assist-root]").evaluate((host) => host.remove());
+
+  await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
+  await expect(extension.page.getByText("工具重挂完成")).toBeVisible();
+  await expect(extension.page.locator("details.wa-tool-result")).toHaveCount(1);
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+});
+
 test("renders approved Markdown images without leaking the page referrer", async ({
   extension,
   providerServer,

@@ -1,7 +1,7 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
 本项目以 `../wuji-bot/tampermonkey.web-assist.js` 和
-`../wuji-bot/tampermonkey.web-assist.server.js` 的当前内容为业务基线。目标不是在扩展中模拟
+`../wuji-bot/web-assist-server` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
 > 当前状态：以下条目是已存在的候选实现与原生升级设计，不代表已经完成上游等价验收。每项必须经过源码逐行账本、上游/扩展双运行时行为差分和适用 UI 像素/几何验证后，才能改记为“已验证”。严格计划见 `docs/superpowers/plans/2026-08-29-web-assist-strict-oracle-parity.md`。
@@ -28,6 +28,18 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - 任务中心聚合所有会话的运行、排队、失败和待恢复状态，并额外展示 Chrome Runtime Tasks；支持打开、停止、继续/放弃恢复、重试普通任务、仅重试最终保存、清除错误和停用定时任务。
 - 会话搜索同时覆盖标题和 user/assistant 正文，正文命中保留消息 ID、有界片段并定位到内部消息列表；不会调用宿主页面 `scrollIntoView()` 或滚动宿主文档。
 - 错误通知使用稳定 key 去重并持久显示，摘要经过凭据脱敏；最终保存重试不重新调用 Provider。上述均是候选实现，仍须用当前 `0.30.4` 双运行时行为与视觉 Oracle 证明等价。
+
+## 0.34.8–0.37.2 运行权威、恢复原子性与重新生成候选实现
+
+- Auto Steering Judge 的输入使用自然语言任务/停止原因头和安全转义的 JSON 消息块，并分别限制任务、停止原因、近期消息和总输入预算；超长单个 grapheme 会变成明确省略标记，避免截出无效 Unicode。Judge 仍只能返回受限决策，续跑控制消息由扩展运行时生成。
+- `memorize` 与 `save_skill` 缺省保存到当前站点，只有明确跨站复用的内容才允许写入 global，避免站点 DOM、接口和失败经验污染所有页面。`manage_memory` 支持 `list:all` 与 `delete:both` 并返回分域删除计数；扩展保留中央 Grant 审批，不把 userscript 的 `confirmed` 参数作为唯一授权事实。
+- Conversation Lease Repository 在单个 IndexedDB 事务中校验预期 owner/token：有效的同 token 租约只续期，匹配但已过期的记录换发新 token；持久记录缺失或 token 不同，即使 owner 相同、替代记录也已过期，旧 Run 仍永久失权。
+- Coordinator 只把本地 authority 当作恢复凭据，不把它当作持久事实；恢复换发 token 后同步替换续租计时器，旧页面不能覆盖刷新后新页面已经接管的记录。
+- Agent Workflow 在每个模型轮次和最终保存前验证当前租约，失效时仅按原 token 原子恢复，再依次保存会话、释放租约和发送终态通知；存储异常进入失败态，不伪装成用户停止。
+- 本地文件、Drive 与 Companion 恢复共用跨存储补偿流程：先快照完整 IndexedDB 与可信设置，设置提交失败时回滚两边；回滚本身失败则显式报告不确定副作用。assistant 重新生成、user 重新生成和编辑后重跑都会先恢复内部消息列表的滚底跟随，不调用宿主页面滚动 API。上述能力已有 Repository、Workflow、Backup 与 ChatShell 回归测试，仍待双运行时行为与视觉 Oracle 后升级状态。
+- Provider 完成流未返回文本、reasoning 或工具调用时，Agent Core 不再落库空白 assistant；Workflow 持久化与上游一致的 `warn` 兼容性提示，并以独立 `empty-response` 停止原因交给 Auto Steering。Run 与提示由后台持久事实承载，刷新或 Side Panel 重开后仍可恢复。
+- `download_file` 已接入 Chrome 原生 `saveAs`、`conflictAction` 和受限自定义 headers。扩展对 header 数量/大小、受浏览器管理字段、Referer 同源和公网下载边界做额外校验；跨域 headers 即使在 autonomous 模式也必须取得 exact-call grant。真实 header 值只在 `chrome.storage.session` 中短暂保存，审批 UI、IndexedDB ToolCall、canonical message、工具 observation 与诊断只保留 header 名称或脱敏值；工具完成、拒绝或 Run 终止即清除。这是相对油猴进程内脱敏逻辑的 MV3 原生强化，当前有单元与 Workflow 证据，仍待真实下载行为 Oracle。
+- 油猴 `0.37.2` 为 Auto Steering 新续跑另设 `autoSteerAdmissionPromise`，用于等待新页面内 run 取得会话租约。扩展的 Judge、续跑和用户 steer 由同一个后台 `ActiveRun` 循环、持久 `AgentRun` 与 conversation lease 串行化：续跑只写入持久 steering envelope，不创建竞争租约的第二个页面 run；用户 steer 中止 Judge 后由同一循环直接接管。对应 stale Judge、用户 steer、持久续跑与 Worker recovery 测试已覆盖架构差异，仍待双运行时并发时序 Oracle。
 
 ## 平台边界
 
@@ -76,10 +88,10 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - Chrome 的 `userScripts.execute()` 不保证等待异步脚本结果，因此最终结果改由专用完成消息回传；临时消息 world 会保持到结果、错误或撤权结束，再立即恢复配置并销毁令牌。Run 终止、页面替换或权限关闭会拒绝晚到结果。
 - 隔离 Chromium 已真实验证扩展后台跨源请求、批准 Origin、Cookie 不透传及结构化结果回填；关联单元/集成测试覆盖原生 `fetch` receiver、精确文档身份、令牌撤销、超时/中止和消息 world 生命周期。这是已验证的 Chrome 原生增强，不等同于全部上游功能或 UI Oracle 已通过。
 
-## 0.29.1 Prompt Envelope 与 Auto Steering 待对齐
+## 0.29.1 Prompt Envelope 与 Auto Steering 候选实现
 
-- 最新上游把恢复、记忆、历史摘要、页面/工具数据、用户 steer 和 Auto Steering 统一为带 `version/kind/source/trust/payload` 的 `__wa_message` JSON envelope；扩展必须在 canonical message projector 和 Provider 边界实现同等来源与信任语义，不能继续依赖自由文本标签。
-- Auto Steering Judge 改为严格 JSON Schema 决策，只能返回受限 `decision/reason_code/evidence`；主 Agent 的续跑指令由运行时按 reason code 固定生成，Judge 自由文本永不成为用户消息或授权。该域当前仍是 P0 `unreviewed`，待 TDD、差分和恢复 E2E。
+- 扩展已在 canonical message projector 和 Provider 边界使用带 `version/kind/source/trust/payload` 的 `__wa_message` JSON envelope 表达恢复、记忆、历史摘要、页面/工具数据、用户 steer 和 Auto Steering，不依赖自由文本标签建立信任。
+- Auto Steering Judge 使用严格 JSON Schema，只能返回受限 `decision/reason_code/evidence`；主 Agent 的续跑指令由运行时按 reason code 固定生成，Judge 自由文本永不成为用户消息或授权。Judge 具有独立 180 秒可中止 deadline，超时、调用失败和无效输出进入脱敏诊断且不阻塞主 Run 收尾。当前仍是候选实现，待双运行时差分和恢复 E2E。
 
 ## 0.29.0 Chrome 原生 Cookie、通知与剪贴板候选实现
 
@@ -90,9 +102,9 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 
 ## 0.23 对齐候选实现
 
-- 扩展注册表当前覆盖上游 0.33.3 的 55 个工具名称并统一进入 Tool Runtime（0.33.3 新增 `get_page_html`，`download_file` 增加 `path` 保存子目录参数）；这只证明结构映射，参数分支、异常和可观察行为仍须逐工具通过双运行时 Oracle。页面事件候选实现使用 Content Script 与 CDP，Tab/导航/下载/截图候选实现使用 Chrome API。
+- 扩展注册表当前覆盖上游 0.37.2 的 55 个工具名称并统一进入 Tool Runtime（包括 `get_page_html`、`download_file.path/headers/saveAs/conflictAction` 与 `manage_memory all/both`）；这只证明结构映射，参数分支、异常和可观察行为仍须逐工具通过双运行时 Oracle。页面事件候选实现使用 Content Script 与 CDP，Tab/导航/下载/截图候选实现使用 Chrome API。
 - 0.23.1 新增的“资料/摘录”视图在扩展中直接投影 canonical 会话、高亮、注释、翻译与 Inline 问答，不新增重复持久化；验收覆盖页面/站点范围、类型筛选、搜索、跳转、编辑和删除。
-- Server `0.7.0` 的 health、动态 tools、抓取、文件、配置、状态、会话、Edge TTS 与 Remote Control 端点由 TypeScript Server 提供；鉴权、用户隔离、root confinement、原子写和错误脱敏是强制契约。
+- Server `0.8.2` 的 health、动态 tools、抓取、文件、配置、状态、会话、Edge TTS 与 Remote Control 端点由 TypeScript Server 提供；鉴权、用户隔离、root confinement、原子写和错误脱敏是强制契约。
 - MV3 Worker 启动先核对持久化 Page Tool/Runtime Plugin owner 与当前 Document、权限 epoch；撤权会阻止在途异步注册晚到提交，避免旧页面能力在重启或撤权后复活。
 - 启动 reconciliation 或 Scheduler 初始化瞬时失败时会清除失败门禁并主动创建一次性 `chrome.alarms` 重试；不依赖下一次页面事件或 Worker 重建碰巧恢复。
 - 页面 Agent、Inline Agent、Side Panel 与设置页使用一套 canonical 会话、Draft、Artifact、权限和设计 token；视觉验收同时覆盖桌面双列设置与窄屏单列设置，不以单一截图代表全部响应式状态。
@@ -154,7 +166,7 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - 主消息、Inline 与翻译结果统一使用安全 Markdown 图片渲染：仅接受 HTTP(S) 和白名单 `data:image`，外链图片强制 `no-referrer` 与懒加载；非法 Data URL 不创建空 `src` 图片节点。
 - 队列续跑验收显式等待父 Run 的 claim 收尾和子 Run 的 settling，避免测试或关闭数据库时仍有晚到生命周期写入，也使 Worker 恢复测试准确覆盖完整终态。
 
-## Server 0.7.0 原生安全升级
+## Server 0.8.2 原生安全升级
 
 - `WA_AUTH_FILE` 明确指定鉴权用户文件；显式文件缺失或不含用户时 fail closed，不能回退成其他弱鉴权模式。文件工具在通用越界判断前识别该敏感文件并返回 403，不在响应或日志中暴露其内容。
 - 每个认证用户使用独立文件、配置、状态、会话和 Remote Control 根目录；读取按 realpath 校验，写入同时拒绝目标 symlink 与父目录 symlink 逃逸，落盘文件权限为 `0600`。
@@ -162,7 +174,8 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - Server 抓取拒绝 URL 凭据、localhost、loopback、链路本地、私网、共享、文档、基准、多播和保留地址；IPv6 默认只允许 global-unicast `2000::/3`，并额外拒绝 IPv4-mapped、`100::/64`、`100:0:0:1::/64`、`64:ff9b:1::/48`、`2001::/23`、`3fff::/20`、`5f00::/16` 等特殊网段，同时保留 IANA 指定的公网例外。域名全部解析结果必须为公网，实际 socket 固定到已验证 IP，并保留原 Host 与 TLS SNI，防止 DNS rebinding。
 - 文本响应达到字节上限后返回精确前缀和 `truncated: true`，不把大响应误判为整个请求失败；单请求仍有 2 MiB 硬上限，批量请求最多 20 个、并发最多 5 个。
 - 最多跟随 5 次 HTTP 重定向；每个 Location 都重新执行协议、凭据、DNS 与 IP 校验并重新固定连接。单一绝对 deadline 覆盖 DNS、所有重定向和响应体读取，持续滴流不能续命；重定向到本机、私网或保留地址会在发出下一跳请求前终止。
-- 当前审计快照按业务内容固定：Client 0.33.3 `15c3b5...`、Server 0.8.2 `dadf23...`、UI `7bf62b...`、36 个行为测试语料 `292975...`。版本号不变但实现、结构索引或测试改变时，`pnpm audit:upstream` 与源码账本会直接失败；这些哈希固定的是当前 sibling 工作树内容，不等同于 Git revision。
+- 当前审计快照按业务内容固定：Client 0.37.2 `e56389...`、Tool contract `6b9a9e...`、Server 0.8.2 `dadf23...`、UI `7bf62b...` 和 38 个行为测试语料 `24c6cd...`。版本号不变但实现、结构索引或测试改变时，`pnpm audit:upstream` 与源码账本会直接失败；这些哈希固定的是当前 sibling 工作树内容，不等同于 Git revision。
+- Client 0.37.2 将全局截图 Lightbox/Toast 层挂到 `documentElement`，规避宿主 `body` 的 transform、contain、isolation 所形成的 stacking context。扩展页面 Agent 自身挂在 `html` 下的 Shadow Root，Markdown Lightbox portal 保持在同一 Shadow Root，既覆盖这一异常分支，也进一步隔离宿主 DOM/CSS；对应 Shadow Root 回归测试与真实视觉 Oracle 仍是验收依据。
 
 ## 0.18.0 能力候选实现
 

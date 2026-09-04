@@ -1,10 +1,18 @@
 import {
   type PermissionSettings,
+  type ProviderProfile,
+  type ProviderSiteOverride,
   type SettingsSnapshot,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { useEffect, useRef, useState } from "react";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
+import {
+  dismissPageToast,
+  type PageToast,
+  PageToastViewport,
+  upsertPageToast,
+} from "../notifications/page-toasts";
 import {
   type RuntimeTaskSource,
   type RuntimeTaskSummary,
@@ -19,7 +27,12 @@ import { ConfigurationStatus } from "./ConfigurationStatus";
 import { DataSettingsView } from "./DataSettingsView";
 import { DriveView } from "./DriveView";
 import { ExtensionsView } from "./ExtensionsView";
-import { extensionVersion, findActiveProvider } from "./model";
+import {
+  extensionVersion,
+  findActiveProvider,
+  findProviderForSite,
+  splitProviderForSite,
+} from "./model";
 import { PageExtensionsView } from "./PageExtensionsView";
 import { PageSourceControlView } from "./PageSourceControlView";
 import { NativePermissionsView, PermissionsView } from "./PermissionsView";
@@ -74,6 +87,45 @@ function runtimeTaskSummaryLabel(summary: RuntimeTaskSummary): string {
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
+type SettingsSaveScope = "全局" | "本站" | "全局与本站";
+
+function settingsSaveScope(
+  previous: SettingsSnapshot,
+  next: SettingsSnapshot,
+): SettingsSaveScope {
+  const globalProjection = (settings: SettingsSnapshot) => {
+    const { siteOverrides: _providerSites, ...providers } = settings.providers;
+    const {
+      systemPromptOverrides: _promptOverrides,
+      sitePrompts: _sitePrompts,
+      siteToolsRaw: _siteTools,
+      siteMemory: _siteMemory,
+      ...extensions
+    } = settings.extensions;
+    const { hostSelectionBySite: _hostSelection, ...shortcuts } = settings.shortcuts;
+    return { ...settings, providers, extensions, shortcuts };
+  };
+  const siteProjection = (settings: SettingsSnapshot) => ({
+    providerOverrides: settings.providers.siteOverrides,
+    promptOverrides: settings.extensions.systemPromptOverrides,
+    prompts: settings.extensions.sitePrompts,
+    tools: settings.extensions.siteToolsRaw,
+    memory: settings.extensions.siteMemory,
+    hostSelection: settings.shortcuts.hostSelectionBySite,
+  });
+  const globalChanged =
+    JSON.stringify(globalProjection(previous)) !== JSON.stringify(globalProjection(next));
+  const siteChanged = JSON.stringify(siteProjection(previous)) !== JSON.stringify(siteProjection(next));
+  if (globalChanged && siteChanged) return "全局与本站";
+  return siteChanged ? "本站" : "全局";
+}
+
+function isSettingsEditor(target: EventTarget | null): target is HTMLElement {
+  return (
+    target instanceof HTMLElement &&
+    target.matches('input,textarea,select,[contenteditable="true"]')
+  );
+}
 
 export function SettingsView({
   settingsSource = chromeSettingsSource,
@@ -90,8 +142,13 @@ export function SettingsView({
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [pendingSiteDrafts, setPendingSiteDrafts] = useState({
+    provider: false,
+    systemPrompt: false,
+  });
   const [formResetRevision, setFormResetRevision] = useState(0);
   const [error, setError] = useState<string>();
+  const [toasts, setToasts] = useState<PageToast[]>([]);
   const [siteKey, setSiteKey] = useState<string>();
   const [companionOpen, setCompanionOpen] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState("");
@@ -105,6 +162,10 @@ export function SettingsView({
   const [permissionAvailability, setPermissionAvailability] =
     useState<PermissionAvailability>(availablePermissions);
   const saveSequence = useRef(0);
+  const saving = useRef(false);
+  const editing = useRef(false);
+  const queuedExternalSettings = useRef<SettingsSnapshot | undefined>(undefined);
+  const blurTimer = useRef<number | undefined>(undefined);
   const settingsFlow = useRef<HTMLDivElement>(null);
   const settingsSearchEmpty = useRef<HTMLParagraphElement>(null);
   const settingsRef = useRef(settings);
@@ -130,6 +191,24 @@ export function SettingsView({
       active = false;
     };
   }, [settingsSource]);
+  useEffect(() => {
+    if (settingsSource.subscribe === undefined) return;
+    return settingsSource.subscribe((next) => {
+      if (editing.current || saving.current) {
+        queuedExternalSettings.current = next;
+        return;
+      }
+      settingsRef.current = next;
+      setSettings(next);
+      setFormResetRevision((revision) => revision + 1);
+    });
+  }, [settingsSource]);
+  useEffect(
+    () => () => {
+      if (blurTimer.current !== undefined) window.clearTimeout(blurTimer.current);
+    },
+    [],
+  );
   useEffect(() => {
     if (settingsSource.loadPermissionAvailability === undefined) return;
     let active = true;
@@ -157,11 +236,9 @@ export function SettingsView({
       section.dataset.settingsCategory = category;
       const units = [
         ...section.querySelectorAll<HTMLElement>(
-          ".wa-field,.wa-capability-row,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block",
+          '[data-settings-level="advanced"],.wa-field,.wa-switch-line,.wa-toggle-row,.wa-runtime-task-list > li,.wa-service-block',
         ),
-      ].filter(
-        (unit) => !unit.parentElement?.closest(".wa-field,.wa-capability-row,.wa-toggle-row"),
-      );
+      ].filter((unit) => !unit.parentElement?.closest(".wa-field,.wa-switch-line,.wa-toggle-row"));
       if (!query) {
         section.hidden = false;
         for (const unit of units) {
@@ -189,23 +266,48 @@ export function SettingsView({
 
   const save = (optimistic: SettingsSnapshot, operation: Promise<SettingsSnapshot>) => {
     const previous = settingsRef.current;
+    const scope = settingsSaveScope(previous, optimistic);
     const sequence = ++saveSequence.current;
     settingsRef.current = optimistic;
     setSettings(optimistic);
+    saving.current = true;
     setSaveState("saving");
     setError(undefined);
     void operation
-      .then(() => {
+      .then((saved) => {
         if (sequence !== saveSequence.current) return;
+        saving.current = false;
+        queuedExternalSettings.current = undefined;
+        settingsRef.current = saved;
+        setSettings(saved);
         setSaveState("saved");
+        setToasts((current) =>
+          upsertPageToast(current, {
+            id: `settings:${sequence}:saved`,
+            key: "settings-save",
+            kind: "success",
+            title: `${scope}配置已保存`,
+          }),
+        );
       })
       .catch((cause: unknown) => {
         if (sequence !== saveSequence.current) return;
-        settingsRef.current = previous;
-        setSettings(previous);
+        saving.current = false;
+        const restored = queuedExternalSettings.current ?? previous;
+        queuedExternalSettings.current = undefined;
+        settingsRef.current = restored;
+        setSettings(restored);
         setFormResetRevision((revision) => revision + 1);
         setSaveState("error");
         setError(cause instanceof Error ? cause.message : "设置保存失败");
+        setToasts((current) =>
+          upsertPageToast(current, {
+            id: `settings:${sequence}:error`,
+            key: "settings-save",
+            kind: "error",
+            title: `${scope}配置保存失败，请重试`,
+          }),
+        );
       });
   };
 
@@ -231,27 +333,84 @@ export function SettingsView({
     save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
   };
 
-  const profile = findActiveProvider(settings);
-  const saveProviderProfile = (nextProfile: NonNullable<typeof profile>) => {
-    const profiles = settings.providers.profiles.filter((item) => item.id !== nextProfile.id);
-    const operation = settingsSource.saveProvider(nextProfile);
+  const globalProfile = findActiveProvider(settings);
+  const siteOverride =
+    siteKey === undefined ? undefined : settings.providers.siteOverrides[siteKey];
+  const profile =
+    globalProfile === undefined || siteKey === undefined
+      ? globalProfile
+      : findProviderForSite(settings, `https://${siteKey}/`);
+  const commitProvider = (
+    nextEffectiveProfile: ProviderProfile,
+    nextSiteOverride: ProviderSiteOverride | undefined,
+  ) => {
+    const current = settingsRef.current;
+    const activeSiteKey = siteKey;
+    const currentGlobalProfile = findActiveProvider(current);
+    const configuration =
+      currentGlobalProfile === undefined
+        ? { profile: nextEffectiveProfile }
+        : splitProviderForSite(currentGlobalProfile, nextEffectiveProfile, nextSiteOverride);
+    const profiles = current.providers.profiles.filter(
+      (item) => item.id !== configuration.profile.id,
+    );
+    const siteOverrides = { ...current.providers.siteOverrides };
+    const siteConfiguration =
+      activeSiteKey === undefined || currentGlobalProfile === undefined
+        ? undefined
+        : {
+            siteKey: activeSiteKey,
+            ...(configuration.override === undefined ? {} : { override: configuration.override }),
+          };
+    if (activeSiteKey !== undefined && siteConfiguration !== undefined) {
+      if (configuration.override === undefined) delete siteOverrides[activeSiteKey];
+      else siteOverrides[activeSiteKey] = configuration.override;
+    }
+    const operation = settingsSource.saveProvider(configuration.profile, siteConfiguration);
     save(
       {
-        ...settings,
+        ...current,
         providers: {
-          profiles: [...profiles, nextProfile],
-          activeProfileId: nextProfile.id,
+          profiles: [...profiles, configuration.profile],
+          activeProfileId: configuration.profile.id,
+          siteOverrides,
         },
       },
       operation,
     );
     return operation;
   };
+  const saveProviderProfile = (nextProfile: ProviderProfile) =>
+    commitProvider(nextProfile, siteOverride);
   return (
     <main
       className={`wa-surface wa-settings-view wa-settings-${surface}`}
       data-settings-density={settings.agent.settingsDensity}
+      onFocusCapture={(event) => {
+        if (isSettingsEditor(event.target)) editing.current = true;
+      }}
+      onBlurCapture={() => {
+        if (blurTimer.current !== undefined) window.clearTimeout(blurTimer.current);
+        blurTimer.current = window.setTimeout(() => {
+          blurTimer.current = undefined;
+          const activeElement = document.activeElement;
+          if (isSettingsEditor(activeElement) && settingsFlow.current?.contains(activeElement)) {
+            return;
+          }
+          editing.current = false;
+          const queued = queuedExternalSettings.current;
+          if (queued === undefined || saving.current) return;
+          queuedExternalSettings.current = undefined;
+          settingsRef.current = queued;
+          setSettings(queued);
+          setFormResetRevision((revision) => revision + 1);
+        }, 0);
+      }}
     >
+      <PageToastViewport
+        toasts={toasts}
+        onDismiss={(id) => setToasts((current) => dismissPageToast(current, id))}
+      />
       <div className="wa-settings-card">
         <SettingsHeader
           version={extensionVersion()}
@@ -262,6 +421,7 @@ export function SettingsView({
             <div className="wa-settings-toolbar">
               <label className="wa-settings-search-wrap">
                 <span className="wa-sr-only">搜索设置</span>
+                <WebAssistIcon name="search" aria-hidden="true" />
                 <input
                   type="search"
                   aria-label="搜索设置"
@@ -351,6 +511,14 @@ export function SettingsView({
                 onSearchSave={(search) => saveServices({ search })}
                 onConversationCount={() => settingsSource.countConversations()}
                 resetSignal={formResetRevision}
+                {...(siteKey === undefined ? {} : { siteKey })}
+                {...(siteOverride === undefined ? {} : { siteOverride })}
+                onSiteOverrideChange={(nextOverride, effectiveProfile) =>
+                  commitProvider(effectiveProfile, nextOverride)
+                }
+                onPendingSiteDraftChange={(pending) =>
+                  setPendingSiteDrafts((current) => ({ ...current, provider: pending }))
+                }
                 onAgentChange={(agent) =>
                   save({ ...settings, agent }, settingsSource.saveAgent(agent))
                 }
@@ -409,6 +577,9 @@ export function SettingsView({
               {...(siteKey === undefined ? {} : { siteKey })}
               onSave={(extensions) =>
                 save({ ...settings, extensions }, settingsSource.saveExtensions(extensions))
+              }
+              onPendingSiteDraftChange={(pending) =>
+                setPendingSiteDrafts((current) => ({ ...current, systemPrompt: pending }))
               }
             />
             <section
@@ -533,16 +704,27 @@ export function SettingsView({
               onChange={(enabled) => savePermission("pageExtensions", enabled)}
             />
           </div>
-          <footer className={`wa-save-footer is-${saveState}`} role="status">
+          <footer
+            className={`wa-save-footer is-${
+              saveState === "error"
+                ? "error"
+                : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
+                  ? "pending"
+                  : saveState
+            }`}
+            role="status"
+          >
             <span className="wa-save-dot" aria-hidden="true" />
             <span className="wa-save-copy">
-              {saveState === "saving"
-                ? "正在保存更改"
-                : saveState === "error"
-                  ? "部分更改未保存"
-                  : saveState === "saved"
-                    ? "所有更改已保存"
-                    : "所有更改都会实时保存"}
+              {saveState === "error"
+                ? "部分更改未保存"
+                : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
+                  ? "待确认保存范围"
+                  : saveState === "saving"
+                    ? "正在保存更改"
+                    : saveState === "saved"
+                      ? "所有更改已保存"
+                      : "所有更改都会实时保存"}
             </span>
             {error ? <strong role="alert">{error}</strong> : null}
           </footer>

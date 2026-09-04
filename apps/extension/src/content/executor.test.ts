@@ -309,6 +309,35 @@ describe("ContentPageExecutor", () => {
     });
   });
 
+  it("resolves coordinate clicks through extension UI to the underlying page target", async () => {
+    document.body.innerHTML = `
+      <button id="page-target">页面操作</button>
+      <div data-web-assist-root><button id="extension-control">Stop</button></div>
+    `;
+    const pageTarget = document.querySelector("#page-target");
+    const extensionControl = document.querySelector("#extension-control");
+    if (!(pageTarget instanceof HTMLButtonElement) || !(extensionControl instanceof HTMLElement)) {
+      throw new Error("coordinate fixtures are missing");
+    }
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: vi.fn(() => extensionControl),
+    });
+    Object.defineProperty(document, "elementsFromPoint", {
+      configurable: true,
+      value: vi.fn(() => [extensionControl, pageTarget]),
+    });
+    const clicked = vi.fn();
+    pageTarget.addEventListener("click", clicked);
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(executor.execute({ type: "clickAt", x: 20, y: 20 })).resolves.toMatchObject({
+      clicked: true,
+      hit: "button#page-target",
+    });
+    expect(clicked).toHaveBeenCalledOnce();
+  });
+
   it("sets ordinary input values and refuses sensitive fields", async () => {
     document.body.innerHTML = `
       <input aria-label="Query">

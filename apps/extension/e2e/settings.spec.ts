@@ -71,7 +71,7 @@ test("keeps the complete settings flow aligned at options widths", async ({
         const settings = document.querySelector<HTMLElement>(".wa-settings-view");
         const section = document.querySelector<HTMLElement>(".wa-settings-section");
         const providerLabel = document.querySelector<HTMLElement>(
-          ".wa-provider-form .wa-field > span:first-child",
+          ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
         );
         const providerControl = document.querySelector<HTMLElement>(
           ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
@@ -156,7 +156,7 @@ test("keeps every settings section in the narrow side panel", async ({ extension
       await expectSettingsFit(sidepanel);
       const geometry = await sidepanel.evaluate(() => {
         const label = document.querySelector<HTMLElement>(
-          ".wa-provider-form .wa-field > span:first-child",
+          ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
         );
         const control = document.querySelector<HTMLElement>(
           ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",

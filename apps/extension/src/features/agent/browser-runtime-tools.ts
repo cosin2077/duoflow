@@ -11,8 +11,8 @@ interface DownloadsApi {
   download(options: {
     url: string;
     filename?: string;
-    conflictAction: "uniquify";
-    saveAs: false;
+    conflictAction: "uniquify" | "overwrite" | "prompt";
+    saveAs: boolean;
   }): Promise<number>;
 }
 
@@ -66,6 +66,9 @@ const DownloadSchema = z
         "The download path must be a relative subdirectory",
       )
       .optional(),
+    headers: z.unknown().optional(),
+    saveAs: z.boolean().optional(),
+    conflictAction: z.enum(["uniquify", "overwrite", "prompt"]).optional(),
   })
   .strict();
 const ConsoleLogsSchema = z
@@ -85,6 +88,115 @@ const OpenTabSchema = z
   .strict();
 
 const MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024;
+const MAX_DOWNLOAD_HEADERS = 32;
+const MAX_DOWNLOAD_HEADER_BYTES = 16 * 1024;
+const SENSITIVE_DOWNLOAD_HEADER =
+  /^(?:authorization|api[-_]?key|token|access_token|refresh_token|credential|credentials|nonce)$/iu;
+const MANAGED_DOWNLOAD_HEADERS = new Set([
+  "accept-encoding",
+  "connection",
+  "content-length",
+  "cookie",
+  "host",
+  "origin",
+  "proxy-authorization",
+  "set-cookie",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+interface NormalizedDownloadHeaders {
+  headers: Headers;
+  output: Record<string, string>;
+  referrer?: string;
+}
+
+function normalizeDownloadHeaders(
+  input: unknown,
+  site: string,
+): NormalizedDownloadHeaders | undefined {
+  if (input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const entries = Object.entries(input);
+  if (entries.length > MAX_DOWNLOAD_HEADERS) {
+    throw domainError("QUOTA_EXCEEDED", `Download headers cannot exceed ${MAX_DOWNLOAD_HEADERS}`);
+  }
+  const headers = new Headers();
+  const output: Record<string, string> = {};
+  let referrer: string | undefined;
+  let size = 0;
+  for (const [rawName, rawValue] of entries) {
+    const name = rawName.trim();
+    if (!name || rawValue === null || rawValue === undefined) continue;
+    const value = String(rawValue).trim();
+    if (!value) continue;
+    size += new TextEncoder().encode(`${name}: ${value}\r\n`).byteLength;
+    if (size > MAX_DOWNLOAD_HEADER_BYTES) {
+      throw domainError("QUOTA_EXCEEDED", "Download headers exceed 16 KiB");
+    }
+    const normalizedName = name.toLowerCase();
+    if (
+      MANAGED_DOWNLOAD_HEADERS.has(normalizedName) ||
+      normalizedName.startsWith("proxy-") ||
+      normalizedName.startsWith("sec-")
+    ) {
+      throw domainError("PERMISSION_DENIED", `Download cannot set the ${name} header`);
+    }
+    if (normalizedName === "referer") {
+      let parsed: URL;
+      try {
+        parsed = new URL(value);
+      } catch {
+        throw domainError("INVALID_MESSAGE", "Download Referer must be an absolute HTTP(S) URL");
+      }
+      const siteUrl = new URL(site);
+      if (
+        !["http:", "https:"].includes(parsed.protocol) ||
+        parsed.username ||
+        parsed.password ||
+        parsed.origin !== siteUrl.origin
+      ) {
+        throw domainError("PERMISSION_DENIED", "Download Referer must use the current page origin");
+      }
+      referrer = parsed.href;
+      output[name] = parsed.href;
+      continue;
+    }
+    try {
+      headers.append(name, value);
+    } catch {
+      throw domainError("INVALID_MESSAGE", `Download header ${name} is invalid`);
+    }
+    output[name] = SENSITIVE_DOWNLOAD_HEADER.test(normalizedName) ? "[redacted]" : value;
+  }
+  return Object.keys(output).length === 0
+    ? undefined
+    : { headers, output, ...(referrer === undefined ? {} : { referrer }) };
+}
+
+function requiresCrossOriginDownloadHeaderApproval(
+  call: { arguments: Record<string, unknown> },
+  context: { mode: string; site: string },
+): boolean {
+  if (context.mode !== "autonomous") return false;
+  const headers = call.arguments.headers;
+  if (
+    headers === null ||
+    typeof headers !== "object" ||
+    Array.isArray(headers) ||
+    !Object.entries(headers).some(
+      ([name, value]) => name.trim() && value != null && String(value).trim(),
+    )
+  ) {
+    return false;
+  }
+  try {
+    return new URL(String(call.arguments.url)).origin !== new URL(context.site).origin;
+  } catch {
+    return true;
+  }
+}
 
 async function readBoundedBody(response: Response, signal: AbortSignal): Promise<Uint8Array> {
   const declaredLength = Number(response.headers.get("content-length"));
@@ -251,6 +363,21 @@ export function registerBrowserRuntimeTools(
               description:
                 "保存文件夹：相对浏览器默认下载目录的子目录（如 reports/2026，自动创建）；仅相对路径",
             },
+            headers: {
+              type: "object",
+              description:
+                "可选 HTTP headers；敏感值需中央授权，Cookie、Host、Origin、Sec-* 与 Proxy-* 等浏览器管理字段禁止设置",
+              additionalProperties: { type: "string" },
+            },
+            saveAs: {
+              type: "boolean",
+              description: "是否弹出 Chrome 文件选择对话框",
+            },
+            conflictAction: {
+              type: "string",
+              enum: ["uniquify", "overwrite", "prompt"],
+              description: "Chrome 处理同名文件的策略",
+            },
           },
           ["url"],
         ),
@@ -258,12 +385,27 @@ export function registerBrowserRuntimeTools(
       ),
       async (call, context) => {
         const input = DownloadSchema.parse(call.arguments);
+        const normalizedHeaders = normalizeDownloadHeaders(input.headers, context.site);
+        if (normalizedHeaders !== undefined && context.approvalGranted !== true) {
+          throw domainError(
+            "APPROVAL_REQUIRED",
+            "Download requests with custom headers require user approval",
+          );
+        }
         const signal = toolAbortSignal(context, 30_000);
         const { response, url: finalUrl } = await fetchBrowserPublicUrl(
           globalThis.fetch,
           input.url,
           {
             credentials: "omit",
+            ...(normalizedHeaders === undefined
+              ? {}
+              : {
+                  headers: normalizedHeaders.headers,
+                  ...(normalizedHeaders.referrer === undefined
+                    ? {}
+                    : { referrer: normalizedHeaders.referrer }),
+                }),
             signal,
           },
         );
@@ -285,14 +427,25 @@ export function registerBrowserRuntimeTools(
         const downloadId = await dependencies.downloads.download({
           url: `data:${responseMimeType(response)};base64,${encodeBase64(bytes)}`,
           filename: downloadPath ?? filename,
-          conflictAction: "uniquify",
-          saveAs: false,
+          conflictAction: input.conflictAction ?? "uniquify",
+          saveAs: input.saveAs ?? false,
         });
         if (!Number.isInteger(downloadId)) {
           throw domainError("INTERNAL", "Chrome did not return a download identifier");
         }
-        return { observation: JSON.stringify({ downloadId, url, filename }) };
+        return {
+          observation: JSON.stringify({
+            downloadId,
+            url,
+            filename,
+            ...(normalizedHeaders === undefined ? {} : { headers: normalizedHeaders.output }),
+            ...(input.saveAs === undefined ? {} : { saveAs: input.saveAs }),
+            ...(input.conflictAction === undefined ? {} : { conflictAction: input.conflictAction }),
+          }),
+        };
       },
+      undefined,
+      requiresCrossOriginDownloadHeaderApproval,
     )
     .register(
       defineTool(

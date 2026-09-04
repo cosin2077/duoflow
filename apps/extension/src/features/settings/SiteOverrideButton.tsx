@@ -1,0 +1,82 @@
+import { Pin } from "lucide-react";
+import { type MouseEvent, type PointerEvent, useEffect, useRef } from "react";
+
+export function SiteOverrideButton({
+  active,
+  disabled = false,
+  label,
+  scopeKey,
+  shifted = false,
+  onActivationStart,
+  onActivationCancel,
+  onClick,
+}: {
+  active: boolean;
+  disabled?: boolean;
+  label: string;
+  scopeKey?: string;
+  shifted?: boolean;
+  onActivationStart?(): void;
+  onActivationCancel?(): void;
+  onClick(): void;
+}) {
+  const releaseCleanupRef = useRef<(() => void) | undefined>(undefined);
+  const cancelTimerRef = useRef<number | undefined>(undefined);
+  const clearReleaseListeners = () => {
+    releaseCleanupRef.current?.();
+    releaseCleanupRef.current = undefined;
+  };
+  const clearCancelTimer = () => {
+    if (cancelTimerRef.current === undefined) return;
+    window.clearTimeout(cancelTimerRef.current);
+    cancelTimerRef.current = undefined;
+  };
+  useEffect(() => () => {
+    clearReleaseListeners();
+    clearCancelTimer();
+  });
+  const beginActivation = (event: PointerEvent | MouseEvent) => {
+    if (event.button > 0) return;
+    if (event.type === "mousedown" && releaseCleanupRef.current !== undefined) {
+      event.preventDefault();
+      return;
+    }
+    clearReleaseListeners();
+    clearCancelTimer();
+    onActivationStart?.();
+    const releaseEvents =
+      event.type === "pointerdown" ? ["pointerup", "pointercancel"] : ["mouseup"];
+    const finish = () => {
+      clearReleaseListeners();
+      cancelTimerRef.current = window.setTimeout(() => {
+        cancelTimerRef.current = undefined;
+        onActivationCancel?.();
+      }, 0);
+    };
+    for (const type of releaseEvents) document.addEventListener(type, finish, true);
+    releaseCleanupRef.current = () => {
+      for (const type of releaseEvents) document.removeEventListener(type, finish, true);
+    };
+    event.preventDefault();
+  };
+  return (
+    <button
+      type="button"
+      className={`wa-site-toggle${active ? " is-active" : ""}${shifted ? " is-shifted" : ""}`}
+      data-site-key={scopeKey}
+      aria-label={`此配置仅本站生效：${label}`}
+      aria-pressed={active}
+      disabled={disabled}
+      title={active ? "已仅本站生效（点击恢复跟随全局）" : "让此配置仅本站生效（不影响其他站点）"}
+      onPointerDown={beginActivation}
+      onMouseDown={beginActivation}
+      onClick={() => {
+        clearReleaseListeners();
+        clearCancelTimer();
+        onClick();
+      }}
+    >
+      <Pin aria-hidden="true" />
+    </button>
+  );
+}

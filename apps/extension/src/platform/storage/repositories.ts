@@ -60,6 +60,11 @@ export type ConversationLeaseAcquireResult =
   | { acquired: true; lease: ConversationLeaseRecord }
   | { acquired: false; reason: "remote-lease"; conflict: ConversationLeaseRecord };
 
+export type ConversationLeaseRecoverResult =
+  | { acquired: true; lease: ConversationLeaseRecord }
+  | { acquired: false; reason: "missing-lease" }
+  | { acquired: false; reason: "remote-lease"; conflict: ConversationLeaseRecord };
+
 export class ConversationLeaseRepository {
   constructor(
     private readonly database: WebAssistDatabase,
@@ -81,6 +86,42 @@ export class ConversationLeaseRepository {
       const lease = ConversationLeaseRecordSchema.parse({
         conversationId,
         owner,
+        token: `lease_${crypto.randomUUID()}`,
+        kind,
+        expiresAt: now + Math.max(1_000, ttlMs),
+        updatedAt: now,
+      });
+      await this.database.conversationLeases.put(lease);
+      return { acquired: true, lease };
+    });
+  }
+
+  recover(
+    conversationId: ConversationId,
+    authority: ConversationLeaseAuthority,
+    kind: ConversationLeaseRecord["kind"],
+    ttlMs: number,
+  ): Promise<ConversationLeaseRecoverResult> {
+    return this.database.transaction("rw", this.database.conversationLeases, async () => {
+      const now = this.now();
+      const current = await this.database.conversationLeases.get(conversationId);
+      if (current === undefined) return { acquired: false, reason: "missing-lease" };
+      if (!this.matches(current, authority)) {
+        return { acquired: false, reason: "remote-lease", conflict: current };
+      }
+      if (current.expiresAt > now) {
+        const lease = ConversationLeaseRecordSchema.parse({
+          ...current,
+          kind,
+          expiresAt: now + Math.max(1_000, ttlMs),
+          updatedAt: now,
+        });
+        await this.database.conversationLeases.put(lease);
+        return { acquired: true, lease };
+      }
+      const lease = ConversationLeaseRecordSchema.parse({
+        conversationId,
+        owner: authority.owner,
         token: `lease_${crypto.randomUUID()}`,
         kind,
         expiresAt: now + Math.max(1_000, ttlMs),
@@ -114,7 +155,10 @@ export class ConversationLeaseRepository {
     authority: ConversationLeaseAuthority | undefined,
   ): Promise<boolean> {
     if (authority === undefined) return false;
-    return this.matches(await this.database.conversationLeases.get(conversationId), authority);
+    const current = await this.database.conversationLeases.get(conversationId);
+    return (
+      current !== undefined && current.expiresAt > this.now() && this.matches(current, authority)
+    );
   }
 
   release(
@@ -183,7 +227,10 @@ export class ConversationAutomationRepository {
 }
 
 export class ConversationRepository {
-  constructor(private readonly database: WebAssistDatabase) {}
+  constructor(
+    private readonly database: WebAssistDatabase,
+    private readonly now: () => number = Date.now,
+  ) {}
 
   async save(
     conversationInput: unknown,
@@ -212,7 +259,11 @@ export class ConversationRepository {
       async () => {
         if (options.lease !== undefined) {
           const lease = await this.database.conversationLeases.get(conversation.id);
-          if (lease?.owner !== options.lease.owner || lease.token !== options.lease.token) {
+          if (
+            lease?.owner !== options.lease.owner ||
+            lease.token !== options.lease.token ||
+            lease.expiresAt <= this.now()
+          ) {
             throw new Error("Conversation lease authority is stale");
           }
         }

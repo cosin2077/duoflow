@@ -155,7 +155,7 @@ describe("RpcRouter", () => {
     });
 
     expect(providerResponse).toMatchObject({ ok: true, value: { saved: true } });
-    expect(settings.saveProviderProfile).toHaveBeenCalledWith(profile);
+    expect(settings.saveProviderProfile).toHaveBeenCalledWith(profile, undefined);
     expect(rejectedResponse).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
     expect(settings.savePermissions).not.toHaveBeenCalled();
     expect(countResponse).toMatchObject({ ok: true, value: 7 });

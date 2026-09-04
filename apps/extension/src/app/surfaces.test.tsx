@@ -402,6 +402,7 @@ describe("OptionsApp", () => {
     await waitFor(() =>
       expect(settingsSource.saveProvider).toHaveBeenCalledWith(
         expect.objectContaining({ id: "saved", name: "新模型配置" }),
+        undefined,
       ),
     );
 

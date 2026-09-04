@@ -1,4 +1,4 @@
-import type { CanonicalMessage } from "@web-assist/contracts";
+import type { CanonicalMessage, ConversationActivityState } from "@web-assist/contracts";
 import {
   ArrowDown,
   Copy,
@@ -16,18 +16,48 @@ import { Trace } from "./Trace";
 
 const MESSAGE_RENDER_BATCH = 100;
 
-const TOOL_SOURCE_LABELS = {
-  page: "页面",
-  web: "网络",
-  server: "服务端",
-  "cross-tab": "跨标签页",
-  "local-file": "本地文件",
-} as const;
+export type MessageActionResult = Promise<boolean | undefined> | boolean | undefined;
+
+import { toolOutputSourceLabel } from "./tool-presentation";
+
+function formatMessageTime(timestamp: number): string {
+  if (!timestamp) return "";
+  const date = new Date(timestamp);
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+interface RenderMessage {
+  message: CanonicalMessage;
+  toolResults: CanonicalMessage[];
+}
+
+function projectMessagesForDisplay(messages: CanonicalMessage[]): RenderMessage[] {
+  const projected: RenderMessage[] = [];
+  for (const message of messages) {
+    const previous = projected.at(-1);
+    const providerCallId = message.toolResult?.toolCallId;
+    if (
+      message.role === "tool" &&
+      providerCallId !== undefined &&
+      previous?.message.role === "assistant" &&
+      previous.message.toolCalls?.some(({ id }) => id === providerCallId)
+    ) {
+      previous.toolResults.push(message);
+      continue;
+    }
+    projected.push({ message, toolResults: [] });
+  }
+  return projected;
+}
 
 export interface MessageListProps {
   messages: CanonicalMessage[];
-  onRegenerate?: ((message: CanonicalMessage) => void) | undefined;
-  onEdit?: ((message: CanonicalMessage, content: string) => void) | undefined;
+  conversationKey?: string | undefined;
+  onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
+  onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
   onPreviewArtifact?: ((artifactId: string) => void) | undefined;
@@ -35,10 +65,13 @@ export interface MessageListProps {
   onEmptyPrompt?: ((prompt: string) => void) | undefined;
   followRequest?: number | undefined;
   searchTarget?: { messageId: CanonicalMessage["id"]; request: number } | undefined;
+  streaming?: boolean | undefined;
+  activity?: ConversationActivityState | undefined;
 }
 
 export function MessageList({
   messages,
+  conversationKey = "default",
   onRegenerate,
   onEdit,
   onFork,
@@ -48,14 +81,23 @@ export function MessageList({
   onEmptyPrompt,
   followRequest,
   searchTarget,
+  streaming = false,
+  activity,
 }: MessageListProps) {
   const [editingId, setEditingId] = useState<string>();
   const [draft, setDraft] = useState("");
-  const [isFollowing, setIsFollowing] = useState(true);
+  const [editingPending, setEditingPending] = useState(false);
+  const [, setScrollRevision] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<CanonicalMessage["id"]>();
   const scrollBoundaryRef = useRef<HTMLDivElement>(null);
+  const conversationScrollStates = useRef(
+    new Map<string, { scrollTop: number; following: boolean }>(),
+  );
   const pendingScrollAnchor = useRef<{ height: number; top: number } | undefined>(undefined);
   const latestMessage = messages.at(-1);
+  const streamingAssistantId = streaming
+    ? messages.findLast((message) => message.role === "assistant")?.id
+    : undefined;
   const transcriptKey = `${messages[0]?.id ?? "empty"}:${latestMessage?.id ?? "empty"}:${messages.length}`;
   const [renderWindow, setRenderWindow] = useState({
     key: transcriptKey,
@@ -77,19 +119,43 @@ export function MessageList({
     ...(leadingSummary ? [leadingSummary] : []),
     ...transcript.slice(visibleStart),
   ];
+  const renderedMessages = projectMessagesForDisplay(visibleMessages);
+  let activeScrollState = conversationScrollStates.current.get(conversationKey);
+  if (!activeScrollState) {
+    activeScrollState = { scrollTop: 0, following: true };
+    conversationScrollStates.current.set(conversationKey, activeScrollState);
+  }
+  const isFollowing = activeScrollState.following;
+
+  useLayoutEffect(() => {
+    const boundary = scrollBoundaryRef.current;
+    const state = conversationScrollStates.current.get(conversationKey);
+    if (!boundary || !state) return;
+    boundary.scrollTop = state.following ? boundary.scrollHeight : state.scrollTop;
+    return () => {
+      state.scrollTop = boundary.scrollTop;
+    };
+  }, [conversationKey]);
 
   useEffect(() => {
     if (!latestMessage || !isFollowing) return;
     const boundary = scrollBoundaryRef.current;
-    if (boundary) boundary.scrollTop = boundary.scrollHeight;
-  }, [isFollowing, latestMessage]);
+    if (boundary) {
+      boundary.scrollTop = boundary.scrollHeight;
+      activeScrollState.scrollTop = boundary.scrollTop;
+    }
+  }, [activeScrollState, isFollowing, latestMessage]);
 
   useEffect(() => {
     if (followRequest === undefined) return;
-    setIsFollowing(true);
+    activeScrollState.following = true;
     const boundary = scrollBoundaryRef.current;
-    if (boundary) boundary.scrollTop = boundary.scrollHeight;
-  }, [followRequest]);
+    if (boundary) {
+      boundary.scrollTop = boundary.scrollHeight;
+      activeScrollState.scrollTop = boundary.scrollTop;
+    }
+    setScrollRevision((current) => current + 1);
+  }, [activeScrollState, followRequest]);
 
   useLayoutEffect(() => {
     const anchor = pendingScrollAnchor.current;
@@ -107,15 +173,17 @@ export function MessageList({
       (element) => element.dataset.messageId === searchTarget.messageId,
     );
     if (!target) return;
-    setIsFollowing(false);
+    activeScrollState.following = false;
     boundary.scrollTop = Math.max(
       0,
       target.offsetTop - Math.max(0, (boundary.clientHeight - target.offsetHeight) / 2),
     );
+    activeScrollState.scrollTop = boundary.scrollTop;
+    setScrollRevision((current) => current + 1);
     setHighlightedMessageId(searchTarget.messageId);
     const timer = window.setTimeout(() => setHighlightedMessageId(undefined), 1_600);
     return () => window.clearTimeout(timer);
-  }, [searchTarget, targetIndex]);
+  }, [activeScrollState, searchTarget, targetIndex]);
 
   return (
     <div
@@ -127,7 +195,12 @@ export function MessageList({
         const boundary = event.currentTarget;
         const distanceFromBottom =
           boundary.scrollHeight - boundary.scrollTop - boundary.clientHeight;
-        setIsFollowing(distanceFromBottom <= 40);
+        const following = distanceFromBottom <= 40;
+        activeScrollState.scrollTop = boundary.scrollTop;
+        if (activeScrollState.following !== following) {
+          activeScrollState.following = following;
+          setScrollRevision((current) => current + 1);
+        }
       }}
     >
       {messages.length === 0 ? (
@@ -168,8 +241,12 @@ export function MessageList({
             </button>
           ) : null}
           <ol className="wa-message-list">
-            {visibleMessages.map((message) =>
-              message.kind === "notice" ? (
+            {renderedMessages.map(({ message, toolResults }) => {
+              const artifactIds = [
+                ...message.artifactIds,
+                ...toolResults.flatMap((result) => result.artifactIds),
+              ];
+              return message.kind === "notice" ? (
                 <li
                   className={`wa-message-notice is-${message.noticeLevel ?? "info"}`}
                   key={message.id}
@@ -185,120 +262,112 @@ export function MessageList({
                   }${message.id === highlightedMessageId ? " wa-search-hit" : ""}`}
                   key={message.id}
                 >
-                  <div className="wa-message-meta">
-                    <span>
-                      {message.kind === "background-tab-outcome"
-                        ? "后台任务"
-                        : message.contextSummary
-                          ? "上下文摘要"
-                          : message.role === "assistant"
-                            ? "Web Assist"
-                            : message.role === "user"
-                              ? "你"
-                              : "工具"}
-                    </span>
-                    <span>{message.status === "streaming" ? "生成中" : ""}</span>
-                  </div>
-                  {editingId === message.id ? (
-                    <form
-                      className="wa-message-editor"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        const content = draft.trim();
-                        if (!content) return;
-                        onEdit?.(message, content);
-                        setEditingId(undefined);
-                      }}
-                    >
-                      <textarea
-                        aria-label="编辑消息"
-                        value={draft}
-                        rows={3}
-                        onChange={(event) => setDraft(event.target.value)}
-                      />
-                      <div className="wa-message-editor-actions">
-                        <button type="button" onClick={() => setEditingId(undefined)}>
-                          取消
-                        </button>
-                        <button type="submit">保存并重新生成</button>
+                  <div className="wa-message-bubble">
+                    {message.kind === "background-tab-outcome" ? (
+                      <span className="wa-message-source-tag">后台任务</span>
+                    ) : null}
+                    {editingId === message.id ? (
+                      <form
+                        className="wa-message-editor"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const content = draft.trim();
+                          if (!content || editingPending) return;
+                          setEditingPending(true);
+                          void Promise.resolve(onEdit?.(message, content))
+                            .then((accepted) => {
+                              if (accepted !== false) setEditingId(undefined);
+                            })
+                            .catch(() => undefined)
+                            .finally(() => setEditingPending(false));
+                        }}
+                      >
+                        <textarea
+                          aria-label="编辑消息"
+                          value={draft}
+                          rows={3}
+                          onChange={(event) => setDraft(event.target.value)}
+                        />
+                        <div className="wa-message-editor-actions">
+                          <button
+                            type="button"
+                            disabled={editingPending}
+                            onClick={() => setEditingId(undefined)}
+                          >
+                            取消
+                          </button>
+                          <button type="submit" disabled={editingPending}>
+                            保存并重新生成
+                          </button>
+                        </div>
+                      </form>
+                    ) : message.role === "tool" ? (
+                      <details className="wa-tool-result">
+                        <summary>
+                          工具结果
+                          {message.toolResult?.outputTrust === "trusted-status" ||
+                          message.toolResult === undefined ? null : (
+                            <span className="wa-tool-source">
+                              {toolOutputSourceLabel(message.toolResult.outputTrust)}
+                            </span>
+                          )}
+                        </summary>
+                        <pre>{message.content}</pre>
+                      </details>
+                    ) : (
+                      <>
+                        <Trace
+                          reasoning={message.reasoning}
+                          toolCalls={message.toolCalls}
+                          toolResults={toolResults}
+                          streaming={message.id === streamingAssistantId}
+                          activity={message.id === streamingAssistantId ? activity : undefined}
+                        />
+                        {message.content ? (
+                          <div className="wa-message-content-inner">
+                            <SafeMarkdown
+                              components={{
+                                p: ({ children }) => (
+                                  <p className="wa-message-content">{children}</p>
+                                ),
+                              }}
+                            >
+                              {message.content}
+                            </SafeMarkdown>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                    {message.role === "assistant" || artifactIds.length > 0 ? (
+                      <div className="wa-message-shot-box">
+                        {artifactIds.length > 0 ? (
+                          <ul className="wa-message-artifacts" aria-label="消息附件">
+                            {artifactIds.map((artifactId, index) => (
+                              <li key={artifactId}>
+                                <Paperclip aria-hidden="true" size={13} />
+                                <span>附件 {index + 1}</span>
+                                <button
+                                  type="button"
+                                  aria-label={`预览附件 ${index + 1}`}
+                                  onClick={() => onPreviewArtifact?.(artifactId)}
+                                >
+                                  <Eye aria-hidden="true" size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`下载附件 ${index + 1}`}
+                                  onClick={() => onDownloadArtifact?.(artifactId)}
+                                >
+                                  <Download aria-hidden="true" size={13} />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
                       </div>
-                    </form>
-                  ) : message.role === "tool" ? (
-                    <details className="wa-tool-result">
-                      <summary>
-                        工具结果
-                        {message.toolResult?.outputTrust === "trusted-status" ||
-                        message.toolResult === undefined ? null : (
-                          <span className="wa-tool-source">
-                            {TOOL_SOURCE_LABELS[message.toolResult.outputTrust]}
-                          </span>
-                        )}
-                      </summary>
-                      <pre>{message.content}</pre>
-                    </details>
-                  ) : (
-                    <SafeMarkdown
-                      components={{
-                        p: ({ children }) => <p className="wa-message-content">{children}</p>,
-                      }}
-                    >
-                      {message.content}
-                    </SafeMarkdown>
-                  )}
-                  <Trace reasoning={message.reasoning} />
-                  {message.artifactIds.length > 0 ? (
-                    <ul className="wa-message-artifacts" aria-label="消息附件">
-                      {message.artifactIds.map((artifactId, index) => (
-                        <li key={artifactId}>
-                          <Paperclip aria-hidden="true" size={13} />
-                          <span>附件 {index + 1}</span>
-                          <button
-                            type="button"
-                            aria-label={`预览附件 ${index + 1}`}
-                            onClick={() => onPreviewArtifact?.(artifactId)}
-                          >
-                            <Eye aria-hidden="true" size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`下载附件 ${index + 1}`}
-                            onClick={() => onDownloadArtifact?.(artifactId)}
-                          >
-                            <Download aria-hidden="true" size={13} />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
+                    ) : null}
+                  </div>
                   <fieldset className="wa-message-actions" aria-label="消息操作">
-                    <button
-                      type="button"
-                      aria-label="复制这条消息"
-                      title="复制"
-                      onClick={() => void navigator.clipboard.writeText(message.content)}
-                    >
-                      <Copy aria-hidden="true" size={14} />
-                    </button>
-                    {message.role === "assistant" && onSpeak ? (
-                      <button
-                        type="button"
-                        aria-label="朗读这条消息"
-                        title="朗读"
-                        onClick={() => onSpeak(message)}
-                      >
-                        <Volume2 aria-hidden="true" size={14} />
-                      </button>
-                    ) : null}
-                    {message.role === "assistant" ? (
-                      <button
-                        type="button"
-                        aria-label="重新生成这条回复"
-                        title="重新生成"
-                        onClick={() => onRegenerate?.(message)}
-                      >
-                        <RotateCcw aria-hidden="true" size={14} />
-                      </button>
-                    ) : null}
                     {message.role === "user" && message.kind !== "background-tab-outcome" ? (
                       <button
                         type="button"
@@ -312,6 +381,37 @@ export function MessageList({
                         <Pencil aria-hidden="true" size={14} />
                       </button>
                     ) : null}
+                    <button
+                      type="button"
+                      aria-label="复制这条消息"
+                      title="复制"
+                      onClick={() => void navigator.clipboard.writeText(message.content)}
+                    >
+                      <Copy aria-hidden="true" size={14} />
+                    </button>
+                    {message.role === "assistant" && onSpeak ? (
+                      <button
+                        className="wa-message-speak"
+                        type="button"
+                        aria-label="朗读这条消息"
+                        title="朗读"
+                        onClick={() => onSpeak(message)}
+                      >
+                        <Volume2 aria-hidden="true" size={14} />
+                      </button>
+                    ) : null}
+                    {onRegenerate ? (
+                      <button
+                        type="button"
+                        aria-label="重新生成这条回复"
+                        title="重新生成"
+                        onClick={() =>
+                          void Promise.resolve(onRegenerate(message)).catch(() => undefined)
+                        }
+                      >
+                        <RotateCcw aria-hidden="true" size={14} />
+                      </button>
+                    ) : null}
                     {message.role === "assistant" ? (
                       <button
                         type="button"
@@ -322,10 +422,11 @@ export function MessageList({
                         <GitFork aria-hidden="true" size={14} />
                       </button>
                     ) : null}
+                    <span className="wa-message-time">{formatMessageTime(message.createdAt)}</span>
                   </fieldset>
                 </li>
-              ),
-            )}
+              );
+            })}
           </ol>
           {!isFollowing ? (
             <button
@@ -334,9 +435,13 @@ export function MessageList({
               aria-label="回到底部"
               title="回到底部"
               onClick={() => {
-                setIsFollowing(true);
+                activeScrollState.following = true;
                 const boundary = scrollBoundaryRef.current;
-                if (boundary) boundary.scrollTop = boundary.scrollHeight;
+                if (boundary) {
+                  boundary.scrollTop = boundary.scrollHeight;
+                  activeScrollState.scrollTop = boundary.scrollTop;
+                }
+                setScrollRevision((current) => current + 1);
               }}
             >
               <ArrowDown aria-hidden="true" size={16} />

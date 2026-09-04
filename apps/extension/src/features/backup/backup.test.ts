@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { File as NodeFile } from "node:buffer";
 
 import {
   AgentRunSchema,
@@ -13,8 +14,10 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "./export";
 import { importEncryptedBackup, restorePortableBackup } from "./import";
+import { createChromeBackupSource } from "./source";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -35,6 +38,9 @@ const settings = SettingsSnapshotSchema.parse({
       },
     ],
     activeProfileId: "primary",
+    siteOverrides: {
+      "docs.example.com": { model: "site-model", apiKey: "site-provider-secret" },
+    },
   },
   permissions: {
     remoteControl: {
@@ -114,6 +120,9 @@ describe("encrypted backup", () => {
     expect(restored.settings.providers.profiles).toEqual([
       expect.not.objectContaining({ apiKey: expect.anything() }),
     ]);
+    expect(restored.settings.providers.siteOverrides).toEqual({
+      "docs.example.com": { model: "site-model" },
+    });
     expect(restored.settings.services.search.apiKey).toBe("");
     expect(restored.settings.services.server).toEqual({
       url: "",
@@ -127,6 +136,7 @@ describe("encrypted backup", () => {
       clientName: "Web Assist Browser",
     });
     expect(JSON.stringify(restored)).not.toContain("anysearch-secret");
+    expect(JSON.stringify(restored)).not.toContain("site-provider-secret");
     expect(JSON.stringify(restored)).not.toMatch(
       /Private Browser|private-user|server-password|server-token|server\.example/u,
     );
@@ -375,5 +385,66 @@ describe("encrypted backup", () => {
     await expect(destination.remoteOutbox.toArray()).resolves.toEqual([]);
     await expect(destination.pageSourceResources.toArray()).resolves.toEqual([]);
     await expect(destination.pageSourceIndexes.toArray()).resolves.toEqual([]);
+  });
+
+  it("rolls database records back when the settings commit fails", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    await source.memories.add({
+      id: MemoryIdSchema.parse(`memory_${crypto.randomUUID()}`),
+      scope: "global",
+      content: "incoming memory",
+      provenance: "user",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await destination.memories.add({
+      id: MemoryIdSchema.parse(`memory_${crypto.randomUUID()}`),
+      scope: "global",
+      content: "existing memory",
+      provenance: "user",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const payload = await createPortableBackup(source, settings, 100);
+    const encrypted = await exportEncryptedBackup(payload, "correct horse battery staple", {
+      iterations: 1_000,
+    });
+    let stored: Record<string, unknown> = {};
+    let failNextSet = false;
+    let setAttempts = 0;
+    const settingsStore = new SettingsStore({
+      async get() {
+        return { ...stored };
+      },
+      async set(items) {
+        setAttempts += 1;
+        if (failNextSet) {
+          failNextSet = false;
+          throw new Error("settings quota exceeded");
+        }
+        stored = { ...stored, ...items };
+      },
+      async remove(key) {
+        delete stored[key];
+      },
+      async setAccessLevel() {},
+    });
+    await settingsStore.replaceSnapshot(settings);
+    failNextSet = true;
+    const sourceApi = createChromeBackupSource(destination, settingsStore);
+
+    await expect(
+      sourceApi.importBackup(
+        new NodeFile([encrypted], "restore.webassist", { type: "application/json" }),
+        "correct horse battery staple",
+      ),
+    ).rejects.toThrow("settings quota exceeded");
+
+    await expect(destination.memories.toArray()).resolves.toEqual([
+      expect.objectContaining({ content: "existing memory" }),
+    ]);
+    expect(setAttempts).toBe(3);
   });
 });

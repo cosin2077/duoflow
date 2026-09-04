@@ -1,10 +1,11 @@
 import "fake-indexeddb/auto";
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AnnotationRecordSchema,
+  CanonicalMessageSchema,
   createId,
   type ProviderProfile,
   ResearchAnchorRecordSchema,
@@ -417,6 +418,41 @@ describe("research persistence", () => {
     ]);
   });
 
+  it("deletes matching global and current-site memories in one operation", async () => {
+    const service = new MemoryService(createDatabase(), () => 20);
+    await service.remember({
+      scope: "global",
+      content: "remove keyword globally",
+      provenance: "test",
+    });
+    await service.remember({
+      scope: "site",
+      site: "example.test",
+      content: "remove keyword locally",
+      provenance: "test",
+    });
+    const kept = await service.remember({
+      scope: "site",
+      site: "example.test",
+      content: "keep this",
+      provenance: "test",
+    });
+    await service.remember({
+      scope: "site",
+      site: "other.test",
+      content: "remove keyword on another site",
+      provenance: "test",
+    });
+
+    await expect(
+      service.removeMatching("https://example.test/article", ["global", "site"], "keyword"),
+    ).resolves.toEqual([
+      { scope: "global", removed: 1 },
+      { scope: "site", removed: 1 },
+    ]);
+    await expect(service.relevantTo("https://example.test/article")).resolves.toEqual([kept]);
+  });
+
   it("persists translation and Inline Agent anchors by normalized page identity", async () => {
     const service = new ResearchAnchorService(createDatabase(), () => 40);
     const anchor = { exact: "目标", prefix: "之前", suffix: "之后", start: 3, end: 5 };
@@ -587,6 +623,7 @@ describe("AnnotationRenderer", () => {
 describe("translation and inline agent", () => {
   it("uses the dedicated translation model and falls back to the main model", async () => {
     const requestedModels: string[] = [];
+    const loadProfile = vi.fn(async () => base);
     const createProvider = vi.fn((profile: ProviderProfile) => ({
       profile,
       async *stream() {
@@ -615,7 +652,7 @@ describe("translation and inline agent", () => {
         targetLanguage: "zh-CN",
         pageUrl: "https://example.test",
       },
-      { loadProfile: async () => base, createProvider },
+      { loadProfile, createProvider },
     );
     await completeResearchRequest(
       {
@@ -628,6 +665,7 @@ describe("translation and inline agent", () => {
     );
 
     expect(requestedModels).toEqual(["translation-model", "main-model"]);
+    expect(loadProfile).toHaveBeenCalledWith("https://example.test");
   });
 
   it("does not send text selected from a credential-labelled region", async () => {
@@ -672,6 +710,55 @@ describe("translation and inline agent", () => {
       role: "user",
       content: expect.stringContaining("这是什么意思？"),
     });
+  });
+
+  it("routes Inline transcript edits and regeneration through accepted message actions", async () => {
+    const conversationId = createId("conversation");
+    const userMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content: "解释目标文本",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const assistantMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "assistant",
+      content: "原始解释",
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const onEdit = vi.fn(async () => true);
+    const onRegenerate = vi.fn(async () => true);
+    const user = userEvent.setup();
+    render(
+      <DraftInlineAgentCard
+        mode="answer"
+        selectedText="目标文本"
+        response="原始解释"
+        messages={[userMessage, assistantMessage]}
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onEdit={onEdit}
+        onRegenerate={onRegenerate}
+        onPromote={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "编辑这条消息" }));
+    const editor = screen.getByRole("textbox", { name: "编辑消息" });
+    await user.clear(editor);
+    await user.type(editor, "解释目标文本并给出例子");
+    await user.click(screen.getByRole("button", { name: "保存并重新生成" }));
+    await waitFor(() => expect(onEdit).toHaveBeenCalledWith(userMessage, "解释目标文本并给出例子"));
+
+    const assistantItem = screen.getByText("原始解释").closest("li");
+    if (!assistantItem) throw new Error("Inline assistant message is missing");
+    await user.click(within(assistantItem).getByRole("button", { name: "重新生成这条回复" }));
+    expect(onRegenerate).toHaveBeenCalledWith(assistantMessage);
   });
 
   it("promotes an inline answer into the main conversation", async () => {

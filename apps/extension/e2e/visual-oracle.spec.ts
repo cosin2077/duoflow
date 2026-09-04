@@ -18,6 +18,55 @@ async function settleAnimations(locator: import("@playwright/test").Locator) {
   });
 }
 
+async function isolateAtViewportOrigin(locator: import("@playwright/test").Locator) {
+  await locator.evaluate((element) => {
+    const target = element as HTMLElement;
+    const style = getComputedStyle(target);
+    const box = target.getBoundingClientRect();
+    const horizontalChrome =
+      Number.parseFloat(style.paddingLeft) +
+      Number.parseFloat(style.paddingRight) +
+      Number.parseFloat(style.borderLeftWidth) +
+      Number.parseFloat(style.borderRightWidth);
+    target.style.position = "fixed";
+    target.style.inset = "0 auto auto 0";
+    target.style.width = `${box.width - horizontalChrome}px`;
+    target.style.transform = "none";
+    target.style.zIndex = "2147483647";
+  });
+}
+
+async function normalizeUpstreamSettingsNativeText(settings: import("@playwright/test").Locator) {
+  await settings.evaluate((root) => {
+    const searchInput = root.querySelector("#pc-search-api-key");
+    const searchHint = searchInput?.closest(".pc-field-control")?.querySelector(".pc-field-hint");
+    if (!searchHint) throw new Error("Upstream AnySearch storage hint is missing");
+    searchHint.textContent = searchHint.textContent?.replace(" GM 本地设置", "扩展本地设置") ?? "";
+
+    const transport = root.querySelector<HTMLSelectElement>("#pc-llm-request-mode");
+    const transportHint = transport?.closest(".pc-field-control")?.querySelector(".pc-field-hint");
+    if (!transport || !transportHint) {
+      throw new Error("Upstream LLM request transport field is missing");
+    }
+    const transportRisk = root.querySelector("#pc-llm-request-risk");
+    if (!transportRisk) throw new Error("Upstream page-fetch risk notice is missing");
+    transport.replaceChildren(new Option("扩展后台 fetch（固定）", "extension_background"));
+    transport.setAttribute("aria-disabled", "true");
+    transportHint.textContent =
+      "固定由扩展后台 fetch 发起，可在扩展 Service Worker DevTools Network 查看，不受页面 CSP/SW 影响。";
+    transportRisk.remove();
+  });
+}
+
+async function normalizeConversationTimestamps(
+  root: import("@playwright/test").Locator,
+  selector: string,
+) {
+  await root.locator(selector).evaluateAll((elements) => {
+    for (const element of elements) element.textContent = "2026-09-01 10:47:00";
+  });
+}
+
 async function inspectElements(
   root: import("@playwright/test").Locator,
   selectors: Record<string, string>,
@@ -243,6 +292,7 @@ test("matches the upstream Settings shared structure before native upgrades", as
     const upstreamSettings = upstreamPage.locator("#pc-settings");
     const upstreamCard = upstreamSettings.locator(".pc-settings-card");
     await expect(upstreamSettings).toBeVisible();
+    await normalizeUpstreamSettingsNativeText(upstreamSettings);
     await settleAnimations(upstreamSettings);
 
     await extension.page.bringToFront();
@@ -251,12 +301,16 @@ test("matches the upstream Settings shared structure before native upgrades", as
     const extensionSettings = options.locator(".wa-settings-view");
     await expect(extensionSettings).toBeVisible();
     await settleAnimations(extensionSettings);
+    await expect(extensionSettings).not.toContainText("GM 请求");
+    await expect(extensionSettings).not.toContainText("页面网络上下文");
 
     const upstreamProviderLabels = await upstreamSettings
       .locator('[aria-labelledby="pc-model-settings-title"] .pc-field-label')
       .allTextContents();
     const extensionProviderLabels = await extensionSettings
-      .locator('[data-settings-section="provider"] .wa-field > span:first-child')
+      .locator(
+        '[data-settings-section="provider"] .wa-field > :is(.wa-field-label, span:first-child)',
+      )
       .allTextContents();
     expect(extensionProviderLabels.slice(0, upstreamProviderLabels.length)).toEqual(
       upstreamProviderLabels,
@@ -426,6 +480,9 @@ test("matches the upstream Settings shared structure before native upgrades", as
                   ? await Promise.all([
                       inspectElements(surface.upstream, {
                         mode: ".pc-form-row",
+                        modeLabel: ".pc-form-row .pc-field-label",
+                        modeSelect: ".pc-form-row .pc-input-f",
+                        modeHint: ".pc-form-row .pc-field-hint",
                         firstRow: ".pc-capability-row",
                         title: ".pc-capability-title",
                         code: ".pc-inline-code",
@@ -434,6 +491,9 @@ test("matches the upstream Settings shared structure before native upgrades", as
                       }),
                       inspectElements(surface.extension, {
                         mode: ".wa-capability-mode",
+                        modeLabel: ".wa-capability-mode > span:first-child",
+                        modeSelect: ".wa-capability-mode > select",
+                        modeHint: ".wa-capability-mode > small",
                         firstRow: ".wa-switch-line",
                         title: ".wa-switch-line strong",
                         code: ".wa-switch-line code",
@@ -570,7 +630,26 @@ test("matches the upstream Settings shared structure before native upgrades", as
                               driveAutoLabel: 'label[for="wa-drive-auto"]',
                             }),
                           ])
-                        : [undefined, undefined];
+                        : surface.name === "autosave"
+                          ? await Promise.all([
+                              inspectElements(surface.upstream, {
+                                root: ":scope",
+                                dot: ".pc-autosave-dot",
+                                copy: ".pc-autosave-copy",
+                              }),
+                              inspectElements(surface.extension, {
+                                root: ":scope",
+                                dot: ".wa-save-dot",
+                                copy: ".wa-save-copy",
+                              }),
+                            ])
+                          : [undefined, undefined];
+      if (surface.name === "autosave") {
+        await Promise.all([
+          isolateAtViewportOrigin(surface.upstream),
+          isolateAtViewportOrigin(surface.extension),
+        ]);
+      }
       const [upstreamSurfaceBox, extensionSurfaceBox, upstreamPng, extensionPng] =
         await Promise.all([
           surface.upstream.boundingBox(),
@@ -664,6 +743,429 @@ test("matches the upstream Settings shared structure before native upgrades", as
     }
   } finally {
     await options.close();
+    await upstreamContext.close();
+    await browser.close();
+  }
+});
+
+test("matches the upstream pending site-save scope before pinning a provider draft", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  const oracle = await readUpstreamOracle();
+  const browser = await chromium.launch({ headless: true, channel: "chromium" });
+  const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const upstreamPage = await upstreamContext.newPage();
+  const siteKey = new URL(providerServer.primaryUrl).host;
+  try {
+    await upstreamPage.addInitScript({
+      content: buildUpstreamInitScript(oracle.source, {
+        storage: {
+          wa_settings: {
+            apiBase: `${providerServer.primaryUrl}/v1`,
+            apiKey: "e2e-local-key",
+            model: "e2e-agent",
+          },
+        },
+      }),
+    });
+    await upstreamPage.goto(`${providerServer.primaryUrl}/basic`);
+    await upstreamPage.locator("#webassist-fab").click();
+    await upstreamPage.locator('#webassist-panel button[title="设置"]').click();
+    const upstreamSettings = upstreamPage.locator("#pc-settings");
+    await expect(upstreamSettings).toBeVisible();
+
+    await extension.configureProvider(providerServer.primaryUrl);
+    const options = await extension.openExtensionPage("options.html");
+    try {
+      await extension.page.bringToFront();
+      await options.reload();
+      const upstreamModel = upstreamSettings.locator("#pc-model");
+      const extensionModel = options.getByRole("textbox", { name: "主模型" });
+      await Promise.all([upstreamModel.fill("site-draft"), extensionModel.fill("site-draft")]);
+      await Promise.all([
+        expect(upstreamSettings.locator(".pc-autosave-copy")).toHaveText("待确认保存范围"),
+        expect(options.locator(".wa-save-copy")).toHaveText("待确认保存范围"),
+      ]);
+      await upstreamPage.waitForTimeout(600);
+      await options.waitForTimeout(600);
+
+      const [upstreamGlobalModel, extensionBeforePin] = await Promise.all([
+        upstreamPage.evaluate(() => {
+          const oracleState = (
+            window as typeof window & {
+              __waOracle?: { storage: Record<string, { model?: string }> };
+            }
+          ).__waOracle;
+          return oracleState?.storage.wa_settings?.model;
+        }),
+        extension.rpc<{
+          providers: {
+            profiles: Array<{ id: string; model: string }>;
+            siteOverrides: Record<string, { model?: string }>;
+          };
+        }>("settings.get", {}),
+      ]);
+      expect(upstreamGlobalModel).toBe("e2e-agent");
+      expect(extensionBeforePin.providers.profiles[0]?.model).toBe("e2e-agent");
+      expect(extensionBeforePin.providers.siteOverrides[siteKey]).toBeUndefined();
+
+      const upstreamBar = upstreamSettings.locator(".pc-autosave-bar");
+      const extensionBar = options.locator(".wa-save-footer");
+      await Promise.all([
+        isolateAtViewportOrigin(upstreamBar),
+        isolateAtViewportOrigin(extensionBar),
+      ]);
+      const [
+        upstreamBox,
+        extensionBox,
+        upstreamElements,
+        extensionElements,
+        upstreamPng,
+        extensionPng,
+      ] = await Promise.all([
+        upstreamBar.boundingBox(),
+        extensionBar.boundingBox(),
+        inspectElements(upstreamBar, {
+          root: ":scope",
+          dot: ".pc-autosave-dot",
+          copy: ".pc-autosave-copy",
+        }),
+        inspectElements(extensionBar, {
+          root: ":scope",
+          dot: ".wa-save-dot",
+          copy: ".wa-save-copy",
+        }),
+        upstreamBar.screenshot({
+          path: testInfo.outputPath("upstream-settings-site-draft-pending.png"),
+        }),
+        extensionBar.screenshot({
+          path: testInfo.outputPath("extension-settings-site-draft-pending.png"),
+        }),
+      ]);
+      const diff = await comparePngBuffers({
+        expected: upstreamPng,
+        actual: extensionPng,
+        diffPath: testInfo.outputPath("settings-site-draft-pending-diff.png"),
+      });
+      if (diff.differenceRatio > 0.001) {
+        console.log(JSON.stringify({ diff, upstreamElements, extensionElements }));
+      }
+      expect({
+        width: roundedBox(extensionBox).width,
+        height: roundedBox(extensionBox).height,
+      }).toEqual({
+        width: roundedBox(upstreamBox).width,
+        height: roundedBox(upstreamBox).height,
+      });
+      expect(diff.differenceRatio).toBeLessThanOrEqual(0.001);
+
+      await upstreamSettings.locator('.pc-site-toggle[data-site-key="model"]').click();
+      await options.locator('.wa-site-toggle[data-site-key="model"]').click();
+      await Promise.all([
+        expect(upstreamSettings.locator(".pc-autosave-copy")).toHaveText("所有更改都会实时保存"),
+        expect(options.locator(".wa-save-copy")).not.toHaveText("待确认保存范围"),
+      ]);
+      const [upstreamAfterPin, extensionAfterPin] = await Promise.all([
+        upstreamPage.evaluate((host) => {
+          const storage = (
+            window as typeof window & {
+              __waOracle?: { storage: Record<string, unknown> };
+            }
+          ).__waOracle?.storage;
+          const settings = storage?.wa_settings as { model?: string } | undefined;
+          const siteData = storage?.wa_site_data as
+            | Record<string, { settings?: { model?: string } }>
+            | undefined;
+          return { global: settings?.model, site: siteData?.[host]?.settings?.model };
+        }, siteKey),
+        extension.rpc<{
+          providers: {
+            profiles: Array<{ model: string }>;
+            siteOverrides: Record<string, { model?: string }>;
+          };
+        }>("settings.get", {}),
+      ]);
+      expect(upstreamAfterPin).toEqual({ global: "e2e-agent", site: "site-draft" });
+      expect(extensionAfterPin.providers.profiles[0]?.model).toBe("e2e-agent");
+      expect(extensionAfterPin.providers.siteOverrides[siteKey]?.model).toBe("site-draft");
+    } finally {
+      await options.close();
+    }
+  } finally {
+    await upstreamContext.close();
+    await browser.close();
+  }
+});
+
+test("matches the upstream completed conversation surface", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  const oracle = await readUpstreamOracle();
+  const browser = await chromium.launch({ headless: true, channel: "chromium" });
+  const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const upstreamPage = await upstreamContext.newPage();
+  try {
+    await upstreamPage.addInitScript({
+      content: buildUpstreamInitScript(oracle.source, {
+        storage: {
+          wa_settings: {
+            apiBase: `${providerServer.primaryUrl}/v1`,
+            apiKey: "e2e-local-key",
+            model: "e2e-agent",
+          },
+        },
+      }),
+    });
+    await upstreamPage.goto(`${providerServer.primaryUrl}/basic`);
+    await upstreamPage.locator("#webassist-fab").click();
+    const upstreamPanel = upstreamPage.locator("#webassist-panel");
+    await upstreamPanel.locator("#pc-input").fill("VISUAL_HISTORY");
+    await upstreamPanel.locator("#pc-send").click();
+    await expect(upstreamPanel.locator(".pc-ai .pc-content-inner")).toContainText(
+      "E2E fixture ready",
+    );
+    await settleAnimations(upstreamPanel);
+
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const extensionPanel = extension.page.locator(".wa-page-panel");
+    await extensionPanel.getByRole("textbox", { name: "给 Agent 的指令" }).fill("VISUAL_HISTORY");
+    await extensionPanel.getByRole("button", { name: "发送指令" }).click();
+    await expect(
+      extensionPanel.locator(".wa-message-content", { hasText: "E2E fixture ready" }),
+    ).toBeVisible();
+    await expect.poll(() => extension.runStatuses()).toContain("completed");
+    await settleAnimations(extensionPanel);
+    await Promise.all([upstreamPage.mouse.move(1, 1), extension.page.mouse.move(1, 1)]);
+
+    const [upstreamBox, extensionBox, upstreamPng, extensionPng] = await Promise.all([
+      upstreamPanel.boundingBox(),
+      extensionPanel.boundingBox(),
+      upstreamPanel.screenshot({
+        path: testInfo.outputPath("upstream-conversation-completed.png"),
+      }),
+      extensionPanel.screenshot({
+        path: testInfo.outputPath("extension-conversation-completed.png"),
+      }),
+    ]);
+    const [upstreamLayout, extensionLayout] = await Promise.all([
+      inspectBoxes(upstreamPanel, {
+        messageList: ".pc-msgs-content",
+        user: ".pc-user",
+        userBubble: ".pc-user .pc-bubble",
+        userActions: ".pc-user .pc-actions",
+        assistant: ".pc-ai",
+        assistantBubble: ".pc-ai .pc-bubble",
+        assistantActions: ".pc-ai .pc-actions",
+      }),
+      inspectBoxes(extensionPanel, {
+        messageList: ".wa-message-list",
+        user: ".wa-message-user",
+        userBubble: ".wa-message-user .wa-message-bubble",
+        userActions: ".wa-message-user .wa-message-actions",
+        assistant: ".wa-message-assistant",
+        assistantBubble: ".wa-message-assistant .wa-message-bubble",
+        assistantActions: ".wa-message-assistant .wa-message-actions",
+      }),
+    ]);
+    const diff = await comparePngBuffers({
+      expected: upstreamPng,
+      actual: extensionPng,
+      diffPath: testInfo.outputPath("conversation-completed-diff.png"),
+    });
+    if (diff.differenceRatio > 0.001) {
+      const [upstreamFrame, extensionFrame] = await Promise.all([
+        inspectBoxes(upstreamPanel, {
+          panel: ":scope",
+          header: ".pc-header",
+          scroll: ".pc-messages",
+          messageList: ".pc-msgs-content",
+          composer: ".pc-footer",
+        }),
+        inspectBoxes(extensionPanel, {
+          panel: ":scope",
+          header: ".wa-chat-header",
+          scroll: ".wa-message-scroll",
+          messageList: ".wa-message-list",
+          composer: ".wa-composer",
+        }),
+      ]);
+      console.log(
+        JSON.stringify({ diff, upstreamLayout, extensionLayout, upstreamFrame, extensionFrame }),
+      );
+    }
+    expect(roundedBox(extensionBox)).toEqual(roundedBox(upstreamBox));
+    expect(extensionLayout).toEqual(upstreamLayout);
+    expect(diff.differenceRatio).toBeLessThanOrEqual(0.001);
+  } finally {
+    await upstreamContext.close();
+    await browser.close();
+  }
+});
+
+test("matches the upstream completed tool-call conversation surface", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  const oracle = await readUpstreamOracle();
+  const browser = await chromium.launch({ headless: true, channel: "chromium" });
+  const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const upstreamPage = await upstreamContext.newPage();
+  try {
+    await upstreamPage.addInitScript({
+      content: buildUpstreamInitScript(oracle.source, {
+        storage: {
+          wa_settings: {
+            apiBase: `${providerServer.primaryUrl}/v1`,
+            apiKey: "e2e-local-key",
+            model: "e2e-agent",
+          },
+        },
+      }),
+    });
+    await upstreamPage.goto(`${providerServer.primaryUrl}/basic`);
+    await upstreamPage.locator("#webassist-fab").click();
+    const upstreamPanel = upstreamPage.locator("#webassist-panel");
+    await upstreamPanel.locator("#pc-input").fill("READ_TITLE");
+    await upstreamPanel.locator("#pc-send").click();
+    await expect(upstreamPanel.locator(".pc-ai .pc-content-inner").last()).toContainText(
+      "标题为 E2E Basic",
+    );
+
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const extensionPanel = extension.page.locator(".wa-page-panel");
+    await extensionPanel.getByRole("textbox", { name: "给 Agent 的指令" }).fill("READ_TITLE");
+    await extensionPanel.getByRole("button", { name: "发送指令" }).click();
+    await expect(extensionPanel.getByText("标题为 E2E Basic")).toBeVisible();
+    await expect.poll(() => extension.runStatuses()).toContain("completed");
+
+    await Promise.all([
+      normalizeConversationTimestamps(upstreamPanel, ".pc-msg-time"),
+      normalizeConversationTimestamps(extensionPanel, ".wa-message-time"),
+    ]);
+    await Promise.all([settleAnimations(upstreamPanel), settleAnimations(extensionPanel)]);
+    const upstreamMessages = upstreamPanel.locator(".pc-msgs-session.pc-active > .pc-msg");
+    const extensionMessages = extensionPanel.locator(".wa-message-list > .wa-message");
+    await expect(upstreamMessages).toHaveCount(3);
+    await expect(extensionMessages).toHaveCount(3);
+    await Promise.all([upstreamMessages.last().hover(), extensionMessages.last().hover()]);
+
+    const [upstreamLayout, extensionLayout, upstreamPng, extensionPng] = await Promise.all([
+      inspectBoxes(upstreamPanel, {
+        user: ".pc-msgs-session.pc-active > .pc-user",
+        toolAssistant: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2)",
+        toolBubble: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2) > .pc-bubble",
+        trace: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2) .pc-trace",
+        traceHead: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2) .pc-trace-head",
+        traceStatus: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2) .pc-trace-status",
+        traceMeta: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2) .pc-trace-meta",
+        traceToggle: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2) .pc-trace-toggle",
+        toolActions: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2) > .pc-actions",
+        finalAssistant: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(3)",
+        finalActions: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(3) > .pc-actions",
+        finalTime: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(3) .pc-msg-time",
+      }),
+      inspectBoxes(extensionPanel, {
+        user: ".wa-message-list > .wa-message-user",
+        toolAssistant: ".wa-message-list > .wa-message-assistant:nth-of-type(2)",
+        toolBubble: ".wa-message-list > .wa-message-assistant:nth-of-type(2) > .wa-message-bubble",
+        trace: ".wa-message-list > .wa-message-assistant:nth-of-type(2) .wa-execution-trace",
+        traceHead:
+          ".wa-message-list > .wa-message-assistant:nth-of-type(2) .wa-execution-trace-head",
+        traceStatus:
+          ".wa-message-list > .wa-message-assistant:nth-of-type(2) .wa-execution-trace-status",
+        traceMeta:
+          ".wa-message-list > .wa-message-assistant:nth-of-type(2) .wa-execution-trace-meta",
+        traceToggle:
+          ".wa-message-list > .wa-message-assistant:nth-of-type(2) .wa-execution-trace-toggle",
+        toolActions:
+          ".wa-message-list > .wa-message-assistant:nth-of-type(2) > .wa-message-actions",
+        finalAssistant: ".wa-message-list > .wa-message-assistant:nth-of-type(3)",
+        finalActions:
+          ".wa-message-list > .wa-message-assistant:nth-of-type(3) > .wa-message-actions",
+        finalTime: ".wa-message-list > .wa-message-assistant:nth-of-type(3) .wa-message-time",
+      }),
+      upstreamPanel.screenshot({ path: testInfo.outputPath("upstream-tool-completed.png") }),
+      extensionPanel.screenshot({ path: testInfo.outputPath("extension-tool-completed.png") }),
+    ]);
+    const diff = await comparePngBuffers({
+      expected: upstreamPng,
+      actual: extensionPng,
+      diffPath: testInfo.outputPath("tool-completed-diff.png"),
+    });
+    if (diff.differenceRatio > 0.001) {
+      console.log(JSON.stringify({ diff, upstreamLayout, extensionLayout }));
+    }
+    expect(extensionLayout).toEqual(upstreamLayout);
+    expect(diff.differenceRatio).toBeLessThanOrEqual(0.001);
+  } finally {
+    await upstreamContext.close();
+    await browser.close();
+  }
+});
+
+test("matches the upstream in-flight streaming conversation surface", async ({
+  extension,
+  providerServer,
+}, testInfo) => {
+  const oracle = await readUpstreamOracle();
+  const browser = await chromium.launch({ headless: true, channel: "chromium" });
+  const upstreamContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const upstreamPage = await upstreamContext.newPage();
+  try {
+    await upstreamPage.addInitScript({
+      content: buildUpstreamInitScript(oracle.source, {
+        storage: {
+          wa_settings: {
+            apiBase: `${providerServer.primaryUrl}/v1`,
+            apiKey: "e2e-local-key",
+            model: "e2e-agent",
+          },
+        },
+      }),
+    });
+    await upstreamPage.goto(`${providerServer.primaryUrl}/basic`);
+    await upstreamPage.locator("#webassist-fab").click();
+    const upstreamPanel = upstreamPage.locator("#webassist-panel");
+    await upstreamPanel.locator("#pc-input").fill("STREAM_VISUAL");
+    await upstreamPanel.locator("#pc-send").click();
+    await expect(upstreamPanel.locator(".pc-ai .pc-content-inner")).toHaveText("第一段");
+    await expect(upstreamPanel.locator(".pc-send")).toHaveClass(/pc-stop/u);
+    const upstreamPng = await upstreamPanel.screenshot({
+      path: testInfo.outputPath("upstream-streaming.png"),
+    });
+
+    await expect(upstreamPanel.locator(".pc-ai .pc-content-inner")).toHaveText("第一段第二段");
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const extensionPanel = extension.page.locator(".wa-page-panel");
+    await extensionPanel.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STREAM_VISUAL");
+    await extensionPanel.getByRole("button", { name: "发送指令" }).click();
+    await expect(extensionPanel.locator(".wa-message-assistant .wa-message-content")).toHaveText(
+      "第一段",
+    );
+    await expect(extensionPanel.locator(".wa-execution-trace-status")).toHaveText("◉ 生成中…");
+    await expect(extensionPanel.getByRole("button", { name: "停止运行" })).toBeVisible();
+    const extensionPng = await extensionPanel.screenshot({
+      path: testInfo.outputPath("extension-streaming.png"),
+    });
+
+    const diff = await comparePngBuffers({
+      expected: upstreamPng,
+      actual: extensionPng,
+      diffPath: testInfo.outputPath("streaming-diff.png"),
+    });
+    if (diff.differenceRatio > 0.001) console.log(JSON.stringify({ diff }));
+    expect(diff.differenceRatio).toBeLessThanOrEqual(0.001);
+    await expect(extensionPanel.getByText("第一段第二段")).toBeVisible();
+    await expect.poll(() => extension.runStatuses()).toContain("completed");
+  } finally {
     await upstreamContext.close();
     await browser.close();
   }
@@ -827,14 +1329,31 @@ for (const scenario of [
       await upstreamPanel.locator('button[title="设置"]').click();
       const upstreamSettings = upstreamPage.locator("#pc-settings");
       await expect(upstreamSettings).toBeVisible();
+      await normalizeUpstreamSettingsNativeText(upstreamSettings);
       await settleAnimations(upstreamSettings);
 
       await options.setViewportSize(scenario.viewport);
       await options.emulateMedia({ colorScheme: scenario.colorScheme });
+      await extension.page.bringToFront();
       await options.reload();
+      await options.bringToFront();
       const extensionSettings = options.locator(".wa-settings-view");
       await expect(extensionSettings).toBeVisible();
       await settleAnimations(extensionSettings);
+
+      const extensionSearch = extensionSettings.locator(".wa-settings-search-wrap input");
+      expect(
+        await extensionSearch.evaluate((element) => getComputedStyle(element).paddingLeft),
+      ).toBe("32px");
+      const firstSiteToggle = extensionSettings.locator(".wa-site-toggle").first();
+      await expect(firstSiteToggle).toBeDisabled();
+      const siteToggleBox = await firstSiteToggle.boundingBox();
+      expect(roundedBox(siteToggleBox)).toMatchObject(
+        scenario.viewport.width <= 640 ? { width: 44, height: 44 } : { width: 22, height: 22 },
+      );
+
+      await Promise.all([upstreamPage.mouse.move(1, 1), options.mouse.move(1, 1)]);
+      await Promise.all([settleAnimations(upstreamSettings), settleAnimations(extensionSettings)]);
 
       const upstreamCard = upstreamSettings.locator(".pc-settings-card");
       const extensionCard = extensionSettings.locator(".wa-settings-card");
@@ -857,7 +1376,14 @@ for (const scenario of [
       const [upstreamSettingsLayout, extensionSettingsLayout] = await Promise.all([
         inspectBoxes(upstreamCard, {
           header: ":scope > .pc-settings-brand",
+          close: ".pc-settings-close",
+          closeIcon: ".pc-settings-close svg",
+          search: ".pc-settings-search-wrap",
+          searchIcon: ".pc-settings-search-wrap svg",
+          searchInput: ".pc-settings-search",
           density: ".pc-density-toolbar",
+          navigation: ".pc-settings-category-nav",
+          taskCategory: '.pc-settings-category[data-settings-category-target="tasks"]',
           status: ".pc-config-status",
           statusTitle: ".pc-config-title",
           statusModel: ".pc-status-item:nth-of-type(2)",
@@ -883,7 +1409,14 @@ for (const scenario of [
         }),
         inspectBoxes(extensionCard, {
           header: ":scope > .wa-settings-header",
+          close: ".wa-icon-command",
+          closeIcon: ".wa-icon-command svg",
+          search: ".wa-settings-search-wrap",
+          searchIcon: ".wa-settings-search-wrap svg",
+          searchInput: ".wa-settings-search-wrap input",
           density: ".wa-density-toolbar",
+          navigation: ".wa-settings-category-nav",
+          taskCategory: ".wa-settings-category-nav button:nth-child(6)",
           status: '[data-settings-section="status"]',
           statusTitle: '[data-settings-section="status"] > h2',
           statusModel: ".wa-status-grid > div:nth-child(1)",
@@ -893,9 +1426,9 @@ for (const scenario of [
           providerFirstRow:
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1)',
           providerFirstLabel:
-            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1) > span:first-child',
+            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1) > .wa-field-label',
           providerFirstInput:
-            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1) > input',
+            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1) input',
           providerSecondRow:
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(2)',
           providerSecondInput:
@@ -903,11 +1436,11 @@ for (const scenario of [
           providerThirdRow:
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(3)',
           providerThirdInput:
-            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(3) > input',
+            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(3) input',
           providerFourthRow:
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(4)',
           providerFourthInput:
-            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(4) > input',
+            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(4) input',
         }),
       ]);
       if (settingsDiff.differenceRatio > 0.001) {
@@ -922,7 +1455,14 @@ for (const scenario of [
           inspectElements(upstreamCard, {
             card: ":scope",
             header: ":scope > .pc-settings-brand",
+            close: ".pc-settings-close",
+            closeIcon: ".pc-settings-close svg",
+            search: ".pc-settings-search-wrap",
+            searchIcon: ".pc-settings-search-wrap svg",
+            searchInput: ".pc-settings-search",
             density: ".pc-density-toolbar",
+            navigation: ".pc-settings-category-nav",
+            taskCategory: '.pc-settings-category[data-settings-category-target="tasks"]',
             status: ".pc-config-status",
             providerHeading: '[aria-labelledby="pc-model-settings-title"] .pc-section-head',
             providerFirstRow:
@@ -935,15 +1475,22 @@ for (const scenario of [
           inspectElements(extensionCard, {
             card: ":scope",
             header: ":scope > .wa-settings-header",
+            close: ".wa-icon-command",
+            closeIcon: ".wa-icon-command svg",
+            search: ".wa-settings-search-wrap",
+            searchIcon: ".wa-settings-search-wrap svg",
+            searchInput: ".wa-settings-search-wrap input",
             density: ".wa-density-toolbar",
+            navigation: ".wa-settings-category-nav",
+            taskCategory: ".wa-settings-category-nav button:nth-child(6)",
             status: '[data-settings-section="status"]',
             providerHeading: '[data-settings-section="provider"] .wa-section-heading',
             providerFirstRow:
               '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1)',
             providerFirstLabel:
-              '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1) > span:first-child',
+              '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1) > .wa-field-label',
             providerFirstInput:
-              '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1) > input',
+              '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(1) input',
           }),
         ]);
         console.log(
@@ -962,6 +1509,16 @@ for (const scenario of [
       expect(roundedBox(extensionCardBox)).toEqual(roundedBox(upstreamCardBox));
       expect(extensionSettingsLayout).toEqual(upstreamSettingsLayout);
       expect(settingsDiff.differenceRatio).toBeLessThanOrEqual(0.001);
+
+      await extension.configureProvider(providerServer.primaryUrl);
+      await extension.page.bringToFront();
+      await options.reload();
+      await options.bringToFront();
+      const configuredSiteToggle = options.locator(".wa-site-toggle").first();
+      await expect(configuredSiteToggle).toBeEnabled();
+      await configuredSiteToggle.focus();
+      await expect(configuredSiteToggle).toHaveCSS("opacity", "1");
+      await configuredSiteToggle.evaluate((element) => (element as HTMLElement).blur());
     } finally {
       await options.close();
       await upstreamContext.close();

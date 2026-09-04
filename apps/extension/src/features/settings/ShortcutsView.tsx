@@ -127,7 +127,7 @@ export function ShortcutsView({
           </div>
         </div>
       </div>
-      <div className="wa-shortcut-check-row">
+      <div className="wa-shortcut-check-row" data-settings-level="advanced">
         <input
           id="wa-host-selection"
           type="checkbox"
@@ -147,7 +147,7 @@ export function ShortcutsView({
           </small>
         </label>
       </div>
-      <div className="wa-select-grid">
+      <div className="wa-select-grid" data-settings-level="advanced">
         <div className="wa-select-field">
           <label htmlFor="wa-highlight-engine">高亮引擎</label>
           <select

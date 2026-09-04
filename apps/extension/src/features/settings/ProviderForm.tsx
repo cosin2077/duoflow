@@ -2,14 +2,16 @@ import {
   type AgentBehaviorSettings,
   type ProviderProfile,
   ProviderProfileSchema,
+  type ProviderSiteOverride,
   type ServiceSettings,
 } from "@web-assist/contracts";
-import { Eye, EyeOff } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FocusEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 
+import { WebAssistIcon } from "../chat/WebAssistIcon";
 import type { ProviderConnectionResult } from "./contracts";
 import { SecretInput } from "./SecretInput";
+import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
 interface ProviderFormValues {
@@ -24,6 +26,36 @@ interface ProviderFormValues {
   apiKey: string;
 }
 
+type ProviderSiteOverrideKey = keyof ProviderSiteOverride;
+
+const providerSiteOverrideKeys: ProviderSiteOverrideKey[] = [
+  "baseUrl",
+  "apiKey",
+  "model",
+  "translationModel",
+  "visionModel",
+];
+
+function providerSiteOverrideKey(value: string | undefined): ProviderSiteOverrideKey | undefined {
+  return providerSiteOverrideKeys.find((key) => key === value);
+}
+
+function sameProviderProfile(left: ProviderProfile, right: ProviderProfile): boolean {
+  const keys: Array<keyof ProviderProfile> = [
+    "id",
+    "name",
+    "kind",
+    "baseUrl",
+    "apiKey",
+    "model",
+    "translationModel",
+    "visionModel",
+    "contextWindow",
+    "maxTurns",
+  ];
+  return keys.every((key) => Object.is(left[key], right[key]));
+}
+
 export function ProviderForm({
   profile,
   agent,
@@ -34,6 +66,10 @@ export function ProviderForm({
   onSearchSave,
   onConversationCount,
   resetSignal,
+  siteKey,
+  siteOverride,
+  onSiteOverrideChange,
+  onPendingSiteDraftChange,
 }: {
   profile?: ProviderProfile;
   agent: AgentBehaviorSettings;
@@ -44,6 +80,13 @@ export function ProviderForm({
   onSearchSave(settings: ServiceSettings["search"]): void;
   onConversationCount(): Promise<number>;
   resetSignal?: number;
+  siteKey?: string;
+  siteOverride?: ProviderSiteOverride;
+  onSiteOverrideChange?(
+    override: ProviderSiteOverride | undefined,
+    effectiveProfile: ProviderProfile,
+  ): void;
+  onPendingSiteDraftChange?(pending: boolean): void;
 }) {
   const [showSecret, setShowSecret] = useState(false);
   const [testStatus, setTestStatus] = useState<string>();
@@ -51,6 +94,10 @@ export function ProviderForm({
     String(agent.maxConversations),
   );
   const saveTimer = useRef<number | undefined>(undefined);
+  const pendingSiteDraftKeysRef = useRef<ProviderSiteOverrideKey[]>([]);
+  const [pendingSiteDraftKeys, setPendingSiteDraftKeysState] = useState<ProviderSiteOverrideKey[]>(
+    [],
+  );
   const {
     draft: searchDraft,
     setDraft: setSearchDraft,
@@ -99,6 +146,28 @@ export function ProviderForm({
     setMaxConversationsDraft(String(agent.maxConversations));
   }, [agent.maxConversations]);
 
+  const cancelAutoSave = () => {
+    if (saveTimer.current === undefined) return;
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = undefined;
+  };
+
+  const setPendingSiteDraftKeys = (keys: ProviderSiteOverrideKey[]) => {
+    pendingSiteDraftKeysRef.current = keys;
+    setPendingSiteDraftKeysState(keys);
+    onPendingSiteDraftChange?.(keys.length > 0);
+  };
+
+  const updatePendingSiteDraft = (key: ProviderSiteOverrideKey, pending: boolean) => {
+    const current = pendingSiteDraftKeysRef.current;
+    const next = pending
+      ? current.includes(key)
+        ? current
+        : [...current, key]
+      : current.filter((item) => item !== key);
+    if (next !== current) setPendingSiteDraftKeys(next);
+  };
+
   const parse = (values: ProviderFormValues, silent = false): ProviderProfile | undefined => {
     const parsed = ProviderProfileSchema.safeParse({
       id: profile?.id ?? "primary",
@@ -114,24 +183,73 @@ export function ProviderForm({
     }
     return parsed.data;
   };
+  const projectPendingSiteDrafts = (candidate: ProviderProfile): ProviderProfile => {
+    if (!profile || pendingSiteDraftKeysRef.current.length === 0) return candidate;
+    const projected: Record<string, unknown> = { ...candidate };
+    for (const key of pendingSiteDraftKeysRef.current) {
+      const value = profile[key];
+      if (value === undefined) delete projected[key];
+      else projected[key] = value;
+    }
+    return ProviderProfileSchema.parse(projected);
+  };
   const submit = handleSubmit(async (values) => {
+    cancelAutoSave();
+    setPendingSiteDraftKeys([]);
     const parsed = parse(values);
     if (parsed) await onSave(parsed);
   });
-  const autoSave = (event: FormEvent<HTMLFormElement>) => {
-    if (!(event.target instanceof HTMLElement) || !event.target.dataset.providerField) return;
+  const scheduleAutoSave = () => {
     if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = undefined;
       const parsed = parse(getValues(), true);
-      if (parsed) void onSave(parsed);
+      if (!parsed) return;
+      const projected = projectPendingSiteDrafts(parsed);
+      if (!profile || !sameProviderProfile(profile, projected)) void onSave(projected);
     }, 500);
   };
-  const test = async () => {
-    if (saveTimer.current !== undefined) {
-      window.clearTimeout(saveTimer.current);
-      saveTimer.current = undefined;
+  const autoSave = (event: FormEvent<HTMLFormElement>) => {
+    if (!(event.target instanceof HTMLElement) || !event.target.dataset.providerField) return;
+    const siteDraftKey = providerSiteOverrideKey(event.target.dataset.providerSiteKey);
+    if (
+      siteDraftKey !== undefined &&
+      siteKey !== undefined &&
+      profile !== undefined &&
+      onSiteOverrideChange !== undefined &&
+      !(siteOverride !== undefined && Object.hasOwn(siteOverride, siteDraftKey))
+    ) {
+      updatePendingSiteDraft(siteDraftKey, true);
     }
+    scheduleAutoSave();
+  };
+  const commitSiteDraftOnBlur = (event: FocusEvent<HTMLFormElement>) => {
+    if (!(event.target instanceof HTMLElement)) return;
+    const key = providerSiteOverrideKey(event.target.dataset.providerSiteKey);
+    if (
+      key === undefined ||
+      siteKey === undefined ||
+      profile === undefined ||
+      onSiteOverrideChange === undefined
+    ) {
+      return;
+    }
+    const relatedTarget = event.relatedTarget;
+    const relatedSiteKey =
+      relatedTarget instanceof HTMLElement
+        ? relatedTarget.closest<HTMLElement>(".wa-site-toggle")?.dataset.siteKey
+        : undefined;
+    if (relatedSiteKey === key) {
+      cancelAutoSave();
+      return;
+    }
+    cancelAutoSave();
+    updatePendingSiteDraft(key, false);
+    const parsed = parse(getValues(), true);
+    if (parsed) void onSave(projectPendingSiteDrafts(parsed));
+  };
+  const test = async () => {
+    cancelAutoSave();
     setTestStatus(undefined);
     const parsed = parse(getValues());
     if (!parsed) return;
@@ -147,29 +265,76 @@ export function ProviderForm({
       setTestStatus("连接测试失败，请检查 API 地址、密钥和模型");
     }
   };
+  const toggleSiteOverride = (key: ProviderSiteOverrideKey) => {
+    if (!siteKey || !profile || !onSiteOverrideChange) return;
+    cancelAutoSave();
+    const effectiveProfile = parse(getValues(), true);
+    if (!effectiveProfile) return;
+    const nextOverride: ProviderSiteOverride = { ...siteOverride };
+    if (Object.hasOwn(nextOverride, key)) delete nextOverride[key];
+    else nextOverride[key] = effectiveProfile[key] ?? "";
+    onSiteOverrideChange(
+      Object.keys(nextOverride).length === 0 ? undefined : nextOverride,
+      effectiveProfile,
+    );
+    updatePendingSiteDraft(key, false);
+  };
+  const siteToggle = (key: ProviderSiteOverrideKey, label: string, shifted = false) => (
+    <SiteOverrideButton
+      active={siteOverride !== undefined && Object.hasOwn(siteOverride, key)}
+      disabled={!siteKey || !profile || !onSiteOverrideChange}
+      label={label}
+      scopeKey={key}
+      shifted={shifted}
+      onActivationStart={cancelAutoSave}
+      onActivationCancel={() => {
+        updatePendingSiteDraft(key, false);
+        scheduleAutoSave();
+      }}
+      onClick={() => toggleSiteOverride(key)}
+    />
+  );
 
   return (
-    <form className="wa-provider-form" onSubmit={submit} onInput={autoSave}>
+    <form
+      className="wa-provider-form"
+      onSubmit={submit}
+      onInput={autoSave}
+      onBlur={commitSiteDraftOnBlur}
+    >
       <div className="wa-form-grid">
-        <label className="wa-field wa-span-two">
-          <span>API Base</span>
-          <input
-            aria-label="API Base"
-            aria-invalid={Boolean(errors.baseUrl)}
-            data-provider-field="true"
-            placeholder="https://api.deepseek.com/v1"
-            {...register("baseUrl", { required: true })}
-          />
+        <div className="wa-field wa-span-two">
+          <label className="wa-field-label" htmlFor="wa-provider-base-url">
+            API Base
+          </label>
+          <span className="wa-field-control">
+            <input
+              id="wa-provider-base-url"
+              aria-label="API Base"
+              aria-invalid={Boolean(errors.baseUrl)}
+              data-provider-field="true"
+              data-provider-site-key="baseUrl"
+              data-site-draft-pending={pendingSiteDraftKeys.includes("baseUrl") ? "1" : undefined}
+              placeholder="https://api.deepseek.com/v1"
+              {...register("baseUrl", { required: true })}
+            />
+            {siteToggle("baseUrl", "API Base")}
+          </span>
           {errors.baseUrl ? <small role="alert">{errors.baseUrl.message}</small> : null}
-        </label>
-        <label className="wa-field wa-span-two">
-          <span>API Key</span>
+        </div>
+        <div className="wa-field wa-span-two">
+          <label className="wa-field-label" htmlFor="wa-provider-api-key">
+            API Key
+          </label>
           <span className="wa-secret-input">
             <input
+              id="wa-provider-api-key"
               aria-label="API Key"
               type={showSecret ? "text" : "password"}
               autoComplete="new-password"
               data-provider-field="true"
+              data-provider-site-key="apiKey"
+              data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
               placeholder={profile?.apiKey ? "已保存，留空保持不变" : "sk-..."}
               {...register("apiKey")}
             />
@@ -178,39 +343,68 @@ export function ProviderForm({
               aria-label={showSecret ? "隐藏 API Key" : "显示 API Key"}
               onClick={() => setShowSecret((value) => !value)}
             >
-              {showSecret ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+              <WebAssistIcon name={showSecret ? "eyeOff" : "eye"} aria-hidden="true" />
             </button>
+            {siteToggle("apiKey", "API Key", true)}
           </span>
-        </label>
-        <label className="wa-field wa-span-two">
-          <span>主模型</span>
-          <input
-            aria-label="主模型"
-            data-provider-field="true"
-            placeholder="deepseek-chat"
-            {...register("model", { required: true })}
-          />
+        </div>
+        <div className="wa-field wa-span-two">
+          <label className="wa-field-label" htmlFor="wa-provider-model">
+            主模型
+          </label>
+          <span className="wa-field-control">
+            <input
+              id="wa-provider-model"
+              aria-label="主模型"
+              data-provider-field="true"
+              data-provider-site-key="model"
+              data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
+              placeholder="deepseek-chat"
+              {...register("model", { required: true })}
+            />
+            {siteToggle("model", "主模型")}
+          </span>
           <small>建议填写非思考的快速模型，日常网页操作响应更快。</small>
-        </label>
-        <label className="wa-field">
-          <span>翻译模型（可选）</span>
-          <input
-            aria-label="翻译模型（可选）"
-            data-provider-field="true"
-            placeholder="留空则与主模型相同"
-            {...register("translationModel")}
-          />
-        </label>
-        <label className="wa-field">
-          <span>视觉模型（可选）</span>
-          <input
-            aria-label="视觉模型（可选）"
-            data-provider-field="true"
-            placeholder="留空则截图直接内联给主模型"
-            {...register("visionModel")}
-          />
+        </div>
+        <div className="wa-field">
+          <label className="wa-field-label" htmlFor="wa-provider-translation-model">
+            翻译模型（可选）
+          </label>
+          <span className="wa-field-control">
+            <input
+              id="wa-provider-translation-model"
+              aria-label="翻译模型（可选）"
+              data-provider-field="true"
+              data-provider-site-key="translationModel"
+              data-site-draft-pending={
+                pendingSiteDraftKeys.includes("translationModel") ? "1" : undefined
+              }
+              placeholder="留空则与主模型相同"
+              {...register("translationModel")}
+            />
+            {siteToggle("translationModel", "翻译模型（可选）")}
+          </span>
+        </div>
+        <div className="wa-field">
+          <label className="wa-field-label" htmlFor="wa-provider-vision-model">
+            视觉模型（可选）
+          </label>
+          <span className="wa-field-control">
+            <input
+              id="wa-provider-vision-model"
+              aria-label="视觉模型（可选）"
+              data-provider-field="true"
+              data-provider-site-key="visionModel"
+              data-site-draft-pending={
+                pendingSiteDraftKeys.includes("visionModel") ? "1" : undefined
+              }
+              placeholder="留空则截图直接内联给主模型"
+              {...register("visionModel")}
+            />
+            {siteToggle("visionModel", "视觉模型（可选）")}
+          </span>
           <small>主模型不支持图片时配置，截图将先由视觉模型解读。</small>
-        </label>
+        </div>
         <label className="wa-field" htmlFor="wa-provider-anysearch-api-key">
           <span>AnySearch Key（可选）</span>
           <SecretInput

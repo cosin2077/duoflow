@@ -81,6 +81,9 @@ function collectSecrets(settings: SettingsSnapshot): string[] {
       ...(profile.apiKey ? [profile.apiKey] : []),
       ...Object.values(profile.customHeaders ?? {}),
     ]),
+    ...Object.values(settings.providers.siteOverrides).flatMap((override) =>
+      override.apiKey ? [override.apiKey] : [],
+    ),
     ...(settings.services.search.apiKey ? [settings.services.search.apiKey] : []),
     ...(server.username ? [server.username] : []),
     ...(server.password ? [server.password] : []),

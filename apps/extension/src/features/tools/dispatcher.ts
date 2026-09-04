@@ -66,7 +66,10 @@ export class ToolDispatcher {
   requiresApproval(call: ToolCall, context: DispatchContext): boolean {
     const registered = this.registry.get(call.name);
     const capability = registered?.classifyCapability?.(call) ?? call.capability;
-    return requiresGrant(capability, context.mode);
+    return (
+      requiresGrant(capability, context.mode) ||
+      registered?.requiresApproval?.(call, context) === true
+    );
   }
 
   async prepare(
@@ -119,7 +122,10 @@ export class ToolDispatcher {
       (capability.effect !== "read" ||
         capability.risk === "high" ||
         capability.risk === "critical");
-    if (requiresGrant(capability, context.mode)) {
+    if (
+      requiresGrant(capability, context.mode) ||
+      registered.requiresApproval?.(call, context) === true
+    ) {
       if (
         !call.approvalGrantId ||
         !(await this.grants.verify(call.approvalGrantId, call, context.site))

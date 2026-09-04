@@ -52,6 +52,7 @@ function CapabilitySwitch({
   checked,
   risk,
   code,
+  advanced,
   onChange,
 }: {
   label: string;
@@ -59,11 +60,12 @@ function CapabilitySwitch({
   checked: boolean;
   risk?: boolean;
   code?: string;
+  advanced?: boolean;
   onChange(value: boolean): void;
 }) {
   const className = risk ? "wa-switch-line is-risk" : "wa-switch-line";
   return (
-    <label className={className}>
+    <label className={className} data-settings-level={advanced ? "advanced" : undefined}>
       <span>
         <strong>
           {label} {code ? <code>{code}</code> : null}
@@ -136,11 +138,26 @@ export function PermissionsView({
             Remote Control 授权约束。
           </small>
         </label>
+        <label className="wa-field wa-capability-mode">
+          <span>LLM 请求通道</span>
+          <select
+            aria-label="LLM 请求通道"
+            aria-disabled="true"
+            defaultValue="extension_background"
+          >
+            <option value="extension_background">扩展后台 fetch（固定）</option>
+          </select>
+          <small>
+            固定由扩展后台 fetch 发起，可在扩展 Service Worker DevTools Network 查看，不受页面
+            CSP/SW 影响。
+          </small>
+        </label>
         <CapabilitySwitch
           label="启用 DOM 编辑工具组"
           code="add_element / remove_element / set_style / inject_css"
           description="允许 Agent 改动页面结构"
           checked={capabilities.domToolsEnabled}
+          advanced
           onChange={(domToolsEnabled) => onCapabilitiesChange({ ...capabilities, domToolsEnabled })}
         />
         <CapabilitySwitch
@@ -148,6 +165,7 @@ export function PermissionsView({
           description="允许 Agent 执行任意页面 JS，能力强，请谨慎开启"
           checked={permissions.enhancedControl.enabled}
           risk
+          advanced
           onChange={(enabled) => onPermissionChange("enhancedControl", enabled)}
         />
         <CapabilitySwitch
@@ -161,6 +179,7 @@ export function PermissionsView({
           description="开启后任何页面均可自动派发任务到本页；普通未读通知不受影响。"
           checked={agent.crossTabAutoRun}
           risk
+          advanced
           onChange={(crossTabAutoRun) => onAgentChange({ ...agent, crossTabAutoRun })}
         />
         <CapabilitySwitch
@@ -174,6 +193,7 @@ export function PermissionsView({
           label="正常完成也判断"
           description="默认关闭：对话正常结束时不做判断（省一次请求）。勾选后正常完成也会评估，用于发现「声称完成但实际未完成」的任务"
           checked={agent.autoSteerOnComplete}
+          advanced
           onChange={(autoSteerOnComplete) => onAgentChange({ ...agent, autoSteerOnComplete })}
         />
         <CapabilitySwitch
@@ -181,6 +201,7 @@ export function PermissionsView({
           description="请求因可迁移问题失败时，使用模型提炼一条受限经验并追加到长期记忆"
           checked={agent.reasoningBankEnabled}
           risk
+          advanced
           onChange={(reasoningBankEnabled) => onAgentChange({ ...agent, reasoningBankEnabled })}
         />
         <CapabilitySwitch

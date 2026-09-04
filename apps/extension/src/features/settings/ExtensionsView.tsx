@@ -6,6 +6,7 @@ import {
 import { useRef, useState } from "react";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
+import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
 type ExtensionSection = "prompt" | "tools" | "memory";
@@ -63,16 +64,25 @@ export function ExtensionsView({
   siteKey,
   onSave,
   resetSignal,
+  onPendingSiteDraftChange,
 }: {
   settings: ExtensionSettings;
   siteKey?: string;
   onSave(settings: ExtensionSettings): void;
   resetSignal?: number;
+  onPendingSiteDraftChange?(pending: boolean): void;
 }) {
   const siteLabel = siteKey ?? "当前网页";
   const [approvalResetRevision, setApprovalResetRevision] = useState(0);
   const approvalSequence = useRef(0);
-  const { draft, setDraft, flush } = useDebouncedCommit({
+  const pendingPromptDraftRef = useRef<string | undefined>(undefined);
+  const [pendingPromptDraft, setPendingPromptDraftState] = useState<string | undefined>(undefined);
+  const setPendingPromptDraft = (value: string | undefined) => {
+    pendingPromptDraftRef.current = value;
+    setPendingPromptDraftState(value);
+    onPendingSiteDraftChange?.(value !== undefined);
+  };
+  const { draft, setDraft, flush, commitNow } = useDebouncedCommit({
     value: settings,
     onCommit: (candidate) => {
       const sequence = ++approvalSequence.current;
@@ -135,6 +145,42 @@ export function ExtensionsView({
     if (!siteKey) return;
     setDraft({ ...draft, [domain]: { ...draft[domain], [siteKey]: value } });
   };
+  const promptOverrideActive =
+    siteKey !== undefined && Object.hasOwn(draft.systemPromptOverrides, siteKey);
+  const promptValue =
+    pendingPromptDraft !== undefined
+      ? pendingPromptDraft
+      : promptOverrideActive && siteKey !== undefined
+        ? (draft.systemPromptOverrides[siteKey] ?? "")
+        : draft.systemPrompt;
+  const updatePrompt = (value: string) => {
+    if (promptOverrideActive && siteKey !== undefined) {
+      setDraft({
+        ...draft,
+        systemPromptOverrides: { ...draft.systemPromptOverrides, [siteKey]: value },
+      });
+      return;
+    }
+    if (siteKey !== undefined) {
+      setPendingPromptDraft(value);
+      return;
+    }
+    setDraft({ ...draft, systemPrompt: value });
+  };
+  const togglePromptOverride = () => {
+    if (siteKey === undefined) return;
+    const systemPromptOverrides = { ...draft.systemPromptOverrides };
+    if (promptOverrideActive) delete systemPromptOverrides[siteKey];
+    else systemPromptOverrides[siteKey] = promptValue;
+    setPendingPromptDraft(undefined);
+    commitNow({ ...draft, systemPromptOverrides });
+  };
+  const resumePromptGlobalSave = () => {
+    const systemPrompt = pendingPromptDraftRef.current;
+    if (systemPrompt === undefined) return;
+    setPendingPromptDraft(undefined);
+    setDraft({ ...draft, systemPrompt });
+  };
   return (
     <section
       className="wa-settings-section"
@@ -173,12 +219,40 @@ export function ExtensionsView({
           <label className="wa-extension-field">
             <span>自定义 System Prompt</span>
             <textarea
-              className="wa-input-f wa-textarea"
-              value={draft.systemPrompt}
+              className="wa-input-f wa-textarea wa-site-aware"
+              value={promptValue}
+              data-site-draft-pending={pendingPromptDraft !== undefined ? "1" : undefined}
               placeholder="例如：回答时先列要点再展开；操作页面先说明影响…"
               spellCheck={false}
-              onChange={(event) => setDraft({ ...draft, systemPrompt: event.currentTarget.value })}
-              onBlur={flush}
+              onChange={(event) => updatePrompt(event.currentTarget.value)}
+              onBlur={(event) => {
+                const relatedTarget = event.relatedTarget;
+                const relatedSiteKey =
+                  relatedTarget instanceof HTMLElement
+                    ? relatedTarget.closest<HTMLElement>(".wa-site-toggle")?.dataset.siteKey
+                    : undefined;
+                if (
+                  pendingPromptDraftRef.current !== undefined &&
+                  relatedSiteKey === "systemPrompt"
+                ) {
+                  return;
+                }
+                if (pendingPromptDraftRef.current !== undefined) {
+                  const systemPrompt = pendingPromptDraftRef.current;
+                  setPendingPromptDraft(undefined);
+                  commitNow({ ...draft, systemPrompt });
+                  return;
+                }
+                flush();
+              }}
+            />
+            <SiteOverrideButton
+              active={promptOverrideActive}
+              disabled={siteKey === undefined}
+              label="自定义 System Prompt"
+              scopeKey="systemPrompt"
+              onActivationCancel={resumePromptGlobalSave}
+              onClick={togglePromptOverride}
             />
           </label>
           <label className="wa-extension-field">

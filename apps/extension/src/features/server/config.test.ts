@@ -19,6 +19,9 @@ function snapshot() {
         },
       ],
       activeProfileId: "profile-1",
+      siteOverrides: {
+        "example.com": { model: "site-agent-model", apiKey: "site-provider-secret" },
+      },
     },
     services: {
       server: {
@@ -33,6 +36,7 @@ function snapshot() {
     },
     extensions: {
       systemPrompt: "global prompt",
+      systemPromptOverrides: { "example.com": "site global prompt" },
       sitePrompts: { "example.com": "site prompt" },
       globalToolsRaw: "[]",
       siteToolsRaw: { "example.com": "[]" },
@@ -49,10 +53,18 @@ describe("Server config sync", () => {
     expect(payload.chatSettings.serverToken).toBeUndefined();
     expect(payload.chatSettings.apiKey).toBeUndefined();
     expect(JSON.stringify(payload.chatSettings)).not.toContain("provider-secret");
+    expect(JSON.stringify(payload)).not.toContain("site-provider-secret");
+    expect(payload.chatSettings.providerProfiles).toMatchObject({
+      siteOverrides: { "example.com": { model: "site-agent-model" } },
+    });
     expect(payload.siteData["example.com"]).toEqual({
       tools: "[]",
       memory: "site memory",
       customPrompt: "site prompt",
+      settings: {
+        model: "site-agent-model",
+        customSystemPrompt: "site global prompt",
+      },
     });
   });
 
@@ -87,6 +99,9 @@ describe("Server config sync", () => {
           },
         ],
         activeProfileId: "profile-1",
+        siteOverrides: {
+          "example.com": { model: "old-site-model", apiKey: "local-site-secret" },
+        },
       },
       services: exported.services,
     });
@@ -98,6 +113,10 @@ describe("Server config sync", () => {
       model: "agent-model",
       apiKey: "local-secret",
       customHeaders: { "x-local-auth": "local-header-secret" },
+    });
+    expect(restored.providers.siteOverrides["example.com"]).toEqual({
+      model: "site-agent-model",
+      apiKey: "local-site-secret",
     });
   });
 
@@ -161,6 +180,41 @@ describe("Server config sync", () => {
     });
     expect(next.agent.autoSteeringModel).toBe("restored-judge-model");
     expect(next.pageLayout.panel).toEqual({ x: 30, y: 40, width: 460, height: 660 });
+  });
+
+  it("imports non-secret site overrides while retaining the local site API key", () => {
+    const current = snapshot();
+    const next = applyServerConfigPayload(current, {
+      app: "web-assist",
+      version: 3,
+      ts: Date.now(),
+      chatSettings: {},
+      siteData: {
+        "example.com": {
+          tools: "[]",
+          memory: "site memory",
+          customPrompt: "site prompt",
+          settings: {
+            apiBase: "https://site-provider.example/v1",
+            apiKey: "remote-site-secret",
+            model: "remote-site-model",
+            xlateModel: "remote-translation-model",
+            visionModel: "remote-vision-model",
+            customSystemPrompt: "remote site system prompt",
+          },
+        },
+      },
+    });
+
+    expect(next.providers.siteOverrides["example.com"]).toEqual({
+      baseUrl: "https://site-provider.example/v1",
+      apiKey: "site-provider-secret",
+      model: "remote-site-model",
+      translationModel: "remote-translation-model",
+      visionModel: "remote-vision-model",
+    });
+    expect(next.extensions.systemPromptOverrides["example.com"]).toBe("remote site system prompt");
+    expect(JSON.stringify(next)).not.toContain("remote-site-secret");
   });
 
   it("round-trips the non-secret execution mode", () => {
