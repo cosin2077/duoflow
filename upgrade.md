@@ -1,10 +1,29 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
-本项目以 `../wuji-bot/tampermonkey.web-assist.js` 和
-`../wuji-bot/web-assist-server` 的当前内容为业务基线。目标不是在扩展中模拟
+本项目以 `../web-assist-server/userscript/tampermonkey.web-assist.js` 和
+`../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
 > 当前状态：以下条目是已存在的候选实现与原生升级设计，不代表已经完成上游等价验收。每项必须经过源码逐行账本、上游/扩展双运行时行为差分和适用 UI 像素/几何验证后，才能改记为“已验证”。严格计划见 `docs/superpowers/plans/2026-08-29-web-assist-strict-oracle-parity.md`。
+
+## 2026-09-10 最新源码审阅与升级计划
+
+当前上游为 Client `0.44.1` / Server `0.12.0`。完整审阅、源码指纹、差异矩阵、实施阶段及验收要求见 [docs/alignment.md](docs/alignment.md)。本节只记录本轮确认的现状和待实现升级；后面的旧版本验证描述是历史记录，不代表本轮重新验证。
+
+- **基线修复**：审计、账本和浏览器 Oracle 仍引用已失效的 `wuji-bot` 路径。当前上游实际注册 57 个内置工具，旧审计器漏扫 `AGENT_STATUS_DEF`；不能沿用“55 工具完整覆盖”的结论。
+- **统一 Shadow UI**：主 Agent、Inline 等已经使用 WXT open Shadow Root。补同页设置外壳、统一 OverlayRoot、root-aware 焦点与事件查询；React 优先 refs/context，`$ui()` 仅负责命令式 UI 查询。高亮、锚点和用户生成的页面内容留在 Light DOM。
+- **CSS 隔离边界**：Shadow Root 阻断普通宿主选择器，不阻断继承、CSS 变量、`rem` 或 host 布局影响。补根级样式与压力测试；open root 不是秘密容器，凭据编辑仍保持扩展 origin 边界。
+- **可信输入**：当前 DOM 工具仍产生合成事件；CDP Input 仅有方法白名单。计划将浏览器输入后端接入统一 Tool Runtime，验证实际事件和操作效果；不承诺直接修改 `isTrusted` 或满足所有用户激活限制。
+- **Tab/Window/Group**：复用已有原生控制器，补跨窗口聚焦、缩放、组折叠等有明确用途的能力。当前 `activate()` 仅激活 Tab，尚未聚焦其窗口；后台任务继续绑定 document 并处理 Tab 消失。
+- **源码工作区完善**：已有 DOM/HTML/JS/CSS/网络资源采集、索引与 Artifact。补 source map 内容解析、跨目标覆盖与明确不可用原因；发现 map URL 不等于已还原源码。CSS 可移除，JS Overlay 停用只阻止以后执行，不能通用回滚已有副作用。
+- **阅读辅助**：补 `manage_reading_aids`、结构化 translation/explanation、批量预览与写入、来源、去重和持久恢复，以及默认开启、可按站点关闭的 Alt/Option 拖选理解。
+- **状态记事本**：补 `update_agent_status`，以 IndexedDB 事务管理 revision，合并活动事实并生成有预算的不可信上下文；复用会话、备份和恢复体系。
+- **全量归档**：补上游 chunk/snapshot、Server/Drive 自动备份、coverage、恢复前快照和跨站历史只读预览。现有加密 PortableBackup 与上游 archive v1 是不同格式，需显式转换或版本协商。
+- **Server 新能力接入**：上游开启 VPS 后，`server_shell` 的 `CODE_EXEC/web` metadata 会使现有扩展整组工具解析失败。先修能力协商，再补 Shell 审批生命周期；未知工具不得让其他工具静默消失。
+- **统一朗读**：当前选区走 Companion/browser，Agent TTS 走 Server；补与上游一致的 Server Edge TTS 选择和状态，原生语音作为清晰的额外选项。
+- **权限模式**：新增 `fullAccessEnabled`、`serverAutoBackup`、`driveBackupSecrets` 等差异需显式设计。全权限模式不等于自动获得 Chrome 原生权限、Remote 授权或 Server 审批。
+
+本轮执行了只读审计和 Server schema 复现，未实施上述功能，未运行完整 UI/行为 E2E。详细证据与待验证项以 `docs/alignment.md` 为准。
 
 ## 原生能力升级
 
@@ -53,7 +72,7 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 
 ## Remote Control 对齐
 
-- Server 以认证用户目录内的 `remote-control/` 原子状态文件持久化任务、客户端注册与事件；扩展当前使用 25 秒 HTTP long-poll 作为可恢复事实通道，并由 alarm 为活动任务续租。Server 已保留认证 WebSocket 提示端点，但浏览器客户端尚未接线，不把它记为已用能力。
+- Server 以认证用户目录内的 `remote-control/` 原子状态文件持久化任务、客户端注册与事件；扩展当前使用 HTTP long-poll 作为可恢复事实通道，并由 alarm 为活动任务续租。本仓库 `apps/server` 留有 WebSocket 提示端点，但最新独立 `../web-assist-server` 没有对应 Remote Control WebSocket 路由；两者不能混称。
 - 扩展以 Dexie 保存已接收任务及终态 Outbox，重复 pull 和 Service Worker 重建不会重复派发；`tab.open_run` 复用原生后台 Tab 任务信封。
 - HTTP 客户端断开会通过请求级 `AbortSignal` 立即终止 Server 长轮询，不再等待超时或重建已清理的状态目录；完成与取消竞态采用首个持久终态，避免生成同序号冲突 Outbox。
 - 远端 claim 接受前创建的目标使用可回滚准备事务：新会话失败时删除整个会话，既有会话只删除新 Draft，新建 Tab 同时关闭；复用活动 Run 或 steer 不触碰既有状态。
@@ -62,7 +81,7 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 
 ## Page Source Workspace 候选实现
 
-- Side Panel 提供页面源码入口，可采集并分类实时 DOM、响应 HTML、已加载 JavaScript、CSS、source map 和仍可取得的 Network body。
+- Side Panel 提供页面源码入口，可采集并分类实时 DOM、响应 HTML、已加载 JavaScript、CSS 和仍可取得的 Network body；source map 目前可记录引用及已发现资源，尚不代表完整下载和源码映射。
 - 源码以 SHA-256 去重并按阈值保存为 Artifact；Agent 只通过最多 50 个搜索命中和受限行/字节窗口读取，不会把整库塞进上下文。
 - CSS Overlay 使用 `chrome.scripting.insertCSS/removeCSS`，可应用、禁用、持久重放和回滚；JavaScript Overlay 仅通过用户明确启用的 `chrome.userScripts`。
 - JavaScript Overlay 同时要求独立 Enhanced Page Control 授权；撤权会停用持久脚本、立即结束在途 CDP 等待，并通过事务后置检查阻止晚到索引写入。Agent 只能删除当前 Tab、Origin 与 Document 授权范围内的 Overlay。
