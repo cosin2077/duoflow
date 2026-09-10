@@ -411,6 +411,14 @@ export class ProviderFixtureServer {
         sendText(response, finalText);
         return;
       }
+      const activateTab = /^BROWSER_TAB_ACTIVATE:(\d+)$/.exec(prompt);
+      if (activateTab) {
+        sendTool(response, "provider-browser-activate", "browser_tab_update", {
+          action: "activate",
+          tab_id: Number(activateTab[1]),
+        });
+        return;
+      }
       switch (prompt) {
         case "STREAM_VISUAL":
           await sendStreamedText(response, "第一段", "第二段", 3_000);

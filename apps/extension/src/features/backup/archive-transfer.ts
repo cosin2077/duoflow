@@ -1,0 +1,131 @@
+import {
+  type ArchiveChunkReader,
+  type ArchiveManifest,
+  ArchiveManifestSchema,
+  type ArchiveReadOptions,
+  archiveHash,
+  validateArchiveBundle,
+} from "./archive";
+
+export interface ArchiveAdapter {
+  hasChunks(hashes: string[], signal?: AbortSignal): Promise<string[]>;
+  putChunk(hash: string, data: string, signal?: AbortSignal): Promise<void>;
+  getChunk(hash: string, signal?: AbortSignal): Promise<unknown>;
+  putSnapshot(manifest: ArchiveManifest, signal?: AbortSignal): Promise<void>;
+  getSnapshot(id: string, signal?: AbortSignal): Promise<unknown>;
+  listSnapshots(
+    cursor?: string | null,
+    signal?: AbortSignal,
+  ): Promise<{ snapshots: unknown[]; nextCursor: string | null }>;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  signal?.throwIfAborted();
+}
+
+function uniqueReferences(manifest: ArchiveManifest): string[] {
+  return [
+    ...new Set(
+      [...manifest.globals.chunks, ...manifest.sites.flatMap(({ data }) => data.chunks)].map(
+        ({ hash }) => hash,
+      ),
+    ),
+  ];
+}
+
+async function validateLocalChunks(
+  manifest: ArchiveManifest,
+  readChunk: ArchiveChunkReader,
+  options: ArchiveReadOptions,
+): Promise<void> {
+  await validateArchiveBundle(manifest, readChunk, options);
+}
+
+export async function uploadArchive(
+  adapter: ArchiveAdapter,
+  rawManifest: unknown,
+  readChunk: ArchiveChunkReader,
+  options: ArchiveReadOptions = {},
+): Promise<ArchiveManifest> {
+  throwIfAborted(options.signal);
+  const manifest = ArchiveManifestSchema.parse(rawManifest);
+  await validateLocalChunks(manifest, readChunk, options);
+  throwIfAborted(options.signal);
+  const references = uniqueReferences(manifest);
+  const missing = await adapter.hasChunks(references, options.signal);
+  throwIfAborted(options.signal);
+  if (
+    !Array.isArray(missing) ||
+    new Set(missing).size !== missing.length ||
+    missing.some((hash) => !references.includes(hash))
+  ) {
+    throw new Error("归档服务缺块响应无效");
+  }
+  for (const hash of missing) {
+    throwIfAborted(options.signal);
+    const data = await readChunk(hash);
+    throwIfAborted(options.signal);
+    const reference = [
+      ...manifest.globals.chunks,
+      ...manifest.sites.flatMap(({ data: part }) => part.chunks),
+    ].find((ref) => ref.hash === hash);
+    if (
+      typeof data !== "string" ||
+      reference === undefined ||
+      new TextEncoder().encode(data).byteLength !== reference.bytes ||
+      (await archiveHash(data)) !== hash
+    ) {
+      throw new Error("本地归档块缺失或完整性校验失败");
+    }
+    await adapter.putChunk(hash, data, options.signal);
+    throwIfAborted(options.signal);
+  }
+  throwIfAborted(options.signal);
+  await adapter.putSnapshot(manifest, options.signal);
+  throwIfAborted(options.signal);
+  return manifest;
+}
+
+export async function downloadArchive(
+  adapter: ArchiveAdapter,
+  id: string,
+  options: ArchiveReadOptions = {},
+): Promise<{ manifest: ArchiveManifest; chunks: Map<string, string> }> {
+  throwIfAborted(options.signal);
+  const manifest = ArchiveManifestSchema.parse(await adapter.getSnapshot(id, options.signal));
+  if (manifest.id !== id) throw new Error("归档快照 ID 不一致");
+  const chunks = new Map<string, string>();
+  const readChunk: ArchiveChunkReader = async (hash) => {
+    if (chunks.has(hash)) return chunks.get(hash);
+    const value = await adapter.getChunk(hash, options.signal);
+    chunks.set(hash, typeof value === "string" ? value : "");
+    return value;
+  };
+  await validateArchiveBundle(manifest, readChunk, options);
+  throwIfAborted(options.signal);
+  // validateArchiveBundle has read every referenced chunk; only return validated text.
+  for (const hash of uniqueReferences(manifest)) {
+    const value = chunks.get(hash);
+    if (value === undefined) throw new Error("归档块读取不完整");
+  }
+  return { manifest, chunks };
+}
+
+export async function listArchiveSnapshots(
+  adapter: ArchiveAdapter,
+  signal?: AbortSignal,
+): Promise<ArchiveManifest[]> {
+  const snapshots: ArchiveManifest[] = [];
+  let cursor: string | null = null;
+  do {
+    throwIfAborted(signal);
+    const page = await adapter.listSnapshots(cursor, signal);
+    if (!page || !Array.isArray(page.snapshots)) throw new Error("归档快照列表响应无效");
+    snapshots.push(...page.snapshots.map((value) => ArchiveManifestSchema.parse(value)));
+    if (page.nextCursor !== null && typeof page.nextCursor !== "string")
+      throw new Error("归档快照游标无效");
+    if (page.nextCursor === cursor) throw new Error("归档快照游标未前进");
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  return snapshots;
+}

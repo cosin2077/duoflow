@@ -3,8 +3,43 @@ import { useEffect, useRef, useState } from "react";
 
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { chromeServerSource, type ServerSource } from "../server/source";
+import { ServerHttpError, type ServerToolDiagnostic } from "../server/types";
 import { SecretInput } from "./SecretInput";
 import { useDebouncedCommit } from "./use-debounced-commit";
+
+function connectionErrorMessage(cause: unknown): string {
+  if (
+    (cause instanceof ServerHttpError && cause.status === 401) ||
+    (cause !== null &&
+      typeof cause === "object" &&
+      "code" in cause &&
+      (cause as { code?: unknown }).code === "PERMISSION_DENIED")
+  ) {
+    return "Server 鉴权失败（401）";
+  }
+  return "Server 连接失败";
+}
+
+function toolDiagnosticMessage(diagnostic: ServerToolDiagnostic): string {
+  const tool =
+    diagnostic.toolName === undefined ? "Server 工具" : `Server 工具 ${diagnostic.toolName}`;
+  switch (diagnostic.code) {
+    case "unsupported_tool":
+      return `${tool} 尚未支持，已忽略`;
+    case "unsupported_metadata":
+      return `${tool} 的 metadata 尚未支持，已忽略`;
+    case "metadata_mismatch":
+      return `${tool} 的 metadata 与本地策略不匹配，已忽略`;
+    case "duplicate_tool":
+      return `${tool} 重复，已忽略重复项`;
+    case "invalid_tool":
+      return `${tool} 声明无效，已忽略`;
+    case "invalid_response":
+      return "Server 工具清单响应无效，未启用工具";
+    case "request_failed":
+      return "Server 工具清单读取失败，Server 连接仍可用";
+  }
+}
 
 export function ServerView({
   settings,
@@ -28,6 +63,13 @@ export function ServerView({
   onRemoteClientNameChange?(value: string): void;
 }) {
   const pendingSave = useRef<Promise<unknown>>(Promise.resolve());
+  const requestGeneration = useRef(0);
+  useEffect(
+    () => () => {
+      requestGeneration.current += 1;
+    },
+    [],
+  );
   const {
     draft: server,
     setDraft,
@@ -41,28 +83,72 @@ export function ServerView({
     resetSignal,
   });
   const [health, setHealth] = useState<Awaited<ReturnType<ServerSource["health"]>>>();
+  const [toolCount, setToolCount] = useState<number>();
+  const [toolDiagnostics, setToolDiagnostics] = useState<ServerToolDiagnostic[]>([]);
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const [clientName, setClientName] = useState(remoteControlEnabled ? remoteClientName : "");
+  const displayedToolDiagnostics = Array.from(
+    new Map(
+      toolDiagnostics.map((diagnostic) => [
+        `${diagnostic.code}:${diagnostic.toolName ?? "response"}`,
+        diagnostic,
+      ]),
+    ).values(),
+  );
   useEffect(() => {
     if (remoteControlEnabled) setClientName(remoteClientName);
   }, [remoteClientName, remoteControlEnabled]);
+  const currentServer = useRef(server);
+  currentServer.current = server;
   const update = (next: Partial<typeof server>, immediate = false) => {
+    requestGeneration.current += 1;
+    setBusy(undefined);
+    setError(undefined);
+    setMessage(undefined);
     setHealth(undefined);
+    setToolCount(undefined);
+    setToolDiagnostics([]);
     const candidate = { ...server, ...next };
     if (immediate) commitNow(candidate);
     else setDraft(candidate);
   };
-  const run = (name: string, operation: () => Promise<void>) => {
+  const run = (name: string, operation: (isCurrent: () => boolean) => Promise<void>) => {
+    const generation = ++requestGeneration.current;
+    const original = currentServer.current;
+    const isCurrent = () =>
+      generation === requestGeneration.current &&
+      Object.keys(original).every(
+        (key) =>
+          original[key as keyof typeof original] ===
+          currentServer.current[key as keyof typeof original],
+      );
     setBusy(name);
     setError(undefined);
     setMessage(undefined);
-    void operation()
-      .catch((cause: unknown) =>
-        setError(cause instanceof Error ? cause.message : "Server 操作失败"),
-      )
-      .finally(() => setBusy(undefined));
+    void operation(isCurrent)
+      .catch((cause: unknown) => {
+        if (isCurrent()) setError(connectionErrorMessage(cause));
+      })
+      .finally(() => {
+        if (generation === requestGeneration.current) setBusy(undefined);
+      });
+  };
+  const probe = async (isCurrent: () => boolean) => {
+    if (source.status === undefined) {
+      const result = await source.health();
+      if (!isCurrent()) return;
+      setHealth(result);
+      setToolCount(undefined);
+      setToolDiagnostics([]);
+      return;
+    }
+    const status = await source.status();
+    if (!isCurrent()) return;
+    setHealth(status.health);
+    setToolCount(status.toolCount);
+    setToolDiagnostics(status.toolDiagnostics);
   };
   const flushBeforeAction = async () => {
     flush();
@@ -79,7 +165,13 @@ export function ServerView({
         </div>
         <span
           className={health ? "wa-service-status-icon is-ready" : "wa-service-status-icon"}
-          title={health ? `已连接 · ${health.version}` : server.url ? "未检测" : "未配置"}
+          title={
+            health
+              ? `已连接 · ${health.version}${toolDiagnostics.length > 0 ? " · 有工具诊断" : ""}`
+              : server.url
+                ? "未检测"
+                : "未配置"
+          }
         />
       </div>
       <div className="wa-server-grid">
@@ -99,9 +191,13 @@ export function ServerView({
           aria-busy={busy === "health"}
           disabled={busy !== undefined}
           onClick={() =>
-            run("health", async () => {
+            run("health", async (isCurrent) => {
               await flushBeforeAction();
-              setHealth(await source.health());
+              if (!isCurrent()) return;
+              setHealth(undefined);
+              setToolCount(undefined);
+              setToolDiagnostics([]);
+              await probe(isCurrent);
             })
           }
         >
@@ -113,8 +209,20 @@ export function ServerView({
         className={error ? "wa-server-test-status is-error" : "wa-server-test-status"}
         aria-live="polite"
       >
-        {error ?? (health ? `已连接 · ${health.version}` : "")}
+        {error ??
+          (health
+            ? `已连接 · ${health.version}${toolCount === undefined ? "" : ` · 可用工具 ${toolCount}`}`
+            : "")}
       </div>
+      {toolDiagnostics.length > 0 ? (
+        <div className="wa-hint wa-server-diagnostics" data-server-diagnostics aria-live="polite">
+          {displayedToolDiagnostics.map((diagnostic) => (
+            <div key={`${diagnostic.code}-${diagnostic.toolName ?? "response"}`}>
+              {toolDiagnosticMessage(diagnostic)}
+            </div>
+          ))}
+        </div>
+      ) : null}
       <div className="wa-server-auth-grid">
         <select
           className="wa-input-f"
@@ -194,9 +302,11 @@ export function ServerView({
           type="button"
           disabled={!health || busy !== undefined}
           onClick={() =>
-            run("dump", async () => {
+            run("dump", async (isCurrent) => {
               await flushBeforeAction();
+              if (!isCurrent()) return;
               await source.dump();
+              if (!isCurrent()) return;
               setMessage("配置已同步到 Server");
             })
           }
@@ -208,9 +318,11 @@ export function ServerView({
           type="button"
           disabled={!health || busy !== undefined}
           onClick={() =>
-            run("load", async () => {
+            run("load", async (isCurrent) => {
               await flushBeforeAction();
+              if (!isCurrent()) return;
               const result = await source.load();
+              if (!isCurrent()) return;
               if (result.settings) onRestore(result.settings);
               setMessage(result.found ? "配置已从 Server 恢复" : "Server 尚无配置备份");
             })

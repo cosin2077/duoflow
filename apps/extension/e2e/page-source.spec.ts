@@ -112,6 +112,19 @@ test("captures, searches and reads HTML, JavaScript and CSS, then rolls back an 
 
     const overlayId = (applied.value as { id: string }).id;
     await expect(
+      rpc(sidepanel, "page.source.overlay.toggle", { id: overlayId, enabled: false }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(
+      rpc(sidepanel, "page.source.overlay.toggle", { id: overlayId, enabled: true }),
+    ).resolves.toMatchObject({ ok: true });
+    await expect
+      .poll(() =>
+        extension.page
+          .locator("#page-source-target")
+          .evaluate((element) => getComputedStyle(element).outlineWidth),
+      )
+      .toBe("7px");
+    await expect(
       rpc(sidepanel, "page.source.overlay.remove", { id: overlayId }),
     ).resolves.toMatchObject({
       ok: true,

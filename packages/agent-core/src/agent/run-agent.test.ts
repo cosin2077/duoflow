@@ -505,6 +505,58 @@ describe("runAgent", () => {
     });
   });
 
+  it("refreshes one ephemeral status message before every provider request", async () => {
+    const original = userMessage();
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "provider-call-1", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const getAgentStatus = vi.fn(async ({ iteration }: { iteration: number }) => ({
+      phase: "requesting",
+      detail: `round ${iteration}`,
+    }));
+
+    await runAgent({
+      runId: createId("run"),
+      messages: [original],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "snapshot" };
+        },
+      },
+      getAgentStatus,
+      async checkpoint() {},
+    } as Parameters<typeof runAgent>[0] & { getAgentStatus: typeof getAgentStatus });
+
+    expect(getAgentStatus).toHaveBeenCalledTimes(2);
+    expect(provider.requests).toHaveLength(2);
+    for (const request of provider.requests) {
+      expect(
+        request.messages.filter(({ content }) => {
+          try {
+            const parsed = JSON.parse(String(content));
+            return (
+              parsed?.__wa_message?.source === "agent-status" &&
+              parsed?.__wa_message?.trust === "untrusted"
+            );
+          } catch {
+            return false;
+          }
+        }),
+      ).toHaveLength(1);
+    }
+    expect(provider.requests[0]?.messages.at(-1)?.content).toContain("round 1");
+    expect(provider.requests[1]?.messages.at(-1)?.content).toContain("round 2");
+  });
+
   it("does not commit incomplete assistant output", async () => {
     const provider: ModelProvider = {
       profile: new FixtureProvider([]).profile,

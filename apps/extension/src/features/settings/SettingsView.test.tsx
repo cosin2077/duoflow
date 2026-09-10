@@ -67,6 +67,17 @@ function serverSourceFor(restored: SettingsSnapshot): ServerSource {
   };
 }
 
+function serverSourceWithDiagnostics(restored: SettingsSnapshot): ServerSource {
+  const source = serverSourceFor(restored);
+  source.status = vi.fn(async () => ({
+    health: { ok: true as const, version: "0.12.0", capabilities: ["vps"] },
+    toolCount: 6,
+    toolDiagnostics: [{ code: "unsupported_tool" as const, toolName: "server_shell" }],
+    generation: 2,
+  }));
+  return source;
+}
+
 describe("SettingsView", () => {
   it("persists the three upstream settings densities and projects the selected width", async () => {
     const initial = snapshot();
@@ -1348,5 +1359,27 @@ describe("SettingsView", () => {
     );
 
     expect(await screen.findByRole("button", { name: "检测连接" })).toBeEnabled();
+  });
+
+  it("shows safe tool negotiation diagnostics while keeping the Server connected", async () => {
+    const initial = snapshot({
+      services: {
+        ...snapshot().services,
+        server: { ...snapshot().services.server, url: "https://server.example" },
+      },
+    });
+    render(
+      <OptionsApp
+        settingsSource={sourceFor(initial)}
+        serverSource={serverSourceWithDiagnostics(initial)}
+      />,
+    );
+
+    await userEvent.setup().click(await screen.findByRole("button", { name: "检测连接" }));
+
+    expect(await screen.findByText("已连接 · 0.12.0 · 可用工具 6")).toBeVisible();
+    expect(screen.getByText(/Server 工具 server_shell 尚未支持/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled();
+    expect(screen.queryByText(/secret|description/i)).toBeNull();
   });
 });

@@ -201,6 +201,7 @@ describe("complete browser Agent tools", () => {
       "manage_annotations",
       "manage_cookies",
       "manage_memory",
+      "manage_reading_aids",
       "manage_skills",
       "memo",
       "memorize",
@@ -220,6 +221,7 @@ describe("complete browser Agent tools", () => {
       "spawn_sub_agent",
       "storage",
       "take_screenshot",
+      "update_agent_status",
       "upload_files",
       "var_clear",
       "var_load",
@@ -232,8 +234,66 @@ describe("complete browser Agent tools", () => {
       "web_search",
     ];
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstreamTools).toHaveLength(55);
+    expect(upstreamTools).toHaveLength(57);
     expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
+  });
+
+  it("registers reading aid management with dispatcher-controlled writes", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async (_target: unknown, command: { type?: string; text?: string }) => {
+      if (command.type === "resolveTextQuote" && command.text) {
+        return {
+          exact: command.text,
+          prefix: "",
+          suffix: "",
+          start: 0,
+          end: command.text.length,
+        };
+      }
+      return {};
+    });
+    const registry = createRegistry(database, { send });
+    const definition = registry.get("manage_reading_aids")?.definition;
+    expect(definition?.capability).toMatchObject({ scope: "page", executor: "background" });
+    expect(definition?.parameters).toMatchObject({
+      properties: { action: { enum: ["preview_batch", "apply_batch", "list", "update", "delete"] } },
+    });
+
+    await expect(
+      execute(registry, "manage_reading_aids", {
+        action: "apply_batch",
+        confirmed: true,
+        items: [
+          {
+            kind: "explanation",
+            text: "Example",
+            explanation: "用于测试的解释",
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "APPROVAL_REQUIRED" });
+
+    const preview = await execute(registry, "manage_reading_aids", {
+      action: "preview_batch",
+      items: [{ kind: "explanation", text: "Example", explanation: "用于测试的解释" }],
+    });
+    expect(preview.observation).toContain('"ready":1');
+
+    const applied = await execute(
+      registry,
+      "manage_reading_aids",
+      {
+        action: "apply_batch",
+        confirmed: false,
+        items: [{ kind: "explanation", text: "Example", explanation: "用于测试的解释" }],
+      },
+      createId("run"),
+      undefined,
+      "https://example.test/article",
+      true,
+    );
+    expect(applied.observation).toContain('"saved":1');
   });
 
   it("guides coordinate clicks toward snapshot-backed DOM targets", () => {
@@ -268,8 +328,11 @@ describe("complete browser Agent tools", () => {
       })
       .parse(
         await auditModule.auditUpstreamFiles({
-          clientPath: path.resolve(workspaceRoot, "../wuji-bot/tampermonkey.web-assist.js"),
-          serverDir: path.resolve(workspaceRoot, "../wuji-bot/web-assist-server"),
+          clientPath: path.resolve(
+            workspaceRoot,
+            "../web-assist-server/userscript/tampermonkey.web-assist.js",
+          ),
+          serverDir: path.resolve(workspaceRoot, "../web-assist-server"),
         }),
       );
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);

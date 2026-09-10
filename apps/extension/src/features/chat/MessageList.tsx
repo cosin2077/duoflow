@@ -10,7 +10,7 @@ import {
   RotateCcw,
   Volume2,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";
 
@@ -51,6 +51,10 @@ function projectMessagesForDisplay(messages: CanonicalMessage[]): RenderMessage[
     projected.push({ message, toolResults: [] });
   }
   return projected;
+}
+
+function MessageContentParagraph({ children }: { children?: ReactNode }) {
+  return <p className="wa-message-content">{children}</p>;
 }
 
 export interface MessageListProps {
@@ -327,9 +331,7 @@ export function MessageList({
                           <div className="wa-message-content-inner">
                             <SafeMarkdown
                               components={{
-                                p: ({ children }) => (
-                                  <p className="wa-message-content">{children}</p>
-                                ),
+                                p: MessageContentParagraph,
                               }}
                             >
                               {message.content}

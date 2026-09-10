@@ -21,6 +21,7 @@ interface BrowserTabLike {
 }
 
 interface BrowserTabsApi {
+  focusWindow(windowId: number): Promise<void>;
   query(query: { windowId?: number }): Promise<BrowserTabLike[]>;
   get(tabId: number): Promise<BrowserTabLike>;
   create(input: { url?: string; active?: boolean; windowId?: number }): Promise<BrowserTabLike>;
@@ -129,7 +130,9 @@ export class BrowserController {
   }
 
   async activate(tabId: number): Promise<BrowserTabSummary> {
-    return normalizeTab(await this.api.update(tabId, { active: true }));
+    const tab = normalizeTab(await this.api.update(tabId, { active: true }));
+    await this.api.focusWindow(tab.windowId);
+    return tab;
   }
 
   async update(tabId: number, input: BrowserTabUpdate): Promise<BrowserTabSummary> {

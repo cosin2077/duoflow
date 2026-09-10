@@ -107,6 +107,7 @@ import { isTrustedExtensionPage } from "../src/features/settings/access";
 import { loadActiveSettingsContext } from "../src/features/settings/active-context";
 import { findActiveProvider, findProviderForSite } from "../src/features/settings/model";
 import { testProviderConnection } from "../src/features/settings/provider-connection";
+import { createPublicSettingsMessageRoute } from "../src/features/settings/public-routes";
 import { registerSettingsRoutes } from "../src/features/settings/routes";
 import { registerBrowserEntrypoints } from "../src/features/shell/browser-entrypoints";
 import {
@@ -337,11 +338,17 @@ export default defineBackground(() => {
   const runtimeMemories = new MemoryService(database);
   const runtimeState = new ToolStateService(database);
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
-  const pageSource = createChromePageSourceWorkspace(database, artifacts, cdp, async () => {
-    if (!(await settings.getSnapshot()).permissions.enhancedControl.enabled) {
-      throw domainError("PERMISSION_DENIED", "Enhanced Page Control permission is disabled");
-    }
-  });
+  const pageSource = createChromePageSourceWorkspace(
+    database,
+    artifacts,
+    cdp,
+    async () => {
+      if (!(await settings.getSnapshot()).permissions.enhancedControl.enabled) {
+        throw domainError("PERMISSION_DENIED", "Enhanced Page Control permission is disabled");
+      }
+    },
+    (tabId) => documents.get(tabId, 0),
+  );
   const runNotifications = new RunNotificationService({
     action: chrome.action,
     notifications: chrome.notifications,
@@ -1077,6 +1084,14 @@ export default defineBackground(() => {
         timeoutMs: 20_000,
       }),
   });
+  const publicSettingsRoute = createPublicSettingsMessageRoute({
+    extensionId: chrome.runtime.id,
+    getDocument: (tabId, frameId) => documents.get(tabId, frameId),
+    store: {
+      getPublicSnapshot: () => settings.getPublicSnapshot(),
+      savePublicSettings: (patch) => settings.savePublicSettings(patch),
+    },
+  });
   const driveRouter = registerDriveRoutes(new RpcRouter(), drive);
   const companionRouter = registerCompanionRoutes(new RpcRouter(), companionBackup, async () => {
     await requirePermission("companion");
@@ -1164,6 +1179,7 @@ export default defineBackground(() => {
     openUrl: (url) => chrome.tabs.create({ url, active: true }),
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
     isTrusted: isTrustedExtensionPage,
+    publicSettings: publicSettingsRoute,
     trustedRoutes: {
       settings: (request) => settingsRouter.dispatch(request),
       drive: (request) => driveRouter.dispatch(request),

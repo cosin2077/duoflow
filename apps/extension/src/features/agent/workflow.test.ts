@@ -921,6 +921,159 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("reads the latest persisted status into each model request without saving the projection", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const conversations = new ConversationRepository(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let releaseRuntime: (() => void) | undefined;
+    let runtimeEntered: (() => void) | undefined;
+    const runtimeGate = new Promise<void>((resolve) => {
+      releaseRuntime = resolve;
+    });
+    const entered = new Promise<void>((resolve) => {
+      runtimeEntered = resolve;
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadRuntimeContext: async () => {
+        runtimeEntered?.();
+        await runtimeGate;
+        return {};
+      },
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          yield { type: "text" as const, delta: "完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "读取状态", target: target() });
+    await entered;
+    await conversations.updateAgentStatus(started.run.id, {
+      focus: "外部更新的关注点",
+      todo: [{ text: "验证结果" }],
+    });
+    releaseRuntime?.();
+    await workflow.waitForIdle(started.run.id);
+
+    const statusMessage = requests[0]?.messages.find((message) => {
+      try {
+        return JSON.parse(String(message.content)).__wa_message?.source === "agent-status";
+      } catch {
+        return false;
+      }
+    });
+    expect(JSON.parse(String(statusMessage?.content))).toMatchObject({
+      payload: { phase: "requesting", detail: "等待模型响应" },
+    });
+    expect(requests[0]?.messages.at(-1)?.content).toContain("外部更新的关注点");
+    expect(requests[0]?.messages.at(-1)?.content).toContain("验证结果");
+    const snapshot = await workflow.getSnapshot(started.run.id);
+    expect(snapshot?.messages.some(({ content }) => content.includes("agent_status"))).toBe(false);
+    expect(snapshot?.conversation.agentStatus).toMatchObject({
+      revision: 1,
+      focus: "外部更新的关注点",
+    });
+  });
+
+  it("projects persisted tool counts and the latest tool status into the next request", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let round = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          round += 1;
+          if (round === 1) {
+            yield {
+              type: "tool-call" as const,
+              id: "status-tool-call",
+              name: "page_snapshot",
+              arguments: {},
+            };
+            yield { type: "finish" as const, reason: "tool_calls" };
+            return;
+          }
+          yield { type: "text" as const, delta: "完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [pageSnapshot],
+      dispatchTool: async () => ({ ok: true, observation: "snapshot", outputTrust: "page" }),
+    });
+
+    const started = await workflow.start({ prompt: "统计工具", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    const statusMessage = requests[1]?.messages.find((message) => {
+      try {
+        return JSON.parse(String(message.content)).__wa_message?.source === "agent-status";
+      } catch {
+        return false;
+      }
+    });
+    expect(JSON.parse(String(statusMessage?.content))).toMatchObject({
+      __wa_message: { source: "agent-status", trust: "untrusted" },
+      payload: {
+        toolCalls: 1,
+        tools: { page_snapshot: 1 },
+        lastTool: "page_snapshot",
+        lastToolStatus: "completed",
+      },
+    });
+  });
+
+  it("keeps notebook metadata on continuation and resets it on a new branch", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const conversations = new ConversationRepository(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "完成" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "保留状态", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    await conversations.updateAgentStatus(started.run.id, {
+      focus: "继续时保留",
+      todo: [{ text: "后续工作" }],
+    });
+    const withStatus = await workflow.getSnapshot(started.run.id);
+    const assistant = withStatus?.messages.find((message) => message.role === "assistant");
+    if (!assistant) throw new Error("assistant fixture is missing");
+
+    const continued = await workflow.continueDraft(started.run.id, "继续", target());
+    expect(continued.conversation.agentStatus).toMatchObject({ focus: "继续时保留" });
+    await workflow.waitForIdle(continued.run.id);
+
+    const forked = await workflow.forkConversation(continued.run.id, assistant.id, target());
+    expect(forked.conversation).not.toHaveProperty("agentStatus");
+  });
+
   it("persists cumulative model usage on the run snapshot", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

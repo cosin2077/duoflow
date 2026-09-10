@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { CdpLease, CdpLeaseEventListener } from "../page-control/cdp/controller";
 import { PageSourceCollector } from "./collector";
 
 function sourceResponses(method: string, params?: Record<string, unknown>) {
@@ -30,6 +31,103 @@ function sourceResponses(method: string, params?: Record<string, unknown>) {
 }
 
 describe("PageSourceCollector", () => {
+  it("records child targets as unavailable instead of reading their script IDs in the root session", async () => {
+    let listener: CdpLeaseEventListener | undefined;
+    const send = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "Debugger.enable") {
+        listener?.("Target.attachedToTarget", {
+          sessionId: "child-session",
+          targetInfo: { targetId: "child-target", type: "iframe", url: "https://frame.test/" },
+        });
+        listener?.("Debugger.scriptParsed", { scriptId: "1", url: "https://example.test/main.js" });
+        listener?.(
+          "Debugger.scriptParsed",
+          { scriptId: "1", url: "https://frame.test/child.js" },
+          {
+            tabId: 16,
+            sessionId: "child-session",
+          },
+        );
+      }
+      if (method === "Page.getResourceTree") return {};
+      return sourceResponses(method, params);
+    });
+    const store = vi.fn(async (input) => ({ ...input, id: crypto.randomUUID() }));
+    const collector = new PageSourceCollector({
+      cdp: {
+        acquire: async () => ({
+          send,
+          sendToTarget: vi.fn(),
+          release: vi.fn(),
+          subscribe: (callback) => {
+            listener = callback;
+            return () => {
+              listener = undefined;
+            };
+          },
+        }),
+      },
+      getTab: async () => ({ url: "https://example.test/" }),
+      captureDom: async () => "<html></html>",
+      store,
+    });
+    await collector.capture({ tabId: 16, documentId: "document-child-target" });
+    expect(store).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://example.test/main.js",
+        text: "window.debuggerSource = true;",
+      }),
+      undefined,
+    );
+    expect(store).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://frame.test/child.js",
+        text: expect.any(String),
+      }),
+      undefined,
+    );
+    expect(store).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://frame.test/",
+        unavailableReason: "child_target_not_captured",
+      }),
+      undefined,
+    );
+  });
+
+  it("releases a lease that arrives after cancellation while attaching", async () => {
+    let finishAttach!: (lease: CdpLease) => void;
+    const attached = new Promise<CdpLease>((resolve) => {
+      finishAttach = resolve;
+    });
+    const acquire = vi.fn(() => attached);
+    const release = vi.fn();
+    const send = vi.fn();
+    const store = vi.fn(async (input) => ({ ...input, id: crypto.randomUUID() }));
+    const collector = new PageSourceCollector({
+      cdp: { acquire },
+      getTab: async () => ({ url: "https://example.test/" }),
+      captureDom: async () => "<html></html>",
+      store,
+    });
+    const controller = new AbortController();
+    const capture = collector.capture({
+      tabId: 15,
+      documentId: "document-cancelled-attach",
+      signal: controller.signal,
+    });
+    const reason = new Error("Capture cancelled while attaching");
+    const rejected = expect(capture).rejects.toBe(reason);
+    await vi.waitFor(() => expect(acquire).toHaveBeenCalledOnce());
+    controller.abort(reason);
+    await rejected;
+
+    finishAttach({ send, sendToTarget: vi.fn(), subscribe: vi.fn(), release });
+    await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+    expect(send).not.toHaveBeenCalled();
+    expect(store).toHaveBeenCalledOnce();
+  });
+
   it("collects DOM, Page, Debugger, CSS and unavailable Network resources and always releases", async () => {
     let eventListener: ((method: string, params: unknown) => void) | undefined;
     const release = vi.fn();

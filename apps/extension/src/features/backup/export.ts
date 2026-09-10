@@ -59,37 +59,39 @@ export async function createPortableBackup(
     runtimePlugins,
     runtimeEvents,
     pageSourceOverlays,
-  ] = await Promise.all([
-    database.runs.toArray(),
-    database.runEvents.toArray(),
-    database.conversations.toArray(),
-    database.conversationAutomationStates.toArray(),
-    database.conversationDrafts.toArray(),
-    database.messages.toArray(),
-    database.toolCalls.toArray(),
-    database.artifacts.toArray(),
-    database.artifactBlobs.toArray(),
-    database.annotations.toArray(),
-    database.researchAnchors.toArray(),
-    database.memories.toArray(),
-    database.skills.toArray(),
-    database.toolVariables.toArray(),
-    database.globalState.toArray(),
-    database.crossPageMailbox.toArray(),
-    database.queuedInstructions.toArray(),
-    database.runtimeTasks.toArray(),
-    database.runtimePlugins.toArray(),
-    database.runtimeEvents.toArray(),
-    database.pageSourceOverlays.toArray().then((overlays) =>
-      overlays
-        .filter(({ persistent }) => persistent)
-        .map(({ userScriptId: _, applications: __, ...overlay }) => ({
-          ...overlay,
-          enabled: false,
-          applications: [],
-        })),
-    ),
-  ]);
+  ] = await database.transaction("r", database.tables, () =>
+    Promise.all([
+      database.runs.toArray(),
+      database.runEvents.toArray(),
+      database.conversations.toArray(),
+      database.conversationAutomationStates.toArray(),
+      database.conversationDrafts.toArray(),
+      database.messages.toArray(),
+      database.toolCalls.toArray(),
+      database.artifacts.toArray(),
+      database.artifactBlobs.toArray(),
+      database.annotations.toArray(),
+      database.researchAnchors.toArray(),
+      database.memories.toArray(),
+      database.skills.toArray(),
+      database.toolVariables.toArray(),
+      database.globalState.toArray(),
+      database.crossPageMailbox.toArray(),
+      database.queuedInstructions.toArray(),
+      database.runtimeTasks.toArray(),
+      database.runtimePlugins.toArray(),
+      database.runtimeEvents.toArray(),
+      database.pageSourceOverlays.toArray().then((overlays) =>
+        overlays
+          .filter(({ persistent }) => persistent)
+          .map(({ userScriptId: _, applications: __, ...overlay }) => ({
+            ...overlay,
+            enabled: false,
+            applications: [],
+          })),
+      ),
+    ]),
+  );
   const mimeTypes = new Map(artifacts.map((artifact) => [artifact.sha256, artifact.mimeType]));
   const artifactBlobs = await Promise.all(
     blobs.map(async (record) => ({

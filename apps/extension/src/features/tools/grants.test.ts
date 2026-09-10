@@ -182,6 +182,86 @@ describe("ToolDispatcher grants", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it("allows the internal Agent status notebook exception in read-only and guarded modes", async () => {
+    const statusDefinition = ToolDefinitionSchema.parse({
+      name: "update_agent_status",
+      description: "Update the current conversation status notebook",
+      parameters: { type: "object", properties: {} },
+      capability: {
+        scope: "local",
+        effect: "reversible-write",
+        risk: "low",
+        executor: "background",
+        replay: "reconcile",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 10_000, surfaces: ["agent"] },
+    });
+    const execute = vi.fn(async () => ({ observation: "ack" }));
+    const registry = new ToolRegistry().register(statusDefinition, execute);
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const statusCall = ToolCallSchema.parse({
+      ...call(),
+      name: statusDefinition.name,
+      capability: statusDefinition.capability,
+      definitionDigest: await toolDefinitionDigest(statusDefinition),
+    });
+
+    expect(
+      dispatcher.requiresApproval(statusCall, {
+        mode: RunModeSchema.parse("guarded"),
+        site: "https://example.test",
+      }),
+    ).toBe(false);
+    await expect(
+      dispatcher.dispatch(statusCall, {
+        mode: RunModeSchema.parse("read_only"),
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({ ok: true, observation: "ack" });
+    await expect(
+      dispatcher.dispatch(statusCall, {
+        mode: RunModeSchema.parse("guarded"),
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({ ok: true, observation: "ack" });
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it("still requires a grant for other guarded local reversible writes", async () => {
+    const localDefinition = ToolDefinitionSchema.parse({
+      name: "local_state_write",
+      description: "Update local state",
+      parameters: { type: "object", properties: {} },
+      capability: {
+        scope: "local",
+        effect: "reversible-write",
+        risk: "low",
+        executor: "background",
+        replay: "reconcile",
+        permissions: [],
+      },
+      runtime: { outputTrust: "trusted-status", timeoutMs: 10_000, surfaces: ["agent"] },
+    });
+    const execute = vi.fn(async () => ({ observation: "must not run" }));
+    const registry = new ToolRegistry().register(localDefinition, execute);
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const localCall = ToolCallSchema.parse({
+      ...call(),
+      name: localDefinition.name,
+      capability: localDefinition.capability,
+      definitionDigest: await toolDefinitionDigest(localDefinition),
+    });
+
+    await expect(
+      dispatcher.dispatch(localCall, {
+        mode: RunModeSchema.parse("guarded"),
+        site: "https://example.test",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "APPROVAL_REQUIRED" } });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("allows reversible writes but confirms external writes in guarded mode", async () => {
     const reversibleDefinition = ToolDefinitionSchema.parse({
       ...submitDefinition,

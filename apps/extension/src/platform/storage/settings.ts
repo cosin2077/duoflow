@@ -18,6 +18,12 @@ import {
   ShortcutSettingsSchema,
 } from "@web-assist/contracts";
 import type { z } from "zod";
+import {
+  applyPublicSettingsPatch,
+  PublicSettingsPatchSchema,
+  type PublicSettingsSnapshot,
+  projectPublicSettings,
+} from "../../features/settings/public";
 import { preserveLocalProviderSecrets } from "./provider-secrets";
 
 export const SETTINGS_STORAGE_KEY = "settings.v1";
@@ -212,6 +218,16 @@ export class SettingsStore {
       companionEnabled: current.permissions.companion.enabled,
       driveConfigured: Boolean(current.services.drive.clientId),
     };
+  }
+
+  async getPublicSnapshot(): Promise<PublicSettingsSnapshot> {
+    return projectPublicSettings(await this.getSnapshot());
+  }
+
+  async savePublicSettings(input: unknown): Promise<PublicSettingsSnapshot> {
+    const patch = PublicSettingsPatchSchema.parse(input);
+    const next = await this.updateSnapshot((current) => applyPublicSettingsPatch(current, patch));
+    return projectPublicSettings(next);
   }
 
   async replaceSnapshot(input: unknown): Promise<SettingsSnapshot> {

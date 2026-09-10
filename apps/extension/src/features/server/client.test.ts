@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ServerClient, type ServerFetcher, serverRequestHeaders } from "./client";
+import {
+  ServerClient,
+  type ServerFetcher,
+  type ServerFetchResponse,
+  serverRequestHeaders,
+} from "./client";
 import { ServerHttpError, ServerToolRuntimeMetadataSchema, serverApiUrl } from "./types";
 
 const settings = {
@@ -19,9 +24,67 @@ function response(value: unknown, status = 200): Response {
 }
 
 describe("ServerClient", () => {
+  it("uses authenticated GET for archive pages", async () => {
+    const fetcher = vi.fn<ServerFetcher>().mockResolvedValue(response({ ok: true, snapshots: [] }));
+    await new ServerClient({ fetch: fetcher }).getJson(settings, "/backups/snapshots?limit=10");
+    expect(fetcher).toHaveBeenCalledWith(
+      "http://127.0.0.1:8787/remote/assist/api/backups/snapshots?limit=10",
+      expect.objectContaining({ method: "GET", credentials: "omit", redirect: "error" }),
+    );
+    expect(new Headers(fetcher.mock.calls[0]?.[1]?.headers).has("authorization")).toBe(true);
+  });
+
+  it("does not accept a late successful body after cancellation", async () => {
+    const controller = new AbortController();
+    const reason = new Error("Cancelled during response decoding");
+    const value = response({ ok: true });
+    vi.spyOn(value, "json").mockImplementation(async () => {
+      controller.abort(reason);
+      return { ok: true };
+    });
+    const fetcher = vi.fn<ServerFetcher>().mockResolvedValue(value);
+    await expect(
+      new ServerClient({ fetch: fetcher }).json(settings, "/config/dump", {}, controller.signal),
+    ).rejects.toBe(reason);
+  });
+
+  it("honors a per-request deadline without shortening subsequent requests", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetcher = vi.fn<ServerFetcher>(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+              once: true,
+            });
+          }),
+      );
+      const client = new ServerClient({ fetch: fetcher, timeoutMs: 8_000 });
+      const pending = client.json(settings, "/vps/exec", {}, undefined, { timeoutMs: 120_000 });
+      const rejection = expect(pending).rejects.toThrow("Server 请求超时");
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(fetcher.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(112_000);
+      await rejection;
+      const normal = client.json(settings, "/config/dump", {});
+      const normalRejection = expect(normal).rejects.toThrow("Server 请求超时");
+      await vi.advanceTimersByTimeAsync(8_000);
+      await normalRejection;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects unknown or out-of-range Server tool runtime metadata", () => {
     const valid = { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 };
     expect(ServerToolRuntimeMetadataSchema.safeParse(valid).success).toBe(true);
+    expect(
+      ServerToolRuntimeMetadataSchema.safeParse({
+        risk: "CODE_EXEC",
+        outputTrust: "web",
+        timeoutMs: 120_000,
+      }).success,
+    ).toBe(true);
     expect(ServerToolRuntimeMetadataSchema.safeParse({ ...valid, risk: "ROOT" }).success).toBe(
       false,
     );
@@ -84,6 +147,149 @@ describe("ServerClient", () => {
     expect(requestInit.redirect).toBe("error");
   });
 
+  it("negotiates each tool independently and reports the unsupported shell safely", async () => {
+    const fetcher = vi
+      .fn<ServerFetcher>()
+      .mockResolvedValueOnce(
+        response({
+          ok: true,
+          version: "0.12.0",
+          capabilities: ["fetch", "fetch_batch", "fs", "tts", "vps"],
+        }),
+      )
+      .mockResolvedValueOnce(
+        response({
+          ok: true,
+          tools: [
+            {
+              type: "function",
+              xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
+              function: { name: "server_info", description: "info", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              function: { name: "server_fetch", description: "fetch", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: {
+                risk: "PRIVILEGED_IO",
+                outputTrust: "server",
+                timeoutMs: 120_000,
+              },
+              function: { name: "server_fetch_batch", description: "batch", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              function: { name: "server_fs_read", description: "read", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: {
+                risk: "PERSISTENT_WRITE",
+                outputTrust: "server",
+                timeoutMs: 60_000,
+              },
+              function: { name: "server_fs_write", description: "write", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: {
+                risk: "PAGE_REVERSIBLE",
+                outputTrust: "trusted-status",
+                timeoutMs: 30_000,
+              },
+              function: { name: "tts", description: "tts", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
+              function: { name: "server_shell", description: "do not expose", parameters: {} },
+            },
+          ],
+        }),
+      );
+
+    const connection = await new ServerClient({ fetch: fetcher }).probe({
+      ...settings,
+      authMode: "token",
+      token: "secret",
+      username: "",
+      password: "",
+    });
+
+    expect(connection.tools.map(({ function: tool }) => tool.name)).toEqual([
+      "server_info",
+      "server_fetch",
+      "server_fetch_batch",
+      "server_fs_read",
+      "server_fs_write",
+      "tts",
+    ]);
+    expect(connection.toolDiagnostics).toEqual([
+      { code: "unsupported_tool", toolName: "server_shell" },
+    ]);
+  });
+
+  it("keeps valid tools when one item has unsupported metadata and rejects duplicates", async () => {
+    const fetcher = vi
+      .fn<ServerFetcher>()
+      .mockResolvedValueOnce(response({ ok: true, version: "0.12.0", capabilities: ["fetch"] }))
+      .mockResolvedValueOnce(
+        response({
+          ok: true,
+          tools: [
+            {
+              type: "function",
+              xWebAssist: { risk: "FUTURE_RISK", outputTrust: "server", timeoutMs: 60_000 },
+              function: { name: "server_fs_read", description: "invalid metadata", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              function: { name: "server_fetch", description: "first valid", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+              function: { name: "server_fetch", description: "duplicate", parameters: {} },
+            },
+            {
+              type: "function",
+              xWebAssist: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
+              function: { name: "server_info", description: "info", parameters: {} },
+            },
+          ],
+        }),
+      );
+
+    const connection = await new ServerClient({ fetch: fetcher }).probe(settings);
+
+    expect(connection.tools.map(({ function: tool }) => tool.name)).toEqual([
+      "server_fetch",
+      "server_info",
+    ]);
+    expect(connection.toolDiagnostics).toEqual([
+      { code: "unsupported_metadata", toolName: "server_fs_read" },
+      { code: "duplicate_tool", toolName: "server_fetch" },
+    ]);
+  });
+
+  it("keeps health connected and exposes a controlled diagnostic when tool listing fails", async () => {
+    const fetcher = vi
+      .fn<ServerFetcher>()
+      .mockResolvedValueOnce(response({ ok: true, version: "0.12.0", capabilities: [] }))
+      .mockRejectedValueOnce(new Error("network details must not escape"));
+
+    const connection = await new ServerClient({ fetch: fetcher }).probe(settings);
+
+    expect(connection.health.version).toBe("0.12.0");
+    expect(connection.tools).toEqual([]);
+    expect(connection.toolDiagnostics).toEqual([{ code: "request_failed" }]);
+  });
+
   it("surfaces authentication failure as a typed HTTP error", async () => {
     const fetcher = vi.fn<ServerFetcher>().mockResolvedValue(response({}, 401));
     await expect(new ServerClient({ fetch: fetcher }).health(settings)).rejects.toBeInstanceOf(
@@ -113,5 +319,42 @@ describe("ServerClient", () => {
     controller.abort(new DOMException("cancelled", "AbortError"));
 
     await expect(request).rejects.toMatchObject({ name: "AbortError", message: "cancelled" });
+  });
+
+  it("does not turn a custom cancellation reason into a connected probe", async () => {
+    const controller = new AbortController();
+    const reason = new Error("User switched server");
+    const fetcher = vi.fn<ServerFetcher>(async (input) => {
+      if (String(input).endsWith("/health")) {
+        return response({ ok: true, version: "0.12.0" });
+      }
+      controller.abort(reason);
+      throw reason;
+    });
+    await expect(
+      new ServerClient({ fetch: fetcher }).probe(settings, controller.signal),
+    ).rejects.toBe(reason);
+  });
+
+  it("rejects a stale probe after a newer connection probe starts", async () => {
+    let releaseFirstHealth!: (value: ServerFetchResponse) => void;
+    const firstHealth = new Promise<ServerFetchResponse>((resolve) => {
+      releaseFirstHealth = resolve;
+    });
+    const fetcher = vi
+      .fn<ServerFetcher>()
+      .mockImplementationOnce(() => firstHealth)
+      .mockResolvedValueOnce(response({ ok: true, version: "0.12.0", capabilities: [] }))
+      .mockResolvedValueOnce(response({ ok: true, tools: [] }))
+      .mockResolvedValueOnce(response({ ok: true, tools: [] }));
+    const client = new ServerClient({ fetch: fetcher });
+
+    const staleProbe = client.probe(settings);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const currentProbe = client.probe(settings);
+    await expect(currentProbe).resolves.toMatchObject({ generation: 2 });
+
+    releaseFirstHealth(response({ ok: true, version: "0.12.0", capabilities: [] }));
+    await expect(staleProbe).rejects.toThrow("Server connection changed; retry");
   });
 });

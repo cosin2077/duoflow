@@ -27,6 +27,7 @@ export interface BackgroundMessageHandlerDependencies {
   openUrl(url: string): Promise<{ id?: number | undefined }>;
   captureVisible(windowId: number): Promise<string>;
   isTrusted(sender: BackgroundMessageSender, extensionId: string): boolean;
+  publicSettings?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   trustedRoutes: {
     settings: Route;
     drive: Route;
@@ -119,6 +120,17 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
         .catch(() =>
           failure(request, "PERMISSION_DENIED", "The visible page could not be captured"),
         );
+    }
+
+    if (request.method.startsWith("settings.public.")) {
+      if (dependencies.publicSettings === undefined) {
+        return failure(
+          request,
+          "PERMISSION_DENIED",
+          "Public settings are unavailable in this context",
+        );
+      }
+      return dependencies.publicSettings(request, sender);
     }
 
     const route = trustedRoute(request.method, dependencies.trustedRoutes);

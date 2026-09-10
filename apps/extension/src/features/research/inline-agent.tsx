@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
 import { AttachmentTray, clipboardImageFiles } from "../chat/AttachmentTray";
@@ -135,7 +136,7 @@ export function InlineAgentCard({
   const attachmentDrop = useAttachmentDrop({
     onFiles: addFiles,
   });
-  const dialogRef = useRef<HTMLElement>(null);
+  const dialogRef = useManagedDialog<HTMLElement>(onClose, "textarea");
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<
@@ -162,12 +163,6 @@ export function InlineAgentCard({
       }
     | undefined
   >(undefined);
-  useEffect(() => {
-    const previousFocus =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    questionRef.current?.focus();
-    return () => previousFocus?.focus();
-  }, []);
   useEffect(() => {
     const onMove = (event: PointerEvent) => {
       const drag = dragRef.current;
@@ -229,30 +224,6 @@ export function InlineAgentCard({
         ...(size ? { width: size.width, height: size.height } : {}),
       }}
       {...attachmentDrop.handlers}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          onClose();
-          return;
-        }
-        if (event.key !== "Tab") return;
-        const focusable = [
-          ...event.currentTarget.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-          ),
-        ];
-        const first = focusable[0];
-        const last = focusable.at(-1);
-        if (!first || !last) return;
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-      }}
     >
       {attachmentDrop.dragging ? <AttachmentDropOverlay /> : null}
       <header

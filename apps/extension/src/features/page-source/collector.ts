@@ -4,6 +4,7 @@ import { z } from "zod";
 import { classifyChromeTarget } from "../browser-control/controller";
 import type { CdpLease, CdpPageController } from "../page-control/cdp/controller";
 import { redactSourceText } from "../page-control/cdp/redaction";
+import { type AttachedTarget, parseAttachedTarget } from "../page-control/cdp/targets";
 import type { PageSourceCandidate } from "./indexer";
 
 const MAX_CAPTURE_RESOURCES = 200;
@@ -239,15 +240,32 @@ export class PageSourceCollector {
       });
     }
 
-    let lease: CdpLease | undefined;
+    let acquiredLease: CdpLease | undefined;
+    let captureFinished = false;
     let unsubscribe: () => void = () => undefined;
     const scripts = new Map<string, string>();
     const styles = new Map<string, string>();
     const responses = new Map<string, { url: string; mimeType: string }>();
+    const childTargets = new Map<string, AttachedTarget>();
     try {
-      lease = await waitForSignal(this.dependencies.cdp.acquire(input.tabId), input.signal);
+      const lease = await waitForSignal(
+        this.dependencies.cdp.acquire(input.tabId).then((acquired) => {
+          acquiredLease = acquired;
+          if (captureFinished) acquired.release();
+          return acquired;
+        }),
+        input.signal,
+      );
       input.signal?.throwIfAborted();
-      unsubscribe = lease.subscribe((method, params) => {
+      unsubscribe = lease.subscribe((method, params, source) => {
+        if (method === "Target.attachedToTarget") {
+          const target = parseAttachedTarget(params);
+          if (target && childTargets.size < MAX_CAPTURE_RESOURCES) {
+            childTargets.set(target.targetId, target);
+          }
+        }
+        // Script, stylesheet and request IDs are scoped to a CDP session.
+        if (source?.sessionId !== undefined) return;
         if (method === "Debugger.scriptParsed") {
           const parsed = ScriptParsedSchema.safeParse(params);
           if (
@@ -290,6 +308,17 @@ export class PageSourceCollector {
       input.signal?.throwIfAborted();
       const tree = await waitForSignal(lease.send("Page.getResourceTree"), input.signal);
       input.signal?.throwIfAborted();
+
+      for (const target of childTargets.values()) {
+        await store({
+          kind: "response",
+          source: "debugger",
+          url: target.url,
+          mimeType: "application/octet-stream",
+          unavailableReason: "child_target_not_captured",
+          redacted: false,
+        });
+      }
 
       for (const item of collectResourceTree(tree)) {
         if (!canCapture()) break;
@@ -363,8 +392,9 @@ export class PageSourceCollector {
       }
       return resources;
     } finally {
+      captureFinished = true;
       unsubscribe();
-      lease?.release();
+      acquiredLease?.release();
     }
   }
 

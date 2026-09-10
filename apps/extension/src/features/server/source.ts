@@ -5,10 +5,16 @@ import {
 } from "@web-assist/contracts";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
-import { type ServerHealth, ServerHealthSchema } from "./types";
+import {
+  type ServerConnectionStatus,
+  ServerConnectionStatusSchema,
+  type ServerHealth,
+  ServerHealthSchema,
+} from "./types";
 
 export interface ServerSource {
   health(): Promise<ServerHealth>;
+  status?(): Promise<ServerConnectionStatus>;
   dump(): Promise<unknown>;
   load(): Promise<{ found: boolean; settings?: SettingsSnapshot }>;
 }
@@ -26,10 +32,15 @@ export function parseServerLoadResult(value: unknown): {
   return { found: true, settings: SettingsSnapshotSchema.parse(result.settings) };
 }
 
+export function parseServerStatusResult(value: unknown): ServerConnectionStatus {
+  return ServerConnectionStatusSchema.parse(value);
+}
+
 const background = createChromeRpcClient();
 
 export const chromeServerSource: ServerSource = {
   health: async () => ServerHealthSchema.parse(await background.call("server.health", {})),
+  status: async () => parseServerStatusResult(await background.call("server.status", {})),
   dump: () => background.call("server.config.dump", {}),
   load: async () => {
     return parseServerLoadResult(await background.call("server.config.load", {}));

@@ -1,17 +1,17 @@
 # Web Assist 扩展版完整对齐审阅与实施规格
 
-审阅日期：2026-09-10。本文交付源码审阅结果、目标设计、差异清单和验收要求；本轮不修改运行时代码，不代表 UI 或功能已完成 100% 对齐。
+审阅日期：2026-09-10。本文保留最初源码审阅结果、目标设计、差异清单和验收要求。后续已进入实现阶段，执行状态与新验证见 [alignment-execution.md](alignment-execution.md)；本文的原始审阅快照不代表当前实现状态，也不代表 UI 或功能已完成 100% 对齐。
 
 ## 1. 结论与对齐口径
 
 扩展已经具备 WXT + React + TypeScript、MV3 后台、IndexedDB、页面 Shadow Root、Tab 管理、源码工作区及统一工具运行时。应在这些实现上补齐最新上游，而不是重新移植单文件脚本。
 
-当前不能宣称完整对齐，主要原因如下：
+最初审阅发现以下差异；已修复部分由执行记录逐项更新，当前仍不能宣称完整对齐：
 
-1. 审计、源码账本和浏览器 Oracle 仍绑定旧路径及 Client `0.37.2` / Server `0.8.2`；最新工作区为 Client `0.44.1` / Server `0.12.0`。
+1. 初始审计曾绑定旧路径及 Client `0.37.2` / Server `0.8.2`；实施冻结基线现为 Client `0.44.2` / Server `0.12.0`，历史差异保留在第 2 节。
 2. 上游实际注册 **57 个内置工具**，扩展旧基线为 55 个；缺少 `manage_reading_aids`、`update_agent_status`。旧审计器还漏扫了后者，不能只更新版本号。
 3. 阅读辅助、Alt/Option 拖选释义、全量归档、跨站归档历史、Server Shell 与相关设置存在明确缺口。
-4. 上游启用 VPS 后，扩展不能解析新增工具 metadata，现有客户端会退化为空工具清单。
+4. T2 已修复上游启用 VPS 后新增工具 metadata 导致的整组清单丢失；`server_shell` 的执行与审批仍是后续缺口。
 5. 主 Agent、Inline 等已经在 open Shadow Root 中，但设置仍跳转扩展页面；焦点、浮层、尺寸单位和宿主样式边界仍需统一。
 6. 普通页面工具仍使用 DOM 合成事件，CDP Input 只是白名单声明，尚未形成可信输入执行链。
 
@@ -29,7 +29,7 @@
 
 ## 2. 源码基线与本轮证据
 
-### 2.1 实际上游位置
+### 2.1 原始审阅快照与实际上游位置
 
 用户提及的根目录脚本和嵌套 Server 路径已不对应当前布局。本轮实际读取：
 
@@ -44,7 +44,7 @@
 | 本仓库 Server | `apps/server` | 独立实现，不能当成上述 Server 的同一代码或同一部署 |
 | Native Companion | `apps/companion` | 浏览器外可选能力，与 HTTP Server 分开对齐 |
 
-审阅期间外部新增文档整理提交，结束时 HEAD 为 `0c2bfb85e2b0ee8eacea1543c98cc33dcd0cc16f`（`docs: reorganize todo list and add empty alignment doc`）。本轮未执行 Git 提交，未修改 `todo.md`；最终工作区改动仅为本文与 `upgrade.md`。
+原始文档审阅期间外部新增文档整理提交，结束时 HEAD 为 `0c2bfb85e2b0ee8eacea1543c98cc33dcd0cc16f`（`docs: reorganize todo list and add empty alignment doc`）。该文档阶段未执行 Git 提交，未修改 `todo.md`，当时改动仅为本文与 `upgrade.md`；后续实现阶段已有运行时代码修改。
 
 本轮快照指纹：
 
@@ -61,7 +61,7 @@ UI 参考图 SHA-256:
 
 `auditUpstreamFiles` 对新路径执行成功，但它只提取了 56 个工具，其合同 hash `c4580f13cb1c1d3d106760703ef9b1e9ea0699070c86441d6777784d80c0a0b0` **不是完整 57 工具合同指纹**。另用 Acorn 静态解析 `rebuildToolRegistry()` 引用的定义，纳入 `AGENT_STATUS_DEF`，得到 57 个。没有执行上游脚本或读取凭据。
 
-### 2.2 已执行与未执行的验证
+### 2.2 原始文档阶段的验证
 
 | 检查 | 本轮结果 |
 | --- | --- |
@@ -69,10 +69,25 @@ UI 参考图 SHA-256:
 | `rtk proxy pnpm audit:source-ledger:progress` | 失败：旧 `../wuji-bot/web-assist-server/src/config/config.ts` 路径 ENOENT |
 | 以新路径调用只读 `auditUpstreamFiles` | 成功读取版本、hash、工具、设置、路由；其枚举局限见上文 |
 | AST 核对实际内置注册集合 | 57 个定义，旧审计器漏 `AGENT_STATUS_DEF` |
-| 最新 Server 工具定义 → 扩展实际 schema | VPS 关闭：6 工具解析通过；VPS 开启：7 工具整体解析失败，错误位于 `risk` 和 `outputTrust` |
+| 最新 Server 工具定义 → 扩展实际 schema | T2 前基线：VPS 关闭时 6 工具解析通过；VPS 开启时 7 工具整体解析失败，错误位于 `risk` 和 `outputTrust`。T2 后逐项协商保留 6 个工具，并对 `server_shell` 返回受控诊断 |
 | 源码账本状态统计 | 80 个区块：66 `mapped`、14 `unreviewed`；没有完成状态区块，且路径/hash 已过期 |
 | Chrome/MDN 官方文档 | 已在线读取 Tabs、Scripting、Debugger、isTrusted、Shadow DOM 文档 |
 | 完整测试、构建、UI 截图差分、真实模型、线上 Server | 本轮未执行；这是文档审阅，不把历史测试记录当成本轮结果 |
+
+### 2.3 实现阶段冻结基线
+
+T1 已修复路径与注册集提取，将实施基线重新冻结为 Client **0.44.2**、Server **0.12.0**。第 2.1/2.2 节保留为历史证据，后续变更及验收使用以下新指纹；不能混用旧行号或旧工具合同：
+
+```text
+Client SHA-256:
+20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842
+完整 57 工具合同 SHA-256:
+6871a488e11e0f1317092cf8071a863bf28f7e5dee132703ad2ca0b65e8faa33
+Server src 清单 SHA-256:
+51426ebdbf8056179ebba97cccf6c79195690e7231f260df89f044d378668d50
+```
+
+基线审计、源索引与账本进度检查已通过，脚本测试 29/29 通过；完整严格账本、工具行为及视觉等价尚未闭环。具体证据见 [T1 报告](alignment-t1-report.md)，其他能力按 [执行记录](alignment-execution.md) 的独立报告验收。
 
 ## 3. Chrome 能力的准确边界
 
@@ -84,7 +99,7 @@ UI 参考图 SHA-256:
 
 当前 `BrowserController` 已接入多数基础动作，但：
 
-- `activate()` 只调用 `tabs.update({active:true})`，没有聚焦目标窗口；跨窗口“聚焦”要补 `windows.update({focused:true})`。
+- `activate()` 已在跨窗口场景先调用 `windows.update({focused:true})` 再激活 Tab；仍需补齐缩放、窗口/组高级管理和会话恢复的完整公开入口。
 - 缩放、独立窗口管理、窗口状态、组折叠、会话恢复等尚未在该控制器完整公开。`sessions.restore` 需单独权限与能力检测。
 - `discard` 是浏览器可拒绝的资源操作；不是可靠的冻结/暂停 Agent API。
 - `tabId` 在浏览器会话内使用，重启后不可当永久身份；持久任务应重新发现并绑定 document。
@@ -333,11 +348,11 @@ open root 是样式边界，不是秘密容器：宿主 JS 能访问内部 DOM�
 
 ## 10. Server 与 Companion 对齐
 
-### 10.1 当前可复现的 `/tools` 问题
+### 10.1 `/tools` 基线复现与 T2 修复
 
-最新 [上游 tools](../../web-assist-server/src/tools.ts) 的 `server_shell` metadata 为 `risk: CODE_EXEC`、`outputTrust: web`。扩展 [ServerToolRuntimeMetadataSchema](../apps/extension/src/features/server/types.ts) 不接受这两个值。
+最新 [上游 tools](../../web-assist-server/src/tools.ts) 的 `server_shell` metadata 为 `risk: CODE_EXEC`、`outputTrust: web`。T2 前扩展 [ServerToolRuntimeMetadataSchema](../apps/extension/src/features/server/types.ts) 不接受这两个值。
 
-本轮用真实定义做只读 schema 校验：关闭 VPS 通过，开启 VPS 失败。[ServerClient.tools](../apps/extension/src/features/server/client.ts) 对非 401 异常返回 `[]`，所以 UI 可能显示 health 已连接，Agent 却失去整组 Server 工具。仅放宽 schema 仍不够，`server-tools.ts` 的本地 policy 和执行 switch 同样缺少 Shell。
+本轮基线用真实定义做只读 schema 校验：关闭 VPS 通过，开启 VPS 失败。[ServerClient.tools](../apps/extension/src/features/server/client.ts) 对非 401 异常返回 `[]`，所以 UI 可能显示 health 已连接，Agent 却失去整组 Server 工具。T2 已改为逐项解析，保留 6 个已支持工具，并把 `CODE_EXEC/web` 映射到本地 metadata；`server_shell` 仍不进入执行 allowlist，且没有 Shell 执行分支。详细实现与当前验证见 [alignment-t2-report.md](alignment-t2-report.md)。
 
 要求：按工具解析/显式报告不支持的能力，保留已支持工具；将已知新类型映射进本地风险系统。Shell 接入后绑定审批 ID、commandHash、用户、连接代际、deadline，停止/超时用独立清理请求 deny；不得在响应丢失时自动重跑命令。此处仅制定适配方案，本轮不连接或执行任何 VPS 命令。
 

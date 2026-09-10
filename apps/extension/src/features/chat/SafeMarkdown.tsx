@@ -1,11 +1,14 @@
 import { Minus, Plus, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
+  type ExtraProps,
   type UrlTransform,
 } from "react-markdown";
+import { lockDocumentScroll, useUiRoot } from "../../platform/ui/ui-root";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
 const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);/iu;
 
@@ -21,16 +24,20 @@ interface LightboxImage {
   trigger: HTMLImageElement;
 }
 
+type MarkdownImageProps = ComponentProps<"img"> & ExtraProps;
+
 function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClose: () => void }) {
   const [scale, setScale] = useState(1);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const document = image.trigger.ownerDocument;
+  const ownerDocument = image.trigger.ownerDocument;
+  const dialogRef = useManagedDialog<HTMLDivElement>(onClose, '[aria-label="关闭截图"]', {
+    modal: true,
+    trigger: image.trigger,
+  });
   const setBoundedScale = (next: number) =>
     setScale(Math.min(3, Math.max(0.5, Math.round(next * 4) / 4)));
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const releaseScrollLock = lockDocumentScroll(ownerDocument);
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
@@ -46,17 +53,17 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
         setScale(1);
       }
     };
-    document.addEventListener("keydown", handleKeyDown, true);
-    closeRef.current?.focus({ preventScroll: true });
+    ownerDocument.addEventListener("keydown", handleKeyDown, true);
     return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener("keydown", handleKeyDown, true);
+      releaseScrollLock();
+      ownerDocument.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [document, onClose]);
+  }, [ownerDocument, onClose]);
 
   return createPortal(
     // biome-ignore lint/a11y/useKeyWithClickEvents: the document capture listener owns keyboard dismissal; only backdrop pointer clicks close here.
     <div
+      ref={dialogRef}
       className="wa-shot-lb"
       role="dialog"
       aria-modal="true"
@@ -108,7 +115,6 @@ function MarkdownImageLightbox({ image, onClose }: { image: LightboxImage; onClo
         </button>
       </div>
       <button
-        ref={closeRef}
         type="button"
         className="wa-shot-lb-close"
         aria-label="关闭截图"
@@ -130,35 +136,39 @@ export function SafeMarkdown({
   components?: Components;
 }): ReactNode {
   const [lightboxImage, setLightboxImage] = useState<LightboxImage>();
-  const safeImage: NonNullable<Components["img"]> = ({
-    node: _node,
-    alt = "",
-    className,
-    src,
-    ...props
-  }) => {
-    if (!src) return null;
-    return (
-      // biome-ignore lint/a11y/useKeyWithClickEvents: preserves the upstream image semantics; the lightbox itself exposes keyboard controls.
-      <img
-        {...props}
-        alt={alt}
-        className={["wa-markdown-image", className].filter(Boolean).join(" ")}
-        src={src}
-        loading="lazy"
-        referrerPolicy="no-referrer"
-        onClick={(event) => {
-          const root = event.currentTarget.getRootNode();
-          setLightboxImage({
-            alt,
-            src,
-            target: root instanceof ShadowRoot ? root : event.currentTarget.ownerDocument.body,
-            trigger: event.currentTarget,
-          });
-        }}
-      />
-    );
-  };
+  const uiRoot = useUiRoot();
+  const closeLightbox = useCallback(() => setLightboxImage(undefined), []);
+  const safeImage = useCallback(
+    ({ node: _node, alt = "", className, src, ...props }: MarkdownImageProps) => {
+      if (!src) return null;
+      return (
+        <img
+          {...props}
+          alt={alt}
+          className={["wa-markdown-image", className].filter(Boolean).join(" ")}
+          src={src}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onClick={(event) => {
+            setLightboxImage({
+              alt,
+              src,
+              target: uiRoot.getOverlayContainer(event.currentTarget),
+              trigger: event.currentTarget,
+            });
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            event.currentTarget.click();
+          }}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Markdown images open an interactive lightbox from the keyboard.
+          tabIndex={0}
+        />
+      );
+    },
+    [uiRoot],
+  );
 
   return (
     <>
@@ -172,7 +182,7 @@ export function SafeMarkdown({
         {children}
       </ReactMarkdown>
       {lightboxImage ? (
-        <MarkdownImageLightbox image={lightboxImage} onClose={() => setLightboxImage(undefined)} />
+        <MarkdownImageLightbox image={lightboxImage} onClose={closeLightbox} />
       ) : null}
     </>
   );

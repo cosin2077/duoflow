@@ -9,6 +9,8 @@ import type {
 } from "@web-assist/contracts";
 import { Check, Eye, Pencil, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { deepActiveElement } from "../../platform/ui/ui-root";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { ClipLibrary } from "../research/ClipLibrary";
 import type { ClipEntry, ClipFilterState } from "../research/clips";
 import { runtimeTaskStatusLabel } from "../runtime/RuntimeTasksView";
@@ -112,7 +114,13 @@ export function ConversationMenu({
   const [deletingId, setDeletingId] = useState<string>();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const menuRef = useManagedDialog<HTMLDivElement>(
+    () => setOpen(false),
+    ".wa-conversation-search",
+    {
+      enabled: open,
+    },
+  );
 
   useEffect(() => {
     if (closeRequest > 0) setOpen(false);
@@ -129,6 +137,8 @@ export function ConversationMenu({
     return () => document.removeEventListener("pointerdown", close);
   }, [open]);
 
+  // The hook owns the ref lifecycle; open/view are the render signals that make the node available.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: menuRef is populated after this render.
   useEffect(() => {
     if (!open) return;
     const menu = menuRef.current;
@@ -235,7 +245,6 @@ export function ConversationMenu({
 
   const closeAndRestoreFocus = () => {
     setOpen(false);
-    queueMicrotask(() => triggerRef.current?.focus());
   };
 
   return (
@@ -259,12 +268,6 @@ export function ConversationMenu({
           role="dialog"
           aria-label="工作台"
           onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              event.stopPropagation();
-              closeAndRestoreFocus();
-              return;
-            }
             if (event.target instanceof HTMLInputElement) return;
             if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
             const items = [
@@ -274,7 +277,10 @@ export function ConversationMenu({
             ];
             if (items.length === 0) return;
             event.preventDefault();
-            const currentIndex = Math.max(0, items.indexOf(document.activeElement as HTMLElement));
+            const currentIndex = Math.max(
+              0,
+              items.indexOf(deepActiveElement(event.currentTarget.ownerDocument) as HTMLElement),
+            );
             const nextIndex =
               event.key === "Home"
                 ? 0

@@ -1,3 +1,4 @@
+import { readingAidTranslation } from "@web-assist/contracts";
 import type {
   AnnotationColor,
   AnnotationRecord,
@@ -8,7 +9,7 @@ import type {
 
 import { normalizePageKey } from "./text-quote";
 
-export type ClipKind = "highlight" | "note" | "translation" | "conversation";
+export type ClipKind = "highlight" | "note" | "translation" | "explanation" | "conversation";
 export type ClipScope = "page" | "site";
 
 export interface ClipEntry {
@@ -63,26 +64,38 @@ export function buildClipEntries(input: {
         ...pageState(annotation.pageKey),
       }),
     ),
-    ...input.researchAnchors.map(
-      (anchor): ClipEntry => ({
-        id: `${anchor.kind === "translation" ? "translation" : "conversation"}:${anchor.id}`,
+    ...input.researchAnchors.map((anchor): ClipEntry => {
+      if (anchor.kind === "agent") {
+        return {
+          id: `conversation:${anchor.id}`,
+          sourceId: anchor.id,
+          kind: "conversation",
+          pageKey: anchor.pageKey,
+          text: anchor.anchor.exact,
+          detail: input.conversationTitles?.get(anchor.conversationId) ?? "Inline Agent 对话",
+          createdAt: anchor.updatedAt,
+          conversationId: anchor.conversationId,
+          conversationAvailable: input.conversationTitles?.has(anchor.conversationId) ?? true,
+          ...locationState(anchor.pageKey, anchor.anchor),
+          ...pageState(anchor.pageKey),
+        };
+      }
+      const kind = anchor.kind;
+      const translation = readingAidTranslation(anchor);
+      return {
+        id: `${kind}:${anchor.id}`,
         sourceId: anchor.id,
-        kind: anchor.kind === "translation" ? "translation" : "conversation",
+        kind,
         pageKey: anchor.pageKey,
         text: anchor.anchor.exact,
-        detail:
-          anchor.kind === "translation"
-            ? anchor.content
-            : (input.conversationTitles?.get(anchor.conversationId) ?? "Inline Agent 对话"),
+        detail: [translation ? `译文：${translation}` : "", anchor.explanation ? `释义：${anchor.explanation}` : ""]
+          .filter(Boolean)
+          .join("\n"),
         createdAt: anchor.updatedAt,
-        ...(anchor.kind === "agent" ? { conversationId: anchor.conversationId } : {}),
-        ...(anchor.kind === "agent"
-          ? { conversationAvailable: input.conversationTitles?.has(anchor.conversationId) ?? true }
-          : {}),
         ...locationState(anchor.pageKey, anchor.anchor),
         ...pageState(anchor.pageKey),
-      }),
-    ),
+      };
+    }),
   ].sort((left, right) => right.createdAt - left.createdAt || left.id.localeCompare(right.id));
 }
 

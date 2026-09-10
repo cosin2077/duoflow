@@ -36,7 +36,29 @@ export type DispatchResult =
     }
   | { ok: false; error: ReturnType<typeof domainError> };
 
-export function requiresGrant(capability: ToolCapability, mode: RunMode): boolean {
+function isInternalAgentStatusCapability(
+  toolName: string | undefined,
+  capability: ToolCapability,
+): boolean {
+  return (
+    toolName === "update_agent_status" &&
+    capability.scope === "local" &&
+    capability.effect === "reversible-write" &&
+    capability.risk === "low" &&
+    capability.executor === "background" &&
+    capability.replay === "reconcile" &&
+    capability.permissions.length === 0
+  );
+}
+
+export function requiresGrant(
+  capability: ToolCapability,
+  mode: RunMode,
+  toolName?: string,
+): boolean {
+  if (mode === "guarded" && isInternalAgentStatusCapability(toolName, capability)) {
+    return false;
+  }
   if (capability.effect === "read") {
     return mode !== "autonomous" && (capability.risk === "high" || capability.risk === "critical");
   }
@@ -47,6 +69,10 @@ export function requiresGrant(capability: ToolCapability, mode: RunMode): boolea
   }
   if (capability.scope === "local") return true;
   return capability.effect === "external-write";
+}
+
+function isReadOnlyInternalAgentStatus(call: ToolCall, capability: ToolCapability): boolean {
+  return isInternalAgentStatusCapability(call.name, capability);
 }
 
 export class ToolDispatcher {
@@ -67,7 +93,7 @@ export class ToolDispatcher {
     const registered = this.registry.get(call.name);
     const capability = registered?.classifyCapability?.(call) ?? call.capability;
     return (
-      requiresGrant(capability, context.mode) ||
+      requiresGrant(capability, context.mode, call.name) ||
       registered?.requiresApproval?.(call, context) === true
     );
   }
@@ -107,7 +133,11 @@ export class ToolDispatcher {
 
     const capability = registered.classifyCapability?.(call) ?? call.capability;
 
-    if (context.mode === "read_only" && capability.effect !== "read") {
+    if (
+      context.mode === "read_only" &&
+      capability.effect !== "read" &&
+      !isReadOnlyInternalAgentStatus(call, capability)
+    ) {
       return {
         ok: false,
         error: {
@@ -123,7 +153,7 @@ export class ToolDispatcher {
         capability.risk === "high" ||
         capability.risk === "critical");
     if (
-      requiresGrant(capability, context.mode) ||
+      requiresGrant(capability, context.mode, call.name) ||
       registered.requiresApproval?.(call, context) === true
     ) {
       if (

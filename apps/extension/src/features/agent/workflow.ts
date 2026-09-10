@@ -496,6 +496,34 @@ function runtimeSystemMessage(
   });
 }
 
+function agentStatusToolFacts(toolCalls: readonly ToolCall[]): {
+  tools: Record<string, number>;
+  lastTool?: string;
+  lastToolStatus?: string;
+} {
+  const counts = new Map<string, number>();
+  for (const call of toolCalls) {
+    counts.set(call.name, (counts.get(call.name) ?? 0) + 1);
+  }
+  const latest = [...toolCalls]
+    .sort(
+      (left, right) =>
+        left.updatedAt - right.updatedAt ||
+        left.createdAt - right.createdAt ||
+        left.id.localeCompare(right.id),
+    )
+    .at(-1);
+  return {
+    tools: Object.fromEntries(counts),
+    ...(latest === undefined
+      ? {}
+      : {
+          lastTool: latest.name,
+          lastToolStatus: latest.status === "committed" ? "completed" : latest.status,
+        }),
+  };
+}
+
 function recoveredToolMessage(
   conversationId: Conversation["id"],
   call: ToolCall,
@@ -1956,13 +1984,15 @@ export class AgentWorkflow {
       return current;
     };
     const supervisor = this.options.supervisor;
+    const prepareProviderRequest = async () => {
+      if ((await supervisor.getRun(initial.run.id))?.status !== "waiting_model") {
+        await supervisor.transition(initial.run.id, "model_requested");
+      }
+      await supervisor.setActivity(initial.run.id, "requesting", "等待模型响应");
+    };
     const wrappedProvider: ModelProvider = {
       profile: provider.profile,
       async *stream(request: Parameters<ModelProvider["stream"]>[0], signal: AbortSignal) {
-        if ((await supervisor.getRun(initial.run.id))?.status !== "waiting_model") {
-          await supervisor.transition(initial.run.id, "model_requested");
-        }
-        await supervisor.setActivity(initial.run.id, "requesting", "等待模型响应");
         let streamingActivityPublished = false;
         for await (const event of provider.stream(request, signal)) {
           if (!streamingActivityPublished) {
@@ -2073,6 +2103,32 @@ export class AgentWorkflow {
                     profile: provider.profile,
                   }) ?? Promise.resolve(undefined),
               }),
+          getAgentStatus: async ({ iteration, toolCalls }) => {
+            await prepareProviderRequest();
+            const [currentRun, currentConversation, queued, persistedToolCalls] = await Promise.all(
+              [
+                this.options.supervisor.getRun(initial.run.id),
+                this.conversations.get(conversationId),
+                this.queue.listPending(conversationId),
+                this.options.database.toolCalls.where("runId").equals(initial.run.id).toArray(),
+              ],
+            );
+            const toolFacts = agentStatusToolFacts(persistedToolCalls);
+            const phase = currentRun?.activity?.phase ?? currentRun?.status;
+            const detail = currentRun?.activity?.detail;
+            return {
+              ...(currentConversation?.conversation.agentStatus === undefined
+                ? {}
+                : { notebook: currentConversation.conversation.agentStatus }),
+              ...(phase === undefined ? {} : { phase }),
+              ...(detail === undefined ? {} : { detail }),
+              iteration,
+              maxIterations: RUNTIME_TURN_SAFETY_LIMIT,
+              queue: queued.length,
+              toolCalls: Math.max(toolCalls, persistedToolCalls.length),
+              ...toolFacts,
+            };
+          },
           dispatcher,
           steering: active.steering,
           signal: active.controller.signal,

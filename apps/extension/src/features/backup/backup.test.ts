@@ -3,6 +3,8 @@ import { File as NodeFile } from "node:buffer";
 
 import {
   AgentRunSchema,
+  CanonicalMessageSchema,
+  ConversationSchema,
   createId,
   MemoryIdSchema,
   ResearchAnchorRecordSchema,
@@ -11,7 +13,8 @@ import {
   SettingsSnapshotSchema,
   StoredSkillSchema,
 } from "@web-assist/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import Dexie from "dexie";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
@@ -63,6 +66,50 @@ const settings = SettingsSnapshotSchema.parse({
 });
 
 describe("encrypted backup", () => {
+  it("exports related records from one snapshot while another connection writes", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const writer = new WebAssistDatabase(source.name);
+    databases.push(source);
+    const conversationId = createId("conversation");
+    const messageId = createId("message");
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Snapshot",
+      revision: 1,
+      messageIds: [messageId],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const message = CanonicalMessageSchema.parse({
+      id: messageId,
+      conversationId,
+      role: "user",
+      content: "Keep the reference consistent",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await source.conversations.add(conversation);
+    await source.messages.add(message);
+    await writer.open();
+    const readMessages = source.messages.toArray.bind(source.messages);
+    let concurrentWrite: Promise<unknown> | undefined;
+    const spy = vi.spyOn(source.messages, "toArray").mockImplementationOnce(() => {
+      concurrentWrite = Dexie.ignoreTransaction(() => writer.messages.delete(messageId));
+      return readMessages();
+    });
+    try {
+      const payload = await createPortableBackup(source, settings, 100);
+      await concurrentWrite;
+      expect(payload.records.conversations).toEqual([conversation]);
+      expect(payload.records.messages).toEqual([message]);
+      await expect(writer.messages.get(messageId)).resolves.toBeUndefined();
+    } finally {
+      spy.mockRestore();
+      await concurrentWrite;
+      writer.close();
+    }
+  });
+
   it("rejects restore while a non-terminal Agent run is active", async () => {
     const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
     const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
@@ -140,6 +187,35 @@ describe("encrypted backup", () => {
     expect(JSON.stringify(restored)).not.toMatch(
       /Private Browser|private-user|server-password|server-token|server\.example/u,
     );
+  });
+
+  it("round-trips the conversation agent status notebook through PortableBackup", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    const conversation = ConversationSchema.parse({
+      id: createId("conversation"),
+      title: "带状态的会话",
+      messageIds: [],
+      createdAt: 1,
+      updatedAt: 10,
+      revision: 2,
+      agentStatus: {
+        revision: 1,
+        focus: "备份后继续",
+        todo: [{ id: "todo_1", text: "恢复并核验", status: "in_progress" }],
+        recent: ["已保存"],
+        counters: { checks: 2 },
+        updatedAt: 10,
+      },
+    });
+    await source.conversations.add(conversation);
+
+    const payload = await createPortableBackup(source, settings, 100);
+    expect(payload.records.conversations).toContainEqual(conversation);
+    await restorePortableBackup(destination, payload);
+
+    await expect(destination.conversations.get(conversation.id)).resolves.toEqual(conversation);
   });
 
   it("rejects a wrong passphrase without exposing cryptographic details", async () => {

@@ -35,6 +35,7 @@ function setup() {
       if (!current) throw new Error(`No tab with id: ${id}`);
       return { ...current, ...input };
     }),
+    focusWindow: vi.fn(async (_windowId: number) => undefined),
     reload: vi.fn(async () => undefined),
     duplicate: vi.fn(async (id: number) => {
       const current = tabs.get(id);
@@ -81,6 +82,34 @@ describe("BrowserController", () => {
     await expect(controller.list({ windowId: 2 })).resolves.toEqual([
       expect.objectContaining({ id: 3, windowId: 2, targetClass: "injectable" }),
     ]);
+  });
+
+  it("focuses the activated tab's actual window before reporting success", async () => {
+    const { controller, api } = setup();
+    await expect(controller.activate(3)).resolves.toMatchObject({
+      id: 3,
+      windowId: 2,
+      active: true,
+    });
+    expect(api.focusWindow).toHaveBeenCalledWith(2);
+    expect(api.update.mock.invocationCallOrder[0]).toBeLessThan(
+      api.focusWindow.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  it("reports a window focus failure without retrying activation", async () => {
+    const { controller, api } = setup();
+    api.focusWindow.mockRejectedValueOnce(new Error("No window with id: 2"));
+    await expect(controller.activate(3)).rejects.toThrow("No window with id: 2");
+    expect(api.update).toHaveBeenCalledTimes(1);
+    expect(api.focusWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not focus a window when the target tab has vanished", async () => {
+    const { controller, api, tabs } = setup();
+    tabs.delete(3);
+    await expect(controller.activate(3)).rejects.toThrow("No tab with id: 3");
+    expect(api.focusWindow).not.toHaveBeenCalled();
   });
 
   it("updates, groups, ungroups, discards, moves and captures through native APIs", async () => {

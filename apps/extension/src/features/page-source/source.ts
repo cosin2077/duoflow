@@ -10,6 +10,7 @@ import {
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import type { CdpPageController } from "../page-control/cdp/controller";
+import type { DocumentBinding } from "../supervisor/document-registry";
 import { PageSourceCollector } from "./collector";
 import { PageSourceIndexer } from "./indexer";
 import { type ApplyPageSourceOverlayInput, PageSourceOverlayService } from "./overlay";
@@ -112,6 +113,7 @@ export function createChromePageSourceWorkspace(
   artifacts: ArtifactService,
   cdp: CdpPageController,
   authorizeJavaScript: () => Promise<void>,
+  getDocument: (tabId: number) => DocumentBinding | undefined,
 ): PageSourceWorkspace {
   const indexer = new PageSourceIndexer(database, artifacts);
   const overlays = new PageSourceOverlayService(
@@ -145,11 +147,20 @@ export function createChromePageSourceWorkspace(
         }
       },
       async currentTarget(tabId) {
+        const binding = getDocument(tabId);
         const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
-        if (!frame?.documentId || !frame.url) {
+        const latest = getDocument(tabId);
+        if (
+          !binding?.chromeDocumentId ||
+          !frame?.documentId ||
+          !frame.url ||
+          binding.chromeDocumentId !== frame.documentId ||
+          latest?.documentId !== binding.documentId ||
+          latest.chromeDocumentId !== binding.chromeDocumentId
+        ) {
           throw domainError("STALE_TARGET", "The current Tab document is unavailable");
         }
-        return { documentId: frame.documentId, url: frame.url };
+        return { documentId: binding.documentId, url: frame.url };
       },
       now: Date.now,
     },

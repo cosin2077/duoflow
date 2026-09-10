@@ -13,10 +13,15 @@ export const ServerHealthSchema = z
   })
   .passthrough();
 
+export const ServerToolNameSchema = z
+  .string()
+  .max(128)
+  .regex(/^[a-z][a-z0-9_]*$/);
+
 export const ServerToolRuntimeMetadataSchema = z
   .object({
-    risk: z.enum(["READ", "PRIVILEGED_IO", "PERSISTENT_WRITE", "PAGE_REVERSIBLE"]),
-    outputTrust: z.enum(["trusted-status", "server"]),
+    risk: z.enum(["READ", "PRIVILEGED_IO", "PERSISTENT_WRITE", "PAGE_REVERSIBLE", "CODE_EXEC"]),
+    outputTrust: z.enum(["trusted-status", "server", "web"]),
     timeoutMs: z.number().int().min(100).max(300_000),
   })
   .strict();
@@ -27,7 +32,7 @@ export const ServerToolEnvelopeSchema = z
     xWebAssist: ServerToolRuntimeMetadataSchema,
     function: z
       .object({
-        name: z.string().regex(/^[a-z][a-z0-9_]*$/),
+        name: ServerToolNameSchema,
         description: z.string().min(1),
         parameters: z.record(z.string(), z.unknown()),
       })
@@ -39,17 +44,82 @@ export const ServerToolsResponseSchema = z
   .object({
     ok: z.literal(true),
     version: z.string().optional(),
-    tools: ServerToolEnvelopeSchema.array(),
+    tools: ServerToolEnvelopeSchema.array().max(64),
+  })
+  .strict();
+
+export const ServerToolDiagnosticCodeSchema = z.enum([
+  "invalid_response",
+  "invalid_tool",
+  "unsupported_metadata",
+  "metadata_mismatch",
+  "unsupported_tool",
+  "duplicate_tool",
+  "request_failed",
+]);
+
+export const ServerToolDiagnosticSchema = z
+  .object({
+    code: ServerToolDiagnosticCodeSchema,
+    toolName: ServerToolNameSchema.optional(),
+  })
+  .strict();
+
+export const ServerConnectionStatusSchema = z
+  .object({
+    health: ServerHealthSchema,
+    toolCount: z.number().int().nonnegative(),
+    toolDiagnostics: ServerToolDiagnosticSchema.array().max(64),
+    generation: z.number().int().positive(),
   })
   .strict();
 
 export type ServerHealth = z.infer<typeof ServerHealthSchema>;
+export type ServerToolName = z.infer<typeof ServerToolNameSchema>;
 export type ServerToolRuntimeMetadata = z.infer<typeof ServerToolRuntimeMetadataSchema>;
 export type ServerToolEnvelope = z.infer<typeof ServerToolEnvelopeSchema>;
+export type ServerToolDiagnostic = z.infer<typeof ServerToolDiagnosticSchema>;
+export type ServerConnectionStatus = z.infer<typeof ServerConnectionStatusSchema>;
+export type ServerToolNegotiation = {
+  tools: ServerToolEnvelope[];
+  diagnostics: ServerToolDiagnostic[];
+};
+
+export const SERVER_TOOL_METADATA_BY_NAME = {
+  server_info: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
+  server_fetch: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+  server_fetch_batch: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 120_000 },
+  server_fs_read: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+  server_fs_write: { risk: "PERSISTENT_WRITE", outputTrust: "server", timeoutMs: 60_000 },
+  tts: { risk: "PAGE_REVERSIBLE", outputTrust: "trusted-status", timeoutMs: 30_000 },
+  server_shell: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
+} as const satisfies Record<string, ServerToolRuntimeMetadata>;
+
+export const SERVER_TOOL_EXECUTION_ALLOWLIST = [
+  "server_info",
+  "server_fetch",
+  "server_fetch_batch",
+  "server_fs_read",
+  "server_fs_write",
+  "tts",
+] as const;
+
+export type ServerToolExecutionName = (typeof SERVER_TOOL_EXECUTION_ALLOWLIST)[number];
+
+export function isSupportedServerToolName(name: string): name is ServerToolExecutionName {
+  return (SERVER_TOOL_EXECUTION_ALLOWLIST as readonly string[]).includes(name);
+}
+
+export function safeServerToolName(value: unknown): ServerToolName | undefined {
+  const parsed = ServerToolNameSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
 export type ServerConnection = {
   settings: ServerSettings;
   health: ServerHealth;
   tools: ServerToolEnvelope[];
+  toolDiagnostics?: ServerToolDiagnostic[];
   generation: number;
 };
 

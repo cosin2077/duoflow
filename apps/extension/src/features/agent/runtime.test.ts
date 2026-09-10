@@ -446,6 +446,7 @@ describe("page tool registry", () => {
         "spawn_sub_agent",
         "storage",
         "take_screenshot",
+        "update_agent_status",
         "upload_files",
         "var_clear",
         "var_load",

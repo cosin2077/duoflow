@@ -123,19 +123,15 @@ export class PageSourceOverlayService {
   async revokeAll(kind?: PageSourceOverlay["kind"]): Promise<void> {
     this.generation += 1;
     const overlays = await this.list();
-    await Promise.all(
+    const results = await Promise.allSettled(
       overlays
         .filter((overlay) => overlay.enabled && (kind === undefined || overlay.kind === kind))
         .map(async (overlay) => {
           if (overlay.kind === "css") {
-            await Promise.all(
-              [...new Set(overlay.applications.map(({ tabId }) => tabId))].map((tabId) =>
-                this.gateway.removeCSS(tabId, overlay.code).catch(() => undefined),
-              ),
-            );
+            await this.removeCssApplications(overlay);
           }
           if (overlay.userScriptId) {
-            await this.gateway.unregisterUserScript(overlay.userScriptId).catch(() => undefined);
+            await this.gateway.unregisterUserScript(overlay.userScriptId);
           }
           await this.database.pageSourceOverlays.put(
             PageSourceOverlaySchema.parse({
@@ -147,20 +143,19 @@ export class PageSourceOverlayService {
           );
         }),
     );
+    if (results.some((result) => result.status === "rejected")) {
+      throw domainError("INTERNAL", "Some page overlays could not be revoked; retry cleanup", true);
+    }
   }
 
   async remove(id: string): Promise<boolean> {
     const overlay = await this.database.pageSourceOverlays.get(id);
     if (!overlay) return false;
     if (overlay.kind === "css" && overlay.enabled) {
-      await Promise.all(
-        [...new Set(overlay.applications.map(({ tabId }) => tabId))].map((tabId) =>
-          this.gateway.removeCSS(tabId, overlay.code).catch(() => undefined),
-        ),
-      );
+      await this.removeCssApplications(overlay);
     }
     if (overlay.userScriptId) {
-      await this.gateway.unregisterUserScript(overlay.userScriptId).catch(() => undefined);
+      await this.gateway.unregisterUserScript(overlay.userScriptId);
     }
     await this.database.pageSourceOverlays.delete(id);
     return true;
@@ -232,11 +227,7 @@ export class PageSourceOverlayService {
           throw domainError("PERMISSION_DENIED", "Page Source permission was revoked");
         }
       } else {
-        await Promise.all(
-          [...new Set(current.applications.map(({ tabId }) => tabId))].map((tabId) =>
-            this.gateway.removeCSS(tabId, current.code).catch(() => undefined),
-          ),
-        );
+        await this.removeCssApplications(current);
       }
     } else if (current.userScriptId) {
       if (enabled) {
@@ -397,6 +388,21 @@ export class PageSourceOverlayService {
       applied.push(next);
     }
     return applied;
+  }
+
+  private async removeCssApplications(overlay: PageSourceOverlay): Promise<void> {
+    const results = await Promise.allSettled(
+      [...new Set(overlay.applications.map(({ tabId }) => tabId))].map((tabId) =>
+        this.gateway.removeCSS(tabId, overlay.code),
+      ),
+    );
+    if (results.some((result) => result.status === "rejected")) {
+      throw domainError(
+        "INTERNAL",
+        "The page stylesheet could not be removed; retry cleanup",
+        true,
+      );
+    }
   }
 
   private async rollback(
