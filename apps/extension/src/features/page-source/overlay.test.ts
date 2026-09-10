@@ -47,6 +47,72 @@ function setup(
 }
 
 describe("PageSourceOverlayService", () => {
+  it.each(["css", "javascript"] as const)(
+    "retains a %s overlay when removal fails and permits a later retry",
+    async (kind) => {
+      const { service, database, removeCSS, unregisterUserScript } = setup();
+      const overlay = await service.apply({
+        tabId: 3,
+        documentId: "document-1",
+        url: "https://example.test/page",
+        kind,
+        code: kind === "css" ? "body { color: red; }" : "window.fixture = true;",
+        persistent: true,
+      });
+      const cleanup = kind === "css" ? removeCSS : unregisterUserScript;
+      cleanup.mockRejectedValueOnce(new Error("cleanup failed"));
+      await expect(service.remove(overlay.id)).rejects.toBeDefined();
+      await expect(database.pageSourceOverlays.get(overlay.id)).resolves.toMatchObject({
+        enabled: true,
+      });
+      await expect(service.remove(overlay.id)).resolves.toBe(true);
+      await expect(database.pageSourceOverlays.get(overlay.id)).resolves.toBeUndefined();
+    },
+  );
+
+  it.each(["css", "javascript"] as const)(
+    "reports a failed %s revocation without falsely clearing its active record",
+    async (kind) => {
+      const { service, database, removeCSS, unregisterUserScript } = setup();
+      const overlay = await service.apply({
+        tabId: 3,
+        documentId: "document-1",
+        url: "https://example.test/page",
+        kind,
+        code: kind === "css" ? "body { color: red; }" : "window.fixture = true;",
+        persistent: true,
+      });
+      const cleanup = kind === "css" ? removeCSS : unregisterUserScript;
+      cleanup.mockRejectedValueOnce(new Error("cleanup failed"));
+      await expect(service.revokeAll()).rejects.toBeDefined();
+      await expect(database.pageSourceOverlays.get(overlay.id)).resolves.toMatchObject({
+        enabled: true,
+      });
+      await service.revokeAll();
+      await expect(database.pageSourceOverlays.get(overlay.id)).resolves.toMatchObject({
+        enabled: false,
+      });
+    },
+  );
+
+  it("does not report CSS disabled if removing the active stylesheet failed", async () => {
+    const { service, database, removeCSS } = setup();
+    const overlay = await service.apply({
+      tabId: 3,
+      documentId: "document-1",
+      url: "https://example.test/page",
+      kind: "css",
+      code: "body { color: red; }",
+      persistent: true,
+    });
+    removeCSS.mockRejectedValueOnce(new Error("cleanup failed"));
+    await expect(service.setEnabled(overlay.id, false)).rejects.toBeDefined();
+    await expect(database.pageSourceOverlays.get(overlay.id)).resolves.toMatchObject({
+      enabled: true,
+      applications: [{ tabId: 3, documentId: "document-1" }],
+    });
+  });
+
   it("applies, replays and rolls back persistent CSS by exact document identity", async () => {
     const { service, insertCSS, removeCSS } = setup();
     const overlay = await service.apply({

@@ -1615,7 +1615,18 @@ export function PageAgentApp({
           position,
           anchor: record.anchor,
           researchAnchorId: record.id,
-          response: record.content,
+          ...(record.content === undefined ? {} : { response: record.content }),
+        });
+        return;
+      }
+      if (record.kind === "explanation") {
+        setTranslationCard({
+          mode: "answer",
+          selectedText: record.anchor.exact,
+          position,
+          anchor: record.anchor,
+          researchAnchorId: record.id,
+          response: record.explanation ?? record.content ?? "",
         });
         return;
       }
@@ -1991,7 +2002,7 @@ export function PageAgentApp({
                 position: { x: Math.max(8, window.innerWidth - 400), y: 96, placement: "bottom" },
                 anchor: record.anchor,
                 researchAnchorId: record.id,
-                response: record.content,
+                ...(record.content === undefined ? {} : { response: record.content }),
               });
             }}
             onRetranslateClip={(entry) => {
@@ -2003,7 +2014,7 @@ export function PageAgentApp({
                 position: { x: Math.max(8, window.innerWidth - 400), y: 96, placement: "bottom" },
                 anchor: record.anchor,
                 researchAnchorId: record.id,
-                response: record.content,
+                ...(record.content === undefined ? {} : { response: record.content }),
               });
             }}
             onOpenClipConversation={(entry) => {

@@ -1,0 +1,118 @@
+import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { describe, expect, it } from "vitest";
+import { SettingsStore, type TrustedStorageArea } from "../../platform/storage/settings";
+import {
+  applyPublicSettingsPatch,
+  PublicSettingsPatchSchema,
+  PublicSettingsSnapshotSchema,
+  projectPublicSettings,
+} from "./public";
+
+function settings() {
+  return SettingsSnapshotSchema.parse({
+    providers: {
+      profiles: [
+        {
+          id: "primary",
+          name: "Primary",
+          kind: "openai-compatible",
+          baseUrl: "https://provider.example/v1",
+          model: "model",
+          apiKey: "provider-secret",
+        },
+      ],
+      activeProfileId: "primary",
+    },
+    services: {
+      server: {
+        url: "https://server.example",
+        authMode: "token",
+        token: "server-secret",
+        username: "",
+        password: "",
+      },
+      search: { apiKey: "search-secret" },
+    },
+    extensions: { globalMemory: "private" },
+  });
+}
+
+function storageArea(initial: unknown): TrustedStorageArea {
+  let value = initial;
+  return {
+    async get(key) {
+      return { [key]: value };
+    },
+    async set(items) {
+      value = items["settings.v1"];
+    },
+    async remove() {
+      value = undefined;
+    },
+    async setAccessLevel() {
+      return undefined;
+    },
+  };
+}
+
+describe("public settings projection", () => {
+  it("contains only display, interaction, shortcut, layout, and summary status", () => {
+    const projected = projectPublicSettings(settings());
+
+    expect(PublicSettingsSnapshotSchema.parse(projected)).toEqual(projected);
+    expect(projected.status.providerConfigured).toBe(true);
+    expect(JSON.stringify(projected)).not.toMatch(
+      /provider-secret|server-secret|search-secret|private/,
+    );
+    expect(projected).not.toHaveProperty("providers");
+    expect(projected).not.toHaveProperty("permissions");
+    expect(projected).not.toHaveProperty("services");
+  });
+
+  it("rejects unknown and permission or secret fields in a public patch", () => {
+    expect(
+      PublicSettingsPatchSchema.safeParse({ permissions: { enhancedControl: { enabled: true } } })
+        .success,
+    ).toBe(false);
+    expect(
+      PublicSettingsPatchSchema.safeParse({ services: { server: { token: "leak" } } }).success,
+    ).toBe(false);
+    expect(
+      PublicSettingsPatchSchema.safeParse({ agent: { executionMode: "autonomous" } }).success,
+    ).toBe(false);
+    expect(PublicSettingsPatchSchema.safeParse({ unknown: true }).success).toBe(false);
+  });
+
+  it("merges public changes without clearing secrets or unrelated settings", () => {
+    const current = settings();
+    const next = applyPublicSettingsPatch(current, {
+      agent: { settingsDensity: "compact" },
+      capabilities: { showUsageStats: true },
+      shortcuts: { panel: "ctrl+a" },
+      pageLayout: { launcher: { x: 12, y: 24 } },
+    });
+
+    expect(next.agent.settingsDensity).toBe("compact");
+    expect(next.capabilities.showUsageStats).toBe(true);
+    expect(next.shortcuts.panel).toBe("ctrl+a");
+    expect(next.providers.profiles[0]?.apiKey).toBe("provider-secret");
+    expect(next.services.server.token).toBe("server-secret");
+    expect(next.services.search.apiKey).toBe("search-secret");
+    expect(next.extensions.globalMemory).toBe("private");
+  });
+
+  it("serializes public and trusted writes so neither update overwrites the other", async () => {
+    const storage = storageArea(settings());
+    const store = new SettingsStore(storage);
+
+    await Promise.all([
+      store.savePublicSettings({ agent: { settingsDensity: "compact" } }),
+      store.saveDomain("capabilities", { domToolsEnabled: true, showUsageStats: true }),
+    ]);
+
+    const persisted = await store.getSnapshot();
+    expect(persisted.agent.settingsDensity).toBe("compact");
+    expect(persisted.capabilities.showUsageStats).toBe(true);
+    expect(persisted.providers.profiles[0]?.apiKey).toBe("provider-secret");
+  });
+});

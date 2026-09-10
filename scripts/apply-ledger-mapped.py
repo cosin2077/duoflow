@@ -9,10 +9,12 @@ whole server file), so a stale entry is rejected rather than silently applied.
 import hashlib
 import json
 import sys
+import time
+from pathlib import Path
 
 LEDGER = "docs/upstream-source-ledger.json"
-CLIENT = "../wuji-bot/tampermonkey.web-assist.js"
-SERVER_ROOT = "../wuji-bot/web-assist-server/src"
+CLIENT = "../web-assist-server/userscript/tampermonkey.web-assist.js"
+SERVER_ROOT = "../web-assist-server/src"
 
 
 def sha256(value: str) -> str:
@@ -26,12 +28,24 @@ def source_lines(source: str) -> list[str]:
     return lines
 
 
+def read_stable_text(path: str, attempts: int = 10) -> str:
+    previous: str | None = None
+    for attempt in range(attempts):
+        current = Path(path).read_text(encoding="utf-8")
+        if current == previous:
+            return current
+        previous = current
+        if attempt + 1 < attempts:
+            time.sleep(0.02)
+    raise RuntimeError(f"{path} did not stabilize after {attempts} reads")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         sys.exit("usage: python3 scripts/apply-ledger-mapped.py <entries.json>")
-    entries = json.load(open(sys.argv[1], encoding="utf-8"))
-    ledger = json.load(open(LEDGER, encoding="utf-8"))
-    client_lines = open(CLIENT, encoding="utf-8").read().split("\n")
+    entries = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    ledger = json.loads(Path(LEDGER).read_text(encoding="utf-8"))
+    client_lines = read_stable_text(CLIENT).split("\n")
     server_cache: dict[str, str] = {}
     by_id = {r["id"]: r for r in ledger["regions"]}
 
@@ -49,7 +63,7 @@ def main() -> None:
             relative = region["file"].removeprefix("server/") + ".ts"
             path = f"{SERVER_ROOT}/{relative}"
             if path not in server_cache:
-                server_cache[path] = open(path, encoding="utf-8").read()
+                server_cache[path] = read_stable_text(path)
             source = "\n".join(source_lines(server_cache[path]))
         expected_sha = sha256(source)
         if region.get("sourceSha256") != expected_sha:
@@ -65,9 +79,10 @@ def main() -> None:
         region["reviewNotes"] = entry.get("reviewNotes", "")
         changed += 1
 
-    json.dump(ledger, open(LEDGER, "w"), ensure_ascii=False, indent=2)
-    with open(LEDGER, "a", encoding="utf-8") as fh:
-        fh.write("\n")
+    Path(LEDGER).write_text(
+        json.dumps(ledger, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     print(f"applied {changed}/{len(entries)} regions to mapped")
 
 

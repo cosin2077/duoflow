@@ -5,6 +5,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import ts from "typescript";
 
 import { readStableTextFile } from "./read-stable-file.mjs";
 
@@ -19,40 +20,90 @@ async function walkFiles(directory) {
   return files;
 }
 
-/**
- * Reads the sibling TypeScript server project (web-assist-server/). The version
- * comes from package.json; the drift hash covers the sorted manifest of every
- * `src/**\/*.ts` file; extraction operates on the concatenated sources.
- */
-async function readServerProject(directory) {
-  const manifest = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"));
+const SERVER_SNAPSHOT_ATTEMPTS = 10;
+
+async function readServerProjectSnapshot(directory, readStable) {
+  const manifestSource = await readStable(path.join(directory, "package.json"));
+  const manifest = JSON.parse(manifestSource);
   if (typeof manifest.version !== "string" || !manifest.version) {
     throw new Error("server package.json version is missing");
   }
   const files = (await walkFiles(path.join(directory, "src"))).sort();
   if (files.length === 0) throw new Error("server src directory is empty");
-  const hashes = await Promise.all(
-    files.map(async (file) => [
-      path.relative(directory, file),
-      sha256(await readFile(file, "utf8")),
-    ]),
+  const entries = await Promise.all(
+    files.map(async (file) => ({
+      name: path.relative(directory, file),
+      source: await readStable(file),
+    })),
   );
-  const sources = await Promise.all(files.map((file) => readFile(file, "utf8")));
   return {
+    manifestSource,
     version: manifest.version,
-    fileCount: files.length,
-    sha256: sha256(hashes.map(([name, hash]) => `${name}\0${hash}\n`).join("")),
-    source: sources.join("\n"),
+    entries,
   };
 }
 
+function serverSnapshotSignature(snapshot) {
+  return JSON.stringify({
+    manifest: snapshot.manifestSource,
+    files: snapshot.entries.map(({ name, source }) => [name, source]),
+  });
+}
+
+/**
+ * Reads the sibling TypeScript server project (web-assist-server/). The version
+ * comes from package.json; the drift hash covers the sorted manifest of every
+ * `src/**\/*.ts` file; extraction operates on the concatenated sources.
+ *
+ * Each complete snapshot reads a file once through the stable-file helper and
+ * reuses that text for both hashing and extraction. Two equal snapshots freeze
+ * the path list and contents together, including files added while reading.
+ */
+export async function readServerProject(
+  directory,
+  {
+    readStable = readStableTextFile,
+    pause = () => new Promise((resolve) => setTimeout(resolve, 20)),
+    attempts = SERVER_SNAPSHOT_ATTEMPTS,
+  } = {},
+) {
+  if (!Number.isInteger(attempts) || attempts < 2) {
+    throw new TypeError("server snapshots require at least two attempts");
+  }
+  let previous;
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const current = await readServerProjectSnapshot(directory, readStable);
+      if (previous !== undefined && serverSnapshotSignature(previous) === serverSnapshotSignature(current)) {
+        const hashes = current.entries.map(({ name, source }) => [name, sha256(source)]);
+        return {
+          version: current.version,
+          fileCount: current.entries.length,
+          sha256: sha256(hashes.map(([name, hash]) => `${name}\0${hash}\n`).join("")),
+          source: current.entries.map(({ source }) => source).join("\n"),
+        };
+      }
+      previous = current;
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+      lastError = error;
+      previous = undefined;
+    }
+    if (attempt + 1 < attempts) await pause();
+  }
+  if (lastError !== undefined) throw lastError;
+  throw new Error(`${directory} did not stabilize after ${attempts} snapshots`);
+}
+
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.37.2",
-  clientSha256: "e56389592735e4c816e40196d5bc5bc9f2990bbad4449140384ab0b689bf31dd",
-  clientToolContractSha256: "6b9a9e14a7c36dc457c26b74843b28aeec6169ac6b4f57e9f6273dad6f573754",
+  clientVersion: "0.44.2",
+  clientSha256: "20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842",
+  clientToolContractSha256: "6871a488e11e0f1317092cf8071a863bf28f7e5dee132703ad2ca0b65e8faa33",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 38,
-  behaviorTestsSha256: "24c6cd42903fb418677f8560beff7fa577999c23787c57bc19fb8525cc7c1942",
+  behaviorTestsCount: 46,
+  behaviorTestsSha256: "876a5680d2b987284d35f3e26781e47b420e57e720812ecb9d4f92287e993d46",
   clientTools: [
     "add_element",
     "annotate",
@@ -80,6 +131,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "manage_annotations",
     "manage_cookies",
     "manage_memory",
+    "manage_reading_aids",
     "manage_skills",
     "memo",
     "memorize",
@@ -99,6 +151,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "spawn_sub_agent",
     "storage",
     "take_screenshot",
+    "update_agent_status",
     "upload_files",
     "var_clear",
     "var_load",
@@ -123,12 +176,15 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "customSystemPrompt",
     "domToolsEnabled",
     "driveAutoBackup",
+    "driveBackupSecrets",
     "executionMode",
     "fabPos",
+    "fullAccessEnabled",
     "globalToolsRaw",
     "historyDisplayMode",
     "hlColor",
     "hlEngine",
+    "holdToExplainEnabled",
     "llmRequestMode",
     "maxConversations",
     "maxTurns",
@@ -145,6 +201,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "selNoteKey",
     "selTranslateKey",
     "serverAuthMode",
+    "serverAutoBackup",
     "serverPassword",
     "serverToken",
     "serverUrl",
@@ -161,17 +218,21 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "visionModel",
     "xlateModel",
   ],
-  serverVersion: "0.8.2",
-  serverSha256: "dadf2368e0cf658fcb0144015ec2097118fb3b6e2925a06d4a85f6e4f778cc39",
+  serverVersion: "0.12.0",
+  serverSha256: "51426ebdbf8056179ebba97cccf6c79195690e7231f260df89f044d378668d50",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
     "server_fs_read",
     "server_fs_write",
     "server_info",
+    "server_shell",
     "tts",
   ],
   serverRoutes: [
+    "GET /backups/chunks/:hash",
+    "GET /backups/snapshots",
+    "GET /backups/snapshots/:id",
     "GET /health",
     "GET /health/live",
     "GET /health/ready",
@@ -198,6 +259,12 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "POST /state/dump",
     "POST /state/load",
     "POST /tts/edge",
+    "POST /backups/chunks/:hash",
+    "POST /backups/chunks/check",
+    "POST /backups/snapshots",
+    "POST /vps/approvals/:approvalId/approve",
+    "POST /vps/approvals/:approvalId/deny",
+    "POST /vps/exec",
   ],
   remoteActions: ["agent.run", "agent.steer", "tab.open_run"],
 });
@@ -215,6 +282,7 @@ const CLIENT_TOOL_DEFINITION_NAMES = [
   "CREATE_FILE_DEF",
   "VERIFY_HTML_DEF",
   "VERIFY_JS_DEF",
+  "AGENT_STATUS_DEF",
   "MEMORIZE_DEF",
   "MANAGE_MEMORY_DEF",
 ];
@@ -562,46 +630,166 @@ function stringArray(literal) {
   return [...literal.matchAll(/["']([^"']+)["']/gu)].map((match) => match[1]).sort();
 }
 
+function staticPropertyName(name, sourceFile, label) {
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
+    return name.text;
+  }
+  throw new Error(`${label} has a non-static property name at ${name.getText(sourceFile)}`);
+}
+
+function staticLiteral(node, sourceFile, label, bindings = new Map(), resolving = new Set()) {
+  if (!node) throw new Error(`${label} is missing`);
+  if (ts.isParenthesizedExpression(node)) {
+    return staticLiteral(node.expression, sourceFile, label, bindings, resolving);
+  }
+  if (ts.isObjectLiteralExpression(node)) {
+    const value = {};
+    for (const property of node.properties) {
+      if (!ts.isPropertyAssignment(property)) {
+        throw new Error(`${label} contains a non-static property at ${property.getText(sourceFile)}`);
+      }
+      const key = staticPropertyName(property.name, sourceFile, label);
+      value[key] = staticLiteral(
+        property.initializer,
+        sourceFile,
+        `${label}.${key}`,
+        bindings,
+        resolving,
+      );
+    }
+    return value;
+  }
+  if (ts.isArrayLiteralExpression(node)) {
+    return node.elements.map((element, index) => {
+      if (ts.isSpreadElement(element)) {
+        throw new Error(`${label}[${index}] is a spread expression`);
+      }
+      return staticLiteral(element, sourceFile, `${label}[${index}]`, bindings, resolving);
+    });
+  }
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isNumericLiteral(node)) return Number(node.text);
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
+  if (node.kind === ts.SyntaxKind.NullKeyword) return null;
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.MinusToken) {
+    const value = staticLiteral(node.operand, sourceFile, label, bindings, resolving);
+    if (typeof value !== "number") throw new Error(`${label} has a non-numeric negative value`);
+    return -value;
+  }
+  if (ts.isIdentifier(node)) {
+    if (node.text === "undefined") return undefined;
+    const binding = bindings.get(node.text);
+    if (!binding) throw new Error(`${label} references unknown identifier ${node.text}`);
+    if (resolving.has(node.text)) throw new Error(`${label} has a circular constant reference`);
+    resolving.add(node.text);
+    try {
+      return staticLiteral(binding, sourceFile, node.text, bindings, resolving);
+    } finally {
+      resolving.delete(node.text);
+    }
+  }
+  throw new Error(`${label} is not a static literal at ${node.getText(sourceFile)}`);
+}
+
+function findStaticDefinitions(source, names) {
+  const sourceFile = ts.createSourceFile(
+    "upstream-userscript.js",
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.JS,
+  );
+  const wanted = new Set(names);
+  const bindings = new Map();
+  const definitions = new Map();
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      if (node.initializer) {
+        if (wanted.has(node.name.text) && bindings.has(node.name.text)) {
+          throw new Error(`${node.name.text} is declared more than once`);
+        }
+        bindings.set(node.name.text, node.initializer);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  for (const name of names) {
+    const initializer = bindings.get(name);
+    if (initializer !== undefined) {
+      definitions.set(name, staticLiteral(initializer, sourceFile, name, bindings));
+    }
+  }
+  return { definitions, sourceFile };
+}
+
+function normalizeSchemaValue(value, key = "") {
+  if (Array.isArray(value)) {
+    const normalized = value.map((item) => normalizeSchemaValue(item));
+    if (key === "enum" || key === "required") {
+      return [...normalized].sort((left, right) => String(left).localeCompare(String(right)));
+    }
+    return normalized;
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([entryKey, entryValue]) => [
+          entryKey,
+          normalizeSchemaValue(entryValue, entryKey),
+        ]),
+    );
+  }
+  return value;
+}
+
 function toolContractsInDefinitions(source, names) {
+  const { definitions } = findStaticDefinitions(source, names);
   const contracts = [];
   for (const definitionName of names) {
-    if (!new RegExp(`\\bconst\\s+${definitionName}\\s*=`, "u").test(source)) continue;
-    const literal = extractAssignedLiteral(source, definitionName);
-    const tools = [...literal.matchAll(/\bname\s*:\s*["']([a-z][a-z0-9_]*)["']/gu)];
-    for (const [toolIndex, match] of tools.entries()) {
-      const name = match[1];
-      const start = (match.index ?? 0) + match[0].length;
-      const end = tools[toolIndex + 1]?.index ?? literal.length;
-      const segment = literal.slice(start, end);
-      const parametersMatch = /\bparameters\s*:/u.exec(segment);
-      let properties = [];
-      let required = [];
+    const value = definitions.get(definitionName);
+    if (value === undefined) continue;
+    const entries = Array.isArray(value) ? value : [value];
+    for (const [index, entry] of entries.entries()) {
+      if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+        throw new Error(`${definitionName}[${index}] is not a tool definition object`);
+      }
+      const fn = entry.function;
+      if (fn === null || typeof fn !== "object" || Array.isArray(fn)) {
+        throw new Error(`${definitionName}[${index}].function is missing`);
+      }
+      if (typeof fn.name !== "string" || !/^[a-z][a-z0-9_]*$/u.test(fn.name)) {
+        throw new Error(`${definitionName}[${index}].function.name is missing or invalid`);
+      }
+      const schema = normalizeSchemaValue(
+        fn.parameters === undefined ? {} : fn.parameters,
+        "parameters",
+      );
+      if (schema === null || typeof schema !== "object" || Array.isArray(schema)) {
+        throw new Error(`${fn.name}.parameters is not an object schema`);
+      }
+      const properties =
+        schema.properties !== null &&
+        typeof schema.properties === "object" &&
+        !Array.isArray(schema.properties)
+          ? Object.keys(schema.properties).sort()
+          : [];
+      const required = Array.isArray(schema.required) ? schema.required : [];
       const enums = {};
-      if (parametersMatch) {
-        const parameterStart = segment.indexOf(
-          "{",
-          parametersMatch.index + parametersMatch[0].length,
-        );
-        if (parameterStart >= 0) {
-          const parameterLiteral = extractAssignedLiteral(
-            `const value = ${segment.slice(parameterStart)}`,
-            "value",
-          );
-          const parameterEntries = topLevelObjectEntries(parameterLiteral);
-          const propertiesLiteral = parameterEntries.get("properties");
-          if (propertiesLiteral?.startsWith("{")) {
-            const propertyEntries = topLevelObjectEntries(propertiesLiteral);
-            properties = [...propertyEntries.keys()].sort();
-            for (const [property, propertyLiteral] of propertyEntries) {
-              if (!propertyLiteral.startsWith("{")) continue;
-              const enumValues = stringArray(topLevelObjectEntries(propertyLiteral).get("enum"));
-              if (enumValues.length > 0) enums[property] = enumValues;
-            }
-          }
-          required = stringArray(parameterEntries.get("required"));
+      for (const property of properties) {
+        const propertySchema = schema.properties[property];
+        if (
+          propertySchema !== null &&
+          typeof propertySchema === "object" &&
+          !Array.isArray(propertySchema) &&
+          Array.isArray(propertySchema.enum)
+        ) {
+          enums[property] = propertySchema.enum;
         }
       }
-      contracts.push({ name, properties, required, enums });
+      contracts.push({ name: fn.name, properties, required, enums, schema });
     }
   }
   return contracts.sort((left, right) => left.name.localeCompare(right.name));
@@ -685,7 +873,7 @@ export async function auditUpstreamFiles({
       "client internal",
     ),
     sha256: sha256(clientSource),
-    tools: namesInDefinitions(clientSource, CLIENT_TOOL_DEFINITION_NAMES),
+    tools: toolContracts.map(({ name }) => name),
     toolContracts,
     toolContractSha256: sha256(JSON.stringify(toolContracts)),
     settingsFields: extractSettingsFields(clientSource),
@@ -762,10 +950,13 @@ export async function auditUpstreamFiles({
 async function main() {
   const root = process.cwd();
   const result = await auditUpstreamFiles({
-    clientPath: path.resolve(root, "../wuji-bot/tampermonkey.web-assist.js"),
-    serverDir: path.resolve(root, "../wuji-bot/web-assist-server"),
-    uiReferencePath: path.resolve(root, "../wuji-bot/tampermonkey.web-assist-ui.png"),
-    behaviorTestsDirectory: path.resolve(root, "../wuji-bot/test"),
+    clientPath: path.resolve(root, "../web-assist-server/userscript/tampermonkey.web-assist.js"),
+    serverDir: path.resolve(root, "../web-assist-server"),
+    uiReferencePath: path.resolve(
+      root,
+      "../web-assist-server/userscript/assets/tampermonkey.web-assist-ui.png",
+    ),
+    behaviorTestsDirectory: path.resolve(root, "../web-assist-server/userscript/test"),
     expected: UPSTREAM_BASELINE,
   });
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

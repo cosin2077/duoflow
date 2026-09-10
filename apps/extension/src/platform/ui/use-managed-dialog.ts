@@ -1,65 +1,95 @@
 import { type RefObject, useEffect, useRef } from "react";
+import { deepActiveElement, getFocusableElements } from "./ui-root";
+
+export interface ManagedDialogOptions {
+  enabled?: boolean;
+  modal?: boolean;
+  trigger?: HTMLElement | null;
+}
 
 interface ManagedDialogEntry {
   dialog: HTMLElement;
+  ownerDocument: Document;
+  scope: Node;
   trigger?: HTMLElement;
+  modal: boolean;
 }
 
-const dialogStack: ManagedDialogEntry[] = [];
+const dialogStacks = new Map<Node, ManagedDialogEntry[]>();
 const inertState = new Map<HTMLElement, boolean>();
 
-function focusableElements(dialog: HTMLElement): HTMLElement[] {
-  return [
-    ...dialog.querySelectorAll<HTMLElement>(
-      'button:not([disabled]),a[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
-    ),
-  ].filter((element) => !element.hidden && element.getAttribute("aria-hidden") !== "true");
-}
-
-function parentBranch(element: Element): Element | undefined {
+function parentBranch(element: Element, scope: Node): Element | undefined {
   if (element.parentElement) return element.parentElement;
   const root = element.getRootNode();
-  return root instanceof ShadowRoot ? root.host : undefined;
+  return root instanceof ShadowRoot && root !== scope ? root.host : undefined;
 }
 
-function refreshInertState(): void {
-  for (const [element, wasInert] of inertState) element.inert = wasInert;
-  inertState.clear();
-  const active = dialogStack.at(-1);
-  if (!active?.dialog.isConnected) return;
-
-  let branch: Element = active.dialog;
-  for (let parent = parentBranch(branch); parent; parent = parentBranch(branch)) {
+function applyInert(dialog: HTMLElement, scope: Node): void {
+  let branch: Element = dialog;
+  for (let parent = parentBranch(branch, scope); parent; parent = parentBranch(branch, scope)) {
     for (const sibling of parent.children) {
       if (sibling === branch || !(sibling instanceof HTMLElement) || sibling.tagName === "STYLE") {
         continue;
       }
-      inertState.set(sibling, sibling.inert);
+      if (!inertState.has(sibling)) inertState.set(sibling, sibling.inert);
       sibling.inert = true;
     }
     branch = parent;
   }
 }
 
+function refreshInertState(): void {
+  for (const [element, wasInert] of inertState) element.inert = wasInert;
+  inertState.clear();
+  for (const entries of dialogStacks.values()) {
+    const active = entries.at(-1);
+    if (active?.modal && active.dialog.isConnected) applyInert(active.dialog, active.scope);
+  }
+}
+
+function stackFor(scope: Node): ManagedDialogEntry[] {
+  const current = dialogStacks.get(scope);
+  if (current) return current;
+  const created: ManagedDialogEntry[] = [];
+  dialogStacks.set(scope, created);
+  return created;
+}
+
 export function useManagedDialog<T extends HTMLElement>(
   onClose: () => void,
   initialFocus: string,
+  options: ManagedDialogOptions | boolean = {},
 ): RefObject<T | null> {
   const dialogRef = useRef<T>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const enabled = typeof options === "boolean" ? options : (options.enabled ?? true);
+  const modal = typeof options === "boolean" ? true : (options.modal ?? true);
+  const explicitTrigger = typeof options === "boolean" ? undefined : options.trigger;
 
   useEffect(() => {
+    if (!enabled) return;
     const dialog = dialogRef.current;
     if (!dialog) return;
+    const ownerDocument = dialog.ownerDocument;
+    const scope = dialog.getRootNode();
+    const active = deepActiveElement(ownerDocument);
     const trigger =
-      document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-    const entry: ManagedDialogEntry = { dialog, ...(trigger ? { trigger } : {}) };
-    dialogStack.push(entry);
+      explicitTrigger ??
+      (active instanceof HTMLElement && !dialog.contains(active) ? active : undefined);
+    const entry: ManagedDialogEntry = {
+      dialog,
+      ownerDocument,
+      scope,
+      ...(trigger ? { trigger } : {}),
+      modal,
+    };
+    const stack = stackFor(scope);
+    stack.push(entry);
     refreshInertState();
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (dialogStack.at(-1) !== entry) return;
+      if (stack.at(-1) !== entry) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -67,30 +97,30 @@ export function useManagedDialog<T extends HTMLElement>(
         return;
       }
       if (event.key !== "Tab") return;
-      const focusables = focusableElements(dialog);
+      const focusables = getFocusableElements(dialog);
       if (focusables.length === 0) {
         event.preventDefault();
+        dialog.tabIndex = -1;
         dialog.focus({ preventScroll: true });
         return;
       }
       const first = focusables[0];
       const last = focusables.at(-1);
-      if (
-        event.shiftKey &&
-        (document.activeElement === first || !dialog.contains(document.activeElement))
-      ) {
+      const current = deepActiveElement(ownerDocument);
+      if (event.shiftKey && (current === first || !current || !dialog.contains(current))) {
         event.preventDefault();
         last?.focus({ preventScroll: true });
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && current === last) {
         event.preventDefault();
         first?.focus({ preventScroll: true });
       }
     };
     dialog.addEventListener("keydown", handleKeyDown);
-    const frame = window.requestAnimationFrame(() => {
-      if (dialogStack.at(-1) !== entry || !dialog.isConnected) return;
+    const view = ownerDocument.defaultView;
+    const frame = view?.requestAnimationFrame(() => {
+      if (stack.at(-1) !== entry || !dialog.isConnected) return;
       const target =
-        dialog.querySelector<HTMLElement>(initialFocus) ?? focusableElements(dialog)[0];
+        dialog.querySelector<HTMLElement>(initialFocus) ?? getFocusableElements(dialog)[0];
       if (target) target.focus({ preventScroll: true });
       else {
         dialog.tabIndex = -1;
@@ -99,16 +129,17 @@ export function useManagedDialog<T extends HTMLElement>(
     });
 
     return () => {
-      window.cancelAnimationFrame(frame);
+      if (view && frame !== undefined) view.cancelAnimationFrame(frame);
       dialog.removeEventListener("keydown", handleKeyDown);
-      const index = dialogStack.indexOf(entry);
-      if (index >= 0) dialogStack.splice(index, 1);
+      const index = stack.indexOf(entry);
+      if (index >= 0) stack.splice(index, 1);
+      if (stack.length === 0) dialogStacks.delete(scope);
       refreshInertState();
       if (entry.trigger?.isConnected && !entry.trigger.inert) {
         entry.trigger.focus({ preventScroll: true });
       }
     };
-  }, [initialFocus]);
+  }, [enabled, explicitTrigger, initialFocus, modal]);
 
   return dialogRef;
 }

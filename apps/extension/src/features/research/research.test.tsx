@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { PageAgentApp } from "../../app/PageAgentApp";
 import { RpcRouter } from "../../platform/messaging/router";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { deepActiveElement, getFocusableElements } from "../../platform/ui/ui-root";
 import type { ArtifactSource } from "../artifacts/source";
 import { ConversationDraftController } from "../chat/draft-controller";
 import { createMemoryConversationDraftSource } from "../chat/draft-source";
@@ -1131,6 +1132,64 @@ describe("translation and inline agent", () => {
 
     expect(screen.queryByRole("dialog", { name: "Inline Agent" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+  });
+
+  it("contains Inline Agent focus through a ShadowRoot and wraps Tab navigation", async () => {
+    const host = document.createElement("div");
+    const shadowRoot = host.attachShadow({ mode: "open" });
+    const uiRoot = document.createElement("div");
+    uiRoot.className = "wa-root";
+    const mount = document.createElement("div");
+    uiRoot.append(mount);
+    shadowRoot.append(uiRoot);
+    document.body.append(host);
+
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            打开 Shadow Inline Agent
+          </button>
+          {open ? (
+            <DraftInlineAgentCard
+              mode="question"
+              selectedText="目标文本"
+              position={{ x: 120, y: 100, placement: "top" }}
+              onAsk={() => undefined}
+              onPromote={() => undefined}
+              onClose={() => setOpen(false)}
+            />
+          ) : null}
+        </>
+      );
+    }
+
+    render(<Harness />, { container: mount });
+    const view = within(mount);
+    const trigger = view.getByRole("button", { name: "打开 Shadow Inline Agent" });
+    await userEvent.click(trigger);
+    const dialog = view.getByRole("dialog", { name: "Inline Agent" });
+    const input = view.getByRole("textbox", { name: "围绕选区提问" });
+    const close = view.getByRole("button", { name: "关闭 Inline Agent" });
+    await waitFor(() => expect(deepActiveElement(document)).toBe(input));
+
+    const focusables = getFocusableElements(dialog);
+    const first = focusables[0];
+    const last = focusables.at(-1);
+    if (!first || !last) throw new Error("Inline Agent focusables are missing");
+    last.focus();
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(deepActiveElement(document)).toBe(first);
+    first.focus();
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(deepActiveElement(document)).toBe(last);
+    close.focus();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() =>
+      expect(view.queryByRole("dialog", { name: "Inline Agent" })).not.toBeInTheDocument(),
+    );
+    expect(deepActiveElement(document)).toBe(trigger);
   });
 });
 

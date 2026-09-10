@@ -1,11 +1,18 @@
 import type { ServerSettings } from "@web-assist/contracts";
+import { z } from "zod";
 
 import {
+  isSupportedServerToolName,
+  SERVER_TOOL_METADATA_BY_NAME,
   type ServerConnection,
   ServerHealthSchema,
   ServerHttpError,
+  type ServerToolDiagnostic,
   type ServerToolEnvelope,
-  ServerToolsResponseSchema,
+  ServerToolEnvelopeSchema,
+  type ServerToolNegotiation,
+  ServerToolRuntimeMetadataSchema,
+  safeServerToolName,
   serverApiUrl,
 } from "./types";
 
@@ -45,6 +52,92 @@ export interface ServerClientOptions {
   timeoutMs?: number;
 }
 
+export interface ServerRequestOptions {
+  timeoutMs?: number;
+}
+
+const ServerToolsPayloadSchema = z
+  .object({
+    ok: z.literal(true),
+    version: z.string().optional(),
+    tools: z.array(z.unknown()).max(64),
+  })
+  .passthrough();
+
+function objectValue(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function rawToolName(value: unknown): string | undefined {
+  return safeServerToolName(objectValue(objectValue(value)?.function)?.name);
+}
+
+function hasUnsupportedMetadata(value: unknown): boolean {
+  const metadata = objectValue(objectValue(value)?.xWebAssist);
+  if (metadata === undefined) return false;
+  return !ServerToolRuntimeMetadataSchema.safeParse(metadata).success;
+}
+
+function matchesMetadata(
+  name: keyof typeof SERVER_TOOL_METADATA_BY_NAME,
+  metadata: ServerToolEnvelope["xWebAssist"],
+): boolean {
+  const expected = SERVER_TOOL_METADATA_BY_NAME[name];
+  return (
+    expected.risk === metadata.risk &&
+    expected.outputTrust === metadata.outputTrust &&
+    expected.timeoutMs === metadata.timeoutMs
+  );
+}
+
+function diagnostic(code: ServerToolDiagnostic["code"], toolName?: string): ServerToolDiagnostic {
+  const safeName = safeServerToolName(toolName);
+  return { code, ...(safeName === undefined ? {} : { toolName: safeName }) };
+}
+
+export function negotiateServerToolResponse(value: unknown): ServerToolNegotiation {
+  const parsed = ServerToolsPayloadSchema.safeParse(value);
+  if (!parsed.success) return { tools: [], diagnostics: [diagnostic("invalid_response")] };
+
+  const tools: ServerToolEnvelope[] = [];
+  const diagnostics: ServerToolDiagnostic[] = [];
+  const accepted = new Set<string>();
+  for (const rawTool of parsed.data.tools) {
+    const name = rawToolName(rawTool);
+    const parsedTool = ServerToolEnvelopeSchema.safeParse(rawTool);
+    if (!parsedTool.success) {
+      diagnostics.push(
+        diagnostic(hasUnsupportedMetadata(rawTool) ? "unsupported_metadata" : "invalid_tool", name),
+      );
+      continue;
+    }
+    if (!isSupportedServerToolName(parsedTool.data.function.name)) {
+      diagnostics.push(diagnostic("unsupported_tool", parsedTool.data.function.name));
+      continue;
+    }
+    if (!matchesMetadata(parsedTool.data.function.name, parsedTool.data.xWebAssist)) {
+      diagnostics.push(diagnostic("metadata_mismatch", parsedTool.data.function.name));
+      continue;
+    }
+    if (accepted.has(parsedTool.data.function.name)) {
+      diagnostics.push(diagnostic("duplicate_tool", parsedTool.data.function.name));
+      continue;
+    }
+    accepted.add(parsedTool.data.function.name);
+    tools.push(parsedTool.data);
+  }
+  return { tools, diagnostics };
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
+}
+
 export class ServerClient {
   private readonly fetcher: ServerFetcher;
   private readonly timeoutMs: number;
@@ -55,30 +148,56 @@ export class ServerClient {
     this.timeoutMs = options.timeoutMs ?? 8_000;
   }
 
-  async probe(settings: ServerSettings): Promise<ServerConnection> {
+  async probe(settings: ServerSettings, signal?: AbortSignal): Promise<ServerConnection> {
+    signal?.throwIfAborted();
     const generation = ++this.generation;
-    const health = await this.health(settings);
-    const tools = await this.tools(settings);
+    const health = await this.health(settings, signal);
+    let negotiation: ServerToolNegotiation;
+    try {
+      negotiation = await this.negotiateTools(settings, signal);
+    } catch (error) {
+      signal?.throwIfAborted();
+      if ((error instanceof ServerHttpError && error.status === 401) || isAbortError(error)) {
+        throw error;
+      }
+      negotiation = { tools: [], diagnostics: [diagnostic("request_failed")] };
+    }
+    signal?.throwIfAborted();
     if (generation !== this.generation) throw new Error("Server connection changed; retry");
-    return { settings, health, tools, generation };
+    return {
+      settings,
+      health,
+      tools: negotiation.tools,
+      toolDiagnostics: negotiation.diagnostics,
+      generation,
+    };
   }
 
-  async health(settings: ServerSettings) {
-    return this.request(settings, "/health", { method: "GET" }, async (response) =>
-      ServerHealthSchema.parse(await response.json()),
+  async health(settings: ServerSettings, signal?: AbortSignal) {
+    return this.request(
+      settings,
+      "/health",
+      { method: "GET" },
+      async (response) => ServerHealthSchema.parse(await response.json()),
+      signal,
     );
   }
 
-  async tools(settings: ServerSettings): Promise<ServerToolEnvelope[]> {
-    try {
-      const value = await this.request(settings, "/tools", { method: "GET" }, async (response) =>
-        ServerToolsResponseSchema.parse(await response.json()),
-      );
-      return value.tools;
-    } catch (error) {
-      if (error instanceof ServerHttpError && error.status === 401) throw error;
-      return [];
-    }
+  async negotiateTools(
+    settings: ServerSettings,
+    signal?: AbortSignal,
+  ): Promise<ServerToolNegotiation> {
+    return this.request(
+      settings,
+      "/tools",
+      { method: "GET" },
+      async (response) => negotiateServerToolResponse(await response.json()),
+      signal,
+    );
+  }
+
+  async tools(settings: ServerSettings, signal?: AbortSignal): Promise<ServerToolEnvelope[]> {
+    return (await this.negotiateTools(settings, signal)).tools;
   }
 
   async json(
@@ -86,6 +205,7 @@ export class ServerClient {
     endpoint: string,
     body: unknown,
     signal?: AbortSignal,
+    options: ServerRequestOptions = {},
   ): Promise<unknown> {
     return this.request(
       settings,
@@ -97,6 +217,23 @@ export class ServerClient {
       },
       (response) => response.json(),
       signal,
+      options,
+    );
+  }
+
+  async getJson(
+    settings: ServerSettings,
+    endpoint: string,
+    signal?: AbortSignal,
+    options: ServerRequestOptions = {},
+  ): Promise<unknown> {
+    return this.request(
+      settings,
+      endpoint,
+      { method: "GET" },
+      (response) => response.json(),
+      signal,
+      options,
     );
   }
 
@@ -105,6 +242,7 @@ export class ServerClient {
     endpoint: string,
     body: unknown,
     signal?: AbortSignal,
+    options: ServerRequestOptions = {},
   ): Promise<ArrayBuffer> {
     return this.request(
       settings,
@@ -116,6 +254,7 @@ export class ServerClient {
       },
       (response) => response.arrayBuffer(),
       signal,
+      options,
     );
   }
 
@@ -125,8 +264,14 @@ export class ServerClient {
     init: RequestInit,
     consume: (response: ServerFetchResponse) => Promise<T>,
     signal?: AbortSignal,
+    options: ServerRequestOptions = {},
   ): Promise<T> {
+    signal?.throwIfAborted();
     if (!settings.url.trim()) throw new Error("Server 地址未配置");
+    const timeoutMs = options.timeoutMs ?? this.timeoutMs;
+    if (!Number.isFinite(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000) {
+      throw new Error("Server 请求时限无效");
+    }
     const controller = new AbortController();
     let timedOut = false;
     let response: ServerFetchResponse | undefined;
@@ -136,7 +281,7 @@ export class ServerClient {
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort(new DOMException("Server request timed out", "TimeoutError"));
-    }, this.timeoutMs);
+    }, timeoutMs);
     try {
       const headers = serverRequestHeaders(settings, init.headers);
       response = await this.fetcher(serverApiUrl(settings.url, endpoint), {
@@ -146,8 +291,11 @@ export class ServerClient {
         redirect: "error",
         credentials: "omit",
       });
+      controller.signal.throwIfAborted();
       if (!response.ok) throw new ServerHttpError(response.status);
-      return await consume(response);
+      const result = await consume(response);
+      controller.signal.throwIfAborted();
+      return result;
     } catch (error) {
       await response?.body?.cancel().catch(() => undefined);
       if (error instanceof ServerHttpError) throw error;

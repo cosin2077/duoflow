@@ -9,6 +9,7 @@ import type {
   ServerToolEnvelope,
   ServerToolRuntimeMetadata,
 } from "../server/types";
+import { SERVER_TOOL_METADATA_BY_NAME, ServerHttpError } from "../server/types";
 import type { RegisteredTool } from "../tools/registry";
 
 const MAX_OBSERVATION_CHARS = 200_000;
@@ -48,37 +49,57 @@ const writeCapability: ToolDefinition["capability"] = {
   replay: "never",
   permissions: ["server"],
 };
+const shellCapability: ToolDefinition["capability"] = {
+  scope: "local",
+  effect: "external-write",
+  risk: "critical",
+  executor: "server",
+  replay: "never",
+  permissions: ["server"],
+};
 
 const serverToolPolicies = {
   server_info: {
-    metadata: { risk: "READ", outputTrust: "trusted-status", timeoutMs: 8_000 },
+    metadata: SERVER_TOOL_METADATA_BY_NAME.server_info,
     capability: networkReadCapability,
     runtime: { outputTrust: "server", timeoutMs: 8_000, surfaces: ["agent"] },
+    enabled: true,
   },
   server_fetch: {
-    metadata: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+    metadata: SERVER_TOOL_METADATA_BY_NAME.server_fetch,
     capability: networkReadCapability,
     runtime: { outputTrust: "server", timeoutMs: 60_000, surfaces: ["agent"] },
+    enabled: true,
   },
   server_fetch_batch: {
-    metadata: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 120_000 },
+    metadata: SERVER_TOOL_METADATA_BY_NAME.server_fetch_batch,
     capability: networkReadCapability,
     runtime: { outputTrust: "server", timeoutMs: 120_000, surfaces: ["agent"] },
+    enabled: true,
   },
   server_fs_read: {
-    metadata: { risk: "PRIVILEGED_IO", outputTrust: "server", timeoutMs: 60_000 },
+    metadata: SERVER_TOOL_METADATA_BY_NAME.server_fs_read,
     capability: localReadCapability,
     runtime: { outputTrust: "server", timeoutMs: 60_000, surfaces: ["agent"] },
+    enabled: true,
   },
   server_fs_write: {
-    metadata: { risk: "PERSISTENT_WRITE", outputTrust: "server", timeoutMs: 60_000 },
+    metadata: SERVER_TOOL_METADATA_BY_NAME.server_fs_write,
     capability: writeCapability,
     runtime: { outputTrust: "server", timeoutMs: 60_000, surfaces: ["agent"] },
+    enabled: true,
   },
   tts: {
-    metadata: { risk: "PAGE_REVERSIBLE", outputTrust: "trusted-status", timeoutMs: 30_000 },
+    metadata: SERVER_TOOL_METADATA_BY_NAME.tts,
     capability: networkReadCapability,
     runtime: { outputTrust: "trusted-status", timeoutMs: 30_000, surfaces: ["agent"] },
+    enabled: true,
+  },
+  server_shell: {
+    metadata: SERVER_TOOL_METADATA_BY_NAME.server_shell,
+    capability: shellCapability,
+    runtime: { outputTrust: "web", timeoutMs: 120_000, surfaces: ["agent"] },
+    enabled: false,
   },
 } as const satisfies Record<
   string,
@@ -86,6 +107,7 @@ const serverToolPolicies = {
     metadata: ServerToolRuntimeMetadata;
     capability: ToolDefinition["capability"];
     runtime: ToolDefinition["runtime"];
+    enabled: boolean;
   }
 >;
 
@@ -97,6 +119,7 @@ function fixedDefinition(envelope: ServerToolEnvelope): ToolDefinition | undefin
   const policy = serverToolPolicies[envelope.function.name as keyof typeof serverToolPolicies];
   if (
     policy === undefined ||
+    !policy.enabled ||
     policy.metadata.risk !== envelope.xWebAssist.risk ||
     policy.metadata.outputTrust !== envelope.xWebAssist.outputTrust ||
     policy.metadata.timeoutMs !== envelope.xWebAssist.timeoutMs
@@ -235,7 +258,13 @@ export async function loadServerTools(
   try {
     const connection = await client.probe(settings);
     return createServerTools(client, settings, connection, reservedNames, playAudio);
-  } catch {
+  } catch (error) {
+    if (
+      (error instanceof ServerHttpError && error.status === 401) ||
+      (error instanceof Error && error.message === "Server connection changed; retry")
+    ) {
+      throw error;
+    }
     return [];
   }
 }

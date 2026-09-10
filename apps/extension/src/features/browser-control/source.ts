@@ -26,6 +26,9 @@ function nonEmptyTabIds(tabIds: number[]): [number, ...number[]] {
 
 export function createChromeBrowserController(): BrowserController {
   return new BrowserController({
+    async focusWindow(windowId) {
+      await chrome.windows.update(windowId, { focused: true });
+    },
     query: async (query) => (await chrome.tabs.query(query)).map(normalizeChromeTab),
     get: async (tabId) => normalizeChromeTab(await chrome.tabs.get(tabId)),
     create: async (input) => normalizeChromeTab(await chrome.tabs.create(input)),

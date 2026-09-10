@@ -1,7 +1,8 @@
 import { createId } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
-
-import { createServerTools } from "./server-tools";
+import type { ServerClient } from "../server/client";
+import { ServerHttpError } from "../server/types";
+import { createServerTools, loadServerTools } from "./server-tools";
 
 const settings = {
   url: "http://127.0.0.1:8787/remote/assist",
@@ -42,6 +43,45 @@ const connection = {
 };
 
 describe("Server tools", () => {
+  it("preserves Server authentication failures while loading optional tools", async () => {
+    const client = {
+      probe: vi.fn(async () => {
+        throw new ServerHttpError(401);
+      }),
+    } as unknown as ServerClient;
+
+    await expect(loadServerTools(client, settings, new Set())).rejects.toMatchObject({
+      status: 401,
+    });
+  });
+
+  it("does not execute or expose the negotiated shell tool before local support is enabled", () => {
+    const client = { json: vi.fn(), binary: vi.fn() };
+    const tools = createServerTools(
+      client,
+      settings,
+      {
+        ...connection,
+        tools: [
+          ...connection.tools,
+          {
+            type: "function",
+            xWebAssist: { risk: "CODE_EXEC", outputTrust: "web", timeoutMs: 120_000 },
+            function: {
+              name: "server_shell",
+              description: "shell",
+              parameters: { type: "object" },
+            },
+          },
+        ],
+      },
+      new Set(),
+    );
+
+    expect(tools.map(({ definition }) => definition.name)).not.toContain("server_shell");
+    expect(client.json).not.toHaveBeenCalled();
+  });
+
   it("routes fixed tools through the latest Server endpoints", async () => {
     const client = {
       json: vi.fn(async (_settings: typeof settings, endpoint: string, body: unknown) => ({

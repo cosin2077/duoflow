@@ -110,7 +110,11 @@ export interface CdpLease {
   release(): void;
 }
 
-export type CdpLeaseEventListener = (method: string, params: unknown) => void;
+export type CdpLeaseEventListener = (
+  method: string,
+  params: unknown,
+  source?: Readonly<CdpTarget>,
+) => void;
 
 export class CdpPageController {
   private readonly states = new Map<number, AttachmentState>();
@@ -134,7 +138,7 @@ export class CdpPageController {
       entries.push(entry);
       this.consoleEntries.set(source.tabId, entries.slice(-500));
       for (const listener of this.states.get(source.tabId)?.subscribers ?? []) {
-        listener(method, params);
+        listener(method, params, source);
       }
       return;
     }
@@ -144,7 +148,7 @@ export class CdpPageController {
       if (attached && state) state.sessions.set(attached.targetId, attached.sessionId);
     }
     for (const listener of this.states.get(source.tabId)?.subscribers ?? []) {
-      listener(method, params);
+      listener(method, params, source);
     }
   };
 

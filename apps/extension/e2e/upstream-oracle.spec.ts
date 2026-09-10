@@ -7,6 +7,7 @@ const expectedGmApis = [
   "GM_cookie",
   "GM_deleteValue",
   "GM_download",
+  "GM_getResourceText",
   "GM_getTab",
   "GM_getValue",
   "GM_listValues",
@@ -33,15 +34,86 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.37.2");
-  expect(oracle.sha256).toBe("e56389592735e4c816e40196d5bc5bc9f2990bbad4449140384ab0b689bf31dd");
-  expect(oracle.serverVersion).toBe("0.8.2");
+  expect(oracle.version).toBe("0.44.2");
+  expect(oracle.sha256).toBe("20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842");
+  expect(oracle.serverVersion).toBe("0.12.0");
   expect(oracle.serverSha256).toBe(
-    "dadf2368e0cf658fcb0144015ec2097118fb3b6e2925a06d4a85f6e4f778cc39",
+    "51426ebdbf8056179ebba97cccf6c79195690e7231f260df89f044d378668d50",
   );
   expect(oracle.uiSha256).toBe("7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df");
   expect(oracle.grantedGmApis).toEqual(expectedGmApis);
   expect([...supportedGmApis].sort()).toEqual(expectedGmApis);
+});
+
+test("provides an executable html2canvas resource fixture to the upstream loader", async ({
+  page,
+}) => {
+  await page.addInitScript({ content: buildUpstreamInitScript("") });
+  await page.goto(`${server.primaryUrl}/basic`);
+
+  const result = await page.evaluate(() => {
+    const runtime = window as typeof window & {
+      GM_getResourceText?: (name: string) => string;
+      __waOracle?: {
+        operations: Array<{ key?: string; name: string; value?: unknown }>;
+      };
+    };
+    const source = runtime.GM_getResourceText?.("html2canvasPro") ?? "";
+    const browserGlobal = globalThis as typeof globalThis & { html2canvas?: unknown };
+    const hadOwnExport = Object.prototype.hasOwnProperty.call(browserGlobal, "html2canvas");
+    const previousExport = browserGlobal.html2canvas;
+    let executedExport: unknown;
+    try {
+      executedExport = Function(
+        "exports",
+        "module",
+        "define",
+        `${source}\n;return globalThis.html2canvas;`,
+      )(undefined, undefined, undefined);
+    } finally {
+      if (hadOwnExport) browserGlobal.html2canvas = previousExport;
+      else delete browserGlobal.html2canvas;
+    }
+    return {
+      sourceLength: source.length,
+      exportsHtml2canvas: /html2canvas/u.test(source),
+      executedHtml2canvas: typeof executedExport === "function",
+      resourceReads: runtime.__waOracle?.operations.filter(
+        (operation) => operation.name === "GM_getResourceText",
+      ),
+    };
+  });
+
+  expect(result.sourceLength).toBeGreaterThan(1000);
+  expect(result.exportsHtml2canvas).toBe(true);
+  expect(result.executedHtml2canvas).toBe(true);
+  expect(result.resourceReads).toEqual([
+    { name: "GM_getResourceText", key: "html2canvasPro", value: { length: result.sourceLength } },
+  ]);
+});
+
+test("rejects unknown upstream resources instead of silently returning empty text", async ({
+  page,
+}) => {
+  await page.addInitScript({ content: buildUpstreamInitScript("") });
+  await page.goto(`${server.primaryUrl}/basic`);
+
+  const result = await page.evaluate(() => {
+    const runtime = window as typeof window & {
+      GM_getResourceText?: (name: string) => string;
+      __waOracle?: { unsupportedCalls: string[] };
+    };
+    let error = "";
+    try {
+      runtime.GM_getResourceText?.("missingResource");
+    } catch (caught) {
+      error = caught instanceof Error ? caught.message : String(caught);
+    }
+    return { error, unsupportedCalls: runtime.__waOracle?.unsupportedCalls };
+  });
+
+  expect(result.error).toBe("Unsupported GM_getResourceText resource: missingResource");
+  expect(result.unsupportedCalls).toEqual(["GM_getResourceText:missingResource"]);
 });
 
 test("records deterministic cookie, notification, and clipboard GM behavior", async ({ page }) => {

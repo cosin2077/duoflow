@@ -1,0 +1,192 @@
+import { createContext, createElement, type ReactNode, useContext, useMemo } from "react";
+
+export const UI_ROOT_SELECTOR = ".wa-root";
+export const UI_OVERLAY_ROOT_ATTRIBUTE = "data-web-assist-overlay-root";
+
+const FOCUSABLE_SELECTOR = [
+  "button:not([disabled])",
+  "a[href]",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[contenteditable="true"]',
+  '[tabindex]:not([tabindex="-1"])',
+].join(",");
+
+export type UiRootOwner = HTMLElement | ShadowRoot | Document;
+
+export interface UiRootController {
+  readonly ownerDocument: Document;
+  getRootElement(): HTMLElement | null;
+  getOverlayContainer(node?: Node | null): HTMLElement;
+  getActiveElement(): Element | null;
+  contains(node: Node | null): boolean;
+}
+
+function isShadowRoot(node: Node | null): node is ShadowRoot {
+  return node instanceof ShadowRoot;
+}
+
+function ownerDocumentFor(node: Node): Document {
+  return node instanceof Document ? node : (node.ownerDocument ?? globalThis.document);
+}
+
+function rootElementWithin(owner: UiRootOwner): HTMLElement | null {
+  if (owner instanceof HTMLElement && owner.matches(UI_ROOT_SELECTOR)) return owner;
+  return owner.querySelector<HTMLElement>(UI_ROOT_SELECTOR);
+}
+
+/** Walk activeElement through every open ShadowRoot boundary. */
+export function deepActiveElement(
+  scope: Document | ShadowRoot = globalThis.document,
+): Element | null {
+  let active: Element | null = scope.activeElement;
+  while (active) {
+    const shadowRoot = active.shadowRoot;
+    const nested = shadowRoot?.activeElement;
+    if (!nested || nested === active) break;
+    active = nested;
+  }
+  return active;
+}
+
+function isHiddenFromFocus(element: HTMLElement): boolean {
+  for (let current: Element | null = element; current; ) {
+    if (
+      (current instanceof HTMLElement && (current.hidden || current.inert)) ||
+      current.getAttribute("aria-hidden") === "true"
+    ) {
+      return true;
+    }
+    const style = current.ownerDocument.defaultView?.getComputedStyle(current);
+    if (
+      style?.display === "none" ||
+      style?.visibility === "hidden" ||
+      style?.visibility === "collapse"
+    ) {
+      return true;
+    }
+    const root = current.getRootNode();
+    current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+  return false;
+}
+
+export function getFocusableElements(container: ParentNode): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
+    (element) => !isHiddenFromFocus(element),
+  );
+}
+
+export function findUiRoot(node: Node | null | undefined): HTMLElement | null {
+  if (!node) return null;
+  if (node instanceof HTMLElement && node.matches(UI_ROOT_SELECTOR)) return node;
+  if (node instanceof Element) {
+    const closest = node.closest<HTMLElement>(UI_ROOT_SELECTOR);
+    if (closest) return closest;
+  }
+  return rootElementWithin(node.getRootNode() as UiRootOwner);
+}
+
+export function ensureUiOverlayContainer(root: HTMLElement | ShadowRoot): HTMLElement {
+  const existing = [...root.children].find(
+    (child): child is HTMLElement =>
+      child instanceof HTMLElement && child.hasAttribute(UI_OVERLAY_ROOT_ATTRIBUTE),
+  );
+  if (existing) return existing;
+
+  const overlay = root.ownerDocument.createElement("div");
+  overlay.className = "wa-overlay-root";
+  overlay.setAttribute(UI_OVERLAY_ROOT_ATTRIBUTE, "");
+  root.append(overlay);
+  return overlay;
+}
+
+export function getUiOverlayContainer(node: Node): HTMLElement {
+  const root = findUiRoot(node);
+  if (root) return ensureUiOverlayContainer(root);
+
+  const rootNode = node.getRootNode();
+  if (isShadowRoot(rootNode)) return ensureUiOverlayContainer(rootNode);
+
+  const document = ownerDocumentFor(node);
+  return document.body ?? document.documentElement;
+}
+
+interface ScrollLockState {
+  count: number;
+  body: HTMLElement;
+  previousOverflow: string;
+}
+
+const scrollLocks = new WeakMap<Document, ScrollLockState>();
+
+export function lockDocumentScroll(document: Document): () => void {
+  const body = document.body;
+  if (!body) return () => undefined;
+
+  const current = scrollLocks.get(document);
+  if (current) {
+    current.count += 1;
+  } else {
+    scrollLocks.set(document, {
+      count: 1,
+      body,
+      previousOverflow: body.style.overflow,
+    });
+    body.style.overflow = "hidden";
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const state = scrollLocks.get(document);
+    if (!state) return;
+    state.count -= 1;
+    if (state.count > 0) return;
+    state.body.style.overflow = state.previousOverflow;
+    scrollLocks.delete(document);
+  };
+}
+
+export function createUiRootController(container: HTMLElement): UiRootController {
+  const ownerDocument = container.ownerDocument ?? globalThis.document;
+  const getRootElement = () =>
+    container.matches(UI_ROOT_SELECTOR)
+      ? container
+      : container.querySelector<HTMLElement>(UI_ROOT_SELECTOR);
+  return {
+    ownerDocument,
+    getRootElement,
+    getOverlayContainer(node) {
+      const root = getRootElement();
+      if (root) return ensureUiOverlayContainer(root);
+      return getUiOverlayContainer(node ?? container);
+    },
+    getActiveElement: () => deepActiveElement(ownerDocument),
+    contains(node) {
+      const root = getRootElement();
+      return Boolean(node && (root?.contains(node) || container.contains(node)));
+    },
+  };
+}
+
+const UiRootContext = createContext<UiRootController | null>(null);
+
+export function UiRootProvider({
+  container,
+  children,
+}: {
+  container: HTMLElement;
+  children?: ReactNode;
+}) {
+  const controller = useMemo(() => createUiRootController(container), [container]);
+  return createElement(UiRootContext.Provider, { value: controller }, children);
+}
+
+export function useUiRoot(): UiRootController {
+  const context = useContext(UiRootContext);
+  const fallback = useMemo(() => createUiRootController(document.body), []);
+  return context ?? fallback;
+}

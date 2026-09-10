@@ -1,0 +1,293 @@
+import { domainError } from "@web-assist/contracts";
+import { z } from "zod";
+
+export const MAX_ARCHIVE_CHUNK_BYTES = 512 * 1024;
+const DEFAULT_MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
+const MAX_ARCHIVE_REFS = 100_000;
+const encoder = new TextEncoder();
+const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+export const ArchiveChunkHashSchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const ArchiveSnapshotIdSchema = z.string().regex(/^snapshot_[a-f0-9]{32}$/);
+export const ArchiveOriginSchema = z
+  .string()
+  .max(2048)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return (url.protocol === "http:" || url.protocol === "https:") && url.origin === value;
+    } catch {
+      return false;
+    }
+  });
+export const ArchivePartSchema = z
+  .object({
+    bytes: count.positive(),
+    chunks: z
+      .array(
+        z
+          .object({
+            hash: ArchiveChunkHashSchema,
+            bytes: count.positive().max(MAX_ARCHIVE_CHUNK_BYTES),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(MAX_ARCHIVE_REFS),
+  })
+  .strict();
+const ArchiveCountsSchema = z
+  .object({
+    conversations: count,
+    annotations: count,
+    translations: count,
+    attachments: count,
+    tasks: count,
+  })
+  .strict();
+export const ArchiveManifestSchema = z
+  .object({
+    app: z.literal("web-assist-archive"),
+    version: z.literal(1),
+    id: ArchiveSnapshotIdSchema,
+    createdAt: count,
+    device: z
+      .object({ id: z.string().regex(/^device_[a-f0-9]{32}$/), name: z.string().min(1).max(200) })
+      .strict(),
+    globals: ArchivePartSchema,
+    sites: z
+      .array(
+        z
+          .object({
+            origin: ArchiveOriginSchema,
+            revision: z.string().regex(/^[a-f0-9]{32}$/),
+            updatedAt: count,
+            data: ArchivePartSchema,
+            counts: ArchiveCountsSchema,
+          })
+          .strict(),
+      )
+      .max(10_000),
+    coverage: z
+      .object({
+        knownOrigins: z.array(ArchiveOriginSchema).max(10_000),
+        missingOrigins: z.array(ArchiveOriginSchema).max(10_000),
+        limitations: z.array(z.string().max(2000)).max(10_000),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((manifest, context) => {
+    const sites = new Set(manifest.sites.map(({ origin }) => origin));
+    const known = new Set(manifest.coverage.knownOrigins);
+    const missing = new Set(manifest.coverage.missingOrigins);
+    if (
+      sites.size !== manifest.sites.length ||
+      known.size !== manifest.coverage.knownOrigins.length ||
+      missing.size !== manifest.coverage.missingOrigins.length ||
+      [...sites].some((origin) => !known.has(origin)) ||
+      [...missing].some((origin) => !known.has(origin)) ||
+      [...known].some((origin) => sites.has(origin) === missing.has(origin))
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["coverage"],
+        message: "归档来源重复或覆盖信息不一致",
+      });
+    }
+  });
+
+const object = z.record(z.string(), z.unknown());
+const ArchiveGlobalsSchema = z
+  .object({
+    settings: object,
+    siteData: z.record(z.string(), object),
+    memo: object.nullish(),
+    globalStore: object.nullish(),
+  })
+  .passthrough();
+const conversation = z
+  .object({
+    id: z.string().min(1),
+    messages: z.array(z.object({ attachments: z.array(z.unknown()).optional() }).passthrough()),
+  })
+  .passthrough();
+const ArchiveSiteDataSchema = z
+  .object({
+    origin: ArchiveOriginSchema,
+    convData: z.object({ conversations: z.record(z.string(), conversation) }).passthrough(),
+    inlineConversations: z.array(conversation),
+    runtimeTasks: z.array(
+      z.object({ taskId: z.string().min(1), host: z.string().min(1) }).passthrough(),
+    ),
+    annotations: z.string().nullish(),
+    translations: z.string().nullish(),
+    anchorConversations: z.string().nullish(),
+    taskState: z.string().nullish(),
+  })
+  .passthrough();
+
+export type ArchiveManifest = z.infer<typeof ArchiveManifestSchema>;
+export type ArchivePart = z.infer<typeof ArchivePartSchema>;
+export type ArchiveGlobals = z.infer<typeof ArchiveGlobalsSchema>;
+export type ArchiveSiteData = z.infer<typeof ArchiveSiteDataSchema>;
+export interface ArchiveReadOptions {
+  signal?: AbortSignal;
+  maxBytes?: number;
+}
+export type ArchiveChunkReader = (hash: string) => Promise<unknown>;
+
+function invalid(message: string): never {
+  throw domainError("INVALID_CONFIGURATION", message);
+}
+
+function byteLimit(options: ArchiveReadOptions): number {
+  const limit = options.maxBytes ?? DEFAULT_MAX_ARCHIVE_BYTES;
+  if (!Number.isSafeInteger(limit) || limit < 1) invalid("归档读取配额无效");
+  return limit;
+}
+
+export async function archiveHash(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function createArchivePart(
+  value: unknown,
+  chunks: Map<string, string>,
+  options: ArchiveReadOptions = {},
+): Promise<ArchivePart> {
+  options.signal?.throwIfAborted();
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(value);
+  } catch {
+    invalid("归档内容不可序列化");
+  }
+  if (text === undefined) invalid("归档内容不可序列化");
+  const bytes = encoder.encode(text).byteLength;
+  if (bytes > byteLimit(options)) invalid("归档内容超过读取配额");
+  const refs: ArchivePart["chunks"] = [];
+  for (let start = 0; start < text.length; ) {
+    options.signal?.throwIfAborted();
+    let end = Math.min(start + 131_072, text.length);
+    const last = text.charCodeAt(end - 1);
+    if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+    const data = text.slice(start, end);
+    const hash = await archiveHash(data);
+    options.signal?.throwIfAborted();
+    chunks.set(hash, data);
+    refs.push({ hash, bytes: encoder.encode(data).byteLength });
+    start = end;
+  }
+  return ArchivePartSchema.parse({ bytes, chunks: refs });
+}
+
+function validatePartSize(part: ArchivePart, maxBytes: number): void {
+  const bytes = part.chunks.reduce((sum, ref) => sum + ref.bytes, 0);
+  if (bytes !== part.bytes || bytes > maxBytes) invalid("归档字节数不一致或超过读取配额");
+}
+
+export async function readArchivePart(
+  raw: unknown,
+  readChunk: ArchiveChunkReader,
+  options: ArchiveReadOptions = {},
+): Promise<unknown> {
+  options.signal?.throwIfAborted();
+  const part = ArchivePartSchema.parse(raw);
+  validatePartSize(part, byteLimit(options));
+  const values: string[] = [];
+  for (const ref of part.chunks) {
+    options.signal?.throwIfAborted();
+    const data = await readChunk(ref.hash);
+    options.signal?.throwIfAborted();
+    if (
+      typeof data !== "string" ||
+      data.length > MAX_ARCHIVE_CHUNK_BYTES ||
+      encoder.encode(data).byteLength !== ref.bytes ||
+      (await archiveHash(data)) !== ref.hash
+    ) {
+      invalid("归档块缺失或完整性校验失败");
+    }
+    options.signal?.throwIfAborted();
+    values.push(data);
+  }
+  try {
+    return JSON.parse(values.join("")) as unknown;
+  } catch {
+    invalid("归档内容不是有效 JSON");
+  }
+}
+
+export function archiveSiteCounts(data: ArchiveSiteData): z.infer<typeof ArchiveCountsSchema> {
+  const auxiliary = new Map<string, unknown>();
+  for (const key of ["annotations", "translations", "anchorConversations", "taskState"] as const) {
+    const raw = data[key];
+    if (raw == null) continue;
+    let value: unknown;
+    try {
+      value = JSON.parse(raw) as unknown;
+    } catch {
+      invalid("站点辅助数据不是有效 JSON");
+    }
+    if (key === "taskState" ? !object.safeParse(value).success : !Array.isArray(value))
+      invalid("站点辅助数据格式无效");
+    auxiliary.set(key, value);
+  }
+  for (const [id, item] of Object.entries(data.convData.conversations)) {
+    if (id !== item.id) invalid("归档会话 ID 不一致");
+  }
+  const length = (value: unknown) => (Array.isArray(value) ? value.length : 0);
+  const conversations = Object.values(data.convData.conversations);
+  return {
+    conversations: conversations.length,
+    annotations: length(auxiliary.get("annotations")),
+    translations: length(auxiliary.get("translations")),
+    attachments: [...conversations, ...data.inlineConversations].reduce(
+      (sum, item) =>
+        sum +
+        item.messages.reduce((count, message) => count + (message.attachments?.length ?? 0), 0),
+      0,
+    ),
+    tasks: data.runtimeTasks.length,
+  };
+}
+
+export async function validateArchiveBundle(
+  raw: unknown,
+  readChunk: ArchiveChunkReader,
+  options: ArchiveReadOptions = {},
+): Promise<{
+  manifest: ArchiveManifest;
+  globals: ArchiveGlobals;
+  sites: Array<{ entry: ArchiveManifest["sites"][number]; data: ArchiveSiteData }>;
+}> {
+  options.signal?.throwIfAborted();
+  const manifest = ArchiveManifestSchema.parse(raw);
+  const parts = [manifest.globals, ...manifest.sites.map(({ data }) => data)];
+  const maxBytes = byteLimit(options);
+  let total = 0;
+  let refs = 0;
+  for (const part of parts) {
+    validatePartSize(part, maxBytes);
+    total += part.bytes;
+    refs += part.chunks.length;
+    if (total > maxBytes || refs > MAX_ARCHIVE_REFS) invalid("归档总量超过读取配额");
+  }
+  const globals = ArchiveGlobalsSchema.parse(
+    await readArchivePart(manifest.globals, readChunk, options),
+  );
+  const sites: Array<{ entry: ArchiveManifest["sites"][number]; data: ArchiveSiteData }> = [];
+  for (const entry of manifest.sites) {
+    const data = ArchiveSiteDataSchema.parse(await readArchivePart(entry.data, readChunk, options));
+    if (data.origin !== entry.origin) invalid("归档站点来源不一致");
+    const counts = archiveSiteCounts(data);
+    if (
+      Object.entries(counts).some(
+        ([key, value]) => entry.counts[key as keyof typeof counts] !== value,
+      )
+    )
+      invalid("归档数量与内容不一致");
+    sites.push({ entry, data });
+  }
+  return { manifest, globals, sites };
+}

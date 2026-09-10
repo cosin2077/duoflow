@@ -1,22 +1,23 @@
 import { createHash } from "node:crypto";
+import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const upstreamPath = resolve(
   import.meta.dirname,
-  "../../../../../wuji-bot/tampermonkey.web-assist.js",
+  "../../../../../web-assist-server/userscript/tampermonkey.web-assist.js",
 );
 const upstreamUiPath = resolve(
   import.meta.dirname,
-  "../../../../../wuji-bot/tampermonkey.web-assist-ui.png",
+  "../../../../../web-assist-server/userscript/assets/tampermonkey.web-assist-ui.png",
 );
 
 // Mirrors UPSTREAM_BASELINE in scripts/audit-upstream-alignment.mjs (single source of truth).
 // The server is a TypeScript project audited by manifest hash, not loaded by the browser oracle.
 const expectedBaseline = {
-  clientSha256: "e56389592735e4c816e40196d5bc5bc9f2990bbad4449140384ab0b689bf31dd",
-  serverVersion: "0.8.2",
-  serverSha256: "dadf2368e0cf658fcb0144015ec2097118fb3b6e2925a06d4a85f6e4f778cc39",
+  clientSha256: "20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842",
+  serverVersion: "0.12.0",
+  serverSha256: "51426ebdbf8056179ebba97cccf6c79195690e7231f260df89f044d378668d50",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
@@ -25,6 +26,7 @@ export const supportedGmApis = new Set([
   "GM_cookie",
   "GM_deleteValue",
   "GM_download",
+  "GM_getResourceText",
   "GM_getTab",
   "GM_getValue",
   "GM_listValues",
@@ -53,6 +55,28 @@ export interface UpstreamOracleSeed {
   cookies?: OracleCookie[];
 }
 
+async function readStableTextFile(filePath: string): Promise<string> {
+  let previous: string | undefined;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const current = await readFile(filePath, "utf8");
+    if (current === previous) return current;
+    previous = current;
+    if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`${filePath} did not stabilize after 10 reads`);
+}
+
+async function readStableBinaryFile(filePath: string): Promise<Buffer> {
+  let previous: Buffer | undefined;
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const current = await readFile(filePath);
+    if (previous !== undefined && current.equals(previous)) return current;
+    previous = current;
+    if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`${filePath} did not stabilize after 10 reads`);
+}
+
 interface OracleCookie {
   name: string;
   value: string;
@@ -66,8 +90,8 @@ interface OracleCookie {
 
 export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
   const [source, uiSource] = await Promise.all([
-    readFile(upstreamPath, "utf8"),
-    readFile(upstreamUiPath),
+    readStableTextFile(upstreamPath),
+    readStableBinaryFile(upstreamUiPath),
   ]);
   const version = source.match(/^\s*\/\/\s*@version\s+([^\s]+)\s*$/mu)?.[1];
   if (!version) throw new Error("Upstream userscript version is missing");
@@ -122,6 +146,7 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
     };
     unsafeWindow?: Window;
     GM_getValue?: (key: string, fallback?: unknown) => unknown;
+    GM_getResourceText?: (name: string) => string;
     GM_setValue?: (key: string, value: unknown) => void;
     GM_deleteValue?: (key: string) => void;
     GM_listValues?: () => string[];
@@ -188,6 +213,24 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
   oracleWindow.unsafeWindow = window;
   const values = new Map<string, unknown>(Object.entries(structuredClone(seed.storage ?? {})));
   const tab: Record<string, unknown> = structuredClone(seed.tab ?? {});
+  const html2canvasResourceFixture = [
+    "(function(root,factory){",
+    "if(typeof module==='object'&&module.exports)module.exports=factory();",
+    "else if(typeof define==='function'&&define.amd)define([],factory);",
+    "else root.html2canvas=factory();",
+    "})(typeof globalThis==='object'?globalThis:self,function(){",
+    "return function html2canvasFixture(element){",
+    "var canvas=document.createElement('canvas');",
+    "canvas.width=Number(element&&element.scrollWidth||0);",
+    "canvas.height=Number(element&&element.scrollHeight||0);",
+    "return Promise.resolve(canvas);",
+    "};",
+    "});",
+    "/* deterministic html2canvas-pro fixture padding: ",
+    "x".repeat(1200),
+    " */",
+  ].join("\n");
+  const resourceFixtures = new Map([["html2canvasPro", html2canvasResourceFixture]]);
   const listeners = new Map<
     number,
     {
@@ -210,6 +253,17 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
   oracleWindow.GM_getValue = (key, fallback) => {
     const value = clone(values.has(key) ? values.get(key) : fallback);
     state.operations.push({ name: "GM_getValue", key, value: clone(value) });
+    return value;
+  };
+  oracleWindow.GM_getResourceText = (name) => {
+    const value = resourceFixtures.get(name);
+    if (value === undefined) {
+      const message = `Unsupported GM_getResourceText resource: ${name}`;
+      state.unsupportedCalls.push(`GM_getResourceText:${name}`);
+      state.operations.push({ name: "GM_getResourceText", key: name, value: { error: message } });
+      throw new Error(message);
+    }
+    state.operations.push({ name: "GM_getResourceText", key: name, value: { length: value.length } });
     return value;
   };
   oracleWindow.GM_setValue = (key, value) => {

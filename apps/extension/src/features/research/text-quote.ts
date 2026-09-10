@@ -5,6 +5,11 @@ import { isSensitiveField } from "../../content/redaction";
 const CONTEXT_LENGTH = 64;
 const EXCLUDED_TEXT_PARENT = "script, style, noscript, textarea, select, [data-web-assist-root]";
 
+export type TextQuoteMatch =
+  | { status: "found"; range: Range; anchor: TextQuoteAnchor }
+  | { status: "missing" }
+  | { status: "ambiguous"; matches: number };
+
 function textNodes(root: Node): Text[] {
   const ownerDocument = root.ownerDocument ?? document;
   const walker = ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -66,6 +71,28 @@ function pointAt(nodes: readonly Text[], absoluteOffset: number): [Text, number]
     consumed = next;
   }
   return undefined;
+}
+
+function quoteCandidates(
+  exact: string,
+  prefix: string,
+  suffix: string,
+  root: Node,
+): Array<{ start: number; score: number }> {
+  const nodes = textNodes(root);
+  const text = nodes.map((node) => node.data).join("");
+  const candidates: Array<{ start: number; score: number }> = [];
+  let offset = text.indexOf(exact);
+  while (offset >= 0) {
+    candidates.push({
+      start: offset,
+      score:
+        commonSuffix(text.slice(0, offset), prefix) * 4 +
+        commonPrefix(text.slice(offset + exact.length), suffix) * 4,
+    });
+    offset = text.indexOf(exact, offset + Math.max(1, exact.length));
+  }
+  return candidates.sort((left, right) => right.score - left.score || left.start - right.start);
 }
 
 export function normalizePageKey(input: string): string {
@@ -149,4 +176,35 @@ export function resolveTextQuote(
   range.setStart(...startPoint);
   range.setEnd(...endPoint);
   return range;
+}
+
+export function resolveTextQuoteMatch(
+  input: { exact: string; prefix?: string; suffix?: string },
+  root: Node = document.body,
+): TextQuoteMatch {
+  const exact = input.exact;
+  if (!exact) return { status: "missing" };
+  const nodes = textNodes(root);
+  const text = nodes.map((node) => node.data).join("");
+  const candidates = quoteCandidates(exact, input.prefix ?? "", input.suffix ?? "", root);
+  if (!candidates.length) return { status: "missing" };
+  const best = candidates[0];
+  if (!best) return { status: "missing" };
+  const hasContext = Boolean(input.prefix || input.suffix);
+  const tied = candidates.filter((candidate) => candidate.score === best.score);
+  if ((!hasContext && candidates.length > 1) || (hasContext && tied.length > 1)) {
+    return { status: "ambiguous", matches: tied.length > 1 ? tied.length : candidates.length };
+  }
+  const startPoint = pointAt(nodes, best.start);
+  const endPoint = pointAt(nodes, best.start + exact.length);
+  if (!startPoint || !endPoint) return { status: "missing" };
+  const ownerDocument = root.ownerDocument ?? document;
+  const range = ownerDocument.createRange();
+  range.setStart(...startPoint);
+  range.setEnd(...endPoint);
+  return {
+    status: "found",
+    range,
+    anchor: createTextQuote(range, root),
+  };
 }

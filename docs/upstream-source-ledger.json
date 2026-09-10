@@ -1,146 +1,191 @@
 {
   "schemaVersion": 1,
-  "baselineDate": "2026-09-02",
+  "baselineDate": "2026-09-10",
   "files": {
     "client": {
-      "path": "../wuji-bot/tampermonkey.web-assist.js",
-      "lineCount": 31185,
-      "sha256": "e56389592735e4c816e40196d5bc5bc9f2990bbad4449140384ab0b689bf31dd"
+      "path": "../web-assist-server/userscript/tampermonkey.web-assist.js",
+      "lineCount": 35951,
+      "sha256": "20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842"
     },
     "server/app": {
-      "path": "../wuji-bot/web-assist-server/src/app.ts",
-      "lineCount": 248,
-      "sha256": "8f9c1a1dd7c895a1baae0224a5a55211697fd3059157f94f01b9b94a0f62b9b3"
+      "path": "../web-assist-server/src/app.ts",
+      "lineCount": 282,
+      "sha256": "200b2984dc9cf0789171a66735f76696c1d366443da0178184e44c1ce2ab302f"
     },
     "server/auth/auth-tenant": {
-      "path": "../wuji-bot/web-assist-server/src/auth/auth-tenant.ts",
+      "path": "../web-assist-server/src/auth/auth-tenant.ts",
       "lineCount": 128,
       "sha256": "c5e61b587879a0d922e0b1ea50abe654889170843ff20e9371f62da3cd1957ee"
     },
+    "server/branding/logo": {
+      "path": "../web-assist-server/src/branding/logo.ts",
+      "lineCount": 6,
+      "sha256": "537fc6abfd541b97241c921e493627a75b419007cfe728047b72c1bd1cfc13bc"
+    },
     "server/config/config": {
-      "path": "../wuji-bot/web-assist-server/src/config/config.ts",
-      "lineCount": 185,
-      "sha256": "887bde076b1b3e32cba1e7c446943353720c7b4ee04d4f15010ea73aebf54168"
+      "path": "../web-assist-server/src/config/config.ts",
+      "lineCount": 194,
+      "sha256": "497f3db8c223ca91676df0c9b455c1bb145d0cc9c43c58ff1dd4e5b32fc52e8e"
     },
     "server/fetch/fetch-gateway": {
-      "path": "../wuji-bot/web-assist-server/src/fetch/fetch-gateway.ts",
-      "lineCount": 305,
-      "sha256": "113f4339822398ac68e8fbaf49fdf4353f6492716d8d9e18d9315c4d1e4595e6"
+      "path": "../web-assist-server/src/fetch/fetch-gateway.ts",
+      "lineCount": 311,
+      "sha256": "ad6211a337aee41421ec88d13ba490c33e268810a1298baf120b8933a24f0d5d"
     },
     "server/files/file-workspace": {
-      "path": "../wuji-bot/web-assist-server/src/files/file-workspace.ts",
-      "lineCount": 103,
-      "sha256": "866898a6c74c0988df11ef9ca9c6837a148ebdcaa12938e6390c17990a7311ef"
+      "path": "../web-assist-server/src/files/file-workspace.ts",
+      "lineCount": 107,
+      "sha256": "72acc8c8b36b20cb41562ba267c97008b2d6926d131b6d02ee18d7f5433bc20e"
+    },
+    "server/http/archive-contracts": {
+      "path": "../web-assist-server/src/http/archive-contracts.ts",
+      "lineCount": 144,
+      "sha256": "50dca3b2dd18183586f7ad9e856c74f40fb76743f699277728733110017ec681"
     },
     "server/http/contracts": {
-      "path": "../wuji-bot/web-assist-server/src/http/contracts.ts",
-      "lineCount": 278,
-      "sha256": "dc90b884ff6e97aded972f4bdcf1201fa1ccf16161161240eaf55bbbbcf7e336"
+      "path": "../web-assist-server/src/http/contracts.ts",
+      "lineCount": 324,
+      "sha256": "14dd22890a21e521a8b3e22c2079d2ec8ae16e8bb6bad2d1dbbc1c9f5eb54243"
     },
     "server/http/openapi": {
-      "path": "../wuji-bot/web-assist-server/src/http/openapi.ts",
-      "lineCount": 40,
-      "sha256": "c80904c5c46752fb558fc4c0f530f1510567b1818bc14c6fc030f85f54e71972"
+      "path": "../web-assist-server/src/http/openapi.ts",
+      "lineCount": 59,
+      "sha256": "0ecfa70472f02d5ab82ad83d3ba0c6f57a498b2218f0c810372b0e105261452f"
     },
     "server/http/route-context": {
-      "path": "../wuji-bot/web-assist-server/src/http/route-context.ts",
-      "lineCount": 32,
-      "sha256": "4737cbeec73ab5acb7b60d1e1b3695e320f3d5219a9d2da7046fe6dbe453e9d9"
+      "path": "../web-assist-server/src/http/route-context.ts",
+      "lineCount": 38,
+      "sha256": "5e697f9e8d46f7cfabe1742c06bf3b02192359c81a110a9d200627040eb0cb78"
+    },
+    "server/http/routes/archive-routes": {
+      "path": "../web-assist-server/src/http/routes/archive-routes.ts",
+      "lineCount": 110,
+      "sha256": "aa8776a509ea42e295c129d538cea281f200fac9415f81076b7b87df407769fe"
     },
     "server/http/routes/backup-routes": {
-      "path": "../wuji-bot/web-assist-server/src/http/routes/backup-routes.ts",
+      "path": "../web-assist-server/src/http/routes/backup-routes.ts",
       "lineCount": 96,
       "sha256": "1f1168dfe05ada68fc6c609eca97137b76529ec672901bd35edd60188ab1e0f9"
     },
     "server/http/routes/fetch-file-routes": {
-      "path": "../wuji-bot/web-assist-server/src/http/routes/fetch-file-routes.ts",
+      "path": "../web-assist-server/src/http/routes/fetch-file-routes.ts",
       "lineCount": 60,
       "sha256": "cc042dd84819ea59fecf4ee0c7f27985ca4c0b4e52ce570612449b935a95fb6d"
     },
     "server/http/routes/health-routes": {
-      "path": "../wuji-bot/web-assist-server/src/http/routes/health-routes.ts",
-      "lineCount": 77,
-      "sha256": "645f0e053fa82853f8afed15c21258476b083e54d44aad61fcc32984a0079f82"
+      "path": "../web-assist-server/src/http/routes/health-routes.ts",
+      "lineCount": 83,
+      "sha256": "6cf3b84786bb1512b80edff0732e20d292b0b2fd245cbb6a06504a45b282e779"
     },
     "server/http/routes/remote-control-routes": {
-      "path": "../wuji-bot/web-assist-server/src/http/routes/remote-control-routes.ts",
-      "lineCount": 121,
-      "sha256": "7c40cd6e14c3870155d6788fa917c3488a96a72474a9d5d2622c742e175a16b3"
+      "path": "../web-assist-server/src/http/routes/remote-control-routes.ts",
+      "lineCount": 132,
+      "sha256": "2c58b6f1bbf9cd098e977dc4a0fa7e49f014216511ce0f1c2277d5ceb24f9c8a"
     },
     "server/http/routes/tts-routes": {
-      "path": "../wuji-bot/web-assist-server/src/http/routes/tts-routes.ts",
+      "path": "../web-assist-server/src/http/routes/tts-routes.ts",
       "lineCount": 39,
       "sha256": "9ef628ba3ba9bdc8df4bf8525c4cd47acf919edafd1eca114375e520c059d4f9"
     },
+    "server/http/routes/vps-routes": {
+      "path": "../web-assist-server/src/http/routes/vps-routes.ts",
+      "lineCount": 153,
+      "sha256": "e0cc2f39bc57bfc9f45f99886e1b93773330b3cc0273f15ae7efb0cd76c512ea"
+    },
     "server/main": {
-      "path": "../wuji-bot/web-assist-server/src/main.ts",
-      "lineCount": 55,
-      "sha256": "2e9c68c444675ca68e94565d65fca6df77a03c5ac11269f45f928519574c592f"
+      "path": "../web-assist-server/src/main.ts",
+      "lineCount": 61,
+      "sha256": "a992a17f45c0a1b231f681b2ddab6b148c4a9ae3479cc18a6c596072d86749ff"
     },
     "server/observability/metrics": {
-      "path": "../wuji-bot/web-assist-server/src/observability/metrics.ts",
+      "path": "../web-assist-server/src/observability/metrics.ts",
       "lineCount": 80,
       "sha256": "75ee66a15925f67b657aa87138f57523da3366b719645c2e872086b12e1a8ca9"
     },
+    "server/remote-control/connection-fingerprint": {
+      "path": "../web-assist-server/src/remote-control/connection-fingerprint.ts",
+      "lineCount": 71,
+      "sha256": "14aa8393e0066f89e93353bae29f06b3fe377398a450366823fd1ff02868d17b"
+    },
     "server/remote-control/json-task-repository": {
-      "path": "../wuji-bot/web-assist-server/src/remote-control/json-task-repository.ts",
-      "lineCount": 109,
-      "sha256": "ae95d23b67f417fc05867bbaaddc97eba5e8f3e271b5eab6501bc87acf36d1d9"
+      "path": "../web-assist-server/src/remote-control/json-task-repository.ts",
+      "lineCount": 108,
+      "sha256": "bf8cb822343977caaf43e357427e9238f3ccc26d2a63a8efb71927090e37434b"
     },
     "server/remote-control/model": {
-      "path": "../wuji-bot/web-assist-server/src/remote-control/model.ts",
+      "path": "../web-assist-server/src/remote-control/model.ts",
       "lineCount": 101,
       "sha256": "c839078aee2608c893bbba3da7b320bc7b4efdb7ab2c27bb75622b261006d0d2"
     },
     "server/remote-control/task-coordinator": {
-      "path": "../wuji-bot/web-assist-server/src/remote-control/task-coordinator.ts",
-      "lineCount": 621,
-      "sha256": "2b37bf2c3ea2b30558c8e976926131c3a49aef138add2b8f74ae9cec039d5524"
+      "path": "../web-assist-server/src/remote-control/task-coordinator.ts",
+      "lineCount": 655,
+      "sha256": "77d842bc5e74b5e2dcd74af207fe6fc626484318abc67124522fecf8e70f00dc"
     },
     "server/remote-control/task-repository": {
-      "path": "../wuji-bot/web-assist-server/src/remote-control/task-repository.ts",
+      "path": "../web-assist-server/src/remote-control/task-repository.ts",
       "lineCount": 8,
       "sha256": "e70a10b1fb50168bc4b2588825d22b0cf18080db5ea1753b69f9d73e869bb67e"
     },
     "server/shared/errors": {
-      "path": "../wuji-bot/web-assist-server/src/shared/errors.ts",
+      "path": "../web-assist-server/src/shared/errors.ts",
       "lineCount": 21,
       "sha256": "4da50441b0e1ffdce67c594fe38ffa629919049dcd2c08f1e49483248883bed6"
     },
+    "server/storage/archive-repository": {
+      "path": "../web-assist-server/src/storage/archive-repository.ts",
+      "lineCount": 288,
+      "sha256": "3598b70f2b6b08b815b78b6d87899e975385d33156278c966d120701777988da"
+    },
     "server/storage/backup-repository": {
-      "path": "../wuji-bot/web-assist-server/src/storage/backup-repository.ts",
-      "lineCount": 393,
-      "sha256": "b2bcb381e40ee0124f5df0993b7332704e01d526f12eb229a8f9ba66804d5356"
+      "path": "../web-assist-server/src/storage/backup-repository.ts",
+      "lineCount": 390,
+      "sha256": "04d8b6d2b3ed55417f47e278c54c38a71095aa984682e0e90520274d6934f570"
     },
     "server/storage/durable-file": {
-      "path": "../wuji-bot/web-assist-server/src/storage/durable-file.ts",
-      "lineCount": 62,
-      "sha256": "4c55e44dcfd4fa8442b8f3b01c433fd1c9fb6092c42f1370482e37ac57682cfc"
+      "path": "../web-assist-server/src/storage/durable-file.ts",
+      "lineCount": 68,
+      "sha256": "ceea30c7140b35a7554f63299d0d406f62cee25e219b2cff9d821fe052fbcc13"
     },
     "server/storage/storage-policy": {
-      "path": "../wuji-bot/web-assist-server/src/storage/storage-policy.ts",
-      "lineCount": 145,
-      "sha256": "eaca81edfb4e664b1525e3a04b1b34b7ccdf53167e93c85f317cd95ae48fc083"
+      "path": "../web-assist-server/src/storage/storage-policy.ts",
+      "lineCount": 156,
+      "sha256": "977a44897132ff99a83cfc4f2f0652f2e644501b19023c39fca7232ca87db8a2"
     },
     "server/storage/tenant-storage": {
-      "path": "../wuji-bot/web-assist-server/src/storage/tenant-storage.ts",
+      "path": "../web-assist-server/src/storage/tenant-storage.ts",
       "lineCount": 47,
       "sha256": "320d18dcb060e32b6254a655435bb4f67cc25a60146d259ebd31cfb144ccc98f"
     },
     "server/tools": {
-      "path": "../wuji-bot/web-assist-server/src/tools.ts",
-      "lineCount": 72,
-      "sha256": "fba132adc9d0ba2483308b77e827e45ae8b7f84ed66451988c10b2db389cff2e"
+      "path": "../web-assist-server/src/tools.ts",
+      "lineCount": 97,
+      "sha256": "a9dc9ccac27907dd2826f366780486199e242c55f53f6a3b0ea6f110c9274e50"
     },
     "server/tts/edge-tts-adapter": {
-      "path": "../wuji-bot/web-assist-server/src/tts/edge-tts-adapter.ts",
-      "lineCount": 90,
-      "sha256": "627b4820d8f0838504cc76da2305978a98c4874895877b9a1356c199254b4ed9"
+      "path": "../web-assist-server/src/tts/edge-tts-adapter.ts",
+      "lineCount": 100,
+      "sha256": "66b38cb5e2b0dd7a00af1b71a23841d76e67e9710c39e55a9edcef0db724632c"
     },
     "server/version": {
-      "path": "../wuji-bot/web-assist-server/src/version.ts",
+      "path": "../web-assist-server/src/version.ts",
       "lineCount": 11,
       "sha256": "0a1c43a7b5380158c0012776bb9d733fdb60e81a2df25f3196ab2308498d6f54"
+    },
+    "server/vps/approval-store": {
+      "path": "../web-assist-server/src/vps/approval-store.ts",
+      "lineCount": 253,
+      "sha256": "06a6642503f2e9f5608d6ed6104ca89bc0017ce3637867b30428e533d03285d5"
+    },
+    "server/vps/command-judge": {
+      "path": "../web-assist-server/src/vps/command-judge.ts",
+      "lineCount": 225,
+      "sha256": "55ab1b64137816637f3b8c5af1f98ad141a77932802a0cb6dc202c2d8bfadf33"
+    },
+    "server/vps/exec-gateway": {
+      "path": "../web-assist-server/src/vps/exec-gateway.ts",
+      "lineCount": 237,
+      "sha256": "9f194c180412203706e98f7137d1b337474bd8eaf713018d4b4694d92c97c583"
     }
   },
   "regions": [
@@ -148,8 +193,8 @@
       "file": "client",
       "id": "metadata-bootstrap",
       "startLine": 1,
-      "endLine": 56,
-      "sourceSha256": "c2b2d55e006be11d0ba47696b1c8d3dfa410891c1f3aa8a58d10b7978c4472f7",
+      "endLine": 58,
+      "sourceSha256": "8a0ae7bdabcf539353724f334a2c445411685ca36992718e91688944fab6a665",
       "domain": "metadata/bootstrap",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -163,9 +208,9 @@
     {
       "file": "client",
       "id": "constants-shared-state",
-      "startLine": 57,
-      "endLine": 221,
-      "sourceSha256": "e951153142c7b406ac0d95c4389f568b9457fda1193d13746275a8ffe5b997c8",
+      "startLine": 59,
+      "endLine": 298,
+      "sourceSha256": "a9f25acaa987775b75d7449703040f0ebb6d2e2ea40a52bfff4b22683e4b2325",
       "domain": "state",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -179,9 +224,9 @@
     {
       "file": "client",
       "id": "multi-session-runtime",
-      "startLine": 222,
-      "endLine": 1183,
-      "sourceSha256": "e73e97f7c2e3182233b85f55557e8119a939dba5c57a0cd829f5eaf141e96d64",
+      "startLine": 299,
+      "endLine": 1499,
+      "sourceSha256": "c55cd30e6547168beccfbbc653fe55b691fbe5aa7a3b929c0b3492f90b85ad6a",
       "domain": "runtime",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -195,89 +240,41 @@
     {
       "file": "client",
       "id": "config-storage",
-      "startLine": 1184,
-      "endLine": 1193,
-      "sourceSha256": "229e5cc7e3b4ec46b68fac82b93afc9940854d371ecea357d14736818df380bd",
+      "startLine": 1500,
+      "endLine": 2180,
+      "sourceSha256": "ddbb18ad75f12a1e5371d61b820079842f5b18434b0ec6d9245d0250e14868dc",
       "domain": "storage",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "LS_SITE_TOOLS",
-        "LS_SITE_MEMORY",
-        "LS_SITE_CUSTOM_PROMPT",
-        "MEMORY_MAX",
-        "GM_SETTINGS_KEY",
-        "GM_REMOTE_CONTROL_AUTH_KEY"
-      ],
-      "extensionPaths": [
-        "packages/contracts/src/settings.ts",
-        "apps/extension/src/platform/storage/settings.ts",
-        "apps/extension/src/features/agent/runtime-customization.ts",
-        "apps/extension/src/features/remote-control/coordinator.ts"
-      ],
-      "testPaths": [
-        "packages/contracts/src/contracts.test.ts",
-        "apps/extension/src/platform/storage/repositories.test.ts",
-        "apps/extension/src/features/agent/runtime-customization.test.ts",
-        "apps/extension/src/features/remote-control/coordinator.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "One trusted chrome.storage.local settings snapshot replaces GM/localStorage key coupling; site values are keyed explicitly by host, and Remote Control approval is cryptographically bound to the complete Server connection fingerprint and revoked when it changes.",
-      "reviewNotes": "Read all 10 lines. The storage concepts map to typed provider/capability/shortcut/extension/service/agent domains, site-keyed tools/memory/prompts, and connection-bound Remote Control authorization. The upstream 4000-character memory injection limit differs from the extension 50000-character bounded context and remains an explicit parity decision under constants-shared-state."
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "drive-backup",
-      "startLine": 1194,
-      "endLine": 1821,
-      "sourceSha256": "d2c9ae0fd8dd7cd3d22bf4ab62710ac72f7da16581c06c315a3505978f32fc8f",
+      "startLine": 2181,
+      "endLine": 3020,
+      "sourceSha256": "881b51174ca71d72fcf3dd0e887d3ed6816d91cab6f8c113120f80860a52d0f2",
       "domain": "drive",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "getDriveToken/saveDriveToken/ensureDriveToken/driveRequest",
-        "openDriveAuthWindow/driveAuthStart/driveAuthManual",
-        "buildDriveBackupPayload",
-        "applyDriveBackupPayload",
-        "restoreSettingsAndSiteData",
-        "conversationSnapshot",
-        "conversationService.replaceAll",
-        "refreshAfterDriveRestore",
-        "backupToDrive/fetchDriveBackup",
-        "disconnectDrive/testDriveConnection",
-        "runDriveAutoBackup/maybeScheduleAutoBackup",
-        "bindDriveUi/bindServerBackupUi"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/drive/auth.ts",
-        "apps/extension/src/features/drive/client.ts",
-        "apps/extension/src/features/drive/backup.ts",
-        "apps/extension/src/features/drive/auto-backup-scheduler.ts",
-        "apps/extension/src/features/backup/export.ts",
-        "apps/extension/src/features/backup/import.ts",
-        "apps/extension/src/features/backup/source.ts",
-        "apps/extension/src/features/companion/backup.ts",
-        "apps/extension/src/platform/storage/settings.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/drive/auth.test.ts",
-        "apps/extension/src/features/drive/client.test.ts",
-        "apps/extension/src/features/drive/backup.test.ts",
-        "apps/extension/src/features/drive/auto-backup-scheduler.test.ts",
-        "apps/extension/src/features/backup/backup.test.ts",
-        "apps/extension/src/features/companion/backup.test.ts",
-        "apps/extension/e2e/drive.spec.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Re-read the complete 0.34.7 Drive slice. The userscript now snapshots conversations and restores them when settings/site-data application fails. The Chrome implementation is stronger and shared by local file, Drive and Companion restore: it snapshots every persisted IndexedDB domain plus the trusted settings snapshot, commits the incoming database transaction, then commits chrome.storage; a settings failure compensates both stores, and a failed compensation is reported as UNCERTAIN_SIDE_EFFECT. OAuth remains PKCE/state based and secrets are not exported. Dual-runtime restore and real-account OAuth remain Oracle gates."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "long-running-state-tools",
-      "startLine": 1822,
-      "endLine": 6739,
-      "sourceSha256": "05391c02a195c014d85010ce57be91f9ad3dbc4fd8aca48446fb73a1f2f7a81b",
+      "startLine": 3021,
+      "endLine": 8114,
+      "sourceSha256": "fcd0940796e42822f0330927053e0770c008f997136bed202d43bfedc7323dfa",
       "domain": "state-tools",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -291,8 +288,8 @@
     {
       "file": "client",
       "id": "dom-snapshot",
-      "startLine": 6740,
-      "endLine": 6955,
+      "startLine": 8115,
+      "endLine": 8330,
       "sourceSha256": "c164ef7e6c3b0a04fc85b6da4ad80c7b9d16323041316d63939a97206ee2a8c8",
       "domain": "page-snapshot",
       "status": "mapped",
@@ -328,8 +325,8 @@
     {
       "file": "client",
       "id": "page-events",
-      "startLine": 6956,
-      "endLine": 7228,
+      "startLine": 8331,
+      "endLine": 8603,
       "sourceSha256": "65a956d5ea8735506edbfd40441ec26c5510c35dbe19a48b66a1213650e9f23c",
       "domain": "page-events",
       "status": "mapped",
@@ -366,9 +363,9 @@
     {
       "file": "client",
       "id": "selection-context",
-      "startLine": 7229,
-      "endLine": 8019,
-      "sourceSha256": "83bfb92d3e7b90bf927ad62a65af823cc6660623671767539b8c54af05643799",
+      "startLine": 8604,
+      "endLine": 9479,
+      "sourceSha256": "010808ad60238678adf37f1b3c9b115725c40434b04970d8f5ec91832e2efd5b",
       "domain": "selection",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -382,8 +379,8 @@
     {
       "file": "client",
       "id": "network-dom-observer",
-      "startLine": 8020,
-      "endLine": 8344,
+      "startLine": 9480,
+      "endLine": 9804,
       "sourceSha256": "e0abf9da8561e678543899abfe47399d99f6fe53e5fde04719874b1c82e86444",
       "domain": "observers",
       "status": "mapped",
@@ -422,8 +419,8 @@
     {
       "file": "client",
       "id": "dom-edit-helpers",
-      "startLine": 8345,
-      "endLine": 8511,
+      "startLine": 9805,
+      "endLine": 9971,
       "sourceSha256": "3cf3c89eb197ec011df4d0e77946d2b1f561830dc619d202c216877355b8ae65",
       "domain": "page-edit",
       "status": "mapped",
@@ -463,8 +460,8 @@
     {
       "file": "client",
       "id": "structured-ui",
-      "startLine": 8512,
-      "endLine": 8869,
+      "startLine": 9972,
+      "endLine": 10329,
       "sourceSha256": "1530d64c5124d43f4b4d4cc1c8ac6d37241e8e8e788c860336566c3dda40b1a4",
       "domain": "page-ui",
       "status": "mapped",
@@ -508,8 +505,8 @@
     {
       "file": "client",
       "id": "magnet-search",
-      "startLine": 8870,
-      "endLine": 8993,
+      "startLine": 10330,
+      "endLine": 10453,
       "sourceSha256": "d87998e15edf89894b412de2fb5c55605989e9de118d131ed14abba5745b2b13",
       "domain": "search",
       "status": "mapped",
@@ -540,8 +537,8 @@
     {
       "file": "client",
       "id": "console-capture",
-      "startLine": 8994,
-      "endLine": 9021,
+      "startLine": 10454,
+      "endLine": 10481,
       "sourceSha256": "47d2f5749909452ceaec6c15d032085a1b9c8adcfeffe2e88be89213fc4c2d58",
       "domain": "observers",
       "status": "mapped",
@@ -571,9 +568,9 @@
     {
       "file": "client",
       "id": "builtin-tools",
-      "startLine": 9022,
-      "endLine": 10888,
-      "sourceSha256": "f3b88ba91b24a1538ef3a66e06b1f0d958e6c537809e38c513ee77e81415669a",
+      "startLine": 10482,
+      "endLine": 12458,
+      "sourceSha256": "f63638619b8fb8d6421395cba576517364832bf073a5fc22946dec9246d2379e",
       "domain": "tools",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -587,8 +584,8 @@
     {
       "file": "client",
       "id": "verification-tools",
-      "startLine": 10889,
-      "endLine": 11000,
+      "startLine": 12459,
+      "endLine": 12570,
       "sourceSha256": "45af8b6c89608cd15586b0d4aa5f37a31664b1b0c1416bcc0e609ad8950ae3d5",
       "domain": "verification",
       "status": "mapped",
@@ -624,56 +621,25 @@
     {
       "file": "client",
       "id": "result-timeout",
-      "startLine": 11001,
-      "endLine": 11153,
-      "sourceSha256": "bf83cef008c840f2d1d53ea9e4a9fd29b69221ac38e730aa050e6b8ef3d237e2",
+      "startLine": 12571,
+      "endLine": 12724,
+      "sourceSha256": "d47f878adfddfe0d8d2381f03d1a45a47bd5b72f9045bc3a3937a962f3911750",
       "domain": "tool-runtime",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "serializeResult/normalizeToolResult",
-        "toolResultString/toolResultForApi/serializeToolResultForApi",
-        "formatFileSize",
-        "TOOL_TIMEOUT_MS/SUB_AGENT_TIMEOUT_MS/RUN_JS_TIMEOUT_MS",
-        "TOOL_SURFACES/TOOL_RISKS/TOOL_OUTPUT_TRUST/toolRegistry",
-        "normalizeServerToolMetadata",
-        "TOOL_APPROVAL_TIMEOUT_MS"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/tools/dispatcher.ts",
-        "apps/extension/src/features/tools/registry.ts",
-        "apps/extension/src/features/artifacts/service.ts",
-        "apps/extension/src/features/agent/server-tools.ts",
-        "apps/extension/src/features/agent/companion-tools.ts",
-        "packages/agent-core/src/agent/tool-output.ts",
-        "packages/agent-core/src/agent/prompt-envelope.ts",
-        "packages/agent-core/src/agent/run-agent.ts",
-        "packages/contracts/src/tools.ts",
-        "apps/extension/src/features/agent/workflow.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/tools/grants.test.ts",
-        "apps/extension/src/features/tools/identity.test.ts",
-        "apps/extension/src/features/agent/server-tools.test.ts",
-        "apps/extension/src/features/agent/companion-tools.test.ts",
-        "packages/agent-core/src/agent/tool-output.test.ts",
-        "packages/agent-core/src/agent/run-agent.test.ts",
-        "packages/contracts/src/contracts.test.ts",
-        "apps/extension/e2e/tool-runtime.spec.ts",
-        "apps/extension/src/features/agent/workflow.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
-      "serverLinks": [
-        "server-module-tools"
-      ],
-      "nativeUpgrade": "Typed ToolDefinition runtime policy replaces global timeout constants and binds output trust, allowed surfaces, capability identity and deadlines to each tool. AbortSignal propagation, late-result suppression, immutable binary Artifact references and explicit untrusted-data envelopes separate cancellation, persistence and prompt-injection boundaries across content, background, Server and Companion executors.",
-      "reviewNotes": "Read all 152 current lines and traced result projection, Artifact handling, output trust, timeout and server metadata through dispatch and Agent context construction. Upstream serializes ordinary results, truncates them to RESULT_CAP, treats screenshot/file/asset payloads specially, wraps non-trusted output in an untrusted envelope, uses 60-second default, 5-minute sub-agent and 3-minute run_js deadlines, and races optional run cancellation. Extension strengthens this with strict schemas, per-definition 100 ms to 300-second policies, definition digests, typed DomainError outcomes, AbortSignal fan-in, terminal ToolCall persistence, structured Artifact/modelArtifact references and trust envelopes. Tests prove that timeout or run abort wins even when an executor later resolves, so a late success is not committed. Differential gaps requiring RED tests: there is no single global observation-size cap before arbitrary tool output is persisted and projected, although Server, Companion and privileged custom fetch individually cap at 200,000 characters; an oversized page/custom tool observation can therefore enter storage and model context intact. An executor that ignores AbortSignal can still perform late external or page side effects even though its result is discarded, so non-idempotent executors need cancellation/reconciliation contracts rather than result suppression alone. Upstream preserves screenshot/file/asset-specific textual compatibility and formats exact Chinese errors, whereas the extension normalizes them into Artifact observations and DomainError messages. The extension policy maximum is 300 seconds, shorter than upstream-valid 15-minute dynamic Server metadata and configurable sub-agent timeouts, which must be reconciled at the later execution-boundary and Server regions. The userscript now adds a two-minute timeout to its in-memory approval Promise. Extension approval does not leave an Agent loop or Provider request waiting: it atomically persists Run=paused and ToolCall=planned, releases the active workflow, survives Service Worker suspension and resumes only an exact call. Therefore copying an in-memory approval timer would weaken the native workflow; execution deadlines and cancellation remain ToolDefinition/Dispatcher policies."
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "tool-execution-boundary",
-      "startLine": 11154,
-      "endLine": 11932,
-      "sourceSha256": "03e1abe053cdf9606b35ab1891a7e142dcc3e25a0b7a6b69cff14fec06e2f775",
+      "startLine": 12725,
+      "endLine": 13895,
+      "sourceSha256": "248e658b0dde85ba963808149ecba84510396a47bc4cb4928a79f2624394c032",
       "domain": "tool-runtime",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -687,254 +653,88 @@
     {
       "file": "client",
       "id": "server-tools",
-      "startLine": 11933,
-      "endLine": 12542,
-      "sourceSha256": "c60758f0755f46df032c899762c16c6cac0ce6060300b58df9643721065f9cc4",
+      "startLine": 13896,
+      "endLine": 14562,
+      "sourceSha256": "e8ea4de788356a3ae93970e70944350be77ee671683b8a3cebcfe0e58adfa037",
       "domain": "server-client",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "serverApiCall",
-        "serverToolImpls",
-        "serverApiUrl",
-        "SERVER_API_PATH",
-        "SERVER_FAIL_THRESHOLD",
-        "SERVER_HEARTBEAT_MS",
-        "SERVER_HTTP_TIMEOUT",
-        "SERVER_LOCAL_SETTING_KEYS",
-        "normalizeServerUrl",
-        "normalizeServerAuthMode",
-        "captureServerConnection",
-        "registerServerFailure",
-        "probeServerHealth",
-        "runServerHealthProbe",
-        "serverRequestHeaders",
-        "serverConnectionIdentity",
-        "serverAuthError",
-        "markServerAuthFailed",
-        "disconnectServer",
-        "refreshServerStatusLine",
-        "applyServerConfigPayload",
-        "buildServerConfigPayload",
-        "backupToServer",
-        "fetchServerBackup",
-        "remoteControlAuthorizationMatchesConnection",
-        "isRemoteControlAuthorized",
-        "setRemoteControlAuthorization",
-        "loadRemoteControlAuthorization",
-        "refreshRemoteControlStatus",
-        "remoteControlFingerprint",
-        "remoteControlServerRequest",
-        "verifyRemoteExecutionContext",
-        "defaultRemoteControlClientName",
-        "ttsToSpeech",
-        "server_info",
-        "tts",
-        "server_fetch",
-        "server_fetch_batch",
-        "server_fs_read",
-        "server_fs_write"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/agent/server-tools.ts",
-        "apps/extension/src/features/server/config.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/agent/server-tools.test.ts",
-        "apps/extension/src/features/server/config.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Server-client bridge: serverApiCall (unified errors + fail-count auto-disconnect + heartbeat), serverToolImpls (server_info/tts/server_fetch/server_fetch_batch/server_fs_read/server_fs_write), health probe, auth, backup/restore, remote-control authorization. Extension server-tools.ts mirrors the same five server_* tool names with capability gating and identical HTTP endpoints (/fetch, /fetch-batch, /fs/read, /fs/write) via createServerTools/loadServerTools + ServerToolClient; server-tools.test.ts covers it. Client heartbeat/fail-count and remote-control authorization not individually verified — structural mapping (tool names + endpoints), not per-behavior oracle. Re-read the complete current Server-client bridge after the preceding tool-runtime expansion. Server tool names, endpoints, auth modes and backup/Remote Control calls remain unchanged; current extension mappings and the 0.8.2 Server project hash remain valid. This is still structural mapping, not a claim of per-error Oracle equivalence."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "tool-registry",
-      "startLine": 12543,
-      "endLine": 12714,
-      "sourceSha256": "53730f4e4afd580ff813f62541a04c3f0359cb3d0132b876309902dd97d7164e",
+      "startLine": 14563,
+      "endLine": 14780,
+      "sourceSha256": "d93319b6db32c548fb75468d01963e868927997301b77a9d25edf86fb3024695",
       "domain": "tool-runtime",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "buildTools/rebuildToolRegistry/registerDefinition",
-        "sanitizeToolDefinitionForPolicy",
-        "builtinToolRisk/builtinOutputTrust/builtinToolTimeout",
-        "MEMORIZE_DEF",
-        "MANAGE_MEMORY_DEF",
-        "SUBAGENT_READ_TOOL_NAMES",
-        "PAGE_REVERSIBLE/PAGE_COMMIT/NAVIGATION tool sets",
-        "CODE_EXEC/PERSISTENT_WRITE/PRIVILEGED_IO tool sets"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/tools/registry.ts",
-        "apps/extension/src/features/tools/dispatcher.ts",
-        "apps/extension/src/features/tools/grants.ts",
-        "apps/extension/src/features/tools/identity.ts",
-        "apps/extension/src/features/agent/tool-definition.ts",
-        "apps/extension/src/features/agent/memory-tools.ts"
-      ],
-      "testPaths": [
-        "scripts/audit-upstream-alignment.test.mjs",
-        "apps/extension/src/features/tools/grants.test.ts",
-        "apps/extension/src/features/tools/identity.test.ts",
-        "apps/extension/src/features/agent/runtime.test.ts",
-        "apps/extension/src/features/agent/complete-tools.test.ts",
-        "apps/extension/src/features/agent/model-capabilities.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "A full ToolDefinition digest, typed capability manifest and run/site/tool-scoped grant are the authorization fact; model-provided confirmed fields are removed before exposure and cannot authorize execution.",
-      "reviewNotes": "Re-read lines 12373-12544 at Client 0.36.1. Risk, output-trust, timeout and surface classification map to ToolRegistry, ToolDispatcher, GrantService and definition identity. The changed MANAGE_MEMORY_DEF now advertises global/site/all/both and matches the extension parser. Structural mapping does not prove every risk classification, dynamic timeout, approval state or sanitized definition byte-for-byte."
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "screenshot-engine",
-      "startLine": 12715,
-      "endLine": 13049,
-      "sourceSha256": "54a51e6a7ba890eb90d75f3ded1e40d8c815b57b01250330a84a1e082afc8f31",
+      "startLine": 14781,
+      "endLine": 15251,
+      "sourceSha256": "610a1a7275002bebd52b94147c3ae7fd54a8b5f7ca3322618e8447ee792a425b",
       "domain": "screenshot",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "SCREENSHOT_CDNS/findHtml2canvas/loadHtml2canvas",
-        "SCREENSHOT_MAX_HEIGHT/boundedScreenshotRenderScale/renderScreenshot",
-        "scaleCanvasDataUrl/makeBoundedCanvasDataUrl/makeThumbDataUrl",
-        "requestVisionDescription/describeScreenshot",
-        "ATTACH_DESC_PROMPT/runLimitedJobs/describeCurrentMessageAttachments"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/agent/research-tools.ts",
-        "apps/extension/src/features/page-control/cdp/controller.ts",
-        "apps/extension/src/features/page-control/cdp/client.ts",
-        "apps/extension/src/content/executor.ts",
-        "apps/extension/src/features/artifacts/service.ts",
-        "apps/extension/src/features/agent/multimodal-fallback.ts",
-        "apps/extension/src/features/agent/model-capabilities.ts",
-        "apps/extension/src/features/agent/workflow.ts",
-        "packages/agent-core/src/agent/run-agent.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/agent/complete-tools.test.ts",
-        "apps/extension/src/features/page-control/cdp/controller.test.ts",
-        "apps/extension/src/features/artifacts/artifacts.test.tsx",
-        "apps/extension/src/features/agent/multimodal-fallback.test.ts",
-        "apps/extension/src/features/agent/model-capabilities.test.ts",
-        "packages/agent-core/src/agent/run-agent.test.ts",
-        "apps/extension/e2e/cdp.spec.ts",
-        "apps/extension/e2e/runtime-tools.spec.ts"
-      ],
-      "visualStates": [
-        "viewport, full-page and element screenshot results",
-        "model-resolution and HD Artifact previews",
-        "vision interpretation success, unsupported-model fallback and failure"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "Chrome DevTools Protocol captures the browser compositor directly, so screenshots no longer depend on runtime CDN code, unsafe eval, page CSP, DOM cloning, CSS parser compatibility or image canvas taint. Reference-counted debugger leases detach after idle; separate PNG model/HD Artifacts carry content hashes and binary deduplication, and coordinate metadata maps model pixels back to viewport, document or element space. Provider capability caching and abort-aware fallback isolate visual-model handling from page execution.",
-      "reviewNotes": "Read all 335 current lines in three bounded chunks and traced rendering, bounded encoding, vision calls and current-message attachment descriptions to CDP capture, Artifact storage and multimodal fallback. Both runtimes support viewport/fullpage/element areas, a model-width image plus higher-resolution display image, coordinate scaling, optional vision interpretation, cancellation and two-way persistence/display versus model projection. Extension is natively stronger because CDP sees actual compositor output including modern CSS, cross-origin images, canvas, video and browser rendering without html2canvas or page eval. P0 differential gaps: Page.captureScreenshot currently captures the visible Web Assist launcher/panel/selection/approval UI itself, while upstream hideOwnedUiInClone excludes all owned UI; this can obscure target content and contaminate visual reasoning. Extension has no upstream-equivalent 20,000px height, 16,384-dimension, 16M-pixel or encoded-size bounds before full-page/element capture and stores lossless PNG without an Artifact size policy, so extreme pages can fail CDP, exhaust memory or persist very large blobs. It does not produce the upstream 96K thumbnail variant or explicit screenshot width/height metadata in the canonical tool observation, and its Artifact UI owns preview/download instead. Viewport maxWidth is not enforced when CDP omits a clip at scale 1. On text-only main models with no configured visual interpreter, MultimodalFallback strips historical tool screenshot artifacts and only describes current user attachments; therefore the Agent receives a removal placeholder rather than a screenshot description, whereas the tool contract implies the screenshot is usable for reasoning. The extension does correctly limit current-user description backfill to 20 images at concurrency two, shares cancellation, persists successful descriptions and never permanently marks failed descriptions. CDP permission/user cancellation and protected-page failures need explicit user-facing fallback, and screenshot capture must suppress owned UI without visible page flicker. RED/E2E tests must cover owned-UI exclusion, extreme dimensions/bytes, output dimensions, coordinate round-trip under DPR/zoom/scroll, element clipping, fixed/sticky content, main-model vision rejection, dedicated vision fallback, debugger detach and protected targets."
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "screenshot-recognition",
-      "startLine": 13050,
-      "endLine": 13558,
-      "sourceSha256": "2604924125ad7339cd6f3f40ab4883529543e853aacf71f59f3770ce0b56e5ea",
+      "startLine": 15252,
+      "endLine": 15818,
+      "sourceSha256": "fd439610f9b74c8684a1698e47c24e6b55b9316fa2f1ca38d3edd38427c724ad",
       "domain": "screenshot-ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "startShotCapture",
-        "bindShotShortcut",
-        "showShotMask",
-        "cancelShotCapture",
-        "captureScreenFrame",
-        "clipShotSelection",
-        "clipShotThen",
-        "shotCopy",
-        "shotDownload",
-        "shotAskAgent",
-        "jpegBlobToPng",
-        "markWaOwned",
-        "hideOwnedUiInClone",
-        "shotMaskActive",
-        "shotMaskCleanup",
-        "shotSel",
-        "shotFrame",
-        "shotBarBusy",
-        "shotShortcutBound"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/capture/RegionCapture.tsx",
-        "apps/extension/src/features/capture/source.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/capture/RegionCapture.test.tsx",
-        "apps/extension/src/features/agent/coordinate-click-approval.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Screenshot capture/recognition: configurable hotkey (bindShotShortcut), startShotCapture branching page-level selection (html2canvas overlay) vs screen getDisplayMedia (captureScreenFrame), draggable/resizable mask with 8 handles + copy/download/ask-agent bar (showShotMask/shotCopy/shotDownload/shotAskAgent), clipping via clipShotSelection/clipShotThen. Extension RegionCapture.tsx provides region-selection React component (moveRegion/resizeRegion/regionBetween/clamp); capture/source.ts provides chromeScreenshotCaptureSource + captureDisplay + ScreenshotFrameSchema; RegionCapture.test.tsx covers selection. Gaps: vision-describe functions (describeScreenshot at 12255, describeCurrentMessageAttachments at 12285) live just above this slice; extension screen getDisplayMedia path and vision-describe equivalent not verified — structural mapping."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "attachments",
-      "startLine": 13559,
-      "endLine": 14046,
-      "sourceSha256": "04a101f58c33bad49092513c2a2e4574a383202c97e09d54eba1c93870450674",
+      "startLine": 15819,
+      "endLine": 16318,
+      "sourceSha256": "5892c7d91a92bfe95dbf0a0a4f4823ad9d2030e8d212501c0e4ede6bb5f8d679",
       "domain": "attachments",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "fileToPendingAtt",
-        "imageFileToPendingAtt",
-        "addFilesToAttachments",
-        "attachmentForTranscript",
-        "buildAttachmentParts",
-        "buildAttachmentUserPayload",
-        "messageAttachmentRequestContent",
-        "normalizeLegacyMessageAttachments",
-        "decodeAttachmentDataName",
-        "isTextAttachmentFile",
-        "truncateTextToTokenBudget",
-        "attachmentTextBudgetTokens",
-        "onComposerPaste",
-        "bindComposerDrop",
-        "createAttachControl",
-        "renderAttBar",
-        "getConversationPendingAttachments",
-        "setConversationPendingAttachments",
-        "consumeConversationPendingAttachments",
-        "refreshAttachmentComposerViews",
-        "getConversationAttachmentProcessingCount",
-        "setConversationAttachmentProcessingCount",
-        "MAX_PENDING_ATTACHMENTS",
-        "FILE_TEXT_MAX_CHARS",
-        "FILE_TEXT_READ_MAX_BYTES",
-        "TEXT_FILE_EXT_RE",
-        "PASTE_TEXT_ATTACH_THRESHOLD",
-        "ATTACHMENT_UNTRUSTED_WARNING"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/chat/AttachmentDropZone.tsx",
-        "apps/extension/src/features/chat/AttachmentTray.tsx",
-        "apps/extension/src/features/chat/draft-controller.ts",
-        "apps/extension/src/features/chat/drafts.ts",
-        "apps/extension/src/features/artifacts/service.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/chat/draft-controller.test.ts",
-        "apps/extension/src/features/chat/drafts.test.ts",
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
-        "apps/extension/src/features/artifacts/service.test.ts",
-        "apps/extension/src/features/artifacts/source.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Inline-attachment pipeline: select/paste/drop feed fileToPendingAtt (images get <=1280px/q0.82 thumbUrl, text read within FILE_TEXT_READ_MAX_BYTES/200k chars, cap MAX_PENDING_ATTACHMENTS=20), composer bar renders chips (renderAttBar/createAttachControl), attachments serialize into user message via attachmentForTranscript/buildAttachmentUserPayload/messageAttachmentRequestContent with ATTACHMENT_UNTRUSTED_WARNING for legacy transcripts. Extension implements same shape in chat/: AttachmentDropZone (useAttachmentDrop) + AttachmentTray, ConversationDraftRepository in drafts.ts enforcing identical 20-attachment/10MB-per-file/50MB-total caps, ArtifactService for artifact-backed attachments; draft-controller/drafts/ChatShell tests cover. Gaps: thumbnail downscale/quality constants and exact attachment-to-transcript serialization not diffed — structural (feature-to-feature) mapping only."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "iframe-renderer",
-      "startLine": 14047,
-      "endLine": 14304,
+      "startLine": 16319,
+      "endLine": 16576,
       "sourceSha256": "720fcc7725c42f34c252502fafa4c3893c15ca40d38acf560bca54f47246bc06",
       "domain": "preview",
       "status": "mapped",
@@ -980,8 +780,8 @@
     {
       "file": "client",
       "id": "custom-tools",
-      "startLine": 14305,
-      "endLine": 14307,
+      "startLine": 16577,
+      "endLine": 16579,
       "sourceSha256": "158f8e63d4ca825e29b9b5243245b29ef9f34e5160bff03b0b78a838eb60a757",
       "domain": "custom-tools",
       "status": "mapped",
@@ -1007,353 +807,137 @@
     {
       "file": "client",
       "id": "network-layer",
-      "startLine": 14308,
-      "endLine": 15322,
-      "sourceSha256": "fcc67342934ebb9f6814a75334c34d08ffc1dca9d6e6b297da83502fc6cd014a",
+      "startLine": 16580,
+      "endLine": 17653,
+      "sourceSha256": "2cc1c236428d12798fe56f84944bc3d4742512d8315271c7b163f61ac8578f1a",
       "domain": "provider-network",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "gmFetch/gmFetchOnce/createGmResponseHeaders/gmStreamFetch",
-        "request/requestLlmStream",
-        "normalizeConnectOrigins/inferConnectOriginsFromImplementation/customToolConnectOrigins",
-        "normalizeCustomToolRuntime/customToolCapabilityManifest",
-        "persistLegacyCustomToolOrigin/requestLegacyCustomToolOrigin",
-        "createPrivateToolHelpers/createPageToolHelperRuntime/createPageToolInvocation/runPageToolFunction",
-        "cloneJsonToPageRealm/compileImplementation/validateImplementationSyntax",
-        "buildSiteToolRegistrationManifest/loadSiteToolApprovals/isSiteToolRegistrationApproved/persistSiteToolRegistrationApproval",
-        "siteToolApprovalSummary/requestSiteToolRegistrationApproval/ensurePageHelpers/registerSiteTools",
-        "normalizeSchema/customToolDef/parseRawArray/compileToolList/compileCustomTools/runCustomTool",
-        "normalizeLlmRequestMode",
-        "requestLlmStream llmRequestMode"
-      ],
-      "extensionPaths": [
-        "packages/agent-core/src/providers/shared.ts",
-        "packages/agent-core/src/providers/sse.ts",
-        "packages/agent-core/src/providers/openai-compatible.ts",
-        "packages/agent-core/src/providers/anthropic.ts",
-        "packages/agent-core/src/providers/gemini.ts",
-        "packages/agent-core/src/providers/errors.ts",
-        "apps/extension/src/features/agent/runtime-customization.ts",
-        "apps/extension/src/features/agent/runtime-customization-service.ts",
-        "apps/extension/src/features/agent/privileged-custom-tool-fetch.ts",
-        "apps/extension/src/content/page-tool-api.ts",
-        "apps/extension/src/content/page-tool-bridge.ts",
-        "apps/extension/src/features/extensions/gateway.ts",
-        "apps/extension/src/features/extensions/manifest.ts",
-        "apps/extension/src/features/agent/page-runtime-tools.ts",
-        "apps/extension/src/features/enhanced-control/user-scripts.ts",
-        "apps/extension/src/features/settings/custom-tool-approval.ts",
-        "apps/extension/src/features/settings/ExtensionsView.tsx",
-        "apps/extension/entrypoints/background.ts"
-      ],
-      "testPaths": [
-        "packages/agent-core/src/providers/providers.test.ts",
-        "apps/extension/src/features/agent/runtime-customization.test.ts",
-        "apps/extension/src/features/agent/runtime-customization-service.test.ts",
-        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
-        "apps/extension/src/content/page-tool-bridge.test.ts",
-        "apps/extension/src/features/extensions/gateway.test.ts",
-        "apps/extension/src/features/agent/page-runtime-tools.test.ts",
-        "apps/extension/src/features/enhanced-control/user-scripts.test.ts",
-        "apps/extension/src/features/settings/custom-tool-approval.test.ts",
-        "apps/extension/src/features/settings/SettingsView.test.tsx",
-        "apps/extension/e2e/runtime-tools.spec.ts",
-        "apps/extension/e2e/enhanced-control.spec.ts"
-      ],
-      "visualStates": [
-        "global and site custom-tool JSON editors and validation error",
-        "custom-tool capability approval summary and denial reset",
-        "page-provided and privileged tool-call approval states",
-        "custom-tool execution, timeout, abort and network failure messages"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "Provider requests run in the MV3 background origin under intentional all-sites host permission, so standard streaming fetch bypasses page CSP, page Service Workers and page fetch hooks without a GM transport shim. Provider adapters validate SSE/JSON shapes, redact bounded HTTP error bodies and map OpenAI-compatible, Anthropic and Gemini tool/image protocols to one canonical stream. Privileged custom-tool networking uses an exact-origin allowlist, short-lived random grant bound to run plus tab/frame/Chrome document/origin, credentials omission, redirect rejection, forbidden-header filtering, byte/time quotas and immediate revocation. Page-provided tools are bound to the exact document generation and are revoked on navigation, frame replacement, permission removal or run abort.",
-      "reviewNotes": "Read all 1,008 current lines in bounded chunks and traced ordinary/streaming transport, abort/retry/status semantics, page versus privileged custom-tool compilation, helper capabilities, registration manifests, approvals, replacement/persistence and execution into native provider adapters, User Scripts, the privileged fetch broker and the document-bound page-tool gateway. Both runtimes support abortable cross-origin provider streaming, OpenAI-style response compatibility, global/site custom tools, page-provided runtime tools, schema normalization, reserved-name collision handling, page and privileged execution domains, exact declared origins, capability-change approval and serializable observations. Native background transport and document-bound grants remove the userscript's GM/CSP/Service Worker compromises and are materially stronger. P0 parity and correctness gaps remain. Extension stored tools receive neither upstream's __wa DOM/helper surface nor an invocation context/signal: page code is called as implementation(args), privileged code as implementation(args,{fetch}); timeout/abort can revoke broker access but cannot stop later computation or DOM side effects. PageToolApi likewise calls tool.implementation synchronously before Promise.resolve, so a synchronous throw escapes the response chain and degrades into a five-second bridge timeout. That bridge timeout is fixed at five seconds even though manifests advertise 100–300,000 ms and Dispatcher honors the advertised timeout, making any page tool longer than five seconds fail early. An implementation that ignores AbortSignal continues after cancellation. Page-tool registration validates only a subset locally; a malformed parameters/description payload can make the later strict list parse reject the entire page tool set rather than reporting one partial failure. Reserved-name collisions are silently skipped at the gateway instead of surfaced. Page capability declarations for DOM/storage/origins are approval metadata, not enforceable restrictions on a MAIN-world page closure, and the UI must state that boundary plainly. Extension page-provided tools have no upstream per-registration manifest/hash approval or persisted 20-entry approval history; instead the global Page Extensions permission plus critical per-call approval is used, so the approval timing and copy are not aligned. Stored custom-tool names are stricter than upstream, and setting approval hashes omit description and parameter schema, so those meaningful model-facing changes do not trigger the promised re-approval. Settings still use native window.confirm rather than the Oracle approval dialog. The privileged broker correctly bounds declared response size, but without Content-Length it calls response.arrayBuffer before enforcing maxBytes and can allocate an arbitrarily large response; it should stream and cancel at the bound. Provider streaming has no transport-level connection/first-event timeout in these adapters and parseEventStream releases rather than explicitly cancels its reader when consumption ends. Current E2E proves one approved privileged cross-origin request and native enhanced control, but does not cover page registration approval/collision/partial failure, synchronous throw, advertised long timeout, ignored-abort late effects, permission/navigation revocation in Chromium, oversized chunked responses, credential/header/redirect enforcement live, provider first-event stalls or all three provider protocols against real streaming fixtures. Clean extension code should not add legacy GM-origin inference or compatibility branches; equivalent capabilities need native, explicit contracts. The userscript now lets developers force page fetch or GM_xmlhttpRequest. The extension intentionally keeps one native background fetch transport: it is visible in extension Service Worker DevTools, bypasses page CSP/fetch hooks/Service Workers, and does not place Provider secrets in the page world. The selector is therefore a userscript transport workaround, not a missing extension feature; existing first-event timeout and custom-tool runtime gaps remain explicit."
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "annotations",
-      "startLine": 15323,
-      "endLine": 15698,
-      "sourceSha256": "f5e09942060a2fbb888a733c67266b01e9b2a640d3d00bd391b752cf49104adc",
+      "startLine": 17654,
+      "endLine": 18040,
+      "sourceSha256": "22d49c5fd858ce505531a527a809f946baa42824816b5486819148539dbc215f",
       "domain": "research",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "getAnnotations/saveAnnotations",
-        "locateQuote/locateQuoteNormalized",
-        "wrapRange/wrapXlateRange",
-        "insertNoteAnchorAt",
-        "waLog diagnostic calls"
-      ],
-      "extensionPaths": [
-        "packages/contracts/src/research.ts",
-        "apps/extension/src/features/research/text-quote.ts",
-        "apps/extension/src/features/research/annotations.ts",
-        "apps/extension/src/features/research/annotation-renderer.ts",
-        "apps/extension/src/platform/logging/safe-error.ts"
-      ],
-      "testPaths": [
-        "packages/contracts/src/contracts.test.ts",
-        "apps/extension/src/features/research/research.test.tsx",
-        "apps/extension/e2e/research.spec.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Re-read the changed annotation slice. Quote location, normalized offsets, wrapping and persistence behavior are unchanged; the 0.34.7 hash drift comes from routing internal failures through waLog. Extension annotations remain typed IndexedDB records rendered by the CSS Highlight or mark renderer, with scoped RPC and redacted diagnostics. Previously documented quote-boundary, overlap and dual-runtime visual gaps remain and prevent Oracle-verified status."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "css-highlight",
-      "startLine": 15699,
-      "endLine": 15973,
-      "sourceSha256": "32a0b465c12cbaa8e942cf55b69db648b126fddeefe70fcfa96db382bc2f2d58",
+      "startLine": 18041,
+      "endLine": 18316,
+      "sourceSha256": "d144d23610dc5ce152a77be31dce3aff2600bf10fd44de6e386064f3c52c1f48",
       "domain": "research",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "HIGHLIGHT_SUPPORTED",
-        "hlColorName",
-        "hlCssColor",
-        "hlSets",
-        "hlAnnRanges",
-        "getHlSet",
-        "syncHlRegistry",
-        "makeHlAnchor",
-        "applyHighlightVisual",
-        "removeHighlightVisual",
-        "updateHighlightVisual",
-        "clearAllHighlightVisual",
-        "renderHighlightAnnotations",
-        "isHighlightEngine",
-        "addAnnotationFromRange",
-        "addAnnotationForText",
-        "deleteAnnotationById",
-        "updateAnnotationById",
-        "renderAnnotations",
-        "renderAnnotationsWithRetry",
-        "watchUrlChanges"
-      ],
-      "extensionPaths": [
-        "packages/contracts/src/research.ts",
-        "packages/contracts/src/settings.ts",
-        "apps/extension/src/features/research/annotation-renderer.ts",
-        "apps/extension/src/features/research/annotations.ts",
-        "apps/extension/src/features/research/source.ts",
-        "apps/extension/src/features/agent/research-tools.ts",
-        "apps/extension/src/features/tools/dispatcher.ts",
-        "apps/extension/src/features/settings/ShortcutsView.tsx",
-        "apps/extension/src/app/PageAgentApp.tsx",
-        "apps/extension/src/styles/highlights.css"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/research/research.test.tsx",
-        "apps/extension/src/features/agent/complete-tools.test.ts",
-        "apps/extension/src/features/tools/grants.test.ts",
-        "apps/extension/src/app/PageAgentApp.test.tsx",
-        "apps/extension/e2e/research.spec.ts",
-        "apps/extension/e2e/settings.spec.ts"
-      ],
-      "visualStates": [
-        "four Oracle colors in mark and CSS Highlight engines",
-        "pure highlight, note anchor, hover and exact annotation manager entry",
-        "engine switch with complete cleanup and DOM restoration",
-        "lazy-loaded quote restored at initial, two-second and six-second retries",
-        "SPA route change, unresolved quote warning and storage failure rollback"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "The extension can commit the validated annotation record in background IndexedDB before projecting it into the page and can broadcast canonical changes to every matching tab, avoiding the userscript's visual-first localStorage rollback pattern. Its typed tool and settings contracts can bind default colors, approval and document identity explicitly. The current implementation has not completed the broadcast or exact interaction contract, so these remain architectural advantages rather than parity proof.",
-      "reviewNotes": "Read all 275 current lines and traced CSS Custom Highlight registry state, annotation-id range ownership, zero-width interaction anchors, engine cleanup/rebuild, manual and Agent creation, storage rollback, delete/update, mark idempotence, lazy-content retries and SPA watching into the extension renderer, settings, Agent tools, dispatcher and PageAgentApp. Both runtimes expose mark and CSS Highlight engines, configurable default colors, selection creation, Agent annotate/manage tools, durable update/delete and SPA reload behavior. P0 functional and visual gaps remain. Upstream has four colors with exact RGBA values; the extension adds red, uses materially different OKLCH colors and exposes the extra color in editors/contracts, so the Oracle palette is not pixel-aligned. AnnotationRecord has no explicit highlight-versus-note kind; Agent type=note without text collapses into a pure highlight, and renderers cannot reproduce the Oracle's note anchor. CSS Highlight ranges are grouped by color without annotation-id ownership, anchors or in-page click handling. Agent annotate defaults to hard-coded yellow instead of the configured highlight color. Agent create/update/delete writes only background storage and does not broadcast to PageAgentApp, so the visible page can stay stale until reload or navigation. The page renderer ignores its unresolved-record return, runs once per state change, and lacks the Oracle's initial/two-second/six-second lazy-content retry. Mark rendering is not idempotent by annotation id and rebuilds by destructive clear/re-extract cycles. In guarded mode annotationWrite is a low-risk reversible background write, so annotate/update/delete do not request the Oracle's explicit per-call confirmation. Storage-first rendering is cleaner than upstream rollback, but loading failures are swallowed and the UI exposes no recovery state. Existing E2E covers selection create, reload, library edit/delete and settings geometry, not engine switching, exact colors, anchors, live Agent writes, approval, lazy restore, storage failure, overlapping records or SPA query tolerance. Clean fixes should retain extension-owned IndexedDB and typed RPC while adding document-bound change events, exact Oracle states and native multi-tab synchronization rather than userscript compatibility."
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "conversation-anchors",
-      "startLine": 15974,
-      "endLine": 16895,
-      "sourceSha256": "3f6eb903f74ce6c9d9679c26f7d7aaec4c0ccf5708b67ef5c2f62d760443b8fa",
+      "startLine": 18317,
+      "endLine": 19248,
+      "sourceSha256": "6b6576c3601ace5f19fa80064293ee1968e1e84182ff27ab10625b9503b0ef9f",
       "domain": "research",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "LS_ANCHOR_CONVOS",
-        "MAX_ANCHOR_CONVOS",
-        "getAnchorConvos",
-        "saveAnchorConvos",
-        "getAnchorConvById",
-        "buildMainConversationFromInlineAnchor",
-        "ensureAnchorMainConversation",
-        "assertMigrationLease",
-        "insertAnchorMarkAt",
-        "positionAnchorIcon",
-        "relayoutAnchorIcons",
-        "createAnchorForRange",
-        "wrapAnchorRange",
-        "unwrapAnchorRange",
-        "renderAnchorConvos",
-        "normalizeAgentMessages",
-        "syncInlineSession",
-        "openAnchorConversation",
-        "showAnchorActs",
-        "getAnnBubble",
-        "hideAnnBubble",
-        "scheduleHideAnnBubble",
-        "showBubbleForMark",
-        "openNoteDialog",
-        "closeNoteDialog",
-        "saveNoteDialog"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/research/research-anchors.ts",
-        "apps/extension/src/features/research/annotation-renderer.ts",
-        "apps/extension/src/features/research/annotations.ts",
-        "apps/extension/src/features/research/AnnotationManager.tsx",
-        "apps/extension/src/features/research/annotation-editor.tsx",
-        "apps/extension/src/features/research/routes.ts",
-        "apps/extension/src/features/research/source.ts",
-        "apps/extension/src/features/research/inline-agent.tsx",
-        "apps/extension/src/features/research/clips.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/research/research.test.tsx",
-        "apps/extension/e2e/research.spec.ts"
-      ],
-      "visualStates": [
-        "anchor idle",
-        "anchor hover",
-        "anchor menu",
-        "missing conversation",
-        "changed source text"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Re-read lines 15758-16679. The region persists TextQuote-bound conversations, restores anchors after navigation/lazy content, opens/continues/deletes Inline conversations and renders missing/changed-source states. Extension research anchors use typed background RPC and IndexedDB rather than page localStorage, and link to canonical conversations. Lazy retry timing, overlapping ranges, precise hover interaction and unresolved/error presentation remain explicit visual and behavior Oracle gates."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "selection-toolbar",
-      "startLine": 16896,
-      "endLine": 16982,
-      "sourceSha256": "2bf0db82446f42b008c898a55b1ae15ae93446c1c82c1db81f3d4595b777d9d6",
+      "startLine": 19249,
+      "endLine": 19336,
+      "sourceSha256": "c34e1a243b92e71fe28bc4b5bd579802a99856724b10c3fa9cc5b0c378d3e9cb",
       "domain": "ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "getSelBar",
-        "refreshSelBarTtsBtn",
-        "hideSelBar",
-        "lastMousePos"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/research/selection-toolbar.tsx",
-        "apps/extension/src/features/research/floating-position.ts",
-        "apps/extension/src/app/PageAgentApp.tsx"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/research/research.test.tsx"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "getSelBar builds the floating selection toolbar (highlight/note/translate/ask/TTS buttons), refreshSelBarTtsBtn toggles TTS, hideSelBar removes it. Extension implements SelectionToolbar (selection-toolbar.tsx) as a five-button React toolbar positioned by positionResearchPopover, wired in PageAgentApp. research.test.tsx covers all five actions, direct highlight, speech failure, focus/Escape. Parity high; TTS enablement derived from PageAgentApp state instead of a dedicated refreshSelBarTtsBtn."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "mouse-activity",
-      "startLine": 16983,
-      "endLine": 17084,
-      "sourceSha256": "ccbafbafa786be8cedb6fedb4dcc2a7ae48bc1e27e4d71b79e3f7aa5d57c1d27",
+      "startLine": 19337,
+      "endLine": 19488,
+      "sourceSha256": "c275995b71460b1061d9eb160ca914e8f10e8c502b56dc3eb0bc5d8eb5e22ab9",
       "domain": "observers",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "MOUSE_TRAIL_LIMIT",
-        "mouseTrail",
-        "trailLast",
-        "currentHoverInfo",
-        "normalizeTrailElement",
-        "summarizeTrailElement",
-        "recordMouseTrail",
-        "selBarAnchor",
-        "updateSelBar"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/content/mouse-activity.ts",
-        "apps/extension/src/content/executor.ts",
-        "apps/extension/src/features/agent/page-tools.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/content/mouse-activity.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Records a bounded mouse trail of hovered semantic elements (normalized via interactive/block selectors, summarized as tag + attribute/text), tracks current hover, anchors/repositions selection bar. Extension reimplements as MouseActivityTracker (content/mouse-activity.ts) with same INTERACTIVE_SELECTOR/BLOCK_SELECTOR normalization, dwell-time segments, compacted safe text (never leaking password/form/editable), snapshot() surface; executor.ts serves get_mouse_activity tool. 7 vitest cases: segment merging, ring bounding, redaction, shadow DOM, dispose, Document isolation. Gap: upstream renders visible cursor trail and positions selection bar; extension only produces agent-facing snapshot, no trail element."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "annotation-toolbar",
-      "startLine": 17085,
-      "endLine": 17151,
-      "sourceSha256": "e1c3ec283db497476fa2c9c69af326682a910b94c95d0f9613e71f075c6d48af",
+      "startLine": 19489,
+      "endLine": 19556,
+      "sourceSha256": "c49442ae11c33e8847e7922f6ecb5bb8a5397f34eed15d0419a740df49caf969",
       "domain": "ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "hlActsMark",
-        "hlActsTimer",
-        "getHlActs",
-        "hideHlActs",
-        "scheduleHideHlActs",
-        "showHlActs"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/research/AnnotationManager.tsx",
-        "apps/extension/src/features/research/annotation-editor.tsx",
-        "apps/extension/src/features/research/annotation-renderer.ts",
-        "apps/extension/src/app/PageAgentApp.tsx"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/research/research.test.tsx"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "showHlActs builds a mini highlight-actions toolbar anchored to the mark (color-cycle, note, delete) with hide/scheduleHide dismissal. Extension replaces with AnnotationManager dialog (list/edit/delete) + annotation-editor (5 color swatches + note); marks render via annotation-renderer.ts. Gap: no in-place color-cycle/note/delete hover bar; color via radio swatches in dialog, deletion a manager action."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "translation",
-      "startLine": 17152,
-      "endLine": 17754,
-      "sourceSha256": "60ab4261fa73c6c459f375a5410cf1873e26fe10e3e27cbe94cbe4e06f8f899e",
+      "startLine": 19557,
+      "endLine": 21169,
+      "sourceSha256": "d8321ebc5897e26cb8813938f4deeaa9f7f959b79dece2916532187ef81a8a99",
       "domain": "research",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "translateSelection",
-        "buildTranslationPrompt",
-        "persistTranslation",
-        "renderTranslationBubble",
-        "retryTranslation",
-        "waLog diagnostic calls"
-      ],
-      "extensionPaths": [
-        "packages/contracts/src/research.ts",
-        "apps/extension/src/features/research/completion.ts",
-        "apps/extension/src/features/research/research-anchors.ts",
-        "apps/extension/src/features/research/translation.ts",
-        "apps/extension/src/features/agent/providers.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/research/research.test.tsx",
-        "packages/agent-core/src/providers/providers.test.ts",
-        "apps/extension/e2e/research.spec.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Re-read the translation slice after 0.34.7 diagnostic changes. Prompt construction, optional search context, Provider request, persisted anchor and translation card behavior are unchanged; internal logs are now excluded from page console capture. The extension uses the background Provider and canonical ResearchAnchor rather than page GM transport. Exact retry timing, translation bubble geometry and dual-runtime error behavior remain pending Oracle verification."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "inline-agent",
-      "startLine": 17755,
-      "endLine": 18732,
-      "sourceSha256": "e07b2cf42ef2fbdf5856553d434a77c10bce11ae03c9442b45030bc9ac383435",
+      "startLine": 21170,
+      "endLine": 22186,
+      "sourceSha256": "21f0ef46f749e939a3cddc293fad853a5b99a2b35c6c739c9595b92a5bf57dff",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1367,52 +951,25 @@
     {
       "file": "client",
       "id": "llm-client",
-      "startLine": 18733,
-      "endLine": 19127,
-      "sourceSha256": "7ee7920a226dc7b476bc4dd9c616b36a5c16b384d36354a03e4d5d4f62dde0a4",
+      "startLine": 22187,
+      "endLine": 22729,
+      "sourceSha256": "ef26e36cf41701ac19a51252b62ad4ed07c90139319fe00794c6a6ff9f0c85cd",
       "domain": "provider",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "streamCompletion",
-        "streamCompletionOnce",
-        "collectCompletionOnce",
-        "extractThinkingDelta",
-        "mapMessagesForApi",
-        "resolveUnsupportedImages",
-        "isUnsupportedVisionCapabilityError",
-        "isImageInputError",
-        "currentModelVisionKey",
-        "markCurrentModelNoVision",
-        "isCurrentModelNoVision",
-        "chatSettings.llmRequestMode",
-        "AUTO_STEER_JUDGE_TIMEOUT_MS"
-      ],
-      "extensionPaths": [
-        "packages/agent-core/src/providers/openai-compatible.ts",
-        "packages/agent-core/src/providers/sse.ts",
-        "packages/agent-core/src/providers/errors.ts",
-        "apps/extension/src/features/agent/multimodal-fallback.ts",
-        "apps/extension/src/features/agent/model-capabilities.ts",
-        "apps/extension/src/features/agent/providers.ts",
-        "apps/extension/src/features/agent/workflow.ts"
-      ],
-      "testPaths": [
-        "packages/agent-core/src/providers/providers.test.ts",
-        "apps/extension/src/features/agent/multimodal-fallback.test.ts",
-        "apps/extension/src/features/agent/model-capabilities.test.ts",
-        "apps/extension/src/features/agent/workflow.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Upstream OpenAI-compatible streaming LLM client: SSE chunk parsing, thinking-field extraction (reasoning_content/reasoning/thinking/reasoning_details), exponential-backoff retry with abortable backoff, per-apiBase+model vision-capability detect/strip/vision-describe fallback. Extension maps to agent-core providers: OpenAiCompatibleProvider.stream + sse.ts parsing + errors.ts (ProviderStreamError.retryable, isImageInputError, isUnsupportedVisionCapabilityError), vision fallback in multimodal-fallback.ts, capability persistence in model-capabilities.ts (key = baseUrl|model), createVisionInterpreter in features/agent/providers.ts. Gap: upstream sends via GM_xmlhttpRequest cross-origin adapter with 180s connect/first-chunk timeouts; extension runs fetch in MV3, adapter absent, exact timeout/retry parity not behaviorally verified. The current LLM call forwards the userscript transport selector and adds bounded Auto Steering judgment outside the main Provider request. Extension Provider adapters continue using background native fetch for all protocols; Auto Steering combines the Run signal with a 180-second timeout so Judge stalls cannot block terminal Run finalization."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "agent-subagents",
-      "startLine": 19128,
-      "endLine": 20406,
-      "sourceSha256": "d989ca37856e305b33c55d23fbf7e836ac3d9e1cba0630f7c3dfd26796f7b327",
+      "startLine": 22730,
+      "endLine": 24132,
+      "sourceSha256": "144d6765392f179050efdf7af2d8cce361745bab266d38a4165192e5f86ad45a",
       "domain": "agent",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1426,8 +983,8 @@
     {
       "file": "client",
       "id": "usage",
-      "startLine": 20407,
-      "endLine": 20459,
+      "startLine": 24133,
+      "endLine": 24185,
       "sourceSha256": "5e24d951a5a099281cc71368df6e42f55b3ca615b5d81711d1eb85ce1adf77f7",
       "domain": "usage",
       "status": "mapped",
@@ -1455,9 +1012,9 @@
     {
       "file": "client",
       "id": "auto-steering",
-      "startLine": 20460,
-      "endLine": 20894,
-      "sourceSha256": "2d2988dc52a2090d7d77097f28734f856f2c3dcaaa84fa579d309ee6647e9011",
+      "startLine": 24186,
+      "endLine": 24639,
+      "sourceSha256": "b4cbdd10670bfb43b568df9c9c90561523fc25e937fb4716e068253de9e74e64",
       "domain": "agent",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1471,9 +1028,9 @@
     {
       "file": "client",
       "id": "reasoning-bank",
-      "startLine": 20895,
-      "endLine": 21960,
-      "sourceSha256": "d2e3e60df0baf8f6bd9d2a41c47266a1cf88a1c9dc669ac9be0ae03c0279d4ec",
+      "startLine": 24640,
+      "endLine": 25921,
+      "sourceSha256": "05b2a7c8ea08d93b90c42b878a67df58a783e48ddceab4d51e32535a5c2e8d1f",
       "domain": "agent",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1487,8 +1044,8 @@
     {
       "file": "client",
       "id": "markdown",
-      "startLine": 21961,
-      "endLine": 22117,
+      "startLine": 25922,
+      "endLine": 26078,
       "sourceSha256": "31f38a3e28ba4c3bcf54152df4e742037f017f4dbd4d30fd210777a944d4cc68",
       "domain": "ui",
       "status": "mapped",
@@ -1517,54 +1074,24 @@
     {
       "file": "client",
       "id": "ui-css",
-      "startLine": 22118,
-      "endLine": 23957,
-      "sourceSha256": "197a52e7a61ed5a07249975484386e4cee38029fcbd79af7d17cd7f63a468f07",
+      "startLine": 26079,
+      "endLine": 28060,
+      "sourceSha256": "f3d3cc6226511fb7d6a9ed63dd1c7e036ca442c2638248e987e9f44ff4f5f664",
       "domain": "ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "PANEL_CSS",
-        "scopeWebAssistStyleRules",
-        "--pc-bg",
-        "--pc-fg",
-        "--pc-muted",
-        "--pc-accent",
-        "#webassist-root",
-        "#webassist-toasts",
-        ".pc-trace",
-        ".pc-send.pc-stop",
-        ".wa-shot-lb",
-        "z-index ladder 2147483640-2147483648"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/styles/tokens.css",
-        "apps/extension/src/styles/surfaces.css",
-        "apps/extension/src/features/chat/SafeMarkdown.tsx",
-        "apps/extension/src/features/notifications/page-toasts.tsx",
-        "apps/extension/entrypoints/content.content/index.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
-        "apps/extension/src/features/notifications/page-toasts.test.tsx",
-        "apps/extension/src/app/surfaces.test.tsx",
-        "apps/extension/e2e/visual-oracle.spec.ts"
-      ],
-      "visualStates": [
-        "main empty",
-        "streaming trace and stop control",
-        "screenshot lightbox",
-        "toast variants",
-        "settings desktop and mobile"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "The injected Agent is anchored to documentElement in a Shadow Root. Component overlays and the screenshot lightbox stay in that Shadow Root, isolating them from host body transform, contain, isolation and broad CSS while preserving the upstream z-index intent.",
-      "reviewNotes": "Re-read lines 21847-23686 at Client 0.35.2. This is the complete userscript CSS system, including host-rule scoping, light/dark tokens, FAB/panel/settings/research/toast/lightbox layers and responsive states. The 0.35.2 delta documents global overlays under html instead of body. The extension maps these styles to tokens.css/surfaces.css and Shadow DOM; current streaming Trace and stop control have a strict pixel Oracle. All other listed visual states remain separate Oracle gates, so mapped is not a UI-complete claim."
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "floating-layout",
-      "startLine": 23958,
-      "endLine": 24179,
+      "startLine": 28061,
+      "endLine": 28282,
       "sourceSha256": "0aefd2c64c58af0903035bdc32a0d6f823477c167a2c6005306d1921d266780d",
       "domain": "ui",
       "status": "mapped",
@@ -1596,279 +1123,88 @@
     {
       "file": "client",
       "id": "host-accommodation",
-      "startLine": 24180,
-      "endLine": 24530,
-      "sourceSha256": "71a9b17c4ab304133be7d2c688856f300dcc234013665042b68406dab1ddd45c",
+      "startLine": 28283,
+      "endLine": 28720,
+      "sourceSha256": "c74663792138fdd5bf167b8f766bc8e354134924d6832614beefc471343e80fa",
       "domain": "ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "hostTakesSelection",
-        "getTextLocatability",
-        "clearSelectionState",
-        "runSelectionAction",
-        "bindSelectionShortcuts",
-        "bindShortcut",
-        "bindEscapeClose",
-        "bindEnterKeys",
-        "data-site-draft-pending",
-        "showSessionSubtree"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/app/PageAgentApp.tsx",
-        "apps/extension/src/features/research/selection.ts",
-        "apps/extension/src/features/settings/ShortcutsView.tsx",
-        "apps/extension/src/features/settings/ProviderForm.tsx",
-        "apps/extension/src/features/settings/SettingsView.tsx",
-        "apps/extension/src/features/chat/ChatShell.tsx"
-      ],
-      "testPaths": [
-        "apps/extension/src/app/PageAgentApp.test.tsx",
-        "apps/extension/src/features/research/research.test.tsx",
-        "apps/extension/src/features/settings/SettingsView.test.tsx",
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
-        "apps/extension/e2e/settings.spec.ts"
-      ],
-      "visualStates": [
-        "selection toolbar hidden for host-owned selection",
-        "settings editor first Escape blur",
-        "settings close confirmation",
-        "site draft Enter commit",
-        "panel minimized while run remains active"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Re-read lines 23897-24247. This slice grades DOM text locatability, routes selection actions and owns global keyboard/Escape/Enter semantics. Client 0.35.1 clears pending site-draft markers before Ctrl/Cmd+Enter or single-line Enter commits, so explicit keyboard commit selects global scope. The extension has separated selection, shortcuts, modal and settings components; ProviderForm/SettingsView must still prove the same draft-scope keyboard behavior and exact modal priority in dual-runtime tests. Native Shadow DOM isolation prevents host CSS from corrupting these controls but does not itself prove visual parity."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "conversation-list",
-      "startLine": 24531,
-      "endLine": 25545,
-      "sourceSha256": "eb86f6ed8da5b26746b4297495bf28d5e844b8e84c1b8a2bd60c222b1ebdb472",
+      "startLine": 28721,
+      "endLine": 29910,
+      "sourceSha256": "469070f191c39b236faa8ee65cb0ca271a31a4dc7f56596c587635be9c475922",
       "domain": "ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "toggleConvList",
-        "openConvList",
-        "closeConvList",
-        "renderConvList",
-        "refreshConvBadge",
-        "setLibraryView",
-        "switchTab",
-        "renderTaskCenter",
-        "refreshTaskCenterIfOpen",
-        "appendRuntimeTaskCenterRows",
-        "makeTaskCenterAction",
-        "renderClipList",
-        "refreshClipListIfOpen",
-        "renderClipItem",
-        "makeClipAction",
-        "requestDeleteClip",
-        "runClipAction",
-        "findConversationContentMatch",
-        "conversationMatchesStatus",
-        "startConversationContentSearch",
-        "startRenameConv",
-        "requestDeleteConv",
-        "exportConversation",
-        "retryConversationSave",
-        "syncConversationFilterControls",
-        "syncClipControls",
-        "clipSourceLabel",
-        "locateClipEntry",
-        "findRenderedClipTarget",
-        "revealConversationSearchMatch",
-        "finish"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/chat/ConversationMenu.tsx",
-        "apps/extension/src/features/chat/ChatShell.tsx",
-        "apps/extension/src/features/research/ClipLibrary.tsx",
-        "apps/extension/src/features/runs/RunList.tsx",
-        "apps/extension/src/features/runtime/RuntimeTasksView.tsx",
-        "apps/extension/src/features/agent/workflow.ts",
-        "packages/agent-core/src/agent/conversation-activity.ts",
-        "apps/extension/src/features/chat/MessageList.tsx"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
-        "apps/extension/src/features/research/ClipLibrary.test.tsx",
-        "apps/extension/src/features/agent/workflow.test.ts",
-        "packages/agent-core/src/agent/conversation-activity.test.ts",
-        "apps/extension/src/app/PageAgentApp.test.tsx"
-      ],
-      "visualStates": [
-        "conversation list",
-        "title search",
-        "content search",
-        "status filter",
-        "task center",
-        "clips",
-        "empty results"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Re-read lines 24243-25257. The region renders conversation status, title/body search with exact message targets and bounded snippets, rename/delete, task center, queued/recovery actions and clips/library switching. The extension projects canonical conversations, messages, activities and runtime tasks through ChatShell/PageAgentApp, with internal-container scrolling to a matched message. Ordering, all empty/error copy and each library visual state remain dual-runtime gates."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "message-render",
-      "startLine": 25546,
-      "endLine": 26154,
-      "sourceSha256": "74bd9b122c903b624a281025f7fdd2f0bf27dacf5eba1d6213972ae4f356bfc2",
+      "startLine": 29911,
+      "endLine": 30535,
+      "sourceSha256": "438fcfb770d57dcddb2974485366af20ae6464365bb9ad83f28397ac96a26fa1",
       "domain": "ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "renderMessage",
-        "renderUserMessage",
-        "createUserMessageView",
-        "createAssistantMessageView",
-        "renderHistorySummary",
-        "formatMsgTime",
-        "makeMsgTime",
-        "attachmentTypeLabel",
-        "attachmentStatusLabel",
-        "openTextAttachmentPreview",
-        "createUserAttachmentList",
-        "saveEdit",
-        "regenerateAssistant",
-        "forkAtAssistant",
-        "buildTraceRoot",
-        "makeTraceStepInteractive",
-        "appendThinkStep",
-        "appendToolStep",
-        "buildToolBlock",
-        "toolSummary",
-        "codeSummary",
-        "renderAssistantFromHistory",
-        "reconcileContextSummaryAfterTruncate"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/chat/MessageList.tsx",
-        "apps/extension/src/features/chat/ChatShell.tsx",
-        "apps/extension/src/features/chat/SafeMarkdown.tsx",
-        "apps/extension/src/features/chat/Trace.tsx"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
-        "apps/extension/src/app/PageAgentApp.test.tsx"
-      ],
-      "visualStates": [
-        "user message",
-        "assistant message",
-        "notice",
-        "attachment",
-        "edit",
-        "regenerate",
-        "fork",
-        "long markdown",
-        "unsafe image"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Re-read lines 25258-25866. User/assistant/notice rendering, attachment normalization, safe Markdown, edit/regenerate/fork actions and message identity are mapped to MessageList/SafeMarkdown and canonical artifacts. The userscript now returns null if a transient container is missing; React keeps the message model independent of the mounted Shadow host. Markdown and image security are stronger natively, while exact typography, action visibility and historical error states remain visual Oracle work."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "stream-render",
-      "startLine": 26155,
-      "endLine": 26770,
-      "sourceSha256": "5b409412c77dcc749ade300f37c3264e6be6af728c9416753c67866ce285aecb",
+      "startLine": 30536,
+      "endLine": 31154,
+      "sourceSha256": "12c7643f619f3030e7a4901b6a5dbfc159c600cdaf992d7f964e32d1202f9e13",
       "domain": "ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "createAssistantSlot",
-        "scheduleAgentContentRender",
-        "flushAgentContentRender",
-        "updateAgentContent",
-        "appendScreenshotCard",
-        "appendFileCard",
-        "appendAssetCard",
-        "openInlinePreview",
-        "openShotLightbox",
-        "document.documentElement.appendChild(ov)"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/chat/MessageList.tsx",
-        "apps/extension/src/features/chat/Trace.tsx",
-        "apps/extension/src/features/chat/SafeMarkdown.tsx",
-        "apps/extension/src/features/chat/ChatShell.tsx",
-        "apps/extension/src/features/artifacts/service.ts",
-        "apps/extension/src/features/agent/workflow.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
-        "apps/extension/src/features/agent/workflow.test.ts",
-        "apps/extension/e2e/agent-workflows.spec.ts",
-        "apps/extension/e2e/visual-oracle.spec.ts"
-      ],
-      "visualStates": [
-        "assistant streaming",
-        "thinking step",
-        "tool step collapsed and expanded",
-        "screenshot lightbox",
-        "file and asset cards"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "React portals keep lightboxes in the Agent Shadow Root mounted below documentElement, preventing host body stacking contexts from covering the modal. Canonical streaming checkpoints survive UI reattachment and MV3 worker suspension instead of depending on one imperative DOM node.",
-      "reviewNotes": "Re-read lines 25884-26499 at Client 0.35.2. The userscript incrementally updates one assistant slot, appends trace/artifact cards, and now mounts the screenshot lightbox under documentElement. MessageList/Trace/SafeMarkdown map the same visible roles from durable canonical messages; a Shadow Root regression proves the lightbox stays outside the host body context. Exact artifact-card geometry, download branches and every live trace transition still require behavior and visual Oracles."
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "tool-render",
-      "startLine": 26771,
-      "endLine": 27073,
-      "sourceSha256": "d3c31a26863ce63473cb6b5bbcccc5065f0ec18e18c8c04e6310bb5ca6b5e509",
+      "startLine": 31155,
+      "endLine": 31461,
+      "sourceSha256": "f74c5deff6b225bca76f32f100a24d290f46db4a6cceab1708bfde645a0eec45",
       "domain": "ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "renderAgentToolCall",
-        "renderToolCall",
-        "finalizeAgentAssistant",
-        "finalizeAssistant",
-        "resetHistoryWindowForAppend",
-        "renderHistorySummary",
-        "resolveMessageRenderSource",
-        "refreshConversationRenderMode",
-        "renderMessageRange",
-        "createHistoryLoadButton",
-        "updateHistoryLoadButton",
-        "loadEarlierMessages",
-        "loadNewerMessages",
-        "renderMessages",
-        "restoreScroll",
-        "appendToolStep",
-        "appendThinkStep"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/chat/MessageList.tsx",
-        "apps/extension/src/features/chat/Trace.tsx",
-        "apps/extension/src/features/chat/ChatShell.tsx",
-        "apps/extension/src/features/agent/workflow.ts",
-        "apps/extension/src/app/PageAgentApp.tsx"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
-        "apps/extension/src/features/agent/workflow.test.ts",
-        "apps/extension/e2e/agent-workflows.spec.ts"
-      ],
-      "visualStates": [
-        "tool pending",
-        "tool success",
-        "tool error",
-        "tool expanded",
-        "tool artifact",
-        "host reattached"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Re-read lines 26481-26783. Tool cards, result summaries/artifacts, finalize behavior and history window controls are mapped to canonical ToolCall events and MessageList traces. Before rendering a live result the userscript now rebinds the assistant node and excludes the current call to prevent duplication; the extension E2E removes the host during execution and asserts one final tool result. Exact card geometry, expansion and every result/error copy remain visual Oracle gates."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "attachment-tray",
-      "startLine": 27074,
-      "endLine": 27190,
+      "startLine": 31462,
+      "endLine": 31578,
       "sourceSha256": "ed593e48e2cb5fa60f727638059229687916dbe1780ba87d5af31e25a9e62de4",
       "domain": "ui",
       "status": "mapped",
@@ -1899,9 +1235,9 @@
     {
       "file": "client",
       "id": "settings-ui",
-      "startLine": 27191,
-      "endLine": 28021,
-      "sourceSha256": "cd21e26ec1a855040e1aeb7fdec8da9599f403324abfc7bf2ae04cb01588760f",
+      "startLine": 31579,
+      "endLine": 32435,
+      "sourceSha256": "91db9f4807fbe6ad3af5b9785c237218fc4708138826c336b48470bd65ba99c4",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1915,9 +1251,9 @@
     {
       "file": "client",
       "id": "conversation-operations",
-      "startLine": 28022,
-      "endLine": 28734,
-      "sourceSha256": "5332c3d18a7bcef30ea82e43916a3f99cc1201ba04857c6f1f82e7e67d0b90d8",
+      "startLine": 32436,
+      "endLine": 33198,
+      "sourceSha256": "ab4083ccc5be36ffc2d74d2c40bd5edcda48410e3df641c0c613851c2e48573b",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1931,81 +1267,25 @@
     {
       "file": "client",
       "id": "custom-tool-modal",
-      "startLine": 28735,
-      "endLine": 29808,
-      "sourceSha256": "e278bf2a21ab788e8af131e5b3c0092d568480dc35d14f2d80940145b9ff55dc",
+      "startLine": 33199,
+      "endLine": 34413,
+      "sourceSha256": "7ddbf1083edf053e15fce36ee655e36b03c0d4c25305dfe6af063743213aa206",
       "domain": "ui",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "openToolsDialog",
-        "closeToolsDialog",
-        "switchToolsView",
-        "renderToolsList",
-        "fillToolsConfig",
-        "bindToolsConfig",
-        "setFabLoading",
-        "closePendingResumeDialog",
-        "tabTaskUrlWithHash",
-        "dispatchTabTaskEnvelope",
-        "tabTaskHostLabel",
-        "appendTabTaskOutcomeMessage",
-        "tryCloseTabHandle",
-        "watchTabTask",
-        "restoreTabTaskWatchers",
-        "parseTabTaskFromHash",
-        "stripTabTaskHash",
-        "consumeDispatchedTabTask",
-        "markOrphanDispatchedTabTaskFailed",
-        "sweepStaleTabTasks",
-        "finalizeClaimedTabTask",
-        "runClaimedRemoteTabTask",
-        "runClaimedTabTask",
-        "resumePendingTask",
-        "resumeAllPendingTasks",
-        "collectAuthorizedRemotePendingTasks",
-        "resumeAuthorizedRemotePendingTasks",
-        "partitionPendingTasksForStartup",
-        "formatPendingTaskAge",
-        "showPendingResumeDialog",
-        "showNextPendingResumeDialog",
-        "observeNavigationResumeRun",
-        "runPendingTaskResumeBatch",
-        "resume diagnostics"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/settings/ExtensionsView.tsx",
-        "apps/extension/src/features/settings/custom-tool-approval.ts",
-        "apps/extension/src/features/settings/use-debounced-commit.ts",
-        "apps/extension/src/features/runtime/background-tab-task.ts",
-        "apps/extension/src/features/runtime/agent-task-executor.ts",
-        "apps/extension/src/features/agent/run-queue.ts",
-        "apps/extension/src/features/agent/runtime-customization.ts",
-        "apps/extension/src/features/agent/privileged-custom-tool-fetch.ts",
-        "apps/extension/src/features/extensions/gateway.ts",
-        "apps/extension/src/features/supervisor/navigation.ts",
-        "apps/extension/src/features/runtime/lifecycle.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/runtime/background-tab-task.test.ts",
-        "apps/extension/src/features/agent/run-queue.test.ts",
-        "apps/extension/src/features/agent/runtime-customization.test.ts",
-        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
-        "apps/extension/src/features/extensions/gateway.test.ts",
-        "apps/extension/src/features/settings/SettingsView.test.tsx",
-        "apps/extension/src/features/supervisor/navigation.test.ts",
-        "apps/extension/src/features/runtime/lifecycle.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Two concerns: custom-tools management dialog (view/config tabs, global+site tools JSON, dirty-close guard, FAB tools badge via setFabLoading) and background-tab task machinery (dispatchTabTaskEnvelope/watchTabTask/consumeDispatchedTabTask/runClaimedTabTask/sweepStaleTabTasks) with pending-task resume dialogs. Extension folds the tools dialog into the Settings Extensions tab (ExtensionsView + custom-tool-approval.ts); no FAB tools badge or standalone dialog. Background-tab dispatch maps to features/runtime/background-tab-task.ts + agent-task-executor.ts, queue/resume in run-queue.ts and runtime-customization.ts. Gaps: FAB tools badge and reload pending-task confirmation dialog have no direct equivalent. The current userscript adds explicit claim, lease-wait, acceptance, completion and batch diagnostics around pending-task resume. Extension navigation uses durable document identity, Run events and Runtime lifecycle events rather than hash/GM watchers, and now records preparation before document replacement. The standalone tools dialog/FAB badge and exact reload-confirmation visuals remain differential gaps."
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "mount-chat",
-      "startLine": 29809,
-      "endLine": 30960,
-      "sourceSha256": "bddd4303ec82e7cf7653d9ad2a817cdbadbea80c0d64e2182225dc325248fb16",
+      "startLine": 34414,
+      "endLine": 35722,
+      "sourceSha256": "63e79ca879622500290fe1e3ac66a3b45bd26f0349f4ef9833b866235fdd0c80",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -2019,78 +1299,34 @@
     {
       "file": "client",
       "id": "startup",
-      "startLine": 30961,
-      "endLine": 31185,
-      "sourceSha256": "9d2d0a3cee795fef1a3966b8e94915f40b053355c2cc5fe9f7a3d453277bf779",
+      "startLine": 35723,
+      "endLine": 35951,
+      "sourceSha256": "f474c51e3862d0605fe3c0dfa61e1f5910af4518847aa94353acd8b8349b9ea1",
       "domain": "startup",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "bootChat",
-        "navSig",
-        "onSoftNavigation",
-        "installNavWatcher",
-        "navUiMissingLogged",
-        "rootMissing",
-        "styleMissing"
-      ],
-      "extensionPaths": [
-        "apps/extension/entrypoints/content.content/index.ts",
-        "apps/extension/src/content/runtime.ts",
-        "apps/extension/src/features/runtime/runtime-startup.ts",
-        "apps/extension/entrypoints/background.ts",
-        "apps/extension/src/features/runtime/scheduler.ts",
-        "apps/extension/src/features/runtime/cross-tab-agent.ts",
-        "apps/extension/src/features/runtime/plugins.ts",
-        "apps/extension/src/features/remote-control/coordinator.ts",
-        "apps/extension/src/features/remote-control/client.ts",
-        "apps/extension/src/features/supervisor/supervisor.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/runtime/runtime-startup.test.ts",
-        "apps/extension/src/content/runtime.test.ts",
-        "apps/extension/src/features/runtime/scheduler.test.ts",
-        "apps/extension/src/features/runtime/cross-tab-agent.test.ts",
-        "apps/extension/src/features/runtime/plugins.test.ts",
-        "apps/extension/src/features/remote-control/coordinator.test.ts",
-        "apps/extension/src/features/supervisor/supervisor.test.ts",
-        "apps/extension/src/features/shell/browser-entrypoints.test.ts",
-        "apps/extension/e2e/page-shell.spec.ts",
-        "apps/extension/e2e/agent-workflows.spec.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "Cross-page survival is represented by IndexedDB run facts, document identity, runtime events and idempotent reconciliation rather than assuming an immortal MV3 Service Worker.",
-      "reviewNotes": "Re-read lines 30641-30865. bootChat loads settings/storage, starts transports/scheduler/observers, mounts UI, restores tasks and installs navigation watchers. Current onSoftNavigation recreates missing style/root even without URL change and logs unavailable/recovered states. The extension content entrypoint watches and reattaches its existing Shadow host, while RuntimeStartupGate/background reconciliation restores durable work after Worker restart. Real unpacked E2E covers host removal during draft, SSE and tool execution; full refresh/new-tab recovery remains part of final E2E."
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "server/app",
       "id": "server-module-app",
       "startLine": 1,
-      "endLine": 248,
-      "sourceSha256": "e0c76d5126f719ebb594e9f6e82e4c4837b6a5969be8e7c5d73612ce6685e772",
+      "endLine": 282,
+      "sourceSha256": "64a5c02b120f0d3b5f36a5cf32a6b4fb8973733193247189b372c2f3efbd0283",
       "domain": "server-http",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "buildApp",
-        "BuildAppOptions",
-        "drainApp"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/server/client.ts",
-        "apps/extension/src/features/server/routes.ts",
-        "apps/extension/src/features/server/source.ts",
-        "apps/extension/src/features/server/config.ts",
-        "apps/extension/src/features/server/types.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/server/client.test.ts",
-        "apps/extension/src/features/server/config.test.ts",
-        "apps/extension/src/features/server/source.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Fastify bootstrap wiring auth, CORS, rate limiting, per-user tenant modules, request IDs and all route groups. Extension ServerClient (features/server/client.ts) is the HTTP counterpart: probes GET /health, fetches GET /tools, posts JSON/binary to the /api mount; routes.ts re-exposes config dump/load as RPC. Gap: client touches only a subset (health/tools/config/fetch/fs/tts/remote pull-accept-event); state/conversations/metrics/clients/cancel/openapi have no extension consumer."
+      "reviewNotes": ""
     },
     {
       "file": "server/auth/auth-tenant",
@@ -2120,164 +1356,148 @@
       "reviewNotes": "Server authenticates Bearer token or Basic credentials from --auth-file/.env, 401 otherwise; drives per-user tenant partitioning. Extension mirrors only the header side via serverRequestHeaders (Bearer/Basic from ServerSettings.authMode). Gap: multi-user/tenant semantics have no client equivalent; token expiry and auth-file reload are server-only."
     },
     {
-      "file": "server/config/config",
-      "id": "server-module-config-config",
+      "file": "server/branding/logo",
+      "id": "server-module-branding-logo",
       "startLine": 1,
-      "endLine": 185,
-      "sourceSha256": "38a3568d7a873596fbc96bcc3100a134e6685deffabd77774224980877df174a",
-      "domain": "server-config",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "Environment",
-        "ServerConfig",
-        "parseDotEnv",
-        "loadConfig"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/server/config.ts",
-        "apps/extension/src/features/server/source.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/server/config.test.ts",
-        "apps/extension/src/features/server/source.test.ts"
-      ],
-      "visualStates": [],
-      "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "Server loads .env/CLI into ServerConfig (port, basePath, auth, rate limits, storage quota, retention). Extension counterpart is the settings-sync layer: buildServerConfigPayload serializes local SettingsSnapshot into version-3 payload for /config/dump; applyServerConfigPayload merges a server payload back preserving local provider secrets. Gap: payload shape is extension-invented, not derived from ServerConfig; server env settings not editable by client."
-    },
-    {
-      "file": "server/fetch/fetch-gateway",
-      "id": "server-module-fetch-fetch-gateway",
-      "startLine": 1,
-      "endLine": 305,
-      "sourceSha256": "99d91fdfcca9566186ed5a33a14e9078a58629444631f8efcc0e21e3ddc314d5",
-      "domain": "server-fetch",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "ResolvedAddress",
-        "FetchOnceOptions",
-        "HttpFetchResult",
-        "isPublicIp",
-        "resolvePublicAddresses",
-        "fetchHttpOnce",
-        "FetchResult",
-        "FetchGateway"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/agent/server-tools.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/agent/server-tools.test.ts"
-      ],
-      "visualStates": [],
-      "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "SSRF-hardened fetch (public-IP check, redirect cap 5, 25s timeout, 200KB cap, batch 20, concurrency 5). Extension delegates entirely: server_fetch -> POST /fetch, server_fetch_batch -> POST /fetch-batch via ServerToolClient.json, gated on fetch/fetch_batch capabilities. Gap: no client-side reimplementation, so SSRF policy and caps only apply when a server is connected."
-    },
-    {
-      "file": "server/files/file-workspace",
-      "id": "server-module-files-file-workspace",
-      "startLine": 1,
-      "endLine": 103,
-      "sourceSha256": "d6e1985a1b5bb64b9077793b29a66d132e599bb1d52fb064fe2085eb6dec2674",
-      "domain": "server-files",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "FileWorkspace"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/agent/server-tools.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/agent/server-tools.test.ts"
-      ],
-      "visualStates": [],
-      "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "Server FileWorkspace reads/writes files inside per-user workspace root with traversal guards protecting auth/env files. Extension maps server_fs_read -> POST /fs/read, server_fs_write -> POST /fs/write, gated on fs capability. Gap: file I/O fully delegated; no local filesystem access, traversal protection lives server-side."
-    },
-    {
-      "file": "server/http/contracts",
-      "id": "server-module-http-contracts",
-      "startLine": 1,
-      "endLine": 278,
-      "sourceSha256": "3c84ed7e66ebbe5e3c95f063b8057604478a37afead0bccd32010ad4ee93f35d",
+      "endLine": 6,
+      "sourceSha256": "6114dac57a27b0638f091b533f9c14a0078408ed758065a35ed3f6bdb9169d4b",
       "domain": "server",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "ErrorResponseSchema",
-        "TaskParamsSchema",
-        "FetchBodySchema",
-        "FetchBatchBodySchema",
-        "FileReadBodySchema",
-        "FileWriteBodySchema",
-        "TtsBodySchema",
-        "RemotePullBodySchema",
-        "RemoteAcceptBodySchema",
-        "RemoteEventBodySchema",
-        "HealthResponseSchema",
-        "ToolsResponseSchema",
-        "RemoteTaskResponseSchema"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/server/types.ts",
-        "packages/contracts/src/remote-control.ts",
-        "packages/contracts/src/tools.ts",
-        "packages/contracts/src/runs.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/server/client.test.ts",
-        "apps/extension/src/features/agent/server-tools.test.ts",
-        "packages/contracts/src/contracts.test.ts"
-      ],
-      "visualStates": [],
-      "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "Zod schema layer for all 26 HTTP routes. Extension re-encodes wire shapes in features/server/types.ts (ServerHealthSchema/ServerToolEnvelopeSchema/ServerToolsResponseSchema) and mirrors remote-control wire types in packages/contracts/src/remote-control.ts; run/tool types in contracts/src/runs.ts + tools.ts. NOTE: packages/contracts/src/server.ts does NOT exist (that path is wrong); the server contract is pinned by scripts/audit-upstream-alignment.mjs against the live server. Gap: state and conversation schemas not mirrored client-side."
-    },
-    {
-      "file": "server/http/openapi",
-      "id": "server-module-http-openapi",
-      "startLine": 1,
-      "endLine": 40,
-      "sourceSha256": "c60194388e1112f333a5c45bdd25ce6e54b3bf0cf40e021e0e575efb61a67124",
-      "domain": "server",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "registerOpenApiGenerator",
-        "registerOpenApiRoutes"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
       "extensionPaths": [],
       "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Registers OpenAPI 3.1 at /openapi.json and Scalar docs UI at /docs. Extension never calls either; no OpenAPI client or codegen; client contracts are hand-maintained zod schemas. Purely server-side documentation; no mapping needed."
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/config/config",
+      "id": "server-module-config-config",
+      "startLine": 1,
+      "endLine": 194,
+      "sourceSha256": "d29e1dba5f5f76fc79cf864b1bd1d700540bdc71f9a4e1c8d2c768feeada93a5",
+      "domain": "server-config",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/fetch/fetch-gateway",
+      "id": "server-module-fetch-fetch-gateway",
+      "startLine": 1,
+      "endLine": 311,
+      "sourceSha256": "fa7acb5081b772d32b010fb66668cfcd569c41d31dffb4083c4ec0f1e8927f69",
+      "domain": "server-fetch",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/files/file-workspace",
+      "id": "server-module-files-file-workspace",
+      "startLine": 1,
+      "endLine": 107,
+      "sourceSha256": "4a1e126a111380e18a94b200166342951249a089c8ef67647f14203425a45f00",
+      "domain": "server-files",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/http/archive-contracts",
+      "id": "server-module-http-archive-contracts",
+      "startLine": 1,
+      "endLine": 144,
+      "sourceSha256": "42a9de94a08704e6c0dd34cc9d4a0b49ea6b79ecc4b13c9c58ab70e8633ec0f5",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/http/contracts",
+      "id": "server-module-http-contracts",
+      "startLine": 1,
+      "endLine": 324,
+      "sourceSha256": "edbd50f8370cda5bb57018fb1c989588cf01ed9ebc4599d07de1d2b2ded90706",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/http/openapi",
+      "id": "server-module-http-openapi",
+      "startLine": 1,
+      "endLine": 59,
+      "sourceSha256": "dae8054e194f55a059c5b003a31657dadf8f84fd0f8daefe66ae75c60c85da25",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "server/http/route-context",
       "id": "server-module-http-route-context",
       "startLine": 1,
-      "endLine": 32,
-      "sourceSha256": "9d0f3f780d031ad46cba0a8b6a00486ebdb5caeb9a17f997e7d977d1b34dd8cc",
+      "endLine": 38,
+      "sourceSha256": "a144a1fd23a7abac259518c26588791a3d90bba8fc12e88349a56c36a1d02d94",
       "domain": "server",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "TenantModules",
-        "RouteContext"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/server/types.ts",
-        "apps/extension/src/features/server/client.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/server/client.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "RouteContext bundles per-request tenant, fetch gateway, tts adapter, metrics, config into every handler. Closest extension analogue is ServerConnection (features/server/types.ts), the merged {settings,health,tools} probe result consumed by createServerTools. No TenantModules equivalent; per-user isolation is server-only."
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/http/routes/archive-routes",
+      "id": "server-module-http-routes-archive-routes",
+      "startLine": 1,
+      "endLine": 110,
+      "sourceSha256": "4d748f0a38bebb195b5f638eb8c722eedc41a4779b64c0751774b867f3070ddf",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "server/http/routes/backup-routes",
@@ -2330,49 +1550,33 @@
       "file": "server/http/routes/health-routes",
       "id": "server-module-http-routes-health-routes",
       "startLine": 1,
-      "endLine": 77,
-      "sourceSha256": "d76f185e6865306bf34984c655274efec3ab0d6f17ff63faa91a04a7df861e9a",
+      "endLine": 83,
+      "sourceSha256": "1aa158e7af13007a735b106d8859fccc00731d33218c2ca5f1910f2bd99cb164",
       "domain": "server",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "registerHealthRoutes",
-        "CAPABILITIES"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/server/client.ts",
-        "apps/extension/src/features/server/types.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/server/client.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Serves GET /health/live, /health/ready, /health (version, protocolVersion, capabilities, root, uptime), /tools, /metrics. Extension calls GET /health + GET /tools in ServerClient.probe/health/tools, parses with ServerHealthSchema/ServerToolsResponseSchema; capability gating in server-tools.ts. /health/live, /health/ready, /metrics unused by client."
+      "reviewNotes": ""
     },
     {
       "file": "server/http/routes/remote-control-routes",
       "id": "server-module-http-routes-remote-control-routes",
       "startLine": 1,
-      "endLine": 121,
-      "sourceSha256": "0078ae4b2538f69bf168f49676a1fc373ebaf86b7f8fd66f22a46dbe5a018efa",
+      "endLine": 132,
+      "sourceSha256": "0c36d0062ef32846aaa5ef8fcb9efe5b900311698db35e7434f99c1b1fccdafd",
       "domain": "server",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "registerRemoteControlRoutes"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/remote-control/client.ts",
-        "packages/contracts/src/remote-control.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/remote-control/client.test.ts",
-        "apps/extension/e2e/remote-control.spec.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Mounts 8 HTTP routes (task create, clients, pull, disconnect, task get, cancel, accept, event). Extension worker uses exactly pull (25s long-poll), accept and event (features/remote-control/client.ts); never calls create/clients/disconnect/cancel. IMPORTANT: the server source has NO WebSocket endpoint at all (only outbound Edge TTS ws); remote-control is pure HTTP long-poll on both sides."
+      "reviewNotes": ""
     },
     {
       "file": "server/http/routes/tts-routes",
@@ -2399,24 +1603,36 @@
       "reviewNotes": "POST /tts/edge proxies to EdgeTtsAdapter returning audio/mpeg or JSON error. Extension reaches it via tts server tool (client.binary -> /tts/edge) and plays MP3 in-page. features/audio/tts.ts is a distinct client TTS path (Companion tts.speak + speechSynthesis fallback) that never calls /tts/edge."
     },
     {
-      "file": "server/main",
-      "id": "server-module-main",
+      "file": "server/http/routes/vps-routes",
+      "id": "server-module-http-routes-vps-routes",
       "startLine": 1,
-      "endLine": 55,
-      "sourceSha256": "d7026b5d6b927e194cd05f6f2b012ddba00136f06f5838ca1e3985b3009ec34e",
-      "domain": "server-startup",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "shutdown"
-      ],
+      "endLine": 153,
+      "sourceSha256": "70f2ba300d9ee45cc912cbdfb222769eb26933217cdd161ed9ffc64dc9b76eb0",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
       "extensionPaths": [],
-      "testPaths": [
-        "apps/extension/e2e/upstream-oracle.spec.ts"
-      ],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Node entrypoint: loadConfig, buildApp, graceful SIGINT/SIGTERM shutdown with drainApp timeout. No extension counterpart (process bootstrap). Covered indirectly by e2e/upstream-oracle.spec.ts against a live server."
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/main",
+      "id": "server-module-main",
+      "startLine": 1,
+      "endLine": 61,
+      "sourceSha256": "0526eb4e7291243dfbc9f3911cca259ec839c488e7d77e6f5552a57617baab4c",
+      "domain": "server-startup",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "server/observability/metrics",
@@ -2438,29 +1654,36 @@
       "reviewNotes": "MetricsRegistry renders Prometheus text at GET /metrics (request counts, remote task statuses, storage usage, active long polls). Extension never reads /metrics; no observability counterpart. Server-side only."
     },
     {
-      "file": "server/remote-control/json-task-repository",
-      "id": "server-module-remote-control-json-task-repository",
+      "file": "server/remote-control/connection-fingerprint",
+      "id": "server-module-remote-control-connection-fingerprint",
       "startLine": 1,
-      "endLine": 109,
-      "sourceSha256": "2566f49c670e9c04ee9a1258cc257b21ac921e4081bc30ba0c690878a8aea3fb",
+      "endLine": 71,
+      "sourceSha256": "fe735aaaf36b369a343cb14447a8db06139b1770c67db1402bfcbf16cb41dd82",
       "domain": "server-remote",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "JsonRemoteTaskRepositoryOptions",
-        "JsonRemoteTaskRepository"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/remote-control/client.ts",
-        "apps/extension/src/features/remote-control/recovery.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/remote-control/recovery.test.ts",
-        "apps/extension/src/features/remote-control/client.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Persists RemoteTask JSON documents under per-tenant remoteControl root. Extension never touches these files; its persistence is browser-side (RemoteClientIdStorage + persistClaim/persistAcceptance callbacks), recovery.ts rebuilds in-flight acceptances on startup. On-disk JSON format is server-internal and unmapped."
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/remote-control/json-task-repository",
+      "id": "server-module-remote-control-json-task-repository",
+      "startLine": 1,
+      "endLine": 108,
+      "sourceSha256": "78848ff529c9382892a54f2c5095dafdff62fcfefa0f41dca775cea30847b4c0",
+      "domain": "server-remote",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "server/remote-control/model",
@@ -2501,35 +1724,17 @@
       "file": "server/remote-control/task-coordinator",
       "id": "server-module-remote-control-task-coordinator",
       "startLine": 1,
-      "endLine": 621,
-      "sourceSha256": "94d6dbe869e0fdc074517be7ba8af23e114fdd486351b9aaffe171e76ab1d1ee",
+      "endLine": 655,
+      "sourceSha256": "0de2842e461dc6b0a31f1d6c4cd60b2c43f62dbc17162a353872b779f093c884",
       "domain": "server-remote",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "RemoteTaskStoreOptions",
-        "RemoteTaskStore",
-        "RemoteTaskStats",
-        "publicRemoteTask",
-        "createRemoteTaskStore"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/remote-control/client.ts",
-        "apps/extension/src/features/remote-control/coordinator.ts",
-        "apps/extension/src/features/remote-control/run-execution.ts",
-        "apps/extension/src/features/remote-control/executor.ts",
-        "apps/extension/src/features/remote-control/prepared-targets.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/remote-control/client.test.ts",
-        "apps/extension/src/features/remote-control/coordinator.test.ts",
-        "apps/extension/src/features/remote-control/run-execution.test.ts",
-        "apps/extension/src/features/remote-control/executor.test.ts",
-        "apps/extension/e2e/remote-control.spec.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "622-line server task store (create/claim long-poll/accept/transition/cancel/disconnect/clients/sweep/shutdown, sequences, notify). Extension mirrors the client side: RemoteControlClient claims via POST /remote-control/pull (waitMs 25_000), accepts, reports events; RemoteControlCoordinator + RemoteTaskExecutor + executeRemoteAgentRun run the task. Gaps: server sweep/stats/disconnect/cancel and sequence-ordering rules have no client counterpart."
+      "reviewNotes": ""
     },
     {
       "file": "server/remote-control/task-repository",
@@ -2580,69 +1785,68 @@
       "reviewNotes": "AppError carries statusCode/code/message and drives JSON error responses. Extension ServerHttpError (features/server/types.ts) carries status, thrown by ServerClient on non-OK; packages/contracts/src/errors.ts is the shared error contract. Gap: server error codes mapped ad hoc rather than round-tripped from server code strings."
     },
     {
-      "file": "server/storage/backup-repository",
-      "id": "server-module-storage-backup-repository",
+      "file": "server/storage/archive-repository",
+      "id": "server-module-storage-archive-repository",
       "startLine": 1,
-      "endLine": 393,
-      "sourceSha256": "9d8089ab536142b8834f912e26f501e9ddc777ae262de4d4baef3b19138b11e1",
+      "endLine": 288,
+      "sourceSha256": "54b00a490934679b072b2c957fe1e587872f60d6f154200d94a47ca3d98a9092",
       "domain": "server-storage",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "BackupRepository",
-        "migrateLegacyData"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/server/config.ts",
-        "apps/extension/src/features/server/routes.ts",
-        "apps/extension/src/features/server/source.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/server/config.test.ts",
-        "apps/extension/src/features/server/source.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Server-side durable backup of config/state/conversations with quota/retention and legacy migration. Extension only exercises dumpConfig/loadConfig via /config/dump + /config/load. Gap: dumpState/loadState and conversation routes unused; features/backup is a separate client-side encrypted PBKDF2/AES export, not a mapping."
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/storage/backup-repository",
+      "id": "server-module-storage-backup-repository",
+      "startLine": 1,
+      "endLine": 390,
+      "sourceSha256": "94e183f4e6ca5e1155009835b71d3123c390ae632266430ee453352fc4d57b77",
+      "domain": "server-storage",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "server/storage/durable-file",
       "id": "server-module-storage-durable-file",
       "startLine": 1,
-      "endLine": 62,
-      "sourceSha256": "4e11dcb68dbd638cb68855b4cb46694edc104e4f80e6653077ee91938c2ca3b9",
+      "endLine": 68,
+      "sourceSha256": "85970906dcd4ddd16388007b06bbaea6d4a9c576c44244c4d5eab42cc8d9099b",
       "domain": "server-storage",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "DurableFileHandle",
-        "DurableFileOperations",
-        "durableWriteFile"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
       "extensionPaths": [],
       "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Server-only atomic write helper (temp+rename, fsync, mode). Browser extension cannot use fs primitives; no counterpart. Chrome storage/IndexedDB fills analogous persistence but implements none of this API."
+      "reviewNotes": ""
     },
     {
       "file": "server/storage/storage-policy",
       "id": "server-module-storage-storage-policy",
       "startLine": 1,
-      "endLine": 145,
-      "sourceSha256": "0781fcea3af1cdf7a80898860cb3bd07b96ad46afa245f7a140b5051b0d110b3",
+      "endLine": 156,
+      "sourceSha256": "b7e9d058b7dc8b3373d3cc4ba0aa05f0ac6444d41b5ec472d5610596edb3673e",
       "domain": "server-storage",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "StoragePolicyOptions",
-        "StoragePolicy"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
       "extensionPaths": [],
       "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Server enforces quota bytes, min-free-disk, retention pruning for tenant data. No extension equivalent; browser runtime does not replicate disk quotas/retention. Only indirectly visible through /health readiness."
+      "reviewNotes": ""
     },
     {
       "file": "server/storage/tenant-storage",
@@ -2668,48 +1872,33 @@
       "file": "server/tools",
       "id": "server-module-tools",
       "startLine": 1,
-      "endLine": 72,
-      "sourceSha256": "feeab4f7f86f8e6cd40094aee2958f2fc3946f4e01e6f3f04469ad419a3f047f",
+      "endLine": 97,
+      "sourceSha256": "b9a5282e830e27696470f7e8a54bc1827debabe6536379e24391b3fee18377d5",
       "domain": "server-tools",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "TOOL_DEFINITIONS"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/agent/server-tools.ts",
-        "apps/extension/src/features/server/types.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/agent/server-tools.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "TOOL_DEFINITIONS defines the 6 server tool envelopes at GET /tools (server_info/server_fetch/server_fetch_batch/server_fs_read/server_fs_write/tts, pinned in audit baseline). Extension parses with ServerToolEnvelopeSchema, validates against serverToolPolicies (name/risk/outputTrust/timeout), registers handlers for all six. Complete 1:1 mapping."
+      "reviewNotes": ""
     },
     {
       "file": "server/tts/edge-tts-adapter",
       "id": "server-module-tts-edge-tts-adapter",
       "startLine": 1,
-      "endLine": 90,
-      "sourceSha256": "94e563e41cff5cfdd3e1a3ce4c72bc1b42853106d34bcde3def1711112f16b03",
+      "endLine": 100,
+      "sourceSha256": "ee2a9419624cb844233ea962b3e193c16c0ce8d6a22d99f2f580754702b11889",
       "domain": "server-tts",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "EdgeTtsAdapter"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/agent/server-tools.ts",
-        "apps/extension/src/features/audio/tts.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/audio/tts.test.ts",
-        "apps/extension/src/features/agent/server-tools.test.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Server EdgeTtsAdapter opens a WebSocket to Microsoft Edge TTS (the ONLY ws usage in the server, outbound), returns MP3. Extension tts server tool posts to /tts/edge and plays MP3 via playAudio. Gap: features/audio/tts.ts is a distinct client TTS path (Companion tts.speak + speechSynthesis) that never hits /tts/edge."
+      "reviewNotes": ""
     },
     {
       "file": "server/version",
@@ -2733,7 +1922,55 @@
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "SERVER_VERSION from package.json (audit pins 0.8.2), REMOTE_CONTROL_PROTOCOL_VERSION=1 echoed in /health. Extension pins WEB_ASSIST_VERSION 0.35.1 matching baseline clientVersion; audit script asserts server.version. Version contract enforced by audit script + e2e/upstream-oracle.spec.ts."
+      "reviewNotes": "SERVER_VERSION from package.json (audit pins 0.12.0), REMOTE_CONTROL_PROTOCOL_VERSION=1 echoed in /health. Extension pins WEB_ASSIST_VERSION 0.44.2 matching baseline clientVersion; audit script asserts server.version. Version contract enforced by audit script + e2e/upstream-oracle.spec.ts."
+    },
+    {
+      "file": "server/vps/approval-store",
+      "id": "server-module-vps-approval-store",
+      "startLine": 1,
+      "endLine": 253,
+      "sourceSha256": "222765b20947b8a24ad7728cb5f7e91a03b7d7d6ab3d03ae3db5c6843bb74401",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/vps/command-judge",
+      "id": "server-module-vps-command-judge",
+      "startLine": 1,
+      "endLine": 225,
+      "sourceSha256": "6242ff9581262237fe2e0d2b397980fd2d3c5fab64c81c8b799370162060bf09",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/vps/exec-gateway",
+      "id": "server-module-vps-exec-gateway",
+      "startLine": 1,
+      "endLine": 237,
+      "sourceSha256": "fe486d43769aaa8c373b1bb5e4400ddef0b3477a4fdb7330c48f3117d93c9794",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     }
   ]
 }

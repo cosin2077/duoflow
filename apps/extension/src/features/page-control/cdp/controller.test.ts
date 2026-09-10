@@ -216,6 +216,21 @@ describe("CdpPageController", () => {
     controller.dispose();
   });
 
+  it("preserves the source session identity for lease events", async () => {
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter);
+    const lease = await controller.acquire(12);
+    const listener = vi.fn();
+    lease.subscribe(listener);
+    const source = { tabId: 12, sessionId: "child-session" };
+    for (const emit of adapter.eventListeners) {
+      emit(source, "Debugger.scriptParsed", { scriptId: "1" });
+    }
+    expect(listener).toHaveBeenCalledWith("Debugger.scriptParsed", { scriptId: "1" }, source);
+    lease.release();
+    controller.dispose();
+  });
+
   it("captures, filters, and clears bounded page console messages", async () => {
     const debuggerAdapter = new FakeDebugger();
     const controller = new CdpPageController(debuggerAdapter);

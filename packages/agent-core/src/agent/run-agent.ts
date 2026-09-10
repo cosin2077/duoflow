@@ -12,6 +12,11 @@ import {
 } from "@web-assist/contracts";
 
 import type { ModelMessage, ModelProvider } from "../providers/types";
+import {
+  type AgentStatusProjectionInput,
+  buildAgentStatusSnapshot,
+  createAgentStatusMessage,
+} from "./agent-status";
 import { projectModelContext } from "./context";
 import type { SteeringQueue } from "./steering";
 import { projectToolOutput } from "./tool-output";
@@ -52,6 +57,10 @@ export interface RunAgentOptions {
     messages: CanonicalMessage[],
     context: { signal: AbortSignal; currentMessageId?: CanonicalMessage["id"] },
   ): Promise<ModelMessage[]>;
+  getAgentStatus?(context: {
+    iteration: number;
+    toolCalls: number;
+  }): Promise<AgentStatusProjectionInput | undefined>;
   recoverModelInput?(
     error: unknown,
     messages: CanonicalMessage[],
@@ -215,8 +224,23 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       signal,
       ...(currentMessageId === undefined ? {} : { currentMessageId }),
     };
-    const prepareRequest = (messages: CanonicalMessage[]) => {
-      const safeMessages = projectToolMessages(messages);
+    const prepareRequest = async (messages: CanonicalMessage[]) => {
+      const statusInput = await options.getAgentStatus?.({ iteration: turns, toolCalls });
+      const statusMessage =
+        statusInput === undefined
+          ? undefined
+          : (() => {
+              const snapshot = buildAgentStatusSnapshot(statusInput);
+              return Object.keys(snapshot).length === 0
+                ? undefined
+                : createAgentStatusMessage(conversationId, snapshot);
+            })();
+      const statusIndex = Math.min(projectedMessages.length, messages.length);
+      const requestMessages =
+        statusMessage === undefined
+          ? messages
+          : [...messages.slice(0, statusIndex), statusMessage, ...messages.slice(statusIndex)];
+      const safeMessages = projectToolMessages(requestMessages);
       return options.prepareMessages
         ? options.prepareMessages(safeMessages, context)
         : Promise.resolve(safeMessages);

@@ -25,6 +25,52 @@ export const TextQuoteAnchorSchema = z
 
 export const AnnotationColorSchema = z.enum(["yellow", "pink", "red", "blue", "green"]);
 
+export const ReadingAidKindSchema = z.enum(["translation", "explanation"]);
+
+export const ReadingAidSourceSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    url: z
+      .string()
+      .trim()
+      .max(2_000)
+      .url()
+      .refine((value) => {
+        const protocol = new URL(value).protocol;
+        return protocol === "http:" || protocol === "https:";
+      }, "Reading aid sources must use HTTP(S) URLs"),
+  })
+  .strict();
+
+export const ReadingAidContextSchema = z
+  .object({
+    before: z.string().max(500).optional(),
+    after: z.string().max(500).optional(),
+    paragraph: z.string().max(3_000).optional(),
+    title: z.string().max(500).optional(),
+    url: z.string().max(4_000).url().optional(),
+  })
+  .strict();
+
+export const ReadingAidTriggerSourceSchema = z.enum(["selection", "selection-bar", "agent"]);
+
+const ReadingAidFields = {
+  translation: z.string().trim().min(1).max(8_000).optional(),
+  explanation: z.string().trim().min(1).max(12_000).optional(),
+  sources: z.array(ReadingAidSourceSchema).max(5).default([]),
+  context: ReadingAidContextSchema.optional(),
+  source: ReadingAidTriggerSourceSchema.default("agent"),
+  batchId: z.string().trim().min(1).max(200).optional(),
+};
+
+const ReadingAidRecordFields = {
+  ...ReadingAidFields,
+  // `content` is retained only for records created by the old translation path.
+  content: z.string().trim().min(1).max(100_000).optional(),
+  model: z.string().trim().min(1).max(500).optional(),
+  targetLanguage: z.string().trim().min(1).max(100).optional(),
+};
+
 export const AnnotationRecordSchema = z
   .object({
     id: AnnotationIdSchema,
@@ -45,14 +91,19 @@ const ResearchAnchorBase = {
   updatedAt: TimestampSchema,
 };
 
-export const ResearchAnchorRecordSchema = z.discriminatedUnion("kind", [
+const ResearchAnchorRecordUnionSchema = z.discriminatedUnion("kind", [
   z
     .object({
       ...ResearchAnchorBase,
       kind: z.literal("translation"),
-      content: z.string().min(1).max(100_000),
-      model: z.string().min(1).max(500),
-      targetLanguage: z.string().min(1).max(100),
+      ...ReadingAidRecordFields,
+    })
+    .strict(),
+  z
+    .object({
+      ...ResearchAnchorBase,
+      kind: z.literal("explanation"),
+      ...ReadingAidRecordFields,
     })
     .strict(),
   z
@@ -63,6 +114,47 @@ export const ResearchAnchorRecordSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
+
+export const ResearchAnchorRecordSchema = ResearchAnchorRecordUnionSchema.superRefine(
+  (record, context) => {
+    if (
+      (record.kind === "translation" || record.kind === "explanation") &&
+      !record.content &&
+      !record.translation &&
+      !record.explanation
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["explanation"],
+        message: "Reading aid content cannot be empty",
+      });
+    }
+  },
+);
+
+export const ReadingAidCandidateSchema = z
+  .object({
+    kind: ReadingAidKindSchema,
+    text: z.string().trim().min(1).max(12_000),
+    before: z.string().max(500).optional(),
+    after: z.string().max(500).optional(),
+    translation: z.string().trim().min(1).max(8_000).optional(),
+    explanation: z.string().trim().min(1).max(12_000),
+    sources: z.array(ReadingAidSourceSchema).max(5).default([]),
+    context: ReadingAidContextSchema.optional(),
+    source: ReadingAidTriggerSourceSchema.default("agent"),
+  })
+  .strict();
+
+export const ReadingAidPatchSchema = z
+  .object({
+    kind: ReadingAidKindSchema.optional(),
+    translation: z.string().trim().min(1).max(8_000).optional(),
+    explanation: z.string().trim().min(1).max(12_000).optional(),
+    sources: z.array(ReadingAidSourceSchema).max(5).optional(),
+    context: ReadingAidContextSchema.optional(),
+  })
+  .strict();
 
 export const NewResearchAnchorSchema = z.discriminatedUnion("kind", [
   z
@@ -124,5 +216,22 @@ export type AnnotationColor = z.infer<typeof AnnotationColorSchema>;
 export type AnnotationRecord = z.infer<typeof AnnotationRecordSchema>;
 export type ResearchAnchorRecord = z.infer<typeof ResearchAnchorRecordSchema>;
 export type NewResearchAnchor = z.infer<typeof NewResearchAnchorSchema>;
+export type ReadingAidKind = z.infer<typeof ReadingAidKindSchema>;
+export type ReadingAidSource = z.infer<typeof ReadingAidSourceSchema>;
+export type ReadingAidContext = z.infer<typeof ReadingAidContextSchema>;
+export type ReadingAidTriggerSource = z.infer<typeof ReadingAidTriggerSourceSchema>;
+export type ReadingAidCandidate = z.infer<typeof ReadingAidCandidateSchema>;
+export type ReadingAidPatch = z.infer<typeof ReadingAidPatchSchema>;
+export type ReadingAidRecord = Extract<ResearchAnchorRecord, { kind: ReadingAidKind }>;
+
+export function readingAidTranslation(record: ResearchAnchorRecord): string | undefined {
+  if (record.kind !== "translation" && record.kind !== "explanation") return undefined;
+  return record.translation ?? record.content;
+}
+
+export function isReadingAidRecord(record: ResearchAnchorRecord): record is ReadingAidRecord {
+  return record.kind === "translation" || record.kind === "explanation";
+}
+
 export type MemoryEntry = z.infer<typeof MemoryEntrySchema>;
 export type NewMemoryInput = z.infer<typeof NewMemoryInputSchema>;

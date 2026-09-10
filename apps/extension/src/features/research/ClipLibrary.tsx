@@ -7,6 +7,7 @@ import {
   MessagesSquare,
   Pencil,
   RefreshCw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -30,6 +31,7 @@ const kindLabels: Record<ClipKind, string> = {
   highlight: "高亮",
   note: "注释",
   translation: "翻译",
+  explanation: "解释",
   conversation: "问 Agent",
 };
 
@@ -37,6 +39,7 @@ const kindIcons = {
   highlight: Highlighter,
   note: MessageSquare,
   translation: Languages,
+  explanation: Sparkles,
   conversation: MessagesSquare,
 } satisfies Record<ClipKind, typeof Highlighter>;
 
@@ -203,16 +206,16 @@ export function ClipLibrary({
                       <Pencil size={13} />
                     </ClipAction>
                   ) : null}
-                  {entry.kind === "translation" ? (
+                  {entry.kind === "translation" || entry.kind === "explanation" ? (
                     <>
                       <ClipAction
-                        label={`查看翻译：${entry.text}`}
+                        label={`查看${entry.kind === "explanation" ? "解释" : "翻译"}：${entry.text}`}
                         onClick={() => onOpenTranslation(entry)}
                       >
                         <Eye size={13} />
                       </ClipAction>
                       <ClipAction
-                        label={`重新翻译：${entry.text}`}
+                        label={`重新${entry.kind === "explanation" ? "解释" : "翻译"}：${entry.text}`}
                         onClick={() => onRetranslate(entry)}
                       >
                         <RefreshCw size={13} />

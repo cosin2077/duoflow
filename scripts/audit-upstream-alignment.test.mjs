@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -259,15 +260,29 @@ test("upstream audit extracts the current capability groups without legacy UI he
     });
     assert.deepEqual(result.client.tools, ["memorize", "page_snapshot", "run_js", "var_save"]);
     assert.deepEqual(result.client.toolContracts, [
-      { name: "memorize", properties: [], required: [], enums: {} },
-      { name: "page_snapshot", properties: [], required: [], enums: {} },
+      { name: "memorize", properties: [], required: [], enums: {}, schema: {} },
+      {
+        name: "page_snapshot",
+        properties: [],
+        required: [],
+        enums: {},
+        schema: { properties: {}, required: [], type: "object" },
+      },
       {
         name: "run_js",
         properties: ["code", "world"],
         required: ["code"],
         enums: { world: ["ISOLATED", "MAIN"] },
+        schema: {
+          properties: {
+            code: { type: "string" },
+            world: { enum: ["ISOLATED", "MAIN"], type: "string" },
+          },
+          required: ["code"],
+          type: "object",
+        },
       },
-      { name: "var_save", properties: [], required: [], enums: {} },
+      { name: "var_save", properties: [], required: [], enums: {}, schema: {} },
     ]);
     assert.match(result.client.toolContractSha256, /^[0-9a-f]{64}$/u);
     assert.deepEqual(result.client.settingsFields, [
@@ -418,6 +433,101 @@ test("upstream audit rejects tool parameter contract drift", async () => {
     const baseline = await module.auditUpstreamFiles({ clientPath, serverDir });
     const source = await readFile(clientPath, "utf8");
     await writeFile(clientPath, source.replace("world:", "realm:"));
+    await assert.rejects(
+      module.auditUpstreamFiles({
+        clientPath,
+        serverDir,
+        expected: { clientToolContractSha256: baseline.client.toolContractSha256 },
+      }),
+      /client tool contract SHA-256 drift/u,
+    );
+  });
+});
+
+test("server audit hashes and extracts the same stable source snapshot", async () => {
+  const module = await loadAuditModule();
+  assert.equal(typeof module.readServerProject, "function", "server reader must be exported");
+
+  await withFixture(async ({ serverDir }) => {
+    const indexPath = path.join(serverDir, "src", "index.ts");
+    const firstSource = await readFile(indexPath, "utf8");
+    const secondSource = `${firstSource}\nconst snapshotMarker = "stable";\n`;
+    let sourceReads = 0;
+    const readStable = async (target) => {
+      if (target === indexPath) {
+        sourceReads += 1;
+        return sourceReads === 1 ? firstSource : secondSource;
+      }
+      return readFile(target, "utf8");
+    };
+
+    const result = await module.readServerProject(serverDir, { readStable, pause: async () => {} });
+    const expectedHash = createHash("sha256")
+      .update(`src/index.ts\0${createHash("sha256").update(secondSource).digest("hex")}\n`)
+      .digest("hex");
+    assert.equal(sourceReads, 3, "one source read per file per complete snapshot");
+    assert.equal(result.source, secondSource);
+    assert.equal(result.sha256, expectedHash);
+  });
+});
+
+test("server audit includes files added between complete snapshots", async () => {
+  const module = await loadAuditModule();
+  await withFixture(async ({ serverDir }) => {
+    const indexPath = path.join(serverDir, "src", "index.ts");
+    const extraPath = path.join(serverDir, "src", "added.ts");
+    let added = false;
+    const readStable = async (target) => {
+      if (!added && target === indexPath) {
+        added = true;
+        await writeFile(extraPath, "export const added = true;\n");
+      }
+      return readFile(target, "utf8");
+    };
+
+    const result = await module.readServerProject(serverDir, { readStable, pause: async () => {} });
+    assert.equal(result.fileCount, 2);
+    assert.match(result.source, /export const added = true;/u);
+  });
+});
+
+test("upstream audit includes the registry status tool and nested schema constraints", async () => {
+  const module = await loadAuditModule();
+  await withFixture(async ({ clientPath, serverDir }) => {
+    const source = await readFile(clientPath, "utf8");
+    await writeFile(
+      clientPath,
+      `${source}\nconst AGENT_STATUS_DEF = {\n  type: "function",\n  function: {\n    name: "update_agent_status",\n    parameters: {\n      type: "object",\n      properties: {\n        todo: {\n          type: "array",\n          maxItems: 8,\n          items: {\n            type: "object",\n            properties: {\n              status: { type: "string", enum: ["pending", "completed"] },\n            },\n            required: ["status"],\n            additionalProperties: false,\n          },\n        },\n        counters: { type: "object", additionalProperties: { type: "number" } },\n      },\n      additionalProperties: false,\n    },\n  },\n};\n`,
+    );
+
+    const result = await module.auditUpstreamFiles({ clientPath, serverDir });
+    assert.equal(result.client.tools.includes("update_agent_status"), true);
+    const statusContract = result.client.toolContracts.find(
+      ({ name }) => name === "update_agent_status",
+    );
+    assert.deepEqual(statusContract?.schema, {
+      additionalProperties: false,
+      properties: {
+        counters: { additionalProperties: { type: "number" }, type: "object" },
+        todo: {
+          items: {
+            additionalProperties: false,
+            properties: { status: { enum: ["completed", "pending"], type: "string" } },
+            required: ["status"],
+            type: "object",
+          },
+          maxItems: 8,
+          type: "array",
+        },
+      },
+      type: "object",
+    });
+
+    const baseline = await module.auditUpstreamFiles({ clientPath, serverDir });
+    await writeFile(
+      clientPath,
+      `${source}\nconst AGENT_STATUS_DEF = {\n  function: { name: "update_agent_status", parameters: { type: "object", properties: { todo: { type: "array", maxItems: 9 } } } },\n};\n`,
+    );
     await assert.rejects(
       module.auditUpstreamFiles({
         clientPath,

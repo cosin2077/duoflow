@@ -1,7 +1,7 @@
 import { SettingsSnapshotSchema } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 
-import { parseServerLoadResult } from "./source";
+import { parseServerLoadResult, parseServerStatusResult } from "./source";
 
 describe("Server settings source", () => {
   it("validates a restored settings snapshot before exposing it to the UI", () => {
@@ -18,5 +18,30 @@ describe("Server settings source", () => {
   it("does not accept a found response without settings", () => {
     expect(() => parseServerLoadResult({ found: true })).toThrow("缺少设置");
     expect(parseServerLoadResult({ found: false })).toEqual({ found: false });
+  });
+
+  it("validates the connection status and keeps tool diagnostics controlled", () => {
+    const health = { ok: true as const, version: "0.12.0", capabilities: [] };
+    expect(
+      parseServerStatusResult({
+        health: { ok: true, version: "0.12.0", capabilities: ["vps"] },
+        toolCount: 6,
+        toolDiagnostics: [{ code: "unsupported_tool", toolName: "server_shell" }],
+        generation: 3,
+      }),
+    ).toEqual({
+      health: { ok: true, version: "0.12.0", capabilities: ["vps"] },
+      toolCount: 6,
+      toolDiagnostics: [{ code: "unsupported_tool", toolName: "server_shell" }],
+      generation: 3,
+    });
+    expect(() =>
+      parseServerStatusResult({
+        health,
+        toolCount: 6,
+        toolDiagnostics: [{ code: "unsupported_tool", message: "server secret" }],
+        generation: 3,
+      }),
+    ).toThrow();
   });
 });

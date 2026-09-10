@@ -1,0 +1,343 @@
+import type { ShortcutSettings } from "@web-assist/contracts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { useUiRoot } from "../../platform/ui/ui-root";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
+import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { extensionVersion } from "./model";
+import {
+  applyPublicSettingsSnapshotPatch,
+  chromePublicSettingsSource,
+  type PublicSettingsPatch,
+  type PublicSettingsSnapshot,
+  type PublicSettingsSource,
+} from "./public";
+import { SettingsHeader } from "./SettingsHeader";
+import { ShortcutsView } from "./ShortcutsView";
+
+const LOAD_ERROR = "无法读取页面设置，请重试";
+const SAVE_ERROR = "页面设置保存失败，请重试";
+const TRUSTED_SETTINGS_ERROR = "无法打开完整设置，请重试";
+
+function applyPendingPatches(
+  settings: PublicSettingsSnapshot,
+  patches: readonly PublicSettingsPatch[],
+): PublicSettingsSnapshot {
+  let current = settings;
+  for (const patch of patches) {
+    current = applyPublicSettingsSnapshotPatch(current, patch);
+  }
+  return current;
+}
+
+function publicShortcutSettings(settings: PublicSettingsSnapshot["shortcuts"]): ShortcutSettings {
+  return {
+    ...settings,
+    hostSelectionBySite: {},
+  };
+}
+
+function safeShortcutPatch(settings: ShortcutSettings): PublicSettingsPatch["shortcuts"] {
+  return {
+    panel: settings.panel,
+    translate: settings.translate,
+    highlight: settings.highlight,
+    note: settings.note,
+    screenshot: settings.screenshot,
+    screenshotMode: settings.screenshotMode,
+    highlightEngine: settings.highlightEngine,
+    highlightColor: settings.highlightColor,
+    noteColor: settings.noteColor,
+  };
+}
+
+export function SettingsShell({
+  source = chromePublicSettingsSource,
+  onClose,
+  onOpenTrustedSettings,
+  trigger,
+}: {
+  source?: PublicSettingsSource;
+  onClose(): void;
+  onOpenTrustedSettings?: () => void | Promise<void>;
+  trigger?: HTMLElement | null;
+}) {
+  const uiRoot = useUiRoot();
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
+  const [settings, setSettings] = useState<PublicSettingsSnapshot>();
+  const [loadError, setLoadError] = useState<string>();
+  const [saveError, setSaveError] = useState<string>();
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const confirmedSettings = useRef<PublicSettingsSnapshot | undefined>(undefined);
+  const currentSettings = useRef<PublicSettingsSnapshot | undefined>(undefined);
+  const pendingPatches = useRef<PublicSettingsPatch[]>([]);
+  const failedPatch = useRef<PublicSettingsPatch | undefined>(undefined);
+  const saveInFlight = useRef(false);
+  const lifecycleRevision = useRef(0);
+  const loadRevision = useRef(0);
+
+  useEffect(() => {
+    setPortalContainer(uiRoot.getOverlayContainer());
+  }, [uiRoot]);
+
+  const load = useCallback(() => {
+    const lifecycle = lifecycleRevision.current;
+    const revision = ++loadRevision.current;
+    setLoadError(undefined);
+    void Promise.resolve()
+      .then(() => source.load())
+      .then((next) => {
+        if (lifecycle !== lifecycleRevision.current || revision !== loadRevision.current) {
+          return;
+        }
+        confirmedSettings.current = next;
+        currentSettings.current = next;
+        setSettings(next);
+      })
+      .catch(() => {
+        if (lifecycle !== lifecycleRevision.current || revision !== loadRevision.current) {
+          return;
+        }
+        setLoadError(LOAD_ERROR);
+      });
+  }, [source]);
+
+  useEffect(() => {
+    confirmedSettings.current = undefined;
+    currentSettings.current = undefined;
+    pendingPatches.current = [];
+    failedPatch.current = undefined;
+    saveInFlight.current = false;
+    setSettings(undefined);
+    setSaveError(undefined);
+    setSaveState("idle");
+    load();
+    return () => {
+      lifecycleRevision.current += 1;
+      loadRevision.current += 1;
+      pendingPatches.current = [];
+      failedPatch.current = undefined;
+      saveInFlight.current = false;
+    };
+  }, [load]);
+
+  const dialogRef = useManagedDialog<HTMLDivElement>(onClose, "[data-settings-shell-close]", {
+    enabled: portalContainer !== null,
+    modal: true,
+    ...(trigger === undefined ? {} : { trigger }),
+  });
+
+  const processSaveQueue = useCallback(() => {
+    const runNext = () => {
+      if (saveInFlight.current || failedPatch.current !== undefined) return;
+      const nextPatch = pendingPatches.current[0];
+      if (nextPatch === undefined) {
+        setSaveState((current) => (current === "saving" ? "saved" : current));
+        return;
+      }
+
+      saveInFlight.current = true;
+      const lifecycle = lifecycleRevision.current;
+      void Promise.resolve()
+        .then(() => source.patch(nextPatch))
+        .then((next) => {
+          if (lifecycle !== lifecycleRevision.current) return;
+          if (pendingPatches.current[0] !== nextPatch) return;
+          pendingPatches.current.shift();
+          confirmedSettings.current = next;
+          saveInFlight.current = false;
+          const optimistic = applyPendingPatches(next, pendingPatches.current);
+          currentSettings.current = optimistic;
+          setSettings(optimistic);
+          if (pendingPatches.current.length > 0) {
+            setSaveState("saving");
+            runNext();
+          } else {
+            setSaveState("saved");
+          }
+        })
+        .catch(() => {
+          if (lifecycle !== lifecycleRevision.current) return;
+          if (pendingPatches.current[0] === nextPatch) {
+            pendingPatches.current.shift();
+          }
+          saveInFlight.current = false;
+          failedPatch.current = nextPatch;
+          const confirmed = confirmedSettings.current;
+          if (confirmed !== undefined) {
+            const optimistic = applyPendingPatches(confirmed, pendingPatches.current);
+            currentSettings.current = optimistic;
+            setSettings(optimistic);
+          }
+          setSaveState("error");
+          setSaveError(SAVE_ERROR);
+        });
+    };
+
+    runNext();
+  }, [source]);
+
+  const patch = (nextPatch: PublicSettingsPatch) => {
+    const previous = currentSettings.current;
+    if (previous === undefined) return;
+    const optimistic = applyPublicSettingsSnapshotPatch(previous, nextPatch);
+    pendingPatches.current.push(nextPatch);
+    currentSettings.current = optimistic;
+    setSettings(optimistic);
+    if (failedPatch.current === undefined) {
+      setSaveError(undefined);
+      setSaveState("saving");
+      processSaveQueue();
+    }
+  };
+
+  const retryFailedPatch = () => {
+    const retry = failedPatch.current;
+    if (retry === undefined) return;
+    failedPatch.current = undefined;
+    pendingPatches.current.unshift(retry);
+    setSaveError(undefined);
+    setSaveState("saving");
+    processSaveQueue();
+  };
+
+  const openTrustedSettings = () => {
+    const operation = onOpenTrustedSettings ?? source.openTrustedSettings;
+    if (operation === undefined) return;
+    void Promise.resolve()
+      .then(() => operation())
+      .catch(() => {
+        setSaveError(TRUSTED_SETTINGS_ERROR);
+      });
+  };
+
+  if (portalContainer === null) return null;
+  return createPortal(
+    <div
+      ref={dialogRef}
+      className="wa-settings-shell"
+      role="dialog"
+      aria-modal="true"
+      aria-label="页面设置"
+      data-settings-shell
+    >
+      <div className="wa-settings-card">
+        <SettingsHeader version={extensionVersion()} onClose={onClose} />
+        {settings === undefined ? (
+          <div className="wa-settings-shell-state">
+            {loadError ? (
+              <>
+                <p role="alert">{loadError}</p>
+                <button type="button" onClick={load}>
+                  重试读取
+                </button>
+              </>
+            ) : (
+              <p role="status">正在读取页面设置</p>
+            )}
+          </div>
+        ) : (
+          <div className="wa-settings-shell-body">
+            <section className="wa-settings-shell-status" aria-label="配置状态">
+              <strong>{settings.status.providerConfigured ? "模型已配置" : "模型未配置"}</strong>
+              <span>
+                {settings.status.enhancedControlEnabled ? "增强页面控制已启用" : "基础页面控制"}
+              </span>
+              <span>
+                {settings.status.companionEnabled ? "Native Companion 已授权" : "未授权 Companion"}
+              </span>
+            </section>
+
+            <section className="wa-settings-shell-section" aria-labelledby="page-settings-title">
+              <header className="wa-section-heading">
+                <WebAssistIcon name="settings" aria-hidden="true" />
+                <h2 id="page-settings-title">当前页面设置</h2>
+              </header>
+              <fieldset className="wa-settings-shell-density">
+                <legend>界面密度</legend>
+                {(["compact", "medium", "spacious"] as const).map((density) => (
+                  <button
+                    key={density}
+                    type="button"
+                    aria-pressed={settings.agent.settingsDensity === density}
+                    onClick={() => patch({ agent: { settingsDensity: density } })}
+                  >
+                    {density === "compact" ? "紧凑" : density === "medium" ? "中等" : "宽松"}
+                  </button>
+                ))}
+              </fieldset>
+              <label className="wa-settings-shell-field">
+                <span>历史消息显示</span>
+                <select
+                  aria-label="历史消息显示"
+                  value={settings.agent.historyDisplayMode}
+                  onChange={(event) =>
+                    patch({
+                      agent: {
+                        historyDisplayMode: event.currentTarget.value as "context" | "full",
+                      },
+                    })
+                  }
+                >
+                  <option value="context">上下文摘要</option>
+                  <option value="full">完整消息</option>
+                </select>
+              </label>
+              <label className="wa-settings-shell-check">
+                <input
+                  type="checkbox"
+                  aria-label="显示使用统计"
+                  checked={settings.capabilities.showUsageStats}
+                  onChange={(event) =>
+                    patch({ capabilities: { showUsageStats: event.currentTarget.checked } })
+                  }
+                />
+                <span>显示使用统计</span>
+              </label>
+              <label className="wa-settings-shell-check">
+                <input
+                  type="checkbox"
+                  aria-label="桌面通知"
+                  checked={settings.agent.desktopNotifications}
+                  onChange={(event) =>
+                    patch({ agent: { desktopNotifications: event.currentTarget.checked } })
+                  }
+                />
+                <span>桌面通知</span>
+              </label>
+            </section>
+
+            <ShortcutsView
+              settings={publicShortcutSettings(settings.shortcuts)}
+              onSave={(next) => patch({ shortcuts: safeShortcutPatch(next) })}
+            />
+
+            <footer className={`wa-settings-shell-footer is-${saveState}`} role="status">
+              <span>
+                {saveState === "saving"
+                  ? "正在保存"
+                  : saveState === "saved"
+                    ? "已保存"
+                    : "即时保存"}
+              </span>
+              {saveError ? <strong role="alert">{saveError}</strong> : null}
+              {saveState === "error" && failedPatch.current !== undefined ? (
+                <button type="button" onClick={retryFailedPatch}>
+                  重试保存
+                </button>
+              ) : null}
+              <button type="button" onClick={openTrustedSettings}>
+                打开完整设置
+              </button>
+              <button type="button" data-settings-shell-close onClick={onClose}>
+                关闭
+              </button>
+            </footer>
+          </div>
+        )}
+      </div>
+    </div>,
+    portalContainer,
+  );
+}

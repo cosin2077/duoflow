@@ -205,8 +205,11 @@ export function buildUpstreamSurfaceIndex({
 }
 
 export async function readCurrentUpstreamSurfaceIndex(root = process.cwd()) {
-  const clientPath = path.resolve(root, "../wuji-bot/tampermonkey.web-assist.js");
-  const serverDir = path.resolve(root, "../wuji-bot/web-assist-server");
+  const clientPath = path.resolve(
+    root,
+    "../web-assist-server/userscript/tampermonkey.web-assist.js",
+  );
+  const serverDir = path.resolve(root, "../web-assist-server");
   const clientSource = await readStableTextFile(clientPath, {
     validate: (source) => /^\s*\/\/\s*@version\s+[^\s]+\s*$/mu.test(source),
   });

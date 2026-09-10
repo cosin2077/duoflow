@@ -1,4 +1,5 @@
 export * from "./agent/context";
+export * from "./agent/agent-status";
 export * from "./agent/conversation-activity";
 export * from "./agent/forks";
 export * from "./agent/run-agent";

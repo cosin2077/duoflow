@@ -191,6 +191,85 @@ test("moves and resizes the desktop page Agent without leaving the viewport", as
   await extension.page.screenshot({ path: testInfo.outputPath("page-agent-1280.png") });
 });
 
+test("keeps Markdown Lightbox focus and overlay ownership inside the page ShadowRoot", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("MARKDOWN_IMAGES");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+
+  const image = extension.page.getByRole("img", { name: "远程图" });
+  await expect(image).toBeVisible();
+  await image.focus();
+  await image.press("Enter");
+
+  const lightbox = extension.page.getByRole("dialog", { name: "截图放大预览" });
+  await expect(lightbox).toBeVisible();
+  await expect
+    .poll(() =>
+      extension.page.evaluate(() => {
+        const host = document.querySelector<HTMLElement>("[data-web-assist-root]");
+        const root = host?.shadowRoot?.querySelector<HTMLElement>(".wa-root");
+        const overlay = root?.querySelector<HTMLElement>("[data-web-assist-overlay-root]");
+        const dialog = overlay?.querySelector<HTMLElement>(
+          '[role="dialog"][aria-label="截图放大预览"]',
+        );
+        let active: Element | null = document.activeElement;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        return {
+          ownedByOverlay: dialog?.parentElement === overlay,
+          deepActiveLabel: active?.getAttribute("aria-label"),
+          overflow: document.body.style.overflow,
+        };
+      }),
+    )
+    .toEqual({
+      ownedByOverlay: true,
+      deepActiveLabel: "关闭截图",
+      overflow: "hidden",
+    });
+
+  await lightbox.getByRole("button", { name: "关闭截图" }).click();
+  await expect(lightbox).toHaveCount(0);
+  await expect(image).toBeFocused();
+  await expect.poll(() => extension.page.evaluate(() => document.body.style.overflow)).toBe("");
+});
+
+test("skips CSS-collapsed controls when wrapping a page Dialog", async ({ extension }) => {
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("button", { name: "工作台" }).click();
+  const dialog = extension.page.getByRole("dialog", { name: "工作台" });
+  await expect(dialog).toBeVisible();
+
+  await dialog.evaluate((element) => {
+    const visible = document.createElement("button");
+    visible.type = "button";
+    visible.setAttribute("aria-label", "可见控件");
+    const displayNone = document.createElement("div");
+    displayNone.style.display = "none";
+    const hiddenByDisplay = document.createElement("button");
+    hiddenByDisplay.type = "button";
+    hiddenByDisplay.setAttribute("aria-label", "不应聚焦的 display none 控件");
+    displayNone.append(hiddenByDisplay);
+    const visibilityHidden = document.createElement("div");
+    visibilityHidden.style.visibility = "hidden";
+    const hiddenByVisibility = document.createElement("button");
+    hiddenByVisibility.type = "button";
+    hiddenByVisibility.setAttribute("aria-label", "不应聚焦的 visibility hidden 控件");
+    visibilityHidden.append(hiddenByVisibility);
+    element.replaceChildren(visible, displayNone, visibilityHidden);
+  });
+
+  const visible = dialog.getByRole("button", { name: "可见控件" });
+  await visible.focus();
+  await extension.page.keyboard.press("Tab");
+  await expect(visible).toBeFocused();
+  await extension.page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
 test("renders real settings and exports a redacted diagnostic download", async ({ extension }) => {
   const options = await extension.openExtensionPage("options.html");
   await expect(options.getByRole("heading", { name: "Web Assist" })).toBeVisible();

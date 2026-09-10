@@ -11,8 +11,10 @@ import {
   RunIdSchema,
   RuntimeTaskSchema,
 } from "@web-assist/contracts";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { deepActiveElement, getFocusableElements, UiRootProvider } from "../../platform/ui/ui-root";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import type { ArtifactSource } from "../artifacts/source";
 import { buildClipEntries } from "../research/clips";
 import { ChatShell, type ChatShellProps } from "./ChatShell";
@@ -91,6 +93,33 @@ function DraftChatShell(props: Omit<ChatShellProps, "conversationId" | "draftCon
       conversationId={harness.conversationId}
       draftController={harness.controller}
     />
+  );
+}
+
+function NestedLightboxHarness() {
+  const [open, setOpen] = useState(false);
+  const dialogRef = useManagedDialog<HTMLDivElement>(
+    () => setOpen(false),
+    '[aria-label="关闭外层 Modal"]',
+    open,
+  );
+  const remote = message("assistant", "![页面截图](https://cdn.example.test/shot.png)");
+
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        打开外层 Modal
+      </button>
+      <button type="button">背景控件</button>
+      {open ? (
+        <section ref={dialogRef} role="dialog" aria-label="外层 Modal" aria-modal="true">
+          <MessageList messages={[remote]} />
+          <button type="button" aria-label="关闭外层 Modal" onClick={() => setOpen(false)}>
+            关闭
+          </button>
+        </section>
+      ) : null}
+    </>
   );
 }
 
@@ -435,7 +464,7 @@ describe("MessageList", () => {
     expect(screen.queryByRole("img", { name: "危险图" })).not.toBeInTheDocument();
   });
 
-  it("opens Markdown images in a zoomable body lightbox without making the chat inert", async () => {
+  it("opens Markdown images in a modal lightbox and isolates the chat", async () => {
     const user = userEvent.setup();
     const remote = message("assistant", "![页面截图](https://cdn.example.test/shot.png)");
 
@@ -444,7 +473,7 @@ describe("MessageList", () => {
 
     const lightbox = screen.getByRole("dialog", { name: "截图放大预览" });
     expect(document.body.lastElementChild).toBe(lightbox);
-    expect(container).not.toHaveAttribute("inert");
+    expect(container.inert).toBe(true);
     expect(document.body).toHaveStyle({ overflow: "hidden" });
     expect(screen.getByRole("button", { name: "重置图片缩放" })).toHaveTextContent("100%");
 
@@ -458,12 +487,102 @@ describe("MessageList", () => {
     expect(document.body).not.toHaveStyle({ overflow: "hidden" });
   });
 
+  it("keeps an outer modal isolated while its Markdown lightbox is open", async () => {
+    const user = userEvent.setup();
+    document.body.style.overflow = "auto";
+    render(<NestedLightboxHarness />);
+
+    const outerTrigger = screen.getByRole("button", { name: "打开外层 Modal" });
+    const background = screen.getByRole("button", { name: "背景控件" });
+    await user.click(outerTrigger);
+
+    const outer = screen.getByRole("dialog", { name: "外层 Modal" });
+    const outerContainer = outer.parentElement;
+    if (!(outerContainer instanceof HTMLElement))
+      throw new Error("outer modal container is missing");
+    expect(background.inert).toBe(true);
+
+    const image = screen.getByRole("img", { name: "页面截图" });
+    await user.click(image);
+
+    const lightbox = screen.getByRole("dialog", { name: "截图放大预览" });
+    expect(outerContainer.inert).toBe(true);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    await user.click(screen.getByRole("button", { name: "关闭截图" }));
+    await waitFor(() => expect(lightbox).not.toBeInTheDocument());
+    expect(outerContainer.inert).toBeFalsy();
+    expect(background.inert).toBe(true);
+    expect(image).toHaveFocus();
+    expect(document.body.style.overflow).toBe("auto");
+
+    await user.click(screen.getByRole("button", { name: "关闭外层 Modal" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "外层 Modal" })).not.toBeInTheDocument(),
+    );
+    expect(background.inert).toBeFalsy();
+    expect(outerTrigger).toHaveFocus();
+    expect(document.body.style.overflow).toBe("auto");
+  });
+
+  it("releases the nested lightbox scroll lock when its ShadowRoot host unmounts", async () => {
+    const user = userEvent.setup();
+    document.body.style.overflow = "scroll";
+    const host = document.createElement("div");
+    const shadowRoot = host.attachShadow({ mode: "open" });
+    const uiRoot = document.createElement("div");
+    uiRoot.className = "wa-root";
+    const mount = document.createElement("div");
+    uiRoot.append(mount);
+    shadowRoot.append(uiRoot);
+    document.body.append(host);
+
+    const view = render(
+      <UiRootProvider container={uiRoot}>
+        <NestedLightboxHarness />
+      </UiRootProvider>,
+      { container: mount },
+    );
+    const shadowView = within(mount);
+    await user.click(shadowView.getByRole("button", { name: "打开外层 Modal" }));
+    await user.click(shadowView.getByRole("img", { name: "页面截图" }));
+    expect(shadowRoot.querySelector('[aria-label="截图放大预览"]')).toBeInTheDocument();
+    expect(mount.inert).toBe(true);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    view.unmount();
+    expect(shadowRoot.querySelector('[aria-label="截图放大预览"]')).not.toBeInTheDocument();
+    expect(mount.inert).toBeFalsy();
+    expect(document.body.style.overflow).toBe("scroll");
+    host.remove();
+  });
+
+  it("restores Markdown image focus after the message rerenders while the lightbox is open", async () => {
+    const user = userEvent.setup();
+    const remote = message("assistant", "![页面截图](https://cdn.example.test/shot.png)");
+    const view = render(<MessageList messages={[remote]} />);
+    const image = screen.getByRole("img", { name: "页面截图" });
+
+    await user.click(image);
+    view.rerender(
+      <MessageList
+        messages={[{ ...remote, content: `${remote.content}\n`, updatedAt: remote.updatedAt + 1 }]}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "关闭截图" }));
+
+    expect(screen.getByRole("img", { name: "页面截图" })).toHaveFocus();
+  });
+
   it("keeps the Markdown lightbox inside the Agent shadow root", async () => {
     const user = userEvent.setup();
     const host = document.createElement("div");
     const shadowRoot = host.attachShadow({ mode: "open" });
+    const uiRoot = document.createElement("div");
+    uiRoot.className = "wa-root";
     const mount = document.createElement("div");
-    shadowRoot.append(mount);
+    uiRoot.append(mount);
+    shadowRoot.append(uiRoot);
     document.documentElement.append(host);
     const remote = message("assistant", "![页面截图](https://cdn.example.test/shot.png)");
 
@@ -475,6 +594,9 @@ describe("MessageList", () => {
     const lightbox = shadowRoot.querySelector('[role="dialog"][aria-label="截图放大预览"]');
     expect(lightbox).toBeInTheDocument();
     expect(lightbox?.getRootNode()).toBe(shadowRoot);
+    const overlay = uiRoot.querySelector("[data-web-assist-overlay-root]");
+    expect(overlay).toBeInTheDocument();
+    expect(lightbox?.parentElement).toBe(overlay);
     expect(document.body.querySelector(".wa-shot-lb")).toBeNull();
 
     fireEvent.keyDown(document, { key: "Escape" });
@@ -1388,6 +1510,53 @@ describe("ChatShell", () => {
 
     expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
     expect(trigger).toHaveFocus();
+  });
+
+  it("loops ConversationMenu focus through a ShadowRoot and restores its trigger", async () => {
+    const user = userEvent.setup();
+    const host = document.createElement("div");
+    const shadowRoot = host.attachShadow({ mode: "open" });
+    const uiRoot = document.createElement("div");
+    uiRoot.className = "wa-root";
+    const mount = document.createElement("div");
+    uiRoot.append(mount);
+    shadowRoot.append(uiRoot);
+    document.body.append(host);
+    render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />, {
+      container: mount,
+    });
+    const view = within(mount);
+    const trigger = view.getByRole("button", { name: "工作台" });
+    await user.click(trigger);
+    const search = view.getByRole("searchbox", { name: "搜索会话" });
+    const close = view.getByRole("button", { name: "关闭工作台" });
+    await waitFor(() => expect(deepActiveElement(document)).toBe(search));
+
+    const dialog = view.getByRole("dialog", { name: "工作台" });
+    const tabs = [...dialog.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const secondTab = tabs[1];
+    const thirdTab = tabs[2];
+    if (!secondTab || !thirdTab) throw new Error("ConversationMenu tabs are missing");
+    secondTab.focus();
+    fireEvent.keyDown(secondTab, { key: "ArrowDown" });
+    expect(deepActiveElement(document)).toBe(thirdTab);
+
+    const focusables = getFocusableElements(dialog);
+    const first = focusables[0];
+    const last = focusables.at(-1);
+    if (!first || !last) throw new Error("ConversationMenu focusables are missing");
+    last.focus();
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(deepActiveElement(document)).toBe(first);
+    first.focus();
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(deepActiveElement(document)).toBe(last);
+    close.focus();
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() =>
+      expect(view.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument(),
+    );
+    expect(deepActiveElement(document)).toBe(trigger);
   });
 
   it("fills the composer from the upstream empty-conversation shortcuts", async () => {

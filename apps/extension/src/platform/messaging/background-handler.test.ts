@@ -1,6 +1,6 @@
 import { createId, RpcRequestSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
-
+import type { BackgroundMessageHandlerDependencies } from "./background-handler";
 import { createBackgroundMessageHandler } from "./background-handler";
 
 function request(method: string, params: unknown = {}) {
@@ -8,6 +8,7 @@ function request(method: string, params: unknown = {}) {
 }
 
 function dependencies() {
+  const publicSettings = vi.fn(async () => ({ public: true }));
   return {
     extensionId: "extension-id",
     pagePluginRoute: vi.fn(() => undefined),
@@ -15,6 +16,7 @@ function dependencies() {
     openUrl: vi.fn(async () => ({ id: 7 })),
     captureVisible: vi.fn(async () => "data:image/png;base64,AA=="),
     isTrusted: vi.fn(() => true),
+    publicSettings,
     trustedRoutes: {
       settings: vi.fn(async (input: unknown) => ({ routed: "settings", input })),
       drive: vi.fn(async (input: unknown) => ({ routed: "drive", input })),
@@ -27,7 +29,7 @@ function dependencies() {
     registerDocument: vi.fn(async () => ({ registered: true })),
     routeAgent: vi.fn(async () => ({ agent: true })),
     fallback: vi.fn(async () => ({ fallback: true })),
-  };
+  } satisfies BackgroundMessageHandlerDependencies;
 }
 
 describe("background runtime message handler", () => {
@@ -78,6 +80,29 @@ describe("background runtime message handler", () => {
       ok: false,
       error: { code: "PERMISSION_DENIED" },
     });
+    expect(deps.trustedRoutes.settings).not.toHaveBeenCalled();
+  });
+
+  it("routes public settings separately and supplies the real content sender", async () => {
+    const deps = dependencies();
+    const { publicSettings } = deps;
+    deps.isTrusted.mockReturnValue(false);
+    const handle = createBackgroundMessageHandler(deps);
+    const contentSender = {
+      id: "extension-id",
+      url: "https://docs.example.test/",
+      documentId: "chrome-document-1",
+      frameId: 0,
+      tab: { id: 4 },
+    };
+
+    await expect(handle(request("settings.public.get"), contentSender)).resolves.toEqual({
+      public: true,
+    });
+    expect(publicSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "settings.public.get" }),
+      contentSender,
+    );
     expect(deps.trustedRoutes.settings).not.toHaveBeenCalled();
   });
 

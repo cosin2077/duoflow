@@ -4,26 +4,31 @@
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态：以下条目是已存在的候选实现与原生升级设计，不代表已经完成上游等价验收。每项必须经过源码逐行账本、上游/扩展双运行时行为差分和适用 UI 像素/几何验证后，才能改记为“已验证”。严格计划见 `docs/superpowers/plans/2026-08-29-web-assist-strict-oracle-parity.md`。
+> 当前状态：以下条目是已存在的候选实现与原生升级设计，不代表已经完成上游等价验收。每项必须经过源码逐行账本、上游/扩展双运行时行为差分和适用 UI 像素/几何验证后，才能改记为“已验证”。当前执行计划见 [docs/alignment-execution.md](docs/alignment-execution.md)。
 
 ## 2026-09-10 最新源码审阅与升级计划
 
-当前上游为 Client `0.44.1` / Server `0.12.0`。完整审阅、源码指纹、差异矩阵、实施阶段及验收要求见 [docs/alignment.md](docs/alignment.md)。本节只记录本轮确认的现状和待实现升级；后面的旧版本验证描述是历史记录，不代表本轮重新验证。
+最初审阅基线为 Client `0.44.1` / Server `0.12.0`，实施期间已重新冻结到 Client `0.44.2` / Server `0.12.0`。完整审阅、源码指纹、差异矩阵、实施阶段及验收要求见 [docs/alignment.md](docs/alignment.md)。本节只记录本轮确认的现状和待实现升级；后面的旧版本验证描述是历史记录，不代表本轮重新验证。
 
-- **基线修复**：审计、账本和浏览器 Oracle 仍引用已失效的 `wuji-bot` 路径。当前上游实际注册 57 个内置工具，旧审计器漏扫 `AGENT_STATUS_DEF`；不能沿用“55 工具完整覆盖”的结论。
+- **基线修复**：T1 已修正审计、账本和浏览器 Oracle 的失效 `wuji-bot` 路径，并按完整嵌套 schema 纳入 57 个内置工具；源索引与账本进度检查通过。严格行为/视觉对齐尚未完成，不能沿用“55 工具完整覆盖”的结论。
 - **统一 Shadow UI**：主 Agent、Inline 等已经使用 WXT open Shadow Root。补同页设置外壳、统一 OverlayRoot、root-aware 焦点与事件查询；React 优先 refs/context，`$ui()` 仅负责命令式 UI 查询。高亮、锚点和用户生成的页面内容留在 Light DOM。
+- **T3 UI root 与焦点**：扩展已提供按页面 ShadowRoot 复用的 Overlay 容器、深层 active element、Dialog 栈/inert、滚动锁和焦点恢复；Markdown Lightbox、Inline Agent 与 ConversationMenu 统一接入，CSS 折叠控件不会进入 Tab 环。该项已有聚焦 Vitest 与真实 Chromium 证据，完整上游 Oracle 仍待后续任务。
 - **CSS 隔离边界**：Shadow Root 阻断普通宿主选择器，不阻断继承、CSS 变量、`rem` 或 host 布局影响。补根级样式与压力测试；open root 不是秘密容器，凭据编辑仍保持扩展 origin 边界。
 - **可信输入**：当前 DOM 工具仍产生合成事件；CDP Input 仅有方法白名单。计划将浏览器输入后端接入统一 Tool Runtime，验证实际事件和操作效果；不承诺直接修改 `isTrusted` 或满足所有用户激活限制。
-- **Tab/Window/Group**：复用已有原生控制器，补跨窗口聚焦、缩放、组折叠等有明确用途的能力。当前 `activate()` 仅激活 Tab，尚未聚焦其窗口；后台任务继续绑定 document 并处理 Tab 消失。
+- **Tab/Window/Group**：复用已有原生控制器，补跨窗口聚焦、缩放、组折叠等有明确用途的能力。当前 `activate()` 已补目标窗口聚焦，10项聚焦单测及2项真实Chromium用例通过；后台任务继续绑定 document 并处理 Tab 消失。
 - **源码工作区完善**：已有 DOM/HTML/JS/CSS/网络资源采集、索引与 Artifact。补 source map 内容解析、跨目标覆盖与明确不可用原因；发现 map URL 不等于已还原源码。CSS 可移除，JS Overlay 停用只阻止以后执行，不能通用回滚已有副作用。
+- **源码采集生命周期修复**：取消时释放晚到 debugger lease；CDP 事件保留 session 身份，避免子 frame ID 与主页面 ID 冲突而误标源码。采集窗口内观察到的未采集子目标明确登记不可用；聚焦 47 项通过，完整跨目标采集仍未完成，见 [T9 报告](docs/alignment-t9-report.md)。
+- **Overlay 可重试清理**：卸载失败保留记录并返回错误；临时 CSS 重新启用通过 DocumentRegistry 校验应用/Chrome 两种文档身份，已通过真实 Chrome 2 项回归。JavaScript 已有副作用不会因删除记录而消失。
 - **阅读辅助**：补 `manage_reading_aids`、结构化 translation/explanation、批量预览与写入、来源、去重和持久恢复，以及默认开启、可按站点关闭的 Alt/Option 拖选理解。
 - **状态记事本**：补 `update_agent_status`，以 IndexedDB 事务管理 revision，合并活动事实并生成有预算的不可信上下文；复用会话、备份和恢复体系。
 - **全量归档**：补上游 chunk/snapshot、Server/Drive 自动备份、coverage、恢复前快照和跨站历史只读预览。现有加密 PortableBackup 与上游 archive v1 是不同格式，需显式转换或版本协商。
-- **Server 新能力接入**：上游开启 VPS 后，`server_shell` 的 `CODE_EXEC/web` metadata 会使现有扩展整组工具解析失败。先修能力协商，再补 Shell 审批生命周期；未知工具不得让其他工具静默消失。
+- **备份一致性**：PortableBackup 的 IndexedDB 导出已改用单个 readonly 事务，避免并发写入造成会话引用存在而消息缺失；含第二连接并发删除回归的 7 项测试通过。设置跨存储快照与全局恢复门禁尚未覆盖，见 [T8 报告](docs/alignment-t8-report.md)。
+- **Archive v1 基础适配**：新增严格 manifest/coverage、UTF-8 512 KiB 分块、SHA-256 内容校验和 Server chunks/snapshots 适配，测试冻结上游 Client 校验、缺块断点重传与取消。尚未接入 Drive、自动调度、全量 IndexedDB 转换和恢复锁，不能写成完成对齐。
+- **Server 新能力接入**：T2 已完成逐项能力协商；上游开启 VPS 后，`server_shell` 的 `CODE_EXEC/web` metadata 会被安全识别并诊断，6 个已支持工具仍可用。Shell 执行和审批生命周期留待 T7；未知工具不得让其他工具静默消失。
 - **统一朗读**：当前选区走 Companion/browser，Agent TTS 走 Server；补与上游一致的 Server Edge TTS 选择和状态，原生语音作为清晰的额外选项。
 - **权限模式**：新增 `fullAccessEnabled`、`serverAutoBackup`、`driveBackupSecrets` 等差异需显式设计。全权限模式不等于自动获得 Chrome 原生权限、Remote 授权或 Server 审批。
 
-本轮执行了只读审计和 Server schema 复现，未实施上述功能，未运行完整 UI/行为 E2E。详细证据与待验证项以 `docs/alignment.md` 为准。
+本轮执行了只读审计、Server schema 复现、T2 Server 能力协商和 T3 Shadow UI/focus 实现；未运行完整 UI/行为 E2E，Shell 审批仍未实现。详细证据与待验证项以 [docs/alignment.md](docs/alignment.md)、[docs/alignment-t2-report.md](docs/alignment-t2-report.md) 和 [docs/alignment-t3-report.md](docs/alignment-t3-report.md) 为准。
 
 ## 原生能力升级
 

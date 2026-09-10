@@ -5,11 +5,13 @@ import {
   ClickCommandSchema,
   type DragCommand,
   type InputCommand,
+  type PageCommand,
   PageCommandSchema,
   PageControlError,
   type PageSnapshot,
   type ResolveClickAtCommand,
 } from "../features/page-control/types";
+import { ResearchAnchorRenderer } from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
 import {
   checkElement,
@@ -204,6 +206,11 @@ export class ContentPageExecutor {
   private readonly modifications: PageModificationRegistry;
   private readonly mouseActivity: MouseActivityTracker;
   private readonly network: NetworkObserver;
+  private readonly researchAnchorRenderer = new ResearchAnchorRenderer();
+  private readonly researchAnchors = new Map<
+    string,
+    Extract<PageCommand, { type: "renderReadingAid" }>["record"]
+  >();
   private readonly coordinateTargetTokens = new WeakMap<Element, string>();
 
   constructor(
@@ -226,6 +233,8 @@ export class ContentPageExecutor {
   dispose(): void {
     this.mouseActivity.dispose();
     this.network.dispose();
+    this.researchAnchorRenderer.clear();
+    this.researchAnchors.clear();
   }
 
   async click(command: ClickCommand): Promise<ClickOutcome> {
@@ -320,6 +329,22 @@ export class ContentPageExecutor {
         return this.mouseActivity.snapshot(command.limit);
       case "resolveTextQuote":
         return createTextQuoteForText(command.text, this.document.body);
+      case "renderReadingAid": {
+        this.researchAnchors.set(command.record.id, command.record);
+        const unresolved = this.researchAnchorRenderer.render(
+          [...this.researchAnchors.values()],
+          this.document.body,
+        );
+        if (unresolved.some(({ id }) => id === command.record.id)) {
+          this.researchAnchors.delete(command.record.id);
+          this.researchAnchorRenderer.render(
+            [...this.researchAnchors.values()],
+            this.document.body,
+          );
+          throw new PageControlError("NOT_FOUND", "The reading aid text could not be located");
+        }
+        return { rendered: true, count: this.researchAnchors.size };
+      }
       case "wait":
         await new Promise((resolve) => setTimeout(resolve, command.milliseconds));
         return { waited: command.milliseconds };

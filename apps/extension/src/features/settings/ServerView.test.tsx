@@ -1,0 +1,70 @@
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ServerSource } from "../server/source";
+import type { ServerConnectionStatus } from "../server/types";
+import { ServerView } from "./ServerView";
+
+afterEach(cleanup);
+
+function setup() {
+  let resolve!: (value: ServerConnectionStatus) => void;
+  let reject!: (reason: Error) => void;
+  const pending = new Promise<ServerConnectionStatus>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  const source: ServerSource = {
+    status: vi.fn(() => pending),
+    health: vi.fn(async () => ({ ok: true as const, version: "old", capabilities: [] })),
+    dump: vi.fn(async () => ({})),
+    load: vi.fn(async () => ({ found: false })),
+  };
+  render(
+    <ServerView
+      settings={{
+        url: "https://old.example",
+        authMode: "token",
+        token: "",
+        username: "",
+        password: "",
+      }}
+      source={source}
+      onSave={async () => undefined}
+      onRestore={() => undefined}
+    />,
+  );
+  return { resolve, reject, source };
+}
+
+describe("ServerView connection lifecycle", () => {
+  it("ignores a successful probe after the server address changes", async () => {
+    const { resolve, source } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+    await waitFor(() => expect(source.status).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText("Server 地址"), {
+      target: { value: "https://new.example" },
+    });
+    await act(async () =>
+      resolve({
+        health: { ok: true, version: "old-server-version", capabilities: [] },
+        toolCount: 6,
+        toolDiagnostics: [],
+        generation: 1,
+      }),
+    );
+    expect(screen.queryByText(/old-server-version/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/已连接/)).not.toBeInTheDocument();
+  });
+
+  it("ignores a failed probe after the server address changes", async () => {
+    const { reject, source } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "检测连接" }));
+    await waitFor(() => expect(source.status).toHaveBeenCalledOnce());
+    fireEvent.change(screen.getByLabelText("Server 地址"), {
+      target: { value: "https://new.example" },
+    });
+    await act(async () => reject(new Error("old connection failed")));
+    expect(screen.queryByText("Server 连接失败")).not.toBeInTheDocument();
+  });
+});

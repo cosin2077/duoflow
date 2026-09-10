@@ -482,7 +482,7 @@ export async function discoverServerSources(root, serverRootPath) {
         serverRootPath.replaceAll(path.sep, "/"),
         relativePath.replaceAll(path.sep, "/"),
       ),
-      source: await readFile(path.join(absoluteRoot, relativePath), "utf8"),
+      source: await readStableTextFile(path.join(absoluteRoot, relativePath)),
     })),
   );
 }
@@ -549,8 +549,8 @@ export function generateSourceLedger({
 async function main() {
   const root = process.cwd();
   const ledgerPath = path.resolve(root, "docs/upstream-source-ledger.json");
-  const clientPath = "../wuji-bot/tampermonkey.web-assist.js";
-  const serverRootPath = "../wuji-bot/web-assist-server/src";
+  const clientPath = "../web-assist-server/userscript/tampermonkey.web-assist.js";
+  const serverRootPath = "../web-assist-server/src";
   const [clientSource, serverSources, existingSource] = await Promise.all([
     readStableTextFile(path.resolve(root, clientPath), {
       validate: (source) => /^\s*\/\/\s*@version\s+[^\s]+\s*$/mu.test(source),

@@ -1,5 +1,5 @@
 import { z } from "zod";
-
+import { AgentStatusNotebookSchema } from "./agent-status";
 import { ArtifactIdSchema, ConversationIdSchema, MessageIdSchema, ToolCallIdSchema } from "./ids";
 import { AgentRunSchema } from "./runs";
 import { ToolOutputTrustSchema } from "./tools";
@@ -132,6 +132,7 @@ export const ConversationSchema = z
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
     revision: z.number().int().nonnegative(),
+    agentStatus: AgentStatusNotebookSchema.optional(),
   })
   .strict();
 

@@ -1,7 +1,9 @@
 import {
   type AgentRun,
   AgentRunSchema,
+  type AgentStatusUpdateResult,
   type ArtifactId,
+  applyAgentStatusNotebook,
   type CanonicalMessage,
   CanonicalMessageSchema,
   type Conversation,
@@ -257,6 +259,24 @@ export class ConversationRepository {
         ...(options.lease === undefined ? [] : [this.database.conversationLeases]),
       ],
       async () => {
+        const storedConversation = await this.database.conversations.get(conversation.id);
+        const currentConversation =
+          storedConversation === undefined
+            ? undefined
+            : ConversationSchema.parse(storedConversation);
+        const agentStatus =
+          currentConversation?.agentStatus === undefined
+            ? conversation.agentStatus
+            : conversation.agentStatus === undefined ||
+                currentConversation.agentStatus.revision >= conversation.agentStatus.revision
+              ? currentConversation.agentStatus
+              : conversation.agentStatus;
+        const persistedConversation = ConversationSchema.parse({
+          ...conversation,
+          revision: Math.max(conversation.revision, currentConversation?.revision ?? 0),
+          updatedAt: Math.max(conversation.updatedAt, currentConversation?.updatedAt ?? 0),
+          ...(agentStatus === undefined ? {} : { agentStatus }),
+        });
         if (options.lease !== undefined) {
           const lease = await this.database.conversationLeases.get(conversation.id);
           if (
@@ -276,7 +296,7 @@ export class ConversationRepository {
           obsoleteMessageIds.filter((id) => !retainedMessageIds.has(id)),
         );
         await this.database.messages.bulkPut(messages);
-        await this.database.conversations.put(conversation);
+        await this.database.conversations.put(persistedConversation);
       },
     );
   }
@@ -297,6 +317,52 @@ export class ConversationRepository {
     });
 
     return { conversation, messages };
+  }
+
+  async updateAgentStatus(
+    runId: RunId,
+    patchInput: unknown = {},
+    signal?: AbortSignal,
+  ): Promise<AgentStatusUpdateResult> {
+    let activeTransaction: { abort(): void } | undefined;
+    const abort = () => activeTransaction?.abort();
+    signal?.throwIfAborted();
+    signal?.addEventListener("abort", abort, { once: true });
+    try {
+      return await this.database.transaction(
+        "rw",
+        [this.database.runs, this.database.conversations],
+        async (transaction) => {
+          activeTransaction = transaction;
+          signal?.throwIfAborted();
+          const storedRun = await this.database.runs.get(runId);
+          if (storedRun === undefined) {
+            return { ok: false, code: "not_found", error: "Agent Run 不存在" };
+          }
+          const run = AgentRunSchema.parse(storedRun);
+          const storedConversation = await this.database.conversations.get(run.conversationId);
+          if (storedConversation === undefined) {
+            return { ok: false, code: "not_found", error: "Agent 会话不存在" };
+          }
+          const conversation = ConversationSchema.parse(storedConversation);
+          const timestamp = this.now();
+          const result = applyAgentStatusNotebook(conversation.agentStatus, patchInput, timestamp);
+          if (!result.ok) return result;
+          const nextConversation = ConversationSchema.parse({
+            ...conversation,
+            agentStatus: result.status,
+            revision: conversation.revision + 1,
+            updatedAt: timestamp,
+          });
+          signal?.throwIfAborted();
+          await this.database.conversations.put(nextConversation);
+          signal?.throwIfAborted();
+          return result;
+        },
+      );
+    } finally {
+      signal?.removeEventListener("abort", abort);
+    }
   }
 
   async saveArtifactDescriptions(

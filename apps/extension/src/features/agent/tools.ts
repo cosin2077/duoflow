@@ -10,6 +10,7 @@ import { AnnotationService } from "../research/annotations";
 import { MemoryService } from "../research/memory";
 import type { SearchProvider } from "../search/provider";
 import { type ToolExecutionContext, ToolRegistry } from "../tools/registry";
+import { registerAgentStatusTools } from "./agent-status-tools";
 import {
   type BrowserRuntimeToolDependencies,
   registerBrowserRuntimeTools,
@@ -24,6 +25,7 @@ import {
   type PageCommandSender,
   registerPageTools,
 } from "./page-tools";
+import { registerReadingAidTools } from "./reading-aid-tools";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
 import { registerStateTools, ToolStateService } from "./state-tools";
 
@@ -164,6 +166,7 @@ export function createBrowserToolRegistry(
       ? {}
       : { interpretScreenshot: dependencies.interpretScreenshot }),
   });
+  registerReadingAidTools(registry, send, dependencies.database);
   registerBrowserRuntimeTools(registry, {
     cdp: dependencies.cdp,
     downloads: dependencies.downloads,
@@ -187,6 +190,7 @@ export function createBrowserToolRegistry(
       execute: async () => ({ ok: false, error: "cross_tab_runtime_unavailable" }),
     },
   );
+  registerAgentStatusTools(registry, dependencies.database);
   registerMemoryTools(registry, memories);
   registerConversationTools(registry, dependencies.database);
   registerFileTools(registry, dependencies.artifacts, send, {

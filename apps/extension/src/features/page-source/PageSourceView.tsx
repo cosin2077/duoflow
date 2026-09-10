@@ -25,6 +25,21 @@ function resourceName(resource: Pick<PageSourceResource, "url" | "kind">): strin
   }
 }
 
+function unavailableLabel(reason: string | undefined): string {
+  switch (reason) {
+    case "child_target_not_captured":
+      return "已发现子目标，本次未采集其内容";
+    case "response_body_evicted":
+      return "浏览器已回收或无法提供响应内容";
+    case "resource_too_large":
+      return "资源超过单项采集上限";
+    case "capture_budget_exceeded":
+      return "已达到本次采集总量上限";
+    default:
+      return "本次未能读取资源内容";
+  }
+}
+
 export function PageSourceView({
   source = chromePageSourceUiSource,
 }: {
@@ -186,7 +201,7 @@ export function PageSourceView({
                     {resource.source} ·{" "}
                     {resource.availability === "available"
                       ? `${resource.size} B`
-                      : resource.unavailableReason}
+                      : unavailableLabel(resource.unavailableReason)}
                   </small>
                 </button>
               ))}
@@ -218,6 +233,9 @@ export function PageSourceView({
                   </button>
                 ) : null}
               </header>
+              {selected.resource.sourceMapUrl ? (
+                <p>已发现 source map 引用；尚未解析原始源码映射。</p>
+              ) : null}
               <pre>{selected.text}</pre>
             </>
           ) : (
@@ -275,6 +293,7 @@ export function PageSourceView({
             应用 Overlay
           </button>
         </div>
+        <p>停用或移除 JavaScript 不会还原已经产生的页面副作用。</p>
         <ol>
           {overlays.map((overlay) => (
             <li key={overlay.id}>
