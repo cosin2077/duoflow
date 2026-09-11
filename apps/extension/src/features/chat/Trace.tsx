@@ -45,19 +45,14 @@ export function Trace({
 
   return (
     <div className={`wa-execution-trace${collapsed ? " is-collapsed" : ""}`}>
-      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the nested button owns keyboard access while the upstream header remains pointer-clickable. */}
-      <div
-        className="wa-execution-trace-head"
-        onClick={toggleTrace}
-      >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the nested button owns keyboard access while the header remains pointer-clickable. */}
+      <div className="wa-execution-trace-head" onClick={toggleTrace}>
         <span className="wa-execution-trace-status">
-          {streaming
-            ? activity?.phase === "streaming"
-              ? "◉ 生成中…"
-              : "◉ 正在处理"
-            : "✓ 完成"}
+          {streaming ? (activity?.phase === "streaming" ? "◉ 生成中…" : "◉ 正在处理") : "✓ 完成"}
         </span>
-        <span className="wa-execution-trace-meta">{streaming ? "" : `${toolCalls.length} tools`}</span>
+        <span className="wa-execution-trace-meta">
+          {streaming ? "" : `${toolCalls.length} tools`}
+        </span>
         <button
           type="button"
           className="wa-execution-trace-toggle"

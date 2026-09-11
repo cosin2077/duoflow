@@ -75,7 +75,10 @@ export async function readServerProject(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const current = await readServerProjectSnapshot(directory, readStable);
-      if (previous !== undefined && serverSnapshotSignature(previous) === serverSnapshotSignature(current)) {
+      if (
+        previous !== undefined &&
+        serverSnapshotSignature(previous) === serverSnapshotSignature(current)
+      ) {
         const hashes = current.entries.map(({ name, source }) => [name, sha256(source)]);
         return {
           version: current.version,
@@ -525,111 +528,6 @@ function namesInDefinitions(source, names) {
   ].sort();
 }
 
-function topLevelObjectEntries(literal) {
-  const entries = new Map();
-  let index = 1;
-  const end = literal.length - 1;
-  const skipTrivia = () => {
-    while (index < end) {
-      if (/\s|,/u.test(literal[index])) {
-        index += 1;
-        continue;
-      }
-      if (literal[index] === "/" && literal[index + 1] === "/") {
-        index = literal.indexOf("\n", index + 2);
-        if (index < 0) index = end;
-        continue;
-      }
-      if (literal[index] === "/" && literal[index + 1] === "*") {
-        const close = literal.indexOf("*/", index + 2);
-        index = close < 0 ? end : close + 2;
-        continue;
-      }
-      break;
-    }
-  };
-  while (index < end) {
-    skipTrivia();
-    if (index >= end) break;
-    let key = "";
-    if (literal[index] === '"' || literal[index] === "'") {
-      const quote = literal[index++];
-      while (index < end && literal[index] !== quote) {
-        if (literal[index] === "\\") index += 1;
-        key += literal[index++] ?? "";
-      }
-      index += 1;
-    } else {
-      const match = /^[A-Za-z_$][\w$]*/u.exec(literal.slice(index));
-      if (!match) break;
-      key = match[0];
-      index += key.length;
-    }
-    while (index < end && /\s/u.test(literal[index])) index += 1;
-    if (literal[index] !== ":") break;
-    index += 1;
-    while (index < end && /\s/u.test(literal[index])) index += 1;
-    const valueStart = index;
-    let curly = 0;
-    let square = 0;
-    let round = 0;
-    let quote = "";
-    let escaped = false;
-    let lineComment = false;
-    let blockComment = false;
-    while (index < end) {
-      const character = literal[index];
-      const next = literal[index + 1];
-      if (lineComment) {
-        if (character === "\n") lineComment = false;
-        index += 1;
-        continue;
-      }
-      if (blockComment) {
-        if (character === "*" && next === "/") {
-          blockComment = false;
-          index += 2;
-        } else index += 1;
-        continue;
-      }
-      if (quote) {
-        if (escaped) escaped = false;
-        else if (character === "\\") escaped = true;
-        else if (character === quote) quote = "";
-        index += 1;
-        continue;
-      }
-      if (character === "/" && next === "/") {
-        lineComment = true;
-        index += 2;
-        continue;
-      }
-      if (character === "/" && next === "*") {
-        blockComment = true;
-        index += 2;
-        continue;
-      }
-      if (character === '"' || character === "'" || character === "`") quote = character;
-      else if (character === "{") curly += 1;
-      else if (character === "}") curly -= 1;
-      else if (character === "[") square += 1;
-      else if (character === "]") square -= 1;
-      else if (character === "(") round += 1;
-      else if (character === ")") round -= 1;
-      else if (character === "," && curly === 0 && square === 0 && round === 0) break;
-      index += 1;
-    }
-    entries.set(key, literal.slice(valueStart, index).trim());
-    if (literal[index] === ",") index += 1;
-  }
-  return entries;
-}
-
-function stringArray(literal) {
-  if (!literal?.trim().startsWith("[")) return [];
-  return [...literal.matchAll(/["']([^"']+)["']/gu)].map((match) => match[1]).sort();
-}
-
 function staticPropertyName(name, sourceFile, label) {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
     return name.text;
@@ -646,7 +544,9 @@ function staticLiteral(node, sourceFile, label, bindings = new Map(), resolving 
     const value = {};
     for (const property of node.properties) {
       if (!ts.isPropertyAssignment(property)) {
-        throw new Error(`${label} contains a non-static property at ${property.getText(sourceFile)}`);
+        throw new Error(
+          `${label} contains a non-static property at ${property.getText(sourceFile)}`,
+        );
       }
       const key = staticPropertyName(property.name, sourceFile, label);
       value[key] = staticLiteral(
@@ -736,10 +636,7 @@ function normalizeSchemaValue(value, key = "") {
     return Object.fromEntries(
       Object.entries(value)
         .sort(([left], [right]) => left.localeCompare(right))
-        .map(([entryKey, entryValue]) => [
-          entryKey,
-          normalizeSchemaValue(entryValue, entryKey),
-        ]),
+        .map(([entryKey, entryValue]) => [entryKey, normalizeSchemaValue(entryValue, entryKey)]),
     );
   }
   return value;

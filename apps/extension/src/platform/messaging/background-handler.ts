@@ -33,6 +33,7 @@ export interface BackgroundMessageHandlerDependencies {
     drive: Route;
     companion: Route;
     server: Route;
+    archive?: Route;
     runtime: Route;
     "remote-control": Route;
     "page.source": Route;
@@ -71,6 +72,7 @@ function trustedRoute(
   if (method.startsWith("drive.")) return routes.drive;
   if (method.startsWith("companion.")) return routes.companion;
   if (method.startsWith("server.")) return routes.server;
+  if (method.startsWith("archive.")) return routes.archive;
   if (method.startsWith("runtime.")) return routes.runtime;
   if (method.startsWith("remote-control.")) return routes["remote-control"];
   if (method.startsWith("page.source.")) return routes["page.source"];

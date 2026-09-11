@@ -1,4 +1,7 @@
 import {
+  createId,
+  domainError,
+  isReadingAidRecord,
   type ReadingAidCandidate,
   ReadingAidCandidateSchema,
   type ReadingAidPatch,
@@ -6,12 +9,9 @@ import {
   type ReadingAidRecord,
   type ResearchAnchorRecord,
   ResearchAnchorRecordSchema,
+  readingAidTranslation,
   type TextQuoteAnchor,
   TextQuoteAnchorSchema,
-  createId,
-  domainError,
-  isReadingAidRecord,
-  readingAidTranslation,
 } from "@web-assist/contracts";
 import Dexie from "dexie";
 
@@ -138,13 +138,15 @@ function httpPageKey(pageUrl: string): string {
   return pageKey;
 }
 
-function candidateContext(candidate: ReadingAidCandidate): {
-  before?: string;
-  after?: string;
-  paragraph?: string;
-  title?: string;
-  url?: string;
-} | undefined {
+function candidateContext(candidate: ReadingAidCandidate):
+  | {
+      before?: string;
+      after?: string;
+      paragraph?: string;
+      title?: string;
+      url?: string;
+    }
+  | undefined {
   const context = candidate.context;
   if (!context) return undefined;
   return {
@@ -173,7 +175,9 @@ function recordAfter(record: ReadingAidRecord): string {
 }
 
 function candidateKey(pageKey: string, candidate: ReadingAidCandidate): string {
-  return [pageKey, candidate.text, candidateBefore(candidate), candidateAfter(candidate)].join("\u001f");
+  return [pageKey, candidate.text, candidateBefore(candidate), candidateAfter(candidate)].join(
+    "\u001f",
+  );
 }
 
 function recordKey(record: ReadingAidRecord): string {
@@ -199,11 +203,14 @@ function mergeCandidates(
 ): ReadingAidCandidate {
   const context = current.context ?? incoming.context;
   return ReadingAidCandidateSchema.parse({
-    kind: current.kind === "explanation" || incoming.kind === "explanation" ? "explanation" : "translation",
+    kind:
+      current.kind === "explanation" || incoming.kind === "explanation"
+        ? "explanation"
+        : "translation",
     text: current.text,
     ...(candidateBefore(current) ? { before: candidateBefore(current) } : {}),
     ...(candidateAfter(current) ? { after: candidateAfter(current) } : {}),
-    ...(incoming.translation ?? current.translation
+    ...((incoming.translation ?? current.translation)
       ? { translation: incoming.translation ?? current.translation }
       : {}),
     explanation: incoming.explanation || current.explanation,
@@ -221,7 +228,10 @@ function mergeRecord(
   const translation = candidate.translation ?? readingAidTranslation(record);
   return ResearchAnchorRecordSchema.parse({
     ...record,
-    kind: record.kind === "explanation" || candidate.kind === "explanation" ? "explanation" : "translation",
+    kind:
+      record.kind === "explanation" || candidate.kind === "explanation"
+        ? "explanation"
+        : "translation",
     ...(translation ? { translation } : {}),
     explanation: candidate.explanation || record.explanation,
     sources: mergeSources(record.sources, candidate.sources),
@@ -279,7 +289,9 @@ function bytesOf(records: readonly ReadingAidRecord[]): number {
   return unescape(encodeURIComponent(payload)).length;
 }
 
-function checkCapacity(records: readonly ReadingAidRecord[]):
+function checkCapacity(
+  records: readonly ReadingAidRecord[],
+):
   | { ok: true }
   | { ok: false; code: "reading_aid_count_limit" | "reading_aid_size_limit"; error: string } {
   if (records.length > MAX_READING_AIDS) {
@@ -299,9 +311,9 @@ function checkCapacity(records: readonly ReadingAidRecord[]):
   return { ok: true };
 }
 
-function safeCandidate(input: unknown):
-  | { ok: true; candidate: ReadingAidCandidate }
-  | { ok: false; error: string } {
+function safeCandidate(
+  input: unknown,
+): { ok: true; candidate: ReadingAidCandidate } | { ok: false; error: string } {
   const parsed = ReadingAidCandidateSchema.safeParse(input);
   if (parsed.success) return { ok: true, candidate: parsed.data };
   return { ok: false, error: "阅读辅助候选字段无效" };
@@ -374,7 +386,9 @@ export class ReadingAidService {
     for (const item of results.filter((entry) => entry.status === "ready")) {
       const candidate = item.candidate;
       if (!candidate) continue;
-      const existing = records.find((record) => recordKey(record) === candidateKey(pageKey, candidate));
+      const existing = records.find(
+        (record) => recordKey(record) === candidateKey(pageKey, candidate),
+      );
       if (existing && existing.kind === candidate.kind) {
         item.status = "existing";
         item.existingId = existing.id;
@@ -435,10 +449,19 @@ export class ReadingAidService {
     }
 
     const accepted = results
-      .filter((item): item is ReadingAidPreviewItem & { anchor: TextQuoteAnchor; candidate: ReadingAidCandidate } =>
-        item.status === "ready" && item.anchor !== undefined && item.candidate !== undefined,
+      .filter(
+        (
+          item,
+        ): item is ReadingAidPreviewItem & {
+          anchor: TextQuoteAnchor;
+          candidate: ReadingAidCandidate;
+        } => item.status === "ready" && item.anchor !== undefined && item.candidate !== undefined,
       )
-      .sort((left, right) => left.anchor.end - left.anchor.start - (right.anchor.end - right.anchor.start) || left.index - right.index);
+      .sort(
+        (left, right) =>
+          left.anchor.end - left.anchor.start - (right.anchor.end - right.anchor.start) ||
+          left.index - right.index,
+      );
     const retained: typeof accepted = [];
     for (const item of accepted) {
       const conflict = retained.find((current) => anchorOverlap(current.anchor, item.anchor));
@@ -459,8 +482,12 @@ export class ReadingAidService {
 
     const currentSummary = summary(results);
     const ready = results.filter(
-      (item): item is ReadingAidPreviewItem & { anchor: TextQuoteAnchor; candidate: ReadingAidCandidate } =>
-        item.status === "ready" && item.anchor !== undefined && item.candidate !== undefined,
+      (
+        item,
+      ): item is ReadingAidPreviewItem & {
+        anchor: TextQuoteAnchor;
+        candidate: ReadingAidCandidate;
+      } => item.status === "ready" && item.anchor !== undefined && item.candidate !== undefined,
     );
     if (ready.length > 0) {
       const projected = [...records];
@@ -485,7 +512,10 @@ export class ReadingAidService {
 
   async applyBatch(input: ReadingAidApplyInput): Promise<ReadingAidApplyResult> {
     const pageKey = httpPageKey(input.pageUrl);
-    const identity = { pageKey, ...(input.documentId === undefined ? {} : { documentId: input.documentId }) };
+    const identity = {
+      pageKey,
+      ...(input.documentId === undefined ? {} : { documentId: input.documentId }),
+    };
     const assertCurrent = async () => {
       if (input.isCurrent && !(await input.isCurrent(identity))) {
         throw domainError("STALE_TARGET", "页面或文档已变化，阅读辅助未写入");
@@ -499,8 +529,12 @@ export class ReadingAidService {
       const preview = await this.previewBatch(input);
       if (!preview.ok) return preview;
       const ready = preview.items.filter(
-        (item): item is ReadingAidPreviewItem & { anchor: TextQuoteAnchor; candidate: ReadingAidCandidate } =>
-          item.status === "ready" && item.anchor !== undefined && item.candidate !== undefined,
+        (
+          item,
+        ): item is ReadingAidPreviewItem & {
+          anchor: TextQuoteAnchor;
+          candidate: ReadingAidCandidate;
+        } => item.status === "ready" && item.anchor !== undefined && item.candidate !== undefined,
       );
       if (ready.length === 0) {
         return {
@@ -522,47 +556,51 @@ export class ReadingAidService {
       input.signal?.addEventListener("abort", abortTransaction, { once: true });
       const changed: ReadingAidApplyItem[] = [];
       try {
-        await this.database.transaction("rw", this.database.researchAnchors, async (transaction) => {
-          transactionRef = transaction;
-          input.signal?.throwIfAborted();
-          const stored = await this.database.researchAnchors.toArray();
-          const records = stored.map((record) => ResearchAnchorRecordSchema.parse(record));
-          // Keep the page/document check inside the transaction alive until the final write.
-          await Dexie.waitFor(assertCurrent());
-          const next = [...records];
-          const now = this.now();
-          for (const item of ready) {
+        await this.database.transaction(
+          "rw",
+          this.database.researchAnchors,
+          async (transaction) => {
+            transactionRef = transaction;
             input.signal?.throwIfAborted();
-            const existingIndex = next.findIndex(
-              (record) =>
-                isReadingAidRecord(record) &&
-                record.pageKey === pageKey &&
-                recordKey(record) === candidateKey(pageKey, item.candidate),
-            );
-            if (existingIndex >= 0) {
-              const current = next[existingIndex];
-              if (!current || !isReadingAidRecord(current)) continue;
-              const updated = mergeRecord(current, item.candidate, now);
-              next[existingIndex] = updated;
-              changed.push({ record: updated, anchor: current.anchor, operation: "update" });
-            } else {
-              const created = makeRecord(pageKey, item.candidate, item.anchor, now);
-              next.push(created);
-              changed.push({ record: created, anchor: item.anchor, operation: "add" });
+            const stored = await this.database.researchAnchors.toArray();
+            const records = stored.map((record) => ResearchAnchorRecordSchema.parse(record));
+            // Keep the page/document check inside the transaction alive until the final write.
+            await Dexie.waitFor(assertCurrent());
+            const next = [...records];
+            const now = this.now();
+            for (const item of ready) {
+              input.signal?.throwIfAborted();
+              const existingIndex = next.findIndex(
+                (record) =>
+                  isReadingAidRecord(record) &&
+                  record.pageKey === pageKey &&
+                  recordKey(record) === candidateKey(pageKey, item.candidate),
+              );
+              if (existingIndex >= 0) {
+                const current = next[existingIndex];
+                if (!current || !isReadingAidRecord(current)) continue;
+                const updated = mergeRecord(current, item.candidate, now);
+                next[existingIndex] = updated;
+                changed.push({ record: updated, anchor: current.anchor, operation: "update" });
+              } else {
+                const created = makeRecord(pageKey, item.candidate, item.anchor, now);
+                next.push(created);
+                changed.push({ record: created, anchor: item.anchor, operation: "add" });
+              }
             }
-          }
-          const readingAids = next.filter(
-            (record): record is ReadingAidRecord =>
-              record.pageKey === pageKey && isReadingAidRecord(record),
-          );
-          const capacity = checkCapacity(readingAids);
-          if (!capacity.ok) throw domainError("QUOTA_EXCEEDED", capacity.error);
-          await Dexie.waitFor(assertCurrent());
-          input.signal?.throwIfAborted();
-          await this.database.researchAnchors.bulkPut(next);
-          await Dexie.waitFor(assertCurrent());
-          input.signal?.throwIfAborted();
-        });
+            const readingAids = next.filter(
+              (record): record is ReadingAidRecord =>
+                record.pageKey === pageKey && isReadingAidRecord(record),
+            );
+            const capacity = checkCapacity(readingAids);
+            if (!capacity.ok) throw domainError("QUOTA_EXCEEDED", capacity.error);
+            await Dexie.waitFor(assertCurrent());
+            input.signal?.throwIfAborted();
+            await this.database.researchAnchors.bulkPut(next);
+            await Dexie.waitFor(assertCurrent());
+            input.signal?.throwIfAborted();
+          },
+        );
       } finally {
         input.signal?.removeEventListener("abort", abortTransaction);
       }
@@ -616,13 +654,18 @@ export class ReadingAidService {
     );
   }
 
-  async update(id: ResearchAnchorRecord["id"], input: ReadingAidUpdateInput): Promise<ReadingAidRecord> {
+  async update(
+    id: ResearchAnchorRecord["id"],
+    input: ReadingAidUpdateInput,
+  ): Promise<ReadingAidRecord> {
     const pageKey = httpPageKey(input.pageUrl);
     const patch = ReadingAidPatchSchema.parse(input.patch) as ReadingAidPatch;
     return this.enqueue(async () => {
       let updated!: ReadingAidRecord;
       await this.database.transaction("rw", this.database.researchAnchors, async () => {
-        const current = ResearchAnchorRecordSchema.parse(await this.database.researchAnchors.get(id));
+        const current = ResearchAnchorRecordSchema.parse(
+          await this.database.researchAnchors.get(id),
+        );
         if (!isReadingAidRecord(current) || current.pageKey !== pageKey) {
           throw domainError("STALE_TARGET", "阅读辅助记录不属于当前页面");
         }

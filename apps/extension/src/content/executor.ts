@@ -28,6 +28,7 @@ import { createDomSnapshot } from "./dom-snapshot";
 import { MouseActivityTracker } from "./mouse-activity";
 import { NetworkObserver } from "./network-observer";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
+import { isSensitiveField } from "./redaction";
 import { closeSandboxVerification, verifyInSandbox } from "./sandbox-verifier";
 
 interface ClickOutcome {
@@ -267,8 +268,16 @@ export class ContentPageExecutor {
         return this.click(command);
       case "clickAt":
         return this.clickAt(command);
-      case "resolveClickAt":
-        return this.resolveClickAt(command).resolution;
+      case "resolveClickAt": {
+        const resolution = this.resolveClickAt(command).resolution;
+        if (
+          command.expectedTargetToken !== undefined &&
+          command.expectedTargetToken !== resolution.targetToken
+        ) {
+          throw new PageControlError("STALE_TARGET", "The coordinate target has changed");
+        }
+        return resolution;
+      }
       case "input":
         await this.input(command);
         return { input: true };
@@ -304,17 +313,17 @@ export class ContentPageExecutor {
             element.scrollIntoView({ block: "center", inline: "center" });
           }
         } else if (command.direction === "top") {
-          this.document.defaultView?.scrollTo({ top: 0, behavior: "smooth" });
+          this.document.defaultView?.scrollTo({ top: 0, behavior: "auto" });
         } else if (command.direction === "bottom") {
           this.document.defaultView?.scrollTo({
             top: this.document.documentElement.scrollHeight,
-            behavior: "smooth",
+            behavior: "auto",
           });
         } else if (command.direction) {
           const amount = this.document.defaultView?.innerHeight ?? 0;
           this.document.defaultView?.scrollBy({
             top: amount * (command.direction === "up" ? -0.8 : 0.8),
-            behavior: "smooth",
+            behavior: "auto",
           });
         } else {
           this.document.defaultView?.scrollBy({ left: command.x, top: command.y });
@@ -324,13 +333,32 @@ export class ContentPageExecutor {
       case "getElementText":
         return { text: elementText(this.resolve(command.index, command.revision)) };
       case "getElementRect": {
-        const rect = this.resolve(command.index, command.revision).getBoundingClientRect();
+        const element = this.resolve(command.index, command.revision);
+        const rect = element.getBoundingClientRect();
+        const view = this.document.defaultView;
         return {
-          x: rect.left + (this.document.defaultView?.scrollX ?? 0),
-          y: rect.top + (this.document.defaultView?.scrollY ?? 0),
+          x: rect.left + (view?.scrollX ?? 0),
+          y: rect.top + (view?.scrollY ?? 0),
+          viewportX: rect.left,
+          viewportY: rect.top,
           width: rect.width,
           height: rect.height,
+          disabled:
+            ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
+            element.getAttribute("aria-disabled") === "true",
+          sensitive: isSensitiveField(element),
         };
+      }
+      case "verifyElementHit": {
+        const element = this.resolve(command.index, command.revision);
+        const hit = this.document.elementFromPoint?.(command.x, command.y);
+        if (!hit || (hit !== element && !element.contains(hit))) {
+          throw new PageControlError(
+            "STALE_TARGET",
+            "The target is covered or changed; refresh the page snapshot before retrying",
+          );
+        }
+        return { verified: true };
       }
       case "getPageText":
         return pageText(this.document, command.maxChars);

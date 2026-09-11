@@ -276,7 +276,11 @@ describe("Server tools", () => {
       tools: [
         {
           type: "function" as const,
-          xWebAssist: { risk: "CODE_EXEC" as const, outputTrust: "web" as const, timeoutMs: 120_000 },
+          xWebAssist: {
+            risk: "CODE_EXEC" as const,
+            outputTrust: "web" as const,
+            timeoutMs: 120_000,
+          },
           function: { name: "server_shell", description: "shell", parameters: { type: "object" } },
         },
       ],
@@ -315,9 +319,9 @@ describe("Server tools", () => {
     const tools = createServerTools(client, settings, shellConnection, new Set());
     const shell = tools.find(({ definition }) => definition.name === "server_shell");
     if (!shell) throw new Error("server_shell tool missing");
-    expect(shell.requiresApproval?.(undefined as never, { mode: "autonomous", site: settings.url })).toBe(
-      true,
-    );
+    expect(
+      shell.requiresApproval?.(undefined as never, { mode: "autonomous", site: settings.url }),
+    ).toBe(true);
     const call = {
       id: createId("tool"),
       runId: createId("run"),

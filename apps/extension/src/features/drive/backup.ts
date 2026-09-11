@@ -2,7 +2,16 @@ import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
 import { z } from "zod";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
+import type { ArchiveAdapter } from "../backup/archive-transfer";
+import { downloadArchive, listArchiveSnapshots, uploadArchive } from "../backup/archive-transfer";
+import { createDriveArchiveAdapter } from "../backup/drive-archive";
 import { createPortableBackup, exportEncryptedBackup } from "../backup/export";
+import {
+  archiveBytes,
+  createExtensionArchive,
+  type ExtensionArchiveBundle,
+  restoreExtensionArchive,
+} from "../backup/extension-archive";
 import { importEncryptedBackup, restorePortableBackupAndSettings } from "../backup/import";
 import {
   DriveAuthRecordSchema,
@@ -39,6 +48,9 @@ export interface DriveBackupDependencies {
   loadPassphrase(): Promise<string | undefined>;
   savePassphrase(passphrase: string): Promise<void>;
   clearPassphrase(): Promise<void>;
+  createArchive?(): Promise<ExtensionArchiveBundle>;
+  restoreArchive?(bundle: ExtensionArchiveBundle): Promise<void>;
+  archiveAdapter?(clientId: string): ArchiveAdapter;
 }
 
 export class DriveBackupService {
@@ -112,6 +124,41 @@ export class DriveBackupService {
     const encrypted = await this.dependencies.createEncryptedBackup(passphrase);
     const uploaded = await this.dependencies.upload(drive.clientId, encrypted);
     return { backedUp: true, fileId: uploaded.id, bytes: uploaded.bytes };
+  }
+
+  async archiveBackup(): Promise<{ id: string; sites: number; bytes: number }> {
+    const { clientId } = await this.requireConfiguration();
+    await this.requireConnected(clientId);
+    if (!this.dependencies.createArchive || !this.dependencies.archiveAdapter) {
+      throw domainError("INVALID_CONFIGURATION", "Archive backup is unavailable");
+    }
+    const bundle = await this.dependencies.createArchive();
+    const manifest = await uploadArchive(
+      this.dependencies.archiveAdapter(clientId),
+      bundle.manifest,
+      async (hash) => bundle.chunks.get(hash),
+    );
+    return { id: manifest.id, sites: manifest.sites.length, bytes: archiveBytes(bundle) };
+  }
+
+  async archiveList(): Promise<unknown[]> {
+    const { clientId } = await this.requireConfiguration();
+    await this.requireConnected(clientId);
+    if (!this.dependencies.archiveAdapter) {
+      throw domainError("INVALID_CONFIGURATION", "Archive history is unavailable");
+    }
+    return listArchiveSnapshots(this.dependencies.archiveAdapter(clientId));
+  }
+
+  async archiveRestore(id: string): Promise<{ restored: true }> {
+    const { clientId } = await this.requireConfiguration();
+    await this.requireConnected(clientId);
+    if (!this.dependencies.archiveAdapter || !this.dependencies.restoreArchive) {
+      throw domainError("INVALID_CONFIGURATION", "Archive restore is unavailable");
+    }
+    const bundle = await downloadArchive(this.dependencies.archiveAdapter(clientId), id);
+    await this.dependencies.restoreArchive(bundle);
+    return { restored: true };
   }
 
   private async requireConfiguration(): Promise<SettingsSnapshot["services"]["drive"]> {
@@ -228,5 +275,12 @@ export function createChromeDriveBackupService(
     async clearPassphrase() {
       await sessionStorage.remove(DRIVE_PASSPHRASE_STORAGE_KEY);
     },
+    async createArchive() {
+      return createExtensionArchive(database, await settings.getSnapshot());
+    },
+    async restoreArchive(bundle) {
+      await restoreExtensionArchive(database, settings, bundle);
+    },
+    archiveAdapter: (clientId) => createDriveArchiveAdapter(client, clientId),
   });
 }

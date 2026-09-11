@@ -50,7 +50,11 @@ export const ClickAtCommandSchema = z
   .strict()
   .superRefine(requireElementCoordinateOrigin);
 export const ResolveClickAtCommandSchema = z
-  .object({ type: z.literal("resolveClickAt"), ...ClickAtCoordinateFields })
+  .object({
+    type: z.literal("resolveClickAt"),
+    ...ClickAtCoordinateFields,
+    expectedTargetToken: z.string().min(1).optional(),
+  })
   .strict()
   .superRefine(requireElementCoordinateOrigin);
 export const ClickAtTargetResolutionSchema = z
@@ -138,6 +142,14 @@ export const GetElementTextCommandSchema = z
   .strict();
 export const GetElementRectCommandSchema = z
   .object({ type: z.literal("getElementRect"), ...IndexedCommandFields })
+  .strict();
+export const VerifyElementHitCommandSchema = z
+  .object({
+    type: z.literal("verifyElementHit"),
+    ...IndexedCommandFields,
+    x: z.number().finite(),
+    y: z.number().finite(),
+  })
   .strict();
 export const GetPageTextCommandSchema = z
   .object({ type: z.literal("getPageText"), maxChars: z.number().int().min(1).max(200_000) })
@@ -433,6 +445,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   ScrollCommandSchema,
   GetElementTextCommandSchema,
   GetElementRectCommandSchema,
+  VerifyElementHitCommandSchema,
   GetPageTextCommandSchema,
   GetPageHtmlCommandSchema,
   GetMouseActivityCommandSchema,

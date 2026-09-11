@@ -17,9 +17,9 @@
 | T5 | Reading Aid 合同/仓库/工具与 UI 手势 | preview/apply/list/update/delete、Alt 拖选、来源、取消、持久化 | 工具、页面命令、生产手势与页面同步完成；复杂锚点与真实浏览器 Oracle 待验 |
 | T6 | 同页 SettingsShell 与受信任设置入口 | Shadow 内普通设置、凭据域不降级、焦点/保存/错误、实际浏览器 | 同页入口与聚焦测试完成；真实 Chromium 待验 |
 | T7 | Server Shell 协议适配与统一 TTS | 仅本地 fixture 验证 approve/deny/hash/expiry/cancel；选区与工具 TTS 一致 | 核心实现与聚焦验证完成，真实 Server/音频策略待验 |
-| T8 | archive/backup/Drive 与全局历史 | chunk/snapshot 协议、完整性、恢复事务/锁、覆盖率、只读历史 | 一致性导出基础已修复，完整归档待实现 |
-| T9 | browser-control/page-control/page-source 增强 | 跨窗口聚焦、CDP Input 接线、地图/资源缺失与 overlay 生命周期；本地浏览器 | 部分实现 |
-| T10 | 集成审阅、基线/行为/UI 验证与文档 | 聚焦测试后全量检查；不把未执行 Oracle 记为完成 | 待执行 |
+| T8 | archive/backup/Drive 与全局历史 | chunk/snapshot 协议、完整性、恢复事务/锁、覆盖率、只读历史 | Server fixture 与归档基础已验证；Drive/恢复锁/全局历史待验 |
+| T9 | browser-control/page-control/page-source 增强 | 跨窗口聚焦、CDP Input 接线、地图/资源缺失与 overlay 生命周期；本地浏览器 | 元素可信输入已验证；Ctrl 坐标 click 缺陷待修 |
+| T10 | 集成审阅、基线/行为/UI 验证与文档 | 聚焦测试后全量检查；不把未执行 Oracle 记为完成 | 进行中，57/69 Chromium；上游基线漂移阻塞 |
 
 ## 依赖与文件冲突检查
 
@@ -89,3 +89,13 @@ Server Shell 已接入
 取消和终止时的 deny 清理。Server Edge TTS 已接入后台音频 RPC，Agent 与页面朗读统一使用
 Server 优先的 provider 顺序。当前证据只来自本地 fixture 和扩展测试，不覆盖真实 Server、
 VPS 命令或 Chrome 自动播放策略。
+
+### 本轮继续验证（2026-09-11）
+
+- T8：扩展归档已完成本地 manifest/chunk/coverage 生成、SHA-256 校验、缺块拒绝、Server fixture 上传/列表/恢复；当前聚焦归档单测 **32/32**（含并发导出回归），归档 Chromium fixture **1/1** 通过。Drive 归档适配器已有实现，但真实 OAuth/Drive、自动备份调度、跨存储恢复锁和全局历史只读视图没有本轮真实验证，因此 T8 仍为部分完成。
+- T9：通过真实 Chromium fixture 验证 CDP 元素点击、文本输入、Enter 键事件均为 `isTrusted=true`，可信输入用例 **1/1** 通过。`click_at` 的无修饰坐标点击可触发页面副作用；带 `Ctrl` 的 CDP 序列曾观察到可信按下/释放但没有 `click`，现已在发送前 fail-closed 为 `UNSUPPORTED_PAGE`，避免误报提交；修饰键坐标能力仍待后续真实实现。
+- T10：扩展全量 Chromium 结果为 **57/69**；剩余失败含真实 Lightbox/设置/复杂阅读辅助、上游行为/视觉 Oracle 以及上述 Ctrl 坐标点击。未把失败或未执行项计入已验证。
+- 全量 workspace 单测在生成 WXT 类型文件后通过：scripts **29/29**，contracts **44/44**，agent-core **77/77**，server **49/49**，companion **26/26**，extension **138/138 文件、1140/1140 测试**。首次并发运行出现 1 个 ChatShell Tab 间歇性失败，单文件复跑和完整扩展复跑均通过，保留为低风险测试稳定性观察项。
+- 上游基线保护仍生效：`../web-assist-server` 当前 userscript 为 `0.45.4`，SHA-256 为 `04bd5782ac107dd70e735534e395c9317ef09b4072950e74632962d5c9eab3c5`，且工作树有未提交修改。扩展 Oracle 冻结为 Client `0.44.2` / SHA `20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842`；在审阅并明确冻结新上游快照前，不更新哈希，也不宣称双运行时全对齐。
+- 当前 `pnpm audit:upstream` 按设计以 `client version drift: expected 0.44.2, received 0.45.4` 失败；这是基线保护证据，不是通过项。
+- 本轮清理了坐标点击 E2E 的临时日志与事件采集代码；失败 trace、`.output`、`.wxt`、`test-results` 等生成物在最终验证后删除。

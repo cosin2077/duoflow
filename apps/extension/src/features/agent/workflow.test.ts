@@ -4692,12 +4692,9 @@ describe("AgentWorkflow", () => {
       if (context.approvalContext?.kind !== "server_shell") {
         return {
           ok: false as const,
-          error: domainError(
-            "APPROVAL_REQUIRED",
-            "Server Shell 需要人工确认",
-            false,
-            { serverShellApproval: serverApproval },
-          ),
+          error: domainError("APPROVAL_REQUIRED", "Server Shell 需要人工确认", false, {
+            serverShellApproval: serverApproval,
+          }),
         };
       }
       return { ok: true as const, observation: "hello", outputTrust: "web" as const };

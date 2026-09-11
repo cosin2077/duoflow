@@ -60,7 +60,7 @@ test("provides an executable html2canvas resource fixture to the upstream loader
     };
     const source = runtime.GM_getResourceText?.("html2canvasPro") ?? "";
     const browserGlobal = globalThis as typeof globalThis & { html2canvas?: unknown };
-    const hadOwnExport = Object.prototype.hasOwnProperty.call(browserGlobal, "html2canvas");
+    const hadOwnExport = Object.hasOwn(browserGlobal, "html2canvas");
     const previousExport = browserGlobal.html2canvas;
     let executedExport: unknown;
     try {

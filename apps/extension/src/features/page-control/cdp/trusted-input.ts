@@ -1,0 +1,378 @@
+import { domainError, type PageTarget } from "@web-assist/contracts";
+
+import { createRpcClient } from "../../../platform/messaging/client";
+import type { PageCommand } from "../types";
+import type { CdpPageController } from "./controller";
+
+type Modifier = "shift" | "ctrl" | "alt" | "meta";
+type MouseButton = "left" | "right" | "middle";
+
+interface ElementRect {
+  viewportX: number;
+  viewportY: number;
+  width: number;
+  height: number;
+  disabled?: boolean;
+  sensitive?: boolean;
+}
+
+interface LayoutMetrics {
+  visualViewport?: { pageX?: number; pageY?: number };
+  layoutViewport?: { pageX?: number; pageY?: number };
+}
+
+interface TrustedInputResult {
+  inputTrust: "trusted";
+  eventTrust: "browser";
+}
+
+function modifiersValue(modifiers: readonly Modifier[]): number {
+  return modifiers.reduce(
+    (value, modifier) =>
+      value | (modifier === "alt" ? 1 : modifier === "ctrl" ? 2 : modifier === "meta" ? 4 : 8),
+    0,
+  );
+}
+
+function buttonValue(button: MouseButton): "left" | "right" | "middle" {
+  return button;
+}
+
+function contentClient(target: PageTarget) {
+  return createRpcClient((request) =>
+    chrome.tabs.sendMessage(target.tabId, request, { frameId: target.frameId }),
+  );
+}
+
+function parseRect(value: unknown): ElementRect {
+  if (!value || typeof value !== "object") {
+    throw domainError("NOT_FOUND", "The page element bounds are unavailable");
+  }
+  const record = value as Record<string, unknown>;
+  const fields = ["viewportX", "viewportY", "width", "height"];
+  if (
+    fields.some((field) => typeof record[field] !== "number" || !Number.isFinite(record[field]))
+  ) {
+    throw domainError("NOT_FOUND", "The page element bounds are invalid");
+  }
+  return {
+    viewportX: record.viewportX as number,
+    viewportY: record.viewportY as number,
+    width: record.width as number,
+    height: record.height as number,
+    disabled: record.disabled === true,
+    sensitive: record.sensitive === true,
+  };
+}
+
+async function elementRect(
+  target: PageTarget,
+  index: number,
+  revision?: number,
+): Promise<ElementRect> {
+  await contentClient(target).call("page.execute", {
+    documentId: target.documentId,
+    command: { type: "scroll", index, ...(revision === undefined ? {} : { revision }) },
+  });
+  const result = await contentClient(target).call("page.execute", {
+    documentId: target.documentId,
+    command: { type: "getElementRect", index, ...(revision === undefined ? {} : { revision }) },
+  });
+  const rect = parseRect(result);
+  if (rect.width <= 0 || rect.height <= 0) {
+    throw domainError("NOT_FOUND", "The page element is not visible");
+  }
+  return rect;
+}
+
+function assertWritable(rect: ElementRect, kind: "click" | "input"): void {
+  if (rect.disabled) throw domainError("PERMISSION_DENIED", "The target is disabled");
+  if (kind === "input" && rect.sensitive) {
+    throw domainError("PERMISSION_DENIED", "Sensitive fields require direct user input");
+  }
+}
+
+async function layoutOffset(lease: Awaited<ReturnType<CdpPageController["acquire"]>>): Promise<{
+  pageX: number;
+  pageY: number;
+}> {
+  const raw = (await lease.send("Page.getLayoutMetrics")) as LayoutMetrics;
+  const viewport = raw.visualViewport ?? raw.layoutViewport;
+  return {
+    pageX: typeof viewport?.pageX === "number" ? viewport.pageX : 0,
+    pageY: typeof viewport?.pageY === "number" ? viewport.pageY : 0,
+  };
+}
+
+async function dispatchTrustedClick(
+  lease: Awaited<ReturnType<CdpPageController["acquire"]>>,
+  x: number,
+  y: number,
+  options: { button: MouseButton; clickCount: number; modifiers: Modifier[] },
+): Promise<TrustedInputResult> {
+  const modifiers = modifiersValue(options.modifiers);
+  const button = buttonValue(options.button);
+  let committed = false;
+  try {
+    await lease.send("Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x,
+      y,
+      button: "none",
+      modifiers,
+    });
+    await lease.send("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      x,
+      y,
+      button,
+      buttons: button === "left" ? 1 : button === "middle" ? 4 : 2,
+      clickCount: options.clickCount,
+      modifiers,
+    });
+    committed = true;
+    await lease.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x,
+      y,
+      button,
+      buttons: 0,
+      clickCount: options.clickCount,
+      modifiers,
+    });
+    return { inputTrust: "trusted", eventTrust: "browser" };
+  } catch (error) {
+    if (committed) {
+      throw domainError(
+        "UNCERTAIN_SIDE_EFFECT",
+        "Trusted mouse input was partially submitted; do not replay automatically",
+        true,
+      );
+    }
+    throw error;
+  }
+}
+
+const KEY_CODES: Record<string, { code: string; keyCode: number }> = {
+  Enter: { code: "Enter", keyCode: 13 },
+  Escape: { code: "Escape", keyCode: 27 },
+  Tab: { code: "Tab", keyCode: 9 },
+  Backspace: { code: "Backspace", keyCode: 8 },
+  Delete: { code: "Delete", keyCode: 46 },
+  ArrowUp: { code: "ArrowUp", keyCode: 38 },
+  ArrowDown: { code: "ArrowDown", keyCode: 40 },
+  ArrowLeft: { code: "ArrowLeft", keyCode: 37 },
+  ArrowRight: { code: "ArrowRight", keyCode: 39 },
+  Home: { code: "Home", keyCode: 36 },
+  End: { code: "End", keyCode: 35 },
+  Space: { code: "Space", keyCode: 32 },
+};
+
+function keyDetails(key: string): { key: string; code: string; keyCode: number; text?: string } {
+  const known = KEY_CODES[key === " " ? "Space" : key];
+  if (known) return { key: key === "Space" ? " " : key, ...known };
+  if (/^F(?:[1-9]|1[0-2])$/u.test(key)) {
+    return { key, code: key, keyCode: 111 + Number(key.slice(1)) };
+  }
+  if (key.length === 1) {
+    const upper = key.toUpperCase();
+    return {
+      key,
+      code: /[A-Z]/u.test(upper) ? `Key${upper}` : /\d/u.test(key) ? `Digit${key}` : "",
+      keyCode: upper.charCodeAt(0),
+      text: key,
+    };
+  }
+  return { key, code: "", keyCode: 0 };
+}
+
+async function dispatchTrustedKey(
+  lease: Awaited<ReturnType<CdpPageController["acquire"]>>,
+  key: string,
+  modifiersList: Modifier[],
+): Promise<TrustedInputResult> {
+  const details = keyDetails(key);
+  const modifiers = modifiersValue(modifiersList);
+  let committed = false;
+  try {
+    await lease.send("Input.dispatchKeyEvent", {
+      type: "keyDown",
+      key: details.key,
+      code: details.code,
+      windowsVirtualKeyCode: details.keyCode,
+      nativeVirtualKeyCode: details.keyCode,
+      modifiers,
+      ...(details.text === undefined ? {} : { text: details.text }),
+    });
+    committed = true;
+    await lease.send("Input.dispatchKeyEvent", {
+      type: "keyUp",
+      key: details.key,
+      code: details.code,
+      windowsVirtualKeyCode: details.keyCode,
+      nativeVirtualKeyCode: details.keyCode,
+      modifiers,
+    });
+    return { inputTrust: "trusted", eventTrust: "browser" };
+  } catch (error) {
+    if (committed) {
+      throw domainError(
+        "UNCERTAIN_SIDE_EFFECT",
+        "Trusted keyboard input was partially submitted; do not replay automatically",
+        true,
+      );
+    }
+    throw error;
+  }
+}
+
+function coordinateInput(
+  command: Extract<PageCommand, { type: "clickAt" }>,
+  pageX: number,
+  pageY: number,
+): { x: number; y: number } {
+  const documentX =
+    command.space === "viewport"
+      ? command.x + pageX
+      : command.space === "element"
+        ? (command.originX ?? 0) + command.x
+        : command.x;
+  const documentY =
+    command.space === "viewport"
+      ? command.y + pageY
+      : command.space === "element"
+        ? (command.originY ?? 0) + command.y
+        : command.y;
+  return { x: documentX - pageX, y: documentY - pageY };
+}
+
+export function createTrustedPageCommandSender(
+  cdp: CdpPageController,
+): (target: PageTarget, command: PageCommand) => Promise<unknown> {
+  const synthetic = (target: PageTarget, command: PageCommand) =>
+    contentClient(target).call("page.execute", { documentId: target.documentId, command });
+
+  return async (target, command) => {
+    if (
+      command.type !== "click" &&
+      command.type !== "clickAt" &&
+      command.type !== "input" &&
+      command.type !== "pressKey"
+    ) {
+      return synthetic(target, command);
+    }
+    if (target.frameId !== 0) {
+      throw domainError(
+        "UNSUPPORTED_PAGE",
+        "Trusted CDP input is limited to the top-level document; use frame-safe page actions",
+      );
+    }
+    const lease = await cdp.acquire(target.tabId);
+    try {
+      if (command.type === "click") {
+        const rect = await elementRect(target, command.index, command.revision);
+        assertWritable(rect, "click");
+        await synthetic(target, {
+          type: "verifyElementHit",
+          index: command.index,
+          x: rect.viewportX + rect.width / 2,
+          y: rect.viewportY + rect.height / 2,
+          ...(command.revision === undefined ? {} : { revision: command.revision }),
+        });
+        const result = await dispatchTrustedClick(
+          lease,
+          rect.viewportX + rect.width / 2,
+          rect.viewportY + rect.height / 2,
+          {
+            button: command.button ?? "left",
+            clickCount: command.clickCount ?? 1,
+            modifiers: command.modifiers ?? [],
+          },
+        );
+        return { clicked: true, verified: "trusted-input-submitted", ...result };
+      }
+      if (command.type === "clickAt") {
+        if ((command.modifiers ?? []).length > 0) {
+          throw domainError(
+            "UNSUPPORTED_PAGE",
+            "Trusted coordinate clicks with modifiers are not supported; use an element click or unmodified coordinates",
+          );
+        }
+        const resolution = await synthetic(target, {
+          type: "resolveClickAt",
+          x: command.x,
+          y: command.y,
+          space: command.space,
+          ...(command.originX === undefined ? {} : { originX: command.originX }),
+          ...(command.originY === undefined ? {} : { originY: command.originY }),
+          ...(command.expectedTargetToken === undefined
+            ? {}
+            : { expectedTargetToken: command.expectedTargetToken }),
+        });
+        const offset = await layoutOffset(lease);
+        const coordinates = coordinateInput(command, offset.pageX, offset.pageY);
+        const result = await dispatchTrustedClick(lease, coordinates.x, coordinates.y, {
+          button: command.button ?? "left",
+          clickCount: command.clickCount ?? 1,
+          modifiers: command.modifiers ?? [],
+        });
+        return {
+          clicked: true,
+          verified: "trusted-input-submitted",
+          ...(resolution && typeof resolution === "object" ? resolution : {}),
+          coordinates,
+          ...result,
+        };
+      }
+      if (command.type === "input") {
+        const rect = await elementRect(target, command.index, command.revision);
+        assertWritable(rect, "input");
+        await synthetic(target, {
+          type: "verifyElementHit",
+          index: command.index,
+          x: rect.viewportX + rect.width / 2,
+          y: rect.viewportY + rect.height / 2,
+          ...(command.revision === undefined ? {} : { revision: command.revision }),
+        });
+        await dispatchTrustedClick(
+          lease,
+          rect.viewportX + rect.width / 2,
+          rect.viewportY + rect.height / 2,
+          {
+            button: "left",
+            clickCount: 1,
+            modifiers: [],
+          },
+        );
+        await dispatchTrustedKey(lease, "a", ["ctrl"]);
+        await lease.send("Input.insertText", { text: command.value });
+        return { input: true, inputTrust: "trusted", eventTrust: "browser" };
+      }
+      if (command.index !== undefined) {
+        const rect = await elementRect(target, command.index, command.revision);
+        assertWritable(rect, "click");
+        await synthetic(target, {
+          type: "verifyElementHit",
+          index: command.index,
+          x: rect.viewportX + rect.width / 2,
+          y: rect.viewportY + rect.height / 2,
+          ...(command.revision === undefined ? {} : { revision: command.revision }),
+        });
+        await dispatchTrustedClick(
+          lease,
+          rect.viewportX + rect.width / 2,
+          rect.viewportY + rect.height / 2,
+          {
+            button: "left",
+            clickCount: 1,
+            modifiers: [],
+          },
+        );
+      }
+      const result = await dispatchTrustedKey(lease, command.key, command.modifiers ?? []);
+      return { pressed: command.key, ...result };
+    } finally {
+      lease.release();
+    }
+  };
+}

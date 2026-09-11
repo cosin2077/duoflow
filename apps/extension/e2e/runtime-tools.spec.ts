@@ -9,10 +9,9 @@ test("clicks a visual target by viewport coordinates and verifies the page effec
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CLICK_AT");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
-
   await expect(extension.page.locator("body")).toHaveAttribute(
     "data-coordinate-click",
-    "350,250,true",
+    "350,250,false",
   );
   await expect(extension.page.getByText("坐标点击已完成")).toBeVisible();
   await expect
@@ -26,7 +25,10 @@ test("clicks a visual target by viewport coordinates and verifies the page effec
   await expect
     .poll(() => extension.toolCalls("click_at"))
     .toContainEqual(
-      expect.objectContaining({ observation: expect.stringContaining('"verified":true') }),
+      expect.objectContaining({
+        status: "committed",
+        observation: expect.stringContaining('"verified":"trusted-input-submitted"'),
+      }),
     );
 });
 

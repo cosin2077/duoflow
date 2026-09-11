@@ -10,16 +10,29 @@ interface ProviderRequest {
 }
 
 function latestTaskPrompt(messages: ProviderMessage[]): string {
+  return [...messages].reverse().find(isPromptUserMessage)?.content ?? "";
+}
+
+function isPromptUserMessage(
+  message: ProviderMessage,
+): message is ProviderMessage & { content: string } {
   return (
-    [...messages]
-      .reverse()
-      .find(
-        (message): message is ProviderMessage & { content: string } =>
-          message.role === "user" &&
-          typeof message.content === "string" &&
-          !message.content.startsWith("<system-reminder>"),
-      )?.content ?? ""
+    message.role === "user" &&
+    typeof message.content === "string" &&
+    !message.content.startsWith("<system-reminder>") &&
+    !isAgentStatusMessage(message.content)
   );
+}
+
+function isAgentStatusMessage(content: string): boolean {
+  try {
+    const parsed = JSON.parse(content) as {
+      __wa_message?: { source?: unknown };
+    };
+    return parsed.__wa_message?.source === "agent-status";
+  } catch {
+    return false;
+  }
 }
 
 function html(title: string, body: string): string {
@@ -104,6 +117,8 @@ export class ProviderFixtureServer {
   primaryUrl = "";
   secondaryUrl = "";
   private serverConfig?: unknown;
+  readonly archiveChunks = new Map<string, string>();
+  readonly archiveSnapshots = new Map<string, unknown>();
 
   async start(): Promise<void> {
     this.secondary = createServer((request, response) => {
@@ -215,6 +230,103 @@ export class ProviderFixtureServer {
           );
           return;
         }
+        const archiveUrl = new URL(route, "http://web-assist-fixture");
+        if (archiveUrl.pathname === "/backups/chunks/check" && request.method === "POST") {
+          const body = (await readJson(request)) as { hashes?: unknown };
+          const hashes = Array.isArray(body.hashes)
+            ? body.hashes.filter((hash): hash is string => typeof hash === "string")
+            : [];
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              ok: true,
+              missing: hashes.filter((hash) => !this.archiveChunks.has(hash)),
+            }),
+          );
+          return;
+        }
+        const chunkMatch = /^\/backups\/chunks\/([a-f0-9]{64})$/u.exec(archiveUrl.pathname);
+        if (chunkMatch) {
+          const hash = chunkMatch[1];
+          if (hash === undefined) {
+            response.writeHead(400, { "content-type": "application/json" });
+            response.end(JSON.stringify({ ok: false, error: "invalid chunk hash" }));
+            return;
+          }
+          if (request.method === "POST") {
+            const body = (await readJson(request)) as { data?: unknown };
+            if (typeof body.data !== "string") {
+              response.writeHead(400, { "content-type": "application/json" });
+              response.end(JSON.stringify({ ok: false, error: "invalid data" }));
+              return;
+            }
+            this.archiveChunks.set(hash, body.data);
+            response.setHeader("content-type", "application/json");
+            response.end(
+              JSON.stringify({
+                ok: true,
+                hash,
+                bytes: new TextEncoder().encode(body.data).byteLength,
+              }),
+            );
+            return;
+          }
+          if (request.method === "GET") {
+            const data = this.archiveChunks.get(hash);
+            if (data === undefined) {
+              response.writeHead(404, { "content-type": "application/json" });
+              response.end(JSON.stringify({ ok: false, error: "missing" }));
+              return;
+            }
+            response.setHeader("content-type", "application/json");
+            response.end(JSON.stringify({ ok: true, data }));
+            return;
+          }
+        }
+        if (archiveUrl.pathname === "/backups/snapshots" && request.method === "POST") {
+          const body = (await readJson(request)) as { manifest?: { id?: string } };
+          const id = body.manifest?.id;
+          if (typeof id !== "string") {
+            response.writeHead(400, { "content-type": "application/json" });
+            response.end(JSON.stringify({ ok: false, error: "invalid manifest" }));
+            return;
+          }
+          this.archiveSnapshots.set(id, body.manifest);
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ ok: true, id }));
+          return;
+        }
+        const snapshotMatch = /^\/backups\/snapshots\/(snapshot_[a-f0-9]{32})$/u.exec(
+          archiveUrl.pathname,
+        );
+        if (snapshotMatch && request.method === "GET") {
+          const snapshotId = snapshotMatch[1];
+          if (snapshotId === undefined) {
+            response.writeHead(400, { "content-type": "application/json" });
+            response.end(JSON.stringify({ ok: false, error: "invalid snapshot id" }));
+            return;
+          }
+          const manifest = this.archiveSnapshots.get(snapshotId);
+          if (manifest === undefined) {
+            response.writeHead(404, { "content-type": "application/json" });
+            response.end(JSON.stringify({ ok: false, error: "missing" }));
+            return;
+          }
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ ok: true, manifest }));
+          return;
+        }
+        if (archiveUrl.pathname === "/backups/snapshots" && request.method === "GET") {
+          response.setHeader("content-type", "application/json");
+          response.end(
+            JSON.stringify({
+              ok: true,
+              snapshots: [...this.archiveSnapshots.values()],
+              nextCursor: null,
+            }),
+          );
+          return;
+        }
         if (request.method === "POST" && route === "/config/dump") {
           const body = (await readJson(request)) as { payload?: Record<string, unknown> };
           this.serverConfig = body.payload;
@@ -301,6 +413,33 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url === "/trusted-input") {
+        response.end(
+          html(
+            "Trusted Input Fixture",
+            `<main><h1>Trusted Input Fixture</h1><button id="trusted-button">Trusted button</button><input id="trusted-input" aria-label="Trusted input"><script>window.__webAssistTrustedEvents=[];const record=e=>window.__webAssistTrustedEvents.push({type:e.type,isTrusted:e.isTrusted,key:e.key||"",value:e.target&&"value" in e.target?e.target.value:""});for(const type of ["click","input","keydown","keyup"])document.addEventListener(type,record,true);</script></main>`,
+          ),
+        );
+        return;
+      }
+      if (request.url === "/trusted-navigate") {
+        response.end(
+          html(
+            "Trusted Navigation Fixture",
+            `<main><button id="trusted-navigation" onclick='location.href=${JSON.stringify(`${this.secondaryUrl}/next`)}'>Navigate with trusted input</button></main>`,
+          ),
+        );
+        return;
+      }
+      if (request.url === "/trusted-overlay") {
+        response.end(
+          html(
+            "Trusted Overlay Fixture",
+            `<main><button id="covered-button" onclick="document.body.dataset.covered='button'">Covered button</button><div id="input-overlay" style="position:fixed;left:0;top:0;width:100%;height:100%;z-index:100;background:transparent" onclick="document.body.dataset.covered='overlay'"></div></main>`,
+          ),
+        );
+        return;
+      }
       if (request.url === "/sandbox-ping") {
         this.sandboxPingRequests += 1;
         response.end("unexpected sandbox network access");
@@ -322,14 +461,12 @@ export class ProviderFixtureServer {
       const prompt = latestTaskPrompt(messages);
       const count = (this.requests.get(prompt) ?? 0) + 1;
       this.requests.set(prompt, count);
-      const latestUserIndex = messages.findLastIndex(
-        (message) =>
-          message.role === "user" &&
-          typeof message.content === "string" &&
-          !message.content.startsWith("<system-reminder>"),
-      );
+      const latestUserIndex = messages.findLastIndex(isPromptUserMessage);
       const hasToolResult =
         messages.findLastIndex((message) => message.role === "tool") > latestUserIndex;
+      const toolResultCount = messages
+        .slice(latestUserIndex + 1)
+        .filter((message) => message.role === "tool").length;
       if (
         prompt === "NOTIFICATION_ACTIVE" ||
         prompt === "STOP_FREEZE_ACTIVE" ||
@@ -375,6 +512,39 @@ export class ProviderFixtureServer {
           return;
         }
         sendText(response, "JavaScript sandbox 捕获完成");
+        return;
+      }
+      if (prompt === "TRUSTED_CLICK" || prompt === "TRUSTED_INPUT" || prompt === "TRUSTED_KEY") {
+        if (toolResultCount === 0) {
+          sendTool(response, `provider-${prompt.toLowerCase()}-snapshot`, "page_snapshot", {});
+          return;
+        }
+        if (toolResultCount === 1) {
+          if (prompt === "TRUSTED_CLICK") {
+            sendTool(response, "provider-trusted-click", "click_element", { idx: 1 });
+          } else if (prompt === "TRUSTED_INPUT") {
+            sendTool(response, "provider-trusted-input", "input_text", {
+              idx: 2,
+              text: "trusted input",
+            });
+          } else {
+            sendTool(response, "provider-trusted-key", "press_key", { idx: 2, key: "Enter" });
+          }
+          return;
+        }
+        sendText(response, "可信输入已完成");
+        return;
+      }
+      if (prompt === "TRUSTED_NAVIGATION" || prompt === "TRUSTED_OVERLAY") {
+        if (toolResultCount === 0) {
+          sendTool(response, `provider-${prompt.toLowerCase()}-snapshot`, "page_snapshot", {});
+          return;
+        }
+        if (toolResultCount === 1) {
+          sendTool(response, `provider-${prompt.toLowerCase()}`, "click_element", { idx: 1 });
+          return;
+        }
+        sendText(response, prompt === "TRUSTED_NAVIGATION" ? "可信导航已完成" : "遮挡目标已拒绝");
         return;
       }
       if (hasToolResult) {
@@ -465,7 +635,7 @@ export class ProviderFixtureServer {
           sendTool(response, "provider-click-at", "click_at", {
             x: 350,
             y: 250,
-            modifiers: ["ctrl"],
+            modifiers: [],
           });
           return;
         case "PAGE_RUNTIME_TOOL":

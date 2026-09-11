@@ -176,11 +176,11 @@ export function Composer({
               ? hasText || attachments.length > 0
                 ? "Auto Steering 运行中，发送新指令"
                 : "停止 Auto Steering"
-            : running && !hasText && attachments.length === 0
-              ? "停止运行"
-              : running
-                ? "加入待运行队列"
-              : "发送指令"
+              : running && !hasText && attachments.length === 0
+                ? "停止运行"
+                : running
+                  ? "加入待运行队列"
+                  : "发送指令"
         }
         title={
           stopping
@@ -189,11 +189,11 @@ export function Composer({
               ? hasText || attachments.length > 0
                 ? "Auto Steering 运行中，发送新指令"
                 : "停止 Auto Steering"
-            : running && !hasText && attachments.length === 0
-              ? "停止运行"
-              : running
-                ? "加入待运行队列"
-              : "发送指令"
+              : running && !hasText && attachments.length === 0
+                ? "停止运行"
+                : running
+                  ? "加入待运行队列"
+                  : "发送指令"
         }
       >
         {stopping
@@ -202,11 +202,11 @@ export function Composer({
             ? hasText || attachments.length > 0
               ? "AT… 发送"
               : "AT…"
-          : running && !hasText && attachments.length === 0
-            ? "停止"
-            : running && hasText
-              ? "排队 ↵"
-            : "发送"}
+            : running && !hasText && attachments.length === 0
+              ? "停止"
+              : running && hasText
+                ? "排队 ↵"
+                : "发送"}
       </button>
     </form>
   );

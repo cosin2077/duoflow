@@ -1,12 +1,15 @@
 import {
   AgentRunSchema,
   AnnotationRecordSchema,
+  ApprovalGrantSchema,
   CanonicalMessageSchema,
   ConversationAutomationStateSchema,
   ConversationDraftSchema,
   ConversationSchema,
   MemoryEntrySchema,
+  ModelCapabilityRecordSchema,
   PageSourceOverlaySchema,
+  PageSourceResourceSchema,
   QueuedInstructionSchema,
   ResearchAnchorRecordSchema,
   RunEventSchema,
@@ -20,9 +23,14 @@ import {
 import { z } from "zod";
 
 import {
+  BackgroundTabTaskEnvelopeSchema,
   CrossPageEnvelopeSchema,
   GlobalStateRecordSchema,
+  PageSourceIndexRecordSchema,
+  QueueClaimRecordSchema,
+  RemoteOutboxRecordSchema,
   StoredArtifactSchema,
+  StoredRemoteTaskSchema,
   ToolVariableRecordSchema,
 } from "../../platform/storage/database";
 
@@ -37,7 +45,7 @@ export const PortableArtifactBlobSchema = z
 
 export const PortableBackupSchema = z
   .object({
-    schemaVersion: z.literal(2),
+    schemaVersion: z.union([z.literal(2), z.literal(3)]),
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
     records: z
@@ -49,6 +57,7 @@ export const PortableBackupSchema = z
         conversationDrafts: z.array(ConversationDraftSchema),
         messages: z.array(CanonicalMessageSchema),
         toolCalls: z.array(ToolCallSchema),
+        approvalGrants: z.array(ApprovalGrantSchema).default([]),
         artifacts: z.array(StoredArtifactSchema),
         artifactBlobs: z.array(PortableArtifactBlobSchema),
         annotations: z.array(AnnotationRecordSchema),
@@ -62,6 +71,13 @@ export const PortableBackupSchema = z
         runtimeTasks: z.array(RuntimeTaskSchema),
         runtimePlugins: z.array(RuntimePluginSchema),
         runtimeEvents: z.array(RuntimeEventEnvelopeSchema),
+        modelCapabilities: z.array(ModelCapabilityRecordSchema).default([]),
+        backgroundTabTasks: z.array(BackgroundTabTaskEnvelopeSchema).default([]),
+        remoteTasks: z.array(StoredRemoteTaskSchema).default([]),
+        remoteOutbox: z.array(RemoteOutboxRecordSchema).default([]),
+        pageSourceResources: z.array(PageSourceResourceSchema).default([]),
+        pageSourceIndexes: z.array(PageSourceIndexRecordSchema).default([]),
+        queueClaims: z.array(QueueClaimRecordSchema).default([]),
         pageSourceOverlays: z.array(PageSourceOverlaySchema),
       })
       .strict(),

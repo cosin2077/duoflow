@@ -68,7 +68,7 @@ function sameSelection(left: SelectionSnapshot | undefined, right: SelectionSnap
 
 function elementForTarget(target: EventTarget | null): Element | undefined {
   if (target instanceof Element) return target;
-  return target instanceof Node ? target.parentElement ?? undefined : undefined;
+  return target instanceof Node ? (target.parentElement ?? undefined) : undefined;
 }
 
 function composedParent(element: Element): Element | undefined {
@@ -90,7 +90,8 @@ export function isHoldToExplainBlockedTarget(target: EventTarget | null): boolea
     if (
       current.matches(
         ".wa-root, [data-web-assist-root], input, textarea, select, button, [role='textbox'], [data-sensitive]",
-      ) || isEditable(current)
+      ) ||
+      isEditable(current)
     ) {
       return true;
     }
@@ -102,7 +103,10 @@ export function isHoldToExplainBlockedTarget(target: EventTarget | null): boolea
 
 function selectionTouchesSensitive(selection: HoldSelection): boolean {
   const { range } = selection;
-  if (isHoldToExplainBlockedTarget(range.startContainer) || isHoldToExplainBlockedTarget(range.endContainer)) {
+  if (
+    isHoldToExplainBlockedTarget(range.startContainer) ||
+    isHoldToExplainBlockedTarget(range.endContainer)
+  ) {
     return true;
   }
   const ownerDocument = range.startContainer.ownerDocument;
@@ -228,9 +232,7 @@ export class HoldToExplainController {
       : undefined;
     const baseline = pointer.baseline;
     const allowed =
-      this.enabledState &&
-      this.dependencies.enabled() &&
-      !this.dependencies.hasBlockingModal?.();
+      this.enabledState && this.dependencies.enabled() && !this.dependencies.hasBlockingModal?.();
     this.reset();
     if (
       !allowed ||

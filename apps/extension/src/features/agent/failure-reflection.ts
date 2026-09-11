@@ -11,7 +11,9 @@ import { z } from "zod";
 import type { MemoryService } from "../research/memory";
 
 const FailureReflectionSchema = z.discriminatedUnion("skip", [
-  z.object({ scope: z.enum(["global", "site"]).default("site"), skip: z.literal(true) }).passthrough(),
+  z
+    .object({ scope: z.enum(["global", "site"]).default("site"), skip: z.literal(true) })
+    .passthrough(),
   z
     .object({
       scope: z.enum(["global", "site"]).default("site"),

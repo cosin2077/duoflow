@@ -257,7 +257,9 @@ describe("complete browser Agent tools", () => {
     const definition = registry.get("manage_reading_aids")?.definition;
     expect(definition?.capability).toMatchObject({ scope: "page", executor: "background" });
     expect(definition?.parameters).toMatchObject({
-      properties: { action: { enum: ["preview_batch", "apply_batch", "list", "update", "delete"] } },
+      properties: {
+        action: { enum: ["preview_batch", "apply_batch", "list", "update", "delete"] },
+      },
     });
 
     await expect(

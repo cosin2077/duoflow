@@ -1,7 +1,7 @@
 import {
   domainError,
-  type ToolApprovalContext,
   type ServerSettings,
+  type ToolApprovalContext,
   type ToolDefinition,
   ToolDefinitionSchema,
 } from "@web-assist/contracts";
@@ -278,20 +278,16 @@ export function createServerTools(
               ),
             );
             if ("code" in approved) {
-              throw domainError(
-                "APPROVAL_REQUIRED",
-                approved.error,
-                false,
-                { serverShellApproval: approval, serverResponse: approved },
-              );
+              throw domainError("APPROVAL_REQUIRED", approved.error, false, {
+                serverShellApproval: approval,
+                serverResponse: approved,
+              });
             }
             if (!approved.ok) {
-              throw domainError(
-                "PROVIDER_ERROR",
-                approved.error,
-                true,
-                { serverShellApproval: approval, serverResponse: approved },
-              );
+              throw domainError("PROVIDER_ERROR", approved.error, true, {
+                serverShellApproval: approval,
+                serverResponse: approved,
+              });
             }
             return { observation: JSON.stringify(approved) };
           }
@@ -341,9 +337,7 @@ export function createServerTools(
     built.push({
       definition,
       execute,
-      ...(definition.name === "server_shell"
-        ? { requiresApproval: () => true }
-        : {}),
+      ...(definition.name === "server_shell" ? { requiresApproval: () => true } : {}),
     });
   }
   return built;

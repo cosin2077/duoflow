@@ -1,4 +1,3 @@
-import { readingAidTranslation } from "@web-assist/contracts";
 import type {
   AnnotationColor,
   AnnotationRecord,
@@ -6,6 +5,7 @@ import type {
   ResearchAnchorRecord,
   TextQuoteAnchor,
 } from "@web-assist/contracts";
+import { readingAidTranslation } from "@web-assist/contracts";
 
 import { normalizePageKey } from "./text-quote";
 
@@ -88,7 +88,10 @@ export function buildClipEntries(input: {
         kind,
         pageKey: anchor.pageKey,
         text: anchor.anchor.exact,
-        detail: [translation ? `译文：${translation}` : "", anchor.explanation ? `释义：${anchor.explanation}` : ""]
+        detail: [
+          translation ? `译文：${translation}` : "",
+          anchor.explanation ? `释义：${anchor.explanation}` : "",
+        ]
           .filter(Boolean)
           .join("\n"),
         createdAt: anchor.updatedAt,
