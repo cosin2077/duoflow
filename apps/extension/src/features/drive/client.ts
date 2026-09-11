@@ -48,9 +48,13 @@ export class DriveClient {
   }
 
   async upload(clientId: string, data: Uint8Array): Promise<DriveFileResult> {
+    return this.uploadNamed(clientId, BACKUP_NAME, data);
+  }
+
+  async uploadNamed(clientId: string, name: string, data: Uint8Array): Promise<DriveFileResult> {
     const payload = new Uint8Array(new ArrayBuffer(data.byteLength));
     payload.set(data);
-    const existing = (await this.list(clientId))[0];
+    const existing = (await this.listNamed(clientId, name))[0];
     const url = existing
       ? `${API_ROOT}/upload/drive/v3/files/${encodeURIComponent(existing.id)}?uploadType=media`
       : `${API_ROOT}/upload/drive/v3/files?uploadType=multipart`;
@@ -60,13 +64,17 @@ export class DriveClient {
           headers: { "Content-Type": "application/octet-stream" },
           body: payload.buffer,
         })
-      : await this.create(clientId, url, payload);
+      : await this.create(clientId, url, payload, name);
     const file = DriveFileSchema.parse(await response.json());
     return { id: file.id, name: file.name, bytes: data.byteLength };
   }
 
   async download(clientId: string): Promise<Uint8Array> {
-    const file = (await this.list(clientId))[0];
+    return this.downloadNamed(clientId, BACKUP_NAME);
+  }
+
+  async downloadNamed(clientId: string, name: string): Promise<Uint8Array> {
+    const file = (await this.listNamed(clientId, name))[0];
     if (!file) throw domainError("NOT_FOUND", "Google Drive backup does not exist");
     const response = await this.authorized(
       clientId,
@@ -75,22 +83,46 @@ export class DriveClient {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  private async list(clientId: string): Promise<z.infer<typeof DriveFileSchema>[]> {
+  async listNamed(clientId: string, name: string): Promise<z.infer<typeof DriveFileSchema>[]> {
+    return this.listQuery(
+      clientId,
+      `name = '${name.replaceAll("'", "\\'")}' and trashed = false`,
+      name,
+    );
+  }
+
+  async listPrefix(clientId: string, prefix: string): Promise<z.infer<typeof DriveFileSchema>[]> {
+    return this.listQuery(
+      clientId,
+      `name contains '${prefix.replaceAll("'", "\\'")}' and trashed = false`,
+    );
+  }
+
+  private async listQuery(
+    clientId: string,
+    query: string,
+    exactName?: string,
+  ): Promise<z.infer<typeof DriveFileSchema>[]> {
     const url = new URL(`${API_ROOT}/drive/v3/files`);
-    url.searchParams.set("q", `name = '${BACKUP_NAME}' and trashed = false`);
+    url.searchParams.set("q", query);
     url.searchParams.set("orderBy", "modifiedTime desc");
     url.searchParams.set("pageSize", "10");
     url.searchParams.set("fields", "files(id,name,modifiedTime,size)");
     const response = await this.authorized(clientId, url.href);
     return DriveFileListSchema.parse(await response.json()).files.filter(
-      (file) => file.name === BACKUP_NAME,
+      (file) => exactName === undefined || file.name === exactName,
     );
   }
 
-  private async create(clientId: string, url: string, data: Uint8Array): Promise<Response> {
+  private async create(
+    clientId: string,
+    url: string,
+    data: Uint8Array,
+    name: string,
+  ): Promise<Response> {
     const boundary = `web-assist-${crypto.randomUUID()}`;
     const prefix = new TextEncoder().encode(
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: BACKUP_NAME })}\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name })}\r\n--${boundary}\r\nContent-Type: application/octet-stream\r\n\r\n`,
     );
     const suffix = new TextEncoder().encode(`\r\n--${boundary}--`);
     const body = new Uint8Array(prefix.byteLength + data.byteLength + suffix.byteLength);

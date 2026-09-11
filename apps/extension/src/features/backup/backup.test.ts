@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "./export";
-import { importEncryptedBackup, restorePortableBackup } from "./import";
+import { importEncryptedBackup, recoverPendingRestore, restorePortableBackup } from "./import";
 import { createChromeBackupSource } from "./source";
 
 const databases: WebAssistDatabase[] = [];
@@ -522,5 +522,56 @@ describe("encrypted backup", () => {
       expect.objectContaining({ content: "existing memory" }),
     ]);
     expect(setAttempts).toBe(3);
+  });
+
+  it("recovers an interrupted restore and clears stale conversation leases", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    await source.memories.add({
+      id: MemoryIdSchema.parse(`memory_${crypto.randomUUID()}`),
+      scope: "global",
+      content: "rollback memory",
+      provenance: "user",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const previous = await createPortableBackup(source, settings, 100);
+    await destination.restoreSnapshots.put({
+      id: "pending",
+      createdAt: 200,
+      payload: { settings, backup: previous },
+    });
+    await destination.conversationLeases.put({
+      conversationId: createId("conversation"),
+      owner: "stale-owner",
+      token: "stale-token",
+      kind: "running",
+      expiresAt: 10_000,
+      updatedAt: 1,
+    });
+    const currentSettings = {
+      ...settings,
+      services: {
+        ...settings.services,
+        server: { ...settings.services.server, url: "https://wrong.example" },
+      },
+    };
+    let current = currentSettings;
+    const settingsStore = {
+      getSnapshot: async () => current,
+      replaceSnapshot: async (value: typeof settings) => {
+        current = value;
+        return value;
+      },
+    };
+
+    await expect(recoverPendingRestore(destination, settingsStore)).resolves.toBe(true);
+    await expect(destination.memories.toArray()).resolves.toEqual([
+      expect.objectContaining({ content: "rollback memory" }),
+    ]);
+    await expect(destination.conversationLeases.count()).resolves.toBe(0);
+    await expect(destination.restoreSnapshots.get("pending")).resolves.toBeUndefined();
+    expect(current).toEqual(settings);
   });
 });

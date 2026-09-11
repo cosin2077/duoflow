@@ -542,8 +542,8 @@ describe("ContentPageExecutor", () => {
     await executor.execute({ type: "scroll", direction: "top", x: 0, y: 0 });
 
     expect(switchElement.getAttribute("aria-checked")).toBe("true");
-    expect(scrollBy).toHaveBeenCalledWith({ top: window.innerHeight * 0.8, behavior: "smooth" });
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    expect(scrollBy).toHaveBeenCalledWith({ top: window.innerHeight * 0.8, behavior: "auto" });
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
   });
 
   it("executes distinct HTML5 and mouse-track drag modes", async () => {

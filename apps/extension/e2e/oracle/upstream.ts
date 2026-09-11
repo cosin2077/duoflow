@@ -1,5 +1,5 @@
+import type { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -263,7 +263,11 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
       state.operations.push({ name: "GM_getResourceText", key: name, value: { error: message } });
       throw new Error(message);
     }
-    state.operations.push({ name: "GM_getResourceText", key: name, value: { length: value.length } });
+    state.operations.push({
+      name: "GM_getResourceText",
+      key: name,
+      value: { length: value.length },
+    });
     return value;
   };
   oracleWindow.GM_setValue = (key, value) => {

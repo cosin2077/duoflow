@@ -67,7 +67,8 @@ test("renders one tool result after reattaching the Agent during tool execution"
 
   await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
   await expect(extension.page.getByText("工具重挂完成")).toBeVisible();
-  await expect(extension.page.locator("details.wa-tool-result")).toHaveCount(1);
+  await expect(extension.page.locator(".wa-execution-trace")).toHaveCount(1);
+  await expect(extension.page.locator('[aria-label="展开工具 wait 详情"]')).toHaveCount(1);
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
 

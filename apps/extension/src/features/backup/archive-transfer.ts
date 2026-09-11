@@ -124,7 +124,7 @@ export async function listArchiveSnapshots(
     snapshots.push(...page.snapshots.map((value) => ArchiveManifestSchema.parse(value)));
     if (page.nextCursor !== null && typeof page.nextCursor !== "string")
       throw new Error("归档快照游标无效");
-    if (page.nextCursor === cursor) throw new Error("归档快照游标未前进");
+    if (cursor !== null && page.nextCursor === cursor) throw new Error("归档快照游标未前进");
     cursor = page.nextCursor;
   } while (cursor !== null);
   return snapshots;

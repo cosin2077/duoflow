@@ -1,8 +1,8 @@
 import {
+  domainError,
   type ReadingAidCandidate,
   type ReadingAidRecord,
   type TextQuoteAnchor,
-  domainError,
 } from "@web-assist/contracts";
 
 import { createDocumentIdentity, type DocumentIdentity } from "../../content/document-identity";

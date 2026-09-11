@@ -185,7 +185,6 @@ export function resolveTextQuoteMatch(
   const exact = input.exact;
   if (!exact) return { status: "missing" };
   const nodes = textNodes(root);
-  const text = nodes.map((node) => node.data).join("");
   const candidates = quoteCandidates(exact, input.prefix ?? "", input.suffix ?? "", root);
   if (!candidates.length) return { status: "missing" };
   const best = candidates[0];

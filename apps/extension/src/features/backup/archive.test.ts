@@ -10,7 +10,12 @@ import {
   readArchivePart,
   validateArchiveBundle,
 } from "./archive";
-import { type ArchiveAdapter, downloadArchive, uploadArchive } from "./archive-transfer";
+import {
+  type ArchiveAdapter,
+  downloadArchive,
+  listArchiveSnapshots,
+  uploadArchive,
+} from "./archive-transfer";
 import { createServerArchiveAdapter } from "./server-archive";
 
 async function bundle() {
@@ -254,6 +259,11 @@ describe("archive transfer", () => {
     const restored = await downloadArchive(server.adapter, manifest.id);
     expect(restored.manifest).toEqual(manifest);
     expect(restored.chunks).toEqual(chunks);
+  });
+
+  it("accepts an empty first page when the remote cursor is null", async () => {
+    const server = remote();
+    await expect(listArchiveSnapshots(server.adapter)).resolves.toEqual([]);
   });
 
   it("rejects extra or repeated missing hashes before uploading or publishing", async () => {

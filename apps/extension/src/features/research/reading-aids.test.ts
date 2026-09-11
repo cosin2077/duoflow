@@ -1,19 +1,16 @@
 import "fake-indexeddb/auto";
 
 import {
-  ResearchAnchorRecordSchema,
-  ReadingAidCandidateSchema,
   createId,
   type ReadingAidCandidate,
+  ReadingAidCandidateSchema,
+  ResearchAnchorRecordSchema,
   type TextQuoteAnchor,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
-import {
-  ReadingAidService,
-  type ReadingAidLocation,
-} from "./reading-aids";
+import { type ReadingAidLocation, ReadingAidService } from "./reading-aids";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -193,7 +190,7 @@ describe("ReadingAidService", () => {
             ? located(anchor(item.text, 3, "An ", ""))
             : item.text === "ambiguous"
               ? { status: "ambiguous" }
-            : { status: "ambiguous" },
+              : { status: "ambiguous" },
     });
 
     expect(preview).toMatchObject({
@@ -215,7 +212,7 @@ describe("ReadingAidService", () => {
     const database = createDatabase();
     const service = new ReadingAidService(database, () => 100);
     const quote = anchor("idempotent", 0);
-    let current = false;
+    const current = false;
     const rendered: string[] = [];
 
     await expect(
@@ -225,9 +222,9 @@ describe("ReadingAidService", () => {
         items: [candidate({ before: "", after: "" })],
         locate: () => located(quote),
         isCurrent: () => current,
-      render: (record) => {
-        rendered.push(record.id);
-      },
+        render: (record) => {
+          rendered.push(record.id);
+        },
       }),
     ).rejects.toMatchObject({ code: "STALE_TARGET" });
     expect(rendered).toEqual([]);
@@ -293,7 +290,9 @@ describe("ReadingAidService", () => {
     await expect(
       service.update(id, { pageUrl: "https://other.test/article", patch: { explanation: "越权" } }),
     ).rejects.toMatchObject({ code: "STALE_TARGET" });
-    await expect(service.delete(id, "https://example.test/article")).resolves.toEqual({ deleted: true });
+    await expect(service.delete(id, "https://example.test/article")).resolves.toEqual({
+      deleted: true,
+    });
     await expect(service.list("https://example.test/article")).resolves.toEqual([]);
   });
 

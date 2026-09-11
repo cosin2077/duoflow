@@ -89,10 +89,7 @@ function runtimeTaskSummaryLabel(summary: RuntimeTaskSummary): string {
 type SaveState = "idle" | "saving" | "saved" | "error";
 type SettingsSaveScope = "全局" | "本站" | "全局与本站";
 
-function settingsSaveScope(
-  previous: SettingsSnapshot,
-  next: SettingsSnapshot,
-): SettingsSaveScope {
+function settingsSaveScope(previous: SettingsSnapshot, next: SettingsSnapshot): SettingsSaveScope {
   const globalProjection = (settings: SettingsSnapshot) => {
     const { siteOverrides: _providerSites, ...providers } = settings.providers;
     const {
@@ -115,7 +112,8 @@ function settingsSaveScope(
   });
   const globalChanged =
     JSON.stringify(globalProjection(previous)) !== JSON.stringify(globalProjection(next));
-  const siteChanged = JSON.stringify(siteProjection(previous)) !== JSON.stringify(siteProjection(next));
+  const siteChanged =
+    JSON.stringify(siteProjection(previous)) !== JSON.stringify(siteProjection(next));
   if (globalChanged && siteChanged) return "全局与本站";
   return siteChanged ? "本站" : "全局";
 }

@@ -19,6 +19,7 @@ export type ApprovedCdpMethod =
   | "DOMSnapshot.captureSnapshot"
   | "Input.dispatchKeyEvent"
   | "Input.dispatchMouseEvent"
+  | "Input.insertText"
   | "Network.enable"
   | "Network.getResponseBody"
   | "Page.captureScreenshot"
@@ -39,6 +40,7 @@ const approvedMethods = new Set<ApprovedCdpMethod>([
   "DOMSnapshot.captureSnapshot",
   "Input.dispatchKeyEvent",
   "Input.dispatchMouseEvent",
+  "Input.insertText",
   "Network.enable",
   "Network.getResponseBody",
   "Page.captureScreenshot",

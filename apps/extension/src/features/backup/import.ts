@@ -1,6 +1,9 @@
-import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
+import { domainError, type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import {
+  RestoreSnapshotRecordSchema,
+  type WebAssistDatabase,
+} from "../../platform/storage/database";
 import { createPortableBackup } from "./export";
 import {
   base64ToBytes,
@@ -9,6 +12,21 @@ import {
   type PortableBackup,
   PortableBackupSchema,
 } from "./types";
+
+const restoreQueues = new WeakMap<WebAssistDatabase, Promise<void>>();
+
+function withRestoreLock<T>(database: WebAssistDatabase, action: () => Promise<T>): Promise<T> {
+  const previous = restoreQueues.get(database) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(action);
+  restoreQueues.set(
+    database,
+    current.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return current;
+}
 
 export async function importEncryptedBackup(
   input: Uint8Array,
@@ -41,20 +59,23 @@ export async function importEncryptedBackup(
   }
 }
 
-export async function restorePortableBackup(
+async function restorePortableBackupUnlocked(
   database: WebAssistDatabase,
   input: PortableBackup,
+  options: { allowActiveRuns?: boolean } = {},
 ): Promise<PortableBackup["settings"]> {
   const backup = PortableBackupSchema.parse(input);
-  const activeRuns = await database.runs
-    .where("status")
-    .noneOf(["completed", "failed", "aborted"])
-    .count();
-  if (activeRuns > 0) {
-    throw domainError(
-      "INVALID_CONFIGURATION",
-      "Cannot restore backup while an Agent run is active",
-    );
+  if (!options.allowActiveRuns) {
+    const activeRuns = await database.runs
+      .where("status")
+      .noneOf(["completed", "failed", "aborted"])
+      .count();
+    if (activeRuns > 0) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        "Cannot restore backup while an Agent run is active",
+      );
+    }
   }
   const tables = [
     database.runs,
@@ -86,6 +107,7 @@ export async function restorePortableBackup(
     database.pageSourceResources,
     database.pageSourceIndexes,
     database.pageSourceOverlays,
+    database.conversationLeases,
   ] as const;
   await database.transaction("rw", tables, async () => {
     await Promise.all(tables.map((table) => table.clear()));
@@ -98,6 +120,7 @@ export async function restorePortableBackup(
     await database.conversationDrafts.bulkPut(backup.records.conversationDrafts);
     await database.messages.bulkPut(backup.records.messages);
     await database.toolCalls.bulkPut(backup.records.toolCalls);
+    await database.approvalGrants.bulkPut(backup.records.approvalGrants);
     await database.artifacts.bulkPut(backup.records.artifacts);
     await database.artifactBlobs.bulkPut(
       backup.records.artifactBlobs.map((record) => ({
@@ -117,9 +140,24 @@ export async function restorePortableBackup(
     await database.runtimeTasks.bulkPut(backup.records.runtimeTasks);
     await database.runtimePlugins.bulkPut(backup.records.runtimePlugins);
     await database.runtimeEvents.bulkPut(backup.records.runtimeEvents);
+    await database.modelCapabilities.bulkPut(backup.records.modelCapabilities);
+    await database.backgroundTabTasks.bulkPut(backup.records.backgroundTabTasks);
+    await database.remoteTasks.bulkPut(backup.records.remoteTasks);
+    await database.remoteOutbox.bulkPut(backup.records.remoteOutbox);
+    await database.pageSourceResources.bulkPut(backup.records.pageSourceResources);
+    await database.pageSourceIndexes.bulkPut(backup.records.pageSourceIndexes);
+    await database.queueClaims.bulkPut(backup.records.queueClaims);
     await database.pageSourceOverlays.bulkPut(backup.records.pageSourceOverlays);
+    await database.conversationLeases.clear();
   });
   return backup.settings;
+}
+
+export function restorePortableBackup(
+  database: WebAssistDatabase,
+  input: PortableBackup,
+): Promise<PortableBackup["settings"]> {
+  return withRestoreLock(database, () => restorePortableBackupUnlocked(database, input));
 }
 
 interface BackupSettingsStore {
@@ -127,27 +165,60 @@ interface BackupSettingsStore {
   replaceSnapshot(settings: SettingsSnapshot): Promise<SettingsSnapshot>;
 }
 
-export async function restorePortableBackupAndSettings(
+export function restorePortableBackupAndSettings(
   database: WebAssistDatabase,
   settings: BackupSettingsStore,
   input: PortableBackup,
 ): Promise<void> {
-  const backup = PortableBackupSchema.parse(input);
-  const previousSettings = await settings.getSnapshot();
-  const previousDatabase = await createPortableBackup(database, previousSettings);
-  await restorePortableBackup(database, backup);
-  try {
-    await settings.replaceSnapshot(backup.settings);
-  } catch (error) {
+  return withRestoreLock(database, async () => {
+    const backup = PortableBackupSchema.parse(input);
+    const previousSettings = await settings.getSnapshot();
+    const previousDatabase = await createPortableBackup(database, previousSettings);
+    await database.restoreSnapshots.put(
+      RestoreSnapshotRecordSchema.parse({
+        id: "pending",
+        createdAt: Date.now(),
+        payload: { settings: previousSettings, backup: previousDatabase },
+      }),
+    );
     try {
-      await restorePortableBackup(database, previousDatabase);
-      await settings.replaceSnapshot(previousSettings);
-    } catch {
-      throw domainError(
-        "UNCERTAIN_SIDE_EFFECT",
-        "Backup restore failed and rollback could not be confirmed",
-      );
+      await restorePortableBackupUnlocked(database, backup);
+      await settings.replaceSnapshot(backup.settings);
+      await database.restoreSnapshots.delete("pending");
+    } catch (error) {
+      try {
+        await restorePortableBackupUnlocked(database, previousDatabase);
+        await settings.replaceSnapshot(previousSettings);
+        await database.restoreSnapshots.delete("pending");
+      } catch {
+        throw domainError(
+          "UNCERTAIN_SIDE_EFFECT",
+          "Backup restore failed and rollback could not be confirmed",
+        );
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
+}
+
+/** Complete a restore interrupted after its rollback snapshot was persisted. */
+export function recoverPendingRestore(
+  database: WebAssistDatabase,
+  settings: BackupSettingsStore,
+): Promise<boolean> {
+  return withRestoreLock(database, async () => {
+    const pending = await database.restoreSnapshots.get("pending");
+    if (pending === undefined) return false;
+    const payload = pending.payload;
+    if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+      throw domainError("UNCERTAIN_SIDE_EFFECT", "Pending backup restore cannot be recovered");
+    }
+    const record = payload as Record<string, unknown>;
+    const previousSettings = SettingsSnapshotSchema.parse(record.settings);
+    const previousDatabase = PortableBackupSchema.parse(record.backup);
+    await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
+    await settings.replaceSnapshot(previousSettings);
+    await database.restoreSnapshots.delete("pending");
+    return true;
+  });
 }

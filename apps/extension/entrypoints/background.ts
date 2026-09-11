@@ -33,16 +33,12 @@ import {
 import { executeCustomTool } from "../src/features/agent/runtime-customization";
 import { RuntimeCustomizationService } from "../src/features/agent/runtime-customization-service";
 import { recoverConfiguredRuns, recoverDocumentRuns } from "../src/features/agent/runtime-recovery";
-import {
-  denyServerShellApproval,
-  loadServerTools,
-} from "../src/features/agent/server-tools";
+import { denyServerShellApproval, loadServerTools } from "../src/features/agent/server-tools";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
 import {
   type BrowserToolDependencies,
   browserControlToolNames,
-  chromePageCommandSender,
   cleanupPageModifications,
   createBrowserToolRegistry,
   pageSourceToolNames,
@@ -52,6 +48,9 @@ import { UiToolRunner } from "../src/features/agent/ui-tool-runner";
 import { AgentWorkflow } from "../src/features/agent/workflow";
 import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
+import { registerArchiveRoutes } from "../src/features/backup/archive-routes";
+import { recoverPendingRestore } from "../src/features/backup/import";
+import { createServerArchiveService } from "../src/features/backup/server-archive-service";
 import { classifyChromeTarget } from "../src/features/browser-control/controller";
 import { createChromeBrowserController } from "../src/features/browser-control/source";
 import { registerConversationDraftRoutes } from "../src/features/chat/draft-routes";
@@ -83,6 +82,7 @@ import {
 } from "../src/features/notifications/run-notifications";
 import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
+import { createTrustedPageCommandSender } from "../src/features/page-control/cdp/trusted-input";
 import { registerPageSourceRoutes } from "../src/features/page-source/routes";
 import { createChromePageSourceWorkspace } from "../src/features/page-source/source";
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
@@ -187,11 +187,13 @@ export default defineBackground(() => {
   const runtimeTasks = new RuntimeTaskRepository(database);
   const remoteTasks = new RemoteControlTaskRepository(database);
   let workflow: Promise<AgentWorkflow>;
-  const supervisor = AgentSupervisor.open(database);
   const userScriptsApi = getChromeUserScriptsApi();
   const settings = new SettingsStore(chrome.storage.local, async () => {
     await userScriptsApi.getScripts();
   });
+  const supervisor = recoverPendingRestore(database, settings).then(() =>
+    AgentSupervisor.open(database),
+  );
   const loadProviderProfile = async (profileId?: string, site?: string) => {
     const snapshot = await settings.getSnapshot();
     const profile = findProviderForSite(snapshot, site ?? "about:blank", profileId);
@@ -337,10 +339,12 @@ export default defineBackground(() => {
   });
   const companion = new CompanionClient();
   const server = new ServerClient();
+  const serverArchive = createServerArchiveService(database, settings, server);
   const companionBackup = createChromeCompanionBackupService(database, settings, companion);
   const runtimeMemories = new MemoryService(database);
   const runtimeState = new ToolStateService(database);
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
+  const pageCommandSender = createTrustedPageCommandSender(cdp);
   const pageSource = createChromePageSourceWorkspace(
     database,
     artifacts,
@@ -533,7 +537,7 @@ export default defineBackground(() => {
   });
   pageTools = registerEnhancedControlTool(
     createBrowserToolRegistry(
-      chromePageCommandSender,
+      pageCommandSender,
       {
         navigateRun: async (runId, url) => (await navigation).navigateRun(runId, url),
         openRunTab: async (runId, url) => (await navigation).openRunTab(runId, url),
@@ -775,7 +779,7 @@ export default defineBackground(() => {
         dispatchTool: (call, context) => toolDispatcher.dispatch(call, context),
         requiresToolApproval: async (call, context) => {
           if (toolDispatcher.requiresApproval(call, context)) return true;
-          return evaluateCoordinateClickApproval(chromePageCommandSender, call, context);
+          return evaluateCoordinateClickApproval(pageCommandSender, call, context);
         },
         authorizeTool: async (call, context) => {
           const origin = new URL(context.site).origin;
@@ -804,17 +808,15 @@ export default defineBackground(() => {
             ...toolCalls.flatMap((call) =>
               call.approvalContext?.kind === "server_shell"
                 ? [
-                    denyServerShellApproval(
-                      server,
-                      serverSettings,
-                      call.approvalContext,
-                    ).catch(() => undefined),
+                    denyServerShellApproval(server, serverSettings, call.approvalContext).catch(
+                      () => undefined,
+                    ),
                   ]
                 : [],
             ),
             enhancedControl.cleanupRun(runId),
             Promise.resolve(privilegedCustomToolFetch.revokeRun(runId)),
-            cleanupPageModifications(chromePageCommandSender, run?.target, runId),
+            cleanupPageModifications(pageCommandSender, run?.target, runId),
             ...toolCalls.map(({ id }) => toolCallProtection.clear(id)),
           ]);
         },
@@ -1123,6 +1125,7 @@ export default defineBackground(() => {
     }
   });
   const serverRouter = registerServerRoutes(new RpcRouter(), server, settings);
+  const archiveRouter = registerArchiveRoutes(new RpcRouter(), serverArchive);
 
   void settings.restrictToTrustedContexts().catch(() => undefined);
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -1208,6 +1211,7 @@ export default defineBackground(() => {
       drive: (request) => driveRouter.dispatch(request),
       companion: (request) => companionRouter.dispatch(request),
       server: (request) => serverRouter.dispatch(request),
+      archive: (request) => archiveRouter.dispatch(request),
       runtime: (request) => router.dispatch(request),
       "remote-control": (request) => router.dispatch(request),
       "page.source": (request) => router.dispatch(request),

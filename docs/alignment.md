@@ -1,5 +1,7 @@
 # Web Assist 扩展版完整对齐审阅与实施规格
 
+> 当前结论（2026-09-11）：尚未完成 100% 对齐。T8 已有本地归档与 Server fixture 证据；T9 的可信元素输入已通过真实 Chromium，带 Ctrl 的 `click_at` 已 fail-closed 但尚无修饰键页面效果；T10 受上游 `0.45.4` 脏工作树基线漂移、真实 UI Oracle 和双运行时差分阻塞。逐项证据与完成边界见 [alignment-execution.md](alignment-execution.md)。
+
 审阅日期：2026-09-10。本文保留最初源码审阅结果、目标设计、差异清单和验收要求。后续已进入实现阶段，执行状态与新验证见 [alignment-execution.md](alignment-execution.md)；本文的原始审阅快照不代表当前实现状态，也不代表 UI 或功能已完成 100% 对齐。
 
 ## 1. 结论与对齐口径
@@ -13,7 +15,7 @@
 3. 阅读辅助、Alt/Option 拖选释义、全量归档、跨站归档历史与真实浏览器 Oracle 仍存在明确缺口。
 4. T2 已修复上游启用 VPS 后新增工具 metadata 导致的整组清单丢失；T7 已补 `server_shell` 的本地/远端两阶段审批，但真实 Server 执行仍待隔离验收。
 5. 主 Agent、Inline 等已经在 open Shadow Root 中，但设置仍跳转扩展页面；焦点、浮层、尺寸单位和宿主样式边界仍需统一。
-6. 普通页面工具仍使用 DOM 合成事件，CDP Input 只是白名单声明，尚未形成可信输入执行链。
+6. DOM fallback 仍使用合成事件；CDP 可信元素输入和基础坐标输入已接线，但 Ctrl 坐标 click 的页面效果仍有缺陷。
 
 “100% 对齐”必须覆盖可见 UI、用户操作、工具输入输出、运行状态、数据、恢复、错误、服务端协议和开关行为。原生增强独立列账；它不能抵消旧能力缺失。平台限制也必须逐项说明，不能合并进“全部通过”的百分比。
 
@@ -134,7 +136,7 @@ CSS 删除可移除注入样式；JS Overlay 删除只取消以后执行，**不
 
 Chrome 原生增强方向是使用 `chrome.debugger` → CDP `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent`，由浏览器输入管线生成事件；在适用 Chromium 场景中可以得到 trusted 输入。仍须实测实际 DOM 效果、默认行为和事件属性；它不保证满足所有用户激活、文件选择、系统弹窗、反自动化或网站业务校验。
 
-当前事实：`content/dom-actions.ts` 使用合成 Pointer/Mouse/Keyboard/Input 事件；CDP Input 方法只出现在 controller 的许可集合，没有生产调用点。因此“有 debugger 权限”不等于“工具已经使用可信输入”。
+当前事实：DOM fallback 仍使用合成 Pointer/Mouse/Keyboard/Input 事件；元素点击、文本输入、键盘和基础坐标点击已通过统一 Tool Runtime 接入 CDP Input。真实 Chromium 已验证元素路径的 `isTrusted=true`；带 Ctrl 的坐标输入目前在发送前 fail-closed，尚未宣称修饰键页面效果。
 
 建议统一输入后端 `dom | cdp | auto`：
 
@@ -394,7 +396,7 @@ Companion 继续负责独立声明的本机文件、TTS、备份与动态工具�
 | --- | --- | --- | --- |
 | N01 | 完整 Tab/Window/Group 控制 | 基础已实现，跨窗口聚焦等待补 | 多窗口、消失 Tab、被浏览器拒绝、批量部分成功、任务重绑定 |
 | N02 | 页面资源工作区 | 已有，待补 source map/目标覆盖与缺失原因 | DOM/响应区分，JS/CSS、frame/Worker、过期 body、体积上限、按片段读取 |
-| N03 | 浏览器可信输入后端 | 缺实际 CDP Input 接线 | trusted 属性、实际效果、缩放/遮挡/frame、撤权、中断与禁止盲重试 |
+| N03 | 浏览器可信输入后端 | 元素路径已验证；Ctrl 坐标输入 fail-closed，能力待实现 | trusted 属性、实际效果、缩放/遮挡/frame、撤权、中断与禁止盲重试 |
 | N04 | UI 单 root 完整收口 | 部分已有 | Settings/Overlay/焦点/继承、宿主压力 CSS、事件与选区互不干扰 |
 | N05 | 全局持久 Agent 与恢复 | 已有 | 页面关闭/刷新、Worker 回收、租约失效、Outbox、未知副作用 |
 | N06 | 原生截图/下载/通知/剪贴板/Cookie | 已有 | 真 Chrome API 行为、后台来源、权限限制、隐私和生命周期 |
@@ -412,8 +414,8 @@ Companion 继续负责独立声明的本机文件、TTS、备份与动态工具�
 | P0 基线与接入阻断 | audit/index/ledger、Oracle reader、server schema/client | 新路径统一；实际注册集合纳入 AGENT_STATUS；新 schema 不让一个工具拖垮全部；上游双次 hash 稳定 |
 | P1 UI root 与身份 | content entry、PageAgentApp、platform/ui、SettingsShell、SafeMarkdown | 同页设置与内部浮层闭环，root-aware 焦点与事件、Secret 受信任编辑设计落地；共享场景浏览器差分通过 |
 | P2 阅读与状态功能 | contracts/research/settings、research、agent-core、repositories | Reading Aid、Alt/Option 手势、两新增工具、状态 notebook、相关 UI 与持久化全部可用 |
-| P3 Server 与归档 | server adapters、backup/drive、ServerView、全历史 UI | 七工具完整协商与 Shell fixture 审批已实现；仍需全量 chunk/snapshot、Server state/conversation、Drive/恢复锁与真实 TTS/Server 验证 |
-| P4 原生交互增强 | browser-control、page-control、page-source | CDP 可信输入、跨窗口聚焦、源码覆盖/缺失状态、Overlay 准确撤销语义 |
+| P3 Server 与归档 | server adapters、backup/drive、ServerView、全历史 UI | 七工具完整协商与 Shell fixture 审批已实现；chunk/snapshot 与 Server fixture 基础已验证，仍需 Server state/conversation、Drive/恢复锁与真实 TTS/Server 验证 |
+| P4 原生交互增强 | browser-control、page-control、page-source | CDP 元素可信输入与跨窗口聚焦已有真实证据；Ctrl 坐标 click、源码覆盖/缺失状态、Overlay 准确撤销语义仍待收敛 |
 | P5 当前上游逐项收敛 | 全部矩阵与 ledger、behavior/visual oracle | 57 工具、53 设置、全部 UI/Server/恢复项有证据；旧 verified 标签重新核定 |
 
 P0 不应只修改 hash 使测试变绿。每次冻结基线同步 Client、Server、资产、测试与未提交变动；受影响区块回到未审阅，并保留差异说明。

@@ -45,6 +45,7 @@ export async function createPortableBackup(
     conversationDrafts,
     messages,
     toolCalls,
+    approvalGrants,
     artifacts,
     blobs,
     annotations,
@@ -58,6 +59,13 @@ export async function createPortableBackup(
     runtimeTasks,
     runtimePlugins,
     runtimeEvents,
+    modelCapabilities,
+    backgroundTabTasks,
+    remoteTasks,
+    remoteOutbox,
+    pageSourceResources,
+    pageSourceIndexes,
+    queueClaims,
     pageSourceOverlays,
   ] = await database.transaction("r", database.tables, () =>
     Promise.all([
@@ -68,6 +76,7 @@ export async function createPortableBackup(
       database.conversationDrafts.toArray(),
       database.messages.toArray(),
       database.toolCalls.toArray(),
+      database.approvalGrants.toArray(),
       database.artifacts.toArray(),
       database.artifactBlobs.toArray(),
       database.annotations.toArray(),
@@ -81,6 +90,13 @@ export async function createPortableBackup(
       database.runtimeTasks.toArray(),
       database.runtimePlugins.toArray(),
       database.runtimeEvents.toArray(),
+      database.modelCapabilities.toArray(),
+      database.backgroundTabTasks.toArray(),
+      database.remoteTasks.toArray(),
+      database.remoteOutbox.toArray(),
+      database.pageSourceResources.toArray(),
+      database.pageSourceIndexes.toArray(),
+      database.queueClaims.toArray(),
       database.pageSourceOverlays.toArray().then((overlays) =>
         overlays
           .filter(({ persistent }) => persistent)
@@ -102,7 +118,7 @@ export async function createPortableBackup(
     })),
   );
   return PortableBackupSchema.parse({
-    schemaVersion: 2,
+    schemaVersion: 3,
     createdAt,
     settings: portableSettings(settings),
     records: {
@@ -113,6 +129,7 @@ export async function createPortableBackup(
       conversationDrafts,
       messages,
       toolCalls,
+      approvalGrants,
       artifacts,
       artifactBlobs,
       annotations,
@@ -126,6 +143,13 @@ export async function createPortableBackup(
       runtimeTasks,
       runtimePlugins,
       runtimeEvents,
+      modelCapabilities,
+      backgroundTabTasks,
+      remoteTasks,
+      remoteOutbox,
+      pageSourceResources,
+      pageSourceIndexes,
+      queueClaims,
       pageSourceOverlays,
     },
   });

@@ -1593,9 +1593,7 @@ export class AgentWorkflow {
           !result.ok && result.error.code === "APPROVAL_REQUIRED"
             ? result.error.details?.serverShellApproval
             : undefined;
-        const parsedServerShellApproval = ToolApprovalContextSchema.safeParse(
-          serverShellApproval,
-        );
+        const parsedServerShellApproval = ToolApprovalContextSchema.safeParse(serverShellApproval);
         if (
           parsedServerShellApproval.success &&
           parsedServerShellApproval.data.kind === "server_shell"
@@ -2081,9 +2079,7 @@ export class AgentWorkflow {
           !result.ok && result.error.code === "APPROVAL_REQUIRED"
             ? result.error.details?.serverShellApproval
             : undefined;
-        const parsedServerShellApproval = ToolApprovalContextSchema.safeParse(
-          serverShellApproval,
-        );
+        const parsedServerShellApproval = ToolApprovalContextSchema.safeParse(serverShellApproval);
         if (
           parsedServerShellApproval.success &&
           parsedServerShellApproval.data.kind === "server_shell"
@@ -2505,9 +2501,8 @@ export class AgentWorkflow {
       if (queued.length > 0) return "queue_pending";
       if (frozen) return "user_stop_frozen";
       if (
-        !currentRun ||
-        currentRun.status !== "running" ||
-        currentRun.autoSteeringCount !== run.autoSteeringCount
+        currentRun?.status !== "running" ||
+        currentRun?.autoSteeringCount !== run.autoSteeringCount
       ) {
         return "run_changed";
       }

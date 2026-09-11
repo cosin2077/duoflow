@@ -1,0 +1,175 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type {
+  CdpDebuggerAdapter,
+  CdpDebuggerEventListener,
+  CdpDetachListener,
+  CdpTarget,
+} from "./client";
+import { CdpPageController } from "./controller";
+import { createTrustedPageCommandSender } from "./trusted-input";
+
+class FakeDebugger implements CdpDebuggerAdapter {
+  readonly commands: Array<{ method: string; params?: Record<string, unknown> }> = [];
+  failAfterMousePress = false;
+  private readonly detachListeners = new Set<CdpDetachListener>();
+  private readonly eventListeners = new Set<CdpDebuggerEventListener>();
+
+  async attach(_target: CdpTarget): Promise<void> {}
+  async detach(_target: CdpTarget): Promise<void> {}
+  async sendCommand(
+    _target: CdpTarget,
+    method: string,
+    params?: Record<string, unknown>,
+  ): Promise<unknown> {
+    this.commands.push({ method, ...(params === undefined ? {} : { params }) });
+    if (
+      this.failAfterMousePress &&
+      method === "Input.dispatchMouseEvent" &&
+      params?.type === "mouseReleased"
+    ) {
+      throw new Error("released failed");
+    }
+    if (method === "Page.getLayoutMetrics") {
+      return { visualViewport: { pageX: 0, pageY: 0 } };
+    }
+    return {};
+  }
+  addDetachListener(listener: CdpDetachListener): void {
+    this.detachListeners.add(listener);
+  }
+  removeDetachListener(listener: CdpDetachListener): void {
+    this.detachListeners.delete(listener);
+  }
+  addEventListener(listener: CdpDebuggerEventListener): void {
+    this.eventListeners.add(listener);
+  }
+  removeEventListener(listener: CdpDebuggerEventListener): void {
+    this.eventListeners.delete(listener);
+  }
+}
+
+const target = { tabId: 7, frameId: 0, documentId: "doc-7", url: "https://fixture.test/" };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function installPageRpc(
+  rect: Record<string, unknown> = {
+    viewportX: 20,
+    viewportY: 30,
+    width: 100,
+    height: 40,
+    disabled: false,
+    sensitive: false,
+  },
+) {
+  const sendMessage = vi.fn(
+    async (_tabId: number, request: { id: string; params: { command: { type: string } } }) => ({
+      version: 1,
+      id: request.id,
+      ok: true,
+      value: request.params.command.type === "getElementRect" ? rect : { scrolled: true },
+    }),
+  );
+  vi.stubGlobal("chrome", { tabs: { sendMessage } });
+  return sendMessage;
+}
+
+describe("trusted page input", () => {
+  it("uses browser input events and reports trusted status", async () => {
+    installPageRpc();
+    const debuggerAdapter = new FakeDebugger();
+    const controller = new CdpPageController(debuggerAdapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+
+    await expect(
+      send(target, { type: "click", index: 2, button: "left", clickCount: 1, modifiers: [] }),
+    ).resolves.toMatchObject({
+      clicked: true,
+      inputTrust: "trusted",
+      eventTrust: "browser",
+    });
+    expect(debuggerAdapter.commands.map(({ method }) => method)).toEqual(
+      expect.arrayContaining(["Input.dispatchMouseEvent"]),
+    );
+    controller.dispose();
+  });
+
+  it("refuses sensitive text before submitting any browser input", async () => {
+    installPageRpc({
+      viewportX: 20,
+      viewportY: 30,
+      width: 100,
+      height: 40,
+      disabled: false,
+      sensitive: true,
+    });
+    const debuggerAdapter = new FakeDebugger();
+    const controller = new CdpPageController(debuggerAdapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+
+    await expect(send(target, { type: "input", index: 2, value: "secret" })).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
+    expect(
+      debuggerAdapter.commands.filter(({ method }) => method.startsWith("Input.")).length,
+    ).toBe(0);
+    controller.dispose();
+  });
+
+  it("returns UNCERTAIN_SIDE_EFFECT after a partially submitted sequence", async () => {
+    installPageRpc();
+    const debuggerAdapter = new FakeDebugger();
+    debuggerAdapter.failAfterMousePress = true;
+    const controller = new CdpPageController(debuggerAdapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+
+    await expect(
+      send(target, { type: "click", index: 2, button: "left", clickCount: 1, modifiers: [] }),
+    ).rejects.toMatchObject({
+      code: "UNCERTAIN_SIDE_EFFECT",
+    });
+    controller.dispose();
+  });
+
+  it("fails closed for subframe input until frame coordinates are resolved", async () => {
+    installPageRpc();
+    const debuggerAdapter = new FakeDebugger();
+    const controller = new CdpPageController(debuggerAdapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+
+    await expect(
+      send(
+        { ...target, frameId: 2 },
+        { type: "click", index: 2, button: "left", clickCount: 1, modifiers: [] },
+      ),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_PAGE" });
+    expect(debuggerAdapter.commands).toEqual([]);
+    controller.dispose();
+  });
+
+  it("fails closed for modifier coordinate clicks instead of reporting a false commit", async () => {
+    installPageRpc();
+    const debuggerAdapter = new FakeDebugger();
+    const controller = new CdpPageController(debuggerAdapter, 60_000);
+    const send = createTrustedPageCommandSender(controller);
+
+    await expect(
+      send(target, {
+        type: "clickAt",
+        x: 20,
+        y: 30,
+        space: "viewport",
+        button: "left",
+        clickCount: 1,
+        modifiers: ["ctrl"],
+      }),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_PAGE" });
+    expect(
+      debuggerAdapter.commands.filter(({ method }) => method.startsWith("Input.")).length,
+    ).toBe(0);
+    controller.dispose();
+  });
+});

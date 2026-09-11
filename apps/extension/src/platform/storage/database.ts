@@ -199,6 +199,15 @@ export const ConversationLeaseRecordSchema = z
 export type ConversationLeaseRecord = z.infer<typeof ConversationLeaseRecordSchema>;
 export type ConversationLeaseAuthority = Pick<ConversationLeaseRecord, "owner" | "token">;
 
+export const RestoreSnapshotRecordSchema = z
+  .object({
+    id: z.literal("pending"),
+    createdAt: StorageTimestampSchema,
+    payload: z.unknown(),
+  })
+  .strict();
+export type RestoreSnapshotRecord = z.infer<typeof RestoreSnapshotRecordSchema>;
+
 export class WebAssistDatabase extends Dexie {
   runs!: EntityTable<AgentRun, "id">;
   runEvents!: EntityTable<RunEvent, "id">;
@@ -230,6 +239,7 @@ export class WebAssistDatabase extends Dexie {
   pageSourceIndexes!: EntityTable<PageSourceIndexRecord, "resourceId">;
   pageSourceOverlays!: EntityTable<PageSourceOverlay, "id">;
   conversationLeases!: EntityTable<ConversationLeaseRecord, "conversationId">;
+  restoreSnapshots!: EntityTable<RestoreSnapshotRecord, "id">;
 
   constructor(name = "web-assist") {
     super(name);
@@ -312,6 +322,9 @@ export class WebAssistDatabase extends Dexie {
     });
     this.version(18).stores({
       conversationLeases: "conversationId,owner,expiresAt",
+    });
+    this.version(19).stores({
+      restoreSnapshots: "id,createdAt",
     });
   }
 }
