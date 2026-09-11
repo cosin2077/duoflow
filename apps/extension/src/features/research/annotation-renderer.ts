@@ -23,6 +23,16 @@ export interface BrowserAnnotationRenderer {
 export class ResearchAnchorRenderer {
   private marks: HTMLElement[] = [];
 
+  private removeExistingRecordMark(root: Node, id: string): void {
+    const scope = root instanceof Document || root instanceof HTMLElement ? root : root.parentNode;
+    const existing = [
+      ...(scope?.querySelectorAll<HTMLElement>("mark[data-web-assist-research]") ?? []),
+    ].find((mark) => mark.dataset.webAssistResearch === id);
+    if (!existing) return;
+    existing.replaceWith(...existing.childNodes);
+    existing.parentNode?.normalize();
+  }
+
   render(records: readonly ResearchAnchorRecord[], root: Node): ResearchAnchorRecord[] {
     this.clear();
     const unresolved: ResearchAnchorRecord[] = [];
@@ -37,6 +47,7 @@ export class ResearchAnchorRenderer {
     );
     for (const { record, range } of resolved) {
       try {
+        this.removeExistingRecordMark(root, record.id);
         const mark = document.createElement("mark");
         mark.className = `wa-research-text is-${record.kind}`;
         mark.dataset.webAssistResearch = record.id;

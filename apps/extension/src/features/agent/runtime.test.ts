@@ -428,6 +428,7 @@ describe("page tool registry", () => {
         "input_text",
         "manage_annotations",
         "manage_memory",
+        "manage_reading_aids",
         "manage_skills",
         "memo",
         "memorize",

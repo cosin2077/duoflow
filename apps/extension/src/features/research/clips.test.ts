@@ -78,7 +78,7 @@ describe("clip library projection", () => {
       {
         kind: "translation",
         text: "foreign term",
-        detail: "译文",
+        detail: "译文：译文",
         currentPage: true,
         currentSite: true,
       },

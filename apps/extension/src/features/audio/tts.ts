@@ -3,7 +3,7 @@ import { z } from "zod";
 
 const TtsOptionsSchema = z
   .object({
-    mode: z.enum(["auto", "browser", "companion"]).default("auto"),
+    mode: z.enum(["auto", "browser", "companion", "server"]).default("auto"),
     voice: z.string().min(1).max(80).optional(),
     rate: z.number().int().min(90).max(500).optional(),
   })
@@ -18,15 +18,43 @@ export interface BrowserSpeech {
   speak(text: string, options: { voice?: string; rate?: number }): Promise<void>;
 }
 
+export interface ServerSpeech {
+  speak(text: string, options: { voice?: string; rate?: number }): Promise<void>;
+}
+
 export class TtsService {
   constructor(
     private readonly companion: CompanionTtsClient,
     private readonly browser: BrowserSpeech,
+    private readonly server?: ServerSpeech,
   ) {}
 
   async speak(text: string, input: unknown = {}): Promise<void> {
     const options = TtsOptionsSchema.parse(input);
-    if (options.mode !== "browser") {
+    if (options.mode === "server" || options.mode === "auto") {
+      if (!this.server) {
+        if (options.mode === "server") {
+          throw domainError("PROVIDER_ERROR", "Server TTS 未配置", true);
+        }
+      } else {
+        try {
+          await this.server.speak(text, {
+            ...(options.voice ? { voice: options.voice } : {}),
+            ...(options.rate ? { rate: options.rate } : {}),
+          });
+          return;
+        } catch (error) {
+          if (options.mode === "server") {
+            throw domainError(
+              "PROVIDER_ERROR",
+              error instanceof Error ? error.message : "Server TTS 不可用",
+              true,
+            );
+          }
+        }
+      }
+    }
+    if (options.mode === "companion" || options.mode === "auto") {
       try {
         const health = await this.companion.health();
         if (!health.capabilities.tts) throw new Error("TTS capability is unavailable");

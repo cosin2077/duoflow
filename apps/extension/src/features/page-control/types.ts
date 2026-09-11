@@ -1,6 +1,5 @@
 import type { DomainErrorCode } from "@web-assist/contracts";
-import { Sha256DigestSchema } from "@web-assist/contracts";
-import { ResearchAnchorRecordSchema } from "@web-assist/contracts";
+import { ResearchAnchorRecordSchema, Sha256DigestSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
 export const SnapshotCommandSchema = z.object({ type: z.literal("snapshot") }).strict();
@@ -173,6 +172,12 @@ export const ResolveTextQuoteCommandSchema = z
   .strict();
 export const RenderReadingAidCommandSchema = z
   .object({ type: z.literal("renderReadingAid"), record: ResearchAnchorRecordSchema })
+  .strict();
+export const ClearReadingAidCommandSchema = z
+  .object({
+    type: z.literal("clearReadingAid"),
+    ids: z.array(z.string().min(1).max(200)).min(1).max(30),
+  })
   .strict();
 export const StorageCommandSchema = z
   .object({
@@ -433,6 +438,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   GetMouseActivityCommandSchema,
   ResolveTextQuoteCommandSchema,
   RenderReadingAidCommandSchema,
+  ClearReadingAidCommandSchema,
   WaitCommandSchema,
   WaitForCommandSchema,
   StorageCommandSchema,

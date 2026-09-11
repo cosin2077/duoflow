@@ -140,6 +140,20 @@ export const ToolApprovalContextSchema = z.discriminatedUnion("kind", [
       hit: z.string().min(1),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal("server_shell"),
+      serverUrl: z.string().url(),
+      serverGeneration: z.number().int().positive(),
+      approvalId: z.string().min(1).max(128),
+      commandHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+      commandPreview: z.string().max(5_000),
+      cwdPreview: z.string().max(512),
+      risk: z.enum(["low", "medium", "high"]),
+      reason: z.string().max(2_000),
+      expiresAt: z.number().int().positive(),
+    })
+    .strict(),
 ]);
 
 export const ToolCallSchema = z

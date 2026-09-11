@@ -10,8 +10,8 @@
 
 1. 初始审计曾绑定旧路径及 Client `0.37.2` / Server `0.8.2`；实施冻结基线现为 Client `0.44.2` / Server `0.12.0`，历史差异保留在第 2 节。
 2. 上游实际注册 **57 个内置工具**，扩展旧基线为 55 个；缺少 `manage_reading_aids`、`update_agent_status`。旧审计器还漏扫了后者，不能只更新版本号。
-3. 阅读辅助、Alt/Option 拖选释义、全量归档、跨站归档历史、Server Shell 与相关设置存在明确缺口。
-4. T2 已修复上游启用 VPS 后新增工具 metadata 导致的整组清单丢失；`server_shell` 的执行与审批仍是后续缺口。
+3. 阅读辅助、Alt/Option 拖选释义、全量归档、跨站归档历史与真实浏览器 Oracle 仍存在明确缺口。
+4. T2 已修复上游启用 VPS 后新增工具 metadata 导致的整组清单丢失；T7 已补 `server_shell` 的本地/远端两阶段审批，但真实 Server 执行仍待隔离验收。
 5. 主 Agent、Inline 等已经在 open Shadow Root 中，但设置仍跳转扩展页面；焦点、浮层、尺寸单位和宿主样式边界仍需统一。
 6. 普通页面工具仍使用 DOM 合成事件，CDP Input 只是白名单声明，尚未形成可信输入执行链。
 
@@ -87,7 +87,7 @@ Server src 清单 SHA-256:
 51426ebdbf8056179ebba97cccf6c79195690e7231f260df89f044d378668d50
 ```
 
-基线审计、源索引与账本进度检查已通过，脚本测试 29/29 通过；完整严格账本、工具行为及视觉等价尚未闭环。具体证据见 [T1 报告](alignment-t1-report.md)，其他能力按 [执行记录](alignment-execution.md) 的独立报告验收。
+基线审计、源索引与账本进度检查已通过，脚本测试 29/29 通过；完整严格账本、工具行为及视觉等价尚未闭环。具体证据见 [执行记录](alignment-execution.md)。
 
 ## 3. Chrome 能力的准确边界
 
@@ -227,7 +227,7 @@ open root 是样式边界，不是秘密容器：宿主 JS 能访问内部 DOM�
 | 摘录库 | U 会话/摘录视图 | `ClipLibrary`、`clips.ts` | 当前页/当前站、类型筛选、卡片来源、关联主会话、删除与刷新一致 |
 | 截图/框选 | U 14779、15250 | `RegionCapture`、capture source | 页面/屏幕、拖动/八向缩放、复制/下载/附加、主/Inline 路由、隐藏自身 UI |
 | 图片 Lightbox/HTML 预览 | U iframe 渲染 16317、Markdown 25919 | `SafeMarkdown`、artifacts/preview | root 内 portal、缩放、Esc、焦点恢复、sandbox、脚本开关及禁止网络策略 |
-| 工具确认/Server Shell 确认 | U approval、13394 | `ApprovalPrompt`、grants | pending/approved/denied/expired/cancelled；Shell 命令 hash、有效期与远端 deny 回收缺失 |
+| 工具确认/Server Shell 确认 | U approval、13394 | `ApprovalPrompt`、grants、Server Shell approval context | pending/approved/denied/expired/cancelled；本地 fixture 已覆盖命令 hash、连接代际、有效期与远端 deny，真实 Server 待验 |
 | Drive/Server 全量备份 | U archive UI 2772、设置 | `DriveView`、`ServerView`、`DataSettingsView` | 当前不是上游全量归档协议；补 snapshot 选择、缺失站点、变更待备份、恢复锁、恢复前快照 |
 | 自定义工具/记忆/Skill | U 16575、33155 | `ExtensionsView`、PageExtensionsView | 作用域、JSON 错误、工具详情、编辑/更新/删除、能力与权限说明 |
 | 通知/标题/favicon | U tab-status 27475 起 | notifications | 运行/完成/失败/停止、前后台切换、去重、动画降级、原始站点标题恢复 |
@@ -352,7 +352,7 @@ open root 是样式边界，不是秘密容器：宿主 JS 能访问内部 DOM�
 
 最新 [上游 tools](../../web-assist-server/src/tools.ts) 的 `server_shell` metadata 为 `risk: CODE_EXEC`、`outputTrust: web`。T2 前扩展 [ServerToolRuntimeMetadataSchema](../apps/extension/src/features/server/types.ts) 不接受这两个值。
 
-本轮基线用真实定义做只读 schema 校验：关闭 VPS 通过，开启 VPS 失败。[ServerClient.tools](../apps/extension/src/features/server/client.ts) 对非 401 异常返回 `[]`，所以 UI 可能显示 health 已连接，Agent 却失去整组 Server 工具。T2 已改为逐项解析，保留 6 个已支持工具，并把 `CODE_EXEC/web` 映射到本地 metadata；`server_shell` 仍不进入执行 allowlist，且没有 Shell 执行分支。详细实现与当前验证见 [alignment-t2-report.md](alignment-t2-report.md)。
+本轮基线用真实定义做只读 schema 校验：关闭 VPS 通过，开启 VPS 失败。[ServerClient.tools](../apps/extension/src/features/server/client.ts) 对非 401 异常返回 `[]`，所以 UI 可能显示 health 已连接，Agent 却失去整组 Server 工具。T2 已改为逐项解析，保留 6 个已支持工具，并把 `CODE_EXEC/web` 映射到本地 metadata；T7 再将 `server_shell` 接入受控 allowlist 和两阶段审批。详细实现与当前验证见 [alignment-execution.md](alignment-execution.md)。
 
 要求：按工具解析/显式报告不支持的能力，保留已支持工具；将已知新类型映射进本地风险系统。Shell 接入后绑定审批 ID、commandHash、用户、连接代际、deadline，停止/超时用独立清理请求 deny；不得在响应丢失时自动重跑命令。此处仅制定适配方案，本轮不连接或执行任何 VPS 命令。
 
@@ -412,7 +412,7 @@ Companion 继续负责独立声明的本机文件、TTS、备份与动态工具�
 | P0 基线与接入阻断 | audit/index/ledger、Oracle reader、server schema/client | 新路径统一；实际注册集合纳入 AGENT_STATUS；新 schema 不让一个工具拖垮全部；上游双次 hash 稳定 |
 | P1 UI root 与身份 | content entry、PageAgentApp、platform/ui、SettingsShell、SafeMarkdown | 同页设置与内部浮层闭环，root-aware 焦点与事件、Secret 受信任编辑设计落地；共享场景浏览器差分通过 |
 | P2 阅读与状态功能 | contracts/research/settings、research、agent-core、repositories | Reading Aid、Alt/Option 手势、两新增工具、状态 notebook、相关 UI 与持久化全部可用 |
-| P3 Server 与归档 | server adapters、backup/drive、ServerView、全历史 UI | 七工具完整协商；Shell 审批、全量 chunk/snapshot、Server state/conversation、TTS 路径对齐 |
+| P3 Server 与归档 | server adapters、backup/drive、ServerView、全历史 UI | 七工具完整协商与 Shell fixture 审批已实现；仍需全量 chunk/snapshot、Server state/conversation、Drive/恢复锁与真实 TTS/Server 验证 |
 | P4 原生交互增强 | browser-control、page-control、page-source | CDP 可信输入、跨窗口聚焦、源码覆盖/缺失状态、Overlay 准确撤销语义 |
 | P5 当前上游逐项收敛 | 全部矩阵与 ledger、behavior/visual oracle | 57 工具、53 设置、全部 UI/Server/恢复项有证据；旧 verified 标签重新核定 |
 

@@ -74,6 +74,66 @@ export const ServerConnectionStatusSchema = z
   })
   .strict();
 
+export const VpsApprovalSchema = z
+  .object({
+    id: z.string().min(1).max(128),
+    commandPreview: z.string().max(5_000),
+    cwdPreview: z.string().max(512),
+    risk: z.enum(["low", "medium", "high"]),
+    reason: z.string().max(2_000),
+    commandHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    expiresAt: z.number().int().positive(),
+  })
+  .strict();
+
+export const VpsExecResultSchema = z.discriminatedUnion("ok", [
+  z
+    .object({
+      ok: z.literal(true),
+      exit: z.number().int(),
+      stdout: z.string(),
+      stderr: z.string(),
+      durationMs: z.number().int().nonnegative(),
+      truncated: z.boolean(),
+      cwd: z.string(),
+    })
+    .strict(),
+  z
+    .object({
+      ok: z.literal(false),
+      error: z.string(),
+      layer: z.enum(["hard", "judge"]),
+      decision: z.enum(["confirm", "deny"]).optional(),
+      reason: z.string().optional(),
+      need_confirmation: z.boolean().optional(),
+      message: z.string().optional(),
+      approval: VpsApprovalSchema.optional(),
+    })
+    .strict(),
+]);
+
+export const VpsApprovalErrorSchema = z
+  .object({
+    ok: z.literal(false),
+    code: z.enum([
+      "approval_not_found",
+      "approval_expired",
+      "approval_consumed",
+      "approval_hash_mismatch",
+    ]),
+    error: z.string(),
+  })
+  .strict();
+
+export const VpsApprovalDenyResponseSchema = z
+  .object({ ok: z.literal(true), denied: z.literal(true) })
+  .strict();
+
+export const VpsApprovalActionResponseSchema = z.union([
+  VpsExecResultSchema,
+  VpsApprovalErrorSchema,
+]);
+
 export type ServerHealth = z.infer<typeof ServerHealthSchema>;
 export type ServerToolName = z.infer<typeof ServerToolNameSchema>;
 export type ServerToolRuntimeMetadata = z.infer<typeof ServerToolRuntimeMetadataSchema>;
@@ -102,6 +162,7 @@ export const SERVER_TOOL_EXECUTION_ALLOWLIST = [
   "server_fs_read",
   "server_fs_write",
   "tts",
+  "server_shell",
 ] as const;
 
 export type ServerToolExecutionName = (typeof SERVER_TOOL_EXECUTION_ALLOWLIST)[number];

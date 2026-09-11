@@ -619,6 +619,33 @@ describe("AnnotationRenderer", () => {
     expect(article).toHaveTextContent("之前 目标 之后");
     expect(article.querySelector("mark.wa-research-text")).toBeNull();
   });
+
+  it("does not nest duplicate marks when two page owners render the same record", () => {
+    document.body.innerHTML = "<article>之前 目标 之后</article>";
+    const article = document.querySelector("article");
+    const text = article?.firstChild;
+    if (!(article instanceof HTMLElement) || !(text instanceof Text)) throw new Error("fixture");
+    const anchor = createTextQuote(selectText(text, 3, 5), article);
+    const record = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      pageKey: "https://example.test/",
+      anchor,
+      kind: "translation",
+      content: "target",
+      model: "test-model",
+      targetLanguage: "en",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const first = new ResearchAnchorRenderer();
+    const second = new ResearchAnchorRenderer();
+
+    first.render([record], article);
+    second.render([record], article);
+
+    expect(article.querySelectorAll("mark[data-web-assist-research]")).toHaveLength(1);
+    expect(article.querySelector("mark mark")).toBeNull();
+  });
 });
 
 describe("translation and inline agent", () => {

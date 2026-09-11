@@ -44,6 +44,7 @@ import {
   RunModeSchema,
   SessionIdSchema,
   type ToolApprovalContext,
+  ToolApprovalContextSchema,
   type ToolCall,
   ToolCallSchema,
   type ToolDefinition,
@@ -380,6 +381,7 @@ export interface AgentWorkflowOptions {
     | { context: ToolApprovalContext }
     | Promise<boolean | { context: ToolApprovalContext }>;
   authorizeTool?(call: ToolCall, context: DispatchContext): Promise<ToolCall>;
+  onToolApprovalRejected?(call: ToolCall): Promise<void>;
   toolCallProtection?: {
     protect(call: ToolCall): Promise<ToolCall>;
     restore(call: ToolCall): Promise<ToolCall>;
@@ -1565,6 +1567,7 @@ export class AgentWorkflow {
       let result: DispatchResult;
       let executionCall = call;
       if (decision === "reject") {
+        await this.options.onToolApprovalRejected?.(pending);
         result = {
           ok: false,
           error: domainError("APPROVAL_REQUIRED", "用户拒绝了此工具调用"),
@@ -1586,6 +1589,31 @@ export class AgentWorkflow {
             ? {}
             : { approvalContext: executionCall.approvalContext }),
         });
+        const serverShellApproval =
+          !result.ok && result.error.code === "APPROVAL_REQUIRED"
+            ? result.error.details?.serverShellApproval
+            : undefined;
+        const parsedServerShellApproval = ToolApprovalContextSchema.safeParse(
+          serverShellApproval,
+        );
+        if (
+          parsedServerShellApproval.success &&
+          parsedServerShellApproval.data.kind === "server_shell"
+        ) {
+          await this.toolCalls.save(
+            ToolCallSchema.parse({
+              ...executionCall,
+              approvalContext: parsedServerShellApproval.data,
+              status: "planned",
+              updatedAt: this.now(),
+            }),
+          );
+          await this.options.supervisor.transition(runId, "paused", {
+            reason: "server-approval-required",
+            toolCallId: executionCall.id,
+          });
+          return;
+        }
       }
       await this.commitRecoveredTool(
         snapshot,
@@ -2048,7 +2076,32 @@ export class AgentWorkflow {
         await this.toolCalls.save(
           ToolCallSchema.parse({ ...call, status: "dispatched", updatedAt: this.now() }),
         );
-        return this.options.dispatchTool(call, context);
+        const result = await this.options.dispatchTool(call, context);
+        const serverShellApproval =
+          !result.ok && result.error.code === "APPROVAL_REQUIRED"
+            ? result.error.details?.serverShellApproval
+            : undefined;
+        const parsedServerShellApproval = ToolApprovalContextSchema.safeParse(
+          serverShellApproval,
+        );
+        if (
+          parsedServerShellApproval.success &&
+          parsedServerShellApproval.data.kind === "server_shell"
+        ) {
+          await this.toolCalls.save(
+            ToolCallSchema.parse({
+              ...call,
+              approvalContext: parsedServerShellApproval.data,
+              updatedAt: this.now(),
+            }),
+          );
+          await this.options.supervisor.transition(run.id, "paused", {
+            reason: "server-approval-required",
+            toolCallId: call.id,
+          });
+          throw new ApprovalPause();
+        }
+        return result;
       },
     };
 

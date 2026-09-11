@@ -1,11 +1,10 @@
 import {
   domainError,
   type PageTarget,
-  ReadingAidCandidateSchema,
+  type ReadingAidCandidateSchema,
   ReadingAidPatchSchema,
   ResearchAnchorIdSchema,
   ResearchAnchorRecordSchema,
-  type TextQuoteAnchor,
   TextQuoteAnchorSchema,
   type ToolCall,
   type ToolCapability,
@@ -26,7 +25,7 @@ const ReadingAidActionSchema = z.enum(["preview_batch", "apply_batch", "list", "
 const ManageReadingAidsSchema = z
   .object({
     action: ReadingAidActionSchema,
-    items: z.array(ReadingAidCandidateSchema).max(30).optional(),
+    items: z.array(z.unknown()).max(30).optional(),
     id: z.string().trim().min(1).max(200).optional(),
     ids: z.array(z.string().trim().min(1).max(200)).max(30).optional(),
     patch: z.unknown().optional(),
@@ -85,11 +84,12 @@ function requiresReadingAidApproval(call: ToolCall): boolean {
   return parsed.success && readingAidWriteActions.has(parsed.data.action);
 }
 
-function requirePageTarget(context: ToolExecutionContext): PageTarget {
-  if (!context.target?.documentId) {
+function requirePageTarget(context: ToolExecutionContext): PageTarget & { documentId: string } {
+  const target = context.target;
+  if (!target?.documentId) {
     throw domainError("STALE_TARGET", "The target page is not bound to a live document");
   }
-  return context.target;
+  return { ...target, documentId: target.documentId };
 }
 
 function pageKeyForTarget(context: ToolExecutionContext, target: PageTarget): string {
@@ -132,6 +132,28 @@ function previewObservation(result: Awaited<ReturnType<ReadingAidService["previe
       ...(item.operation === undefined ? {} : { operation: item.operation }),
       ...(item.existingId === undefined ? {} : { existingId: item.existingId }),
       ...(item.error === undefined ? {} : { error: item.error }),
+    })),
+  };
+}
+
+function applyObservation(result: Awaited<ReturnType<ReadingAidService["applyBatch"]>>) {
+  if (!result.ok) return result;
+  return {
+    ok: true,
+    pageKey: result.pageKey,
+    saved: result.saved,
+    added: result.added,
+    updated: result.updated,
+    rendered: result.rendered,
+    renderFailed: result.renderFailed,
+    ...(result.cancelled ? { cancelled: true } : {}),
+    renderFailures: result.renderFailures,
+    summary: result.summary,
+    items: result.items.map(({ record, operation }) => ({
+      id: record.id,
+      kind: record.kind,
+      text: record.anchor.exact.slice(0, 120),
+      operation,
     })),
   };
 }
@@ -248,7 +270,7 @@ export function registerReadingAidTools(
           },
           signal: toolAbortSignal(context, 30_000),
         });
-        return { observation: JSON.stringify(result) };
+        return { observation: JSON.stringify(applyObservation(result)) };
       }
 
       if (input.action === "update") {
@@ -268,10 +290,12 @@ export function registerReadingAidTools(
       if (ids.length === 0) throw domainError("INVALID_MESSAGE", "delete 需要 ids 或 id");
       let deleted = 0;
       let missing = 0;
+      const deletedIds: string[] = [];
       for (const id of ids) {
         try {
           await service.delete(ResearchAnchorIdSchema.parse(id), context.site);
           deleted += 1;
+          deletedIds.push(id);
         } catch (error) {
           if (
             error instanceof Error &&
@@ -283,6 +307,9 @@ export function registerReadingAidTools(
           }
           throw error;
         }
+      }
+      if (deletedIds.length > 0) {
+        await send(target, { type: "clearReadingAid", ids: deletedIds });
       }
       return { observation: JSON.stringify({ ok: true, deleted, missing }) };
     },

@@ -1,4 +1,6 @@
 import {
+  domainError,
+  type ToolApprovalContext,
   type ServerSettings,
   type ToolDefinition,
   ToolDefinitionSchema,
@@ -9,7 +11,12 @@ import type {
   ServerToolEnvelope,
   ServerToolRuntimeMetadata,
 } from "../server/types";
-import { SERVER_TOOL_METADATA_BY_NAME, ServerHttpError } from "../server/types";
+import {
+  SERVER_TOOL_METADATA_BY_NAME,
+  ServerHttpError,
+  VpsApprovalActionResponseSchema,
+  VpsExecResultSchema,
+} from "../server/types";
 import type { RegisteredTool } from "../tools/registry";
 
 const MAX_OBSERVATION_CHARS = 200_000;
@@ -20,6 +27,7 @@ export interface ServerToolClient {
     endpoint: string,
     body: unknown,
     signal?: AbortSignal,
+    options?: { timeoutMs?: number },
   ): Promise<unknown>;
   binary(
     settings: ServerSettings,
@@ -99,7 +107,7 @@ const serverToolPolicies = {
     metadata: SERVER_TOOL_METADATA_BY_NAME.server_shell,
     capability: shellCapability,
     runtime: { outputTrust: "web", timeoutMs: 120_000, surfaces: ["agent"] },
-    enabled: false,
+    enabled: true,
   },
 } as const satisfies Record<
   string,
@@ -141,6 +149,7 @@ function canExpose(name: string, capabilities: readonly string[]): boolean {
   if (name === "server_fetch_batch") return capabilities.includes("fetch_batch");
   if (name === "server_fs_read" || name === "server_fs_write") return capabilities.includes("fs");
   if (name === "tts") return capabilities.includes("tts");
+  if (name === "server_shell") return capabilities.includes("vps");
   return false;
 }
 
@@ -239,13 +248,120 @@ export function createServerTools(
             await playAudio(context.target.tabId, `data:audio/mpeg;base64,${bytesToBase64(bytes)}`);
           }
           return { observation: JSON.stringify({ ok: true, message: "已请求 Server Edge TTS" }) };
+        case "server_shell": {
+          const command = String(args.command ?? "").trim();
+          if (!command) throw domainError("INVALID_MESSAGE", "Server Shell 缺少 command");
+          const cwd = String(args.cwd ?? "").trim();
+          const approval = context.approvalContext;
+          if (approval?.kind === "server_shell") {
+            if (
+              approval.serverUrl !== settings.url.replace(/\/+$/u, "") ||
+              approval.serverGeneration !== connection.generation ||
+              approval.expiresAt <= Date.now() ||
+              approval.commandPreview !== command ||
+              approval.cwdPreview !== cwd
+            ) {
+              throw domainError(
+                "APPROVAL_REQUIRED",
+                "Server Shell 审批已过期或连接、命令已变化",
+                false,
+                { serverShellApproval: approval },
+              );
+            }
+            const approved = VpsApprovalActionResponseSchema.parse(
+              await client.json(
+                settings,
+                `/vps/approvals/${encodeURIComponent(approval.approvalId)}/approve`,
+                { commandHash: approval.commandHash },
+                context.signal,
+                { timeoutMs: 120_000 },
+              ),
+            );
+            if ("code" in approved) {
+              throw domainError(
+                "APPROVAL_REQUIRED",
+                approved.error,
+                false,
+                { serverShellApproval: approval, serverResponse: approved },
+              );
+            }
+            if (!approved.ok) {
+              throw domainError(
+                "PROVIDER_ERROR",
+                approved.error,
+                true,
+                { serverShellApproval: approval, serverResponse: approved },
+              );
+            }
+            return { observation: JSON.stringify(approved) };
+          }
+          const result = VpsExecResultSchema.parse(
+            await client.json(
+              settings,
+              "/vps/exec",
+              cwd ? { command, cwd } : { command },
+              context.signal,
+              { timeoutMs: 120_000 },
+            ),
+          );
+          if (!result.ok && result.need_confirmation === true && result.approval) {
+            throw domainError(
+              "APPROVAL_REQUIRED",
+              result.message ?? result.reason ?? "Server Shell 需要人工确认",
+              false,
+              {
+                serverShellApproval: {
+                  kind: "server_shell",
+                  serverUrl: settings.url.replace(/\/+$/u, ""),
+                  serverGeneration: connection.generation,
+                  approvalId: result.approval.id,
+                  commandHash: result.approval.commandHash,
+                  commandPreview: result.approval.commandPreview,
+                  cwdPreview: result.approval.cwdPreview,
+                  risk: result.approval.risk,
+                  reason: result.approval.reason,
+                  expiresAt: result.approval.expiresAt,
+                },
+              },
+            );
+          }
+          if (!result.ok) {
+            throw domainError(
+              result.decision === "deny" ? "PERMISSION_DENIED" : "PROVIDER_ERROR",
+              result.error,
+              result.decision !== "deny",
+            );
+          }
+          return { observation: JSON.stringify(result) };
+        }
         default:
           throw new Error(`Unsupported Web Assist Server tool: ${definition.name}`);
       }
     };
-    built.push({ definition, execute });
+    built.push({
+      definition,
+      execute,
+      ...(definition.name === "server_shell"
+        ? { requiresApproval: () => true }
+        : {}),
+    });
   }
   return built;
+}
+
+export async function denyServerShellApproval(
+  client: ServerToolClient,
+  settings: ServerSettings,
+  context: Extract<ToolApprovalContext, { kind: "server_shell" }>,
+): Promise<void> {
+  if (settings.url.replace(/\/+$/u, "") !== context.serverUrl) return;
+  await client.json(
+    settings,
+    `/vps/approvals/${encodeURIComponent(context.approvalId)}/deny`,
+    {},
+    undefined,
+    { timeoutMs: 10_000 },
+  );
 }
 
 export async function loadServerTools(

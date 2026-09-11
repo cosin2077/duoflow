@@ -22,6 +22,11 @@ import type { AgentSource } from "../features/agent/source";
 import type { ArtifactSource } from "../features/artifacts/source";
 import { createMemoryConversationDraftSource } from "../features/chat/draft-source";
 import type { ResearchSource } from "../features/research/source";
+import {
+  applyPublicSettingsSnapshotPatch,
+  PublicSettingsSnapshotSchema,
+  type PublicSettingsSource,
+} from "../features/settings/public";
 import { PageAgentApp } from "./PageAgentApp";
 
 const defaultShortcuts = SettingsSnapshotSchema.parse({
@@ -174,6 +179,31 @@ function artifactSource(id = "artifact_00000000-0000-4000-8000-000000000001") {
     }),
   };
   return { artifactId, source };
+}
+
+function publicSettingsSnapshot() {
+  return PublicSettingsSnapshotSchema.parse({
+    status: {
+      providerConfigured: true,
+      enhancedControlEnabled: false,
+      companionEnabled: false,
+      driveConfigured: false,
+    },
+    agent: { historyDisplayMode: "context", settingsDensity: "medium", desktopNotifications: true },
+    capabilities: { showUsageStats: false },
+    shortcuts: {
+      panel: "a",
+      translate: "alt+t",
+      highlight: "alt+y",
+      note: "alt+n",
+      screenshot: "alt+s",
+      screenshotMode: "page",
+      highlightEngine: "mark",
+      highlightColor: "yellow",
+      noteColor: "blue",
+    },
+    pageLayout: {},
+  });
 }
 
 describe("PageAgentApp agent workflow", () => {
@@ -1025,6 +1055,39 @@ describe("PageAgentApp agent workflow", () => {
     document.getSelection()?.removeAllRanges();
   });
 
+  it("opens Inline Agent after an Alt drag selection", async () => {
+    const article = document.createElement("p");
+    article.textContent = "Alt 拖选后询问 Agent";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const setSelection = () => {
+      const current = document.getSelection();
+      current?.removeAllRanges();
+      current?.addRange(range);
+    };
+    const pointer = (target: Element, type: string, x: number, y: number) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+      Object.defineProperties(event, {
+        pointerId: { value: 7 },
+        pointerType: { value: "mouse" },
+        isPrimary: { value: true },
+      });
+      fireEvent(target, event);
+    };
+    render(<PageAgentApp />);
+    fireEvent.keyDown(document, { key: "Alt", repeat: false });
+    pointer(article, "pointerdown", 10, 10);
+    setSelection();
+    pointer(article, "pointerup", 40, 40);
+
+    expect(await screen.findByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
+    article.remove();
+    document.getSelection()?.removeAllRanges();
+  });
+
   it("restores the canonical Inline draft when reopening its persisted page anchor", async () => {
     const originalRangeBounds = Object.getOwnPropertyDescriptor(
       Range.prototype,
@@ -1227,9 +1290,7 @@ describe("PageAgentApp agent workflow", () => {
 
     const editedAssistantItem = screen.getByText("编辑后的回答").closest("li");
     if (!editedAssistantItem) throw new Error("Edited Inline assistant message is missing");
-    await user.click(
-      within(editedAssistantItem).getByRole("button", { name: "重新生成这条回复" }),
-    );
+    await user.click(within(editedAssistantItem).getByRole("button", { name: "重新生成这条回复" }));
     await waitFor(() =>
       expect(restart).toHaveBeenCalledWith(edited.run.id, editedAssistant.id, {
         action: "regenerate",
@@ -2129,6 +2190,36 @@ describe("PageAgentApp agent workflow", () => {
     fireEvent.click(screen.getByRole("button", { name: "打开设置" }));
 
     expect(await screen.findByText("无法打开设置，请重新加载扩展后重试")).toBeInTheDocument();
+  });
+
+  it("opens same-page public settings, saves a field, and closes through Escape", async () => {
+    let current = publicSettingsSnapshot();
+    const settingsSource: PublicSettingsSource = {
+      load: vi.fn(async () => current),
+      patch: vi.fn(async (patch) => {
+        current = applyPublicSettingsSnapshotPatch(current, patch);
+        return current;
+      }),
+      openTrustedSettings: vi.fn(async () => undefined),
+    };
+    const extensionSource = {
+      readiness: vi.fn(async () => extensionReadiness()),
+      openSettings: vi.fn(async () => undefined),
+    };
+    const user = userEvent.setup();
+    render(<PageAgentApp settingsSource={settingsSource} extensionSource={extensionSource} />);
+
+    await user.click(screen.getByRole("button", { name: "打开 Web Assist" }));
+    await user.click(screen.getByRole("button", { name: "打开设置" }));
+    const dialog = await screen.findByRole("dialog", { name: "页面设置" });
+    expect(settingsSource.load).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("checkbox", { name: "显示使用统计" }));
+    await waitFor(() =>
+      expect(settingsSource.patch).toHaveBeenCalledWith({ capabilities: { showUsageStats: true } }),
+    );
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "页面设置" })).toBeNull());
+    expect(extensionSource.openSettings).not.toHaveBeenCalled();
   });
 
   it("wires persisted activity, conversation bodies, every queue, and task actions", async () => {

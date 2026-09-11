@@ -61,6 +61,17 @@ function isExtensionMutationTarget(node: Node): boolean {
   return element?.closest("[data-web-assist-root], .wa-root") !== null;
 }
 
+function notifyReadingAidChange(
+  document: Document,
+  detail:
+    | { action: "upsert"; record: Extract<PageCommand, { type: "renderReadingAid" }>["record"] }
+    | { action: "remove"; ids: string[] },
+): void {
+  document.defaultView?.dispatchEvent(
+    new CustomEvent("web-assist:reading-aid-changed", { detail }),
+  );
+}
+
 function hitDescription(element: Element): string {
   const className = typeof element.className === "string" ? element.className.trim() : "";
   const classHint = className
@@ -343,7 +354,17 @@ export class ContentPageExecutor {
           );
           throw new PageControlError("NOT_FOUND", "The reading aid text could not be located");
         }
+        notifyReadingAidChange(this.document, { action: "upsert", record: command.record });
         return { rendered: true, count: this.researchAnchors.size };
+      }
+      case "clearReadingAid": {
+        let removed = 0;
+        for (const id of command.ids) {
+          if (this.researchAnchors.delete(id)) removed += 1;
+        }
+        this.researchAnchorRenderer.render([...this.researchAnchors.values()], this.document.body);
+        notifyReadingAidChange(this.document, { action: "remove", ids: command.ids });
+        return { removed };
       }
       case "wait":
         await new Promise((resolve) => setTimeout(resolve, command.milliseconds));

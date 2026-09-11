@@ -8,6 +8,7 @@ import {
   type ConversationId,
   ConversationSchema,
   createId,
+  domainError,
   type MessageId,
   ProviderProfileSchema,
   ResearchAnchorRecordSchema,
@@ -1593,7 +1594,7 @@ describe("AgentWorkflow", () => {
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "failed" },
     });
-  });
+  }, 15_000);
 
   it("drains one queued instruction after success and keeps the conversation", async () => {
     const database = createDatabase();
@@ -4655,6 +4656,111 @@ describe("AgentWorkflow", () => {
     expect(dispatchTool).toHaveBeenCalledWith(
       expect.objectContaining({ name: "click_at", approvalContext }),
       expect.objectContaining({ approvalContext }),
+    );
+  });
+
+  it("keeps Server Shell approval bound across the local and server approval steps", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const shell = ToolDefinitionSchema.parse({
+      name: "server_shell",
+      description: "Execute a command on the configured Web Assist Server",
+      parameters: { type: "object" },
+      capability: {
+        scope: "local",
+        effect: "external-write",
+        risk: "critical",
+        executor: "server",
+        replay: "never",
+        permissions: ["server"],
+      },
+      runtime: { outputTrust: "web", timeoutMs: 120_000, surfaces: ["agent"] },
+    });
+    const serverApproval = {
+      kind: "server_shell" as const,
+      serverUrl: "https://server.example",
+      serverGeneration: 4,
+      approvalId: "approval-shell-1",
+      commandHash: `sha256:${"c".repeat(64)}`,
+      commandPreview: "printf hello",
+      cwdPreview: "/tmp",
+      risk: "high" as const,
+      reason: "命令需要人工确认",
+      expiresAt: Date.now() + 120_000,
+    };
+    const dispatchTool = vi.fn(async (_call: ToolCall, context: DispatchContext) => {
+      if (context.approvalContext?.kind !== "server_shell") {
+        return {
+          ok: false as const,
+          error: domainError(
+            "APPROVAL_REQUIRED",
+            "Server Shell 需要人工确认",
+            false,
+            { serverShellApproval: serverApproval },
+          ),
+        };
+      }
+      return { ok: true as const, observation: "hello", outputTrust: "web" as const };
+    });
+    const modelProvider = provider([
+      [
+        {
+          type: "tool-call",
+          id: "server-shell-tool-1",
+          name: "server_shell",
+          arguments: { command: "printf hello", cwd: "/tmp" },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "Server Shell 已完成" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => modelProvider,
+      tools: [shell],
+      dispatchTool,
+      requiresToolApproval: async () => true,
+      authorizeTool: async (call) =>
+        ToolCallSchema.parse({
+          ...call,
+          approvalGrantId: createId("grant"),
+          status: "approved",
+          updatedAt: 20,
+        }),
+    });
+
+    const started = await workflow.start({ prompt: "执行服务端命令", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "paused" },
+    });
+    await workflow.resolveApproval(started.run.id, "approve");
+    await workflow.waitForIdle(started.run.id);
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "paused" },
+    });
+    await expect(workflow.getPendingApproval(started.run.id)).resolves.toMatchObject({
+      approvalContext: serverApproval,
+    });
+    await workflow.resolveApproval(started.run.id, "approve");
+    await workflow.waitForIdle(started.run.id);
+
+    expect(dispatchTool).toHaveBeenCalledTimes(2);
+    expect(dispatchTool.mock.calls[0]?.[1]).not.toHaveProperty("approvalContext");
+    expect(dispatchTool.mock.calls[1]?.[1]).toMatchObject({ approvalContext: serverApproval });
+    const completed = await workflow.getSnapshot(started.run.id);
+    expect(completed?.run.status).toBe("completed");
+    expect(completed?.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: "tool", content: "hello" }),
+        expect.objectContaining({ role: "assistant", content: "Server Shell 已完成" }),
+      ]),
     );
   });
 

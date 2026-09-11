@@ -11,6 +11,7 @@ import {
   type QueuedInstruction,
   type QueuedInstructionId,
   type ResearchAnchorRecord,
+  ResearchAnchorRecordSchema,
   type RunEventType,
   type RuntimeTask,
   SettingsSnapshotSchema,
@@ -77,16 +78,32 @@ import {
   positionResearchPopover,
   type ResearchPopoverPosition,
 } from "../features/research/floating-position";
+import { type HoldSelection, HoldToExplainController } from "../features/research/hold-to-explain";
 import { InlineAgentCard, TranslationCard } from "../features/research/inline-agent";
 import { SelectionToolbar } from "../features/research/selection-toolbar";
 import { chromeResearchSource, type ResearchSource } from "../features/research/source";
-import { createTextQuote, resolveTextQuote } from "../features/research/text-quote";
+import {
+  createTextQuote,
+  normalizePageKey,
+  resolveTextQuote,
+} from "../features/research/text-quote";
 import type { RuntimeTaskSource } from "../features/runtime/RuntimeTasksView";
 import { chromeRuntimeTaskSource } from "../features/runtime/source";
+import { chromeServerSource } from "../features/server/source";
+import { chromePublicSettingsSource, type PublicSettingsSource } from "../features/settings/public";
+import { SettingsShell } from "../features/settings/SettingsShell";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
 import styles from "../styles/tokens.css?inline";
 
-const tts = new TtsService(new CompanionClient(), browserSpeech);
+const serverSpeech = {
+  async speak(text: string, options: { voice?: string; rate?: number }) {
+    const ttsSource = chromeServerSource.tts;
+    if (!ttsSource) throw new Error("Server TTS 未配置");
+    const dataUrl = await ttsSource({ text, ...options });
+    await new Audio(dataUrl).play();
+  },
+};
+const tts = new TtsService(new CompanionClient(), browserSpeech, serverSpeech);
 const CONFIGURATION_ERROR = "请先配置活动模型服务";
 const START_ERROR = "Agent 启动失败，请检查模型连接后重试";
 const resumableStatuses = new Set<AgentSessionSnapshot["run"]["status"]>([
@@ -401,6 +418,7 @@ export function PageAgentApp({
   artifactSource,
   draftSource,
   extensionSource,
+  settingsSource,
   ttsSource,
   captureSource,
   runtimeTaskSource,
@@ -410,6 +428,7 @@ export function PageAgentApp({
   artifactSource?: ArtifactSource;
   draftSource?: ConversationDraftSource;
   extensionSource?: ExtensionSource;
+  settingsSource?: PublicSettingsSource;
   ttsSource?: Pick<TtsService, "speak">;
   captureSource?: ScreenshotCaptureSource;
   runtimeTaskSource?: RuntimeTaskSource;
@@ -430,6 +449,8 @@ export function PageAgentApp({
     agentSource ?? (typeof chrome === "undefined" ? undefined : chromeAgentSource);
   const browserExtensionSource =
     extensionSource ?? (typeof chrome === "undefined" ? undefined : chromeExtensionSource);
+  const publicSettingsSource =
+    settingsSource ?? (typeof chrome === "undefined" ? undefined : chromePublicSettingsSource);
   const speech = ttsSource ?? tts;
   const browserCaptureSource =
     captureSource ?? (typeof chrome === "undefined" ? undefined : chromeScreenshotCaptureSource);
@@ -437,6 +458,8 @@ export function PageAgentApp({
     runtimeTaskSource ?? (typeof chrome === "undefined" ? undefined : chromeRuntimeTaskSource);
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsTrigger = useRef<HTMLElement | null>(null);
   const [pageUrl, setPageUrl] = useState(() => location.href);
   const [messages, setMessages] = useState<CanonicalMessage[]>([]);
   const [session, setSession] = useState<AgentSessionSnapshot>();
@@ -480,6 +503,7 @@ export function PageAgentApp({
   const [researchLayoutRevision, setResearchLayoutRevision] = useState(0);
   const [bfcacheRevision, setBfcacheRevision] = useState(0);
   const selectedRunId = useRef<string | undefined>(undefined);
+  const selectionRef = useRef<SelectionState | undefined>(undefined);
   const readinessRequest = useRef(0);
   const pageLayout = useRef<PageLayoutSettings>({});
   const launcherMoved = useRef(false);
@@ -1017,6 +1041,35 @@ export function PageAgentApp({
     };
   }, [bfcacheRevision, pageUrl, source]);
   useEffect(() => {
+    const handleReadingAidChange = (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== "object" || !event.detail) {
+        return;
+      }
+      const detail = event.detail as { action?: unknown; record?: unknown; ids?: unknown };
+      if (detail.action === "upsert" && detail.record !== undefined) {
+        const record = ResearchAnchorRecordSchema.safeParse(detail.record);
+        if (!record.success || record.data.pageKey !== normalizePageKey(pageUrl)) return;
+        setResearchAnchors((current) => [
+          ...current.filter(({ id }) => id !== record.data.id),
+          record.data,
+        ]);
+        setSiteResearchAnchors((current) => [
+          ...current.filter(({ id }) => id !== record.data.id),
+          record.data,
+        ]);
+        return;
+      }
+      if (detail.action === "remove" && Array.isArray(detail.ids)) {
+        const ids = new Set(detail.ids.filter((id): id is string => typeof id === "string"));
+        setResearchAnchors((current) => current.filter(({ id }) => !ids.has(id)));
+        setSiteResearchAnchors((current) => current.filter(({ id }) => !ids.has(id)));
+      }
+    };
+    window.addEventListener("web-assist:reading-aid-changed", handleReadingAidChange);
+    return () =>
+      window.removeEventListener("web-assist:reading-aid-changed", handleReadingAidChange);
+  }, [pageUrl]);
+  useEffect(() => {
     renderer.render(annotations, document.body);
     return () => renderer.clear();
   }, [annotations, renderer]);
@@ -1024,6 +1077,97 @@ export function PageAgentApp({
     researchAnchorRenderer.render(researchAnchors, document.body);
     return () => researchAnchorRenderer.clear();
   }, [researchAnchorRenderer, researchAnchors]);
+
+  useEffect(() => {
+    selectionRef.current = selection;
+  }, [selection]);
+
+  const openInlineForHoldSelection = useCallback((holdSelection: HoldSelection) => {
+    const anchor = createTextQuote(holdSelection.range);
+    const bounds = holdSelection.range.getBoundingClientRect?.() ?? {
+      left: window.innerWidth / 2,
+      top: window.innerHeight / 2,
+      bottom: window.innerHeight / 2,
+      width: 0,
+    };
+    setInlineAgent({
+      mode: "question",
+      selectedText: anchor.exact,
+      position: positionResearchPopover(bounds, window.innerWidth),
+      conversationId: createId("conversation"),
+      anchor,
+    });
+    setSelection(undefined);
+  }, []);
+
+  useEffect(() => {
+    const readSelection = (): HoldSelection | undefined => {
+      const current = document.getSelection();
+      if (!current || current.isCollapsed || current.rangeCount === 0) {
+        return selectionRef.current
+          ? {
+              text: selectionRef.current.text,
+              range: selectionRef.current.range,
+            }
+          : undefined;
+      }
+      const range = current.getRangeAt(0).cloneRange();
+      try {
+        const anchor = createTextQuote(range);
+        return { text: anchor.exact, range };
+      } catch {
+        return undefined;
+      }
+    };
+    const controller = new HoldToExplainController({
+      enabled: () => !shortcuts.hostSelectionBySite[location.hostname],
+      hasBlockingModal: () =>
+        Boolean(settingsOpen || editingAnnotation || translationCard || inlineAgent),
+      getSelection: readSelection,
+      onTrigger: openInlineForHoldSelection,
+    });
+    const onKeyDown = (event: KeyboardEvent) => {
+      controller.handleKeyDown(event);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      controller.handleKeyUp(event);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      controller.handlePointerDown(event);
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      controller.handlePointerUp(event);
+    };
+    const onPointerCancel = (event: PointerEvent) => {
+      controller.handlePointerCancel(event);
+    };
+    const onBlur = () => controller.handleBlur();
+    const onVisibilityChange = () => controller.handleVisibilityChange(document.hidden);
+    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keyup", onKeyUp, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerup", onPointerUp, true);
+    document.addEventListener("pointercancel", onPointerCancel, true);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("keyup", onKeyUp, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", onPointerUp, true);
+      document.removeEventListener("pointercancel", onPointerCancel, true);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      controller.dispose();
+    };
+  }, [
+    editingAnnotation,
+    inlineAgent,
+    openInlineForHoldSelection,
+    settingsOpen,
+    shortcuts.hostSelectionBySite,
+    translationCard,
+  ]);
   useEffect(() => {
     const relayout = () => setResearchLayoutRevision((current) => current + 1);
     window.addEventListener("resize", relayout);
@@ -1106,10 +1250,19 @@ export function PageAgentApp({
     [],
   );
   const openSettings = useCallback(() => {
-    void browserExtensionSource
-      ?.openSettings()
-      .catch(() => pushPageToast("error", "无法打开设置，请重新加载扩展后重试"));
-  }, [browserExtensionSource, pushPageToast]);
+    if (publicSettingsSource !== undefined) {
+      settingsTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setSettingsOpen(true);
+      return;
+    }
+    const operation = browserExtensionSource?.openSettings();
+    if (operation === undefined) {
+      pushPageToast("error", "无法打开设置，请重新加载扩展后重试");
+      return;
+    }
+    void operation.catch(() => pushPageToast("error", "无法打开设置，请重新加载扩展后重试"));
+  }, [browserExtensionSource, publicSettingsSource, pushPageToast]);
   const visibleAgentError =
     agentError ??
     (session?.run.status === "failed" ? "Agent 运行失败，请检查模型配置和网络后重试" : undefined);
@@ -2596,6 +2749,17 @@ export function PageAgentApp({
                 );
             })
           }
+        />
+      ) : null}
+      {settingsOpen && publicSettingsSource ? (
+        <SettingsShell
+          source={publicSettingsSource}
+          trigger={settingsTrigger.current}
+          onClose={() => {
+            setSettingsOpen(false);
+            settingsTrigger.current = null;
+          }}
+          onOpenTrustedSettings={() => browserExtensionSource?.openSettings()}
         />
       ) : null}
       <PageToastViewport toasts={pageToasts} onDismiss={dismissPageToast} />
