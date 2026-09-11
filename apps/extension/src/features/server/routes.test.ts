@@ -91,4 +91,70 @@ describe("Server routes", () => {
       error: { code: "PERMISSION_DENIED", message: "Server authentication failed" },
     });
   });
+
+  it("returns Server TTS audio as a data URL and forwards only accepted fields", async () => {
+    const settings = {
+      getSnapshot: vi.fn(async () =>
+        SettingsSnapshotSchema.parse({
+          providers: { profiles: [] },
+          services: { server: { url: "https://server.example" } },
+        }),
+      ),
+      replaceSnapshot: vi.fn(),
+    };
+    const audio = new Uint8Array([0x49, 0x44, 0x33, 0x01]).buffer;
+    const client = {
+      probe: vi.fn(),
+      health: vi.fn(),
+      json: vi.fn(),
+      binary: vi.fn(async () => audio),
+    } as unknown as ServerClient;
+    const router = registerServerRoutes(new RpcRouter(), client, settings);
+
+    const result = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "server.tts",
+      params: { text: "你好", voice: "Edge", rate: 180 },
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { dataUrl: "data:audio/mpeg;base64,SUQzAQ==" },
+    });
+    expect(client.binary).toHaveBeenCalledWith(
+      expect.objectContaining({ url: "https://server.example" }),
+      "/tts/edge",
+      { text: "你好", voice: "Edge", rate: 180 },
+    );
+  });
+
+  it("turns a Server JSON error body into a failed TTS route", async () => {
+    const settings = {
+      getSnapshot: vi.fn(async () =>
+        SettingsSnapshotSchema.parse({
+          providers: { profiles: [] },
+          services: { server: { url: "https://server.example" } },
+        }),
+      ),
+      replaceSnapshot: vi.fn(),
+    };
+    const client = {
+      probe: vi.fn(),
+      health: vi.fn(),
+      json: vi.fn(),
+      binary: vi.fn(async () => new TextEncoder().encode('{"ok":false,"error":"quota"}').buffer),
+    } as unknown as ServerClient;
+    const router = registerServerRoutes(new RpcRouter(), client, settings);
+
+    const result = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "server.tts",
+      params: { text: "quota" },
+    });
+
+    expect(result).toMatchObject({ ok: false, error: { message: "The RPC handler failed" } });
+    expect(JSON.stringify(result)).not.toContain("quota");
+  });
 });

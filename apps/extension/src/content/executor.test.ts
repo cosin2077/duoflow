@@ -1,3 +1,4 @@
+import { createId, ResearchAnchorRecordSchema } from "@web-assist/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContentPageExecutor } from "./executor";
@@ -113,6 +114,63 @@ describe("ContentPageExecutor", () => {
 
     expect(input.value).toBe("query");
     expect(pressed).toHaveBeenCalledOnce();
+  });
+
+  it("renders reading aids in the light DOM and clears them on dispose", async () => {
+    document.body.innerHTML = "<article>Before target after</article>";
+    const record = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      pageKey: "http://localhost/fixture",
+      anchor: { exact: "target", prefix: "Before ", suffix: " after", start: 7, end: 13 },
+      kind: "explanation",
+      explanation: "用于验证页面渲染。",
+      sources: [],
+      source: "agent",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+    const changes: CustomEvent[] = [];
+    const onChange = (event: Event) => {
+      if (event instanceof CustomEvent) changes.push(event);
+    };
+    window.addEventListener("web-assist:reading-aid-changed", onChange);
+
+    await expect(executor.execute({ type: "renderReadingAid", record })).resolves.toEqual({
+      rendered: true,
+      count: 1,
+    });
+    expect(document.querySelector("mark[data-web-assist-research]")?.textContent).toBe("target");
+    expect(changes.at(-1)?.detail).toMatchObject({ action: "upsert", record: { id: record.id } });
+
+    await expect(executor.execute({ type: "clearReadingAid", ids: [record.id] })).resolves.toEqual({
+      removed: 1,
+    });
+    expect(changes.at(-1)?.detail).toEqual({ action: "remove", ids: [record.id] });
+    window.removeEventListener("web-assist:reading-aid-changed", onChange);
+
+    executor.dispose();
+    expect(document.querySelector("mark[data-web-assist-research]")).toBeNull();
+    expect(document.body.textContent).toContain("Before target after");
+  });
+
+  it("reports a missing reading aid anchor instead of claiming it rendered", async () => {
+    const record = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      pageKey: "http://localhost/fixture",
+      anchor: { exact: "missing", prefix: "", suffix: "", start: 0, end: 7 },
+      kind: "translation",
+      translation: "不存在",
+      sources: [],
+      source: "agent",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(executor.execute({ type: "renderReadingAid", record })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
   });
 
   it("dispatches right-click and modified double-click browser event sequences", async () => {

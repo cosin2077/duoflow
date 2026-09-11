@@ -17,18 +17,19 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - **可信输入**：当前 DOM 工具仍产生合成事件；CDP Input 仅有方法白名单。计划将浏览器输入后端接入统一 Tool Runtime，验证实际事件和操作效果；不承诺直接修改 `isTrusted` 或满足所有用户激活限制。
 - **Tab/Window/Group**：复用已有原生控制器，补跨窗口聚焦、缩放、组折叠等有明确用途的能力。当前 `activate()` 已补目标窗口聚焦，10项聚焦单测及2项真实Chromium用例通过；后台任务继续绑定 document 并处理 Tab 消失。
 - **源码工作区完善**：已有 DOM/HTML/JS/CSS/网络资源采集、索引与 Artifact。补 source map 内容解析、跨目标覆盖与明确不可用原因；发现 map URL 不等于已还原源码。CSS 可移除，JS Overlay 停用只阻止以后执行，不能通用回滚已有副作用。
-- **源码采集生命周期修复**：取消时释放晚到 debugger lease；CDP 事件保留 session 身份，避免子 frame ID 与主页面 ID 冲突而误标源码。采集窗口内观察到的未采集子目标明确登记不可用；聚焦 47 项通过，完整跨目标采集仍未完成，见 [T9 报告](docs/alignment-t9-report.md)。
+- **源码采集生命周期修复**：取消时释放晚到 debugger lease；CDP 事件保留 session 身份，避免子 frame ID 与主页面 ID 冲突而误标源码。采集窗口内观察到的未采集子目标明确登记不可用；聚焦 47 项通过，完整跨目标采集仍未完成，见 [执行记录](docs/alignment-execution.md)。
 - **Overlay 可重试清理**：卸载失败保留记录并返回错误；临时 CSS 重新启用通过 DocumentRegistry 校验应用/Chrome 两种文档身份，已通过真实 Chrome 2 项回归。JavaScript 已有副作用不会因删除记录而消失。
-- **阅读辅助**：补 `manage_reading_aids`、结构化 translation/explanation、批量预览与写入、来源、去重和持久恢复，以及默认开启、可按站点关闭的 Alt/Option 拖选理解。
+- **阅读辅助**：已补 `manage_reading_aids` 的 preview/apply/list/update/delete 注册、结构化 translation/explanation、来源校验、去重/重叠分类、事务写入、取消和 Light DOM 标记渲染；Alt/Option 拖选已接入 PageAgentApp，工具变更可即时同步到页面资料列表，并按记录 ID 防止重复标记。复杂锚点和真实 Chromium 行为仍需验收。详见 [执行记录](docs/alignment-execution.md)。
+- **同页设置**：PageAgentApp 的设置入口已在页面 ShadowRoot 的 OverlayRoot 打开受限 public SettingsShell，支持即时 patch、错误重试、Escape、焦点恢复和受信任完整设置跳转；秘密、权限和扩展代码仍不进入 content projection。真实 Chromium 焦点/保存行为仍需验收。详见 [执行记录](docs/alignment-execution.md)。
 - **状态记事本**：补 `update_agent_status`，以 IndexedDB 事务管理 revision，合并活动事实并生成有预算的不可信上下文；复用会话、备份和恢复体系。
 - **全量归档**：补上游 chunk/snapshot、Server/Drive 自动备份、coverage、恢复前快照和跨站历史只读预览。现有加密 PortableBackup 与上游 archive v1 是不同格式，需显式转换或版本协商。
-- **备份一致性**：PortableBackup 的 IndexedDB 导出已改用单个 readonly 事务，避免并发写入造成会话引用存在而消息缺失；含第二连接并发删除回归的 7 项测试通过。设置跨存储快照与全局恢复门禁尚未覆盖，见 [T8 报告](docs/alignment-t8-report.md)。
+- **备份一致性**：PortableBackup 的 IndexedDB 导出已改用单个 readonly 事务，避免并发写入造成会话引用存在而消息缺失；含第二连接并发删除回归的 7 项测试通过。设置跨存储快照与全局恢复门禁尚未覆盖，见 [执行记录](docs/alignment-execution.md)。
 - **Archive v1 基础适配**：新增严格 manifest/coverage、UTF-8 512 KiB 分块、SHA-256 内容校验和 Server chunks/snapshots 适配，测试冻结上游 Client 校验、缺块断点重传与取消。尚未接入 Drive、自动调度、全量 IndexedDB 转换和恢复锁，不能写成完成对齐。
-- **Server 新能力接入**：T2 已完成逐项能力协商；上游开启 VPS 后，`server_shell` 的 `CODE_EXEC/web` metadata 会被安全识别并诊断，6 个已支持工具仍可用。Shell 执行和审批生命周期留待 T7；未知工具不得让其他工具静默消失。
-- **统一朗读**：当前选区走 Companion/browser，Agent TTS 走 Server；补与上游一致的 Server Edge TTS 选择和状态，原生语音作为清晰的额外选项。
+- **Server 新能力接入**：T2 已完成逐项能力协商；T7 已将上游 `server_shell` 接入受控执行链。只有合法 VPS capability 和 metadata 才暴露工具；本地审批与 Server 二次审批绑定 URL、连接代际、approval ID、命令 hash、命令预览和过期时间，拒绝/取消/终止会调用 deny 清理。未知工具不得让其他工具静默消失。
+- **统一朗读**：Agent、Server `tts` 工具和页面朗读共用后台 Server Edge TTS 音频路径；`auto` 按 Server、Companion、browser 顺序回退，显式 Server 失败不静默降级，JSON 错误不会被当作音频。真实 Server 和 Chrome 自动播放策略仍待验。
 - **权限模式**：新增 `fullAccessEnabled`、`serverAutoBackup`、`driveBackupSecrets` 等差异需显式设计。全权限模式不等于自动获得 Chrome 原生权限、Remote 授权或 Server 审批。
 
-本轮执行了只读审计、Server schema 复现、T2 Server 能力协商和 T3 Shadow UI/focus 实现；未运行完整 UI/行为 E2E，Shell 审批仍未实现。详细证据与待验证项以 [docs/alignment.md](docs/alignment.md)、[docs/alignment-t2-report.md](docs/alignment-t2-report.md) 和 [docs/alignment-t3-report.md](docs/alignment-t3-report.md) 为准。
+本轮执行了只读审计、Server schema 复现、T2 Server 能力协商、T3 Shadow UI/focus、T5 阅读辅助、T6 同页设置和 T7 Server Shell/TTS 聚焦验证；完整 UI/行为 E2E、T8 全量归档、T9 CDP 可信输入和 T10 上游 Oracle 仍未完成。详细证据与待验证项以 [docs/alignment.md](docs/alignment.md) 和 [docs/alignment-execution.md](docs/alignment-execution.md) 为准。
 
 ## 原生能力升级
 

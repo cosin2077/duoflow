@@ -33,7 +33,10 @@ import {
 import { executeCustomTool } from "../src/features/agent/runtime-customization";
 import { RuntimeCustomizationService } from "../src/features/agent/runtime-customization-service";
 import { recoverConfiguredRuns, recoverDocumentRuns } from "../src/features/agent/runtime-recovery";
-import { loadServerTools } from "../src/features/agent/server-tools";
+import {
+  denyServerShellApproval,
+  loadServerTools,
+} from "../src/features/agent/server-tools";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
 import {
@@ -796,12 +799,32 @@ export default defineBackground(() => {
         onRunTerminal: async (runId) => {
           const run = await ready.getRun(runId);
           const toolCalls = await database.toolCalls.where("runId").equals(runId).toArray();
+          const serverSettings = (await settings.getSnapshot()).services.server;
           await Promise.all([
+            ...toolCalls.flatMap((call) =>
+              call.approvalContext?.kind === "server_shell"
+                ? [
+                    denyServerShellApproval(
+                      server,
+                      serverSettings,
+                      call.approvalContext,
+                    ).catch(() => undefined),
+                  ]
+                : [],
+            ),
             enhancedControl.cleanupRun(runId),
             Promise.resolve(privilegedCustomToolFetch.revokeRun(runId)),
             cleanupPageModifications(chromePageCommandSender, run?.target, runId),
             ...toolCalls.map(({ id }) => toolCallProtection.clear(id)),
           ]);
+        },
+        onToolApprovalRejected: async (call) => {
+          if (call.approvalContext?.kind !== "server_shell") return;
+          await denyServerShellApproval(
+            server,
+            (await settings.getSnapshot()).services.server,
+            call.approvalContext,
+          ).catch(() => undefined);
         },
         onAutoSteeringDiagnostic: async (diagnostic) => {
           console.warn("[web-assist] Auto Steering diagnostic", diagnostic);

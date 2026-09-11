@@ -9,6 +9,7 @@ import type {
 } from "@web-assist/contracts";
 import { Check, Eye, Pencil, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { ClipLibrary } from "../research/ClipLibrary";
@@ -137,7 +138,8 @@ export function ConversationMenu({
     return () => document.removeEventListener("pointerdown", close);
   }, [open]);
 
-  // The hook owns the ref lifecycle; open/view are the render signals that make the node available.
+  // The hook owns the ref lifecycle; opening is the render signal that makes the node available.
+  // View changes keep focus on the selected tab, so content search does not steal it afterward.
   // biome-ignore lint/correctness/useExhaustiveDependencies: menuRef is populated after this render.
   useEffect(() => {
     if (!open) return;
@@ -150,7 +152,7 @@ export function ConversationMenu({
           ? menu?.querySelector<HTMLElement>(".wa-task-action")
           : menu?.querySelector<HTMLElement>(".wa-conversation-search");
     (target ?? menu?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
-  }, [open, view]);
+  }, [open]);
 
   const normalizedConversationQuery = conversationQuery.trim().toLocaleLowerCase();
   const visibleConversations = conversations.flatMap<ConversationSearchResult>((conversation) => {
@@ -325,10 +327,15 @@ export function ConversationMenu({
                         : undefined;
               if (next === undefined) return;
               event.preventDefault();
+              event.stopPropagation();
               const tab = tabs[next];
               if (!tab) return;
-              setView(next === 0 ? "conversations" : next === 1 ? "clips" : "tasks");
-              queueMicrotask(() => tab.focus());
+              flushSync(() =>
+                setView(next === 0 ? "conversations" : next === 1 ? "clips" : "tasks"),
+              );
+              tab.focus();
+              const view = tab.ownerDocument.defaultView;
+              if (view) view.requestAnimationFrame(() => tab.focus());
             }}
           >
             <button

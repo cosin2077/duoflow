@@ -227,10 +227,9 @@ describe("ServerClient", () => {
       "server_fs_read",
       "server_fs_write",
       "tts",
+      "server_shell",
     ]);
-    expect(connection.toolDiagnostics).toEqual([
-      { code: "unsupported_tool", toolName: "server_shell" },
-    ]);
+    expect(connection.toolDiagnostics).toEqual([]);
   });
 
   it("keeps valid tools when one item has unsupported metadata and rejects duplicates", async () => {

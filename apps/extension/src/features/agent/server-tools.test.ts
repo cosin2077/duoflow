@@ -2,7 +2,7 @@ import { createId } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { ServerClient } from "../server/client";
 import { ServerHttpError } from "../server/types";
-import { createServerTools, loadServerTools } from "./server-tools";
+import { createServerTools, denyServerShellApproval, loadServerTools } from "./server-tools";
 
 const settings = {
   url: "http://127.0.0.1:8787/remote/assist",
@@ -266,5 +266,120 @@ describe("Server tools", () => {
       ),
     ).rejects.toThrow("语音合成失败");
     expect(playAudio).not.toHaveBeenCalled();
+  });
+
+  it("pauses Server Shell on a server approval and approves the same hash exactly once", async () => {
+    const shellConnection = {
+      ...connection,
+      generation: 7,
+      health: { ...connection.health, capabilities: [...connection.health.capabilities, "vps"] },
+      tools: [
+        {
+          type: "function" as const,
+          xWebAssist: { risk: "CODE_EXEC" as const, outputTrust: "web" as const, timeoutMs: 120_000 },
+          function: { name: "server_shell", description: "shell", parameters: { type: "object" } },
+        },
+      ],
+    };
+    const approval = {
+      id: "approval-1",
+      commandPreview: "printf hello",
+      cwdPreview: "/tmp",
+      risk: "high" as const,
+      reason: "需要确认",
+      commandHash: `sha256:${"a".repeat(64)}`,
+      expiresAt: Date.now() + 30_000,
+    };
+    const client = {
+      json: vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: false,
+          error: "需要人工确认",
+          layer: "judge",
+          decision: "confirm",
+          need_confirmation: true,
+          approval,
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          exit: 0,
+          stdout: "hello",
+          stderr: "",
+          durationMs: 4,
+          truncated: false,
+          cwd: "/tmp",
+        }),
+      binary: vi.fn(),
+    };
+    const tools = createServerTools(client, settings, shellConnection, new Set());
+    const shell = tools.find(({ definition }) => definition.name === "server_shell");
+    if (!shell) throw new Error("server_shell tool missing");
+    expect(shell.requiresApproval?.(undefined as never, { mode: "autonomous", site: settings.url })).toBe(
+      true,
+    );
+    const call = {
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "server_shell",
+      arguments: { command: "printf hello", cwd: "/tmp" },
+      capability: shell.definition.capability,
+      definitionDigest: "0".repeat(64),
+      status: "dispatched" as const,
+      idempotencyKey: "idem-shell",
+      artifactIds: [],
+      createdAt: 0,
+      updatedAt: 0,
+    };
+    await expect(shell.execute(call, { site: settings.url })).rejects.toMatchObject({
+      code: "APPROVAL_REQUIRED",
+      details: { serverShellApproval: { approvalId: "approval-1", serverGeneration: 7 } },
+    });
+    const context = {
+      kind: "server_shell" as const,
+      serverUrl: settings.url,
+      serverGeneration: 7,
+      approvalId: approval.id,
+      commandHash: approval.commandHash,
+      commandPreview: approval.commandPreview,
+      cwdPreview: approval.cwdPreview,
+      risk: approval.risk,
+      reason: approval.reason,
+      expiresAt: approval.expiresAt,
+    };
+    await expect(
+      shell.execute(call, { site: settings.url, approvalContext: context }),
+    ).resolves.toMatchObject({ observation: expect.stringContaining('"exit":0') });
+    expect(client.json).toHaveBeenLastCalledWith(
+      settings,
+      "/vps/approvals/approval-1/approve",
+      { commandHash: approval.commandHash },
+      undefined,
+      { timeoutMs: 120_000 },
+    );
+  });
+
+  it("denies a pending Server Shell approval with a short cleanup deadline", async () => {
+    const client = { json: vi.fn(async () => ({ ok: true, denied: true })), binary: vi.fn() };
+    const context = {
+      kind: "server_shell" as const,
+      serverUrl: settings.url,
+      serverGeneration: 1,
+      approvalId: "approval-2",
+      commandHash: `sha256:${"b".repeat(64)}`,
+      commandPreview: "echo no",
+      cwdPreview: "",
+      risk: "high" as const,
+      reason: "确认",
+      expiresAt: Date.now() + 30_000,
+    };
+    await denyServerShellApproval(client, settings, context);
+    expect(client.json).toHaveBeenCalledWith(
+      settings,
+      "/vps/approvals/approval-2/deny",
+      {},
+      undefined,
+      { timeoutMs: 10_000 },
+    );
   });
 });

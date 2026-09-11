@@ -1,7 +1,7 @@
 import { SettingsSnapshotSchema } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 
-import { parseServerLoadResult, parseServerStatusResult } from "./source";
+import { parseServerLoadResult, parseServerStatusResult, parseServerTtsResult } from "./source";
 
 describe("Server settings source", () => {
   it("validates a restored settings snapshot before exposing it to the UI", () => {
@@ -43,5 +43,15 @@ describe("Server settings source", () => {
         generation: 3,
       }),
     ).toThrow();
+  });
+
+  it("accepts only audio data URLs from the background TTS route", () => {
+    expect(parseServerTtsResult({ dataUrl: "data:audio/mpeg;base64,AA==" })).toBe(
+      "data:audio/mpeg;base64,AA==",
+    );
+    expect(() => parseServerTtsResult({ dataUrl: "https://server.example/audio.mp3" })).toThrow(
+      "未返回音频",
+    );
+    expect(() => parseServerTtsResult({})).toThrow("未返回音频");
   });
 });
