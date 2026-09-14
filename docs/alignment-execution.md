@@ -128,7 +128,30 @@ VPS 命令或 Chrome 自动播放策略。
 
 ### 最终验证（2026-09-14）
 
-- `pnpm check`、扩展 TypeScript 类型检查、`pnpm audit:upstream` 和 `pnpm audit:upstream:index` 通过；`git diff --check` 通过。
-- 沙箱外 `pnpm test` 全部通过：scripts 29/29、contracts 46/46、agent-core 77/77、server 49/49、companion 26/26、extension 143 个测试文件/1179 个用例。
+- 本轮修改文件 Biome、扩展 TypeScript 类型检查和 `git diff --check` 通过；上游审计输入随后因 Apps Runtime 增量报告 drift。
+- 使用仓库本地二进制复跑全部单测：scripts 29/29、contracts 46/46、agent-core 77/77、server 49/49、companion 26/26、extension 144 个测试文件/1196 个用例。
 - `pnpm audit:source-ledger` 仍按严格模式报告当前源码账本存在未审阅区域；这与上游行为/视觉 Oracle、真实 Chromium、真实 Drive OAuth/API、真实 Server 集成和跨 provider 恢复验证一起保留为未完成验收项。
 - 最终清理删除了 `apps/extension/.wxt`、`.output`、`test-results` 和浏览器调试临时目录；依赖目录中的第三方日志未作为本轮产物处理。
+
+### 本轮 CR 收尾（2026-09-14）
+
+- Drive Agent Home 的 sidecar 读取已区分下载错误与内容错误：只有带 `code=NOT_FOUND` 的下载失败可继续按资源缺失处理；网络、权限或其他 provider 错误原样传播，JSON/Schema 无效才转换为 `INVALID_CONFIGURATION`。新增回归覆盖现有 sidecar 的 `PROVIDER_ERROR`，验证不会被误报为缺失或配置损坏。
+- CR 定向测试为 **6 个文件、31/31 用例通过**；其中 Drive adapter **6/6**。contracts **46/46**、agent-core **77/77**、Server **49/49**、Companion **26/26**、scripts **29/29** 均通过；各包 TypeScript 检查与扩展 WXT prepare + TypeScript 检查通过。
+- 扩展全量单测首次并发运行出现 1 个 ChatShell 键盘焦点间歇失败；单文件复跑 **63/63**，随后全量复跑 **144 个文件、1196/1196 用例通过**。该历史抖动仍记录为观察项，不改变本轮 CR 结果。
+- 本轮修改文件的 Biome 检查与 `git diff --check` 通过。全仓 Biome 仍报告 5 个未参与本轮的既有排版差异（`executor.ts/.test.ts`、`complete-tools.test.ts`、`page-control/types.ts`、`dispatcher.test.ts`），未将其混入本轮范围。
+- `pnpm` 由于沙箱无法解析其配置依赖而未用于最终命令；使用仓库已安装的本地 `vitest`、`tsc`、`wxt` 和 `biome` 完成等价验证。Server HTTP/WebSocket 测试在沙箱外运行，以允许绑定 `127.0.0.1`，结果为 **49/49**。
+
+### 上游最新快照重审（2026-09-14）
+
+- 上游 `../web-assist-server` 当前 HEAD 为 `66b6bed6cd7464260df40768524e8356f9d89631`，Server 仍为 `0.17.0`；userscript `@version`/`SCRIPT_VERSION` 仍为 `0.49.1`，但源码已增至 **45,812 行**，SHA-256 为 `652c0f0b4cf47de55b491e1c2ed151c206dd1402829652b33fc1945628bddffa`。行为测试匹配文件增至 **54 个**，清单 SHA-256 为 `09248cb69bcfae3d8531958fedc446defac19531faca1cee9c21ff6948d4f670`。
+- 最新提交新增 Apps Runtime：generic connector operation、受限 JSON Schema、敏感执行字段拒绝、公开连接 projection、auth profile、Drive OAuth PKCE/state/scope/identity 校验和持久 refresh ticket。上游新增 Apps 定向夹具 **25/25** 通过，userscript `node --check` 通过；未进行真实 Google OAuth/Drive API。
+- 扩展已新增 `packages/contracts/src/apps.ts` 与 `features/apps` 的 connections/registry/connectors/routes/tool-adapter，并接入后台 RPC、ToolDispatcher 动态解析和 Apps 设置入口；现有 Drive 专用 `DriveAuthService` 仍仅覆盖备份授权，与 generic Apps registry 分离。A13 当前是“本地实现，待真实验收”。
+- 现有审计输入仍指向 44,514 行旧快照：`audit:upstream` 报 Client SHA drift，`audit:upstream:index` 报 surface index drift，strict source-ledger 报 Client line count drift。它们是基线需要重建的证据，不是最新上游通过结果；在 Apps contract 审阅完成前不批量更新 ledger/index 的 verified 状态。
+
+### A13 Apps Runtime 本地闭环（2026-09-14）
+
+- 新增 `packages/contracts/src/apps.ts`：Apps JSON 值、公开连接摘要、OAuth profile/attempt、discover/operation 摘要和有限 JSON Schema 校验；object 强制 `additionalProperties=false`，嵌套 required/enum/上下界以及 token、secret、authorization、epoch、signal 等保留键均递归校验。
+- 新增扩展后台 `features/apps/connections.ts`：local/session storage 分离、20 条连接/profile 上限、32/16 KiB 限制、PKCE、redirect/state/scope/Drive permissionId 校验、一次性 10 分钟 attempt、epoch 绑定和持久 ticket/choosing 刷新锁；公开 `get/list` 不含 credential、refresh token 或 client secret。
+- 新增 `registry.ts`、`connectors.ts`、`tool-adapter.ts`、`routes.ts`，接入后台 RPC、ToolDispatcher 动态解析、Drive `connection.info`/`files.list` operation 与设置页 `AppsView`。扩展 Apps 定向测试 **10/10**（contracts 3、connections 3、registry 3、routes 1）通过，扩展 TypeScript 检查通过。
+- 收尾复跑：扩展全量 Vitest **147 个文件、1203/1203 用例**通过；contracts **49/49 用例**通过；扩展与 contracts TypeScript 检查、Apps 相关 Biome 检查和 `git diff --check` 均通过。`pnpm` 因沙箱无法解析配置依赖未用于最终命令，改用仓库已安装的本地二进制完成等价检查。
+- 真实 Google OAuth/API、真实多标签竞态、上游 Apps 25 个夹具逐案映射、完整 UI/视觉差分仍未执行，A13 只能标记为“本地实现，待真实验收”，不能升级为整体 100%。

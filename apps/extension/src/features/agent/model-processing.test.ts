@@ -150,13 +150,14 @@ describe("ModelProcessingService", () => {
     const result = await runner.process(
       {
         instruction: "处理",
+        execution: "independent",
         items: [{ id: "a", input: [{ ref: "text-1" }] }],
         context: [{ ref: "snapshot-1" }],
         outputSchema: stringSchema,
       },
       { ownerConvId: "conv", documentId: "doc", pageKey: "https://example.test/" },
     );
-    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) throw new Error(JSON.stringify(result));
     expect(retainResource).toHaveBeenCalledTimes(2);
     expect(release).toHaveBeenCalledTimes(2);
   });

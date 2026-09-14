@@ -554,7 +554,9 @@ export function registerResearchTools(
               rendering = await dependencies.renderAnnotations(context.target, {
                 type: "renderPageAnnotations",
                 action: "reconcile",
-                records: committed.items.map((item) => item.after),
+                records: committed.items.flatMap((item) =>
+                  item.after === null ? [] : [item.after],
+                ),
               });
             } catch (cause) {
               rendering = {
@@ -1125,9 +1127,7 @@ async function resolveAnnotationChangesRef(
     pageTarget?: PageTarget;
     source: "agent";
   },
-  resolveTarget:
-    | ResearchToolDependencies["resolveAnnotationTarget"]
-    | undefined,
+  resolveTarget: ResearchToolDependencies["resolveAnnotationTarget"] | undefined,
 ) {
   if (!service) {
     throw domainError("INVALID_CONFIGURATION", "changesRef requires the llm_process result store");
@@ -1140,7 +1140,6 @@ async function resolveAnnotationChangesRef(
   const selected = ref.itemIds ? items.filter((item) => ref.itemIds?.includes(item.id)) : items;
   const changes = selected.flatMap((item) => {
     if (item.status !== "completed") return [];
-    const value = item.value;
     return [item];
   });
   if (!changes.length) throw domainError("INVALID_MESSAGE", "resultRef 中没有可应用的标注变更");
@@ -1159,7 +1158,10 @@ async function resolveAnnotationChangesRef(
       const allowed = new Set(["presentation", "content", "purpose"]);
       const forbidden = Object.keys(value).filter((key) => !allowed.has(key));
       if (forbidden.length > 0) {
-        throw domainError("INVALID_MESSAGE", `模型条目 ${item.id} 只能返回 presentation、content、purpose`);
+        throw domainError(
+          "INVALID_MESSAGE",
+          `模型条目 ${item.id} 只能返回 presentation、content、purpose`,
+        );
       }
       const target = await resolveTarget(item.binding.target, {
         pageUrl: context.pageUrl,

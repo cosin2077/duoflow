@@ -59,4 +59,24 @@ describe("DriveClient", () => {
     await expect(client.download("client-id")).resolves.toEqual(new Uint8Array([7, 8, 9]));
     expect(String(request.mock.calls[1]?.[0])).toContain("/drive/v3/files/latest?alt=media");
   });
+
+  it("rejects duplicate exact-name resources before downloading", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          files: [
+            { id: "one", name: "web-assist-backup.webassist" },
+            { id: "two", name: "web-assist-backup.webassist" },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    const client = new DriveClient({ accessToken: async () => "token" }, request);
+
+    await expect(client.download("client-id")).rejects.toMatchObject({
+      code: "REVISION_CONFLICT",
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,18 +1,20 @@
 import "fake-indexeddb/auto";
 
+import type { AgentStorageAdapter } from "@web-assist/contracts";
 import {
   AgentRunSchema,
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
+  ResearchAnchorRecordSchema,
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
-import { type AgentStorageAdapter, AgentStorageService } from "../agent/agent-storage";
-import { createArchivePart } from "./archive";
+import { AgentStorageService } from "../agent/agent-storage";
+import { createArchivePart, validateArchiveBundle } from "./archive";
 import { createExtensionArchive, restoreExtensionArchive } from "./extension-archive";
 
 const databases: WebAssistDatabase[] = [];
@@ -117,7 +119,7 @@ describe("extension archive", () => {
     expect(bundle.manifest.coverage).toEqual({
       knownOrigins: [],
       missingOrigins: [],
-      limitations: [],
+      limitations: [expect.stringContaining("1 个会话没有可识别页面来源")],
     });
     expect(bundle.chunks.size).toBeGreaterThan(0);
     await expect(
@@ -133,6 +135,51 @@ describe("extension archive", () => {
     await expect(database.conversations.toArray()).resolves.toEqual([
       expect.objectContaining({ title: "Archive" }),
     ]);
+  });
+
+  it("includes a conversation whose page record has an origin even without a run", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    const conversationId = createId("conversation");
+    await database.conversations.add(
+      ConversationSchema.parse({
+        id: conversationId,
+        title: "Page linked conversation",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      }),
+    );
+    await database.researchAnchors.add(
+      ResearchAnchorRecordSchema.parse({
+        id: createId("research"),
+        kind: "agent",
+        pageKey: "https://page-only.example/article",
+        anchor: { exact: "选中文本", prefix: "", suffix: "", start: 0, end: 4 },
+        conversationId,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+
+    const bundle = await createExtensionArchive(database, settings);
+
+    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
+      bundle.chunks.get(hash),
+    );
+    expect(validated.sites).toContainEqual(
+      expect.objectContaining({
+        entry: expect.objectContaining({ origin: "https://page-only.example" }),
+        data: expect.objectContaining({
+          convData: expect.objectContaining({
+            conversations: expect.objectContaining({
+              [conversationId]: expect.objectContaining({ title: "Page linked conversation" }),
+            }),
+          }),
+        }),
+      }),
+    );
   });
 
   it("rejects a bundle whose referenced chunk is missing", async () => {

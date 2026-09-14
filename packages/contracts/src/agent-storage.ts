@@ -80,3 +80,122 @@ export const AgentStorageInputSchema = z
   });
 
 export type AgentStorageInput = z.infer<typeof AgentStorageInputSchema>;
+
+const AgentStorageEtagSchema = z.string().regex(/^[a-f0-9]{64}$/u);
+
+export const AgentStorageFileSchema = z
+  .object({
+    type: z.literal("file").optional(),
+    path: AgentStoragePathSchema,
+    content: z.string(),
+    contentType: AgentStorageContentTypeSchema,
+    bytes: z.number().int().nonnegative(),
+    etag: AgentStorageEtagSchema,
+    updatedAt: z.number().finite().nonnegative(),
+  })
+  .strict();
+
+export const AgentStorageFileMetadataSchema = AgentStorageFileSchema.omit({ content: true });
+
+export const AgentStorageDirectorySchema = z
+  .object({
+    type: z.literal("directory"),
+    path: AgentStorageListPathSchema,
+    updatedAt: z.number().finite().nonnegative(),
+  })
+  .strict();
+
+export const AgentStorageListEntrySchema = z.union([
+  AgentStorageDirectorySchema,
+  AgentStorageFileMetadataSchema,
+]);
+
+export const AgentStorageListResultSchema = z
+  .object({
+    ok: z.literal(true),
+    entries: z.array(AgentStorageListEntrySchema),
+    truncated: z.boolean(),
+    nextCursor: z.string().optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.truncated && value.nextCursor === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["nextCursor"],
+        message: "截断列表必须返回 nextCursor",
+      });
+    }
+    if (!value.truncated && value.nextCursor !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["nextCursor"],
+        message: "完整列表不能返回 nextCursor",
+      });
+    }
+  });
+
+export const AgentStorageGetResultSchema = z
+  .object({ ok: z.literal(true), file: AgentStorageFileSchema })
+  .strict();
+
+export const AgentStoragePutResultSchema = z
+  .object({ ok: z.literal(true), file: AgentStorageFileMetadataSchema })
+  .strict();
+
+export const AgentStorageDeleteResultSchema = z
+  .object({ ok: z.literal(true), path: AgentStoragePathSchema, deleted: z.literal(true) })
+  .strict();
+
+export const AgentStorageCatalogFileSchema = z
+  .object({
+    provider: AgentStorageProviderSchema,
+    path: AgentStoragePathSchema,
+    contentType: AgentStorageContentTypeSchema,
+    content: z.string(),
+  })
+  .strict();
+
+export const AgentStorageCatalogSchema = z
+  .object({ version: z.literal(1), files: z.array(AgentStorageCatalogFileSchema) })
+  .strict();
+
+export const AgentStorageAdapterInputSchema = z
+  .object({
+    path: z.string().optional(),
+    recursive: z.boolean().optional(),
+    limit: z.number().int().min(1).max(65_536).optional(),
+    offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    cursor: z.string().max(16_384).optional(),
+    content: z.string().optional(),
+    contentType: AgentStorageContentTypeSchema.optional(),
+    ifMatch: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/u)
+      .optional(),
+    ifNoneMatch: z.literal(true).optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.ifMatch !== undefined && value.ifNoneMatch === true) {
+      context.addIssue({ code: "custom", message: "ifMatch 与 ifNoneMatch 不能同时使用" });
+    }
+  })
+  .strict();
+
+export type AgentStorageFile = z.infer<typeof AgentStorageFileSchema>;
+export type AgentStorageFileMetadata = z.infer<typeof AgentStorageFileMetadataSchema>;
+export type AgentStorageListEntry = z.infer<typeof AgentStorageListEntrySchema>;
+export type AgentStorageListResult = z.infer<typeof AgentStorageListResultSchema>;
+export type AgentStorageGetResult = z.infer<typeof AgentStorageGetResultSchema>;
+export type AgentStoragePutResult = z.infer<typeof AgentStoragePutResultSchema>;
+export type AgentStorageDeleteResult = z.infer<typeof AgentStorageDeleteResultSchema>;
+export type AgentStorageCatalogFile = z.infer<typeof AgentStorageCatalogFileSchema>;
+export type AgentStorageCatalog = z.infer<typeof AgentStorageCatalogSchema>;
+export type AgentStorageAdapterInput = z.infer<typeof AgentStorageAdapterInputSchema>;
+
+export interface AgentStorageAdapter {
+  list(input: AgentStorageAdapterInput): Promise<AgentStorageListResult>;
+  get(input: AgentStorageAdapterInput): Promise<AgentStorageGetResult>;
+  put(input: AgentStorageAdapterInput): Promise<AgentStoragePutResult>;
+  delete(input: AgentStorageAdapterInput): Promise<AgentStorageDeleteResult>;
+}

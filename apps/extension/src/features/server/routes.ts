@@ -1,4 +1,10 @@
-import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
+import {
+  AgentStorageContentTypeSchema,
+  AgentStorageListPathSchema,
+  AgentStoragePathSchema,
+  domainError,
+  type SettingsSnapshot,
+} from "@web-assist/contracts";
 import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
@@ -9,6 +15,43 @@ export interface ServerRouteSettings {
   getSnapshot(): Promise<SettingsSnapshot>;
   replaceSnapshot(input: unknown): Promise<SettingsSnapshot>;
 }
+
+const AgentStorageIfMatchSchema = z.string().regex(/^[a-f0-9]{64}$/u);
+const AgentStorageConditionSchema = z
+  .object({
+    ifMatch: AgentStorageIfMatchSchema.optional(),
+    ifNoneMatch: z.literal(true).optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.ifMatch !== undefined && value.ifNoneMatch === true) {
+      context.addIssue({ code: "custom", message: "ifMatch 与 ifNoneMatch 不能同时使用" });
+    }
+  });
+
+const AgentStorageListRouteSchema = z
+  .object({
+    path: AgentStorageListPathSchema.optional(),
+    recursive: z.boolean().optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    cursor: z.string().max(16_384).optional(),
+  })
+  .strict();
+
+const AgentStorageGetRouteSchema = z.object({ path: AgentStoragePathSchema }).strict();
+
+const AgentStoragePutRouteSchema = z
+  .object({
+    path: AgentStoragePathSchema,
+    content: z.string(),
+    contentType: AgentStorageContentTypeSchema,
+  })
+  .merge(AgentStorageConditionSchema)
+  .strict();
+
+const AgentStorageDeleteRouteSchema = z
+  .object({ path: AgentStoragePathSchema })
+  .merge(AgentStorageConditionSchema)
+  .strict();
 
 async function withServerRequest<T>(operation: () => Promise<T>): Promise<T> {
   try {
@@ -67,71 +110,37 @@ export function registerServerRoutes<T extends RpcRouter>(
         };
       });
     })
-    .register(
-      "server.storage.list",
-      z
-        .object({
-          path: z.string().max(1024).optional(),
-          recursive: z.boolean().optional(),
-          limit: z.number().int().min(1).max(100).optional(),
-          cursor: z.string().max(16_384).optional(),
-        })
-        .strict(),
-      async (input) => {
-        const snapshot = await settings.getSnapshot();
-        return withServerRequest(() =>
-          client.getJson(
-            snapshot.services.server,
-            `/storage/files?${new URLSearchParams(
-              Object.entries(input)
-                .filter(([, value]) => value !== undefined)
-                .map(([key, value]) => [key, String(value)]),
-            )}`,
-          ),
-        );
-      },
-    )
-    .register(
-      "server.storage.get",
-      z.object({ path: z.string().min(1).max(1024) }).strict(),
-      async ({ path }) => {
-        const snapshot = await settings.getSnapshot();
-        return withServerRequest(() =>
-          client.getJson(
-            snapshot.services.server,
-            `/storage/file?path=${encodeURIComponent(path)}`,
-          ),
-        );
-      },
-    )
-    .register(
-      "server.storage.put",
-      z
-        .object({
-          path: z.string().min(1).max(1024),
-          content: z.string(),
-          contentType: z.enum(["text/plain", "application/json"]),
-          ifMatch: z.string().optional(),
-          ifNoneMatch: z.literal(true).optional(),
-        })
-        .strict(),
-      async (input) => {
-        const snapshot = await settings.getSnapshot();
-        return withServerRequest(() =>
-          client.requestJson(snapshot.services.server, "/storage/file", "PUT", input),
-        );
-      },
-    )
-    .register(
-      "server.storage.delete",
-      z.object({ path: z.string().min(1).max(1024), ifMatch: z.string().optional() }).strict(),
-      async (input) => {
-        const snapshot = await settings.getSnapshot();
-        return withServerRequest(() =>
-          client.requestJson(snapshot.services.server, "/storage/file", "DELETE", input),
-        );
-      },
-    )
+    .register("server.storage.list", AgentStorageListRouteSchema, async (input) => {
+      const snapshot = await settings.getSnapshot();
+      return withServerRequest(() =>
+        client.getJson(
+          snapshot.services.server,
+          `/storage/files?${new URLSearchParams(
+            Object.entries(input)
+              .filter(([, value]) => value !== undefined)
+              .map(([key, value]) => [key, String(value)]),
+          )}`,
+        ),
+      );
+    })
+    .register("server.storage.get", AgentStorageGetRouteSchema, async ({ path }) => {
+      const snapshot = await settings.getSnapshot();
+      return withServerRequest(() =>
+        client.getJson(snapshot.services.server, `/storage/file?path=${encodeURIComponent(path)}`),
+      );
+    })
+    .register("server.storage.put", AgentStoragePutRouteSchema, async (input) => {
+      const snapshot = await settings.getSnapshot();
+      return withServerRequest(() =>
+        client.requestJson(snapshot.services.server, "/storage/file", "PUT", input),
+      );
+    })
+    .register("server.storage.delete", AgentStorageDeleteRouteSchema, async (input) => {
+      const snapshot = await settings.getSnapshot();
+      return withServerRequest(() =>
+        client.requestJson(snapshot.services.server, "/storage/file", "DELETE", input),
+      );
+    })
     .register(
       "server.tts",
       z

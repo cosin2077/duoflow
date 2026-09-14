@@ -1,8 +1,12 @@
-import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
+import {
+  type AgentStorageAdapter,
+  domainError,
+  type SettingsSnapshot,
+} from "@web-assist/contracts";
 import { z } from "zod";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
-import type { AgentStorageAdapter, AgentStorageService } from "../agent/agent-storage";
+import type { AgentStorageService } from "../agent/agent-storage";
 import { createDriveAgentStorageAdapter } from "../agent/drive-adapter";
 import { type ArchiveSummary, summarizeArchive } from "../backup/archive";
 import type { ArchiveAdapter } from "../backup/archive-transfer";
