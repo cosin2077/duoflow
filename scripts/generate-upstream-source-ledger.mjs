@@ -179,14 +179,7 @@ const CLIENT_REGIONS = [
     id: "annotations",
     domain: "research",
     anchor: sourceLineAnchor(
-      "// ---------- F1. 阅读标注系统（高亮/注释，TextQuote 定位 + localStorage 持久化） ----------",
-    ),
-  },
-  {
-    id: "css-highlight",
-    domain: "research",
-    anchor: sourceLineAnchor(
-      "// ---------- F1.5. CSS Custom Highlight 引擎（可选渲染方式：设置 hlEngine=highlight 启用） ----------",
+      "// ---------- F1. 阅读标注系统（V3 DB projection + 用户操作 facade） ----------",
     ),
   },
   {
@@ -213,15 +206,13 @@ const CLIENT_REGIONS = [
   {
     id: "annotation-toolbar",
     domain: "ui",
-    anchor: sourceLineAnchor(
-      "// ---------- 标注 hover 浮条：悬停 mark 时浮现（编辑/加注释/删除），点击气泡查看 ----------",
-    ),
+    anchor: sourceLineAnchor("// ---------- 对话锚点 hover 浮条 ----------"),
   },
   {
     id: "translation",
     domain: "research",
     anchor: sourceLineAnchor(
-      "// ---------- F2.5. 翻译（选中文本翻译 + 释义 + 可选联网验证，持久化） ----------",
+      "// ---------- F2.5. 翻译（复用原 generation，结果提交为 V3 annotation） ----------",
     ),
   },
   {

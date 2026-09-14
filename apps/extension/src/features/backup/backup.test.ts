@@ -19,7 +19,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "./export";
-import { importEncryptedBackup, recoverPendingRestore, restorePortableBackup } from "./import";
+import {
+  importEncryptedBackup,
+  recoverPendingRestore,
+  restorePortableBackup,
+  restorePortableBackupAndSettings,
+} from "./import";
 import { createChromeBackupSource } from "./source";
 
 const databases: WebAssistDatabase[] = [];
@@ -573,5 +578,41 @@ describe("encrypted backup", () => {
     await expect(destination.conversationLeases.count()).resolves.toBe(0);
     await expect(destination.restoreSnapshots.get("pending")).resolves.toBeUndefined();
     expect(current).toEqual(settings);
+  });
+
+  it("rejects a restore from a second database connection while the persistent claim is held", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const name = `backup-shared-${crypto.randomUUID()}`;
+    const first = new WebAssistDatabase(name);
+    const second = new WebAssistDatabase(name);
+    databases.push(source, first, second);
+    const backup = await createPortableBackup(source, settings, 100);
+    let entered = false;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const firstSettings = {
+      getSnapshot: async () => settings,
+      replaceSnapshot: async (value: typeof settings) => {
+        entered = true;
+        await gate;
+        return value;
+      },
+    };
+    const firstRestore = restorePortableBackupAndSettings(first, firstSettings, backup);
+    while (!entered) await new Promise((resolve) => setTimeout(resolve, 0));
+    await expect(
+      restorePortableBackupAndSettings(
+        second,
+        {
+          getSnapshot: async () => settings,
+          replaceSnapshot: async (value: typeof settings) => value,
+        },
+        backup,
+      ),
+    ).rejects.toMatchObject({ code: "UNCERTAIN_SIDE_EFFECT" });
+    release();
+    await firstRestore;
   });
 });

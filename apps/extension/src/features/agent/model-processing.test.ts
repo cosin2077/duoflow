@@ -1,0 +1,142 @@
+import type { ModelEvent, ModelProvider, ModelRequest } from "@web-assist/agent-core";
+import { ProviderProfileSchema } from "@web-assist/contracts";
+import { describe, expect, it } from "vitest";
+import { ModelProcessingService } from "./model-processing";
+
+const profile = ProviderProfileSchema.parse({
+  id: "main",
+  name: "Fixture",
+  kind: "openai-compatible",
+  baseUrl: "https://provider.example/v1",
+  model: "fixture-model",
+  translationModel: "helper-model",
+  contextWindow: 100_000,
+});
+const stringSchema = { type: "string", maxLength: 100 } as const;
+
+function providerFor(complete: (request: ModelRequest) => unknown): ModelProvider {
+  return {
+    profile,
+    async *stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
+      signal.throwIfAborted();
+      yield { type: "text", delta: JSON.stringify(complete(request)) };
+      yield { type: "usage", inputTokens: 3, outputTokens: 2, totalTokens: 5 };
+      yield { type: "finish", reason: "stop" };
+    },
+  };
+}
+
+function service(
+  complete: (request: ModelRequest) => unknown,
+  overrides: Partial<ConstructorParameters<typeof ModelProcessingService>[0]> = {},
+) {
+  return new ModelProcessingService({
+    loadProfile: async () => profile,
+    createProvider: () => providerFor(complete),
+    ...overrides,
+  });
+}
+
+describe("ModelProcessingService", () => {
+  it("在无工具模式下执行 joint，并保存不可信结果引用", async () => {
+    const runner = service(() => ({ items: [{ id: "a", value: "完成" }] }));
+    const result = await runner.process(
+      {
+        instruction: "处理",
+        items: [{ id: "a", input: [{ text: "原文" }] }],
+        outputSchema: stringSchema,
+      },
+      { ownerConvId: "conv", documentId: "doc", pageKey: "https://example.test/" },
+    );
+    expect(result).toMatchObject({ ok: true, status: "completed", counts: { completed: 1 } });
+    if (!result.ok) throw new Error("expected success");
+    expect(result.resultRef).toMatch(/^model_result_/u);
+    const page = await runner.readResult(
+      { resultRef: result.resultRef },
+      { ownerConvId: "conv", documentId: "doc", pageKey: "https://example.test/" },
+    );
+    expect(page).toMatchObject({ ok: true, complete: true });
+    expect(JSON.stringify(page)).toContain("完成");
+  });
+
+  it("independent 最多并发两个且保留部分成功", async () => {
+    let active = 0;
+    let peak = 0;
+    const runner = service((request) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      active -= 1;
+      const match = /"id":"([^"]+)"/u.exec(String(request.messages.at(-1)?.content));
+      return match?.[1] === "bad" ? 42 : "ok";
+    });
+    const result = await runner.process({
+      instruction: "处理",
+      execution: "independent",
+      items: ["a", "b", "bad"].map((id) => ({ id, input: [{ text: id }] })),
+      outputSchema: stringSchema,
+    });
+    expect(peak).toBeLessThanOrEqual(2);
+    expect(result).toMatchObject({
+      ok: true,
+      status: "partial",
+      counts: { completed: 2, failed: 1 },
+    });
+  });
+
+  it("requestKey 按 owner 和规范输入幂等，跨 owner 拒绝读取", async () => {
+    let calls = 0;
+    const runner = service(() => {
+      calls += 1;
+      return "ok";
+    });
+    const input = {
+      instruction: "处理",
+      requestKey: "same",
+      execution: "independent",
+      items: [{ id: "a", input: [{ text: "原文" }] }],
+      outputSchema: stringSchema,
+    };
+    const first = await runner.process(input, { ownerConvId: "one" });
+    const second = await runner.process(input, { ownerConvId: "one" });
+    expect(calls).toBe(1);
+    expect(first).toMatchObject({ ok: true });
+    if (!first.ok || !second.ok) throw new Error("expected success");
+    expect(second.resultRef).toBe(first.resultRef);
+    await expect(
+      runner.readResult({ resultRef: first.resultRef }, { ownerConvId: "two" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "target_outside_context" } });
+  });
+
+  it("在请求前拒绝超出模型窗口的输入，并支持 JSON fragment 分页", async () => {
+    let calls = 0;
+    const runner = service(
+      () => {
+        calls += 1;
+        return "x".repeat(200);
+      },
+      { loadProfile: async () => ({ ...profile, contextWindow: 16 }) },
+    );
+    const rejected = await runner.process({
+      instruction: "x",
+      items: [{ id: "a", input: [{ text: "y" }] }],
+      outputSchema: stringSchema,
+      maxOutputTokens: 8,
+    });
+    expect(rejected).toMatchObject({ ok: false, error: { code: "input_too_large" } });
+    expect(calls).toBe(0);
+
+    const paged = service(() => "z".repeat(50));
+    const result = await paged.process({
+      instruction: "x",
+      execution: "independent",
+      items: [{ id: "a", input: [{ text: "y" }] }],
+      outputSchema: { type: "string", maxLength: 100 },
+    });
+    if (!result.ok) throw new Error("expected success");
+    let page = await paged.readResult({ resultRef: result.resultRef, maxChars: 10 });
+    expect(page).toMatchObject({ ok: true, complete: false });
+    while (page.ok && !page.complete && page.nextCursor)
+      page = await paged.readResult({ cursor: page.nextCursor });
+    expect(page).toMatchObject({ ok: true, complete: true });
+  });
+});

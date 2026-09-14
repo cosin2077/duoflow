@@ -142,6 +142,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       selHighlightKey: settings.shortcuts.highlight,
       selNoteKey: settings.shortcuts.note,
       driveAutoBackup: settings.services.drive.autoBackup,
+      defaultStorageProvider: settings.services.server.defaultStorageProvider,
       autoSteering: settings.agent.autoSteering,
       autoSteerOnComplete: settings.agent.autoSteerOnComplete,
       autoSteerModel: settings.agent.autoSteeringModel,
@@ -263,6 +264,14 @@ export function applyServerConfigPayload(
       drive: {
         ...current.services.drive,
         ...(typeof chat.driveAutoBackup === "boolean" ? { autoBackup: chat.driveAutoBackup } : {}),
+      },
+      server: {
+        ...current.services.server,
+        ...(chat.defaultStorageProvider === "" ||
+        chat.defaultStorageProvider === "drive" ||
+        chat.defaultStorageProvider === "server"
+          ? { defaultStorageProvider: chat.defaultStorageProvider }
+          : {}),
       },
     },
     pageLayout: {

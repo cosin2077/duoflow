@@ -1,6 +1,10 @@
 import {
   AnnotationColorSchema,
   AnnotationIdSchema,
+  type AnnotationRecord,
+  AnnotationRecordSchema,
+  domainError,
+  ManagePageAnnotationsInputSchema,
   NewMemoryInputSchema,
   NewResearchAnchorSchema,
   ResearchAnchorIdSchema,
@@ -10,12 +14,43 @@ import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
 import type { WebAssistDatabase } from "../../platform/storage/database";
-import { AnnotationService } from "./annotations";
+import { PageAnnotationRepository, PageAnnotationService } from "./annotation-v3";
 import type { ResearchCompletionInput } from "./completion";
 import { MemoryService } from "./memory";
 import { ResearchAnchorService } from "./research-anchors";
 
 const PageUrlSchema = z.string().url();
+
+function legacyAnnotation(
+  record: import("@web-assist/contracts").PageAnnotationRecord,
+): AnnotationRecord {
+  if (record.target.kind !== "text") {
+    throw domainError("UNSUPPORTED_PAGE", "Element annotation is not exposed by the legacy UI");
+  }
+  const anchor = record.target.anchor;
+  return AnnotationRecordSchema.parse({
+    id: record.id,
+    pageKey: record.pageKey,
+    anchor: {
+      exact: anchor.exact,
+      prefix: anchor.prefix ?? "",
+      suffix: anchor.suffix ?? "",
+      start: anchor.startHint ?? 0,
+      end: anchor.endHint ?? (anchor.startHint ?? 0) + anchor.exact.length,
+    },
+    color:
+      record.presentation.color === "pink" ||
+      record.presentation.color === "blue" ||
+      record.presentation.color === "green"
+        ? record.presentation.color
+        : "yellow",
+    ...(record.content?.sections?.length
+      ? { note: record.content.sections.map((section) => section.markdown).join("\n\n") }
+      : {}),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  });
+}
 
 export function registerResearchRoutes<T extends RpcRouter>(
   router: T,
@@ -23,7 +58,10 @@ export function registerResearchRoutes<T extends RpcRouter>(
   now: () => number = Date.now,
   complete?: (input: ResearchCompletionInput) => Promise<{ text: string; model: string }>,
 ): T {
-  const annotations = new AnnotationService(database, now);
+  const pageAnnotations = new PageAnnotationService(
+    new PageAnnotationRepository(database, now),
+    now,
+  );
   const memories = new MemoryService(database, now);
   const researchAnchors = new ResearchAnchorService(database, now);
   const registered = router
@@ -37,18 +75,43 @@ export function registerResearchRoutes<T extends RpcRouter>(
           note: z.string().max(10_000).optional(),
         })
         .strict(),
-      ({ pageUrl, anchor, color, note }) =>
-        annotations.create({
-          pageUrl,
-          anchor,
-          color,
-          ...(note === undefined ? {} : { note }),
-        }),
+      async ({ pageUrl, anchor, color, note }) => {
+        const requestKey = `page-ui-create-${crypto.randomUUID()}`;
+        const result = await pageAnnotations.applyBatch({
+          changes: [
+            {
+              itemId: requestKey,
+              op: "create",
+              target: {
+                kind: "text",
+                anchor: {
+                  exact: anchor.exact,
+                  prefix: anchor.prefix,
+                  suffix: anchor.suffix,
+                  startHint: anchor.start,
+                  endHint: anchor.end,
+                },
+              },
+              presentation: {
+                style: note === undefined ? "highlight" : "note",
+                color: color === "red" ? "auto" : color,
+              },
+              ...(note === undefined ? {} : { content: { sections: [{ markdown: note }] } }),
+              purpose: note === undefined ? "highlight" : "note",
+            },
+          ],
+          requestKey,
+          context: { pageUrl, ownerConvId: "page-ui", source: "user" },
+        });
+        const record = result.items[0]?.after;
+        if (!record) throw domainError("INTERNAL", "Annotation create did not return a record");
+        return legacyAnnotation(record);
+      },
     )
     .register(
       "research.annotation.list",
       z.object({ pageUrl: PageUrlSchema }).strict(),
-      ({ pageUrl }) => annotations.list(pageUrl),
+      async ({ pageUrl }) => (await pageAnnotations.list({ pageUrl })).items.map(legacyAnnotation),
     )
     .register(
       "research.annotation.update",
@@ -60,22 +123,137 @@ export function registerResearchRoutes<T extends RpcRouter>(
           note: z.string().max(10_000).optional(),
         })
         .strict(),
-      ({ id, pageUrl, color, note }) =>
-        annotations.update(
-          id,
-          {
-            ...(color === undefined ? {} : { color }),
-            ...(note === undefined ? {} : { note }),
-          },
-          pageUrl,
-        ),
+      async ({ id, pageUrl, color, note }) => {
+        const current = await pageAnnotations.get(id, pageUrl);
+        const existingNote = current.content?.sections
+          ?.map((section) => section.markdown)
+          .join("\n\n");
+        const nextNote = note === undefined ? existingNote : note;
+        const currentColor =
+          current.presentation.color === "auto" ? "yellow" : current.presentation.color;
+        const nextColor = color ?? currentColor;
+        const requestKey = `page-ui-update-${crypto.randomUUID()}`;
+        const result = await pageAnnotations.applyBatch({
+          changes: [
+            {
+              itemId: requestKey,
+              op: "update",
+              id,
+              expectedRevision: current.revision,
+              patch: {
+                presentation: {
+                  style: nextNote ? "note" : "highlight",
+                  color: nextColor === "red" ? "auto" : nextColor,
+                },
+                ...(note === undefined
+                  ? {}
+                  : nextNote
+                    ? { content: { sections: [{ markdown: nextNote }] }, purpose: "note" }
+                    : { content: null, purpose: "highlight" }),
+              },
+            },
+          ],
+          requestKey,
+          context: { pageUrl, ownerConvId: "page-ui", source: "user" },
+        });
+        const updated = result.items[0]?.after;
+        if (!updated) throw domainError("INTERNAL", "Annotation update did not return a record");
+        return legacyAnnotation(updated);
+      },
     )
     .register(
       "research.annotation.delete",
       z.object({ id: AnnotationIdSchema, pageUrl: PageUrlSchema }).strict(),
       async ({ id, pageUrl }) => {
-        await annotations.remove(id, pageUrl);
+        const current = await pageAnnotations.get(id, pageUrl);
+        const requestKey = `page-ui-delete-${crypto.randomUUID()}`;
+        await pageAnnotations.applyBatch({
+          changes: [
+            {
+              itemId: requestKey,
+              op: "delete",
+              id,
+              expectedRevision: current.revision,
+            },
+          ],
+          requestKey,
+          context: { pageUrl, ownerConvId: "page-ui", source: "user" },
+        });
         return { deleted: true };
+      },
+    )
+    .register(
+      "research.annotation.v3.manage",
+      z
+        .object({
+          pageUrl: PageUrlSchema,
+          ownerConvId: z.string().trim().min(1).max(512),
+          documentId: z.string().trim().min(1).max(512).optional(),
+          request: ManagePageAnnotationsInputSchema,
+        })
+        .strict(),
+      async ({ pageUrl, ownerConvId, documentId, request }) => {
+        const context = {
+          pageUrl,
+          ownerConvId,
+          ...(documentId === undefined ? {} : { documentId }),
+          source: "user" as const,
+        };
+        if (request.action === "preview_batch") {
+          if (request.changesRef !== undefined) {
+            throw domainError(
+              "INVALID_MESSAGE",
+              "changesRef requires the llm_process result store",
+            );
+          }
+          return pageAnnotations.previewBatch({
+            changes: request.changes,
+            ...(request.requestKey === undefined ? {} : { requestKey: request.requestKey }),
+            failureMode: request.failureMode,
+            context,
+          });
+        }
+        if (request.action === "apply_batch") {
+          if (request.changesRef !== undefined) {
+            throw domainError(
+              "INVALID_MESSAGE",
+              "changesRef requires the llm_process result store",
+            );
+          }
+          return pageAnnotations.applyBatch({
+            ...(request.changes === undefined ? {} : { changes: request.changes }),
+            ...(request.planRef === undefined ? {} : { planRef: request.planRef }),
+            ...(request.requestKey === undefined ? {} : { requestKey: request.requestKey }),
+            ...(request.failureMode === undefined ? {} : { failureMode: request.failureMode }),
+            context,
+          });
+        }
+        if (request.action === "list") {
+          return pageAnnotations.list({
+            pageUrl,
+            limit: request.limit,
+            ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+            ...(request.purpose === undefined ? {} : { purpose: request.purpose }),
+            ...(request.groupId === undefined ? {} : { groupId: request.groupId }),
+          });
+        }
+        if (request.action === "get") return pageAnnotations.get(request.id, pageUrl);
+        if (request.action === "verify") {
+          return pageAnnotations.verify({
+            ...(request.ids === undefined ? {} : { ids: request.ids }),
+            ...(request.operationId === undefined ? {} : { operationId: request.operationId }),
+            pageUrl,
+          });
+        }
+        if (request.action === "reconcile") {
+          return pageAnnotations.reconcile(request.ids, pageUrl);
+        }
+        if (request.action === "reveal") return pageAnnotations.reveal(request.id, pageUrl);
+        return pageAnnotations.undo({
+          operationId: request.operationId,
+          ...(request.itemIds === undefined ? {} : { itemIds: request.itemIds }),
+          context,
+        });
       },
     )
     .register("research.memory.remember", NewMemoryInputSchema, (input) => memories.remember(input))
@@ -108,7 +286,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
       z.object({ pageUrl: PageUrlSchema }).strict(),
       async ({ pageUrl }) => {
         const [siteAnnotations, siteResearchAnchors] = await Promise.all([
-          annotations.listSite(pageUrl),
+          pageAnnotations.listSite(pageUrl).then((items) => items.map(legacyAnnotation)),
           researchAnchors.listSite(pageUrl),
         ]);
         return {

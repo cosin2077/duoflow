@@ -12,6 +12,7 @@ export const ToolOutputTrustSchema = z.enum([
   "server",
   "cross-tab",
   "local-file",
+  "generated-data",
 ]);
 export const ToolSurfaceSchema = z.enum(["agent", "page-ui", "settings", "runtime"]);
 export const ToolRuntimePolicySchema = z

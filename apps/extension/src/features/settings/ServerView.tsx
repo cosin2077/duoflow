@@ -44,23 +44,24 @@ function toolDiagnosticMessage(diagnostic: ServerToolDiagnostic): string {
 export function ServerView({
   settings,
   onSave,
-  onRestore,
   source = chromeServerSource,
   resetSignal,
   remoteControlEnabled = false,
   remoteClientName = "Web Assist Browser",
   onRemoteControlChange,
   onRemoteClientNameChange,
+  onRestore,
 }: {
   settings: ServiceSettings["server"];
   onSave(settings: ServiceSettings["server"]): Promise<unknown>;
-  onRestore(settings: SettingsSnapshot): void;
   source?: ServerSource;
   resetSignal?: number;
   remoteControlEnabled?: boolean;
   remoteClientName?: string;
   onRemoteControlChange?(enabled: boolean): void;
   onRemoteClientNameChange?(value: string): void;
+  /** @deprecated Use the unified archive center instead. */
+  onRestore?(settings: SettingsSnapshot): void;
 }) {
   const pendingSave = useRef<Promise<unknown>>(Promise.resolve());
   const requestGeneration = useRef(0);
@@ -270,6 +271,30 @@ export function ServerView({
           </div>
         ) : null}
       </div>
+      <label className="wa-field" htmlFor="wa-default-storage-provider">
+        <span>Agent Storage 默认目标</span>
+        <select
+          id="wa-default-storage-provider"
+          className="wa-input-f"
+          value={server.defaultStorageProvider ?? ""}
+          onChange={(event) =>
+            update(
+              {
+                defaultStorageProvider: event.currentTarget
+                  .value as typeof server.defaultStorageProvider,
+              },
+              true,
+            )
+          }
+        >
+          <option value="">每次显式选择</option>
+          <option value="drive">Google Drive</option>
+          <option value="server">Web Assist Server</option>
+        </select>
+      </label>
+      <div className="wa-hint">
+        未指定 provider 的 agent_storage 请求使用此目标；它与归档备份目标独立。
+      </div>
       <div className="wa-shortcut-check-row wa-server-remote-row">
         <input
           id="wa-server-remote-control"
@@ -296,41 +321,48 @@ export function ServerView({
       <div className="wa-hint" aria-live="polite">
         {remoteControlEnabled ? "已开启" : "已关闭"}
       </div>
-      <div className="wa-drive-actions wa-server-actions">
-        <button
-          className="wa-settings-button wa-primary-command"
-          type="button"
-          disabled={!health || busy !== undefined}
-          onClick={() =>
-            run("dump", async (isCurrent) => {
-              await flushBeforeAction();
-              if (!isCurrent()) return;
-              await source.dump();
-              if (!isCurrent()) return;
-              setMessage("配置已同步到 Server");
-            })
-          }
-        >
-          {busy === "dump" ? "同步中" : "同步配置到 Server"}
-        </button>
-        <button
-          className="wa-settings-button"
-          type="button"
-          disabled={!health || busy !== undefined}
-          onClick={() =>
-            run("load", async (isCurrent) => {
-              await flushBeforeAction();
-              if (!isCurrent()) return;
-              const result = await source.load();
-              if (!isCurrent()) return;
-              if (result.settings) onRestore(result.settings);
-              setMessage(result.found ? "配置已从 Server 恢复" : "Server 尚无配置备份");
-            })
-          }
-        >
-          {busy === "load" ? "恢复中" : "从 Server 恢复配置"}
-        </button>
+      <div className="wa-hint">
+        Server 配置不再单独同步；请使用“服务与备份”中的统一归档中心完成备份与恢复。
       </div>
+      {source.dump !== undefined && source.load !== undefined ? (
+        <div className="wa-drive-actions wa-server-actions" data-legacy-server-config>
+          <button
+            className="wa-settings-button wa-primary-command"
+            type="button"
+            disabled={!health || busy !== undefined}
+            onClick={() =>
+              run("dump", async (isCurrent) => {
+                await flushBeforeAction();
+                if (!isCurrent()) return;
+                await source.dump?.();
+                if (isCurrent())
+                  setMessage("旧版配置同步仅用于迁移，新的归档中心不会调用 /config 路由");
+              })
+            }
+          >
+            {busy === "dump" ? "同步中" : "同步配置到 Server"}
+          </button>
+          <button
+            className="wa-settings-button"
+            type="button"
+            disabled={!health || busy !== undefined}
+            onClick={() =>
+              run("load", async (isCurrent) => {
+                await flushBeforeAction();
+                if (!isCurrent()) return;
+                const result = await source.load?.();
+                if (!isCurrent() || result === undefined) return;
+                if (result.settings) onRestore?.(result.settings);
+                setMessage(
+                  result.found ? "旧版配置已读取，请迁移到归档中心" : "Server 尚无旧版配置备份",
+                );
+              })
+            }
+          >
+            {busy === "load" ? "恢复中" : "从 Server 恢复配置"}
+          </button>
+        </div>
+      ) : null}
       {message ? <p role="status">{message}</p> : null}
     </div>
   );

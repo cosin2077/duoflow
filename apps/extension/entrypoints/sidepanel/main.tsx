@@ -2,10 +2,12 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { SidePanelApp } from "../../src/app/SidePanelApp";
+import { $ui, ensureOpenUiShadowRoot } from "../../src/platform/ui/ui-root";
 import "../../src/styles/surfaces.css";
 
-const root = document.getElementById("root");
-if (!root) throw new Error("Side Panel root is missing");
+const host = $ui<HTMLElement>("#root");
+if (!host) throw new Error("Side Panel root is missing");
+const root = ensureOpenUiShadowRoot(host);
 
 createRoot(root).render(
   <StrictMode>

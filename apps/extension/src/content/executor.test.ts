@@ -154,6 +154,38 @@ describe("ContentPageExecutor", () => {
     expect(document.body.textContent).toContain("Before target after");
   });
 
+  it("retains and releases delegated page resources through content commands", async () => {
+    document.body.innerHTML = "<main><p>可保留正文</p></main>";
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = await executor.execute({
+      type: "getPageText",
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    if (!snapshot || typeof snapshot !== "object" || !("snapshotRef" in snapshot)) {
+      throw new Error("snapshot fixture is missing");
+    }
+    const snapshotRef = String(snapshot.snapshotRef);
+    const retained = await executor.execute({
+      type: "retainPageResource",
+      ref: snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      authorizedResourceRefs: [snapshotRef],
+    });
+    expect(retained).toMatchObject({ leaseId: expect.stringMatching(/^page_lease_/u) });
+    await expect(
+      executor.execute({
+        type: "releasePageResource",
+        leaseId: String((retained as { leaseId: string }).leaseId),
+      }),
+    ).resolves.toEqual({ released: true });
+    await expect(
+      executor.execute({ type: "releasePageResource", leaseId: "page_lease_missing" }),
+    ).resolves.toEqual({ released: false });
+  });
+
   it("reports a missing reading aid anchor instead of claiming it rendered", async () => {
     const record = ResearchAnchorRecordSchema.parse({
       id: createId("research"),

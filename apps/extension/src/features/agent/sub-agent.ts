@@ -14,11 +14,14 @@ const SUB_AGENT_TOOL_NAMES = [
   "page_snapshot",
   "get_element_text",
   "get_page_text",
+  "resolve_text",
+  "get_page_html",
   "scroll",
   "wait",
   "web_search",
   "web_extract",
   "fetch_url",
+  "agent_storage",
 ] as const;
 const SUB_AGENT_SYSTEM_PROMPT = `你是嵌入在浏览器中的只读子代理，独立完成研究或分析任务。
 - 优先阅读当前页面，需要时再联网检索和提取外部资料。
@@ -30,17 +33,38 @@ export interface SubAgentRunnerDependencies {
   loadProvider(site: string): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
   resolveTool(name: (typeof SUB_AGENT_TOOL_NAMES)[number]): RegisteredTool | undefined;
+  validateResourceRefs?: (
+    refs: readonly string[],
+    context: ToolExecutionContext,
+  ) => Promise<readonly string[]>;
+  retainResourceRefs?: (
+    refs: readonly string[],
+    context: ToolExecutionContext,
+  ) => Promise<(() => void) | undefined> | (() => void) | undefined;
 }
 
 export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
   return async (
-    input: { task: string; context?: string; maxRounds: number; timeoutSeconds: number },
+    input: {
+      task: string;
+      context?: string;
+      resourceRefs?: readonly string[];
+      maxRounds: number;
+      timeoutSeconds: number;
+    },
     signal: AbortSignal,
     context: ToolExecutionContext,
   ): Promise<string> => {
+    const resourceRefs = input.resourceRefs ?? [];
+    const validatedResourceRefs = dependencies.validateResourceRefs
+      ? await dependencies.validateResourceRefs(resourceRefs, context)
+      : resourceRefs;
     const provider = dependencies.createProvider(
       await dependencies.loadProvider(context.target?.url ?? context.site),
     );
+    const releaseResources = dependencies.retainResourceRefs
+      ? await dependencies.retainResourceRefs(validatedResourceRefs, context)
+      : undefined;
     const executionSignal = AbortSignal.any([
       signal,
       AbortSignal.timeout(input.timeoutSeconds * 1_000),
@@ -69,41 +93,64 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
       const registered = dependencies.resolveTool(name);
       return registered ? [registered] : [];
     });
-    const result = await runAgent({
-      runId: RunIdSchema.parse(createId("run")),
-      messages,
-      tools: tools.map(({ definition }) => definition),
-      provider,
-      dispatcher: {
-        async dispatch(call) {
-          const registered = tools.find(({ definition }) => definition.name === call.name);
-          if (!registered) {
-            return { ok: false, error: domainError("NOT_FOUND", `子代理工具不存在：${call.name}`) };
-          }
-          try {
-            return { ok: true, ...(await registered.execute(call, context)) };
-          } catch (error) {
-            return {
-              ok: false,
-              error: domainError(
-                "INTERNAL",
-                error instanceof Error ? error.message : "子代理工具执行失败",
-                true,
-              ),
-            };
-          }
+    try {
+      const result = await runAgent({
+        runId: RunIdSchema.parse(createId("run")),
+        messages,
+        tools: tools.map(({ definition }) => definition),
+        provider,
+        dispatcher: {
+          async dispatch(call) {
+            const registered = tools.find(({ definition }) => definition.name === call.name);
+            if (!registered) {
+              return {
+                ok: false,
+                error: domainError("NOT_FOUND", `子代理工具不存在：${call.name}`),
+              };
+            }
+            try {
+              if (
+                call.name === "agent_storage" &&
+                !["list", "get"].includes(String(call.arguments.action ?? ""))
+              ) {
+                return {
+                  ok: false,
+                  error: domainError(
+                    "PERMISSION_DENIED",
+                    "只读子代理只能使用 agent_storage list/get",
+                  ),
+                };
+              }
+              const executionContext = { ...context, readOnly: true as const };
+              if (validatedResourceRefs.length > 0) {
+                executionContext.subagentResourceRefs = validatedResourceRefs;
+              }
+              return { ok: true, ...(await registered.execute(call, executionContext)) };
+            } catch (error) {
+              return {
+                ok: false,
+                error: domainError(
+                  "INTERNAL",
+                  error instanceof Error ? error.message : "子代理工具执行失败",
+                  true,
+                ),
+              };
+            }
+          },
         },
-      },
-      checkpoint: async () => undefined,
-      signal: executionSignal,
-      maxTurns: input.maxRounds,
-      maxToolCalls: 50,
-    });
-    const output = result.messages
-      .filter((message) => message.role === "assistant" && message.content.trim())
-      .map(({ content }) => content)
-      .join("\n\n");
-    if (!output.trim()) throw domainError("PROVIDER_ERROR", "子任务没有返回文本结果", true);
-    return output.slice(0, 200_000);
+        checkpoint: async () => undefined,
+        signal: executionSignal,
+        maxTurns: input.maxRounds,
+        maxToolCalls: 50,
+      });
+      const output = result.messages
+        .filter((message) => message.role === "assistant" && message.content.trim())
+        .map(({ content }) => content)
+        .join("\n\n");
+      if (!output.trim()) throw domainError("PROVIDER_ERROR", "子任务没有返回文本结果", true);
+      return output.slice(0, 200_000);
+    } finally {
+      releaseResources?.();
+    }
   };
 }

@@ -56,6 +56,7 @@ function createRegistry(
       "capture" | "search" | "read" | "list" | "applyOverlay" | "removeOverlay" | "listOverlays"
     >;
     safeFetchText?: BrowserToolDependencies["safeFetchText"];
+    legacyAnnotationTools?: boolean;
   } = {},
 ) {
   const artifacts = new ArtifactService(database, () => 10);
@@ -116,6 +117,7 @@ function createRegistry(
         : { openBackgroundTask: overrides.openBackgroundTask }),
       ...(overrides.pageSource === undefined ? {} : { pageSource: overrides.pageSource }),
       ...(overrides.crossTab === undefined ? {} : { crossTab: overrides.crossTab }),
+      legacyAnnotationTools: overrides.legacyAnnotationTools ?? false,
       isPageModificationEnabled: vi.fn(async () => true),
     },
   );
@@ -162,7 +164,7 @@ describe("complete browser Agent tools", () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const registry = registerEnhancedControlTool(
-      createRegistry(database),
+      createRegistry(database, { legacyAnnotationTools: false }),
       new UserScriptExecutor(
         {
           getScripts: vi.fn(async () => []),
@@ -176,7 +178,6 @@ describe("complete browser Agent tools", () => {
 
     const upstreamTools = [
       "add_element",
-      "annotate",
       "check_element",
       "click_at",
       "click_element",
@@ -198,10 +199,11 @@ describe("complete browser Agent tools", () => {
       "hover_element",
       "inject_css",
       "input_text",
+      "llm_process",
       "manage_annotations",
+      "agent_storage",
       "manage_cookies",
       "manage_memory",
-      "manage_reading_aids",
       "manage_skills",
       "memo",
       "memorize",
@@ -211,7 +213,9 @@ describe("complete browser Agent tools", () => {
       "open_tab",
       "page_snapshot",
       "press_key",
+      "read_result",
       "remove_element",
+      "resolve_text",
       "run_js",
       "save_skill",
       "scroll",
@@ -234,8 +238,10 @@ describe("complete browser Agent tools", () => {
       "web_search",
     ];
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstreamTools).toHaveLength(57);
+    expect(upstreamTools).toHaveLength(59);
     expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
+    expect(registered.has("annotate")).toBe(false);
+    expect(registered.has("manage_reading_aids")).toBe(false);
   });
 
   it("registers reading aid management with dispatcher-controlled writes", async () => {
@@ -253,7 +259,7 @@ describe("complete browser Agent tools", () => {
       }
       return {};
     });
-    const registry = createRegistry(database, { send });
+    const registry = createRegistry(database, { send, legacyAnnotationTools: true });
     const definition = registry.get("manage_reading_aids")?.definition;
     expect(definition?.capability).toMatchObject({ scope: "page", executor: "background" });
     expect(definition?.parameters).toMatchObject({
@@ -833,20 +839,30 @@ describe("complete browser Agent tools", () => {
         ? { exact: "Example", prefix: "", suffix: "", start: 0, end: 7 }
         : {},
     );
-    const registry = createRegistry(database, { send });
+    const registry = createRegistry(database, { send, legacyAnnotationTools: true });
     await execute(registry, "annotate", { text: "Example", color: "yellow" });
     const listedAnnotations = JSON.parse(
       (await execute(registry, "manage_annotations", { action: "list" })).observation,
-    ) as Array<{ id: string }>;
+    ) as { items: Array<{ id: string; revision: number }> };
     await execute(registry, "manage_annotations", {
-      action: "update",
-      id: listedAnnotations[0]?.id,
-      newColor: "pink",
-      newNote: "updated",
+      action: "apply_batch",
+      requestKey: "test-update-annotation",
+      changes: [
+        {
+          itemId: "update-annotation",
+          op: "update",
+          id: listedAnnotations.items[0]?.id,
+          expectedRevision: listedAnnotations.items[0]?.revision,
+          patch: {
+            presentation: { style: "note", color: "pink" },
+            content: { sections: [{ markdown: "updated" }] },
+          },
+        },
+      ],
     });
     const updatedAnnotations = await execute(registry, "manage_annotations", { action: "list" });
     expect(updatedAnnotations.observation).toContain('"color":"pink"');
-    expect(updatedAnnotations.observation).toContain('"note":"updated"');
+    expect(updatedAnnotations.observation).toContain('"markdown":"updated"');
 
     await execute(registry, "memorize", {
       scope: "global",
@@ -915,23 +931,35 @@ describe("complete browser Agent tools", () => {
       start: 0,
       end: 7,
     }));
-    const registry = createRegistry(database, { send });
+    const registry = createRegistry(database, { send, legacyAnnotationTools: true });
     await execute(registry, "annotate", { text: "Example" });
     const annotations = JSON.parse(
       (await execute(registry, "manage_annotations", { action: "list" })).observation,
-    ) as Array<{ id: string }>;
-    const id = annotations[0]?.id;
+    ) as { items: Array<{ id: string; revision: number }> };
+    const annotation = annotations.items[0];
 
     await expect(
       execute(
         registry,
         "manage_annotations",
-        { action: "update", id, newNote: "wrong page" },
+        {
+          action: "apply_batch",
+          requestKey: "wrong-page-update",
+          changes: [
+            {
+              itemId: "wrong-page-update",
+              op: "update",
+              id: annotation?.id,
+              expectedRevision: annotation?.revision,
+              patch: { purpose: "wrong page" },
+            },
+          ],
+        },
         createId("run"),
         undefined,
         "https://example.test/other",
       ),
-    ).rejects.toMatchObject({ code: "STALE_TARGET" });
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
   });
 
   it("delegates the current upstream cross_page contract to the browser-level runtime", async () => {
@@ -960,7 +988,7 @@ describe("complete browser Agent tools", () => {
       }
       return {};
     });
-    const registry = createRegistry(database, { send });
+    const registry = createRegistry(database, { send, legacyAnnotationTools: true });
     await execute(registry, "annotate", {
       text: "Example",
       color: "yellow",
@@ -978,7 +1006,7 @@ describe("complete browser Agent tools", () => {
       type: "resolveTextQuote",
       text: "Example",
     });
-    expect(annotations.observation).toContain('"note":"重点"');
+    expect(annotations.observation).toContain('"markdown":"重点"');
     expect(memories.observation).toContain('"site":"example.test"');
   });
 
@@ -1181,6 +1209,12 @@ describe("complete browser Agent tools", () => {
     await expect(execute(registry, "spawn_sub_agent", { task: "总结" })).resolves.toEqual({
       observation: "子任务结果",
     });
+    await expect(
+      execute(registry, "spawn_sub_agent", {
+        task: "总结",
+        resourceRefs: ["snapshot_parent", "snapshot_parent"],
+      }),
+    ).rejects.toThrow();
     await expect(
       execute(registry, "fetch_url", { url: "http://127.0.0.1/private" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });

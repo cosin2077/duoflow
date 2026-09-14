@@ -2,6 +2,9 @@ import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
 import { z } from "zod";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
+import type { AgentStorageAdapter, AgentStorageService } from "../agent/agent-storage";
+import { createDriveAgentStorageAdapter } from "../agent/drive-adapter";
+import { type ArchiveSummary, summarizeArchive } from "../backup/archive";
 import type { ArchiveAdapter } from "../backup/archive-transfer";
 import { downloadArchive, listArchiveSnapshots, uploadArchive } from "../backup/archive-transfer";
 import { createDriveArchiveAdapter } from "../backup/drive-archive";
@@ -51,6 +54,8 @@ export interface DriveBackupDependencies {
   createArchive?(): Promise<ExtensionArchiveBundle>;
   restoreArchive?(bundle: ExtensionArchiveBundle): Promise<void>;
   archiveAdapter?(clientId: string): ArchiveAdapter;
+  agentStorageAdapter?(clientId: string): AgentStorageAdapter;
+  getAgentStorage?(): AgentStorageService | undefined;
 }
 
 export class DriveBackupService {
@@ -141,13 +146,14 @@ export class DriveBackupService {
     return { id: manifest.id, sites: manifest.sites.length, bytes: archiveBytes(bundle) };
   }
 
-  async archiveList(): Promise<unknown[]> {
+  async archiveList(): Promise<ArchiveSummary[]> {
     const { clientId } = await this.requireConfiguration();
     await this.requireConnected(clientId);
     if (!this.dependencies.archiveAdapter) {
       throw domainError("INVALID_CONFIGURATION", "Archive history is unavailable");
     }
-    return listArchiveSnapshots(this.dependencies.archiveAdapter(clientId));
+    const manifests = await listArchiveSnapshots(this.dependencies.archiveAdapter(clientId));
+    return manifests.map(summarizeArchive);
   }
 
   async archiveRestore(id: string): Promise<{ restored: true }> {
@@ -159,6 +165,15 @@ export class DriveBackupService {
     const bundle = await downloadArchive(this.dependencies.archiveAdapter(clientId), id);
     await this.dependencies.restoreArchive(bundle);
     return { restored: true };
+  }
+
+  async createAgentStorageAdapter(): Promise<AgentStorageAdapter> {
+    const { clientId } = await this.requireConfiguration();
+    await this.requireConnected(clientId);
+    const adapter = this.dependencies.agentStorageAdapter?.(clientId);
+    if (!adapter)
+      throw domainError("INVALID_CONFIGURATION", "Agent Storage Drive provider is unavailable");
+    return adapter;
   }
 
   private async requireConfiguration(): Promise<SettingsSnapshot["services"]["drive"]> {
@@ -216,6 +231,7 @@ export function createChromeDriveBackupService(
   persistentStorage: StorageArea = chrome.storage.local,
   sessionStorage: StorageArea = chrome.storage.session,
   request: typeof fetch = (input, init) => fetch(input, init),
+  options: { getAgentStorage?: () => AgentStorageService | undefined } = {},
 ): DriveBackupService {
   const auth = new DriveAuthService(
     tokenStore(persistentStorage),
@@ -239,6 +255,7 @@ export function createChromeDriveBackupService(
     },
   );
   const client = new DriveClient(auth, request);
+  const getAgentStorage = options.getAgentStorage;
   return new DriveBackupService({
     loadSettings: () => settings.getSnapshot(),
     connectAuth: async (clientId) => {
@@ -276,11 +293,25 @@ export function createChromeDriveBackupService(
       await sessionStorage.remove(DRIVE_PASSPHRASE_STORAGE_KEY);
     },
     async createArchive() {
-      return createExtensionArchive(database, await settings.getSnapshot());
+      const agentStorage = getAgentStorage?.();
+      return createExtensionArchive(
+        database,
+        await settings.getSnapshot(),
+        undefined,
+        Date.now(),
+        agentStorage === undefined ? {} : { agentStorage },
+      );
     },
     async restoreArchive(bundle) {
-      await restoreExtensionArchive(database, settings, bundle);
+      const agentStorage = getAgentStorage?.();
+      await restoreExtensionArchive(
+        database,
+        settings,
+        bundle,
+        agentStorage === undefined ? {} : { agentStorage },
+      );
     },
     archiveAdapter: (clientId) => createDriveArchiveAdapter(client, clientId),
+    agentStorageAdapter: (clientId) => createDriveAgentStorageAdapter(client, clientId),
   });
 }

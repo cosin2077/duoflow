@@ -26,9 +26,11 @@ function throwIfAborted(signal?: AbortSignal): void {
 function uniqueReferences(manifest: ArchiveManifest): string[] {
   return [
     ...new Set(
-      [...manifest.globals.chunks, ...manifest.sites.flatMap(({ data }) => data.chunks)].map(
-        ({ hash }) => hash,
-      ),
+      [
+        ...manifest.globals.chunks,
+        ...manifest.sites.flatMap(({ data }) => data.chunks),
+        ...(manifest.agentStorage?.chunks ?? []),
+      ].map(({ hash }) => hash),
     ),
   ];
 }
@@ -68,6 +70,7 @@ export async function uploadArchive(
     const reference = [
       ...manifest.globals.chunks,
       ...manifest.sites.flatMap(({ data: part }) => part.chunks),
+      ...(manifest.agentStorage?.chunks ?? []),
     ].find((ref) => ref.hash === hash);
     if (
       typeof data !== "string" ||

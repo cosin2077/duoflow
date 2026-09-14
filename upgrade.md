@@ -4,23 +4,26 @@
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态（2026-09-14）：目标上游已更新为 Client **0.49.0** / Server **0.17.0**，扩展仍为 **0.44.2**，尚未全面对齐。最新规格与实施顺序见 [docs/alignment.md](docs/alignment.md)；[docs/alignment-execution.md](docs/alignment-execution.md) 仅保存旧基线执行证据。下方旧版本章节不是当前能力或验证声明。
+> 当前状态（2026-09-14）：目标上游为 Client **0.49.1** / Server **0.17.0**，扩展包版本已同步为 **0.49.1**；PageContent、Annotation V3、Model Processing、Agent Home 和 Archive v3 基础已实施，整体尚未全面对齐。最新规格与实施证据见 [docs/alignment.md](docs/alignment.md) 和 [docs/alignment-execution.md](docs/alignment-execution.md)。下方旧版本章节仅作历史记录。
 
 ## 2026-09-14 最新上游与原生升级要求
 
-本节为源码审阅结论与后续设计，本轮未修改运行时代码。
+本节记录当前源码审阅结论、已实施的原生能力和仍需真实环境验收的升级。
 
-- **页面引用服务**：对齐新的 PageContent、分页 `get_page_text` 和 `resolve_text`；利用 Chrome document 身份与后台权限校验，避免旧快照跨页面/会话使用。Range 留在 content document；Worker 重建后失效的引用要求重新读取。frame/open Shadow 读取作为额外能力单独验收。
-- **模型批处理**：新增 `llm_process` / `read_result`，复用后台 Provider、预算、取消和 usage；保留 joint/independent、部分成功、有限 schema 与临时结果引用。模型输出始终为不可信数据，不赋予工具权限。
-- **统一标注 V3**：高亮、注释、翻译、解释共用 canonical 记录、批量事务、revision、operation/undo 与 Renderer；公开工具切换到新版 `manage_annotations`。撤下上游旧 `annotate` / `manage_reading_aids` 不代表撤下对应用户功能。
-- **Agent Home**：新增 Drive/Server 文件 adapter、路径/配额、条件更新与只读子代理。后台持有连接凭据，页面仅拿脱敏投影；不把页面 storage、Server fs 或 Companion 当作同一能力。
-- **归档互操作**：当前扩展 Archive v1 依赖私有 `portableBackup`，并不等于可恢复上游 archive。补 v1/v2 导入转换、v3 写入、Agent Home、统一标注和完整附件；扩展 PortableBackup schemaVersion 3 与 archive v3 分开命名和验证。
-- **备份中心与恢复**：一个目标、一个自动备份开关；使用 `chrome.alarms`、持久任务与连接代际处理 Worker 休眠和目标切换。恢复先只读预览，再执行带持久门禁和前置快照的补偿流程；不把 IDB 与 chrome.storage/云端描述成单一原子事务。
+- **页面引用服务**：已实现 PageContent、分页 `get_page_text` 和 `resolve_text`；利用 Chrome document 身份与后台权限校验，避免旧快照跨页面/会话使用。Range 留在 content document；frame/open Shadow 读取作为额外能力单独验收。
+- **子代理资源范围**：`spawn_sub_agent.resourceRefs` 已按 Client 0.49.1 对齐为最多 32 个、单项最多 256 字符的 opaque PageContent 引用；后台验证会话、文档和页面身份，子代理只读且不能越权新建快照、读取未授权引用或获取整页 HTML。
+- **模型批处理**：已新增 `llm_process` / `read_result`，复用后台 Provider、预算、取消和 usage；保留 joint/independent、部分成功、有限 schema 与临时结果引用。模型输出始终为不可信数据，不赋予工具权限。
+- **统一标注 V3**：高亮、注释、翻译、解释共用 canonical 记录、批量事务、revision、operation/undo 与 Renderer；生产工具已切换到 `manage_annotations`。撤下上游旧 `annotate` / `manage_reading_aids` 不代表撤下对应用户功能。
+- **Agent Home**：已接入 Drive/Server 文件 adapter、路径/配额、条件更新、UTF-16 正文分页与只读子代理。后台持有连接凭据，页面仅拿脱敏投影；不把页面 storage、Server fs 或 Companion 当作同一能力。
+- **归档互操作**：已生成 archive v3 manifest、站点标注、Agent Home catalog、块校验和 v1/v2/v3 读取路径；旧 annotations/translations 会转换为 V3 sections/purpose，恢复时清理旧双表与 operation 历史。扩展 PortableBackup schemaVersion 3 与 archive v3 仍分开命名和验证，完整跨运行时互操作尚待真实 fixture。
+- **备份中心与恢复**：一个目标、一个自动备份开关；使用 `chrome.alarms`、持久任务与连接代际处理 Worker 休眠和目标切换。归档列表先展示 manifest 版本、站点、会话、标注、附件、任务和缺失来源，再确认恢复；恢复使用原子 `restoreSnapshots` claim、前置快照和失败保留状态，不把 IDB 与 chrome.storage/云端描述成单一原子事务。
 - **备份内容差异**：上游全量包含模型 key，扩展当前去除 secrets；上游排除输入草稿，扩展当前导出草稿。建议将互操作格式、可选含密钥加密导出和本地草稿明确分开，并在恢复时保留当前连接/备份目标、禁用旧授权。
 - **设置和 Shadow UI**：保留单页面 open root、统一 Overlay 与 React refs/context，补新版服务折叠、备份预览、标注卡 sections 和状态交互。open root 不是凭据隔离容器，完整秘密编辑仍在受信任扩展 origin。
-- **旧 Server API 退役**：当前上游已删除 config/state/conversations 与旧 revision store。扩展配置同步仍调用旧路由，本仓库 `apps/server` 仍声明旧能力；后续统一到 Agent Home/Archive，明确本地服务维护职责，不为兼容重新引入旧 API。
+- **旧 Server API 退役**：当前上游已删除 config/state/conversations 与旧 revision store。扩展生产 Server route 已改为 health、Agent Home storage、TTS 和 Archive 消费；旧兼容类型仅供 legacy fixture，本仓库 `apps/server` 的旧能力不视作当前上游实现。
 - **Tab 状态和原生验证**：补上游最新标题前缀去重及 favicon 叠加语义。继续关闭 CDP 修饰键坐标、source map 内容/映射、多 target 采集及真实 UI Oracle 缺口；不承诺直接跳过 `isTrusted`。
 - **当前审计边界**：最新静态内置集合为 59 项；旧审计因 `client.clipReliability` 标记和已删除的 `backup-routes.ts` 失败。应更新源码/合同账本后逐项验收，不能只替换哈希或用原生工具数量抵扣上游缺失。
+
+本轮实现验证：扩展 TypeScript 类型检查通过；扩展 Vitest 143 个文件、1179 个用例通过；contracts 46/46、agent-core 77/77、server 49/49、companion 26/26、scripts 29/29 通过；`pnpm audit:upstream`、`pnpm audit:upstream:index` 和 `git diff --check` 通过。真实 Chromium UI/行为、真实 Drive/OAuth、真实 Server 0.17.0、真实模型质量、完整 source map/跨 target、复杂阅读辅助锚点、Ctrl 修饰键坐标 click、全局历史和跨 provider 恢复锁仍未完成，因此这些能力继续标记为待验收。
 
 ## 2026-09-10 最新源码审阅与升级计划
 

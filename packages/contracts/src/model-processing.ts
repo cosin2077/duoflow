@@ -1,0 +1,199 @@
+import { z } from "zod";
+
+const RefOrTextBaseSchema = z.object({
+  ref: z.string().trim().min(1).max(512).optional(),
+  text: z.string().max(100_000).optional(),
+});
+
+export const ModelInputValueSchema = RefOrTextBaseSchema.strict().refine(
+  (value) => (value.ref === undefined) !== (value.text === undefined),
+  "ref 与 text 必须二选一",
+);
+
+export const ModelBindingTargetSchema = z
+  .object({
+    kind: z.enum(["text", "element"]),
+    textRef: z.string().trim().min(1).max(512).optional(),
+    elementRef: z.string().trim().min(1).max(512).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const expected = value.kind === "text" ? value.textRef : value.elementRef;
+    const other = value.kind === "text" ? value.elementRef : value.textRef;
+    if (expected === undefined || other !== undefined) {
+      context.addIssue({ code: "custom", message: "binding target 与 kind 不匹配" });
+    }
+  });
+
+export const ModelItemSchema = z
+  .object({
+    id: z.string().trim().min(1).max(128),
+    input: z.array(ModelInputValueSchema).min(1).max(20),
+    binding: z.object({ target: ModelBindingTargetSchema }).strict().optional(),
+  })
+  .strict();
+
+const JsonSchemaNode: z.ZodType<Record<string, unknown>> = z.lazy(() =>
+  z
+    .object({
+      type: z.enum(["object", "array", "string", "number", "integer", "boolean", "null"]),
+      properties: z.record(z.string(), JsonSchemaNode).optional(),
+      required: z.array(z.string()).max(100).optional(),
+      additionalProperties: z.boolean().optional(),
+      items: JsonSchemaNode.optional(),
+      enum: z.array(z.unknown()).min(1).max(100).optional(),
+      minLength: z.number().int().nonnegative().optional(),
+      maxLength: z.number().int().nonnegative().optional(),
+      minimum: z.number().finite().optional(),
+      maximum: z.number().finite().optional(),
+      exclusiveMinimum: z.number().finite().optional(),
+      exclusiveMaximum: z.number().finite().optional(),
+      minItems: z.number().int().nonnegative().optional(),
+      maxItems: z.number().int().nonnegative().optional(),
+    })
+    .strict()
+    .superRefine((value, context) => {
+      const structural = new Set(["properties", "required", "additionalProperties", "items"]);
+      if (value.type === "object") {
+        if (value.properties === undefined || value.additionalProperties !== false) {
+          context.addIssue({
+            code: "custom",
+            message: "object schema 必须声明 properties 与 additionalProperties=false",
+          });
+        }
+        const propertyNames = new Set(Object.keys(value.properties ?? {}));
+        if (value.required?.some((name) => !propertyNames.has(name))) {
+          context.addIssue({ code: "custom", message: "required 必须引用 properties 中的字段" });
+        }
+        if (
+          ["items", "minLength", "maxLength", "minItems", "maxItems"].some((key) => key in value)
+        ) {
+          context.addIssue({ code: "custom", message: "object schema 包含不适用的约束" });
+        }
+      } else if (value.type === "array") {
+        if (value.items === undefined)
+          context.addIssue({ code: "custom", message: "array schema 必须声明 items" });
+        if (
+          ["properties", "required", "additionalProperties", "minLength", "maxLength"].some(
+            (key) => key in value,
+          )
+        ) {
+          context.addIssue({ code: "custom", message: "array schema 包含不适用的约束" });
+        }
+      } else if (["string"].includes(value.type)) {
+        if (
+          [
+            "properties",
+            "required",
+            "additionalProperties",
+            "items",
+            "minItems",
+            "maxItems",
+            "minimum",
+            "maximum",
+            "exclusiveMinimum",
+            "exclusiveMaximum",
+          ].some((key) => key in value)
+        ) {
+          context.addIssue({ code: "custom", message: "string schema 包含不适用的约束" });
+        }
+      } else if (["number", "integer"].includes(value.type)) {
+        if (
+          [
+            "properties",
+            "required",
+            "additionalProperties",
+            "items",
+            "minLength",
+            "maxLength",
+            "minItems",
+            "maxItems",
+          ].some((key) => key in value)
+        ) {
+          context.addIssue({ code: "custom", message: "number schema 包含不适用的约束" });
+        }
+      } else if (
+        [...structural].some((key) => key in value) ||
+        [
+          "minLength",
+          "maxLength",
+          "minItems",
+          "maxItems",
+          "minimum",
+          "maximum",
+          "exclusiveMinimum",
+          "exclusiveMaximum",
+        ].some((key) => key in value)
+      ) {
+        context.addIssue({ code: "custom", message: "scalar schema 包含不适用的约束" });
+      }
+      if (
+        value.minLength !== undefined &&
+        value.maxLength !== undefined &&
+        value.minLength > value.maxLength
+      )
+        context.addIssue({ code: "custom", message: "字符串长度范围无效" });
+      if (
+        value.minItems !== undefined &&
+        value.maxItems !== undefined &&
+        value.minItems > value.maxItems
+      )
+        context.addIssue({ code: "custom", message: "数组长度范围无效" });
+      if (
+        value.minimum !== undefined &&
+        value.maximum !== undefined &&
+        value.minimum > value.maximum
+      )
+        context.addIssue({ code: "custom", message: "数字范围无效" });
+      if (
+        value.exclusiveMinimum !== undefined &&
+        value.exclusiveMaximum !== undefined &&
+        value.exclusiveMinimum >= value.exclusiveMaximum
+      )
+        context.addIssue({ code: "custom", message: "排他数字范围无效" });
+    }),
+);
+
+export const ModelOutputSchemaSchema = JsonSchemaNode;
+
+export const ModelProcessingInputSchema = z
+  .object({
+    instruction: z.string().trim().min(1).max(100_000),
+    context: z.array(ModelInputValueSchema).max(20).default([]),
+    items: z.array(ModelItemSchema).min(1).max(20),
+    execution: z.enum(["joint", "independent"]).default("joint"),
+    outputSchema: ModelOutputSchemaSchema,
+    model: z.enum(["default", "helper"]).default("default"),
+    requestKey: z.string().trim().max(256).optional(),
+    timeoutSec: z.number().positive().max(600).default(180),
+    maxOutputTokens: z.number().int().min(1).max(8192).default(2048),
+  })
+  .strict();
+
+export const ReadModelResultInputSchema = z
+  .object({
+    resultRef: z.string().trim().min(1).max(512).optional(),
+    itemIds: z.array(z.string().trim().min(1).max(128)).max(20).optional(),
+    fields: z.array(z.string().trim().min(1).max(128)).max(20).optional(),
+    cursor: z.string().trim().min(1).max(16_384).optional(),
+    maxChars: z.number().int().min(1).max(32_000).default(8_000),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if ((value.resultRef === undefined) === (value.cursor === undefined)) {
+      context.addIssue({ code: "custom", message: "resultRef 与 cursor 必须二选一" });
+    }
+    if (
+      value.cursor !== undefined &&
+      (value.itemIds !== undefined || value.fields !== undefined || value.maxChars !== 8_000)
+    ) {
+      context.addIssue({ code: "custom", message: "cursor 续页不能携带筛选或 maxChars" });
+    }
+  });
+
+export type ModelInputValue = z.infer<typeof ModelInputValueSchema>;
+export type ModelBindingTarget = z.infer<typeof ModelBindingTargetSchema>;
+export type ModelItem = z.infer<typeof ModelItemSchema>;
+export type ModelOutputSchema = z.infer<typeof ModelOutputSchemaSchema>;
+export type ModelProcessingInput = z.infer<typeof ModelProcessingInputSchema>;
+export type ReadModelResultInput = z.infer<typeof ReadModelResultInputSchema>;

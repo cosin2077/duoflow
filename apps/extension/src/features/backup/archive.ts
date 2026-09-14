@@ -47,13 +47,14 @@ const ArchiveCountsSchema = z
 export const ArchiveManifestSchema = z
   .object({
     app: z.literal("web-assist-archive"),
-    version: z.literal(1),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     id: ArchiveSnapshotIdSchema,
     createdAt: count,
     device: z
       .object({ id: z.string().regex(/^device_[a-f0-9]{32}$/), name: z.string().min(1).max(200) })
       .strict(),
     globals: ArchivePartSchema,
+    agentStorage: ArchivePartSchema.optional(),
     sites: z
       .array(
         z
@@ -94,6 +95,23 @@ export const ArchiveManifestSchema = z
         message: "归档来源重复或覆盖信息不一致",
       });
     }
+    if (manifest.version === 3) {
+      for (const [index, site] of manifest.sites.entries()) {
+        if (site.counts.translations !== 0)
+          context.addIssue({
+            code: "custom",
+            path: ["sites", index, "counts", "translations"],
+            message: "archive v3 translations 必须为 0",
+          });
+      }
+    }
+    if (manifest.version === 2 && manifest.agentStorage === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["agentStorage"],
+        message: "archive v2 必须包含 Agent Home catalog",
+      });
+    }
   });
 
 const object = z.record(z.string(), z.unknown());
@@ -121,15 +139,61 @@ const ArchiveSiteDataSchema = z
     ),
     annotations: z.string().nullish(),
     translations: z.string().nullish(),
+    annotationsV3: z
+      .object({
+        schemaVersion: z.literal(3),
+        annotations: z.array(z.record(z.string(), z.unknown())),
+      })
+      .optional(),
     anchorConversations: z.string().nullish(),
     taskState: z.string().nullish(),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((data, context) => {
+    if (
+      data.annotationsV3 !== undefined &&
+      (data.annotations !== undefined || data.translations !== undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "v3 站点归档不能同时包含旧 annotations/translations",
+      });
+    }
+  });
 
 export type ArchiveManifest = z.infer<typeof ArchiveManifestSchema>;
 export type ArchivePart = z.infer<typeof ArchivePartSchema>;
 export type ArchiveGlobals = z.infer<typeof ArchiveGlobalsSchema>;
 export type ArchiveSiteData = z.infer<typeof ArchiveSiteDataSchema>;
+export interface ArchiveSummary {
+  id: string;
+  version: ArchiveManifest["version"];
+  createdAt: number;
+  sites: number;
+  counts: z.infer<typeof ArchiveCountsSchema>;
+  coverage: { knownOrigins: string[]; missingOrigins: string[]; limitations: string[] };
+}
+
+export function summarizeArchive(manifest: ArchiveManifest): ArchiveSummary {
+  const counts = manifest.sites.reduce(
+    (total, site) => ({
+      conversations: total.conversations + site.counts.conversations,
+      annotations: total.annotations + site.counts.annotations,
+      translations: total.translations + site.counts.translations,
+      attachments: total.attachments + site.counts.attachments,
+      tasks: total.tasks + site.counts.tasks,
+    }),
+    { conversations: 0, annotations: 0, translations: 0, attachments: 0, tasks: 0 },
+  );
+  return {
+    id: manifest.id,
+    version: manifest.version,
+    createdAt: manifest.createdAt,
+    sites: manifest.sites.length,
+    counts,
+    coverage: manifest.coverage,
+  };
+}
 export interface ArchiveReadOptions {
   signal?: AbortSignal;
   maxBytes?: number;
@@ -240,8 +304,8 @@ export function archiveSiteCounts(data: ArchiveSiteData): z.infer<typeof Archive
   const conversations = Object.values(data.convData.conversations);
   return {
     conversations: conversations.length,
-    annotations: length(auxiliary.get("annotations")),
-    translations: length(auxiliary.get("translations")),
+    annotations: data.annotationsV3?.annotations.length ?? length(auxiliary.get("annotations")),
+    translations: data.annotationsV3 ? 0 : length(auxiliary.get("translations")),
     attachments: [...conversations, ...data.inlineConversations].reduce(
       (sum, item) =>
         sum +
@@ -260,10 +324,15 @@ export async function validateArchiveBundle(
   manifest: ArchiveManifest;
   globals: ArchiveGlobals;
   sites: Array<{ entry: ArchiveManifest["sites"][number]; data: ArchiveSiteData }>;
+  agentStorage?: unknown;
 }> {
   options.signal?.throwIfAborted();
   const manifest = ArchiveManifestSchema.parse(raw);
-  const parts = [manifest.globals, ...manifest.sites.map(({ data }) => data)];
+  const parts = [
+    manifest.globals,
+    ...manifest.sites.map(({ data }) => data),
+    ...(manifest.agentStorage ? [manifest.agentStorage] : []),
+  ];
   const maxBytes = byteLimit(options);
   let total = 0;
   let refs = 0;
@@ -280,6 +349,14 @@ export async function validateArchiveBundle(
   for (const entry of manifest.sites) {
     const data = ArchiveSiteDataSchema.parse(await readArchivePart(entry.data, readChunk, options));
     if (data.origin !== entry.origin) invalid("归档站点来源不一致");
+    if (
+      manifest.version === 3 &&
+      (data.annotationsV3 === undefined ||
+        data.annotations !== undefined ||
+        data.translations !== undefined)
+    ) {
+      invalid("archive v3 站点必须只包含 annotationsV3");
+    }
     const counts = archiveSiteCounts(data);
     if (
       Object.entries(counts).some(
@@ -289,5 +366,9 @@ export async function validateArchiveBundle(
       invalid("归档数量与内容不一致");
     sites.push({ entry, data });
   }
-  return { manifest, globals, sites };
+  const agentStorage =
+    manifest.agentStorage === undefined
+      ? undefined
+      : await readArchivePart(manifest.agentStorage, readChunk, options);
+  return { manifest, globals, sites, ...(agentStorage === undefined ? {} : { agentStorage }) };
 }

@@ -101,15 +101,14 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.44.2",
-  clientSha256: "20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842",
-  clientToolContractSha256: "6871a488e11e0f1317092cf8071a863bf28f7e5dee132703ad2ca0b65e8faa33",
+  clientVersion: "0.49.1",
+  clientSha256: "0dc8ac9bd4789b14a340faa86c782882de7378059a8e4094e0cc22d67f03f7eb",
+  clientToolContractSha256: "413d1771a871aca592b54acdcaaedb18222941fe59a7fb61a96a043cbf669413",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 46,
-  behaviorTestsSha256: "876a5680d2b987284d35f3e26781e47b420e57e720812ecb9d4f92287e993d46",
+  behaviorTestsCount: 52,
+  behaviorTestsSha256: "accd56205b8c172b8bf2afdb2df03f8b6d9720fabbfea85dfa0970d2072e2777",
   clientTools: [
     "add_element",
-    "annotate",
     "check_element",
     "click_at",
     "click_element",
@@ -134,7 +133,10 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "manage_annotations",
     "manage_cookies",
     "manage_memory",
-    "manage_reading_aids",
+    "llm_process",
+    "read_result",
+    "resolve_text",
+    "agent_storage",
     "manage_skills",
     "memo",
     "memorize",
@@ -178,8 +180,9 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "crossTabAutoRun",
     "customSystemPrompt",
     "domToolsEnabled",
-    "driveAutoBackup",
-    "driveBackupSecrets",
+    "defaultStorageProvider",
+    "archiveBackupProvider",
+    "archiveAutoBackup",
     "executionMode",
     "fabPos",
     "fullAccessEnabled",
@@ -204,7 +207,6 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "selNoteKey",
     "selTranslateKey",
     "serverAuthMode",
-    "serverAutoBackup",
     "serverPassword",
     "serverToken",
     "serverUrl",
@@ -221,8 +223,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "visionModel",
     "xlateModel",
   ],
-  serverVersion: "0.12.0",
-  serverSha256: "51426ebdbf8056179ebba97cccf6c79195690e7231f260df89f044d378668d50",
+  serverVersion: "0.17.0",
+  serverSha256: "ad1405493a23b64712fc713417cf259c8820a6802a45fdf22950635c56b483e2",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -233,6 +235,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "tts",
   ],
   serverRoutes: [
+    "DELETE /storage/file",
     "GET /backups/chunks/:hash",
     "GET /backups/snapshots",
     "GET /backups/snapshots/:id",
@@ -244,11 +247,9 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "GET /remote-control/clients",
     "GET /remote-control/tasks/:taskId",
     "GET /tools",
-    "POST /config/dump",
-    "POST /config/load",
-    "POST /conversations/dump",
-    "POST /conversations/get",
-    "POST /conversations/search",
+    "GET /storage/file",
+    "GET /storage/files",
+    "GET /storage/files/export",
     "POST /fetch",
     "POST /fetch-batch",
     "POST /fs/read",
@@ -259,8 +260,6 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "POST /remote-control/tasks/:taskId/accept",
     "POST /remote-control/tasks/:taskId/cancel",
     "POST /remote-control/tasks/:taskId/event",
-    "POST /state/dump",
-    "POST /state/load",
     "POST /tts/edge",
     "POST /backups/chunks/:hash",
     "POST /backups/chunks/check",
@@ -268,6 +267,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "POST /vps/approvals/:approvalId/approve",
     "POST /vps/approvals/:approvalId/deny",
     "POST /vps/exec",
+    "PUT /storage/file",
   ],
   remoteActions: ["agent.run", "agent.steer", "tab.open_run"],
 });
@@ -305,7 +305,7 @@ const CLIENT_CAPABILITIES = Object.freeze({
     "attachmentForTranscript",
   ],
   clipLibrary: ["buildClipEntries", "filterClipEntries", "setLibraryView", "wa-clip-pane"],
-  clipReliability: ["conversationAvailable", "sameSite", "原文已变化", "摘录保存失败，记录未修改"],
+  clipReliability: ["conversationAvailable", "sameSite", "原文已变化"],
   conversationContentSearch: [
     "findConversationContentMatch",
     "startConversationContentSearch",
@@ -701,7 +701,8 @@ function extractSettingsFields(source) {
 
 function extractServerRoutes(source) {
   const routes = new Set();
-  const pattern = /\b(?:api|app)\.(get|post)\(\s*`\$\{(?:context\.)?apiMount\}([^`]+)`/gu;
+  const pattern =
+    /\b(?:api|app)\.(get|post|put|delete)\(\s*`\$\{(?:context\.)?apiMount\}([^`]+)`/gu;
   for (const match of source.matchAll(pattern)) {
     const method = match[1].toUpperCase();
     const route = match[2].trim();

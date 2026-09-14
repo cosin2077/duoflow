@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
-  "baselineDate": "2026-09-10",
+  "baselineDate": "2026-09-14",
   "files": {
     "client": {
       "path": "../web-assist-server/userscript/tampermonkey.web-assist.js",
-      "lineCount": 35951,
-      "sha256": "20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842"
+      "lineCount": 44514,
+      "sha256": "0dc8ac9bd4789b14a340faa86c782882de7378059a8e4094e0cc22d67f03f7eb"
     },
     "server/app": {
       "path": "../web-assist-server/src/app.ts",
-      "lineCount": 282,
-      "sha256": "200b2984dc9cf0789171a66735f76696c1d366443da0178184e44c1ce2ab302f"
+      "lineCount": 276,
+      "sha256": "53efa065c235f6c055e301d1fd2826ffa1f2a370d2bc29e571d1b5ce004b6108"
     },
     "server/auth/auth-tenant": {
       "path": "../web-assist-server/src/auth/auth-tenant.ts",
@@ -24,8 +24,8 @@
     },
     "server/config/config": {
       "path": "../web-assist-server/src/config/config.ts",
-      "lineCount": 194,
-      "sha256": "497f3db8c223ca91676df0c9b455c1bb145d0cc9c43c58ff1dd4e5b32fc52e8e"
+      "lineCount": 188,
+      "sha256": "76d22fe09fc0e9eea7d33412c1b662abef745e6c70de1186dab72313fd325c3c"
     },
     "server/fetch/fetch-gateway": {
       "path": "../web-assist-server/src/fetch/fetch-gateway.ts",
@@ -39,13 +39,18 @@
     },
     "server/http/archive-contracts": {
       "path": "../web-assist-server/src/http/archive-contracts.ts",
-      "lineCount": 144,
-      "sha256": "50dca3b2dd18183586f7ad9e856c74f40fb76743f699277728733110017ec681"
+      "lineCount": 163,
+      "sha256": "e2ab840f62808848296f5dacc1f302783a4fde8527736eb6162dc77bde5671c3"
+    },
+    "server/http/content-contracts": {
+      "path": "../web-assist-server/src/http/content-contracts.ts",
+      "lineCount": 25,
+      "sha256": "224432bfc951a04e9f1748a2cbdba9777a2eedf4877d5421f661951237e1910f"
     },
     "server/http/contracts": {
       "path": "../web-assist-server/src/http/contracts.ts",
-      "lineCount": 324,
-      "sha256": "14dd22890a21e521a8b3e22c2079d2ec8ae16e8bb6bad2d1dbbc1c9f5eb54243"
+      "lineCount": 252,
+      "sha256": "6b4b19d00e75a30d39b606113760aab8be0c63372b86ca63032ff23c8814fab9"
     },
     "server/http/openapi": {
       "path": "../web-assist-server/src/http/openapi.ts",
@@ -54,18 +59,18 @@
     },
     "server/http/route-context": {
       "path": "../web-assist-server/src/http/route-context.ts",
-      "lineCount": 38,
-      "sha256": "5e697f9e8d46f7cfabe1742c06bf3b02192359c81a110a9d200627040eb0cb78"
+      "lineCount": 36,
+      "sha256": "33345ff8ea049acc7568080fb112162a6f44b425c1ce3d37f8116f35b2094478"
+    },
+    "server/http/routes/agent-storage-routes": {
+      "path": "../web-assist-server/src/http/routes/agent-storage-routes.ts",
+      "lineCount": 69,
+      "sha256": "eee15a3733b618b14ea0195aa7a9163346025387a1eedee20cde5a704ce99d12"
     },
     "server/http/routes/archive-routes": {
       "path": "../web-assist-server/src/http/routes/archive-routes.ts",
-      "lineCount": 110,
-      "sha256": "aa8776a509ea42e295c129d538cea281f200fac9415f81076b7b87df407769fe"
-    },
-    "server/http/routes/backup-routes": {
-      "path": "../web-assist-server/src/http/routes/backup-routes.ts",
-      "lineCount": 96,
-      "sha256": "1f1168dfe05ada68fc6c609eca97137b76529ec672901bd35edd60188ab1e0f9"
+      "lineCount": 109,
+      "sha256": "b02fdd8eee7b6bb5f4b8bb1e07bf0e3af92cfaf6254caed4b7e2dbaac5a38994"
     },
     "server/http/routes/fetch-file-routes": {
       "path": "../web-assist-server/src/http/routes/fetch-file-routes.ts",
@@ -74,8 +79,8 @@
     },
     "server/http/routes/health-routes": {
       "path": "../web-assist-server/src/http/routes/health-routes.ts",
-      "lineCount": 83,
-      "sha256": "6cf3b84786bb1512b80edff0732e20d292b0b2fd245cbb6a06504a45b282e779"
+      "lineCount": 91,
+      "sha256": "150b179164a43064bf5687fcfe35c0754cf0221d662bfe89bece593cd372fb73"
     },
     "server/http/routes/remote-control-routes": {
       "path": "../web-assist-server/src/http/routes/remote-control-routes.ts",
@@ -91,6 +96,11 @@
       "path": "../web-assist-server/src/http/routes/vps-routes.ts",
       "lineCount": 153,
       "sha256": "e0cc2f39bc57bfc9f45f99886e1b93773330b3cc0273f15ae7efb0cd76c512ea"
+    },
+    "server/http/storage-contracts": {
+      "path": "../web-assist-server/src/http/storage-contracts.ts",
+      "lineCount": 329,
+      "sha256": "073de9c7bbc87d5138bf2af27e5f96379573507ea3de632e50fed3fdc0bef276"
     },
     "server/main": {
       "path": "../web-assist-server/src/main.ts",
@@ -132,15 +142,15 @@
       "lineCount": 21,
       "sha256": "4da50441b0e1ffdce67c594fe38ffa629919049dcd2c08f1e49483248883bed6"
     },
+    "server/storage/agent-home-repository": {
+      "path": "../web-assist-server/src/storage/agent-home-repository.ts",
+      "lineCount": 598,
+      "sha256": "729aad553a1923ce7290177145a9be409eabf4fd66207fcc13e5681680c5c7cf"
+    },
     "server/storage/archive-repository": {
       "path": "../web-assist-server/src/storage/archive-repository.ts",
-      "lineCount": 288,
-      "sha256": "3598b70f2b6b08b815b78b6d87899e975385d33156278c966d120701777988da"
-    },
-    "server/storage/backup-repository": {
-      "path": "../web-assist-server/src/storage/backup-repository.ts",
-      "lineCount": 390,
-      "sha256": "04d8b6d2b3ed55417f47e278c54c38a71095aa984682e0e90520274d6934f570"
+      "lineCount": 349,
+      "sha256": "40868c7d6d7e4fb2def1e8e934b7ca6f2af51da07ef43e2057794bd31b632499"
     },
     "server/storage/durable-file": {
       "path": "../web-assist-server/src/storage/durable-file.ts",
@@ -149,13 +159,13 @@
     },
     "server/storage/storage-policy": {
       "path": "../web-assist-server/src/storage/storage-policy.ts",
-      "lineCount": 156,
-      "sha256": "977a44897132ff99a83cfc4f2f0652f2e644501b19023c39fca7232ca87db8a2"
+      "lineCount": 172,
+      "sha256": "970793950cd445523614b34fe0904483b02eec44be241b880489d8fe2d047dba"
     },
     "server/storage/tenant-storage": {
       "path": "../web-assist-server/src/storage/tenant-storage.ts",
-      "lineCount": 47,
-      "sha256": "320d18dcb060e32b6254a655435bb4f67cc25a60146d259ebd31cfb144ccc98f"
+      "lineCount": 41,
+      "sha256": "83d9905c0f1873a799bfc8d2c2d4693041642fbc303f6864443424adb75277c8"
     },
     "server/tools": {
       "path": "../web-assist-server/src/tools.ts",
@@ -193,8 +203,8 @@
       "file": "client",
       "id": "metadata-bootstrap",
       "startLine": 1,
-      "endLine": 58,
-      "sourceSha256": "8a0ae7bdabcf539353724f334a2c445411685ca36992718e91688944fab6a665",
+      "endLine": 56,
+      "sourceSha256": "d758ca15af0d34e362f7ec5d1d0210ce7a8b6a4622f87fbb3d534147c0e6fa10",
       "domain": "metadata/bootstrap",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -208,9 +218,9 @@
     {
       "file": "client",
       "id": "constants-shared-state",
-      "startLine": 59,
-      "endLine": 298,
-      "sourceSha256": "a9f25acaa987775b75d7449703040f0ebb6d2e2ea40a52bfff4b22683e4b2325",
+      "startLine": 57,
+      "endLine": 340,
+      "sourceSha256": "d48cd99ba2ff0f6deab364ff26b3680009745ff6ac77b02b58150de67fec3eed",
       "domain": "state",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -224,9 +234,9 @@
     {
       "file": "client",
       "id": "multi-session-runtime",
-      "startLine": 299,
-      "endLine": 1499,
-      "sourceSha256": "c55cd30e6547168beccfbbc653fe55b691fbe5aa7a3b929c0b3492f90b85ad6a",
+      "startLine": 341,
+      "endLine": 1651,
+      "sourceSha256": "81628bb61fb906e21dc590515a56035fd8ca2575d69775454a660b2584413d31",
       "domain": "runtime",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -240,9 +250,9 @@
     {
       "file": "client",
       "id": "config-storage",
-      "startLine": 1500,
-      "endLine": 2180,
-      "sourceSha256": "ddbb18ad75f12a1e5371d61b820079842f5b18434b0ec6d9245d0250e14868dc",
+      "startLine": 1652,
+      "endLine": 3632,
+      "sourceSha256": "2a73c2ff67964f973cf66e9313d2918f2b3e53216bff17ff9186f17b1b99a61b",
       "domain": "storage",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -256,9 +266,9 @@
     {
       "file": "client",
       "id": "drive-backup",
-      "startLine": 2181,
-      "endLine": 3020,
-      "sourceSha256": "881b51174ca71d72fcf3dd0e887d3ed6816d91cab6f8c113120f80860a52d0f2",
+      "startLine": 3633,
+      "endLine": 4429,
+      "sourceSha256": "e9e1d3563d8edd56e4dca4125c7a06d3535238b41e97fcc17f25cf8c51913086",
       "domain": "drive",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -272,9 +282,9 @@
     {
       "file": "client",
       "id": "long-running-state-tools",
-      "startLine": 3021,
-      "endLine": 8114,
-      "sourceSha256": "fcd0940796e42822f0330927053e0770c008f997136bed202d43bfedc7323dfa",
+      "startLine": 4430,
+      "endLine": 9675,
+      "sourceSha256": "833ff8bfdd49bdcc3c4c5b35d1a277036dca6e98f4027f6c976ef281bd1283d9",
       "domain": "state-tools",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -288,45 +298,24 @@
     {
       "file": "client",
       "id": "dom-snapshot",
-      "startLine": 8115,
-      "endLine": 8330,
-      "sourceSha256": "c164ef7e6c3b0a04fc85b6da4ad80c7b9d16323041316d63939a97206ee2a8c8",
+      "startLine": 9676,
+      "endLine": 9896,
+      "sourceSha256": "72d2f094a340bd8d3a12d62cc6705c3393f7d174b61cc1a5d09a9e754e718ca5",
       "domain": "page-snapshot",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "snapshotCaches/getSnapshotCache",
-        "truncateText/firstSentence/isVisible",
-        "uniqueSelector/isDistinctInteractive",
-        "collectInteractiveElements/formatElement",
-        "bodyTextExcludingWa/getPageSnapshot",
-        "elByIdx/aliveError",
-        "prepareLinkNavigation/settleLinkNavigation"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/content/dom-snapshot.ts",
-        "apps/extension/src/content/redaction.ts",
-        "apps/extension/src/content/executor.ts",
-        "apps/extension/src/features/page-control/types.ts",
-        "apps/extension/src/features/agent/page-tools.ts",
-        "apps/extension/src/features/supervisor/navigation.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/content/executor.test.ts",
-        "apps/extension/src/features/agent/complete-tools.test.ts",
-        "apps/extension/src/features/supervisor/navigation.test.ts",
-        "apps/extension/e2e/runtime-tools.spec.ts",
-        "apps/extension/e2e/service-worker-recovery.spec.ts"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "Document-bound snapshot revisions reject stale indices after a new snapshot, navigation or document replacement; recursive Shadow DOM collection and all-frame content executors expose boundaries that the light-DOM userscript cannot address safely. Native chrome.tabs navigation persists Run intent before replacing the page and rebinds the exact replacement document.",
-      "reviewNotes": "Read all 216 lines. Password and sensitive field values remain redacted, Web Assist-owned DOM is excluded, indices are positive and current-revision actions fail closed. Differential gaps requiring later RED tests: native page_snapshot has no 80-node cap and does not include the upstream bounded page_text; get_page_text defaults to 50000 rather than 3000; native nodes omit selector/href/placeholder/name/type/checked/current/options fields and do not prove the upstream 40/30/60-character formatting bounds; native collection currently retains disabled/read-only/inert/fieldset-disabled/opacity-zero/tiny elements, lacks the upstream nested-interaction deduplication, and covers a different selector set; accessible names and node count are unbounded. The native page-text projection intentionally removes script/style/noscript and owned modification overlays, which is stricter than upstream body.textContent but still needs an Oracle decision."
+      "nativeUpgrade": null,
+      "reviewNotes": ""
     },
     {
       "file": "client",
       "id": "page-events",
-      "startLine": 8331,
-      "endLine": 8603,
+      "startLine": 9897,
+      "endLine": 10169,
       "sourceSha256": "65a956d5ea8735506edbfd40441ec26c5510c35dbe19a48b66a1213650e9f23c",
       "domain": "page-events",
       "status": "mapped",
@@ -363,9 +352,9 @@
     {
       "file": "client",
       "id": "selection-context",
-      "startLine": 8604,
-      "endLine": 9479,
-      "sourceSha256": "010808ad60238678adf37f1b3c9b115725c40434b04970d8f5ec91832e2efd5b",
+      "startLine": 10170,
+      "endLine": 17156,
+      "sourceSha256": "b75c2400a54130a33d8332216801b0406015d8207ab3d02f73bf840bfc3adeca",
       "domain": "selection",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -379,8 +368,8 @@
     {
       "file": "client",
       "id": "network-dom-observer",
-      "startLine": 9480,
-      "endLine": 9804,
+      "startLine": 17157,
+      "endLine": 17481,
       "sourceSha256": "e0abf9da8561e678543899abfe47399d99f6fe53e5fde04719874b1c82e86444",
       "domain": "observers",
       "status": "mapped",
@@ -419,8 +408,8 @@
     {
       "file": "client",
       "id": "dom-edit-helpers",
-      "startLine": 9805,
-      "endLine": 9971,
+      "startLine": 17482,
+      "endLine": 17648,
       "sourceSha256": "3cf3c89eb197ec011df4d0e77946d2b1f561830dc619d202c216877355b8ae65",
       "domain": "page-edit",
       "status": "mapped",
@@ -460,8 +449,8 @@
     {
       "file": "client",
       "id": "structured-ui",
-      "startLine": 9972,
-      "endLine": 10329,
+      "startLine": 17649,
+      "endLine": 18006,
       "sourceSha256": "1530d64c5124d43f4b4d4cc1c8ac6d37241e8e8e788c860336566c3dda40b1a4",
       "domain": "page-ui",
       "status": "mapped",
@@ -505,8 +494,8 @@
     {
       "file": "client",
       "id": "magnet-search",
-      "startLine": 10330,
-      "endLine": 10453,
+      "startLine": 18007,
+      "endLine": 18130,
       "sourceSha256": "d87998e15edf89894b412de2fb5c55605989e9de118d131ed14abba5745b2b13",
       "domain": "search",
       "status": "mapped",
@@ -537,8 +526,8 @@
     {
       "file": "client",
       "id": "console-capture",
-      "startLine": 10454,
-      "endLine": 10481,
+      "startLine": 18131,
+      "endLine": 18158,
       "sourceSha256": "47d2f5749909452ceaec6c15d032085a1b9c8adcfeffe2e88be89213fc4c2d58",
       "domain": "observers",
       "status": "mapped",
@@ -568,9 +557,9 @@
     {
       "file": "client",
       "id": "builtin-tools",
-      "startLine": 10482,
-      "endLine": 12458,
-      "sourceSha256": "f63638619b8fb8d6421395cba576517364832bf073a5fc22946dec9246d2379e",
+      "startLine": 18159,
+      "endLine": 20193,
+      "sourceSha256": "6fd3ead8c6f2f76306384af11f9e80a873eb6eedd8f0786d890e3eb4b96ce261",
       "domain": "tools",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -584,8 +573,8 @@
     {
       "file": "client",
       "id": "verification-tools",
-      "startLine": 12459,
-      "endLine": 12570,
+      "startLine": 20194,
+      "endLine": 20305,
       "sourceSha256": "45af8b6c89608cd15586b0d4aa5f37a31664b1b0c1416bcc0e609ad8950ae3d5",
       "domain": "verification",
       "status": "mapped",
@@ -621,9 +610,9 @@
     {
       "file": "client",
       "id": "result-timeout",
-      "startLine": 12571,
-      "endLine": 12724,
-      "sourceSha256": "d47f878adfddfe0d8d2381f03d1a45a47bd5b72f9045bc3a3937a962f3911750",
+      "startLine": 20306,
+      "endLine": 20530,
+      "sourceSha256": "acd2d348484501fc31e9ebb82bb2b4fa377ef1c1f1d8982b9acda5360e64d65f",
       "domain": "tool-runtime",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -637,9 +626,9 @@
     {
       "file": "client",
       "id": "tool-execution-boundary",
-      "startLine": 12725,
-      "endLine": 13895,
-      "sourceSha256": "248e658b0dde85ba963808149ecba84510396a47bc4cb4928a79f2624394c032",
+      "startLine": 20531,
+      "endLine": 21774,
+      "sourceSha256": "d284cfe47279704c92fefe7a72b1c18cad51b0511f640bfef853b6915d002cee",
       "domain": "tool-runtime",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -653,9 +642,9 @@
     {
       "file": "client",
       "id": "server-tools",
-      "startLine": 13896,
-      "endLine": 14562,
-      "sourceSha256": "e8ea4de788356a3ae93970e70944350be77ee671683b8a3cebcfe0e58adfa037",
+      "startLine": 21775,
+      "endLine": 22358,
+      "sourceSha256": "a8843a7f434db81c3ef1a9e35d1f4f92d4e1bcb6851dcabc45ea77033e2f4748",
       "domain": "server-client",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -669,9 +658,9 @@
     {
       "file": "client",
       "id": "tool-registry",
-      "startLine": 14563,
-      "endLine": 14780,
-      "sourceSha256": "d93319b6db32c548fb75468d01963e868927997301b77a9d25edf86fb3024695",
+      "startLine": 22359,
+      "endLine": 22724,
+      "sourceSha256": "a2dea049c410fff900e8015c17278926b4304ddf8b17a2da3a54f3ef836e9747",
       "domain": "tool-runtime",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -685,8 +674,8 @@
     {
       "file": "client",
       "id": "screenshot-engine",
-      "startLine": 14781,
-      "endLine": 15251,
+      "startLine": 22725,
+      "endLine": 23195,
       "sourceSha256": "610a1a7275002bebd52b94147c3ae7fd54a8b5f7ca3322618e8447ee792a425b",
       "domain": "screenshot",
       "status": "unreviewed",
@@ -701,8 +690,8 @@
     {
       "file": "client",
       "id": "screenshot-recognition",
-      "startLine": 15252,
-      "endLine": 15818,
+      "startLine": 23196,
+      "endLine": 23762,
       "sourceSha256": "fd439610f9b74c8684a1698e47c24e6b55b9316fa2f1ca38d3edd38427c724ad",
       "domain": "screenshot-ui",
       "status": "unreviewed",
@@ -717,8 +706,8 @@
     {
       "file": "client",
       "id": "attachments",
-      "startLine": 15819,
-      "endLine": 16318,
+      "startLine": 23763,
+      "endLine": 24262,
       "sourceSha256": "5892c7d91a92bfe95dbf0a0a4f4823ad9d2030e8d212501c0e4ede6bb5f8d679",
       "domain": "attachments",
       "status": "unreviewed",
@@ -733,8 +722,8 @@
     {
       "file": "client",
       "id": "iframe-renderer",
-      "startLine": 16319,
-      "endLine": 16576,
+      "startLine": 24263,
+      "endLine": 24520,
       "sourceSha256": "720fcc7725c42f34c252502fafa4c3893c15ca40d38acf560bca54f47246bc06",
       "domain": "preview",
       "status": "mapped",
@@ -780,8 +769,8 @@
     {
       "file": "client",
       "id": "custom-tools",
-      "startLine": 16577,
-      "endLine": 16579,
+      "startLine": 24521,
+      "endLine": 24523,
       "sourceSha256": "158f8e63d4ca825e29b9b5243245b29ef9f34e5160bff03b0b78a838eb60a757",
       "domain": "custom-tools",
       "status": "mapped",
@@ -807,8 +796,8 @@
     {
       "file": "client",
       "id": "network-layer",
-      "startLine": 16580,
-      "endLine": 17653,
+      "startLine": 24524,
+      "endLine": 25597,
       "sourceSha256": "2cc1c236428d12798fe56f84944bc3d4742512d8315271c7b163f61ac8578f1a",
       "domain": "provider-network",
       "status": "unreviewed",
@@ -823,25 +812,9 @@
     {
       "file": "client",
       "id": "annotations",
-      "startLine": 17654,
-      "endLine": 18040,
-      "sourceSha256": "22d49c5fd858ce505531a527a809f946baa42824816b5486819148539dbc215f",
-      "domain": "research",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
-      "visualStates": [],
-      "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
-    },
-    {
-      "file": "client",
-      "id": "css-highlight",
-      "startLine": 18041,
-      "endLine": 18316,
-      "sourceSha256": "d144d23610dc5ce152a77be31dce3aff2600bf10fd44de6e386064f3c52c1f48",
+      "startLine": 25598,
+      "endLine": 26210,
+      "sourceSha256": "ba4b4e37cdb0eeaa4ec7ded74642e066b8ae8f140e06fda0cf575f081da669dc",
       "domain": "research",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -855,9 +828,9 @@
     {
       "file": "client",
       "id": "conversation-anchors",
-      "startLine": 18317,
-      "endLine": 19248,
-      "sourceSha256": "6b6576c3601ace5f19fa80064293ee1968e1e84182ff27ab10625b9503b0ef9f",
+      "startLine": 26211,
+      "endLine": 27060,
+      "sourceSha256": "15e8808100e9d577544d15904cdaef782ee350ce7f61e7ffafde40d3a4197836",
       "domain": "research",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -871,8 +844,8 @@
     {
       "file": "client",
       "id": "selection-toolbar",
-      "startLine": 19249,
-      "endLine": 19336,
+      "startLine": 27061,
+      "endLine": 27148,
       "sourceSha256": "c34e1a243b92e71fe28bc4b5bd579802a99856724b10c3fa9cc5b0c378d3e9cb",
       "domain": "ui",
       "status": "unreviewed",
@@ -887,8 +860,8 @@
     {
       "file": "client",
       "id": "mouse-activity",
-      "startLine": 19337,
-      "endLine": 19488,
+      "startLine": 27149,
+      "endLine": 27300,
       "sourceSha256": "c275995b71460b1061d9eb160ca914e8f10e8c502b56dc3eb0bc5d8eb5e22ab9",
       "domain": "observers",
       "status": "unreviewed",
@@ -903,9 +876,9 @@
     {
       "file": "client",
       "id": "annotation-toolbar",
-      "startLine": 19489,
-      "endLine": 19556,
-      "sourceSha256": "c49442ae11c33e8847e7922f6ecb5bb8a5397f34eed15d0419a740df49caf969",
+      "startLine": 27301,
+      "endLine": 27322,
+      "sourceSha256": "23f0fb99d620412bae2219f2074c513cd30fca92ca2a590f382b93579f2aa3b4",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -919,9 +892,9 @@
     {
       "file": "client",
       "id": "translation",
-      "startLine": 19557,
-      "endLine": 21169,
-      "sourceSha256": "d8321ebc5897e26cb8813938f4deeaa9f7f959b79dece2916532187ef81a8a99",
+      "startLine": 27323,
+      "endLine": 28515,
+      "sourceSha256": "03f290ccf272f9be44f26c162013de919515cf7b0678964301786212c1604461",
       "domain": "research",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -935,9 +908,9 @@
     {
       "file": "client",
       "id": "inline-agent",
-      "startLine": 21170,
-      "endLine": 22186,
-      "sourceSha256": "21f0ef46f749e939a3cddc293fad853a5b99a2b35c6c739c9595b92a5bf57dff",
+      "startLine": 28516,
+      "endLine": 29534,
+      "sourceSha256": "bd0a7e41e9451aee3f349063e35af14d5ed43846f0f2370966cf9e04692eda3a",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -951,9 +924,9 @@
     {
       "file": "client",
       "id": "llm-client",
-      "startLine": 22187,
-      "endLine": 22729,
-      "sourceSha256": "ef26e36cf41701ac19a51252b62ad4ed07c90139319fe00794c6a6ff9f0c85cd",
+      "startLine": 29535,
+      "endLine": 30126,
+      "sourceSha256": "1dd52feb51d990bc758550980710b5fa0724514cf36261762f4c0483c419b5f7",
       "domain": "provider",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -967,9 +940,9 @@
     {
       "file": "client",
       "id": "agent-subagents",
-      "startLine": 22730,
-      "endLine": 24132,
-      "sourceSha256": "144d6765392f179050efdf7af2d8cce361745bab266d38a4165192e5f86ad45a",
+      "startLine": 30127,
+      "endLine": 32141,
+      "sourceSha256": "e2b4bd76e91a7a6ecdae55e896ab290394a76e78b23f6afa126ce393d2f82a95",
       "domain": "agent",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -983,8 +956,8 @@
     {
       "file": "client",
       "id": "usage",
-      "startLine": 24133,
-      "endLine": 24185,
+      "startLine": 32142,
+      "endLine": 32194,
       "sourceSha256": "5e24d951a5a099281cc71368df6e42f55b3ca615b5d81711d1eb85ce1adf77f7",
       "domain": "usage",
       "status": "mapped",
@@ -1012,8 +985,8 @@
     {
       "file": "client",
       "id": "auto-steering",
-      "startLine": 24186,
-      "endLine": 24639,
+      "startLine": 32195,
+      "endLine": 32648,
       "sourceSha256": "b4cbdd10670bfb43b568df9c9c90561523fc25e937fb4716e068253de9e74e64",
       "domain": "agent",
       "status": "unreviewed",
@@ -1028,9 +1001,9 @@
     {
       "file": "client",
       "id": "reasoning-bank",
-      "startLine": 24640,
-      "endLine": 25921,
-      "sourceSha256": "05b2a7c8ea08d93b90c42b878a67df58a783e48ddceab4d51e32535a5c2e8d1f",
+      "startLine": 32649,
+      "endLine": 34086,
+      "sourceSha256": "16fe14e69af402453f116b9e9f9fd7f8d37a3158d7e1b8e29f60d92a152900e2",
       "domain": "agent",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1044,8 +1017,8 @@
     {
       "file": "client",
       "id": "markdown",
-      "startLine": 25922,
-      "endLine": 26078,
+      "startLine": 34087,
+      "endLine": 34243,
       "sourceSha256": "31f38a3e28ba4c3bcf54152df4e742037f017f4dbd4d30fd210777a944d4cc68",
       "domain": "ui",
       "status": "mapped",
@@ -1074,9 +1047,9 @@
     {
       "file": "client",
       "id": "ui-css",
-      "startLine": 26079,
-      "endLine": 28060,
-      "sourceSha256": "f3d3cc6226511fb7d6a9ed63dd1c7e036ca442c2638248e987e9f44ff4f5f664",
+      "startLine": 34244,
+      "endLine": 36232,
+      "sourceSha256": "8daa032835bf1b9dc6d7d7784fabeca604c021fee2270f42a646d7541079556b",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1090,8 +1063,8 @@
     {
       "file": "client",
       "id": "floating-layout",
-      "startLine": 28061,
-      "endLine": 28282,
+      "startLine": 36233,
+      "endLine": 36454,
       "sourceSha256": "0aefd2c64c58af0903035bdc32a0d6f823477c167a2c6005306d1921d266780d",
       "domain": "ui",
       "status": "mapped",
@@ -1123,9 +1096,9 @@
     {
       "file": "client",
       "id": "host-accommodation",
-      "startLine": 28283,
-      "endLine": 28720,
-      "sourceSha256": "c74663792138fdd5bf167b8f766bc8e354134924d6832614beefc471343e80fa",
+      "startLine": 36455,
+      "endLine": 36908,
+      "sourceSha256": "a7131655540abe2011cb822827f9a6386e71fd84dc00f1349953c54a196d7de6",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1139,9 +1112,9 @@
     {
       "file": "client",
       "id": "conversation-list",
-      "startLine": 28721,
-      "endLine": 29910,
-      "sourceSha256": "469070f191c39b236faa8ee65cb0ca271a31a4dc7f56596c587635be9c475922",
+      "startLine": 36909,
+      "endLine": 38185,
+      "sourceSha256": "3d9005e2cd33fc3b601d7baac8895b5cf2a7ce69eedbd1ec402430c2e0420836",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1155,9 +1128,9 @@
     {
       "file": "client",
       "id": "message-render",
-      "startLine": 29911,
-      "endLine": 30535,
-      "sourceSha256": "438fcfb770d57dcddb2974485366af20ae6464365bb9ad83f28397ac96a26fa1",
+      "startLine": 38186,
+      "endLine": 38813,
+      "sourceSha256": "03fb83fa4b323b54f8c2164efb7ba3b38fd577261fa89db5e60cc106f3ce3aa6",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1171,8 +1144,8 @@
     {
       "file": "client",
       "id": "stream-render",
-      "startLine": 30536,
-      "endLine": 31154,
+      "startLine": 38814,
+      "endLine": 39432,
       "sourceSha256": "12c7643f619f3030e7a4901b6a5dbfc159c600cdaf992d7f964e32d1202f9e13",
       "domain": "ui",
       "status": "unreviewed",
@@ -1187,8 +1160,8 @@
     {
       "file": "client",
       "id": "tool-render",
-      "startLine": 31155,
-      "endLine": 31461,
+      "startLine": 39433,
+      "endLine": 39739,
       "sourceSha256": "f74c5deff6b225bca76f32f100a24d290f46db4a6cceab1708bfde645a0eec45",
       "domain": "ui",
       "status": "unreviewed",
@@ -1203,8 +1176,8 @@
     {
       "file": "client",
       "id": "attachment-tray",
-      "startLine": 31462,
-      "endLine": 31578,
+      "startLine": 39740,
+      "endLine": 39856,
       "sourceSha256": "ed593e48e2cb5fa60f727638059229687916dbe1780ba87d5af31e25a9e62de4",
       "domain": "ui",
       "status": "mapped",
@@ -1235,9 +1208,9 @@
     {
       "file": "client",
       "id": "settings-ui",
-      "startLine": 31579,
-      "endLine": 32435,
-      "sourceSha256": "91db9f4807fbe6ad3af5b9785c237218fc4708138826c336b48470bd65ba99c4",
+      "startLine": 39857,
+      "endLine": 41081,
+      "sourceSha256": "fbf1211f87617413b54495fdd93b7cafce6b3a7bc06628da0f711250eb1312cf",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1251,9 +1224,9 @@
     {
       "file": "client",
       "id": "conversation-operations",
-      "startLine": 32436,
-      "endLine": 33198,
-      "sourceSha256": "ab4083ccc5be36ffc2d74d2c40bd5edcda48410e3df641c0c613851c2e48573b",
+      "startLine": 41082,
+      "endLine": 41865,
+      "sourceSha256": "649f2f79673b843a3dd834a3d446ece8a4b7888c07a5f8bfc928a7481c01bc8e",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1267,9 +1240,9 @@
     {
       "file": "client",
       "id": "custom-tool-modal",
-      "startLine": 33199,
-      "endLine": 34413,
-      "sourceSha256": "7ddbf1083edf053e15fce36ee655e36b03c0d4c25305dfe6af063743213aa206",
+      "startLine": 41866,
+      "endLine": 43074,
+      "sourceSha256": "7c14192d9d5669f6a70c357c532c73eac2b3c2995c578a353b1ca7468b7e4286",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1283,9 +1256,9 @@
     {
       "file": "client",
       "id": "mount-chat",
-      "startLine": 34414,
-      "endLine": 35722,
-      "sourceSha256": "63e79ca879622500290fe1e3ac66a3b45bd26f0349f4ef9833b866235fdd0c80",
+      "startLine": 43075,
+      "endLine": 44285,
+      "sourceSha256": "b68e78ebbbfb78163667790f832949f9627f038107e4d60d757888ac4960502a",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1299,9 +1272,9 @@
     {
       "file": "client",
       "id": "startup",
-      "startLine": 35723,
-      "endLine": 35951,
-      "sourceSha256": "f474c51e3862d0605fe3c0dfa61e1f5910af4518847aa94353acd8b8349b9ea1",
+      "startLine": 44286,
+      "endLine": 44514,
+      "sourceSha256": "2e57673d2391225aa94745e464be8bf6deff25d5f8a9e3e2331c991b93745f81",
       "domain": "startup",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1316,8 +1289,8 @@
       "file": "server/app",
       "id": "server-module-app",
       "startLine": 1,
-      "endLine": 282,
-      "sourceSha256": "64a5c02b120f0d3b5f36a5cf32a6b4fb8973733193247189b372c2f3efbd0283",
+      "endLine": 276,
+      "sourceSha256": "2b030bfed70f5a37e4386da9d76e05b0ed1aa68a0aee975db5b1fa65d839fc4c",
       "domain": "server-http",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1375,8 +1348,8 @@
       "file": "server/config/config",
       "id": "server-module-config-config",
       "startLine": 1,
-      "endLine": 194,
-      "sourceSha256": "d29e1dba5f5f76fc79cf864b1bd1d700540bdc71f9a4e1c8d2c768feeada93a5",
+      "endLine": 188,
+      "sourceSha256": "be81b0509c864d0d952fb966b615817eb13c69bde39bb83a750ef5488d97ab51",
       "domain": "server-config",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1423,8 +1396,24 @@
       "file": "server/http/archive-contracts",
       "id": "server-module-http-archive-contracts",
       "startLine": 1,
-      "endLine": 144,
-      "sourceSha256": "42a9de94a08704e6c0dd34cc9d4a0b49ea6b79ecc4b13c9c58ab70e8633ec0f5",
+      "endLine": 163,
+      "sourceSha256": "9cf8d5d56b6ddf554947acc8a82b256b5aa2aeaa24046f3a0a8f3fa8dcefe18b",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/http/content-contracts",
+      "id": "server-module-http-content-contracts",
+      "startLine": 1,
+      "endLine": 25,
+      "sourceSha256": "263768f6a0f1c93c3b0a61bead16509339ff50dde979b84b9655b13b09748171",
       "domain": "server",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1439,8 +1428,8 @@
       "file": "server/http/contracts",
       "id": "server-module-http-contracts",
       "startLine": 1,
-      "endLine": 324,
-      "sourceSha256": "edbd50f8370cda5bb57018fb1c989588cf01ed9ebc4599d07de1d2b2ded90706",
+      "endLine": 252,
+      "sourceSha256": "8ba7db1a48acedad425b1afdb78b7ed5924896ee8742fbe8b8f3bd8e42929700",
       "domain": "server",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1471,8 +1460,24 @@
       "file": "server/http/route-context",
       "id": "server-module-http-route-context",
       "startLine": 1,
-      "endLine": 38,
-      "sourceSha256": "a144a1fd23a7abac259518c26588791a3d90bba8fc12e88349a56c36a1d02d94",
+      "endLine": 36,
+      "sourceSha256": "7ac8484635d7a43cb2bf87d48afed13c7725564edb261ed0c9f2f56d9ccd2c54",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/http/routes/agent-storage-routes",
+      "id": "server-module-http-routes-agent-storage-routes",
+      "startLine": 1,
+      "endLine": 69,
+      "sourceSha256": "76714ce4e53c37cf7ef8babaf4551bac39a894d0512a4aa03db66afe73abd278",
       "domain": "server",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1487,8 +1492,8 @@
       "file": "server/http/routes/archive-routes",
       "id": "server-module-http-routes-archive-routes",
       "startLine": 1,
-      "endLine": 110,
-      "sourceSha256": "4d748f0a38bebb195b5f638eb8c722eedc41a4779b64c0751774b867f3070ddf",
+      "endLine": 109,
+      "sourceSha256": "f3c8d56660d6b1e20a3a1f219fe7341e37c2548fa199a4a3977fddfeac00879a",
       "domain": "server",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1498,31 +1503,6 @@
       "serverLinks": [],
       "nativeUpgrade": null,
       "reviewNotes": ""
-    },
-    {
-      "file": "server/http/routes/backup-routes",
-      "id": "server-module-http-routes-backup-routes",
-      "startLine": 1,
-      "endLine": 96,
-      "sourceSha256": "809551044b29ee51d3b21305785b5b2619e7df8e66468f7156840bfb8a092ebf",
-      "domain": "server",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "registerBackupRoutes"
-      ],
-      "extensionPaths": [
-        "apps/extension/src/features/server/routes.ts",
-        "apps/extension/src/features/server/config.ts",
-        "apps/extension/src/features/server/source.ts"
-      ],
-      "testPaths": [
-        "apps/extension/src/features/server/config.test.ts",
-        "apps/extension/src/features/server/source.test.ts"
-      ],
-      "visualStates": [],
-      "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "Mounts config/dump, config/load, state/dump/load, conversations/dump/search/get against BackupRepository. Extension consumes only config/dump + config/load (RPC server.config.dump/load via buildServerConfigPayload/applyServerConfigPayload). Gap: state dump/load and all conversation routes have no extension client; features/backup is a separate client-side encrypted export, not a mapping of these routes."
     },
     {
       "file": "server/http/routes/fetch-file-routes",
@@ -1550,8 +1530,8 @@
       "file": "server/http/routes/health-routes",
       "id": "server-module-http-routes-health-routes",
       "startLine": 1,
-      "endLine": 83,
-      "sourceSha256": "1aa158e7af13007a735b106d8859fccc00731d33218c2ca5f1910f2bd99cb164",
+      "endLine": 91,
+      "sourceSha256": "cd20b6ae08b7306054edc83704cbf682a0f7d067027c71ee0ea97c2e95970215",
       "domain": "server",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1608,6 +1588,22 @@
       "startLine": 1,
       "endLine": 153,
       "sourceSha256": "70f2ba300d9ee45cc912cbdfb222769eb26933217cdd161ed9ffc64dc9b76eb0",
+      "domain": "server",
+      "status": "unreviewed",
+      "upstreamSymbols": [],
+      "extensionPaths": [],
+      "testPaths": [],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": null,
+      "reviewNotes": ""
+    },
+    {
+      "file": "server/http/storage-contracts",
+      "id": "server-module-http-storage-contracts",
+      "startLine": 1,
+      "endLine": 329,
+      "sourceSha256": "8e675f1c07679023c7cde781145bb418321ed7ab3beeac521257391ef8dc9758",
       "domain": "server",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1785,11 +1781,11 @@
       "reviewNotes": "AppError carries statusCode/code/message and drives JSON error responses. Extension ServerHttpError (features/server/types.ts) carries status, thrown by ServerClient on non-OK; packages/contracts/src/errors.ts is the shared error contract. Gap: server error codes mapped ad hoc rather than round-tripped from server code strings."
     },
     {
-      "file": "server/storage/archive-repository",
-      "id": "server-module-storage-archive-repository",
+      "file": "server/storage/agent-home-repository",
+      "id": "server-module-storage-agent-home-repository",
       "startLine": 1,
-      "endLine": 288,
-      "sourceSha256": "54b00a490934679b072b2c957fe1e587872f60d6f154200d94a47ca3d98a9092",
+      "endLine": 598,
+      "sourceSha256": "71b01d4599932f678295869045396dd681a8af604312eb8b4dec1ade2706ad28",
       "domain": "server-storage",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1801,11 +1797,11 @@
       "reviewNotes": ""
     },
     {
-      "file": "server/storage/backup-repository",
-      "id": "server-module-storage-backup-repository",
+      "file": "server/storage/archive-repository",
+      "id": "server-module-storage-archive-repository",
       "startLine": 1,
-      "endLine": 390,
-      "sourceSha256": "94e183f4e6ca5e1155009835b71d3123c390ae632266430ee453352fc4d57b77",
+      "endLine": 349,
+      "sourceSha256": "bd295e567452a31b9e72397febf2dec6761ff09c2e3c9402a80a456a005986c0",
       "domain": "server-storage",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1836,8 +1832,8 @@
       "file": "server/storage/storage-policy",
       "id": "server-module-storage-storage-policy",
       "startLine": 1,
-      "endLine": 156,
-      "sourceSha256": "b7e9d058b7dc8b3373d3cc4ba0aa05f0ac6444d41b5ec472d5610596edb3673e",
+      "endLine": 172,
+      "sourceSha256": "0966481f7f6e4a5f58fb61e78dbeb3d9ebb40792808eac5ed403ca894410b207",
       "domain": "server-storage",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1852,21 +1848,17 @@
       "file": "server/storage/tenant-storage",
       "id": "server-module-storage-tenant-storage",
       "startLine": 1,
-      "endLine": 47,
-      "sourceSha256": "a1b6be881dfb2ab6e9e5d439402afaba18b8cb3108e464ac7eb7a5f98bbc8c3f",
+      "endLine": 41,
+      "sourceSha256": "9ecf255221e23b22ae41a26b37f3d81c5379b5872aaf1a86bcd30beca46ffb4b",
       "domain": "server-storage",
-      "status": "mapped",
-      "upstreamSymbols": [
-        "TenantStoragePaths",
-        "userStorageSegment",
-        "storagePaths"
-      ],
+      "status": "unreviewed",
+      "upstreamSymbols": [],
       "extensionPaths": [],
       "testPaths": [],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Computes per-user/multi-user directory layout. Server-internal path policy; extension only sees the /health root field. No mapping."
+      "reviewNotes": ""
     },
     {
       "file": "server/tools",

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import type { ArchiveSummary } from "../backup/archive";
 import { type DriveConnectionStatus, DriveConnectionStatusSchema } from "./contracts";
 
 export interface DriveSource {
@@ -12,6 +13,9 @@ export interface DriveSource {
   disconnect(): Promise<void>;
   backup(passphrase: string): Promise<{ fileId: string; bytes: number }>;
   restore(passphrase: string): Promise<{ restored: true }>;
+  archiveBackup?(): Promise<{ id: string; sites: number; bytes: number }>;
+  archiveList?(): Promise<ArchiveSummary[]>;
+  archiveRestore?(id: string): Promise<{ restored: true }>;
 }
 
 const client = () => createChromeRpcClient();
@@ -51,5 +55,51 @@ export const chromeDriveSource: DriveSource = {
       .object({ restored: z.literal(true) })
       .strict()
       .parse(await client().call("drive.restore", { passphrase }));
+  },
+  async archiveBackup() {
+    return z
+      .object({
+        id: z.string().min(1),
+        sites: z.number().int().nonnegative(),
+        bytes: z.number().int().nonnegative(),
+      })
+      .strict()
+      .parse(await client().call("drive.archive.backup", {}));
+  },
+  async archiveList() {
+    return z
+      .array(
+        z
+          .object({
+            id: z.string().min(1),
+            version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+            createdAt: z.number().int().nonnegative(),
+            sites: z.number().int().nonnegative(),
+            counts: z
+              .object({
+                conversations: z.number().int().nonnegative(),
+                annotations: z.number().int().nonnegative(),
+                translations: z.number().int().nonnegative(),
+                attachments: z.number().int().nonnegative(),
+                tasks: z.number().int().nonnegative(),
+              })
+              .strict(),
+            coverage: z
+              .object({
+                knownOrigins: z.array(z.string()),
+                missingOrigins: z.array(z.string()),
+                limitations: z.array(z.string()),
+              })
+              .strict(),
+          })
+          .strict(),
+      )
+      .parse(await client().call("drive.archive.list", {}));
+  },
+  async archiveRestore(id) {
+    return z
+      .object({ restored: z.literal(true) })
+      .strict()
+      .parse(await client().call("drive.archive.restore", { id }));
   },
 };

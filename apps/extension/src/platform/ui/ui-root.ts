@@ -2,6 +2,42 @@ import { createContext, createElement, type ReactNode, useContext, useMemo } fro
 
 export const UI_ROOT_SELECTOR = ".wa-root";
 export const UI_OVERLAY_ROOT_ATTRIBUTE = "data-web-assist-overlay-root";
+export const UI_SHADOW_MOUNT_ATTRIBUTE = "data-web-assist-shadow-mount";
+
+/** Mount extension surfaces behind an open ShadowRoot so host page styles cannot bleed in. */
+export function ensureOpenUiShadowRoot(host: HTMLElement): HTMLElement {
+  const existing = host.shadowRoot?.querySelector<HTMLElement>(`[${UI_SHADOW_MOUNT_ATTRIBUTE}]`);
+  if (existing) return existing;
+  const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
+  for (const style of globalThis.document.head?.querySelectorAll("style") ?? []) {
+    if (style.textContent) shadow.append(style.cloneNode(true));
+  }
+  const mount = host.ownerDocument.createElement("div");
+  mount.setAttribute(UI_SHADOW_MOUNT_ATTRIBUTE, "");
+  shadow.append(mount);
+  return mount;
+}
+
+/**
+ * Query an element in the extension-owned UI tree.
+ *
+ * Callers should pass the nearest root (ShadowRoot or container) when they
+ * already have one. Falling back to the document is intentional for trusted
+ * extension pages (options/side-panel); page content must use its own root.
+ */
+export function $ui<T extends Element = HTMLElement>(
+  selector: string,
+  root: ParentNode = globalThis.document,
+): T | null {
+  return root.querySelector<T>(selector);
+}
+
+export function $$ui<T extends Element = HTMLElement>(
+  selector: string,
+  root: ParentNode = globalThis.document,
+): T[] {
+  return [...root.querySelectorAll<T>(selector)];
+}
 
 const FOCUSABLE_SELECTOR = [
   "button:not([disabled])",

@@ -237,6 +237,32 @@ export class ServerClient {
     );
   }
 
+  async requestJson(
+    settings: ServerSettings,
+    endpoint: string,
+    method: "GET" | "PUT" | "DELETE",
+    body?: unknown,
+    signal?: AbortSignal,
+    options: ServerRequestOptions = {},
+  ): Promise<unknown> {
+    return this.request(
+      settings,
+      endpoint,
+      {
+        method,
+        ...(body === undefined
+          ? {}
+          : {
+              headers: serverRequestHeaders(settings, { "content-type": "application/json" }),
+              body: JSON.stringify(body),
+            }),
+      },
+      (response) => response.json(),
+      signal,
+      options,
+    );
+  }
+
   async binary(
     settings: ServerSettings,
     endpoint: string,

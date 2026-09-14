@@ -11,6 +11,8 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { type AgentStorageAdapter, AgentStorageService } from "../agent/agent-storage";
+import { createArchivePart } from "./archive";
 import { createExtensionArchive, restoreExtensionArchive } from "./extension-archive";
 
 const databases: WebAssistDatabase[] = [];
@@ -151,5 +153,125 @@ describe("extension archive", () => {
         bundle,
       ),
     ).rejects.toThrow();
+  });
+
+  it("records unavailable secondary Agent Home providers as coverage limitations", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    const agentStorage = new AgentStorageService(database);
+    await agentStorage.execute({
+      action: "put",
+      path: "local.txt",
+      contentType: "text/plain",
+      content: "local",
+    });
+    const bundle = await createExtensionArchive(
+      database,
+      settings,
+      { id: `device_${"d".repeat(32)}`, name: "Fixture" },
+      100,
+      { agentStorage },
+    );
+    expect(bundle.manifest.agentStorage).toBeDefined();
+    expect(bundle.manifest.coverage.limitations).toEqual([
+      expect.stringContaining("Agent Home provider drive"),
+      expect.stringContaining("Agent Home provider server"),
+    ]);
+  });
+
+  it("does not hide secondary provider corruption as a coverage limitation", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    const corrupt: AgentStorageAdapter = {
+      async list() {
+        throw new Error("CORRUPT_METADATA");
+      },
+      async get() {
+        throw new Error("CORRUPT_METADATA");
+      },
+      async put() {
+        throw new Error("CORRUPT_METADATA");
+      },
+      async delete() {
+        throw new Error("CORRUPT_METADATA");
+      },
+    };
+    const agentStorage = new AgentStorageService(database, { server: corrupt });
+    await expect(
+      createExtensionArchive(
+        database,
+        settings,
+        { id: `device_${"e".repeat(32)}`, name: "Fixture" },
+        100,
+        { agentStorage },
+      ),
+    ).rejects.toThrow("CORRUPT_METADATA");
+  });
+
+  it("converts legacy annotations and translations into V3 records on restore", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    const chunks = new Map<string, string>();
+    const globals = await createArchivePart(
+      { settings: {}, siteData: {}, globalStore: {} },
+      chunks,
+    );
+    const site = await createArchivePart(
+      {
+        origin: "https://legacy.example",
+        convData: { conversations: {} },
+        inlineConversations: [],
+        runtimeTasks: [],
+        annotations: JSON.stringify([
+          {
+            id: "old-highlight",
+            pageKey: "https://legacy.example/article#fragment",
+            text: "旧高亮",
+            color: "green",
+            note: "旧注释",
+          },
+        ]),
+        translations: JSON.stringify([
+          {
+            id: "old-translation",
+            pageKey: "https://legacy.example/article",
+            text: "原文",
+            translation: "译文",
+            explanation: "解释",
+          },
+        ]),
+      },
+      chunks,
+    );
+    const manifest = {
+      app: "web-assist-archive" as const,
+      version: 2 as const,
+      id: `snapshot_${"f".repeat(32)}`,
+      createdAt: 1,
+      device: { id: `device_${"f".repeat(32)}`, name: "Fixture" },
+      globals,
+      agentStorage: await createArchivePart({ version: 1, files: [] }, chunks),
+      sites: [
+        {
+          origin: "https://legacy.example",
+          revision: "e".repeat(32),
+          updatedAt: 1,
+          data: site,
+          counts: { conversations: 0, annotations: 1, translations: 1, attachments: 0, tasks: 0 },
+        },
+      ],
+      coverage: { knownOrigins: ["https://legacy.example"], missingOrigins: [], limitations: [] },
+    };
+    const settingsStore = {
+      getSnapshot: async () => settings,
+      replaceSnapshot: async (value: typeof settings) => value,
+    };
+    await restoreExtensionArchive(database, settingsStore, { manifest, chunks });
+    const records = await database.pageAnnotations.toArray();
+    expect(records).toHaveLength(2);
+    expect(
+      records.map((record) => record.content?.sections?.map((section) => section.markdown)),
+    ).toEqual(expect.arrayContaining([["旧注释"], ["译文", "解释"]]));
+    expect(await database.annotations.count()).toBe(0);
   });
 });

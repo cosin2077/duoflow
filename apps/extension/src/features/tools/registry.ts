@@ -10,9 +10,14 @@ import type {
 export interface ToolExecutionContext {
   site: string;
   target?: PageTarget;
+  conversationId?: string;
   approvalGranted?: boolean;
   signal?: AbortSignal;
   approvalContext?: ToolApprovalContext;
+  readOnly?: boolean;
+  surface?: "agent" | "page-ui" | "subagent" | "translation";
+  /** PageContent refs explicitly delegated by the parent Agent to a sub-agent. */
+  subagentResourceRefs?: readonly string[];
 }
 
 export function toolAbortSignal(context: ToolExecutionContext, timeoutMs: number): AbortSignal {

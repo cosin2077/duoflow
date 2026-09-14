@@ -54,6 +54,11 @@ async function bundle() {
 }
 
 describe("archive v1 integrity", () => {
+  it("requires the Agent Home part for archive v2", async () => {
+    const { manifest } = await bundle();
+    expect(ArchiveManifestSchema.safeParse({ ...manifest, version: 2 }).success).toBe(false);
+  });
+
   it("passes the frozen upstream Client validator with the same manifest and chunks", async () => {
     const { manifest, chunks } = await bundle();
     const source = await readFile(

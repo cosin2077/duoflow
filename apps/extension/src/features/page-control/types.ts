@@ -1,5 +1,9 @@
 import type { DomainErrorCode } from "@web-assist/contracts";
-import { ResearchAnchorRecordSchema, Sha256DigestSchema } from "@web-assist/contracts";
+import {
+  PageContentResolveQuerySchema,
+  ResearchAnchorRecordSchema,
+  Sha256DigestSchema,
+} from "@web-assist/contracts";
 import { z } from "zod";
 
 export const SnapshotCommandSchema = z.object({ type: z.literal("snapshot") }).strict();
@@ -152,7 +156,59 @@ export const VerifyElementHitCommandSchema = z
   })
   .strict();
 export const GetPageTextCommandSchema = z
-  .object({ type: z.literal("getPageText"), maxChars: z.number().int().min(1).max(200_000) })
+  .object({
+    type: z.literal("getPageText"),
+    scope: z.enum(["main", "selection", "element", "page"]).default("main"),
+    segment: z.enum(["block", "paragraph", "sentence"]).default("paragraph"),
+    idx: z.number().int().positive().optional(),
+    selector: z.string().trim().min(1).max(4_000).optional(),
+    snapshotRef: z.string().min(1).optional(),
+    textRef: z.string().min(1).optional(),
+    elementRef: z.string().min(1).optional(),
+    cursor: z.string().min(1).optional(),
+    maxChars: z.number().int().min(1).max(32_000).default(12_000),
+    ownerConvId: z.string().max(256).default(""),
+    pageKey: z.string().url().optional(),
+    authorizedResourceRefs: z.array(z.string().min(1).max(256)).max(32).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (
+      value.snapshotRef !== undefined &&
+      (value.cursor !== undefined ||
+        value.scope !== "main" ||
+        value.idx !== undefined ||
+        value.selector !== undefined ||
+        value.textRef !== undefined ||
+        value.elementRef !== undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "snapshotRef 续读不能混用 scope/idx/selector/cursor",
+      });
+    }
+    if (value.cursor !== undefined && value.snapshotRef !== undefined) {
+      context.addIssue({ code: "custom", message: "cursor 与 snapshotRef 不能同时提供" });
+    }
+    if (value.textRef !== undefined && value.elementRef !== undefined) {
+      context.addIssue({ code: "custom", message: "textRef 与 elementRef 不能同时提供" });
+    }
+    if (value.scope === "element" && (value.idx === undefined) === (value.selector === undefined)) {
+      context.addIssue({ code: "custom", message: "scope=element 时 idx 与 selector 必须二选一" });
+    }
+    if (value.scope !== "element" && (value.idx !== undefined || value.selector !== undefined)) {
+      context.addIssue({ code: "custom", message: "idx/selector 只能用于 scope=element" });
+    }
+  });
+export const ResolveTextCommandSchema = z
+  .object({
+    type: z.literal("resolveText"),
+    snapshotRef: z.string().min(1),
+    queries: z.array(PageContentResolveQuerySchema).min(1).max(100),
+    ownerConvId: z.string().max(256).default(""),
+    pageKey: z.string().url().optional(),
+    authorizedResourceRefs: z.array(z.string().min(1).max(256)).max(32).optional(),
+  })
   .strict();
 export const GetPageHtmlCommandSchema = z
   .object({
@@ -181,6 +237,18 @@ export const WaitForCommandSchema = z
   .strict();
 export const ResolveTextQuoteCommandSchema = z
   .object({ type: z.literal("resolveTextQuote"), text: z.string().trim().min(1).max(20_000) })
+  .strict();
+export const RetainPageResourceCommandSchema = z
+  .object({
+    type: z.literal("retainPageResource"),
+    ref: z.string().min(1).max(256),
+    ownerConvId: z.string().max(256).default(""),
+    pageKey: z.string().url().optional(),
+    authorizedResourceRefs: z.array(z.string().min(1).max(256)).max(32),
+  })
+  .strict();
+export const ReleasePageResourceCommandSchema = z
+  .object({ type: z.literal("releasePageResource"), leaseId: z.string().min(1).max(256) })
   .strict();
 export const RenderReadingAidCommandSchema = z
   .object({ type: z.literal("renderReadingAid"), record: ResearchAnchorRecordSchema })
@@ -447,9 +515,12 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   GetElementRectCommandSchema,
   VerifyElementHitCommandSchema,
   GetPageTextCommandSchema,
+  ResolveTextCommandSchema,
   GetPageHtmlCommandSchema,
   GetMouseActivityCommandSchema,
   ResolveTextQuoteCommandSchema,
+  RetainPageResourceCommandSchema,
+  ReleasePageResourceCommandSchema,
   RenderReadingAidCommandSchema,
   ClearReadingAidCommandSchema,
   WaitCommandSchema,
