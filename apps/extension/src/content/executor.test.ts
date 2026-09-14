@@ -1,4 +1,8 @@
-import { createId, ResearchAnchorRecordSchema } from "@web-assist/contracts";
+import {
+  createId,
+  PageAnnotationRecordSchema,
+  ResearchAnchorRecordSchema,
+} from "@web-assist/contracts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContentPageExecutor } from "./executor";
@@ -186,6 +190,44 @@ describe("ContentPageExecutor", () => {
     ).resolves.toEqual({ released: false });
   });
 
+  it("resolves model binding resources into persistence-safe annotation targets", async () => {
+    document.body.innerHTML = "<main><p>前缀绑定正文后缀</p><article data-target>元素正文</article></main>";
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = await executor.execute({
+      type: "getPageText",
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    if (!snapshot || typeof snapshot !== "object" || !("snapshotRef" in snapshot)) {
+      throw new Error("snapshot fixture is missing");
+    }
+    const resolved = await executor.execute({
+      type: "resolveText",
+      snapshotRef: String(snapshot.snapshotRef),
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      queries: [{ id: "bound", quote: { exact: "绑定正文" } }],
+    });
+    if (!resolved || typeof resolved !== "object" || !("items" in resolved)) {
+      throw new Error("resolved fixture is missing");
+    }
+    const textRef = String((resolved.items as Array<{ textRef?: string }>)[0]?.textRef);
+    await expect(
+      executor.execute({
+        type: "resolveAnnotationTarget",
+        kind: "text",
+        ref: textRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+        authorizedResourceRefs: [textRef],
+      }),
+    ).resolves.toMatchObject({
+      kind: "text",
+      anchor: { exact: "绑定正文", prefix: "前缀", suffix: "后缀" },
+    });
+  });
+
   it("reports a missing reading aid anchor instead of claiming it rendered", async () => {
     const record = ResearchAnchorRecordSchema.parse({
       id: createId("research"),
@@ -203,6 +245,34 @@ describe("ContentPageExecutor", () => {
     await expect(executor.execute({ type: "renderReadingAid", record })).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
+  });
+
+  it("reconciles V3 annotations in Light DOM and reports reveal coverage", async () => {
+    document.body.innerHTML = "<article>Before target after</article>";
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "http://localhost/fixture",
+      target: { kind: "text", anchor: { exact: "target", prefix: "Before ", suffix: " after" } },
+      presentation: { style: "highlight", color: "yellow" },
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "agent", sourceConvId: "conversation-1" },
+      tombstone: false,
+    });
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    await expect(
+      executor.execute({ type: "renderPageAnnotations", action: "reconcile", records: [record] }),
+    ).resolves.toMatchObject({
+      coverage: { storage: true, dom: true },
+      results: [{ id: record.id, status: "rendered" }],
+    });
+    expect(document.querySelector("mark[data-web-assist-annotation-v3]")).not.toBeNull();
+    await expect(
+      executor.execute({ type: "renderPageAnnotations", action: "reveal", id: record.id }),
+    ).resolves.toMatchObject({ revealed: true });
   });
 
   it("dispatches right-click and modified double-click browser event sequences", async () => {

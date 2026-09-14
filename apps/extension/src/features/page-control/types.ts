@@ -1,5 +1,6 @@
 import type { DomainErrorCode } from "@web-assist/contracts";
 import {
+  PageAnnotationRecordSchema,
   PageContentResolveQuerySchema,
   ResearchAnchorRecordSchema,
   Sha256DigestSchema,
@@ -250,6 +251,32 @@ export const RetainPageResourceCommandSchema = z
 export const ReleasePageResourceCommandSchema = z
   .object({ type: z.literal("releasePageResource"), leaseId: z.string().min(1).max(256) })
   .strict();
+export const ResolveAnnotationTargetCommandSchema = z
+  .object({
+    type: z.literal("resolveAnnotationTarget"),
+    kind: z.enum(["text", "element"]),
+    ref: z.string().min(1).max(256),
+    ownerConvId: z.string().max(256).default(""),
+    pageKey: z.string().url().optional(),
+    authorizedResourceRefs: z.array(z.string().min(1).max(256)).max(32),
+  })
+  .strict();
+export const RenderPageAnnotationsCommandSchema = z
+  .object({
+    type: z.literal("renderPageAnnotations"),
+    action: z.enum(["reconcile", "reveal", "clear"]),
+    records: z.array(PageAnnotationRecordSchema).max(500).optional(),
+    id: z.string().min(1).max(512).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.action === "reconcile" && value.records === undefined) {
+      context.addIssue({ code: "custom", path: ["records"], message: "reconcile requires records" });
+    }
+    if (value.action === "reveal" && value.id === undefined) {
+      context.addIssue({ code: "custom", path: ["id"], message: "reveal requires id" });
+    }
+  });
 export const RenderReadingAidCommandSchema = z
   .object({ type: z.literal("renderReadingAid"), record: ResearchAnchorRecordSchema })
   .strict();
@@ -521,6 +548,8 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   ResolveTextQuoteCommandSchema,
   RetainPageResourceCommandSchema,
   ReleasePageResourceCommandSchema,
+  ResolveAnnotationTargetCommandSchema,
+  RenderPageAnnotationsCommandSchema,
   RenderReadingAidCommandSchema,
   ClearReadingAidCommandSchema,
   WaitCommandSchema,

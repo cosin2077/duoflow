@@ -1,6 +1,6 @@
 import type { ModelEvent, ModelProvider, ModelRequest } from "@web-assist/agent-core";
 import { ProviderProfileSchema } from "@web-assist/contracts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ModelProcessingService } from "./model-processing";
 
 const profile = ProviderProfileSchema.parse({
@@ -138,5 +138,26 @@ describe("ModelProcessingService", () => {
     while (page.ok && !page.complete && page.nextCursor)
       page = await paged.readResult({ cursor: page.nextCursor });
     expect(page).toMatchObject({ ok: true, complete: true });
+  });
+
+  it("retains every referenced page resource until processing completes", async () => {
+    const release = vi.fn();
+    const retainResource = vi.fn(() => release);
+    const runner = service(() => "ok", {
+      retainResource,
+      readResource: async (ref) => `内容:${ref}`,
+    });
+    const result = await runner.process(
+      {
+        instruction: "处理",
+        items: [{ id: "a", input: [{ ref: "text-1" }] }],
+        context: [{ ref: "snapshot-1" }],
+        outputSchema: stringSchema,
+      },
+      { ownerConvId: "conv", documentId: "doc", pageKey: "https://example.test/" },
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(retainResource).toHaveBeenCalledTimes(2);
+    expect(release).toHaveBeenCalledTimes(2);
   });
 });

@@ -1,3 +1,4 @@
+import type { PageAnnotationRecord } from "@web-assist/contracts";
 import {
   type ClickAtCommand,
   type ClickAtTargetResolution,
@@ -11,7 +12,7 @@ import {
   type PageSnapshot,
   type ResolveClickAtCommand,
 } from "../features/page-control/types";
-import { ResearchAnchorRenderer } from "../features/research/annotation-renderer";
+import { PageAnnotationRenderer, ResearchAnchorRenderer } from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
 import {
   checkElement,
@@ -220,6 +221,8 @@ export class ContentPageExecutor {
   private readonly mouseActivity: MouseActivityTracker;
   private readonly network: NetworkObserver;
   private readonly researchAnchorRenderer = new ResearchAnchorRenderer();
+  private readonly pageAnnotationRenderer = new PageAnnotationRenderer();
+  private readonly pageAnnotations = new Map<string, PageAnnotationRecord>();
   private readonly researchAnchors = new Map<
     string,
     Extract<PageCommand, { type: "renderReadingAid" }>["record"]
@@ -250,6 +253,8 @@ export class ContentPageExecutor {
     this.mouseActivity.dispose();
     this.network.dispose();
     this.researchAnchorRenderer.clear();
+    this.pageAnnotationRenderer.clear();
+    this.pageAnnotations.clear();
     this.researchAnchors.clear();
     for (const release of this.pageResourceLeases.values()) release();
     this.pageResourceLeases.clear();
@@ -402,6 +407,46 @@ export class ContentPageExecutor {
         this.pageResourceLeases.delete(command.leaseId);
         release();
         return { released: true };
+      }
+      case "resolveAnnotationTarget":
+        return this.pageContent.resolveAnnotationTarget({
+          kind: command.kind,
+          ref: command.ref,
+          ownerConvId: command.ownerConvId,
+          ...(command.pageKey === undefined ? {} : { pageKey: command.pageKey }),
+          authorizedResourceRefs: command.authorizedResourceRefs,
+        });
+      case "renderPageAnnotations": {
+        if (command.action === "clear") {
+          if (command.id === undefined) {
+            this.pageAnnotations.clear();
+          } else {
+            this.pageAnnotations.delete(command.id);
+          }
+        } else if (command.action === "reconcile") {
+          this.pageAnnotations.clear();
+          for (const record of command.records ?? []) this.pageAnnotations.set(record.id, record);
+        }
+        const results = this.pageAnnotationRenderer.render(
+          [...this.pageAnnotations.values()],
+          this.document.body,
+        );
+        if (command.action === "reveal") {
+          const record = command.id === undefined ? undefined : this.pageAnnotations.get(command.id);
+          const mark = record
+            ? [...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]")].find(
+                (candidate) => candidate.dataset.webAssistAnnotationV3 === record.id,
+              )
+            : undefined;
+          mark?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+          return {
+            ok: true,
+            revealed: Boolean(mark),
+            coverage: { storage: true, dom: true },
+            results,
+          };
+        }
+        return { ok: true, coverage: { storage: true, dom: true }, results };
       }
       case "renderReadingAid": {
         this.researchAnchors.set(command.record.id, command.record);

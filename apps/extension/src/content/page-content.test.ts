@@ -162,6 +162,58 @@ describe("PageContentService", () => {
     });
   });
 
+  it("reads only the selected Range across partial text nodes", () => {
+    document.body.innerHTML = "<main><p>前缀<strong>选中内容</strong>后缀</p></main>";
+    const paragraph = document.querySelector("p");
+    const strong = document.querySelector("strong");
+    if (!paragraph || !strong?.firstChild) throw new Error("selection fixture is missing");
+    const range = document.createRange();
+    range.setStart(paragraph.firstChild as Text, 1);
+    range.setEnd(strong.firstChild, 4);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    const service = new PageContentService(document, "document-1", () => document.body);
+
+    const result = service.read({
+      scope: "selection",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(result).toMatchObject({ ok: true, text: "缀选中内容" });
+    if (result.ok) expect(result.text).not.toContain("后缀");
+  });
+
+  it("paginates an oversized textRef without bypassing maxChars", () => {
+    document.body.innerHTML = "<main><p>一二三四五六七八九十</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const snapshot = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) return;
+    const textRef = snapshot.blocks[0]?.textRef;
+    expect(textRef).toBeTruthy();
+    if (!textRef) return;
+    const first = service.read({
+      textRef,
+      maxChars: 4,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(first).toMatchObject({ ok: true, text: "一二三四", returnedChars: 4, complete: false });
+    if (!first.ok || !first.nextCursor) return;
+    const second = service.read({
+      cursor: first.nextCursor,
+      maxChars: 4,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(second).toMatchObject({ ok: true, text: "五六七八", returnedChars: 4 });
+  });
+
   it("enforces delegated resource references for snapshots and text ranges", () => {
     document.body.innerHTML = "<main><p>授权内容</p></main>";
     const service = new PageContentService(document, "document-1", () => document.body);

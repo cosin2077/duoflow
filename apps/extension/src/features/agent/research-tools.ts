@@ -2,6 +2,10 @@ import {
   AnnotationColorSchema,
   domainError,
   ManagePageAnnotationsInputSchema,
+  type ModelBindingTarget,
+  type PageAnnotationRecord,
+  type PageAnnotationTarget,
+  type PageTarget,
   TextQuoteAnchorSchema,
 } from "@web-assist/contracts";
 import { type DefaultTreeAdapterMap, parse as parseHtml } from "parse5";
@@ -34,6 +38,18 @@ export interface ResearchToolDependencies {
     "previewBatch" | "applyBatch" | "list" | "get" | "verify" | "reconcile" | "reveal" | "undo"
   >;
   modelProcessing?: ModelProcessingService;
+  resolveAnnotationTarget?: (
+    target: ModelBindingTarget,
+    context: { pageUrl: string; ownerConvId: string; documentId?: string; pageTarget?: PageTarget },
+  ) => Promise<PageAnnotationTarget>;
+  renderAnnotations?: (
+    target: PageTarget,
+    command: {
+      type: "renderPageAnnotations";
+      action: "reconcile";
+      records: PageAnnotationRecord[];
+    },
+  ) => Promise<unknown>;
   fetch: typeof fetch;
   safeFetchText(url: string, signal: AbortSignal): Promise<string>;
   cdp: { acquire(tabId: number): Promise<Pick<CdpLease, "release" | "send">> };
@@ -488,15 +504,17 @@ export function registerResearchTools(
           ...(context.target?.documentId === undefined
             ? {}
             : { documentId: context.target.documentId }),
+          ...(context.target === undefined ? {} : { pageTarget: context.target }),
           source: "agent" as const,
           ...(context.signal === undefined ? {} : { signal: context.signal }),
         };
         if (input.action === "preview_batch") {
           const changes = input.changesRef
-            ? resolveAnnotationChangesRef(
+            ? await resolveAnnotationChangesRef(
                 input.changesRef,
                 dependencies.modelProcessing,
                 annotationContext,
+                dependencies.resolveAnnotationTarget,
               )
             : input.changes;
           return {
@@ -512,23 +530,44 @@ export function registerResearchTools(
         }
         if (input.action === "apply_batch") {
           const changes = input.changesRef
-            ? resolveAnnotationChangesRef(
+            ? await resolveAnnotationChangesRef(
                 input.changesRef,
                 dependencies.modelProcessing,
                 annotationContext,
+                dependencies.resolveAnnotationTarget,
               )
             : input.changes;
-          return {
-            observation: JSON.stringify(
-              await dependencies.pageAnnotations.applyBatch({
-                ...(changes === undefined ? {} : { changes }),
-                ...(input.planRef === undefined ? {} : { planRef: input.planRef }),
-                ...(input.requestKey === undefined ? {} : { requestKey: input.requestKey }),
-                ...(input.failureMode === undefined ? {} : { failureMode: input.failureMode }),
-                context: annotationContext,
-              }),
-            ),
+          const committed = await dependencies.pageAnnotations.applyBatch({
+            ...(changes === undefined ? {} : { changes }),
+            ...(input.planRef === undefined ? {} : { planRef: input.planRef }),
+            ...(input.requestKey === undefined ? {} : { requestKey: input.requestKey }),
+            ...(input.failureMode === undefined ? {} : { failureMode: input.failureMode }),
+            context: annotationContext,
+          });
+          let rendering: unknown = {
+            ok: false,
+            coverage: { storage: true, dom: false },
+            error: { code: "RENDERER_UNAVAILABLE", message: "页面渲染器未连接" },
           };
+          if (context.target && dependencies.renderAnnotations) {
+            try {
+              rendering = await dependencies.renderAnnotations(context.target, {
+                type: "renderPageAnnotations",
+                action: "reconcile",
+                records: committed.items.map((item) => item.after),
+              });
+            } catch (cause) {
+              rendering = {
+                ok: false,
+                coverage: { storage: true, dom: false },
+                error: {
+                  code: "RENDER_FAILED",
+                  message: cause instanceof Error ? cause.message : String(cause),
+                },
+              };
+            }
+          }
+          return { observation: JSON.stringify({ ...committed, rendering }) };
         }
         if (input.action === "list") {
           return {
@@ -1076,10 +1115,19 @@ export function registerResearchTools(
     );
 }
 
-function resolveAnnotationChangesRef(
+async function resolveAnnotationChangesRef(
   ref: { resultRef: string; itemIds?: string[] | undefined },
   service: ModelProcessingService | undefined,
-  context: { ownerConvId: string; documentId?: string; pageUrl: string; source: "agent" },
+  context: {
+    ownerConvId: string;
+    documentId?: string;
+    pageUrl: string;
+    pageTarget?: PageTarget;
+    source: "agent";
+  },
+  resolveTarget:
+    | ResearchToolDependencies["resolveAnnotationTarget"]
+    | undefined,
 ) {
   if (!service) {
     throw domainError("INVALID_CONFIGURATION", "changesRef requires the llm_process result store");
@@ -1093,16 +1141,38 @@ function resolveAnnotationChangesRef(
   const changes = selected.flatMap((item) => {
     if (item.status !== "completed") return [];
     const value = item.value;
-    if (Array.isArray(value)) return value;
-    if (
-      value &&
-      typeof value === "object" &&
-      Array.isArray((value as { changes?: unknown }).changes)
-    ) {
-      return (value as { changes: unknown[] }).changes;
-    }
-    return [value];
+    return [item];
   });
   if (!changes.length) throw domainError("INVALID_MESSAGE", "resultRef 中没有可应用的标注变更");
-  return changes;
+  if (!resolveTarget) {
+    throw domainError("INVALID_CONFIGURATION", "changesRef 需要已连接的页面目标解析器");
+  }
+  return Promise.all(
+    changes.map(async (item) => {
+      if (!item.binding || Object.keys(item.binding).some((key) => key !== "target")) {
+        throw domainError("INVALID_MESSAGE", `模型条目 ${item.id} 缺少唯一目标绑定`);
+      }
+      const value = item.value;
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw domainError("INVALID_MESSAGE", `模型条目 ${item.id} 的标注内容无效`);
+      }
+      const allowed = new Set(["presentation", "content", "purpose"]);
+      const forbidden = Object.keys(value).filter((key) => !allowed.has(key));
+      if (forbidden.length > 0) {
+        throw domainError("INVALID_MESSAGE", `模型条目 ${item.id} 只能返回 presentation、content、purpose`);
+      }
+      const target = await resolveTarget(item.binding.target, {
+        pageUrl: context.pageUrl,
+        ownerConvId: context.ownerConvId,
+        ...(context.documentId === undefined ? {} : { documentId: context.documentId }),
+        ...(context.pageTarget === undefined ? {} : { pageTarget: context.pageTarget }),
+      });
+      return {
+        itemId: item.id,
+        op: "create" as const,
+        ...(value as Record<string, unknown>),
+        target,
+      };
+    }),
+  );
 }

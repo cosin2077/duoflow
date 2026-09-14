@@ -5,6 +5,7 @@ import type {
   PageContentResolveQuery,
   PageContentScope,
   PageContentSegment,
+  PageAnnotationTarget,
 } from "@web-assist/contracts";
 
 type PageContentErrorCode =
@@ -44,6 +45,8 @@ interface Snapshot {
   textRefs: Map<string, { block: Block; start: number; end: number; text: string }>;
   elementRefs: Map<string, { element: Element; text: string }>;
   cursors: Map<string, number>;
+  textCursors: Map<string, { textRef: string; offset: number; maxChars: number }>;
+  selectionRange?: Range;
   createdAt: number;
   lastAccessAt: number;
   retainCount: number;
@@ -98,6 +101,29 @@ function pageKey(value: string, fallback: string): string {
 
 function newRef(prefix: string): string {
   return `${prefix}_${crypto.randomUUID()}`;
+}
+
+function shortHash(value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `fnv1a:${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+function selectorHint(element: Element): string {
+  if (element.id) return `#${element.id.replace(/[^a-zA-Z0-9_-]/gu, (value) => `\\${value}`)}`;
+  const parts: string[] = [];
+  let current: Element | null = element;
+  while (current && current !== current.ownerDocument.body && parts.length < 6) {
+    const parent = current.parentElement;
+    if (!parent) break;
+    const index = [...parent.children].indexOf(current) + 1;
+    parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${index})`);
+    current = parent;
+  }
+  return parts.join(" > ") || element.tagName.toLowerCase();
 }
 
 function isExcluded(element: Element): boolean {
@@ -218,6 +244,44 @@ export class PageContentService {
     };
   }
 
+  resolveAnnotationTarget(input: {
+    kind: "text" | "element";
+    ref: string;
+    ownerConvId?: string;
+    pageKey?: string;
+    authorizedResourceRefs?: readonly string[];
+  }): PageAnnotationTarget {
+    const ownerConvId = input.ownerConvId ?? "";
+    const currentPageKey = pageKey(input.pageKey ?? "", this.document.location.href);
+    const candidate = [...this.snapshots.values()].find((entry) =>
+      input.kind === "text" ? entry.textRefs.has(input.ref) : entry.elementRefs.has(input.ref),
+    );
+    const snapshot = this.assertSnapshot(candidate, ownerConvId, currentPageKey);
+    this.assertAuthorizedResource(input.ref, input.authorizedResourceRefs);
+    if (input.kind === "text") {
+      const reference = snapshot.textRefs.get(input.ref);
+      if (!reference) throw contentError("stale_ref", "textRef 已失效");
+      return {
+        kind: "text",
+        anchor: {
+          exact: reference.text,
+          prefix: reference.block.text.slice(Math.max(0, reference.start - 512), reference.start),
+          suffix: reference.block.text.slice(reference.end, reference.end + 512),
+          blockHash: shortHash(reference.block.text),
+          startHint: reference.start,
+          endHint: reference.end,
+        },
+      };
+    }
+    const reference = snapshot.elementRefs.get(input.ref);
+    if (!reference) throw contentError("stale_ref", "elementRef 已失效");
+    return {
+      kind: "element",
+      selectorHint: selectorHint(reference.element),
+      fingerprint: shortHash(reference.element.outerHTML),
+    };
+  }
+
   read(input: {
     scope?: PageContentScope | undefined;
     segment?: PageContentSegment | undefined;
@@ -288,6 +352,44 @@ export class PageContentService {
           text: reference.text,
           order: block.order,
         };
+        const maxEnd = [...graphemeBoundaries(reference.text)].filter((boundary) => boundary <= maxChars).at(-1) ?? maxChars;
+        if (reference.text.length > maxChars) {
+          const end = Math.max(1, Math.min(reference.text.length, maxEnd));
+          const nextCursor = newRef("cursor");
+          snapshot.textCursors.set(nextCursor, {
+            textRef,
+            offset: end,
+            maxChars,
+          });
+          const ref = this.putTextRef(snapshot, reference.block, reference.start, reference.start + end);
+          return {
+            ok: true,
+            snapshotRef: snapshot.ref,
+            documentId: snapshot.documentId,
+            pageKey: snapshot.pageKey,
+            blocks: [{
+              id: reference.block.id,
+              textRef: ref,
+              parentBlockId: reference.block.parentBlockId,
+              kind: reference.block.kind,
+              text: reference.text.slice(0, end),
+              order: reference.block.order,
+            }],
+            text: reference.text.slice(0, end),
+            nextCursor,
+            returnedChars: end,
+            totalChars: reference.text.length,
+            complete: false,
+            coverage: {
+              scope: snapshot.scope,
+              loadedDomOnly: true,
+              excludedKinds: ["script", "style", "editable", "password", "assistant_ui"],
+              unsupportedKinds: ["iframe", "shadow_root", "canvas"],
+              truncated: true,
+              maxChars,
+            },
+          };
+        }
         return {
           ok: true,
           snapshotRef: snapshot.ref,
@@ -310,6 +412,61 @@ export class PageContentService {
         };
       } else if (input.cursor) {
         for (const candidate of this.snapshots.values()) {
+          const textCursor = candidate.textCursors.get(input.cursor);
+          if (textCursor) {
+            snapshot = this.assertSnapshot(candidate, ownerConvId, currentPageKey);
+            this.assertAuthorizedResource(textCursor.textRef, input.authorizedResourceRefs);
+            if (input.maxChars !== undefined && input.maxChars !== textCursor.maxChars)
+              throw contentError("invalid_arguments", "textRef 续页不能改变 maxChars");
+            const source = snapshot.textRefs.get(textCursor.textRef);
+            if (!source) throw contentError("stale_ref", "textRef 已失效");
+            const remaining = source.text.slice(textCursor.offset);
+            const end = Math.min(remaining.length, textCursor.maxChars);
+            const nextEnd = [...graphemeBoundaries(remaining)].filter((boundary) => boundary <= end).at(-1) ?? end;
+            const actualEnd = Math.max(1, Math.min(remaining.length, nextEnd));
+            const nextCursor = textCursor.offset + actualEnd < source.text.length ? newRef("cursor") : null;
+            if (nextCursor) {
+              snapshot.textCursors.set(nextCursor, {
+                textRef: textCursor.textRef,
+                offset: textCursor.offset + actualEnd,
+                maxChars: textCursor.maxChars,
+              });
+            }
+            const ref = this.putTextRef(
+              snapshot,
+              source.block,
+              source.start + textCursor.offset,
+              source.start + textCursor.offset + actualEnd,
+            );
+            const text = remaining.slice(0, actualEnd);
+            return {
+              ok: true,
+              snapshotRef: snapshot.ref,
+              documentId: snapshot.documentId,
+              pageKey: snapshot.pageKey,
+              blocks: [{
+                id: source.block.id,
+                textRef: ref,
+                parentBlockId: source.block.parentBlockId,
+                kind: source.block.kind,
+                text,
+                order: source.block.order,
+              }],
+              text,
+              nextCursor,
+              returnedChars: actualEnd,
+              totalChars: source.text.length,
+              complete: nextCursor === null,
+              coverage: {
+                scope: snapshot.scope,
+                loadedDomOnly: true,
+                excludedKinds: ["script", "style", "editable", "password", "assistant_ui"],
+                unsupportedKinds: ["iframe", "shadow_root", "canvas"],
+                truncated: nextCursor !== null,
+                maxChars: textCursor.maxChars,
+              },
+            };
+          }
           const index = candidate.cursors.get(input.cursor);
           if (index !== undefined) {
             snapshot = this.assertSnapshot(candidate, ownerConvId, currentPageKey);
@@ -445,11 +602,14 @@ export class PageContentService {
           "元素范围必须唯一",
         );
       root = candidates[0] ?? null;
-    } else if (scope === "selection") {
+    }
+    let selectionRange: Range | undefined;
+    if (scope === "selection") {
       const selection = this.document.getSelection();
       if (!selection || selection.rangeCount === 0 || selection.isCollapsed)
         throw contentError("selection_unavailable", "当前没有有效的页面选区");
-      const rangeRoot = selection.getRangeAt(0).commonAncestorContainer;
+      selectionRange = selection.getRangeAt(0).cloneRange();
+      const rangeRoot = selectionRange.commonAncestorContainer;
       root =
         (rangeRoot.nodeType === Node.ELEMENT_NODE
           ? (rangeRoot as Element)
@@ -465,7 +625,7 @@ export class PageContentService {
           )[0] ?? root;
     }
     if (!root) throw contentError("text_not_found", "页面没有可读取正文");
-    const blocks = this.buildBlocks(root, input.segment ?? "paragraph");
+    const blocks = this.buildBlocks(root, input.segment ?? "paragraph", selectionRange);
     const textLength = blocks.reduce((sum, block) => sum + block.text.length, 0);
     if (textLength > MAX_CHARS || textLength * 2 > MAX_BYTES)
       throw contentError("resource_limit", "页面临时资源超过容量限制");
@@ -481,6 +641,8 @@ export class PageContentService {
       textRefs: new Map(),
       elementRefs: new Map(),
       cursors: new Map(),
+      textCursors: new Map(),
+      ...(selectionRange === undefined ? {} : { selectionRange }),
       createdAt: Date.now(),
       lastAccessAt: Date.now(),
       retainCount: 0,
@@ -503,16 +665,24 @@ export class PageContentService {
     }
   }
 
-  private buildBlocks(root: Element, segment: PageContentSegment): Block[] {
+  private buildBlocks(root: Element, segment: PageContentSegment, range?: Range): Block[] {
     const groups = new Map<Element, Array<{ node: Text; text: string }>>();
     const walker = this.document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const textNode = node as Text;
       const parent = textNode.parentElement;
       if (!parent || isExcluded(parent) || !textNode.nodeValue?.trim()) continue;
+      let text = textNode.nodeValue ?? "";
+      if (range) {
+        if (!range.intersectsNode(textNode)) continue;
+        const start = textNode === range.startContainer ? range.startOffset : 0;
+        const end = textNode === range.endContainer ? range.endOffset : text.length;
+        if (end <= start) continue;
+        text = text.slice(start, end);
+      }
       const element = blockFor(textNode, root);
       const items = groups.get(element) ?? [];
-      items.push({ node: textNode, text: textNode.nodeValue ?? "" });
+      items.push({ node: textNode, text });
       groups.set(element, items);
     }
     const result: Block[] = [];
@@ -631,7 +801,7 @@ export class PageContentService {
   }
 
   private refreshSnapshot(snapshot: Snapshot): void {
-    const refreshed = this.buildBlocks(snapshot.root, snapshot.segment);
+    const refreshed = this.buildBlocks(snapshot.root, snapshot.segment, snapshot.selectionRange);
     const previousBlocks = [...snapshot.blocks];
     const matched = new Map<Block, Block>();
     const used = new Set<Block>();
