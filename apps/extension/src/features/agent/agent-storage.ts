@@ -1,50 +1,29 @@
 import {
+  type AgentStorageAdapter,
+  type AgentStorageAdapterInput,
+  type AgentStorageCatalog,
+  type AgentStorageCatalogFile,
+  AgentStorageCatalogSchema,
+  AgentStorageDeleteResultSchema,
+  type AgentStorageFile,
+  AgentStorageFileSchema,
+  AgentStorageGetResultSchema,
   type AgentStorageInput,
   AgentStorageInputSchema,
-  AgentStorageListPathSchema,
+  type AgentStorageListEntry,
+  AgentStorageListResultSchema,
   AgentStoragePathSchema,
+  AgentStoragePutResultSchema,
   domainError,
 } from "@web-assist/contracts";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 
-export interface AgentStorageFile {
-  path: string;
-  content: string;
-  contentType: "text/plain" | "application/json";
-  bytes: number;
-  etag: string;
-  updatedAt: number;
-}
-
-export interface AgentStorageCatalogFile {
-  provider: "default" | "drive" | "server";
-  path: string;
-  contentType: "text/plain" | "application/json";
-  content: string;
-}
-
-export interface AgentStorageCatalog {
-  version: 1;
-  files: AgentStorageCatalogFile[];
-}
-
-export interface AgentStorageAdapter {
-  list(input: AgentStorageAdapterInput): Promise<unknown>;
-  get(input: AgentStorageAdapterInput): Promise<unknown>;
-  put(input: AgentStorageAdapterInput): Promise<unknown>;
-  delete(input: AgentStorageAdapterInput): Promise<unknown>;
-}
-
-export type AgentStorageAdapterInput = {
-  path?: string;
-  recursive?: boolean;
-  limit?: number;
-  offset?: number;
-  cursor?: string;
-  content?: string;
-  contentType?: "text/plain" | "application/json";
-  ifMatch?: string;
-  ifNoneMatch?: true;
+export type {
+  AgentStorageAdapter,
+  AgentStorageAdapterInput,
+  AgentStorageCatalog,
+  AgentStorageCatalogFile,
+  AgentStorageFile,
 };
 
 export interface AgentStorageServiceOptions {
@@ -111,7 +90,7 @@ export class AgentStorageService {
       // direct indexed access on the action union is inferred as a union of
       // functions by TypeScript (whose parameter becomes an intersection), so
       // normalize it to the adapter contract before dispatching.
-      const fn: (input: AgentStorageAdapterInput) => Promise<unknown> = adapter[input.action];
+      const fn = adapter[input.action];
       const adapterInput: AgentStorageAdapterInput = {
         recursive: input.recursive,
         ...(input.limit === undefined ? {} : { limit: input.limit }),
@@ -127,7 +106,8 @@ export class AgentStorageService {
       if (input.action === "get")
         return pageRemoteGetResult(result, input.offset ?? 0, input.limit ?? 16_384);
       if (input.action === "list") return validateRemoteListResult(result, input);
-      return result;
+      if (input.action === "put") return AgentStoragePutResultSchema.parse(result);
+      return AgentStorageDeleteResultSchema.parse(result);
     }
     switch (input.action) {
       case "list":
@@ -365,8 +345,7 @@ export class AgentStorageService {
     try {
       return parseGetResult(await adapter.get({ path })).file;
     } catch (error) {
-      if (error instanceof Error && /not.?found|不存在|missing/iu.test(error.message))
-        return undefined;
+      if (isDomainCode(error, "NOT_FOUND")) return undefined;
       throw error;
     }
   }
@@ -413,24 +392,17 @@ export class AgentStorageService {
   }
 }
 
+function isDomainCode(error: unknown, code: string): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error && error.code === code);
+}
+
 function isAgentStorageFile(value: unknown): value is AgentStorageFile {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const file = value as Partial<AgentStorageFile>;
+  const parsed = AgentStorageFileSchema.safeParse(value);
+  if (!parsed.success) return false;
+  const file = parsed.data;
   return (
-    typeof file.path === "string" &&
-    AgentStoragePathSchema.safeParse(file.path).success &&
-    typeof file.content === "string" &&
-    (file.contentType === "text/plain" || file.contentType === "application/json") &&
-    typeof file.bytes === "number" &&
-    Number.isSafeInteger(file.bytes) &&
-    file.bytes >= 0 &&
-    file.bytes <= MAX_CONTENT_BYTES &&
     bytes(file.content) === file.bytes &&
-    typeof file.etag === "string" &&
-    /^[a-f0-9]{64}$/u.test(file.etag) &&
-    typeof file.updatedAt === "number" &&
-    Number.isFinite(file.updatedAt) &&
-    file.updatedAt >= 0 &&
+    file.bytes <= MAX_CONTENT_BYTES &&
     (file.contentType !== "application/json" || isJson(file.content))
   );
 }
@@ -445,33 +417,12 @@ function isJson(value: string): boolean {
 }
 
 function validateCatalog(value: unknown): AgentStorageCatalog {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw domainError("INVALID_CONFIGURATION", "Agent Home catalog 格式无效");
-  }
-  const input = value as { version?: unknown; files?: unknown };
-  if (
-    input.version !== 1 ||
-    !Array.isArray(input.files) ||
-    input.files.length > MAX_CATALOG_FILES
-  ) {
+  const parsed = AgentStorageCatalogSchema.safeParse(value);
+  if (!parsed.success || parsed.data.files.length > MAX_CATALOG_FILES)
     throw domainError("INVALID_CONFIGURATION", "Agent Home catalog 版本或数量无效");
-  }
   let bytesTotal = 0;
-  const files = input.files.map((raw) => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      throw domainError("INVALID_CONFIGURATION", "Agent Home catalog 文件格式无效");
-    }
-    const file = raw as Partial<AgentStorageCatalogFile>;
-    if (file.provider !== "default" && file.provider !== "drive" && file.provider !== "server") {
-      throw domainError("INVALID_CONFIGURATION", "Agent Home catalog provider 无效");
-    }
-    const path = AgentStoragePathSchema.parse(file.path);
-    if (
-      typeof file.content !== "string" ||
-      (file.contentType !== "text/plain" && file.contentType !== "application/json")
-    ) {
-      throw domainError("INVALID_CONFIGURATION", `Agent Home catalog 文件字段无效：${path}`);
-    }
+  const files = parsed.data.files.map((file) => {
+    const path = file.path;
     if (file.contentType === "application/json") {
       try {
         JSON.parse(file.content);
@@ -482,13 +433,13 @@ function validateCatalog(value: unknown): AgentStorageCatalog {
     bytesTotal += bytes(file.content);
     if (bytesTotal > MAX_CATALOG_BYTES)
       throw domainError("QUOTA_EXCEEDED", "Agent Home 归档正文超过 64 MiB");
-    return { provider: file.provider, path, contentType: file.contentType, content: file.content };
+    return file;
   });
   return { version: 1, files };
 }
 
 function parseListResult(value: unknown): {
-  entries: Array<{ type: string; path: string }>;
+  entries: AgentStorageListEntry[];
   nextCursor?: string;
 } {
   const result = validateRemoteListResult(value, {
@@ -499,55 +450,19 @@ function parseListResult(value: unknown): {
     offset: 0,
   });
   return {
-    entries: result.entries as Array<{ type: string; path: string }>,
+    entries: result.entries,
     ...(result.nextCursor === undefined ? {} : { nextCursor: result.nextCursor }),
   };
 }
 
 function validateRemoteListResult(value: unknown, input: AgentStorageInput) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw domainError("INVALID_CONFIGURATION", "Agent Home list 响应无效");
-  }
-  const result = value as {
-    ok?: unknown;
-    entries?: unknown;
-    truncated?: unknown;
-    nextCursor?: unknown;
-  };
-  if (!Array.isArray(result.entries) || typeof result.truncated !== "boolean") {
-    throw domainError("INVALID_CONFIGURATION", "Agent Home list 响应无效");
-  }
+  const parsed = AgentStorageListResultSchema.safeParse(value);
+  if (!parsed.success) throw domainError("INVALID_CONFIGURATION", "Agent Home list 响应无效");
+  const result = parsed.data;
   if (result.truncated && result.entries.length === 0) {
     throw domainError("INVALID_CONFIGURATION", "Agent Home list 截断响应为空");
   }
-  const entries = result.entries.map((raw) => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      throw domainError("INVALID_CONFIGURATION", "Agent Home list entry 无效");
-    }
-    const entry = raw as Record<string, unknown>;
-    const path = typeof entry.path === "string" ? entry.path : "";
-    if (entry.type === "directory") {
-      if (
-        !AgentStorageListPathSchema.safeParse(path).success ||
-        typeof entry.updatedAt !== "number" ||
-        !Number.isFinite(entry.updatedAt)
-      ) {
-        throw domainError("INVALID_CONFIGURATION", "Agent Home directory entry 无效");
-      }
-      return { type: "directory" as const, path, updatedAt: entry.updatedAt };
-    }
-    if (entry.type !== "file" || !isAgentStorageMetadata(entry)) {
-      throw domainError("INVALID_CONFIGURATION", "Agent Home file entry 无效");
-    }
-    return {
-      type: "file" as const,
-      path,
-      contentType: entry.contentType,
-      bytes: entry.bytes,
-      etag: entry.etag,
-      updatedAt: entry.updatedAt,
-    };
-  });
+  const entries = result.entries;
   if (result.nextCursor !== undefined && typeof result.nextCursor !== "string") {
     throw domainError("INVALID_CONFIGURATION", "Agent Home list cursor 无效");
   }
@@ -582,34 +497,12 @@ function validateRemoteListResult(value: unknown, input: AgentStorageInput) {
   };
 }
 
-function isAgentStorageMetadata(value: Record<string, unknown>): boolean {
-  return (
-    typeof value.path === "string" &&
-    AgentStoragePathSchema.safeParse(value.path).success &&
-    (value.contentType === "text/plain" || value.contentType === "application/json") &&
-    typeof value.bytes === "number" &&
-    Number.isSafeInteger(value.bytes) &&
-    value.bytes >= 0 &&
-    value.bytes <= MAX_CONTENT_BYTES &&
-    typeof value.etag === "string" &&
-    /^[a-f0-9]{64}$/u.test(value.etag) &&
-    typeof value.updatedAt === "number" &&
-    Number.isFinite(value.updatedAt) &&
-    value.updatedAt >= 0
-  );
-}
-
 function parseGetResult(value: unknown): { file: AgentStorageFile } {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    !("file" in value) ||
-    !isAgentStorageFile(value.file)
-  ) {
+  const parsed = AgentStorageGetResultSchema.safeParse(value);
+  if (!parsed.success || !isAgentStorageFile(parsed.data.file)) {
     throw domainError("INVALID_CONFIGURATION", "Agent Home get 响应无效");
   }
-  return { file: value.file };
+  return { file: parsed.data.file };
 }
 
 function pageRemoteGetResult(value: unknown, offset: number, limit: number) {

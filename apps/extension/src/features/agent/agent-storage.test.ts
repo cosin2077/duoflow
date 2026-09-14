@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { domainError } from "@web-assist/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { type AgentStorageAdapter, AgentStorageService } from "./agent-storage";
@@ -122,6 +123,7 @@ describe("AgentStorageService", () => {
           .filter((path) => !input.cursor || path > input.cursor);
         const page = paths.slice(0, input.limit ?? 50);
         return {
+          ok: true,
           entries: page.map((path) => {
             const file = files.get(path);
             if (!file) throw new Error("missing test file");
@@ -146,7 +148,7 @@ describe("AgentStorageService", () => {
       },
       async get(input) {
         const file = files.get(String(input.path));
-        if (!file) throw new Error("not found");
+        if (!file) throw domainError("NOT_FOUND", "not found");
         return {
           ok: true,
           file: {
@@ -154,7 +156,6 @@ describe("AgentStorageService", () => {
             path: String(input.path),
             ...file,
             bytes: new TextEncoder().encode(file.content).byteLength,
-            content: file.content,
           },
         };
       },
@@ -175,7 +176,9 @@ describe("AgentStorageService", () => {
           file: {
             type: "file",
             path,
-            ...record,
+            contentType: record.contentType,
+            etag: record.etag,
+            updatedAt: record.updatedAt,
             bytes: new TextEncoder().encode(content).byteLength,
           },
         };
@@ -212,10 +215,11 @@ describe("AgentStorageService", () => {
     let writes = 0;
     const remote: AgentStorageAdapter = {
       async list() {
-        return { entries: [] };
+        return { ok: true, entries: [], truncated: false };
       },
       async get(input) {
-        if (writes === 0 || String(input.path) !== "one.txt") throw new Error("not found");
+        if (writes === 0 || String(input.path) !== "one.txt")
+          throw domainError("NOT_FOUND", "not found");
         return {
           ok: true,
           file: {

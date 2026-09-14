@@ -51,7 +51,10 @@ export interface ModelProcessingDependencies {
   loadProfile(model: "default" | "helper", site?: string): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
   readResource?(ref: string, context: ProcessingContext): Promise<string>;
-  retainResource?(ref: string, context: ProcessingContext): (() => void) | undefined;
+  retainResource?(
+    ref: string,
+    context: ProcessingContext,
+  ): (() => void) | undefined | Promise<(() => void) | undefined>;
   now?(): number;
   makeId?(prefix: string): string;
   onProgress?(event: {
@@ -91,6 +94,24 @@ const MAX_SCHEMA_DEPTH = 8;
 const MAX_SCHEMA_FIELDS = 100;
 const MAX_ATTEMPTS = 3;
 const MAX_CONCURRENCY = 2;
+
+class ModelProcessingError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ModelProcessingError";
+  }
+}
+
+function processingError(code: string, message = code): ModelProcessingError {
+  return new ModelProcessingError(code, message);
+}
+
+function processingCode(error: unknown): string | undefined {
+  return error instanceof ModelProcessingError ? error.code : undefined;
+}
 
 let activeModelRequests = 0;
 type ModelRequestWaiter = {
@@ -136,7 +157,7 @@ function countResults(items: ItemResult[], requested: number): StoredResult["cou
 
 function parseJson(content: unknown): unknown {
   if (content !== null && typeof content === "object") return clone(content);
-  if (typeof content !== "string") throw new Error("模型没有返回 JSON 内容");
+  if (typeof content !== "string") throw processingError("invalid_json", "模型没有返回 JSON 内容");
   const text = content
     .trim()
     .replace(/^```(?:json)?\s*/iu, "")
@@ -147,12 +168,12 @@ function parseJson(content: unknown): unknown {
 function validateSchema(value: unknown): ModelOutputSchema {
   const parsed = ModelOutputSchemaSchema.safeParse(value);
   if (!parsed.success || JSON.stringify(value).length > MAX_SCHEMA_CHARS) {
-    throw new Error("outputSchema 不符合有限 JSON Schema 合同");
+    throw processingError("invalid_output_schema", "outputSchema 不符合有限 JSON Schema 合同");
   }
   const fields = { count: 0 };
   const normalize = (raw: unknown, depth: number): Record<string, unknown> => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw) || depth > MAX_SCHEMA_DEPTH)
-      throw new Error("outputSchema 过深或格式无效");
+      throw processingError("invalid_output_schema", "outputSchema 过深或格式无效");
     const node = raw as Record<string, unknown>;
     const allowed = new Set([
       "type",
@@ -171,7 +192,7 @@ function validateSchema(value: unknown): ModelOutputSchema {
       "maxItems",
     ]);
     if (Object.keys(node).some((key) => !allowed.has(key)) || typeof node.type !== "string")
-      throw new Error("outputSchema 含有不支持字段");
+      throw processingError("invalid_output_schema", "outputSchema 含有不支持字段");
     const output: Record<string, unknown> = { type: node.type };
     if (Array.isArray(node.enum)) output.enum = structuredClone(node.enum);
     const type = node.type;
@@ -182,12 +203,17 @@ function validateSchema(value: unknown): ModelOutputSchema {
         Array.isArray(node.properties) ||
         node.additionalProperties !== false
       )
-        throw new Error("object schema 必须声明 additionalProperties=false");
+        throw processingError(
+          "invalid_output_schema",
+          "object schema 必须声明 additionalProperties=false",
+        );
       const properties: Record<string, unknown> = {};
       for (const [name, child] of Object.entries(node.properties as Record<string, unknown>)) {
-        if (!name || name.length > 128) throw new Error("outputSchema 字段名无效");
+        if (!name || name.length > 128)
+          throw processingError("invalid_output_schema", "outputSchema 字段名无效");
         fields.count += 1;
-        if (fields.count > MAX_SCHEMA_FIELDS) throw new Error("schema 字段数超过 100");
+        if (fields.count > MAX_SCHEMA_FIELDS)
+          throw processingError("invalid_output_schema", "schema 字段数超过 100");
         properties[name] = normalize(child, depth + 1);
       }
       const required = node.required === undefined ? [] : node.required;
@@ -196,12 +222,13 @@ function validateSchema(value: unknown): ModelOutputSchema {
         new Set(required).size !== required.length ||
         required.some((name) => typeof name !== "string" || !Object.hasOwn(properties, name))
       )
-        throw new Error("required 必须引用 properties 中的字段");
+        throw processingError("invalid_output_schema", "required 必须引用 properties 中的字段");
       output.properties = properties;
       output.required = required;
       output.additionalProperties = false;
     } else if (type === "array") {
-      if (!node.items) throw new Error("array schema 必须声明 items");
+      if (!node.items)
+        throw processingError("invalid_output_schema", "array schema 必须声明 items");
       const minItems = Number(node.minItems ?? 0);
       const maxItems = Number(node.maxItems ?? 100);
       if (
@@ -211,7 +238,7 @@ function validateSchema(value: unknown): ModelOutputSchema {
         maxItems < minItems ||
         maxItems > 100
       )
-        throw new Error("数组长度范围无效");
+        throw processingError("invalid_output_schema", "数组长度范围无效");
       output.items = normalize(node.items, depth + 1);
       output.minItems = minItems;
       output.maxItems = maxItems;
@@ -225,7 +252,7 @@ function validateSchema(value: unknown): ModelOutputSchema {
         maxLength < minLength ||
         maxLength > 16_000
       )
-        throw new Error("字符串长度范围无效");
+        throw processingError("invalid_output_schema", "字符串长度范围无效");
       output.minLength = minLength;
       output.maxLength = maxLength;
     } else if (type === "number" || type === "integer") {
@@ -234,7 +261,7 @@ function validateSchema(value: unknown): ModelOutputSchema {
           node[key] !== undefined &&
           (typeof node[key] !== "number" || !Number.isFinite(node[key]))
         )
-          throw new Error("数字范围无效");
+          throw processingError("invalid_output_schema", "数字范围无效");
         if (node[key] !== undefined) output[key] = node[key];
       }
       if (
@@ -242,9 +269,9 @@ function validateSchema(value: unknown): ModelOutputSchema {
         typeof output.maximum === "number" &&
         output.minimum > output.maximum
       )
-        throw new Error("数字范围无效");
+        throw processingError("invalid_output_schema", "数字范围无效");
     } else if (!["boolean", "null"].includes(type)) {
-      throw new Error("outputSchema 类型无效");
+      throw processingError("invalid_output_schema", "outputSchema 类型无效");
     } else if (
       [
         "properties",
@@ -261,13 +288,13 @@ function validateSchema(value: unknown): ModelOutputSchema {
         "exclusiveMaximum",
       ].some((key) => key in node)
     ) {
-      throw new Error("scalar schema 含有不适用字段");
+      throw processingError("invalid_output_schema", "scalar schema 含有不适用字段");
     }
     return output;
   };
   const normalized = normalize(parsed.data, 0);
   if (JSON.stringify(normalized).length > MAX_SCHEMA_CHARS)
-    throw new Error("outputSchema 超过 16 KiB");
+    throw processingError("invalid_output_schema", "outputSchema 超过 16 KiB");
   return normalized as ModelOutputSchema;
 }
 
@@ -442,11 +469,11 @@ export class ModelProcessingService {
   }
   private checkOwner(result: StoredResult, context: ProcessingContext) {
     if (result.ownerConvId !== (context.ownerConvId ?? ""))
-      throw new Error("target_outside_context");
+      throw processingError("target_outside_context");
     if (result.documentId && context.documentId && result.documentId !== context.documentId)
-      throw new Error("stale_ref");
+      throw processingError("stale_ref");
     if (result.pageKey && context.pageKey && result.pageKey !== context.pageKey)
-      throw new Error("stale_ref");
+      throw processingError("stale_ref");
   }
   private async resolveInput(
     input: { ref?: string | undefined; text?: string | undefined },
@@ -454,8 +481,8 @@ export class ModelProcessingService {
     releases?: Array<() => void>,
   ): Promise<{ text: string; ref?: string }> {
     if (input.text !== undefined) return { text: input.text };
-    if (!input.ref || !this.deps.readResource) throw new Error("stale_ref");
-    const release = this.deps.retainResource?.(input.ref, context);
+    if (!input.ref || !this.deps.readResource) throw processingError("stale_ref");
+    const release = await this.deps.retainResource?.(input.ref, context);
     if (release) releases?.push(release);
     try {
       return { text: await this.deps.readResource(input.ref, context), ref: input.ref };
@@ -503,7 +530,7 @@ export class ModelProcessingService {
       return {
         ok: false,
         error: error(
-          cause instanceof Error && cause.message === "target_outside_context"
+          processingCode(cause) === "target_outside_context"
             ? "target_outside_context"
             : "stale_ref",
           "输入资源不可用",
@@ -668,7 +695,7 @@ export class ModelProcessingService {
           usage.totalTokens += result.usage.totalTokens;
           usage.estimated &&= result.usage.estimated;
           const value = parseJson(result.content);
-          if (!matchesSchema(value, input.outputSchema)) throw new Error("schema_invalid");
+          if (!matchesSchema(value, input.outputSchema)) throw processingError("schema_invalid");
           record.value = value;
           record.status = "completed";
           record.attempts += 1;
@@ -681,9 +708,7 @@ export class ModelProcessingService {
           if (record.attempts + 1 >= MAX_ATTEMPTS) {
             record.status = "failed";
             record.error = error(
-              cause instanceof Error && cause.message === "schema_invalid"
-                ? "schema_invalid"
-                : "provider_error",
+              processingCode(cause) === "schema_invalid" ? "schema_invalid" : "provider_error",
               cause instanceof Error ? cause.message : "模型请求失败",
             );
             record.attempts += 1;
@@ -743,11 +768,11 @@ export class ModelProcessingService {
           items?: Array<{ id?: string; value?: unknown }>;
         };
         const seen = new Set<string>();
-        if (!Array.isArray(parsed.items)) throw new Error("protocol_mismatch");
+        if (!Array.isArray(parsed.items)) throw processingError("protocol_mismatch");
         const invalidIds = new Set<string>();
         for (const entry of parsed.items) {
           if (!entry.id || seen.has(entry.id) || !records.some((record) => record.id === entry.id))
-            throw new Error("protocol_mismatch");
+            throw processingError("protocol_mismatch");
           seen.add(entry.id);
           const record = records.find((candidate) => candidate.id === entry.id);
           if (record && matchesSchema(entry.value, input.outputSchema)) {
@@ -765,7 +790,7 @@ export class ModelProcessingService {
           }
         }
       } catch (cause) {
-        if (cause instanceof Error && cause.message === "protocol_mismatch") {
+        if (processingCode(cause) === "protocol_mismatch") {
           releaseResources();
           return {
             ok: false,
@@ -865,7 +890,7 @@ export class ModelProcessingService {
       return {
         ok: false as const,
         error: error(
-          cause instanceof Error && cause.message === "target_outside_context"
+          processingCode(cause) === "target_outside_context"
             ? "target_outside_context"
             : "stale_ref",
           "结果不属于当前页面上下文",
@@ -951,7 +976,7 @@ export class ModelProcessingService {
 
   readRawResult(resultRef: string, context: ProcessingContext = {}): ItemResult[] {
     const result = this.results.get(resultRef);
-    if (!result) throw new Error("stale_ref");
+    if (!result) throw processingError("stale_ref");
     this.checkOwner(result, context);
     return clone(result.items);
   }

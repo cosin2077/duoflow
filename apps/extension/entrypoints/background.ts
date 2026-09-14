@@ -1,9 +1,13 @@
 import {
+  AgentStorageDeleteResultSchema,
+  AgentStorageGetResultSchema,
+  AgentStorageListResultSchema,
+  AgentStoragePutResultSchema,
   createId,
   DomainErrorSchema,
   domainError,
-  type PageTarget,
   PageAnnotationTargetSchema,
+  type PageTarget,
   RequestIdSchema,
   RpcResponseSchema,
   RunEventTypeSchema,
@@ -49,6 +53,15 @@ import {
 } from "../src/features/agent/tools";
 import { UiToolRunner } from "../src/features/agent/ui-tool-runner";
 import { AgentWorkflow } from "../src/features/agent/workflow";
+import {
+  AppsConnectionStore,
+  createChromeStorageArea,
+  createFetchAppsNetwork,
+} from "../src/features/apps/connections";
+import { createGoogleDriveConnector } from "../src/features/apps/connectors";
+import { AppsOperationRegistry } from "../src/features/apps/registry";
+import { registerAppsRoutes } from "../src/features/apps/routes";
+import { createAppsToolResolver, listAppsToolDefinitions } from "../src/features/apps/tool-adapter";
 import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
 import { registerArchiveRoutes } from "../src/features/backup/archive-routes";
@@ -194,6 +207,21 @@ export default defineBackground(() => {
   const settings = new SettingsStore(chrome.storage.local, async () => {
     await userScriptsApi.getScripts();
   });
+  const appsConnections = new AppsConnectionStore({
+    local: createChromeStorageArea(chrome.storage.local),
+    session: createChromeStorageArea(chrome.storage.session),
+    network: createFetchAppsNetwork(fetch),
+    oauth: {
+      launch: async (url) => {
+        const callback = await chrome.identity.launchWebAuthFlow({ url, interactive: true });
+        if (!callback) throw domainError("PERMISSION_DENIED", "OAuth 授权未返回回调地址");
+        return callback;
+      },
+    },
+  });
+  const appsRegistry = new AppsOperationRegistry(appsConnections, [
+    createGoogleDriveConnector(appsConnections),
+  ]);
   const supervisor = recoverPendingRestore(database, settings).then(() =>
     AgentSupervisor.open(database),
   );
@@ -359,37 +387,45 @@ export default defineBackground(() => {
       query.set("recursive", String(input.recursive));
       query.set("limit", String(input.limit));
       if (input.cursor !== undefined) query.set("cursor", input.cursor);
-      return server.getJson(
-        (await settings.getSnapshot()).services.server,
-        `/storage/files?${query.toString()}`,
+      return AgentStorageListResultSchema.parse(
+        await server.getJson(
+          (await settings.getSnapshot()).services.server,
+          `/storage/files?${query.toString()}`,
+        ),
       );
     },
     async get(input) {
-      return server.getJson(
-        (await settings.getSnapshot()).services.server,
-        `/storage/file?path=${encodeURIComponent(input.path ?? "")}`,
+      return AgentStorageGetResultSchema.parse(
+        await server.getJson(
+          (await settings.getSnapshot()).services.server,
+          `/storage/file?path=${encodeURIComponent(input.path ?? "")}`,
+        ),
       );
     },
     async put(input) {
-      return server.requestJson(
-        (await settings.getSnapshot()).services.server,
-        "/storage/file",
-        "PUT",
-        {
-          path: input.path,
-          content: input.content,
-          contentType: input.contentType,
-          ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }),
-          ...(input.ifNoneMatch === undefined ? {} : { ifNoneMatch: input.ifNoneMatch }),
-        },
+      return AgentStoragePutResultSchema.parse(
+        await server.requestJson(
+          (await settings.getSnapshot()).services.server,
+          "/storage/file",
+          "PUT",
+          {
+            path: input.path,
+            content: input.content,
+            contentType: input.contentType,
+            ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }),
+            ...(input.ifNoneMatch === undefined ? {} : { ifNoneMatch: input.ifNoneMatch }),
+          },
+        ),
       );
     },
     async delete(input) {
-      return server.requestJson(
-        (await settings.getSnapshot()).services.server,
-        "/storage/file",
-        "DELETE",
-        { path: input.path, ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }) },
+      return AgentStorageDeleteResultSchema.parse(
+        await server.requestJson(
+          (await settings.getSnapshot()).services.server,
+          "/storage/file",
+          "DELETE",
+          { path: input.path, ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }) },
+        ),
       );
     },
   };
@@ -452,6 +488,7 @@ export default defineBackground(() => {
         maxChars: 32_000,
         ownerConvId: context.ownerConvId ?? "",
         pageKey: context.pageKey,
+        authorizedResourceRefs: [ref],
       });
       if (!response || typeof response !== "object")
         throw domainError("STALE_TARGET", "页面资源引用已失效");
@@ -463,6 +500,31 @@ export default defineBackground(() => {
       if (typeof block?.text === "string") return block.text;
       if (typeof value.text === "string") return value.text;
       throw domainError("STALE_TARGET", "页面资源引用已失效");
+    },
+    retainResource: async (ref, context) => {
+      const target = context.target;
+      if (!target?.documentId) throw domainError("STALE_TARGET", "页面资源引用已失效");
+      const retained = await pageCommandSender(target, {
+        type: "retainPageResource",
+        ref,
+        ownerConvId: context.ownerConvId ?? "",
+        ...(context.pageKey === undefined ? {} : { pageKey: context.pageKey }),
+        authorizedResourceRefs: [ref],
+      });
+      if (
+        !retained ||
+        typeof retained !== "object" ||
+        !("leaseId" in retained) ||
+        typeof retained.leaseId !== "string"
+      ) {
+        throw domainError("STALE_TARGET", "页面资源租约无法建立");
+      }
+      const leaseId = retained.leaseId;
+      return () => {
+        void pageCommandSender(target, { type: "releasePageResource", leaseId }).catch(
+          () => undefined,
+        );
+      };
     },
   });
   const pageSource = createChromePageSourceWorkspace(
@@ -805,6 +867,8 @@ export default defineBackground(() => {
         resolveAnnotationTarget: async (binding, context) => {
           if (!context.pageTarget) throw domainError("STALE_TARGET", "页面目标已失效");
           const ref = binding.kind === "text" ? binding.textRef : binding.elementRef;
+          if (!ref) throw domainError("INVALID_MESSAGE", "标注目标引用缺失");
+          if (!context.pageUrl) throw domainError("STALE_TARGET", "页面 URL 已失效");
           const response = await pageCommandSender(context.pageTarget, {
             type: "resolveAnnotationTarget",
             kind: binding.kind,
@@ -864,10 +928,13 @@ export default defineBackground(() => {
   const loadRuntimeCustomization = (site: string, target?: PageTarget) =>
     runtimeCustomization.load(site, target);
   const grants = new GrantService();
+  const resolveAppsTool = createAppsToolResolver(appsRegistry, appsConnections);
   const toolDispatcher = new ToolDispatcher(
     pageTools,
     grants,
     async (name, context) => {
+      const appsTool = await resolveAppsTool(name, context);
+      if (appsTool) return appsTool;
       const runtime = await loadRuntimeCustomization(context.site, context.target);
       const custom = runtime.tools.find(({ definition }) => definition.name === name);
       if (custom) {
@@ -920,6 +987,10 @@ export default defineBackground(() => {
     },
   );
   resolveUiToolDefinition = async (name, context) => {
+    const appsDefinition = (await listAppsToolDefinitions(appsRegistry, appsConnections)).find(
+      (definition) => definition.name === name,
+    );
+    if (appsDefinition) return appsDefinition;
     const runtime = await loadRuntimeCustomization(context.site, context.target);
     const builtIn = pageTools.get(name)?.definition;
     if (
@@ -953,6 +1024,7 @@ export default defineBackground(() => {
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
         loadRuntimeContext: async (site, target) => {
           const runtime = await loadRuntimeCustomization(site, target);
+          const appsTools = await listAppsToolDefinitions(appsRegistry, appsConnections);
           return {
             contextMessages: runtime.contextMessages,
             systemPrompt: runtime.systemPrompt,
@@ -962,6 +1034,7 @@ export default defineBackground(() => {
               ...runtime.pageTools.map(({ definition }) => definition),
               ...runtime.companionTools.map(({ definition }) => definition),
               ...runtime.serverTools.map(({ definition }) => definition),
+              ...appsTools,
             ],
           };
         },
@@ -1339,6 +1412,7 @@ export default defineBackground(() => {
   });
   const serverRouter = registerServerRoutes(new RpcRouter(), server, settings);
   const archiveRouter = registerArchiveRoutes(new RpcRouter(), serverArchive);
+  const appsRouter = registerAppsRoutes(new RpcRouter(), appsConnections, appsRegistry);
 
   void settings.restrictToTrustedContexts().catch(() => undefined);
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -1422,6 +1496,7 @@ export default defineBackground(() => {
     trustedRoutes: {
       settings: (request) => settingsRouter.dispatch(request),
       drive: (request) => driveRouter.dispatch(request),
+      apps: (request) => appsRouter.dispatch(request),
       companion: (request) => companionRouter.dispatch(request),
       server: (request) => serverRouter.dispatch(request),
       archive: (request) => archiveRouter.dispatch(request),

@@ -1,5 +1,6 @@
 import {
-  AgentStoragePathSchema,
+  type AgentStorageCatalogFile,
+  AgentStorageCatalogSchema,
   AnnotationIdSchema,
   type CanonicalMessage,
   CanonicalMessageSchema,
@@ -13,7 +14,7 @@ import {
 } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
-import type { AgentStorageCatalogFile, AgentStorageService } from "../agent/agent-storage";
+import type { AgentStorageService } from "../agent/agent-storage";
 import {
   type ArchiveManifest,
   ArchiveManifestSchema,
@@ -55,13 +56,27 @@ function originOf(value: string | undefined): string | undefined {
   }
 }
 
-function conversationByOrigin(
-  backup: PortableBackup,
-): Map<string, Array<{ conversation: Conversation; messages: CanonicalMessage[] }>> {
-  const originByConversation = new Map<string, string>();
+interface ConversationGrouping {
+  groups: Map<string, Array<{ conversation: Conversation; messages: CanonicalMessage[] }>>;
+  unassignedConversationIds: string[];
+  ambiguousConversationIds: string[];
+}
+
+function conversationByOrigin(backup: PortableBackup): ConversationGrouping {
+  const originsByConversation = new Map<string, Set<string>>();
+  const addOrigin = (conversationId: string, origin: string | undefined) => {
+    if (!origin) return;
+    const origins = originsByConversation.get(conversationId) ?? new Set<string>();
+    origins.add(origin);
+    originsByConversation.set(conversationId, origins);
+  };
   for (const run of backup.records.runs) {
-    const origin = originOf(run.target?.url);
-    if (origin) originByConversation.set(run.conversationId, origin);
+    addOrigin(run.conversationId, originOf(run.target?.url));
+  }
+  for (const anchor of backup.records.researchAnchors) {
+    if (anchor.kind === "agent") {
+      addOrigin(anchor.conversationId, originOf(anchor.pageKey));
+    }
   }
   const messages = new Map<string, CanonicalMessage[]>();
   for (const message of backup.records.messages) {
@@ -73,14 +88,24 @@ function conversationByOrigin(
     string,
     Array<{ conversation: Conversation; messages: CanonicalMessage[] }>
   >();
+  const unassignedConversationIds: string[] = [];
+  const ambiguousConversationIds: string[] = [];
   for (const conversation of backup.records.conversations) {
-    const origin = originByConversation.get(conversation.id);
-    if (!origin) continue;
+    const origins = originsByConversation.get(conversation.id);
+    if (!origins || origins.size === 0) {
+      unassignedConversationIds.push(conversation.id);
+      continue;
+    }
+    if (origins.size > 1) {
+      ambiguousConversationIds.push(conversation.id);
+      continue;
+    }
+    const origin = origins.values().next().value as string;
     const group = groups.get(origin) ?? [];
     group.push({ conversation, messages: messages.get(conversation.id) ?? [] });
     groups.set(origin, group);
   }
-  return groups;
+  return { groups, unassignedConversationIds, ambiguousConversationIds };
 }
 
 function siteDataFor(
@@ -348,34 +373,14 @@ async function activeAnnotationsForSite(
 }
 
 function parseAgentStorageCatalog(value: unknown): AgentStorageCatalogFile[] {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw domainError("INVALID_CONFIGURATION", "Archive Agent Home catalog 格式无效");
-  }
-  const catalog = value as { version?: unknown; files?: unknown };
-  if (catalog.version !== 1 || !Array.isArray(catalog.files) || catalog.files.length > 10_000) {
+  const parsed = AgentStorageCatalogSchema.safeParse(value);
+  if (!parsed.success || parsed.data.files.length > 10_000) {
     throw domainError("INVALID_CONFIGURATION", "Archive Agent Home catalog 版本或数量无效");
   }
   let totalBytes = 0;
   const seen = new Set<string>();
-  return catalog.files.map((raw) => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-      throw domainError("INVALID_CONFIGURATION", "Archive Agent Home file 格式无效");
-    }
-    const file = raw as Partial<AgentStorageCatalogFile>;
-    const provider = file.provider ?? "default";
-    if (
-      (provider !== "default" && provider !== "drive" && provider !== "server") ||
-      typeof file.content !== "string" ||
-      (file.contentType !== "text/plain" && file.contentType !== "application/json")
-    ) {
-      throw domainError("INVALID_CONFIGURATION", "Archive Agent Home file 字段无效");
-    }
-    let path: string;
-    try {
-      path = AgentStoragePathSchema.parse(file.path);
-    } catch {
-      throw domainError("INVALID_CONFIGURATION", "Archive Agent Home path 无效");
-    }
+  return parsed.data.files.map((file) => {
+    const { provider, path } = file;
     const identity = `${provider}:${path}`;
     if (seen.has(identity))
       throw domainError("REVISION_CONFLICT", `Archive Agent Home 路径重复：${path}`);
@@ -393,7 +398,7 @@ function parseAgentStorageCatalog(value: unknown): AgentStorageCatalogFile[] {
         throw domainError("INVALID_CONFIGURATION", "Archive Agent Home JSON 正文无效");
       }
     }
-    return { provider, path, contentType: file.contentType, content: file.content };
+    return file;
   });
 }
 
@@ -492,7 +497,8 @@ export async function createExtensionArchive(
 ): Promise<ExtensionArchiveBundle> {
   const backup = await createPortableBackup(database, settings, createdAt);
   const chunks = new Map<string, string>();
-  const groups = conversationByOrigin(backup);
+  const grouping = conversationByOrigin(backup);
+  const groups = grouping.groups;
   const pageAnnotations = await database.pageAnnotations.toArray();
   for (const annotation of pageAnnotations) {
     const origin = originOf(annotation.pageKey);
@@ -597,6 +603,17 @@ export async function createExtensionArchive(
       counts,
     });
   }
+  const coverageLimitations = [...storageLimitations];
+  if (grouping.unassignedConversationIds.length > 0) {
+    coverageLimitations.push(
+      `${grouping.unassignedConversationIds.length} 个会话没有可识别页面来源，未归入站点归档`,
+    );
+  }
+  if (grouping.ambiguousConversationIds.length > 0) {
+    coverageLimitations.push(
+      `${grouping.ambiguousConversationIds.length} 个会话关联多个页面来源，未归入站点归档`,
+    );
+  }
   const knownOrigins = [...groups.keys()].sort();
   const manifest = ArchiveManifestSchema.parse({
     app: "web-assist-archive",
@@ -609,7 +626,7 @@ export async function createExtensionArchive(
     ...(storageFiles.length > 0
       ? { agentStorage: await createArchivePart({ version: 1, files: storageFiles }, chunks) }
       : {}),
-    coverage: { knownOrigins, missingOrigins: [], limitations: storageLimitations },
+    coverage: { knownOrigins, missingOrigins: [], limitations: coverageLimitations },
   });
   return { manifest, chunks };
 }

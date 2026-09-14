@@ -1,6 +1,7 @@
 export * from "./agent-status";
 export * from "./agent-storage";
 export * from "./annotation-v3";
+export * from "./apps";
 export * from "./browser";
 export * from "./errors";
 export * from "./ids";

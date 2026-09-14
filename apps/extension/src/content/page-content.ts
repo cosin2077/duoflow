@@ -1,11 +1,11 @@
 import type {
+  PageAnnotationTarget,
   PageContentBlock,
   PageContentRead,
   PageContentResolveItem,
   PageContentResolveQuery,
   PageContentScope,
   PageContentSegment,
-  PageAnnotationTarget,
 } from "@web-assist/contracts";
 
 type PageContentErrorCode =
@@ -117,7 +117,7 @@ function selectorHint(element: Element): string {
   const parts: string[] = [];
   let current: Element | null = element;
   while (current && current !== current.ownerDocument.body && parts.length < 6) {
-    const parent = current.parentElement;
+    const parent: Element | null = current.parentElement;
     if (!parent) break;
     const index = [...parent.children].indexOf(current) + 1;
     parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${index})`);
@@ -352,7 +352,10 @@ export class PageContentService {
           text: reference.text,
           order: block.order,
         };
-        const maxEnd = [...graphemeBoundaries(reference.text)].filter((boundary) => boundary <= maxChars).at(-1) ?? maxChars;
+        const maxEnd =
+          [...graphemeBoundaries(reference.text)]
+            .filter((boundary) => boundary <= maxChars)
+            .at(-1) ?? maxChars;
         if (reference.text.length > maxChars) {
           const end = Math.max(1, Math.min(reference.text.length, maxEnd));
           const nextCursor = newRef("cursor");
@@ -361,20 +364,27 @@ export class PageContentService {
             offset: end,
             maxChars,
           });
-          const ref = this.putTextRef(snapshot, reference.block, reference.start, reference.start + end);
+          const ref = this.putTextRef(
+            snapshot,
+            reference.block,
+            reference.start,
+            reference.start + end,
+          );
           return {
             ok: true,
             snapshotRef: snapshot.ref,
             documentId: snapshot.documentId,
             pageKey: snapshot.pageKey,
-            blocks: [{
-              id: reference.block.id,
-              textRef: ref,
-              parentBlockId: reference.block.parentBlockId,
-              kind: reference.block.kind,
-              text: reference.text.slice(0, end),
-              order: reference.block.order,
-            }],
+            blocks: [
+              {
+                id: reference.block.id,
+                textRef: ref,
+                parentBlockId: reference.block.parentBlockId,
+                kind: reference.block.kind,
+                text: reference.text.slice(0, end),
+                order: reference.block.order,
+              },
+            ],
             text: reference.text.slice(0, end),
             nextCursor,
             returnedChars: end,
@@ -422,9 +432,12 @@ export class PageContentService {
             if (!source) throw contentError("stale_ref", "textRef 已失效");
             const remaining = source.text.slice(textCursor.offset);
             const end = Math.min(remaining.length, textCursor.maxChars);
-            const nextEnd = [...graphemeBoundaries(remaining)].filter((boundary) => boundary <= end).at(-1) ?? end;
+            const nextEnd =
+              [...graphemeBoundaries(remaining)].filter((boundary) => boundary <= end).at(-1) ??
+              end;
             const actualEnd = Math.max(1, Math.min(remaining.length, nextEnd));
-            const nextCursor = textCursor.offset + actualEnd < source.text.length ? newRef("cursor") : null;
+            const nextCursor =
+              textCursor.offset + actualEnd < source.text.length ? newRef("cursor") : null;
             if (nextCursor) {
               snapshot.textCursors.set(nextCursor, {
                 textRef: textCursor.textRef,
@@ -444,14 +457,16 @@ export class PageContentService {
               snapshotRef: snapshot.ref,
               documentId: snapshot.documentId,
               pageKey: snapshot.pageKey,
-              blocks: [{
-                id: source.block.id,
-                textRef: ref,
-                parentBlockId: source.block.parentBlockId,
-                kind: source.block.kind,
-                text,
-                order: source.block.order,
-              }],
+              blocks: [
+                {
+                  id: source.block.id,
+                  textRef: ref,
+                  parentBlockId: source.block.parentBlockId,
+                  kind: source.block.kind,
+                  text,
+                  order: source.block.order,
+                },
+              ],
               text,
               nextCursor,
               returnedChars: actualEnd,

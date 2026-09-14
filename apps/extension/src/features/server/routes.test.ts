@@ -157,4 +157,48 @@ describe("Server routes", () => {
     expect(result).toMatchObject({ ok: false, error: { message: "The RPC handler failed" } });
     expect(JSON.stringify(result)).not.toContain("quota");
   });
+
+  it("rejects storage paths and conditional writes outside the Agent Storage contract", async () => {
+    const settings = {
+      getSnapshot: vi.fn(async () =>
+        SettingsSnapshotSchema.parse({
+          providers: { profiles: [] },
+          services: { server: { url: "https://server.example" } },
+        }),
+      ),
+      replaceSnapshot: vi.fn(),
+    };
+    const client = {
+      getJson: vi.fn(),
+      requestJson: vi.fn(),
+      probe: vi.fn(),
+      health: vi.fn(),
+      binary: vi.fn(),
+    } as unknown as ServerClient;
+    const router = registerServerRoutes(new RpcRouter(), client, settings);
+
+    const invalidGet = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "server.storage.get",
+      params: { path: "../secrets" },
+    });
+    const invalidPut = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "server.storage.put",
+      params: {
+        path: "notes/today.json",
+        content: "{}",
+        contentType: "application/json",
+        ifMatch: "not-an-etag",
+        ifNoneMatch: true,
+      },
+    });
+
+    expect(invalidGet).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    expect(invalidPut).toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    expect(client.getJson).not.toHaveBeenCalled();
+    expect(client.requestJson).not.toHaveBeenCalled();
+  });
 });

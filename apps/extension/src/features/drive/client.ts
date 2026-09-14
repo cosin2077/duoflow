@@ -13,6 +13,7 @@ const DriveFileSchema = z
     mimeType: z.string().optional(),
     description: z.string().optional(),
     md5Checksum: z.string().optional(),
+    etag: z.string().optional(),
   })
   .passthrough();
 const DriveFileListSchema = z.object({ files: z.array(DriveFileSchema).default([]) }).passthrough();
@@ -25,6 +26,11 @@ export interface DriveFileResult {
   id: string;
   name: string;
   bytes: number;
+  etag?: string;
+}
+
+export interface DriveMutationOptions {
+  ifMatch?: string;
 }
 
 export class DriveClient {
@@ -54,22 +60,41 @@ export class DriveClient {
     return this.uploadNamed(clientId, BACKUP_NAME, data);
   }
 
-  async uploadNamed(clientId: string, name: string, data: Uint8Array): Promise<DriveFileResult> {
+  async uploadNamed(
+    clientId: string,
+    name: string,
+    data: Uint8Array,
+    options: DriveMutationOptions = {},
+  ): Promise<DriveFileResult> {
     const payload = new Uint8Array(new ArrayBuffer(data.byteLength));
     payload.set(data);
-    const existing = (await this.listNamed(clientId, name))[0];
+    const matches = await this.listNamed(clientId, name);
+    if (matches.length > 1) throw domainError("REVISION_CONFLICT", "Google Drive 路径存在重复资源");
+    const existing = matches[0];
+    if (options.ifMatch !== undefined && (!existing || existing.etag !== options.ifMatch))
+      throw domainError("REVISION_CONFLICT", "Google Drive 资源版本不匹配");
     const url = existing
       ? `${API_ROOT}/upload/drive/v3/files/${encodeURIComponent(existing.id)}?uploadType=media`
       : `${API_ROOT}/upload/drive/v3/files?uploadType=multipart`;
     const response = existing
       ? await this.authorized(clientId, url, {
           method: "PATCH",
-          headers: { "Content-Type": "application/octet-stream" },
+          headers: (() => {
+            const headers = new Headers({ "Content-Type": "application/octet-stream" });
+            const ifMatch = options.ifMatch ?? existing.etag;
+            if (ifMatch) headers.set("If-Match", ifMatch);
+            return headers;
+          })(),
           body: payload.buffer,
         })
       : await this.create(clientId, url, payload, name);
     const file = DriveFileSchema.parse(await response.json());
-    return { id: file.id, name: file.name, bytes: data.byteLength };
+    return {
+      id: file.id,
+      name: file.name,
+      bytes: data.byteLength,
+      ...(file.etag ? { etag: file.etag } : {}),
+    };
   }
 
   async download(clientId: string): Promise<Uint8Array> {
@@ -77,7 +102,9 @@ export class DriveClient {
   }
 
   async downloadNamed(clientId: string, name: string): Promise<Uint8Array> {
-    const file = (await this.listNamed(clientId, name))[0];
+    const files = await this.listNamed(clientId, name);
+    if (files.length > 1) throw domainError("REVISION_CONFLICT", "Google Drive 路径存在重复资源");
+    const file = files[0];
     if (!file) throw domainError("NOT_FOUND", "Google Drive backup does not exist");
     const response = await this.authorized(
       clientId,
@@ -86,11 +113,19 @@ export class DriveClient {
     return new Uint8Array(await response.arrayBuffer());
   }
 
-  async deleteNamed(clientId: string, name: string): Promise<void> {
+  async deleteNamed(
+    clientId: string,
+    name: string,
+    options: DriveMutationOptions = {},
+  ): Promise<void> {
     const files = await this.listNamed(clientId, name);
+    if (files.length > 1) throw domainError("REVISION_CONFLICT", "Google Drive 路径存在重复资源");
     for (const file of files) {
+      if (options.ifMatch !== undefined && file.etag !== options.ifMatch)
+        throw domainError("REVISION_CONFLICT", "Google Drive 资源版本不匹配");
       await this.authorized(clientId, `${API_ROOT}/drive/v3/files/${encodeURIComponent(file.id)}`, {
         method: "DELETE",
+        ...(options.ifMatch === undefined ? {} : { headers: { "If-Match": options.ifMatch } }),
       });
     }
   }
@@ -124,7 +159,7 @@ export class DriveClient {
       url.searchParams.set("pageSize", "1000");
       url.searchParams.set(
         "fields",
-        "nextPageToken,files(id,name,modifiedTime,size,mimeType,description,md5Checksum)",
+        "nextPageToken,files(id,name,etag,modifiedTime,size,mimeType,description,md5Checksum)",
       );
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const response = await this.authorized(clientId, url.href);

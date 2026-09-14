@@ -20,6 +20,7 @@ import {
 } from "../runtime/RuntimeTasksView";
 import { chromeRuntimeTaskSource } from "../runtime/source";
 import type { ServerSource } from "../server/source";
+import { AppsView } from "./AppsView";
 import { BrowserControlView } from "./BrowserControlView";
 import { CompanionHostField } from "./CompanionHostField";
 import { CompanionView } from "./CompanionView";
@@ -590,6 +591,7 @@ export function SettingsView({
                 <h2 id="services-title">服务与备份</h2>
               </header>
               <div className="wa-service-stack">
+                <AppsView />
                 <ServerView
                   settings={settings.services.server}
                   resetSignal={formResetRevision}
