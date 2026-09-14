@@ -53,6 +53,8 @@ export interface BrowserToolDependencies {
   >;
   runSubAgent: ResearchToolDependencies["runSubAgent"];
   modelProcessing?: ModelProcessingService;
+  resolveAnnotationTarget?: ResearchToolDependencies["resolveAnnotationTarget"];
+  renderAnnotations?: ResearchToolDependencies["renderAnnotations"];
   agentStorage?: AgentStorageService;
   /** 生产路径关闭 userscript 已撤下的 annotate/reading-aid 工具；测试与迁移可显式保留。 */
   legacyAnnotationTools?: boolean;
@@ -181,6 +183,12 @@ export function createBrowserToolRegistry(
     ...(dependencies.modelProcessing === undefined
       ? {}
       : { modelProcessing: dependencies.modelProcessing }),
+    ...(dependencies.resolveAnnotationTarget === undefined
+      ? {}
+      : { resolveAnnotationTarget: dependencies.resolveAnnotationTarget }),
+    ...(dependencies.renderAnnotations === undefined
+      ? {}
+      : { renderAnnotations: dependencies.renderAnnotations }),
     ...(dependencies.legacyAnnotationTools === undefined
       ? {}
       : { legacyAnnotationTools: dependencies.legacyAnnotationTools }),

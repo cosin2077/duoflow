@@ -3,6 +3,7 @@ import {
   DomainErrorSchema,
   domainError,
   type PageTarget,
+  PageAnnotationTargetSchema,
   RequestIdSchema,
   RpcResponseSchema,
   RunEventTypeSchema,
@@ -801,6 +802,20 @@ export default defineBackground(() => {
         },
         runSubAgent,
         modelProcessing,
+        resolveAnnotationTarget: async (binding, context) => {
+          if (!context.pageTarget) throw domainError("STALE_TARGET", "页面目标已失效");
+          const ref = binding.kind === "text" ? binding.textRef : binding.elementRef;
+          const response = await pageCommandSender(context.pageTarget, {
+            type: "resolveAnnotationTarget",
+            kind: binding.kind,
+            ref,
+            ownerConvId: context.ownerConvId,
+            pageKey: context.pageUrl,
+            authorizedResourceRefs: [ref],
+          });
+          return PageAnnotationTargetSchema.parse(response);
+        },
+        renderAnnotations: (target, command) => pageCommandSender(target, command),
         agentStorage,
         legacyAnnotationTools: false,
         interpretScreenshot,

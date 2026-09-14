@@ -37,6 +37,18 @@ export type DispatchResult =
     }
   | { ok: false; error: ReturnType<typeof domainError> };
 
+export function resolveToolTimeoutMs(definition: ToolDefinition, call: ToolCall): number {
+  if (call.name !== "llm_process") return definition.runtime.timeoutMs;
+  const args = call.arguments;
+  const raw =
+    args && typeof args === "object" && !Array.isArray(args)
+      ? (args as { timeoutSec?: unknown }).timeoutSec
+      : undefined;
+  const timeoutSec =
+    typeof raw === "number" && Number.isFinite(raw) ? Math.min(600, Math.max(1, raw)) : 180;
+  return timeoutSec * 1_000 + 2_000;
+}
+
 function isInternalAgentStatusCapability(
   toolName: string | undefined,
   capability: ToolCapability,
@@ -181,7 +193,7 @@ export class ToolDispatcher {
     const timeout = new AbortController();
     const timer = setTimeout(
       () => timeout.abort(new DOMException("Tool execution timed out", "TimeoutError")),
-      registered.definition.runtime.timeoutMs,
+      resolveToolTimeoutMs(registered.definition, call),
     );
     const signal =
       context.signal === undefined

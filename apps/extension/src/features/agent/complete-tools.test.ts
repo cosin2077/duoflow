@@ -57,6 +57,9 @@ function createRegistry(
     >;
     safeFetchText?: BrowserToolDependencies["safeFetchText"];
     legacyAnnotationTools?: boolean;
+    modelProcessing?: BrowserToolDependencies["modelProcessing"];
+    resolveAnnotationTarget?: BrowserToolDependencies["resolveAnnotationTarget"];
+    renderAnnotations?: BrowserToolDependencies["renderAnnotations"];
   } = {},
 ) {
   const artifacts = new ArtifactService(database, () => 10);
@@ -94,6 +97,15 @@ function createRegistry(
       },
       fetch: overrides.fetch ?? vi.fn(),
       ...(overrides.safeFetchText === undefined ? {} : { safeFetchText: overrides.safeFetchText }),
+      ...(overrides.modelProcessing === undefined
+        ? {}
+        : { modelProcessing: overrides.modelProcessing }),
+      ...(overrides.resolveAnnotationTarget === undefined
+        ? {}
+        : { resolveAnnotationTarget: overrides.resolveAnnotationTarget }),
+      ...(overrides.renderAnnotations === undefined
+        ? {}
+        : { renderAnnotations: overrides.renderAnnotations }),
       cdp: overrides.cdp ?? { acquire: vi.fn(), consoleLogs: vi.fn(() => []) },
       downloads: { download: overrides.download ?? vi.fn(async () => 1) },
       artifacts,
@@ -157,6 +169,15 @@ async function execute(
     },
     ...(signal === undefined ? {} : { signal }),
   });
+}
+
+function createAnnotationChangeForToolTest() {
+  return {
+    itemId: "render-failure-item",
+    op: "create" as const,
+    target: { kind: "text" as const, anchor: { exact: "Example" } },
+    presentation: { style: "highlight" as const, color: "yellow" as const },
+  };
 }
 
 describe("complete browser Agent tools", () => {
@@ -960,6 +981,95 @@ describe("complete browser Agent tools", () => {
         "https://example.test/other",
       ),
     ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+  });
+
+  it("materializes changesRef targets from the bound page resource and rejects forged model targets", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const modelProcessing = {
+      readRawResult: vi.fn()
+        .mockReturnValueOnce([
+          {
+            id: "item-1",
+            status: "completed" as const,
+            attempts: 1,
+            inputRefs: ["text-1"],
+            binding: { target: { kind: "text" as const, textRef: "text-1" } },
+            value: {
+              presentation: { style: "highlight", color: "yellow" },
+              content: { sections: [{ markdown: "说明" }] },
+            },
+          },
+        ])
+        .mockReturnValueOnce([
+        {
+          id: "item-1",
+          status: "completed" as const,
+          attempts: 1,
+          inputRefs: ["text-1"],
+          binding: { target: { kind: "text" as const, textRef: "text-1" } },
+          value: { target: { kind: "text", anchor: { exact: "forged" } } },
+        },
+      ]),
+    } as unknown as BrowserToolDependencies["modelProcessing"];
+    const resolveAnnotationTarget = vi.fn(async () => ({
+      kind: "text" as const,
+      anchor: { exact: "bound text", prefix: "", suffix: "" },
+    }));
+    const registry = createRegistry(database, { modelProcessing, resolveAnnotationTarget });
+
+    const result = await execute(registry, "manage_annotations", {
+      action: "apply_batch",
+      requestKey: "changes-ref-bound-target",
+      changesRef: { resultRef: "model-result-1" },
+    });
+
+    expect(resolveAnnotationTarget).toHaveBeenCalledWith(
+      { kind: "text", textRef: "text-1" },
+      expect.objectContaining({ pageUrl: "https://example.test/article" }),
+    );
+    expect(result.observation).toContain('"saved":true');
+    const stored = JSON.parse(
+      (await execute(registry, "manage_annotations", { action: "list" })).observation,
+    ) as { items: Array<{ target: unknown }> };
+    expect(stored.items[0]?.target).toEqual({
+      kind: "text",
+      anchor: { exact: "bound text", prefix: "", suffix: "" },
+    });
+    expect(stored.items[0]?.target).not.toEqual(
+      expect.objectContaining({ anchor: expect.objectContaining({ exact: "forged" }) }),
+    );
+    await expect(
+      execute(registry, "manage_annotations", {
+        action: "apply_batch",
+        requestKey: "changes-ref-forged-target",
+        changesRef: { resultRef: "model-result-1" },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+  });
+
+  it("reports storage success separately when V3 page rendering is unavailable", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const renderAnnotations = vi.fn(async () => {
+      throw new Error("content renderer disconnected");
+    });
+    const registry = createRegistry(database, { renderAnnotations });
+    const result = await execute(registry, "manage_annotations", {
+      action: "apply_batch",
+      requestKey: "render-failure",
+      changes: [createAnnotationChangeForToolTest()],
+    });
+    const body = JSON.parse(result.observation) as {
+      saved: boolean;
+      rendering: { ok: boolean; coverage: { storage: boolean; dom: boolean }; error: { code: string } };
+    };
+    expect(body.saved).toBe(true);
+    expect(body.rendering).toMatchObject({
+      ok: false,
+      coverage: { storage: true, dom: false },
+      error: { code: "RENDER_FAILED" },
+    });
   });
 
   it("delegates the current upstream cross_page contract to the browser-level runtime", async () => {
