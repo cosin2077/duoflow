@@ -4,7 +4,23 @@
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态：以下条目是已存在的候选实现与原生升级设计，不代表已经完成上游等价验收。每项必须经过源码逐行账本、上游/扩展双运行时行为差分和适用 UI 像素/几何验证后，才能改记为“已验证”。当前执行计划见 [docs/alignment-execution.md](docs/alignment-execution.md)。
+> 当前状态（2026-09-14）：目标上游已更新为 Client **0.49.0** / Server **0.17.0**，扩展仍为 **0.44.2**，尚未全面对齐。最新规格与实施顺序见 [docs/alignment.md](docs/alignment.md)；[docs/alignment-execution.md](docs/alignment-execution.md) 仅保存旧基线执行证据。下方旧版本章节不是当前能力或验证声明。
+
+## 2026-09-14 最新上游与原生升级要求
+
+本节为源码审阅结论与后续设计，本轮未修改运行时代码。
+
+- **页面引用服务**：对齐新的 PageContent、分页 `get_page_text` 和 `resolve_text`；利用 Chrome document 身份与后台权限校验，避免旧快照跨页面/会话使用。Range 留在 content document；Worker 重建后失效的引用要求重新读取。frame/open Shadow 读取作为额外能力单独验收。
+- **模型批处理**：新增 `llm_process` / `read_result`，复用后台 Provider、预算、取消和 usage；保留 joint/independent、部分成功、有限 schema 与临时结果引用。模型输出始终为不可信数据，不赋予工具权限。
+- **统一标注 V3**：高亮、注释、翻译、解释共用 canonical 记录、批量事务、revision、operation/undo 与 Renderer；公开工具切换到新版 `manage_annotations`。撤下上游旧 `annotate` / `manage_reading_aids` 不代表撤下对应用户功能。
+- **Agent Home**：新增 Drive/Server 文件 adapter、路径/配额、条件更新与只读子代理。后台持有连接凭据，页面仅拿脱敏投影；不把页面 storage、Server fs 或 Companion 当作同一能力。
+- **归档互操作**：当前扩展 Archive v1 依赖私有 `portableBackup`，并不等于可恢复上游 archive。补 v1/v2 导入转换、v3 写入、Agent Home、统一标注和完整附件；扩展 PortableBackup schemaVersion 3 与 archive v3 分开命名和验证。
+- **备份中心与恢复**：一个目标、一个自动备份开关；使用 `chrome.alarms`、持久任务与连接代际处理 Worker 休眠和目标切换。恢复先只读预览，再执行带持久门禁和前置快照的补偿流程；不把 IDB 与 chrome.storage/云端描述成单一原子事务。
+- **备份内容差异**：上游全量包含模型 key，扩展当前去除 secrets；上游排除输入草稿，扩展当前导出草稿。建议将互操作格式、可选含密钥加密导出和本地草稿明确分开，并在恢复时保留当前连接/备份目标、禁用旧授权。
+- **设置和 Shadow UI**：保留单页面 open root、统一 Overlay 与 React refs/context，补新版服务折叠、备份预览、标注卡 sections 和状态交互。open root 不是凭据隔离容器，完整秘密编辑仍在受信任扩展 origin。
+- **旧 Server API 退役**：当前上游已删除 config/state/conversations 与旧 revision store。扩展配置同步仍调用旧路由，本仓库 `apps/server` 仍声明旧能力；后续统一到 Agent Home/Archive，明确本地服务维护职责，不为兼容重新引入旧 API。
+- **Tab 状态和原生验证**：补上游最新标题前缀去重及 favicon 叠加语义。继续关闭 CDP 修饰键坐标、source map 内容/映射、多 target 采集及真实 UI Oracle 缺口；不承诺直接跳过 `isTrusted`。
+- **当前审计边界**：最新静态内置集合为 59 项；旧审计因 `client.clipReliability` 标记和已删除的 `backup-routes.ts` 失败。应更新源码/合同账本后逐项验收，不能只替换哈希或用原生工具数量抵扣上游缺失。
 
 ## 2026-09-10 最新源码审阅与升级计划
 
