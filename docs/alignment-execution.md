@@ -1,5 +1,7 @@
 # 0.44.2 对齐执行计划与记录
 
+> 历史基线说明（2026-09-14）：当前目标已更新为 Client 0.49.0 / Server 0.17.0，最新审阅、差异与后续 N1–N8 工作包见 [alignment.md](alignment.md)。本文 T1–T10 状态与测试数量仅属于旧基线；本轮未重跑这些验收，也未将其标记为新基线通过。
+
 > 本文是阶段报告的合并记录；brief、review 和 task report 不参与运行时。权威规格：[alignment.md](alignment.md)。
 
 目标：完成当前冻结上游的功能与 UI 对齐，并验证适用的 Chrome 原生升级。

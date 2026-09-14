@@ -1,479 +1,452 @@
-# Web Assist 扩展版完整对齐审阅与实施规格
+# Web Assist 最新上游对齐审阅与实施规格
 
-> 当前结论（2026-09-11）：尚未完成 100% 对齐。T8 已有本地归档与 Server fixture 证据；T9 的可信元素输入已通过真实 Chromium，带 Ctrl 的 `click_at` 已 fail-closed 但尚无修饰键页面效果；T10 受上游 `0.45.4` 脏工作树基线漂移、真实 UI Oracle 和双运行时差分阻塞。逐项证据与完成边界见 [alignment-execution.md](alignment-execution.md)。
+> 审阅日期：2026-09-14。目标上游：Client **0.49.0** / Server **0.17.0**。扩展当前版本：**0.44.2**。结论：**尚未全面对齐，存在工具、数据格式、Server API 和 UI 的明确差异。** 本轮为源码审阅与文档更新，没有实施运行时代码，也没有重新执行浏览器、真实模型或云端验收。
 
-审阅日期：2026-09-10。本文保留最初源码审阅结果、目标设计、差异清单和验收要求。后续已进入实现阶段，执行状态与新验证见 [alignment-execution.md](alignment-execution.md)；本文的原始审阅快照不代表当前实现状态，也不代表 UI 或功能已完成 100% 对齐。
+本文替换此前 0.44.2 的目标规格，作为后续实施的当前依据。旧任务、测试数量和失败记录保留在 [alignment-execution.md](alignment-execution.md)，不能当作新基线验收结果。原生增强另见 [upgrade.md](../upgrade.md)。
 
-## 1. 结论与对齐口径
+## 1. 范围、基线与证据口径
 
-扩展已经具备 WXT + React + TypeScript、MV3 后台、IndexedDB、页面 Shadow Root、Tab 管理、源码工作区及统一工具运行时。应在这些实现上补齐最新上游，而不是重新移植单文件脚本。
+### 1.1 实际读取的源码
 
-最初审阅发现以下差异；已修复部分由执行记录逐项更新，当前仍不能宣称完整对齐：
+用户明确指定的 `../web-assist-server` 优先于 AGENTS.md 中历史 `../wuji-bot` 路径。上游 userscript 已位于 `userscript/`，Server 是根目录 TypeScript 项目，不存在需要继续沿用的根目录 userscript 或嵌套 Server 入口。
 
-1. 初始审计曾绑定旧路径及 Client `0.37.2` / Server `0.8.2`；实施冻结基线现为 Client `0.44.2` / Server `0.12.0`，历史差异保留在第 2 节。
-2. 上游实际注册 **57 个内置工具**，扩展旧基线为 55 个；缺少 `manage_reading_aids`、`update_agent_status`。旧审计器还漏扫了后者，不能只更新版本号。
-3. 阅读辅助、Alt/Option 拖选释义、全量归档、跨站归档历史与真实浏览器 Oracle 仍存在明确缺口。
-4. T2 已修复上游启用 VPS 后新增工具 metadata 导致的整组清单丢失；T7 已补 `server_shell` 的本地/远端两阶段审批，但真实 Server 执行仍待隔离验收。
-5. 主 Agent、Inline 等已经在 open Shadow Root 中，但设置仍跳转扩展页面；焦点、浮层、尺寸单位和宿主样式边界仍需统一。
-6. DOM fallback 仍使用合成事件；CDP 可信元素输入和基础坐标输入已接线，但 Ctrl 坐标 click 的页面效果仍有缺陷。
-
-“100% 对齐”必须覆盖可见 UI、用户操作、工具输入输出、运行状态、数据、恢复、错误、服务端协议和开关行为。原生增强独立列账；它不能抵消旧能力缺失。平台限制也必须逐项说明，不能合并进“全部通过”的百分比。
-
-状态定义：
-
-| 状态 | 含义 |
-| --- | --- |
-| 已有实现，待差分 | 找到源码、调用入口或已有测试，但本轮未证明与当前上游等价 |
-| 明确差异 | 源码可直接证明接口、数据或交互不同 |
-| 缺失 | 在当前生产注册、合同和执行入口中未找到对应能力 |
-| 原生增强候选 | 已有或计划采用 Chrome 能力，仍需独立验收 |
-| 已验证 | 必须有当前基线下可追溯的行为、UI 和适用真实浏览器证据；本轮不授予整体状态 |
-
-## 2. 源码基线与本轮证据
-
-### 2.1 原始审阅快照与实际上游位置
-
-用户提及的根目录脚本和嵌套 Server 路径已不对应当前布局。本轮实际读取：
-
-| 对象 | 路径 | 本轮状态 |
+| 对象 | 当前审阅快照 | 用途 |
 | --- | --- | --- |
-| 扩展工作区 | 本仓库，审阅开始 HEAD `fbc64204fede00aee84aa51e7777c2e376263564` | 扩展 package 为 `0.37.2`；开始时 `todo.md` 已修改，`docs/alignment.md` 是空的未跟踪文件 |
-| 上游仓库 | `../web-assist-server`，HEAD `a3dfabf37702d46b54504ae5af308433cdf5a454` | Client 与两个测试文件有未提交修改，不能仅以 HEAD 作为基线 |
-| Client | `../web-assist-server/userscript/tampermonkey.web-assist.js` | `@version` / `SCRIPT_VERSION` 均为 `0.44.1`；35,907 行 |
-| Server | `../web-assist-server/src/**/*.ts` 与 `package.json` | `0.12.0`，审计入口枚举 36 个 TS 文件 |
-| 上游测试 | `../web-assist-server/userscript/test/` | 现有行为测试哈希函数纳入 46 个文件；不是本轮测试通过数量 |
-| UI 参考图 | `../web-assist-server/userscript/assets/tampermonkey.web-assist-ui.png` | 图像 hash 未变，不能代表新 UI 没变 |
-| 本仓库 Server | `apps/server` | 独立实现，不能当成上述 Server 的同一代码或同一部署 |
-| Native Companion | `apps/companion` | 浏览器外可选能力，与 HTTP Server 分开对齐 |
+| 扩展仓库 | HEAD `0274ee8`；审阅开始工作区干净；`apps/extension/package.json` 为 0.44.2 | 判断真实已有实现 |
+| 上游仓库 | HEAD `e232b139ef8e65402751bf2601d7b966896ed7d3`；审阅开始工作区干净 | 最新业务目标，不代表线上部署版本 |
+| Client | [userscript](../../web-assist-server/userscript/tampermonkey.web-assist.js)；`@version` 第 4 行、`SCRIPT_VERSION` 第 74 行均为 0.49.0；43,883 行 | 工具定义、执行器、数据、UI、恢复行为 |
+| Server | [src](../../web-assist-server/src)、[package.json](../../web-assist-server/package.json)；0.17.0，38 个 TS 源文件 | HTTP、存储、能力协商、Remote、VPS、TTS |
+| 上游行为测试 | [userscript/test](../../web-assist-server/userscript/test)，52 个匹配文件 | 验收样本来源；文件数量不是通过数量 |
+| 本仓库 Server | [apps/server](../apps/server)，package 0.7.0 | 独立旧实现，不能视作上游 Server 0.17.0 |
+| 历史机器基线 | [audit-upstream-alignment.mjs](../scripts/audit-upstream-alignment.mjs)、`docs/upstream-*`、`e2e/oracle` | 仍绑定 Client 0.44.2 / Server 0.12.0；本轮未将其改成通过状态 |
 
-原始文档审阅期间外部新增文档整理提交，结束时 HEAD 为 `0c2bfb85e2b0ee8eacea1543c98cc33dcd0cc16f`（`docs: reorganize todo list and add empty alignment doc`）。该文档阶段未执行 Git 提交，未修改 `todo.md`，当时改动仅为本文与 `upgrade.md`；后续实现阶段已有运行时代码修改。
-
-本轮快照指纹：
+指纹绑定本轮读取的文件内容：
 
 ```text
 Client SHA-256:
-f343523e7a0fa03ebc44b06318ee2184327e75c8422ccbba969f877727ff3f5c
-Server src 清单 SHA-256（沿用 auditUpstreamFiles 的相对路径+逐文件 hash 算法）:
-51426ebdbf8056179ebba97cccf6c79195690e7231f260df89f044d378668d50
-上游行为测试清单 SHA-256:
-73c46338a1d8c37cc8f8bcb9951078ec34a5bd71e2e4789caebe3d06f101c433
+58f23a26f2cd9f1ea64cdd33ddc46b972726312144ed1b0fcc693a9d68b9f045
+Server src 清单 SHA-256:
+ad1405493a23b64712fc713417cf259c8820a6802a45fdf22950635c56b483e2
+上游 52 个 userscript 行为测试清单 SHA-256:
+02f46b8e572fbffbe7fcf30e1a11deadf9f7aa453baa8ee7502210e2bf332818
 UI 参考图 SHA-256:
 7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df
 ```
 
-`auditUpstreamFiles` 对新路径执行成功，但它只提取了 56 个工具，其合同 hash `c4580f13cb1c1d3d106760703ef9b1e9ea0699070c86441d6777784d80c0a0b0` **不是完整 57 工具合同指纹**。另用 Acorn 静态解析 `rebuildToolRegistry()` 引用的定义，纳入 `AGENT_STATUS_DEF`，得到 57 个。没有执行上游脚本或读取凭据。
+Server 和测试清单使用排序后的 `相对文件名 + NUL + 单文件 SHA-256 + 换行` 再哈希。静态工具计数使用 TypeScript AST，只读取 `rebuildToolRegistry()` 实际引用的定义集合，未执行 userscript。截图哈希未变不代表最新设置、标注卡或交互未变。
 
-### 2.2 原始文档阶段的验证
+### 1.2 当前状态定义
+
+- **明确差异/缺失**：当前源码、schema 或生产注册直接证明不兼容或没有对应实现。
+- **已有实现，待差分**：有功能落点，尚未证明与 0.49.0/0.17.0 在输入、输出、失败、UI 上等价。
+- **历史局部验证**：旧基线曾执行测试；仅在历史条件下成立。
+- **设计增强**：Chrome 能实现或适合实现的升级，不能抵扣上游缺口。
+- **当前已验证**：必须绑定本节指纹、具体用例和实际运行结果；本轮不授予整体功能或 UI 此状态。
+
+“100%”涵盖 UI、用户操作、工具 schema、输出/错误、状态、数据互转、恢复、协议、开关和权限边界。源码映射数量、相同工具名、自己的备份往返测试都不构成完整等价证据。
+
+## 2. 本次更新的主要差异与优先级
+
+| ID / 优先级 | 上游变化 | 扩展当前证据 | 必须完成的结果 |
+| --- | --- | --- | --- |
+| A01 / P0 | 实际 59 个内置工具；4 新增、2 撤下 | 审计仍冻结 57 个；旧 source ledger 引用已删除 Server 文件 | 重建注册、schema、surface、能力、源码和测试基线，保留未完成状态 |
+| A02 / P0 | `get_page_text` 变为 PageContent；新增 `resolve_text` | `agent/page-tools.ts:503` 仍只有 maxChars，没有 snapshot/cursor/resolve | 可分页、可追溯、明确覆盖范围的文本引用链 |
+| A03 / P0 | `manage_annotations` 统一 V3 标注、批量事务、撤销 | `research-tools.ts:396` 仍为 list/update/delete；旧 annotate、reading-aid 工具仍注册 | 统一标注模型、服务、Renderer 与所有手工/Agent UI 入口 |
+| A04 / P0 | archive v3；Agent Home catalog；v1/v2 导入转换 | `backup/archive.ts:56` 仅接受 version 1；恢复要求私有 portableBackup | 真实跨运行时读写与完整恢复，禁止仅包装扩展格式冒充兼容 |
+| A05 / P0 | `/config/*`、`/state/*`、`/conversations/*` 已移除 | `server/routes.ts:71` 仍调用 config dump/load；本地 Server 仍实现旧路由 | 移除旧消费链，将产品备份/恢复统一到新归档与 Agent Home |
+| A06 / P1 | 新增 `llm_process` / `read_result`，无工具模型批处理 | 生产工具与 contracts 中未找到对应入口；SubAgent 不是替代品 | 显式输入、schema 校验、限额/取消/部分成功、结果引用和分页 |
+| A07 / P1 | 文件式 `agent_storage`，Drive/Server 双 provider | 扩展暂无工具、共享合同、Agent Home adapter | 文件读写、条件更新、分页、默认目标、只读子代理、目录导入导出 |
+| A08 / P1 | 单一备份中心、单一自动备份开关、先预览后恢复 | DriveView 为密码式备份；ServerView 仍有配置同步 | 同页与完整设置一致的备份中心及 provider 状态 |
+| A09 / P1 | 新标注 sections/样式/交互，设置布局与控件重做 | UI Root 已存在，SettingsShell 仅公开设置子集；旧阅读卡模型 | 重做数据投影，逐状态视觉/几何/交互差分 |
+| A10 / P1 | 压缩预算/租约、恢复 control、草稿排除备份、附件完整性 | 对应旧运行时已存在，部分持久化策略明确不同 | 新故障样本逐项回归；避免丢输入、误删消息和错误重放 |
+| A11 / P1 | 标题重复状态标记修复 | `notifications/tab-status.ts:16` 直接加前缀，外部标题更新直接接管 | 倒计时/SPA 标题不叠加前缀；恢复正确标题 |
+| A12 / P2 | Chrome 原生增强及旧 T3/T5/T6/T8/T9/T10 验收债务 | CDP、源码工作区、Shadow UI 等已有部分实现 | 当前基线真实 Chromium、双运行时、视觉、Server fixture 验收 |
+
+P0 是后续实现的依赖或兼容性阻断；P1 是必须完成的产品功能，不能从最终验收删去。原 T5 不应继续以 `manage_reading_aids` 工具不变为目标；原 T8 不能停留在 archive v1。
+
+## 3. 工具注册和合同对齐
+
+### 3.1 59 个内置工具完整范围
+
+表内为静态内置集合，实际模型可见工具还受开关与 surface 过滤。Server 动态工具、用户自定义工具、扩展原生工具不计入 59 个分母。
+
+| 分组 | 当前上游工具 | 扩展落点/结论 |
+| --- | --- | --- |
+| 快照与读取（4） | `page_snapshot`、`get_element_text`、`get_page_text`、`get_page_html` | `agent/page-tools.ts`、content executor；get_page_text 明确不兼容，其余待差分 |
+| 文本解析/模型处理（3） | `resolve_text`、`llm_process`、`read_result` | 缺失，见第 4、5 节 |
+| 输入（8） | `click_element`、`click_at`、`input_text`、`press_key`、`select_option`、`hover_element`、`check_element`、`drag_element` | page-tools、DOM/CDP；已有实现，修饰键坐标路径仍拒绝 |
+| 上传/视口/导航（6） | `upload_files`、`scroll`、`wait`、`wait_for`、`navigate`、`go_back` | page-tools、navigation；当前恢复/取消语义待差分 |
+| 跨页/子代理（3） | `open_tab`、`spawn_sub_agent`、`cross_page` | runtime/research/state tools；只读集合新增项未对齐 |
+| 页面编辑（6） | `add_element`、`remove_element`、`set_style`、`inject_css`、`create_ui`、`run_js` | page-modification、enhanced-control；开关、权限、目标复检待差分 |
+| 标注（1） | `manage_annotations` | 工具名相同但 action 和模型已替换，不是已对齐 |
+| Agent Home（1） | `agent_storage` | 缺失；与页面 storage、Server fs、Native Companion 分开 |
+| 联网（4） | `web_search`、`web_extract`、`fetch_url`、`search_magnet` | research tools/AnySearch/Server；已有实现，限额、错误和回退待差分 |
+| 浏览器/观测（6） | `download_file`、`manage_cookies`、`notify_user`、`copy_text`、`console_logs`、`network_log` | Chrome adapters；已有实现，默认行为/权限/错误待差分 |
+| 截图/文件/校验（4） | `take_screenshot`、`create_file`、`verify_html`、`verify_js` | capture/artifacts/sandbox；已有实现，实际像素与脚本隔离待差分 |
+| 记忆/扩展（4） | `save_skill`、`manage_skills`、`memorize`、`manage_memory` | memory/skills/customization；scope、批准内容和恢复待差分 |
+| 状态/变量（5） | `global_store`、`memo`、`var_save`、`var_load`、`var_clear` | state tools/IndexedDB；已有实现，恢复控制消息需重验 |
+| 运行辅助（4） | `get_mouse_activity`、`compact_history`、`storage`、`update_agent_status` | 状态 notebook 已实现，不再沿用旧文档“缺失”；压缩/权限待差分 |
+
+撤下的是上游公开工具 `annotate`、`manage_reading_aids`，不是删除用户可见的高亮、注释、翻译、解释功能。应将其入口统一调用 AnnotationService；完成切换后清理旧公开定义和重复写入路径，不长期保留兼容别名来制造双数据源。
+
+源码：U `TOOL_DEFS_BASE` 16000、`rebuildToolRegistry` 22052；扩展 [tools.ts](../apps/extension/src/features/agent/tools.ts)、[research-tools.ts](../apps/extension/src/features/agent/research-tools.ts)、[reading-aid-tools.ts](../apps/extension/src/features/agent/reading-aid-tools.ts)。本文 U 均指第 1 节 userscript 指纹，行号是定位辅助，函数名为主要索引。
+
+### 3.2 工具策略与子代理
+
+- U `SUBAGENT_READ_TOOL_NAMES`（21945）现包含 `resolve_text`、`agent_storage`；`agent_storage` 在子代理 schema 中仅保留 list/get，移除写入字段，并须由执行器再次拒绝 put/delete。
+- U `llm_process`、`read_result` 风险为 READ，输出为 `generated-data`；不能将模型生成内容提升为 trusted-status、控制消息或授权证明。
+- U `manage_annotations`、`agent_storage` 静态风险为 PERSISTENT_WRITE，策略按 action 区分读写。扩展应复用现有 runtime 的等价风险映射、grant、撤权和 exact-call 校验，不开旁路。
+- `llm_process` descriptor 采用参数驱动 timeout：默认 180 秒，最大 600 秒，外层另留 2 秒清理；普通固定 60 秒 timeout 会过早切断合法处理。
+- tools schema 要保留嵌套 required、additionalProperties、const、pattern、上下界和默认值。工具名集合相同不代表合同相同；动态集合的稳定排序和请求预算应使用同一快照。
+- 上游设计文档中的研究子代理“显式资源范围传入”不能直接记为当前公开参数：本轮读取的 `spawn_sub_agent` schema（16516）仍只有 task/max_rounds/timeout_sec。公开 refs 扩展应单独设计和验证。
+
+## 4. PageContent 与资源引用
+
+源码：U `createPageResourceStore` 12831 附近、`pageCapabilityPageKey` 13002、`createPageContentService` 13052；生产接线 18536。扩展现有 [page-tools.ts](../apps/extension/src/features/agent/page-tools.ts:503)、[research.ts](../packages/contracts/src/research.ts) 不能提供该引用协议。
+
+### 4.1 目标合同
+
+| 入口 | 当前上游合同 | 扩展必须实现 |
+| --- | --- | --- |
+| `get_page_text` | scope=main/selection/element/page，segment=block/paragraph/sentence；element 用 idx 或唯一 selector | 已加载可见内容扫描，排除助手、隐藏/编辑/密码等区域，保留文本到 DOM 的精确映射 |
+| 文本分页 | 默认 12,000、最大 32,000 字符；续页只传 cursor；输出 snapshotRef、textRef、complete、coverage、unsupportedKinds | 不再用旧 maxChars 默认 50,000/最大 200,000 的一次截断结果替代；同 cursor 重试稳定 |
+| `resolve_text` | snapshotRef + 最多 100 个 query；每项 id，quote/slice/merge/element 四选一 | quote 校验 exact/prefix/suffix/withinTextRef；重复无法消歧返回 ambiguous；不默认首项 |
+| slice/merge | UTF-16 半开区间、grapheme 边界；merge 只接受真实相邻引用 | 中文、emoji、跨 inline 节点、句子/基础块偏移转换都可往返 |
+| element target | idx 或唯一 selector，限定已读取范围 | 零匹配、多匹配、越界、过期分别拒绝；不能让任意 selector 绕开 snapshot 范围 |
+| 资源生命周期 | page_snapshot/text_range/element/model_result/annotation_plan；默认 TTL 30 分钟、总预算 32 MiB | 绑定 ownerConvId、documentId、严格 pageKey；保留/释放、驱逐、过期和重建规则 |
+
+上游扫描另有限额：快照文本 4 Mi 字符、payload 16 MiB、节点 50,000；达到限制必须返回可解释 coverage，不能声称读取完整网页。当前明确 unsupportedKinds 为 iframe、shadow_root、canvas。Chrome 增强可以另行覆盖 frame/open shadow，但不能把既有 DOM 快照支持直接当作新 PageContent 已支持。
+
+### 4.2 MV3 落点和验收
+
+1. 在共享 contracts 定义快照、范围、cursor、coverage、错误；DOM 扫描和 Range 留在 content document，后台只保存可序列化描述与权威身份。
+2. 复用 DocumentRegistry 和当前工具目标，将 Chrome documentId 与应用 documentId 显式映射。严格 pageKey 保留 pathname/search/hash；剥离传输字段应走既有受控解析，不能泛删业务参数。
+3. 同文档 DOM 变化允许按证据重定位；刷新、SPA pageKey 切换、Tab 关闭、会话切换和资源过期后的旧引用应失败。跨 Worker 重启不可假装内存 Range 仍存在，应要求重读。
+4. 测试分页拼接无缺漏、隐藏祖先、contenteditable、助手 Light DOM 高亮内原文仍可读、重复 quote、错误上下文、跨节点句子、非相邻 merge、越权 owner、过期/驱逐、取消清理。
+5. 来源文本属于不可信页面数据；引用只证明归属和范围，不是页面操作权限。
+
+## 5. ModelProcessing：无工具数据处理
+
+源码：U `getModelProcessingConfig` 14211、`createModelProcessingService` 14249、`process` 15734、`readResult` 15942、`completeModelProcessing` 29518；[上游行为用例](../../web-assist-server/userscript/test/tampermonkey.web-assist.model-processing.test.mjs)。
+
+| 项目 | 必须对齐的行为 |
+| --- | --- |
+| 输入 | instruction、可选 context、1..20 个 items；每个 input 为显式 text 或 ref；不自行读取整页、其他会话或调用工具 |
+| 执行 | joint 联合处理或 independent；独立模式并发最多 2，成功项不会因其他失败全部重做；内部最多 3 次尝试 |
+| 模型选择 | default 为主模型，helper 复用 xlateModel；不同 helper 的未知窗口按 min(main, 8192) 保守预算，不凭名称猜窗口 |
+| 输出校验 | 有限 JSON Schema，16 Ki 字符、深度 8、字段 100；不支持任意 JSONPath/脚本映射；无效 schema 在请求前拒绝 |
+| 预算 | 默认输出 2048、最多 8192 tokens；预留输出后计算输入预算，超限返回 input_too_large；不静默截断待处理条目 |
+| 幂等 | requestKey 绑定规范输入、引用内容、模型和配置指纹；同 key 异内容返回 idempotency_conflict；不宣称跨刷新持久幂等 |
+| 生命周期 | 固定配置快照；配置变化停止后续调度；父 abort/总截止时间停止新请求、保留已完成项、释放引用租约 |
+| 输出 | resultRef、逐项状态、counts、usage、partial/failed/cancelled；未知/重复 item ID 返回 protocol_mismatch，不按数组位置猜映射 |
+| `read_result` | 可按 itemIds/fields 选择；默认 8000、最大 32000 字符，续页只传 cursor；大 value 用连续 json-fragment，输出始终不可信 |
+| Annotation 连接 | 输入 binding.target 在运行时冻结；changesRef 从 resultRef 物化，不能接受模型伪造的内部目标身份 |
+
+扩展建议复用 agent-core 的 Provider/SSE、AbortSignal、usage 与脱敏错误模块，新建内聚的 model-processing 服务，禁止用多轮 SubAgent 冒充无工具处理。结果详情与进度进入现有 Trace/Activity；不建立永久“模型结果数据库”来代替有 TTL 的引用服务。
+
+验收包含：joint 缺项、重复/未知 ID、单项 schema 修复、independent 部分失败、配置中途改变、超预算不发请求、返回 resultRef 后分页、取消保留成功项、恶意字段名、prompt 注入保持数据等级；真实模型质量与结构验证分别记录。
+
+## 6. 统一 Annotation V3、阅读辅助与 UI
+
+源码：U `PA_SCHEMA_VERSION` 10250、`paNormalizePatch` 10512 附近、`createPageAnnotationRepository` 10591、`createPageAnnotationService` 11400、`createPageAnnotationRenderer` 12004。现扩展 [research.ts](../packages/contracts/src/research.ts) 的 AnnotationRecord 与 ResearchAnchorRecord 分离，无法表达完整新模型。
+
+### 6.1 数据和操作
+
+| 维度 | 当前上游 | 扩展目标 |
+| --- | --- | --- |
+| 记录 | schemaVersion=3，id/pageKey、target、presentation、content、purpose/groupId、revision、时间、provenance | 共享严格 schema；手工高亮、注释、翻译、解释使用同一权威记录 |
+| target/style | text 或 element；highlight/underline/outline/note；text 不用 outline，element 不用 highlight/underline | 校验组合，不把所有样式折叠成旧颜色 mark |
+| 卡片内容 | title、sections、sources；最多 12 sections、卡片 16 KiB | 统一 Markdown/来源链接展示与安全过滤；不能只保留 translation/explanation 两个字符串 |
+| 批次 | 最多 500 项、2 MiB；create/update/delete；更新/删除需要 expectedRevision | 单个 IDB 事务保存记录与 operation；冲突保留原记录 |
+| 配额 | 每 origin 5000 条活动标注、10 MiB 预算；operation 历史也参与配额检查 | 明确 origin 与 page 配额范围，不沿用旧阅读辅助整集限制 |
+| 撤销 | operationId、revision、tombstone、并发冲突 | 仅撤销仍匹配的操作，不能覆盖后来编辑；提供明确冲突和部分结果 |
+| 持久化 | 上游 DB4 的 pageAnnotations/annotationOperations | 扩展按自己的数据库版本新增/迁移，不照搬 DB4 数字；清理旧双写路径 |
+
+公开 action 为 `preview_batch/apply_batch/list/get/verify/reconcile/reveal/undo`。
+
+- `changes`、`changesRef`、`planRef` 严格互斥。apply 需要有效 requestKey（可来自冻结 plan）；同键异内容冲突。
+- preview 冻结目标、内容、owner、document、pageKey。审批后重新预检；发生 DOM、revision 或内容变化拒绝旧计划。
+- `all_or_nothing` 在预检存在失败项时不写；`ready_only` 只提交就绪项，并明确 skippedItems。不能从名称推导跨数据库/DOM 原子性。
+- Repository commit 与 Renderer 分开：`saved: true`、`storage: committed`、逐项 render、operationId、counts；保存成功但渲染失败返回 partial，不误报全部失败而重复写入。
+- 取消须标明提交前无变化或提交后已有记录。verify 验证存储、范围与 DOM 证据，不证明译文正确或视觉像素完全正确。
+
+### 6.2 所有产品入口一起切换
+
+U `getPageAnnotationRuntime` 8295、`commitPageAnnotationChanges` 25208、`addAnnotationFromRange` 25487、`deleteAnnotationById` 25536、阅读卡投影 26812 附近均需作为行为参考。
+
+| 用户入口 | 当前扩展落点 | 对齐验收 |
+| --- | --- | --- |
+| 选区高亮/注释 | selection-toolbar、annotation-editor、annotations | Range 转精确 target；保存失败原文/列表不先变；颜色、编辑、删除、undo 一致 |
+| Alt/Option 拖选解释 | hold-to-explain、PageAgentApp | 开关、取消、选区保留、助手 UI 排除、跨节点、重复文本、拖动后调用模型与 V3 落库 |
+| 翻译/解释卡 | translation、reading-aids、inline-agent | content.sections、来源、展开/重试/复制、原文变化、锚点失效、持久恢复 |
+| Agent 批量标注 | research-tools、reading-aid-tools | 统一 manage_annotations；预览/审批/批次状态/取消、verify/reconcile/reveal/undo |
+| 资料/摘录列表 | ClipLibrary、AnnotationManager、clips | 页/站点范围、搜索、purpose/groupId、不同样式和多 section 投影、来源跳转 |
+| Inline 问答关联 | research anchors、conversations | 保留会话引用；删除聚合一次；失效会话有状态，不重建重复持久记录 |
+| 页面重绘 | annotation-renderer、reading-aid-executor | 与 PageContent 共用文本证据；重叠/嵌套、CSS Highlight 和 mark 回退、宿主重排/改文、卸载清理 |
+
+新数据模型不能清空旧用户记录。迁移/导入只做一次有版本、可验证、可回滚的转换；成功后业务路径统一 V3。上游旧数据转换是必要导入协议，不代表扩展要长期保留旧工具别名。
+
+## 7. Agent Home：持久文件服务
+
+源码：U `createAgentStorage` 1822、`createStorageAdapter` 2680、`getAgentStorageService` 3237；Server [storage-contracts.ts](../../web-assist-server/src/http/storage-contracts.ts)、[agent-home-repository.ts](../../web-assist-server/src/storage/agent-home-repository.ts)、[agent-storage-routes.ts](../../web-assist-server/src/http/routes/agent-storage-routes.ts)。
+
+### 7.1 工具和 HTTP 合同
+
+| 项目 | 当前合同/边界 |
+| --- | --- |
+| 工具 | agent_storage action=list/get/put/delete；provider=default/drive/server；defaultStorageProvider 与备份目标独立 |
+| 默认目标 | 未配置明确返回 STORAGE_PROVIDER_REQUIRED；目标未就绪返回 UNAVAILABLE/UNSUPPORTED，不静默写到另一 provider |
+| 路径 | Home 内相对路径，最长 1024；拒绝绝对路径、空段、`.`/`..`、反斜线、控制字符与保留 `.wa-meta.json` 后缀 |
+| 内容 | text/plain 或 application/json；JSON 必须有效；单文件正文上限 30 MiB，按 UTF-8 字节计 |
+| 分页 | list 默认 50、最大 100，recursive、path、cursor；cursor 最长 16 KiB，绑定查询且必须向前推进；目录和文件不同类型 |
+| 条件写 | put 支持 ifMatch 或 ifNoneMatch=true，互斥；delete 可选 ifMatch，不接受 ifNoneMatch；不是所有删除都强制传 etag |
+| etag | 工具文件 etag 为正文 SHA-256；Drive 远端条件更新另使用资源 ETag/If-Match，两者不能混用 |
+| 返回 | list 为 entries/truncated/nextCursor；get 返回完整 file 含 content；put 返回 metadata；delete 返回 path/deleted |
+| 导出与恢复 | 元数据扫描 16 MiB、正文导出/catalog raw 64 MiB、序列化 catalog 256 MiB；catalog 条目带 provider/path/contentType/content |
+
+当前源码的 get 返回完整文件；不能沿用旧 revision store 的 UTF-16 get 分页说明。若扩展为模型输出增加 Artifact/分页读取，应单独标明增强合同并保留完整文件读取能力。
+
+HTTP 相对 API 根路径：`GET /storage/files`、`GET /storage/files/export`、`GET /storage/file`、`PUT /storage/file`、`DELETE /storage/file`。与 `/fs/read`、`/fs/write` 的受限文件工作区不同；`agent_storage` 是 Client 内置工具，不依赖 Server `/tools` 额外下发同名工具。
+
+### 7.2 扩展实现边界和验收
+
+后台统一 provider adapter、连接代际、取消、路径、配额、错误和条件请求。Content UI 只拿脱敏状态；OAuth/Server 凭据仍在后台/受信任扩展页面。Drive 条件写、重复同名文件、分页元数据、读中修改/删除和外部编辑不能用本地 Map 模拟后宣称真实通过。
+
+Server fixture 验证租户隔离、symlink/root confinement、并发仅创建、更新/删除冲突、sidecar 不一致、导出预算和 cursor；Drive adapter fixture 验证资源 ETag、412、重复路径、取消/目标变化和补偿回滚。真实 OAuth/Drive 验证另记，不能自动使用真实账号数据。
+
+## 8. Archive v3、完整备份与恢复
+
+### 8.1 三种格式必须分清
+
+| 格式 | 当前状态 | 对齐结论 |
+| --- | --- | --- |
+| 上游 archive manifest v1/v2/v3 | Server 用 discriminated union 读取；v2 要求 agentStorage，v3 可选；新 Client 写 v3 | 扩展必须读取相应版本并转换，不只修改 version literal |
+| 扩展 Archive v1 | `backup/archive.ts` 仅接受 version=1；`extension-archive.ts` 用 globals.globalStore.portableBackup 保存自身全量记录 | 能传输/自恢复不等于上游数据兼容 |
+| 扩展 PortableBackup schemaVersion 2/3 | 自有 IndexedDB/设置导出格式，可包 AES-GCM 加密 | schemaVersion=3 不是 archive v3；加密封装也不等于上游 manifest |
+
+**当前明确阻断**：`restoreExtensionArchive()`（[extension-archive.ts](../apps/extension/src/features/backup/extension-archive.ts)）缺少 globals.globalStore.portableBackup 会报 `Archive does not contain extension records`。`siteDataFor()` 将 canonical 消息直接投影，Inline 数组为空，任务只投影 taskId/host，附件为 ID；这不能证明 userscript 可以独立恢复完整内容。
+
+当前 coverage.knownOrigins 仅从有关联 Run URL 的会话分组得出，不能据此宣称“全部站点已覆盖”；仅有批注/阅读记录或无 Run 的会话也应纳入来源清单。扩展原始完整数据可能仍在私有 portableBackup 中，但上游可读视图和完整性声明需要单独修复。
+
+### 8.2 上游最新要求
+
+源码：U `normalizePageAnnotationArchive` 2045、`createAgentArchive` 相关 v3 路径、`readCurrentSiteArchive` 2537、`createRemoteArchiveSnapshot` 3304、`backupAgentTo` 3410 附近；Server [archive-contracts.ts](../../web-assist-server/src/http/archive-contracts.ts)、[archive-repository.ts](../../web-assist-server/src/storage/archive-repository.ts)。
+
+- v3 站点数据包含独立 `annotationsV3: {schemaVersion:3, annotations}`，不塞进 convData；只导出活动标注，排除 tombstone、operation/undo 历史和临时 refs。manifest 的 translations 计数必须为 0，统一计入 annotations。
+- v1/v2 的旧 annotations/translations 必须通过明确转换导入；恢复 V3 会清理旧 operation 历史并原子写入恢复 generation，不能让旧 undo 操作作用于新数据。
+- 服务端 capability 已是 `archive_v3`；Client 在任何 chunks 检查/上传之前预检 Server 是否支持 v3。Server 接受老版本不代表最新写入应继续使用 v1。
+- 512 KiB UTF-8 chunk、SHA-256、part 字节数、唯一来源、known/missing 精确覆盖仍须校验。列表成功但某 manifest 无法读取不能静默吞掉。
+- 大归档正文直写远端；GM 仅保留状态、指针、generation/协调信息。扩展可用 IDB 做明确限额的暂存，但不得重复永久保存全量序列化 archive 并伪装为必要协议。
+- 备份目标严格；收集已配置 secondary provider 时，仅 UNAVAILABLE/UNSUPPORTED 可记录 coverage.limitations 后跳过，其他错误仍失败。
+- 切换 Drive/Server 目标时，复制历史站点缺失块，使新目标可独立恢复；不能只有引用而缺正文。当前站点覆盖自己的最新数据，远端历史按来源选择。
+- 全量包含 Agent Home catalog，并区分原 provider；恢复到同一目标出现同路径不同内容应冲突，不能默默最后一项覆盖。
+- 上游新附件大于 20 MiB 会拒绝新增，避免只存 metadata；模型正文提取可有界，但归档必须保留获准附件的完整字节。
+
+### 8.3 备份内容策略与恢复事务
+
+| 对象 | 上游现状与扩展差异 | 后续要求 |
+| --- | --- | --- |
+| 模型 API key | 上游全量备份包含；扩展 portableSettings 去除 Provider/search secrets | 这是明确产品差异。建议受信任入口提供显式含密钥的加密导出；描述覆盖范围，未支持前不可声称完整等价 |
+| Server/Drive 连接及备份目标 | 上游恢复保留当前连接/目标；扩展通用 replaceSnapshot 会应用已清空的 Server 设置 | 恢复时单独保护本机连接、身份与目标，别在恢复过程中断开 provider |
+| 输入草稿 | 上游 localStorage 草稿明确排除备份；扩展 export.ts 导出 conversationDrafts | 可保留扩展本地持久草稿增强，但互操作归档排除草稿并说明 |
+| 活动权限/运行控制 | 上游恢复关闭 fullAccess/resumePending/crossTabAutoRun 等 | 导入不重获 grant、不复活正在执行的任务；逐字段审查 approvalGrants/queueClaims/remoteOutbox 的恢复政策 |
+| 原生扩展数据 | 源码索引/Overlay、权限记录等没有同名上游模型 | 放入明确的扩展附加数据域，提供不支持项说明；Overlay 默认停用，不冒充上游记录 |
+
+上游恢复具有锁、generation、恢复前快照、跨 provider 文件补偿及失败锁保留。扩展已有 [import.ts](../apps/extension/src/features/backup/import.ts) 的同实例队列、IDB 活动 Run 检查、restoreSnapshots 和设置失败补偿；这不等于所有后台写入口、所有 DB 连接和 Worker 重建都受到同一持久门禁。
+
+目标流程：只读获取/校验 manifest 与块 → 选择版本/展示覆盖与差异 → 用户确认具体恢复 → 获取持久门禁并保存前置快照 → 写入数据与受控设置/Agent Home → 清理运行授权 → 提交 generation → 释放锁。失败补偿无法确认时保留恢复证据和锁，给出“状态不确定”，不能提示已回滚。
+
+“解除恢复锁”须有专门诊断和用户操作，不可因超时自动解锁让两批写入并行。IDB 与 chrome.storage、Drive/Server 不可能形成一个通用 ACID 事务；应实现可恢复的补偿协议并在文档与 UI 中准确表述。
+
+### 8.4 跨站历史
+
+以当前上游 `archive-history.test.mjs` 和归档读取入口为 Oracle：按 provider/snapshot/origin 浏览、会话正文搜索、附件读取、缺块/离线/不支持版本提示、来源跳转。预览不能覆盖当前会话、激活任务或恢复授权。扩展中央 IDB 可减少油猴跨 origin 收集限制，但远端快照的只读历史仍需要明确入口和数据转换。
+
+## 9. 设置与全部 UI 面
+
+### 9.1 设置字段变化
+
+AST 对比旧 0.44.2 的 DEFAULT_CHAT_SETTINGS：
+
+| 字段 | 最新状态 | 扩展调整 |
+| --- | --- | --- |
+| defaultStorageProvider | 新增，空/drive/server；空表示显式选择 | 新增后台 canonical 字段与状态投影；与备份目标独立 |
+| archiveBackupProvider | 新增，空/drive/server | 一个备份目标，切换时失效旧任务与预览 |
+| archiveAutoBackup | 新增，默认 false | 一个数据变更自动备份开关，Drive/Server 共用 |
+| driveAutoBackup、serverAutoBackup | 从上游默认字段移除 | 扩展 services.drive.autoBackup 不能代表新统一设置；切换后删除重复控制路径 |
+| driveBackupSecrets | 从上游默认字段移除 | 上游已改全量包含模型 key；扩展按第 8.3 节明确加密/内容策略 |
+| maxConversations | Client 仍保留，默认 10000，降低并删除前确认 | 不要因为 Server 移除 retention 配置就删除 Client 会话上限 |
+| fullAccessEnabled | 上游仍有，默认 false | 不等于 Chrome 权限；现扩展 executionMode/grants 与它并非同一字段，需语义映射 |
+| 其他设置 | 模型、helper/vision、站点覆盖、压缩、steering、快捷键、阅读开关、密度等仍需逐项差分 | 不用“字段未变”替代默认值、禁用、保存失败和恢复验收 |
+
+### 9.2 设置交互具体目标
+
+U `SETTINGS_CATEGORIES` 39645、`refreshSettingsDiscovery`、`refreshAutoSteeringControls`、`bindArchiveUi`、设置模板 42729 起：
+
+- 分类为概览、模型、Agent 与安全、交互、扩展、任务、服务与备份；搜索、显示高级、分类导航、sticky discovery bar 与窄屏布局要联动。隐藏元素不能继续参与焦点和菜单。
+- Auto Steering 关闭时禁用子控件并保留值；网站覆盖编辑须明确本站/全局，未确定保存范围不能显示为已完成保存。
+- 备份中心先选目标，提供自动备份、立即备份、状态/覆盖、恢复版本选择、取消预览和失败恢复锁入口。第一次恢复只读列表、默认最新，选择和确认后才写。
+- Server 和 Drive 改为可折叠连接详情与摘要状态；Agent Storage 默认目标与备份目标独立。旧“同步配置到 Server”按钮不能继续调用已删除路由。
+- 临时连接/测试结果用 Toast；持续配置/备份状态保留摘要。当前上游仍有 autosave bar 的持久失败/待确认状态，不能依据旧记忆把所有状态文本删除。
+- 错误 Toast 当前无 action 默认 8 秒，有 action 默认持续；显式 duration/persistent 仍需核对。扩展应对照 `notify`，不能简单把所有错误一律永久显示或一律 8 秒关闭。
+
+### 9.3 UI 对齐矩阵
+
+| UI 面 | 扩展入口 | 当前判断与必须验收 |
+| --- | --- | --- |
+| FAB/Main | PageAgentApp、ChatShell、panel-geometry | 已有；尺寸、图标、拖拽/缩放、运行/收起/通知、视口恢复逐态对齐 |
+| 消息/Composer | MessageList、Composer、AttachmentTray、SafeMarkdown | 已有；reasoning/tool 卡、编辑/重生成、队列、发送/停止、草稿/附件、空响应和流中断 |
+| Inline | research/inline-agent、PageAgentApp | 已有；与 Main 并行/避让、窄屏单 Shell、共享运行状态、选区锚点、失效会话 |
+| 阅读/标注 | research/* | V3 明确缺口；新样式、sections、来源、重译、原文变化与撤销 |
+| 资料/任务/历史 | ClipLibrary、ConversationMenu、RunList | 已有本地面；全局远端快照浏览和数据投影待补，不能等同于当前站点资料库 |
+| 同页设置 | SettingsShell、public routes | 已在 Shadow Overlay；仅公开设置子集，无法覆盖新完整设置工作流 |
+| 完整设置 | SettingsView、ProviderForm、ServerView、DriveView | 已有旧版本 UI；新版分类/服务折叠/统一备份/保存反馈待更新 |
+| 内部 Overlay | ui-root、use-managed-dialog、SafeMarkdown | root-aware 焦点和滚动锁已有；Lightbox、嵌套 modal、Escape、Tab 循环、焦点恢复仍需真实验收 |
+| Tab 状态 | notifications/tab-status.ts | 前缀去重缺失；当前用生成图标替换原 favicon，上游是在原图上叠加徽标；还有视觉差异 |
+| Toast/通知 | page-toasts、run-notifications | 去重/动作/消失时机/失败恢复、reduced-motion、可访问性；Chrome 通知作为额外入口 |
+
+所有截图应由当前同一数据 fixture 驱动上游与扩展。DOM 类名、实现框架不同不要求逐字相同，但可见内容、布局、状态、键盘和鼠标行为需要对应；Chrome 特有设置单独验收。
+
+## 10. 运行时、恢复及其他仍需保留的能力
+
+| 域 | 最新审阅发现/目标 | 扩展落点与验证边界 |
+| --- | --- | --- |
+| 上下文压缩 | toolsSnapshot 与估算/请求共用；每轮重算完整预算；保存目标压缩失败原因；手动压缩租约竞争需防护 | agent/workflow、agent-core；使用当前 compact/runtime-loop 用例，不能沿用旧绿灯 |
+| Steer/control | canonical user ID 去重；状态参考之后注入最新 steering；恢复 var_store 通过 task-state-resume/navigation-resume control | 检查现有 prompt-envelope、runtime-recovery，避免写成普通 user 历史或删除字面相似消息 |
+| 消息保留 | `normalizeAgentMessages` 不应误删用户写的环境提示样式文本 | 对照当前生产函数与 run-context/inline-core 等样本，回归用户原文完整性，避免按字符串前缀删历史 |
+| 请求准备失败 | 模型请求前失败也必须持久错误；未发主请求的 pending/queue claim 不被误晋级吞掉 | run-queue、workflow、runtime-recovery；失败后输入/队列可恢复 |
+| 草稿 | 上游按 origin/会话持久；单草稿 256 Ki 字符、站点总 1 Mi 字符、64 项索引/LRU；发送/新建/删除/压缩等生命周期 | 扩展 IDB 草稿可保留；本地容量与清理、Main/Inline 隔离及备份排除需差分 |
+| Provider/SSE | OpenAI-compatible、reasoning/tool 增量、空响应、超时、网络错误、retry/取消、usage | agent-core/providers；新增 ModelProcessing 接入相同受控底座 |
+| Agent Status | merge/replace/clear、focus/todo/recent/counters、expected_revision、不可信预算投影 | agent-status-tools 与事务已存在；上游 expected_revision 仅内存比较，扩展事务为增强，不可降级 |
+| Lease/最终保存 | 单会话写权、续租/失权/取消、最终保存与失败重试、Worker 启动恢复 | supervisor/workflow/repositories；不重放可能已提交的外部副作用 |
+| 自动继续/反思 | Judge、最大次数、成功后继续、用户停止优先、失败记忆默认 site | auto-steering-context、failure-reflection；行为及错误投影待差分 |
+| 跨 Tab/导航 | 同源/跨源恢复、wait/close_on_done、pending/accept/终态、取消 | Chrome Tab/document 持久任务可替代 GM 信箱；语义需一致 |
+| 任务/插件/Skill | 周期/一次任务、页面插件事件、权限 epoch、重启 reconciliation、配置/工具更新失效 | runtime/plugins/scheduler/customization；新归档不可恢复旧执行授权 |
+| 文件/附件/截图 | 完整文件字节与模型摘要分离，敏感值脱敏，截图标尺和视觉模型回退 | artifacts/capture/download；补 20 MiB 边界和跨运行时附件恢复 |
+| TTS | 选区与工具共用 Server Edge TTS、provider 回退、取消 | audio/tts 已统一；真实音频/自动播放策略仍需验收 |
+| Remote Control | agent.run、agent.steer、tab.open_run；客户端/执行 token、seq、accept、取消和 outbox | remote-control/* 已有；不把归档会话读取当成新 Remote action |
+
+上游设计/计划文件不是已实现事实。例如待实现的 FAB 动效或上下文候选提交计划，必须核对当前生产入口后才纳入“已实现上游能力”，不能因文档标题而扩张承诺。
+
+## 11. Server 与本仓库服务的对齐
+
+### 11.1 最新端点与消费方
+
+以下均相对于配置的 API 根路径；method 和请求/返回 schema 应从当前路由与 OpenAPI 固定，不自行猜路由。
+
+| 端点族 | 上游 0.17.0 | 扩展/本地 Server 调整 |
+| --- | --- | --- |
+| 健康/能力 | GET health/live、health/ready、health、tools、metrics | live/ready 与鉴权业务健康分开；capability 使用当前列表 |
+| 抓取/文件 | POST fetch、fetch-batch、fs/read、fs/write | 扩展已有；保留公网抓取验证、租户隔离、配额、取消与脱敏 |
+| TTS | POST tts/edge | 已有客户端适配；真实音频行为待验 |
+| Agent Home | GET storage/files、storage/files/export、storage/file；PUT/DELETE storage/file | 扩展与本仓库 Server 缺新链路，见第 7 节 |
+| Archive | POST backups/chunks/check；POST/GET backups/chunks/:hash；POST/GET backups/snapshots；GET backups/snapshots/:id | 扩展现有传输需升到 v3/数据转换；本仓库 Server 未实现该完整端点族 |
+| VPS | POST vps/exec、vps/approvals/:approvalId/approve、deny | 扩展有两阶段审批；本轮不执行真实 shell，隔离 fixture 校验绑定/过期/清理 |
+| Remote | tasks 创建/详情/cancel/accept/event；clients/pull/disconnect；WebSocket | 协议版本仍 1，action 集合仍 3 个；逐结构差分，不仅比较版本号 |
+| 已移除 | config dump/load；state dump/load；conversations dump/get/search；旧 revision store | 删除旧 UI/RPC/config 转换依赖及本仓库过时合同，不向新 Server 加回旧路由 |
+
+当前 health 基础 capability：`fetch/fetch_batch/fs/tts/remote_control/agent_home_v1/archive_v3`；仅 VPS 开启且 judge available 时增加 vps。动态工具仍是 server_info/server_fetch/server_fetch_batch/server_fs_read/server_fs_write/tts，满足条件时追加 server_shell；不把 agent_storage 错计入 Server 动态工具。
+
+### 11.2 服务职责决策
+
+推荐以 `../web-assist-server` 为权威 Server，实现端通过共享协议与隔离 fixture 对齐。当前 `apps/server` 仍声明 config/state/conversations，并缺少新 Agent Home、归档等能力，不能通过改 package 版本伪装一致。
+
+后续应选择并明确一种维护方式：完整同步本仓库 Server；或将其明确收敛为测试/开发辅助，产品使用权威上游。任何删除部署入口或服务模块必须先梳理调用和运行用途。本轮只记录决策点，不删除现有服务。
+
+Companion 是可选 Native Messaging 能力，独立提供本地文件/TTS/加密备份；它不等价于 HTTP Agent Home/归档，也不能掩盖 Server 合同缺失。
+
+## 12. Chrome 原生增强与 Shadow DOM 边界
+
+### 12.1 单页面 UI Root
+
+已有 WXT open Shadow Root、`platform/ui/ui-root.ts`、root-aware 焦点/Overlay 和同页 SettingsShell。目标是复用这些实现，而非重新机械替换 document.getElementById。
+
+```text
+页面 document
+├─ 原文、高亮/锚点、用户要求插入的页面内容（Light DOM）
+└─ Web Assist host
+   └─ open ShadowRoot
+      └─ .wa-root
+         ├─ Main / Inline / 阅读卡 / 选区工具条
+         ├─ SettingsShell
+         └─ Overlay：菜单 / Lightbox / 预览 / 确认 / Toast
+```
+
+- React 优先 refs/state/context；必要命令式 `$ui()` 只查当前 root，不自动回退 document。页面采集/标注查询走页面上下文。
+- Shadow 阻断普通宿主选择器，但继承、自定义变量、rem、host 样式/zoom/transform 仍须防护和压力测试；不能声称所有宿主影响都已消失。
+- `composedPath()` 判定助手事件；deep active element、焦点恢复、modal stack、inert、scroll lock、IME/粘贴/拖拽统一处理。
+- open root 不是秘密容器。页面设置只暴露脱敏 projection；完整凭据/Chrome 权限编辑保留受信任扩展 origin，必要时在同页壳中使用受控扩展 iframe。不可为视觉相同把完整 secrets RPC 放给 content sender。
+- Side Panel、Options 属于不同 document，不可能共享页面的同一个物理 root；共享组件和 canonical 数据即可。
+
+### 12.2 Tabs、源码、可信输入
+
+| 增强 | 当前实现与可继续升级 | 准确边界/验收 |
+| --- | --- | --- |
+| Tabs/Windows/Groups | browser-control 已有 query/create/update/move/pin/mute/discard/group/截图等；activate 已聚焦目标窗口；可补 zoom、窗口状态、组折叠、sessions.restore | tabs 权限不是所有注入能力的开关；windows/tabGroups/sessions 独立；Tab ID 不跨重启永久有效 |
+| 源码工作区 | DOM/HTML/JS/CSS/Network、Artifact/索引/Overlay 已有；collector 限 200 资源、单项 1 MiB、总 8 MiB | DOM 不等于原始 HTML；源码不等于原工程；sourceMappingURL 目前只发现，完整 map 内容/映射和跨 target 仍欠缺 |
+| frame/Worker | CDP session/target 已有基础；新 PageContent 可设计 frame/open-root 扩展 | host permissions、跨进程 frame、独立 Worker 必须逐目标采集；权限或资源不可用需明示 |
+| 页面编辑 | CSS Overlay 可移除；JS Overlay 可停用 | 删除 JS Overlay 不回滚已执行 DOM/网络/状态副作用；原服务器文件不被浏览器本地改写 |
+| 可信输入 | chrome.debugger → CDP Input 已接元素/文本/键盘；修饰键坐标在 trusted-input.ts 明确拒绝 | isTrusted 是浏览器维护属性，dispatchEvent/普通 click 不会因扩展或 MAIN world 自动变 true；CDP 走输入管线，仍需验证真实页面效果 |
+| 后台可靠性 | IDB、chrome.alarms、offscreen、中央工具授权可减少油猴限制 | MV3 Worker 会休眠；不能依赖常驻内存/定时器；任务恢复必须校验持久身份与副作用 |
+
+可信输入继续覆盖修饰键、滚动、遮挡、缩放、frame、导航/撤权/DevTools 冲突，并记录实际 backend/target/effect。不能保证所有用户激活、系统弹窗、反自动化或网站业务校验可通过；不修改网页 isTrusted 检查来伪造成功。
+
+## 13. 后续实施顺序与验收清单
+
+### 13.1 可执行工作包
+
+| 阶段 | 工作包 | 依赖和交付 |
+| --- | --- | --- |
+| N1 | A01：更新审计提取规则、当前源码/测试/路由账本 | 修复 clipReliability 等旧实现标记；已删除文件明确记录 retired；新块保持 unverified，不批量改 verified |
+| N2 | A02：PageContent/ResourceStore、共享身份和引用 schema | N1；生产 get_page_text/resolve_text + 页面命令 + lifecycle fixture |
+| N3 | A03：Annotation V3 repository/service/renderer | N2；旧记录转换、批量事务/撤销、所有 UI 入口切换、移除旧工具 |
+| N4 | A06：ModelProcessing/read_result | N2；Provider 共用底座、受限 schema/预算/并发/取消；与 N3 changesRef 接线 |
+| N5 | A05/A07：新 Server 合同与 Agent Home adapters | N1；移除 config 同步链，provider/条件写/只读子代理，明确 apps/server 职责 |
+| N6 | A04：Archive v3 互转、恢复门禁与全局历史 | N3 + N5；userscript↔extension 双向 fixture、跨存储补偿、完整附件/coverage |
+| N7 | A08/A09/A10/A11：新设置/UI、运行时回归与标题修复 | 核心服务可用后接生产入口；保留普通设置/秘密编辑域边界 |
+| N8 | A12：真实 Chromium、双运行时/视觉/Server 集成及原生增强 | 各域合同通过后执行；失败逐项修复并重验，清理临时产物 |
+
+这是详细对齐规格的实施建议，不是本轮已执行或用户需重新批准的清单；本轮请求是文档审阅。旧任务 T3/T5/T6/T8/T9/T10 的未闭环项均并入上述阶段，未作完成处理。
+
+### 13.2 验收用例矩阵
+
+| 验收组 | 最低场景与证据 | 上游测试参考 |
+| --- | --- | --- |
+| 工具合同 | 全部 59 定义、schema、默认值、surface、风险、trust、timeout、撤下工具；main/read_only/subagent/page-ui、未知 Server 工具 | tool-runtime、tool-policy |
+| 页面引用 | scope/segment/cursor、长文、隐藏祖先、跨节点、重复 quote、emoji/slice、merge、过期/owner/document/pageKey | page-content |
+| 标注 | 批量预检、ready_only/全拒绝、并发 revision、幂等、撤销冲突、保存成功渲染失败、取消、刷新持久/重绘 | annotations-v3、reading-aids、clips |
+| 模型处理 | joint/independent、部分失败、schema/protocol mismatch、helper 预算、配置快照、超时、取消、分页、数据注入 | model-processing、llm-transport |
+| Agent Home | Server/Drive list/get/put/delete、cursor、目录、path、JSON/配额、etag/412、并发 create、租户/越界、导出补偿 | agent-storage；Server storage/http 用例 |
+| 归档互操作 | Client v1/v2/v3 → 扩展、扩展 → 当前 Client；完整消息/Inline/附件/标注/任务/Agent Home；缺块/哈希/计数/来源错误 | archive-v3、archive-integration、archive |
+| 备份生命周期 | v3 capability 失败前零上传、secondary unsupported、目标切换、复制历史块、并发备份合并、自动调度、取消 | archive-integration、Drive fixture |
+| 恢复 | 预览零写入、确认后锁、跨 DB 连接/Worker 门禁、设置失败补偿、快照前失败、部分远端写入、回滚失败保留锁 | archive-integration；本仓库 backup/import |
+| 全局历史 | provider/快照/站点、搜索、附件、只读、离线/缺块、不执行恢复任务 | archive-history |
+| 运行时 | 手动/自动压缩、固定 tools 预算、lease race、准备失败 claim、字面用户消息、steer 去重、停止/重试/恢复 | compact、runtime-loop、run-context、nav、draft |
+| Chromium UI | Main/Inline/阅读/资料/任务/设置/备份/Lightbox/Toast，桌面/窄屏，键鼠/IME/粘贴、嵌套焦点、宿主 CSS 压力 | 两运行时同一 fixture 的截图、几何、事件和数据断言 |
+| Chrome 增强 | CDP trusted 事件加真实 click/input/default effect；跨窗口；源码/map/多 target/Overlay；撤权、导航、Worker 重启 | 当前原生 E2E 与新增隔离页面 fixture |
+
+上游测试文件是参考语料，不能直接将其通过次数记为扩展通过。模拟 Server/Drive 与真实连接分别记录。真实 Server fixture 应运行当前上游应用与协议，不只用自写返回固定 JSON 的路由替身。
+
+### 13.3 本轮实际执行与未执行
 
 | 检查 | 本轮结果 |
 | --- | --- |
-| `rtk proxy pnpm audit:upstream` | 失败：旧 `../wuji-bot/tampermonkey.web-assist.js` 路径 ENOENT |
-| `rtk proxy pnpm audit:source-ledger:progress` | 失败：旧 `../wuji-bot/web-assist-server/src/config/config.ts` 路径 ENOENT |
-| 以新路径调用只读 `auditUpstreamFiles` | 成功读取版本、hash、工具、设置、路由；其枚举局限见上文 |
-| AST 核对实际内置注册集合 | 57 个定义，旧审计器漏 `AGENT_STATUS_DEF` |
-| 最新 Server 工具定义 → 扩展实际 schema | T2 前基线：VPS 关闭时 6 工具解析通过；VPS 开启时 7 工具整体解析失败，错误位于 `risk` 和 `outputTrust`。T2 后逐项协商保留 6 个工具，并对 `server_shell` 返回受控诊断 |
-| 源码账本状态统计 | 80 个区块：66 `mapped`、14 `unreviewed`；没有完成状态区块，且路径/hash 已过期 |
-| Chrome/MDN 官方文档 | 已在线读取 Tabs、Scripting、Debugger、isTrusted、Shadow DOM 文档 |
-| 完整测试、构建、UI 截图差分、真实模型、线上 Server | 本轮未执行；这是文档审阅，不把历史测试记录当成本轮结果 |
-
-### 2.3 实现阶段冻结基线
-
-T1 已修复路径与注册集提取，将实施基线重新冻结为 Client **0.44.2**、Server **0.12.0**。第 2.1/2.2 节保留为历史证据，后续变更及验收使用以下新指纹；不能混用旧行号或旧工具合同：
-
-```text
-Client SHA-256:
-20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842
-完整 57 工具合同 SHA-256:
-6871a488e11e0f1317092cf8071a863bf28f7e5dee132703ad2ca0b65e8faa33
-Server src 清单 SHA-256:
-51426ebdbf8056179ebba97cccf6c79195690e7231f260df89f044d378668d50
-```
-
-基线审计、源索引与账本进度检查已通过，脚本测试 29/29 通过；完整严格账本、工具行为及视觉等价尚未闭环。具体证据见 [执行记录](alignment-execution.md)。
-
-## 3. Chrome 能力的准确边界
-
-### 3.1 Tab、Window、Group 能做什么
-
-`chrome.tabs` 支持查询、创建、导航、激活、关闭、刷新、复制、移动、固定、静音、丢弃、缩放、历史前进后退、分组/取消分组、截图，以及与 content script 通信。窗口的创建、聚焦、位置与状态使用 `chrome.windows`；组标题、颜色、折叠等使用 `chrome.tabGroups`。
-
-`tabs` 权限主要开放 Tab 的 URL、pendingUrl、标题和 favicon 等敏感属性，并非获得所有 Tabs API 的总开关。页面注入另依赖 `scripting` 与 host permissions。保持本产品既定 `<all_urls>` 默认注入，不改成仅 `activeTab` 的产品模式。
-
-当前 `BrowserController` 已接入多数基础动作，但：
-
-- `activate()` 已在跨窗口场景先调用 `windows.update({focused:true})` 再激活 Tab；仍需补齐缩放、窗口/组高级管理和会话恢复的完整公开入口。
-- 缩放、独立窗口管理、窗口状态、组折叠、会话恢复等尚未在该控制器完整公开。`sessions.restore` 需单独权限与能力检测。
-- `discard` 是浏览器可拒绝的资源操作；不是可靠的冻结/暂停 Agent API。
-- `tabId` 在浏览器会话内使用，重启后不可当永久身份；持久任务应重新发现并绑定 document。
-- `captureVisibleTab` 捕获指定窗口的当前活动 Tab；不能拿它冒充任意后台 Tab 截图。
-- 内部页可执行部分 Tab 管理，不代表可注入。官方允许某些敏感页在临时 `activeTab` 授权下截图；当前 manifest 未声明该权限，不能把普通 `<all_urls>` 推导成该能力。
-
-源码入口：[manifest](../apps/extension/wxt.config.ts)、[控制器](../apps/extension/src/features/browser-control/controller.ts)、[Chrome adapter](../apps/extension/src/features/browser-control/source.ts)、[工具](../apps/extension/src/features/browser-control/tools.ts)。
-
-### 3.2 页面 HTML、JS、CSS 能看和改到什么程度
-
-| 对象 | 可用方式 | 必须保留的限制 |
-| --- | --- | --- |
-| 当前 DOM、属性、文本 | Content Script、`scripting.executeScript` | 这是运行后 DOM，不等于服务器原始 HTML；密码/凭据继续按采集边界处理 |
-| 页面 JS 全局对象 | 小范围 MAIN world bridge | ISOLATED world 不能直接读取页面私有 JS 变量；MAIN 不等于获得任意闭包、源工程或扩展权限 |
-| 已加载 JS、动态脚本 | CDP `Debugger.getScriptSource` 等 | 可能只有压缩代码；缺 source map 无法还原原 TS/构建工程 |
-| CSS 文本、样式表 | CDP CSS、注入/移除 CSS | 跨源 `cssRules` 读取有限制；注入新 CSS 不等于改服务器文件 |
-| 原始响应 HTML/网络 body | CDP Network/Page、获准后台请求 | body 可能已回收、未被观察到；重新 fetch 未必与原响应相同 |
-| source map | 从资源清单发现、按策略读取 | 解析到 `sourceMappingURL` 只证明发现引用，不能宣称内容已抓取/映射 |
-| 页面本地修改 | DOM 操作、CSS Overlay、User Script Overlay | DOM/CSS 可设计撤销；任意 JS 副作用无法通用回滚 |
-| 受保护页面、其他扩展内部页面 | 通常只有允许的浏览器级动作 | 不承诺注入/CDP 绕过 Chrome 限制；文件 URL、无痕、企业策略均需运行时判断 |
-| frame、Shadow DOM | 按 frame/document 派发，遍历可访问 open root；必要时 CDP | 顶层 host permission 不等于直接穿透所有跨源 frame；普通 DOM 访问不保证读取 closed root |
-
-当前源码工作区确有 collector/indexer/Artifact/Overlay，采集上限为 200 个资源、单资源 1 MiB、总量 8 MiB。`collector.ts` 保存 source map 引用，但没有通用的引用下载和源码映射链；跨进程 iframe/Worker 目标也不能因 CDP 控制器有 `sendToTarget` 就视为 collector 已覆盖。
-
-CSS 删除可移除注入样式；JS Overlay 删除只取消以后执行，**不会逆转已执行脚本的 DOM、网络和页面状态副作用**。现有文档“可回滚 Overlay”必须按类型细分。
-
-源码入口：[collector](../apps/extension/src/features/page-source/collector.ts)、[overlay](../apps/extension/src/features/page-source/overlay.ts)、[CDP controller](../apps/extension/src/features/page-control/cdp/controller.ts)。
-
-### 3.3 `event.isTrusted` 不是扩展可直接跳过的检查
-
-`isTrusted` 是浏览器维护的只读事件属性。扩展中 `dispatchEvent(new MouseEvent(...))` 和 `HTMLElement.click()` 产生的 click 仍为 `false`，切到 MAIN world 不改变这一点。也不能把所有脚本触发的事件一概视为 false，例如浏览器处理 `focus()` 时产生的事件另有语义。
-
-Chrome 原生增强方向是使用 `chrome.debugger` → CDP `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent`，由浏览器输入管线生成事件；在适用 Chromium 场景中可以得到 trusted 输入。仍须实测实际 DOM 效果、默认行为和事件属性；它不保证满足所有用户激活、文件选择、系统弹窗、反自动化或网站业务校验。
-
-当前事实：DOM fallback 仍使用合成 Pointer/Mouse/Keyboard/Input 事件；元素点击、文本输入、键盘和基础坐标点击已通过统一 Tool Runtime 接入 CDP Input。真实 Chromium 已验证元素路径的 `isTrusted=true`；带 Ctrl 的坐标输入目前在发送前 fail-closed，尚未宣称修饰键页面效果。
-
-建议统一输入后端 `dom | cdp | auto`：
-
-1. 复用 Tool Runtime 授权、目标 document 和快照 revision 校验，不新增旁路。
-2. DOM 定位确定目标后，CDP 路径处理滚动、遮挡、viewport/截图坐标、缩放、frame 和键盘修饰键。
-3. 输出记录实际后端、目标及效果证据；“API 返回成功”不作为点击生效判据。
-4. 禁止因页面没有反馈就自动重复可能已提交的点击；需先判定副作用，无法判断时进入 uncertain。
-5. debugger 被用户撤销、DevTools 冲突、导航或 Tab 关闭时中止，释放 lease，不伪装成可信输入成功。
-
-## 4. Shadow DOM 统一方案
-
-### 4.1 当前已实现与剩余问题
-
-[content 入口](../apps/extension/entrypoints/content.content/index.ts) 调用 WXT `createShadowRootUi`，安装版本 `0.21.4` 默认 `mode: "open"`；[mount](../apps/extension/src/content/mount-page-shell.tsx) 标记 host，并挂载 React [PageAgentApp](../apps/extension/src/app/PageAgentApp.tsx)。主 Agent、Inline、翻译、选区浮条、截图框、批注管理及页面内部对话组件已有共享树。UI CSS 由 `tokens.css?inline` 写进该树；高亮样式单独走 Light DOM。
-
-需要处理的差异：
-
-| 问题 | 源码证据 | 调整要求 |
-| --- | --- | --- |
-| 页面设置入口离开当前浮层 | `PageAgentApp.openSettings` → `extension.open`；`SettingsView` 在 Options/Side Panel | 增加同 root 的设置外壳，复用 SettingsView 业务；不能只把跳转按钮保留当 UI 对齐 |
-| 焦点查询跨错边界 | `use-managed-dialog.ts`、`inline-agent.tsx`、`ConversationMenu.tsx` 使用 `document.activeElement` | root 内元素聚焦时 document 通常返回 host；统一 deep active element、焦点恢复及 Tab/Shift+Tab |
-| Lightbox portal 缺统一容器 | `SafeMarkdown.tsx` portal 到 ShadowRoot 本身，而不是 `.wa-root` 下 | root 内创建统一 overlay 容器，确保 token、重置规则、主题继承和焦点管理一致 |
-| Lightbox 修改宿主滚动 | 同文件直接设置 `document.body.style.overflow` | 改为 overlay/页面锁管理，支持嵌套与卸载恢复；非模态卡片不锁宿主 |
-| token 含 `rem` | `styles/tokens.css` | `rem` 仍依赖文档根字体，不能宣称完全隔离；关键几何使用明确 px 或 root 内 em，并测试极端根字号 |
-| 非 React DOM 查询仍分散 | 核心 UI 不靠大量 ID 查找，但存在页面工具/标注查询 | 区分 UI 查询与宿主查询，避免全局机械替换 |
-
-上游脚本有 285 处 `document.getElementById(`，扩展生产源码只在 Options/Side Panel 启动时各有一处。用户建议的 `$ui()` 对原版迁移有价值，但在 React 扩展中应优先 refs、组件 state 和 context；仅在必要的命令式边界使用有类型的 UI query adapter。
-
-### 4.2 目标树与模块职责
-
-```text
-网页 document（每个顶层 document 一个 UI host）
-├─ 原始内容、高亮 mark / CSS Highlight Range、TextQuote 锚点
-└─ web-assist host
-   └─ open ShadowRoot
-      ├─ root 样式、主题、字体、基础 reset
-      └─ .wa-root
-         ├─ FAB / Main Agent / Inline / 阅读辅助 / 选区工具条
-         ├─ SettingsShell
-         └─ OverlayRoot：菜单、确认、资料库、预览、截图、toast
-
-独立扩展页面：Side Panel / Options → 复用组件与状态，各自有自己的 document
-后台：设置/凭据、Agent、Tool Runtime、持久存储、Chrome API
-```
-
-不可能让 Side Panel、Options 和网页共享同一个物理 ShadowRoot。目标是“每个页面内单 root，跨入口共享实现和数据”。
-
-建议在现有 `platform/ui` 建立 `UiRootContext`，统一提供 `query/queryAll`、`overlayContainer`、`activeElement()`、`containsEvent(event)`、`ownerDocument`。若保留 `$ui()` 命名，应接受 UI selector 且默认限定当前 root；不能自动 fallback 到 document。页面快照、批注、站点工具仍明确使用页面上下文。
-
-### 4.3 样式、事件与生命周期约束
-
-- Shadow DOM 阻止宿主普通选择器直接匹配内部节点，但继承属性、CSS 自定义属性、`rem`、host 本身、页面 transform/zoom 与 top layer 仍影响显示。
-- 在 host/root 定义自身 font、line-height、color、direction、color-scheme 与完整 `--wa-*` 默认值；`all: initial` 也不清除 CSS 自定义属性，不能当作万能隔离。
-- `.wa-*` 可继续作为组件类名，不再承担隔离保证。`!important` 只保留有证据的边界用途，不全局依赖，也不盲删高亮样式规则。
-- 使用 `composedPath()` 判定 UI 事件；不能只凭重定向后的 `event.target`。表单、IME、粘贴、拖拽、滚轮和快捷键按需要阻止传播，不吞掉全页面事件。
-- Selection/Range 属于页面业务边界；保持原文选区，排除 UI 内容，覆盖跨文本节点、SPA、frame 和源文本变化。
-- 焦点、modal inert、Escape、滚动锁和 pointer capture 由统一管理器协调；覆盖多层弹窗与 host 被移除后的清理。
-- 页面高亮、锚点及用户要求 `create_ui` 插入的页面内容保留 Light DOM。它们不是 Web Assist 内部弹窗。
-- 保留现有 host 重挂载机制；限制恢复频率，卸载清理 observer/listener/portal/样式，不能无限重建 React 或全页扫描。
-
-### 4.4 设置进入 open root 的身份边界
-
-open root 是样式边界，不是秘密容器：宿主 JS 能访问内部 DOM。当前设置 RPC 用 `isTrustedExtensionPage` 限定扩展 origin；直接让 Content Script 获取完整设置会改变现有凭据边界。
-
-建议普通设置、配置状态和布局进入同 root；API Key、Server 凭据、OAuth、权限确认等继续由扩展 origin 的受信任编辑面板处理，页面只拿脱敏状态。如需嵌入，可把受限扩展 origin iframe 放在 SettingsShell 内，设计精确消息协议；它在视觉上属于同一弹窗，但内部 DOM 不是同一个 root。不得把受信任 RPC 改成接受所有 content sender。
-
-这是必须显式评审的设计取舍：若要求秘密输入 DOM 也全部进入 open root，就无法同时保证宿主脚本读不到这些输入。不能把该冲突隐藏在“已统一 Shadow DOM”中。
-
-## 5. UI 对齐矩阵
-
-下表当前状态均为源码审阅，不代表已做像素验收。U 表示上游 `userscript/tampermonkey.web-assist.js`，行号绑定第 2 节指纹。
-
-| UI 面 | 上游入口/范围 | 扩展入口 | 必须对齐的状态与缺口 |
-| --- | --- | --- | --- |
-| FAB、主面板 | U `mountChat` 34370；布局 28058 | `app/PageAgentApp.tsx`、`chat/panel-geometry.ts` | 图标、尺寸、默认位置、拖动、缩放、收起、视口夹取、持久化 |
-| 设置弹窗 | U `openSettings` 32010、mountChat | `settings/SettingsView.tsx` | 当前是独立扩展入口；补同页弹窗，核对保存状态、搜索、分类、密度、站点继承、高级项 |
-| 模型与连接测试 | U `fillSettingsForm` 31837、连接请求 | `ProviderForm`、`provider-connection.ts` | 主/翻译/视觉/Judge 模型、连接中/成功/失败、Secret 显隐、配置错误 |
-| 主会话消息 | U 消息渲染 29907、流式渲染 30532 | `ChatShell`、`MessageList`、`Trace` | user/assistant、reasoning、文件卡片、工具展开、错误、空响应、历史分页 |
-| Composer/附件 | U 附件 15817、会话操作 32432 | `Composer`、`AttachmentTray`、Draft | 发送、粘贴、拖拽、上传、移除、计数、超限、运行中附件保留、失败恢复 |
-| 队列/steer/停止 | U Agent Core、会话操作 | `MessageQueue`、workflow | 排队、编辑、删除、排序、立即转向、停止中、用户停止后不自动接管 |
-| 会话列表/正文搜索 | U 列表 28718 | `ConversationMenu`、chat source | 并行会话、标题/正文、状态筛选、定位命中、删除与新建 |
-| 全部历史/归档预览 | U `renderArchiveConvList` 28935、`loadArchiveHistory` 28983 | 当前会话/Clip 列表 | 缺归档来源、跨站只读预览、分批加载、搜索、返回、失效来源和错误态 |
-| 任务中心/活动栏 | U activity、task center | `ActivityBar`、`RunList`、`RuntimeTasksView` | 所有阶段、失败详情、恢复、只重试保存、普通重试、取消定时任务 |
-| 状态记事本 | U `AGENT_STATUS_DEF` 14726 | 无对应结构化 notebook | 对齐 model 投影与持久事实；不把现有 ActivityBar 当成此能力 |
-| Inline Agent | U Inline Shell 21168 | `research/inline-agent.tsx` | 输入/运行/回答/错误/授权、附件、压缩、队列、恢复、关闭重开与主 Agent 并存 |
-| 阅读辅助卡片 | U 19555–21167 | 当前 TranslationCard | 新增 translation/explanation、来源、重试/更新/删除、复用、取消、持久化 |
-| Alt/Option 拖选理解 | U `createHoldToExplainController` 20083、`bindHoldToExplain` 28388 | 无对应控制器 | 按住修饰键拖选后触发、取消/失焦/按键释放、FAB 状态、延迟开卡、防误点击 |
-| 选区浮条 | U 19247 | `selection-toolbar.tsx` | 翻译/理解、问 Agent、高亮、注释、朗读、位置避让、站点快捷键让位 |
-| 批注/高亮/锚点 | U 17652、18039、18315、19487 | annotations、research-anchors | Light DOM 恢复、hover、编辑、删除、颜色、失效定位、mark/CSS Highlight 两引擎 |
-| 摘录库 | U 会话/摘录视图 | `ClipLibrary`、`clips.ts` | 当前页/当前站、类型筛选、卡片来源、关联主会话、删除与刷新一致 |
-| 截图/框选 | U 14779、15250 | `RegionCapture`、capture source | 页面/屏幕、拖动/八向缩放、复制/下载/附加、主/Inline 路由、隐藏自身 UI |
-| 图片 Lightbox/HTML 预览 | U iframe 渲染 16317、Markdown 25919 | `SafeMarkdown`、artifacts/preview | root 内 portal、缩放、Esc、焦点恢复、sandbox、脚本开关及禁止网络策略 |
-| 工具确认/Server Shell 确认 | U approval、13394 | `ApprovalPrompt`、grants、Server Shell approval context | pending/approved/denied/expired/cancelled；本地 fixture 已覆盖命令 hash、连接代际、有效期与远端 deny，真实 Server 待验 |
-| Drive/Server 全量备份 | U archive UI 2772、设置 | `DriveView`、`ServerView`、`DataSettingsView` | 当前不是上游全量归档协议；补 snapshot 选择、缺失站点、变更待备份、恢复锁、恢复前快照 |
-| 自定义工具/记忆/Skill | U 16575、33155 | `ExtensionsView`、PageExtensionsView | 作用域、JSON 错误、工具详情、编辑/更新/删除、能力与权限说明 |
-| 通知/标题/favicon | U tab-status 27475 起 | notifications | 运行/完成/失败/停止、前后台切换、去重、动画降级、原始站点标题恢复 |
-| 原生额外入口 | 上游无同等界面 | BrowserControlView、PageSourceView、CompanionView | 保持原 UI 核心操作完整；增强不占用或替换原有按钮语义 |
-
-验收至少覆盖桌面明/暗主题、窄屏 360/480px、设置 600/805/1280px、浮层碰撞、长内容、无数据、禁用、加载、失败、权限拒绝、触控目标和 reduced-motion。桌面 Chrome 的窄视口测试不等于 Android Chrome 扩展支持。
-
-## 6. 运行时与数据对齐矩阵
-
-| 域 | 当前扩展入口 | 对齐要求/差异 |
-| --- | --- | --- |
-| Provider/SSE | `packages/agent-core/src/providers` | OpenAI-compatible、Anthropic、Gemini；reasoning、工具增量、finish reason、网络中断、空响应；扩展已有缺 finish 检测，需与当前上游故障分类/重试逐项差分 |
-| Prompt/上下文 | agent-core context、prompt-envelope；agent customization | 系统 Prompt、站点/全局记忆、工具结果预算、附件剥离、稳定 JSON、近期完整与历史压缩；新增状态 notebook 不能伪装为 system 权限 |
-| 主/Inline 运行权威 | `agent/workflow.ts`、Supervisor、lease | 并行会话，单会话唯一写入者；租约丢失、旧结果、保存异常、finalize deadline；不照搬页面内全局状态 |
-| 自动继续/反思 | `auto-steering-context.ts`、failure-reflection | 独立 Judge、结构化决策、最大次数、成功后可续、用户优先、中止与超时、失败记忆作用域 |
-| 用户队列 | run-queue、Draft、repositories | durable claim、顺序、编辑/删除、steer 中断、失败归还、附件与会话隔离 |
-| 工具策略 | registry、dispatcher、grants、tool-call-protection | 每次调用身份、参数、输出 trust、风险、surface、超时、中止、撤权与迟到写入；核对 fullAccess 差异 |
-| 状态 notebook | 当前缺失 | `merge/replace/clear`、focus、todo、recent、counters、expected_revision；与活动事实分层，持久 revision 防并发覆盖 |
-| 运行恢复/导航 | supervisor/navigation、runtime-recovery | 同文档 hash、SPA、整页、跨源、Tab 关闭、Worker 重启；未知外部副作用不危险重放 |
-| 后台 Tab | background-tab-task、cross-tab-agent | `open_tab(wait)` 的 pending/完成/失败/取消、close_on_done、父任务已结束、结果仅提交一次；不能重试派发仍在执行的任务 |
-| Runtime 任务/插件 | scheduler、plugins、event-bus | page capability、事件订阅、alarm、重启 reconciliation、撤权、单次/周期调度、终态持久化 |
-| DOM 引擎 | content/dom-snapshot、executor、dom-actions | 编号与 revision、遮挡/隐藏/disabled/inert、文本/ARIA、frame、open shadow、导航失效；新增可信输入后端 |
-| 网络/控制台 | network-observer、CDP controller | resource/fetch/XHR/ws/sse、click/DOM 摘要、limit/type/mask/clear；区分注入前缺失和确实无请求 |
-| 阅读辅助 | research + 新合同 | 结构化记录、当前页批处理、预览后写入、配额、去重/合并、取消/回滚、来源校验；不能用临时 create_ui 替代 |
-| 会话/摘录/跨站历史 | repositories、research/clips | 消息、Inline 关联、页/站点范围；增加全局归档历史只读投影，不把预览自动变成当前站可执行 Run |
-| 记忆/Skill/变量 | memory-tools、state-tools、runtime-customization | scope 默认 site、list all/delete both、名称冲突优先级、容量、版本/权限、持久化与恢复 |
-| 附件/产物 | artifacts、drafts、backup | 文本与二进制分流、asset envelope、视觉失败降级、引用回收；历史 data URL 不进入模型正文 |
-| TTS | `audio/tts.ts`、server-tools | 上游选区朗读和工具共用 Server Edge TTS；当前选区走 Companion/browser，而工具走 Server，需统一服务选择与状态 |
-| 备份/恢复 | backup、drive、companion | 已有加密 v2 PortableBackup；尚无上游 chunk/snapshot 归档协议与设置，不等价于全量归档 |
-| Server Remote Control | remote-control/client/coordinator | 三个 action、client identity、claim fencing、accept、seq、cancel、终态 Outbox、切换 Server 失效 |
-| 设置与站点覆盖 | contracts/settings、platform/storage/settings | 默认值、全局/站点继承、重置、立即保存、失败回滚、秘密备份选择、恢复后权限不自动扩大 |
-
-上述现有模块的存在只能证明有对应实现。涉及协议、工具返回或数据转换的项目需配上当前上游 fixture，不能只检查名称或 UI 文案。
-
-## 7. 57 个内置工具的覆盖范围
-
-以下分组完整覆盖本次 AST 得到的 57 个名字。除两项明确缺失外，其余 55 项沿用既有注册实现，状态为“已有实现，待逐工具合同及行为差分”，不据此宣称参数完全一致。
-
-| 组 | 工具名称 | 主要扩展落点与验收 |
-| --- | --- | --- |
-| 快照/读取（4） | `page_snapshot`、`get_element_text`、`get_page_text`、`get_page_html` | page-tools + executor；过滤自身 UI、敏感字段、selector、maxLength、frame 与失效编号 |
-| 输入（8） | `click_element`、`click_at`、`input_text`、`press_key`、`select_option`、`hover_element`、`check_element`、`drag_element` | page-tools + dom-actions；button/clickCount/modifiers、dx/dy、选项/检查状态、取消及默认行为 |
-| 上传/视口/导航（6） | `upload_files`、`scroll`、`wait`、`wait_for`、`navigate`、`go_back` | 文件 metadata/字节、direction、ms、selector/state/timeout/poll、导航重绑定 |
-| 跨页/子代理（3） | `open_tab`、`spawn_sub_agent`、`cross_page` | runtime/research/state tools；wait、close_on_done、轮次/超时、信箱/目标会话与终态 |
-| 页面编辑（6） | `add_element`、`remove_element`、`set_style`、`inject_css`、`create_ui`、`run_js` | page-modification、enhanced-control；开关影响暴露列表，授权、消毒、DOM 位置和 JS world |
-| 阅读（3） | `annotate`、`manage_annotations`、`manage_reading_aids` | 前两项已有；最后一项缺失，见第 8 节 |
-| 联网（4） | `web_search`、`web_extract`、`fetch_url`、`search_magnet` | AnySearch/server transport；参数、限额、HTTP/协议错误、取消、多 Key、正文提取失败 |
-| 浏览器/观测（6） | `download_file`、`manage_cookies`、`notify_user`、`copy_text`、`console_logs`、`network_log` | 原生 Downloads/Cookies/Notifications/Offscreen/CDP；真实失败、权限、敏感值与幂等 |
-| 截图/文件/校验（4） | `take_screenshot`、`create_file`、`verify_html`、`verify_js` | capture/artifacts/sandbox；area/idx/maxWidth/question、文件上限、视觉验证与脚本隔离 |
-| 记忆/扩展（4） | `save_skill`、`manage_skills`、`memorize`、`manage_memory` | scope、connect_origins、更新字段、授权失效、全局与站点合并 |
-| 状态/变量（5） | `global_store`、`memo`、`var_save`、`var_load`、`var_clear` | IndexedDB；action、名称、列表/详情、删除范围和跨站隔离 |
-| 运行辅助（4） | `get_mouse_activity`、`compact_history`、`storage`、`update_agent_status` | 最后一项缺失；其余核对 limit、活动隐私、压缩预算和页面 Storage action |
-
-每项工具的验收记录需含：定义完整 JSON Schema、默认值、required/enum/嵌套约束、暴露 surface、风险决策、输入样本、结果与错误结构、可见副作用、权限拒绝、中止、超时、重试/恢复策略。现有审计器只抽 properties/required/部分 enum，需扩展才能验证上述要求。
-
-扩展额外的 `browser_*`、`page_source_*`、`conversation_*`、AnySearch 批量/领域等工具单独统计，不能计入 57 项分母补足缺失。
-
-## 8. 新增核心能力的目标规格
-
-### 8.1 Reading Aid 与 Alt/Option 拖选理解
-
-上游入口：U `manage_reading_aids` 定义 9033、执行 11335 附近，数据/生成/手势 19555–21167。
-
-- 扩充现有 Research 合同，统一 translation/explanation、原文、上下文、译文、释义、来源、触发来源、TextQuote、时间和 ID；不要平行定义另一套 Anchor。
-- `manage_reading_aids` 支持 `preview_batch/apply_batch/list/update/delete`；单批最多 30 条，来源最多 5 项，字段限制逐项沿用定义。上游当前持久限制为 200 条/512 KiB；扩展若提升容量，列为独立增强并测试。
-- preview 返回可写/跳过/错误与实际计划；apply 在当前 document 和锚点重新核验后提交。普通策略下写入需要一次批量确认，避免每条弹窗；fullAccess 特例按第 9 节显式设计。
-- 同一页同一文本定位的重复请求共享在途任务，保存成功再投影 DOM；批量写入使用事务，失败时页面与数据库一致。
-- Alt/Option + 拖选理解默认开启，可按站点覆盖；覆盖 pointercancel、blur、按键变化、可编辑区、UI 内选区、无效 Range、SPA、快速重复与取消。
-- 卡片区分生成中、可取消、成功、失败、已保存/保存失败；刷新可恢复，点击已有标记复用记录。不要只渲染普通翻译字符串。
-
-### 8.2 Agent 状态记事本
-
-上游入口：U `normalizeAgentStatusNotebook` / `buildAgentStatusSnapshot` 约 900–1058、`update_agent_status` 12365、定义 14726。
-
-- 使用当前 conversation 的可持久结构，支持 `merge/replace/clear`、focus（最多 220 字符）、todo（最多 8 项）、recent（最多 3 项）、counters、expected_revision。
-- revision 比较和写入在同一个事务，冲突返回明确结果；不把工具执行计数、队列长度和活动阶段存成可被模型任意覆盖的事实。
-- 每轮按当前活动事实与 notebook 生成有预算的临时上下文；转义外部文本，保持不可信属性，不当作用户授权，不反复写入永久消息。
-- 与压缩、重新生成、分支、备份、恢复、Inline 与跨 Tab 并行写入共同验证。
-
-### 8.3 全量归档与跨站历史
-
-上游的 `web-assist-archive` v1 是 globals/sites/coverage manifest + 不可变 chunk，恢复通过 generation 切换；扩展已有 AES-GCM PortableBackup v2，二者格式不兼容。
-
-目标保留原生 IndexedDB 单一主库，并增加明确的归档适配层：
-
-1. 从一致性快照生成全局设置、按 origin 的会话/Inline/批注/阅读辅助/附件/任务数据，记录真实 counts 与 coverage。
-2. 实现 Server chunks/check、chunk upload/get、snapshot create/list/get；Drive 使用相同逻辑快照和对应存储 adapter。不要仅把现有密文文件换名。
-3. 恢复先验证全部 chunk hash、字节数、manifest、引用和配额，再进入独占恢复门禁，生成恢复前快照并提交；失败回滚并报告实际状态。
-4. Worker/Tab 多入口不能在恢复期间写入旧 generation；恢复后任务暂停，危险权限/Remote 授权不自动恢复为开启。
-5. 支持自动备份状态、失败重试、并发去重、待同步变更、缺失来源和 snapshot 选择。
-6. 将全局已有会话与归档导入数据投影到“全部历史”，提供搜索、分页、来源和只读预览；预览不运行工具，继续需显式新建/绑定目标。
-7. 如需导入用户旧归档，使用边界上的版本化解码与转换；不在生产 UI/Agent 保留 GM API 模拟层。未知或无法映射字段列出并拒绝无提示丢失。
-
-现有加密导出继续作为单独格式。上游 archive v1 对 manifest 和 chunk 内容有严格约束；不能声称任意加密后的新格式可被旧 Client 直接读取。加密块互操作需版本协商或新增明确格式，不替换原协议而称完全兼容。
-
-## 9. 设置字段与执行模式对齐
-
-当前上游默认设置共 53 项。按域映射全部如下；对应数据继续集中在 `packages/contracts/src/settings.ts` 与现有设置服务。
-
-| 域 | 上游字段 | 扩展对齐要求 |
-| --- | --- | --- |
-| Provider（7） | apiBase、apiKey、model、xlateModel、visionModel、contextWindow、maxTurns | 全局/站点继承、测试模型、运行预算；秘密只在受信任域 |
-| 搜索（1） | searchApiKey | 多 Key、错误脱敏与连接状态 |
-| Prompt/记忆/工具（6） | customSystemPrompt、siteCustomSystemPrompt、memoryRaw、siteMemoryRaw、globalToolsRaw、siteToolsRaw | 不丢作用域/优先级/编辑体验，使用既有 customization 服务 |
-| 策略/恢复（7） | executionMode、fullAccessEnabled、domToolsEnabled、runJsEnabled、resumePending、crossTabAutoRun、reasoningBankEnabled | fullAccess 缺失；其余核对当前实际决策，不以开关同名判等 |
-| 自动继续（4） | autoSteering、autoSteerOnComplete、autoSteerModel、autoSteerMax | 上限、模型 fallback、成功继续、用户抢占 |
-| 历史/UI（5） | maxConversations、historyDisplayMode、settingsDensity、showUsageStats、compactTimeoutSec | 默认值、分页、保留上限、全局/站点设置适用范围 |
-| 布局（3） | fabPos、panelPos、panelSize | 坐标/尺寸恢复和当前视口约束 |
-| 快捷键/阅读（9） | shortcutKey、selTranslateKey、selHighlightKey、selNoteKey、shotKey、shotMode、hlColor、noteColor、hlEngine | 宿主冲突、IME、mark/Highlight、截图 source；长按开关见下一行 |
-| 站点/长按（2） | siteOverrides、holdToExplainEnabled | holdToExplainEnabled 缺失；站点覆盖增加该字段，区分显式覆盖与继承 |
-| 网络通道（1） | llmRequestMode | 扩展采用后台 fetch 是已知语义替代；不提供假 GM 选项，也不把页面 fetch 风险提示复制为真实状态 |
-| Server（5） | serverUrl、serverAuthMode、serverUsername、serverPassword、serverToken | Bearer/UTF-8 Basic、连接代际、鉴权失败、设置内状态 |
-| 备份（3） | driveAutoBackup、serverAutoBackup、driveBackupSecrets | 后两项尚无相应上游完整行为；核对秘密是否备份、恢复时怎样处理 |
-
-`fullAccessEnabled` 的上游语义不是普通 autonomous 别名：只有 `surface=main`、`source=user`、非 read_only 时生效，并在后续部分确认策略之前直接允许。其恢复逻辑又会关闭 full access 与自动恢复等开关。
-
-扩展应明确记录：哪些普通工具确认被替代，哪些 Chrome 权限/独立能力开关仍必须满足，Inline、子代理、翻译、Remote 是否适用。不得把新开关简单接到 `allowAll`，也不得悄悄保留不同确认行为却声称 100% 等价。建议保留运行来源约束，新增可撤销的主 Agent 执行授权；平台原生授权和 Server 自身审批仍独立。最终差异需形成具体验收行。
-
-## 10. Server 与 Companion 对齐
-
-### 10.1 `/tools` 基线复现与 T2 修复
-
-最新 [上游 tools](../../web-assist-server/src/tools.ts) 的 `server_shell` metadata 为 `risk: CODE_EXEC`、`outputTrust: web`。T2 前扩展 [ServerToolRuntimeMetadataSchema](../apps/extension/src/features/server/types.ts) 不接受这两个值。
-
-本轮基线用真实定义做只读 schema 校验：关闭 VPS 通过，开启 VPS 失败。[ServerClient.tools](../apps/extension/src/features/server/client.ts) 对非 401 异常返回 `[]`，所以 UI 可能显示 health 已连接，Agent 却失去整组 Server 工具。T2 已改为逐项解析，保留 6 个已支持工具，并把 `CODE_EXEC/web` 映射到本地 metadata；T7 再将 `server_shell` 接入受控 allowlist 和两阶段审批。详细实现与当前验证见 [alignment-execution.md](alignment-execution.md)。
-
-要求：按工具解析/显式报告不支持的能力，保留已支持工具；将已知新类型映射进本地风险系统。Shell 接入后绑定审批 ID、commandHash、用户、连接代际、deadline，停止/超时用独立清理请求 deny；不得在响应丢失时自动重跑命令。此处仅制定适配方案，本轮不连接或执行任何 VPS 命令。
-
-### 10.2 路由族与消费方
-
-以下均相对配置的 `apiMount = basePath + /api`，不能硬编码部署前缀。
-
-| 协议族 | 当前上游端点 | 扩展状态与目标 |
-| --- | --- | --- |
-| 健康/能力 | GET `/health`、`/health/live`、`/health/ready`、`/tools` | health/tools 已接；新增 liveness/readiness 区分与工具解析诊断 |
-| 抓取 | POST `/fetch`、`/fetch-batch` | 已接；核对字节限制、批量部分失败、DNS/重定向、截断及取消 |
-| 文件 | POST `/fs/read`、`/fs/write` | 已接；核对 path、编码、大小、根目录与错误结构 |
-| TTS | POST `/tts/edge` | Agent 已接，选区朗读未共享该路径；覆盖音频/JSON 错误、超时和播放失败 |
-| 配置 | POST `/config/dump`、`/config/load` | 已接；配置字段、秘密处理、站点覆盖和恢复权限重新核对 |
-| 站点状态 | POST `/state/dump`、`/state/load` | 扩展未自动消费；需要用户可用的兼容导入/导出适配，不用“本地有数据库”略过 |
-| 会话 | POST `/conversations/dump`、`/conversations/get`、`/conversations/search` | 扩展本地会话功能不等于这些服务行为；明确远端入口与本地投影、同步范围 |
-| 归档块 | POST `/backups/chunks/check`、POST/GET `/backups/chunks/:hash` | 缺失；实现 hash/字节校验、缺块检查、重传与取消 |
-| 归档快照 | POST/GET `/backups/snapshots`、GET `/backups/snapshots/:id` | 缺失；覆盖分页 cursor、限额、coverage、创建原子性与恢复 |
-| VPS | POST `/vps/exec`、`/vps/approvals/:approvalId/approve`、`/vps/approvals/:approvalId/deny` | 缺失；遵守 Server capability 开关，完整审批生命周期 |
-| Remote 客户端 | GET `/remote-control/clients`、POST `/remote-control/clients/disconnect`、POST `/remote-control/pull` | 既有 long-poll 实现；与最新身份/fingerprint、断开和重新授权协议差分 |
-| Remote 任务 | POST `/remote-control/tasks`；GET `/remote-control/tasks/:taskId`；POST 同任务 `/accept`、`/event`、`/cancel` | 三 action：agent.run/agent.steer/tab.open_run；校验 claim、seq、终态、重连、取消竞态 |
-| 运维/文档 | GET `/metrics`、`/openapi.json`、Scalar `/docs` | 无须每项暴露为 Agent 工具；Server 管理/诊断入口应正确区分鉴权与业务健康 |
-
-静态路由提取器得到 35 条 GET/POST 路由；Scalar `/docs` 由插件注册，不能因未被正则提取就遗漏。最新上游没有 Remote Control WebSocket 路由；`apps/server/src/remote-control/socket.ts` 的 socket 是本仓库另一套实现，不能称上游现有能力。
-
-### 10.3 Server 归属建议
-
-推荐以 `../web-assist-server` 为 HTTP 协议与服务行为权威，扩展作为客户端完成对齐。`apps/server` 暂保留为现有独立实现并标记能力差异；是否后续同步升级或退出交付应单独决定，不在本轮删除。
-
-另一方案是继续维护两套 Server 完整等价实现，但必须为每个路由运行同一契约与错误 fixture，长期成本更高。不能只测试 `apps/server` 后宣称已兼容最新独立 Server。
-
-Companion 继续负责独立声明的本机文件、TTS、备份与动态工具；不能用它代替用户配置的远端 Server Shell、Server 备份或 Remote Control。
-
-## 11. Chrome 原生增强清单
-
-同步到 [upgrade.md](../upgrade.md)。优先复用现有模块：
-
-| ID | 增强 | 当前状态 | 验收重点 |
-| --- | --- | --- | --- |
-| N01 | 完整 Tab/Window/Group 控制 | 基础已实现，跨窗口聚焦等待补 | 多窗口、消失 Tab、被浏览器拒绝、批量部分成功、任务重绑定 |
-| N02 | 页面资源工作区 | 已有，待补 source map/目标覆盖与缺失原因 | DOM/响应区分，JS/CSS、frame/Worker、过期 body、体积上限、按片段读取 |
-| N03 | 浏览器可信输入后端 | 元素路径已验证；Ctrl 坐标输入 fail-closed，能力待实现 | trusted 属性、实际效果、缩放/遮挡/frame、撤权、中断与禁止盲重试 |
-| N04 | UI 单 root 完整收口 | 部分已有 | Settings/Overlay/焦点/继承、宿主压力 CSS、事件与选区互不干扰 |
-| N05 | 全局持久 Agent 与恢复 | 已有 | 页面关闭/刷新、Worker 回收、租约失效、Outbox、未知副作用 |
-| N06 | 原生截图/下载/通知/剪贴板/Cookie | 已有 | 真 Chrome API 行为、后台来源、权限限制、隐私和生命周期 |
-| N07 | `userScripts` 自定义工具/Overlay | 已有 | 用户启用状态、异步完成消息、精确 document、撤销与 JS 不可通用撤销 |
-| N08 | 统一归档与全局历史 | 新方案 | 跨站完整覆盖、事务恢复、附件去重、Server/Drive 互操作与权限恢复 |
-| N09 | 朗读生命周期 | 多条既有路径待统一 | Server 与选区共用，停止/切换/失败；必要时使用合适 Offscreen 音频生命周期 |
-| N10 | 书签/历史/恢复会话 | 可选后续增强 | 现有 bookmarks/history 是 optional，sessions 尚未声明；先能力协商，不阻塞基本对齐 |
-
-不将“远程 JS 全权限”“任意页面永久修改”“后台永不终止”“所有源码可读”作为产品承诺。内部功能优先不等于 Chrome 平台限制消失。
-
-## 12. 分阶段实施顺序
-
-| 阶段 | 修改落点 | 完成条件 |
-| --- | --- | --- |
-| P0 基线与接入阻断 | audit/index/ledger、Oracle reader、server schema/client | 新路径统一；实际注册集合纳入 AGENT_STATUS；新 schema 不让一个工具拖垮全部；上游双次 hash 稳定 |
-| P1 UI root 与身份 | content entry、PageAgentApp、platform/ui、SettingsShell、SafeMarkdown | 同页设置与内部浮层闭环，root-aware 焦点与事件、Secret 受信任编辑设计落地；共享场景浏览器差分通过 |
-| P2 阅读与状态功能 | contracts/research/settings、research、agent-core、repositories | Reading Aid、Alt/Option 手势、两新增工具、状态 notebook、相关 UI 与持久化全部可用 |
-| P3 Server 与归档 | server adapters、backup/drive、ServerView、全历史 UI | 七工具完整协商与 Shell fixture 审批已实现；chunk/snapshot 与 Server fixture 基础已验证，仍需 Server state/conversation、Drive/恢复锁与真实 TTS/Server 验证 |
-| P4 原生交互增强 | browser-control、page-control、page-source | CDP 元素可信输入与跨窗口聚焦已有真实证据；Ctrl 坐标 click、源码覆盖/缺失状态、Overlay 准确撤销语义仍待收敛 |
-| P5 当前上游逐项收敛 | 全部矩阵与 ledger、behavior/visual oracle | 57 工具、53 设置、全部 UI/Server/恢复项有证据；旧 verified 标签重新核定 |
-
-P0 不应只修改 hash 使测试变绿。每次冻结基线同步 Client、Server、资产、测试与未提交变动；受影响区块回到未审阅，并保留差异说明。
-
-## 13. 验收设计与完成门槛
-
-### 13.1 行为 Oracle
-
-在独立 Chromium profile 上分别运行冻结的上游与真实扩展，同一页面、Provider fixture、Server fixture、操作序列与时间控制。GM 适配只存在测试 harness；新增 `GM_getResourceText` 等声明需实现或准确模拟，不能依赖旧 supportedGmApis 清单通过。
-
-比对模型请求、工具定义/调用/结果、消息与队列、活动/终态、页面副作用、存储和错误。对架构不同但用户效果等价的结果使用明确投影规则，禁止把无法解释的差异统一忽略。真实模型只做必要 smoke；确定性故障路径由 fixture 覆盖。
-
-### 13.2 视觉 Oracle
-
-同一 Chromium 版本、字体、DPR、viewport、主题和业务数据下采集上游/扩展对应 UI 状态。共享区域核对几何、computed style、交互与像素差；新增 Chrome 功能单独截图。原生文案差异仅通过显式白名单解释，不修改 Oracle 结构来掩盖控件缺失。
-
-建议几何误差不超过 1 CSS px，像素变化比例不超过现有严格目标 0.1%，并明确 pixelmatch 色差阈值、抗锯齿处理和允许 mask。数值阈值不是业务豁免：少一个按钮、行为不同或错误状态缺失均失败。
-
-### 13.3 必须有的异常场景
-
-- 宿主 `*` / button/input reset、根字号 10/24/32px、RTL、dark、CSS 变量、transform/zoom、host 移除/重插。
-- Shadow 内外焦点、Tab 循环、Escape、多层 modal、输入法、Selection、点击透传与宿主快捷键。
-- stale snapshot、跨源 frame、页面刷新/关闭、Worker 被回收、重复消息、旧 lease 与迟到回调。
-- Provider SSE EOF、错误 finish、空响应、401/429/5xx、取消、Judge 超时、最终保存失败。
-- Server 关闭/开启 VPS、未知工具 metadata、旧版本 Server、账号/地址切换、Shell 过期/拒绝/响应丢失。
-- 归档缺块、损坏 hash、超额、部分上传、并发恢复、存储失败、恢复前快照、旧写入者与暂停任务。
-- debugger attach 失败/被撤销/DevTools 打开、输入部分执行、坐标变化、效果不确定。
-
-### 13.4 最终检查与交付记录
-
-实现阶段先做相应聚焦测试，最终完整对齐验收再运行：
-
-```sh
-rtk proxy pnpm audit:upstream
-rtk proxy pnpm audit:upstream:index
-rtk proxy pnpm audit:source-ledger
-rtk proxy pnpm audit:repo
-rtk proxy pnpm check
-rtk proxy pnpm typecheck
-rtk proxy pnpm test
-rtk proxy pnpm build
-rtk proxy pnpm test:e2e
-```
-
-针对最新独立 Server 另做客户端契约和真实本地实例验证，不能只跑本仓库 Server 测试。线上验证、部署和远程副作用不包含在本轮文档任务中。
-
-每个验收项记录 ID、基线 hash、上游 symbol/行段、扩展路径、测试命令/结果、截图/trace（适用时）、已接受差异和日期。57 工具与 53 设置必须零漏项；UI 状态和服务路由使用各自分母。只有所有必需项闭环后，才可宣称该冻结基线下 100% 对齐。
-
-测试结束清理临时 profile、服务进程、CDP lease、Offscreen document、临时下载与测试数据；保留正式验收证据和用户已有修改，不自动提交/推送。
-
-## 14. 官方资料
-
-以下页面本轮通过 AnySearch 在线提取核对；不将搜索摘要代替规范内容：
-
-- [Chrome Tabs API](https://developer.chrome.com/docs/extensions/reference/api/tabs)：动作、权限、活动页截图与敏感页条件。
-- [Chrome Scripting API](https://developer.chrome.com/docs/extensions/reference/api/scripting)：注入目标、frame/document、ISOLATED/MAIN、CSS。
-- [Chrome Debugger API](https://developer.chrome.com/docs/extensions/reference/api/debugger)：受限 CDP 域、Input、target session、detach 生命周期。
-- [MDN Event.isTrusted](https://developer.mozilla.org/en-US/docs/Web/API/Event/isTrusted)：浏览器产生事件、dispatchEvent、click 的区别。
-- [MDN Using Shadow DOM](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_shadow_DOM)：样式封装、继承与 open root 可访问性。
-
-本文优先于旧对齐文档中的版本、路径及整体完成声明；旧文件中的局部历史测试记录仍可作为线索，但不作为当前等价证明。
+| 两仓库版本、Git 状态、源码/测试指纹 | 已读取；初始均干净 |
+| TypeScript AST 静态注册集合/默认设置差异 | 59 内置；新增 4、撤下 2；新增设置 3、移除设置 3 |
+| `rtk proxy pnpm audit:upstream` | 失败：`missing capabilities: client.clipReliability`；旧检查先于版本比较失败 |
+| `rtk proxy pnpm audit:source-ledger:progress` | 失败：账本引用已删除 `../web-assist-server/src/http/routes/backup-routes.ts` |
+| `rtk proxy pnpm audit:upstream:index` | 失败：同一 `client.clipReliability` 旧标记；未覆盖写入旧索引 |
+| 文档路径、差异与空白检查 | 3 份文档的 33 个本地链接目标存在；`git diff --check` 通过；仅修改本文、upgrade.md 和历史执行记录的说明 |
+| 业务单测/全量构建/Chromium/视觉/真实模型/Drive/Server | 本轮未执行；本轮交付是最新源码对齐文档 |
+
+旧执行记录中的 57/69 Chromium、单测数量和 trusted 元素输入结果只属于 2026-09-11 的旧基线。不得用它们宣称本轮全面对齐，也不能把本轮审计失败描述成测试通过。
+
+## 14. 文档维护与清理
+
+- `docs/alignment.md`：唯一当前综合规格，本轮直接更新，没有创建 alignment-xxx 中间报告。
+- `docs/alignment-execution.md`：历史执行证据，不是临时文档；今后新增结果明确日期、基线、范围，避免旧成功覆盖新差异。
+- `docs/upstream-source-ledger.json`、`docs/upstream-surface-index.json` 及对应 matrix：审计输入，虽过期仍有消费者，不能作为冗余直接删除；N1 负责按当前源码重建。
+- `upgrade.md`：原生增强与平台差异，最新节优先，旧版本描述仅作历史，不继续宣称旧 Server 路由可用于当前上游。
+- 调试临时脚本、日志、截图差分、浏览器 profile、fixture 进程在验证完成后按本次创建清单清理；保留正式测试与必要基线。当前文档审阅没有创建这些资源。
+
+官方能力参考：[Tabs](https://developer.chrome.com/docs/extensions/reference/api/tabs)、[Scripting](https://developer.chrome.com/docs/extensions/reference/api/scripting)、[Debugger](https://developer.chrome.com/docs/extensions/reference/api/debugger)、[Event.isTrusted](https://developer.mozilla.org/en-US/docs/Web/API/Event/isTrusted)、[Shadow DOM](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_shadow_DOM)。本轮未重新进行网络检索，Chrome 边界与当前扩展源码一并作为后续验收约束。
