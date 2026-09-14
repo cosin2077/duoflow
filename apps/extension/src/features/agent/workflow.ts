@@ -1538,6 +1538,7 @@ export class AgentWorkflow {
       const context: DispatchContext = {
         mode: snapshot.run.mode,
         site: snapshot.run.target?.url ?? "about:blank",
+        conversationId: snapshot.run.conversationId,
         ...(snapshot.run.target === undefined ? {} : { target: snapshot.run.target }),
         ...(pending.approvalContext === undefined
           ? {}
@@ -2044,6 +2045,7 @@ export class AgentWorkflow {
         const context: DispatchContext = {
           mode: run.mode,
           site: run.target?.url ?? "about:blank",
+          conversationId: run.conversationId,
           ...(run.target === undefined ? {} : { target: run.target }),
           signal: active.controller.signal,
         };

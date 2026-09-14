@@ -1,4 +1,9 @@
-import { domainError, type PageTarget, type RunId } from "@web-assist/contracts";
+import {
+  domainError,
+  PageContentResolveQuerySchema,
+  type PageTarget,
+  type RunId,
+} from "@web-assist/contracts";
 import { z } from "zod";
 
 import type { PageCommand } from "../page-control/types";
@@ -141,7 +146,23 @@ const ScrollSchema = z
   })
   .strict();
 const PageTextSchema = z
-  .object({ maxChars: z.number().int().min(1).max(200_000).default(50_000) })
+  .object({
+    scope: z.enum(["main", "selection", "element", "page"]).default("main"),
+    segment: z.enum(["block", "paragraph", "sentence"]).default("paragraph"),
+    idx: z.number().int().positive().optional(),
+    selector: z.string().trim().min(1).max(4_000).optional(),
+    snapshotRef: z.string().min(1).optional(),
+    cursor: z.string().min(1).optional(),
+    textRef: z.string().min(1).optional(),
+    elementRef: z.string().min(1).optional(),
+    maxChars: z.number().int().min(1).max(32_000).default(12_000),
+  })
+  .strict();
+const ResolveTextSchema = z
+  .object({
+    snapshotRef: z.string().min(1),
+    queries: z.array(PageContentResolveQuerySchema).min(1).max(100),
+  })
   .strict();
 const PageHtmlSchema = z
   .object({
@@ -182,6 +203,61 @@ const indexedParameters = objectParameters(
   { idx: { type: "integer", minimum: 1 }, revision: { type: "integer", minimum: 1 } },
   ["idx"],
 );
+const pageSnapshotParameters = objectParameters({ snapshotRef: { type: "string", minLength: 1 } });
+const PageSnapshotSchema = z.object({ snapshotRef: z.string().min(1).optional() }).strict();
+const elementTextParameters = objectParameters({
+  idx: { type: "integer", minimum: 1 },
+  elementRef: { type: "string", minLength: 1 },
+});
+
+function delegatedRefs(context: {
+  readOnly?: boolean;
+  subagentResourceRefs?: readonly string[];
+}): readonly string[] {
+  return context.readOnly ? (context.subagentResourceRefs ?? []) : [];
+}
+
+function requireDelegatedResource(
+  context: { readOnly?: boolean; subagentResourceRefs?: readonly string[] },
+  ref: unknown,
+  kind: "snapshot" | "text" | "element",
+): string {
+  const value = typeof ref === "string" ? ref.trim() : "";
+  if (!context.readOnly) return value;
+  const refs = delegatedRefs(context);
+  const prefix = kind === "snapshot" ? "snapshot_" : kind === "text" ? "text_" : "element_";
+  if (!refs.length || !value || !refs.includes(value) || !value.startsWith(prefix)) {
+    throw domainError("PERMISSION_DENIED", "子代理只能读取主 Agent 明确授权的页面资源");
+  }
+  return value;
+}
+
+function assertSubagentPageRead(
+  name: string,
+  input: Record<string, unknown>,
+  context: { readOnly?: boolean; subagentResourceRefs?: readonly string[] },
+): void {
+  if (!context.readOnly) return;
+  if (name === "get_page_html") {
+    throw domainError("PERMISSION_DENIED", "只读子代理不能读取整页 HTML");
+  }
+  if (name === "page_snapshot" || name === "resolve_text") {
+    requireDelegatedResource(context, input.snapshotRef, "snapshot");
+    return;
+  }
+  if (name === "get_element_text") {
+    requireDelegatedResource(context, input.elementRef, "element");
+    return;
+  }
+  if (name === "get_page_text") {
+    if (input.textRef !== undefined) requireDelegatedResource(context, input.textRef, "text");
+    else if (input.snapshotRef !== undefined)
+      requireDelegatedResource(context, input.snapshotRef, "snapshot");
+    else if (input.cursor === undefined || delegatedRefs(context).length === 0) {
+      throw domainError("PERMISSION_DENIED", "子代理没有主 Agent 明确授权的页面资源范围");
+    }
+  }
+}
 
 function indexed(input: z.infer<typeof IndexedSchema>) {
   return {
@@ -218,27 +294,80 @@ function observation(value: unknown): string {
   return JSON.stringify(value) ?? "null";
 }
 
+function hideUndelegatedResourceRefs(
+  value: unknown,
+  context: { readOnly?: boolean; subagentResourceRefs?: readonly string[] },
+): unknown {
+  if (!context.readOnly || !value || typeof value !== "object") return value;
+  const refs = new Set(context.subagentResourceRefs ?? []);
+  const result = { ...(value as Record<string, unknown>) };
+  if (Array.isArray(result.blocks)) {
+    result.blocks = result.blocks.map((block) => {
+      if (
+        !block ||
+        typeof block !== "object" ||
+        typeof (block as { textRef?: unknown }).textRef !== "string" ||
+        refs.has((block as { textRef: string }).textRef)
+      ) {
+        return block;
+      }
+      const withoutRef = { ...(block as Record<string, unknown>) };
+      delete withoutRef.textRef;
+      return withoutRef;
+    });
+  }
+  if (Array.isArray(result.items)) {
+    result.items = result.items.map((item) => {
+      if (!item || typeof item !== "object") return item;
+      const visible = { ...(item as Record<string, unknown>) };
+      for (const key of ["textRef", "elementRef"] as const) {
+        const ref = visible[key];
+        if (typeof ref === "string" && !refs.has(ref)) delete visible[key];
+      }
+      return visible;
+    });
+  }
+  return result;
+}
+
 export function registerPageTools(
   registry: ToolRegistry,
   send: PageCommandSender,
   navigation: BrowserNavigationExecutor,
 ): ToolRegistry {
   const execute = async (
-    context: { target?: PageTarget },
+    context: { target?: PageTarget; readOnly?: boolean; subagentResourceRefs?: readonly string[] },
     command: PageCommand,
-  ): Promise<{ observation: string }> => ({
-    observation: observation(await send(requireTarget(context.target), command)),
-  });
+  ): Promise<{ observation: string }> => {
+    const value = await send(requireTarget(context.target), command);
+    return { observation: observation(hideUndelegatedResourceRefs(value, context)) };
+  };
 
   registry
     .register(
       defineTool(
         "page_snapshot",
         "读取当前页面的可交互结构、标题和地址",
-        emptyParameters,
+        pageSnapshotParameters,
         contentRead,
       ),
-      async (_call, context) => execute(context, { type: "snapshot" }),
+      async (call, context) => {
+        const input = PageSnapshotSchema.parse(call.arguments);
+        assertSubagentPageRead("page_snapshot", input, context);
+        if (context.readOnly) {
+          return execute(context, {
+            type: "getPageText",
+            snapshotRef: requireDelegatedResource(context, input.snapshotRef, "snapshot"),
+            ownerConvId: context.conversationId ?? "",
+            pageKey: context.target?.url ?? context.site,
+            scope: "main",
+            segment: "paragraph",
+            maxChars: 32_000,
+            ...(context.readOnly ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
+          });
+        }
+        return execute(context, { type: "snapshot" });
+      },
     )
     .register(
       defineTool(
@@ -491,24 +620,97 @@ export function registerPageTools(
         execute(context, { type: "scroll", ...ScrollSchema.parse(call.arguments) }),
     )
     .register(
-      defineTool("get_element_text", "读取快照元素的可见文本", indexedParameters, contentRead),
+      defineTool("get_element_text", "读取快照元素的可见文本", elementTextParameters, contentRead),
       async (call, context) =>
-        execute(context, {
-          type: "getElementText",
-          ...indexed(IndexedSchema.parse(call.arguments)),
-        }),
+        (() => {
+          const input = z
+            .object({
+              idx: z.number().int().positive().optional(),
+              elementRef: z.string().min(1).optional(),
+            })
+            .strict()
+            .parse(call.arguments);
+          if (context.readOnly) {
+            assertSubagentPageRead("get_element_text", input, context);
+            return execute(context, {
+              type: "getPageText",
+              elementRef: requireDelegatedResource(context, input.elementRef, "element"),
+              ownerConvId: context.conversationId ?? "",
+              pageKey: context.target?.url ?? context.site,
+              scope: "main",
+              segment: "paragraph",
+              maxChars: 32_000,
+              authorizedResourceRefs: [...delegatedRefs(context)],
+            });
+          }
+          return execute(context, {
+            type: "getElementText",
+            ...indexed(IndexedSchema.parse(call.arguments)),
+          });
+        })(),
     )
     .register(
       defineTool(
         "get_page_text",
         "读取页面正文并排除敏感字段和 Web Assist 界面",
         objectParameters({
-          maxChars: { type: "integer", minimum: 1, maximum: 200_000, default: 50_000 },
+          scope: {
+            type: "string",
+            enum: ["main", "selection", "element", "page"],
+            default: "main",
+          },
+          segment: {
+            type: "string",
+            enum: ["block", "paragraph", "sentence"],
+            default: "paragraph",
+          },
+          idx: { type: "integer", minimum: 1 },
+          selector: { type: "string", minLength: 1, maxLength: 4_000 },
+          snapshotRef: { type: "string", minLength: 1 },
+          textRef: { type: "string", minLength: 1 },
+          cursor: { type: "string", minLength: 1 },
+          maxChars: { type: "integer", minimum: 1, maximum: 32_000, default: 12_000 },
         }),
         contentRead,
       ),
       async (call, context) =>
-        execute(context, { type: "getPageText", ...PageTextSchema.parse(call.arguments) }),
+        (() => {
+          const input = PageTextSchema.parse(call.arguments);
+          assertSubagentPageRead("get_page_text", input, context);
+          return execute(context, {
+            type: "getPageText",
+            ...input,
+            ownerConvId: context.conversationId ?? "",
+            pageKey: context.target?.url ?? context.site,
+            ...(context.readOnly ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
+          });
+        })(),
+    )
+    .register(
+      defineTool(
+        "resolve_text",
+        "在 get_page_text 返回的 snapshotRef 范围内精确解析文本引用；重复文本不会默认选择首项",
+        objectParameters(
+          {
+            snapshotRef: { type: "string", minLength: 1 },
+            queries: { type: "array", minItems: 1, maxItems: 100, items: { type: "object" } },
+          },
+          ["snapshotRef", "queries"],
+        ),
+        contentRead,
+      ),
+      async (call, context) =>
+        (() => {
+          const input = ResolveTextSchema.parse(call.arguments);
+          assertSubagentPageRead("resolve_text", input, context);
+          return execute(context, {
+            type: "resolveText",
+            ...input,
+            ownerConvId: context.conversationId ?? "",
+            pageKey: context.target?.url ?? context.site,
+            ...(context.readOnly ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
+          });
+        })(),
     )
     .register(
       defineTool(
@@ -530,7 +732,11 @@ export function registerPageTools(
         contentRead,
       ),
       async (call, context) =>
-        execute(context, { type: "getPageHtml", ...PageHtmlSchema.parse(call.arguments) }),
+        (() => {
+          const input = PageHtmlSchema.parse(call.arguments);
+          assertSubagentPageRead("get_page_html", input, context);
+          return execute(context, { type: "getPageHtml", ...input });
+        })(),
     )
     .register(
       defineTool(

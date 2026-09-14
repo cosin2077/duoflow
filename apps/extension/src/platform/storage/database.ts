@@ -8,6 +8,8 @@ import type {
   ConversationDraft,
   MemoryEntry,
   ModelCapabilityRecord,
+  PageAnnotationOperation,
+  PageAnnotationRecord,
   PageSourceOverlay,
   PageSourceResource,
   QueuedInstruction,
@@ -23,6 +25,7 @@ import type {
 import {
   ArtifactIdSchema,
   ConversationIdSchema,
+  convertLegacyAnnotationRecord,
   MessageIdSchema,
   QueuedInstructionIdSchema,
   RunIdSchema,
@@ -203,6 +206,8 @@ export const RestoreSnapshotRecordSchema = z
   .object({
     id: z.literal("pending"),
     createdAt: StorageTimestampSchema,
+    owner: z.string().min(1).optional(),
+    phase: z.enum(["preparing", "applying", "rollback_pending"]).optional(),
     payload: z.unknown(),
   })
   .strict();
@@ -220,6 +225,8 @@ export class WebAssistDatabase extends Dexie {
   artifacts!: EntityTable<StoredArtifact, "id">;
   artifactBlobs!: EntityTable<ArtifactBlobRecord, "sha256">;
   annotations!: EntityTable<AnnotationRecord, "id">;
+  pageAnnotations!: EntityTable<PageAnnotationRecord, "id">;
+  annotationOperations!: EntityTable<PageAnnotationOperation, "operationId">;
   researchAnchors!: EntityTable<ResearchAnchorRecord, "id">;
   memories!: EntityTable<MemoryEntry, "id">;
   toolVariables!: EntityTable<ToolVariableRecord, "id">;
@@ -326,5 +333,18 @@ export class WebAssistDatabase extends Dexie {
     this.version(19).stores({
       restoreSnapshots: "id,createdAt",
     });
+    this.version(20)
+      .stores({
+        pageAnnotations: "id,pageKey,updatedAt,[pageKey+updatedAt]",
+        annotationOperations: "operationId,requestKey,pageKey,createdAt",
+      })
+      .upgrade(async (transaction) => {
+        const legacy = (await transaction.table<AnnotationRecord>("annotations").toArray()).map(
+          convertLegacyAnnotationRecord,
+        );
+        if (legacy.length > 0) {
+          await transaction.table<PageAnnotationRecord>("pageAnnotations").bulkPut(legacy);
+        }
+      });
   }
 }

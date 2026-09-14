@@ -15,18 +15,20 @@ import {
 export interface ServerSource {
   health(): Promise<ServerHealth>;
   status?(): Promise<ServerConnectionStatus>;
-  dump(): Promise<unknown>;
-  load(): Promise<{ found: boolean; settings?: SettingsSnapshot }>;
+  /** @deprecated Legacy config synchronization is no longer provided by the Chrome source. */
+  dump?(): Promise<unknown>;
+  /** @deprecated Legacy config synchronization is no longer provided by the Chrome source. */
+  load?(): Promise<{ found: boolean; settings?: SettingsSnapshot }>;
   tts?(input: { text: string; voice?: string; rate?: number }): Promise<string>;
 }
 
+/** @deprecated Server /config routes were retired; retained only for importing legacy fixtures. */
 export function parseServerLoadResult(value: unknown): {
   found: boolean;
   settings?: SettingsSnapshot;
 } {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Server 配置响应无效");
-  }
   const result = value as { found?: unknown; settings?: unknown };
   if (result.found !== true) return { found: false };
   if (result.settings === undefined) throw new Error("Server 配置响应缺少设置");
@@ -53,10 +55,6 @@ const background = createChromeRpcClient();
 export const chromeServerSource: ServerSource = {
   health: async () => ServerHealthSchema.parse(await background.call("server.health", {})),
   status: async () => parseServerStatusResult(await background.call("server.status", {})),
-  dump: () => background.call("server.config.dump", {}),
-  load: async () => {
-    return parseServerLoadResult(await background.call("server.config.load", {}));
-  },
   tts: async (input) => {
     return parseServerTtsResult(await background.call("server.tts", input));
   },

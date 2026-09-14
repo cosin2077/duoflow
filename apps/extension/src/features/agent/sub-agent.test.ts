@@ -16,6 +16,31 @@ const profile = ProviderProfileSchema.parse({
 });
 
 describe("createSubAgentRunner", () => {
+  it("holds delegated page resource leases until the child agent finishes", async () => {
+    const release = vi.fn();
+    const provider: ModelProvider = {
+      profile,
+      async *stream() {
+        yield { type: "text", delta: "完成" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: () => provider,
+      resolveTool: () => undefined,
+      validateResourceRefs: async (refs) => refs,
+      retainResourceRefs: async () => release,
+    });
+    await expect(
+      runner(
+        { task: "分析", resourceRefs: ["snapshot_1"], maxRounds: 1, timeoutSeconds: 30 },
+        new AbortController().signal,
+        { site: "https://example.test", conversationId: "conversation-1" },
+      ),
+    ).resolves.toBe("完成");
+    expect(release).toHaveBeenCalledTimes(1);
+  });
   it("runs a read-only tool loop before returning the research conclusion", async () => {
     const execute = vi.fn(async () => ({ observation: "页面正文：扩展状态已持久化" }));
     const readTool: RegisteredTool = {
@@ -83,6 +108,7 @@ describe("createSubAgentRunner", () => {
     ).resolves.toBe("结论：任务状态可恢复。");
     expect(loadProvider).toHaveBeenCalledWith(target.url);
     expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: "get_page_text" }), {
+      readOnly: true,
       site: target.url,
       target,
     });
@@ -130,5 +156,105 @@ describe("createSubAgentRunner", () => {
     );
 
     expect(rounds).toBe(3);
+  });
+
+  it("validates delegated refs before starting and forwards the validated scope", async () => {
+    const execute = vi.fn(async () => ({ observation: "已读取授权内容" }));
+    const readTool: RegisteredTool = {
+      definition: defineTool("get_page_text", "读取页面正文", objectParameters({}), {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+        runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
+      }),
+      execute,
+    };
+    const validateResourceRefs = vi.fn(async (refs: readonly string[]) =>
+      refs.map((ref) => `${ref}_validated`),
+    );
+    const provider: ModelProvider = {
+      profile,
+      async *stream(request) {
+        if (request.messages.at(-1)?.role === "user") {
+          yield { type: "tool-call", id: "call-refs", name: "get_page_text", arguments: {} };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        yield { type: "text", delta: "授权范围读取完成" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: () => provider,
+      resolveTool: (name) => (name === "get_page_text" ? readTool : undefined),
+      validateResourceRefs,
+    });
+    const target = {
+      tabId: 8,
+      frameId: 0,
+      documentId: "document-2",
+      url: "https://example.test/article",
+    };
+
+    await expect(
+      runner(
+        {
+          task: "读取授权内容",
+          resourceRefs: ["snapshot_parent"],
+          maxRounds: 3,
+          timeoutSeconds: 30,
+        },
+        new AbortController().signal,
+        { site: target.url, target },
+      ),
+    ).resolves.toBe("授权范围读取完成");
+    expect(validateResourceRefs).toHaveBeenCalledWith(
+      ["snapshot_parent"],
+      expect.objectContaining({ target }),
+    );
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "get_page_text" }),
+      expect.objectContaining({
+        readOnly: true,
+        subagentResourceRefs: ["snapshot_parent_validated"],
+      }),
+    );
+  });
+
+  it("fails closed when delegated resource validation rejects the scope", async () => {
+    const providerFactory = vi.fn(
+      (input: typeof profile): ModelProvider => ({
+        profile: input,
+        async *stream() {
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+    );
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: providerFactory,
+      resolveTool: () => undefined,
+      validateResourceRefs: vi.fn(async () => {
+        throw new Error("resource_scope_denied");
+      }),
+    });
+
+    await expect(
+      runner(
+        {
+          task: "读取未授权内容",
+          resourceRefs: ["snapshot_unknown"],
+          maxRounds: 3,
+          timeoutSeconds: 30,
+        },
+        new AbortController().signal,
+        { site: "https://example.test/article" },
+      ),
+    ).rejects.toThrow("resource_scope_denied");
+    expect(providerFactory).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import {
   AnnotationColorSchema,
-  AnnotationIdSchema,
   domainError,
+  ManagePageAnnotationsInputSchema,
   TextQuoteAnchorSchema,
 } from "@web-assist/contracts";
 import { type DefaultTreeAdapterMap, parse as parseHtml } from "parse5";
@@ -9,6 +9,7 @@ import { z } from "zod";
 import { redactNetworkUrl } from "../../content/network-observer";
 import type { CreateArtifactInput } from "../artifacts/service";
 import type { CdpLease } from "../page-control/cdp/controller";
+import type { PageAnnotationService } from "../research/annotation-v3";
 import type { AnnotationService } from "../research/annotations";
 import {
   BatchSearchInputSchema,
@@ -19,6 +20,7 @@ import {
 } from "../search/provider";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
+import type { ModelProcessingService } from "./model-processing";
 import type { PageCommandSender } from "./page-tools";
 import type { VisionInterpretationInput } from "./providers";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -27,6 +29,11 @@ import { assertPublicUrl, fetchBrowserPublicUrl } from "./url-policy";
 export interface ResearchToolDependencies {
   search: SearchProvider;
   annotations: Pick<AnnotationService, "create" | "list" | "remove" | "update">;
+  pageAnnotations: Pick<
+    PageAnnotationService,
+    "previewBatch" | "applyBatch" | "list" | "get" | "verify" | "reconcile" | "reveal" | "undo"
+  >;
+  modelProcessing?: ModelProcessingService;
   fetch: typeof fetch;
   safeFetchText(url: string, signal: AbortSignal): Promise<string>;
   cdp: { acquire(tabId: number): Promise<Pick<CdpLease, "release" | "send">> };
@@ -35,10 +42,18 @@ export interface ResearchToolDependencies {
   };
   interpretScreenshot?: (input: VisionInterpretationInput) => Promise<string | undefined>;
   runSubAgent(
-    input: { task: string; context?: string; maxRounds: number; timeoutSeconds: number },
+    input: {
+      task: string;
+      context?: string;
+      resourceRefs?: readonly string[];
+      maxRounds: number;
+      timeoutSeconds: number;
+    },
     signal: AbortSignal,
     context: ToolExecutionContext,
   ): Promise<string>;
+  /** 旧版 annotate 仅供迁移/测试；生产注册集关闭。 */
+  legacyAnnotationTools?: boolean;
 }
 
 const backgroundRead = {
@@ -86,18 +101,6 @@ const AnnotateSchema = z
     note: z.string().max(10_000).optional(),
   })
   .strict();
-const ManageAnnotationsSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("list") }).strict(),
-  z.object({ action: z.literal("delete"), id: AnnotationIdSchema }).strict(),
-  z
-    .object({
-      action: z.literal("update"),
-      id: AnnotationIdSchema,
-      newColor: AnnotationColorSchema.optional(),
-      newNote: z.string().max(10_000).optional(),
-    })
-    .strict(),
-]);
 const FetchSchema = z
   .object({ url: z.url(), max_chars: z.number().int().min(1).max(200_000).default(50_000) })
   .strict();
@@ -281,10 +284,21 @@ const SubAgentSchema = z
   .object({
     task: z.string().trim().min(1).max(100_000),
     context: z.string().max(100_000).optional(),
+    resourceRefs: z.array(z.string().trim().min(1).max(256)).max(32).optional(),
     max_rounds: z.number().int().min(1).max(50).default(10),
-    timeout_sec: z.number().int().min(30).max(900).default(300),
+    timeout_sec: z.number().int().min(30).max(3_600).default(1_800),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.resourceRefs === undefined) return;
+    if (new Set(value.resourceRefs).size !== value.resourceRefs.length) {
+      context.addIssue({
+        code: "custom",
+        path: ["resourceRefs"],
+        message: "resourceRefs 不能重复",
+      });
+    }
+  });
 const ScreenshotResultSchema = z.object({ data: z.string().min(1) }).passthrough();
 const LayoutMetricsSchema = z
   .object({
@@ -354,8 +368,9 @@ export function registerResearchTools(
   send: PageCommandSender,
   dependencies: ResearchToolDependencies,
 ): ToolRegistry {
-  return registry
-    .register(
+  let target = registry;
+  if (dependencies.legacyAnnotationTools === true) {
+    target = target.register(
       defineTool(
         "annotate",
         "在当前页面创建持久化文本批注",
@@ -390,41 +405,191 @@ export function registerResearchTools(
         });
         return { observation: JSON.stringify(annotation) };
       },
-    )
+    );
+  }
+  return target
     .register(
       defineTool(
         "manage_annotations",
-        "列出、修改或删除当前页面批注",
+        "统一预览、提交、验证、协调、定位或撤销当前页面 Annotation V3 标注",
         objectParameters(
           {
-            action: { type: "string", enum: ["list", "update", "delete"] },
+            action: {
+              type: "string",
+              enum: [
+                "preview_batch",
+                "apply_batch",
+                "list",
+                "get",
+                "verify",
+                "reconcile",
+                "reveal",
+                "undo",
+              ],
+            },
+            requestKey: { type: "string", maxLength: 512 },
+            changes: {
+              type: "array",
+              minItems: 1,
+              maxItems: 500,
+              items: {
+                type: "object",
+                properties: {
+                  itemId: { type: "string" },
+                  op: { type: "string", enum: ["create", "update", "delete"] },
+                  id: { type: "string" },
+                  expectedRevision: { type: "integer", minimum: 1 },
+                  target: { type: "object" },
+                  presentation: { type: "object" },
+                  content: { type: "object" },
+                  purpose: { type: "string" },
+                  groupId: { type: "string" },
+                  patch: { type: "object" },
+                },
+                required: ["itemId", "op"],
+                additionalProperties: false,
+              },
+            },
+            changesRef: {
+              type: "object",
+              properties: {
+                resultRef: { type: "string" },
+                itemIds: { type: "array", maxItems: 500, items: { type: "string" } },
+              },
+              required: ["resultRef"],
+              additionalProperties: false,
+            },
+            planRef: { type: "string" },
+            failureMode: { type: "string", enum: ["all_or_nothing", "ready_only"] },
             id: { type: "string" },
-            newColor: { type: "string", enum: ["yellow", "green", "blue", "pink"] },
-            newNote: { type: "string" },
+            ids: { type: "array", maxItems: 500, items: { type: "string" } },
+            operationId: { type: "string" },
+            itemIds: { type: "array", maxItems: 500, items: { type: "string" } },
+            expectedTextRefs: {
+              type: "array",
+              maxItems: 500,
+              items: { type: "string" },
+            },
+            limit: { type: "integer", minimum: 1, maximum: 100 },
+            cursor: { type: "string" },
+            purpose: { type: "string" },
+            groupId: { type: "string" },
           },
           ["action"],
         ),
         annotationWrite,
       ),
       async (call, context) => {
-        const input = ManageAnnotationsSchema.parse(call.arguments);
+        const input = ManagePageAnnotationsInputSchema.parse(call.arguments);
+        const annotationContext = {
+          pageUrl: context.site,
+          ownerConvId:
+            context.conversationId ?? `document:${context.target?.documentId ?? "unbound"}`,
+          ...(context.target?.documentId === undefined
+            ? {}
+            : { documentId: context.target.documentId }),
+          source: "agent" as const,
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+        };
+        if (input.action === "preview_batch") {
+          const changes = input.changesRef
+            ? resolveAnnotationChangesRef(
+                input.changesRef,
+                dependencies.modelProcessing,
+                annotationContext,
+              )
+            : input.changes;
+          return {
+            observation: JSON.stringify(
+              await dependencies.pageAnnotations.previewBatch({
+                changes,
+                ...(input.requestKey === undefined ? {} : { requestKey: input.requestKey }),
+                failureMode: input.failureMode,
+                context: annotationContext,
+              }),
+            ),
+          };
+        }
+        if (input.action === "apply_batch") {
+          const changes = input.changesRef
+            ? resolveAnnotationChangesRef(
+                input.changesRef,
+                dependencies.modelProcessing,
+                annotationContext,
+              )
+            : input.changes;
+          return {
+            observation: JSON.stringify(
+              await dependencies.pageAnnotations.applyBatch({
+                ...(changes === undefined ? {} : { changes }),
+                ...(input.planRef === undefined ? {} : { planRef: input.planRef }),
+                ...(input.requestKey === undefined ? {} : { requestKey: input.requestKey }),
+                ...(input.failureMode === undefined ? {} : { failureMode: input.failureMode }),
+                context: annotationContext,
+              }),
+            ),
+          };
+        }
         if (input.action === "list") {
-          return { observation: JSON.stringify(await dependencies.annotations.list(context.site)) };
+          return {
+            observation: JSON.stringify(
+              await dependencies.pageAnnotations.list({
+                pageUrl: context.site,
+                limit: input.limit,
+                ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+                ...(input.purpose === undefined ? {} : { purpose: input.purpose }),
+                ...(input.groupId === undefined ? {} : { groupId: input.groupId }),
+              }),
+            ),
+          };
         }
-        if (input.action === "delete") {
-          await dependencies.annotations.remove(input.id, context.site);
-          return { observation: `已删除批注 ${input.id}` };
+        if (input.action === "get") {
+          return {
+            observation: JSON.stringify(
+              await dependencies.pageAnnotations.get(input.id, context.site),
+            ),
+          };
         }
-        const annotation = await dependencies.annotations.update(
-          input.id,
-          {
-            ...(input.newColor === undefined ? {} : { color: input.newColor }),
-            ...(input.newNote === undefined ? {} : { note: input.newNote }),
-          },
-          context.site,
-        );
-        return { observation: JSON.stringify(annotation) };
+        if (input.action === "verify") {
+          return {
+            observation: JSON.stringify(
+              await dependencies.pageAnnotations.verify({
+                ...(input.ids === undefined ? {} : { ids: input.ids }),
+                ...(input.operationId === undefined ? {} : { operationId: input.operationId }),
+                pageUrl: context.site,
+              }),
+            ),
+          };
+        }
+        if (input.action === "reconcile") {
+          return {
+            observation: JSON.stringify(
+              await dependencies.pageAnnotations.reconcile(input.ids, context.site),
+            ),
+          };
+        }
+        if (input.action === "reveal") {
+          return {
+            observation: JSON.stringify(
+              await dependencies.pageAnnotations.reveal(input.id, context.site),
+            ),
+          };
+        }
+        return {
+          observation: JSON.stringify(
+            await dependencies.pageAnnotations.undo({
+              operationId: input.operationId,
+              ...(input.itemIds === undefined ? {} : { itemIds: input.itemIds }),
+              context: annotationContext,
+            }),
+          ),
+        };
       },
+      (call) =>
+        ["preview_batch", "list", "get", "verify"].includes(String(call.arguments.action ?? ""))
+          ? { ...call.capability, effect: "read", replay: "safe" }
+          : { ...call.capability, effect: "reversible-write", replay: "reconcile" },
+      (call) => ["apply_batch", "undo"].includes(String(call.arguments.action ?? "")),
     )
     .register(
       defineTool(
@@ -880,8 +1045,13 @@ export function registerResearchTools(
           {
             task: { type: "string", maxLength: 100_000 },
             context: { type: "string", maxLength: 100_000 },
+            resourceRefs: {
+              type: "array",
+              maxItems: 32,
+              items: { type: "string", minLength: 1, maxLength: 256 },
+            },
             max_rounds: { type: "integer", minimum: 1, maximum: 50, default: 10 },
-            timeout_sec: { type: "integer", minimum: 30, maximum: 900, default: 300 },
+            timeout_sec: { type: "integer", minimum: 30, maximum: 3_600, default: 1_800 },
           },
           ["task"],
         ),
@@ -894,6 +1064,7 @@ export function registerResearchTools(
             {
               task: input.task,
               ...(input.context === undefined ? {} : { context: input.context }),
+              ...(input.resourceRefs === undefined ? {} : { resourceRefs: input.resourceRefs }),
               maxRounds: input.max_rounds,
               timeoutSeconds: input.timeout_sec,
             },
@@ -903,4 +1074,35 @@ export function registerResearchTools(
         };
       },
     );
+}
+
+function resolveAnnotationChangesRef(
+  ref: { resultRef: string; itemIds?: string[] | undefined },
+  service: ModelProcessingService | undefined,
+  context: { ownerConvId: string; documentId?: string; pageUrl: string; source: "agent" },
+) {
+  if (!service) {
+    throw domainError("INVALID_CONFIGURATION", "changesRef requires the llm_process result store");
+  }
+  const items = service.readRawResult(ref.resultRef, {
+    ownerConvId: context.ownerConvId,
+    ...(context.documentId === undefined ? {} : { documentId: context.documentId }),
+    pageKey: context.pageUrl,
+  });
+  const selected = ref.itemIds ? items.filter((item) => ref.itemIds?.includes(item.id)) : items;
+  const changes = selected.flatMap((item) => {
+    if (item.status !== "completed") return [];
+    const value = item.value;
+    if (Array.isArray(value)) return value;
+    if (
+      value &&
+      typeof value === "object" &&
+      Array.isArray((value as { changes?: unknown }).changes)
+    ) {
+      return (value as { changes: unknown[] }).changes;
+    }
+    return [value];
+  });
+  if (!changes.length) throw domainError("INVALID_MESSAGE", "resultRef 中没有可应用的标注变更");
+  return changes;
 }

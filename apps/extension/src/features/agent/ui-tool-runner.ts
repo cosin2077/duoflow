@@ -38,7 +38,12 @@ export class UiToolRunner {
       throw domainError("PERMISSION_DENIED", "UI tool action belongs to another tab");
     }
     if (!run.target.url) throw domainError("STALE_TARGET", "Run target URL is unavailable");
-    const context: DispatchContext = { mode: run.mode, site: run.target.url, target: run.target };
+    const context: DispatchContext = {
+      mode: run.mode,
+      site: run.target.url,
+      conversationId: run.conversationId,
+      target: run.target,
+    };
     const definition = await this.dependencies.resolveDefinition(input.name, context);
     if (!definition) throw domainError("NOT_FOUND", "UI tool is not registered");
     if (!definition.runtime.surfaces.includes("page-ui")) {

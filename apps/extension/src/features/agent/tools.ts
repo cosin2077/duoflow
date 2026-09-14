@@ -6,11 +6,14 @@ import type { ArtifactService } from "../artifacts/service";
 import { registerBrowserControlTools } from "../browser-control/tools";
 import type { PageSourceWorkspaceApi } from "../page-source/source";
 import { registerPageSourceTools } from "../page-source/tools";
+import { PageAnnotationRepository, PageAnnotationService } from "../research/annotation-v3";
 import { AnnotationService } from "../research/annotations";
 import { MemoryService } from "../research/memory";
 import type { SearchProvider } from "../search/provider";
 import { type ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { registerAgentStatusTools } from "./agent-status-tools";
+import type { AgentStorageService } from "./agent-storage";
+import { registerAgentStorageTool } from "./agent-storage-tools";
 import {
   type BrowserRuntimeToolDependencies,
   registerBrowserRuntimeTools,
@@ -18,6 +21,8 @@ import {
 import { registerConversationTools } from "./conversation-tools";
 import { registerFileTools } from "./file-tools";
 import { registerMemoryTools } from "./memory-tools";
+import type { ModelProcessingService } from "./model-processing";
+import { registerModelProcessingTools } from "./model-tools";
 import { type NativeBrowserToolDependencies, registerNativeBrowserTools } from "./native-tools";
 import { registerPageModificationTools } from "./page-modification-tools";
 import {
@@ -47,6 +52,10 @@ export interface BrowserToolDependencies {
     "capture" | "search" | "read" | "list" | "applyOverlay" | "removeOverlay" | "listOverlays"
   >;
   runSubAgent: ResearchToolDependencies["runSubAgent"];
+  modelProcessing?: ModelProcessingService;
+  agentStorage?: AgentStorageService;
+  /** 生产路径关闭 userscript 已撤下的 annotate/reading-aid 工具；测试与迁移可显式保留。 */
+  legacyAnnotationTools?: boolean;
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
   requestCompaction: BrowserRuntimeToolDependencies["requestCompaction"];
   openBackgroundTask?: BrowserRuntimeToolDependencies["openBackgroundTask"];
@@ -142,6 +151,9 @@ export function createBrowserToolRegistry(
   dependencies: BrowserToolDependencies,
 ): ToolRegistry {
   const annotations = new AnnotationService(dependencies.database);
+  const pageAnnotations = new PageAnnotationService(
+    new PageAnnotationRepository(dependencies.database),
+  );
   const memories = new MemoryService(dependencies.database);
   const state = new ToolStateService(dependencies.database);
   const registry = createPageToolRegistry(
@@ -153,6 +165,7 @@ export function createBrowserToolRegistry(
   registerResearchTools(registry, send, {
     search: dependencies.search,
     annotations,
+    pageAnnotations,
     fetch: dependencies.fetch,
     safeFetchText:
       dependencies.safeFetchText ??
@@ -165,8 +178,17 @@ export function createBrowserToolRegistry(
     ...(dependencies.interpretScreenshot === undefined
       ? {}
       : { interpretScreenshot: dependencies.interpretScreenshot }),
+    ...(dependencies.modelProcessing === undefined
+      ? {}
+      : { modelProcessing: dependencies.modelProcessing }),
+    ...(dependencies.legacyAnnotationTools === undefined
+      ? {}
+      : { legacyAnnotationTools: dependencies.legacyAnnotationTools }),
   });
-  registerReadingAidTools(registry, send, dependencies.database);
+  registerModelProcessingTools(registry, dependencies.modelProcessing);
+  registerAgentStorageTool(registry, dependencies.agentStorage);
+  if (dependencies.legacyAnnotationTools === true)
+    registerReadingAidTools(registry, send, dependencies.database);
   registerBrowserRuntimeTools(registry, {
     cdp: dependencies.cdp,
     downloads: dependencies.downloads,

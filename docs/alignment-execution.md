@@ -1,6 +1,6 @@
 # 0.44.2 对齐执行计划与记录
 
-> 历史基线说明（2026-09-14）：当前目标已更新为 Client 0.49.0 / Server 0.17.0，最新审阅、差异与后续 N1–N8 工作包见 [alignment.md](alignment.md)。本文 T1–T10 状态与测试数量仅属于旧基线；本轮未重跑这些验收，也未将其标记为新基线通过。
+> 历史基线说明（2026-09-14）：当前目标已更新为 Client 0.49.1 / Server 0.17.0，最新审阅、差异与后续 N1–N8 工作包见 [alignment.md](alignment.md)。本文 T1–T10 状态与测试数量仅属于旧基线；本轮未将其标记为新基线通过。
 
 > 本文是阶段报告的合并记录；brief、review 和 task report 不参与运行时。权威规格：[alignment.md](alignment.md)。
 
@@ -101,3 +101,34 @@ VPS 命令或 Chrome 自动播放策略。
 - 上游基线保护仍生效：`../web-assist-server` 当前 userscript 为 `0.45.4`，SHA-256 为 `04bd5782ac107dd70e735534e395c9317ef09b4072950e74632962d5c9eab3c5`，且工作树有未提交修改。扩展 Oracle 冻结为 Client `0.44.2` / SHA `20111296124d447a0f237720446e0350de7183b6eb03906c9bedf2cb456d7842`；在审阅并明确冻结新上游快照前，不更新哈希，也不宣称双运行时全对齐。
 - 当前 `pnpm audit:upstream` 按设计以 `client version drift: expected 0.44.2, received 0.45.4` 失败；这是基线保护证据，不是通过项。
 - 本轮清理了坐标点击 E2E 的临时日志与事件采集代码；失败 trace、`.output`、`.wxt`、`test-results` 等生成物在最终验证后删除。
+
+### 当前对齐实施（2026-09-14）
+
+本轮依据 Client 0.49.1 / Server 0.17.0 的 `docs/alignment.md` 实施并修复了以下生产链：
+
+- PageContent：`get_page_text` 分页、snapshot/cursor、owner/document/pageKey/TTL、`resolve_text` 的 quote/slice/merge/element、重复文本歧义和 grapheme 边界；content executor 与工具注册已接线。新增子代理资源范围校验，未授权子代理不能新建快照、读取未授权引用或获取整页 HTML。
+- Annotation V3：严格 schema、旧记录一次性导入、批量 preview/apply、expectedRevision、幂等 requestKey、undo/reconcile/reveal/verify、Light DOM renderer 和 `manage_annotations` 生产入口。
+- Model Processing：`llm_process`/`read_result`，joint/independent、有限 JSON Schema、UTF-16/grapheme 长度约束、窗口预算、最多三次尝试、并发槽位取消清理、配置快照、幂等冲突、结果引用和 JSON fragment 分页。
+- Agent Home：default/Drive/Server provider、`agent_storage`、UTF-16 正文分页、metadata/etag 校验、list cursor 校验、条件写、只读子代理、catalog 导入导出和回滚；仅 unavailable/unsupported 次级 provider 可写入 coverage limitation。
+- Archive：manifest v1/v2/v3 读取、v3 生成、站点与 `annotationsV3`、Agent Home catalog、chunk SHA-256/缺块校验和本地补偿路径。
+- 资源生命周期：PageContent 快照支持 retain/release 租约和受保护驱逐；新增 content RPC 租约命令，子代理在运行期间保留已授权页面资源并在成功、失败或取消时释放。
+- 旧公开工具：`annotate` 与 `manage_reading_aids` 默认不注册，只有迁移/兼容测试显式传入 `legacyAnnotationTools: true` 时保留。
+
+验证结果：扩展类型检查通过；本轮修改文件 Biome 检查通过；扩展 PageContent、Research、Annotation V3、Archive、Backup、Sub-agent、DriveView 定向用例为 **105/105**；`git diff --check` 通过。源码 ledger 审计仍明确报告未完成的 Oracle 区域，不能视为完整对齐。
+
+本轮仍未将整体标记为 100%：真实 Chromium 全量 UI/行为与视觉差分、真实 Server 0.17.0 集成、真实 Drive OAuth/API、真实模型质量/长时取消、完整 source map/跨 target 采集、复杂阅读辅助锚点、Ctrl 修饰键坐标 CDP click、全局历史和跨 provider 恢复锁仍未完成。`pnpm` 在一次定向测试调用中因沙箱无法解析 npm registry 的 pnpm 配置依赖失败，随后使用仓库已有 `apps/extension/node_modules/.bin/vitest` 完成同等定向与全量测试；该网络失败不代表产品测试失败。
+
+### 本轮继续实施（2026-09-14）
+
+- PageContent 重定位不再只检查首个文本哨兵：按块顺序、所属元素和原文证据重建快照；首个块仍存在但后续引用块被替换时返回 `stale_ref`，重复候选返回 `text_ambiguous`。新增动态页面回归。
+- Archive v1/v2 legacy `annotations`/`translations` 会转换到 V3，并保留来源、稳定迁移 ID、sections/purpose；恢复 V3 会清空旧 annotations、V3 记录和 operation/undo 历史后再写入活动记录。v2 缺少 `agentStorage` 继续拒绝。
+- 归档恢复现在使用持久 `restoreSnapshots` claim；同一数据库或 Worker 重建发现未确认恢复会拒绝并保留不确定状态。归档恢复失败的本地回滚无法确认时保留 `rollback_pending` 证据。
+- Drive/Server 归档列表返回 manifest summary，设置页先展示版本、站点、会话、标注、附件、任务和缺失来源，再确认恢复；这只覆盖归档 manifest，密码加密备份仍受其不可预览格式限制。
+- 本轮没有实现真实浏览器、OAuth/API、Server fixture、模型质量或全局远端历史验证，以上定向结果不能升级为 100% 对齐。
+
+### 最终验证（2026-09-14）
+
+- `pnpm check`、扩展 TypeScript 类型检查、`pnpm audit:upstream` 和 `pnpm audit:upstream:index` 通过；`git diff --check` 通过。
+- 沙箱外 `pnpm test` 全部通过：scripts 29/29、contracts 46/46、agent-core 77/77、server 49/49、companion 26/26、extension 143 个测试文件/1179 个用例。
+- `pnpm audit:source-ledger` 仍按严格模式报告当前源码账本存在未审阅区域；这与上游行为/视觉 Oracle、真实 Chromium、真实 Drive OAuth/API、真实 Server 集成和跨 provider 恢复验证一起保留为未完成验收项。
+- 最终清理删除了 `apps/extension/.wxt`、`.output`、`test-results` 和浏览器调试临时目录；依赖目录中的第三方日志未作为本轮产物处理。

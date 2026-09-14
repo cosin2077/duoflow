@@ -2,6 +2,7 @@ import type { ServiceSettings } from "@web-assist/contracts";
 import { Cloud, CloudDownload, CloudUpload, Unplug } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import type { ArchiveSummary } from "../backup/archive";
 import type { DriveConnectionStatus } from "../drive/contracts";
 import { chromeDriveSource, type DriveSource } from "../drive/source";
 import { SecretInput } from "./SecretInput";
@@ -54,6 +55,8 @@ export function DriveView({
   const [busy, setBusy] = useState<string>();
   const [result, setResult] = useState<string>();
   const [error, setError] = useState<string>();
+  const [archiveHistory, setArchiveHistory] = useState<ArchiveSummary[]>([]);
+  const [selectedArchive, setSelectedArchive] = useState("");
   const connected = connection.state === "connected";
   useEffect(() => {
     let active = true;
@@ -107,6 +110,26 @@ export function DriveView({
       await source.restore(passphrase);
       await onRestore?.();
       setResult("已从云端恢复");
+    });
+  };
+  const archiveAvailable =
+    source.archiveBackup !== undefined &&
+    source.archiveList !== undefined &&
+    source.archiveRestore !== undefined;
+  const refreshArchiveHistory = () => {
+    if (!source.archiveList) return;
+    execute("archiveList", async () => {
+      const rows = await source.archiveList?.();
+      const parsed =
+        rows?.flatMap((row) => {
+          if (!row || typeof row !== "object" || Array.isArray(row)) return [];
+          const value = row as Partial<ArchiveSummary>;
+          return typeof value.id === "string" && value.counts && value.coverage
+            ? [value as ArchiveSummary]
+            : [];
+        }) ?? [];
+      setArchiveHistory(parsed);
+      setSelectedArchive(parsed[0]?.id ?? "");
     });
   };
   if (variant === "shared") {
@@ -183,6 +206,35 @@ export function DriveView({
           </button>
         </div>
         <div className="wa-drive-actions wa-drive-backup-actions">
+          {archiveAvailable ? (
+            <>
+              <button
+                className="wa-settings-button wa-primary-command"
+                type="button"
+                disabled={!connected || busy !== undefined}
+                onClick={() =>
+                  execute("archiveBackup", async () => {
+                    const result = await source.archiveBackup?.();
+                    setResult(
+                      result
+                        ? `已创建归档 ${result.sites} 个站点 · ${formatBytes(result.bytes)}`
+                        : "已创建归档",
+                    );
+                  })
+                }
+              >
+                {busy === "archiveBackup" ? "归档中" : "立即归档"}
+              </button>
+              <button
+                className="wa-settings-button"
+                type="button"
+                disabled={!connected || busy !== undefined}
+                onClick={refreshArchiveHistory}
+              >
+                {busy === "archiveList" ? "读取中" : "归档历史"}
+              </button>
+            </>
+          ) : null}
           <button
             className="wa-settings-button wa-primary-command"
             type="button"
@@ -205,6 +257,66 @@ export function DriveView({
             {busy === "restore" ? "恢复中" : "从云端恢复"}
           </button>
         </div>
+        {archiveAvailable && archiveHistory.length > 0 ? (
+          <div className="wa-drive-archive-history">
+            <select
+              className="wa-input-f"
+              aria-label="选择归档版本"
+              value={selectedArchive}
+              onChange={(event) => setSelectedArchive(event.currentTarget.value)}
+            >
+              {archiveHistory.map((archive) => (
+                <option key={archive.id} value={archive.id}>
+                  {new Date(archive.createdAt).toLocaleString()} · {archive.sites} 个站点 ·{" "}
+                  {archive.counts.conversations} 个会话
+                </option>
+              ))}
+            </select>
+            {archiveHistory.find((archive) => archive.id === selectedArchive) ? (
+              <section className="wa-drive-archive-preview" aria-label="归档预览">
+                {(() => {
+                  const archive = archiveHistory.find((item) => item.id === selectedArchive);
+                  if (!archive) return null;
+                  return (
+                    <>
+                      <span>版本 {archive.version}</span>
+                      <span>{archive.sites} 个站点</span>
+                      <span>{archive.counts.conversations} 个会话</span>
+                      <span>{archive.counts.annotations} 个标注</span>
+                      <span>{archive.counts.attachments} 个附件</span>
+                      <span>{archive.counts.tasks} 个任务</span>
+                      {archive.coverage.missingOrigins.length > 0 ? (
+                        <span>待收集来源 {archive.coverage.missingOrigins.length}</span>
+                      ) : null}
+                    </>
+                  );
+                })()}
+              </section>
+            ) : null}
+            <button
+              className="wa-settings-button wa-danger-command"
+              type="button"
+              disabled={!connected || !selectedArchive || busy !== undefined}
+              onClick={() => {
+                const archive = archiveHistory.find((item) => item.id === selectedArchive);
+                if (!archive) return;
+                if (
+                  !window.confirm(
+                    `将恢复 ${archive.sites} 个站点、${archive.counts.conversations} 个会话、${archive.counts.annotations} 个标注和 ${archive.counts.attachments} 个附件，并覆盖本地数据。确认继续？`,
+                  )
+                )
+                  return;
+                execute("archiveRestore", async () => {
+                  await source.archiveRestore?.(selectedArchive);
+                  await onRestore?.();
+                  setResult("已从归档恢复");
+                });
+              }}
+            >
+              {busy === "archiveRestore" ? "恢复中" : "恢复选中归档"}
+            </button>
+          </div>
+        ) : null}
         <div className="wa-shortcut-check-row wa-drive-auto-row">
           <input
             id="wa-drive-auto"

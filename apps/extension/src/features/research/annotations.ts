@@ -4,6 +4,7 @@ import {
   AnnotationRecordSchema,
   createId,
   domainError,
+  PageAnnotationRecordSchema,
   type TextQuoteAnchor,
 } from "@web-assist/contracts";
 
@@ -34,7 +35,43 @@ export class AnnotationService {
       createdAt: timestamp,
       updatedAt: timestamp,
     });
-    await this.database.annotations.put(annotation);
+    const pageAnnotation = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: annotation.id,
+      pageKey: annotation.pageKey,
+      target: {
+        kind: "text",
+        anchor: {
+          exact: annotation.anchor.exact,
+          prefix: annotation.anchor.prefix,
+          suffix: annotation.anchor.suffix,
+          startHint: annotation.anchor.start,
+          endHint: annotation.anchor.end,
+        },
+      },
+      presentation: {
+        style: annotation.note === undefined ? "highlight" : "note",
+        color: annotation.color === "red" ? "auto" : annotation.color,
+      },
+      ...(annotation.note === undefined
+        ? {}
+        : { content: { sections: [{ markdown: annotation.note }] } }),
+      purpose: annotation.note === undefined ? "highlight" : "note",
+      revision: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    await this.database.transaction(
+      "rw",
+      this.database.annotations,
+      this.database.pageAnnotations,
+      async () => {
+        await this.database.annotations.put(annotation);
+        await this.database.pageAnnotations.put(pageAnnotation);
+      },
+    );
     return annotation;
   }
 
@@ -56,7 +93,28 @@ export class AnnotationService {
 
   async remove(id: AnnotationRecord["id"], pageUrl: string): Promise<void> {
     await this.requirePage(id, pageUrl);
-    await this.database.annotations.delete(id);
+    await this.database.transaction(
+      "rw",
+      this.database.annotations,
+      this.database.pageAnnotations,
+      async () => {
+        await this.database.annotations.delete(id);
+        const pageAnnotationInput = await this.database.pageAnnotations.get(id);
+        if (pageAnnotationInput !== undefined) {
+          const pageAnnotation = PageAnnotationRecordSchema.parse(pageAnnotationInput);
+          const timestamp = this.now();
+          await this.database.pageAnnotations.put(
+            PageAnnotationRecordSchema.parse({
+              ...pageAnnotation,
+              revision: pageAnnotation.revision + 1,
+              updatedAt: timestamp,
+              tombstone: true,
+              deletedAt: timestamp,
+            }),
+          );
+        }
+      },
+    );
   }
 
   async update(
@@ -71,7 +129,33 @@ export class AnnotationService {
       ...(input.note === undefined ? {} : { note: input.note }),
       updatedAt: this.now(),
     });
-    await this.database.annotations.put(annotation);
+    await this.database.transaction(
+      "rw",
+      this.database.annotations,
+      this.database.pageAnnotations,
+      async () => {
+        await this.database.annotations.put(annotation);
+        const pageAnnotationInput = await this.database.pageAnnotations.get(id);
+        if (pageAnnotationInput !== undefined) {
+          const pageAnnotation = PageAnnotationRecordSchema.parse(pageAnnotationInput);
+          const note = input.note ?? current.note;
+          await this.database.pageAnnotations.put(
+            PageAnnotationRecordSchema.parse({
+              ...pageAnnotation,
+              presentation: {
+                style: note === undefined ? "highlight" : "note",
+                color: annotation.color === "red" ? "auto" : annotation.color,
+              },
+              ...(note === undefined
+                ? { content: undefined, purpose: "highlight" }
+                : { content: { sections: [{ markdown: note }] }, purpose: "note" }),
+              revision: pageAnnotation.revision + 1,
+              updatedAt: annotation.updatedAt,
+            }),
+          );
+        }
+      },
+    );
     return annotation;
   }
 

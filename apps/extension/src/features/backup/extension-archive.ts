@@ -1,11 +1,19 @@
 import {
+  AgentStoragePathSchema,
+  AnnotationIdSchema,
   type CanonicalMessage,
+  CanonicalMessageSchema,
   type Conversation,
+  ConversationSchema,
+  createId,
   domainError,
+  type PageAnnotationRecord,
+  PageAnnotationRecordSchema,
   type SettingsSnapshot,
 } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { AgentStorageCatalogFile, AgentStorageService } from "../agent/agent-storage";
 import {
   type ArchiveManifest,
   ArchiveManifestSchema,
@@ -15,7 +23,7 @@ import {
   validateArchiveBundle,
 } from "./archive";
 import { createPortableBackup } from "./export";
-import { restorePortableBackupAndSettings } from "./import";
+import { claimRestoreSnapshot, restorePortableBackupUnlocked, withRestoreLock } from "./import";
 import type { PortableBackup } from "./types";
 import { PortableBackupSchema } from "./types";
 
@@ -79,6 +87,17 @@ function siteDataFor(
   origin: string,
   conversations: Array<{ conversation: Conversation; messages: CanonicalMessage[] }>,
   backup: PortableBackup,
+  annotations: unknown[] = [],
+  artifacts = new Map<
+    string,
+    {
+      name: string | undefined;
+      mimeType: string;
+      size: number;
+      kind: string;
+      data: string | undefined;
+    }
+  >(),
 ): Record<string, unknown> {
   const conversationIds = new Set(conversations.map(({ conversation }) => conversation.id));
   return {
@@ -92,7 +111,34 @@ function siteDataFor(
             ...conversation,
             messages: messages.map((message) => ({
               ...message,
-              attachments: [...new Set([...message.artifactIds, ...message.modelArtifactIds])],
+              attachments: [...new Set([...message.artifactIds, ...message.modelArtifactIds])].map(
+                (id) => {
+                  const artifact = artifacts.get(id);
+                  if (!artifact)
+                    return { id, kind: "opaque", status: "missing", name: id, size: 0, type: "" };
+                  const kind =
+                    artifact.kind === "screenshot" || artifact.mimeType.startsWith("image/")
+                      ? "image"
+                      : artifact.mimeType.startsWith("text/") ||
+                          artifact.mimeType === "application/json"
+                        ? "text"
+                        : "opaque";
+                  return {
+                    id,
+                    kind,
+                    status: "ready",
+                    name: artifact.name ?? id,
+                    size: artifact.size,
+                    type: artifact.mimeType,
+                    ...(kind === "text" && artifact.data !== undefined
+                      ? { textContent: decodeArtifactText(artifact.data) }
+                      : {}),
+                    ...(artifact.data !== undefined
+                      ? { originalDataUrl: `data:${artifact.mimeType};base64,${artifact.data}` }
+                      : {}),
+                  };
+                },
+              ),
             })),
           },
         ]),
@@ -104,10 +150,337 @@ function siteDataFor(
         (task) => task.conversationId !== undefined && conversationIds.has(task.conversationId),
       )
       .map((task) => ({ taskId: task.id, host: origin })),
-    annotations: JSON.stringify(
-      backup.records.annotations.filter((annotation) => originOf(annotation.pageKey) === origin),
-    ),
+    annotationsV3: { schemaVersion: 3, annotations },
   };
+}
+
+function decodeArtifactText(data: string): string {
+  try {
+    const binary = atob(data);
+    return new TextDecoder()
+      .decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)))
+      .slice(0, 200_000);
+  } catch {
+    return "";
+  }
+}
+
+function legacyArray(value: unknown, field: string): Array<Record<string, unknown>> {
+  if (value === undefined || value === null) return [];
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      throw domainError("INVALID_CONFIGURATION", `旧归档 ${field} 不是有效 JSON`);
+    }
+  }
+  if (!Array.isArray(parsed))
+    throw domainError("INVALID_CONFIGURATION", `旧归档 ${field} 必须是数组`);
+  return parsed.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw domainError("INVALID_CONFIGURATION", `旧归档 ${field} 含有无效记录`);
+    }
+    return item as Record<string, unknown>;
+  });
+}
+
+async function stableLegacyAnnotationId(source: string, legacyId: string, index: number) {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", encoder.encode(`${source}\0${legacyId}\0${index}`)),
+  );
+  const byte6 = digest[6];
+  const byte8 = digest[8];
+  if (byte6 === undefined || byte8 === undefined)
+    throw domainError("INTERNAL", "旧归档标注 ID 摘要长度异常");
+  digest[6] = (byte6 & 0x0f) | 0x40;
+  digest[8] = (byte8 & 0x3f) | 0x80;
+  const hex = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return AnnotationIdSchema.parse(
+    `annotation_${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`,
+  );
+}
+
+function legacyPageKey(value: unknown, origin: string): string {
+  const candidate = typeof value === "string" && value.trim() ? value : `${origin}/`;
+  try {
+    const url = new URL(candidate, `${origin}/`);
+    url.hash = "";
+    return url.href;
+  } catch {
+    throw domainError("INVALID_CONFIGURATION", "旧归档标注 pageKey 无效");
+  }
+}
+
+function boundedTime(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+}
+
+async function convertLegacySiteAnnotations(
+  data: Record<string, unknown>,
+  origin: string,
+): Promise<PageAnnotationRecord[]> {
+  const entries = [
+    ...legacyArray(data.annotations, "annotations").map((value, index) => ({
+      source: "wa_annotations",
+      value,
+      index,
+    })),
+    ...legacyArray(data.translations, "translations").map((value, index) => ({
+      source: "wa_translations",
+      value,
+      index,
+    })),
+  ];
+  const result: PageAnnotationRecord[] = [];
+  for (const { source, value, index } of entries) {
+    const legacyId = String(value.id ?? index);
+    const exact = String(value.text ?? value.exact ?? "").trim();
+    if (!exact) throw domainError("INVALID_CONFIGURATION", `旧归档标注缺少原文：${legacyId}`);
+    const createdAt = boundedTime(value.createdAt ?? value.ts, Date.now());
+    const updatedAt = boundedTime(value.updatedAt ?? value.ts, createdAt);
+    const translation = source === "wa_translations";
+    const note = typeof value.note === "string" ? value.note : "";
+    const sections = translation
+      ? [
+          typeof value.translation === "string" || typeof value.result === "string"
+            ? { title: "译文", markdown: String(value.translation ?? value.result) }
+            : undefined,
+          typeof value.explanation === "string"
+            ? { title: "释义", markdown: value.explanation }
+            : undefined,
+        ].filter((item): item is { title: string; markdown: string } => item !== undefined)
+      : note
+        ? [{ title: "注释", markdown: note }]
+        : [];
+    const sources = Array.isArray(value.sources)
+      ? value.sources
+          .flatMap((item) => {
+            if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+            const url = String((item as Record<string, unknown>).url ?? "");
+            if (!/^https?:\/\//iu.test(url)) return [];
+            return [
+              {
+                ...(typeof (item as Record<string, unknown>).title === "string"
+                  ? { title: String((item as Record<string, unknown>).title).slice(0, 200) }
+                  : {}),
+                url,
+              },
+            ];
+          })
+          .slice(0, 5)
+      : [];
+    const content =
+      sections.length || sources.length
+        ? {
+            ...(sections.length ? { sections } : {}),
+            ...(sources.length ? { sources } : {}),
+          }
+        : undefined;
+    const start = typeof value.startHint === "number" ? value.startHint : value.start;
+    const end = typeof value.endHint === "number" ? value.endHint : value.end;
+    const anchor = {
+      exact,
+      prefix: String(value.before ?? value.prefix ?? "").slice(-512),
+      suffix: String(value.after ?? value.suffix ?? "").slice(0, 512),
+      ...(typeof start === "number" && Number.isSafeInteger(start) && start >= 0
+        ? { startHint: start }
+        : {}),
+      ...(typeof end === "number" && Number.isSafeInteger(end) && end > 0 ? { endHint: end } : {}),
+    };
+    const id = await stableLegacyAnnotationId(source, legacyId, index);
+    result.push(
+      PageAnnotationRecordSchema.parse({
+        schemaVersion: 3,
+        id,
+        pageKey: legacyPageKey(value.url ?? value.pageKey, origin),
+        target: { kind: "text", anchor },
+        presentation: {
+          style: translation || note ? "note" : "highlight",
+          color:
+            value.color === "green" || value.color === "blue" || value.color === "pink"
+              ? value.color
+              : value.color === "yellow"
+                ? "yellow"
+                : "auto",
+        },
+        ...(content === undefined ? {} : { content }),
+        purpose: translation
+          ? value.kind === "explanation"
+            ? "explanation"
+            : "translation"
+          : note
+            ? "note"
+            : "highlight",
+        revision: 1,
+        createdAt,
+        updatedAt,
+        provenance: { source: "legacy", importedFrom: source, importedId: legacyId },
+        tombstone: false,
+      }),
+    );
+  }
+  return result;
+}
+
+async function activeAnnotationsForSite(
+  data: Record<string, unknown>,
+  origin: string,
+): Promise<PageAnnotationRecord[]> {
+  if (data.annotationsV3 !== undefined) {
+    if (
+      !data.annotationsV3 ||
+      typeof data.annotationsV3 !== "object" ||
+      Array.isArray(data.annotationsV3)
+    ) {
+      throw domainError("INVALID_CONFIGURATION", "annotationsV3 格式无效");
+    }
+    const input = data.annotationsV3 as { schemaVersion?: unknown; annotations?: unknown };
+    if (input.schemaVersion !== 3 || !Array.isArray(input.annotations)) {
+      throw domainError("INVALID_CONFIGURATION", "annotationsV3 格式无效");
+    }
+    return input.annotations
+      .map((annotation) => PageAnnotationRecordSchema.parse(annotation))
+      .filter((annotation) => !annotation.tombstone)
+      .filter((annotation) => originOf(annotation.pageKey) === origin);
+  }
+  return convertLegacySiteAnnotations(data, origin);
+}
+
+function parseAgentStorageCatalog(value: unknown): AgentStorageCatalogFile[] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw domainError("INVALID_CONFIGURATION", "Archive Agent Home catalog 格式无效");
+  }
+  const catalog = value as { version?: unknown; files?: unknown };
+  if (catalog.version !== 1 || !Array.isArray(catalog.files) || catalog.files.length > 10_000) {
+    throw domainError("INVALID_CONFIGURATION", "Archive Agent Home catalog 版本或数量无效");
+  }
+  let totalBytes = 0;
+  const seen = new Set<string>();
+  return catalog.files.map((raw) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw domainError("INVALID_CONFIGURATION", "Archive Agent Home file 格式无效");
+    }
+    const file = raw as Partial<AgentStorageCatalogFile>;
+    const provider = file.provider ?? "default";
+    if (
+      (provider !== "default" && provider !== "drive" && provider !== "server") ||
+      typeof file.content !== "string" ||
+      (file.contentType !== "text/plain" && file.contentType !== "application/json")
+    ) {
+      throw domainError("INVALID_CONFIGURATION", "Archive Agent Home file 字段无效");
+    }
+    let path: string;
+    try {
+      path = AgentStoragePathSchema.parse(file.path);
+    } catch {
+      throw domainError("INVALID_CONFIGURATION", "Archive Agent Home path 无效");
+    }
+    const identity = `${provider}:${path}`;
+    if (seen.has(identity))
+      throw domainError("REVISION_CONFLICT", `Archive Agent Home 路径重复：${path}`);
+    seen.add(identity);
+    const fileBytes = new TextEncoder().encode(file.content).byteLength;
+    if (fileBytes > 30 * 1024 * 1024)
+      throw domainError("QUOTA_EXCEEDED", `Archive Agent Home 文件超过 30 MiB：${path}`);
+    totalBytes += fileBytes;
+    if (totalBytes > 64 * 1024 * 1024)
+      throw domainError("QUOTA_EXCEEDED", "Archive Agent Home 正文超过 64 MiB");
+    if (file.contentType === "application/json") {
+      try {
+        JSON.parse(file.content);
+      } catch {
+        throw domainError("INVALID_CONFIGURATION", "Archive Agent Home JSON 正文无效");
+      }
+    }
+    return { provider, path, contentType: file.contentType, content: file.content };
+  });
+}
+
+async function restoreLocalAgentStorageCatalog(
+  database: WebAssistDatabase,
+  files: AgentStorageCatalogFile[],
+): Promise<void> {
+  await database.transaction("rw", database.globalState, async () => {
+    for (const file of files) {
+      const digest = await crypto.subtle.digest("SHA-256", encoder.encode(file.content));
+      const etag = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+      const updatedAt = Date.now();
+      await database.globalState.put({
+        key: `agent-home:${file.provider}:${file.path}`,
+        value: {
+          path: file.path,
+          content: file.content,
+          contentType: file.contentType,
+          bytes: new TextEncoder().encode(file.content).byteLength,
+          etag,
+          updatedAt,
+        },
+        updatedAt,
+      });
+    }
+  });
+}
+
+async function importSiteConversations(
+  database: WebAssistDatabase,
+  sites: Array<{
+    data: {
+      origin: string;
+      convData: {
+        conversations: Record<
+          string,
+          { id: string; title?: string; messages: Array<Record<string, unknown>> }
+        >;
+      };
+    };
+  }>,
+): Promise<void> {
+  const conversations: Conversation[] = [];
+  const messages: CanonicalMessage[] = [];
+  const now = Date.now();
+  for (const site of sites) {
+    for (const source of Object.values(site.data.convData.conversations)) {
+      const conversationId = createId("conversation");
+      const sourceMessages: CanonicalMessage[] = [];
+      for (const raw of source.messages) {
+        const role =
+          raw.role === "assistant" || raw.role === "system" || raw.role === "tool"
+            ? raw.role
+            : "user";
+        const message = CanonicalMessageSchema.parse({
+          id: createId("message"),
+          conversationId,
+          role,
+          content:
+            typeof raw.content === "string" ? raw.content : JSON.stringify(raw.content ?? ""),
+          createdAt: now,
+          updatedAt: now,
+        });
+        sourceMessages.push(message);
+      }
+      const conversation = ConversationSchema.parse({
+        id: conversationId,
+        title:
+          typeof source.title === "string" && source.title.trim()
+            ? source.title.slice(0, 200)
+            : "Imported conversation",
+        messageIds: sourceMessages.map((message) => message.id),
+        createdAt: now,
+        updatedAt: now,
+        revision: 1,
+      });
+      conversations.push(conversation);
+      messages.push(...sourceMessages);
+    }
+  }
+  if (conversations.length === 0) return;
+  await database.transaction("rw", database.conversations, database.messages, async () => {
+    await database.conversations.bulkPut(conversations);
+    await database.messages.bulkPut(messages);
+  });
 }
 
 export async function createExtensionArchive(
@@ -115,10 +488,85 @@ export async function createExtensionArchive(
   settings: SettingsSnapshot,
   device: ArchiveDevice = { id: `device_${randomHex(16)}`, name: "Web Assist Browser" },
   createdAt = Date.now(),
+  options: { agentStorage?: AgentStorageService } = {},
 ): Promise<ExtensionArchiveBundle> {
   const backup = await createPortableBackup(database, settings, createdAt);
   const chunks = new Map<string, string>();
   const groups = conversationByOrigin(backup);
+  const pageAnnotations = await database.pageAnnotations.toArray();
+  for (const annotation of pageAnnotations) {
+    const origin = originOf(annotation.pageKey);
+    if (origin && !groups.has(origin)) groups.set(origin, []);
+  }
+  for (const anchor of backup.records.researchAnchors) {
+    const origin = originOf(anchor.pageKey);
+    if (origin && !groups.has(origin)) groups.set(origin, []);
+  }
+  for (const resource of backup.records.pageSourceResources) {
+    const origin = originOf(resource.url);
+    if (origin && !groups.has(origin)) groups.set(origin, []);
+  }
+  for (const memory of backup.records.memories) {
+    const origin = memory.scope === "site" ? originOf(memory.site) : undefined;
+    if (origin && !groups.has(origin)) groups.set(origin, []);
+  }
+  const localStorageFiles = (await database.globalState.toArray())
+    .filter((entry) => entry.key.startsWith("agent-home:default:"))
+    .map((entry) => entry.value)
+    .filter(
+      (
+        value,
+      ): value is {
+        path: string;
+        content: string;
+        contentType: "text/plain" | "application/json";
+      } =>
+        Boolean(
+          value &&
+            typeof value === "object" &&
+            !Array.isArray(value) &&
+            typeof (value as { path?: unknown }).path === "string" &&
+            typeof (value as { content?: unknown }).content === "string" &&
+            ((value as { contentType?: unknown }).contentType === "text/plain" ||
+              (value as { contentType?: unknown }).contentType === "application/json"),
+        ),
+    );
+  const storageFiles: AgentStorageCatalogFile[] = [];
+  const storageLimitations: string[] = [];
+  if (options.agentStorage) {
+    for (const provider of ["default", "drive", "server"] as const) {
+      try {
+        storageFiles.push(...(await options.agentStorage.exportCatalog(provider)).files);
+      } catch (error) {
+        if (provider === "default") throw error;
+        // A configured provider is part of the selected archive scope. Only a
+        // typed/explicit unavailable or unsupported provider may be recorded as
+        // a coverage limitation; auth, corruption, quota and transport errors
+        // must fail the backup instead of silently producing a partial archive.
+        if (!isUnavailableProviderError(error)) throw error;
+        storageLimitations.push(
+          `Agent Home provider ${provider} 未能导出：${error instanceof Error ? error.message : "provider unavailable"}`,
+        );
+      }
+    }
+  } else {
+    storageFiles.push(
+      ...localStorageFiles.map((file) => ({ provider: "default" as const, ...file })),
+    );
+  }
+  const blobsByHash = new Map(backup.records.artifactBlobs.map((blob) => [blob.sha256, blob.data]));
+  const artifacts = new Map(
+    backup.records.artifacts.map((artifact) => [
+      artifact.id,
+      {
+        name: artifact.name,
+        mimeType: artifact.mimeType,
+        size: artifact.size,
+        kind: artifact.kind,
+        data: blobsByHash.get(artifact.sha256),
+      },
+    ]),
+  );
   const globals = await createArchivePart(
     {
       settings: backup.settings,
@@ -129,7 +577,15 @@ export async function createExtensionArchive(
   );
   const sites: ArchiveManifest["sites"] = [];
   for (const [origin, conversations] of groups) {
-    const siteData = siteDataFor(origin, conversations, backup);
+    const siteData = siteDataFor(
+      origin,
+      conversations,
+      backup,
+      pageAnnotations
+        .filter((annotation) => !annotation.tombstone)
+        .filter((annotation) => originOf(annotation.pageKey) === origin),
+      artifacts,
+    );
     const counts = archiveSiteCounts(siteData as Parameters<typeof archiveSiteCounts>[0]);
     const data = await createArchivePart(siteData, chunks);
     const revision = (await archiveHash(JSON.stringify({ origin, data }))).slice(0, 32);
@@ -144,24 +600,39 @@ export async function createExtensionArchive(
   const knownOrigins = [...groups.keys()].sort();
   const manifest = ArchiveManifestSchema.parse({
     app: "web-assist-archive",
-    version: 1,
+    version: 3,
     id: `snapshot_${randomHex(16)}`,
     createdAt,
     device,
     globals,
     sites,
-    coverage: { knownOrigins, missingOrigins: [], limitations: [] },
+    ...(storageFiles.length > 0
+      ? { agentStorage: await createArchivePart({ version: 1, files: storageFiles }, chunks) }
+      : {}),
+    coverage: { knownOrigins, missingOrigins: [], limitations: storageLimitations },
   });
   return { manifest, chunks };
 }
 
-export async function restoreExtensionArchive(
+function isUnavailableProviderError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const record = error as { code?: unknown; message?: unknown };
+  const code = typeof record.code === "string" ? record.code : "";
+  const message = typeof record.message === "string" ? record.message : "";
+  return (
+    /(?:^|_)(?:UNAVAILABLE|UNSUPPORTED)(?:$|_)/u.test(code) ||
+    /STORAGE_PROVIDER_(?:UNAVAILABLE|UNSUPPORTED)/iu.test(message)
+  );
+}
+
+async function restoreExtensionArchiveUnlocked(
   database: WebAssistDatabase,
   settings: {
     getSnapshot(): Promise<SettingsSnapshot>;
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
   },
   bundle: ExtensionArchiveBundle,
+  options: { agentStorage?: AgentStorageService } = {},
 ): Promise<void> {
   const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
     bundle.chunks.get(hash),
@@ -171,9 +642,85 @@ export async function restoreExtensionArchive(
     globalStore && typeof globalStore === "object" && !Array.isArray(globalStore)
       ? (globalStore as Record<string, unknown>).portableBackup
       : undefined;
-  if (!portable)
-    throw domainError("INVALID_CONFIGURATION", "Archive does not contain extension records");
-  await restorePortableBackupAndSettings(database, settings, PortableBackupSchema.parse(portable));
+  if (portable) {
+    const restored = PortableBackupSchema.parse(portable);
+    await restorePortableBackupUnlocked(database, restored);
+    await settings.replaceSnapshot(restored.settings);
+  } else {
+    await importSiteConversations(database, validated.sites);
+  }
+  if (validated.agentStorage !== undefined) {
+    if (options.agentStorage) {
+      await options.agentStorage.importCatalog(validated.agentStorage);
+    } else {
+      const files = parseAgentStorageCatalog(validated.agentStorage);
+      if (files.some((file) => file.provider !== "default")) {
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "此归档包含远端 Agent Home 文件，需要连接对应 provider 后恢复",
+        );
+      }
+      await restoreLocalAgentStorageCatalog(database, files);
+    }
+  }
+  const restoredAnnotations = (
+    await Promise.all(
+      validated.sites.map(async ({ data }) =>
+        activeAnnotationsForSite(data as unknown as Record<string, unknown>, data.origin),
+      ),
+    )
+  ).flat();
+  if (validated.manifest.version >= 2 || restoredAnnotations.length > 0) {
+    await database.transaction(
+      "rw",
+      database.annotations,
+      database.pageAnnotations,
+      database.annotationOperations,
+      async () => {
+        await database.annotations.clear();
+        await database.pageAnnotations.clear();
+        await database.annotationOperations.clear();
+        await database.pageAnnotations.bulkPut(restoredAnnotations);
+      },
+    );
+  }
+}
+
+export function restoreExtensionArchive(
+  database: WebAssistDatabase,
+  settings: {
+    getSnapshot(): Promise<SettingsSnapshot>;
+    replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
+  },
+  bundle: ExtensionArchiveBundle,
+  options: { agentStorage?: AgentStorageService } = {},
+): Promise<void> {
+  return withRestoreLock(database, async () => {
+    const previousSettings = await settings.getSnapshot();
+    const previousDatabase = await createPortableBackup(database, previousSettings);
+    await claimRestoreSnapshot(database, {
+      settings: previousSettings,
+      backup: previousDatabase,
+      kind: "archive",
+    });
+    try {
+      await database.restoreSnapshots.update("pending", { phase: "applying" });
+      await restoreExtensionArchiveUnlocked(database, settings, bundle, options);
+      await database.restoreSnapshots.delete("pending");
+    } catch (error) {
+      try {
+        await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
+        await settings.replaceSnapshot(previousSettings);
+        await database.restoreSnapshots.delete("pending");
+      } catch {
+        await database.restoreSnapshots
+          .update("pending", { phase: "rollback_pending" })
+          .catch(() => undefined);
+        throw domainError("UNCERTAIN_SIDE_EFFECT", "归档恢复失败且回滚未确认，恢复锁已保留");
+      }
+      throw error;
+    }
+  });
 }
 
 export function archiveBytes(bundle: ExtensionArchiveBundle): number {

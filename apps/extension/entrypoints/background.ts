@@ -11,10 +11,12 @@ import {
   ToolCallSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
+import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
 import { loadCompanionTools } from "../src/features/agent/companion-tools";
 import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
 import { ModelCapabilityRepository } from "../src/features/agent/model-capabilities";
+import { ModelProcessingService } from "../src/features/agent/model-processing";
 import { MultimodalFallback } from "../src/features/agent/multimodal-fallback";
 import {
   PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
@@ -200,7 +202,17 @@ export default defineBackground(() => {
     if (!profile) throw domainError("INVALID_CONFIGURATION", "The provider profile does not exist");
     return profile;
   };
-  const drive = createChromeDriveBackupService(database, settings);
+  let agentStorage: AgentStorageService;
+  const drive = createChromeDriveBackupService(
+    database,
+    settings,
+    undefined,
+    undefined,
+    undefined,
+    {
+      getAgentStorage: () => agentStorage,
+    },
+  );
   const driveAutoBackup = new DriveAutoBackupScheduler(chrome.alarms, () =>
     drive.runAutomaticBackup(),
   );
@@ -339,12 +351,119 @@ export default defineBackground(() => {
   });
   const companion = new CompanionClient();
   const server = new ServerClient();
-  const serverArchive = createServerArchiveService(database, settings, server);
+  const serverStorageAdapter: AgentStorageAdapter = {
+    async list(input) {
+      const query = new URLSearchParams();
+      if (input.path !== undefined) query.set("path", input.path);
+      query.set("recursive", String(input.recursive));
+      query.set("limit", String(input.limit));
+      if (input.cursor !== undefined) query.set("cursor", input.cursor);
+      return server.getJson(
+        (await settings.getSnapshot()).services.server,
+        `/storage/files?${query.toString()}`,
+      );
+    },
+    async get(input) {
+      return server.getJson(
+        (await settings.getSnapshot()).services.server,
+        `/storage/file?path=${encodeURIComponent(input.path ?? "")}`,
+      );
+    },
+    async put(input) {
+      return server.requestJson(
+        (await settings.getSnapshot()).services.server,
+        "/storage/file",
+        "PUT",
+        {
+          path: input.path,
+          content: input.content,
+          contentType: input.contentType,
+          ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }),
+          ...(input.ifNoneMatch === undefined ? {} : { ifNoneMatch: input.ifNoneMatch }),
+        },
+      );
+    },
+    async delete(input) {
+      return server.requestJson(
+        (await settings.getSnapshot()).services.server,
+        "/storage/file",
+        "DELETE",
+        { path: input.path, ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }) },
+      );
+    },
+  };
+  const driveStorageAdapter: AgentStorageAdapter = {
+    async list(input) {
+      return (await drive.createAgentStorageAdapter()).list(input);
+    },
+    async get(input) {
+      return (await drive.createAgentStorageAdapter()).get(input);
+    },
+    async put(input) {
+      return (await drive.createAgentStorageAdapter()).put(input);
+    },
+    async delete(input) {
+      return (await drive.createAgentStorageAdapter()).delete(input);
+    },
+  };
+  agentStorage = new AgentStorageService(
+    database,
+    { server: serverStorageAdapter, drive: driveStorageAdapter },
+    {
+      resolveDefaultProvider: async () => {
+        const provider = (await settings.getSnapshot()).services.server.defaultStorageProvider;
+        return provider === "drive" || provider === "server" ? provider : undefined;
+      },
+    },
+  );
+  const serverArchive = createServerArchiveService(
+    database,
+    settings,
+    server,
+    undefined,
+    agentStorage,
+  );
   const companionBackup = createChromeCompanionBackupService(database, settings, companion);
   const runtimeMemories = new MemoryService(database);
   const runtimeState = new ToolStateService(database);
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
   const pageCommandSender = createTrustedPageCommandSender(cdp);
+  const modelProcessing = new ModelProcessingService({
+    loadProfile: async (model, site) => {
+      const profile = await loadProviderProfile(undefined, site);
+      if (model !== "helper" || !profile.translationModel.trim()) return profile;
+      return {
+        ...profile,
+        model: profile.translationModel,
+        contextWindow: Math.min(profile.contextWindow, 8_192),
+      };
+    },
+    createProvider: createModelProvider,
+    readResource: async (ref, context) => {
+      if (!context.target) throw domainError("STALE_TARGET", "页面资源引用已失效");
+      const response = await pageCommandSender(context.target, {
+        type: "getPageText",
+        ...(ref.startsWith("element_")
+          ? { elementRef: ref, scope: "main", segment: "paragraph" }
+          : ref.startsWith("text_")
+            ? { textRef: ref, scope: "main", segment: "paragraph" }
+            : { snapshotRef: ref, scope: "main", segment: "paragraph" }),
+        maxChars: 32_000,
+        ownerConvId: context.ownerConvId ?? "",
+        pageKey: context.pageKey,
+      });
+      if (!response || typeof response !== "object")
+        throw domainError("STALE_TARGET", "页面资源引用已失效");
+      const value = response as {
+        text?: unknown;
+        blocks?: Array<{ textRef?: string; text?: string }>;
+      };
+      const block = value.blocks?.find((entry) => entry.textRef === ref);
+      if (typeof block?.text === "string") return block.text;
+      if (typeof value.text === "string") return value.text;
+      throw domainError("STALE_TARGET", "页面资源引用已失效");
+    },
+  });
   const pageSource = createChromePageSourceWorkspace(
     database,
     artifacts,
@@ -468,6 +587,77 @@ export default defineBackground(() => {
     loadProvider: (site) => loadProviderProfile(undefined, site),
     createProvider: createModelProvider,
     resolveTool: (name) => pageTools.get(name),
+    validateResourceRefs: async (refs, context) => {
+      if (refs.length === 0) return refs;
+      if (!context.target?.documentId) {
+        throw domainError("STALE_TARGET", "子代理页面资源缺少当前文档绑定");
+      }
+      for (const ref of refs) {
+        const response = await pageCommandSender(context.target, {
+          type: "getPageText",
+          ...(ref.startsWith("element_")
+            ? { elementRef: ref, scope: "main", segment: "paragraph" as const }
+            : ref.startsWith("text_")
+              ? { textRef: ref, scope: "main", segment: "paragraph" as const }
+              : { snapshotRef: ref, scope: "main", segment: "paragraph" as const }),
+          maxChars: 32_000,
+          ownerConvId: context.conversationId ?? "",
+          pageKey: context.target.url,
+          authorizedResourceRefs: [ref],
+        });
+        if (
+          !response ||
+          typeof response !== "object" ||
+          ("ok" in response && response.ok === false)
+        ) {
+          throw domainError("PERMISSION_DENIED", "页面资源不可用或未绑定当前会话、文档和页面");
+        }
+      }
+      return refs;
+    },
+    retainResourceRefs: async (refs, context) => {
+      const target = context.target;
+      if (refs.length === 0 || !target?.documentId) return undefined;
+      const leases: string[] = [];
+      try {
+        for (const ref of refs) {
+          const response = await pageCommandSender(target, {
+            type: "retainPageResource",
+            ref,
+            ownerConvId: context.conversationId ?? "",
+            ...(target.url === undefined ? {} : { pageKey: target.url }),
+            authorizedResourceRefs: [ref],
+          });
+          if (
+            !response ||
+            typeof response !== "object" ||
+            !("leaseId" in response) ||
+            typeof response.leaseId !== "string"
+          ) {
+            throw domainError("STALE_TARGET", "页面资源租约无法建立");
+          }
+          leases.push(response.leaseId);
+        }
+      } catch (error) {
+        await Promise.all(
+          leases.map((leaseId) =>
+            pageCommandSender(target, { type: "releasePageResource", leaseId }).catch(
+              () => undefined,
+            ),
+          ),
+        );
+        throw error;
+      }
+      return () => {
+        void Promise.all(
+          leases.map((leaseId) =>
+            pageCommandSender(target, { type: "releasePageResource", leaseId }).catch(
+              () => undefined,
+            ),
+          ),
+        );
+      };
+    },
   });
   const interpretScreenshot = createVisionInterpreter({
     loadProfile: (site) => loadProviderProfile(undefined, site),
@@ -574,7 +764,12 @@ export default defineBackground(() => {
                 signal,
               ),
             );
-          if (!result.ok) throw new Error(`Server fetch failed with status ${result.status}`);
+          if (!result.ok)
+            throw domainError(
+              "PROVIDER_ERROR",
+              `Server fetch failed with status ${result.status}`,
+              true,
+            );
           return result.content;
         },
         cdp,
@@ -605,6 +800,9 @@ export default defineBackground(() => {
           return { artifactId: artifact.id, size: artifact.size };
         },
         runSubAgent,
+        modelProcessing,
+        agentStorage,
+        legacyAnnotationTools: false,
         interpretScreenshot,
         requestCompaction: async (runId) => (await workflow).requestCompaction(runId),
         openBackgroundTask: (runId, input) => backgroundTabTasks.dispatch(runId, input),

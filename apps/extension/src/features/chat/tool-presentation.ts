@@ -7,6 +7,7 @@ const TOOL_SOURCE_LABELS: Record<ToolOutputTrust, string> = {
   server: "服务端",
   "cross-tab": "跨标签页",
   "local-file": "本地文件",
+  "generated-data": "模型生成",
 };
 
 function truncateText(value: unknown, limit: number): string {

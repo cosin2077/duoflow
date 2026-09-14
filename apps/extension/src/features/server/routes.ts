@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import type { RpcRouter } from "../../platform/messaging/router";
 import type { ServerClient } from "./client";
-import { applyServerConfigPayload, buildServerConfigPayload } from "./config";
 import { ServerHealthSchema, ServerHttpError } from "./types";
 
 export interface ServerRouteSettings {
@@ -68,30 +67,71 @@ export function registerServerRoutes<T extends RpcRouter>(
         };
       });
     })
-    .register("server.config.dump", z.object({}).strict(), async () => {
-      const snapshot = await settings.getSnapshot();
-      return withServerRequest(() =>
-        client.json(snapshot.services.server, "/config/dump", {
-          payload: buildServerConfigPayload(snapshot),
-        }),
-      );
-    })
-    .register("server.config.load", z.object({}).strict(), async () => {
-      const snapshot = await settings.getSnapshot();
-      return withServerRequest(async () => {
-        const response = (await client.json(snapshot.services.server, "/config/load", {})) as {
-          ok?: boolean;
-          found?: boolean;
-          payload?: unknown;
-        };
-        if (!response.ok) throw new Error("Server 配置读取失败");
-        if (response.found === false) return { found: false };
-        if (response.payload === undefined) throw new Error("Server 配置响应缺少 payload");
-        const next = applyServerConfigPayload(snapshot, response.payload);
-        await settings.replaceSnapshot(next);
-        return { found: true, settings: next };
-      });
-    })
+    .register(
+      "server.storage.list",
+      z
+        .object({
+          path: z.string().max(1024).optional(),
+          recursive: z.boolean().optional(),
+          limit: z.number().int().min(1).max(100).optional(),
+          cursor: z.string().max(16_384).optional(),
+        })
+        .strict(),
+      async (input) => {
+        const snapshot = await settings.getSnapshot();
+        return withServerRequest(() =>
+          client.getJson(
+            snapshot.services.server,
+            `/storage/files?${new URLSearchParams(
+              Object.entries(input)
+                .filter(([, value]) => value !== undefined)
+                .map(([key, value]) => [key, String(value)]),
+            )}`,
+          ),
+        );
+      },
+    )
+    .register(
+      "server.storage.get",
+      z.object({ path: z.string().min(1).max(1024) }).strict(),
+      async ({ path }) => {
+        const snapshot = await settings.getSnapshot();
+        return withServerRequest(() =>
+          client.getJson(
+            snapshot.services.server,
+            `/storage/file?path=${encodeURIComponent(path)}`,
+          ),
+        );
+      },
+    )
+    .register(
+      "server.storage.put",
+      z
+        .object({
+          path: z.string().min(1).max(1024),
+          content: z.string(),
+          contentType: z.enum(["text/plain", "application/json"]),
+          ifMatch: z.string().optional(),
+          ifNoneMatch: z.literal(true).optional(),
+        })
+        .strict(),
+      async (input) => {
+        const snapshot = await settings.getSnapshot();
+        return withServerRequest(() =>
+          client.requestJson(snapshot.services.server, "/storage/file", "PUT", input),
+        );
+      },
+    )
+    .register(
+      "server.storage.delete",
+      z.object({ path: z.string().min(1).max(1024), ifMatch: z.string().optional() }).strict(),
+      async (input) => {
+        const snapshot = await settings.getSnapshot();
+        return withServerRequest(() =>
+          client.requestJson(snapshot.services.server, "/storage/file", "DELETE", input),
+        );
+      },
+    )
     .register(
       "server.tts",
       z

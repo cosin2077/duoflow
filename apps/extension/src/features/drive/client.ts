@@ -10,6 +10,9 @@ const DriveFileSchema = z
     name: z.string().min(1),
     modifiedTime: z.string().optional(),
     size: z.string().optional(),
+    mimeType: z.string().optional(),
+    description: z.string().optional(),
+    md5Checksum: z.string().optional(),
   })
   .passthrough();
 const DriveFileListSchema = z.object({ files: z.array(DriveFileSchema).default([]) }).passthrough();
@@ -83,6 +86,15 @@ export class DriveClient {
     return new Uint8Array(await response.arrayBuffer());
   }
 
+  async deleteNamed(clientId: string, name: string): Promise<void> {
+    const files = await this.listNamed(clientId, name);
+    for (const file of files) {
+      await this.authorized(clientId, `${API_ROOT}/drive/v3/files/${encodeURIComponent(file.id)}`, {
+        method: "DELETE",
+      });
+    }
+  }
+
   async listNamed(clientId: string, name: string): Promise<z.infer<typeof DriveFileSchema>[]> {
     return this.listQuery(
       clientId,
@@ -103,15 +115,26 @@ export class DriveClient {
     query: string,
     exactName?: string,
   ): Promise<z.infer<typeof DriveFileSchema>[]> {
-    const url = new URL(`${API_ROOT}/drive/v3/files`);
-    url.searchParams.set("q", query);
-    url.searchParams.set("orderBy", "modifiedTime desc");
-    url.searchParams.set("pageSize", "10");
-    url.searchParams.set("fields", "files(id,name,modifiedTime,size)");
-    const response = await this.authorized(clientId, url.href);
-    return DriveFileListSchema.parse(await response.json()).files.filter(
-      (file) => exactName === undefined || file.name === exactName,
-    );
+    const files: z.infer<typeof DriveFileSchema>[] = [];
+    let pageToken: string | undefined;
+    do {
+      const url = new URL(`${API_ROOT}/drive/v3/files`);
+      url.searchParams.set("q", query);
+      url.searchParams.set("orderBy", "modifiedTime desc");
+      url.searchParams.set("pageSize", "1000");
+      url.searchParams.set(
+        "fields",
+        "nextPageToken,files(id,name,modifiedTime,size,mimeType,description,md5Checksum)",
+      );
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+      const response = await this.authorized(clientId, url.href);
+      const value = DriveFileListSchema.extend({ nextPageToken: z.string().optional() }).parse(
+        await response.json(),
+      );
+      files.push(...value.files);
+      pageToken = value.nextPageToken;
+    } while (pageToken);
+    return files.filter((file) => exactName === undefined || file.name === exactName);
   }
 
   private async create(

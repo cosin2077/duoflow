@@ -27,6 +27,7 @@ import {
 import { createDomSnapshot } from "./dom-snapshot";
 import { MouseActivityTracker } from "./mouse-activity";
 import { NetworkObserver } from "./network-observer";
+import { PageContentService } from "./page-content";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
 import { isSensitiveField } from "./redaction";
 import { closeSandboxVerification, verifyInSandbox } from "./sandbox-verifier";
@@ -224,6 +225,8 @@ export class ContentPageExecutor {
     Extract<PageCommand, { type: "renderReadingAid" }>["record"]
   >();
   private readonly coordinateTargetTokens = new WeakMap<Element, string>();
+  private readonly pageContent: PageContentService;
+  private readonly pageResourceLeases = new Map<string, () => void>();
 
   constructor(
     private readonly document: Document,
@@ -233,6 +236,7 @@ export class ContentPageExecutor {
     this.modifications = new PageModificationRegistry(document, runUiTool);
     this.mouseActivity = new MouseActivityTracker(document);
     this.network = new NetworkObserver(document.defaultView?.performance ?? performance);
+    this.pageContent = new PageContentService(document, documentId, (index) => this.resolve(index));
   }
 
   snapshot(): PageSnapshot {
@@ -247,6 +251,9 @@ export class ContentPageExecutor {
     this.network.dispose();
     this.researchAnchorRenderer.clear();
     this.researchAnchors.clear();
+    for (const release of this.pageResourceLeases.values()) release();
+    this.pageResourceLeases.clear();
+    this.pageContent.dispose();
   }
 
   async click(command: ClickCommand): Promise<ClickOutcome> {
@@ -361,13 +368,41 @@ export class ContentPageExecutor {
         return { verified: true };
       }
       case "getPageText":
-        return pageText(this.document, command.maxChars);
+        if (
+          typeof input === "object" &&
+          input !== null &&
+          Object.keys(input).every((key) => key === "type" || key === "maxChars")
+        ) {
+          return pageText(this.document, command.maxChars);
+        }
+        return this.pageContent.read(command);
+      case "resolveText":
+        return this.pageContent.resolve(command);
       case "getPageHtml":
         return pageHtml(this.document, command.selector, command.maxLength);
       case "getMouseActivity":
         return this.mouseActivity.snapshot(command.limit);
       case "resolveTextQuote":
         return createTextQuoteForText(command.text, this.document.body);
+      case "retainPageResource": {
+        if (!command.authorizedResourceRefs.includes(command.ref)) {
+          throw new PageControlError("PERMISSION_DENIED", "页面资源未被主 Agent 授权");
+        }
+        const release = this.pageContent.retain(command.ref, {
+          ownerConvId: command.ownerConvId,
+          ...(command.pageKey === undefined ? {} : { pageKey: command.pageKey }),
+        });
+        const leaseId = `page_lease_${crypto.randomUUID()}`;
+        this.pageResourceLeases.set(leaseId, release);
+        return { leaseId };
+      }
+      case "releasePageResource": {
+        const release = this.pageResourceLeases.get(command.leaseId);
+        if (!release) return { released: false };
+        this.pageResourceLeases.delete(command.leaseId);
+        release();
+        return { released: true };
+      }
       case "renderReadingAid": {
         this.researchAnchors.set(command.record.id, command.record);
         const unresolved = this.researchAnchorRenderer.render(

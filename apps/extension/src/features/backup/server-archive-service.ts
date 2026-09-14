@@ -2,7 +2,9 @@ import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
+import type { AgentStorageService } from "../agent/agent-storage";
 import type { ServerClient } from "../server/client";
+import { type ArchiveSummary, summarizeArchive } from "./archive";
 import { downloadArchive, listArchiveSnapshots, uploadArchive } from "./archive-transfer";
 import {
   type ArchiveDevice,
@@ -13,7 +15,7 @@ import { createServerArchiveAdapter } from "./server-archive";
 
 export interface ServerArchiveService {
   backup(): Promise<{ id: string; sites: number; bytes: number }>;
-  list(): Promise<unknown[]>;
+  list(): Promise<ArchiveSummary[]>;
   restore(id: string): Promise<{ restored: true }>;
 }
 
@@ -22,6 +24,7 @@ export function createServerArchiveService(
   settings: Pick<SettingsStore, "getSnapshot" | "replaceSnapshot">,
   client: Pick<ServerClient, "json" | "getJson">,
   device?: ArchiveDevice,
+  agentStorage?: AgentStorageService,
 ): ServerArchiveService {
   const requireSettings = async (): Promise<SettingsSnapshot["services"]["server"]> => {
     const configured = (await settings.getSnapshot()).services.server;
@@ -31,7 +34,13 @@ export function createServerArchiveService(
   return {
     async backup() {
       const serverSettings = await requireSettings();
-      const bundle = await createExtensionArchive(database, await settings.getSnapshot(), device);
+      const bundle = await createExtensionArchive(
+        database,
+        await settings.getSnapshot(),
+        device,
+        Date.now(),
+        agentStorage === undefined ? {} : { agentStorage },
+      );
       const adapter = createServerArchiveAdapter(client, serverSettings);
       const manifest = await uploadArchive(adapter, bundle.manifest, async (hash) =>
         bundle.chunks.get(hash),
@@ -47,12 +56,20 @@ export function createServerArchiveService(
     },
     async list() {
       const serverSettings = await requireSettings();
-      return listArchiveSnapshots(createServerArchiveAdapter(client, serverSettings));
+      const manifests = await listArchiveSnapshots(
+        createServerArchiveAdapter(client, serverSettings),
+      );
+      return manifests.map(summarizeArchive);
     },
     async restore(id) {
       const serverSettings = await requireSettings();
       const bundle = await downloadArchive(createServerArchiveAdapter(client, serverSettings), id);
-      await restoreExtensionArchive(database, settings, bundle);
+      await restoreExtensionArchive(
+        database,
+        settings,
+        bundle,
+        agentStorage === undefined ? {} : { agentStorage },
+      );
       return { restored: true };
     },
   };

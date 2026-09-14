@@ -1,6 +1,6 @@
 # Web Assist 最新上游对齐审阅与实施规格
 
-> 审阅日期：2026-09-14。目标上游：Client **0.49.0** / Server **0.17.0**。扩展当前版本：**0.44.2**。结论：**尚未全面对齐，存在工具、数据格式、Server API 和 UI 的明确差异。** 本轮为源码审阅与文档更新，没有实施运行时代码，也没有重新执行浏览器、真实模型或云端验收。
+> 审阅日期：2026-09-14。目标上游：Client **0.49.1** / Server **0.17.0**。扩展当前版本：**0.49.1**。结论：**PageContent、Annotation V3、Model Processing、Agent Home 和归档基础已落地，整体仍未达到 100% 对齐。** 本轮完成了上述服务的生产接线、错误/分页收敛和定向回归；真实 Chromium 全量 UI/行为、真实 Drive/OAuth、真实 Server 0.17.0、模型质量和双运行时差分仍未完成。
 
 本文替换此前 0.44.2 的目标规格，作为后续实施的当前依据。旧任务、测试数量和失败记录保留在 [alignment-execution.md](alignment-execution.md)，不能当作新基线验收结果。原生增强另见 [upgrade.md](../upgrade.md)。
 
@@ -12,9 +12,9 @@
 
 | 对象 | 当前审阅快照 | 用途 |
 | --- | --- | --- |
-| 扩展仓库 | HEAD `0274ee8`；审阅开始工作区干净；`apps/extension/package.json` 为 0.44.2 | 判断真实已有实现 |
-| 上游仓库 | HEAD `e232b139ef8e65402751bf2601d7b966896ed7d3`；审阅开始工作区干净 | 最新业务目标，不代表线上部署版本 |
-| Client | [userscript](../../web-assist-server/userscript/tampermonkey.web-assist.js)；`@version` 第 4 行、`SCRIPT_VERSION` 第 74 行均为 0.49.0；43,883 行 | 工具定义、执行器、数据、UI、恢复行为 |
+| 扩展仓库 | HEAD `75d2cb8`；工作区包含本轮对齐改动；`apps/extension/package.json` 为 0.49.1 | 判断真实已有实现 |
+| 上游仓库 | HEAD `3a65b04`；工作区保留用户已有未提交修改，当前 userscript 快照包含 0.49.1 增量 | 最新业务目标，不代表线上部署版本 |
+| Client | [userscript](../../web-assist-server/userscript/tampermonkey.web-assist.js)；`@version`、`SCRIPT_VERSION` 均为 0.49.1；44,514 行 | 工具定义、执行器、数据、UI、恢复行为 |
 | Server | [src](../../web-assist-server/src)、[package.json](../../web-assist-server/package.json)；0.17.0，38 个 TS 源文件 | HTTP、存储、能力协商、Remote、VPS、TTS |
 | 上游行为测试 | [userscript/test](../../web-assist-server/userscript/test)，52 个匹配文件 | 验收样本来源；文件数量不是通过数量 |
 | 本仓库 Server | [apps/server](../apps/server)，package 0.7.0 | 独立旧实现，不能视作上游 Server 0.17.0 |
@@ -24,11 +24,11 @@
 
 ```text
 Client SHA-256:
-58f23a26f2cd9f1ea64cdd33ddc46b972726312144ed1b0fcc693a9d68b9f045
+0dc8ac9bd4789b14a340faa86c782882de7378059a8e4094e0cc22d67f03f7eb
 Server src 清单 SHA-256:
 ad1405493a23b64712fc713417cf259c8820a6802a45fdf22950635c56b483e2
 上游 52 个 userscript 行为测试清单 SHA-256:
-02f46b8e572fbffbe7fcf30e1a11deadf9f7aa453baa8ee7502210e2bf332818
+accd56205b8c172b8bf2afdb2df03f8b6d9720fabbfea85dfa0970d2072e2777
 UI 参考图 SHA-256:
 7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df
 ```
@@ -38,7 +38,7 @@ Server 和测试清单使用排序后的 `相对文件名 + NUL + 单文件 SHA-
 ### 1.2 当前状态定义
 
 - **明确差异/缺失**：当前源码、schema 或生产注册直接证明不兼容或没有对应实现。
-- **已有实现，待差分**：有功能落点，尚未证明与 0.49.0/0.17.0 在输入、输出、失败、UI 上等价。
+- **已有实现，待差分**：有功能落点，尚未证明与 0.49.1/0.17.0 在输入、输出、失败、UI 上等价。
 - **历史局部验证**：旧基线曾执行测试；仅在历史条件下成立。
 - **设计增强**：Chrome 能实现或适合实现的升级，不能抵扣上游缺口。
 - **当前已验证**：必须绑定本节指纹、具体用例和实际运行结果；本轮不授予整体功能或 UI 此状态。
@@ -49,14 +49,14 @@ Server 和测试清单使用排序后的 `相对文件名 + NUL + 单文件 SHA-
 
 | ID / 优先级 | 上游变化 | 扩展当前证据 | 必须完成的结果 |
 | --- | --- | --- | --- |
-| A01 / P0 | 实际 59 个内置工具；4 新增、2 撤下 | 审计仍冻结 57 个；旧 source ledger 引用已删除 Server 文件 | 重建注册、schema、surface、能力、源码和测试基线，保留未完成状态 |
-| A02 / P0 | `get_page_text` 变为 PageContent；新增 `resolve_text` | `agent/page-tools.ts:503` 仍只有 maxChars，没有 snapshot/cursor/resolve | 可分页、可追溯、明确覆盖范围的文本引用链 |
-| A03 / P0 | `manage_annotations` 统一 V3 标注、批量事务、撤销 | `research-tools.ts:396` 仍为 list/update/delete；旧 annotate、reading-aid 工具仍注册 | 统一标注模型、服务、Renderer 与所有手工/Agent UI 入口 |
-| A04 / P0 | archive v3；Agent Home catalog；v1/v2 导入转换 | `backup/archive.ts:56` 仅接受 version 1；恢复要求私有 portableBackup | 真实跨运行时读写与完整恢复，禁止仅包装扩展格式冒充兼容 |
-| A05 / P0 | `/config/*`、`/state/*`、`/conversations/*` 已移除 | `server/routes.ts:71` 仍调用 config dump/load；本地 Server 仍实现旧路由 | 移除旧消费链，将产品备份/恢复统一到新归档与 Agent Home |
-| A06 / P1 | 新增 `llm_process` / `read_result`，无工具模型批处理 | 生产工具与 contracts 中未找到对应入口；SubAgent 不是替代品 | 显式输入、schema 校验、限额/取消/部分成功、结果引用和分页 |
-| A07 / P1 | 文件式 `agent_storage`，Drive/Server 双 provider | 扩展暂无工具、共享合同、Agent Home adapter | 文件读写、条件更新、分页、默认目标、只读子代理、目录导入导出 |
-| A08 / P1 | 单一备份中心、单一自动备份开关、先预览后恢复 | DriveView 为密码式备份；ServerView 仍有配置同步 | 同页与完整设置一致的备份中心及 provider 状态 |
+| A01 / P0 | 实际 59 个内置工具；4 新增、2 撤下 | 扩展生产注册关闭旧 `annotate`/`manage_reading_aids`；静态集合与 schema 已更新，旧 source ledger 仍需重建 | 用当前上游指纹重建注册、schema、surface、能力、源码和测试基线 |
+| A02 / P0 | `get_page_text` 变为 PageContent；新增 `resolve_text` | `PageContentService`、contracts、content executor 和生产工具已接线；定向 PageContent 用例通过 | 完成跨 Worker/导航生命周期和真实 Chromium 引用差分 |
+| A03 / P0 | `manage_annotations` 统一 V3 标注、批量事务、撤销 | V3 contracts/repository/service/Light DOM renderer、changesRef 与生产工具已接线；定向标注用例通过 | 完成旧数据全量转换、所有 UI 入口和真实复杂锚点差分 |
+| A04 / P0 | archive v3；Agent Home catalog；v1/v2 导入转换 | Archive manifest 支持 v1/v2/v3、Agent Home catalog、块校验、持久恢复 claim 和本地补偿；仍缺跨运行时完整互操作 | 完成双向 fixture、完整附件/历史/跨 provider 恢复和真实 Server/Drive 验证 |
+| A05 / P0 | `/config/*`、`/state/*`、`/conversations/*` 已移除 | 扩展 Server route 仅消费 health、storage、TTS；旧 config/state/conversations 同步链已移除，旧兼容类型仅供 legacy fixture | 用当前 Server 0.17.0 fixture 完成 capability、错误和恢复差分 |
+| A06 / P1 | 新增 `llm_process` / `read_result`，无工具模型批处理 | contracts、ModelProcessingService、生产工具已接线；joint/independent、预算、幂等、取消、结果分页用例通过 | 完成真实模型/超时质量差分和与 Annotation changesRef 的完整跨运行时验收 |
+| A07 / P1 | 文件式 `agent_storage`，Drive/Server 双 provider | contracts、默认 provider、Server/Drive adapter、条件写、UTF-16 分页、catalog 导入导出和只读子代理已实现 | 完成真实 Server/Drive 条件并发、租户隔离、取消和跨 provider 恢复验证 |
+| A08 / P1 | 单一备份中心、单一自动备份开关、先预览后恢复 | 归档列表已返回 manifest summary，DriveView 在确认前展示版本、覆盖、站点、会话、标注、附件和任务；完整备份 UI 与真实视觉状态仍待差分 | 同页与完整设置一致的备份中心、持久恢复锁状态和 provider 状态 |
 | A09 / P1 | 新标注 sections/样式/交互，设置布局与控件重做 | UI Root 已存在，SettingsShell 仅公开设置子集；旧阅读卡模型 | 重做数据投影，逐状态视觉/几何/交互差分 |
 | A10 / P1 | 压缩预算/租约、恢复 control、草稿排除备份、附件完整性 | 对应旧运行时已存在，部分持久化策略明确不同 | 新故障样本逐项回归；避免丢输入、误删消息和错误重放 |
 | A11 / P1 | 标题重复状态标记修复 | `notifications/tab-status.ts:16` 直接加前缀，外部标题更新直接接管 | 倒计时/SPA 标题不叠加前缀；恢复正确标题 |
@@ -73,13 +73,13 @@ P0 是后续实现的依赖或兼容性阻断；P1 是必须完成的产品功�
 | 分组 | 当前上游工具 | 扩展落点/结论 |
 | --- | --- | --- |
 | 快照与读取（4） | `page_snapshot`、`get_element_text`、`get_page_text`、`get_page_html` | `agent/page-tools.ts`、content executor；get_page_text 明确不兼容，其余待差分 |
-| 文本解析/模型处理（3） | `resolve_text`、`llm_process`、`read_result` | 缺失，见第 4、5 节 |
+| 文本解析/模型处理（3） | `resolve_text`、`llm_process`、`read_result` | PageContent 与 ModelProcessing 已接线；真实差分见第 4、5 节 |
 | 输入（8） | `click_element`、`click_at`、`input_text`、`press_key`、`select_option`、`hover_element`、`check_element`、`drag_element` | page-tools、DOM/CDP；已有实现，修饰键坐标路径仍拒绝 |
 | 上传/视口/导航（6） | `upload_files`、`scroll`、`wait`、`wait_for`、`navigate`、`go_back` | page-tools、navigation；当前恢复/取消语义待差分 |
-| 跨页/子代理（3） | `open_tab`、`spawn_sub_agent`、`cross_page` | runtime/research/state tools；只读集合新增项未对齐 |
+| 跨页/子代理（3） | `open_tab`、`spawn_sub_agent`、`cross_page` | runtime/research/state tools；`resourceRefs` 资源范围门禁已接线，真实生命周期差分待验 |
 | 页面编辑（6） | `add_element`、`remove_element`、`set_style`、`inject_css`、`create_ui`、`run_js` | page-modification、enhanced-control；开关、权限、目标复检待差分 |
 | 标注（1） | `manage_annotations` | 工具名相同但 action 和模型已替换，不是已对齐 |
-| Agent Home（1） | `agent_storage` | 缺失；与页面 storage、Server fs、Native Companion 分开 |
+| Agent Home（1） | `agent_storage` | 已接线；与页面 storage、Server fs、Native Companion 分开，真实 provider 差分待验 |
 | 联网（4） | `web_search`、`web_extract`、`fetch_url`、`search_magnet` | research tools/AnySearch/Server；已有实现，限额、错误和回退待差分 |
 | 浏览器/观测（6） | `download_file`、`manage_cookies`、`notify_user`、`copy_text`、`console_logs`、`network_log` | Chrome adapters；已有实现，默认行为/权限/错误待差分 |
 | 截图/文件/校验（4） | `take_screenshot`、`create_file`、`verify_html`、`verify_js` | capture/artifacts/sandbox；已有实现，实际像素与脚本隔离待差分 |
@@ -98,19 +98,19 @@ P0 是后续实现的依赖或兼容性阻断；P1 是必须完成的产品功�
 - U `manage_annotations`、`agent_storage` 静态风险为 PERSISTENT_WRITE，策略按 action 区分读写。扩展应复用现有 runtime 的等价风险映射、grant、撤权和 exact-call 校验，不开旁路。
 - `llm_process` descriptor 采用参数驱动 timeout：默认 180 秒，最大 600 秒，外层另留 2 秒清理；普通固定 60 秒 timeout 会过早切断合法处理。
 - tools schema 要保留嵌套 required、additionalProperties、const、pattern、上下界和默认值。工具名集合相同不代表合同相同；动态集合的稳定排序和请求预算应使用同一快照。
-- 上游设计文档中的研究子代理“显式资源范围传入”不能直接记为当前公开参数：本轮读取的 `spawn_sub_agent` schema（16516）仍只有 task/max_rounds/timeout_sec。公开 refs 扩展应单独设计和验证。
+- `spawn_sub_agent` 当前公开 schema 已包含可选 `resourceRefs`（最多 32 项、单项最多 256 字符）；扩展在后台先按当前 target 的会话、documentId、pageKey 验证 opaque ref，再把已验证范围传入只读子代理。未传 refs 的子代理不能新建或读取页面资源，`get_page_html` 始终拒绝；该门禁已有 PageContent、page-tools 和 sub-agent 回归测试，真实 Chromium 生命周期差分仍待完成。
 
 ## 4. PageContent 与资源引用
 
-源码：U `createPageResourceStore` 12831 附近、`pageCapabilityPageKey` 13002、`createPageContentService` 13052；生产接线 18536。扩展现有 [page-tools.ts](../apps/extension/src/features/agent/page-tools.ts:503)、[research.ts](../packages/contracts/src/research.ts) 不能提供该引用协议。
+源码：U `createPageResourceStore` 12831 附近、`pageCapabilityPageKey` 13002、`createPageContentService` 13052；扩展实现位于 [page-content.ts](../apps/extension/src/content/page-content.ts)、[page-tools.ts](../apps/extension/src/features/agent/page-tools.ts:527) 和 content executor。
 
 ### 4.1 目标合同
 
 | 入口 | 当前上游合同 | 扩展必须实现 |
 | --- | --- | --- |
 | `get_page_text` | scope=main/selection/element/page，segment=block/paragraph/sentence；element 用 idx 或唯一 selector | 已加载可见内容扫描，排除助手、隐藏/编辑/密码等区域，保留文本到 DOM 的精确映射 |
-| 文本分页 | 默认 12,000、最大 32,000 字符；续页只传 cursor；输出 snapshotRef、textRef、complete、coverage、unsupportedKinds | 不再用旧 maxChars 默认 50,000/最大 200,000 的一次截断结果替代；同 cursor 重试稳定 |
-| `resolve_text` | snapshotRef + 最多 100 个 query；每项 id，quote/slice/merge/element 四选一 | quote 校验 exact/prefix/suffix/withinTextRef；重复无法消歧返回 ambiguous；不默认首项 |
+| 文本分页 | 默认 12,000、最大 32,000 字符；续页只传 cursor；输出 snapshotRef、textRef、complete、coverage、unsupportedKinds | `PageContentService` 已实现分页、snapshot/cursor、coverage 和 4 MiB/32 MiB 资源上限；同 cursor 稳定性与导航生命周期待 Chromium 差分 |
+| `resolve_text` | snapshotRef + 最多 100 个 query；每项 id，quote/slice/merge/element 四选一 | 已实现 quote/slice/merge/element、withinTextRef、重复 ambiguous 和 grapheme 边界校验；复杂跨节点/动态 DOM 待差分 |
 | slice/merge | UTF-16 半开区间、grapheme 边界；merge 只接受真实相邻引用 | 中文、emoji、跨 inline 节点、句子/基础块偏移转换都可往返 |
 | element target | idx 或唯一 selector，限定已读取范围 | 零匹配、多匹配、越界、过期分别拒绝；不能让任意 selector 绕开 snapshot 范围 |
 | 资源生命周期 | page_snapshot/text_range/element/model_result/annotation_plan；默认 TTL 30 分钟、总预算 32 MiB | 绑定 ownerConvId、documentId、严格 pageKey；保留/释放、驱逐、过期和重建规则 |
@@ -142,19 +142,19 @@ P0 是后续实现的依赖或兼容性阻断；P1 是必须完成的产品功�
 | `read_result` | 可按 itemIds/fields 选择；默认 8000、最大 32000 字符，续页只传 cursor；大 value 用连续 json-fragment，输出始终不可信 |
 | Annotation 连接 | 输入 binding.target 在运行时冻结；changesRef 从 resultRef 物化，不能接受模型伪造的内部目标身份 |
 
-扩展建议复用 agent-core 的 Provider/SSE、AbortSignal、usage 与脱敏错误模块，新建内聚的 model-processing 服务，禁止用多轮 SubAgent 冒充无工具处理。结果详情与进度进入现有 Trace/Activity；不建立永久“模型结果数据库”来代替有 TTL 的引用服务。
+扩展已复用现有 Provider/SSE、AbortSignal、usage 与脱敏边界，新增内聚的 [model-processing.ts](../apps/extension/src/features/agent/model-processing.ts) 服务，结果使用带 TTL 的内存引用而非永久模型结果表。生产 `llm_process`/`read_result` 工具已注册；真实模型质量、长时取消和双运行时差分仍未验证。
 
 验收包含：joint 缺项、重复/未知 ID、单项 schema 修复、independent 部分失败、配置中途改变、超预算不发请求、返回 resultRef 后分页、取消保留成功项、恶意字段名、prompt 注入保持数据等级；真实模型质量与结构验证分别记录。
 
 ## 6. 统一 Annotation V3、阅读辅助与 UI
 
-源码：U `PA_SCHEMA_VERSION` 10250、`paNormalizePatch` 10512 附近、`createPageAnnotationRepository` 10591、`createPageAnnotationService` 11400、`createPageAnnotationRenderer` 12004。现扩展 [research.ts](../packages/contracts/src/research.ts) 的 AnnotationRecord 与 ResearchAnchorRecord 分离，无法表达完整新模型。
+源码：U `PA_SCHEMA_VERSION` 10250、`paNormalizePatch` 10512 附近、`createPageAnnotationRepository` 10591、`createPageAnnotationService` 11400、`createPageAnnotationRenderer` 12004。扩展已在 [annotation-v3.ts](../apps/extension/src/features/research/annotation-v3.ts)、contracts、renderer 与 `manage_annotations` 工具中提供统一模型；旧 `AnnotationRecord` 仅保留一次性导入路径。
 
 ### 6.1 数据和操作
 
 | 维度 | 当前上游 | 扩展目标 |
 | --- | --- | --- |
-| 记录 | schemaVersion=3，id/pageKey、target、presentation、content、purpose/groupId、revision、时间、provenance | 共享严格 schema；手工高亮、注释、翻译、解释使用同一权威记录 |
+| 记录 | schemaVersion=3，id/pageKey、target、presentation、content、purpose/groupId、revision、时间、provenance | 扩展 contracts 与 `PageAnnotationRepository/Service` 已实现共享严格 schema；手工高亮、注释、翻译、解释的全入口切换仍待 UI 差分 |
 | target/style | text 或 element；highlight/underline/outline/note；text 不用 outline，element 不用 highlight/underline | 校验组合，不把所有样式折叠成旧颜色 mark |
 | 卡片内容 | title、sections、sources；最多 12 sections、卡片 16 KiB | 统一 Markdown/来源链接展示与安全过滤；不能只保留 translation/explanation 两个字符串 |
 | 批次 | 最多 500 项、2 MiB；create/update/delete；更新/删除需要 expectedRevision | 单个 IDB 事务保存记录与 operation；冲突保留原记录 |
@@ -162,7 +162,7 @@ P0 是后续实现的依赖或兼容性阻断；P1 是必须完成的产品功�
 | 撤销 | operationId、revision、tombstone、并发冲突 | 仅撤销仍匹配的操作，不能覆盖后来编辑；提供明确冲突和部分结果 |
 | 持久化 | 上游 DB4 的 pageAnnotations/annotationOperations | 扩展按自己的数据库版本新增/迁移，不照搬 DB4 数字；清理旧双写路径 |
 
-公开 action 为 `preview_batch/apply_batch/list/get/verify/reconcile/reveal/undo`。
+公开 action 为 `preview_batch/apply_batch/list/get/verify/reconcile/reveal/undo`；扩展 `manage_annotations` 已按该集合注册并接入 `changesRef`。
 
 - `changes`、`changesRef`、`planRef` 严格互斥。apply 需要有效 requestKey（可来自冻结 plan）；同键异内容冲突。
 - preview 冻结目标、内容、owner、document、pageKey。审批后重新预检；发生 DOM、revision 或内容变化拒绝旧计划。
@@ -188,7 +188,7 @@ U `getPageAnnotationRuntime` 8295、`commitPageAnnotationChanges` 25208、`addAn
 
 ## 7. Agent Home：持久文件服务
 
-源码：U `createAgentStorage` 1822、`createStorageAdapter` 2680、`getAgentStorageService` 3237；Server [storage-contracts.ts](../../web-assist-server/src/http/storage-contracts.ts)、[agent-home-repository.ts](../../web-assist-server/src/storage/agent-home-repository.ts)、[agent-storage-routes.ts](../../web-assist-server/src/http/routes/agent-storage-routes.ts)。
+源码：U `createAgentStorage` 1822、`createStorageAdapter` 2680、`getAgentStorageService` 3237；扩展实现位于 [agent-storage.ts](../apps/extension/src/features/agent/agent-storage.ts)、[drive-adapter.ts](../apps/extension/src/features/agent/drive-adapter.ts) 和 background provider 接线；Server 参考 [storage-contracts.ts](../../web-assist-server/src/http/storage-contracts.ts)、[agent-home-repository.ts](../../web-assist-server/src/storage/agent-home-repository.ts)、[agent-storage-routes.ts](../../web-assist-server/src/http/routes/agent-storage-routes.ts)。
 
 ### 7.1 工具和 HTTP 合同
 
@@ -201,10 +201,10 @@ U `getPageAnnotationRuntime` 8295、`commitPageAnnotationChanges` 25208、`addAn
 | 分页 | list 默认 50、最大 100，recursive、path、cursor；cursor 最长 16 KiB，绑定查询且必须向前推进；目录和文件不同类型 |
 | 条件写 | put 支持 ifMatch 或 ifNoneMatch=true，互斥；delete 可选 ifMatch，不接受 ifNoneMatch；不是所有删除都强制传 etag |
 | etag | 工具文件 etag 为正文 SHA-256；Drive 远端条件更新另使用资源 ETag/If-Match，两者不能混用 |
-| 返回 | list 为 entries/truncated/nextCursor；get 返回完整 file 含 content；put 返回 metadata；delete 返回 path/deleted |
+| 返回 | list 为 entries/truncated/nextCursor；get 返回带分页字段的 file 含 content；put 返回 metadata；delete 返回 path/deleted |
 | 导出与恢复 | 元数据扫描 16 MiB、正文导出/catalog raw 64 MiB、序列化 catalog 256 MiB；catalog 条目带 provider/path/contentType/content |
 
-当前源码的 get 返回完整文件；不能沿用旧 revision store 的 UTF-16 get 分页说明。若扩展为模型输出增加 Artifact/分页读取，应单独标明增强合同并保留完整文件读取能力。
+扩展 `get` 已按 UTF-16 code unit 支持默认 16,384、最大 65,536 的正文分页，并在 surrogate pair 边界回退/扩展；list 默认 50、最大 100。远端 provider 的文件响应会先校验 metadata，再由服务统一分页。真实 Server/Drive 的条件并发、租户隔离、取消和外部编辑仍待验证。
 
 HTTP 相对 API 根路径：`GET /storage/files`、`GET /storage/files/export`、`GET /storage/file`、`PUT /storage/file`、`DELETE /storage/file`。与 `/fs/read`、`/fs/write` 的受限文件工作区不同；`agent_storage` 是 Client 内置工具，不依赖 Server `/tools` 额外下发同名工具。
 
@@ -221,10 +221,10 @@ Server fixture 验证租户隔离、symlink/root confinement、并发仅创建�
 | 格式 | 当前状态 | 对齐结论 |
 | --- | --- | --- |
 | 上游 archive manifest v1/v2/v3 | Server 用 discriminated union 读取；v2 要求 agentStorage，v3 可选；新 Client 写 v3 | 扩展必须读取相应版本并转换，不只修改 version literal |
-| 扩展 Archive v1 | `backup/archive.ts` 仅接受 version=1；`extension-archive.ts` 用 globals.globalStore.portableBackup 保存自身全量记录 | 能传输/自恢复不等于上游数据兼容 |
+| 扩展 Archive v3 | `backup/archive.ts` 接受 version 1/2/3；`extension-archive.ts` 生成 v3 manifest、站点块和可选 Agent Home catalog，私有 portableBackup 作为扩展附加域 | 已具备本地 v3 结构与完整性校验；仍需 userscript 双向互操作证据 |
 | 扩展 PortableBackup schemaVersion 2/3 | 自有 IndexedDB/设置导出格式，可包 AES-GCM 加密 | schemaVersion=3 不是 archive v3；加密封装也不等于上游 manifest |
 
-**当前明确阻断**：`restoreExtensionArchive()`（[extension-archive.ts](../apps/extension/src/features/backup/extension-archive.ts)）缺少 globals.globalStore.portableBackup 会报 `Archive does not contain extension records`。`siteDataFor()` 将 canonical 消息直接投影，Inline 数组为空，任务只投影 taskId/host，附件为 ID；这不能证明 userscript 可以独立恢复完整内容。
+扩展已支持 manifest v3、`annotationsV3`、Agent Home catalog、块哈希校验和缺块拒绝；当归档带有 `portableBackup` 时继续恢复扩展私有完整记录，否则按站点数据导入。v1/v2 的旧 annotations/translations 会转换为 V3 sections/purpose，恢复时清理旧双表与 operation 历史；归档列表在 UI 中先展示已校验的 manifest summary。当前仍不能宣称与 userscript 双向完整互操作：附件/Inline/任务的跨运行时字段转换、全局历史、真实跨 provider 补偿和真实 Server/Drive 仍待补齐。
 
 当前 coverage.knownOrigins 仅从有关联 Run URL 的会话分组得出，不能据此宣称“全部站点已覆盖”；仅有批注/阅读记录或无 Run 的会话也应纳入来源清单。扩展原始完整数据可能仍在私有 portableBackup 中，但上游可读视图和完整性声明需要单独修复。
 
@@ -252,7 +252,7 @@ Server fixture 验证租户隔离、symlink/root confinement、并发仅创建�
 | 活动权限/运行控制 | 上游恢复关闭 fullAccess/resumePending/crossTabAutoRun 等 | 导入不重获 grant、不复活正在执行的任务；逐字段审查 approvalGrants/queueClaims/remoteOutbox 的恢复政策 |
 | 原生扩展数据 | 源码索引/Overlay、权限记录等没有同名上游模型 | 放入明确的扩展附加数据域，提供不支持项说明；Overlay 默认停用，不冒充上游记录 |
 
-上游恢复具有锁、generation、恢复前快照、跨 provider 文件补偿及失败锁保留。扩展已有 [import.ts](../apps/extension/src/features/backup/import.ts) 的同实例队列、IDB 活动 Run 检查、restoreSnapshots 和设置失败补偿；这不等于所有后台写入口、所有 DB 连接和 Worker 重建都受到同一持久门禁。
+上游恢复具有锁、generation、恢复前快照、跨 provider 文件补偿及失败锁保留。扩展已有 [import.ts](../apps/extension/src/features/backup/import.ts) 的同实例队列、原子 `restoreSnapshots` claim、IDB 活动 Run 检查和设置失败补偿；归档恢复也保存前置 PortableBackup，回滚无法确认时保留 `rollback_pending`。这不等于所有后台写入口、真实跨 provider 外部文件和所有 Worker 重建场景都已完成验收。
 
 目标流程：只读获取/校验 manifest 与块 → 选择版本/展示覆盖与差异 → 用户确认具体恢复 → 获取持久门禁并保存前置快照 → 写入数据与受控设置/Agent Home → 清理运行授权 → 提交 generation → 释放锁。失败补偿无法确认时保留恢复证据和锁，给出“状态不确定”，不能提示已回滚。
 
@@ -285,7 +285,7 @@ U `SETTINGS_CATEGORIES` 39645、`refreshSettingsDiscovery`、`refreshAutoSteerin
 
 - 分类为概览、模型、Agent 与安全、交互、扩展、任务、服务与备份；搜索、显示高级、分类导航、sticky discovery bar 与窄屏布局要联动。隐藏元素不能继续参与焦点和菜单。
 - Auto Steering 关闭时禁用子控件并保留值；网站覆盖编辑须明确本站/全局，未确定保存范围不能显示为已完成保存。
-- 备份中心先选目标，提供自动备份、立即备份、状态/覆盖、恢复版本选择、取消预览和失败恢复锁入口。第一次恢复只读列表、默认最新，选择和确认后才写。
+- 备份中心先选目标，提供自动备份、立即备份、状态/覆盖、恢复版本选择、manifest 数量预览和失败恢复锁状态入口。第一次恢复只读列表、默认最新，选择和确认后才写；当前 UI 已覆盖归档 manifest，传统加密备份仍不能在不解密的情况下预览。
 - Server 和 Drive 改为可折叠连接详情与摘要状态；Agent Storage 默认目标与备份目标独立。旧“同步配置到 Server”按钮不能继续调用已删除路由。
 - 临时连接/测试结果用 Toast；持续配置/备份状态保留摘要。当前上游仍有 autosave bar 的持久失败/待确认状态，不能依据旧记忆把所有状态文本删除。
 - 错误 Toast 当前无 action 默认 8 秒，有 action 默认持续；显式 duration/persistent 仍需核对。扩展应对照 `notify`，不能简单把所有错误一律永久显示或一律 8 秒关闭。
@@ -437,7 +437,8 @@ Companion 是可选 Native Messaging 能力，独立提供本地文件/TTS/加�
 | `rtk proxy pnpm audit:source-ledger:progress` | 失败：账本引用已删除 `../web-assist-server/src/http/routes/backup-routes.ts` |
 | `rtk proxy pnpm audit:upstream:index` | 失败：同一 `client.clipReliability` 旧标记；未覆盖写入旧索引 |
 | 文档路径、差异与空白检查 | 3 份文档的 33 个本地链接目标存在；`git diff --check` 通过；仅修改本文、upgrade.md 和历史执行记录的说明 |
-| 业务单测/全量构建/Chromium/视觉/真实模型/Drive/Server | 本轮未执行；本轮交付是最新源码对齐文档 |
+| 业务单测/全量构建 | 扩展类型检查通过；扩展 143 个文件/1179 个用例、contracts 46/46、agent-core 77/77、server 49/49、companion 26/26、scripts 29/29 通过；`git diff --check` 通过 |
+| Chromium/视觉/真实模型/Drive/Server | 本轮未完成真实差分；仍受隔离 Chromium、OAuth、上游 Server fixture、模型质量和视觉 Oracle 边界约束 |
 
 旧执行记录中的 57/69 Chromium、单测数量和 trusted 元素输入结果只属于 2026-09-11 的旧基线。不得用它们宣称本轮全面对齐，也不能把本轮审计失败描述成测试通过。
 

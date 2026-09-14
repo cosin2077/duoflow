@@ -81,7 +81,12 @@ describe("UiToolRunner", () => {
     });
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({ name: "web_search", status: "dispatched" }),
-      { mode: "guarded", site: "https://example.test/article", target: run.target },
+      {
+        mode: "guarded",
+        site: "https://example.test/article",
+        conversationId: run.conversationId,
+        target: run.target,
+      },
     );
   });
 

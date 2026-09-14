@@ -2,7 +2,10 @@ import "@testing-library/jest-dom/vitest";
 
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  $$ui,
+  $ui,
   deepActiveElement,
+  ensureOpenUiShadowRoot,
   ensureUiOverlayContainer,
   getFocusableElements,
   lockDocumentScroll,
@@ -14,6 +17,34 @@ afterEach(() => {
 });
 
 describe("ui root helpers", () => {
+  it("queries only within the supplied extension UI root", () => {
+    const host = document.createElement("div");
+    const shadowRoot = host.attachShadow({ mode: "open" });
+    const inside = document.createElement("button");
+    inside.id = "same-id";
+    const outside = document.createElement("button");
+    outside.id = "same-id";
+    shadowRoot.append(inside);
+    document.body.append(host, outside);
+
+    expect($ui("#same-id", shadowRoot)).toBe(inside);
+    expect($$ui("button", shadowRoot)).toEqual([inside]);
+  });
+
+  it("creates one open shadow mount and copies extension styles", () => {
+    const style = document.createElement("style");
+    style.textContent = ".wa-root { color: red; }";
+    document.head.append(style);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const first = ensureOpenUiShadowRoot(host);
+    const second = ensureOpenUiShadowRoot(host);
+    expect(first).toBe(second);
+    expect(host.shadowRoot?.mode).toBe("open");
+    expect(host.shadowRoot?.querySelector("style")?.textContent).toContain("color: red");
+    style.remove();
+  });
+
   it("resolves the deepest focused element through nested open ShadowRoots", () => {
     const outerHost = document.createElement("div");
     const outerRoot = outerHost.attachShadow({ mode: "open" });

@@ -77,6 +77,7 @@ function browserDependencies(
     downloads: { download: vi.fn(async () => 1) },
     artifacts: overrides.artifacts ?? { create: vi.fn(), get: vi.fn() },
     runSubAgent: vi.fn(async () => ""),
+    legacyAnnotationTools: true,
     requestCompaction: vi.fn(async () => ({ throughMessageId: createId("message") })),
     isPageModificationEnabled: vi.fn(async () => true),
     ...(overrides.interpretScreenshot === undefined
@@ -402,6 +403,7 @@ describe("page tool registry", () => {
         .sort(),
     ).toEqual(
       [
+        "agent_storage",
         "add_element",
         "annotate",
         "check_element",
@@ -426,6 +428,7 @@ describe("page tool registry", () => {
         "hover_element",
         "inject_css",
         "input_text",
+        "llm_process",
         "manage_annotations",
         "manage_memory",
         "manage_reading_aids",
@@ -437,7 +440,9 @@ describe("page tool registry", () => {
         "open_tab",
         "page_snapshot",
         "press_key",
+        "read_result",
         "remove_element",
+        "resolve_text",
         "run_js",
         "save_skill",
         "scroll",
@@ -559,6 +564,76 @@ describe("page tool registry", () => {
       registry.get("page_snapshot")?.execute(call, { site: target.url, target }),
     ).resolves.toEqual({ observation: '{"title":"Example","nodes":[]}' });
     expect(send).toHaveBeenCalledWith(target, { type: "snapshot" });
+  });
+
+  it("restricts sub-agent page reads to explicitly delegated resources", async () => {
+    const send = vi.fn(async () => ({
+      ok: true,
+      snapshotRef: "snapshot_parent",
+      blocks: [
+        { id: "a", textRef: "text_allowed", text: "授权" },
+        { id: "b", textRef: "text_hidden", text: "隐藏" },
+      ],
+      items: [
+        { id: "a", textRef: "text_allowed", elementRef: "element_allowed" },
+        { id: "b", textRef: "text_hidden", elementRef: "element_hidden" },
+      ],
+    }));
+    const registry = createPageToolRegistry(send, navigation(), async () => true);
+    const call = (name: string, arguments_: Record<string, unknown>) => {
+      const definition = registry.get(name)?.definition;
+      if (!definition) throw new Error(`missing ${name} definition`);
+      return ToolCallSchema.parse({
+        id: createId("tool"),
+        runId: createId("run"),
+        name,
+        arguments: arguments_,
+        capability: definition.capability,
+        definitionDigest: "0".repeat(64),
+        status: "planned",
+        idempotencyKey: crypto.randomUUID(),
+        createdAt: 10,
+        updatedAt: 10,
+      });
+    };
+
+    await expect(
+      registry.get("page_snapshot")?.execute(call("page_snapshot", {}), {
+        site: target.url,
+        target,
+        readOnly: true,
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(
+      registry.get("get_page_html")?.execute(call("get_page_html", {}), {
+        site: target.url,
+        target,
+        readOnly: true,
+        subagentResourceRefs: ["snapshot_parent"],
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+
+    await expect(
+      registry
+        .get("page_snapshot")
+        ?.execute(call("page_snapshot", { snapshotRef: "snapshot_parent" }), {
+          site: target.url,
+          target,
+          readOnly: true,
+          subagentResourceRefs: ["snapshot_parent"],
+        }),
+    ).resolves.toEqual({
+      observation:
+        '{"ok":true,"snapshotRef":"snapshot_parent","blocks":[{"id":"a","text":"授权"},{"id":"b","text":"隐藏"}],"items":[{"id":"a"},{"id":"b"}]}',
+    });
+    expect(send).toHaveBeenLastCalledWith(
+      target,
+      expect.objectContaining({
+        type: "getPageText",
+        snapshotRef: "snapshot_parent",
+        authorizedResourceRefs: ["snapshot_parent"],
+      }),
+    );
   });
 
   it("preserves advanced page interaction options at the content boundary", async () => {

@@ -1,4 +1,10 @@
-import { domainError, type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
+import {
+  domainError,
+  PageAnnotationOperationSchema,
+  PageAnnotationRecordSchema,
+  type SettingsSnapshot,
+  SettingsSnapshotSchema,
+} from "@web-assist/contracts";
 
 import {
   RestoreSnapshotRecordSchema,
@@ -15,7 +21,10 @@ import {
 
 const restoreQueues = new WeakMap<WebAssistDatabase, Promise<void>>();
 
-function withRestoreLock<T>(database: WebAssistDatabase, action: () => Promise<T>): Promise<T> {
+export function withRestoreLock<T>(
+  database: WebAssistDatabase,
+  action: () => Promise<T>,
+): Promise<T> {
   const previous = restoreQueues.get(database) ?? Promise.resolve();
   const current = previous.catch(() => undefined).then(action);
   restoreQueues.set(
@@ -26,6 +35,25 @@ function withRestoreLock<T>(database: WebAssistDatabase, action: () => Promise<T
     ),
   );
   return current;
+}
+
+export async function claimRestoreSnapshot(
+  database: WebAssistDatabase,
+  payload: unknown,
+): Promise<void> {
+  const record = RestoreSnapshotRecordSchema.parse({
+    id: "pending",
+    createdAt: Date.now(),
+    owner: `restore_${crypto.randomUUID()}`,
+    phase: "preparing",
+    payload,
+  });
+  await database.transaction("rw", database.restoreSnapshots, async () => {
+    if ((await database.restoreSnapshots.get("pending")) !== undefined) {
+      throw domainError("UNCERTAIN_SIDE_EFFECT", "已有恢复任务处于未确认状态，请先恢复或解锁");
+    }
+    await database.restoreSnapshots.add(record);
+  });
 }
 
 export async function importEncryptedBackup(
@@ -59,7 +87,7 @@ export async function importEncryptedBackup(
   }
 }
 
-async function restorePortableBackupUnlocked(
+export async function restorePortableBackupUnlocked(
   database: WebAssistDatabase,
   input: PortableBackup,
   options: { allowActiveRuns?: boolean } = {},
@@ -153,6 +181,28 @@ async function restorePortableBackupUnlocked(
   return backup.settings;
 }
 
+export async function restoreAnnotationSnapshot(
+  database: WebAssistDatabase,
+  payload: Record<string, unknown>,
+): Promise<void> {
+  if (payload.pageAnnotations === undefined && payload.annotationOperations === undefined) return;
+  const pageAnnotations = PageAnnotationRecordSchema.array().parse(payload.pageAnnotations ?? []);
+  const annotationOperations = PageAnnotationOperationSchema.array().parse(
+    payload.annotationOperations ?? [],
+  );
+  await database.transaction(
+    "rw",
+    database.pageAnnotations,
+    database.annotationOperations,
+    async () => {
+      await database.pageAnnotations.clear();
+      await database.annotationOperations.clear();
+      await database.pageAnnotations.bulkPut(pageAnnotations);
+      await database.annotationOperations.bulkPut(annotationOperations);
+    },
+  );
+}
+
 export function restorePortableBackup(
   database: WebAssistDatabase,
   input: PortableBackup,
@@ -174,14 +224,9 @@ export function restorePortableBackupAndSettings(
     const backup = PortableBackupSchema.parse(input);
     const previousSettings = await settings.getSnapshot();
     const previousDatabase = await createPortableBackup(database, previousSettings);
-    await database.restoreSnapshots.put(
-      RestoreSnapshotRecordSchema.parse({
-        id: "pending",
-        createdAt: Date.now(),
-        payload: { settings: previousSettings, backup: previousDatabase },
-      }),
-    );
+    await claimRestoreSnapshot(database, { settings: previousSettings, backup: previousDatabase });
     try {
+      await database.restoreSnapshots.update("pending", { phase: "applying" });
       await restorePortableBackupUnlocked(database, backup);
       await settings.replaceSnapshot(backup.settings);
       await database.restoreSnapshots.delete("pending");
@@ -191,6 +236,9 @@ export function restorePortableBackupAndSettings(
         await settings.replaceSnapshot(previousSettings);
         await database.restoreSnapshots.delete("pending");
       } catch {
+        await database.restoreSnapshots
+          .update("pending", { phase: "rollback_pending" })
+          .catch(() => undefined);
         throw domainError(
           "UNCERTAIN_SIDE_EFFECT",
           "Backup restore failed and rollback could not be confirmed",
@@ -217,6 +265,7 @@ export function recoverPendingRestore(
     const previousSettings = SettingsSnapshotSchema.parse(record.settings);
     const previousDatabase = PortableBackupSchema.parse(record.backup);
     await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
+    await restoreAnnotationSnapshot(database, record);
     await settings.replaceSnapshot(previousSettings);
     await database.restoreSnapshots.delete("pending");
     return true;

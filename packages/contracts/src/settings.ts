@@ -107,6 +107,7 @@ export const ServiceSettingsSchema = z
         username: z.string().max(512).default(""),
         password: z.string().max(2_000).default(""),
         token: z.string().max(2_000).default(""),
+        defaultStorageProvider: z.enum(["", "drive", "server"]).optional(),
       })
       .strict()
       .default({ url: "", authMode: "token", username: "", password: "", token: "" }),

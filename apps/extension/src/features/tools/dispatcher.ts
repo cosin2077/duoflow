@@ -21,6 +21,7 @@ interface PreparedToolExecution {
 export interface DispatchContext {
   mode: RunMode;
   site: string;
+  conversationId?: string;
   target?: PageTarget;
   signal?: AbortSignal;
   approvalContext?: ToolApprovalContext;
@@ -196,6 +197,7 @@ export class ToolDispatcher {
           ? {}
           : { approvalContext: context.approvalContext }),
         site: context.site,
+        ...(context.conversationId === undefined ? {} : { conversationId: context.conversationId }),
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,
       });

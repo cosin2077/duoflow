@@ -1,0 +1,311 @@
+import { describe, expect, it } from "vitest";
+
+import { PageContentService } from "./page-content";
+
+describe("PageContentService", () => {
+  it("creates a bounded snapshot, paginates it, and resolves an exact quote", () => {
+    document.body.innerHTML = `
+      <main>
+        <p>第一段包含一个 emoji 😀，用于检查 UTF-16 边界。</p>
+        <p>第二段是较长的正文，重复词语。</p>
+        <p>第二段是较长的正文，重复词语。</p>
+      </main>
+      <div data-web-assist-root><p>不应返回的助手内容</p></div>
+      <input value="secret" />
+    `;
+    const service = new PageContentService(document, "document-1", () => {
+      const main = document.querySelector("main");
+      if (!main) throw new Error("missing main");
+      return main;
+    });
+    const first = service.read({
+      scope: "main",
+      maxChars: 18,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.snapshotRef).toMatch(/^snapshot_/u);
+    expect(first.text).not.toContain("助手内容");
+    expect(first.text).not.toContain("secret");
+    expect(first.nextCursor).toBeTruthy();
+    const second = service.read({
+      cursor: first.nextCursor ?? undefined,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      maxChars: 18,
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(`${first.text}${second.text}`).toContain("第一段");
+    const resolved = service.resolve({
+      snapshotRef: first.snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      queries: [{ id: "q1", quote: { exact: "第一段包含一个 emoji 😀" } }],
+    });
+    expect(resolved.ok).toBe(true);
+    if (resolved.ok)
+      expect(resolved.items[0]).toMatchObject({
+        id: "q1",
+        status: "resolved",
+        text: "第一段包含一个 emoji 😀",
+      });
+  });
+
+  it("rejects cross-conversation and cross-document references", () => {
+    document.body.innerHTML = "<main><p>stable text</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const result = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(
+      service.read({
+        snapshotRef: result.snapshotRef,
+        ownerConvId: "conversation-2",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: false, code: "owner_mismatch" });
+    expect(
+      service.read({
+        snapshotRef: result.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: "https://other.example/",
+      }),
+    ).toMatchObject({ ok: false, code: "stale_ref" });
+  });
+
+  it("returns ambiguity instead of selecting the first duplicate quote", () => {
+    document.body.innerHTML = "<main><p>重复内容</p><p>重复内容</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const snapshot = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) return;
+    const result = service.resolve({
+      snapshotRef: snapshot.snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      queries: [{ id: "duplicate", quote: { exact: "重复内容" } }],
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok)
+      expect(result.items[0]).toMatchObject({
+        status: "ambiguous",
+        code: "text_ambiguous",
+        matchCount: 2,
+      });
+  });
+
+  it("keeps elementRef bound to the snapshot and resolves it as model input", () => {
+    document.body.innerHTML = "<main><article data-target><p>元素正文</p></article></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const snapshot = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) return;
+    const resolved = service.resolve({
+      snapshotRef: snapshot.snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      queries: [{ id: "element", element: { selector: "[data-target]" } }],
+    });
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) return;
+    const elementRef = resolved.items[0]?.elementRef;
+    expect(elementRef).toMatch(/^element_/u);
+    expect(
+      service.read({ elementRef, ownerConvId: "conversation-1", pageKey: location.href }),
+    ).toMatchObject({ ok: true, text: "元素正文" });
+  });
+
+  it("honors withinTextRef and rejects slices that split a grapheme", () => {
+    document.body.innerHTML = "<main><p>前缀 😀 后缀</p><p>前缀 😀 后缀</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const snapshot = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) return;
+    const firstRef = snapshot.blocks[0]?.textRef;
+    expect(firstRef).toBeTruthy();
+    if (!firstRef) return;
+    const resolved = service.resolve({
+      snapshotRef: snapshot.snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      queries: [{ id: "scoped", quote: { exact: "😀", withinTextRef: firstRef } }],
+    });
+    expect(resolved).toMatchObject({ ok: true, items: [{ status: "resolved", text: "😀" }] });
+    const broken = service.resolve({
+      snapshotRef: snapshot.snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+      queries: [{ id: "broken", slice: { textRef: firstRef, start: 3, end: 4 } }],
+    });
+    expect(broken).toMatchObject({
+      ok: true,
+      items: [{ status: "not_found", code: "invalid_arguments" }],
+    });
+  });
+
+  it("enforces delegated resource references for snapshots and text ranges", () => {
+    document.body.innerHTML = "<main><p>授权内容</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const snapshot = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(snapshot.ok).toBe(true);
+    if (!snapshot.ok) return;
+    const textRef = snapshot.blocks[0]?.textRef;
+    expect(textRef).toBeTruthy();
+    if (!textRef) return;
+
+    expect(
+      service.read({
+        snapshotRef: snapshot.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+        authorizedResourceRefs: [],
+      }),
+    ).toMatchObject({ ok: false, code: "resource_scope_denied" });
+    expect(
+      service.read({
+        textRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+        authorizedResourceRefs: [snapshot.snapshotRef],
+      }),
+    ).toMatchObject({ ok: false, code: "resource_scope_denied" });
+    expect(
+      service.read({
+        textRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+        authorizedResourceRefs: [textRef],
+      }),
+    ).toMatchObject({ ok: true, text: "授权内容" });
+    expect(
+      service.resolve({
+        snapshotRef: snapshot.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+        authorizedResourceRefs: [textRef],
+        queries: [{ id: "quote", quote: { exact: "授权内容" } }],
+      }),
+    ).toMatchObject({ ok: false, code: "resource_scope_denied" });
+    expect(
+      service.resolve({
+        snapshotRef: snapshot.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+        authorizedResourceRefs: [snapshot.snapshotRef],
+        queries: [{ id: "quote", quote: { exact: "授权内容" } }],
+      }),
+    ).toMatchObject({ ok: true, items: [{ status: "resolved" }] });
+  });
+
+  it("does not allow a delegated reader to create a new page snapshot", () => {
+    document.body.innerHTML = "<main><p>未授权页面</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    expect(
+      service.read({
+        scope: "page",
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+        authorizedResourceRefs: ["snapshot_parent"],
+      }),
+    ).toMatchObject({ ok: false, code: "resource_scope_denied" });
+  });
+
+  it("reanchors an existing snapshot after surrounding page text changes", () => {
+    document.body.innerHTML = "<main><p>原始正文</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const initial = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(initial.ok).toBe(true);
+    if (!initial.ok) return;
+    const paragraph = document.querySelector("p");
+    expect(paragraph).not.toBeNull();
+    if (!paragraph) return;
+    paragraph.textContent = "新增前缀，原始正文，新增后缀";
+    const refreshed = service.read({
+      snapshotRef: initial.snapshotRef,
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(refreshed).toMatchObject({ ok: true, text: "新增前缀，原始正文，新增后缀" });
+  });
+
+  it("does not accept a snapshot when a later block changed but the first block survived", () => {
+    document.body.innerHTML = "<main><p>首段仍然存在</p><p>第二段原文</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const initial = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(initial.ok).toBe(true);
+    if (!initial.ok) return;
+    const secondParagraph = document.querySelectorAll("p")[1];
+    expect(secondParagraph).not.toBeNull();
+    if (!secondParagraph) return;
+    secondParagraph.textContent = "第二段已被替换";
+    expect(
+      service.read({
+        snapshotRef: initial.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: false, code: "stale_ref" });
+  });
+
+  it("retains a delegated snapshot across snapshot eviction until released", () => {
+    document.body.innerHTML = "<main><p>稳定正文</p></main>";
+    const service = new PageContentService(document, "document-1", () => document.body);
+    const first = service.read({
+      scope: "page",
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const release = service.retain(first.snapshotRef, {
+      ownerConvId: "conversation-1",
+      pageKey: location.href,
+    });
+    for (let index = 0; index < 40; index += 1) {
+      service.read({
+        scope: "page",
+        ownerConvId: `conversation-${index + 2}`,
+        pageKey: location.href,
+      });
+    }
+    expect(
+      service.read({
+        snapshotRef: first.snapshotRef,
+        ownerConvId: "conversation-1",
+        pageKey: location.href,
+      }),
+    ).toMatchObject({ ok: true });
+    release();
+  });
+});

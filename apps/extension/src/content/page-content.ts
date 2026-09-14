@@ -1,0 +1,918 @@
+import type {
+  PageContentBlock,
+  PageContentRead,
+  PageContentResolveItem,
+  PageContentResolveQuery,
+  PageContentScope,
+  PageContentSegment,
+} from "@web-assist/contracts";
+
+type PageContentErrorCode =
+  | "invalid_arguments"
+  | "stale_ref"
+  | "owner_mismatch"
+  | "text_not_found"
+  | "text_ambiguous"
+  | "resource_limit"
+  | "resource_scope_denied"
+  | "selection_unavailable";
+
+interface ContentError extends Error {
+  code: PageContentErrorCode;
+  candidates?: Array<Record<string, unknown>>;
+}
+
+interface Block {
+  id: string;
+  kind: PageContentBlock["kind"];
+  element: Element;
+  text: string;
+  nodes: Array<{ node: Text; start: number; end: number }>;
+  order: number;
+  parentBlockId: string | null;
+}
+
+interface Snapshot {
+  ref: string;
+  ownerConvId: string;
+  documentId: string;
+  pageKey: string;
+  root: Element;
+  scope: PageContentScope;
+  segment: PageContentSegment;
+  blocks: Block[];
+  textRefs: Map<string, { block: Block; start: number; end: number; text: string }>;
+  elementRefs: Map<string, { element: Element; text: string }>;
+  cursors: Map<string, number>;
+  createdAt: number;
+  lastAccessAt: number;
+  retainCount: number;
+  contentSignature: string;
+}
+
+const BLOCK_TAGS = new Map<string, PageContentBlock["kind"]>([
+  ["H1", "heading"],
+  ["H2", "heading"],
+  ["H3", "heading"],
+  ["H4", "heading"],
+  ["H5", "heading"],
+  ["H6", "heading"],
+  ["P", "paragraph"],
+  ["LI", "list_item"],
+  ["TD", "table_cell"],
+  ["TH", "table_cell"],
+]);
+const SKIP_TAGS = new Set([
+  "SCRIPT",
+  "STYLE",
+  "NOSCRIPT",
+  "TEXTAREA",
+  "OPTION",
+  "SVG",
+  "INPUT",
+  "SELECT",
+  "CANVAS",
+  "IFRAME",
+]);
+const TTL_MS = 30 * 60 * 1000;
+const MAX_BYTES = 32 * 1024 * 1024;
+const MAX_CHARS = 4 * 1024 * 1024;
+
+function contentError(code: PageContentErrorCode, message: string): ContentError {
+  const error = new Error(message) as ContentError;
+  error.code = code;
+  return error;
+}
+
+function pageKey(value: string, fallback: string): string {
+  try {
+    const url = new URL(value || fallback, fallback);
+    const params = new URLSearchParams(url.search);
+    params.delete("_wa_task");
+    url.search = params.toString() ? `?${params.toString()}` : "";
+    return url.href;
+  } catch {
+    return value || fallback;
+  }
+}
+
+function newRef(prefix: string): string {
+  return `${prefix}_${crypto.randomUUID()}`;
+}
+
+function isExcluded(element: Element): boolean {
+  for (let current: Element | null = element; current; current = current.parentElement) {
+    if (
+      SKIP_TAGS.has(current.tagName) ||
+      (current instanceof HTMLElement && current.hidden) ||
+      current.getAttribute("aria-hidden") === "true" ||
+      current.hasAttribute("inert") ||
+      current.hasAttribute("data-web-assist-root") ||
+      current.hasAttribute("data-web-assist-modification") ||
+      current.getAttribute("contenteditable") === "true"
+    )
+      return true;
+    const style = current.ownerDocument.defaultView?.getComputedStyle(current);
+    if (
+      style &&
+      (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")
+    )
+      return true;
+  }
+  return false;
+}
+
+function normalizeText(value: string): string {
+  return value.replace(/\s+/gu, " ").trim();
+}
+
+function blockFor(node: Text, root: Element): Element {
+  let current = node.parentElement;
+  while (current && current !== root) {
+    if (BLOCK_TAGS.has(current.tagName)) return current;
+    current = current.parentElement;
+  }
+  return root;
+}
+
+function sentenceParts(text: string): Array<{ start: number; end: number }> {
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    try {
+      const segmenter = new Intl.Segmenter(undefined, { granularity: "sentence" });
+      return [...segmenter.segment(text)].map((part) => ({
+        start: part.index,
+        end: part.index + part.segment.length,
+      }));
+    } catch {
+      /* fallback below */
+    }
+  }
+  const ranges: Array<{ start: number; end: number }> = [];
+  let start = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (!/[。！？!?；;\n]/u.test(text[index] ?? "")) continue;
+    ranges.push({ start, end: index + 1 });
+    start = index + 1;
+  }
+  if (start < text.length || ranges.length === 0) ranges.push({ start, end: text.length });
+  return ranges;
+}
+
+function graphemeBoundaries(text: string): Set<number> {
+  const boundaries = new Set([0, text.length]);
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    try {
+      const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+      for (const part of segmenter.segment(text)) boundaries.add(part.index);
+      return boundaries;
+    } catch {
+      /* fallback below */
+    }
+  }
+  for (let index = 1; index < text.length; index += 1) {
+    const previous = text.charCodeAt(index - 1);
+    const current = text.charCodeAt(index);
+    if (previous >= 0xd800 && previous <= 0xdbff && current >= 0xdc00 && current <= 0xdfff)
+      continue;
+    boundaries.add(index);
+  }
+  return boundaries;
+}
+
+export class PageContentService {
+  private readonly snapshots = new Map<string, Snapshot>();
+  private readonly maxSnapshots = 32;
+
+  constructor(
+    private readonly document: Document,
+    private readonly documentId: string,
+    private readonly resolveElement: (index: number) => Element,
+  ) {}
+
+  dispose(): void {
+    this.snapshots.clear();
+  }
+
+  retain(
+    resourceRef: string,
+    context: { ownerConvId?: string; pageKey?: string } = {},
+  ): () => void {
+    const candidate = [...this.snapshots.values()].find(
+      (entry) =>
+        entry.ref === resourceRef ||
+        entry.textRefs.has(resourceRef) ||
+        entry.elementRefs.has(resourceRef),
+    );
+    const snapshot = this.assertSnapshot(
+      candidate,
+      context.ownerConvId ?? "",
+      pageKey(context.pageKey ?? "", this.document.location.href),
+    );
+    snapshot.retainCount += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      snapshot.retainCount = Math.max(0, snapshot.retainCount - 1);
+      this.evictSnapshots();
+    };
+  }
+
+  read(input: {
+    scope?: PageContentScope | undefined;
+    segment?: PageContentSegment | undefined;
+    idx?: number | undefined;
+    selector?: string | undefined;
+    snapshotRef?: string | undefined;
+    cursor?: string | undefined;
+    textRef?: string | undefined;
+    elementRef?: string | undefined;
+    maxChars?: number | undefined;
+    ownerConvId?: string | undefined;
+    pageKey?: string | undefined;
+    authorizedResourceRefs?: readonly string[] | undefined;
+  }):
+    | PageContentRead
+    | { ok: false; code: string; retryable: boolean; recovery: string; error: string } {
+    try {
+      const ownerConvId = input.ownerConvId ?? "";
+      const currentPageKey = pageKey(input.pageKey ?? "", this.document.location.href);
+      const maxChars = input.maxChars ?? 12_000;
+      if (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > 32_000)
+        throw contentError("invalid_arguments", "maxChars 必须是 1-32000 的整数");
+      let snapshot: Snapshot | undefined;
+      let pageIndex = 0;
+      if (input.elementRef) {
+        const elementRef = input.elementRef;
+        const candidate = [...this.snapshots.values()].find((entry) =>
+          entry.elementRefs.has(elementRef),
+        );
+        snapshot = this.assertSnapshot(candidate, ownerConvId, currentPageKey);
+        this.assertAuthorizedResource(elementRef, input.authorizedResourceRefs);
+        const reference = snapshot.elementRefs.get(elementRef);
+        if (!reference) throw contentError("stale_ref", "elementRef 已失效");
+        const text = normalizeText(reference.text);
+        return {
+          ok: true,
+          snapshotRef: snapshot.ref,
+          documentId: snapshot.documentId,
+          pageKey: snapshot.pageKey,
+          blocks: [],
+          text,
+          nextCursor: null,
+          returnedChars: text.length,
+          totalChars: text.length,
+          complete: true,
+          coverage: {
+            scope: "element",
+            loadedDomOnly: true,
+            excludedKinds: ["script", "style", "editable", "password", "assistant_ui"],
+            unsupportedKinds: ["iframe", "shadow_root", "canvas"],
+            truncated: false,
+            maxChars,
+          },
+        };
+      } else if (input.textRef) {
+        const textRef = input.textRef;
+        const candidate = [...this.snapshots.values()].find((entry) => entry.textRefs.has(textRef));
+        snapshot = this.assertSnapshot(candidate, ownerConvId, currentPageKey);
+        this.assertAuthorizedResource(textRef, input.authorizedResourceRefs);
+        const reference = snapshot.textRefs.get(textRef);
+        const block = reference?.block;
+        if (!block) throw contentError("stale_ref", "textRef 已失效");
+        const publicBlock: PageContentBlock = {
+          id: block.id,
+          textRef,
+          parentBlockId: block.parentBlockId,
+          kind: block.kind,
+          text: reference.text,
+          order: block.order,
+        };
+        return {
+          ok: true,
+          snapshotRef: snapshot.ref,
+          documentId: snapshot.documentId,
+          pageKey: snapshot.pageKey,
+          blocks: [publicBlock],
+          text: reference.text,
+          nextCursor: null,
+          returnedChars: reference.text.length,
+          totalChars: reference.text.length,
+          complete: true,
+          coverage: {
+            scope: snapshot.scope,
+            loadedDomOnly: true,
+            excludedKinds: ["script", "style", "editable", "password", "assistant_ui"],
+            unsupportedKinds: ["iframe", "shadow_root", "canvas"],
+            truncated: false,
+            maxChars,
+          },
+        };
+      } else if (input.cursor) {
+        for (const candidate of this.snapshots.values()) {
+          const index = candidate.cursors.get(input.cursor);
+          if (index !== undefined) {
+            snapshot = this.assertSnapshot(candidate, ownerConvId, currentPageKey);
+            this.assertAuthorizedResource(snapshot.ref, input.authorizedResourceRefs);
+            pageIndex = index;
+            break;
+          }
+        }
+        if (!snapshot) throw contentError("stale_ref", "分页 cursor 已过期");
+      } else if (input.snapshotRef) {
+        snapshot = this.assertSnapshot(
+          this.snapshots.get(input.snapshotRef),
+          ownerConvId,
+          currentPageKey,
+        );
+        this.assertAuthorizedResource(input.snapshotRef, input.authorizedResourceRefs);
+      } else {
+        if (input.authorizedResourceRefs !== undefined && input.authorizedResourceRefs.length > 0) {
+          throw contentError("resource_scope_denied", "子代理不能在未授权资源范围外新建页面快照");
+        }
+        snapshot = this.createSnapshot(input, ownerConvId, currentPageKey);
+      }
+      const pages = this.pages(snapshot, maxChars);
+      const payload = pages[pageIndex];
+      if (!payload) throw contentError("stale_ref", "分页 cursor 已失效");
+      const nextCursor = pageIndex + 1 < pages.length ? newRef("cursor") : null;
+      if (nextCursor) snapshot.cursors.set(nextCursor, pageIndex + 1);
+      const allText = snapshot.blocks.map((block) => block.text).join("\n\n");
+      return {
+        ok: true,
+        snapshotRef: snapshot.ref,
+        documentId: snapshot.documentId,
+        pageKey: snapshot.pageKey,
+        blocks: payload.blocks,
+        text: payload.blocks.map((block) => block.text).join("\n\n"),
+        nextCursor,
+        returnedChars: payload.returnedChars,
+        totalChars: allText.length,
+        complete: nextCursor === null,
+        coverage: {
+          scope: snapshot.scope,
+          loadedDomOnly: true,
+          excludedKinds: ["script", "style", "editable", "password", "assistant_ui"],
+          unsupportedKinds: ["iframe", "shadow_root", "canvas"],
+          truncated: nextCursor !== null,
+          maxChars,
+        },
+      };
+    } catch (error) {
+      const typed = error as Partial<ContentError>;
+      return {
+        ok: false,
+        code: typed.code ?? "invalid_arguments",
+        retryable: typed.code === "stale_ref" || typed.code === "text_ambiguous",
+        recovery: typed.code === "stale_ref" ? "重新读取页面" : "修正参数或缩小范围",
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  resolve(input: {
+    snapshotRef: string;
+    queries: PageContentResolveQuery[];
+    ownerConvId?: string | undefined;
+    pageKey?: string | undefined;
+    authorizedResourceRefs?: readonly string[] | undefined;
+  }):
+    | {
+        ok: true;
+        snapshotRef: string;
+        documentId: string;
+        pageKey: string;
+        items: PageContentResolveItem[];
+      }
+    | { ok: false; code: string; retryable: boolean; recovery: string; error: string } {
+    try {
+      const currentPageKey = pageKey(input.pageKey ?? "", this.document.location.href);
+      const snapshot = this.assertSnapshot(
+        this.snapshots.get(input.snapshotRef),
+        input.ownerConvId ?? "",
+        currentPageKey,
+      );
+      this.assertAuthorizedResource(input.snapshotRef, input.authorizedResourceRefs);
+      if (input.queries.length > 100)
+        throw contentError("resource_limit", "resolve_text 一次最多 100 项");
+      const items = input.queries.map((query) => this.resolveQuery(snapshot, query));
+      return {
+        ok: true,
+        snapshotRef: snapshot.ref,
+        documentId: snapshot.documentId,
+        pageKey: snapshot.pageKey,
+        items,
+      };
+    } catch (error) {
+      const typed = error as Partial<ContentError>;
+      return {
+        ok: false,
+        code: typed.code ?? "invalid_arguments",
+        retryable: typed.code === "stale_ref",
+        recovery: typed.code === "stale_ref" ? "重新读取页面" : "修正参数",
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  private assertAuthorizedResource(ref: string, refs: readonly string[] | undefined): void {
+    if (refs !== undefined && !refs.includes(ref)) {
+      throw contentError("resource_scope_denied", "子代理只能读取主 Agent 明确授权的页面资源");
+    }
+  }
+
+  private createSnapshot(
+    input: {
+      scope?: PageContentScope | undefined;
+      segment?: PageContentSegment | undefined;
+      idx?: number | undefined;
+      selector?: string | undefined;
+    },
+    ownerConvId: string,
+    currentPageKey: string,
+  ): Snapshot {
+    const scope = input.scope ?? "main";
+    let root: Element | null = this.document.body ?? this.document.documentElement;
+    if (!root) throw contentError("text_not_found", "页面没有可读取正文");
+    if (scope === "element") {
+      const candidates =
+        input.idx !== undefined
+          ? [this.resolveElement(input.idx)]
+          : [...this.document.querySelectorAll(input.selector ?? "")];
+      if (candidates.length !== 1)
+        throw contentError(
+          candidates.length ? "text_ambiguous" : "text_not_found",
+          "元素范围必须唯一",
+        );
+      root = candidates[0] ?? null;
+    } else if (scope === "selection") {
+      const selection = this.document.getSelection();
+      if (!selection || selection.rangeCount === 0 || selection.isCollapsed)
+        throw contentError("selection_unavailable", "当前没有有效的页面选区");
+      const rangeRoot = selection.getRangeAt(0).commonAncestorContainer;
+      root =
+        (rangeRoot.nodeType === Node.ELEMENT_NODE
+          ? (rangeRoot as Element)
+          : rangeRoot.parentElement) ?? root;
+    } else if (scope === "main") {
+      const candidates = [...this.document.querySelectorAll("article,main,[role='main']")].filter(
+        (element) => !isExcluded(element) && normalizeText(element.textContent ?? ""),
+      );
+      if (candidates.length)
+        root =
+          candidates.sort(
+            (a, b) => (b.textContent?.length ?? 0) - (a.textContent?.length ?? 0),
+          )[0] ?? root;
+    }
+    if (!root) throw contentError("text_not_found", "页面没有可读取正文");
+    const blocks = this.buildBlocks(root, input.segment ?? "paragraph");
+    const textLength = blocks.reduce((sum, block) => sum + block.text.length, 0);
+    if (textLength > MAX_CHARS || textLength * 2 > MAX_BYTES)
+      throw contentError("resource_limit", "页面临时资源超过容量限制");
+    const snapshot: Snapshot = {
+      ref: newRef("snapshot"),
+      ownerConvId,
+      documentId: this.documentId,
+      pageKey: currentPageKey,
+      root,
+      scope,
+      segment: input.segment ?? "paragraph",
+      blocks,
+      textRefs: new Map(),
+      elementRefs: new Map(),
+      cursors: new Map(),
+      createdAt: Date.now(),
+      lastAccessAt: Date.now(),
+      retainCount: 0,
+      contentSignature: normalizeText(root.textContent ?? ""),
+    };
+    for (const block of blocks) {
+      const textRef = newRef("text");
+      snapshot.textRefs.set(textRef, { block, start: 0, end: block.text.length, text: block.text });
+    }
+    this.snapshots.set(snapshot.ref, snapshot);
+    this.evictSnapshots();
+    return snapshot;
+  }
+
+  private evictSnapshots(): void {
+    while (this.snapshots.size > this.maxSnapshots) {
+      const candidate = [...this.snapshots.values()].find((entry) => entry.retainCount === 0);
+      if (!candidate) return;
+      this.snapshots.delete(candidate.ref);
+    }
+  }
+
+  private buildBlocks(root: Element, segment: PageContentSegment): Block[] {
+    const groups = new Map<Element, Array<{ node: Text; text: string }>>();
+    const walker = this.document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const textNode = node as Text;
+      const parent = textNode.parentElement;
+      if (!parent || isExcluded(parent) || !textNode.nodeValue?.trim()) continue;
+      const element = blockFor(textNode, root);
+      const items = groups.get(element) ?? [];
+      items.push({ node: textNode, text: textNode.nodeValue ?? "" });
+      groups.set(element, items);
+    }
+    const result: Block[] = [];
+    for (const [element, items] of groups) {
+      const raw = items.map((item) => item.text).join("");
+      const text = normalizeText(raw);
+      if (!text) continue;
+      const kind = BLOCK_TAGS.get(element.tagName) ?? "paragraph";
+      const base: Block = {
+        id: `block_${String(result.length + 1).padStart(4, "0")}`,
+        kind,
+        element,
+        text,
+        nodes: [],
+        order: result.length,
+        parentBlockId: null,
+      };
+      if (segment !== "sentence") {
+        result.push(base);
+        continue;
+      }
+      for (const [index, part] of sentenceParts(text).entries())
+        result.push({
+          ...base,
+          id: `${base.id}_sentence_${index + 1}`,
+          text: text.slice(part.start, part.end),
+          order: result.length,
+          parentBlockId: base.id,
+        });
+    }
+    return result;
+  }
+
+  private pages(
+    snapshot: Snapshot,
+    maxChars: number,
+  ): Array<{ blocks: PageContentBlock[]; returnedChars: number }> {
+    const pages: Array<{ blocks: PageContentBlock[]; returnedChars: number }> = [];
+    let current: PageContentBlock[] = [];
+    let chars = 0;
+    const flush = () => {
+      if (current.length) pages.push({ blocks: current, returnedChars: chars });
+      current = [];
+      chars = 0;
+    };
+    for (const block of snapshot.blocks) {
+      const textRef =
+        [...snapshot.textRefs.entries()].find(([, value]) => value.block === block)?.[0] ??
+        newRef("text");
+      if (block.text.length <= maxChars && current.length && chars + block.text.length > maxChars)
+        flush();
+      if (block.text.length <= maxChars) {
+        current.push({
+          id: block.id,
+          textRef,
+          parentBlockId: block.parentBlockId,
+          kind: block.kind,
+          text: block.text,
+          order: block.order,
+        });
+        chars += block.text.length;
+        continue;
+      }
+      const boundaries = graphemeBoundaries(block.text);
+      let start = 0;
+      let part = 1;
+      while (start < block.text.length) {
+        let end = Math.min(block.text.length, start + maxChars);
+        while (end > start && !boundaries.has(end)) end -= 1;
+        if (end <= start) end = Math.min(block.text.length, start + maxChars);
+        if (current.length) flush();
+        const ref = newRef("text");
+        snapshot.textRefs.set(ref, { block, start, end, text: block.text.slice(start, end) });
+        current.push({
+          id: `${block.id}_part_${part}`,
+          textRef: ref,
+          parentBlockId: block.id,
+          kind: block.kind,
+          text: block.text.slice(start, end),
+          order: block.order,
+          continuation: {
+            parentBlockId: block.id,
+            part,
+            totalParts: Math.ceil(block.text.length / maxChars),
+          },
+        });
+        chars = end - start;
+        flush();
+        start = end;
+        part += 1;
+      }
+    }
+    flush();
+    return pages.length ? pages : [{ blocks: [], returnedChars: 0 }];
+  }
+
+  private assertSnapshot(
+    snapshot: Snapshot | undefined,
+    ownerConvId: string,
+    currentPageKey: string,
+  ): Snapshot {
+    if (!snapshot || Date.now() - snapshot.createdAt > TTL_MS)
+      throw contentError("stale_ref", "页面快照已过期");
+    if (snapshot.ownerConvId !== ownerConvId)
+      throw contentError("owner_mismatch", "页面快照不属于当前会话");
+    if (snapshot.documentId !== this.documentId || snapshot.pageKey !== currentPageKey)
+      throw contentError("stale_ref", "页面文档或地址已变化");
+    if (!snapshot.root.isConnected) throw contentError("stale_ref", "页面正文结构已替换");
+    const currentText = normalizeText(snapshot.root.textContent ?? "");
+    if (currentText !== snapshot.contentSignature) {
+      this.refreshSnapshot(snapshot);
+      snapshot.contentSignature = currentText;
+    }
+    snapshot.lastAccessAt = Date.now();
+    return snapshot;
+  }
+
+  private refreshSnapshot(snapshot: Snapshot): void {
+    const refreshed = this.buildBlocks(snapshot.root, snapshot.segment);
+    const previousBlocks = [...snapshot.blocks];
+    const matched = new Map<Block, Block>();
+    const used = new Set<Block>();
+    for (const previous of previousBlocks) {
+      const isCompatible = (candidate: Block) => {
+        if (used.has(candidate) || candidate.kind !== previous.kind) return false;
+        if (candidate.element === previous.element)
+          return (
+            candidate.text === previous.text ||
+            candidate.text.includes(previous.text) ||
+            previous.text.includes(candidate.text)
+          );
+        return candidate.text.includes(previous.text) || previous.text.includes(candidate.text);
+      };
+      const sameElement = refreshed.filter(
+        (candidate) => candidate.element === previous.element && isCompatible(candidate),
+      );
+      const candidates =
+        sameElement.length > 0
+          ? sameElement
+          : refreshed.filter((candidate) => isCompatible(candidate));
+      const ordered = candidates.filter((candidate) => candidate.order === previous.order);
+      const matches = ordered.length === 1 ? ordered : candidates;
+      if (matches.length !== 1) {
+        const hasReferences = [...snapshot.textRefs.values()].some(
+          (reference) => reference.block === previous,
+        );
+        if (hasReferences || matches.length > 1) {
+          throw contentError(
+            matches.length > 1 ? "text_ambiguous" : "stale_ref",
+            matches.length > 1 ? "页面正文变化后引用无法唯一重定位" : "页面正文结构已替换",
+          );
+        }
+        continue;
+      }
+      const current = matches[0];
+      if (!current) continue;
+      matched.set(previous, current);
+      used.add(current);
+    }
+    const blockByCurrent = new Map<Block, Block>();
+    const refreshedBlocks = refreshed.map((current) => {
+      const previous = [...matched.entries()].find(([, candidate]) => candidate === current)?.[0];
+      if (!previous) {
+        blockByCurrent.set(current, current);
+        return current;
+      }
+      Object.assign(previous, current);
+      blockByCurrent.set(current, previous);
+      return previous;
+    });
+    snapshot.blocks = refreshedBlocks;
+    const blocksByPrevious = matched;
+    for (const value of snapshot.textRefs.values()) {
+      const current = blocksByPrevious.get(value.block);
+      if (!current) {
+        throw contentError("stale_ref", "页面正文变化后引用已无法重定位");
+      }
+      const oldText = value.text;
+      const expectedStart = Math.min(value.start, current.text.length);
+      const unchanged = current.text.slice(value.start, value.end) === oldText;
+      const positions: number[] = [];
+      if (oldText.length > 0) {
+        let from = 0;
+        while (true) {
+          const index = current.text.indexOf(oldText, from);
+          if (index < 0) break;
+          positions.push(index);
+          from = index + 1;
+        }
+      }
+      const start = unchanged
+        ? value.start
+        : positions.length === 1
+          ? (positions[0] ?? 0)
+          : positions.includes(expectedStart)
+            ? expectedStart
+            : -1;
+      if (start < 0) {
+        throw contentError("stale_ref", "页面正文变化后引用已无法重定位");
+      }
+      value.block = blockByCurrent.get(current) ?? current;
+      value.start = start;
+      value.end = start + oldText.length;
+      value.text = value.block.text.slice(value.start, value.end);
+    }
+    for (const value of snapshot.elementRefs.values()) {
+      if (!value.element.isConnected || !snapshot.root.contains(value.element))
+        throw contentError("stale_ref", "页面元素引用已失效");
+      else value.text = value.element.textContent ?? "";
+    }
+  }
+
+  private resolveQuery(snapshot: Snapshot, query: PageContentResolveQuery): PageContentResolveItem {
+    try {
+      if (query.quote) {
+        const candidates: Array<{ block: Block; start: number }> = [];
+        const within =
+          query.quote.withinTextRef === undefined
+            ? undefined
+            : snapshot.textRefs.get(query.quote.withinTextRef);
+        if (query.quote.withinTextRef !== undefined && !within) {
+          return {
+            id: query.id,
+            status: "stale",
+            code: "stale_ref",
+            error: "withinTextRef 已失效",
+          };
+        }
+        for (const block of within ? [within.block] : snapshot.blocks) {
+          const rangeStart = within?.start ?? 0;
+          const rangeEnd = within?.end ?? block.text.length;
+          const searchText = block.text.slice(rangeStart, rangeEnd);
+          let start = 0;
+          while (true) {
+            const index = searchText.indexOf(query.quote.exact, start);
+            if (index < 0) break;
+            const absolute = rangeStart + index;
+            const prefix = query.quote.prefix
+              ? block.text.slice(Math.max(0, absolute - query.quote.prefix.length), absolute)
+              : "";
+            const suffix = query.quote.suffix
+              ? block.text.slice(
+                  absolute + query.quote.exact.length,
+                  absolute + query.quote.exact.length + query.quote.suffix.length,
+                )
+              : "";
+            if (
+              (!query.quote.prefix || prefix === query.quote.prefix) &&
+              (!query.quote.suffix || suffix === query.quote.suffix)
+            )
+              candidates.push({ block, start: absolute });
+            start = index + 1;
+          }
+        }
+        if (candidates.length !== 1)
+          return {
+            id: query.id,
+            status: candidates.length ? "ambiguous" : "not_found",
+            code: candidates.length ? "text_ambiguous" : "text_not_found",
+            error: candidates.length ? "exact 在当前范围内不唯一" : "找不到 exact 原文",
+            matchCount: candidates.length,
+          };
+        const candidate = candidates[0];
+        if (!candidate)
+          return {
+            id: query.id,
+            status: "not_found",
+            code: "text_not_found",
+            error: "找不到 exact 原文",
+            matchCount: 0,
+          };
+        const ref = this.putTextRef(
+          snapshot,
+          candidate.block,
+          candidate.start,
+          candidate.start + query.quote.exact.length,
+        );
+        return {
+          id: query.id,
+          status: "resolved",
+          textRef: ref,
+          text: query.quote.exact,
+          matchCount: 1,
+          anchor: {
+            exact: query.quote.exact,
+            prefix: query.quote.prefix ?? "",
+            suffix: query.quote.suffix ?? "",
+          },
+          evidence: {
+            blockId: candidate.block.id,
+            startOffset: candidate.start,
+            endOffset: candidate.start + query.quote.exact.length,
+          },
+        };
+      }
+      if (query.slice) {
+        const meta = snapshot.textRefs.get(query.slice.textRef);
+        if (
+          !meta ||
+          query.slice.start < 0 ||
+          query.slice.end > meta.text.length ||
+          query.slice.end <= query.slice.start
+        )
+          return { id: query.id, status: "stale", code: "stale_ref", error: "slice 引用已失效" };
+        const boundaries = graphemeBoundaries(meta.text);
+        if (!boundaries.has(query.slice.start) || !boundaries.has(query.slice.end))
+          return {
+            id: query.id,
+            status: "not_found",
+            code: "invalid_arguments",
+            error: "slice 必须落在 grapheme 边界",
+          };
+        const ref = this.putTextRef(
+          snapshot,
+          meta.block,
+          meta.start + query.slice.start,
+          meta.start + query.slice.end,
+        );
+        return {
+          id: query.id,
+          status: "resolved",
+          textRef: ref,
+          text: meta.text.slice(query.slice.start, query.slice.end),
+          matchCount: 1,
+          evidence: {
+            blockId: meta.block.id,
+            startOffset: query.slice.start,
+            endOffset: query.slice.end,
+          },
+        };
+      }
+      if (query.merge) {
+        const metas = query.merge.textRefs.map((ref) => snapshot.textRefs.get(ref));
+        if (
+          metas.some((meta) => !meta) ||
+          metas.some(
+            (meta, index) =>
+              index > 0 &&
+              (meta?.block !== metas[index - 1]?.block || meta?.start !== metas[index - 1]?.end),
+          )
+        )
+          return {
+            id: query.id,
+            status: "not_found",
+            code: "text_structure_unstable",
+            error: "只能合并同一快照内真实相邻引用",
+          };
+        const first = metas[0] as NonNullable<(typeof metas)[number]>;
+        const last = metas.at(-1) as NonNullable<(typeof metas)[number]>;
+        const ref = this.putTextRef(snapshot, first.block, first.start, last.end);
+        return {
+          id: query.id,
+          status: "resolved",
+          textRef: ref,
+          text: metas.map((meta) => meta?.text ?? "").join(""),
+          matchCount: 1,
+        };
+      }
+      if (query.element) {
+        const candidates =
+          query.element.idx !== undefined
+            ? [this.resolveElement(query.element.idx)]
+            : [...this.document.querySelectorAll(query.element.selector ?? "")];
+        const candidate = candidates[0];
+        if (candidates.length !== 1 || !candidate || !snapshot.root.contains(candidate))
+          return {
+            id: query.id,
+            status: candidates.length > 1 ? "ambiguous" : "not_found",
+            code: candidates.length > 1 ? "page_scope_ambiguous" : "text_not_found",
+            error: "元素范围必须唯一且位于快照内",
+            matchCount: candidates.length,
+          };
+        const elementRef = newRef("element");
+        snapshot.elementRefs.set(elementRef, {
+          element: candidate,
+          text: candidate.textContent ?? "",
+        });
+        return {
+          id: query.id,
+          status: "resolved",
+          elementRef,
+          text: normalizeText(candidate.textContent ?? ""),
+          matchCount: 1,
+          evidence: { selector: query.element.selector, idx: query.element.idx },
+        };
+      }
+    } catch (error) {
+      return {
+        id: query.id,
+        status: "not_found",
+        code: "invalid_arguments",
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+    return { id: query.id, status: "not_found", code: "invalid_arguments", error: "query 无效" };
+  }
+
+  private putTextRef(snapshot: Snapshot, block: Block, start: number, end: number): string {
+    const ref = newRef("text");
+    snapshot.textRefs.set(ref, { block, start, end, text: block.text.slice(start, end) });
+    return ref;
+  }
+}
