@@ -101,12 +101,12 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.49.1",
-  clientSha256: "0dc8ac9bd4789b14a340faa86c782882de7378059a8e4094e0cc22d67f03f7eb",
+  clientVersion: "0.50.0",
+  clientSha256: "56312f21d19478fd6c40a50a828b48a79b935b5e5919e867da42a182c1cba826",
   clientToolContractSha256: "413d1771a871aca592b54acdcaaedb18222941fe59a7fb61a96a043cbf669413",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 52,
-  behaviorTestsSha256: "accd56205b8c172b8bf2afdb2df03f8b6d9720fabbfea85dfa0970d2072e2777",
+  behaviorTestsCount: 55,
+  behaviorTestsSha256: "4ea0c88589831a098c5ef92ef8752a0acf27974bdcb62a0da87f416010df9d2e",
   clientTools: [
     "add_element",
     "check_element",
@@ -224,7 +224,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "xlateModel",
   ],
   serverVersion: "0.17.0",
-  serverSha256: "ad1405493a23b64712fc713417cf259c8820a6802a45fdf22950635c56b483e2",
+  serverSha256: "ab0321991f67f5cb6c34a31f523d2fa456aa4b4357099b57aa872dc447f27fc8",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -391,7 +391,7 @@ const CLIENT_CAPABILITIES = Object.freeze({
   emptyConversationPrompts: ["总结当前页", "提取要点", "解释页面"],
   settingsCloseLibrary: ["function openSettings()", "closeConvList();"],
   toolRuntime: ["registerTool", "executeToolCall", "toolDescriptorIdentity"],
-  untrustedData: ["makeUntrustedEnvelope", "serializeToolResultForApi"],
+  untrustedData: ["formatPromptMarkup", "stringifyUntrustedEnvelope"],
   verifiedClicks: ["beginClickEffectObservation", "effectProbe.verify()", "navigation_pending"],
 });
 

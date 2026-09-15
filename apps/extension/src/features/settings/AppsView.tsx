@@ -5,6 +5,7 @@ import { type AppsSource, chromeAppsSource } from "../apps/source";
 
 export function AppsView({ source = chromeAppsSource }: { source?: AppsSource }) {
   const [connections, setConnections] = useState<AppsConnectionSummary[]>([]);
+  const [defaultConnectionId, setDefaultConnectionId] = useState<string | null>(null);
   const [profileId, setProfileId] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
@@ -14,10 +15,16 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
   const [redirectUri, setRedirectUri] = useState("http://localhost/");
 
   const reload = () => {
-    void Promise.all([source.listConnections(), source.listAuthProfiles()])
-      .then(([nextConnections, nextProfiles]) => {
+    void Promise.all([
+      source.migrateLegacy(),
+      source.listConnections(),
+      source.listAuthProfiles(),
+      source.getDefaultDriveConnectionId(),
+    ])
+      .then(([, nextConnections, nextProfiles, nextDefault]) => {
         setConnections(nextConnections);
         setProfileId((current) => current || nextProfiles[0]?.id || "");
+        setDefaultConnectionId(nextDefault);
       })
       .catch(() => setError("无法读取 Apps 连接"));
   };
@@ -117,7 +124,28 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
           <li key={connection.id}>
             <span>
               {connection.label} · {connection.status}
+              {connection.id === defaultConnectionId ? " · 默认 Drive" : ""}
             </span>
+            {connection.appId === "google-drive" && connection.status !== "disconnected" ? (
+              <button
+                type="button"
+                disabled={busy || connection.id === defaultConnectionId}
+                onClick={() => {
+                  setBusy(true);
+                  setError(undefined);
+                  void source
+                    .setDefaultDriveConnectionId(connection.id)
+                    .then(() => {
+                      setDefaultConnectionId(connection.id);
+                      setMessage("默认 Drive 连接已更新");
+                    })
+                    .catch(() => setError("默认 Drive 连接更新失败"))
+                    .finally(() => setBusy(false));
+                }}
+              >
+                设为默认
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => {

@@ -4,6 +4,7 @@ import {
   AppsAuthorizationStartResultSchema,
   type AppsAuthProfile,
   AppsAuthProfileSchema,
+  type AppsConnectionCredential,
   type AppsConnectionRecord,
   type AppsConnectionSummary,
   AppsConnectionSummarySchema,
@@ -15,11 +16,21 @@ const CONNECTION_PREFIX = "wa_apps:v1:connection:";
 const PROFILE_PREFIX = "wa_apps:v1:auth-profile:";
 const ATTEMPT_PREFIX = "wa_apps:v1:auth-attempt:";
 const LOCK_PREFIX = "wa_apps:v1:connection-lock:";
+const DEFAULTS_KEY = "wa_apps:v1:defaults";
+const MIGRATION_KEY = "wa_apps:v1:migration";
+const LEGACY_DRIVE_TOKEN_KEY = "wa_drive_token";
+const LEGACY_DRIVE_CLIENT_KEY = "wa_drive_client";
+const LEGACY_DRIVE_HEALTH_KEY = "wa_drive_health";
+const LEGACY_DRIVE_PROFILE_ID = "legacy-drive-profile";
+const LEGACY_DRIVE_CONNECTION_ID = "legacy-drive-connection";
+const LEGACY_DRIVE_EPOCH = "legacy-drive-migration-v1";
 const MAX_CONNECTIONS = 20;
 const MAX_PROFILES = 20;
 const CONNECTION_MAX_BYTES = 32 * 1024;
 const PROFILE_MAX_BYTES = 16 * 1024;
 const ATTEMPT_MAX_BYTES = 8 * 1024;
+const DEFAULTS_MAX_BYTES = 4 * 1024;
+const MIGRATION_MAX_BYTES = 4 * 1024;
 const ATTEMPT_TTL_MS = 10 * 60 * 1000;
 const LOCK_TTL_MS = 15_000;
 const LOCK_WAIT_MS = 10_000;
@@ -77,6 +88,39 @@ interface StoredConnection extends AppsConnectionRecord {
   public: AppsConnectionRecord["public"];
 }
 
+interface StoredDefaults {
+  driveStorageConnectionId?: string;
+  [key: string]: unknown;
+}
+
+interface StoredMigration {
+  version: 1;
+  status: "completed";
+  source: "legacy-drive";
+  connectionId: string;
+  authProfileId: string;
+  sourceSummary: {
+    access: boolean;
+    refresh: boolean;
+    client: boolean;
+    health: { present: boolean; status?: string; checkedAt?: number | null };
+  };
+  completedAt: number;
+}
+
+interface LegacyDriveToken {
+  access_token?: unknown;
+  refresh_token?: unknown;
+  expiry_date?: unknown;
+  scope?: unknown;
+}
+
+interface LegacyDriveClient {
+  client_id?: unknown;
+  client_secret?: unknown;
+  redirect_uri?: unknown;
+}
+
 function error(code: string, message: string): Error & { code: string } {
   return Object.assign(new Error(`${code}: ${message}`), { code });
 }
@@ -131,6 +175,8 @@ export class AppsConnectionStore {
   private readonly session: AppsStorageArea;
   private readonly ownerId: string;
   private readonly refreshes = new Map<string, Promise<string>>();
+  private migrationPromise: Promise<{ state: "migrated" | "already_migrated" | "absent" }> | null =
+    null;
 
   constructor(private readonly options: AppsConnectionStoreOptions) {
     this.session = options.session ?? options.local;
@@ -140,6 +186,11 @@ export class AppsConnectionStore {
   async get(id: string): Promise<AppsConnectionSummary | null> {
     const record = await this.readConnection(id);
     return record ? project(record) : null;
+  }
+
+  async getRuntimeConnection(id: string): Promise<AppsConnectionRecord | null> {
+    const record = await this.readConnection(id);
+    return record ? structuredClone(record) : null;
   }
 
   async list(): Promise<AppsConnectionSummary[]> {
@@ -165,6 +216,43 @@ export class AppsConnectionStore {
       .filter((record): record is StoredProfile => Boolean(record?.public))
       .map((record) => AppsAuthProfileSchema.parse(record.public))
       .sort((left, right) => left.id.localeCompare(right.id));
+  }
+
+  async getDefaultDriveConnectionId(): Promise<string | null> {
+    const defaults = await this.options.local.get<StoredDefaults>(DEFAULTS_KEY);
+    if (!defaults || typeof defaults.driveStorageConnectionId !== "string") return null;
+    const connectionId = defaults.driveStorageConnectionId.trim();
+    if (!connectionId) return null;
+    const connection = await this.readConnection(connectionId);
+    return connection?.public.appId === "google-drive" ? connectionId : null;
+  }
+
+  async setDefaultDriveConnectionId(id: string | null): Promise<void> {
+    const connectionId = id?.trim() ?? "";
+    const connection = connectionId ? await this.readConnection(connectionId) : null;
+    if (
+      connection?.public.appId !== "google-drive" ||
+      connection?.public.status === "disconnected"
+    ) {
+      throw error("invalid_default_connection", "默认存储连接必须是当前 Google Drive 连接");
+    }
+    const existing = await this.options.local.get<StoredDefaults>(DEFAULTS_KEY);
+    const defaults: StoredDefaults =
+      existing && typeof existing === "object" && !Array.isArray(existing) ? { ...existing } : {};
+    defaults.driveStorageConnectionId = connectionId;
+    if (appsUtf8Bytes(defaults) > DEFAULTS_MAX_BYTES)
+      throw error("too_large", "Apps 默认连接配置超出存储上限");
+    await this.options.local.set(DEFAULTS_KEY, defaults);
+  }
+
+  async migrateLegacy(): Promise<{ state: "migrated" | "already_migrated" | "absent" }> {
+    if (this.migrationPromise) return this.migrationPromise;
+    const operation = this.migrateLegacyOnce();
+    const wrapped = operation.finally(() => {
+      if (this.migrationPromise === wrapped) this.migrationPromise = null;
+    });
+    this.migrationPromise = wrapped;
+    return wrapped;
   }
 
   async saveAuthProfile(
@@ -409,6 +497,234 @@ export class AppsConnectionStore {
       credential: null,
     };
     await this.writeConnection(record);
+  }
+
+  private async migrateLegacyOnce(): Promise<{
+    state: "migrated" | "already_migrated" | "absent";
+  }> {
+    const marker = await this.options.local.get<StoredMigration>(MIGRATION_KEY);
+    if (await this.isCompletedMigration(marker)) {
+      await this.clearLegacyKeys();
+      return { state: "already_migrated" };
+    }
+
+    const token = await this.options.local.get<LegacyDriveToken>(LEGACY_DRIVE_TOKEN_KEY);
+    const client = await this.options.local.get<LegacyDriveClient>(LEGACY_DRIVE_CLIENT_KEY);
+    const legacyToken = this.normalizeLegacyToken(token);
+    const legacyClient = this.normalizeLegacyClient(client);
+    if (!legacyToken || !legacyClient) return { state: "absent" };
+
+    const existingProfile = await this.options.local.get<StoredProfile>(
+      `${PROFILE_PREFIX}${LEGACY_DRIVE_PROFILE_ID}`,
+    );
+    if (!existingProfile && (await this.listAuthProfiles()).length >= MAX_PROFILES)
+      throw error("too_many", "OAuth profile 数量已达上限，无法迁移旧 Drive 配置");
+    const existingConnection = await this.readConnection(LEGACY_DRIVE_CONNECTION_ID);
+    if (!existingConnection && (await this.list()).length >= MAX_CONNECTIONS)
+      throw error("too_many", "Apps 连接数量已达上限，无法迁移旧 Drive 配置");
+
+    const profile = await this.ensureLegacyProfile(legacyClient);
+    const current = existingConnection ?? (await this.ensureLegacyConnection(legacyToken));
+    await this.ensureLegacyDefault(current.public.id);
+    const nextMarker: StoredMigration = {
+      version: 1,
+      status: "completed",
+      source: "legacy-drive",
+      connectionId: current.public.id,
+      authProfileId: profile.id,
+      sourceSummary: {
+        access: Boolean(legacyToken.credential.accessToken),
+        refresh: Boolean(legacyToken.credential.refreshToken),
+        client: true,
+        health: this.summarizeLegacyHealth(await this.options.local.get(LEGACY_DRIVE_HEALTH_KEY)),
+      },
+      completedAt: nowOf(this.options),
+    };
+    if (appsUtf8Bytes(nextMarker) > MIGRATION_MAX_BYTES)
+      throw error("too_large", "Apps 迁移标记超出存储上限");
+    await this.options.local.set(MIGRATION_KEY, nextMarker);
+    await this.clearLegacyKeys();
+    return { state: "migrated" };
+  }
+
+  private normalizeLegacyToken(
+    value: LegacyDriveToken | undefined,
+  ): { credential: AppsConnectionCredential; scopes: string[] } | null {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const accessToken = typeof value.access_token === "string" ? value.access_token.trim() : "";
+    const refreshToken = typeof value.refresh_token === "string" ? value.refresh_token.trim() : "";
+    if (!accessToken && !refreshToken) return null;
+    const expiry = Number(value.expiry_date);
+    const rawScopes =
+      typeof value.scope === "string"
+        ? value.scope.split(/\s+/u)
+        : Array.isArray(value.scope)
+          ? value.scope
+          : [];
+    const scopes = [
+      ...new Set(
+        rawScopes.filter(
+          (scope): scope is string => scope === DRIVE_FILE_SCOPE || scope === DRIVE_FULL_SCOPE,
+        ),
+      ),
+    ];
+    return {
+      credential: {
+        accessToken: accessToken || refreshToken,
+        refreshToken: refreshToken || accessToken,
+        expiresAt: Number.isFinite(expiry) && expiry >= 0 ? expiry : 0,
+        scope: scopes,
+      },
+      scopes,
+    };
+  }
+
+  private normalizeLegacyClient(
+    value: LegacyDriveClient | undefined,
+  ): { clientId: string; clientSecret: string; redirectUri: string } | null {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+    const clientId = typeof value.client_id === "string" ? value.client_id.trim() : "";
+    const clientSecret = typeof value.client_secret === "string" ? value.client_secret.trim() : "";
+    const redirectUri =
+      value.redirect_uri === undefined
+        ? "http://localhost/"
+        : typeof value.redirect_uri === "string"
+          ? value.redirect_uri.trim()
+          : "";
+    if (!clientId || !clientSecret || !redirectUri) return null;
+    try {
+      AppsAuthProfileSchema.parse({
+        id: LEGACY_DRIVE_PROFILE_ID,
+        label: "Google Drive（旧版迁移）",
+        clientId,
+        redirectUri,
+      });
+      return { clientId, clientSecret, redirectUri };
+    } catch {
+      return null;
+    }
+  }
+
+  private async ensureLegacyProfile(client: {
+    clientId: string;
+    clientSecret: string;
+    redirectUri: string;
+  }): Promise<AppsAuthProfile> {
+    const key = `${PROFILE_PREFIX}${LEGACY_DRIVE_PROFILE_ID}`;
+    const existing = await this.options.local.get<StoredProfile>(key);
+    const profile = AppsAuthProfileSchema.parse({
+      id: LEGACY_DRIVE_PROFILE_ID,
+      label: "Google Drive（旧版迁移）",
+      clientId: client.clientId,
+      redirectUri: client.redirectUri,
+    });
+    if (existing) {
+      if (
+        existing.public.clientId !== profile.clientId ||
+        existing.public.redirectUri !== profile.redirectUri ||
+        existing.clientSecret !== client.clientSecret
+      ) {
+        throw error("migration_conflict", "固定迁移 OAuth profile 已被其他配置占用");
+      }
+      return existing.public;
+    }
+    const stored: StoredProfile = { public: profile, clientSecret: client.clientSecret };
+    if (appsUtf8Bytes(stored) > PROFILE_MAX_BYTES)
+      throw error("too_large", "OAuth profile 超出存储上限");
+    await this.options.local.set(key, stored);
+    return profile;
+  }
+
+  private async ensureLegacyConnection(legacy: {
+    credential: AppsConnectionCredential;
+    scopes: string[];
+  }): Promise<StoredConnection> {
+    const key = `${CONNECTION_PREFIX}${LEGACY_DRIVE_CONNECTION_ID}`;
+    const existing = await this.options.local.get<StoredConnection>(key);
+    if (existing) {
+      if (
+        existing.public.appId !== "google-drive" ||
+        existing.public.authProfileId !== LEGACY_DRIVE_PROFILE_ID
+      ) {
+        throw error("migration_conflict", "固定迁移连接已被其他配置占用");
+      }
+      return existing;
+    }
+    const timestamp = nowOf(this.options);
+    const record: StoredConnection = {
+      public: {
+        id: LEGACY_DRIVE_CONNECTION_ID,
+        appId: "google-drive",
+        label: "Google Drive（旧版迁移）",
+        accountId: null,
+        accountLabel: null,
+        workspaceId: null,
+        authProfileId: LEGACY_DRIVE_PROFILE_ID,
+        grantedScopes: legacy.scopes,
+        enabledCapabilities: capabilities(legacy.scopes),
+        status: "unverified",
+        epoch: LEGACY_DRIVE_EPOCH,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      },
+      credential: legacy.credential,
+    };
+    await this.writeConnection(record);
+    return record;
+  }
+
+  private async ensureLegacyDefault(connectionId: string): Promise<void> {
+    const current = await this.getDefaultDriveConnectionId();
+    if (current) return;
+    const defaults: StoredDefaults = { driveStorageConnectionId: connectionId };
+    await this.options.local.set(DEFAULTS_KEY, defaults);
+  }
+
+  private async isCompletedMigration(value: unknown): Promise<boolean> {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const marker = value as Partial<StoredMigration>;
+    if (
+      marker.version !== 1 ||
+      marker.status !== "completed" ||
+      marker.source !== "legacy-drive" ||
+      marker.connectionId !== LEGACY_DRIVE_CONNECTION_ID ||
+      marker.authProfileId !== LEGACY_DRIVE_PROFILE_ID
+    )
+      return false;
+    const connection = await this.readConnection(LEGACY_DRIVE_CONNECTION_ID);
+    const profile = await this.options.local.get<StoredProfile>(
+      `${PROFILE_PREFIX}${LEGACY_DRIVE_PROFILE_ID}`,
+    );
+    return Boolean(
+      connection?.public &&
+        profile?.public &&
+        (await this.getDefaultDriveConnectionId()) === LEGACY_DRIVE_CONNECTION_ID,
+    );
+  }
+
+  private async clearLegacyKeys(): Promise<void> {
+    await Promise.all([
+      this.options.local.remove(LEGACY_DRIVE_TOKEN_KEY),
+      this.options.local.remove(LEGACY_DRIVE_CLIENT_KEY),
+      this.options.local.remove(LEGACY_DRIVE_HEALTH_KEY),
+    ]);
+  }
+
+  private summarizeLegacyHealth(value: unknown): {
+    present: boolean;
+    status?: string;
+    checkedAt?: number | null;
+  } {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return { present: false };
+    const record = value as Record<string, unknown>;
+    const allowed = new Set(["ok", "error", "reauth", "unknown", "disconnected"]);
+    const status = allowed.has(String(record.status)) ? String(record.status) : "unknown";
+    const checkedAt = Number(record.checkedAt);
+    return {
+      present: true,
+      status,
+      checkedAt: Number.isFinite(checkedAt) && checkedAt >= 0 ? checkedAt : null,
+    };
   }
 
   private async readConnection(id: string): Promise<StoredConnection | null> {

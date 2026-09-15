@@ -44,6 +44,20 @@ const ArchiveCountsSchema = z
     tasks: count,
   })
   .strict();
+const ArchiveHistoryEntrySchema = z
+  .object({
+    id: z.string().min(1).max(200),
+    title: z.string().max(300),
+    createdAt: count,
+    updatedAt: count,
+  })
+  .strict();
+const ArchiveHistorySchema = z
+  .object({
+    url: z.string().max(2048),
+    conversations: z.array(ArchiveHistoryEntrySchema).max(10_000),
+  })
+  .strict();
 export const ArchiveManifestSchema = z
   .object({
     app: z.literal("web-assist-archive"),
@@ -64,6 +78,7 @@ export const ArchiveManifestSchema = z
             updatedAt: count,
             data: ArchivePartSchema,
             counts: ArchiveCountsSchema,
+            history: ArchiveHistorySchema.optional(),
           })
           .strict(),
       )
@@ -102,6 +117,12 @@ export const ArchiveManifestSchema = z
             code: "custom",
             path: ["sites", index, "counts", "translations"],
             message: "archive v3 translations 必须为 0",
+          });
+        if (site.history === undefined)
+          context.addIssue({
+            code: "custom",
+            path: ["sites", index, "history"],
+            message: "archive v3 必须包含历史索引",
           });
       }
     }
@@ -165,6 +186,7 @@ export type ArchiveManifest = z.infer<typeof ArchiveManifestSchema>;
 export type ArchivePart = z.infer<typeof ArchivePartSchema>;
 export type ArchiveGlobals = z.infer<typeof ArchiveGlobalsSchema>;
 export type ArchiveSiteData = z.infer<typeof ArchiveSiteDataSchema>;
+export type ArchiveHistory = z.infer<typeof ArchiveHistorySchema>;
 export interface ArchiveSummary {
   id: string;
   version: ArchiveManifest["version"];
@@ -197,6 +219,65 @@ export function summarizeArchive(manifest: ArchiveManifest): ArchiveSummary {
 export interface ArchiveReadOptions {
   signal?: AbortSignal;
   maxBytes?: number;
+}
+
+export function createArchiveHistoryIndex(
+  origin: string,
+  data: Pick<ArchiveSiteData, "convData">,
+): ArchiveHistory {
+  const conversations = Object.entries(data.convData.conversations)
+    .map(([id, conversation]) => ({
+      id,
+      title:
+        typeof conversation.title === "string" && conversation.title.trim()
+          ? conversation.title.slice(0, 300)
+          : "未命名会话",
+      createdAt:
+        typeof conversation.createdAt === "number" &&
+        Number.isSafeInteger(conversation.createdAt) &&
+        conversation.createdAt >= 0
+          ? conversation.createdAt
+          : 0,
+      updatedAt:
+        typeof conversation.updatedAt === "number" &&
+        Number.isSafeInteger(conversation.updatedAt) &&
+        conversation.updatedAt >= 0
+          ? conversation.updatedAt
+          : 0,
+    }))
+    .sort(
+      (left, right) =>
+        right.updatedAt - left.updatedAt ||
+        right.createdAt - left.createdAt ||
+        left.id.localeCompare(right.id),
+    );
+  return { url: `${origin}/`, conversations };
+}
+
+function validateArchiveHistoryIndex(
+  origin: string,
+  history: ArchiveHistory | undefined,
+  data?: ArchiveSiteData,
+): void {
+  if (history === undefined) invalid("archive v3 缺少历史索引");
+  let url: URL;
+  try {
+    url = new URL(history.url);
+  } catch {
+    invalid("归档历史索引页面地址无效");
+  }
+  if (url.origin !== origin || !["http:", "https:"].includes(url.protocol))
+    invalid("归档历史索引页面地址无效");
+  const ids = new Set<string>();
+  for (const item of history.conversations) {
+    if (ids.has(item.id)) invalid("归档历史索引含有重复会话");
+    ids.add(item.id);
+  }
+  if (data !== undefined) {
+    const expected = createArchiveHistoryIndex(origin, data);
+    if (JSON.stringify(expected) !== JSON.stringify(history))
+      invalid("归档历史索引与会话正文不一致");
+  }
 }
 export type ArchiveChunkReader = (hash: string) => Promise<unknown>;
 
@@ -357,6 +438,7 @@ export async function validateArchiveBundle(
     ) {
       invalid("archive v3 站点必须只包含 annotationsV3");
     }
+    if (manifest.version === 3) validateArchiveHistoryIndex(entry.origin, entry.history, data);
     const counts = archiveSiteCounts(data);
     if (
       Object.entries(counts).some(

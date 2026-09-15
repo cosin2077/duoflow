@@ -3,12 +3,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppsNetwork } from "./connections";
 import { AppsConnectionStore } from "./connections";
 
-function storage(values = new Map<string, unknown>()): AppsStorageArea {
+function storage(
+  values = new Map<string, unknown>(),
+  options: { failOnSet?: string } = {},
+): AppsStorageArea {
   return {
     async get<T>(key: string) {
       return values.get(key) as T | undefined;
     },
     async set(key, value) {
+      if (options.failOnSet === key) throw new Error("storage unavailable");
       values.set(key, structuredClone(value));
     },
     async remove(key) {
@@ -40,6 +44,111 @@ afterEach(() => {
 });
 
 describe("AppsConnectionStore", () => {
+  it("migrates legacy Drive credentials once and chooses the migrated default", async () => {
+    const local = storage(
+      new Map([
+        [
+          "wa_drive_token",
+          {
+            access_token: "legacy-access",
+            refresh_token: "legacy-refresh",
+            expiry_date: 123_000,
+            scope: "https://www.googleapis.com/auth/drive.file",
+          },
+        ],
+        [
+          "wa_drive_client",
+          {
+            client_id: "legacy.apps.googleusercontent.com",
+            client_secret: "legacy-secret",
+          },
+        ],
+        ["wa_drive_health", { status: "ok", checkedAt: 120_000 }],
+      ]),
+    );
+    const service = new AppsConnectionStore({
+      local,
+      network: { request: async () => ({ status: 500, body: {} }) },
+      ownerId: "migration-test",
+    });
+
+    await expect(service.migrateLegacy()).resolves.toEqual({ state: "migrated" });
+    expect(await service.getDefaultDriveConnectionId()).toBe("legacy-drive-connection");
+    expect((await service.list())[0]).toMatchObject({
+      id: "legacy-drive-connection",
+      appId: "google-drive",
+      status: "unverified",
+    });
+    expect(await local.get("wa_drive_token")).toBeUndefined();
+    expect(await local.get("wa_drive_client")).toBeUndefined();
+    await expect(service.migrateLegacy()).resolves.toEqual({ state: "already_migrated" });
+  });
+
+  it("keeps legacy keys when migration persistence fails", async () => {
+    const values = new Map<string, unknown>([
+      ["wa_drive_token", { access_token: "legacy-access", refresh_token: "legacy-refresh" }],
+      [
+        "wa_drive_client",
+        { client_id: "legacy.apps.googleusercontent.com", client_secret: "legacy-secret" },
+      ],
+    ]);
+    const local = storage(values, { failOnSet: "wa_apps:v1:auth-profile:legacy-drive-profile" });
+    const service = new AppsConnectionStore({
+      local,
+      network: { request: async () => ({ status: 500, body: {} }) },
+      ownerId: "migration-retry-test",
+    });
+
+    await expect(service.migrateLegacy()).rejects.toThrow(/storage unavailable/iu);
+    expect(await local.get("wa_drive_token")).toBeDefined();
+    expect(await local.get("wa_apps:v1:migration")).toBeUndefined();
+  });
+
+  it("keeps an explicit default id after disconnect and rejects a non-Drive target", async () => {
+    const local = storage(
+      new Map([
+        [
+          "wa_apps:v1:connection:drive-a",
+          {
+            public: {
+              id: "drive-a",
+              appId: "google-drive",
+              label: "Drive A",
+              accountId: "account-a",
+              accountLabel: null,
+              workspaceId: null,
+              authProfileId: "profile",
+              grantedScopes: ["https://www.googleapis.com/auth/drive.file"],
+              enabledCapabilities: ["drive.app_files"],
+              status: "ready",
+              epoch: "epoch-a",
+              createdAt: 1,
+              updatedAt: 1,
+            },
+            credential: {
+              accessToken: "access",
+              refreshToken: "refresh",
+              expiresAt: Date.now() + 10_000_000,
+              scope: ["https://www.googleapis.com/auth/drive.file"],
+            },
+          },
+        ],
+      ]),
+    );
+    const service = new AppsConnectionStore({
+      local,
+      network: { request: async () => ({ status: 500, body: {} }) },
+      ownerId: "default-test",
+    });
+    await service.setDefaultDriveConnectionId("drive-a");
+    expect(await service.getDefaultDriveConnectionId()).toBe("drive-a");
+    await service.disconnect("drive-a");
+    expect(await service.getDefaultDriveConnectionId()).toBe("drive-a");
+    await expect(service.setDefaultDriveConnectionId("missing")).rejects.toMatchObject({
+      code: "invalid_default_connection",
+    });
+  });
+
   it("keeps credentials private and creates PKCE authorization attempts", async () => {
     const local = storage();
     const session = storage();

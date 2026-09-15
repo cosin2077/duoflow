@@ -1,4 +1,5 @@
 import type {
+  AppsResourceRef,
   PageTarget,
   RunMode,
   ToolApprovalContext,
@@ -16,6 +17,9 @@ export interface ToolExecutionContext {
   approvalContext?: ToolApprovalContext;
   readOnly?: boolean;
   surface?: "agent" | "page-ui" | "subagent" | "translation";
+  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui";
+  allowedConnectionIds?: readonly string[];
+  allowedResources?: readonly AppsResourceRef[];
   /** PageContent refs explicitly delegated by the parent Agent to a sub-agent. */
   subagentResourceRefs?: readonly string[];
 }

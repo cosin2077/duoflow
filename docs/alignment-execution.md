@@ -1,6 +1,6 @@
-# 0.44.2 对齐执行计划与记录
+# 0.50.0 对齐执行计划与记录
 
-> 历史基线说明（2026-09-14）：当前目标已更新为 Client 0.49.1 / Server 0.17.0，最新审阅、差异与后续 N1–N8 工作包见 [alignment.md](alignment.md)。本文 T1–T10 状态与测试数量仅属于旧基线；本轮未将其标记为新基线通过。
+> 历史执行记录：本文保留 0.44.x–0.49.1 的阶段证据。当前目标已更新为 Client 0.50.0 / Server 0.17.0，最新审阅、差异与后续工作包见 [alignment.md](alignment.md)。旧 T1–T10 状态与测试数量不代表当前基线通过。
 
 > 本文是阶段报告的合并记录；brief、review 和 task report 不参与运行时。权威规格：[alignment.md](alignment.md)。
 
@@ -153,5 +153,45 @@ VPS 命令或 Chrome 自动播放策略。
 - 新增 `packages/contracts/src/apps.ts`：Apps JSON 值、公开连接摘要、OAuth profile/attempt、discover/operation 摘要和有限 JSON Schema 校验；object 强制 `additionalProperties=false`，嵌套 required/enum/上下界以及 token、secret、authorization、epoch、signal 等保留键均递归校验。
 - 新增扩展后台 `features/apps/connections.ts`：local/session storage 分离、20 条连接/profile 上限、32/16 KiB 限制、PKCE、redirect/state/scope/Drive permissionId 校验、一次性 10 分钟 attempt、epoch 绑定和持久 ticket/choosing 刷新锁；公开 `get/list` 不含 credential、refresh token 或 client secret。
 - 新增 `registry.ts`、`connectors.ts`、`tool-adapter.ts`、`routes.ts`，接入后台 RPC、ToolDispatcher 动态解析、Drive `connection.info`/`files.list` operation 与设置页 `AppsView`。扩展 Apps 定向测试 **10/10**（contracts 3、connections 3、registry 3、routes 1）通过，扩展 TypeScript 检查通过。
-- 收尾复跑：扩展全量 Vitest **147 个文件、1203/1203 用例**通过；contracts **49/49 用例**通过；扩展与 contracts TypeScript 检查、Apps 相关 Biome 检查和 `git diff --check` 均通过。`pnpm` 因沙箱无法解析配置依赖未用于最终命令，改用仓库已安装的本地二进制完成等价检查。
+- 历史收尾复跑（0.49.1 过渡基线）：扩展全量 Vitest **147 个文件、1203/1203 用例**通过；该数字不代表当前 0.50.0 基线。
 - 真实 Google OAuth/API、真实多标签竞态、上游 Apps 25 个夹具逐案映射、完整 UI/视觉差分仍未执行，A13 只能标记为“本地实现，待真实验收”，不能升级为整体 100%。
+
+### Client 0.50.0 Apps resourceScope 继续实施（2026-09-15）
+
+- 共享 contracts 新增 `AppsResourceRef`/`AppsResourceScope`；Apps operation summary 始终输出 `resourceScope`，connector result/reconcile resources 经过结构校验。
+- `isAppsOperationVisible` 和 `assertAppsOperationResourceScope` 对齐上游子 Agent 语义：仅允许 `read`，必须有匹配的 `file`/`folder` 资源及连接范围；执行时再次校验具体 `fileId`/`parentId`，不能靠目录过滤绕过。
+- Apps resolver/list adapter 接收 `source`、`allowedConnectionIds`、`allowedResources`；ToolDispatcher 传播这些字段；只读子 Agent 支持追加过滤后的动态 Apps 工具。主 Agent 未提供显式连接范围时仍使用本地连接目录，子 Agent 缺少显式范围时返回空目录。
+- Google Drive connector 新增 `google_drive_files_get`、`google_drive_files_read`（`file`），将 `google_drive_files_list` 标为 `folder` 并支持 `parentId`，连接信息标为 `none`；读取结果带文件/文件夹 resource ref。
+- 本地证据：Apps/registry/adapter、contracts、sub-agent 定向测试 **7 个文件、25/25 用例通过**；扩展 TypeScript、修改文件 Biome、`git diff --check` 通过。上游 Apps+tool-runtime 行为测试 **113/113** 通过；未修改 `../web-assist-server`。
+- 仍未完成：上游 25 个 Apps fixture 到扩展的逐案映射、Drive 搜索/下载/写操作全量合同、真实 OAuth/API、多标签竞态、真实 Server/Chromium/视觉和双运行时差分。因此本轮不把 Apps 或整体标记为 100%。
+
+### Client 0.50.0 再次对齐（2026-09-15）
+
+- 上游输入已切换到 `../web-assist-server` 当前工作树的 Client `0.50.0`、Server `0.17.0`；最新稳定读取得到 Client 49,165 行、SHA-256 `56312f21d19478fd6c40a50a828b48a79b935b5e5919e867da42a182c1cba826`、Server manifest SHA-256 `ab0321991f67f5cb6c34a31f523d2fa456aa4b4357099b57aa872dc447f27fc8`，行为测试 55 个，清单 SHA-256 `4ea0c88589831a098c5ef92ef8752a0acf27974bdcb62a0da87f416010df9d2e`。当前上游 HEAD 为 `3788999ee591` 且工作树干净；哈希只代表本次稳定读取，后续变更会重新触发 drift。
+- 扩展版本同步到 `0.50.0`；Agent 环境上下文新增页面 host/path/title、选区来源和当前页面标注摘要，仍以 untrusted envelope 进入模型请求，不写入 canonical transcript。
+- Apps 连接新增旧 `wa_drive_token` / `wa_drive_client` / `wa_drive_health` 的幂等迁移、默认 Drive 连接读写，以及 `AppsOperationJournal` 的 prepare/running/succeeded/failed/needs_verification 状态、敏感字段拒绝、200 条/1 MiB 限额和终态回收。后台启动会尝试迁移；迁移失败保留旧键，完成标记落盘后才清理。
+- 本轮本地证据：Apps 定向测试 **4 个文件、17/17 用例**，扩展 TypeScript 检查通过；覆盖 catalog 可见性、子 Agent reconcile 资源范围、审批门禁、Drive 13-operation catalog、copy 父目录预检、创建 marker reconcile、contentRef connection/epoch 绑定。未进行真实 Google OAuth、多标签 Chrome 竞态或上游双运行时行为差分。
+- 当前仍未完成：上游 XML prompt markup 的逐字行为差分、完整 Apps 25 个 fixture 映射、真实 Server/Drive 集成、完整 Chromium UI/视觉 Oracle、全局历史和跨 provider 恢复锁。Drive connector 已从此前的 4 个读取操作扩展到上游 13 个 operation，但本地测试不能替代真实 provider 验收；不得把本轮基线更新或本地测试通过解释为 100% 全面对齐。
+
+### Apps Runtime/Drive 本轮修复明细（2026-09-15）
+
+- **注册表与日志**：operation 记录在 prepare 前建立唯一 ID，prepare 成功后保存 `{ targets, expected }`；执行成功、provider 异常、取消和日志持久化失败分别按可核实状态落盘，无法确认的结果进入 `needs_verification`。写操作从动态 ToolDispatcher 接收 `approvalGranted`，直接 registry/RPC 调用没有审批凭据时 fail-closed。
+- **子 Agent 与 catalog**：`apps_list_connections`、`apps_list_operations`、`apps_reconcile_operation` 只有实际存在 Apps 连接时才加入工具列表；sub-agent 还必须有显式连接 ID 和非空资源范围。reconcile 读取 journal 中的 targets，并拒绝跨连接、跨 app 或越过授权资源的核实请求。
+- **Drive connector**：创建文件夹、上传、复制均先校验 parent folder 并写入 `webAssistOperationId`；复制还校验源文件能力、shortcut 和目标父目录。move 检查目标文件夹祖先环，update_text 限制 UTF-8/JSON 和 1 MiB 内容，rename/trash/restore/move/text 均提供目标状态 reconcile；download 通过后台 `chrome.downloads` 交付，contentRef 绑定连接与 epoch。
+- **本轮证据**：扩展 TypeScript 检查通过；Apps connector、registry、tool-adapter、journal 共 4 个文件、17 个用例通过。`pnpm` 因本机配置依赖需要访问 registry 而受网络沙箱限制，使用扩展已安装的本地 `vitest` 和 `tsc` 完成等价验证。
+- **剩余差异**：上游 Apps 25 个行为 fixture 尚未逐案映射；真实 Google OAuth/Drive API、限流/重试/ETag、Worker 崩溃恢复、多标签竞态、Server fixture、Chromium UI/视觉和双运行时差分仍未执行。
+
+### 2026-09-15 收尾修复与当前证据
+
+- archive v3 已补齐上游要求的 per-site `history` 索引：生成时从会话正文按 `updatedAt/createdAt/id` 稳定排序，读取时校验同源 URL、重复 ID 和索引与正文一致；v1/v2 仍可读取，v2 继续要求 Agent Home catalog。
+- PageAgentApp 测试已按当前 `AgentSource.start(prompt, draftRunId, artifactIds, environment, conversationId)` 合同更新，环境快照和会话归属断言不再使用旧的 `undefined` 参数。
+- Apps registry 现在在 reconcile 前强校验 journal owner 与 operation appId；动态 Apps tool 对 `local_download` 和其他非 read operation 在 guarded Dispatcher 路径要求审批，autonomous 仍由 Dispatcher 明确授予内部 approval。
+- 当前验证：扩展全量 Vitest **150 个文件、1221/1221 用例**通过；Apps registry/adapter/connector/journal **18/18** 通过；archive v3 定向 **18/18** 通过；扩展 TypeScript 检查通过；`git diff --check` 通过。
+- 上述证据仍是本地单元/集成测试。真实 Google OAuth/Drive、真实 Server fixture、Worker 崩溃恢复、多标签竞态、Chromium UI/视觉 Oracle、双运行时差分和 T3/T5/T6/T8/T9/T10 尚未完成，不能据此宣称整体 100% 对齐。
+
+### 2026-09-15 最终验证补充
+
+- 上游审计测试夹具已加入 Client 0.50.0 的 `formatPromptMarkup` 与 `stringifyUntrustedEnvelope` 能力标记；脚本审计 **29/29** 通过，`audit:upstream`、surface index 和 source-ledger progress 检查通过。
+- 在扩展目录先生成 WXT 类型后，workspace 全量测试通过：contracts **49/49**、agent-core **77/77**、server **49/49**、companion **26/26**、extension **150 个文件/1221 个用例**。
+- 本轮涉及的 31 个 TypeScript/JavaScript 文件 Biome 检查通过，`git diff --check` 通过；测试重新生成的 `.wxt`、`.output`、`test-results` 已清除。
+- 严格 source-ledger 仍报告 69 个 `unreviewed` 区块；真实 OAuth/Drive、Server 互操作、Chromium UI/视觉 Oracle、双运行时差分等验收边界保持不变。

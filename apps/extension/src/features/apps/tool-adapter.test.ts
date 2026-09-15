@@ -1,0 +1,179 @@
+import type { AppsConnectionSummary } from "@web-assist/contracts";
+import { describe, expect, it } from "vitest";
+import type { AppsConnectionStore } from "./connections";
+import { type AppsOperationDescriptor, AppsOperationRegistry } from "./registry";
+import { createAppsToolResolver, listAppsToolDefinitions, listAppsTools } from "./tool-adapter";
+
+const connection: AppsConnectionSummary = {
+  id: "drive-a",
+  appId: "google-drive",
+  label: "Drive",
+  accountId: "account-a",
+  accountLabel: null,
+  workspaceId: null,
+  grantedScopes: [],
+  enabledCapabilities: ["drive.app_files"],
+  status: "ready",
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+const operation: AppsOperationDescriptor = {
+  appId: "google-drive",
+  id: "drive.files.read",
+  toolName: "drive_files_read",
+  title: "Read file",
+  description: "Read file",
+  inputSchema: {
+    type: "object",
+    properties: {
+      connectionId: { type: "string" },
+      fileId: { type: "string" },
+    },
+    required: ["connectionId", "fileId"],
+    additionalProperties: false,
+  },
+  outputSchema: {
+    type: "object",
+    properties: {},
+    required: [],
+    additionalProperties: false,
+  },
+  requiredCapabilities: ["drive.app_files"],
+  effect: "read",
+  replay: "safe_read",
+  timeoutMs: 30_000,
+  resourceScope: "file",
+  prepare: async (args) => ({ args, targets: [], expected: null, summary: "Read file" }),
+  execute: async () => ({ data: {}, resources: [], verification: "provider_response" as const }),
+  reconcile: async () => ({ state: "inconclusive" as const }),
+};
+
+function setup() {
+  const store = { list: async () => [connection] } as unknown as AppsConnectionStore;
+  const registry = new AppsOperationRegistry(store, [
+    { appId: "google-drive", operations: [operation] },
+  ]);
+  return { registry, store };
+}
+
+describe("Apps tool adapter", () => {
+  it("only exposes catalog tools when the caller has an Apps connection and scope", async () => {
+    const { registry, store } = setup();
+    const withScope = await listAppsTools(registry, store, {
+      site: "https://example.test",
+      source: "subagent",
+      surface: "subagent",
+      allowedConnectionIds: ["drive-a"],
+      allowedResources: [
+        { appId: "google-drive", connectionId: "drive-a", kind: "file", id: "file-1" },
+      ],
+    });
+    expect(withScope.map(({ definition }) => definition.name)).toEqual(
+      expect.arrayContaining([
+        "drive_files_read",
+        "apps_list_connections",
+        "apps_list_operations",
+        "apps_reconcile_operation",
+      ]),
+    );
+    const noScope = await listAppsTools(registry, store, {
+      site: "https://example.test",
+      source: "subagent",
+      surface: "subagent",
+      allowedConnectionIds: ["drive-a"],
+      allowedResources: [],
+    });
+    expect(noScope).toEqual([]);
+    const emptyStore = { list: async () => [] } as unknown as AppsConnectionStore;
+    expect(
+      await listAppsTools(registry, emptyStore, {
+        site: "https://example.test",
+        source: "user",
+        surface: "agent",
+      }),
+    ).toEqual([]);
+  });
+
+  it("only lists a delegated operation for a matching resource kind", async () => {
+    const { registry, store } = setup();
+    await expect(
+      listAppsToolDefinitions(registry, store, {
+        source: "subagent",
+        allowedConnectionIds: ["drive-a"],
+        allowedResources: [
+          { appId: "google-drive", connectionId: "drive-a", kind: "folder", id: "folder-1" },
+        ],
+      }),
+    ).resolves.toHaveLength(3);
+    await expect(
+      listAppsToolDefinitions(registry, store, {
+        source: "subagent",
+        allowedConnectionIds: ["drive-a"],
+        allowedResources: [
+          { appId: "google-drive", connectionId: "drive-a", kind: "file", id: "file-1" },
+        ],
+      }),
+    ).resolves.toHaveLength(4);
+  });
+
+  it("rejects a delegated execution whose file is outside the resource scope", async () => {
+    const { registry, store } = setup();
+    const resolved = await createAppsToolResolver(registry, store)("drive_files_read", {
+      site: "https://example.test",
+      source: "subagent",
+      surface: "subagent",
+      allowedConnectionIds: ["drive-a"],
+      allowedResources: [
+        { appId: "google-drive", connectionId: "drive-a", kind: "file", id: "file-1" },
+      ],
+    });
+    expect(resolved).toBeDefined();
+    if (!resolved) throw new Error("expected resolver to return a tool");
+    await expect(
+      resolved.execute(
+        {
+          id: "call-1",
+          runId: "run-1",
+          name: "drive_files_read",
+          arguments: { connectionId: "drive-a", fileId: "file-2" },
+          definitionDigest: "0".repeat(64),
+          capability: resolved.definition.capability,
+        } as unknown as Parameters<typeof resolved.execute>[0],
+        {
+          site: "https://example.test",
+          source: "subagent",
+          surface: "subagent",
+          allowedConnectionIds: ["drive-a"],
+          allowedResources: [
+            { appId: "google-drive", connectionId: "drive-a", kind: "file", id: "file-1" },
+          ],
+        },
+      ),
+    ).rejects.toThrow(/outside.*scope/iu);
+  });
+
+  it("maps local downloads to the dispatcher approval gate", async () => {
+    const store = { list: async () => [connection] } as unknown as AppsConnectionStore;
+    const registry = new AppsOperationRegistry(store, [
+      { appId: "google-drive", operations: [{ ...operation, effect: "local_download" }] },
+    ]);
+    const resolved = await createAppsToolResolver(registry, store)("drive_files_read", {
+      site: "https://example.test",
+      source: "user",
+      surface: "agent",
+    });
+    expect(
+      resolved?.requiresApproval?.(undefined as never, {
+        mode: "guarded",
+        site: "https://example.test",
+      }),
+    ).toBe(true);
+    expect(
+      resolved?.requiresApproval?.(undefined as never, {
+        mode: "autonomous",
+        site: "https://example.test",
+      }),
+    ).toBe(false);
+  });
+});
