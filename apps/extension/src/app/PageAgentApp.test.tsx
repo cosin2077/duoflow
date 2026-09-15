@@ -1624,7 +1624,7 @@ describe("PageAgentApp agent workflow", () => {
       "分析附件",
       undefined,
       [artifacts.artifactId],
-      undefined,
+      expect.objectContaining({ page: expect.any(Object) }),
       expect.any(String),
     );
     await waitFor(() => expect(source.get).toHaveBeenCalledOnce());
@@ -1739,11 +1739,12 @@ describe("PageAgentApp agent workflow", () => {
         undefined,
         [],
         {
-          selection: {
+          page: expect.any(Object),
+          selection: expect.objectContaining({
             text: "页面中的关键证据",
             elementTag: "p",
             elementText: "页面中的关键证据与补充说明",
-          },
+          }),
         },
         expect.any(String),
       ),
@@ -1787,7 +1788,7 @@ describe("PageAgentApp agent workflow", () => {
         expect.stringContaining("Translated answer"),
         undefined,
         [],
-        undefined,
+        expect.objectContaining({ page: expect.any(Object) }),
         expect.any(String),
       ),
     );
@@ -1981,7 +1982,7 @@ describe("PageAgentApp agent workflow", () => {
         "读取标题",
         undefined,
         [],
-        undefined,
+        expect.objectContaining({ page: expect.any(Object) }),
         expect.any(String),
       ),
     );
@@ -2369,7 +2370,7 @@ describe("PageAgentApp agent workflow", () => {
         "继续分析",
         completed.run.id,
         [],
-        undefined,
+        expect.objectContaining({ page: expect.any(Object) }),
         expect.any(String),
       ),
     );
@@ -2505,7 +2506,7 @@ describe("PageAgentApp agent workflow", () => {
         "读取标题",
         undefined,
         [],
-        undefined,
+        expect.objectContaining({ page: expect.any(Object) }),
         expect.any(String),
       ),
     );

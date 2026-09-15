@@ -33,6 +33,7 @@ export interface SubAgentRunnerDependencies {
   loadProvider(site: string): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
   resolveTool(name: (typeof SUB_AGENT_TOOL_NAMES)[number]): RegisteredTool | undefined;
+  listTools?: (context: ToolExecutionContext) => Promise<RegisteredTool[]>;
   validateResourceRefs?: (
     refs: readonly string[],
     context: ToolExecutionContext,
@@ -89,10 +90,24 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
         updatedAt: now + 1,
       }),
     ];
-    const tools = SUB_AGENT_TOOL_NAMES.flatMap((name) => {
+    const staticTools = SUB_AGENT_TOOL_NAMES.flatMap((name) => {
       const registered = dependencies.resolveTool(name);
       return registered ? [registered] : [];
     });
+    const dynamicTools = dependencies.listTools
+      ? await dependencies.listTools({
+          ...context,
+          readOnly: true,
+          surface: "subagent",
+          source: "subagent",
+        })
+      : [];
+    const tools = [
+      ...staticTools,
+      ...dynamicTools.filter(
+        ({ definition }) => !staticTools.some((tool) => tool.definition.name === definition.name),
+      ),
+    ];
     try {
       const result = await runAgent({
         runId: RunIdSchema.parse(createId("run")),
@@ -121,7 +136,14 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
                   ),
                 };
               }
-              const executionContext = { ...context, readOnly: true as const };
+              const executionContext = dependencies.listTools
+                ? {
+                    ...context,
+                    readOnly: true as const,
+                    surface: "subagent" as const,
+                    source: "subagent" as const,
+                  }
+                : { ...context, readOnly: true as const };
               if (validatedResourceRefs.length > 0) {
                 executionContext.subagentResourceRefs = validatedResourceRefs;
               }

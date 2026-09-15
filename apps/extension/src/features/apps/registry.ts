@@ -1,4 +1,5 @@
 import {
+  type AppsConnectionRecord,
   type AppsConnectionSummary,
   AppsConnectionSummarySchema,
   type AppsDiscoverResult,
@@ -7,29 +8,41 @@ import {
   type AppsJsonSchemaNode,
   type AppsOperationSummary,
   AppsOperationSummarySchema,
+  type AppsResourceRef,
+  AppsResourceRefSchema,
+  type AppsResourceScope,
+  AppsResourceScopeSchema,
   validateAppsSchema,
   validateAppsValue,
 } from "@web-assist/contracts";
+
+import type { AppsOperationJournal } from "./journal";
 
 export type AppsOperationEffect = "read" | "local_download" | "write" | "trash" | "restore";
 export type AppsReplayPolicy = "safe_read" | "reconcile_only";
 
 export interface AppsConnectorContext {
-  connection: Readonly<AppsConnectionSummary>;
+  connection: Readonly<AppsConnectionSummary & { epoch?: string }>;
   signal: AbortSignal;
   operationId: string;
 }
 
+export interface AppsOperationVisibilityContext {
+  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui";
+  allowedConnectionIds?: readonly string[];
+  allowedResources?: readonly AppsResourceRef[];
+}
+
 export interface AppsPreparedChange {
   args: AppsJson;
-  targets: Array<{ appId: string; connectionId: string; kind: string; id: string }>;
+  targets: AppsResourceRef[];
   expected: AppsJson;
   summary: string;
 }
 
 export interface AppsConnectorResult {
   data: AppsJson;
-  resources: Array<{ appId: string; connectionId: string; kind: string; id: string }>;
+  resources: AppsResourceRef[];
   providerRequestId?: string;
   verification: "provider_response" | "observed";
 }
@@ -55,10 +68,69 @@ export interface AppsOperationRecord {
   result: AppsJson | null;
 }
 
+export interface AppsOperationExecutionOptions extends AppsOperationVisibilityContext {
+  /** Mutating operations are only dispatched after ToolDispatcher approval. */
+  approvalGranted?: boolean;
+}
+
 export interface AppsReconcileResult {
   state: "observed_applied" | "observed_not_applied" | "inconclusive";
-  resources?: Array<{ appId: string; connectionId: string; kind: string; id: string }>;
+  resources?: AppsResourceRef[];
   reason?: string;
+}
+
+/** Return whether an operation may be exposed to the given Apps caller. */
+export function isAppsOperationVisible(
+  operation: Pick<AppsOperationDescriptor, "effect" | "resourceScope" | "appId">,
+  context: AppsOperationVisibilityContext = {},
+): boolean {
+  const source = context.source ?? "user";
+  if (source !== "subagent") return true;
+  if (operation.effect !== "read") return false;
+  const scope = operation.resourceScope ?? "none";
+  if (scope !== "file" && scope !== "folder") return false;
+  const allowedConnectionIds = new Set(context.allowedConnectionIds ?? []);
+  return (context.allowedResources ?? []).some(
+    (resource) =>
+      (operation.appId === undefined || resource.appId === operation.appId) &&
+      allowedConnectionIds.has(resource.connectionId) &&
+      resource.kind === scope &&
+      resource.id.length > 0,
+  );
+}
+
+/** Validate the concrete resource target before a delegated operation runs. */
+export function assertAppsOperationResourceScope(
+  operation: Pick<AppsOperationDescriptor, "effect" | "resourceScope" | "appId">,
+  args: AppsJson,
+  context: AppsOperationVisibilityContext = {},
+): void {
+  if ((context.source ?? "user") !== "subagent") return;
+  if (operation.effect !== "read") throw new Error("Sub-agent Apps access is read-only");
+  const scope = operation.resourceScope ?? "none";
+  if (scope !== "file" && scope !== "folder")
+    throw new Error("Apps operation has no delegable resource scope");
+  if (args === null || typeof args !== "object" || Array.isArray(args))
+    throw new Error("Apps operation arguments must be an object");
+  const record = args as Record<string, AppsJson>;
+  const connectionId = typeof record.connectionId === "string" ? record.connectionId : "";
+  const resourceIdKey = scope === "file" ? "fileId" : "parentId";
+  const resourceId = typeof record[resourceIdKey] === "string" ? record[resourceIdKey] : "";
+  const allowedConnectionIds = new Set(context.allowedConnectionIds ?? []);
+  if (
+    !connectionId ||
+    !resourceId ||
+    !allowedConnectionIds.has(connectionId) ||
+    !(context.allowedResources ?? []).some(
+      (resource) =>
+        (operation.appId === undefined || resource.appId === operation.appId) &&
+        resource.connectionId === connectionId &&
+        resource.kind === scope &&
+        resource.id === resourceId,
+    )
+  ) {
+    throw new Error("Apps operation target is outside the sub-agent resource scope");
+  }
 }
 
 export interface AppsOperationDescriptor {
@@ -73,6 +145,7 @@ export interface AppsOperationDescriptor {
   effect: AppsOperationEffect;
   replay: AppsReplayPolicy;
   timeoutMs: number;
+  resourceScope?: AppsResourceScope;
   prepare(args: AppsJson, context: AppsConnectorContext): Promise<AppsPreparedChange>;
   execute(change: AppsPreparedChange, context: AppsConnectorContext): Promise<AppsConnectorResult>;
   reconcile(
@@ -90,6 +163,9 @@ type RegisteredAppsOperation = AppsOperationDescriptor & { appId: string };
 
 export interface AppsConnectionCatalog {
   list(): Promise<AppsConnectionSummary[]> | AppsConnectionSummary[];
+  getRuntimeConnection?(
+    id: string,
+  ): Promise<AppsConnectionRecord | null> | AppsConnectionRecord | null;
 }
 
 const APP_ID_PATTERN = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/u;
@@ -114,6 +190,7 @@ function projectOperation(operation: RegisteredAppsOperation): AppsOperationSumm
     effect: operation.effect,
     replay: operation.replay,
     timeoutMs: operation.timeoutMs,
+    resourceScope: operation.resourceScope ?? "none",
   });
 }
 
@@ -136,6 +213,7 @@ function normaliseOperation(
     operation.timeoutMs > 900_000
   )
     throw new Error("Apps operation timeout is out of range");
+  AppsResourceScopeSchema.parse(operation.resourceScope ?? "none");
   if (new Set(operation.requiredCapabilities).size !== operation.requiredCapabilities.length)
     throw new Error("Apps operation capabilities must be unique");
   validateAppsSchema(operation.inputSchema);
@@ -162,6 +240,8 @@ export class AppsOperationRegistry {
   constructor(
     private readonly connections: AppsConnectionCatalog,
     connectors: readonly AppsConnector[] = [],
+    private readonly journal?: AppsOperationJournal,
+    private readonly ownerId = `extension-${crypto.randomUUID()}`,
   ) {
     for (const connector of connectors) this.registerConnector(connector);
   }
@@ -240,9 +320,15 @@ export class AppsOperationRegistry {
     connectionId: string,
     value: unknown,
     signal: AbortSignal = new AbortController().signal,
+    options: AppsOperationExecutionOptions = {},
   ): Promise<AppsConnectorResult> {
     const operation = this.getOperation(operationName);
     if (!operation) throw new Error(`Unknown Apps operation: ${operationName}`);
+    if (operation.effect !== "read" && options.approvalGranted !== true) {
+      throw Object.assign(new Error("Apps mutating operation requires approval"), {
+        code: "approval_required",
+      });
+    }
     const connection = (await this.connections.list())
       .map(projectAppsConnection)
       .find((item) => item.id === connectionId);
@@ -255,10 +341,209 @@ export class AppsOperationRegistry {
     )
       throw new Error("Apps connection lacks required capability");
     const args = this.validateArguments(operationName, value);
-    const context: AppsConnectorContext = { connection, signal, operationId: operation.id };
-    const change = await operation.prepare(args, context);
-    const result = await operation.execute(change, context);
-    validateAppsValue(result.data, operation.outputSchema);
+    if (
+      options.allowedConnectionIds !== undefined &&
+      !options.allowedConnectionIds.includes(connectionId)
+    ) {
+      throw new Error("Apps connection is outside the caller scope");
+    }
+    if (options.source === "subagent" && options.allowedConnectionIds === undefined) {
+      throw new Error("Sub-agent Apps execution requires an explicit connection scope");
+    }
+    const runtimeConnection = this.connections.getRuntimeConnection
+      ? await this.connections.getRuntimeConnection(connection.id)
+      : null;
+    const connectionEpoch = runtimeConnection?.public.epoch ?? `summary:${connection.id}`;
+    const operationRecord: AppsOperationRecord = {
+      id: `apps-${crypto.randomUUID()}`,
+      connectionId: connection.id,
+      connectionEpoch,
+      operationName: operation.id,
+      ownerId: this.ownerId,
+      state: "prepared",
+      dispatched: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      reconcileData: { targets: [], expected: null },
+      result: null,
+    };
+    const context: AppsConnectorContext = {
+      connection: {
+        ...connection,
+        ...(runtimeConnection?.public.epoch === undefined
+          ? {}
+          : { epoch: runtimeConnection.public.epoch }),
+      },
+      signal,
+      operationId: operationRecord.id,
+    };
+    if (this.journal !== undefined) await this.journal.begin(operationRecord);
+    let change: AppsPreparedChange;
+    try {
+      change = await operation.prepare(args, context);
+      for (const target of change.targets) {
+        AppsResourceRefSchema.parse(target);
+        if (target.appId !== operation.appId || target.connectionId !== connection.id)
+          throw new Error("Apps connector returned an invalid target");
+      }
+      if (
+        options.source === "subagent" &&
+        change.targets.some(
+          (target) =>
+            !(options.allowedResources ?? []).some(
+              (allowed) =>
+                target.appId === allowed.appId &&
+                target.connectionId === allowed.connectionId &&
+                target.kind === allowed.kind &&
+                target.id === allowed.id,
+            ),
+        )
+      ) {
+        throw new Error("Apps connector target is outside the caller scope");
+      }
+      if (this.journal !== undefined)
+        await this.journal.mark(
+          operationRecord.id,
+          {
+            reconcileData: { targets: change.targets, expected: change.expected },
+          },
+          { ownerId: this.ownerId },
+        );
+    } catch (caught) {
+      if (this.journal !== undefined)
+        await this.journal
+          .mark(operationRecord.id, { state: "failed" }, { ownerId: this.ownerId })
+          .catch(() => undefined);
+      throw caught;
+    }
+    try {
+      if (this.journal !== undefined)
+        await this.journal.mark(
+          operationRecord.id,
+          { state: "running", dispatched: true },
+          { ownerId: this.ownerId },
+        );
+      const result = await operation.execute(change, context);
+      validateAppsValue(result.data, operation.outputSchema);
+      for (const resource of result.resources) AppsResourceRefSchema.parse(resource);
+      if (this.journal !== undefined) {
+        const persistedResult: AppsJson = {
+          data: result.data,
+          resources: result.resources,
+          ...(result.providerRequestId === undefined
+            ? {}
+            : { providerRequestId: result.providerRequestId }),
+          verification: result.verification,
+        };
+        try {
+          await this.journal.mark(
+            operationRecord.id,
+            { state: "succeeded", result: persistedResult },
+            { ownerId: this.ownerId },
+          );
+        } catch {
+          // The provider already returned a result, but the journal can no longer prove it.
+          throw Object.assign(new Error("Apps operation result could not be persisted"), {
+            code: "needs_verification",
+          });
+        }
+      }
+      return result;
+    } catch (caught) {
+      if (this.journal !== undefined) {
+        await this.journal
+          .mark(
+            operationRecord.id,
+            {
+              state: "needs_verification",
+              result: { error: { code: "needs_verification", message: "外部结果需要核实" } },
+            },
+            { ownerId: this.ownerId },
+          )
+          .catch(() => undefined);
+      }
+      throw caught;
+    }
+  }
+
+  async reconcile(
+    recordId: string,
+    signal: AbortSignal = new AbortController().signal,
+    options: AppsOperationVisibilityContext = {},
+  ): Promise<AppsReconcileResult> {
+    if (this.journal === undefined) throw new Error("Apps operation journal is unavailable");
+    const record = await this.journal.get(recordId);
+    if (!record) throw new Error("Apps operation does not exist");
+    if (record.ownerId !== this.ownerId) throw new Error("Apps operation owner mismatch");
+    if (
+      options.source === "subagent" &&
+      (!options.allowedConnectionIds?.includes(record.connectionId) ||
+        !Array.isArray(options.allowedResources) ||
+        options.allowedResources.length === 0)
+    ) {
+      throw new Error("Apps operation is outside the caller scope");
+    }
+    const operation = this.getOperation(record.operationName);
+    if (!operation) throw new Error("Unknown Apps operation");
+    const connection = (await this.connections.list())
+      .map(projectAppsConnection)
+      .find((item) => item.id === record.connectionId);
+    const runtimeConnection =
+      connection && this.connections.getRuntimeConnection
+        ? await this.connections.getRuntimeConnection(connection.id)
+        : null;
+    if (
+      !connection ||
+      connection.appId !== operation.appId ||
+      (runtimeConnection?.public.epoch ?? `summary:${connection.id}`) !== record.connectionEpoch
+    )
+      throw new Error("Apps connection is unavailable");
+    const reconcileData =
+      record.reconcileData &&
+      typeof record.reconcileData === "object" &&
+      !Array.isArray(record.reconcileData)
+        ? (record.reconcileData as Record<string, AppsJson>)
+        : { targets: [], expected: record.reconcileData };
+    const targets = Array.isArray(reconcileData.targets) ? reconcileData.targets : [];
+    for (const target of targets) AppsResourceRefSchema.parse(target);
+    if (options.source === "subagent") {
+      const allowed = options.allowedResources ?? [];
+      if (
+        targets.some(
+          (target) =>
+            !allowed.some(
+              (candidate) =>
+                candidate.appId === (target as AppsResourceRef).appId &&
+                candidate.connectionId === (target as AppsResourceRef).connectionId &&
+                candidate.kind === (target as AppsResourceRef).kind &&
+                candidate.id === (target as AppsResourceRef).id,
+            ),
+        )
+      ) {
+        throw new Error("Apps operation target is outside the caller scope");
+      }
+    }
+    const result = await operation.reconcile(record, {
+      connection,
+      signal,
+      operationId: record.id,
+    });
+    for (const resource of result.resources ?? []) AppsResourceRefSchema.parse(resource);
+    if (result.state === "observed_applied") {
+      await this.journal.mark(
+        record.id,
+        {
+          state: "succeeded",
+          result: {
+            verification: "observed",
+            ...(result.resources === undefined ? {} : { resources: result.resources }),
+          },
+        },
+        { ownerId: this.ownerId },
+      );
+    } else if (result.state === "observed_not_applied") {
+      await this.journal.mark(record.id, { state: "failed" }, { ownerId: this.ownerId });
+    }
     return result;
   }
 }

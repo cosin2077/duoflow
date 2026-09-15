@@ -20,6 +20,7 @@ import {
   ArchiveManifestSchema,
   archiveHash,
   archiveSiteCounts,
+  createArchiveHistoryIndex,
   createArchivePart,
   validateArchiveBundle,
 } from "./archive";
@@ -601,6 +602,10 @@ export async function createExtensionArchive(
       updatedAt: createdAt,
       data,
       counts,
+      history: createArchiveHistoryIndex(
+        origin,
+        siteData as Parameters<typeof createArchiveHistoryIndex>[1],
+      ),
     });
   }
   const coverageLimitations = [...storageLimitations];

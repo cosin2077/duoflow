@@ -52,6 +52,8 @@ async function withFixture(run) {
       "executeToolCall",
       "withToolTimeout",
       "makeUntrustedEnvelope",
+      "formatPromptMarkup",
+      "stringifyUntrustedEnvelope",
       "serializeToolResultForApi",
       "stableCapabilityHash",
       "toolDescriptorIdentity",

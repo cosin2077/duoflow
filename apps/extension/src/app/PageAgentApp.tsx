@@ -216,18 +216,41 @@ interface SelectionState {
   toolbarPosition: ResearchPopoverPosition;
 }
 
-function environmentForSelection(selection: SelectionState): AgentEnvironmentContext {
-  const ancestor = selection.range.commonAncestorContainer;
-  const element = ancestor instanceof Element ? ancestor : ancestor.parentElement;
+function environmentForSelection(
+  selection: SelectionState | undefined,
+  annotations: readonly AnnotationRecord[] = [],
+): AgentEnvironmentContext {
+  const ancestor = selection?.range.commonAncestorContainer;
+  const element = ancestor instanceof Element ? ancestor : ancestor?.parentElement;
   const elementText = element?.textContent?.replace(/\s+/g, " ").trim().slice(0, 500);
   return {
-    selection: {
-      text: selection.text.slice(0, 20_000),
-      ...(element === null || element === undefined
-        ? {}
-        : { elementTag: element.tagName.toLowerCase() }),
-      ...(elementText ? { elementText } : {}),
+    page: {
+      host: window.location.host,
+      path: window.location.pathname || "/",
+      title: document.title,
     },
+    ...(selection === undefined
+      ? {}
+      : {
+          selection: {
+            text: selection.text.slice(0, 20_000),
+            ...(element === null || element === undefined
+              ? {}
+              : { elementTag: element.tagName.toLowerCase() }),
+            ...(elementText ? { elementText } : {}),
+            sourceHost: window.location.host,
+            sourcePath: window.location.pathname || "/",
+          },
+        }),
+    ...(annotations.length === 0
+      ? {}
+      : {
+          annotations: annotations.slice(-20).map((annotation) => ({
+            text: annotation.anchor.exact.slice(0, 240),
+            color: annotation.color,
+            ...(annotation.note ? { note: annotation.note.slice(0, 300) } : {}),
+          })),
+        }),
   };
 }
 
@@ -1275,7 +1298,7 @@ export function PageAgentApp({
         openSettings();
         return false;
       }
-      const environment = selection ? environmentForSelection(selection) : undefined;
+      const environment = environmentForSelection(selection, siteAnnotations);
       try {
         if (!browserAgentSource) {
           addLocalUserMessage(content, draft.artifactIds);
@@ -1335,6 +1358,7 @@ export function PageAgentApp({
       selectSnapshot,
       selection,
       session,
+      siteAnnotations,
       upsertSnapshot,
     ],
   );

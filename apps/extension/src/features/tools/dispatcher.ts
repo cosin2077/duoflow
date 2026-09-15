@@ -1,4 +1,5 @@
 import {
+  type AppsResourceRef,
   DomainErrorSchema,
   domainError,
   type PageTarget,
@@ -25,6 +26,9 @@ export interface DispatchContext {
   target?: PageTarget;
   signal?: AbortSignal;
   approvalContext?: ToolApprovalContext;
+  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui";
+  allowedConnectionIds?: readonly string[];
+  allowedResources?: readonly AppsResourceRef[];
 }
 
 export type DispatchResult =
@@ -212,6 +216,13 @@ export class ToolDispatcher {
         ...(context.conversationId === undefined ? {} : { conversationId: context.conversationId }),
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,
+        ...(context.source === undefined ? {} : { source: context.source }),
+        ...(context.allowedConnectionIds === undefined
+          ? {}
+          : { allowedConnectionIds: context.allowedConnectionIds }),
+        ...(context.allowedResources === undefined
+          ? {}
+          : { allowedResources: context.allowedResources }),
       });
       void execution.catch(() => undefined);
       const aborted = new Promise<never>((_resolve, reject) => {

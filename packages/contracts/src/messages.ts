@@ -21,6 +21,14 @@ export const PromptEnvelopeProjectionSchema = z
   .strict();
 export const AgentEnvironmentContextSchema = z
   .object({
+    page: z
+      .object({
+        host: z.string().trim().max(180),
+        path: z.string().trim().max(600),
+        title: z.string().trim().max(240),
+      })
+      .strict()
+      .optional(),
     selection: z
       .object({
         text: z.string().trim().min(1).max(20_000),
@@ -29,8 +37,34 @@ export const AgentEnvironmentContextSchema = z
           .regex(/^[a-z][a-z0-9-]*$/)
           .optional(),
         elementText: z.string().trim().max(500).optional(),
+        sourceHost: z.string().trim().max(180).optional(),
+        sourcePath: z.string().trim().max(600).optional(),
       })
       .strict()
+      .optional(),
+    annotations: z
+      .array(
+        z
+          .object({
+            text: z.string().trim().min(1).max(240),
+            color: z.string().trim().max(40).optional(),
+            note: z.string().trim().max(300).optional(),
+          })
+          .strict(),
+      )
+      .max(20)
+      .optional(),
+    notifications: z
+      .array(
+        z
+          .object({
+            id: z.string().trim().max(180),
+            from: z.string().trim().max(180),
+            preview: z.string().trim().max(300),
+          })
+          .strict(),
+      )
+      .max(5)
       .optional(),
   })
   .strict();

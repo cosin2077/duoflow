@@ -73,6 +73,18 @@ export const AppsOperationEffectSchema = z.enum([
   "restore",
 ]);
 export const AppsReplayPolicySchema = z.enum(["safe_read", "reconcile_only"]);
+export const AppsResourceScopeSchema = z.enum(["file", "folder", "none"]);
+export type AppsResourceScope = z.infer<typeof AppsResourceScopeSchema>;
+
+export const AppsResourceRefSchema = z
+  .object({
+    appId: z.string().min(1),
+    connectionId: z.string().min(1),
+    kind: z.string().min(1),
+    id: z.string().min(1),
+  })
+  .strict();
+export type AppsResourceRef = z.infer<typeof AppsResourceRefSchema>;
 
 export const AppsOperationSummarySchema = z
   .object({
@@ -87,6 +99,7 @@ export const AppsOperationSummarySchema = z
     effect: AppsOperationEffectSchema,
     replay: AppsReplayPolicySchema,
     timeoutMs: z.number().int().positive(),
+    resourceScope: AppsResourceScopeSchema.default("none"),
   })
   .strict();
 export type AppsOperationSummary = z.infer<typeof AppsOperationSummarySchema>;

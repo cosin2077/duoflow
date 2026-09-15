@@ -14,6 +14,9 @@ import { createChromeRpcClient } from "../../platform/messaging/client";
 export interface AppsSource {
   listConnections(): Promise<AppsConnectionSummary[]>;
   listAuthProfiles(): Promise<AppsAuthProfile[]>;
+  getDefaultDriveConnectionId(): Promise<string | null>;
+  setDefaultDriveConnectionId(id: string): Promise<void>;
+  migrateLegacy(): Promise<{ state: "migrated" | "already_migrated" | "absent" }>;
   saveAuthProfile(input: AppsAuthProfile & { clientSecret: string }): Promise<AppsAuthProfile>;
   connect(input: {
     authProfileId: string;
@@ -34,6 +37,22 @@ export const chromeAppsSource: AppsSource = {
   },
   async listAuthProfiles() {
     return z.array(AppsAuthProfileSchema).parse(await rpc().call("apps.auth-profiles.list", {}));
+  },
+  async getDefaultDriveConnectionId() {
+    const result = z
+      .object({ driveStorageConnectionId: z.string().nullable() })
+      .strict()
+      .parse(await rpc().call("apps.defaults.get", {}));
+    return result.driveStorageConnectionId;
+  },
+  async setDefaultDriveConnectionId(id) {
+    await rpc().call("apps.defaults.set", { id });
+  },
+  async migrateLegacy() {
+    return z
+      .object({ state: z.enum(["migrated", "already_migrated", "absent"]) })
+      .strict()
+      .parse(await rpc().call("apps.migrate-legacy", {}));
   },
   async saveAuthProfile(input) {
     return AppsAuthProfileSchema.parse(await rpc().call("apps.auth-profile.save", input));

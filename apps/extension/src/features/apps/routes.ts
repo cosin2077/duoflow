@@ -43,6 +43,15 @@ export function registerAppsRoutes<T extends RpcRouter>(
     .register("apps.auth-profiles.list", EmptySchema, () =>
       guarded(() => connections.listAuthProfiles()),
     )
+    .register("apps.defaults.get", EmptySchema, () =>
+      guarded(async () => ({
+        driveStorageConnectionId: await connections.getDefaultDriveConnectionId(),
+      })),
+    )
+    .register("apps.defaults.set", z.object({ id: ConnectionIdSchema }).strict(), ({ id }) =>
+      guarded(() => connections.setDefaultDriveConnectionId(id)),
+    )
+    .register("apps.migrate-legacy", EmptySchema, () => guarded(() => connections.migrateLegacy()))
     .register("apps.auth-profile.save", AuthProfileSaveSchema, (input) =>
       guarded(() => connections.saveAuthProfile(input)),
     )
@@ -127,5 +136,10 @@ export function registerAppsRoutes<T extends RpcRouter>(
         .strict(),
       ({ operation, connectionId, args }) =>
         guarded(() => registry.execute(operation, connectionId, args)),
+    )
+    .register(
+      "apps.operation.reconcile",
+      z.object({ id: z.string().trim().min(1).max(200) }).strict(),
+      ({ id }) => guarded(() => registry.reconcile(id)),
     );
 }

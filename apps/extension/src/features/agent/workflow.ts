@@ -464,18 +464,36 @@ function environmentMessages(
   now: number,
 ): CanonicalMessage[] {
   const selection = environment?.selection;
-  if (!selection) return [];
+  if (
+    !environment ||
+    (!selection &&
+      !environment.page &&
+      !environment.annotations?.length &&
+      !environment.notifications?.length)
+  )
+    return [];
   return [
     CanonicalMessageSchema.parse({
       id: MessageIdSchema.parse(createId("message")),
       conversationId,
       role: "user",
       content: stringifyUntrustedEnvelope("page", {
-        kind: "selection",
-        text: selection.text,
-        element: selection.elementTag
-          ? { tag: selection.elementTag, text: selection.elementText ?? "" }
+        kind: "environment",
+        page: environment.page ?? null,
+        selection: selection
+          ? {
+              text: selection.text,
+              source: {
+                host: selection.sourceHost ?? "",
+                path: selection.sourcePath ?? "",
+              },
+              element: selection.elementTag
+                ? { tag: selection.elementTag, text: selection.elementText ?? "" }
+                : null,
+            }
           : null,
+        annotations: environment.annotations ?? [],
+        notifications: environment.notifications ?? [],
       }),
       createdAt: now,
       updatedAt: now,

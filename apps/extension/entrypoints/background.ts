@@ -59,9 +59,14 @@ import {
   createFetchAppsNetwork,
 } from "../src/features/apps/connections";
 import { createGoogleDriveConnector } from "../src/features/apps/connectors";
+import { AppsOperationJournal } from "../src/features/apps/journal";
 import { AppsOperationRegistry } from "../src/features/apps/registry";
 import { registerAppsRoutes } from "../src/features/apps/routes";
-import { createAppsToolResolver, listAppsToolDefinitions } from "../src/features/apps/tool-adapter";
+import {
+  createAppsToolResolver,
+  listAppsToolDefinitions,
+  listAppsTools,
+} from "../src/features/apps/tool-adapter";
 import { registerArtifactRoutes } from "../src/features/artifacts/routes";
 import { ArtifactService } from "../src/features/artifacts/service";
 import { registerArchiveRoutes } from "../src/features/backup/archive-routes";
@@ -203,6 +208,7 @@ export default defineBackground(() => {
   const runtimeTasks = new RuntimeTaskRepository(database);
   const remoteTasks = new RemoteControlTaskRepository(database);
   let workflow: Promise<AgentWorkflow>;
+  let artifacts: ArtifactService;
   const userScriptsApi = getChromeUserScriptsApi();
   const settings = new SettingsStore(chrome.storage.local, async () => {
     await userScriptsApi.getScripts();
@@ -219,9 +225,47 @@ export default defineBackground(() => {
       },
     },
   });
-  const appsRegistry = new AppsOperationRegistry(appsConnections, [
-    createGoogleDriveConnector(appsConnections),
-  ]);
+  void appsConnections.migrateLegacy().catch(() => undefined);
+  const appsJournal = new AppsOperationJournal(
+    createChromeStorageArea(chrome.storage.local),
+    `extension-${crypto.randomUUID()}`,
+  );
+  const appsRegistry = new AppsOperationRegistry(
+    appsConnections,
+    [
+      createGoogleDriveConnector(appsConnections, {
+        download: async ({ filename, mimeType, bytes }) => {
+          const copy = new Uint8Array(bytes.byteLength);
+          copy.set(bytes);
+          const url = URL.createObjectURL(new Blob([copy.buffer], { type: mimeType }));
+          try {
+            await chrome.downloads.download({
+              url,
+              filename,
+              saveAs: false,
+              conflictAction: "uniquify",
+            });
+            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+            return true;
+          } catch (error) {
+            URL.revokeObjectURL(url);
+            throw error;
+          }
+        },
+        resolveContentRef: async (ref) => {
+          const artifact = await artifacts.get(ref as never);
+          if (!artifact) throw Object.assign(new Error("内容引用不存在"), { code: "not_found" });
+          return {
+            bytes: new Uint8Array(await artifact.blob.arrayBuffer()),
+            mimeType: artifact.mimeType,
+            name: artifact.name,
+            size: artifact.size,
+          };
+        },
+      }),
+    ],
+    appsJournal,
+  );
   const supervisor = recoverPendingRestore(database, settings).then(() =>
     AgentSupervisor.open(database),
   );
@@ -353,7 +397,7 @@ export default defineBackground(() => {
   });
   remoteControlCoordinator.start();
   void chrome.alarms.create(REMOTE_CONTROL_ALARM, { periodInMinutes: 1 });
-  const artifacts = new ArtifactService(database);
+  artifacts = new ArtifactService(database);
   const conversationDrafts = new ConversationDraftRepository(database);
   const browserControl = createChromeBrowserController();
   const clipboard = new OffscreenClipboardService({
@@ -650,6 +694,7 @@ export default defineBackground(() => {
     loadProvider: (site) => loadProviderProfile(undefined, site),
     createProvider: createModelProvider,
     resolveTool: (name) => pageTools.get(name),
+    listTools: (context) => listAppsTools(appsRegistry, appsConnections, context),
     validateResourceRefs: async (refs, context) => {
       if (refs.length === 0) return refs;
       if (!context.target?.documentId) {

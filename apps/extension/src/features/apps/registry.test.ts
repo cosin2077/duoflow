@@ -1,6 +1,11 @@
-import type { AppsConnectionSummary } from "@web-assist/contracts";
+import type { AppsConnectionSummary, AppsStorageArea } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
-import { type AppsOperationDescriptor, AppsOperationRegistry } from "./registry";
+import { AppsOperationJournal } from "./journal";
+import {
+  type AppsOperationDescriptor,
+  AppsOperationRegistry,
+  isAppsOperationVisible,
+} from "./registry";
 
 const connection = (overrides: Partial<AppsConnectionSummary> = {}): AppsConnectionSummary => ({
   id: "notes-a",
@@ -35,6 +40,92 @@ const operation = (overrides: Partial<AppsOperationDescriptor> = {}): AppsOperat
 });
 
 describe("AppsOperationRegistry", () => {
+  it("requires approval for writes and scopes reconciliation to prepared targets", async () => {
+    const values = new Map<string, unknown>();
+    const storage: AppsStorageArea = {
+      async get<T>(key: string) {
+        return values.get(key) as T | undefined;
+      },
+      async set(key: string, value: unknown) {
+        values.set(key, structuredClone(value));
+      },
+      async remove(key: string) {
+        values.delete(key);
+      },
+      async keys(prefix: string) {
+        return [...values.keys()].filter((key) => key.startsWith(prefix));
+      },
+    };
+    const journal = new AppsOperationJournal(storage, "owner-1");
+    const target = { appId: "notes", connectionId: "notes-a", kind: "file" as const, id: "file-1" };
+    const registry = new AppsOperationRegistry(
+      { list: () => [connection()] },
+      [
+        {
+          appId: "notes",
+          operations: [
+            operation({
+              id: "notes.files.write",
+              toolName: "notes_files_write",
+              effect: "write",
+              resourceScope: "file",
+              inputSchema: {
+                type: "object",
+                properties: { connectionId: { type: "string" } },
+                required: ["connectionId"],
+                additionalProperties: false,
+              },
+              prepare: async (args) => ({
+                args,
+                targets: [target],
+                expected: { file: { id: target.id } },
+                summary: "Write file",
+              }),
+              execute: async () => {
+                throw Object.assign(new Error("provider timeout"), { code: "network_error" });
+              },
+              reconcile: async () => ({ state: "observed_applied" as const, resources: [target] }),
+            }),
+          ],
+        },
+      ],
+      journal,
+      "owner-1",
+    );
+    await expect(
+      registry.execute("notes_files_write", "notes-a", { connectionId: "notes-a" }),
+    ).rejects.toMatchObject({ code: "approval_required" });
+    await expect(
+      registry.execute("notes_files_write", "notes-a", { connectionId: "notes-a" }, undefined, {
+        approvalGranted: true,
+        source: "user",
+      }),
+    ).rejects.toMatchObject({ code: "network_error" });
+    const [record] = await journal.list();
+    if (!record) throw new Error("expected operation journal record");
+    await expect(
+      registry.reconcile(record.id, undefined, {
+        source: "subagent",
+        allowedConnectionIds: ["notes-a"],
+        allowedResources: [{ ...target, id: "file-2" }],
+      }),
+    ).rejects.toThrow(/outside.*scope/iu);
+    await expect(
+      registry.reconcile(record.id, undefined, {
+        source: "subagent",
+        allowedConnectionIds: ["notes-a"],
+        allowedResources: [target],
+      }),
+    ).resolves.toMatchObject({ state: "observed_applied" });
+    const otherOwner = new AppsOperationRegistry(
+      { list: () => [connection()] },
+      [],
+      journal,
+      "owner-2",
+    );
+    await expect(otherOwner.reconcile(record.id)).rejects.toThrow(/owner mismatch/iu);
+  });
+
   it("discovers only ready operations with allowed connections and capabilities", async () => {
     const registry = new AppsOperationRegistry(
       {
@@ -54,6 +145,45 @@ describe("AppsOperationRegistry", () => {
     ]);
     expect(discovered.operations.map(({ toolName }) => toolName)).toEqual(["notes_pages_list"]);
     expect(discovered.operations[0]).not.toHaveProperty("prepare");
+  });
+
+  it("publishes the operation resource scope for delegated sub-agent filtering", async () => {
+    const registry = new AppsOperationRegistry({ list: () => [connection()] }, [
+      { appId: "notes", operations: [operation({ resourceScope: "file" })] },
+    ]);
+    const discovered = await registry.discover({}, ["notes-a"]);
+    expect(discovered.operations[0]).toMatchObject({ resourceScope: "file" });
+  });
+
+  it("only exposes read operations whose delegated file or folder resource is in scope", () => {
+    const file = { appId: "notes", connectionId: "notes-a", kind: "file" as const, id: "file-1" };
+    const folder = {
+      appId: "notes",
+      connectionId: "notes-a",
+      kind: "folder" as const,
+      id: "folder-1",
+    };
+    expect(
+      isAppsOperationVisible(operation({ resourceScope: "file", effect: "read" }), {
+        source: "subagent",
+        allowedConnectionIds: ["notes-a"],
+        allowedResources: [file],
+      }),
+    ).toBe(true);
+    expect(
+      isAppsOperationVisible(operation({ resourceScope: "file", effect: "read" }), {
+        source: "subagent",
+        allowedConnectionIds: ["notes-a"],
+        allowedResources: [folder],
+      }),
+    ).toBe(false);
+    expect(
+      isAppsOperationVisible(operation({ resourceScope: "folder", effect: "write" }), {
+        source: "subagent",
+        allowedConnectionIds: ["notes-a"],
+        allowedResources: [folder],
+      }),
+    ).toBe(false);
   });
 
   it("rejects duplicate operation ids, tool names and sensitive schema fields", () => {

@@ -27,14 +27,13 @@ async function bundle() {
       convData: { conversations: { one: { id: "one", messages: [] } } },
       inlineConversations: [],
       runtimeTasks: [],
-      annotations: "[]",
-      translations: "[]",
+      annotationsV3: { schemaVersion: 3, annotations: [] },
     },
     chunks,
   );
   const manifest = ArchiveManifestSchema.parse({
     app: "web-assist-archive",
-    version: 1,
+    version: 3,
     id: `snapshot_${"a".repeat(32)}`,
     createdAt: 1,
     device: { id: `device_${"b".repeat(32)}`, name: "Test" },
@@ -46,6 +45,10 @@ async function bundle() {
         updatedAt: 1,
         data: site,
         counts: { conversations: 1, annotations: 0, translations: 0, attachments: 0, tasks: 0 },
+        history: {
+          url: "https://example.test/",
+          conversations: [{ id: "one", title: "未命名会话", createdAt: 0, updatedAt: 0 }],
+        },
       },
     ],
     coverage: { knownOrigins: ["https://example.test"], missingOrigins: [], limitations: [] },
@@ -68,7 +71,7 @@ describe("archive v1 integrity", () => {
       ),
       "utf8",
     );
-    const start = source.indexOf("  function createAgentArchive(");
+    const start = source.indexOf("  function normalizePageAnnotationArchive(");
     const end = source.indexOf("  function createArchiveTransfer(", start);
     if (start < 0 || end < start) throw new Error("Upstream archive entrypoints changed");
     const context = vm.createContext({
@@ -80,6 +83,7 @@ describe("archive v1 integrity", () => {
       crypto: webcrypto,
       manifestText: JSON.stringify(manifest),
       chunkText: JSON.stringify(Object.fromEntries(chunks)),
+      PA_MAX_ORIGIN_ITEMS: 5_000,
     });
     vm.runInContext(source.slice(start, end), context);
     const verified: unknown = await vm.runInContext(

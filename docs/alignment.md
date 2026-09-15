@@ -1,6 +1,6 @@
 # Web Assist 最新上游对齐审阅与实施规格
 
-> 审阅日期：2026-09-14。目标上游：Client **0.49.1** / Server **0.17.0**。扩展当前版本：**0.49.1**。结论：**PageContent、Annotation V3、Model Processing、Agent Home、归档基础和 Apps Runtime 本地闭环已落地，整体仍未达到 100% 对齐。** 上游在同一 Client 版本下新增的 Apps contract、连接目录、PKCE/OAuth、公开投影、刷新 epoch/锁已拆入扩展；真实 Chromium 全量 UI/行为、真实 Drive/OAuth、真实 Server 0.17.0、模型质量和双运行时差分仍未完成。
+> 审阅日期：2026-09-15。目标上游：Client **0.50.0** / Server **0.17.0**。扩展当前版本：**0.50.0**。结论：**PageContent、Annotation V3、Model Processing、Agent Home、归档基础、Apps Runtime、旧 Drive 配置迁移和 Apps 操作日志已在本地闭环，整体仍未达到 100% 对齐。** 上游新增的环境快照/选区来源、严格 prompt markup、Apps prepare/running/reconcile 日志已纳入本轮差异；真实 Chromium 全量 UI/行为、真实 Drive/OAuth、真实 Server 互操作、模型质量和双运行时差分仍未完成。
 
 本文替换此前 0.44.2 的目标规格，作为后续实施的当前依据。旧任务、测试数量和失败记录保留在 [alignment-execution.md](alignment-execution.md)，不能当作新基线验收结果。原生增强另见 [upgrade.md](../upgrade.md)。
 
@@ -12,23 +12,27 @@
 
 | 对象 | 当前审阅快照 | 用途 |
 | --- | --- | --- |
-| 扩展仓库 | 基线 HEAD `0d5504d`；工作区包含本轮未提交的对齐修复；`apps/extension/package.json` 为 0.49.1 | 判断真实已有实现 |
-| 上游仓库 | HEAD `66b6bed6cd7464260df40768524e8356f9d89631`；工作区另有未跟踪 SDD 报告；当前 userscript 包含 Apps Runtime/OAuth 增量 | 最新业务目标，不代表线上部署版本 |
-| Client | [userscript](../../web-assist-server/userscript/tampermonkey.web-assist.js)；`@version`、`SCRIPT_VERSION` 均为 0.49.1；45,812 行 | 工具定义、执行器、Apps 连接、数据、UI、恢复行为 |
+| 扩展仓库 | 基线 HEAD `0d5504d`；工作区包含本轮未提交的对齐修复；`apps/extension/package.json` 为 0.50.0 | 判断真实已有实现 |
+| 上游仓库 | HEAD `3788999ee591`；当前工作树干净；userscript 包含 Apps Runtime/OAuth 增量 | 最新业务目标，不代表线上部署版本 |
+| Client | [userscript](../../web-assist-server/userscript/tampermonkey.web-assist.js)；`@version`、`SCRIPT_VERSION` 均为 0.50.0；49,165 行 | 工具定义、执行器、Apps 连接、数据、UI、恢复行为 |
 | Server | [src](../../web-assist-server/src)、[package.json](../../web-assist-server/package.json)；0.17.0，38 个 TS 源文件 | HTTP、存储、能力协商、Remote、VPS、TTS |
-| 上游行为测试 | [userscript/test](../../web-assist-server/userscript/test)，54 个匹配文件 | 验收样本来源；文件数量不是通过数量 |
+| 上游行为测试 | [userscript/test](../../web-assist-server/userscript/test)，55 个匹配文件 | 验收样本来源；文件数量不是通过数量 |
 | 本仓库 Server | [apps/server](../apps/server)，package 0.7.0 | 独立旧实现，不能视作上游 Server 0.17.0 |
-| 审计输入 | [audit-upstream-alignment.mjs](../scripts/audit-upstream-alignment.mjs)、`docs/upstream-*`、`e2e/oracle` | 仍冻结在上一份 Client 0.49.1（44,514 行）快照；当前 45,812 行快照会触发 drift，未将漂移误记为通过 |
+| 审计输入 | [audit-upstream-alignment.mjs](../scripts/audit-upstream-alignment.mjs)、`docs/upstream-*`、`e2e/oracle` | 已冻结本次稳定读取的 Client 0.50.0、Server 0.17.0、UI 与行为清单指纹；上游工作树后续变化会重新触发 drift |
+
+本轮继续实施了 Apps `resourceScope` 和完整 Drive operation 的扩展侧闭环：`AppsResourceRef` 已进入共享合同；注册表在目录投影时发布 `file`/`folder`/`none`，子 Agent 只看到 `read` 且有匹配文件或文件夹授权的操作；resolver 执行前再次校验 `allowedConnectionIds`、资源类型和具体 `fileId`/`parentId`，缺失或越界均 fail-closed。只读子 Agent 可通过动态工具列表接收这组过滤后的 Apps 工具，Dispatcher 会保留来源和资源范围上下文。
+
+内置 Google Drive connector 已按上游 0.50.0 对齐 **13 个 operation**：`search`、`list`、`get`、`read`、`download`、`folders.create`、`upload`、`copy`、`rename`、`move`、`update_text`、`trash`、`restore`。读取操作使用 connection/epoch/query 绑定 cursor、UTF-8 有界读取和 Workspace export；写入操作使用预检快照、内容 SHA-256、父目录/文件夹环校验、`webAssistOperationId` 标记和只读 reconcile 查询。下载通过 `chrome.downloads` 交付，内容引用只能从 ArtifactService 读取并绑定连接代际。该实现仍是扩展本地 connector，不等于真实 Google API/OAuth 互操作；上游 25 个 Apps fixture 尚未逐案映射，真实 provider 错误、OAuth、多标签和 Server/Drive 集成仍列为后续工作。
 
 指纹绑定本轮读取的文件内容：
 
 ```text
 Client SHA-256:
-652c0f0b4cf47de55b491e1c2ed151c206dd1402829652b33fc1945628bddffa
+56312f21d19478fd6c40a50a828b48a79b935b5e5919e867da42a182c1cba826
 Server src 清单 SHA-256:
-ad1405493a23b64712fc713417cf259c8820a6802a45fdf22950635c56b483e2
-上游 54 个 userscript 行为测试清单 SHA-256:
-09248cb69bcfae3d8531958fedc446defac19531faca1cee9c21ff6948d4f670
+ab0321991f67f5cb6c34a31f523d2fa456aa4b4357099b57aa872dc447f27fc8
+上游 55 个 userscript 行为测试清单 SHA-256:
+4ea0c88589831a098c5ef92ef8752a0acf27974bdcb62a0da87f416010df9d2e
 UI 参考图 SHA-256:
 7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df
 ```
@@ -38,7 +42,7 @@ Server 和测试清单使用排序后的 `相对文件名 + NUL + 单文件 SHA-
 ### 1.2 当前状态定义
 
 - **明确差异/缺失**：当前源码、schema 或生产注册直接证明不兼容或没有对应实现。
-- **已有实现，待差分**：有功能落点，尚未证明与 0.49.1/0.17.0 在输入、输出、失败、UI 上等价。
+- **已有实现，待差分**：有功能落点，尚未证明与 0.50.0/0.17.0 在输入、输出、失败、UI 上等价。
 - **历史局部验证**：旧基线曾执行测试；仅在历史条件下成立。
 - **设计增强**：Chrome 能实现或适合实现的升级，不能抵扣上游缺口。
 - **当前已验证**：必须绑定本节指纹、具体用例和实际运行结果；本轮不授予整体功能或 UI 此状态。
@@ -49,10 +53,10 @@ Server 和测试清单使用排序后的 `相对文件名 + NUL + 单文件 SHA-
 
 | ID / 优先级 | 上游变化 | 扩展当前证据 | 必须完成的结果 |
 | --- | --- | --- | --- |
-| A01 / P0 | 实际 59 个内置工具；4 新增、2 撤下 | 扩展生产注册关闭旧 `annotate`/`manage_reading_aids`；静态集合与 schema 已更新，旧 source ledger 仍需重建 | 用当前上游指纹重建注册、schema、surface、能力、源码和测试基线 |
+| A01 / P0 | 实际 59 个内置工具；4 新增、2 撤下 | 扩展生产注册关闭旧 `annotate`/`manage_reading_aids`；静态集合与 schema、source ledger、surface index 已按 0.50.0 重建 | 用当前上游指纹重建注册、schema、surface、能力、源码和测试基线；再做逐工具行为差分 |
 | A02 / P0 | `get_page_text` 变为 PageContent；新增 `resolve_text` | `PageContentService`、contracts、content executor 和生产工具已接线；定向 PageContent 用例通过 | 完成跨 Worker/导航生命周期和真实 Chromium 引用差分 |
 | A03 / P0 | `manage_annotations` 统一 V3 标注、批量事务、撤销 | V3 contracts/repository/service/Light DOM renderer、changesRef 与生产工具已接线；定向标注用例通过 | 完成旧数据全量转换、所有 UI 入口和真实复杂锚点差分 |
-| A04 / P0 | archive v3；Agent Home catalog；v1/v2 导入转换 | Archive manifest 支持 v1/v2/v3、Agent Home catalog、块校验、持久恢复 claim 和本地补偿；仍缺跨运行时完整互操作 | 完成双向 fixture、完整附件/历史/跨 provider 恢复和真实 Server/Drive 验证 |
+| A04 / P0 | archive v3；Agent Home catalog；v1/v2 导入转换 | Archive manifest 支持 v1/v2/v3、Agent Home catalog、块校验、per-site history、持久恢复 claim 和本地补偿；仍缺跨运行时完整互操作 | 完成双向 fixture、完整附件/历史/跨 provider 恢复和真实 Server/Drive 验证 |
 | A05 / P0 | `/config/*`、`/state/*`、`/conversations/*` 已移除 | 扩展 Server route 仅消费 health、storage、TTS；旧 config/state/conversations 同步链已移除，旧兼容类型仅供 legacy fixture | 用当前 Server 0.17.0 fixture 完成 capability、错误和恢复差分 |
 | A06 / P1 | 新增 `llm_process` / `read_result`，无工具模型批处理 | contracts、ModelProcessingService、生产工具已接线；joint/independent、预算、幂等、取消、结果分页用例通过 | 完成真实模型/超时质量差分和与 Annotation changesRef 的完整跨运行时验收 |
 | A07 / P1 | 文件式 `agent_storage`，Drive/Server 双 provider | contracts、默认 provider、Server/Drive adapter、条件写、UTF-16 分页、catalog 导入导出和只读子代理已实现 | 完成真实 Server/Drive 条件并发、租户隔离、取消和跨 provider 恢复验证 |
@@ -111,7 +115,23 @@ P0 是后续实现的依赖或兼容性阻断；P1 是必须完成的产品功�
 - Drive OAuth 授权 attempt 绑定 profile、connection、epoch、mode、redirect、state 和 PKCE verifier，10 分钟过期且一次消费；回调须精确匹配 redirect origin/path、state、完整 scope 和 Drive `permissionId`。连接刷新使用持久 ticket/choosing 锁，避免多个标签页同时刷新或断开后迟到提交复活旧凭据。
 - `discover({appId?}, {allowedConnectionIds})` 只返回允许的 ready 连接和 capability 满足的 operation，结果按 ID/tool name 稳定排序。`reauth_required`、`disconnected` 或能力不足的连接不得暴露 operation。
 
-Chrome 版已将这些合同拆到 `packages/contracts`，后台以 Zod/结构化错误验证；连接 credential 放 `chrome.storage.local`，授权 attempt 放 `chrome.storage.session`，OAuth 使用 `chrome.identity.launchWebAuthFlow`，刷新锁使用持久 ticket/choosing 与 epoch。Content/页面只收公开 projection 和 operation summary，不能直接读取 OAuth secret。已提供 Drive connector 的连接信息和文件列表 operation，并通过动态 resolver 接入 ToolDispatcher；仍需把上游 25 个 Apps fixture 完整映射到扩展，并补真实 Chrome OAuth/多标签边界。
+Chrome 版已将这些合同拆到 `packages/contracts`，后台以 Zod/结构化错误验证；连接 credential 放 `chrome.storage.local`，授权 attempt 放 `chrome.storage.session`，OAuth 使用 `chrome.identity.launchWebAuthFlow`，刷新锁使用持久 ticket/choosing 与 epoch。Content/页面只收公开 projection 和 operation summary，不能直接读取 OAuth secret。Apps registry 日志在 prepare 前建立记录，保存 `targets + expected`；写操作必须由 ToolDispatcher 授权后执行，provider/取消/日志持久化异常进入 `needs_verification`。catalog 工具只有存在可用 Apps 连接时才暴露，reconcile 会按记录 connection、epoch 和子 Agent 资源范围 fail-closed。Drive 13 个 operation 已通过动态 resolver 接入；仍需把上游 25 个 Apps fixture 完整映射到扩展，并补真实 Chrome OAuth/多标签边界。
+
+### 3.4 Client 0.50.0 Apps 再次对齐的实现状态（2026-09-15）
+
+本轮只读取 `../web-assist-server`，不再使用历史 `../wuji-bot`。上游稳定读取为 Client `0.50.0`、Server `0.17.0`、userscript 49,165 行、55 个行为测试清单；指纹以本文件第 1 节和 `upgrade.md` 为准。扩展本轮修改集中在 `features/apps/{registry,connectors,tool-adapter}.ts`、Apps tests 和背景下载交付。
+
+| 对齐点 | 本地实现 | 证据与限制 |
+| --- | --- | --- |
+| prepare/journal | 先创建唯一 operation record，再写入 `targets`、`expected`；日志拒绝 credential/token/secret，限制 200 条/1 MiB；reconcile 额外校验 owner 与 operation appId | Apps journal/registry tests；真实 `chrome.storage` 崩溃恢复未验收 |
+| approval | `read` 可直接执行；`local_download`/写入/回收站/恢复要求 `ToolDispatcher` 在 guarded 路径提供 `approvalGranted`，直接 RPC 路径不能绕过写审批 | Registry/ToolDispatcher 定向测试；未做真实设置 UI 审批流程 Oracle |
+| uncertain result | provider 异常、取消和结果日志无法持久化统一进入 `needs_verification`；`apps_reconcile_operation` 只读核实且不重放 | Registry reconcile tests；真实网络断开、Worker 重启和 provider 最终一致性未验收 |
+| sub-agent scope | catalog 要求显式连接和资源范围；子 Agent 仅能看到 read + 匹配 `file`/`folder` operation；执行和 reconcile 再次检查具体资源 | Tool adapter/registry tests；真实跨页面子代理生命周期未验收 |
+| Drive read | search/list/get/read/download；cursor 绑定 connection、epoch、query，文本按 UTF-8 有界读取，Workspace 文件使用 export | Connector tests；真实 OAuth、权限/限流错误和大型文件未验收 |
+| Drive write | folders.create/upload/copy/rename/move/update_text/trash/restore；写入前快照/能力/父目录/内容 hash 预检，创建/复制写入 operation marker，reconcile 查询 marker 或比较目标状态 | Connector tests；真实 Drive API、ETag、网络重试和跨标签竞态未验收 |
+| browser delivery | download 读取受限 bytes 后通过 `chrome.downloads` 保存；contentRef 从 ArtifactService 取值并绑定 connection/epoch | Background wiring + connector tests；真实下载 UI/用户取消未验收 |
+
+因此 Apps 的静态合同和本地单元闭环已明显超出此前“仅 4 个 Drive 读取操作”的记录，但仍不能写成 100% 功能/UI 对齐。当前扩展全量 Vitest 为 150 个文件、1221/1221 用例通过；Apps registry/adapter/connector/journal 为 18/18，archive v3 定向为 18/18。未完成项包括上游 25 个 Apps fixture 的逐案扩展映射、真实 Google OAuth/Drive API、真实 Server fixture、Chromium 多标签与视觉 Oracle，以及完整双运行时行为差分。
 
 ## 4. PageContent 与资源引用
 
@@ -447,9 +467,9 @@ Companion 是可选 Native Messaging 能力，独立提供本地文件/TTS/加�
 | --- | --- |
 | 两仓库版本、Git 状态、源码/测试指纹 | 已读取；初始均干净 |
 | TypeScript AST 静态注册集合/默认设置差异 | 59 内置；新增 4、撤下 2；新增设置 3、移除设置 3 |
-| `node scripts/audit-upstream-alignment.mjs` | 失败：Client SHA drift（旧快照 `0dc8ac9b…`，当前 `652c0f0b…`）；Apps Runtime 增量尚未进入冻结基线 |
-| `node scripts/audit-upstream-source-ledger.mjs --allow-incomplete` | 失败：Client line count drift（旧 44,514，当前 45,812）；source ledger 尚未按 Apps 增量重建 |
-| `node scripts/generate-upstream-surface-index.mjs --check` | 失败：`upstream surface index drifted; run --write`；不能把旧索引当作最新合同 |
+| `node scripts/audit-upstream-alignment.mjs` | 通过当前稳定读取：Client 0.50.0、Server 0.17.0、59 个工具、55 个行为测试；真实行为仍需双运行时差分 |
+| `node scripts/audit-upstream-source-ledger.mjs --allow-incomplete` | 通过结构与指纹检查：Client 49,165 行、Server 38 个文件、覆盖率 100%；90 个区块中 69 个仍为 `unreviewed`，严格模式按设计未通过 |
+| `node scripts/generate-upstream-surface-index.mjs --check` | 通过；`docs/upstream-surface-index.json` 已按当前 Client/Server 重建 |
 | 文档路径、差异与空白检查 | 3 份文档的 33 个本地链接目标存在；`git diff --check` 通过；仅修改本文、upgrade.md 和历史执行记录的说明 |
 | 业务单测/全量构建 | 扩展类型检查通过；扩展 144 个文件/1196 个用例、contracts 46/46、agent-core 77/77、server 49/49、companion 26/26、scripts 29/29 通过；`git diff --check` 通过 |
 | Chromium/视觉/真实模型/Drive/Server | 本轮未完成真实差分；仍受隔离 Chromium、OAuth、上游 Server fixture、模型质量和视觉 Oracle 边界约束 |
@@ -463,7 +483,7 @@ Companion 是可选 Native Messaging 能力，独立提供本地文件/TTS/加�
 - `packages/contracts/src/agent-storage.ts` 集中定义文件、metadata、list/get/put/delete、catalog 和 adapter 输入输出类型；背景 Server adapter 与 Drive adapter 在边界进行 Zod 解析。
 - Drive adapter 使用正文 SHA-256 作为业务 etag，同时把正文和 sidecar 的 Drive 资源 ETag 传给 `If-Match`；重复路径、sidecar 不一致、未标注读取错误、部分删除和回滚不确定性均返回可判别领域错误。sidecar 下载阶段只有显式 `NOT_FOUND` 才按缺失处理，其他 provider 错误原样传播；DriveClient 下载也拒绝重复 exact-name 资源。
 - Model Processing 的内部控制流使用 `ModelProcessingError.code`，不再用裸 `Error.message` 分派 `stale_ref`、`schema_invalid` 和 `protocol_mismatch`。
-- 上游当前 HEAD `66b6bed6cd7464260df40768524e8356f9d89631` 在 Client 0.49.1 内新增 Apps Runtime/OAuth；当前 userscript 为 45,812 行、54 个行为测试文件，Client SHA-256 为 `652c0f0b4cf47de55b491e1c2ed151c206dd1402829652b33fc1945628bddffa`。扩展已实现 generic Apps registry、公开连接投影、受限 Schema、Drive OAuth 与动态 ToolDispatcher 接线；完整上游 fixture 映射和真实 OAuth/Drive 仍待验收。
+- 上游当前稳定读取为 Client 0.50.0 / Server 0.17.0；userscript 为 49,165 行、55 个行为测试文件，Client SHA-256 为 `56312f21d19478fd6c40a50a828b48a79b935b5e5919e867da42a182c1cba826`，行为清单 SHA-256 为 `4ea0c88589831a098c5ef92ef8752a0acf27974bdcb62a0da87f416010df9d2e`。扩展已实现 generic Apps registry、公开连接投影、受限 Schema、Drive OAuth 与动态 ToolDispatcher 接线；完整上游 fixture 映射和真实 OAuth/Drive 仍待验收。
 
 本轮新鲜证据：扩展类型检查通过；Server routes、Archive、Agent Storage、Drive adapter、Drive client、Model Processing 定向测试共 **6 个文件、31 个用例通过**，包含 sidecar provider 错误传播回归；随后 Drive/Agent Storage/Archive 复跑 **3 个文件、17 个用例通过**；`git diff --check` 通过。上述是本地单元/fixture 证据，不等于真实 Chromium、OAuth/Drive API、上游 Server 互操作或 100% 功能/UI 对齐。
 
@@ -473,8 +493,8 @@ Companion 是可选 Native Messaging 能力，独立提供本地文件/TTS/加�
 
 - `docs/alignment.md`：唯一当前综合规格，本轮直接更新，没有创建 alignment-xxx 中间报告。
 - `docs/alignment-execution.md`：历史执行证据，不是临时文档；今后新增结果明确日期、基线、范围，避免旧成功覆盖新差异。
-- `docs/upstream-source-ledger.json`、`docs/upstream-surface-index.json` 及对应 matrix：审计输入，虽过期仍有消费者，不能作为冗余直接删除；N1 负责按当前源码重建。
-- 当前上游已从已冻结快照增加 Apps Runtime/OAuth；在完成 source-ledger、surface index 和 Apps contract 审阅前，`audit:upstream`、`audit:upstream:index` 与严格 source-ledger 失败是预期的漂移信号，不应把旧 index/ledger 当作最新完成证据。
+- `docs/upstream-source-ledger.json`、`docs/upstream-surface-index.json` 及对应 matrix：审计输入，不能作为冗余删除；本轮已按 Client 0.50.0 / Server 0.17.0 重建，但 ledger 的 69 个未审阅区块仍阻止严格完成声明。
+- 上游工作树仍有未提交修改；本轮两次稳定读取一致。任何后续 Client/行为测试/Server 源码变化都必须重新生成 index/ledger 并更新 Oracle 指纹，不能手工保留旧哈希。
 - `upgrade.md`：原生增强与平台差异，最新节优先，旧版本描述仅作历史，不继续宣称旧 Server 路由可用于当前上游。
 - 调试临时脚本、日志、截图差分、浏览器 profile、fixture 进程在验证完成后按本次创建清单清理；保留正式测试与必要基线。当前文档审阅没有创建这些资源。
 

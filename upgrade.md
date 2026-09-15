@@ -4,7 +4,19 @@
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态（2026-09-14）：目标上游为 Client **0.49.1** / Server **0.17.0**，扩展包版本已同步为 **0.49.1**；PageContent、Annotation V3、Model Processing、Agent Home、Archive v3 和 Apps Runtime 本地闭环已实施，整体尚未全面对齐。最新规格与实施证据见 [docs/alignment.md](docs/alignment.md) 和 [docs/alignment-execution.md](docs/alignment-execution.md)。下方旧版本章节仅作历史记录。
+> 当前状态（2026-09-15）：目标上游为 Client **0.50.0** / Server **0.17.0**，扩展包版本已同步为 **0.50.0**；PageContent、Annotation V3、Model Processing、Agent Home、Archive v3、Apps Runtime、旧 Drive 配置迁移和 Apps 操作日志本地闭环已实施，整体尚未全面对齐。最新规格与实施证据见 [docs/alignment.md](docs/alignment.md) 和 [docs/alignment-execution.md](docs/alignment-execution.md)。下方旧版本章节仅作历史记录。
+
+## 2026-09-15 Client 0.50.0 再次对齐
+
+本次只读取 `../web-assist-server`，不再使用历史 `../wuji-bot`。当前稳定读取确认 Client `0.50.0` 为 49,165 行、SHA-256 `56312f21d19478fd6c40a50a828b48a79b935b5e5919e867da42a182c1cba826`；55 个行为测试清单 SHA-256 为 `4ea0c88589831a098c5ef92ef8752a0acf27974bdcb62a0da87f416010df9d2e`；Server `0.17.0` 清单 SHA-256 为 `ab0321991f67f5cb6c34a31f523d2fa456aa4b4357099b57aa872dc447f27fc8`。审计、Oracle、source ledger、surface index 已同步这些指纹。
+
+- `node scripts/audit-upstream-alignment.mjs` 已通过版本、工具集合、设置字段、Server 路由/工具、UI 参考图和行为测试清单检查。
+- `node scripts/audit-upstream-source-ledger.mjs --allow-incomplete` 已通过所有文件指纹、行数和 100% 账本覆盖检查；严格模式仍因 69 个 `unreviewed` 区块失败。
+- `node scripts/generate-upstream-surface-index.mjs --check` 已通过；该 JSON 是正式审计输入，不是临时文档。
+- 本轮没有执行真实 Google OAuth/Drive、多标签 Chrome 竞态、真实 Server 互操作、完整 Chromium 视觉差分或双运行时行为差分，因此不能宣称功能/UI 100% 对齐。
+
+- **Apps 子 Agent 资源范围与完整 Drive operation（本轮继续实施）**：扩展现在共享 `AppsResourceRef`/`resourceScope` 合同；目录和动态 resolver 对子 Agent 只暴露有明确文件/文件夹授权的只读操作，执行和 reconcile 前再次验证连接、记录 targets 与 `fileId`/`parentId`，并通过 Dispatcher/动态子 Agent 工具列表传递范围。Drive connector 已对齐上游 13 个 operation：search/list/get/read/download、folders.create/upload/copy/rename/move/update_text/trash/restore；包含 cursor/epoch/query 绑定、Workspace export、UTF-8 限制、预检快照、SHA-256 内容核验、父目录环检查、operation marker reconcile 和 Chrome downloads 交付。真实 Drive、完整 25 个上游 fixture、OAuth/多标签和 Server/Chromium 差分仍待验收。
+- **Archive v3 history 与当前回归证据**：扩展生成的每个 v3 site manifest 现在包含与上游一致的 `history.url` 和稳定会话目录；读取时校验同源、重复 ID、排序和正文一致性，同时保留 v1/v2 读取兼容。当前扩展全量 Vitest 为 150 个文件、1221/1221 用例，Apps 定向 18/18，archive v3 定向 18/18；这些是本地证据，不能替代真实 Server/Drive、Chromium 或双运行时验收。
 
 ## 2026-09-14 最新上游与原生升级要求
 
@@ -15,16 +27,16 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - **模型批处理**：已新增 `llm_process` / `read_result`，复用后台 Provider、预算、取消和 usage；保留 joint/independent、部分成功、有限 schema 与临时结果引用。模型输出始终为不可信数据，不赋予工具权限。
 - **统一标注 V3**：高亮、注释、翻译、解释共用 canonical 记录、批量事务、revision、operation/undo 与 Renderer；生产工具已切换到 `manage_annotations`。撤下上游旧 `annotate` / `manage_reading_aids` 不代表撤下对应用户功能。
 - **Agent Home**：已接入 Drive/Server 文件 adapter、路径/配额、条件更新、UTF-16 正文分页与只读子代理。后台持有连接凭据，页面仅拿脱敏投影；不把页面 storage、Server fs 或 Companion 当作同一能力。
-- **Apps Runtime/OAuth（本轮已落地本地闭环）**：扩展新增有限 JSON Schema 与敏感字段递归拒绝、公开连接 projection、auth profile、PKCE/state/scope/Drive identity 校验、持久 session attempt、epoch/ticket 刷新锁、动态 connector registry、Drive 文件列表 operation、RPC 和设置入口。真实 Google OAuth/API、跨标签竞态和上游 25 个 fixture 的完整扩展映射仍待验收。
+- **Apps Runtime/OAuth（本轮已落地本地闭环）**：扩展新增有限 JSON Schema 与敏感字段递归拒绝、公开连接 projection、auth profile、PKCE/state/scope/Drive identity 校验、持久 session attempt、epoch/ticket 刷新锁、动态 connector registry、13 个 Drive operation、catalog/reconcile 工具、写操作审批门禁、`needs_verification` 日志状态、RPC 和设置入口。真实 Google OAuth/API、跨标签竞态和上游 25 个 fixture 的完整扩展映射仍待验收。
 - **归档互操作**：已生成 archive v3 manifest、站点标注、Agent Home catalog、块校验和 v1/v2/v3 读取路径；旧 annotations/translations 会转换为 V3 sections/purpose，恢复时清理旧双表与 operation 历史。扩展 PortableBackup schemaVersion 3 与 archive v3 仍分开命名和验证，完整跨运行时互操作尚待真实 fixture。
 - **备份中心与恢复**：一个目标、一个自动备份开关；使用 `chrome.alarms`、持久任务与连接代际处理 Worker 休眠和目标切换。归档列表先展示 manifest 版本、站点、会话、标注、附件、任务和缺失来源，再确认恢复；恢复使用原子 `restoreSnapshots` claim、前置快照和失败保留状态，不把 IDB 与 chrome.storage/云端描述成单一原子事务。
 - **备份内容差异**：上游全量包含模型 key，扩展当前去除 secrets；上游排除输入草稿，扩展当前导出草稿。建议将互操作格式、可选含密钥加密导出和本地草稿明确分开，并在恢复时保留当前连接/备份目标、禁用旧授权。
 - **设置和 Shadow UI**：保留单页面 open root、统一 Overlay 与 React refs/context，补新版服务折叠、备份预览、标注卡 sections 和状态交互。open root 不是凭据隔离容器，完整秘密编辑仍在受信任扩展 origin。
 - **旧 Server API 退役**：当前上游已删除 config/state/conversations 与旧 revision store。扩展生产 Server route 已改为 health、Agent Home storage、TTS 和 Archive 消费；旧兼容类型仅供 legacy fixture，本仓库 `apps/server` 的旧能力不视作当前上游实现。
 - **Tab 状态和原生验证**：补上游最新标题前缀去重及 favicon 叠加语义。继续关闭 CDP 修饰键坐标、source map 内容/映射、多 target 采集及真实 UI Oracle 缺口；不承诺直接跳过 `isTrusted`。
-- **当前审计边界**：最新静态内置集合为 59 项；上游新增 Apps Runtime 后当前 userscript 已增至 45,812 行，旧 source ledger/surface index 会先报告 Client SHA/行数漂移，随后还需审阅 Apps contract。应更新源码/合同账本后逐项验收，不能只替换哈希或用原生工具数量抵扣上游缺失。
+- **历史审计边界**：本段记录 2026-09-14 的 0.49.1/Apps Runtime 过渡状态；当前 0.50.0 指纹、账本和 surface index 以本节上一节及 `docs/alignment.md` 为准。
 
-本轮实现验证：扩展 TypeScript 类型检查通过；扩展 Vitest、contracts、agent-core、server、companion 和 scripts 的具体结果以本轮执行记录为准；本轮修改文件 Biome 与 `git diff --check` 通过。由于上游 userscript 已增至 45,812 行且 Apps Runtime/OAuth 尚未加入冻结账本，`audit:upstream`、`audit:upstream:index` 和严格 source-ledger 当前按设计报告 drift。真实 Chromium UI/行为、真实 Drive/OAuth、真实 Server 0.17.0、真实模型质量、完整 source map/跨 target、复杂阅读辅助锚点、Ctrl 修饰键坐标 click、全局历史、跨 provider 恢复锁和 Apps Runtime 的真实验收仍未完成，因此这些能力继续标记为待验收。
+本段验证结果属于 2026-09-14 过渡基线；当前复核结果见上面的 2026-09-15 节。真实 Chromium UI/行为、真实 Drive/OAuth、真实 Server 0.17.0、真实模型质量、完整 source map/跨 target、复杂阅读辅助锚点、Ctrl 修饰键坐标 click、全局历史、跨 provider 恢复锁和 Apps Runtime 的真实验收仍未完成，因此这些能力继续标记为待验收。
 
 ## 2026-09-10 最新源码审阅与升级计划
 
