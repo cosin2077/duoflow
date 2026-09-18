@@ -549,13 +549,13 @@ select:focus-visible {
   width: min(100%, 51.25rem);
   max-height: calc(100vh - 2rem);
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid var(--wa-settings-card-border);
   border-radius: 1.125rem;
   color: var(--wa-settings-text);
   background: var(--wa-settings-bg);
   box-shadow: var(--wa-settings-shadow);
-  font: 14px / 1.65 var(--wa-font-body);
+  font: 13px / 1.65 var(--wa-font-body);
 }
 .wa-settings-view[data-settings-density="compact"] .wa-settings-card {
   width: min(100%, 45rem);
@@ -572,6 +572,10 @@ select:focus-visible {
   background: var(--wa-settings-bg);
   overflow-y: auto;
   scrollbar-gutter: stable;
+}
+.wa-settings-options .wa-settings-body {
+  gap: 12px;
+  padding: 0 0.75rem 1rem;
 }
 .wa-settings-discovery {
   position: sticky;
@@ -649,14 +653,14 @@ select:focus-visible {
 }
 .wa-settings-category-nav button {
   flex: none;
-  min-height: 30px;
+  min-height: 32px;
   border: 0;
   border-radius: 6px;
   padding: 5px 9px;
   color: var(--wa-settings-muted);
   background: transparent;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -681,7 +685,7 @@ select:focus-visible {
 }
 .wa-settings-header {
   display: flex;
-  min-height: 4.0625rem;
+  min-height: 4rem;
   align-items: center;
   flex: none;
   gap: 0.625rem;
@@ -691,14 +695,20 @@ select:focus-visible {
 }
 .wa-brand-mark {
   display: grid;
-  width: 1.875rem;
-  height: 1.875rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+  border-radius: 9px;
   place-items: center;
   color: var(--wa-settings-accent);
 }
-.wa-brand-mark svg {
-  width: 1.75rem;
-  height: 1.75rem;
+.wa-brand-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+  pointer-events: none;
 }
 .wa-settings-header h1 {
   margin: 0;
@@ -715,7 +725,7 @@ select:focus-visible {
   line-height: 1.65;
 }
 .wa-density-toolbar {
-  box-sizing: content-box;
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   width: 100%;
@@ -727,14 +737,14 @@ select:focus-visible {
   background: var(--wa-settings-surface-soft);
 }
 .wa-density-toolbar button {
-  min-height: 30px;
+  min-height: 32px;
   border: 0;
   border-radius: 6px;
   padding: 4px 10px;
   color: var(--wa-settings-muted);
   background: transparent;
   cursor: pointer;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .wa-density-toolbar button[aria-pressed="true"] {
@@ -756,7 +766,8 @@ select:focus-visible {
   white-space: nowrap;
 }
 .wa-version {
-  box-sizing: content-box;
+  box-sizing: border-box;
+  display: block;
   min-height: 1.375rem;
   height: 1.375rem;
   padding: 0 0.5625rem;
@@ -788,18 +799,18 @@ select:focus-visible {
   gap: 0.625rem;
 }
 .wa-settings-options .wa-settings-flow {
-  gap: 10px;
+  gap: 12px;
 }
 .wa-settings-section {
   min-width: 0;
   border: 1px solid var(--wa-settings-line);
   border-radius: 12px;
-  padding: 0 12px 14px;
-  overflow: hidden;
+  padding: 0 14px 16px;
+  overflow: visible;
   background: var(--wa-settings-surface);
 }
 .wa-settings-options .wa-settings-section {
-  padding-bottom: 14px;
+  padding-bottom: 16px;
 }
 .wa-settings-options .wa-status-section {
   padding: 0;
@@ -871,14 +882,15 @@ select:focus-visible {
   color: var(--wa-settings-accent);
 }
 .wa-section-heading .wa-status-pill {
-  box-sizing: content-box;
+  box-sizing: border-box;
+  display: block;
   min-height: 0;
   margin-left: auto;
   padding: 3px 9px;
   border-color: var(--wa-settings-line);
   color: var(--wa-settings-muted);
   background: var(--wa-settings-surface-soft);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   line-height: 1.65;
 }
@@ -889,6 +901,7 @@ select:focus-visible {
 }
 /* biome-ignore lint/style/noDescendingSpecificity: preserve upstream Settings cascade order after the options-only override. */
 .wa-status-section {
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: stretch;
@@ -896,7 +909,7 @@ select:focus-visible {
   padding: 0;
 }
 .wa-status-section > h2 {
-  box-sizing: content-box;
+  box-sizing: border-box;
   display: flex;
   min-height: 42px;
   grid-column: 1 / -1;
@@ -912,14 +925,14 @@ select:focus-visible {
   display: contents;
 }
 .wa-status-grid > div {
-  box-sizing: content-box;
+  box-sizing: border-box;
   display: flex;
   min-height: 48px;
   align-items: center;
   gap: 10px;
   border-right: 1px solid var(--wa-settings-line);
   padding: 6px 12px;
-  font: 14px / 1.65 var(--wa-font-body);
+  font: 13px / 1.65 var(--wa-font-body);
 }
 .wa-status-grid > div:last-child {
   border-right: 0;
@@ -955,7 +968,7 @@ select:focus-visible {
 .wa-status-grid strong,
 .wa-status-grid small {
   overflow: hidden;
-  font-size: 12px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -965,7 +978,7 @@ select:focus-visible {
 }
 .wa-status-grid small {
   color: var(--wa-settings-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .wa-form-grid,
 .wa-shortcut-grid,
@@ -993,8 +1006,8 @@ select:focus-visible {
   padding: 7px 10px;
   color: var(--wa-settings-text);
   background: var(--wa-settings-surface);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.4;
   box-shadow: 0 1px 2px rgb(35 37 58 / 0.025);
 }
 .wa-field input::placeholder,
@@ -1008,8 +1021,8 @@ select:focus-visible {
 }
 .wa-field small {
   color: var(--wa-settings-muted);
-  font-size: 10.5px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.5;
 }
 .wa-field [role="alert"],
 .wa-form-error {
@@ -1107,12 +1120,12 @@ select:focus-visible {
 }
 .wa-provider-form .wa-form-grid {
   grid-template-columns: 1fr;
-  gap: 9px;
+  gap: 0;
 }
 .wa-provider-form {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 0;
 }
 .wa-advanced-settings,
 .wa-service-advanced,
@@ -1269,13 +1282,59 @@ select:focus-visible {
 .wa-provider-form .wa-field {
   grid-template-columns: 160px minmax(0, 1fr);
   align-items: center;
-  gap: 4px 10px;
+  gap: 4px 0;
+  padding: 12px 0;
+  font-size: 13px;
+}
+.wa-provider-form .wa-field input,
+.wa-provider-form .wa-field select,
+.wa-provider-form .wa-field textarea {
+  padding: 8px 10px;
+}
+.wa-provider-form .wa-field-control:has(.wa-site-toggle) > input,
+.wa-provider-form .wa-secret-input:has(.wa-site-toggle) > input {
+  width: calc(100% - 40px);
+}
+.wa-provider-form .wa-secret-input:has(.wa-site-toggle) {
+  width: 100%;
+}
+.wa-provider-form .wa-secret-input:has(.wa-site-toggle) > button:not(.wa-site-toggle) {
+  width: 32px;
+  height: 32px;
+  font:
+    13.3333px Arial,
+    sans-serif;
+  right: 44px;
+}
+.wa-provider-form .wa-secret-input > .wa-site-toggle {
+  width: 32px;
+  height: 32px;
+}
+.wa-provider-form .wa-site-toggle {
+  opacity: 1;
+  top: 50%;
+  right: 0;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-color: transparent;
+  border-radius: 8px;
+  background: transparent;
+  transform: translateY(-50%);
+}
+.wa-provider-form .wa-site-toggle.is-shifted {
+  right: 4px;
+}
+.wa-provider-form .wa-site-toggle svg {
+  width: 16px;
+  height: 16px;
 }
 .wa-provider-form .wa-field > :is(.wa-field-label, span:first-child) {
   grid-column: 1;
   grid-row: 1;
-  align-self: center;
-  padding-top: 0;
+  align-self: start;
+  padding-top: 8px;
   color: var(--wa-settings-label);
   line-height: 1.4;
 }

@@ -552,9 +552,11 @@ export function ProviderForm({
           测试连接
         </button>
       </div>
-      <p className="wa-inline-status" role="status">
-        {testStatus}
-      </p>
+      {testStatus ? (
+        <p className="wa-inline-status" role="status">
+          {testStatus}
+        </p>
+      ) : null}
     </form>
   );
 }

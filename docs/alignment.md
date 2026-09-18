@@ -8,7 +8,7 @@
 | --- | --- |
 | Client | `0.56.1`；`userscript/tampermonkey.web-assist.js`；当前工作树 SHA-256 `735727d96321fc7eed53b56abe81c0bc8e76f748caca4eaf2083a6686e5ef4a8`；约 51,924 行 |
 | Client 工具合同 | 60 个工具；合同 SHA-256 `713c00a6fa935cffa05cfe2c39cfc24cc5ed49f2ef4270442e0e0105132e08a6` |
-| Client 行为测试 | 57 个匹配文件；清单 SHA-256 `689ee787c801f0838e09f8f1d60a6f1881aaaf94c8be184ce768c99284ab195c` |
+| Client 行为测试 | 57 个匹配文件；清单 SHA-256 `59cf38766735c0e5fc4a90478e7ff538504640da1865efe227929ebd867d976c` |
 | Server | `0.20.0`；`src/**/*.ts` 40 个文件；清单 SHA-256 `66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7` |
 | UI 参考 | `userscript/assets/tampermonkey.web-assist-ui.png`；SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df` |
 | 扩展版本 | `apps/extension/package.json`、`src/version.ts` 均为 `0.56.1` |
@@ -18,6 +18,12 @@
 本次复核读取到上游 Client `0.56.1`、Server `0.20.0` 的 dirty 工作树。扩展已更新审计基线、版本、surface index 和 source ledger。Client `0.56.1` 新增/调整的可观察行为包括：响应头、首块和流空闲超时在没有任何模型输出时允许有限预输出重试；`agent_status` 外层 `<system-reminder>`、user-steer envelope 只在当前请求注入一次、Drive 仅 GET 在 401 后刷新重试、Drive `reauth_required` 显示完整文件管理重新授权入口、非法 lifecycle URL 返回 `invalid_event` 且不推进 `navigationId`。扩展同步了生命周期 URL fail-closed、Drive GET-only refresh retry 和 Apps 重新授权入口；状态消息仍保留扩展自身的结构化不可信 envelope，以兼容持久化 canonical transcript。扩展原生 Provider 当前保留结构化错误和 abort 语义，预输出超时重试列为下一项实现工作，不能宣称该细节已完成。
 
 Server `0.20.0` 的 Drive Auth URL query 拒绝和新源码清单已纳入基线。上游 worktree 的其余 dirty 改动未写回或重置。
+
+### 2026-09-18 Provider 设置视觉收敛
+
+本轮补齐了设置页 Provider surface 的剩余几何差异：空的连接测试状态不再生成布局高度；API Key 的显示按钮与站点覆盖按钮分别占据上游对应位置；站点覆盖按钮使用与上游一致的 32px MapPin 控件；Provider 字段标签采用上游的顶部基线。定向 Settings Vitest 通过 50/50，扩展构建与 TypeScript、Biome 检查通过。
+
+最新本地 Visual Oracle 在 Provider surface 已不再触发断言，继续执行到 `capabilities` surface；当前全套 Settings shared-structure Oracle 仍会在能力开关处停止，因为扩展默认隐藏 `data-settings-level="advanced"` 的能力行，而上游参考页默认展示这些行（本地框高约 430px 对 549px）。这属于测试状态/产品默认值差异，不能将当前结果记作完整视觉 Oracle 通过；后续应先决定是否保持扩展的“显示高级”门控，再为双方设置相同前置状态或同步默认行为。
 
 ## 2. 完成标准
 
@@ -152,7 +158,7 @@ node scripts/audit-upstream-source-ledger.mjs --allow-incomplete 通过
 ./node_modules/.bin/vitest run src/features/backup/archive.test.ts 通过（19/19）
 ./node_modules/.bin/vitest run src/features/backup/drive-archive.test.ts src/features/drive/client.test.ts 通过（精确 file ID 回归）
 
-扩展全量 Vitest：153 个文件、1249/1249 用例；本轮直接调用 `apps/extension/node_modules/.bin/vitest`，因为当前 pnpm shim 在执行环境中无输出并挂起。`apps/extension/node_modules/.bin/wxt prepare && tsc --noEmit`、根目录 `node_modules/.bin/biome check .` 和 `apps/extension/node_modules/.bin/wxt build` 均通过。完整 Playwright 真实 Chromium 套件已启动并执行 69 项：修复运行时信封提示提取和上游 0.56.1 Oracle 基线后，当前结果为 69/69；覆盖页面 Shadow DOM、设置/Side Panel、Page Shell/Lightbox、归档 Server fixture、Drive fixture、跨 Tab、Service Worker 恢复、Page Source、CDP 截图、可信输入、Native Companion、上游 GM Oracle 和视觉 Oracle。
+扩展全量 Vitest：153 个文件、1249/1249 用例；本轮直接调用 `apps/extension/node_modules/.bin/vitest`，因为当前 pnpm shim 在执行环境中无输出并挂起。`apps/extension/node_modules/.bin/wxt prepare && tsc --noEmit`、根目录 `node_modules/.bin/biome check .` 和 `apps/extension/node_modules/.bin/wxt build` 均通过。此前曾有 69 项 fixture 全绿记录；本轮 Provider 样式变更后，定向 Settings Vitest 50/50、构建、TypeScript、Biome 和 upstream audit 通过，Settings shared-structure Oracle 已通过 Provider surface 后在 capabilities surface 停止，不能继续沿用 69/69 作为当前结论。
 ./node_modules/.bin/vitest run src/content/executor.test.ts 通过（38/38）
 ```
 

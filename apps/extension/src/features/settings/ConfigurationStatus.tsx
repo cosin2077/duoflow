@@ -39,7 +39,7 @@ export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }
           </span>
           <span>
             <strong>Google Drive</strong>
-            <small>{drive ? "已配置" : "未连接"}</small>
+            <small>{drive ? "已配置" : "需连接托管授权 Server"}</small>
           </span>
         </div>
       </div>
