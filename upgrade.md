@@ -4,14 +4,21 @@
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态（2026-09-18）：目标上游为 Client **0.56.1** / Server **0.20.0**，扩展包版本已同步为 **0.56.1**。页面自动化、PageContent、Annotation V3、Model Processing、Agent Home、Archive v4、Apps Runtime、Shadow UI 和持久化生命周期 Hook 已有本地实现；真实 OAuth/Drive 账号、生产 Server 互操作、双运行时逐案差分和 Provider 预输出超时重试仍未完成，因此不能宣称 100% 对齐。真实 Chromium fixture/Oracle 已有 69/69 证据，最新规格与证据见 [docs/alignment.md](docs/alignment.md)。下方 0.56.0 及更早章节是历史记录。
+> 当前状态（2026-09-18）：目标上游为 Client **0.56.1** / Server **0.20.0**，扩展包版本已同步为 **0.56.1**。页面自动化、PageContent、Annotation V3、Model Processing、Agent Home、Archive v4、Apps Runtime、Shadow UI 和持久化生命周期 Hook 已有本地实现；真实 OAuth/Drive 账号、生产 Server 互操作、双运行时逐案差分和 Provider 预输出超时重试仍未完成，因此不能宣称 100% 对齐。Provider 设置 surface 已完成本轮几何收敛，但完整 Settings 视觉 Oracle 仍受“显示高级”默认状态差异阻断；最新规格与证据见 [docs/alignment.md](docs/alignment.md)。下方 0.56.0 及更早章节是历史记录。
 
 ## 2026-09-18 Client 0.56.1 对齐推进
 
-重新读取 `../web-assist-server` 当前 dirty 工作树并冻结本轮审计指纹：Client `0.56.1` SHA-256 `735727d96321fc7eed53b56abe81c0bc8e76f748caca4eaf2083a6686e5ef4a8`，Server `0.20.0` 源码清单 SHA-256 `66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7`，57 个行为测试清单 SHA-256 `689ee787c801f0838e09f8f1d60a6f1881aaaf94c8be184ce768c99284ab195c`。扩展版本、Oracle、surface index 和 source ledger 已同步。
+重新读取 `../web-assist-server` 当前 dirty 工作树并冻结本轮审计指纹：Client `0.56.1` SHA-256 `735727d96321fc7eed53b56abe81c0bc8e76f748caca4eaf2083a6686e5ef4a8`，Server `0.20.0` 源码清单 SHA-256 `66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7`，57 个行为测试清单 SHA-256 `59cf38766735c0e5fc4a90478e7ff538504640da1865efe227929ebd867d976c`。扩展版本、Oracle、surface index 和 source ledger 已同步。
 
 - 上游新增首进展和流空闲超时的预输出重试：只有在没有正文、思考或工具调用输出时允许一次有限重试，已有输出后禁止不透明重放。扩展原生 Provider 已保留结构化错误和 abort 语义，但尚未实现同等超时计时器与预输出重试，已列为下一项独立实现。
-- 真实 Chromium 69 项完整套件已执行；运行时信封提示提取修复后，Enhanced Control、Page Shell Lightbox、归档、Settings、Page Source、CDP、可信输入、恢复、上游 GM Oracle 和视觉 Oracle 均通过。该 fixture 证据不能替代真实 Google OAuth/Drive 账号或生产 Server 互操作。
+- 此前有真实 Chromium 69 项完整套件全绿记录；本轮 Provider 样式变更后的定向 Settings Oracle 已通过 Provider surface，但在 capabilities surface 暴露出扩展默认隐藏高级能力行与上游默认展示的状态差异。fixture 证据不能替代真实 Google OAuth/Drive 账号或生产 Server 互操作，当前不重新宣称 69/69。
+
+### 2026-09-18 Provider 设置视觉收敛
+
+- Provider 表单空状态改为按需渲染，避免未测试时多出 6px 高度。
+- API Key 眼睛按钮与站点覆盖按钮分离；站点按钮改为与 userscript 相同的 32px MapPin 几何和路径，普通字段标签改为上游顶部基线。
+- 定向 Settings Vitest 50/50、扩展 TypeScript、Biome 和 build 通过；Provider Oracle 不再是 Settings shared-structure 的首个失败点。
+- 全套 Settings Oracle 当前停在 capabilities：扩展默认隐藏高级能力行，上游 fixture 默认显示，需后续统一前置状态或明确产品默认值后再宣称视觉全绿。
 
 ## 2026-09-18 Client 0.56.0 / Server 0.20.0 对齐推进
 

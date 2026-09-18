@@ -106,7 +106,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
   clientToolContractSha256: "713c00a6fa935cffa05cfe2c39cfc24cc5ed49f2ef4270442e0e0105132e08a6",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
   behaviorTestsCount: 57,
-  behaviorTestsSha256: "689ee787c801f0838e09f8f1d60a6f1881aaaf94c8be184ce768c99284ab195c",
+  behaviorTestsSha256: "59cf38766735c0e5fc4a90478e7ff538504640da1865efe227929ebd867d976c",
   clientTools: [
     "add_element",
     "check_element",
