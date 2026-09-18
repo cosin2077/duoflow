@@ -6,6 +6,7 @@ import {
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
+  domainError,
   ResearchAnchorRecordSchema,
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
@@ -220,6 +221,37 @@ describe("extension archive", () => {
       { agentStorage },
     );
     expect(bundle.manifest.agentStorage).toBeDefined();
+    expect(bundle.manifest.coverage.limitations).toEqual([
+      expect.stringContaining("Agent Home provider drive"),
+      expect.stringContaining("Agent Home provider server"),
+    ]);
+  });
+
+  it("records an unconfigured Drive secondary provider as a coverage limitation", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    const drive: AgentStorageAdapter = {
+      async list() {
+        throw domainError("INVALID_CONFIGURATION", "Google Client ID is not configured");
+      },
+      async get() {
+        throw new Error("unreachable");
+      },
+      async put() {
+        throw new Error("unreachable");
+      },
+      async delete() {
+        throw new Error("unreachable");
+      },
+    };
+    const agentStorage = new AgentStorageService(database, { drive });
+    const bundle = await createExtensionArchive(
+      database,
+      settings,
+      { id: `device_${"e".repeat(32)}`, name: "Fixture" },
+      100,
+      { agentStorage },
+    );
     expect(bundle.manifest.coverage.limitations).toEqual([
       expect.stringContaining("Agent Home provider drive"),
       expect.stringContaining("Agent Home provider server"),

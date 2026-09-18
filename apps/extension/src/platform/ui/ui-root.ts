@@ -5,12 +5,21 @@ export const UI_OVERLAY_ROOT_ATTRIBUTE = "data-web-assist-overlay-root";
 export const UI_SHADOW_MOUNT_ATTRIBUTE = "data-web-assist-shadow-mount";
 
 /** Mount extension surfaces behind an open ShadowRoot so host page styles cannot bleed in. */
-export function ensureOpenUiShadowRoot(host: HTMLElement): HTMLElement {
+export function ensureOpenUiShadowRoot(
+  host: HTMLElement,
+  inlineStyles: readonly string[] = [],
+): HTMLElement {
   const existing = host.shadowRoot?.querySelector<HTMLElement>(`[${UI_SHADOW_MOUNT_ATTRIBUTE}]`);
   if (existing) return existing;
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
   for (const style of globalThis.document.head?.querySelectorAll("style") ?? []) {
     if (style.textContent) shadow.append(style.cloneNode(true));
+  }
+  for (const text of inlineStyles) {
+    if (!text) continue;
+    const style = host.ownerDocument.createElement("style");
+    style.textContent = text;
+    shadow.append(style);
   }
   const mount = host.ownerDocument.createElement("div");
   mount.setAttribute(UI_SHADOW_MOUNT_ATTRIBUTE, "");

@@ -30,6 +30,12 @@ export default defineConfig({
     ],
     optional_permissions: ["bookmarks", "history", "nativeMessaging"],
     host_permissions: ["<all_urls>"],
+    web_accessible_resources: [
+      {
+        resources: ["icons/web-assist-logo.png"],
+        matches: ["<all_urls>"],
+      },
+    ],
     action: {
       default_title: "Web Assist",
       default_icon: {

@@ -15,6 +15,23 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
   const [redirectUri, setRedirectUri] = useState("http://localhost/");
   const [serverBroker, setServerBroker] = useState(false);
 
+  const connectDrive = (mode: "file" | "full", connectionId?: string) => {
+    setBusy(true);
+    setError(undefined);
+    void source
+      .connect({
+        ...(profileId ? { authProfileId: profileId } : {}),
+        ...(connectionId ? { connectionId } : {}),
+        mode,
+      })
+      .then(() => {
+        setMessage(mode === "full" ? "已重新授权完整文件管理" : "Apps 已连接");
+        reload();
+      })
+      .catch(() => setError(mode === "full" ? "完整文件管理重新授权失败" : "Apps 授权失败"))
+      .finally(() => setBusy(false));
+  };
+
   const reload = () => {
     void Promise.all([
       source.migrateLegacy(),
@@ -107,18 +124,7 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
           className="wa-settings-button"
           type="button"
           disabled={busy || (!serverBroker && !profileId)}
-          onClick={() => {
-            setBusy(true);
-            setError(undefined);
-            void source
-              .connect({ ...(profileId ? { authProfileId: profileId } : {}), mode: "file" })
-              .then(() => {
-                setMessage("Apps 已连接");
-                reload();
-              })
-              .catch(() => setError("Apps 授权失败"))
-              .finally(() => setBusy(false));
-          }}
+          onClick={() => connectDrive("file")}
         >
           连接 Google Drive
         </button>
@@ -148,6 +154,15 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
                 }}
               >
                 设为默认
+              </button>
+            ) : null}
+            {connection.appId === "google-drive" && connection.status === "reauth_required" ? (
+              <button
+                type="button"
+                disabled={busy || (!serverBroker && !profileId)}
+                onClick={() => connectDrive("full", connection.id)}
+              >
+                重新授权完整文件管理
               </button>
             ) : null}
             <button

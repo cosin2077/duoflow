@@ -506,47 +506,51 @@ export function createGoogleDriveConnector(
       maxBytes?: number;
     },
   ): Promise<unknown> {
-    return connections.withConnectionToken(context.connection.id, async (token) => {
-      const url = new URL(`${API_ROOT}${input.path}`);
-      for (const [key, value] of Object.entries(input.query ?? {}))
-        if (value !== undefined && value !== "") url.searchParams.set(key, value);
-      const response = await request(url.toString(), {
-        method: input.method ?? "GET",
-        headers: { Authorization: `Bearer ${token}`, ...(input.headers ?? {}) },
-        ...(input.body === undefined ? {} : { body: input.body }),
-        signal: context.signal,
-      });
-      if (!response.ok) {
-        const code =
-          response.status === 401
-            ? "auth_required"
-            : response.status === 403
-              ? "permission_denied"
-              : response.status === 404
-                ? "not_found"
-                : response.status === 429
-                  ? "rate_limited"
-                  : response.status >= 500
-                    ? "provider_unavailable"
-                    : "provider_error";
-        throw error(code, `Google Drive request failed: ${response.status}`, response.status);
-      }
-      if (response.status === 204) return null;
-      const length = Number(response.headers.get("content-length") ?? "");
-      if (input.maxBytes !== undefined && Number.isFinite(length) && length > input.maxBytes)
-        throw error("too_large", "Google Drive 响应超出大小限制");
-      if (input.response === "bytes") {
-        const data = new Uint8Array(await response.arrayBuffer());
-        if (input.maxBytes !== undefined && data.byteLength > input.maxBytes)
+    return connections.withConnectionToken(
+      context.connection.id,
+      async (token) => {
+        const url = new URL(`${API_ROOT}${input.path}`);
+        for (const [key, value] of Object.entries(input.query ?? {}))
+          if (value !== undefined && value !== "") url.searchParams.set(key, value);
+        const response = await request(url.toString(), {
+          method: input.method ?? "GET",
+          headers: { Authorization: `Bearer ${token}`, ...(input.headers ?? {}) },
+          ...(input.body === undefined ? {} : { body: input.body }),
+          signal: context.signal,
+        });
+        if (!response.ok) {
+          const code =
+            response.status === 401
+              ? "auth_required"
+              : response.status === 403
+                ? "permission_denied"
+                : response.status === 404
+                  ? "not_found"
+                  : response.status === 429
+                    ? "rate_limited"
+                    : response.status >= 500
+                      ? "provider_unavailable"
+                      : "provider_error";
+          throw error(code, `Google Drive request failed: ${response.status}`, response.status);
+        }
+        if (response.status === 204) return null;
+        const length = Number(response.headers.get("content-length") ?? "");
+        if (input.maxBytes !== undefined && Number.isFinite(length) && length > input.maxBytes)
           throw error("too_large", "Google Drive 响应超出大小限制");
-        return data;
-      }
-      try {
-        return await response.json();
-      } catch {
-        throw error("network_error", "Google Drive JSON 响应格式无效");
-      }
-    });
+        if (input.response === "bytes") {
+          const data = new Uint8Array(await response.arrayBuffer());
+          if (input.maxBytes !== undefined && data.byteLength > input.maxBytes)
+            throw error("too_large", "Google Drive 响应超出大小限制");
+          return data;
+        }
+        try {
+          return await response.json();
+        } catch {
+          throw error("network_error", "Google Drive JSON 响应格式无效");
+        }
+      },
+      { retryOnAuth: String(input.method ?? "GET").toUpperCase() === "GET" },
+    );
   }
   async function getFile(
     input: Record<string, AppsJson>,

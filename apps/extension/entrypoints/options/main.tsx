@@ -3,11 +3,12 @@ import { createRoot } from "react-dom/client";
 
 import { OptionsApp } from "../../src/app/OptionsApp";
 import { $ui, ensureOpenUiShadowRoot } from "../../src/platform/ui/ui-root";
+import surfacesStyles from "../../src/styles/surfaces.css?inline";
 import "../../src/styles/surfaces.css";
 
 const host = $ui<HTMLElement>("#root");
 if (!host) throw new Error("Options root is missing");
-const root = ensureOpenUiShadowRoot(host);
+const root = ensureOpenUiShadowRoot(host, [surfacesStyles]);
 
 createRoot(root).render(
   <StrictMode>

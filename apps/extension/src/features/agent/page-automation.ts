@@ -289,6 +289,13 @@ export function createPageAutomationManager(
   const blockedRuleIds = new Set<string>();
   const listeners: Array<() => void> = [];
   const currentUrl = () => new URL(window.location.href || lastUrl);
+  const parseLifecycleUrl = (value: string | undefined): URL | undefined => {
+    try {
+      return new URL(value ?? currentUrl().href);
+    } catch {
+      return undefined;
+    }
+  };
   const eventFor = (
     type: PageAutomationTrigger,
     extra: Partial<PageAutomationEvent> = {},
@@ -400,7 +407,15 @@ export function createPageAutomationManager(
     const started = Date.now();
     if (!dryRun && rules.find((candidate) => candidate.id === rule.id)?.revision !== rule.revision)
       return { ok: false, code: "stale_rule", ruleId: rule.id, durationMs: Date.now() - started };
-    const url = new URL(event.url ?? currentUrl().href);
+    const url = parseLifecycleUrl(event.url);
+    if (!url)
+      return {
+        ok: false,
+        code: "invalid_event",
+        error: "生命周期 URL 无效",
+        ruleId: rule.id,
+        durationMs: Date.now() - started,
+      };
     if (!scopeMatches(rule, url))
       return {
         ok: false,
@@ -532,10 +547,12 @@ export function createPageAutomationManager(
       return [{ ok: false, code: "invalid_event", error: `未知生命周期事件：${event.type}` }];
     if (event.documentId !== undefined && event.documentId !== documentId)
       return [{ ok: false, code: "document_stale", documentId: event.documentId }];
+    const eventUrl = parseLifecycleUrl(event.url);
+    if (!eventUrl) return [{ ok: false, code: "invalid_event", error: "生命周期 URL 无效" }];
     installObserver();
     if (event.type === "document_start") return [];
     if (event.type === "spa_navigation") {
-      const nextUrl = event.url ?? currentUrl().href;
+      const nextUrl = eventUrl.href;
       if (nextUrl === lastUrl) return [];
       clearObserverQueue();
       lastUrl = nextUrl;
@@ -546,9 +563,13 @@ export function createPageAutomationManager(
         rule.enabled &&
         !blockedRuleIds.has(rule.id) &&
         rule.triggers.includes(event.type) &&
-        scopeMatches(rule, new URL(event.url ?? currentUrl().href)),
+        scopeMatches(rule, eventUrl),
     );
-    return Promise.all(active.map((rule) => execute(rule, { ...event, documentId, navigationId })));
+    return Promise.all(
+      active.map((rule) =>
+        execute(rule, { ...event, url: eventUrl.href, documentId, navigationId }),
+      ),
+    );
   };
   const persist = async (next: PageAutomationRule[]) => {
     if (next.length > MAX_RULES || bytes(next) > MAX_RULE_BYTES)

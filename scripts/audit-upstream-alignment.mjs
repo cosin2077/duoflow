@@ -101,12 +101,12 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.54.5",
-  clientSha256: "10aae89a568d043bc1cc003658d9a70b8be0d6bd7492f805c2e9a4df283dfdce",
-  clientToolContractSha256: "413d1771a871aca592b54acdcaaedb18222941fe59a7fb61a96a043cbf669413",
+  clientVersion: "0.56.1",
+  clientSha256: "735727d96321fc7eed53b56abe81c0bc8e76f748caca4eaf2083a6686e5ef4a8",
+  clientToolContractSha256: "713c00a6fa935cffa05cfe2c39cfc24cc5ed49f2ef4270442e0e0105132e08a6",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 56,
-  behaviorTestsSha256: "e795310ccafc8bfb6d1ac5328890955eebbe33ac7a714b6095f47349a9b7fe31",
+  behaviorTestsCount: 57,
+  behaviorTestsSha256: "689ee787c801f0838e09f8f1d60a6f1881aaaf94c8be184ce768c99284ab195c",
   clientTools: [
     "add_element",
     "check_element",
@@ -133,6 +133,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "manage_annotations",
     "manage_cookies",
     "manage_memory",
+    "manage_lifecycle_hooks",
     "llm_process",
     "read_result",
     "resolve_text",
@@ -223,8 +224,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "visionModel",
     "xlateModel",
   ],
-  serverVersion: "0.19.0",
-  serverSha256: "1bc4d32ce0e4dbe34cbc115eb6c85fe4de66f5c2c4699e7a68dd10c48a092b0c",
+  serverVersion: "0.20.0",
+  serverSha256: "66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -283,6 +284,7 @@ const CLIENT_TOOL_DEFINITION_NAMES = [
   "RUN_JS_DEF",
   "SAVE_SKILL_DEF",
   "MANAGE_SKILLS_DEF",
+  "LIFECYCLE_HOOK_DEF",
   "VAR_STORE_DEFS",
   "GLOBAL_STORE_DEF",
   "CROSS_PAGE_DEF",

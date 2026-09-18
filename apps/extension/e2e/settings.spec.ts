@@ -18,8 +18,14 @@ async function expectSettingsFit(page: Page) {
   }
   const layout = await page.evaluate(() => ({
     innerWidth,
-    scrollWidth: document.documentElement.scrollWidth,
-    offenders: [...document.querySelectorAll("*")]
+    scrollWidth:
+      document.querySelector<HTMLElement>("#root")?.scrollWidth ??
+      document.documentElement.scrollWidth,
+    offenders: [
+      ...(document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document).querySelectorAll(
+        "*",
+      ),
+    ]
       .map((element) => {
         const bounds = element.getBoundingClientRect();
         return {
@@ -66,22 +72,24 @@ test("keeps the complete settings flow aligned at options widths", async ({
       await options.evaluate(() => scrollTo(0, 0));
       await expectSettingsFit(options);
       const geometry = await options.evaluate(() => {
-        const flow = document.querySelector<HTMLElement>(".wa-settings-flow");
-        const settingsBody = document.querySelector<HTMLElement>(".wa-settings-body");
-        const settings = document.querySelector<HTMLElement>(".wa-settings-view");
-        const section = document.querySelector<HTMLElement>(".wa-settings-section");
-        const providerLabel = document.querySelector<HTMLElement>(
+        const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+        const host = document.querySelector<HTMLElement>("#root");
+        const flow = root.querySelector<HTMLElement>(".wa-settings-flow");
+        const settingsBody = root.querySelector<HTMLElement>(".wa-settings-body");
+        const settings = root.querySelector<HTMLElement>(".wa-settings-view");
+        const section = root.querySelector<HTMLElement>(".wa-settings-section");
+        const providerLabel = root.querySelector<HTMLElement>(
           ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
         );
-        const providerControl = document.querySelector<HTMLElement>(
+        const providerControl = root.querySelector<HTMLElement>(
           ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
         );
-        const extensionNavigation = document.querySelector<HTMLElement>(".wa-settings-tabs");
+        const extensionNavigation = root.querySelector<HTMLElement>(".wa-settings-tabs");
         const extensionNavigationButtons = [
-          ...document.querySelectorAll<HTMLElement>(".wa-settings-tabs > button"),
+          ...root.querySelectorAll<HTMLElement>(".wa-settings-tabs > button"),
         ];
-        const statusItems = [...document.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
-        const sections = [...document.querySelectorAll<HTMLElement>(".wa-settings-section")];
+        const statusItems = [...root.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
+        const sections = [...root.querySelectorAll<HTMLElement>(".wa-settings-section")];
         const sectionBounds = sections.map((item) => item.getBoundingClientRect());
         return {
           flowWidth: Math.round(flow?.getBoundingClientRect().width ?? 0),
@@ -97,7 +105,7 @@ test("keeps the complete settings flow aligned at options widths", async ({
           extensionNavigationColors: extensionNavigationButtons.map(
             (button) => getComputedStyle(button).color,
           ),
-          pageHeight: document.documentElement.scrollHeight,
+          pageHeight: host?.scrollHeight ?? document.documentElement.scrollHeight,
           contentHeight: settingsBody?.scrollHeight ?? 0,
           maxSectionGap: Math.max(
             0,
@@ -155,17 +163,18 @@ test("keeps every settings section in the narrow side panel", async ({ extension
       await sidepanel.evaluate(() => scrollTo(0, 0));
       await expectSettingsFit(sidepanel);
       const geometry = await sidepanel.evaluate(() => {
-        const label = document.querySelector<HTMLElement>(
+        const root = document.querySelector<HTMLElement>("#root")?.shadowRoot ?? document;
+        const label = root.querySelector<HTMLElement>(
           ".wa-provider-form .wa-field > :is(.wa-field-label, span:first-child)",
         );
-        const control = document.querySelector<HTMLElement>(
+        const control = root.querySelector<HTMLElement>(
           ".wa-provider-form .wa-field > input, .wa-provider-form .wa-field > .wa-secret-input",
         );
-        const statusItems = [...document.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
-        const companionStatus = document.querySelector<HTMLElement>(
+        const statusItems = [...root.querySelectorAll<HTMLElement>(".wa-status-grid > div")];
+        const companionStatus = root.querySelector<HTMLElement>(
           ".wa-service-disclosure > summary .wa-status-pill",
         );
-        const driveActions = document.querySelector<HTMLElement>(".wa-service-actions");
+        const driveActions = root.querySelector<HTMLElement>(".wa-service-actions");
         const lastDriveAction = driveActions?.lastElementChild as HTMLElement | null;
         return {
           labelTop: Math.round(label?.getBoundingClientRect().top ?? 0),
@@ -223,7 +232,7 @@ test("captures the settings reference at the desktop reference width", async ({
   }
 });
 
-test("connects to the HTTP Server and restores the complete settings snapshot", async ({
+test("connects to the HTTP Server while keeping archive ownership separate", async ({
   extension,
   providerServer,
 }) => {
@@ -237,18 +246,13 @@ test("connects to the HTTP Server and restores the complete settings snapshot", 
 
     await options.getByRole("button", { name: "检测连接" }).click();
     await expect(options.getByText("已连接 · 0.5.0")).toBeVisible();
-    await options.getByRole("button", { name: "同步配置" }).click();
-    await expect(options.getByText("配置已同步到 Server", { exact: true })).toBeVisible();
+    await expect(options.getByRole("button", { name: /同步配置|从 Server 恢复/ })).toHaveCount(0);
 
     await options.getByLabel("面板快捷键").fill("alt+z");
     await options.getByLabel("面板快捷键").blur();
     await expect(options.getByText("所有更改已保存")).toBeVisible();
     await expect(options.getByLabel("面板快捷键")).toHaveValue("alt+z");
 
-    await options.getByRole("button", { name: "从 Server 恢复" }).click();
-    await expect(options.getByText("配置已从 Server 恢复", { exact: true })).toBeVisible();
-    await expect(options.getByLabel("面板快捷键")).toHaveValue("a");
-    await expect(options.getByLabel("Server 地址")).toHaveValue(userServerUrl);
   } finally {
     await options.close();
   }

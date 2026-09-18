@@ -211,6 +211,26 @@ describe("page automation manager", () => {
     expect(loaded?.updatedAt).toBe(100);
   });
 
+  it("rejects an invalid lifecycle URL without advancing navigation state", async () => {
+    const manager = createPageAutomationManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+    });
+    await manager.start();
+    await manager.manage({ action: "create", rule: rule() }, { confirmed: true });
+
+    await expect(
+      manager.handleLifecycle({
+        type: "spa_navigation",
+        url: "not a valid URL",
+        documentId: "doc-1",
+      }),
+    ).resolves.toEqual([{ ok: false, code: "invalid_event", error: "生命周期 URL 无效" }]);
+    expect(manager.identity().navigationId).toBe(0);
+  });
+
   it("rejects control characters in pathname globs", async () => {
     const manager = createPageAutomationManager({
       document,

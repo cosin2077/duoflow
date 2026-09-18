@@ -165,16 +165,24 @@
   min-width: 0;
   flex: 1 1 auto;
   align-items: center;
-  gap: 8.5px;
+  gap: 6px;
 }
 .wa-chat-mark {
   display: grid;
-  width: 1rem;
-  height: 1rem;
-  flex: 0 0 1rem;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
   place-items: center;
   color: var(--wa-ink);
   background: transparent;
+}
+.wa-chat-mark img {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: contain;
+  pointer-events: none;
 }
 .wa-chat-header h1 {
   width: 200px;
@@ -253,12 +261,12 @@
 }
 .wa-message-scroll:has(.wa-conversation-empty-state) {
   display: flex;
-  padding: 0 12px;
+  padding: 12px;
   overflow: hidden;
 }
 .wa-message-list {
   display: flex;
-  min-height: calc(100% + 24px);
+  min-height: 100%;
   flex-direction: column;
   gap: 10px;
   margin: 0;
@@ -273,8 +281,6 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  position: relative;
-  top: -12px;
   width: 100%;
   height: 100%;
   color: var(--wa-ink-soft);
@@ -1791,9 +1797,9 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 50%;
+  border-radius: 14px;
   color: var(--wa-on-accent);
-  background: var(--wa-accent);
+  background: #fff;
   box-shadow: var(--wa-shadow);
   cursor: pointer;
   transition:
@@ -1802,8 +1808,16 @@
     opacity 120ms;
 }
 .wa-fab:hover {
-  transform: translateY(-2px);
-  background: var(--wa-accent-strong);
+  transform: scale(1.06);
+  background: #fff;
+}
+.wa-fab-logo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
+  pointer-events: none;
 }
 .wa-page-root:has(.wa-page-panel) .wa-fab {
   pointer-events: none;

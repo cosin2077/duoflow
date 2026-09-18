@@ -1,0 +1,362 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createLifecycleHookManager, type LifecycleHook } from "./lifecycle-hooks";
+
+function createStorage(initial: unknown[] = []) {
+  let value = structuredClone(initial);
+  return {
+    load: () => structuredClone(value),
+    save: (next: LifecycleHook[]) => {
+      value = structuredClone(next);
+      return true;
+    },
+    value: () => value,
+  };
+}
+
+function hook(overrides: Record<string, unknown> = {}) {
+  return {
+    name: "清理页面",
+    scope: { type: "origin", origin: "http://localhost:3000" },
+    triggers: ["document_start", "dom_ready", "elements_available", "spa_navigation", "pageshow"],
+    source: "async ({ document, event }) => { document.body.dataset.lastHook = event.type; }",
+    options: { debounceMs: 50, timeoutMs: 1000, maxRunsPerDocument: 20 },
+    ...overrides,
+  };
+}
+
+// Dynamic evaluation is intentionally confined to this unit-test adapter. The
+// production manager delegates execution to the Chrome userScripts MAIN world.
+const testExecuteHook = async ({
+  hook: savedHook,
+  context,
+}: {
+  hook: LifecycleHook;
+  context: Record<string, unknown>;
+}) => {
+  const factory = new Function(`"use strict"; return (${savedHook.source});`)() as unknown;
+  if (typeof factory !== "function") throw new Error("test hook is not callable");
+  return (factory as (value: Record<string, unknown>) => unknown)(context);
+};
+
+describe("lifecycle hook manager", () => {
+  beforeEach(() => {
+    document.documentElement.innerHTML = "<head></head><body></body>";
+    history.replaceState({}, "", "/fixture");
+  });
+
+  it("runs a confirmed hook and restores it from storage", async () => {
+    const storage = createStorage();
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage,
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+    });
+    await manager.start();
+    await expect(
+      manager.manage({ action: "create", hook: hook() }, { confirmed: true }),
+    ).resolves.toMatchObject({ ok: true });
+    const restored = createLifecycleHookManager({
+      document,
+      window,
+      storage,
+      documentId: "doc-2",
+      executeHook: testExecuteHook,
+    });
+    await expect(restored.start()).resolves.toMatchObject({ ok: true, count: 1 });
+    await expect(restored.manage({ action: "list" })).resolves.toMatchObject({
+      hooks: [{ name: "清理页面" }],
+    });
+  });
+
+  it("executes DOM code on dom_ready and exposes runtime context", async () => {
+    const notify = vi.fn(async (details: Record<string, unknown>) => ({ ok: true, ...details }));
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+      runtimeApis: { notify },
+    });
+    await manager.start();
+    await manager.manage(
+      {
+        action: "create",
+        hook: hook({
+          triggers: ["dom_ready"],
+          source:
+            "async ({ document, runtime, lifecycle, notify }) => { document.body.dataset.kind = runtime.kind; document.body.dataset.trigger = lifecycle.trigger; await notify({ title: 'Hook' }); return { ok: true }; }",
+        }),
+      },
+      { confirmed: true },
+    );
+    const [result] = await manager.handleLifecycle({ type: "dom_ready", documentId: "doc-1" });
+    expect(result).toMatchObject({ ok: true, status: "fulfilled", result: { ok: true } });
+    expect(document.body.dataset.kind).toBe("web-assist-lifecycle-hook");
+    expect(document.body.dataset.trigger).toBe("dom_ready");
+    expect(notify).toHaveBeenCalledOnce();
+  });
+
+  it("records start, log, and completion events without changing the result", async () => {
+    const events: Array<{ event: string; details?: Record<string, unknown> }> = [];
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+      logger: (event, details) =>
+        events.push({ event, details: details as Record<string, unknown> }),
+    });
+    await manager.start();
+    const created = (await manager.manage(
+      {
+        action: "create",
+        hook: hook({
+          triggers: ["dom_ready"],
+          source: "async ({ log }) => { log('hook body'); }",
+        }),
+      },
+      { confirmed: true },
+    )) as { hook: LifecycleHook };
+    const [result] = await manager.handleLifecycle({ type: "dom_ready", documentId: "doc-1" });
+    expect(result).toMatchObject({ ok: true, status: "fulfilled" });
+    expect(events.map(({ event }) => event)).toEqual([
+      "hook_started",
+      "hook_log",
+      "hook_completed",
+    ]);
+    expect(events[0]?.details).toMatchObject({ hookId: created.hook.id, trigger: "dom_ready" });
+    expect(events[1]?.details?.message).toContain("hook body");
+    expect(events[2]?.details).toMatchObject({ status: "fulfilled", logCount: 1 });
+  });
+
+  it("merges bounded logs returned by the MAIN world executor", async () => {
+    const events: string[] = [];
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: async () => ({
+        __webAssistLifecycleHookExecution: 1 as const,
+        value: { fromMainWorld: true },
+        logs: ["main world log"],
+      }),
+      logger: (event) => events.push(event),
+    });
+    await manager.start();
+    await manager.manage(
+      { action: "create", hook: hook({ triggers: ["dom_ready"] }) },
+      { confirmed: true },
+    );
+    const [result] = await manager.handleLifecycle({ type: "dom_ready" });
+    expect(result).toMatchObject({
+      ok: true,
+      result: { fromMainWorld: true },
+      logs: ["main world log"],
+    });
+    expect(events).toContain("hook_log");
+  });
+
+  it("records a bounded error detail when a Hook fails", async () => {
+    const events: Array<{ event: string; details?: Record<string, unknown> }> = [];
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+      logger: (event, details) =>
+        events.push({ event, details: details as Record<string, unknown> }),
+    });
+    await manager.start();
+    await manager.manage(
+      {
+        action: "create",
+        hook: hook({
+          triggers: ["dom_ready"],
+          source: "async () => { throw new TypeError('hook exploded'); }",
+        }),
+      },
+      { confirmed: true },
+    );
+    const [result] = await manager.handleLifecycle({ type: "dom_ready", documentId: "doc-1" });
+    expect(result).toMatchObject({ ok: false, code: "execution_failed" });
+    expect(events.find(({ event }) => event === "hook_failed")?.details).toMatchObject({
+      code: "execution_failed",
+      errorName: "TypeError",
+      error: "hook exploded",
+      trigger: "dom_ready",
+    });
+  });
+
+  it("debounces elements_available and cancels on BFCache", async () => {
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+      observeMutations: true,
+      observeLifecycle: true,
+    });
+    await manager.start();
+    await manager.manage(
+      {
+        action: "create",
+        hook: hook({
+          triggers: ["elements_available"],
+          source: "async ({ document }) => { document.querySelector('.late')?.remove(); }",
+        }),
+      },
+      { confirmed: true },
+    );
+    const late = document.createElement("div");
+    late.className = "late";
+    document.body.append(late);
+    await new Promise((resolve) => window.setTimeout(resolve, 80));
+    expect(late.isConnected).toBe(false);
+  });
+
+  it("test compiles and reviews without executing or persisting", async () => {
+    const storage = createStorage();
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage,
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+    });
+    await manager.start();
+    const result = await manager.manage({
+      action: "test",
+      hook: hook({
+        source: "async ({ document }) => { while (true) document.body.dataset.bad = '1'; }",
+      }),
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      compiled: true,
+      review: { warnings: expect.any(Array) },
+    });
+    expect(document.body.dataset.bad).toBeUndefined();
+    expect(storage.value()).toEqual([]);
+  });
+
+  it("requires confirmation and enforces revisions", async () => {
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+    });
+    await manager.start();
+    await expect(manager.manage({ action: "create", hook: hook() })).resolves.toMatchObject({
+      code: "confirmation_required",
+    });
+    const created = (await manager.manage(
+      { action: "create", hook: hook() },
+      { confirmed: true },
+    )) as { hook: LifecycleHook };
+    await expect(
+      manager.manage(
+        { action: "disable", id: created.hook.id, expectedRevision: 999 },
+        { confirmed: true },
+      ),
+    ).resolves.toMatchObject({ code: "revision_conflict" });
+    await expect(
+      manager.manage(
+        { action: "disable", id: created.hook.id, expectedRevision: created.hook.revision },
+        { confirmed: true },
+      ),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("rejects IIFE sources and enforces exact origin scope", async () => {
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+    });
+    await manager.start();
+    await expect(
+      manager.manage(
+        {
+          action: "create",
+          hook: hook({
+            source: "(() => { document.body.dataset.bad = '1'; return async () => {}; })()",
+          }),
+        },
+        { confirmed: true },
+      ),
+    ).resolves.toMatchObject({ code: "invalid_hook" });
+    await expect(
+      manager.manage(
+        {
+          action: "create",
+          hook: hook({ scope: { type: "origin", origin: "https://other.test/path" } }),
+        },
+        { confirmed: true },
+      ),
+    ).resolves.toMatchObject({ code: "invalid_hook" });
+  });
+
+  it("rejects unknown fields on global scope", async () => {
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+    });
+    await manager.start();
+    await expect(
+      manager.manage(
+        {
+          action: "test",
+          hook: hook({ scope: { type: "global", origin: "https://example.test" } }),
+        },
+        { confirmed: true },
+      ),
+    ).resolves.toMatchObject({ code: "invalid_hook" });
+  });
+
+  it("aborts a timed out hook before delayed side effects", async () => {
+    const events: Array<{ event: string; details?: Record<string, unknown> }> = [];
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+      logger: (event, details) =>
+        events.push({ event, details: details as Record<string, unknown> }),
+    });
+    await manager.start();
+    await manager.manage(
+      {
+        action: "create",
+        hook: hook({
+          triggers: ["dom_ready"],
+          options: { debounceMs: 50, timeoutMs: 100, maxRunsPerDocument: 20 },
+          source:
+            "async ({ sleep, document }) => { await sleep(200); document.body.dataset.afterTimeout = '1'; }",
+        }),
+      },
+      { confirmed: true },
+    );
+    const [result] = await manager.handleLifecycle({ type: "dom_ready" });
+    expect(result).toMatchObject({ ok: false, code: "aborted" });
+    await new Promise((resolve) => window.setTimeout(resolve, 150));
+    expect(document.body.dataset.afterTimeout).toBeUndefined();
+    expect(events.find(({ event }) => event === "hook_failed")?.details).toMatchObject({
+      code: "aborted",
+    });
+  });
+});

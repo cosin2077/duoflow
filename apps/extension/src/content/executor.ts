@@ -1,4 +1,5 @@
 import type { PageAnnotationRecord } from "@web-assist/contracts";
+import type { LifecycleHookCommand, LifecycleHookManager } from "../features/agent/lifecycle-hooks";
 import type {
   PageAutomationCommand,
   PageAutomationManager,
@@ -243,6 +244,7 @@ export class ContentPageExecutor {
     readonly documentId: string,
     runUiTool?: RunUiTool,
     private readonly pageAutomation?: PageAutomationManager,
+    private readonly lifecycleHooks?: LifecycleHookManager,
   ) {
     this.modifications = new PageModificationRegistry(document, runUiTool);
     this.mouseActivity = new MouseActivityTracker(document);
@@ -259,6 +261,7 @@ export class ContentPageExecutor {
 
   dispose(): void {
     this.pageAutomation?.dispose("executor_dispose");
+    this.lifecycleHooks?.dispose("executor_dispose");
     this.mouseActivity.dispose();
     this.network.dispose();
     this.researchAnchorRenderer.clear();
@@ -672,6 +675,14 @@ export class ContentPageExecutor {
               ? {}
               : { confirmed: command.command.confirmed }),
           }) ?? { ok: false, code: "unavailable", error: "页面自动化未在当前文档启用" }
+        );
+      case "manageLifecycleHooks":
+        return (
+          this.lifecycleHooks?.manage(command.command as LifecycleHookCommand, {
+            ...(command.command.confirmed === undefined
+              ? {}
+              : { confirmed: command.command.confirmed }),
+          }) ?? { ok: false, code: "unavailable", error: "生命周期 Hook 未在当前文档启用" }
         );
     }
   }

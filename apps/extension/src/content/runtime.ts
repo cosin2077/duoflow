@@ -1,6 +1,9 @@
 import { domainError, RpcRequestSchema, type RpcResponse } from "@web-assist/contracts";
 import { z } from "zod";
-
+import {
+  createLifecycleHookManager,
+  LIFECYCLE_HOOK_STORAGE_KEY,
+} from "../features/agent/lifecycle-hooks";
 import {
   createPageAutomationManager,
   PAGE_AUTOMATION_STORAGE_KEY,
@@ -89,6 +92,24 @@ export function createContentMessageHandler(
   };
 }
 
+export function createContentPermissionMessageHandler(
+  revoke: (permission: string) => void,
+): (message: unknown) => undefined {
+  return (message) => {
+    if (
+      typeof message === "object" &&
+      message !== null &&
+      "type" in message &&
+      (message as { type?: unknown }).type === "web-assist.permission.revoked" &&
+      "permission" in message &&
+      typeof (message as { permission?: unknown }).permission === "string"
+    ) {
+      revoke((message as { permission: string }).permission);
+    }
+    return undefined;
+  };
+}
+
 export function installContentExecutor(): InstalledContentExecutor {
   const identity = createDocumentIdentity();
   const background = createChromeRpcClient();
@@ -112,6 +133,93 @@ export function installContentExecutor(): InstalledContentExecutor {
         },
       })
     : undefined;
+  const lifecycleHooks = topDocument
+    ? createLifecycleHookManager({
+        document,
+        window,
+        documentId: identity.documentId,
+        observeMutations: true,
+        observeLifecycle: true,
+        storage: {
+          load: () =>
+            background.call("page.lifecycle-hooks.load", { documentId: identity.documentId }),
+          save: (hooks) =>
+            background.call("page.lifecycle-hooks.save", {
+              documentId: identity.documentId,
+              key: LIFECYCLE_HOOK_STORAGE_KEY,
+              hooks,
+            }),
+        },
+        runtimeApis: {
+          fetch: (input, init) => window.fetch(input, init),
+          storage: {
+            get: async (key: string, fallback?: unknown) => {
+              const result = await chrome.storage.local.get(key);
+              return result[key] ?? fallback;
+            },
+            set: async (key: string, value: unknown) => {
+              await chrome.storage.local.set({ [key]: value });
+              return true;
+            },
+            delete: async (key: string) => {
+              await chrome.storage.local.remove(key);
+              return true;
+            },
+            list: async () => Object.keys(await chrome.storage.local.get(null)),
+          },
+        },
+        logger: (event, details) => {
+          const level =
+            event === "hook_failed" ||
+            event === "lifecycle_failed" ||
+            event === "storage_unavailable"
+              ? "error"
+              : event === "hook_skipped"
+                ? "warn"
+                : "log";
+          const output = console[level as "error" | "warn" | "log"] ?? console.log;
+          output.call(console, `[web-assist] lifecycle ${event}`, details ?? {});
+        },
+        executeHook: ({ hook, event, signal }) => {
+          const aborted = new Promise<never>((_, reject) => {
+            if (signal.aborted) {
+              reject(signal.reason ?? new Error("生命周期 Hook 已中止"));
+              return;
+            }
+            signal.addEventListener(
+              "abort",
+              () => reject(signal.reason ?? new Error("生命周期 Hook 已中止")),
+              { once: true },
+            );
+          });
+          return Promise.race([
+            background.call("page.lifecycle-hooks.execute", {
+              documentId: identity.documentId,
+              hookId: hook.id,
+              revision: hook.revision,
+              event: {
+                type: event.type,
+                ...(event.url === undefined ? {} : { url: event.url }),
+                ...(event.navigationId === undefined ? {} : { navigationId: event.navigationId }),
+                ...(event.persisted === undefined ? {} : { persisted: event.persisted }),
+                ...(event.addedRoots === undefined
+                  ? {}
+                  : {
+                      addedRoots: event.addedRoots.slice(0, 200).map((root) => ({
+                        tagName: root.tagName,
+                        ...(root.id ? { id: root.id } : {}),
+                        ...(typeof root.className === "string" && root.className
+                          ? { className: root.className.slice(0, 512) }
+                          : {}),
+                      })),
+                    }),
+              },
+            }),
+            aborted,
+          ]);
+        },
+      })
+    : undefined;
   const pageRuntimePlugins = installPageRuntimePluginBridge(
     identity.documentId,
     pageTools.channel,
@@ -123,6 +231,7 @@ export function installContentExecutor(): InstalledContentExecutor {
     (runId, name, definitionDigest, args) =>
       background.call("agent.ui.run-tool", { runId, name, definitionDigest, arguments: args }),
     pageAutomation,
+    lifecycleHooks,
   );
   const assertDocument = (documentId: string) => {
     if (documentId !== identity.documentId) {
@@ -165,12 +274,16 @@ export function installContentExecutor(): InstalledContentExecutor {
       },
     );
   const onMessage = createContentMessageHandler(identity, (message) => router.dispatch(message));
+  const onPermissionMessage = createContentPermissionMessageHandler((permission) => {
+    if (permission === "enhancedControl") lifecycleHooks?.dispose("permission_revoked");
+  });
   chrome.runtime.onMessage.addListener(onMessage);
+  chrome.runtime.onMessage.addListener(onPermissionMessage);
   const registration = installDocumentRegistrationLifecycle(window, () =>
     background.call("document.register", identity),
   );
   const lifecycleDisposers: Array<() => void> = [];
-  if (pageAutomation !== undefined) {
+  if (pageAutomation !== undefined || lifecycleHooks !== undefined) {
     let pageAutomationStarted = false;
     let domReadySeen = document.readyState !== "loading";
     let domReadyDispatched = false;
@@ -181,7 +294,14 @@ export function installContentExecutor(): InstalledContentExecutor {
         domReadyDispatched = true;
       }
       void pageAutomation
-        .handleLifecycle({
+        ?.handleLifecycle({
+          type,
+          documentId: identity.documentId,
+          url: location.href,
+        })
+        .catch(() => undefined);
+      void lifecycleHooks
+        ?.handleLifecycle({
           type,
           documentId: identity.documentId,
           url: location.href,
@@ -215,12 +335,11 @@ export function installContentExecutor(): InstalledContentExecutor {
       history.replaceState = originalReplaceState;
       document.removeEventListener("DOMContentLoaded", onDomReady);
     });
-    void pageAutomation
-      .start()
-      .then((started) => {
-        if (!started.ok) return;
+    void Promise.all([pageAutomation?.start(), lifecycleHooks?.start()])
+      .then(([started]) => {
+        if (!started?.ok) return;
         pageAutomationStarted = true;
-        return pageAutomation.handleLifecycle({
+        return pageAutomation?.handleLifecycle({
           type: "document_start",
           documentId: identity.documentId,
           url: location.href,
@@ -239,6 +358,7 @@ export function installContentExecutor(): InstalledContentExecutor {
     executor,
     dispose() {
       chrome.runtime.onMessage.removeListener(onMessage);
+      chrome.runtime.onMessage.removeListener(onPermissionMessage);
       while (lifecycleDisposers.length) lifecycleDisposers.pop()?.();
       executor.dispose();
       pageTools.dispose();

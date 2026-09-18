@@ -56,7 +56,6 @@ import {
   type PanelGeometry,
   resizePanel,
 } from "../features/chat/panel-geometry";
-import { WebAssistIcon } from "../features/chat/WebAssistIcon";
 import { CompanionClient } from "../features/companion/client";
 import {
   type PageToast,
@@ -2806,7 +2805,18 @@ export function PageAgentApp({
           setOpen((current) => !current);
         }}
       >
-        <WebAssistIcon name="chat" aria-hidden="true" width="26" height="26" />
+        <img
+          className="wa-fab-logo"
+          src={
+            typeof chrome !== "undefined" && chrome.runtime?.getURL
+              ? chrome.runtime.getURL("icons/web-assist-logo.png")
+              : "/icons/web-assist-logo.png"
+          }
+          alt=""
+          draggable={false}
+          width={54}
+          height={54}
+        />
       </button>
     </div>
   );

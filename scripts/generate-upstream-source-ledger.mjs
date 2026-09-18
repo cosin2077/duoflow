@@ -327,6 +327,11 @@ const CLIENT_REGIONS = [
     anchor: sourceLineAnchor("// ---- I1.5.8 mountChat：面板/FAB/各弹窗 DOM 装配 ----"),
   },
   {
+    id: "lifecycle-hooks",
+    domain: "lifecycle-hooks",
+    anchor: sourceLineAnchor("// ---------- Persistent Lifecycle Hooks ----------"),
+  },
+  {
     id: "startup",
     domain: "startup",
     anchor: sourceLineAnchor("// ---------- J. 启动 ----------"),

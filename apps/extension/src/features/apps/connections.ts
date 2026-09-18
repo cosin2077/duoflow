@@ -644,10 +644,28 @@ export class AppsConnectionStore {
   }
 
   /** Executes a provider request using the current epoch; callers never handle the epoch. */
-  async withConnectionToken<T>(id: string, fn: (accessToken: string) => Promise<T>): Promise<T> {
+  async withConnectionToken<T>(
+    id: string,
+    fn: (accessToken: string) => Promise<T>,
+    options: { retryOnAuth?: boolean } = {},
+  ): Promise<T> {
     const current = await this.readConnection(id);
     if (!current) throw error("connection_missing", "连接不存在");
-    return this.withAccessToken(id, current.public.epoch, fn);
+    try {
+      return await this.withAccessToken(id, current.public.epoch, fn);
+    } catch (cause) {
+      const retryable =
+        options.retryOnAuth === true &&
+        typeof cause === "object" &&
+        cause !== null &&
+        (cause as { code?: unknown }).code === "auth_required" &&
+        (cause as { status?: unknown }).status === 401;
+      if (!retryable) throw cause;
+      const latest = await this.readConnection(id);
+      if (!latest) throw error("connection_missing", "连接不存在");
+      const accessToken = await this.refresh(id, latest.public.epoch, { force: true });
+      return fn(accessToken);
+    }
   }
 
   async disconnect(id: string): Promise<void> {
@@ -906,7 +924,11 @@ export class AppsConnectionStore {
     await this.options.local.set(`${CONNECTION_PREFIX}${record.public.id}`, record);
   }
 
-  private async refresh(id: string, epoch: string): Promise<string> {
+  private async refresh(
+    id: string,
+    epoch: string,
+    options: { force?: boolean } = {},
+  ): Promise<string> {
     const key = `${id}\0${epoch}`;
     const existing = this.refreshes.get(key);
     if (existing) return existing;
@@ -914,7 +936,11 @@ export class AppsConnectionStore {
       const current = await this.readConnection(id);
       if (!current || current.public.epoch !== epoch || current.public.status === "disconnected")
         throw error("connection_changed", "连接 epoch 已失效");
-      if (current.credential && current.credential.expiresAt > nowOf(this.options) + 60_000)
+      if (
+        !options.force &&
+        current.credential &&
+        current.credential.expiresAt > nowOf(this.options) + 60_000
+      )
         return current.credential.accessToken;
       if (!current.credential?.refreshToken) throw error("auth_required", "连接缺少 refresh token");
       let token: Record<string, unknown>;

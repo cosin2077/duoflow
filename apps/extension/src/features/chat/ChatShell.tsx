@@ -90,6 +90,12 @@ export interface ChatShellProps {
 
 const active: RunStatus[] = ["running", "waiting_model", "waiting_tool", "waiting_document"];
 
+function webAssistLogoUrl(): string {
+  return typeof chrome !== "undefined" && chrome.runtime?.getURL
+    ? chrome.runtime.getURL("icons/web-assist-logo.png")
+    : "/icons/web-assist-logo.png";
+}
+
 export function ChatShell({
   messages,
   status,
@@ -191,33 +197,7 @@ export function ChatShell({
       <header className="wa-chat-header" onPointerDown={onHeaderPointerDown}>
         <div className="wa-chat-identity">
           <span className="wa-chat-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="16" height="16" focusable="false" aria-hidden="true">
-              <rect x="1.5" y="2.5" width="21" height="19" rx="5" fill="var(--wa-accent)" />
-              <path
-                d="M2 8h20"
-                fill="none"
-                stroke="var(--wa-on-accent)"
-                strokeOpacity=".55"
-                strokeWidth="1.5"
-              />
-              <circle cx="5.3" cy="5.4" r=".9" fill="var(--wa-on-accent)" opacity=".9" />
-              <circle cx="8.2" cy="5.4" r=".9" fill="var(--wa-on-accent)" opacity=".55" />
-              <path
-                d="m8.2 10.1 8.1 3.15-3.25 1.25-1.35 3.2-3.5-7.6Z"
-                fill="var(--wa-on-accent)"
-                stroke="var(--wa-on-accent)"
-                strokeLinejoin="round"
-                strokeWidth=".65"
-              />
-              <circle
-                cx="18.1"
-                cy="17.5"
-                r="2.35"
-                fill="#34d399"
-                stroke="var(--wa-paper-raised)"
-                strokeWidth="1.15"
-              />
-            </svg>
+            <img src={webAssistLogoUrl()} alt="" draggable={false} width={24} height={24} />
           </span>
           <h1 title={title}>{title}</h1>
         </div>

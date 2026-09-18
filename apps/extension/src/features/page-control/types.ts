@@ -6,8 +6,10 @@ import {
   Sha256DigestSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
+import { ManageLifecycleHooksCommandSchema } from "../agent/lifecycle-hooks-schema";
 import { ManagePageAutomationsCommandSchema } from "../agent/page-automation-schema";
 
+export { ManageLifecycleHooksCommandSchema } from "../agent/lifecycle-hooks-schema";
 export { ManagePageAutomationsCommandSchema } from "../agent/page-automation-schema";
 
 export const SnapshotCommandSchema = z.object({ type: z.literal("snapshot") }).strict();
@@ -573,6 +575,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   VerifyCodeCommandSchema,
   CloseVerificationCommandSchema,
   ManagePageAutomationsCommandSchema,
+  ManageLifecycleHooksCommandSchema,
 ]);
 
 export type ClickCommand = Omit<z.input<typeof ClickCommandSchema>, "type">;

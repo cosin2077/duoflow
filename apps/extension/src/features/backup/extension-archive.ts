@@ -659,7 +659,11 @@ function isUnavailableProviderError(error: unknown): boolean {
   const message = typeof record.message === "string" ? record.message : "";
   return (
     /(?:^|_)(?:UNAVAILABLE|UNSUPPORTED)(?:$|_)/u.test(code) ||
-    /STORAGE_PROVIDER_(?:UNAVAILABLE|UNSUPPORTED)/iu.test(message)
+    /STORAGE_PROVIDER_(?:UNAVAILABLE|UNSUPPORTED)/iu.test(message) ||
+    (code === "INVALID_CONFIGURATION" &&
+      /^(?:Google Client ID is not configured|Google Drive is not connected|Agent Storage Drive provider is unavailable)$/u.test(
+        message,
+      ))
   );
 }
 

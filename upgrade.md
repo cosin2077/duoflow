@@ -4,7 +4,42 @@
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态（2026-09-18）：目标上游为 Client **0.54.5** / Server **0.19.0**，扩展包版本已同步为 **0.54.5**。页面自动化、PageContent、Annotation V3、Model Processing、Agent Home、Archive v4、Apps Runtime 和 Shadow UI 已有本地实现；真实 Chromium、OAuth/Drive、Server 互操作、视觉差分和双运行时行为仍未完成，因此不能宣称 100% 对齐。最新规格与证据见 [docs/alignment.md](docs/alignment.md)。下方 0.50.0 及更早章节是历史记录。
+> 当前状态（2026-09-18）：目标上游为 Client **0.56.1** / Server **0.20.0**，扩展包版本已同步为 **0.56.1**。页面自动化、PageContent、Annotation V3、Model Processing、Agent Home、Archive v4、Apps Runtime、Shadow UI 和持久化生命周期 Hook 已有本地实现；真实 OAuth/Drive 账号、生产 Server 互操作、双运行时逐案差分和 Provider 预输出超时重试仍未完成，因此不能宣称 100% 对齐。真实 Chromium fixture/Oracle 已有 69/69 证据，最新规格与证据见 [docs/alignment.md](docs/alignment.md)。下方 0.56.0 及更早章节是历史记录。
+
+## 2026-09-18 Client 0.56.1 对齐推进
+
+重新读取 `../web-assist-server` 当前 dirty 工作树并冻结本轮审计指纹：Client `0.56.1` SHA-256 `735727d96321fc7eed53b56abe81c0bc8e76f748caca4eaf2083a6686e5ef4a8`，Server `0.20.0` 源码清单 SHA-256 `66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7`，57 个行为测试清单 SHA-256 `689ee787c801f0838e09f8f1d60a6f1881aaaf94c8be184ce768c99284ab195c`。扩展版本、Oracle、surface index 和 source ledger 已同步。
+
+- 上游新增首进展和流空闲超时的预输出重试：只有在没有正文、思考或工具调用输出时允许一次有限重试，已有输出后禁止不透明重放。扩展原生 Provider 已保留结构化错误和 abort 语义，但尚未实现同等超时计时器与预输出重试，已列为下一项独立实现。
+- 真实 Chromium 69 项完整套件已执行；运行时信封提示提取修复后，Enhanced Control、Page Shell Lightbox、归档、Settings、Page Source、CDP、可信输入、恢复、上游 GM Oracle 和视觉 Oracle 均通过。该 fixture 证据不能替代真实 Google OAuth/Drive 账号或生产 Server 互操作。
+
+## 2026-09-18 Client 0.56.0 / Server 0.20.0 对齐推进
+
+重新读取 `../web-assist-server` 当前 dirty 工作树并冻结本轮审计指纹：Client `0.56.0` SHA-256 `4074a01c7be7c0c7bcd98e56caed1bcf184e452d4a650bc874685439a4760efc`，Server `0.20.0` 源码清单 SHA-256 `66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7`，57 个行为测试清单 SHA-256 `eeeaea659187cb6e9f1cea21a4e8466a6d836916c0e776f6e80b4f02fff5ecb3`。扩展版本、审计基线、surface index、source ledger 和浏览器 Oracle 已同步。
+
+- 页面自动化 manager 现在先解析 lifecycle URL；非法 URL 返回 `invalid_event`，不会推进 `navigationId`，并新增扩展回归测试。
+- Drive connector 仅对 GET 的 401 触发强制 token refresh 后单次重试；POST/PUT 不自动重放，避免重复创建或覆盖。Apps Settings 对 `reauth_required` Drive 连接提供“重新授权完整文件管理”入口。
+- 设置 E2E 几何检查改为从 `#root.shadowRoot` 查询，避免 Shadow DOM 迁移后用 document 查询得到空结果；布局宽度/高度仍按真实 host 维度断言。
+- 上游 0.56.0 的 `system-reminder` agent status 和 user-steer canonical transcript 规则已写入对齐文档；扩展保留结构化不可信 envelope 作为 canonical transcript 表示，provider fixture 同时过滤两种状态消息。
+
+已通过静态 upstream audit、surface index check、source ledger progress check；真实 Chromium E2E、Google OAuth/Drive、Server 互操作、逐案双运行时差分和完整视觉差分仍需继续运行，不能从本地 fixture 通过推导生产级 100% 对齐。
+
+## 2026-09-18 Client 0.55.1 当前工作树增量对齐
+
+重新读取 `../web-assist-server` 的当前工作树后，Client 仍为 `0.55.1`，但源码已更新为 51,886 行，SHA-256 `bbac119a4ffb7b899c983af194a2bc91cde9a44cf74bfbbc7fd4a98b55787ed6`；57 个行为测试清单 SHA-256 为 `f82f0da5943dfb31bee8c8a53835329e0812a30604b97e523f7f6fa221b2099c`。工具合同 `713c00a6…5132e08a6`、Server `0.19.0` 和 UI 参考图未变化。上游工作树改动未被本项目写回或提交。
+
+- `withToolTimeout` 增加 `onTimeout` 回调，Hook 超时会主动 abort controller；扩展的 MAIN world 生成器现在使用每个 Hook 的 `timeoutMs` 设置 AbortController 定时器，并在 Hook 结束后清理，配合 manager 的 AbortSignal 防止 `sleep` 后迟到 DOM 副作用。
+- MAIN world Hook 的 `log()` 现在返回受限执行信封；content manager 合并最多 20 条、有界字符串日志，生成 `hook_log` 观测和结果日志，不再只写页面控制台。
+- global Hook scope 的未知字段校验与 origin scope 一致；扩展依赖严格 `LifecycleHookScopeSchema`，并新增回归测试拒绝 `{ type: "global", origin: ... }`。
+- 新增扩展回归测试覆盖超时中止、global scope 拒绝和 MAIN world 日志回传；本轮扩展全量 Vitest 为 153 个文件、1249/1249 用例通过。
+
+真实 `chrome.userScripts` 的异步结果/取消语义、跨运行时 57 项逐案差分、真实 Server/Drive 和 Chromium 视觉证据仍未完成，继续按 `docs/alignment.md` 标记为待真实验证。
+
+## 2026-09-18 Client 0.55.1 上游漂移复核
+
+重新读取 `../web-assist-server` 后确认 Client 已从 0.54.6 漂移到 0.55.1；上一冻结快照为 51,874 行，SHA-256 `fb3d0b4c…e2a58d28`，57 个行为测试清单 SHA-256 为 `2cfab14c…bccf56cea`。已同步扩展版本、审计基线、surface index 和 source ledger；当前账本覆盖 93 个区域，其中 74 个仍未逐行验证。0.55.1 未新增工具合同，但源码和行为测试内容已变化，旧版本结论不继续沿用。
+
+- 0.55.1 的生命周期 Hook 新增结构化观测事件：开始、完成、失败、运行上限跳过、Hook 内日志和调度失败；扩展 manager 已补齐同名事件、Hook ID/name、trigger、URL、Document ID、navigation ID、运行次数、耗时、错误名称和有界错误正文，并保证日志旁路抛错不会影响执行结果。
 
 ## 2026-09-18 Client 0.54.5 / Server 0.19.0 收尾复核
 
@@ -272,15 +307,25 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - 一次性 Chrome for Testing profile 已真实验证 Host 发现与握手、能力协商、受限文件读写、系统 TTS、AES-GCM/PBKDF2 加密备份与恢复，以及业务撤权后的后台路由拒绝；测试结束会删除临时 HOME、profile、Host 清单、文件根和备份根。
 - Chrome for Testing 没有公开的 headless 原生权限气泡确认接口；真实 Host E2E 的测试副本临时把 `nativeMessaging` 提升为必需权限，生产清单仍为 optional。权限请求、拒绝、先断 Port 后移除权限分别由适配器测试验证，不把它们误写成生产权限气泡 E2E。
 
-## 0.54.5 最新上游增量对齐（2026-09-18）
+## 0.54.6 最新上游增量对齐（2026-09-18）
 
 - 页面生命周期自动化补齐 userscript 最新硬化语义：dry-run 返回每个 selector 的匹配数量、截断标记和最多三个文本样本；候选扫描使用有界 `TreeWalker`，不依赖 `querySelectorAll` 扫描整棵页面；更新操作可提交部分规则并继承未提供字段，持久化失败返回结构化 `storage_unavailable`。
 - `hide` 的规则样式使用扩展自有 class 和 `display:none !important`，仍保留目标 inline style；`scope.paths: []` 与缺省 paths 统一为 `/*`。
 - Drive 全量归档改用与 userscript 相同的 `wa-archive-snapshot-*` / `wa-archive-chunk-*` 命名和 `{data}` 分块 envelope，可按选定 fileId 恢复；继续兼容旧扩展 `web-assist-archive-*` 名称和原始文本分块。读取先验证 UTF-8 字节数、SHA-256 和响应上限。
 - archive v4 的全局/站点分段限制为 64 MiB、10,000 个 chunk；Agent Home catalog 限制为 256 MiB、10,000 个 chunk。限制在生成、读取和 provider 传输前后均执行，超限 fail closed。
-- 上游 userscript 0.54.5 修复 GM 流式请求在 `readyState=4` 先于 `onload` 时丢失 JSON 错误正文的问题；扩展原生 Provider 同步解析受限 JSON `{error:{message,type,code}}`，只把脱敏、截断后的结构化详情交给 Agent。
+- 上游 userscript 0.54.6 修复 GM 流式请求在 `readyState=4` 先于 `onload` 时丢失 JSON 错误正文的问题，并新增持久化生命周期 Hook；扩展原生 Provider 同步解析受限 JSON `{error:{message,type,code}}`，只把脱敏、截断后的结构化详情交给 Agent。
 
 这些是 Chrome 扩展相对油猴的可互操作增强；真实 Google Drive、跨运行时双向恢复和 Chromium 全量视觉/生命周期证据仍按 `docs/alignment.md` 的边界执行。
+
+## 0.54.6 Chrome 原生持久化生命周期 Hook
+
+- 对齐上游新增 `manage_lifecycle_hooks`，扩展注册为高风险 `user-script` 工具，仅在 Enhanced Control 开启且 Agent surface 可见；page-ui 不暴露该工具。
+- Hook 使用 `chrome.storage.local` 持久化，支持 `global`/精确 origin、`document_start`、`dom_ready`、`elements_available`、`spa_navigation`、`pageshow`，并提供每 Hook debounce、timeout、每文档运行上限、revision 冲突和 BFCache/页面卸载取消。
+- `test` 只进行函数表达式编译和风险关键词审阅；所有持久化、启停、删除和立即执行操作都必须先返回完整源码、作用域、触发器和能力摘要并获得 `confirmed:true`。
+- Chrome 扩展直接拥有 content runtime、`chrome.storage`、通知和页面网络边界，Hook runtime 将可用能力显式分组为 page/lifecycle/fetch/gm/tools；未提供的 GM API 返回明确不可用错误，不伪造油猴兼容性。
+- 生产执行器已切换为 background `chrome.userScripts.execute` 的 `MAIN` world：Hook 的 `pageWindow` 是页面真实全局对象；content runtime 仅负责生命周期观察、Document 绑定和可取消 RPC。异步结果是否由目标 Chromium 版本完整等待，仍需真实浏览器 Oracle 记录。
+- Enhanced Control 撤权会主动清理已注册脚本、撤销 broker，并向现存 Tab 广播撤权消息；已启动 Hook 立即中止，不等待下一次导航或 Worker 重启。
+- 这是相对油猴的原生增强：Hook 不依赖页面 URL hash 或 GM 存储，background 会校验顶层 frame、Document ID、权限和 256 KiB 总配置上限。MAIN world 当前只暴露页面/lifecycle/fetch；GM 通知、跨域请求、Chrome 工具调用未伪装成可用能力，后续可按独立授权 broker 增量接入。
 
 ## 重构原则
 
