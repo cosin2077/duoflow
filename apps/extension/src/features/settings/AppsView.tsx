@@ -13,6 +13,7 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [redirectUri, setRedirectUri] = useState("http://localhost/");
+  const [serverBroker, setServerBroker] = useState(false);
 
   const reload = () => {
     void Promise.all([
@@ -20,11 +21,13 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
       source.listConnections(),
       source.listAuthProfiles(),
       source.getDefaultDriveConnectionId(),
+      source.serverBrokerAvailable(),
     ])
-      .then(([, nextConnections, nextProfiles, nextDefault]) => {
+      .then(([, nextConnections, nextProfiles, nextDefault, nextServerBroker]) => {
         setConnections(nextConnections);
         setProfileId((current) => current || nextProfiles[0]?.id || "");
         setDefaultConnectionId(nextDefault);
+        setServerBroker(nextServerBroker);
       })
       .catch(() => setError("无法读取 Apps 连接"));
   };
@@ -58,6 +61,7 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
       </header>
       <p className="wa-service-meta">
         连接凭据只保存在扩展后台；页面和模型仅看到账号、能力和状态。
+        {serverBroker ? " 当前使用 Web Assist Server 托管 Drive OAuth。" : ""}
       </p>
       <div className="wa-field">
         <label>
@@ -102,12 +106,12 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
         <button
           className="wa-settings-button"
           type="button"
-          disabled={busy || !profileId}
+          disabled={busy || (!serverBroker && !profileId)}
           onClick={() => {
             setBusy(true);
             setError(undefined);
             void source
-              .connect({ authProfileId: profileId, mode: "file" })
+              .connect({ ...(profileId ? { authProfileId: profileId } : {}), mode: "file" })
               .then(() => {
                 setMessage("Apps 已连接");
                 reload();

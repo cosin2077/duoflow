@@ -1,4 +1,9 @@
-import { createId, ToolCallSchema, ToolDefinitionSchema, toolDefinitionDigest } from "@web-assist/contracts";
+import {
+  createId,
+  ToolCallSchema,
+  ToolDefinitionSchema,
+  toolDefinitionDigest,
+} from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 
 import { resolveToolTimeoutMs } from "./dispatcher";

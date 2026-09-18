@@ -33,6 +33,10 @@ export interface DriveMutationOptions {
   ifMatch?: string;
 }
 
+export interface DriveDownloadOptions {
+  maxBytes?: number;
+}
+
 export class DriveClient {
   constructor(
     private readonly auth: DriveAccessTokenSource,
@@ -97,20 +101,64 @@ export class DriveClient {
     };
   }
 
-  async download(clientId: string): Promise<Uint8Array> {
-    return this.downloadNamed(clientId, BACKUP_NAME);
+  async download(clientId: string, options?: DriveDownloadOptions): Promise<Uint8Array> {
+    return this.downloadNamed(clientId, BACKUP_NAME, options);
   }
 
-  async downloadNamed(clientId: string, name: string): Promise<Uint8Array> {
+  async downloadNamed(
+    clientId: string,
+    name: string,
+    options?: DriveDownloadOptions,
+  ): Promise<Uint8Array> {
     const files = await this.listNamed(clientId, name);
     if (files.length > 1) throw domainError("REVISION_CONFLICT", "Google Drive 路径存在重复资源");
     const file = files[0];
     if (!file) throw domainError("NOT_FOUND", "Google Drive backup does not exist");
+    return this.downloadFileId(clientId, file.id, options);
+  }
+
+  /** Download an exact Drive object selected from a prior listing. */
+  async downloadFileId(
+    clientId: string,
+    fileId: string,
+    options: DriveDownloadOptions = {},
+  ): Promise<Uint8Array> {
+    if (!fileId.trim() || fileId.length > 1024)
+      throw domainError("INVALID_MESSAGE", "Google Drive file ID 无效");
     const response = await this.authorized(
       clientId,
-      `${API_ROOT}/drive/v3/files/${encodeURIComponent(file.id)}?alt=media`,
+      `${API_ROOT}/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
     );
-    return new Uint8Array(await response.arrayBuffer());
+    const maxBytes = options.maxBytes;
+    if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 1))
+      throw domainError("INVALID_MESSAGE", "Google Drive 响应大小上限无效");
+    const declared = Number(response.headers.get("content-length"));
+    if (maxBytes !== undefined && Number.isFinite(declared) && declared > maxBytes)
+      throw domainError("PROVIDER_ERROR", "Google Drive 响应超过允许大小", false);
+    if (maxBytes === undefined || response.body === null)
+      return new Uint8Array(await response.arrayBuffer());
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        total += next.value.byteLength;
+        if (total > maxBytes)
+          throw domainError("PROVIDER_ERROR", "Google Drive 响应超过允许大小", false);
+        chunks.push(next.value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return bytes;
   }
 
   async deleteNamed(

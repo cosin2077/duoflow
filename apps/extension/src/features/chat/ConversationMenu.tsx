@@ -144,6 +144,8 @@ export function ConversationMenu({
   useEffect(() => {
     if (!open) return;
     const menu = menuRef.current;
+    const active = deepActiveElement(menu?.ownerDocument ?? document);
+    if (menu && active instanceof Node && menu.contains(active)) return;
     const target =
       view === "clips"
         ? (menu?.querySelector<HTMLElement>(".wa-clip-search") ??
@@ -328,14 +330,25 @@ export function ConversationMenu({
               if (next === undefined) return;
               event.preventDefault();
               event.stopPropagation();
-              const tab = tabs[next];
-              if (!tab) return;
+              const tablist = event.currentTarget;
               flushSync(() =>
                 setView(next === 0 ? "conversations" : next === 1 ? "clips" : "tasks"),
               );
-              tab.focus();
-              const view = tab.ownerDocument.defaultView;
-              if (view) view.requestAnimationFrame(() => tab.focus());
+              const focusSelectedTab = () => {
+                const currentTabs = [
+                  ...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+                ];
+                const currentTab = currentTabs[next];
+                if (!currentTab) return;
+                currentTab.focus();
+                currentTab.ownerDocument.defaultView?.requestAnimationFrame(() => {
+                  const refreshedTabs = [
+                    ...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+                  ];
+                  refreshedTabs[next]?.focus();
+                });
+              };
+              focusSelectedTab();
             }}
           >
             <button

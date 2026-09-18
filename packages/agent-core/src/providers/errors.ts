@@ -77,7 +77,28 @@ export async function providerHttpError(
   response: Response,
   secret?: string,
 ): Promise<ProviderStreamError> {
-  const body = redactProviderErrorText(await readCappedBody(response), secret).trim();
+  const rawBody = await readCappedBody(response);
+  let detail = "";
+  try {
+    const parsed: unknown = JSON.parse(rawBody.slice(0, 4096));
+    const payload =
+      parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) && "error" in parsed
+        ? (parsed as { error?: unknown }).error
+        : parsed;
+    if (typeof payload === "string") detail = payload;
+    else if (payload !== null && typeof payload === "object" && !Array.isArray(payload)) {
+      const record = payload as Record<string, unknown>;
+      detail = [record.message, record.type, record.code]
+        .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+        .join(" · ");
+    }
+  } catch {
+    // Providers are allowed to return plain text or truncated JSON.
+  }
+  const body = redactProviderErrorText(detail || rawBody, secret)
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, 300);
   const suffix = body ? `: ${body}` : "";
   return new ProviderStreamError(
     "PROVIDER_ERROR",

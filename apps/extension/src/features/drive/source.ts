@@ -15,7 +15,7 @@ export interface DriveSource {
   restore(passphrase: string): Promise<{ restored: true }>;
   archiveBackup?(): Promise<{ id: string; sites: number; bytes: number }>;
   archiveList?(): Promise<ArchiveSummary[]>;
-  archiveRestore?(id: string): Promise<{ restored: true }>;
+  archiveRestore?(id: string, sourceId?: string): Promise<{ restored: true }>;
 }
 
 const client = () => createChromeRpcClient();
@@ -67,19 +67,20 @@ export const chromeDriveSource: DriveSource = {
       .parse(await client().call("drive.archive.backup", {}));
   },
   async archiveList() {
-    return z
+    const result = z
       .array(
         z
           .object({
             id: z.string().min(1),
-            version: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+            sourceId: z.string().min(1).optional(),
+            version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
             createdAt: z.number().int().nonnegative(),
             sites: z.number().int().nonnegative(),
             counts: z
               .object({
                 conversations: z.number().int().nonnegative(),
                 annotations: z.number().int().nonnegative(),
-                translations: z.number().int().nonnegative(),
+                translations: z.number().int().nonnegative().optional(),
                 attachments: z.number().int().nonnegative(),
                 tasks: z.number().int().nonnegative(),
               })
@@ -95,11 +96,16 @@ export const chromeDriveSource: DriveSource = {
           .strict(),
       )
       .parse(await client().call("drive.archive.list", {}));
+    return result.map(({ sourceId, ...archive }) =>
+      sourceId === undefined ? archive : { ...archive, sourceId },
+    );
   },
-  async archiveRestore(id) {
+  async archiveRestore(id, sourceId) {
     return z
       .object({ restored: z.literal(true) })
       .strict()
-      .parse(await client().call("drive.archive.restore", { id }));
+      .parse(
+        await client().call("drive.archive.restore", { id, ...(sourceId ? { sourceId } : {}) }),
+      );
   },
 };

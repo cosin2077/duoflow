@@ -16,6 +16,11 @@ import {
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { AgentStorageService } from "../agent/agent-storage";
 import {
+  ARCHIVE_CATALOG_MAX_BYTES,
+  ARCHIVE_CATALOG_MAX_CHUNKS,
+  ARCHIVE_GLOBAL_MAX_BYTES,
+  ARCHIVE_HISTORY_MAX_BYTES,
+  ARCHIVE_HISTORY_MAX_CHUNKS,
   type ArchiveManifest,
   ArchiveManifestSchema,
   archiveHash,
@@ -128,6 +133,7 @@ function siteDataFor(
   const conversationIds = new Set(conversations.map(({ conversation }) => conversation.id));
   return {
     origin,
+    url: `${origin}/`,
     convData: {
       currentId: conversations.at(-1)?.conversation.id ?? null,
       conversations: Object.fromEntries(
@@ -170,7 +176,7 @@ function siteDataFor(
         ]),
       ),
     },
-    inlineConversations: [],
+    anchorConversations: [],
     runtimeTasks: backup.records.runtimeTasks
       .filter(
         (task) => task.conversationId !== undefined && conversationIds.has(task.conversationId),
@@ -581,6 +587,7 @@ export async function createExtensionArchive(
       globalStore: { portableBackup: backup },
     },
     chunks,
+    { maxBytes: ARCHIVE_GLOBAL_MAX_BYTES, maxChunks: ARCHIVE_HISTORY_MAX_CHUNKS },
   );
   const sites: ArchiveManifest["sites"] = [];
   for (const [origin, conversations] of groups) {
@@ -593,8 +600,12 @@ export async function createExtensionArchive(
         .filter((annotation) => originOf(annotation.pageKey) === origin),
       artifacts,
     );
-    const counts = archiveSiteCounts(siteData as Parameters<typeof archiveSiteCounts>[0]);
-    const data = await createArchivePart(siteData, chunks);
+    const allCounts = archiveSiteCounts(siteData as Parameters<typeof archiveSiteCounts>[0]);
+    const { translations: _translations, ...counts } = allCounts;
+    const data = await createArchivePart(siteData, chunks, {
+      maxBytes: ARCHIVE_HISTORY_MAX_BYTES,
+      maxChunks: ARCHIVE_HISTORY_MAX_CHUNKS,
+    });
     const revision = (await archiveHash(JSON.stringify({ origin, data }))).slice(0, 32);
     sites.push({
       origin,
@@ -622,14 +633,19 @@ export async function createExtensionArchive(
   const knownOrigins = [...groups.keys()].sort();
   const manifest = ArchiveManifestSchema.parse({
     app: "web-assist-archive",
-    version: 3,
+    version: 4,
     id: `snapshot_${randomHex(16)}`,
     createdAt,
     device,
     globals,
     sites,
     ...(storageFiles.length > 0
-      ? { agentStorage: await createArchivePart({ version: 1, files: storageFiles }, chunks) }
+      ? {
+          agentStorage: await createArchivePart({ version: 1, files: storageFiles }, chunks, {
+            maxBytes: ARCHIVE_CATALOG_MAX_BYTES,
+            maxChunks: ARCHIVE_CATALOG_MAX_CHUNKS,
+          }),
+        }
       : {}),
     coverage: { knownOrigins, missingOrigins: [], limitations: coverageLimitations },
   });

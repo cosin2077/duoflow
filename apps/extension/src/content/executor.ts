@@ -1,4 +1,8 @@
 import type { PageAnnotationRecord } from "@web-assist/contracts";
+import type {
+  PageAutomationCommand,
+  PageAutomationManager,
+} from "../features/agent/page-automation";
 import {
   type ClickAtCommand,
   type ClickAtTargetResolution,
@@ -12,7 +16,10 @@ import {
   type PageSnapshot,
   type ResolveClickAtCommand,
 } from "../features/page-control/types";
-import { PageAnnotationRenderer, ResearchAnchorRenderer } from "../features/research/annotation-renderer";
+import {
+  PageAnnotationRenderer,
+  ResearchAnchorRenderer,
+} from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
 import {
   checkElement,
@@ -235,6 +242,7 @@ export class ContentPageExecutor {
     private readonly document: Document,
     readonly documentId: string,
     runUiTool?: RunUiTool,
+    private readonly pageAutomation?: PageAutomationManager,
   ) {
     this.modifications = new PageModificationRegistry(document, runUiTool);
     this.mouseActivity = new MouseActivityTracker(document);
@@ -250,6 +258,7 @@ export class ContentPageExecutor {
   }
 
   dispose(): void {
+    this.pageAutomation?.dispose("executor_dispose");
     this.mouseActivity.dispose();
     this.network.dispose();
     this.researchAnchorRenderer.clear();
@@ -432,11 +441,12 @@ export class ContentPageExecutor {
           this.document.body,
         );
         if (command.action === "reveal") {
-          const record = command.id === undefined ? undefined : this.pageAnnotations.get(command.id);
+          const record =
+            command.id === undefined ? undefined : this.pageAnnotations.get(command.id);
           const mark = record
-            ? [...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]")].find(
-                (candidate) => candidate.dataset.webAssistAnnotationV3 === record.id,
-              )
+            ? [
+                ...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]"),
+              ].find((candidate) => candidate.dataset.webAssistAnnotationV3 === record.id)
             : undefined;
           mark?.scrollIntoView?.({ block: "center", behavior: "smooth" });
           return {
@@ -655,6 +665,14 @@ export class ContentPageExecutor {
         });
       case "closeVerification":
         return { closed: closeSandboxVerification(this.document, command.id) };
+      case "managePageAutomations":
+        return (
+          this.pageAutomation?.manage(command.command as PageAutomationCommand, {
+            ...(command.command.confirmed === undefined
+              ? {}
+              : { confirmed: command.command.confirmed }),
+          }) ?? { ok: false, code: "unavailable", error: "页面自动化未在当前文档启用" }
+        );
     }
   }
 

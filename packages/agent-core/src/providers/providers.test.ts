@@ -588,4 +588,24 @@ describe("model provider adapters", () => {
     expect((error as Error).message).not.toContain(secret);
     expect((error as Error).message.length).toBeLessThan(2300);
   });
+
+  it("extracts structured provider error details without exposing the full JSON body", async () => {
+    const fetch: ProviderFetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            error: { message: "model does not support tools", type: "invalid_request_error" },
+          }),
+          { status: 400, headers: { "content-type": "application/json" } },
+        ),
+    );
+
+    const error = await collect(
+      new OpenAiCompatibleProvider(profile("openai-compatible"), fetch),
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({ code: "PROVIDER_ERROR" });
+    expect((error as Error).message).toContain("model does not support tools");
+    expect((error as Error).message).toContain("invalid_request_error");
+  });
 });

@@ -1,6 +1,10 @@
 import { domainError, RpcRequestSchema, type RpcResponse } from "@web-assist/contracts";
 import { z } from "zod";
 
+import {
+  createPageAutomationManager,
+  PAGE_AUTOMATION_STORAGE_KEY,
+} from "../features/agent/page-automation";
 import { PageCommandSchema, PageControlError } from "../features/page-control/types";
 import { createChromeRpcClient } from "../platform/messaging/client";
 import { RpcRouter } from "../platform/messaging/router";
@@ -89,6 +93,25 @@ export function installContentExecutor(): InstalledContentExecutor {
   const identity = createDocumentIdentity();
   const background = createChromeRpcClient();
   const pageTools = new PageToolBridgeClient();
+  const topDocument = window === window.top;
+  const pageAutomation = topDocument
+    ? createPageAutomationManager({
+        document,
+        window,
+        documentId: identity.documentId,
+        observeMutations: true,
+        observeLifecycle: true,
+        storage: {
+          load: () => background.call("page.automation.load", { documentId: identity.documentId }),
+          save: (rules) =>
+            background.call("page.automation.save", {
+              documentId: identity.documentId,
+              key: PAGE_AUTOMATION_STORAGE_KEY,
+              rules,
+            }),
+        },
+      })
+    : undefined;
   const pageRuntimePlugins = installPageRuntimePluginBridge(
     identity.documentId,
     pageTools.channel,
@@ -99,6 +122,7 @@ export function installContentExecutor(): InstalledContentExecutor {
     identity.documentId,
     (runId, name, definitionDigest, args) =>
       background.call("agent.ui.run-tool", { runId, name, definitionDigest, arguments: args }),
+    pageAutomation,
   );
   const assertDocument = (documentId: string) => {
     if (documentId !== identity.documentId) {
@@ -145,12 +169,77 @@ export function installContentExecutor(): InstalledContentExecutor {
   const registration = installDocumentRegistrationLifecycle(window, () =>
     background.call("document.register", identity),
   );
+  const lifecycleDisposers: Array<() => void> = [];
+  if (pageAutomation !== undefined) {
+    let pageAutomationStarted = false;
+    let domReadySeen = document.readyState !== "loading";
+    let domReadyDispatched = false;
+    const dispatch = (type: "dom_ready" | "spa_navigation") => {
+      if (type === "dom_ready") {
+        domReadySeen = true;
+        if (!pageAutomationStarted || domReadyDispatched) return;
+        domReadyDispatched = true;
+      }
+      void pageAutomation
+        .handleLifecycle({
+          type,
+          documentId: identity.documentId,
+          url: location.href,
+        })
+        .catch(() => undefined);
+    };
+    const onDomReady = () => dispatch("dom_ready");
+    const onNavigation = () => dispatch("spa_navigation");
+    if (document.readyState === "loading")
+      document.addEventListener("DOMContentLoaded", onDomReady, { once: true });
+    else queueMicrotask(onDomReady);
+    window.addEventListener("popstate", onNavigation);
+    window.addEventListener("hashchange", onNavigation);
+    lifecycleDisposers.push(() => window.removeEventListener("popstate", onNavigation));
+    lifecycleDisposers.push(() => window.removeEventListener("hashchange", onNavigation));
+    const history = window.history;
+    const originalPushState = history.pushState;
+    const originalReplaceState = history.replaceState;
+    history.pushState = function pushState(...args) {
+      const result = originalPushState.apply(this, args);
+      onNavigation();
+      return result;
+    };
+    history.replaceState = function replaceState(...args) {
+      const result = originalReplaceState.apply(this, args);
+      onNavigation();
+      return result;
+    };
+    lifecycleDisposers.push(() => {
+      history.pushState = originalPushState;
+      history.replaceState = originalReplaceState;
+      document.removeEventListener("DOMContentLoaded", onDomReady);
+    });
+    void pageAutomation
+      .start()
+      .then((started) => {
+        if (!started.ok) return;
+        pageAutomationStarted = true;
+        return pageAutomation.handleLifecycle({
+          type: "document_start",
+          documentId: identity.documentId,
+          url: location.href,
+        });
+      })
+      .then(() => {
+        // DOMContentLoaded may have fired while chrome.storage was still loading.
+        // Replay it after the rules are ready so first-page rules cannot be lost.
+        if (domReadySeen) dispatch("dom_ready");
+      })
+      .catch(() => undefined);
+  }
 
   return {
     identity,
     executor,
     dispose() {
       chrome.runtime.onMessage.removeListener(onMessage);
+      while (lifecycleDisposers.length) lifecycleDisposers.pop()?.();
       executor.dispose();
       pageTools.dispose();
       pageRuntimePlugins.dispose();

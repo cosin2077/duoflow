@@ -23,6 +23,7 @@ const LEGACY_DRIVE_CLIENT_KEY = "wa_drive_client";
 const LEGACY_DRIVE_HEALTH_KEY = "wa_drive_health";
 const LEGACY_DRIVE_PROFILE_ID = "legacy-drive-profile";
 const LEGACY_DRIVE_CONNECTION_ID = "legacy-drive-connection";
+const SERVER_BROKER_PROFILE_ID = "server-drive-oauth-broker";
 const LEGACY_DRIVE_EPOCH = "legacy-drive-migration-v1";
 const MAX_CONNECTIONS = 20;
 const MAX_PROFILES = 20;
@@ -54,8 +55,42 @@ export interface AppsNetwork {
 
 export interface AppsOAuthAdapters {
   launch?(url: string): Promise<string>;
+  broker?: AppsOAuthBroker;
   now?(): number;
   random?(): string;
+}
+
+export interface AppsOAuthBroker {
+  enabled?(): Promise<boolean> | boolean;
+  start(scope: "drive.file" | "drive"): Promise<{
+    state: string;
+    authorizeUrl: string;
+    scope: string;
+    expiresAt: number;
+  }>;
+  open?(url: string): Promise<void>;
+  poll(state: string): Promise<
+    | { status: "pending" }
+    | { status: "failed"; error: string }
+    | {
+        status: "completed";
+        access_token: string;
+        token_type: string;
+        scope: string;
+        expires_in?: number;
+        refresh_token?: string;
+      }
+  >;
+  refresh(
+    scope: "drive.file" | "drive",
+    refreshToken: string,
+  ): Promise<{
+    access_token: string;
+    token_type: string;
+    scope?: string;
+    expires_in?: number;
+    refresh_token?: string;
+  }>;
 }
 
 export interface AppsConnectionStoreOptions {
@@ -82,10 +117,12 @@ interface StoredAttempt {
   redirectUri: string;
   existingConnection: boolean;
   startedAt: number;
+  brokerState?: string;
 }
 
 interface StoredConnection extends AppsConnectionRecord {
   public: AppsConnectionRecord["public"];
+  authSource?: "local" | "server_broker";
 }
 
 interface StoredDefaults {
@@ -227,6 +264,11 @@ export class AppsConnectionStore {
     return connection?.public.appId === "google-drive" ? connectionId : null;
   }
 
+  async serverBrokerAvailable(): Promise<boolean> {
+    const broker = this.options.oauth?.broker;
+    return Boolean(broker && (!broker.enabled || (await broker.enabled())));
+  }
+
   async setDefaultDriveConnectionId(id: string | null): Promise<void> {
     const connectionId = id?.trim() ?? "";
     const connection = connectionId ? await this.readConnection(connectionId) : null;
@@ -332,12 +374,19 @@ export class AppsConnectionStore {
 
   async connect(input: {
     connectionId?: string;
-    authProfileId: string;
+    authProfileId?: string;
     mode: AppsAuthorizationMode;
   }): Promise<AppsConnectionSummary> {
+    if (
+      this.options.oauth?.broker &&
+      (!this.options.oauth.broker.enabled || (await this.options.oauth.broker.enabled()))
+    )
+      return this.connectViaBroker(input);
     if (!this.options.oauth?.launch)
       throw error("oauth_unavailable", "Chrome OAuth flow is unavailable");
-    const started = await this.startAuthorization(input);
+    const authProfileId = input.authProfileId;
+    if (!authProfileId) throw error("auth_profile_missing", "OAuth profile 不可用");
+    const started = await this.startAuthorization({ ...input, authProfileId });
     const callbackUrl = await this.options.oauth.launch(started.url);
     return this.finishAuthorization(started.attemptId, callbackUrl);
   }
@@ -390,13 +439,125 @@ export class AppsConnectionStore {
         grant_type: "authorization_code",
       }).toString(),
     });
-    if (
-      typeof token.access_token !== "string" ||
-      !token.access_token ||
-      typeof token.refresh_token !== "string" ||
-      !token.refresh_token
-    )
+    if (typeof token.access_token !== "string" || !token.access_token)
       throw error("invalid_credentials", "授权响应缺少凭据");
+    if (
+      attempt.authProfileId !== SERVER_BROKER_PROFILE_ID &&
+      (typeof token.refresh_token !== "string" || !token.refresh_token)
+    )
+      throw error("invalid_credentials", "授权响应缺少 refresh token");
+    return this.commitAuthorizationToken(
+      attempt,
+      {
+        access_token: token.access_token,
+        ...(typeof token.refresh_token === "string" ? { refresh_token: token.refresh_token } : {}),
+        ...(typeof token.expires_in === "number" ? { expires_in: token.expires_in } : {}),
+        ...(typeof token.scope === "string" ? { scope: token.scope } : {}),
+      },
+      key,
+    );
+  }
+
+  private async connectViaBroker(input: {
+    connectionId?: string;
+    authProfileId?: string;
+    mode: AppsAuthorizationMode;
+  }): Promise<AppsConnectionSummary> {
+    const broker = this.options.oauth?.broker;
+    if (!broker) throw error("oauth_unavailable", "Server OAuth broker is unavailable");
+    if (broker.enabled && !(await broker.enabled()))
+      throw error("oauth_unavailable", "Server OAuth broker is not configured");
+    const mode = AppsAuthorizationModeSchema.parse(input.mode);
+    const scope = mode === "full" ? "drive" : "drive.file";
+    const existing = input.connectionId ? await this.readConnection(input.connectionId) : null;
+    if (input.connectionId && !existing) throw error("connection_missing", "授权连接不存在");
+    const connectionId = input.connectionId ?? `drive-${randomOf(this.options)}`;
+    const attemptId = `attempt-${randomOf(this.options)}`;
+    const started = await broker.start(scope);
+    if (
+      typeof started.state !== "string" ||
+      started.state.length < 43 ||
+      started.scope !== scopesFor(mode) ||
+      !Number.isSafeInteger(started.expiresAt) ||
+      started.expiresAt <= nowOf(this.options)
+    )
+      throw error("invalid_callback", "Server OAuth broker 返回格式无效");
+    try {
+      const authorizeUrl = new URL(started.authorizeUrl);
+      if (
+        !/^https?:$/u.test(authorizeUrl.protocol) ||
+        authorizeUrl.username ||
+        authorizeUrl.password
+      )
+        throw new Error("invalid authorize URL");
+    } catch {
+      throw error("invalid_callback", "Server OAuth broker 返回授权地址无效");
+    }
+    const attempt: StoredAttempt = {
+      connectionId,
+      authProfileId: SERVER_BROKER_PROFILE_ID,
+      clientId: "server-broker",
+      epoch: existing?.public.epoch ?? `epoch-${randomOf(this.options)}`,
+      mode,
+      state: started.state,
+      verifier: "server-broker",
+      redirectUri: "https://server-broker.invalid/callback",
+      existingConnection: Boolean(existing),
+      startedAt: nowOf(this.options),
+      brokerState: started.state,
+    };
+    await this.session.set(`${ATTEMPT_PREFIX}${attemptId}`, attempt);
+    if (broker.open) await broker.open(started.authorizeUrl);
+    else {
+      if (!this.options.oauth?.launch)
+        throw error("oauth_unavailable", "Chrome OAuth flow is unavailable");
+      const callbackUrl = await this.options.oauth.launch(started.authorizeUrl);
+      let callback: URL;
+      try {
+        callback = new URL(callbackUrl);
+      } catch {
+        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
+        throw error("invalid_callback", "OAuth 回跳无效");
+      }
+      if (callback.searchParams.get("error")) {
+        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
+        throw error("authorization_cancelled", "Google 授权未完成");
+      }
+      if (callback.searchParams.get("state") !== started.state) {
+        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
+        throw error("invalid_state", "OAuth state 校验失败");
+      }
+    }
+    const deadline = Math.min(started.expiresAt, nowOf(this.options) + ATTEMPT_TTL_MS);
+    for (;;) {
+      const result = await broker.poll(started.state);
+      if (result.status === "failed") {
+        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
+        throw error("authorization_failed", result.error);
+      }
+      if (result.status === "completed") {
+        return this.commitAuthorizationToken(attempt, result, `${ATTEMPT_PREFIX}${attemptId}`);
+      }
+      if (nowOf(this.options) >= deadline) {
+        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
+        throw error("authorization_expired", "授权请求已过期");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    }
+  }
+
+  private async commitAuthorizationToken(
+    attempt: StoredAttempt,
+    token: {
+      access_token: string;
+      refresh_token?: string;
+      expires_in?: number;
+      scope?: string;
+    },
+    attemptKey: string,
+  ): Promise<AppsConnectionSummary> {
+    if (typeof token.refresh_token !== "string" || !token.refresh_token)
+      throw error("invalid_credentials", "授权响应缺少 refresh token");
     const grantedScopes =
       typeof token.scope === "string"
         ? [...new Set(token.scope.split(/\s+/u).filter(Boolean))]
@@ -417,7 +578,8 @@ export class AppsConnectionStore {
       attempt.existingConnection &&
       (!current ||
         current.public.epoch !== attempt.epoch ||
-        current.public.authProfileId !== attempt.authProfileId)
+        (attempt.authProfileId !== SERVER_BROKER_PROFILE_ID &&
+          current.public.authProfileId !== attempt.authProfileId))
     )
       throw error("connection_changed", "授权目标已变化");
     if (current?.public.accountId && current.public.accountId !== user.permissionId)
@@ -451,8 +613,12 @@ export class AppsConnectionStore {
         scope: grantedScopes,
         permissionId: user.permissionId,
       },
+      ...(attempt.authProfileId === SERVER_BROKER_PROFILE_ID
+        ? { authSource: "server_broker" as const }
+        : {}),
     };
     await this.writeConnection(record);
+    await this.session.remove(attemptKey);
     return project(record);
   }
 
@@ -751,22 +917,30 @@ export class AppsConnectionStore {
       if (current.credential && current.credential.expiresAt > nowOf(this.options) + 60_000)
         return current.credential.accessToken;
       if (!current.credential?.refreshToken) throw error("auth_required", "连接缺少 refresh token");
-      const profile = await this.options.local.get<StoredProfile>(
-        `${PROFILE_PREFIX}${current.public.authProfileId}`,
-      );
-      if (!profile?.public || !profile.clientSecret)
-        throw error("auth_profile_missing", "OAuth profile 不可用");
-      const token = await this.requestJson({
-        method: "POST",
-        url: "https://oauth2.googleapis.com/token",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        data: new URLSearchParams({
-          client_id: profile.public.clientId,
-          client_secret: profile.clientSecret,
-          refresh_token: current.credential.refreshToken,
-          grant_type: "refresh_token",
-        }).toString(),
-      });
+      let token: Record<string, unknown>;
+      if (current.authSource === "server_broker") {
+        const broker = this.options.oauth?.broker;
+        if (!broker) throw error("oauth_unavailable", "Server OAuth broker is unavailable");
+        const scope = current.credential.scope.includes(DRIVE_FULL_SCOPE) ? "drive" : "drive.file";
+        token = await broker.refresh(scope, current.credential.refreshToken);
+      } else {
+        const profile = await this.options.local.get<StoredProfile>(
+          `${PROFILE_PREFIX}${current.public.authProfileId}`,
+        );
+        if (!profile?.public || !profile.clientSecret)
+          throw error("auth_profile_missing", "OAuth profile 不可用");
+        token = await this.requestJson({
+          method: "POST",
+          url: "https://oauth2.googleapis.com/token",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          data: new URLSearchParams({
+            client_id: profile.public.clientId,
+            client_secret: profile.clientSecret,
+            refresh_token: current.credential.refreshToken,
+            grant_type: "refresh_token",
+          }).toString(),
+        });
+      }
       if (typeof token.access_token !== "string" || !token.access_token)
         throw error("auth_required", "刷新响应缺少 access_token");
       const identity = await this.requestJson({

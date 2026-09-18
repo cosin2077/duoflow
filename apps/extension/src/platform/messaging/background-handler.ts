@@ -39,6 +39,7 @@ export interface BackgroundMessageHandlerDependencies {
     "remote-control": Route;
     "page.source": Route;
   };
+  pageAutomation?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   registerDocument(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
   routeAgent(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
   fallback(message: unknown): Promise<unknown>;
@@ -151,6 +152,12 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
 
     if (request.method === "document.register") {
       return dependencies.registerDocument(request, sender);
+    }
+    if (request.method === "page.automation.load" || request.method === "page.automation.save") {
+      if (dependencies.pageAutomation === undefined) {
+        return failure(request, "PERMISSION_DENIED", "页面自动化存储不可用");
+      }
+      return dependencies.pageAutomation(request, sender);
     }
     if (request.method.startsWith("agent.")) return dependencies.routeAgent(request, sender);
     return dependencies.fallback(message);

@@ -14,7 +14,7 @@ export interface DriveRouteService {
   runAutomaticBackup(): Promise<unknown>;
   archiveBackup?(): Promise<unknown>;
   archiveList?(): Promise<unknown>;
-  archiveRestore?(id: string): Promise<unknown>;
+  archiveRestore?(id: string, sourceId?: string): Promise<unknown>;
 }
 
 const EmptySchema = z.object({}).strict();
@@ -61,8 +61,13 @@ export function registerDriveRoutes<T extends RpcRouter>(router: T, service: Dri
       .register("drive.archive.list", EmptySchema, () => archiveList())
       .register(
         "drive.archive.restore",
-        z.object({ id: z.string().regex(/^snapshot_[a-f0-9]{32}$/) }).strict(),
-        ({ id }) => archiveRestore(id),
+        z
+          .object({
+            id: z.string().regex(/^snapshot_[a-f0-9]{32}$/),
+            sourceId: z.string().trim().min(1).max(512).optional(),
+          })
+          .strict(),
+        ({ id, sourceId }) => archiveRestore(id, sourceId),
       );
   }
   return base;

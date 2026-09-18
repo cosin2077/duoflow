@@ -97,7 +97,7 @@
 ### Task 8: Refresh Alignment Evidence and Verify
 
 **Files:**
-- Modify: `docs/alignment.md`, `docs/alignment-execution.md`
+- Modify: `docs/alignment.md`, `docs/alignment.md`
 
 - [x] 更新实际 HEAD、已修复项和剩余真实 Oracle 缺口。
 - [x] 运行定向测试、extension typecheck、`git diff --check`。

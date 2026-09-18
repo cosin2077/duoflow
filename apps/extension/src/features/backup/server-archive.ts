@@ -64,12 +64,12 @@ export function createServerArchiveAdapter(
         throw new Error("Server 快照响应 ID 不一致");
       }
     },
-    async getSnapshot(id, signal) {
+    async getSnapshot(id, options) {
       const body = ok(
         await client.getJson(
           settings,
           `/backups/snapshots/${encodeURIComponent(ArchiveManifestSchema.shape.id.parse(id))}`,
-          signal,
+          options?.signal,
         ),
       );
       return ArchiveManifestSchema.parse(body.manifest);

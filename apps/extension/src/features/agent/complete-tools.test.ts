@@ -987,7 +987,8 @@ describe("complete browser Agent tools", () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const modelProcessing = {
-      readRawResult: vi.fn()
+      readRawResult: vi
+        .fn()
         .mockReturnValueOnce([
           {
             id: "item-1",
@@ -1002,15 +1003,15 @@ describe("complete browser Agent tools", () => {
           },
         ])
         .mockReturnValueOnce([
-        {
-          id: "item-1",
-          status: "completed" as const,
-          attempts: 1,
-          inputRefs: ["text-1"],
-          binding: { target: { kind: "text" as const, textRef: "text-1" } },
-          value: { target: { kind: "text", anchor: { exact: "forged" } } },
-        },
-      ]),
+          {
+            id: "item-1",
+            status: "completed" as const,
+            attempts: 1,
+            inputRefs: ["text-1"],
+            binding: { target: { kind: "text" as const, textRef: "text-1" } },
+            value: { target: { kind: "text", anchor: { exact: "forged" } } },
+          },
+        ]),
     } as unknown as BrowserToolDependencies["modelProcessing"];
     const resolveAnnotationTarget = vi.fn(async () => ({
       kind: "text" as const,
@@ -1062,7 +1063,11 @@ describe("complete browser Agent tools", () => {
     });
     const body = JSON.parse(result.observation) as {
       saved: boolean;
-      rendering: { ok: boolean; coverage: { storage: boolean; dom: boolean }; error: { code: string } };
+      rendering: {
+        ok: boolean;
+        coverage: { storage: boolean; dom: boolean };
+        error: { code: string };
+      };
     };
     expect(body.saved).toBe(true);
     expect(body.rendering).toMatchObject({

@@ -79,4 +79,17 @@ describe("DriveClient", () => {
     });
     expect(request).toHaveBeenCalledTimes(1);
   });
+
+  it("downloads a selected Drive file by immutable ID without listing by name", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(new Uint8Array([4, 5, 6]), { status: 200 }));
+    const client = new DriveClient({ accessToken: async () => "token" }, request);
+
+    await expect(client.downloadFileId("client-id", "selected-file")).resolves.toEqual(
+      new Uint8Array([4, 5, 6]),
+    );
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(String(request.mock.calls[0]?.[0])).toContain("/drive/v3/files/selected-file?alt=media");
+  });
 });

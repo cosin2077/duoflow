@@ -2,6 +2,7 @@ import {
   type ArchiveChunkReader,
   type ArchiveManifest,
   ArchiveManifestSchema,
+  type ArchiveManifestWithMetadata,
   type ArchiveReadOptions,
   archiveHash,
   validateArchiveBundle,
@@ -12,7 +13,7 @@ export interface ArchiveAdapter {
   putChunk(hash: string, data: string, signal?: AbortSignal): Promise<void>;
   getChunk(hash: string, signal?: AbortSignal): Promise<unknown>;
   putSnapshot(manifest: ArchiveManifest, signal?: AbortSignal): Promise<void>;
-  getSnapshot(id: string, signal?: AbortSignal): Promise<unknown>;
+  getSnapshot(id: string, options?: { signal?: AbortSignal; sourceId?: string }): Promise<unknown>;
   listSnapshots(
     cursor?: string | null,
     signal?: AbortSignal,
@@ -95,7 +96,12 @@ export async function downloadArchive(
   options: ArchiveReadOptions = {},
 ): Promise<{ manifest: ArchiveManifest; chunks: Map<string, string> }> {
   throwIfAborted(options.signal);
-  const manifest = ArchiveManifestSchema.parse(await adapter.getSnapshot(id, options.signal));
+  const manifest = ArchiveManifestSchema.parse(
+    await adapter.getSnapshot(id, {
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.sourceId === undefined ? {} : { sourceId: options.sourceId }),
+    }),
+  );
   if (manifest.id !== id) throw new Error("归档快照 ID 不一致");
   const chunks = new Map<string, string>();
   const readChunk: ArchiveChunkReader = async (hash) => {
@@ -124,7 +130,23 @@ export async function listArchiveSnapshots(
     throwIfAborted(signal);
     const page = await adapter.listSnapshots(cursor, signal);
     if (!page || !Array.isArray(page.snapshots)) throw new Error("归档快照列表响应无效");
-    snapshots.push(...page.snapshots.map((value) => ArchiveManifestSchema.parse(value)));
+    snapshots.push(
+      ...page.snapshots.map((value) => {
+        const manifest = ArchiveManifestSchema.parse(value);
+        if (
+          value !== null &&
+          typeof value === "object" &&
+          !Array.isArray(value) &&
+          typeof (value as { sourceId?: unknown }).sourceId === "string"
+        ) {
+          return {
+            ...manifest,
+            sourceId: (value as { sourceId: string }).sourceId,
+          } satisfies ArchiveManifestWithMetadata;
+        }
+        return manifest;
+      }),
+    );
     if (page.nextCursor !== null && typeof page.nextCursor !== "string")
       throw new Error("归档快照游标无效");
     if (cursor !== null && page.nextCursor === cursor) throw new Error("归档快照游标未前进");

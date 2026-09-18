@@ -15,9 +15,9 @@ const upstreamUiPath = resolve(
 // Mirrors UPSTREAM_BASELINE in scripts/audit-upstream-alignment.mjs (single source of truth).
 // The server is a TypeScript project audited by manifest hash, not loaded by the browser oracle.
 const expectedBaseline = {
-  clientSha256: "56312f21d19478fd6c40a50a828b48a79b935b5e5919e867da42a182c1cba826",
-  serverVersion: "0.17.0",
-  serverSha256: "ab0321991f67f5cb6c34a31f523d2fa456aa4b4357099b57aa872dc447f27fc8",
+  clientSha256: "712d48d254128a311761e9616818116d887795b5783abe66b0e34a87bd868fdf",
+  serverVersion: "0.19.0",
+  serverSha256: "1bc4d32ce0e4dbe34cbc115eb6c85fe4de66f5c2c4699e7a68dd10c48a092b0c",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
