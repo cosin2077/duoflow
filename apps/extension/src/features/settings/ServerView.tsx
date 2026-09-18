@@ -321,9 +321,6 @@ export function ServerView({
       <div className="wa-hint" aria-live="polite">
         {remoteControlEnabled ? "已开启" : "已关闭"}
       </div>
-      <div className="wa-hint">
-        Server 配置不再单独同步；请使用“服务与备份”中的统一归档中心完成备份与恢复。
-      </div>
       {source.dump !== undefined && source.load !== undefined ? (
         <div className="wa-drive-actions wa-server-actions" data-legacy-server-config>
           <button

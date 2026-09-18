@@ -23,6 +23,12 @@ describe("extension manifest", () => {
     );
     expect(manifest.optional_permissions).not.toContain("downloads");
     expect(manifest.host_permissions).toContain("<all_urls>");
+    expect(manifest.web_accessible_resources).toEqual([
+      {
+        resources: ["icons/web-assist-logo.png"],
+        matches: ["<all_urls>"],
+      },
+    ]);
     expect(manifest.action).toEqual({
       default_title: "Web Assist",
       default_icon: {

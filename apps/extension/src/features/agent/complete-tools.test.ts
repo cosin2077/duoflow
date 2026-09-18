@@ -225,6 +225,7 @@ describe("complete browser Agent tools", () => {
       "agent_storage",
       "manage_cookies",
       "manage_memory",
+      "manage_lifecycle_hooks",
       "manage_skills",
       "memo",
       "memorize",
@@ -259,7 +260,7 @@ describe("complete browser Agent tools", () => {
       "web_search",
     ];
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstreamTools).toHaveLength(59);
+    expect(upstreamTools).toHaveLength(60);
     expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);

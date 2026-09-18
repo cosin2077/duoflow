@@ -20,16 +20,16 @@ function isPromptUserMessage(
     message.role === "user" &&
     typeof message.content === "string" &&
     !message.content.startsWith("<system-reminder>") &&
-    !isAgentStatusMessage(message.content)
+    !isRuntimeEnvelope(message.content)
   );
 }
 
-function isAgentStatusMessage(content: string): boolean {
+function isRuntimeEnvelope(content: string): boolean {
   try {
     const parsed = JSON.parse(content) as {
       __wa_message?: { source?: unknown };
     };
-    return parsed.__wa_message?.source === "agent-status";
+    return typeof parsed.__wa_message?.source === "string";
   } catch {
     return false;
   }
@@ -117,6 +117,10 @@ export class ProviderFixtureServer {
   primaryUrl = "";
   secondaryUrl = "";
   private serverConfig?: unknown;
+  readonly storageFiles = new Map<
+    string,
+    { content: string; contentType: "text/plain" | "application/json"; updatedAt: number }
+  >();
   readonly archiveChunks = new Map<string, string>();
   readonly archiveSnapshots = new Map<string, unknown>();
 
@@ -231,6 +235,72 @@ export class ProviderFixtureServer {
           return;
         }
         const archiveUrl = new URL(route, "http://web-assist-fixture");
+        if (archiveUrl.pathname === "/storage/files" && request.method === "GET") {
+          const path = archiveUrl.searchParams.get("path") ?? "";
+          const recursive = archiveUrl.searchParams.get("recursive") === "true";
+          const entries = [...this.storageFiles.entries()]
+            .filter(([entryPath]) => !path || entryPath === path || entryPath.startsWith(`${path}/`))
+            .filter(([entryPath]) => recursive || !entryPath.slice(path ? path.length + 1 : 0).includes("/"))
+            .map(([entryPath, file]) => ({
+              type: "file" as const,
+              path: entryPath,
+              contentType: file.contentType,
+              bytes: new TextEncoder().encode(file.content).byteLength,
+              updatedAt: file.updatedAt,
+            }));
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ ok: true, entries, truncated: false }));
+          return;
+        }
+        if (archiveUrl.pathname === "/storage/file" && request.method === "GET") {
+          const path = archiveUrl.searchParams.get("path") ?? "";
+          const file = this.storageFiles.get(path);
+          if (file === undefined) {
+            response.writeHead(404, { "content-type": "application/json" });
+            response.end(JSON.stringify({ ok: false, error: "not found" }));
+            return;
+          }
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ ok: true, file: { path, ...file, etag: "fixture" } }));
+          return;
+        }
+        if (archiveUrl.pathname === "/storage/file" && request.method === "PUT") {
+          const body = (await readJson(request)) as {
+            content?: unknown;
+            contentType?: unknown;
+            path?: unknown;
+          };
+          if (
+            typeof body.path !== "string" ||
+            typeof body.content !== "string" ||
+            (body.contentType !== "text/plain" && body.contentType !== "application/json")
+          ) {
+            response.writeHead(400, { "content-type": "application/json" });
+            response.end(JSON.stringify({ ok: false, error: "invalid file" }));
+            return;
+          }
+          const file = {
+            content: body.content,
+            contentType: body.contentType,
+            updatedAt: Date.now(),
+          } as const;
+          this.storageFiles.set(body.path, file);
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ ok: true, path: body.path, etag: "fixture" }));
+          return;
+        }
+        if (archiveUrl.pathname === "/storage/file" && request.method === "DELETE") {
+          const body = (await readJson(request)) as { path?: unknown };
+          if (typeof body.path !== "string") {
+            response.writeHead(400, { "content-type": "application/json" });
+            response.end(JSON.stringify({ ok: false, error: "invalid path" }));
+            return;
+          }
+          this.storageFiles.delete(body.path);
+          response.setHeader("content-type", "application/json");
+          response.end(JSON.stringify({ ok: true, deleted: true, path: body.path }));
+          return;
+        }
         if (archiveUrl.pathname === "/backups/chunks/check" && request.method === "POST") {
           const body = (await readJson(request)) as { hashes?: unknown };
           const hashes = Array.isArray(body.hashes)

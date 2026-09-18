@@ -15,9 +15,9 @@ const upstreamUiPath = resolve(
 // Mirrors UPSTREAM_BASELINE in scripts/audit-upstream-alignment.mjs (single source of truth).
 // The server is a TypeScript project audited by manifest hash, not loaded by the browser oracle.
 const expectedBaseline = {
-  clientSha256: "712d48d254128a311761e9616818116d887795b5783abe66b0e34a87bd868fdf",
-  serverVersion: "0.19.0",
-  serverSha256: "1bc4d32ce0e4dbe34cbc115eb6c85fe4de66f5c2c4699e7a68dd10c48a092b0c",
+  clientSha256: "735727d96321fc7eed53b56abe81c0bc8e76f748caca4eaf2083a6686e5ef4a8",
+  serverVersion: "0.20.0",
+  serverSha256: "66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
@@ -27,13 +27,11 @@ export const supportedGmApis = new Set([
   "GM_deleteValue",
   "GM_download",
   "GM_getResourceText",
-  "GM_getTab",
   "GM_getValue",
   "GM_listValues",
   "GM_notification",
   "GM_openInTab",
   "GM_removeValueChangeListener",
-  "GM_saveTab",
   "GM_setClipboard",
   "GM_setValue",
   "GM_xmlhttpRequest",

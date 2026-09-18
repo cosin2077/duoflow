@@ -15,9 +15,9 @@ import {
 export interface ServerSource {
   health(): Promise<ServerHealth>;
   status?(): Promise<ServerConnectionStatus>;
-  /** @deprecated Legacy config synchronization is no longer provided by the Chrome source. */
+  /** @deprecated Legacy config synchronization is retained only for historical fixtures. */
   dump?(): Promise<unknown>;
-  /** @deprecated Legacy config synchronization is no longer provided by the Chrome source. */
+  /** @deprecated Legacy config synchronization is retained only for historical fixtures. */
   load?(): Promise<{ found: boolean; settings?: SettingsSnapshot }>;
   tts?(input: { text: string; voice?: string; rate?: number }): Promise<string>;
 }

@@ -20,6 +20,11 @@ import { type AgentStorageAdapter, AgentStorageService } from "../src/features/a
 import { loadCompanionTools } from "../src/features/agent/companion-tools";
 import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
+import { LIFECYCLE_HOOK_STORAGE_KEY } from "../src/features/agent/lifecycle-hooks";
+import {
+  LifecycleHookInputSchema,
+  LifecycleHookTriggerSchema,
+} from "../src/features/agent/lifecycle-hooks-schema";
 import { ModelCapabilityRepository } from "../src/features/agent/model-capabilities";
 import { ModelProcessingService } from "../src/features/agent/model-processing";
 import { MultimodalFallback } from "../src/features/agent/multimodal-fallback";
@@ -211,6 +216,150 @@ const PageAutomationSaveSchema = z
     rules: z.array(PageAutomationRuleInputSchema).max(50),
   })
   .strict();
+const LifecycleHookLoadSchema = z.object({ documentId: z.string().min(1) }).strict();
+const LifecycleHookSaveSchema = z
+  .object({
+    documentId: z.string().min(1),
+    key: z.literal(LIFECYCLE_HOOK_STORAGE_KEY),
+    hooks: z.array(LifecycleHookInputSchema).max(50),
+  })
+  .strict();
+const LifecycleHookExecuteSchema = z
+  .object({
+    documentId: z.string().min(1),
+    hookId: z.string().min(1).max(64),
+    revision: z.number().int().positive(),
+    event: z
+      .object({
+        type: z.union([LifecycleHookTriggerSchema, z.literal("run_now")]),
+        url: z.string().url().optional(),
+        navigationId: z.number().int().nonnegative().optional(),
+        persisted: z.boolean().optional(),
+        addedRoots: z
+          .array(
+            z
+              .object({
+                tagName: z.string().max(32),
+                id: z.string().max(256).optional(),
+                className: z.string().max(512).optional(),
+              })
+              .strict(),
+          )
+          .max(200)
+          .optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+function lifecycleHookMainWorldCode(
+  source: string,
+  event: z.infer<typeof LifecycleHookExecuteSchema>["event"],
+  documentId: string,
+  hook: {
+    id: string;
+    name: string;
+    revision: number;
+    scope: unknown;
+    triggers: string[];
+    timeoutMs: number;
+  },
+): string {
+  const eventJson = JSON.stringify(event);
+  const hookJson = JSON.stringify(hook);
+  return `(() => {
+    const event = ${eventJson};
+    const hook = (${source});
+    const hookMeta = Object.freeze(${hookJson});
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const timeoutTimer = setTimeout(() => {
+      controller.abort(new Error("生命周期 Hook 执行超时"));
+    }, ${hook.timeoutMs});
+    const hookLogs = [];
+    const log = (...args) => {
+      let message;
+      try { message = args.map((value) => String(value)).join(" ").slice(0, 1000); }
+      catch { message = "[unserializable hook log]"; }
+      if (hookLogs.length < 20) hookLogs.push(message);
+      console.info("[web-assist] lifecycle hook", ...args);
+    };
+    const sleep = (milliseconds) => new Promise((resolve, reject) => {
+      const delay = Math.max(0, Number(milliseconds) || 0);
+      if (signal.aborted) { reject(signal.reason || new Error("生命周期 Hook 已中止")); return; }
+      const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, delay);
+      const onAbort = () => { clearTimeout(timer); signal.removeEventListener("abort", onAbort); reject(signal.reason || new Error("生命周期 Hook 已中止")); };
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+    const unavailable = (name) => () => { throw new Error("Hook runtime." + name + " 在 MAIN world 执行器中不可用"); };
+    const lifecycle = Object.freeze({
+      event,
+      trigger: event.type,
+      documentId: ${JSON.stringify(documentId)},
+      navigationId: event.navigationId || 0,
+      signal,
+      isAborted: () => signal.aborted,
+      isCurrent: () => !signal.aborted,
+    });
+    const runtime = Object.freeze({
+      version: 1,
+      kind: "web-assist-lifecycle-hook",
+      capabilities: ["page", "lifecycle", "log", "sleep", "fetch"],
+      hook: hookMeta,
+      page: Object.freeze({ document, window, pageWindow: window, location: window.location }),
+      lifecycle,
+      event,
+      signal,
+      log,
+      sleep,
+      fetch: Object.freeze({ page: window.fetch && window.fetch.bind(window), gm: undefined }),
+      gm: Object.freeze({
+        notification: unavailable("gm.notification"),
+        fetch: unavailable("gm.fetch"),
+        storage: undefined,
+        getValue: unavailable("gm.getValue"),
+        setValue: unavailable("gm.setValue"),
+        deleteValue: unavailable("gm.deleteValue"),
+        listValues: unavailable("gm.listValues"),
+        openInTab: unavailable("gm.openInTab"),
+        download: unavailable("gm.download"),
+        setClipboard: unavailable("gm.setClipboard"),
+      }),
+      notify: unavailable("notify"),
+      storage: undefined,
+      tools: Object.freeze({}),
+      callTool: unavailable("callTool"),
+    });
+    return Promise.resolve().then(() => hook({
+      document,
+      window,
+      pageWindow: window,
+      location: window.location,
+      url: event.url || window.location.href,
+      origin: window.location.origin,
+      hook: hookMeta,
+      lifecycle,
+      event,
+      signal,
+      abortSignal: signal,
+      log: runtime.log,
+      sleep,
+      fetch: runtime.fetch.page,
+      pageFetch: runtime.fetch.page,
+      gmFetch: undefined,
+      notify: runtime.notify,
+      systemNotify: runtime.notify,
+      gm: runtime.gm,
+      runtime,
+      tools: runtime.tools,
+      callTool: runtime.callTool,
+    })).then((value) => ({
+      __webAssistLifecycleHookExecution: 1,
+      value,
+      logs: hookLogs,
+    })).finally(() => clearTimeout(timeoutTimer));
+  })()`;
+}
 
 export default defineBackground(() => {
   void configureSidePanel().catch(() => undefined);
@@ -1564,6 +1713,25 @@ export default defineBackground(() => {
       void enhancedControl.cleanupAll().catch(() => undefined);
       privilegedCustomToolFetch.revokeAll();
       void pageSource.revokeJavaScriptOverlays().catch(() => undefined);
+      void chrome.tabs
+        .query({})
+        .then((tabs) =>
+          Promise.all(
+            tabs.flatMap((tab) =>
+              tab.id === undefined
+                ? []
+                : [
+                    chrome.tabs
+                      .sendMessage(tab.id, {
+                        type: "web-assist.permission.revoked",
+                        permission: "enhancedControl",
+                      })
+                      .catch(() => undefined),
+                  ],
+            ),
+          ),
+        )
+        .catch(() => undefined);
     }
     if (revocation.pageSource) void pageSource.revoke().catch(() => undefined);
     if (revocation.pageExtensions) pageExtensions.unregisterAll();
@@ -1696,6 +1864,167 @@ export default defineBackground(() => {
         };
       }
       await chrome.storage.local.set({ [PAGE_AUTOMATION_STORAGE_KEY]: rules });
+      return { version: 1 as const, id: request.id, ok: true as const, value: true };
+    },
+    lifecycleHooks: async (request, sender) => {
+      if (sender.tab?.id === undefined || (sender.frameId ?? 0) !== 0) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: domainError("PERMISSION_DENIED", "生命周期 Hook 只能由顶层内容文档访问"),
+        };
+      }
+      try {
+        await requirePermission("enhancedControl");
+      } catch (error) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: DomainErrorSchema.parse(error),
+        };
+      }
+      const params =
+        request.method === "page.lifecycle-hooks.load"
+          ? LifecycleHookLoadSchema.safeParse(request.params)
+          : request.method === "page.lifecycle-hooks.save"
+            ? LifecycleHookSaveSchema.safeParse(request.params)
+            : LifecycleHookExecuteSchema.safeParse(request.params);
+      if (!params.success) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: domainError("PERMISSION_DENIED", "生命周期 Hook 文档绑定无效"),
+        };
+      }
+      const binding = documents.get(sender.tab.id, 0);
+      if (binding !== undefined && binding.documentId !== params.data.documentId) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: domainError("STALE_TARGET", "生命周期 Hook 文档已切换"),
+        };
+      }
+      if (request.method === "page.lifecycle-hooks.execute") {
+        const execute = params.data as z.infer<typeof LifecycleHookExecuteSchema>;
+        const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
+        const rawHook = Array.isArray(stored[LIFECYCLE_HOOK_STORAGE_KEY])
+          ? stored[LIFECYCLE_HOOK_STORAGE_KEY].find(
+              (candidate: unknown) =>
+                typeof candidate === "object" &&
+                candidate !== null &&
+                "id" in candidate &&
+                candidate.id === execute.hookId,
+            )
+          : undefined;
+        const parsedHook = LifecycleHookInputSchema.safeParse(rawHook);
+        if (!parsedHook.success || parsedHook.data.revision !== execute.revision) {
+          return {
+            version: 1 as const,
+            id: request.id,
+            ok: false as const,
+            error: domainError("STALE_TARGET", "生命周期 Hook 已更新或不存在"),
+          };
+        }
+        const hook = parsedHook.data;
+        if (hook.enabled !== true) {
+          return {
+            version: 1 as const,
+            id: request.id,
+            ok: false as const,
+            error: domainError("PERMISSION_DENIED", "生命周期 Hook 已停用"),
+          };
+        }
+        const target = await chrome.webNavigation.getFrame({ tabId: sender.tab.id, frameId: 0 });
+        if (!target?.documentId || target.documentId !== sender.documentId) {
+          return {
+            version: 1 as const,
+            id: request.id,
+            ok: false as const,
+            error: domainError("STALE_TARGET", "生命周期 Hook 文档已切换"),
+          };
+        }
+        const eventUrl = execute.event.url ?? target.url ?? sender.url;
+        let eventOrigin = "";
+        try {
+          eventOrigin = new URL(eventUrl ?? "").origin;
+        } catch {
+          eventOrigin = "";
+        }
+        if (
+          !eventOrigin ||
+          (typeof hook.scope === "object" &&
+            hook.scope !== null &&
+            hook.scope.type === "origin" &&
+            hook.scope.origin !== eventOrigin) ||
+          (execute.event.type !== "run_now" && !hook.triggers.includes(execute.event.type))
+        ) {
+          return {
+            version: 1 as const,
+            id: request.id,
+            ok: false as const,
+            error: domainError("PERMISSION_DENIED", "生命周期 Hook 作用域或触发器不匹配"),
+          };
+        }
+        const code = lifecycleHookMainWorldCode(hook.source, execute.event, execute.documentId, {
+          id: hook.id ?? execute.hookId,
+          name: hook.name,
+          revision: hook.revision ?? execute.revision,
+          scope: hook.scope,
+          triggers: hook.triggers,
+          timeoutMs: hook.options.timeoutMs,
+        });
+        const results = await chrome.userScripts.execute({
+          target:
+            sender.documentId === undefined
+              ? { tabId: sender.tab.id, frameIds: [0] }
+              : { tabId: sender.tab.id, documentIds: [sender.documentId] },
+          world: "MAIN",
+          injectImmediately: true,
+          js: [{ code }],
+        });
+        const failure = results.find((result) => result.error !== undefined);
+        if (failure?.error !== undefined) {
+          return {
+            version: 1 as const,
+            id: request.id,
+            ok: false as const,
+            error: domainError("INTERNAL", "生命周期 Hook MAIN world 执行失败", false, {
+              error: failure.error,
+            }),
+          };
+        }
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: true as const,
+          value: results.length === 1 ? results[0]?.result : results.map((result) => result.result),
+        };
+      }
+      if (request.method === "page.lifecycle-hooks.load") {
+        const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: true as const,
+          value: Array.isArray(stored[LIFECYCLE_HOOK_STORAGE_KEY])
+            ? stored[LIFECYCLE_HOOK_STORAGE_KEY]
+            : [],
+        };
+      }
+      const hooks = (params.data as z.infer<typeof LifecycleHookSaveSchema>).hooks;
+      if (new TextEncoder().encode(JSON.stringify(hooks)).byteLength > 256 * 1024) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: domainError("INVALID_MESSAGE", "生命周期 Hook 超过存储限制"),
+        };
+      }
+      await chrome.storage.local.set({ [LIFECYCLE_HOOK_STORAGE_KEY]: hooks });
       return { version: 1 as const, id: request.id, ok: true as const, value: true };
     },
     async registerDocument(request, sender) {

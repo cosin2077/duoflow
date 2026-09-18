@@ -463,35 +463,6 @@ export function ProviderForm({
           <small>用量总览中「轮次 x/上限」的上限，默认 2000。仅显示，不打断运行。</small>
         </label>
         <label className="wa-field" data-settings-level="advanced">
-          <span>Auto Steering 判断模型</span>
-          <input
-            aria-label="Auto Steering 判断模型（可选）"
-            defaultValue={agent.autoSteeringModel}
-            placeholder="留空用主模型"
-            onBlur={(event) =>
-              onAgentChange({ ...agent, autoSteeringModel: event.currentTarget.value.trim() })
-            }
-          />
-          <small>对话停止时判断是否继续所用的轻量模型（可选）；留空用主模型。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced">
-          <span>Auto Steering 最大连续次数</span>
-          <input
-            aria-label="Auto Steering 连续上限"
-            type="number"
-            min={0}
-            max={20}
-            defaultValue={agent.autoSteeringMax}
-            onBlur={(event) => {
-              const autoSteeringMax = Number.parseInt(event.currentTarget.value, 10);
-              if (Number.isInteger(autoSteeringMax)) {
-                onAgentChange({ ...agent, autoSteeringMax });
-              }
-            }}
-          />
-          <small>连续自动模拟用户继续的上限（0 = 禁用），默认 3；超限即停，防无限循环。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced">
           <span>每站点会话上限</span>
           <input
             aria-label="最大会话数"
@@ -540,6 +511,35 @@ export function ProviderForm({
             <option value="full">完整历史</option>
           </select>
           <small>模型上下文显示摘要与近期原文；完整历史仍按每批 100 条渐进加载。</small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced">
+          <span>Auto Steering 判断模型</span>
+          <input
+            aria-label="Auto Steering 判断模型（可选）"
+            defaultValue={agent.autoSteeringModel}
+            placeholder="留空用主模型"
+            onBlur={(event) =>
+              onAgentChange({ ...agent, autoSteeringModel: event.currentTarget.value.trim() })
+            }
+          />
+          <small>对话停止时判断是否继续所用的轻量模型（可选）；留空用主模型。</small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced">
+          <span>Auto Steering 最大连续次数</span>
+          <input
+            aria-label="Auto Steering 连续上限"
+            type="number"
+            min={0}
+            max={20}
+            defaultValue={agent.autoSteeringMax}
+            onBlur={(event) => {
+              const autoSteeringMax = Number.parseInt(event.currentTarget.value, 10);
+              if (Number.isInteger(autoSteeringMax)) {
+                onAgentChange({ ...agent, autoSteeringMax });
+              }
+            }}
+          />
+          <small>连续自动模拟用户继续的上限（0 = 禁用），默认 3；超限即停，防无限循环。</small>
         </label>
       </div>
       {errors.root ? (

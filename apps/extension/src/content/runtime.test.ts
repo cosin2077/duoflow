@@ -2,7 +2,11 @@ import { createId, RequestIdSchema, RpcResponseSchema } from "@web-assist/contra
 import { describe, expect, it, vi } from "vitest";
 
 import type { DocumentIdentity } from "./document-identity";
-import { createContentMessageHandler, installDocumentRegistrationLifecycle } from "./runtime";
+import {
+  createContentMessageHandler,
+  createContentPermissionMessageHandler,
+  installDocumentRegistrationLifecycle,
+} from "./runtime";
 
 describe("content runtime messaging", () => {
   it("keeps the same document alive through BFCache and registers it again on restore", async () => {
@@ -81,4 +85,13 @@ describe("content runtime messaging", () => {
       expect(dispatchPageRequest).toHaveBeenCalledWith(request);
     },
   );
+
+  it("forwards enhanced-control permission revocation to the page runtime", () => {
+    const revoke = vi.fn();
+    const handler = createContentPermissionMessageHandler(revoke);
+    handler({ type: "web-assist.permission.revoked", permission: "enhancedControl" });
+    expect(revoke).toHaveBeenCalledWith("enhancedControl");
+    handler({ type: "web-assist.settings.changed" });
+    expect(revoke).toHaveBeenCalledOnce();
+  });
 });

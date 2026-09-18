@@ -275,6 +275,80 @@ describe("AppsConnectionStore", () => {
     await expect(one).rejects.toMatchObject({ code: "connection_changed" });
   });
 
+  it("can force one refresh after a replayable provider 401", async () => {
+    const values = new Map<string, unknown>([
+      [
+        "wa_apps:v1:auth-profile:profile",
+        {
+          public: {
+            id: "profile",
+            label: "Drive",
+            clientId: "client",
+            redirectUri: "http://localhost/callback",
+          },
+          clientSecret: "secret",
+        },
+      ],
+      [
+        "wa_apps:v1:connection:drive-a",
+        {
+          public: {
+            id: "drive-a",
+            appId: "google-drive",
+            label: "Drive",
+            accountId: "permission",
+            accountLabel: null,
+            workspaceId: null,
+            authProfileId: "profile",
+            grantedScopes: ["https://www.googleapis.com/auth/drive.file"],
+            enabledCapabilities: ["drive.app_files"],
+            status: "ready",
+            epoch: "epoch-a",
+            createdAt: 1,
+            updatedAt: 1,
+          },
+          credential: {
+            accessToken: "stale-access",
+            refreshToken: "refresh",
+            expiresAt: Date.now() + 3_600_000,
+            scope: ["https://www.googleapis.com/auth/drive.file"],
+          },
+        },
+      ],
+    ]);
+    const service = new AppsConnectionStore({
+      local: storage(values),
+      network: {
+        request: async (input) =>
+          input.url.includes("oauth2.googleapis.com/token")
+            ? {
+                status: 200,
+                body: {
+                  access_token: "fresh-access",
+                  refresh_token: "refresh",
+                  expires_in: 3600,
+                  scope: "https://www.googleapis.com/auth/drive.file",
+                },
+              }
+            : { status: 200, body: { user: { permissionId: "permission" } } },
+      },
+    });
+    let calls = 0;
+    await expect(
+      service.withConnectionToken(
+        "drive-a",
+        async (token) => {
+          calls += 1;
+          if (calls === 1)
+            throw Object.assign(new Error("expired"), { code: "auth_required", status: 401 });
+          return token;
+        },
+        { retryOnAuth: true },
+      ),
+    ).resolves.toBe("fresh-access");
+    expect(calls).toBe(2);
+  });
+
   it("uses the configured Server OAuth broker and keeps the refresh lock path", async () => {
     const local = storage();
     const session = storage();

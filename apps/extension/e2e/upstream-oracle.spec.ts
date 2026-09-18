@@ -8,13 +8,11 @@ const expectedGmApis = [
   "GM_deleteValue",
   "GM_download",
   "GM_getResourceText",
-  "GM_getTab",
   "GM_getValue",
   "GM_listValues",
   "GM_notification",
   "GM_openInTab",
   "GM_removeValueChangeListener",
-  "GM_saveTab",
   "GM_setClipboard",
   "GM_setValue",
   "GM_xmlhttpRequest",
@@ -34,11 +32,11 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.54.5");
-  expect(oracle.sha256).toBe("712d48d254128a311761e9616818116d887795b5783abe66b0e34a87bd868fdf");
-  expect(oracle.serverVersion).toBe("0.19.0");
+  expect(oracle.version).toBe("0.56.1");
+  expect(oracle.sha256).toBe("735727d96321fc7eed53b56abe81c0bc8e76f748caca4eaf2083a6686e5ef4a8");
+  expect(oracle.serverVersion).toBe("0.20.0");
   expect(oracle.serverSha256).toBe(
-    "1bc4d32ce0e4dbe34cbc115eb6c85fe4de66f5c2c4699e7a68dd10c48a092b0c",
+    "66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7",
   );
   expect(oracle.uiSha256).toBe("7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df");
   expect(oracle.grantedGmApis).toEqual(expectedGmApis);
@@ -171,7 +169,7 @@ test("records deterministic cookie, notification, and clipboard GM behavior", as
   });
 });
 
-test("seeds and records deterministic GM storage, tab and network behavior", async ({ page }) => {
+test("seeds and records deterministic GM storage, tab-opening, download, and network behavior", async ({ page }) => {
   await page.addInitScript({
     content: buildUpstreamInitScript("", {
       storage: { seeded: { count: 1 } },
@@ -183,6 +181,8 @@ test("seeds and records deterministic GM storage, tab and network behavior", asy
   const result = await page.evaluate(async (requestUrl) => {
     const runtime = window as typeof window & {
       __waOracle?: {
+        downloads: Array<{ name: string; url: string }>;
+        openedTabs: Array<{ options: unknown; url: string }>;
         operations: Array<{ key?: string; name: string; value?: unknown }>;
         requests: Array<{
           headers: Record<string, string>;
@@ -192,15 +192,14 @@ test("seeds and records deterministic GM storage, tab and network behavior", asy
           url: string;
         }>;
         storage: Record<string, unknown>;
-        tab: Record<string, unknown>;
       };
       GM_addValueChangeListener?: (
         key: string,
         listener: (key: string, oldValue: unknown, newValue: unknown, remote: boolean) => void,
       ) => number;
-      GM_getTab?: (callback: (tab: Record<string, unknown>) => void) => void;
+      GM_download?: (options: { name?: string; url: string }) => void;
       GM_getValue?: (key: string, fallback?: unknown) => unknown;
-      GM_saveTab?: (tab: Record<string, unknown>, callback?: () => void) => void;
+      GM_openInTab?: (url: string, options?: unknown) => { close(): void };
       GM_setValue?: (key: string, value: unknown) => void;
       GM_xmlhttpRequest?: (options: {
         headers?: Record<string, string>;
@@ -214,11 +213,8 @@ test("seeds and records deterministic GM storage, tab and network behavior", asy
     const seeded = runtime.GM_getValue?.("seeded") as { count: number };
     seeded.count = 99;
     runtime.GM_setValue?.("seeded", { count: 2 });
-    await new Promise<void>((resolve) =>
-      runtime.GM_getTab?.((tab) => {
-        runtime.GM_saveTab?.({ ...tab, claimed: true }, resolve);
-      }),
-    );
+    runtime.GM_openInTab?.(`${requestUrl}/opened`, { active: false });
+    runtime.GM_download?.({ name: "oracle.txt", url: `${requestUrl}/download` });
     await new Promise<void>((resolve) =>
       runtime.GM_xmlhttpRequest?.({
         headers: { "x-oracle": "deterministic" },
@@ -237,7 +233,12 @@ test("seeds and records deterministic GM storage, tab and network behavior", asy
   expect(result.seededAfterMutation).toEqual({ count: 2 });
   expect(result.changes).toEqual([["seeded", { count: 1 }, { count: 2 }, false]]);
   expect(result.state?.storage).toEqual({ seeded: { count: 2 } });
-  expect(result.state?.tab).toEqual({ taskId: "task_seeded", claimed: true });
+  expect(result.state?.openedTabs).toEqual([
+    { options: { active: false }, url: `${server.primaryUrl}/basic/opened` },
+  ]);
+  expect(result.state?.downloads).toEqual([
+    { name: "oracle.txt", url: `${server.primaryUrl}/basic/download` },
+  ]);
   expect(result.state?.requests).toEqual([
     {
       headers: { "x-oracle": "deterministic" },
@@ -251,8 +252,8 @@ test("seeds and records deterministic GM storage, tab and network behavior", asy
     "GM_addValueChangeListener",
     "GM_getValue",
     "GM_setValue",
-    "GM_getTab",
-    "GM_saveTab",
+    "GM_openInTab",
+    "GM_download",
     "GM_xmlhttpRequest",
     "GM_getValue",
   ]);

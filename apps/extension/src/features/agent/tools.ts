@@ -127,6 +127,10 @@ export function splitBrowserToolDefinitions(
       }
       continue;
     }
+    if (definition.name === "manage_lifecycle_hooks") {
+      if (availability.enhancedControlEnabled) optional.push(definition);
+      continue;
+    }
     always.push(definition);
   }
   return { always, optional };
