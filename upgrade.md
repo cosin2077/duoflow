@@ -4,7 +4,28 @@
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态（2026-09-15）：目标上游为 Client **0.50.0** / Server **0.17.0**，扩展包版本已同步为 **0.50.0**；PageContent、Annotation V3、Model Processing、Agent Home、Archive v3、Apps Runtime、旧 Drive 配置迁移和 Apps 操作日志本地闭环已实施，整体尚未全面对齐。最新规格与实施证据见 [docs/alignment.md](docs/alignment.md) 和 [docs/alignment-execution.md](docs/alignment-execution.md)。下方旧版本章节仅作历史记录。
+> 当前状态（2026-09-18）：目标上游为 Client **0.54.5** / Server **0.19.0**，扩展包版本已同步为 **0.54.5**。页面自动化、PageContent、Annotation V3、Model Processing、Agent Home、Archive v4、Apps Runtime 和 Shadow UI 已有本地实现；真实 Chromium、OAuth/Drive、Server 互操作、视觉差分和双运行时行为仍未完成，因此不能宣称 100% 对齐。最新规格与证据见 [docs/alignment.md](docs/alignment.md)。下方 0.50.0 及更早章节是历史记录。
+
+## 2026-09-18 Client 0.54.5 / Server 0.19.0 收尾复核
+
+本轮重新读取唯一上游 `../web-assist-server`，确认 Client `0.54.5`、Server `0.19.0` 与行为测试清单指纹未漂移，并完成 workspace 级验证：`pnpm test`（脚本 29、contracts 49、agent-core 78、server 49、companion 26、extension 152 文件/1237 用例）、`pnpm typecheck`、`pnpm --filter @web-assist/extension build`、`pnpm exec biome check .`、`git diff --check` 均通过。真实 Chromium、Google OAuth/Drive、Server fixture、双运行时差分和完整视觉差分仍未验收。
+
+- 页面自动化对齐最新规则：dry-run 返回每个 selector 的匹配数、截断标记和文本样本；扫描使用有界 TreeWalker；partial update 合并未提供字段；持久化失败返回结构化 `storage_unavailable`；hide 使用扩展自有 class 与 `display:none !important`；空 `paths` 统一为 `/*`。
+- Drive 归档与 userscript 互操作：使用 `wa-archive-snapshot-*`、`wa-archive-chunk-*` 和 `{data}` envelope，兼容旧扩展前缀及裸文本 chunk；恢复按精确 file ID 读取并校验 snapshot ID、manifest 和 chunk hash。
+- archive v4 增加全局/站点 64 MiB、10,000 chunks 与 Agent Home catalog 256 MiB、10,000 chunks 上限；扩展 Provider 对上游最新结构化 HTTP 错误正文做脱敏、截断解析。
+- 生成的 `.wxt`、`.output` 等中间产物在验证完成后清理；当前仍保留 `docs/alignment.md`、`docs/alignment.md`、`upgrade.md` 作为正式规格与证据记录。
+
+## 2026-09-17 Client 0.54.4 / Server 0.19.0 原生升级（历史，已被 0.54.5 取代）
+
+本轮只读取 `../web-assist-server`，并重新计算 Client、Server、UI 和 56 个行为测试清单指纹。审计基线已更新为 Client `712d48d254128a311761e9616818116d887795b5783abe66b0e34a87bd868fdf`、Server `1bc4d32ce0e4dbe34cbc115eb6c85fe4de66f5c2c4699e7a68dd10c48a092b0c`。
+
+- **页面生命周期自动化**：扩展新增声明式 `manage_page_automations`，支持精确 origin/path、CSS selector、remove/hide、document_start/dom_ready/异步节点/SPA/BFCache、revision 冲突、确认摘要、dry-run、一次性执行、MutationObserver debounce 和 Web Assist 节点保护。规则只由 Agent surface 暴露，iframe 不重复执行，持久化由 background `chrome.storage.local` RPC 承担。
+- **浏览器原生能力**：继续使用 `tabs`、`webNavigation`、`downloads`、`scripting`、`debugger`、`identity`、`userScripts` 实现 tab 生命周期、可信输入、下载交付、跨 frame 绑定和受控源码工作区；权限仍按 host、目标文档、审批和资源 scope 限制。
+- **Server 托管 OAuth**：扩展 Apps Runtime 已接入 `/drive/oauth/start`、`/poll`、`/refresh`，Server 已配置时通过后台标签页完成授权 handoff，轮询结果在后台验证 scope/Drive identity 后写入连接；刷新复用现有 epoch/refresh lock。未配置 Server 时仍回退本地 `chrome.identity` connector。真实 Drive 账号、部署 broker 配置和跨标签竞争仍需 E2E 验证。
+- **备份增强**：上游 0.19.0 的 archive/catalog 限额、Drive snapshot fileId 绑定、provider 错误分类和大请求 fallback 已写入对齐矩阵；扩展现在在 Drive 列表保留不可变 file ID，重复逻辑 snapshot ID 时仍能选择并恢复正确对象，并在读取后校验 manifest ID。扩展基础 v4 已存在，超限、缺块、哈希、取消、跨 provider 恢复锁仍需真实 fixture。
+- **Shadow DOM**：主 Agent、Inline Agent、设置和内部弹窗统一使用 open Shadow Root；页面高亮、锚点和标注保留在 Light DOM。后续新增 UI 统一使用 root-aware 查询函数，不继续扩大宿主选择器前缀和 `!important`。
+
+本节是上一轮 0.54.4 的历史证据：当时页面自动化 + archive 定向测试 29/29，含 content runtime 的扩展定向测试 34/34，扩展全量 Vitest 152 个文件/1235 用例通过。当前 0.54.5 的最终证据见本文开头；不要沿用本节的旧测试数字或旧上游指纹。
 
 ## 2026-09-15 Client 0.50.0 再次对齐
 
@@ -16,7 +37,7 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - 本轮没有执行真实 Google OAuth/Drive、多标签 Chrome 竞态、真实 Server 互操作、完整 Chromium 视觉差分或双运行时行为差分，因此不能宣称功能/UI 100% 对齐。
 
 - **Apps 子 Agent 资源范围与完整 Drive operation（本轮继续实施）**：扩展现在共享 `AppsResourceRef`/`resourceScope` 合同；目录和动态 resolver 对子 Agent 只暴露有明确文件/文件夹授权的只读操作，执行和 reconcile 前再次验证连接、记录 targets 与 `fileId`/`parentId`，并通过 Dispatcher/动态子 Agent 工具列表传递范围。Drive connector 已对齐上游 13 个 operation：search/list/get/read/download、folders.create/upload/copy/rename/move/update_text/trash/restore；包含 cursor/epoch/query 绑定、Workspace export、UTF-8 限制、预检快照、SHA-256 内容核验、父目录环检查、operation marker reconcile 和 Chrome downloads 交付。真实 Drive、完整 25 个上游 fixture、OAuth/多标签和 Server/Chromium 差分仍待验收。
-- **Archive v3 history 与当前回归证据**：扩展生成的每个 v3 site manifest 现在包含与上游一致的 `history.url` 和稳定会话目录；读取时校验同源、重复 ID、排序和正文一致性，同时保留 v1/v2 读取兼容。当前扩展全量 Vitest 为 150 个文件、1221/1221 用例，Apps 定向 18/18，archive v3 定向 18/18；这些是本地证据，不能替代真实 Server/Drive、Chromium 或双运行时验收。
+- **Archive v4 history 与当前回归证据**：扩展生成的每个 v4 site manifest 现在包含与上游一致的 `history.url` 和稳定会话目录；读取时校验同源、重复 ID、排序和正文一致性，同时强制锚点 `mainConvId` 且拒绝嵌入 `messages`，保留 v1/v2 读取兼容。当前扩展全量 Vitest 为 151 个文件、1227/1227 用例，页面自动化定向 4/4，Apps 定向 26/26，archive 相关定向 26/26；这些是本地证据，不能替代真实 Server/Drive、Chromium 或双运行时验收。
 
 ## 2026-09-14 最新上游与原生升级要求
 
@@ -28,7 +49,7 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - **统一标注 V3**：高亮、注释、翻译、解释共用 canonical 记录、批量事务、revision、operation/undo 与 Renderer；生产工具已切换到 `manage_annotations`。撤下上游旧 `annotate` / `manage_reading_aids` 不代表撤下对应用户功能。
 - **Agent Home**：已接入 Drive/Server 文件 adapter、路径/配额、条件更新、UTF-16 正文分页与只读子代理。后台持有连接凭据，页面仅拿脱敏投影；不把页面 storage、Server fs 或 Companion 当作同一能力。
 - **Apps Runtime/OAuth（本轮已落地本地闭环）**：扩展新增有限 JSON Schema 与敏感字段递归拒绝、公开连接 projection、auth profile、PKCE/state/scope/Drive identity 校验、持久 session attempt、epoch/ticket 刷新锁、动态 connector registry、13 个 Drive operation、catalog/reconcile 工具、写操作审批门禁、`needs_verification` 日志状态、RPC 和设置入口。真实 Google OAuth/API、跨标签竞态和上游 25 个 fixture 的完整扩展映射仍待验收。
-- **归档互操作**：已生成 archive v3 manifest、站点标注、Agent Home catalog、块校验和 v1/v2/v3 读取路径；旧 annotations/translations 会转换为 V3 sections/purpose，恢复时清理旧双表与 operation 历史。扩展 PortableBackup schemaVersion 3 与 archive v3 仍分开命名和验证，完整跨运行时互操作尚待真实 fixture。
+- **归档互操作**：已生成 archive v4 manifest、站点标注、Agent Home catalog、块校验和 v1/v2/v3 读取路径；v4 站点现在强制 `url`、`annotationsV3`、`anchorConversations`、`runtimeTasks`，每个锚点必须有 `id` 与 `mainConvId` 且不能嵌入 `messages`。旧 annotations/translations 会转换为 V3 sections/purpose，恢复时清理旧双表与 operation 历史。扩展 PortableBackup schemaVersion 3 与 archive v4 仍分开命名和验证，完整跨运行时互操作尚待真实 fixture。
 - **备份中心与恢复**：一个目标、一个自动备份开关；使用 `chrome.alarms`、持久任务与连接代际处理 Worker 休眠和目标切换。归档列表先展示 manifest 版本、站点、会话、标注、附件、任务和缺失来源，再确认恢复；恢复使用原子 `restoreSnapshots` claim、前置快照和失败保留状态，不把 IDB 与 chrome.storage/云端描述成单一原子事务。
 - **备份内容差异**：上游全量包含模型 key，扩展当前去除 secrets；上游排除输入草稿，扩展当前导出草稿。建议将互操作格式、可选含密钥加密导出和本地草稿明确分开，并在恢复时保留当前连接/备份目标、禁用旧授权。
 - **设置和 Shadow UI**：保留单页面 open root、统一 Overlay 与 React refs/context，补新版服务折叠、备份预览、标注卡 sections 和状态交互。open root 不是凭据隔离容器，完整秘密编辑仍在受信任扩展 origin。
@@ -50,19 +71,19 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - **可信输入验证结果（2026-09-11）**：真实 Chromium fixture 已证明 CDP 元素点击、文本输入和键盘事件的 `isTrusted` 为 `true`；坐标点击无修饰键可触发页面副作用。带 `Ctrl` 的坐标输入已在发送前 fail-closed，避免把无 `click` 的 CDP 序列报告为成功；修饰键坐标能力仍未验证。
 - **Tab/Window/Group**：复用已有原生控制器，补跨窗口聚焦、缩放、组折叠等有明确用途的能力。当前 `activate()` 已补目标窗口聚焦，10项聚焦单测及2项真实Chromium用例通过；后台任务继续绑定 document 并处理 Tab 消失。
 - **源码工作区完善**：已有 DOM/HTML/JS/CSS/网络资源采集、索引与 Artifact。补 source map 内容解析、跨目标覆盖与明确不可用原因；发现 map URL 不等于已还原源码。CSS 可移除，JS Overlay 停用只阻止以后执行，不能通用回滚已有副作用。
-- **源码采集生命周期修复**：取消时释放晚到 debugger lease；CDP 事件保留 session 身份，避免子 frame ID 与主页面 ID 冲突而误标源码。采集窗口内观察到的未采集子目标明确登记不可用；聚焦 47 项通过，完整跨目标采集仍未完成，见 [执行记录](docs/alignment-execution.md)。
+- **源码采集生命周期修复**：取消时释放晚到 debugger lease；CDP 事件保留 session 身份，避免子 frame ID 与主页面 ID 冲突而误标源码。采集窗口内观察到的未采集子目标明确登记不可用；聚焦 47 项通过，完整跨目标采集仍未完成，见 [执行记录](docs/alignment.md)。
 - **Overlay 可重试清理**：卸载失败保留记录并返回错误；临时 CSS 重新启用通过 DocumentRegistry 校验应用/Chrome 两种文档身份，已通过真实 Chrome 2 项回归。JavaScript 已有副作用不会因删除记录而消失。
-- **阅读辅助**：已补 `manage_reading_aids` 的 preview/apply/list/update/delete 注册、结构化 translation/explanation、来源校验、去重/重叠分类、事务写入、取消和 Light DOM 标记渲染；Alt/Option 拖选已接入 PageAgentApp，工具变更可即时同步到页面资料列表，并按记录 ID 防止重复标记。复杂锚点和真实 Chromium 行为仍需验收。详见 [执行记录](docs/alignment-execution.md)。
-- **同页设置**：PageAgentApp 的设置入口已在页面 ShadowRoot 的 OverlayRoot 打开受限 public SettingsShell，支持即时 patch、错误重试、Escape、焦点恢复和受信任完整设置跳转；秘密、权限和扩展代码仍不进入 content projection。真实 Chromium 焦点/保存行为仍需验收。详见 [执行记录](docs/alignment-execution.md)。
+- **阅读辅助**：已补 `manage_reading_aids` 的 preview/apply/list/update/delete 注册、结构化 translation/explanation、来源校验、去重/重叠分类、事务写入、取消和 Light DOM 标记渲染；Alt/Option 拖选已接入 PageAgentApp，工具变更可即时同步到页面资料列表，并按记录 ID 防止重复标记。复杂锚点和真实 Chromium 行为仍需验收。详见 [执行记录](docs/alignment.md)。
+- **同页设置**：PageAgentApp 的设置入口已在页面 ShadowRoot 的 OverlayRoot 打开受限 public SettingsShell，支持即时 patch、错误重试、Escape、焦点恢复和受信任完整设置跳转；秘密、权限和扩展代码仍不进入 content projection。真实 Chromium 焦点/保存行为仍需验收。详见 [执行记录](docs/alignment.md)。
 - **状态记事本**：补 `update_agent_status`，以 IndexedDB 事务管理 revision，合并活动事实并生成有预算的不可信上下文；复用会话、备份和恢复体系。
 - **全量归档**：已补上游 chunk/snapshot、严格 manifest/coverage、恢复校验、Server fixture 上传/列表/恢复和 IndexedDB 一致性导出；Drive 自动备份、真实 OAuth/Drive、跨存储恢复锁和全局历史只读预览仍未完成真实验收。现有加密 PortableBackup 与上游 archive v1 是不同格式，需显式转换或版本协商。
-- **备份一致性**：PortableBackup 的 IndexedDB 导出已改用单个 readonly 事务，避免并发写入造成会话引用存在而消息缺失；含第二连接并发删除回归的 7 项测试通过。设置跨存储快照与全局恢复门禁尚未覆盖，见 [执行记录](docs/alignment-execution.md)。
+- **备份一致性**：PortableBackup 的 IndexedDB 导出已改用单个 readonly 事务，避免并发写入造成会话引用存在而消息缺失；含第二连接并发删除回归的 7 项测试通过。设置跨存储快照与全局恢复门禁尚未覆盖，见 [执行记录](docs/alignment.md)。
 - **Archive v1 基础适配**：新增严格 manifest/coverage、UTF-8 512 KiB 分块、SHA-256 内容校验、Server chunks/snapshots 和 Drive archive adapter，测试覆盖上游 Client 校验、缺块断点重传与取消。真实 Drive OAuth、自动调度、全量 IndexedDB 转换和恢复锁仍不能写成完成对齐。
 - **Server 新能力接入**：T2 已完成逐项能力协商；T7 已将上游 `server_shell` 接入受控执行链。只有合法 VPS capability 和 metadata 才暴露工具；本地审批与 Server 二次审批绑定 URL、连接代际、approval ID、命令 hash、命令预览和过期时间，拒绝/取消/终止会调用 deny 清理。未知工具不得让其他工具静默消失。
 - **统一朗读**：Agent、Server `tts` 工具和页面朗读共用后台 Server Edge TTS 音频路径；`auto` 按 Server、Companion、browser 顺序回退，显式 Server 失败不静默降级，JSON 错误不会被当作音频。真实 Server 和 Chrome 自动播放策略仍待验。
 - **权限模式**：新增 `fullAccessEnabled`、`serverAutoBackup`、`driveBackupSecrets` 等差异需显式设计。全权限模式不等于自动获得 Chrome 原生权限、Remote 授权或 Server 审批。
 
-本轮执行了只读审计、Server schema 复现、T2 Server 能力协商、T3 Shadow UI/focus、T5 阅读辅助、T6 同页设置、T7 Server Shell/TTS、T8 Server fixture 归档和 T9 CDP 可信输入聚焦验证；完整 UI/行为 E2E、真实 Drive/Server、Ctrl 坐标 click 和 T10 上游 Oracle 仍未完成。详细证据与待验证项以 [docs/alignment.md](docs/alignment.md) 和 [docs/alignment-execution.md](docs/alignment-execution.md) 为准。
+本轮执行了只读审计、Server schema 复现、T2 Server 能力协商、T3 Shadow UI/focus、T5 阅读辅助、T6 同页设置、T7 Server Shell/TTS、T8 Server fixture 归档和 T9 CDP 可信输入聚焦验证；完整 UI/行为 E2E、真实 Drive/Server、Ctrl 坐标 click 和 T10 上游 Oracle 仍未完成。详细证据与待验证项以 [docs/alignment.md](docs/alignment.md) 和 [docs/alignment.md](docs/alignment.md) 为准。
 
 ## 原生能力升级
 
@@ -250,6 +271,16 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - 安装器支持 `chrome`、`chrome-for-testing` 和 `chromium` 三种 macOS 用户级清单目录，并限制文件根、备份根和动态工具清单为显式路径。
 - 一次性 Chrome for Testing profile 已真实验证 Host 发现与握手、能力协商、受限文件读写、系统 TTS、AES-GCM/PBKDF2 加密备份与恢复，以及业务撤权后的后台路由拒绝；测试结束会删除临时 HOME、profile、Host 清单、文件根和备份根。
 - Chrome for Testing 没有公开的 headless 原生权限气泡确认接口；真实 Host E2E 的测试副本临时把 `nativeMessaging` 提升为必需权限，生产清单仍为 optional。权限请求、拒绝、先断 Port 后移除权限分别由适配器测试验证，不把它们误写成生产权限气泡 E2E。
+
+## 0.54.5 最新上游增量对齐（2026-09-18）
+
+- 页面生命周期自动化补齐 userscript 最新硬化语义：dry-run 返回每个 selector 的匹配数量、截断标记和最多三个文本样本；候选扫描使用有界 `TreeWalker`，不依赖 `querySelectorAll` 扫描整棵页面；更新操作可提交部分规则并继承未提供字段，持久化失败返回结构化 `storage_unavailable`。
+- `hide` 的规则样式使用扩展自有 class 和 `display:none !important`，仍保留目标 inline style；`scope.paths: []` 与缺省 paths 统一为 `/*`。
+- Drive 全量归档改用与 userscript 相同的 `wa-archive-snapshot-*` / `wa-archive-chunk-*` 命名和 `{data}` 分块 envelope，可按选定 fileId 恢复；继续兼容旧扩展 `web-assist-archive-*` 名称和原始文本分块。读取先验证 UTF-8 字节数、SHA-256 和响应上限。
+- archive v4 的全局/站点分段限制为 64 MiB、10,000 个 chunk；Agent Home catalog 限制为 256 MiB、10,000 个 chunk。限制在生成、读取和 provider 传输前后均执行，超限 fail closed。
+- 上游 userscript 0.54.5 修复 GM 流式请求在 `readyState=4` 先于 `onload` 时丢失 JSON 错误正文的问题；扩展原生 Provider 同步解析受限 JSON `{error:{message,type,code}}`，只把脱敏、截断后的结构化详情交给 Agent。
+
+这些是 Chrome 扩展相对油猴的可互操作增强；真实 Google Drive、跨运行时双向恢复和 Chromium 全量视觉/生命周期证据仍按 `docs/alignment.md` 的边界执行。
 
 ## 重构原则
 

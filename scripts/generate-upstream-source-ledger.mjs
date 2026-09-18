@@ -41,7 +41,7 @@ const CLIENT_REGIONS = [
     id: "drive-backup",
     domain: "drive",
     anchor: sourceLineAnchor(
-      "// ---------- Google Drive 云端备份（纯前端 OAuth 授权，无 server 依赖） ----------",
+      "// ---------- Google Drive 云端备份（OAuth 统一由 drive-auth 托管） ----------",
     ),
   },
   {
@@ -141,7 +141,7 @@ const CLIENT_REGIONS = [
   {
     id: "tool-registry",
     domain: "tool-runtime",
-    anchor: sourceLineAnchor("// ---- D3.6 Tool Registry / 兼容适配器 / memorize ----"),
+    anchor: sourceLineAnchor("// ---- D3.6 Tool Registry / memorize ----"),
   },
   {
     id: "screenshot-engine",

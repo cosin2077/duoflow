@@ -431,6 +431,7 @@ describe("page tool registry", () => {
         "llm_process",
         "manage_annotations",
         "manage_memory",
+        "manage_page_automations",
         "manage_reading_aids",
         "manage_skills",
         "memo",

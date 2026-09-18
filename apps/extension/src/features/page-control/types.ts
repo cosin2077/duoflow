@@ -6,6 +6,9 @@ import {
   Sha256DigestSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
+import { ManagePageAutomationsCommandSchema } from "../agent/page-automation-schema";
+
+export { ManagePageAutomationsCommandSchema } from "../agent/page-automation-schema";
 
 export const SnapshotCommandSchema = z.object({ type: z.literal("snapshot") }).strict();
 const ModifierSchema = z.enum(["shift", "ctrl", "alt", "meta"]);
@@ -271,7 +274,11 @@ export const RenderPageAnnotationsCommandSchema = z
   .strict()
   .superRefine((value, context) => {
     if (value.action === "reconcile" && value.records === undefined) {
-      context.addIssue({ code: "custom", path: ["records"], message: "reconcile requires records" });
+      context.addIssue({
+        code: "custom",
+        path: ["records"],
+        message: "reconcile requires records",
+      });
     }
     if (value.action === "reveal" && value.id === undefined) {
       context.addIssue({ code: "custom", path: ["id"], message: "reveal requires id" });
@@ -565,6 +572,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   NetworkLogCommandSchema,
   VerifyCodeCommandSchema,
   CloseVerificationCommandSchema,
+  ManagePageAutomationsCommandSchema,
 ]);
 
 export type ClickCommand = Omit<z.input<typeof ClickCommandSchema>, "type">;

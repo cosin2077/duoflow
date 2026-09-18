@@ -8,6 +8,11 @@ import { z } from "zod";
 
 import type { PageCommand } from "../page-control/types";
 import type { ToolRegistry } from "../tools/registry";
+import {
+  ManagePageAutomationsCommandSchema,
+  PAGE_AUTOMATION_RULE_JSON_SCHEMA,
+  PageAutomationCommandSchema,
+} from "./page-automation-schema";
 import { defineTool, emptyParameters, objectParameters } from "./tool-definition";
 
 export type PageCommandSender = (target: PageTarget, command: PageCommand) => Promise<unknown>;
@@ -55,6 +60,19 @@ const browserWrite = {
   permissions: ["tabs"],
   runtime: { outputTrust: "trusted-status", timeoutMs: 60_000, surfaces: ["agent", "page-ui"] },
 } as const;
+const pageAutomationParameters = objectParameters(
+  {
+    action: {
+      type: "string",
+      enum: ["list", "create", "update", "delete", "enable", "disable", "test", "run_now"],
+    },
+    id: { type: "string", minLength: 1, maxLength: 64 },
+    rule: PAGE_AUTOMATION_RULE_JSON_SCHEMA,
+    expectedRevision: { type: "integer", minimum: 1 },
+    confirmed: { type: "boolean" },
+  },
+  ["action"],
+);
 
 const IndexedSchema = z
   .object({ idx: z.number().int().positive(), revision: z.number().int().positive().optional() })
@@ -344,6 +362,67 @@ export function registerPageTools(
   };
 
   registry
+    .register(
+      defineTool(
+        "manage_page_automations",
+        "管理当前网站的持久页面自动化规则；仅支持声明式 remove/hide，不执行任意 JavaScript",
+        pageAutomationParameters,
+        {
+          scope: "page",
+          effect: "reversible-write",
+          risk: "medium",
+          executor: "content",
+          replay: "reconcile",
+          permissions: [],
+          runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
+        },
+      ),
+      async (call, context) => {
+        const input = PageAutomationCommandSchema.parse(call.arguments);
+        const command = ManagePageAutomationsCommandSchema.parse({
+          type: "managePageAutomations",
+          command: input,
+        });
+        if (
+          ["create", "update", "enable", "disable", "delete"].includes(input.action) &&
+          input.confirmed !== true
+        ) {
+          const candidate =
+            input.rule && typeof input.rule === "object"
+              ? (input.rule as Record<string, unknown>)
+              : {};
+          const scope =
+            candidate.scope && typeof candidate.scope === "object"
+              ? (candidate.scope as Record<string, unknown>)
+              : {};
+          return {
+            observation: JSON.stringify({
+              ok: false,
+              code: "confirmation_required",
+              need_confirmation: true,
+              summary: {
+                action: input.action,
+                name: String(candidate.name ?? input.id ?? "未命名"),
+                origins: Array.isArray(scope.origins) ? scope.origins : [],
+                paths: Array.isArray(scope.paths) && scope.paths.length ? scope.paths : ["/*"],
+                triggers: Array.isArray(candidate.triggers) ? candidate.triggers : [],
+                selectors:
+                  candidate.match &&
+                  typeof candidate.match === "object" &&
+                  Array.isArray((candidate.match as Record<string, unknown>).selectors)
+                    ? (candidate.match as Record<string, unknown>).selectors
+                    : [],
+                actionType:
+                  candidate.action && typeof candidate.action === "object"
+                    ? (candidate.action as Record<string, unknown>).type
+                    : undefined,
+              },
+            }),
+          };
+        }
+        return execute(context, command);
+      },
+    )
     .register(
       defineTool(
         "page_snapshot",

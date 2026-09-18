@@ -160,13 +160,15 @@ export class DriveBackupService {
     return manifests.map(summarizeArchive);
   }
 
-  async archiveRestore(id: string): Promise<{ restored: true }> {
+  async archiveRestore(id: string, sourceId?: string): Promise<{ restored: true }> {
     const { clientId } = await this.requireConfiguration();
     await this.requireConnected(clientId);
     if (!this.dependencies.archiveAdapter || !this.dependencies.restoreArchive) {
       throw domainError("INVALID_CONFIGURATION", "Archive restore is unavailable");
     }
-    const bundle = await downloadArchive(this.dependencies.archiveAdapter(clientId), id);
+    const bundle = await downloadArchive(this.dependencies.archiveAdapter(clientId), id, {
+      ...(sourceId === undefined ? {} : { sourceId }),
+    });
     await this.dependencies.restoreArchive(bundle);
     return { restored: true };
   }

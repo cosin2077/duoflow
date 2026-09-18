@@ -191,7 +191,8 @@ describe("ContentPageExecutor", () => {
   });
 
   it("resolves model binding resources into persistence-safe annotation targets", async () => {
-    document.body.innerHTML = "<main><p>前缀绑定正文后缀</p><article data-target>元素正文</article></main>";
+    document.body.innerHTML =
+      "<main><p>前缀绑定正文后缀</p><article data-target>元素正文</article></main>";
     const executor = new ContentPageExecutor(document, "document-1");
     const snapshot = await executor.execute({
       type: "getPageText",

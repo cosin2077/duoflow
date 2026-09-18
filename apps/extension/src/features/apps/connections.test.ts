@@ -274,4 +274,52 @@ describe("AppsConnectionStore", () => {
     const one = service.withAccessToken(connection.id, "epoch-" + "bad", async () => "ok");
     await expect(one).rejects.toMatchObject({ code: "connection_changed" });
   });
+
+  it("uses the configured Server OAuth broker and keeps the refresh lock path", async () => {
+    const local = storage();
+    const session = storage();
+    const api = network();
+    const service = new AppsConnectionStore({
+      local,
+      session,
+      network: api,
+      ownerId: "broker-test",
+      oauth: {
+        broker: {
+          enabled: () => true,
+          start: async () => ({
+            state: "s".repeat(43),
+            authorizeUrl: "https://server.example.test/authorize",
+            scope: "https://www.googleapis.com/auth/drive.file",
+            expiresAt: Date.now() + 60_000,
+          }),
+          open: async () => undefined,
+          poll: async () => ({
+            status: "completed" as const,
+            access_token: "broker-access",
+            token_type: "Bearer",
+            scope: "https://www.googleapis.com/auth/drive.file",
+            refresh_token: "broker-refresh",
+            expires_in: 3600,
+          }),
+          refresh: async () => ({
+            access_token: "broker-access-2",
+            token_type: "Bearer",
+            scope: "https://www.googleapis.com/auth/drive.file",
+            expires_in: 3600,
+          }),
+        },
+      },
+    });
+    const connected = service.connect({ mode: "file" });
+    await vi.waitFor(() => expect(api.requests).toHaveLength(1));
+    api.requests[0]?.resolve({
+      status: 200,
+      body: { user: { permissionId: "broker-account", emailAddress: "broker@example.test" } },
+    });
+    await expect(connected).resolves.toMatchObject({
+      status: "ready",
+      accountId: "broker-account",
+    });
+  });
 });

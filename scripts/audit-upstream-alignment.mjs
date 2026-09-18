@@ -101,12 +101,12 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.50.0",
-  clientSha256: "56312f21d19478fd6c40a50a828b48a79b935b5e5919e867da42a182c1cba826",
+  clientVersion: "0.54.5",
+  clientSha256: "10aae89a568d043bc1cc003658d9a70b8be0d6bd7492f805c2e9a4df283dfdce",
   clientToolContractSha256: "413d1771a871aca592b54acdcaaedb18222941fe59a7fb61a96a043cbf669413",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 55,
-  behaviorTestsSha256: "4ea0c88589831a098c5ef92ef8752a0acf27974bdcb62a0da87f416010df9d2e",
+  behaviorTestsCount: 56,
+  behaviorTestsSha256: "e795310ccafc8bfb6d1ac5328890955eebbe33ac7a714b6095f47349a9b7fe31",
   clientTools: [
     "add_element",
     "check_element",
@@ -223,8 +223,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "visionModel",
     "xlateModel",
   ],
-  serverVersion: "0.17.0",
-  serverSha256: "ab0321991f67f5cb6c34a31f523d2fa456aa4b4357099b57aa872dc447f27fc8",
+  serverVersion: "0.19.0",
+  serverSha256: "1bc4d32ce0e4dbe34cbc115eb6c85fe4de66f5c2c4699e7a68dd10c48a092b0c",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -239,6 +239,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "GET /backups/chunks/:hash",
     "GET /backups/snapshots",
     "GET /backups/snapshots/:id",
+    "GET /drive/oauth/callback",
+    "GET /drive/oauth/poll",
     "GET /health",
     "GET /health/live",
     "GET /health/ready",
@@ -264,6 +266,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "POST /backups/chunks/:hash",
     "POST /backups/chunks/check",
     "POST /backups/snapshots",
+    "POST /drive/oauth/refresh",
+    "POST /drive/oauth/start",
     "POST /vps/approvals/:approvalId/approve",
     "POST /vps/approvals/:approvalId/deny",
     "POST /vps/exec",

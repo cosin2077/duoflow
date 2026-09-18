@@ -15,11 +15,12 @@ export interface AppsSource {
   listConnections(): Promise<AppsConnectionSummary[]>;
   listAuthProfiles(): Promise<AppsAuthProfile[]>;
   getDefaultDriveConnectionId(): Promise<string | null>;
+  serverBrokerAvailable(): Promise<boolean>;
   setDefaultDriveConnectionId(id: string): Promise<void>;
   migrateLegacy(): Promise<{ state: "migrated" | "already_migrated" | "absent" }>;
   saveAuthProfile(input: AppsAuthProfile & { clientSecret: string }): Promise<AppsAuthProfile>;
   connect(input: {
-    authProfileId: string;
+    authProfileId?: string;
     mode: "file" | "full";
     connectionId?: string;
   }): Promise<AppsConnectionSummary>;
@@ -44,6 +45,9 @@ export const chromeAppsSource: AppsSource = {
       .strict()
       .parse(await rpc().call("apps.defaults.get", {}));
     return result.driveStorageConnectionId;
+  },
+  async serverBrokerAvailable() {
+    return z.boolean().parse(await rpc().call("apps.authorization.status", {}));
   },
   async setDefaultDriveConnectionId(id) {
     await rpc().call("apps.defaults.set", { id });

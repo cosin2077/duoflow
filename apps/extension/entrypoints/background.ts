@@ -24,6 +24,10 @@ import { ModelCapabilityRepository } from "../src/features/agent/model-capabilit
 import { ModelProcessingService } from "../src/features/agent/model-processing";
 import { MultimodalFallback } from "../src/features/agent/multimodal-fallback";
 import {
+  PAGE_AUTOMATION_STORAGE_KEY,
+  PageAutomationRuleInputSchema,
+} from "../src/features/agent/page-automation";
+import {
   PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
   PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE,
   PrivilegedCustomToolFetchBroker,
@@ -199,6 +203,14 @@ const UiToolActionSchema = z
     arguments: z.record(z.string(), z.unknown()),
   })
   .strict();
+const PageAutomationLoadSchema = z.object({ documentId: z.string().min(1) }).strict();
+const PageAutomationSaveSchema = z
+  .object({
+    documentId: z.string().min(1),
+    key: z.literal(PAGE_AUTOMATION_STORAGE_KEY),
+    rules: z.array(PageAutomationRuleInputSchema).max(50),
+  })
+  .strict();
 
 export default defineBackground(() => {
   void configureSidePanel().catch(() => undefined);
@@ -213,6 +225,7 @@ export default defineBackground(() => {
   const settings = new SettingsStore(chrome.storage.local, async () => {
     await userScriptsApi.getScripts();
   });
+  const server = new ServerClient();
   const appsConnections = new AppsConnectionStore({
     local: createChromeStorageArea(chrome.storage.local),
     session: createChromeStorageArea(chrome.storage.session),
@@ -222,6 +235,90 @@ export default defineBackground(() => {
         const callback = await chrome.identity.launchWebAuthFlow({ url, interactive: true });
         if (!callback) throw domainError("PERMISSION_DENIED", "OAuth 授权未返回回调地址");
         return callback;
+      },
+      broker: {
+        enabled: async () => Boolean((await settings.getSnapshot()).services.server.url.trim()),
+        open: async (url) => {
+          await chrome.tabs.create({ url, active: true });
+        },
+        start: async (scope) => {
+          const result = await server.json(
+            (await settings.getSnapshot()).services.server,
+            "/drive/oauth/start",
+            { scope },
+          );
+          const parsed = z
+            .object({
+              ok: z.literal(true),
+              state: z.string().min(43),
+              authorizeUrl: z.string().url(),
+              scope: z.string().min(1),
+              expiresAt: z.number().int().positive(),
+            })
+            .parse(result);
+          const { ok: _ok, ...started } = parsed;
+          return started;
+        },
+        poll: async (state) => {
+          const result = await server.getJson(
+            (await settings.getSnapshot()).services.server,
+            `/drive/oauth/poll?state=${encodeURIComponent(state)}`,
+          );
+          const parsed = z
+            .union([
+              z.object({ ok: z.literal(true), status: z.literal("pending") }).strict(),
+              z
+                .object({ ok: z.literal(true), status: z.literal("failed"), error: z.string() })
+                .strict(),
+              z
+                .object({
+                  ok: z.literal(true),
+                  status: z.literal("completed"),
+                  access_token: z.string().min(1),
+                  token_type: z.string().min(1),
+                  scope: z.string().min(1),
+                  expires_in: z.number().int().positive().optional(),
+                  refresh_token: z.string().min(1).optional(),
+                })
+                .strict(),
+            ])
+            .parse(result);
+          if (parsed.status === "pending") return { status: "pending" as const };
+          if (parsed.status === "failed") return { status: "failed" as const, error: parsed.error };
+          return {
+            status: "completed" as const,
+            access_token: parsed.access_token,
+            token_type: parsed.token_type,
+            scope: parsed.scope,
+            ...(parsed.expires_in === undefined ? {} : { expires_in: parsed.expires_in }),
+            ...(parsed.refresh_token === undefined ? {} : { refresh_token: parsed.refresh_token }),
+          };
+        },
+        refresh: async (scope, refreshToken) => {
+          const result = await server.json(
+            (await settings.getSnapshot()).services.server,
+            "/drive/oauth/refresh",
+            { scope, refreshToken },
+          );
+          const parsed = z
+            .object({
+              ok: z.literal(true),
+              access_token: z.string().min(1),
+              token_type: z.string().min(1),
+              scope: z.string().min(1).optional(),
+              expires_in: z.number().int().positive().optional(),
+              refresh_token: z.string().min(1).optional(),
+            })
+            .strict()
+            .parse(result);
+          return {
+            access_token: parsed.access_token,
+            token_type: parsed.token_type,
+            ...(parsed.scope === undefined ? {} : { scope: parsed.scope }),
+            ...(parsed.expires_in === undefined ? {} : { expires_in: parsed.expires_in }),
+            ...(parsed.refresh_token === undefined ? {} : { refresh_token: parsed.refresh_token }),
+          };
+        },
       },
     },
   });
@@ -423,7 +520,6 @@ export default defineBackground(() => {
     },
   });
   const companion = new CompanionClient();
-  const server = new ServerClient();
   const serverStorageAdapter: AgentStorageAdapter = {
     async list(input) {
       const query = new URLSearchParams();
@@ -1548,6 +1644,59 @@ export default defineBackground(() => {
       runtime: (request) => router.dispatch(request),
       "remote-control": (request) => router.dispatch(request),
       "page.source": (request) => router.dispatch(request),
+    },
+    pageAutomation: async (request, sender) => {
+      if (sender.tab?.id === undefined || (sender.frameId ?? 0) !== 0) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: domainError("PERMISSION_DENIED", "页面自动化只能由顶层内容文档访问"),
+        };
+      }
+      const params =
+        request.method === "page.automation.load"
+          ? PageAutomationLoadSchema.safeParse(request.params)
+          : PageAutomationSaveSchema.safeParse(request.params);
+      if (!params.success) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: domainError("PERMISSION_DENIED", "页面自动化文档绑定无效"),
+        };
+      }
+      const binding = documents.get(sender.tab.id, 0);
+      if (binding !== undefined && binding.documentId !== params.data.documentId) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: domainError("STALE_TARGET", "页面自动化文档已切换"),
+        };
+      }
+      if (request.method === "page.automation.load") {
+        const stored = await chrome.storage.local.get(PAGE_AUTOMATION_STORAGE_KEY);
+        const rules = stored[PAGE_AUTOMATION_STORAGE_KEY];
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: true as const,
+          value: Array.isArray(rules) ? rules : [],
+        };
+      }
+      const rules = (params.data as z.infer<typeof PageAutomationSaveSchema>).rules;
+      const encoded = JSON.stringify(rules);
+      if (new TextEncoder().encode(encoded).byteLength > 256 * 1024) {
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: false as const,
+          error: domainError("INVALID_MESSAGE", "页面自动化规则超过存储限制"),
+        };
+      }
+      await chrome.storage.local.set({ [PAGE_AUTOMATION_STORAGE_KEY]: rules });
+      return { version: 1 as const, id: request.id, ok: true as const, value: true };
     },
     async registerDocument(request, sender) {
       const registration = DocumentRegistrationSchema.safeParse(request.params);

@@ -58,6 +58,7 @@ export function DriveView({
   const [archiveHistory, setArchiveHistory] = useState<ArchiveSummary[]>([]);
   const [selectedArchive, setSelectedArchive] = useState("");
   const connected = connection.state === "connected";
+  const archiveSelectionKey = (archive: ArchiveSummary): string => archive.sourceId ?? archive.id;
   useEffect(() => {
     let active = true;
     void source
@@ -129,7 +130,7 @@ export function DriveView({
             : [];
         }) ?? [];
       setArchiveHistory(parsed);
-      setSelectedArchive(parsed[0]?.id ?? "");
+      setSelectedArchive(parsed[0] ? archiveSelectionKey(parsed[0]) : "");
     });
   };
   if (variant === "shared") {
@@ -266,16 +267,18 @@ export function DriveView({
               onChange={(event) => setSelectedArchive(event.currentTarget.value)}
             >
               {archiveHistory.map((archive) => (
-                <option key={archive.id} value={archive.id}>
+                <option key={archiveSelectionKey(archive)} value={archiveSelectionKey(archive)}>
                   {new Date(archive.createdAt).toLocaleString()} · {archive.sites} 个站点 ·{" "}
                   {archive.counts.conversations} 个会话
                 </option>
               ))}
             </select>
-            {archiveHistory.find((archive) => archive.id === selectedArchive) ? (
+            {archiveHistory.find((archive) => archiveSelectionKey(archive) === selectedArchive) ? (
               <section className="wa-drive-archive-preview" aria-label="归档预览">
                 {(() => {
-                  const archive = archiveHistory.find((item) => item.id === selectedArchive);
+                  const archive = archiveHistory.find(
+                    (item) => archiveSelectionKey(item) === selectedArchive,
+                  );
                   if (!archive) return null;
                   return (
                     <>
@@ -298,7 +301,9 @@ export function DriveView({
               type="button"
               disabled={!connected || !selectedArchive || busy !== undefined}
               onClick={() => {
-                const archive = archiveHistory.find((item) => item.id === selectedArchive);
+                const archive = archiveHistory.find(
+                  (item) => archiveSelectionKey(item) === selectedArchive,
+                );
                 if (!archive) return;
                 if (
                   !window.confirm(
@@ -307,7 +312,7 @@ export function DriveView({
                 )
                   return;
                 execute("archiveRestore", async () => {
-                  await source.archiveRestore?.(selectedArchive);
+                  await source.archiveRestore?.(archive.id, archive.sourceId);
                   await onRestore?.();
                   setResult("已从归档恢复");
                 });

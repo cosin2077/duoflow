@@ -24,8 +24,9 @@ async function bundle() {
   const site = await createArchivePart(
     {
       origin: "https://example.test",
+      url: "https://example.test/",
       convData: { conversations: { one: { id: "one", messages: [] } } },
-      inlineConversations: [],
+      anchorConversations: [],
       runtimeTasks: [],
       annotationsV3: { schemaVersion: 3, annotations: [] },
     },
@@ -33,7 +34,7 @@ async function bundle() {
   );
   const manifest = ArchiveManifestSchema.parse({
     app: "web-assist-archive",
-    version: 3,
+    version: 4,
     id: `snapshot_${"a".repeat(32)}`,
     createdAt: 1,
     device: { id: `device_${"b".repeat(32)}`, name: "Test" },
@@ -44,7 +45,7 @@ async function bundle() {
         revision: "c".repeat(32),
         updatedAt: 1,
         data: site,
-        counts: { conversations: 1, annotations: 0, translations: 0, attachments: 0, tasks: 0 },
+        counts: { conversations: 1, annotations: 0, attachments: 0, tasks: 0 },
         history: {
           url: "https://example.test/",
           conversations: [{ id: "one", title: "未命名会话", createdAt: 0, updatedAt: 0 }],
@@ -84,6 +85,9 @@ describe("archive v1 integrity", () => {
       manifestText: JSON.stringify(manifest),
       chunkText: JSON.stringify(Object.fromEntries(chunks)),
       PA_MAX_ORIGIN_ITEMS: 5_000,
+      ARCHIVE_HISTORY_MAX_CHUNKS: 10_000,
+      ARCHIVE_HISTORY_MAX_BYTES: 256 * 1024 * 1024,
+      ARCHIVE_GLOBAL_MAX_BYTES: 256 * 1024 * 1024,
     });
     vm.runInContext(source.slice(start, end), context);
     const verified: unknown = await vm.runInContext(
@@ -192,6 +196,48 @@ describe("archive v1 integrity", () => {
     await expect(
       validateArchiveBundle(manifest, async (hash) => chunks.get(hash)),
     ).rejects.toThrow();
+  });
+
+  it("requires archive v4 anchor bindings and rejects embedded messages", async () => {
+    const { manifest, chunks } = await bundle();
+    const site = manifest.sites[0];
+    if (!site) throw new Error("Missing fixture site");
+    const invalidData = await createArchivePart(
+      {
+        origin: "https://example.test",
+        url: "https://example.test/",
+        convData: { conversations: { one: { id: "one", messages: [] } } },
+        anchorConversations: [{ id: "anchor", messages: [] }],
+        runtimeTasks: [],
+        annotationsV3: { schemaVersion: 3, annotations: [] },
+      },
+      chunks,
+    );
+    site.data = invalidData;
+    await expect(
+      validateArchiveBundle(manifest, async (hash) => chunks.get(hash)),
+    ).rejects.toThrow();
+  });
+
+  it("rejects the legacy inlineConversations field in archive v4", async () => {
+    const { manifest, chunks } = await bundle();
+    const site = manifest.sites[0];
+    if (!site) throw new Error("Missing fixture site");
+    site.data = await createArchivePart(
+      {
+        origin: "https://example.test",
+        url: "https://example.test/",
+        convData: { conversations: { one: { id: "one", messages: [] } } },
+        inlineConversations: [],
+        runtimeTasks: [],
+        annotationsV3: { schemaVersion: 3, annotations: [] },
+        anchorConversations: [],
+      },
+      chunks,
+    );
+    await expect(validateArchiveBundle(manifest, async (hash) => chunks.get(hash))).rejects.toThrow(
+      "inlineConversations",
+    );
   });
 
   it("preserves unknown native extension fields and checks cancellation after a late chunk", async () => {
