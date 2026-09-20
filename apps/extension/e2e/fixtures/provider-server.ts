@@ -239,8 +239,13 @@ export class ProviderFixtureServer {
           const path = archiveUrl.searchParams.get("path") ?? "";
           const recursive = archiveUrl.searchParams.get("recursive") === "true";
           const entries = [...this.storageFiles.entries()]
-            .filter(([entryPath]) => !path || entryPath === path || entryPath.startsWith(`${path}/`))
-            .filter(([entryPath]) => recursive || !entryPath.slice(path ? path.length + 1 : 0).includes("/"))
+            .filter(
+              ([entryPath]) => !path || entryPath === path || entryPath.startsWith(`${path}/`),
+            )
+            .filter(
+              ([entryPath]) =>
+                recursive || !entryPath.slice(path ? path.length + 1 : 0).includes("/"),
+            )
             .map(([entryPath, file]) => ({
               type: "file" as const,
               path: entryPath,

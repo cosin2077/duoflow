@@ -92,6 +92,7 @@ import { chromeServerSource } from "../features/server/source";
 import { chromePublicSettingsSource, type PublicSettingsSource } from "../features/settings/public";
 import { SettingsShell } from "../features/settings/SettingsShell";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
+import { deepActiveElement } from "../platform/ui/ui-root";
 import styles from "../styles/tokens.css?inline";
 
 const serverSpeech = {
@@ -498,6 +499,7 @@ export function PageAgentApp({
   const [stoppingRunIds, setStoppingRunIds] = useState<Set<string>>(() => new Set());
   const [providerConfigured, setProviderConfigured] = useState<boolean>();
   const [historyDisplayMode, setHistoryDisplayMode] = useState<"context" | "full">("context");
+  const [holdToExplainEnabled, setHoldToExplainEnabled] = useState(true);
   const [showUsageStats, setShowUsageStats] = useState(false);
   const [usageLimits, setUsageLimits] = useState({ maxTurns: 2_000, contextWindow: 1_000_000 });
   const [shortcuts, setShortcuts] = useState<ShortcutSettings>(defaultShortcuts);
@@ -544,6 +546,7 @@ export function PageAgentApp({
       if (!readiness || requestId !== readinessRequest.current) return;
       setProviderConfigured(readiness.providerConfigured);
       setHistoryDisplayMode(readiness.historyDisplayMode);
+      setHoldToExplainEnabled(readiness.holdToExplainEnabled ?? true);
       setShowUsageStats(readiness.showUsageStats);
       setUsageLimits({
         maxTurns: readiness.maxTurns,
@@ -1142,7 +1145,7 @@ export function PageAgentApp({
       }
     };
     const controller = new HoldToExplainController({
-      enabled: () => !shortcuts.hostSelectionBySite[location.hostname],
+      enabled: () => holdToExplainEnabled && !shortcuts.hostSelectionBySite[location.hostname],
       hasBlockingModal: () =>
         Boolean(settingsOpen || editingAnnotation || translationCard || inlineAgent),
       getSelection: readSelection,
@@ -1184,6 +1187,7 @@ export function PageAgentApp({
     };
   }, [
     editingAnnotation,
+    holdToExplainEnabled,
     inlineAgent,
     openInlineForHoldSelection,
     settingsOpen,
@@ -1273,8 +1277,8 @@ export function PageAgentApp({
   );
   const openSettings = useCallback(() => {
     if (publicSettingsSource !== undefined) {
-      settingsTrigger.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const activeElement = deepActiveElement(document);
+      settingsTrigger.current = activeElement instanceof HTMLElement ? activeElement : null;
       setSettingsOpen(true);
       return;
     }

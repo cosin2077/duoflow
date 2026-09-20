@@ -454,6 +454,8 @@ export class RemoteControlCoordinator {
     await executeRemoteAgentRun(prepared.runId, task.input.text, signal, {
       getRun: (id) => this.options.supervisor.then((supervisor) => supervisor.getRun(id)),
       continueDraft: (id, prompt, target) => workflow.continueDraft(id, prompt, target),
+      continueDraftFromRemote: (id, prompt, target) =>
+        workflow.continueDraftFromRemote(id, prompt, target),
       waitForIdle: (id) => workflow.waitForIdle(id),
       stop: (id) => workflow.stop(id, { kind: "programmatic", code: "REMOTE_CONTROL_CANCELLED" }),
     });
@@ -485,6 +487,10 @@ export class RemoteControlCoordinator {
           this.options
             .loadWorkflow()
             .then((workflow) => workflow.continueDraft(id, prompt, target)),
+        continueDraftFromRemote: (id, prompt, target) =>
+          this.options
+            .loadWorkflow()
+            .then((workflow) => workflow.continueDraftFromRemote(id, prompt, target)),
         waitForIdle: (id) =>
           this.options.loadWorkflow().then((workflow) => workflow.waitForIdle(id)),
         stop: (id) =>

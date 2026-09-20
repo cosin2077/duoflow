@@ -34,13 +34,21 @@ export const CapabilitySettingsSchema = z
   .object({
     domToolsEnabled: z.boolean().default(true),
     showUsageStats: z.boolean().default(false),
+    agentOperationPointerEnabled: z.boolean().default(true),
+    agentOperationPointerPace: z.enum(["normal", "demo"]).default("normal"),
   })
   .strict();
 
 export const AgentBehaviorSettingsSchema = z
   .object({
     executionMode: RunModeSchema.default("guarded"),
+    fullAccessEnabled: z.boolean().default(false),
     resumeInterruptedRuns: z.boolean().default(false),
+    holdToExplainEnabled: z.boolean().default(true),
+    // Kept for upstream compatibility. Native Chrome always executes through
+    // the extension background fetch; `gm` is accepted for imported settings
+    // but is normalized to the same native transport at runtime.
+    llmRequestMode: z.enum(["auto", "fetch", "gm"]).default("auto"),
     compactTimeoutSec: z.number().int().min(1).max(3_600).default(300),
     crossTabAutoRun: z.boolean().default(false),
     autoSteering: z.boolean().default(false),
@@ -50,6 +58,7 @@ export const AgentBehaviorSettingsSchema = z
     maxConversations: z.number().int().min(1).max(100_000).default(10_000),
     historyDisplayMode: z.enum(["context", "full"]).default("context"),
     settingsDensity: z.enum(["compact", "medium", "spacious"]).default("medium"),
+    showAdvancedSettings: z.boolean().default(false),
     reasoningBankEnabled: z.boolean().default(false),
     desktopNotifications: z.boolean().default(true),
   })
@@ -91,6 +100,17 @@ export const ExtensionSettingsSchema = z
     siteToolsRaw: z.record(z.string(), JsonArrayTextSchema).default({}),
     globalMemory: z.string().default(""),
     siteMemory: z.record(z.string(), z.string()).default({}),
+    siteAgentOverrides: z
+      .record(
+        z.string().min(1),
+        z
+          .object({
+            holdToExplainEnabled: z.boolean().optional(),
+            llmRequestMode: z.enum(["auto", "fetch", "gm"]).optional(),
+          })
+          .strict(),
+      )
+      .default({}),
   })
   .strict();
 
@@ -124,6 +144,13 @@ export const ServiceSettingsSchema = z
       })
       .strict()
       .default({ clientId: "", autoBackup: false }),
+    archive: z
+      .object({
+        backupProvider: z.enum(["", "drive", "server"]).default(""),
+        autoBackup: z.boolean().default(false),
+      })
+      .strict()
+      .default({ backupProvider: "", autoBackup: false }),
   })
   .strict();
 
@@ -221,6 +248,8 @@ export const SettingsSnapshotSchema = z
     capabilities: CapabilitySettingsSchema.default({
       domToolsEnabled: true,
       showUsageStats: false,
+      agentOperationPointerEnabled: true,
+      agentOperationPointerPace: "normal",
     }),
     shortcuts: ShortcutSettingsSchema.default({
       panel: "a",
@@ -242,17 +271,22 @@ export const SettingsSnapshotSchema = z
       siteToolsRaw: {},
       globalMemory: "",
       siteMemory: {},
+      siteAgentOverrides: {},
     }),
     services: ServiceSettingsSchema.default({
       search: { apiKey: "" },
       server: { url: "", authMode: "token", username: "", password: "", token: "" },
       companion: { hostName: "com.web_assist.companion" },
       drive: { clientId: "", autoBackup: false },
+      archive: { backupProvider: "", autoBackup: false },
     }),
     pageLayout: PageLayoutSettingsSchema.default({}),
     agent: AgentBehaviorSettingsSchema.default({
       executionMode: "guarded",
+      fullAccessEnabled: false,
       resumeInterruptedRuns: false,
+      holdToExplainEnabled: true,
+      llmRequestMode: "auto",
       compactTimeoutSec: 300,
       crossTabAutoRun: false,
       autoSteering: false,
@@ -262,6 +296,7 @@ export const SettingsSnapshotSchema = z
       maxConversations: 10_000,
       historyDisplayMode: "context",
       settingsDensity: "medium",
+      showAdvancedSettings: false,
       reasoningBankEnabled: false,
       desktopNotifications: true,
     }),

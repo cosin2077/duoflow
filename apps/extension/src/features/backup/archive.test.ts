@@ -417,7 +417,7 @@ describe("Server archive adapter", () => {
       `GET /backups/chunks/${"a".repeat(64)}`,
       "POST /backups/snapshots",
       `GET /backups/snapshots/${manifest.id}`,
-      "GET /backups/snapshots",
+      "GET /backups/snapshots?detail=full&limit=100",
     ]);
   });
 });

@@ -17,6 +17,7 @@ import {
   archiveBytes,
   createExtensionArchive,
   type ExtensionArchiveBundle,
+  type ExtensionArchiveRuntimeState,
   restoreExtensionArchive,
 } from "../backup/extension-archive";
 import { importEncryptedBackup, restorePortableBackupAndSettings } from "../backup/import";
@@ -60,6 +61,7 @@ export interface DriveBackupDependencies {
   archiveAdapter?(clientId: string): ArchiveAdapter;
   agentStorageAdapter?(clientId: string): AgentStorageAdapter;
   getAgentStorage?(): AgentStorageService | undefined;
+  getArchiveRuntimeState?(): ExtensionArchiveRuntimeState;
 }
 
 export class DriveBackupService {
@@ -237,7 +239,10 @@ export function createChromeDriveBackupService(
   persistentStorage: StorageArea = chrome.storage.local,
   sessionStorage: StorageArea = chrome.storage.session,
   request: typeof fetch = (input, init) => fetch(input, init),
-  options: { getAgentStorage?: () => AgentStorageService | undefined } = {},
+  options: {
+    getAgentStorage?: () => AgentStorageService | undefined;
+    getArchiveRuntimeState?: () => ExtensionArchiveRuntimeState;
+  } = {},
 ): DriveBackupService {
   const auth = new DriveAuthService(
     tokenStore(persistentStorage),
@@ -262,6 +267,7 @@ export function createChromeDriveBackupService(
   );
   const client = new DriveClient(auth, request);
   const getAgentStorage = options.getAgentStorage;
+  const getArchiveRuntimeState = options.getArchiveRuntimeState;
   return new DriveBackupService({
     loadSettings: () => settings.getSnapshot(),
     connectAuth: async (clientId) => {
@@ -300,22 +306,19 @@ export function createChromeDriveBackupService(
     },
     async createArchive() {
       const agentStorage = getAgentStorage?.();
-      return createExtensionArchive(
-        database,
-        await settings.getSnapshot(),
-        undefined,
-        Date.now(),
-        agentStorage === undefined ? {} : { agentStorage },
-      );
+      const runtimeState = getArchiveRuntimeState?.();
+      return createExtensionArchive(database, await settings.getSnapshot(), undefined, Date.now(), {
+        ...(agentStorage === undefined ? {} : { agentStorage }),
+        ...(runtimeState === undefined ? {} : { runtimeState }),
+      });
     },
     async restoreArchive(bundle) {
       const agentStorage = getAgentStorage?.();
-      await restoreExtensionArchive(
-        database,
-        settings,
-        bundle,
-        agentStorage === undefined ? {} : { agentStorage },
-      );
+      const runtimeState = getArchiveRuntimeState?.();
+      await restoreExtensionArchive(database, settings, bundle, {
+        ...(agentStorage === undefined ? {} : { agentStorage }),
+        ...(runtimeState === undefined ? {} : { runtimeState }),
+      });
     },
     archiveAdapter: (clientId) => createDriveArchiveAdapter(client, clientId),
     agentStorageAdapter: (clientId) => createDriveAgentStorageAdapter(client, clientId),

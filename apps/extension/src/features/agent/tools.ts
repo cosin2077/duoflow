@@ -11,6 +11,7 @@ import { AnnotationService } from "../research/annotations";
 import { MemoryService } from "../research/memory";
 import type { SearchProvider } from "../search/provider";
 import { type ToolExecutionContext, ToolRegistry } from "../tools/registry";
+import { type AgentConfigSettingsAdapter, registerAgentConfigTool } from "./agent-config-tools";
 import { registerAgentStatusTools } from "./agent-status-tools";
 import type { AgentStorageService } from "./agent-storage";
 import { registerAgentStorageTool } from "./agent-storage-tools";
@@ -56,6 +57,7 @@ export interface BrowserToolDependencies {
   resolveAnnotationTarget?: ResearchToolDependencies["resolveAnnotationTarget"];
   renderAnnotations?: ResearchToolDependencies["renderAnnotations"];
   agentStorage?: AgentStorageService;
+  agentConfig?: AgentConfigSettingsAdapter;
   /** 生产路径关闭 userscript 已撤下的 annotate/reading-aid 工具；测试与迁移可显式保留。 */
   legacyAnnotationTools?: boolean;
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
@@ -199,6 +201,7 @@ export function createBrowserToolRegistry(
   });
   registerModelProcessingTools(registry, dependencies.modelProcessing);
   registerAgentStorageTool(registry, dependencies.agentStorage);
+  registerAgentConfigTool(registry, dependencies.agentConfig);
   if (dependencies.legacyAnnotationTools === true)
     registerReadingAidTools(registry, send, dependencies.database);
   registerBrowserRuntimeTools(registry, {

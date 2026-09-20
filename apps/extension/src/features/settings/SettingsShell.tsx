@@ -298,6 +298,21 @@ export function SettingsShell({
               <label className="wa-settings-shell-check">
                 <input
                   type="checkbox"
+                  aria-label="显示 Agent 操作指针"
+                  checked={settings.capabilities.agentOperationPointerEnabled}
+                  onChange={(event) =>
+                    patch({
+                      capabilities: {
+                        agentOperationPointerEnabled: event.currentTarget.checked,
+                      },
+                    })
+                  }
+                />
+                <span>显示 Agent 操作指针</span>
+              </label>
+              <label className="wa-settings-shell-check">
+                <input
+                  type="checkbox"
                   aria-label="桌面通知"
                   checked={settings.agent.desktopNotifications}
                   onChange={(event) =>

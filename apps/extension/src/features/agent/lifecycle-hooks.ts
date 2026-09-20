@@ -224,7 +224,7 @@ function reviewSource(source: string): NonNullable<LifecycleHookResult["review"]
 
 function normalize(
   raw: unknown,
-  document: Document,
+  document: Document | undefined,
   now: () => number,
   randomString: () => string,
   metadata: { preserveTimestamps?: boolean; preserveCreatedAt?: boolean } = {},
@@ -281,6 +281,27 @@ function normalize(
     throw errorWithCode("invalid_hook", "Hook 源码和配置超过存储限制");
   void document;
   return normalized;
+}
+
+export interface LifecycleHookNormalizationOptions {
+  now?: () => number;
+  randomString?: () => string;
+  preserveTimestamps?: boolean;
+  preserveCreatedAt?: boolean;
+}
+
+/** Normalize persisted hooks without requiring a page document. */
+export function normalizeLifecycleHook(
+  raw: unknown,
+  options: LifecycleHookNormalizationOptions = {},
+): LifecycleHook {
+  return normalize(
+    raw,
+    undefined,
+    options.now ?? Date.now,
+    options.randomString ?? (() => Math.random().toString(36).slice(2, 10)),
+    options,
+  );
 }
 
 export function createLifecycleHookManager(
@@ -391,7 +412,18 @@ export function createLifecycleHookManager(
     const current = hooks.find((item) => item.id === hook.id);
     if (!dryRun && (!current || current.revision !== hook.revision))
       return { ok: false, code: "stale_hook", hookId: hook.id, durationMs: durationMs() };
-    const url = new URL(event.url ?? currentUrl().href);
+    let url: URL;
+    try {
+      url = new URL(event.url ?? currentUrl().href);
+    } catch {
+      return {
+        ok: false,
+        code: "invalid_event",
+        hookId: hook.id,
+        error: "生命周期 URL 无效",
+        durationMs: durationMs(),
+      };
+    }
     if (!scopeMatches(hook, url))
       return { ok: false, code: "scope_mismatch", hookId: hook.id, durationMs: durationMs() };
     const runs = runCounts.get(hook.id) ?? 0;
@@ -423,6 +455,9 @@ export function createLifecycleHookManager(
       };
     }
     runCounts.set(hook.id, runs + 1);
+    const executionNavigationId = Number.isFinite(Number(event.navigationId))
+      ? Number(event.navigationId)
+      : navigationId;
     const controller = new AbortController();
     const signal = controller.signal;
     const onExternalAbort = () =>
@@ -486,7 +521,7 @@ export function createLifecycleHookManager(
       navigationId,
       signal,
       isAborted: () => signal.aborted,
-      isCurrent: () => !disposed && !signal.aborted,
+      isCurrent: () => !disposed && !signal.aborted && navigationId === executionNavigationId,
     });
     const availableTools: Record<string, (args?: Record<string, unknown>) => unknown> = {
       notify_user: (args = {}) => notify(args),
@@ -697,13 +732,24 @@ export function createLifecycleHookManager(
     if (event.documentId !== undefined && event.documentId !== documentId)
       return [{ ok: false, code: "document_stale", hookId: event.documentId }];
     if (event.type === "spa_navigation") {
-      const nextUrl = event.url ?? currentUrl().href;
+      let nextUrl: string;
+      try {
+        nextUrl = new URL(event.url ?? currentUrl().href).href;
+      } catch {
+        return [{ ok: false, code: "invalid_event", error: "生命周期 URL 无效" }];
+      }
       if (nextUrl === lastUrl) return [];
-      clearQueue();
       lastUrl = nextUrl;
       navigationId += 1;
+      abortAll("SPA 页面已导航");
+      clearQueue();
     }
-    const url = new URL(event.url ?? currentUrl().href);
+    let url: URL;
+    try {
+      url = new URL(event.url ?? currentUrl().href);
+    } catch {
+      return [{ ok: false, code: "invalid_event", error: "生命周期 URL 无效" }];
+    }
     const activeHooks = hooks.filter(
       (hook) =>
         hook.enabled &&

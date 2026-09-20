@@ -6,10 +6,11 @@ import {
 import { useRef, useState } from "react";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
+import { LifecycleHooksView } from "./LifecycleHooksView";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
-type ExtensionSection = "prompt" | "tools" | "memory";
+type ExtensionSection = "prompt" | "tools" | "scripts" | "memory";
 
 function validCustomTools(value: string): boolean {
   if (!value.trim()) return true;
@@ -132,8 +133,14 @@ export function ExtensionsView({
   const [activeSection, setActiveSection] = useState<ExtensionSection>("prompt");
   const promptRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
+  const scriptsRef = useRef<HTMLDivElement>(null);
   const memoryRef = useRef<HTMLDivElement>(null);
-  const sectionRefs = { prompt: promptRef, tools: toolsRef, memory: memoryRef };
+  const sectionRefs = {
+    prompt: promptRef,
+    tools: toolsRef,
+    scripts: scriptsRef,
+    memory: memoryRef,
+  };
   const navigate = (section: ExtensionSection) => {
     setActiveSection(section);
     const target = sectionRefs[section].current;
@@ -205,6 +212,13 @@ export function ExtensionsView({
           onClick={() => navigate("tools")}
         >
           工具
+        </button>
+        <button
+          type="button"
+          aria-current={activeSection === "scripts" ? "location" : undefined}
+          onClick={() => navigate("scripts")}
+        >
+          JS 脚本
         </button>
         <button
           type="button"
@@ -293,6 +307,11 @@ export function ExtensionsView({
             onBlur={flush}
           />
         </div>
+      </div>
+      <div ref={scriptsRef} id="wa-extension-scripts" className="wa-extension-block">
+        <LifecycleHooksView
+          {...(siteKey === undefined ? {} : { siteOrigin: `https://${siteKey}` })}
+        />
       </div>
       <div ref={memoryRef} id="wa-extension-memory" className="wa-extension-block">
         <div className="wa-extension-grid">

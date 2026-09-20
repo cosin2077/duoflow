@@ -12,6 +12,7 @@ import {
   RpcResponseSchema,
   RunEventTypeSchema,
   RunIdSchema,
+  type SettingsSnapshot,
   Sha256DigestSchema,
   ToolCallSchema,
 } from "@web-assist/contracts";
@@ -20,7 +21,11 @@ import { type AgentStorageAdapter, AgentStorageService } from "../src/features/a
 import { loadCompanionTools } from "../src/features/agent/companion-tools";
 import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
-import { LIFECYCLE_HOOK_STORAGE_KEY } from "../src/features/agent/lifecycle-hooks";
+import {
+  LIFECYCLE_HOOK_STORAGE_KEY,
+  type LifecycleHook,
+  normalizeLifecycleHook,
+} from "../src/features/agent/lifecycle-hooks";
 import {
   LifecycleHookInputSchema,
   LifecycleHookTriggerSchema,
@@ -94,6 +99,7 @@ import {
 } from "../src/features/companion/permission-revocation";
 import { registerCompanionRoutes } from "../src/features/companion/routes";
 import {
+  ARCHIVE_AUTO_BACKUP_ALARM,
   DRIVE_AUTO_BACKUP_ALARM,
   DriveAutoBackupScheduler,
 } from "../src/features/drive/auto-backup-scheduler";
@@ -251,6 +257,32 @@ const LifecycleHookExecuteSchema = z
       .strict(),
   })
   .strict();
+const LifecycleHookSettingsSaveSchema = z
+  .object({ hooks: z.array(LifecycleHookInputSchema).max(50) })
+  .strict();
+
+function normalizeStoredLifecycleHooks(rawHooks: unknown[]): LifecycleHook[] {
+  let hooks: LifecycleHook[];
+  try {
+    hooks = rawHooks.map((raw) =>
+      normalizeLifecycleHook(raw, { preserveTimestamps: true, preserveCreatedAt: true }),
+    );
+  } catch (error) {
+    throw domainError(
+      "INVALID_MESSAGE",
+      error instanceof Error ? error.message : "生命周期 Hook 数据无效",
+    );
+  }
+  const ids = new Set<string>();
+  for (const hook of hooks) {
+    if (ids.has(hook.id)) throw domainError("INVALID_MESSAGE", `生命周期 Hook ID 重复：${hook.id}`);
+    ids.add(hook.id);
+  }
+  if (new TextEncoder().encode(JSON.stringify(hooks)).byteLength > 256 * 1024) {
+    throw domainError("INVALID_MESSAGE", "生命周期 Hook 超过存储限制");
+  }
+  return hooks;
+}
 
 function lifecycleHookMainWorldCode(
   source: string,
@@ -522,6 +554,30 @@ export default defineBackground(() => {
     return profile;
   };
   let agentStorage: AgentStorageService;
+  const archiveRuntimeState = {
+    async loadPageAutomations() {
+      const stored = await chrome.storage.local.get(PAGE_AUTOMATION_STORAGE_KEY);
+      return Array.isArray(stored[PAGE_AUTOMATION_STORAGE_KEY])
+        ? stored[PAGE_AUTOMATION_STORAGE_KEY]
+        : [];
+    },
+    async savePageAutomations(rules: unknown[]) {
+      await chrome.storage.local.set({ [PAGE_AUTOMATION_STORAGE_KEY]: rules });
+    },
+    async loadLifecycleHooks() {
+      const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
+      return Array.isArray(stored[LIFECYCLE_HOOK_STORAGE_KEY])
+        ? stored[LIFECYCLE_HOOK_STORAGE_KEY]
+        : [];
+    },
+    async saveLifecycleHooks(hooks: unknown[]) {
+      await chrome.storage.local.set({ [LIFECYCLE_HOOK_STORAGE_KEY]: hooks });
+    },
+    // The settings surface already asks for explicit archive overwrite confirmation.
+    async approveLifecycleHookRestore() {
+      return true;
+    },
+  };
   const drive = createChromeDriveBackupService(
     database,
     settings,
@@ -530,19 +586,24 @@ export default defineBackground(() => {
     undefined,
     {
       getAgentStorage: () => agentStorage,
+      getArchiveRuntimeState: () => archiveRuntimeState,
     },
   );
   const driveAutoBackup = new DriveAutoBackupScheduler(chrome.alarms, () =>
     drive.runAutomaticBackup(),
   );
+  let archiveAutoBackup: DriveAutoBackupScheduler | undefined;
   database.conversations.hook("creating", () => {
     void driveAutoBackup.schedule().catch(() => undefined);
+    void archiveAutoBackup?.schedule().catch(() => undefined);
   });
   database.conversations.hook("updating", () => {
     void driveAutoBackup.schedule().catch(() => undefined);
+    void archiveAutoBackup?.schedule().catch(() => undefined);
   });
   database.conversations.hook("deleting", () => {
     void driveAutoBackup.schedule().catch(() => undefined);
+    void archiveAutoBackup?.schedule().catch(() => undefined);
   });
   const documents = new DocumentRegistry();
   const tabCloseListeners = new Map<number, Set<() => void>>();
@@ -581,7 +642,7 @@ export default defineBackground(() => {
     },
     continueChild: async ({ runId, prompt, target }, _signal) => {
       const agent = await workflow;
-      return (await agent.continueDraft(runId, prompt, target)).run;
+      return (await agent.continueDraftFromRuntime(runId, prompt, target)).run;
     },
     getRun: async (runId) => (await supervisor).getRun(runId),
     getResult: async (runId) => {
@@ -748,7 +809,27 @@ export default defineBackground(() => {
     server,
     undefined,
     agentStorage,
+    archiveRuntimeState,
   );
+  archiveAutoBackup = new DriveAutoBackupScheduler(
+    chrome.alarms,
+    async () => {
+      const snapshot = await settings.getSnapshot();
+      if (!snapshot.services.archive.autoBackup) return { backedUp: false, reason: "disabled" };
+      if (snapshot.services.archive.backupProvider === "drive") {
+        return drive.archiveBackup();
+      }
+      if (snapshot.services.archive.backupProvider === "server") {
+        return serverArchive.backup();
+      }
+      return { backedUp: false, reason: "disabled" };
+    },
+    ARCHIVE_AUTO_BACKUP_ALARM,
+  );
+  void settings
+    .getSnapshot()
+    .then((snapshot) => archiveAutoBackup?.reconcile(snapshot.services.archive.autoBackup))
+    .catch(() => undefined);
   const companionBackup = createChromeCompanionBackupService(database, settings, companion);
   const runtimeMemories = new MemoryService(database);
   const runtimeState = new ToolStateService(database);
@@ -1060,6 +1141,8 @@ export default defineBackground(() => {
       createDraft: (target) => workflow.then((agent) => agent.createDraft(target)),
       continueDraft: (runId, prompt, target) =>
         workflow.then((agent) => agent.continueDraft(runId, prompt, target)),
+      continueDraftFromRuntime: (runId, prompt, target) =>
+        workflow.then((agent) => agent.continueDraftFromRuntime(runId, prompt, target)),
       enqueueInstruction: (runId, content) =>
         workflow.then((agent) => agent.enqueueInstruction(runId, content)),
       steer: (runId, message) => {
@@ -1171,6 +1254,17 @@ export default defineBackground(() => {
         },
         renderAnnotations: (target, command) => pageCommandSender(target, command),
         agentStorage,
+        agentConfig: {
+          load: () => settings.getSnapshot(),
+          saveProvider: (profile, siteConfiguration) =>
+            settings.saveProviderProfile(profile, siteConfiguration),
+          saveAgent: (value) => settings.saveDomain("agent", value),
+          saveCapabilities: (value) => settings.saveDomain("capabilities", value),
+          saveShortcuts: (value) => settings.saveDomain("shortcuts", value),
+          saveExtensions: (value) => settings.saveDomain("extensions", value),
+          saveServices: (value) => settings.saveDomain("services", value),
+          updateSnapshot: (update) => settings.updateSnapshotForAgentConfig(update),
+        },
         legacyAnnotationTools: false,
         interpretScreenshot,
         requestCompaction: async (runId) => (await workflow).requestCompaction(runId),
@@ -1591,6 +1685,7 @@ export default defineBackground(() => {
               return {
                 providerConfigured: status.providerConfigured,
                 historyDisplayMode: snapshot.agent.historyDisplayMode,
+                holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
                 showUsageStats: snapshot.capabilities.showUsageStats,
                 maxTurns: activeProfile?.maxTurns ?? 2_000,
                 contextWindow: activeProfile?.contextWindow ?? 1_000_000,
@@ -1685,6 +1780,21 @@ export default defineBackground(() => {
         timeoutMs: 20_000,
       }),
   });
+  settingsRouter
+    .register("settings.lifecycle-hooks.load", z.object({}).strict(), async () => {
+      const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
+      if (!Array.isArray(stored[LIFECYCLE_HOOK_STORAGE_KEY])) return [];
+      return normalizeStoredLifecycleHooks(stored[LIFECYCLE_HOOK_STORAGE_KEY]);
+    })
+    .register(
+      "settings.lifecycle-hooks.save",
+      LifecycleHookSettingsSaveSchema,
+      async ({ hooks }) => {
+        const normalized = normalizeStoredLifecycleHooks(hooks);
+        await chrome.storage.local.set({ [LIFECYCLE_HOOK_STORAGE_KEY]: normalized });
+        return normalized;
+      },
+    );
   const publicSettingsRoute = createPublicSettingsMessageRoute({
     extensionId: chrome.runtime.id,
     getDocument: (tabId, frameId) => documents.get(tabId, frameId),
@@ -1706,7 +1816,15 @@ export default defineBackground(() => {
 
   void settings.restrictToTrustedContexts().catch(() => undefined);
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== "local" || changes[SETTINGS_STORAGE_KEY] === undefined) return;
+    if (areaName !== "local") return;
+    if (
+      changes[PAGE_AUTOMATION_STORAGE_KEY] !== undefined ||
+      changes[LIFECYCLE_HOOK_STORAGE_KEY] !== undefined ||
+      Object.keys(changes).some((key) => key.startsWith("wa_apps:v1:"))
+    ) {
+      void archiveAutoBackup?.schedule().catch(() => undefined);
+    }
+    if (changes[SETTINGS_STORAGE_KEY] === undefined) return;
     const settingsChange = changes[SETTINGS_STORAGE_KEY];
     const revocation = pageCapabilityRevocation(settingsChange);
     if (revocation.enhancedControl) {
@@ -1747,18 +1865,29 @@ export default defineBackground(() => {
       .getSnapshot()
       .then((snapshot) => driveAutoBackup.reconcile(snapshot.services.drive.autoBackup))
       .catch(() => undefined);
-    void chrome.tabs
-      .query({})
-      .then((tabs) =>
-        Promise.all(
-          tabs.flatMap((tab) =>
-            tab.id === undefined
-              ? []
-              : [
-                  chrome.tabs
-                    .sendMessage(tab.id, { type: "web-assist.settings.changed" })
-                    .catch(() => undefined),
-                ],
+    void settings
+      .getSnapshot()
+      .then((snapshot) => archiveAutoBackup?.reconcile(snapshot.services.archive.autoBackup))
+      .catch(() => undefined);
+    void settings
+      .getSnapshot()
+      .then((snapshot) =>
+        chrome.tabs.query({}).then((tabs) =>
+          Promise.all(
+            tabs.flatMap((tab) =>
+              tab.id === undefined
+                ? []
+                : [
+                    chrome.tabs
+                      .sendMessage(tab.id, {
+                        type: "web-assist.settings.changed",
+                        agentOperationPointerEnabled:
+                          snapshot.capabilities.agentOperationPointerEnabled,
+                        agentOperationPointerPace: snapshot.capabilities.agentOperationPointerPace,
+                      })
+                      .catch(() => undefined),
+                  ],
+            ),
           ),
         ),
       )
@@ -1766,7 +1895,14 @@ export default defineBackground(() => {
   });
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === DRIVE_AUTO_BACKUP_ALARM) {
-      void driveAutoBackup.handleAlarm().catch(() => undefined);
+      void driveAutoBackup
+        .handleAlarm()
+        .catch((error: unknown) => reportBackgroundFailure("drive-auto-backup", error));
+    }
+    if (alarm.name === ARCHIVE_AUTO_BACKUP_ALARM) {
+      void archiveAutoBackup
+        ?.handleAlarm()
+        .catch((error: unknown) => reportBackgroundFailure("archive-auto-backup", error));
     }
     if (alarm.name === RUNTIME_TASK_ALARM) {
       void runtimeStartup
@@ -1802,6 +1938,37 @@ export default defineBackground(() => {
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
     isTrusted: isTrustedExtensionPage,
     publicSettings: publicSettingsRoute,
+    readiness: async (_request, sender) => {
+      const [status, snapshot] = await Promise.all([
+        settings.getPublicStatus(),
+        settings.getSnapshot(),
+      ]);
+      const activeProfile = findActiveProvider(snapshot);
+      let siteOverride: SettingsSnapshot["extensions"]["siteAgentOverrides"][string] | undefined;
+      if (sender.tab?.url) {
+        try {
+          const url = new URL(sender.tab.url);
+          if (url.protocol === "http:" || url.protocol === "https:") {
+            siteOverride = snapshot.extensions.siteAgentOverrides[url.host];
+          }
+        } catch {
+          siteOverride = undefined;
+        }
+      }
+      return {
+        providerConfigured: status.providerConfigured,
+        historyDisplayMode: snapshot.agent.historyDisplayMode,
+        holdToExplainEnabled:
+          siteOverride?.holdToExplainEnabled ?? snapshot.agent.holdToExplainEnabled,
+        showUsageStats: snapshot.capabilities.showUsageStats,
+        agentOperationPointerPace: snapshot.capabilities.agentOperationPointerPace,
+        maxTurns: activeProfile?.maxTurns ?? 2_000,
+        contextWindow: activeProfile?.contextWindow ?? 1_000_000,
+        shortcuts: snapshot.shortcuts,
+        pageLayout: snapshot.pageLayout,
+        llmRequestMode: siteOverride?.llmRequestMode ?? snapshot.agent.llmRequestMode,
+      };
+    },
     trustedRoutes: {
       settings: (request) => settingsRouter.dispatch(request),
       drive: (request) => driveRouter.dispatch(request),

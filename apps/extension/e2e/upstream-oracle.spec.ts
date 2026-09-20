@@ -32,11 +32,11 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.56.1");
-  expect(oracle.sha256).toBe("735727d96321fc7eed53b56abe81c0bc8e76f748caca4eaf2083a6686e5ef4a8");
+  expect(oracle.version).toBe("0.57.5");
+  expect(oracle.sha256).toBe("d3350a7f02f26cf446da31b79e9fb7e766468b36c38af53a03055da1f87dd1d4");
   expect(oracle.serverVersion).toBe("0.20.0");
   expect(oracle.serverSha256).toBe(
-    "66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7",
+    "b05cdf1000aeef74395a091356993cd03919de8792c2536a0cfe211e824e6c57",
   );
   expect(oracle.uiSha256).toBe("7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df");
   expect(oracle.grantedGmApis).toEqual(expectedGmApis);
@@ -169,7 +169,9 @@ test("records deterministic cookie, notification, and clipboard GM behavior", as
   });
 });
 
-test("seeds and records deterministic GM storage, tab-opening, download, and network behavior", async ({ page }) => {
+test("seeds and records deterministic GM storage, tab-opening, download, and network behavior", async ({
+  page,
+}) => {
   await page.addInitScript({
     content: buildUpstreamInitScript("", {
       storage: { seeded: { count: 1 } },

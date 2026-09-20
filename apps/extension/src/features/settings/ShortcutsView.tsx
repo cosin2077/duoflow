@@ -1,16 +1,30 @@
-import { type ShortcutSettings, ShortcutSettingsSchema } from "@web-assist/contracts";
+import {
+  type AgentBehaviorSettings,
+  type ShortcutSettings,
+  ShortcutSettingsSchema,
+} from "@web-assist/contracts";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
+import { SettingsSelect } from "./SettingsSelect";
+import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
 export function ShortcutsView({
   settings,
+  agent,
   siteKey,
+  siteAgentOverride,
   onSave,
+  onAgentChange,
+  onSiteAgentOverrideChange,
   resetSignal,
 }: {
   settings: ShortcutSettings;
+  agent?: AgentBehaviorSettings;
   siteKey?: string;
+  siteAgentOverride?: { holdToExplainEnabled?: boolean };
   onSave(settings: ShortcutSettings): void;
+  onAgentChange?(settings: AgentBehaviorSettings): void;
+  onSiteAgentOverrideChange?(override: { holdToExplainEnabled?: boolean } | undefined): void;
   resetSignal?: number;
 }) {
   const { draft, setDraft, flush, commitNow } = useDebouncedCommit({
@@ -26,6 +40,8 @@ export function ShortcutsView({
     const next = { ...draft, [key]: value };
     commitNow(next);
   };
+  const effectiveHoldToExplainEnabled =
+    siteAgentOverride?.holdToExplainEnabled ?? agent?.holdToExplainEnabled ?? true;
   return (
     <section
       className="wa-settings-section"
@@ -69,20 +85,18 @@ export function ShortcutsView({
             <span className="wa-shortcut-suffix">选区截图</span>
           </div>
           <div className="wa-shot-mode">
-            <select
-              className="wa-input-f"
-              aria-label="截图识别模式"
+            <SettingsSelect
+              ariaLabel="截图识别模式"
+              triggerClassName="wa-select-trigger"
               value={draft.screenshotMode}
-              onChange={(event) =>
-                commit(
-                  "screenshotMode",
-                  event.currentTarget.value as ShortcutSettings["screenshotMode"],
-                )
+              options={[
+                { value: "page", label: "页面内选区" },
+                { value: "screen", label: "屏幕级（需授权共享）" },
+              ]}
+              onChange={(value) =>
+                commit("screenshotMode", value as ShortcutSettings["screenshotMode"])
               }
-            >
-              <option value="page">页面内选区</option>
-              <option value="screen">屏幕级（需授权共享）</option>
-            </select>
+            />
           </div>
         </div>
         <div>
@@ -147,6 +161,52 @@ export function ShortcutsView({
           </small>
         </label>
       </div>
+      {agent !== undefined && onAgentChange !== undefined ? (
+        <div className="wa-capability-row">
+          <label className="wa-capability-copy" htmlFor="wa-hold-to-explain">
+            <strong>按住 Alt/Option 拖选后立即理解</strong>
+            <span>松开鼠标后自动选择翻译或解释；与站点快捷键冲突时可仅对本站关闭。</span>
+          </label>
+          <div className="wa-field-control wa-site-agent-control">
+            <label className="wa-switch" htmlFor="wa-hold-to-explain">
+              <input
+                id="wa-hold-to-explain"
+                type="checkbox"
+                role="switch"
+                aria-label="按住 Alt/Option 拖选后立即理解"
+                aria-checked={effectiveHoldToExplainEnabled}
+                checked={effectiveHoldToExplainEnabled}
+                onChange={(event) => {
+                  const value = event.currentTarget.checked;
+                  if (siteAgentOverride !== undefined && onSiteAgentOverrideChange !== undefined) {
+                    onSiteAgentOverrideChange({
+                      ...siteAgentOverride,
+                      holdToExplainEnabled: value,
+                    });
+                  } else {
+                    onAgentChange({ ...agent, holdToExplainEnabled: value });
+                  }
+                }}
+              />
+              <span className="wa-switch-track" aria-hidden="true" />
+            </label>
+            <SiteOverrideButton
+              active={siteAgentOverride !== undefined}
+              disabled={siteKey === undefined || onSiteAgentOverrideChange === undefined}
+              label="按住 Alt/Option 拖选后立即理解"
+              scopeKey="holdToExplainEnabled"
+              onClick={() => {
+                if (onSiteAgentOverrideChange === undefined) return;
+                onSiteAgentOverrideChange(
+                  siteAgentOverride === undefined
+                    ? { holdToExplainEnabled: agent.holdToExplainEnabled }
+                    : undefined,
+                );
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
       <div className="wa-select-grid" data-settings-level="advanced">
         <div className="wa-select-field">
           <label htmlFor="wa-highlight-engine">高亮引擎</label>

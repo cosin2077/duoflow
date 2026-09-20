@@ -44,6 +44,8 @@ function toolDiagnosticMessage(diagnostic: ServerToolDiagnostic): string {
 export function ServerView({
   settings,
   onSave,
+  archive,
+  onArchiveChange,
   source = chromeServerSource,
   resetSignal,
   remoteControlEnabled = false,
@@ -54,6 +56,8 @@ export function ServerView({
 }: {
   settings: ServiceSettings["server"];
   onSave(settings: ServiceSettings["server"]): Promise<unknown>;
+  archive?: SettingsSnapshot["services"]["archive"];
+  onArchiveChange?(settings: SettingsSnapshot["services"]["archive"]): void;
   source?: ServerSource;
   resetSignal?: number;
   remoteControlEnabled?: boolean;
@@ -295,6 +299,44 @@ export function ServerView({
       <div className="wa-hint">
         未指定 provider 的 agent_storage 请求使用此目标；它与归档备份目标独立。
       </div>
+      {archive !== undefined ? (
+        <div className="wa-service-archive-settings" data-archive-settings>
+          <label className="wa-field" htmlFor="wa-archive-provider">
+            <span>Archive v4 自动备份目标</span>
+            <select
+              id="wa-archive-provider"
+              className="wa-input-f"
+              value={archive.backupProvider}
+              onChange={(event) =>
+                onArchiveChange?.({
+                  ...archive,
+                  backupProvider: event.currentTarget.value as typeof archive.backupProvider,
+                  ...(event.currentTarget.value === "" ? { autoBackup: false } : {}),
+                })
+              }
+            >
+              <option value="">关闭自动归档</option>
+              <option value="drive">Google Drive</option>
+              <option value="server">Web Assist Server</option>
+            </select>
+          </label>
+          <label className="wa-check-line wa-service-check">
+            <input
+              type="checkbox"
+              checked={archive.autoBackup}
+              disabled={!archive.backupProvider}
+              onChange={(event) =>
+                onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
+              }
+            />
+            会话变更后自动创建 Archive v4 归档
+          </label>
+          <div className="wa-hint">
+            Archive v4
+            与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
+          </div>
+        </div>
+      ) : null}
       <div className="wa-shortcut-check-row wa-server-remote-row">
         <input
           id="wa-server-remote-control"

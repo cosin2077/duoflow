@@ -123,6 +123,12 @@ export class SettingsStore {
     return operation;
   }
 
+  async updateSnapshotForAgentConfig(
+    update: (current: SettingsSnapshot) => SettingsSnapshot | Promise<SettingsSnapshot>,
+  ): Promise<SettingsSnapshot> {
+    return this.updateSnapshot(update);
+  }
+
   async saveProviderProfile(
     input: unknown,
     siteConfiguration?: ProviderSiteConfiguration,

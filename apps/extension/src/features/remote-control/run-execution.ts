@@ -3,6 +3,11 @@ import type { AgentRun, PageTarget, RunId } from "@web-assist/contracts";
 interface RemoteAgentRunDependencies {
   getRun(runId: RunId): Promise<AgentRun | undefined>;
   continueDraft(runId: RunId, instruction: string, target: PageTarget): Promise<{ run: AgentRun }>;
+  continueDraftFromRemote?(
+    runId: RunId,
+    instruction: string,
+    target: PageTarget,
+  ): Promise<{ run: AgentRun }>;
   waitForIdle(runId: RunId): Promise<void>;
   stop(runId: RunId): Promise<void>;
 }
@@ -32,7 +37,9 @@ export async function executeRemoteAgentRun(
     throw new Error("Remote agent.run requires the persisted source Run to be a draft");
   }
 
-  const continuation = dependencies.continueDraft(runId, instruction, source.target);
+  const continuation = dependencies.continueDraftFromRemote
+    ? dependencies.continueDraftFromRemote(runId, instruction, source.target)
+    : dependencies.continueDraft(runId, instruction, source.target);
   let continued: AgentRun;
   try {
     continued = (await abortable(continuation, signal)).run;

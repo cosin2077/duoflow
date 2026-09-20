@@ -10,7 +10,7 @@ import {
   type ToolDefinition,
   toolDefinitionDigest,
 } from "@web-assist/contracts";
-
+import { ProviderStreamError } from "../providers/errors";
 import type { ModelMessage, ModelProvider } from "../providers/types";
 import {
   type AgentStatusProjectionInput,
@@ -20,6 +20,12 @@ import {
 import { projectModelContext } from "./context";
 import type { SteeringQueue } from "./steering";
 import { projectToolOutput } from "./tool-output";
+
+// Capture the platform timer once. Some host applications virtualize the global
+// timer for their own scheduling; model timeouts must remain real so a mocked
+// scheduler cannot abort a request before its first microtask runs.
+const modelSetTimeout = globalThis.setTimeout.bind(globalThis);
+const modelClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
 export interface AgentToolResult {
   ok: boolean;
@@ -73,6 +79,33 @@ export interface RunAgentOptions {
   maxTurns?: number;
   maxToolCalls?: number;
   transientMessages?: CanonicalMessage[];
+  /**
+   * Retries are only attempted before the model has produced visible progress.
+   * Replaying a partially streamed turn could duplicate text or tool side effects,
+   * so a progressed attempt always fails through to the caller.
+   */
+  retry?: ModelRetryOptions;
+}
+
+export interface ModelRetryOptions {
+  /** Number of additional attempts for retryable provider failures. */
+  maxRetries?: number;
+  /** Maximum time spent retrying one model turn. */
+  retryBudgetMs?: number;
+  /** Time allowed before the first text/reasoning/tool progress. */
+  firstOutputTimeoutMs?: number;
+  /** Time allowed between progress events after output has started. */
+  streamIdleTimeoutMs?: number;
+  /** Number of retries permitted for a pre-output timeout. */
+  preOutputTimeoutRetries?: number;
+  /** Fixed delay, or a function returning a delay, before the next attempt. */
+  retryDelayMs?: number | ((attempt: number, error: unknown) => number);
+  onRetry?: (
+    error: unknown,
+    delayMs: number,
+    attempt: number,
+    maxRetries: number,
+  ) => void | Promise<void>;
 }
 
 export interface RunAgentResult {
@@ -189,6 +222,162 @@ async function collectRound(
   };
 }
 
+const DEFAULT_MODEL_RETRY: Required<
+  Pick<
+    ModelRetryOptions,
+    | "maxRetries"
+    | "retryBudgetMs"
+    | "firstOutputTimeoutMs"
+    | "streamIdleTimeoutMs"
+    | "preOutputTimeoutRetries"
+  >
+> = {
+  maxRetries: 1,
+  retryBudgetMs: 10 * 60 * 1000,
+  firstOutputTimeoutMs: 180_000,
+  streamIdleTimeoutMs: 180_000,
+  preOutputTimeoutRetries: 1,
+};
+
+function retryableProviderFailure(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "retryable" in error &&
+    (error as { retryable?: unknown }).retryable === true
+  );
+}
+
+function abortableDelay(delayMs: number, signal: AbortSignal): Promise<void> {
+  if (delayMs <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      if (timer !== undefined) modelClearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(signal.reason ?? new DOMException("The model retry was aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) return onAbort();
+    timer = modelSetTimeout(() => {
+      cleanup();
+      resolve();
+    }, delayMs);
+  });
+}
+
+async function collectRoundWithRetry(
+  provider: ModelProvider,
+  request: Parameters<ModelProvider["stream"]>[0],
+  signal: AbortSignal,
+  options: ModelRetryOptions | undefined,
+  onProgress?: (progress: Pick<CollectedRound, "content" | "reasoning" | "calls">) => Promise<void>,
+): Promise<CollectedRound> {
+  const retry = { ...DEFAULT_MODEL_RETRY, ...(options ?? {}) };
+  const maxRetries = Math.max(0, Math.floor(Number(retry.maxRetries) || 0));
+  const retryBudgetMs = Math.max(0, Number(retry.retryBudgetMs) || 0);
+  const firstOutputTimeoutMs = Math.max(1, Number(retry.firstOutputTimeoutMs) || 1);
+  const streamIdleTimeoutMs = Math.max(1, Number(retry.streamIdleTimeoutMs) || 1);
+  const preOutputTimeoutRetries = Math.max(
+    0,
+    Math.floor(Number(retry.preOutputTimeoutRetries) || 0),
+  );
+  const startedAt = Date.now();
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    signal.throwIfAborted();
+    const attemptController = new AbortController();
+    const abortAttempt = () => attemptController.abort(signal.reason);
+    signal.addEventListener("abort", abortAttempt, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let progressed = false;
+    let timeoutError: ProviderStreamError | undefined;
+    let rejectTimeout: ((error: ProviderStreamError) => void) | undefined;
+    const clearTimer = () => {
+      if (timer !== undefined) modelClearTimeout(timer);
+      timer = undefined;
+    };
+    const scheduleTimeout = (timeoutMs: number, phase: "pre_output" | "stream_idle") => {
+      clearTimer();
+      timer = modelSetTimeout(() => {
+        timeoutError = new ProviderStreamError(
+          "PROVIDER_ERROR",
+          phase === "pre_output"
+            ? `The model produced no output within ${Math.round(timeoutMs / 1000)} seconds`
+            : `The model stream made no progress for ${Math.round(timeoutMs / 1000)} seconds`,
+          true,
+        );
+        attemptController.abort(timeoutError);
+        rejectTimeout?.(timeoutError);
+      }, timeoutMs);
+    };
+    scheduleTimeout(firstOutputTimeoutMs, "pre_output");
+
+    const roundPromise = collectRound(
+      provider,
+      request,
+      attemptController.signal,
+      async (progress) => {
+        progressed =
+          progress.content.length > 0 || progress.reasoning.length > 0 || progress.calls.length > 0;
+        if (progressed) scheduleTimeout(streamIdleTimeoutMs, "stream_idle");
+        await onProgress?.(progress);
+      },
+    );
+    // A provider may not honour AbortSignal. Attach a rejection handler so a
+    // timed-out iterator cannot become an unhandled rejection after the retry.
+    void roundPromise.catch(() => undefined);
+    try {
+      return await Promise.race([
+        roundPromise,
+        new Promise<CollectedRound>((_, reject) => {
+          rejectTimeout = reject;
+        }),
+      ]);
+    } catch (error) {
+      lastError = timeoutError ?? error;
+      attemptController.abort(lastError);
+      if (signal.aborted) throw signal.reason ?? lastError;
+      const isPreOutputTimeout = timeoutError !== undefined && !progressed;
+      const timeoutRetryAllowed = !isPreOutputTimeout || attempt < preOutputTimeoutRetries;
+      const remainingBudget = retryBudgetMs - Math.max(0, Date.now() - startedAt);
+      if (
+        progressed ||
+        !retryableProviderFailure(lastError) ||
+        !timeoutRetryAllowed ||
+        attempt >= maxRetries ||
+        remainingBudget <= 0
+      ) {
+        throw lastError;
+      }
+      const configuredDelay =
+        typeof retry.retryDelayMs === "function"
+          ? retry.retryDelayMs(attempt, lastError)
+          : retry.retryDelayMs;
+      const delayMs = Math.max(
+        0,
+        Math.min(
+          remainingBudget,
+          Number(
+            configuredDelay ??
+              [1_000, 5_000, 30_000, 60_000, 120_000, 180_000][Math.min(attempt, 5)],
+          ) || 0,
+        ),
+      );
+      await retry.onRetry?.(lastError, delayMs, attempt + 1, maxRetries);
+      await abortableDelay(delayMs, signal);
+    } finally {
+      clearTimer();
+      signal.removeEventListener("abort", abortAttempt);
+    }
+  }
+  throw lastError ?? new ProviderStreamError("PROVIDER_ERROR", "Model retry exhausted");
+}
+
 export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult> {
   const transcript = [...options.messages];
   const conversationId = transcript[0]?.conversationId;
@@ -280,10 +469,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     };
     let round: CollectedRound;
     try {
-      round = await collectRound(
+      round = await collectRoundWithRetry(
         options.provider,
         { messages: requestMessages, tools: options.tools },
         signal,
+        options.retry,
         checkpointProgress,
       );
     } catch (error) {
@@ -297,10 +487,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         if (update !== undefined) transcript[index] = update;
       }
       requestMessages = await prepareRequest(recovered);
-      round = await collectRound(
+      round = await collectRoundWithRetry(
         options.provider,
         { messages: requestMessages, tools: options.tools },
         signal,
+        options.retry,
         checkpointProgress,
       );
     }

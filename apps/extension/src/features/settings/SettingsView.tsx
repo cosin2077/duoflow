@@ -6,6 +6,7 @@ import {
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { useEffect, useRef, useState } from "react";
+import { deepActiveElement } from "../../platform/ui/ui-root";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import {
   dismissPageToast,
@@ -58,7 +59,7 @@ const settingsCategories = [
   ["model", "模型"],
   ["agent", "Agent 与安全"],
   ["interaction", "交互"],
-  ["extensions", "扩展"],
+  ["extensions", "自定义扩展"],
   ["tasks", "任务"],
   ["services", "服务与备份"],
 ] as const;
@@ -163,6 +164,7 @@ export function SettingsView({
   const saveSequence = useRef(0);
   const saving = useRef(false);
   const editing = useRef(false);
+  const showAdvancedDirty = useRef(false);
   const queuedExternalSettings = useRef<SettingsSnapshot | undefined>(undefined);
   const blurTimer = useRef<number | undefined>(undefined);
   const settingsFlow = useRef<HTMLDivElement>(null);
@@ -175,7 +177,10 @@ export function SettingsView({
     void settingsSource
       .load()
       .then((loaded) => {
-        if (active) setSettings(loaded);
+        if (active) {
+          setSettings(loaded);
+          if (!showAdvancedDirty.current) setShowAdvanced(loaded.agent.showAdvancedSettings);
+        }
       })
       .catch(() => {
         if (active) setError("无法读取设置，请重新加载扩展");
@@ -199,6 +204,7 @@ export function SettingsView({
       }
       settingsRef.current = next;
       setSettings(next);
+      if (!showAdvancedDirty.current) setShowAdvanced(next.agent.showAdvancedSettings);
       setFormResetRevision((revision) => revision + 1);
     });
   }, [settingsSource]);
@@ -263,7 +269,11 @@ export function SettingsView({
     }
   }, [settingsQuery, showAdvanced]);
 
-  const save = (optimistic: SettingsSnapshot, operation: Promise<SettingsSnapshot>) => {
+  const save = (
+    optimistic: SettingsSnapshot,
+    operation: Promise<SettingsSnapshot>,
+    syncAdvanced = false,
+  ) => {
     const previous = settingsRef.current;
     const scope = settingsSaveScope(previous, optimistic);
     const sequence = ++saveSequence.current;
@@ -276,9 +286,11 @@ export function SettingsView({
       .then((saved) => {
         if (sequence !== saveSequence.current) return;
         saving.current = false;
+        showAdvancedDirty.current = false;
         queuedExternalSettings.current = undefined;
         settingsRef.current = saved;
         setSettings(saved);
+        if (syncAdvanced) setShowAdvanced(optimistic.agent.showAdvancedSettings);
         setSaveState("saved");
         setToasts((current) =>
           upsertPageToast(current, {
@@ -292,10 +304,12 @@ export function SettingsView({
       .catch((cause: unknown) => {
         if (sequence !== saveSequence.current) return;
         saving.current = false;
+        showAdvancedDirty.current = false;
         const restored = queuedExternalSettings.current ?? previous;
         queuedExternalSettings.current = undefined;
         settingsRef.current = restored;
         setSettings(restored);
+        if (syncAdvanced) setShowAdvanced(restored.agent.showAdvancedSettings);
         setFormResetRevision((revision) => revision + 1);
         setSaveState("error");
         setError(cause instanceof Error ? cause.message : "设置保存失败");
@@ -388,12 +402,21 @@ export function SettingsView({
       onFocusCapture={(event) => {
         if (isSettingsEditor(event.target)) editing.current = true;
       }}
-      onBlurCapture={() => {
+      onBlurCapture={(event) => {
         if (blurTimer.current !== undefined) window.clearTimeout(blurTimer.current);
+        const blurredTarget = event.target;
         blurTimer.current = window.setTimeout(() => {
           blurTimer.current = undefined;
-          const activeElement = document.activeElement;
-          if (isSettingsEditor(activeElement) && settingsFlow.current?.contains(activeElement)) {
+          // `document.activeElement` is the ShadowRoot host when settings are
+          // mounted inside the extension's open Shadow DOM. Walk through the
+          // open roots so an editor that is still focused is not overwritten
+          // by a cross-tab settings update.
+          const activeElement = deepActiveElement(document);
+          if (
+            isSettingsEditor(activeElement) &&
+            settingsFlow.current?.contains(activeElement) &&
+            activeElement !== blurredTarget
+          ) {
             return;
           }
           editing.current = false;
@@ -434,7 +457,13 @@ export function SettingsView({
                   type="checkbox"
                   aria-label="显示高级选项"
                   checked={showAdvanced}
-                  onChange={(event) => setShowAdvanced(event.currentTarget.checked)}
+                  onChange={(event) => {
+                    const next = event.currentTarget.checked;
+                    showAdvancedDirty.current = true;
+                    setShowAdvanced(next);
+                    const agent = { ...settingsRef.current.agent, showAdvancedSettings: next };
+                    save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent), true);
+                  }}
                 />
                 <span>显示高级</span>
               </label>
@@ -564,10 +593,14 @@ export function SettingsView({
             </section>
             <ShortcutsView
               settings={settings.shortcuts}
+              agent={settings.agent}
               resetSignal={formResetRevision}
               {...(siteKey === undefined ? {} : { siteKey })}
               onSave={(shortcuts) =>
                 save({ ...settings, shortcuts }, settingsSource.saveShortcuts(shortcuts))
+              }
+              onAgentChange={(agent) =>
+                save({ ...settings, agent }, settingsSource.saveAgent(agent))
               }
             />
             <ExtensionsView
@@ -594,6 +627,7 @@ export function SettingsView({
                 <AppsView />
                 <ServerView
                   settings={settings.services.server}
+                  archive={settings.services.archive}
                   resetSignal={formResetRevision}
                   {...(serverSource === undefined ? {} : { source: serverSource })}
                   remoteControlEnabled={settings.permissions.remoteControl.enabled}
@@ -607,6 +641,7 @@ export function SettingsView({
                     save({ ...settings, permissions }, settingsSource.savePermissions(permissions));
                   }}
                   onSave={(server) => saveServices({ server })}
+                  onArchiveChange={(archive) => saveServices({ archive })}
                   onRestore={(restored) => {
                     saveSequence.current += 1;
                     settingsRef.current = restored;

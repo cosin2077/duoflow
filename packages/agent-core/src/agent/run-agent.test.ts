@@ -1,5 +1,6 @@
 import { CanonicalMessageSchema, createId, ToolDefinitionSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
+import { ProviderStreamError } from "../providers/errors";
 import type { ModelEvent, ModelProvider, ModelRequest } from "../providers/types";
 import { type AgentCheckpoint, type AgentToolDispatcher, runAgent } from "./run-agent";
 import { SteeringQueue } from "./steering";
@@ -715,5 +716,140 @@ describe("runAgent", () => {
 
     expect(result.status).toBe("tool-limit");
     expect(provider.requests).toHaveLength(2);
+  });
+
+  it("retries a retryable provider failure before any model output", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream() {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new ProviderStreamError("PROVIDER_ERROR", "temporary upstream failure", true);
+        }
+        yield { type: "text", delta: "Recovered" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: { retryDelayMs: 0, onRetry: vi.fn() },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(attempts).toBe(2);
+  });
+
+  it("never replays a partially streamed turn", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream() {
+        attempts += 1;
+        yield { type: "text", delta: "partial" };
+        throw new ProviderStreamError("PROVIDER_ERROR", "stream disconnected", true);
+      },
+    };
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        retry: { retryDelayMs: 0 },
+        async checkpoint() {},
+      }),
+    ).rejects.toThrow("stream disconnected");
+    expect(attempts).toBe(1);
+  });
+
+  it("retries a pre-output timeout and aborts the timed-out provider attempt", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(_request, signal) {
+        attempts += 1;
+        if (attempts === 1) {
+          await new Promise<void>((_, reject) => {
+            signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          });
+          return;
+        }
+        yield { type: "text", delta: "After timeout" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: {
+        firstOutputTimeoutMs: 10,
+        streamIdleTimeoutMs: 10,
+        retryDelayMs: 0,
+        onRetry: vi.fn(),
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(attempts).toBe(2);
+  });
+
+  it("cancels a retry backoff immediately when the run is stopped", async () => {
+    const controller = new AbortController();
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      // biome-ignore lint/correctness/useYield: this provider exercises failure before the first stream event.
+      async *stream() {
+        attempts += 1;
+        throw new ProviderStreamError("PROVIDER_ERROR", "temporary upstream failure", true);
+      },
+    };
+
+    const pending = runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      signal: controller.signal,
+      retry: {
+        retryDelayMs: 60_000,
+        onRetry: () => controller.abort(new DOMException("stopped", "AbortError")),
+      },
+      async checkpoint() {},
+    });
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(attempts).toBe(1);
   });
 });

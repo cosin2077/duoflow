@@ -11,7 +11,7 @@ import {
   RuntimeTaskSchema,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { AgentStorageService } from "../agent/agent-storage";
@@ -136,6 +136,95 @@ describe("extension archive", () => {
     await expect(database.conversations.toArray()).resolves.toEqual([
       expect.objectContaining({ title: "Archive" }),
     ]);
+  });
+
+  it("runs a provider rollback continuation after local archive compensation", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    const bundle = await createExtensionArchive(database, settings);
+    const rollback = vi.fn(async () => undefined);
+    let first = true;
+    const settingsStore = {
+      getSnapshot: async () => settings,
+      replaceSnapshot: async (value: typeof settings) => {
+        if (first) {
+          first = false;
+          const error = Object.assign(new Error("provider write failed"), { rollback });
+          throw error;
+        }
+        return value;
+      },
+    };
+
+    await expect(restoreExtensionArchive(database, settingsStore, bundle)).rejects.toThrow(
+      "provider write failed",
+    );
+    expect(rollback).toHaveBeenCalledOnce();
+    await expect(database.restoreSnapshots.get("pending")).resolves.toBeUndefined();
+  });
+
+  it("round-trips page automation rules and lifecycle hooks", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    const pageRule = {
+      schemaVersion: 1 as const,
+      id: "hide_banner",
+      name: "Hide banner",
+      scope: { origins: ["https://archive.example"], paths: ["/*"] },
+      triggers: ["dom_ready" as const],
+      match: { selectors: [".banner"] },
+      action: { type: "hide" as const },
+      options: { maxMatches: 100, debounceMs: 200, oncePerDocument: false },
+      enabled: true,
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const lifecycleHook = {
+      schemaVersion: 1 as const,
+      id: "mark_page",
+      name: "Mark page",
+      scope: "global" as const,
+      triggers: ["dom_ready" as const],
+      source: "() => document.title",
+      options: { debounceMs: 200, timeoutMs: 10_000, maxRunsPerDocument: 100 },
+      enabled: true,
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    let pageRules: unknown[] = [pageRule];
+    let hooks: unknown[] = [lifecycleHook];
+    const runtimeState = {
+      loadPageAutomations: async () => pageRules,
+      savePageAutomations: async (value: unknown[]) => {
+        pageRules = value;
+      },
+      loadLifecycleHooks: async () => hooks,
+      saveLifecycleHooks: async (value: unknown[]) => {
+        hooks = value;
+      },
+      approveLifecycleHookRestore: async () => true,
+    };
+    const bundle = await createExtensionArchive(database, settings, undefined, Date.now(), {
+      runtimeState,
+    });
+    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
+      bundle.chunks.get(hash),
+    );
+    expect(validated.globals).toEqual(
+      expect.objectContaining({ pageAutomations: [pageRule], lifecycleHooks: [lifecycleHook] }),
+    );
+    pageRules = [];
+    hooks = [];
+    await restoreExtensionArchive(
+      database,
+      { getSnapshot: async () => settings, replaceSnapshot: async (value) => value },
+      bundle,
+      { runtimeState },
+    );
+    expect(pageRules).toEqual([pageRule]);
+    expect(hooks).toEqual([lifecycleHook]);
   });
 
   it("includes a conversation whose page record has an origin even without a run", async () => {

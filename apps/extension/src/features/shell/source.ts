@@ -11,6 +11,8 @@ const ReadinessSchema = z
   .object({
     providerConfigured: z.boolean(),
     historyDisplayMode: z.enum(["context", "full"]),
+    holdToExplainEnabled: z.boolean().optional(),
+    llmRequestMode: z.enum(["auto", "fetch", "gm"]).optional(),
     showUsageStats: z.boolean(),
     maxTurns: z.number().int().positive(),
     contextWindow: z.number().int().nonnegative(),

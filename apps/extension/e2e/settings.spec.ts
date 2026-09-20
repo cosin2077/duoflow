@@ -120,7 +120,7 @@ test("keeps the complete settings flow aligned at options widths", async ({
               (sections.at(-1)?.offsetHeight ?? 0)),
         };
       });
-      expect(geometry.flowWidth).toBe(width === 805 ? 751 : 800);
+      expect(geometry.flowWidth).toBe(width === 805 ? 747 : 794);
       expect(geometry.controlLeft).toBeGreaterThan(geometry.labelRight);
       expect(new Set(geometry.statusTops).size).toBe(1);
       expect(geometry.pageBackground).toBe("rgba(30, 32, 48, 0.28)");
@@ -221,7 +221,7 @@ test("captures the settings reference at the desktop reference width", async ({
     });
     expect(geometry.width).toBe(805);
     expect(geometry.height).toBe(1_200);
-    expect(geometry.cardHeight).toBe(1_170);
+    expect(geometry.cardHeight).toBe(1_168);
     expect(geometry.bodyScrollHeight).toBeGreaterThan(geometry.bodyClientHeight);
     await options.screenshot({
       path: testInfo.outputPath("settings-reference-805.png"),
@@ -252,7 +252,6 @@ test("connects to the HTTP Server while keeping archive ownership separate", asy
     await options.getByLabel("面板快捷键").blur();
     await expect(options.getByText("所有更改已保存")).toBeVisible();
     await expect(options.getByLabel("面板快捷键")).toHaveValue("alt+z");
-
   } finally {
     await options.close();
   }

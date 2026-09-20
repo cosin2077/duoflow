@@ -6,7 +6,41 @@ import {
 } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 
-import { resolveToolTimeoutMs } from "./dispatcher";
+import { resolveToolTimeoutMs, ToolDispatcher } from "./dispatcher";
+import { GrantService } from "./grants";
+import { ToolRegistry } from "./registry";
+
+function definition(name: string, effect: "read" | "reversible-write" = "reversible-write") {
+  return ToolDefinitionSchema.parse({
+    name,
+    description: "fixture",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+    capability: {
+      scope: "page",
+      effect,
+      risk: effect === "read" ? "low" : "high",
+      executor: "background",
+      replay: "safe",
+      permissions: [],
+    },
+    runtime: { outputTrust: "generated-data", timeoutMs: 10_000, surfaces: ["agent"] },
+  });
+}
+
+async function callFor(definitionInput: ReturnType<typeof definition>, argumentsInput = {}) {
+  return ToolCallSchema.parse({
+    id: createId("tool"),
+    runId: createId("run"),
+    name: definitionInput.name,
+    arguments: argumentsInput,
+    capability: definitionInput.capability,
+    definitionDigest: await toolDefinitionDigest(definitionInput),
+    status: "planned",
+    idempotencyKey: crypto.randomUUID(),
+    createdAt: 1,
+    updatedAt: 1,
+  });
+}
 
 describe("tool timeout contracts", () => {
   it("derives llm_process timeout from timeoutSec and leaves cleanup grace", async () => {
@@ -39,3 +73,124 @@ describe("tool timeout contracts", () => {
     expect(resolveToolTimeoutMs(definition, call)).toBe(602_000);
   });
 });
+
+describe("full access policy", () => {
+  it("bypasses ordinary guarded write approval only for the user main run", async () => {
+    const write = definition("write_fixture");
+    const registry = new ToolRegistry();
+    let approvalGranted = false;
+    registry.register(write, async (_call, context) => {
+      approvalGranted = context.approvalGranted === true;
+      return { observation: "ok" };
+    });
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const call = await callFor(write);
+
+    expect(
+      dispatcher.requiresApproval(call, {
+        mode: "guarded",
+        site: "https://example.test",
+        fullAccessEnabled: true,
+        source: "user",
+        surface: "agent",
+      }),
+    ).toBe(false);
+    await expect(
+      dispatcher.dispatch(call, {
+        mode: "guarded",
+        site: "https://example.test",
+        fullAccessEnabled: true,
+        source: "user",
+        surface: "agent",
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(approvalGranted).toBe(true);
+  });
+
+  it("keeps read-only and remote runs outside full access", async () => {
+    const write = definition("write_fixture");
+    const registry = new ToolRegistry();
+    registry.register(write, async () => ({ observation: "unexpected" }));
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const call = await callFor(write);
+
+    expect(
+      dispatcher.requiresApproval(call, {
+        mode: "read_only",
+        site: "https://example.test",
+        fullAccessEnabled: true,
+        source: "user",
+        surface: "agent",
+      }),
+    ).toBe(false);
+    await expect(
+      dispatcher.dispatch(call, {
+        mode: "read_only",
+        site: "https://example.test",
+        fullAccessEnabled: true,
+        source: "user",
+        surface: "agent",
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+
+    expect(
+      dispatcher.requiresApproval(call, {
+        mode: "guarded",
+        site: "https://example.test",
+        fullAccessEnabled: true,
+        source: "server-remote",
+        surface: "agent",
+      }),
+    ).toBe(true);
+
+    expect(
+      dispatcher.requiresApproval(call, {
+        mode: "guarded",
+        site: "https://example.test",
+        fullAccessEnabled: true,
+        surface: "agent",
+      }),
+    ).toBe(true);
+  });
+
+  it("always requires approval for manage_agent_config writes", async () => {
+    const config = definition("manage_agent_config");
+    const registry = new ToolRegistry();
+    registry.register(config, async () => ({ observation: "unexpected" }));
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const call = await callFor(config, { action: "set", scope: "global", changes: {} });
+    const context = {
+      mode: "autonomous" as const,
+      site: "https://example.test",
+      fullAccessEnabled: true,
+      source: "user" as const,
+      surface: "agent" as const,
+    };
+    expect(dispatcher.requiresApproval(call, context)).toBe(true);
+    await expect(dispatcher.dispatch(call, context)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "APPROVAL_REQUIRED" },
+    });
+  });
+});
+
+function memoryStorage(): chrome.storage.StorageArea {
+  const values = new Map<string, unknown>();
+  return {
+    get: async (keys?: string | string[] | object | null) => {
+      if (typeof keys === "string") return { [keys]: values.get(keys) };
+      if (Array.isArray(keys)) return Object.fromEntries(keys.map((key) => [key, values.get(key)]));
+      return Object.fromEntries(values.entries());
+    },
+    set: async (items) => {
+      for (const [key, value] of Object.entries(items)) values.set(key, value);
+    },
+    remove: async (keys) => {
+      const list: string[] =
+        typeof keys === "string" ? [keys] : Array.isArray(keys) ? (keys as string[]) : [];
+      for (const key of list) values.delete(key);
+    },
+    clear: async () => values.clear(),
+    getBytesInUse: async () => 0,
+  } as chrome.storage.StorageArea;
+}

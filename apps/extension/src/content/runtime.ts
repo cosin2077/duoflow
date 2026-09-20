@@ -233,6 +233,21 @@ export function installContentExecutor(): InstalledContentExecutor {
     pageAutomation,
     lifecycleHooks,
   );
+  executor.initializeOperationPointer();
+  void background
+    .call<{
+      capabilities?: {
+        agentOperationPointerEnabled?: boolean;
+        agentOperationPointerPace?: "normal" | "demo";
+      };
+    }>("settings.public.get", {})
+    .then((snapshot) => {
+      const enabled = snapshot.capabilities?.agentOperationPointerEnabled;
+      if (typeof enabled === "boolean") executor.setOperationPointerEnabled(enabled);
+      const pace = snapshot.capabilities?.agentOperationPointerPace;
+      if (pace === "normal" || pace === "demo") executor.setOperationPointerPace(pace);
+    })
+    .catch(() => undefined);
   const assertDocument = (documentId: string) => {
     if (documentId !== identity.documentId) {
       throw domainError("STALE_TARGET", "The target document has been replaced");

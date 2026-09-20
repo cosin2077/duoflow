@@ -45,6 +45,11 @@ interface CrossTabWorkflow {
     prompt: string,
     target: PageTarget,
   ): Promise<{ run: Pick<AgentRun, "id"> }>;
+  continueDraftFromRuntime?(
+    runId: AgentRun["id"],
+    prompt: string,
+    target: PageTarget,
+  ): Promise<{ run: Pick<AgentRun, "id"> }>;
   enqueueInstruction(runId: AgentRun["id"], content: string): Promise<unknown>;
   steer(runId: AgentRun["id"], message: string): void;
   waitForIdle(runId: AgentRun["id"]): Promise<void>;
@@ -247,7 +252,9 @@ export class CrossTabAgentService {
       queuedBehindRunId = active.run.id;
     } else {
       targetRunId = (
-        await this.dependencies.workflow.continueDraft(selected.run.id, prompt, target)
+        await (this.dependencies.workflow.continueDraftFromRuntime
+          ? this.dependencies.workflow.continueDraftFromRuntime(selected.run.id, prompt, target)
+          : this.dependencies.workflow.continueDraft(selected.run.id, prompt, target))
       ).run.id;
     }
     envelope = await this.update(envelope, { status: "running" });

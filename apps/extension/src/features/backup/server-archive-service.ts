@@ -9,6 +9,7 @@ import { downloadArchive, listArchiveSnapshots, uploadArchive } from "./archive-
 import {
   type ArchiveDevice,
   createExtensionArchive,
+  type ExtensionArchiveRuntimeState,
   restoreExtensionArchive,
 } from "./extension-archive";
 import { createServerArchiveAdapter } from "./server-archive";
@@ -25,6 +26,7 @@ export function createServerArchiveService(
   client: Pick<ServerClient, "json" | "getJson">,
   device?: ArchiveDevice,
   agentStorage?: AgentStorageService,
+  runtimeState?: ExtensionArchiveRuntimeState,
 ): ServerArchiveService {
   const requireSettings = async (): Promise<SettingsSnapshot["services"]["server"]> => {
     const configured = (await settings.getSnapshot()).services.server;
@@ -39,7 +41,10 @@ export function createServerArchiveService(
         await settings.getSnapshot(),
         device,
         Date.now(),
-        agentStorage === undefined ? {} : { agentStorage },
+        {
+          ...(agentStorage === undefined ? {} : { agentStorage }),
+          ...(runtimeState === undefined ? {} : { runtimeState }),
+        },
       );
       const adapter = createServerArchiveAdapter(client, serverSettings);
       const manifest = await uploadArchive(adapter, bundle.manifest, async (hash) =>
@@ -64,12 +69,10 @@ export function createServerArchiveService(
     async restore(id) {
       const serverSettings = await requireSettings();
       const bundle = await downloadArchive(createServerArchiveAdapter(client, serverSettings), id);
-      await restoreExtensionArchive(
-        database,
-        settings,
-        bundle,
-        agentStorage === undefined ? {} : { agentStorage },
-      );
+      await restoreExtensionArchive(database, settings, bundle, {
+        ...(agentStorage === undefined ? {} : { agentStorage }),
+        ...(runtimeState === undefined ? {} : { runtimeState }),
+      });
       return { restored: true };
     },
   };

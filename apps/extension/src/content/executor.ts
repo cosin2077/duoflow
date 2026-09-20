@@ -36,6 +36,7 @@ import {
 import { createDomSnapshot } from "./dom-snapshot";
 import { MouseActivityTracker } from "./mouse-activity";
 import { NetworkObserver } from "./network-observer";
+import { type AgentOperationPointer, createAgentOperationPointer } from "./operation-pointer";
 import { PageContentService } from "./page-content";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
 import { isSensitiveField } from "./redaction";
@@ -238,6 +239,9 @@ export class ContentPageExecutor {
   private readonly coordinateTargetTokens = new WeakMap<Element, string>();
   private readonly pageContent: PageContentService;
   private readonly pageResourceLeases = new Map<string, () => void>();
+  private operationPointer: AgentOperationPointer | undefined;
+  private operationPointerEnabled = true;
+  private operationPointerPace: "normal" | "demo" = "normal";
 
   constructor(
     private readonly document: Document,
@@ -271,16 +275,74 @@ export class ContentPageExecutor {
     for (const release of this.pageResourceLeases.values()) release();
     this.pageResourceLeases.clear();
     this.pageContent.dispose();
+    this.operationPointer?.dispose();
+    this.operationPointer = undefined;
+  }
+
+  setOperationPointerEnabled(enabled: boolean): void {
+    this.operationPointerEnabled = enabled;
+    if (!enabled) {
+      this.operationPointer?.setEnabled(false);
+      return;
+    }
+    const pointer = this.getOperationPointer();
+    pointer?.setEnabled(true);
+    if (pointer !== undefined && !pointer.root.classList.contains("is-visible")) {
+      pointer.initialize();
+    }
+  }
+
+  setOperationPointerPace(pace: "normal" | "demo"): void {
+    this.operationPointerPace = pace === "demo" ? "demo" : "normal";
+    this.operationPointer?.setPace(this.operationPointerPace);
+  }
+
+  initializeOperationPointer(): void {
+    const pointer = this.getOperationPointer();
+    pointer?.initialize();
+  }
+
+  private getOperationPointer(): AgentOperationPointer | undefined {
+    if (!this.operationPointerEnabled) return undefined;
+    if (this.operationPointer === undefined) {
+      const options = { document: this.document, enabled: true } as const;
+      this.operationPointer = createAgentOperationPointer({
+        ...options,
+        pace: this.operationPointerPace,
+        ...(this.document.defaultView === null ? {} : { window: this.document.defaultView }),
+      });
+    }
+    return this.operationPointer;
+  }
+
+  private showOperationPointer(element: Element, action: string, pulse = false): void {
+    const pointer = this.getOperationPointer();
+    if (pointer?.showForElement(element, action) && pulse) pointer.pulse();
+  }
+
+  private hideOperationPointer(): void {
+    if (!this.operationPointerEnabled) this.operationPointer?.hideNow();
   }
 
   async click(command: ClickCommand): Promise<ClickOutcome> {
     const parsed = ClickCommandSchema.parse({ type: "click", ...command });
     const target = this.resolve(parsed.index, parsed.revision);
-    return this.observeClickEffect(target, () => clickElement(target, parsed));
+    this.showOperationPointer(target, "点击", true);
+    try {
+      return await this.observeClickEffect(target, () => clickElement(target, parsed));
+    } finally {
+      this.hideOperationPointer();
+    }
   }
 
   async input(command: InputCommand): Promise<void> {
-    inputElement(this.resolve(command.index, command.revision), command.value);
+    const target = this.resolve(command.index, command.revision);
+    this.showOperationPointer(target, "输入");
+    try {
+      inputElement(target, command.value);
+    } finally {
+      this.hideOperationPointer();
+    }
   }
 
   async execute(input: unknown): Promise<unknown> {
@@ -305,31 +367,66 @@ export class ContentPageExecutor {
       case "input":
         await this.input(command);
         return { input: true };
-      case "pressKey":
-        pressElementKey(
+      case "pressKey": {
+        const target =
           command.index === undefined
             ? (this.document.activeElement ?? this.document.body)
-            : this.resolve(command.index, command.revision),
-          command.key,
-          command.modifiers,
-        );
-        return { pressed: command.key };
-      case "selectOption":
-        selectElementOptions(this.resolve(command.index, command.revision), command.values);
-        return { selected: command.values };
-      case "hover":
-        hoverElement(this.resolve(command.index, command.revision));
-        return { hovered: true };
-      case "check":
-        return {
-          checked: checkElement(this.resolve(command.index, command.revision), command.checked),
-        };
+            : this.resolve(command.index, command.revision);
+        this.showOperationPointer(target, "按键");
+        try {
+          pressElementKey(target, command.key, command.modifiers);
+          return { pressed: command.key };
+        } finally {
+          this.hideOperationPointer();
+        }
+      }
+      case "selectOption": {
+        const target = this.resolve(command.index, command.revision);
+        this.showOperationPointer(target, "选择");
+        try {
+          selectElementOptions(target, command.values);
+          return { selected: command.values };
+        } finally {
+          this.hideOperationPointer();
+        }
+      }
+      case "hover": {
+        const target = this.resolve(command.index, command.revision);
+        this.showOperationPointer(target, "悬停");
+        try {
+          hoverElement(target);
+          return { hovered: true };
+        } finally {
+          this.hideOperationPointer();
+        }
+      }
+      case "check": {
+        const target = this.resolve(command.index, command.revision);
+        this.showOperationPointer(target, command.checked ? "勾选" : "切换", true);
+        try {
+          return { checked: checkElement(target, command.checked) };
+        } finally {
+          this.hideOperationPointer();
+        }
+      }
       case "drag":
-        this.drag(command);
-        return { dragged: true };
-      case "uploadFiles":
-        uploadElementFiles(this.resolve(command.index, command.revision), command.files);
-        return { uploaded: command.files.map(({ name }) => name) };
+        this.showOperationPointerForDrag(command);
+        try {
+          this.drag(command);
+          return { dragged: true };
+        } finally {
+          this.hideOperationPointer();
+        }
+      case "uploadFiles": {
+        const target = this.resolve(command.index, command.revision);
+        this.showOperationPointer(target, "上传");
+        try {
+          uploadElementFiles(target, command.files);
+          return { uploaded: command.files.map(({ name }) => name) };
+        } finally {
+          this.hideOperationPointer();
+        }
+      }
       case "scroll": {
         if (command.index !== undefined) {
           const element = this.resolve(command.index, command.revision);
@@ -690,7 +787,9 @@ export class ContentPageExecutor {
   private drag(command: DragCommand): void {
     const source = this.resolve(command.sourceIndex, command.revision);
     if (command.targetIndex !== undefined) {
-      dragElement(source, this.resolve(command.targetIndex, command.revision), command.mode);
+      const target = this.resolve(command.targetIndex, command.revision);
+      this.operationPointer?.highlightElement(target, "拖拽");
+      dragElement(source, target, command.mode);
       return;
     }
     const bounds = source.getBoundingClientRect();
@@ -699,7 +798,13 @@ export class ContentPageExecutor {
       bounds.top + bounds.height / 2 + command.deltaY,
     );
     if (!target) throw new PageControlError("NOT_FOUND", "The drag destination is unavailable");
+    this.operationPointer?.highlightElement(target, "拖拽");
     dragElement(source, target, command.mode);
+  }
+
+  private showOperationPointerForDrag(command: DragCommand): void {
+    const source = this.resolve(command.sourceIndex, command.revision);
+    this.showOperationPointer(source, "拖拽");
   }
 
   private async clickAt(command: ClickAtCommand): Promise<ClickOutcome> {
@@ -717,11 +822,19 @@ export class ContentPageExecutor {
     ) {
       throw new PageControlError("STALE_TARGET", "审批后坐标命中目标已变化，请重新截图并重试");
     }
-    return this.observeClickEffect(
-      target,
-      () => clickElementAt(target, clientX, clientY, command),
-      resolution.hit,
-    );
+    const pointer = this.getOperationPointer();
+    pointer?.moveTo(clientX, clientY);
+    pointer?.highlightElement(target, "点击");
+    pointer?.pulse();
+    try {
+      return await this.observeClickEffect(
+        target,
+        () => clickElementAt(target, clientX, clientY, command),
+        resolution.hit,
+      );
+    } finally {
+      this.hideOperationPointer();
+    }
   }
 
   private resolveClickAt(command: ResolveClickAtCommand): {

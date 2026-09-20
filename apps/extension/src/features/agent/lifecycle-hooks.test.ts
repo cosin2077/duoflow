@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createLifecycleHookManager, type LifecycleHook } from "./lifecycle-hooks";
+import {
+  createLifecycleHookManager,
+  type LifecycleHook,
+  normalizeLifecycleHook,
+} from "./lifecycle-hooks";
 
 function createStorage(initial: unknown[] = []) {
   let value = structuredClone(initial);
@@ -39,6 +43,33 @@ const testExecuteHook = async ({
 };
 
 describe("lifecycle hook manager", () => {
+  it("normalizes settings records with stable identity and preserved timestamps", () => {
+    const normalized = normalizeLifecycleHook(hook(), {
+      now: () => 2_000,
+      randomString: () => "abc123",
+      preserveTimestamps: true,
+      preserveCreatedAt: true,
+    });
+    expect(normalized).toMatchObject({
+      id: "hook_abc123",
+      revision: 1,
+      createdAt: 2_000,
+      updatedAt: 2_000,
+      options: { debounceMs: 50, timeoutMs: 1_000, maxRunsPerDocument: 20 },
+    });
+
+    const restored = normalizeLifecycleHook(
+      { ...hook(), id: "hook_saved", revision: 4, createdAt: 1_000, updatedAt: 1_500 },
+      { now: () => 2_000, preserveTimestamps: true, preserveCreatedAt: true },
+    );
+    expect(restored).toMatchObject({
+      id: "hook_saved",
+      revision: 4,
+      createdAt: 1_000,
+      updatedAt: 1_500,
+    });
+  });
+
   beforeEach(() => {
     document.documentElement.innerHTML = "<head></head><body></body>";
     history.replaceState({}, "", "/fixture");

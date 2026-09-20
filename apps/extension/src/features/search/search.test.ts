@@ -149,7 +149,7 @@ describe("AnySearchProvider", () => {
     expect(url).toBe("https://api.anysearch.com/mcp");
     expect(init?.headers).toMatchObject({
       "content-type": "application/json",
-      "x-anysearch-client": "web-assist/0.56.1",
+      "x-anysearch-client": "web-assist/0.57.5",
     });
     expect(JSON.parse(String(init?.body))).toMatchObject({
       jsonrpc: "2.0",

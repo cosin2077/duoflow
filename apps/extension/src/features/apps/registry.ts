@@ -28,7 +28,7 @@ export interface AppsConnectorContext {
 }
 
 export interface AppsOperationVisibilityContext {
-  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui";
+  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   allowedConnectionIds?: readonly string[];
   allowedResources?: readonly AppsResourceRef[];
 }

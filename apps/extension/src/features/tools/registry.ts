@@ -17,7 +17,7 @@ export interface ToolExecutionContext {
   approvalContext?: ToolApprovalContext;
   readOnly?: boolean;
   surface?: "agent" | "page-ui" | "subagent" | "translation";
-  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui";
+  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   allowedConnectionIds?: readonly string[];
   allowedResources?: readonly AppsResourceRef[];
   /** PageContent refs explicitly delegated by the parent Agent to a sub-agent. */

@@ -107,7 +107,12 @@ describe("public settings projection", () => {
 
     await Promise.all([
       store.savePublicSettings({ agent: { settingsDensity: "compact" } }),
-      store.saveDomain("capabilities", { domToolsEnabled: true, showUsageStats: true }),
+      store.saveDomain("capabilities", {
+        domToolsEnabled: true,
+        showUsageStats: true,
+        agentOperationPointerEnabled: true,
+        agentOperationPointerPace: "normal",
+      }),
     ]);
 
     const persisted = await store.getSnapshot();

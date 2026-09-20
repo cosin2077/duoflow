@@ -59,6 +59,9 @@ export const QueuedInstructionSchema = z
 export type QueuedInstruction = z.infer<typeof QueuedInstructionSchema>;
 
 export const RunModeSchema = z.enum(["guarded", "read_only", "autonomous"]);
+/** Origin of a run, used to keep high-risk policy tied to the initiating surface. */
+export const AgentRunSourceSchema = z.enum(["user", "server-remote", "runtime", "system"]);
+export type AgentRunSource = z.infer<typeof AgentRunSourceSchema>;
 export const RunStatusSchema = z.enum([
   "created",
   "running",
@@ -147,6 +150,7 @@ export const AgentRunSchema = z
     sessionId: SessionIdSchema,
     conversationId: ConversationIdSchema,
     mode: RunModeSchema,
+    source: AgentRunSourceSchema.optional(),
     status: RunStatusSchema,
     activity: ConversationActivityStateSchema.optional(),
     taskError: AgentTaskErrorSchema.optional(),

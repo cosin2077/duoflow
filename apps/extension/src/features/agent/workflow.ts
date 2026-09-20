@@ -17,6 +17,7 @@ import {
   AgentEnvironmentContextSchema,
   type AgentRun,
   AgentRunSchema,
+  type AgentRunSource,
   type AgentSessionSnapshot,
   type AgentStopRequest,
   AgentStopRequestSchema,
@@ -84,6 +85,7 @@ const StartAgentInputSchema = z
     prompt: z.string().trim().min(1).max(100_000),
     target: PageTargetSchema,
     mode: RunModeSchema.optional(),
+    source: z.enum(["user", "server-remote", "runtime", "system"]).default("user"),
     conversationId: ConversationIdSchema.optional(),
     artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
     environment: AgentEnvironmentContextSchema.optional(),
@@ -282,6 +284,8 @@ const defaultAgentSettings = AgentBehaviorSettingsSchema.parse({});
 const RUNTIME_TURN_SAFETY_LIMIT = 300;
 const AUTO_STEERING_JUDGE_TIMEOUT_MS = 180_000;
 const AUTO_STEERING_JUDGE_ATTEMPTS = 3;
+const MODEL_RETRY_MAX_RETRIES = 6;
+const MODEL_RETRY_BUDGET_MS = 10 * 60 * 1000;
 
 export interface AutoSteeringDiagnostic {
   runId: AgentRun["id"];
@@ -631,6 +635,7 @@ export class AgentWorkflow {
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId,
         mode: parsed.mode ?? settings.executionMode,
+        source: parsed.source,
         status: "created",
         target: parsed.target,
         providerProfileId: profile.id,
@@ -692,10 +697,43 @@ export class AgentWorkflow {
     artifactIds: CanonicalMessage["artifactIds"] = [],
     environment?: AgentEnvironmentContext,
     queuedClaim?: QueuedContinuationClaim,
+    source: AgentRunSource = "user",
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
     return this.conversationLease.run(snapshot.conversation.id, () =>
-      this.continueDraftLocked(runId, prompt, targetInput, artifactIds, environment, queuedClaim),
+      this.continueDraftLocked(
+        runId,
+        prompt,
+        targetInput,
+        artifactIds,
+        environment,
+        queuedClaim,
+        source,
+      ),
+    );
+  }
+
+  async continueDraftFromRuntime(
+    runId: AgentRun["id"],
+    prompt: string,
+    targetInput: PageTarget,
+  ): Promise<AgentSessionSnapshot> {
+    return this.continueDraft(runId, prompt, targetInput, [], undefined, undefined, "runtime");
+  }
+
+  async continueDraftFromRemote(
+    runId: AgentRun["id"],
+    prompt: string,
+    targetInput: PageTarget,
+  ): Promise<AgentSessionSnapshot> {
+    return this.continueDraft(
+      runId,
+      prompt,
+      targetInput,
+      [],
+      undefined,
+      undefined,
+      "server-remote",
     );
   }
 
@@ -758,6 +796,7 @@ export class AgentWorkflow {
     artifactIds: CanonicalMessage["artifactIds"] = [],
     environment?: AgentEnvironmentContext,
     queuedClaim?: QueuedContinuationClaim,
+    source: AgentRunSource = "user",
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
     const isDraft = snapshot.run.status === "created" && !this.active.has(runId);
@@ -795,6 +834,7 @@ export class AgentWorkflow {
           sessionId: SessionIdSchema.parse(createId("session")),
           conversationId: conversation.id,
           mode: snapshot.run.mode,
+          source,
           status: "created",
           target,
           providerProfileId: profile.id,
@@ -833,7 +873,7 @@ export class AgentWorkflow {
         await this.conversations.save(conversation, messages);
         return isDraft
           ? this.options.supervisor.transitionWith(runId, "document_rebound", { target }, (next) =>
-              AgentRunSchema.parse({ ...next, target, providerProfileId: profile.id }),
+              AgentRunSchema.parse({ ...next, source, target, providerProfileId: profile.id }),
             )
           : this.options.supervisor.createRun(runSeed);
       },
@@ -1556,6 +1596,8 @@ export class AgentWorkflow {
       const context: DispatchContext = {
         mode: snapshot.run.mode,
         site: snapshot.run.target?.url ?? "about:blank",
+        source: snapshot.run.source ?? "user",
+        surface: "agent",
         conversationId: snapshot.run.conversationId,
         ...(snapshot.run.target === undefined ? {} : { target: snapshot.run.target }),
         ...(pending.approvalContext === undefined
@@ -1979,6 +2021,13 @@ export class AgentWorkflow {
     conversationLeaseAcquired = false,
   ): Promise<void> {
     const conversationId = initial.conversation.id;
+    // Freeze access policy when the run starts. Configuration writes only
+    // affect later runs and cannot self-escalate the current tool batch.
+    const runSettings = AgentBehaviorSettingsSchema.parse({
+      ...defaultAgentSettings,
+      ...(await this.options.loadAgentSettings?.()),
+    });
+    const fullAccessEnabled = runSettings.fullAccessEnabled === true;
     const acquired =
       conversationLeaseAcquired ||
       (await this.durableConversationLease.acquire(conversationId, "running"));
@@ -2063,6 +2112,9 @@ export class AgentWorkflow {
         const context: DispatchContext = {
           mode: run.mode,
           site: run.target?.url ?? "about:blank",
+          fullAccessEnabled,
+          source: initial.run.source ?? "user",
+          surface: "agent",
           conversationId: run.conversationId,
           ...(run.target === undefined ? {} : { target: run.target }),
           signal: active.controller.signal,
@@ -2201,6 +2253,18 @@ export class AgentWorkflow {
           dispatcher,
           steering: active.steering,
           signal: active.controller.signal,
+          retry: {
+            maxRetries: MODEL_RETRY_MAX_RETRIES,
+            retryBudgetMs: MODEL_RETRY_BUDGET_MS,
+            preOutputTimeoutRetries: 1,
+            onRetry: async (error, delayMs, attempt, maxRetries) => {
+              await this.options.supervisor.setActivity(
+                initial.run.id,
+                "retrying",
+                `模型请求失败，${Math.max(0, Math.round(delayMs / 1000))} 秒后重试（${attempt}/${maxRetries}）：${safeErrorMessage(error)}`,
+              );
+            },
+          },
           maxTurns: RUNTIME_TURN_SAFETY_LIMIT,
           transientMessages: [
             ...active.transientMessages,
@@ -2894,6 +2958,9 @@ export class AgentWorkflow {
     const result = await this.options.dispatchTool(call, {
       mode: dispatchedRun.mode,
       site: dispatchedRun.target?.url ?? "about:blank",
+      fullAccessEnabled: false,
+      surface: "agent",
+      source: "system",
       ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
     });
     await this.commitRecoveredTool(snapshot, provider, call, result);
