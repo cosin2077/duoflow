@@ -1,0 +1,579 @@
+import {
+  AgentBehaviorSettingsSchema,
+  CapabilitySettingsSchema,
+  domainError,
+  ExtensionSettingsSchema,
+  type ProviderProfile,
+  type ProviderSiteConfiguration,
+  ServiceSettingsSchema,
+  type SettingsSnapshot,
+  SettingsSnapshotSchema,
+  ShortcutSettingsSchema,
+} from "@web-assist/contracts";
+import { z } from "zod";
+import { settingsSiteKey } from "../settings/model";
+import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
+import { defineTool, objectParameters } from "./tool-definition";
+
+const AgentConfigActionSchema = z.enum(["get", "set"]);
+const AgentConfigScopeSchema = z.enum(["site", "global"]);
+const AgentConfigInputSchema = z
+  .object({
+    action: AgentConfigActionSchema,
+    scope: AgentConfigScopeSchema.default("site"),
+    changes: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+const SITE_KEYS = new Set([
+  "model",
+  "xlateModel",
+  "visionModel",
+  "customSystemPrompt",
+  "holdToExplainEnabled",
+  "llmRequestMode",
+]);
+const SAFE_KEYS = new Set([
+  "model",
+  "xlateModel",
+  "visionModel",
+  "contextWindow",
+  "compactTimeoutSec",
+  "maxTurns",
+  "maxConversations",
+  "historyDisplayMode",
+  "settingsDensity",
+  "executionMode",
+  "fullAccessEnabled",
+  "customSystemPrompt",
+  "domToolsEnabled",
+  "showUsageStats",
+  "agentOperationPointerEnabled",
+  "crossTabAutoRun",
+  "autoSteering",
+  "autoSteeringModel",
+  "autoSteerModel",
+  "autoSteeringMax",
+  "autoSteerOnComplete",
+  "reasoningBankEnabled",
+  "desktopNotifications",
+  "defaultStorageProvider",
+  "archiveBackupProvider",
+  "archiveAutoBackup",
+  "llmRequestMode",
+  "holdToExplainEnabled",
+  "hlColor",
+  "noteColor",
+  "hlEngine",
+  "shotMode",
+]);
+
+export interface AgentConfigSettingsAdapter {
+  load(): Promise<SettingsSnapshot>;
+  saveProvider(
+    profile: ProviderProfile,
+    siteConfiguration?: ProviderSiteConfiguration,
+  ): Promise<SettingsSnapshot>;
+  saveAgent(settings: SettingsSnapshot["agent"]): Promise<SettingsSnapshot>;
+  saveCapabilities(settings: SettingsSnapshot["capabilities"]): Promise<SettingsSnapshot>;
+  saveExtensions(settings: SettingsSnapshot["extensions"]): Promise<SettingsSnapshot>;
+  saveServices(settings: SettingsSnapshot["services"]): Promise<SettingsSnapshot>;
+  saveShortcuts?(settings: SettingsSnapshot["shortcuts"]): Promise<SettingsSnapshot>;
+  updateSnapshot?(
+    update: (current: SettingsSnapshot) => SettingsSnapshot | Promise<SettingsSnapshot>,
+  ): Promise<SettingsSnapshot>;
+}
+
+function siteKeyFor(site: string): string | undefined {
+  return settingsSiteKey(site) ?? (site.trim() || undefined);
+}
+
+function valueForScope(snapshot: SettingsSnapshot, scope: "site" | "global", site: string) {
+  const siteKey = siteKeyFor(site);
+  const active = snapshot.providers.profiles.find(
+    (profile) => profile.id === snapshot.providers.activeProfileId,
+  );
+  const override = siteKey ? snapshot.providers.siteOverrides[siteKey] : undefined;
+  const provider = active
+    ? {
+        model: override?.model ?? active.model,
+        xlateModel: override?.translationModel ?? active.translationModel,
+        visionModel: override?.visionModel ?? active.visionModel,
+        contextWindow: active.contextWindow,
+        maxTurns: active.maxTurns,
+      }
+    : {};
+  const values =
+    scope === "site"
+      ? {
+          ...provider,
+          customSystemPrompt: siteKey ? (snapshot.extensions.sitePrompts[siteKey] ?? "") : "",
+          ...(siteKey === undefined ? {} : (snapshot.extensions.siteAgentOverrides[siteKey] ?? {})),
+        }
+      : {
+          ...provider,
+          ...snapshot.agent,
+          autoSteerModel: snapshot.agent.autoSteeringModel,
+          domToolsEnabled: snapshot.capabilities.domToolsEnabled,
+          showUsageStats: snapshot.capabilities.showUsageStats,
+          agentOperationPointerEnabled: snapshot.capabilities.agentOperationPointerEnabled,
+          customSystemPrompt: snapshot.extensions.systemPrompt,
+          defaultStorageProvider: snapshot.services.server.defaultStorageProvider ?? "",
+          archiveBackupProvider: snapshot.services.archive.backupProvider,
+          archiveAutoBackup: snapshot.services.archive.autoBackup,
+          llmRequestMode: snapshot.agent.llmRequestMode,
+          holdToExplainEnabled: snapshot.agent.holdToExplainEnabled,
+          hlColor: snapshot.shortcuts.highlightColor,
+          noteColor: snapshot.shortcuts.noteColor,
+          hlEngine: snapshot.shortcuts.highlightEngine,
+          shotMode: snapshot.shortcuts.screenshotMode,
+        };
+  return { values, providerConfigured: active !== undefined };
+}
+
+function validateChanges(scope: "site" | "global", changes: unknown): Record<string, unknown> {
+  if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
+    throw domainError("INVALID_CONFIGURATION", "set 必须传入 changes 对象");
+  }
+  const entries = Object.entries(changes);
+  if (entries.length === 0) throw domainError("INVALID_CONFIGURATION", "changes 不能为空");
+  if (entries.length > 32) throw domainError("INVALID_CONFIGURATION", "单次最多修改 32 个配置项");
+  const result: Record<string, unknown> = {};
+  const errors: string[] = [];
+  for (const [key, value] of entries) {
+    if (!SAFE_KEYS.has(key)) {
+      errors.push(`${key} 不在 Agent 可修改配置白名单中`);
+      continue;
+    }
+    if (scope === "site" && !SITE_KEYS.has(key)) {
+      errors.push(`${key} 只能修改全局配置，不能设置为本站覆盖`);
+      continue;
+    }
+    if (
+      [
+        "model",
+        "xlateModel",
+        "visionModel",
+        "autoSteeringModel",
+        "autoSteerModel",
+        "customSystemPrompt",
+      ].includes(key)
+    ) {
+      if (
+        typeof value !== "string" ||
+        value.length > (key === "customSystemPrompt" ? 12_000 : 200) ||
+        [...value].some((character) => {
+          const code = character.codePointAt(0);
+          return code !== undefined && (code <= 0x1f || code === 0x7f);
+        })
+      ) {
+        errors.push(`${key} 必须是有效字符串`);
+        continue;
+      }
+      if (key === "model" && !value.trim()) {
+        errors.push("model 不能为空");
+        continue;
+      }
+    } else if (
+      [
+        "contextWindow",
+        "compactTimeoutSec",
+        "maxTurns",
+        "maxConversations",
+        "autoSteeringMax",
+      ].includes(key)
+    ) {
+      const limits: Record<string, [number, number]> = {
+        contextWindow: [16_384, 8_000_000],
+        compactTimeoutSec: [1, 3_600],
+        maxTurns: [1, 10_000],
+        maxConversations: [1, 100_000],
+        autoSteeringMax: [0, 20],
+      };
+      const range = limits[key];
+      if (!range || !Number.isSafeInteger(value) || value < range[0] || value > range[1]) {
+        errors.push(`${key} 超出允许范围`);
+        continue;
+      }
+    } else if (
+      [
+        "historyDisplayMode",
+        "settingsDensity",
+        "executionMode",
+        "llmRequestMode",
+        "defaultStorageProvider",
+        "archiveBackupProvider",
+        "hlColor",
+        "noteColor",
+        "hlEngine",
+        "shotMode",
+      ].includes(key)
+    ) {
+      const allowed: Record<string, readonly string[]> = {
+        historyDisplayMode: ["context", "full"],
+        settingsDensity: ["compact", "medium", "spacious"],
+        executionMode: ["guarded", "read_only", "autonomous"],
+        llmRequestMode: ["auto", "fetch", "gm"],
+        defaultStorageProvider: ["", "drive", "server"],
+        archiveBackupProvider: ["", "drive", "server"],
+        hlColor: ["yellow", "green", "blue", "pink"],
+        noteColor: ["yellow", "green", "blue", "pink"],
+        hlEngine: ["mark", "highlight"],
+        shotMode: ["page", "screen"],
+      };
+      if (typeof value !== "string" || !allowed[key]?.includes(value)) {
+        errors.push(`${key} 的值无效`);
+        continue;
+      }
+    } else if (typeof value !== "boolean") {
+      errors.push(`${key} 必须是 boolean`);
+      continue;
+    }
+    result[key] = value;
+  }
+  if (errors.length) throw domainError("INVALID_CONFIGURATION", errors.join("；"));
+  return result;
+}
+
+async function applyChanges(
+  adapter: AgentConfigSettingsAdapter,
+  snapshot: SettingsSnapshot,
+  scope: "site" | "global",
+  site: string,
+  changes: Record<string, unknown>,
+): Promise<SettingsSnapshot> {
+  const siteKey = siteKeyFor(site);
+  if (scope === "site" && siteKey === undefined) {
+    throw domainError("INVALID_CONFIGURATION", "当前页面没有可用的 HTTP/HTTPS 站点 key");
+  }
+  if (adapter.updateSnapshot) {
+    return adapter.updateSnapshot((current) => {
+      const provider = current.providers.profiles.find(
+        (profile) => profile.id === current.providers.activeProfileId,
+      );
+      if (
+        ["model", "xlateModel", "visionModel", "contextWindow", "maxTurns"].some(
+          (key) => key in changes,
+        ) &&
+        !provider
+      ) {
+        throw domainError("INVALID_CONFIGURATION", "尚未配置活动 Provider，无法修改模型配置");
+      }
+      const profiles = current.providers.profiles.map((candidate) => {
+        if (!provider || candidate.id !== provider.id || scope !== "global") return candidate;
+        return {
+          ...candidate,
+          ...(changes.model === undefined ? {} : { model: changes.model as string }),
+          ...(changes.xlateModel === undefined
+            ? {}
+            : { translationModel: changes.xlateModel as string }),
+          ...(changes.visionModel === undefined
+            ? {}
+            : { visionModel: changes.visionModel as string }),
+          ...(changes.contextWindow === undefined
+            ? {}
+            : { contextWindow: changes.contextWindow as number }),
+          ...(changes.maxTurns === undefined ? {} : { maxTurns: changes.maxTurns as number }),
+        };
+      });
+      const siteOverrides = { ...current.providers.siteOverrides };
+      if (scope === "site" && siteKey !== undefined && provider) {
+        const override = {
+          ...(siteOverrides[siteKey] ?? {}),
+          ...(changes.model === undefined ? {} : { model: changes.model as string }),
+          ...(changes.xlateModel === undefined
+            ? {}
+            : { translationModel: changes.xlateModel as string }),
+          ...(changes.visionModel === undefined
+            ? {}
+            : { visionModel: changes.visionModel as string }),
+        };
+        if (Object.keys(override).length === 0) delete siteOverrides[siteKey];
+        else siteOverrides[siteKey] = override;
+      }
+      const agentPatch: Record<string, unknown> = {};
+      for (const key of Object.keys(AgentBehaviorSettingsSchema.shape)) {
+        if (key in changes) agentPatch[key] = changes[key];
+      }
+      if ("autoSteerModel" in changes) agentPatch.autoSteeringModel = changes.autoSteerModel;
+      const capabilityPatch: Record<string, unknown> = {};
+      for (const key of ["domToolsEnabled", "showUsageStats", "agentOperationPointerEnabled"])
+        if (key in changes) capabilityPatch[key] = changes[key];
+      const shortcutPatch = {
+        ...(changes.hlColor === undefined ? {} : { highlightColor: changes.hlColor }),
+        ...(changes.noteColor === undefined ? {} : { noteColor: changes.noteColor }),
+        ...(changes.hlEngine === undefined ? {} : { highlightEngine: changes.hlEngine }),
+        ...(changes.shotMode === undefined ? {} : { screenshotMode: changes.shotMode }),
+      };
+      return SettingsSnapshotSchema.parse({
+        ...current,
+        providers: { ...current.providers, profiles, siteOverrides },
+        agent: AgentBehaviorSettingsSchema.parse({ ...current.agent, ...agentPatch }),
+        capabilities: CapabilitySettingsSchema.parse({
+          ...current.capabilities,
+          ...capabilityPatch,
+        }),
+        shortcuts: ShortcutSettingsSchema.parse({ ...current.shortcuts, ...shortcutPatch }),
+        extensions: ExtensionSettingsSchema.parse({
+          ...current.extensions,
+          ...(scope === "site" && siteKey !== undefined && "customSystemPrompt" in changes
+            ? {
+                sitePrompts: {
+                  ...current.extensions.sitePrompts,
+                  [siteKey]: changes.customSystemPrompt,
+                },
+              }
+            : {}),
+          ...(scope === "site" &&
+          siteKey !== undefined &&
+          ("holdToExplainEnabled" in changes || "llmRequestMode" in changes)
+            ? {
+                siteAgentOverrides: {
+                  ...current.extensions.siteAgentOverrides,
+                  [siteKey]: {
+                    ...(current.extensions.siteAgentOverrides[siteKey] ?? {}),
+                    ...(changes.holdToExplainEnabled === undefined
+                      ? {}
+                      : { holdToExplainEnabled: changes.holdToExplainEnabled }),
+                    ...(changes.llmRequestMode === undefined
+                      ? {}
+                      : { llmRequestMode: changes.llmRequestMode }),
+                  },
+                },
+              }
+            : {}),
+          ...(scope === "global" && "customSystemPrompt" in changes
+            ? { systemPrompt: changes.customSystemPrompt }
+            : {}),
+        }),
+        services: ServiceSettingsSchema.parse({
+          ...current.services,
+          server: {
+            ...current.services.server,
+            ...(changes.defaultStorageProvider === undefined
+              ? {}
+              : { defaultStorageProvider: changes.defaultStorageProvider }),
+          },
+          archive: {
+            ...current.services.archive,
+            ...(changes.archiveBackupProvider === undefined
+              ? {}
+              : { backupProvider: changes.archiveBackupProvider }),
+            ...(changes.archiveAutoBackup === undefined
+              ? {}
+              : { autoBackup: changes.archiveAutoBackup }),
+          },
+        }),
+      });
+    });
+  }
+  let next = snapshot;
+  const providerKeys = new Set(["model", "xlateModel", "visionModel", "contextWindow", "maxTurns"]);
+  const provider = snapshot.providers.profiles.find(
+    (profile) => profile.id === snapshot.providers.activeProfileId,
+  );
+  if ([...providerKeys].some((key) => key in changes)) {
+    if (!provider)
+      throw domainError("INVALID_CONFIGURATION", "尚未配置活动 Provider，无法修改模型配置");
+    if (scope === "site") {
+      const current = snapshot.providers.siteOverrides[siteKey ?? site] ?? {};
+      const override = {
+        ...current,
+        ...(changes.model === undefined ? {} : { model: changes.model as string }),
+        ...(changes.xlateModel === undefined
+          ? {}
+          : { translationModel: changes.xlateModel as string }),
+        ...(changes.visionModel === undefined
+          ? {}
+          : { visionModel: changes.visionModel as string }),
+      };
+      next = await adapter.saveProvider(provider, { siteKey: siteKey ?? site, override });
+    } else {
+      next = await adapter.saveProvider({
+        ...provider,
+        ...(changes.model === undefined ? {} : { model: changes.model as string }),
+        ...(changes.xlateModel === undefined
+          ? {}
+          : { translationModel: changes.xlateModel as string }),
+        ...(changes.visionModel === undefined
+          ? {}
+          : { visionModel: changes.visionModel as string }),
+        ...(changes.contextWindow === undefined
+          ? {}
+          : { contextWindow: changes.contextWindow as number }),
+        ...(changes.maxTurns === undefined ? {} : { maxTurns: changes.maxTurns as number }),
+      });
+    }
+  }
+  if (scope === "site") {
+    if ("customSystemPrompt" in changes) {
+      next = await adapter.saveExtensions(
+        ExtensionSettingsSchema.parse({
+          ...next.extensions,
+          sitePrompts: {
+            ...next.extensions.sitePrompts,
+            [siteKey ?? site]: changes.customSystemPrompt,
+          },
+        }),
+      );
+    }
+    if ("holdToExplainEnabled" in changes || "llmRequestMode" in changes) {
+      next = await adapter.saveExtensions(
+        ExtensionSettingsSchema.parse({
+          ...next.extensions,
+          siteAgentOverrides: {
+            ...next.extensions.siteAgentOverrides,
+            [siteKey ?? site]: {
+              ...(next.extensions.siteAgentOverrides[siteKey ?? site] ?? {}),
+              ...(changes.holdToExplainEnabled === undefined
+                ? {}
+                : { holdToExplainEnabled: changes.holdToExplainEnabled }),
+              ...(changes.llmRequestMode === undefined
+                ? {}
+                : { llmRequestMode: changes.llmRequestMode }),
+            },
+          },
+        }),
+      );
+    }
+    return next;
+  }
+  const agentKeys = new Set(Object.keys(AgentBehaviorSettingsSchema.shape));
+  const agentPatch: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(changes))
+    if (agentKeys.has(key)) agentPatch[key] = value;
+  if ("autoSteerModel" in changes) agentPatch.autoSteeringModel = changes.autoSteerModel;
+  if (Object.keys(agentPatch).length) {
+    next = await adapter.saveAgent(
+      AgentBehaviorSettingsSchema.parse({ ...next.agent, ...agentPatch }),
+    );
+  }
+  const capabilityPatch: Record<string, unknown> = {};
+  for (const key of ["domToolsEnabled", "showUsageStats", "agentOperationPointerEnabled"])
+    if (key in changes) capabilityPatch[key] = changes[key];
+  if (Object.keys(capabilityPatch).length) {
+    next = await adapter.saveCapabilities(
+      CapabilitySettingsSchema.parse({ ...next.capabilities, ...capabilityPatch }),
+    );
+  }
+  if (
+    adapter.saveShortcuts &&
+    ["hlColor", "noteColor", "hlEngine", "shotMode"].some((key) => key in changes)
+  ) {
+    next = await adapter.saveShortcuts(
+      ShortcutSettingsSchema.parse({
+        ...next.shortcuts,
+        ...(changes.hlColor === undefined ? {} : { highlightColor: changes.hlColor }),
+        ...(changes.noteColor === undefined ? {} : { noteColor: changes.noteColor }),
+        ...(changes.hlEngine === undefined ? {} : { highlightEngine: changes.hlEngine }),
+        ...(changes.shotMode === undefined ? {} : { screenshotMode: changes.shotMode }),
+      }),
+    );
+  }
+  if ("customSystemPrompt" in changes) {
+    next = await adapter.saveExtensions(
+      ExtensionSettingsSchema.parse({
+        ...next.extensions,
+        systemPrompt: changes.customSystemPrompt,
+      }),
+    );
+  }
+  if ("defaultStorageProvider" in changes) {
+    next = await adapter.saveServices(
+      ServiceSettingsSchema.parse({
+        ...next.services,
+        server: { ...next.services.server, defaultStorageProvider: changes.defaultStorageProvider },
+      }),
+    );
+  }
+  if ("archiveBackupProvider" in changes || "archiveAutoBackup" in changes) {
+    next = await adapter.saveServices(
+      ServiceSettingsSchema.parse({
+        ...next.services,
+        archive: {
+          ...next.services.archive,
+          ...(changes.archiveBackupProvider === undefined
+            ? {}
+            : { backupProvider: changes.archiveBackupProvider }),
+          ...(changes.archiveAutoBackup === undefined
+            ? {}
+            : { autoBackup: changes.archiveAutoBackup }),
+        },
+      }),
+    );
+  }
+  return SettingsSnapshotSchema.parse(next);
+}
+
+export function registerAgentConfigTool(
+  registry: ToolRegistry,
+  adapter: AgentConfigSettingsAdapter | undefined,
+): ToolRegistry {
+  const capability = {
+    scope: "local" as const,
+    effect: "reversible-write" as const,
+    risk: "high" as const,
+    executor: "background" as const,
+    replay: "reconcile" as const,
+    permissions: [] as string[],
+  };
+  return registry.register(
+    defineTool(
+      "manage_agent_config",
+      "读取或修改 Web Assist 的非敏感运行配置。set 始终需要用户明确审批；子 Agent 只能读取。",
+      objectParameters(
+        {
+          action: { type: "string", enum: ["get", "set"] },
+          scope: { type: "string", enum: ["site", "global"], default: "site" },
+          changes: { type: "object", additionalProperties: false },
+        },
+        ["action"],
+      ),
+      {
+        ...capability,
+        runtime: { outputTrust: "trusted-status", timeoutMs: 30_000, surfaces: ["agent"] },
+      },
+    ),
+    async (call, context: ToolExecutionContext) => {
+      if (!adapter) throw new Error("配置管理服务不可用");
+      const input = AgentConfigInputSchema.parse(call.arguments);
+      if (input.action === "set" && context.source === "subagent") {
+        throw domainError("PERMISSION_DENIED", "子 Agent 不能修改 Web Assist 配置");
+      }
+      if (input.action === "set" && context.approvalGranted !== true) {
+        throw domainError("APPROVAL_REQUIRED", "配置修改必须经过用户明确审批");
+      }
+      const snapshot = await adapter.load();
+      if (input.action === "get") {
+        return {
+          observation: JSON.stringify({
+            ok: true,
+            action: "get",
+            scope: input.scope,
+            ...valueForScope(snapshot, input.scope, context.site),
+          }),
+        };
+      }
+      const changes = validateChanges(input.scope, input.changes);
+      const next = await applyChanges(adapter, snapshot, input.scope, context.site, changes);
+      return {
+        observation: JSON.stringify({
+          ok: true,
+          action: "set",
+          scope: input.scope,
+          changedKeys: Object.keys(changes),
+          values: valueForScope(next, input.scope, context.site).values,
+          message: "配置已保存，后续 Agent 请求将使用新配置",
+        }),
+      };
+    },
+    (call) =>
+      call.arguments.action === "get" ? { ...capability, effect: "read", risk: "low" } : capability,
+    (call) => {
+      const args = call.arguments;
+      return (
+        typeof args === "object" && args !== null && !Array.isArray(args) && args.action === "set"
+      );
+    },
+  );
+}

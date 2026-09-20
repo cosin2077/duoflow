@@ -72,6 +72,12 @@ describe("SettingsShell", () => {
     expect(screen.queryByText(/provider-secret|server-secret|search-secret/)).toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "显示使用统计" }));
     expect(source.patch).toHaveBeenCalledWith({ capabilities: { showUsageStats: true } });
+    const pointer = screen.getByRole("checkbox", { name: "显示 Agent 操作指针" });
+    expect(pointer).toBeChecked();
+    await user.click(pointer);
+    expect(source.patch).toHaveBeenCalledWith({
+      capabilities: { agentOperationPointerEnabled: false },
+    });
 
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(onClose).toHaveBeenCalledOnce();

@@ -169,6 +169,10 @@ function idConflicts(left: PageAutomationRule, right: PageAutomationRule): boole
   );
 }
 
+function ruleIdentity(rule: PageAutomationRule): string {
+  return JSON.stringify([rule.id, rule.scope.origins, rule.scope.paths]);
+}
+
 function normalizeRule(
   raw: unknown,
   document: Document,
@@ -405,7 +409,11 @@ export function createPageAutomationManager(
     dryRun = false,
   ): Promise<PageAutomationResult> => {
     const started = Date.now();
-    if (!dryRun && rules.find((candidate) => candidate.id === rule.id)?.revision !== rule.revision)
+    const identity = ruleIdentity(rule);
+    if (
+      !dryRun &&
+      rules.find((candidate) => ruleIdentity(candidate) === identity)?.revision !== rule.revision
+    )
       return { ok: false, code: "stale_rule", ruleId: rule.id, durationMs: Date.now() - started };
     const url = parseLifecycleUrl(event.url);
     if (!url)
@@ -423,7 +431,7 @@ export function createPageAutomationManager(
         ruleId: rule.id,
         durationMs: Date.now() - started,
       };
-    if (rule.options.oncePerDocument && executedOnce.has(rule.id))
+    if (rule.options.oncePerDocument && executedOnce.has(identity))
       return {
         ok: true,
         ruleId: rule.id,
@@ -461,7 +469,7 @@ export function createPageAutomationManager(
         errors++;
       }
     }
-    if (!dryRun && rule.options.oncePerDocument && changed > 0) executedOnce.add(rule.id);
+    if (!dryRun && rule.options.oncePerDocument && changed > 0) executedOnce.add(identity);
     return {
       ok: errors === 0,
       ruleId: rule.id,
@@ -477,11 +485,11 @@ export function createPageAutomationManager(
       ...(dryRun ? { selectorPreviews: found.selectorPreviews ?? [] } : {}),
     };
   };
-  const clearRuleObserverQueue = (ruleId: string) => {
-    const timer = observerTimers.get(ruleId);
+  const clearRuleObserverQueue = (identity: string) => {
+    const timer = observerTimers.get(identity);
     if (timer !== undefined) clearTimeout(timer);
-    observerTimers.delete(ruleId);
-    pendingRootsByRule.delete(ruleId);
+    observerTimers.delete(identity);
+    pendingRootsByRule.delete(identity);
   };
   const clearObserverQueue = () => {
     for (const timer of observerTimers.values()) clearTimeout(timer);
@@ -489,16 +497,17 @@ export function createPageAutomationManager(
     pendingRootsByRule.clear();
   };
   const scheduleElementRule = (rule: PageAutomationRule) => {
-    const previousTimer = observerTimers.get(rule.id);
+    const identity = ruleIdentity(rule);
+    const previousTimer = observerTimers.get(identity);
     if (previousTimer !== undefined) clearTimeout(previousTimer);
     const timer = setTimeout(() => {
-      observerTimers.delete(rule.id);
-      const roots = [...(pendingRootsByRule.get(rule.id) ?? [])];
-      pendingRootsByRule.delete(rule.id);
-      const currentRule = rules.find((candidate) => candidate.id === rule.id);
+      observerTimers.delete(identity);
+      const roots = [...(pendingRootsByRule.get(identity) ?? [])];
+      pendingRootsByRule.delete(identity);
+      const currentRule = rules.find((candidate) => ruleIdentity(candidate) === identity);
       if (
         !currentRule?.enabled ||
-        blockedRuleIds.has(rule.id) ||
+        blockedRuleIds.has(identity) ||
         !currentRule?.triggers.includes("elements_available")
       )
         return;
@@ -506,7 +515,7 @@ export function createPageAutomationManager(
         (error) => logger("execution_failed", error),
       );
     }, rule.options.debounceMs);
-    observerTimers.set(rule.id, timer);
+    observerTimers.set(identity, timer);
   };
   const installObserver = () => {
     if (
@@ -525,16 +534,17 @@ export function createPageAutomationManager(
       if (!addedRoots.length) return;
       const url = currentUrl();
       for (const rule of rules) {
+        const identity = ruleIdentity(rule);
         if (
-          blockedRuleIds.has(rule.id) ||
+          blockedRuleIds.has(identity) ||
           !rule.enabled ||
           !rule.triggers.includes("elements_available") ||
           !scopeMatches(rule, url)
         )
           continue;
-        const roots = pendingRootsByRule.get(rule.id) ?? new Set<Element>();
+        const roots = pendingRootsByRule.get(identity) ?? new Set<Element>();
         for (const root of addedRoots) roots.add(root);
-        pendingRootsByRule.set(rule.id, roots);
+        pendingRootsByRule.set(identity, roots);
         scheduleElementRule(rule);
       }
     });
@@ -561,7 +571,7 @@ export function createPageAutomationManager(
     const active = rules.filter(
       (rule) =>
         rule.enabled &&
-        !blockedRuleIds.has(rule.id) &&
+        !blockedRuleIds.has(ruleIdentity(rule)) &&
         rule.triggers.includes(event.type) &&
         scopeMatches(rule, eventUrl),
     );
@@ -649,7 +659,10 @@ export function createPageAutomationManager(
     }
     if (command.expectedRevision !== undefined && command.expectedRevision !== target?.revision)
       return { ok: false, code: "revision_conflict", error: "规则已被其他页面更新，请重新读取" };
-    const index = rules.findIndex((rule) => rule.id === target?.id);
+    const targetIdentity = target === undefined ? undefined : ruleIdentity(target);
+    const index = rules.findIndex(
+      (rule) => targetIdentity !== undefined && ruleIdentity(rule) === targetIdentity,
+    );
     if (index < 0 || target === undefined)
       return { ok: false, code: "rule_not_found", error: "规则不存在" };
     let replacement = target;
@@ -684,6 +697,12 @@ export function createPageAutomationManager(
           error: (error as Error).message,
         };
       }
+      if (rules.some((rule, itemIndex) => itemIndex !== index && idConflicts(rule, replacement)))
+        return {
+          ok: false,
+          code: "rule_conflict",
+          error: `同一作用域内规则 ID 已存在：${replacement.id}`,
+        };
     } else if (command.action === "enable" || command.action === "disable")
       replacement = {
         ...target,
@@ -697,13 +716,13 @@ export function createPageAutomationManager(
         : rules.map((_rule, itemIndex) => (itemIndex === index ? replacement : _rule));
     const blockObserver = ["update", "disable", "delete"].includes(command.action);
     if (blockObserver) {
-      blockedRuleIds.add(target.id);
-      clearRuleObserverQueue(target.id);
+      blockedRuleIds.add(targetIdentity as string);
+      clearRuleObserverQueue(targetIdentity as string);
     }
     try {
       await persist(next);
     } catch (error) {
-      if (blockObserver) blockedRuleIds.delete(target.id);
+      if (blockObserver) blockedRuleIds.delete(targetIdentity as string);
       return {
         ok: false,
         code: (error as { code?: string }).code ?? "storage_unavailable",
@@ -711,7 +730,7 @@ export function createPageAutomationManager(
       };
     }
     rules = next;
-    if (blockObserver) blockedRuleIds.delete(target.id);
+    if (blockObserver) blockedRuleIds.delete(targetIdentity as string);
     return {
       ok: true,
       action: command.action,

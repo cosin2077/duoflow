@@ -33,6 +33,7 @@ function snapshot() {
       },
       companion: { hostName: "com.web_assist.companion" },
       drive: { clientId: "", autoBackup: false },
+      archive: { backupProvider: "", autoBackup: false },
     },
     extensions: {
       systemPrompt: "global prompt",
@@ -85,6 +86,26 @@ describe("Server config sync", () => {
     expect(next.extensions.globalMemory).toBe("remote memory");
     expect(next.extensions.siteMemory["new.example"]).toBe("new memory");
     expect(next.services.server).toEqual(current.services.server);
+  });
+
+  it("round-trips the non-secret full access setting", () => {
+    const current = snapshot();
+    const exported = buildServerConfigPayload(
+      SettingsSnapshotSchema.parse({
+        ...current,
+        agent: { ...current.agent, fullAccessEnabled: true },
+      }),
+    );
+    expect(exported.chatSettings.fullAccessEnabled).toBe(true);
+
+    const restored = applyServerConfigPayload(current, {
+      app: "web-assist",
+      version: 3,
+      ts: Date.now(),
+      chatSettings: { fullAccessEnabled: true },
+      siteData: {},
+    });
+    expect(restored.agent.fullAccessEnabled).toBe(true);
   });
 
   it("round-trips provider metadata while preserving local credentials", () => {
@@ -243,5 +264,40 @@ describe("Server config sync", () => {
 
     expect(payload.chatSettings.settingsDensity).toBe("spacious");
     expect(restored.agent.settingsDensity).toBe("spacious");
+  });
+
+  it("round-trips request transport, archive target, and site agent overrides", () => {
+    const current = snapshot();
+    const exported = SettingsSnapshotSchema.parse({
+      ...current,
+      agent: { ...current.agent, llmRequestMode: "fetch" },
+      services: {
+        ...current.services,
+        archive: { backupProvider: "server", autoBackup: true },
+      },
+      extensions: {
+        ...current.extensions,
+        siteAgentOverrides: {
+          "example.com": { holdToExplainEnabled: false, llmRequestMode: "gm" },
+        },
+      },
+    });
+    const payload = buildServerConfigPayload(exported);
+    expect(payload.chatSettings).toMatchObject({
+      llmRequestMode: "fetch",
+      archiveBackupProvider: "server",
+      archiveAutoBackup: true,
+    });
+    expect(payload.siteData["example.com"]?.settings).toMatchObject({
+      holdToExplainEnabled: false,
+      llmRequestMode: "gm",
+    });
+    const restored = applyServerConfigPayload(current, payload);
+    expect(restored.agent.llmRequestMode).toBe("fetch");
+    expect(restored.services.archive).toEqual({ backupProvider: "server", autoBackup: true });
+    expect(restored.extensions.siteAgentOverrides["example.com"]).toEqual({
+      holdToExplainEnabled: false,
+      llmRequestMode: "gm",
+    });
   });
 });

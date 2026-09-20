@@ -12,7 +12,9 @@ export interface BackgroundMessageSender {
   url?: string | undefined;
   documentId?: string | undefined;
   frameId?: number | undefined;
-  tab?: { id?: number | undefined; windowId?: number | undefined } | undefined;
+  tab?:
+    | { id?: number | undefined; windowId?: number | undefined; url?: string | undefined }
+    | undefined;
 }
 
 type Route = (request: RpcRequest) => Promise<unknown>;
@@ -28,6 +30,7 @@ export interface BackgroundMessageHandlerDependencies {
   captureVisible(windowId: number): Promise<string>;
   isTrusted(sender: BackgroundMessageSender, extensionId: string): boolean;
   publicSettings?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
+  readiness?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   trustedRoutes: {
     settings: Route;
     drive: Route;
@@ -137,6 +140,10 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
         );
       }
       return dependencies.publicSettings(request, sender);
+    }
+
+    if (request.method === "system.readiness" && dependencies.readiness !== undefined) {
+      return dependencies.readiness(request, sender).then((value) => success(request, value));
     }
 
     const route = trustedRoute(request.method, dependencies.trustedRoutes);

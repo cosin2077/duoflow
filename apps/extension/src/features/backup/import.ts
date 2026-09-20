@@ -21,6 +21,12 @@ import {
 
 const restoreQueues = new WeakMap<WebAssistDatabase, Promise<void>>();
 
+async function runRollbackContinuation(error: unknown): Promise<void> {
+  if (typeof error !== "object" || error === null || !("rollback" in error)) return;
+  const rollback = (error as { rollback?: unknown }).rollback;
+  if (typeof rollback === "function") await Promise.resolve(rollback());
+}
+
 export function withRestoreLock<T>(
   database: WebAssistDatabase,
   action: () => Promise<T>,
@@ -234,6 +240,7 @@ export function restorePortableBackupAndSettings(
       try {
         await restorePortableBackupUnlocked(database, previousDatabase);
         await settings.replaceSnapshot(previousSettings);
+        await runRollbackContinuation(error);
         await database.restoreSnapshots.delete("pending");
       } catch {
         await database.restoreSnapshots

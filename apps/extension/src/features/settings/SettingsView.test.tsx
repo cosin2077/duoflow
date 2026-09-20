@@ -115,7 +115,7 @@ describe("SettingsView", () => {
       within(navigation)
         .getAllByRole("button")
         .map((button) => button.textContent),
-    ).toEqual(["概览", "模型", "Agent 与安全", "交互", "扩展", "任务", "服务与备份"]);
+    ).toEqual(["概览", "模型", "Agent 与安全", "交互", "自定义扩展", "任务", "服务与备份"]);
     const contextWindow = screen.getByLabelText("Context 窗口").closest(".wa-field");
     const hostSelection = screen
       .getByText("当前站点自行实现选中文本交互")
@@ -728,10 +728,9 @@ describe("SettingsView", () => {
     expect(notifications).toBeChecked();
     expect(executionMode).toHaveValue("guarded");
     const requestTransport = screen.getByLabelText("LLM 请求通道");
-    expect(requestTransport).toHaveValue("extension_background");
+    expect(requestTransport).toHaveValue("fetch");
     expect(requestTransport).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText("扩展后台 fetch（固定）")).toBeInTheDocument();
-    expect(screen.queryByText(/GM 请求/)).toBeNull();
+    expect(requestTransport).toBeDisabled();
 
     await user.selectOptions(executionMode, "read_only");
     await waitFor(() =>
@@ -1056,6 +1055,67 @@ describe("SettingsView", () => {
       ),
     );
     await waitFor(() => expect(prompt).toHaveValue("本地草稿"));
+  });
+
+  it("keeps a dirty editor inside an open ShadowRoot during external sync", async () => {
+    const initial = snapshot({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "主模型",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "global-model",
+            translationModel: "",
+            visionModel: "",
+            contextWindow: 1_000_000,
+            maxTurns: 2_000,
+          },
+        ],
+        activeProfileId: "primary",
+        siteOverrides: {},
+      },
+    });
+    const initialProfile = initial.providers.profiles[0];
+    if (!initialProfile) throw new Error("test profile is missing");
+    let publish: ((settings: SettingsSnapshot) => void) | undefined;
+    const source = {
+      ...sourceFor(initial),
+      subscribe(listener: (settings: SettingsSnapshot) => void) {
+        publish = listener;
+        return () => {
+          publish = undefined;
+        };
+      },
+    };
+    const host = document.createElement("div");
+    const shadowRoot = host.attachShadow({ mode: "open" });
+    const mount = document.createElement("div");
+    shadowRoot.append(mount);
+    document.body.append(host);
+    const view = render(<OptionsApp settingsSource={source} />, { container: mount });
+
+    const field = await view.findByLabelText("API Base");
+    field.focus();
+    fireEvent.change(field, { target: { value: "https://local-draft.example/v1" } });
+    act(() => {
+      publish?.(
+        snapshot({
+          ...initial,
+          providers: {
+            ...initial.providers,
+            profiles: [{ ...initialProfile, baseUrl: "https://remote.example/v1" }],
+          },
+        }),
+      );
+    });
+
+    expect(field).toHaveValue("https://local-draft.example/v1");
+    expect(document.activeElement).toBe(host);
+    expect(shadowRoot.activeElement).toBe(field);
+    view.unmount();
+    host.remove();
   });
 
   it("keeps incomplete custom tool JSON as a draft and saves only valid executable tools", async () => {

@@ -1,4 +1,5 @@
 export const DRIVE_AUTO_BACKUP_ALARM = "web-assist-drive-auto-backup";
+export const ARCHIVE_AUTO_BACKUP_ALARM = "web-assist-archive-auto-backup";
 const AUTO_BACKUP_DELAY_MINUTES = 0.5;
 
 interface AlarmApi {
@@ -9,29 +10,33 @@ interface AlarmApi {
 export class DriveAutoBackupScheduler {
   private inFlight: Promise<void> | undefined;
   private queued = false;
+  private enabled = true;
 
   constructor(
     private readonly alarms: AlarmApi,
     private readonly runBackup: () => Promise<unknown>,
+    private readonly alarmName = DRIVE_AUTO_BACKUP_ALARM,
   ) {}
 
   async schedule(): Promise<void> {
+    if (!this.enabled) return;
     if (this.inFlight !== undefined) {
       this.queued = true;
       return;
     }
-    await this.alarms.create(DRIVE_AUTO_BACKUP_ALARM, {
+    await this.alarms.create(this.alarmName, {
       delayInMinutes: AUTO_BACKUP_DELAY_MINUTES,
     });
   }
 
   async reconcile(enabled: boolean): Promise<void> {
+    this.enabled = enabled;
     if (enabled) {
       await this.schedule();
       return;
     }
     this.queued = false;
-    await this.alarms.clear(DRIVE_AUTO_BACKUP_ALARM);
+    await this.alarms.clear(this.alarmName);
   }
 
   async handleAlarm(): Promise<void> {

@@ -58,4 +58,35 @@ describe("DriveAutoBackupScheduler", () => {
     expect(alarms.clear).toHaveBeenCalledWith(DRIVE_AUTO_BACKUP_ALARM);
     expect(alarms.create).not.toHaveBeenCalled();
   });
+
+  it("does not schedule new alarms after automatic backup is disabled", async () => {
+    const alarms = alarmApi();
+    const scheduler = new DriveAutoBackupScheduler(
+      alarms,
+      vi.fn(async () => undefined),
+    );
+
+    await scheduler.reconcile(false);
+    await scheduler.schedule();
+
+    expect(alarms.create).not.toHaveBeenCalled();
+    expect(alarms.clear).toHaveBeenCalledWith(DRIVE_AUTO_BACKUP_ALARM);
+  });
+
+  it("drops a queued follow-up when disabled while an upload is in flight", async () => {
+    const alarms = alarmApi();
+    const release = Promise.withResolvers<void>();
+    const scheduler = new DriveAutoBackupScheduler(
+      alarms,
+      vi.fn<() => Promise<void>>().mockImplementationOnce(() => release.promise),
+    );
+
+    const first = scheduler.handleAlarm();
+    await scheduler.schedule();
+    await scheduler.reconcile(false);
+    release.resolve();
+    await first;
+
+    expect(alarms.create).not.toHaveBeenCalled();
+  });
 });

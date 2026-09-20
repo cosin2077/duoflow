@@ -1029,6 +1029,8 @@ describe("SettingsStore", () => {
       settings.saveDomain("capabilities", {
         domToolsEnabled: false,
         showUsageStats: true,
+        agentOperationPointerEnabled: true,
+        agentOperationPointerPace: "normal",
       }),
       settings.saveDomain("shortcuts", {
         panel: "ctrl+shift+x",

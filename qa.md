@@ -1,0 +1,79 @@
+# Web Assist QA / UI / 产品验收记录
+
+> 验收日期：2026-09-20  
+> 范围：`web-assist` 扩展、`../web-assist-server/userscript/tampermonkey.web-assist.js`、`../web-assist-server/src`。`../wuji-bot` 不在范围内。  
+> 原则：fixture、jsdom、静态账本和本地构建只证明本地合同；不能替代真实 Chromium、真实 Google OAuth/Drive、生产 Server 或双运行时逐案差分。
+
+## 验收结论
+
+本轮已修复发现的本地产品缺口，并通过本地全量回归、类型检查、生产构建和上游静态审计。此前已有的 Chromium fixture 结果不在本轮重新采集，不能作为当前提交的完整浏览器验收证据。当前可以确认“本地合同与扩展实现已覆盖上游 0.57.5 的 `showAdvancedSettings`、`manage_agent_config`、Archive v4 恢复补偿、操作指针、Provider 预输出重试、完全访问来源隔离和生命周期脚本设置保存行为”；仍不能宣称真实账号、生产互操作和双运行时 100% 对齐。
+
+## 已发现并修复的问题
+
+| 编号 | 严重度 | 问题与证据 | 修复 | 当前状态 |
+| --- | --- | --- | --- | --- |
+| QA-001 | 高 | 上游在本轮继续漂移到 0.57.5，且 Server/行为测试清单也发生变化；旧基线会把真实上游变化误报为通过或失败。 | 重新读取稳定双快照，更新版本、源码/Server/行为测试哈希；同步扩展版本、Oracle、surface index、source ledger、文档和升级记录。 | 已修复；当前 `0.57.5` / Server `0.20.0` 静态审计通过，source ledger 以最新快照为准。 |
+| QA-002 | 高 | 上游新增 `agentOperationPointerEnabled`，扩展没有对应设置、跨 Tab 同步或备份字段；页面操作反馈行为缺口。 | 在 contracts/public settings 中加入严格布尔字段（默认 `true`），SettingsShell/PermissionsView 提供开关，后台广播当前值，content executor 读取和实时应用设置；归档沿 SettingsSnapshot 自动携带。 | 已修复；55 个定向用例通过。 |
+| QA-003 | 高 | 扩展没有上游 0.56.2/0.56.3/0.56.5 的 Agent 操作指针行为。 | 新增 `content/operation-pointer.ts`：Light DOM、`data-web-assist-root`、`pointer-events:none`、点击 ripple、reduced-motion、关闭立即隐藏；click/input/key/select/hover/check/drag/upload 统一接入；启动默认显示、按当前 Tab 的 sessionStorage 位置恢复、重新开启立即恢复，操作结束保留最后落点。 | 已修复；指针单测和 executor 回归通过。 |
+| QA-004 | 中 | 直接从仓库根目录运行 `pnpm --filter @web-assist/extension test` 时，Vitest 把整个 workspace 纳入扫描；`.wxt/tsconfig.json` 未准备导致大量 `0 test`/配置错误。 | 固化验证入口：在 `apps/extension` 先运行 `wxt prepare`，再运行本地 `node_modules/.bin/vitest` 和 `node_modules/.bin/tsc`；不修改产品逻辑迁就错误 cwd。 | 已确认并规避；正确 cwd 下定向 Vitest 通过。 |
+| QA-005 | 中 | `pnpm` 因当前环境无法验证 `pnpm@9.15.9` registry signature，返回 `ERR_PNPM_PNPM_ENGINE_IDENTITY_UNVERIFIABLE`。 | 使用已安装的本地二进制完成验证；保留该环境问题，不重新安装依赖、不修改 lockfile。 | 环境阻断；不是产品缺陷。 |
+| QA-006 | 中 | Server/Remote Control 集成测试在受限沙箱监听 `127.0.0.1`，返回 `listen EPERM`；同时产生超时和级联失败。 | 不绕过网络沙箱、不改 Server 监听逻辑；将其作为运行环境限制记录，真实本机/CI 应在允许 loopback 的环境单独运行。 | 环境阻断；未宣称 Server 集成通过。 |
+| QA-007 | 低 | Biome 扫描曾发现 3 个既有 E2E 文件格式差异：`provider-server.ts`、`settings.spec.ts`、`upstream-oracle.spec.ts`。 | 已按仓库格式化规则修复并重新执行根目录 Biome 检查。 | 已修复；最终检查通过。 |
+| QA-008 | 中 | 上游 userscript 全量 Node 测试在当前 jsdom harness 中有 20 个 `structuredClone is not defined` 失败（主要是 tab-status 和 responsive surface 用例）；非 tab-status 集合仍有 4 个同类失败。 | 未修改 sibling 上游 dirty 工作树；该问题是测试 harness 未把 `globalThis.structuredClone` 注入 `dom.window`，不是本扩展代码回归。已分别记录全量和排除 tab-status 的结果，避免误报全绿。 | 环境/上游 harness 阻断；需要在上游测试中补 `window.structuredClone = globalThis.structuredClone` 后重跑。 |
+| QA-009 | 中 | 上游 0.57.3 的 Archive 恢复路径新增了“内部写入失败后仍向外层暴露 rollback continuation”的补偿语义，扩展此前只做本地数据库回滚。 | 扩展 Archive/PortableBackup 恢复在本地补偿后继续执行错误携带的异步 `rollback()`，失败时保留恢复锁并转为 `UNCERTAIN_SIDE_EFFECT`；新增回归测试。 | 已修复；扩展归档定向回归通过。真实 Drive 凭据和跨设备恢复仍待验证。 |
+| QA-010 | 高 | 受限沙箱内的 Playwright fixture 曾在启动阶段因 `listen EPERM` 阻断；允许 loopback 的本机执行后发现 69 项中 54 项首轮通过，剩余失败集中在过期上游指纹、Settings 基线和工具连接竞态。 | 使用受控本机 loopback 重跑并修复工具连接竞态、上游指纹和 Settings 几何；能力开关原生增强与极小流式像素差异保留为独立视觉差分项。 | 大部分真实 Chromium UI/生命周期已通过；完整视觉差分仍待收敛。 |
+| QA-011 | 中 | 原生 Provider 在首输出前发生可重试网络/服务错误时，旧 Agent Runtime 没有有限退避重试；流式请求迟迟没有首个进展或中途空闲时也没有统一超时，短暂故障会直接暴露给用户。 | 在 agent-core 增加重试预算、首输出/流空闲超时、AbortSignal 可中断退避和 `retryable` 错误分类；已有正文、思考或工具增量后禁止透明重放；主 Agent 将重试状态投影为 `retrying`。补充临时错误、部分输出、首输出超时和停止退避 4 个回归场景。 | 已修复；agent-core 82/82 通过。真实 Provider 网络、HTTP Retry-After、与上游逐案差分仍待验证。 |
+| QA-012 | 中 | 设置 UI 已迁移到 open Shadow Root 后，使用 `document.activeElement` 只能得到 ShadowRoot 宿主；跨 Tab 设置同步可能覆盖正在编辑的字段，页面设置关闭后也可能无法恢复真实触发按钮焦点。 | 设置编辑和页面设置触发器统一使用 `deepActiveElement()`；普通失焦时对 jsdom/浏览器的同元素焦点残留做兼容判断，只在焦点转移到另一个设置编辑器时暂缓外部快照应用；补充 open Shadow Root 脏编辑器回归。 | 已修复；SettingsView 45/45，扩展最终全量 155 文件、1275/1275 通过。 |
+| QA-013 | 高 | 上游新增页面自动化/生命周期 Hook 归档校验、SPA 导航中止旧 Hook 和 Apps 归档变化通知，扩展此前只保存本地数据库/设置，规则冲突仍只按 ID 判断。 | Archive v4 现在保存并恢复两类运行时规则，恢复失败时回滚；规则身份改为 `id + origins + paths`；SPA 导航验证 URL、递增 navigation id 并中止旧 Hook；页面规则、Hook 与 Apps 状态变化触发 Archive 自动备份调度。 | 已修复；Archive、page automation、lifecycle hooks 定向回归通过。真实 Chrome/Drive 仍待验证。 |
+| QA-014 | 高 | 完全访问开关若依赖缺省来源，会让缺少 provenance 的调用上下文被误判为用户主 Agent，扩大免审批范围。 | Dispatcher 现在要求 `fullAccessEnabled === true`、非只读、`surface === "agent"` 且 `source === "user"`；runtime、remote、system、subagent、page-ui 和缺省来源均保留普通审批。高风险配置/自动化/Hook 写入继续强制 exact-call 审批。 | 已修复；策略、搜索、Agent config、Server config 定向 31/31 通过。 |
+| QA-015 | 高 | 生命周期脚本设置页新建记录没有稳定 ID，且保存路由直接写入 UI 原始对象，可能在内容页加载时重复生成身份、丢失时间戳或绕过函数源码/总大小校验。 | 新建 UI 生成符合 schema 的 `hook_*` ID 并写入 `revision: 1`；后台 `settings.lifecycle-hooks.save/load` 统一归一化 `id/name/scope/triggers/source/options/enabled/revision/createdAt/updatedAt`，校验函数表达式、重复 ID、256 KiB 总上限并返回规范化结果。 | 已修复；生命周期/设置/归档定向 72/72，TypeScript 和 WXT 构建通过。 |
+| QA-016 | 中 | 自绘设置下拉框的原生 select 只有 `disabled`，缺少测试和辅助技术依赖的 `aria-disabled` 契约。 | `SettingsSelect` 在禁用时同时输出原生 `disabled` 与 `aria-disabled="true"`，保留隐藏原生控件和自绘触发器的键盘/自动化兼容。 | 已修复；Settings 定向测试通过。 |
+| QA-017 | 中 | Options 页面没有当前网站时，新建生命周期脚本默认误选“本站”，而扩展页 `chrome-extension://` origin 不符合 Hook 的 HTTP/HTTPS 作用域合同。 | 新建草稿只有收到有效 `siteOrigin` 时才默认“本站”，否则默认“全局”；站点编辑仍保留精确 origin 校验。 | 已修复；生命周期与 Settings 定向 57/57 通过。 |
+
+## UI / 可访问性检查
+
+- 主 Agent、Inline Agent、设置和内部弹窗继续挂在 open Shadow Root；页面高亮、锚点和批注留在 Light DOM。
+- Agent 操作指针使用 `aria-hidden="true"`、不可命中指针事件和扩展所有权属性；不会进入页面可访问名称、DOM snapshot 或页面正文。
+- SettingsShell 的新开关有可见中文标签、原生 checkbox、即时保存和错误重试路径；设置投影不包含 Provider、Server 或搜索密钥。
+- Settings 的高级选项现在持久化到 `showAdvancedSettings`，跨 Tab 同步；原生扩展 fetch 通道明确为固定模式。能力开关仍包含 Chrome 专属权限行，视觉 Oracle 按共享结构与原生增强分层验收。
+
+## 已执行验证
+
+通过：
+
+- `node scripts/audit-upstream-alignment.mjs`
+- `node --test scripts/*.test.mjs`（29/29）
+- `packages/contracts/node_modules/.bin/vitest run`（5 个文件、49/49 用例）
+- `apps/extension/node_modules/.bin/wxt prepare && apps/extension/node_modules/.bin/tsc --noEmit`
+- `apps/extension/node_modules/.bin/vitest run src/content/operation-pointer.test.ts src/content/executor.test.ts src/content/runtime.test.ts src/features/settings/public.test.ts src/features/settings/SettingsShell.test.tsx`（55/55）
+- `apps/extension/node_modules/.bin/vitest run`（最终数字以本轮命令输出为准）
+- `apps/extension/node_modules/.bin/vitest run --maxWorkers=1`（最终 155 个文件、1275/1275 用例通过；并行运行曾出现一次 ChatShell 键盘时序波动，单线程重跑稳定通过）
+- 本轮生命周期/设置/归档定向 Vitest：4 个文件、73/73 用例通过；本轮全量 Vitest 为 155 个文件、1275/1275 用例通过。
+- `packages/agent-core/node_modules/.bin/vitest run`（8 个文件、82/82 用例）
+- `apps/server/node_modules/.bin/vitest run --maxWorkers=1`（沙箱外 8 个文件、49/49 用例通过；沙箱内因 `listen EPERM` 不能监听 loopback）。
+- `apps/companion/node_modules/.bin/vitest run --maxWorkers=1`（8 个文件、26/26 用例通过）。
+- `apps/extension/node_modules/.bin/wxt build`（构建成功；保留既有 chunk 大小 warning）
+- 本轮 `node scripts/audit-upstream-alignment.mjs`、`node scripts/generate-upstream-surface-index.mjs --check`、`node scripts/audit-upstream-source-ledger.mjs --allow-incomplete` 和 `node --test scripts/*.test.mjs`（29/29）均通过；source ledger 当前 61,369 行、94 个区域，严格完整模式仍因 77 个 `unreviewed` 区域拒绝通过。
+- 上游 userscript 当前稳定全量 Node 测试结果受 sibling 工作树和 jsdom harness 影响；本轮未修改 sibling 工作树。静态审计以 Client 0.57.5 当前哈希为准，不能把上游测试结果当作扩展双运行时全绿证据。
+- `git diff --check`
+- 完全访问、搜索和配置同步定向 Vitest：4 个文件、31/31 用例通过。
+- `node scripts/generate-upstream-surface-index.mjs --check`、`node scripts/audit-upstream-source-ledger.mjs --allow-incomplete`：通过；账本覆盖 61,369 行，94 个区域（17 个 mapped、77 个 unreviewed）。
+- 根目录 `biome check .` 退出码为 0；保留 17 条非阻断 CSS warning，主要是 Shadow UI/隐藏原生控件为隔离宿主样式而使用的 `!important`，以及新增设置样式相对旧规则的 specificity 提示；没有格式、TypeScript 或可访问性 error。
+
+未通过或受环境阻断：
+
+- 根目录 `pnpm` 全量命令：pnpm engine identity 无法验证。
+- Server/Remote Control loopback 集成：沙箱 `listen EPERM`。
+- 真实 Chromium Playwright：允许 loopback 的本机执行 69 项中 54 项首轮通过；修复指纹、工具竞态和 Settings 几何后，剩余重点为能力开关原生增强的共享结构差异和流式 surface 的极小像素差异。
+- 根目录 Biome：已通过；QA-007 中列出的 3 个 E2E 文件格式差异已修复。
+- 完整 Settings 视觉 Oracle：capabilities advanced 前置状态不一致。
+
+## 尚未完成的真实验收
+
+1. 真实 Chromium 中验证 Shadow Root 生命周期、BFCache、跨 frame、Service Worker 重启和操作指针在后台 Tab/reduced-motion 下的视觉与命中隔离。
+2. 用真实 Google OAuth/Drive 账号验证授权、refresh lock、snapshot/fileId 恢复、配额/取消和跨 provider 恢复。
+3. 用允许 loopback 的真实 Server fixture/部署验证 0.20.0 路由、认证、fetch SSRF、Remote Control 和 archive 互操作。
+4. 对上游 58 个行为测试逐案运行扩展 runtime，并保存输入、输出、错误码、取消和持久化结果差异。
+5. 完成完整视觉差分、source map/多 target 采集以及 Provider 重试的真实网络和双运行时验证。
+
+这些边界已在 [`docs/alignment.md`](docs/alignment.md) 和 [`upgrade.md`](upgrade.md) 中同步，不能用本地测试绿灯替代。

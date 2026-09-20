@@ -4,7 +4,64 @@
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态（2026-09-18）：目标上游为 Client **0.56.1** / Server **0.20.0**，扩展包版本已同步为 **0.56.1**。页面自动化、PageContent、Annotation V3、Model Processing、Agent Home、Archive v4、Apps Runtime、Shadow UI 和持久化生命周期 Hook 已有本地实现；真实 OAuth/Drive 账号、生产 Server 互操作、双运行时逐案差分和 Provider 预输出超时重试仍未完成，因此不能宣称 100% 对齐。Provider 设置 surface 已完成本轮几何收敛，但完整 Settings 视觉 Oracle 仍受“显示高级”默认状态差异阻断；最新规格与证据见 [docs/alignment.md](docs/alignment.md)。下方 0.56.0 及更早章节是历史记录。
+> 当前状态（2026-09-20）：目标上游为 Client **0.57.5** / Server **0.20.0**，扩展包版本已同步为 **0.57.5**。页面自动化、PageContent、Annotation V3、Model Processing、Agent Home、Archive v4、Apps Runtime、Shadow UI、持久化生命周期 Hook、Agent 操作指针目标高亮、`manage_agent_config` 和 Provider 预输出重试已有本地实现；本轮又补齐了 `showAdvancedSettings` 持久化、高级设置跨 Tab 同步、原生 fetch 通道收敛、完全访问权限的显式 Run source 隔离、Server 配置同步、规则作用域身份、SPA Hook 中止、页面自动化/Hook 归档往返和相关自动备份触发。真实 OAuth/Drive 账号、生产 Server 互操作、Archive 凭据跨设备恢复、双运行时逐案差分和真实 Provider 网络验证仍未完成，因此不能宣称 100% 对齐。最新规格与证据见 [docs/alignment.md](docs/alignment.md)。下方历史章节保留旧版本证据。
+
+## 2026-09-20 Client 0.57.5 完全访问、设置持久化与配置同步升级
+
+重新读取唯一上游 `../web-assist-server` 后冻结 Client SHA-256 `380cfb7158b6763adb27bfd658b40adf1ee893f67277514ba8052b73f8ba1bd3`（53,935 行）、工具合同 SHA-256 `aa451c7c5d543776660086bee17563d82d11f15013bbb1125966202d66777b11`、Server `0.20.0` SHA-256 `51cd962860fff0862db6afb9983e5e1b636e98a17dae83728fac139c83ee4c9e`（41 个 `src/**/*.ts` 文件），以及 58 个行为测试清单 SHA-256 `4a913e22020ba53c06a3d96691c371c004ef5c6e4736d0db1e535cb8bc6cf84b`。
+
+- **高级设置持久化**：`showAdvancedSettings` 已进入 Contracts、SettingsStore、Archive v4 和 Settings UI，默认关闭、即时保存、跨 Tab 同步；其他设置保存不会将它回退。
+- **原生请求通道收敛**：LLM 请求通道固定为扩展后台 fetch，UI 明确禁用不存在的 GM 兼容选项并保持导入配置归一化。
+- **Server/Archive 硬化同步**：同步当前 0.20.0 快照摘要严格校验、跨 Tab lease 和延迟会话写入保护，并更新 Oracle、surface index 和 source ledger。
+- **生命周期脚本设置闭环**：Extensions 设置新增 JS 脚本列表、编辑、启停、删除和保存；background 保存路由统一校验函数表达式、精确 origin、重复 ID、合法 `revision`/时间戳和 256 KiB 总上限。新建脚本从 UI 生成合法 `hook_*` ID 并固定 `revision: 1`，运行时继续通过 `chrome.userScripts.execute({ world: "MAIN" })` 执行。
+- **设置下拉兼容**：自绘 `SettingsSelect` 保留原生 select 的 `disabled` 与 `aria-disabled` 双重语义，兼容键盘、自动化和视觉自绘触发器。
+
+- **完全访问权限收紧**：`fullAccessEnabled` 只有在 `source === "user"`、`surface === "agent"` 且运行模式不是 `read_only` 时，才跳过普通高风险工具审批。未提供来源也按不可信处理，避免调用方遗漏字段时默认获得权限。
+- **高风险写入仍有确认门槛**：`manage_agent_config set`、页面自动化 create/update/delete/enable/disable、生命周期 Hook 写操作始终需要 exact-call 用户审批；完全访问不改变 Chrome host/debugger/userScripts 权限、Server/VPS 审批或 OAuth/Drive 授权。
+- **来源隔离**：主 Agent、runtime continuation、remote continuation 和 Service Worker recovery 分别标记 `user`、`runtime`、`server-remote`、`system`；完全访问配置在 Run 开始时冻结，后续配置写入不能自我升级当前 Run。
+- **配置互操作**：`manage_agent_config` 白名单和 Server config export/import 支持 `fullAccessEnabled`，只同步非敏感布尔值；Provider、Server、Drive、AnySearch 凭据仍保留在本地受信任存储。
+- **本地验证**：Dispatcher、Agent config、Server config 和搜索定向测试 31/31；扩展全量 Vitest 155 个文件、1275/1275，Contracts 49/49，Agent Core 82/82，Server 49/49（允许 loopback 的执行器），Companion 26/26；`wxt prepare`、TypeScript、WXT build、Biome、upstream audit、surface index check、source ledger progress audit 和 `git diff --check` 通过。真实 Chromium、OAuth/Drive、双运行时差分和完整视觉差分仍需要外部环境证据。
+
+## 2026-09-19 Client 0.57.0 对齐增量（历史，已被 0.57.3 取代）
+
+重新读取唯一上游 `../web-assist-server` 后，当前稳定 Client SHA-256 为 `0c6adc9875ccc392c9d7c1ede8d4605dca23308b304b759ef13520bce02c0d7c`（53,020 行），工具合同 SHA-256 为 `d1e5293fae22c7773996bf22f3c00e5701f343b8abe35f7393c9981b76f81386`，行为测试清单为 58 个文件、SHA-256 `07d019be99d94597db983796635f298bef83b900f2b3e2205355e1e8661222d0`。上游是 dirty 工作树，源码再次变化后必须重新冻结审计指纹。
+
+- **Agent 配置工具**：扩展新增 `manage_agent_config`，支持读取当前生效的全局或站点配置，以及审批后修改模型、Agent 行为、显示密度、操作指针、DOM 能力、默认 Agent Home provider 等非敏感字段。API Key、Server/Drive 凭据、自定义工具源码和权限自提升字段被拒绝；子 Agent 只能读取；写入后沿设置广播刷新页面运行时。
+- **操作指针目标高亮**：操作指针新增独立 Light DOM 覆盖层，支持多矩形目标、宿主节点零修改、`pointer-events:none`、reduced-motion、短时淡出和 `hideNow/dispose` 清理；clickAt 和拖拽落点也会高亮真实目标。
+- **Archive 恢复补偿**：对齐上游 0.57.0 的恢复事务语义；本地数据库和设置回滚完成后，继续执行 provider/凭据替换错误携带的异步 `rollback()`，任何补偿失败都会保留恢复锁并报告不确定副作用。
+- **规则与生命周期归档**：Archive v4 现在同时保存并恢复页面自动化规则和持久化生命周期 Hook；恢复前复用严格 schema 校验，恢复失败会把两类运行时配置一并回滚。页面自动化规则身份包含 `id + origins + paths`，避免同 ID 不同路径互相取消；SPA 导航会递增 navigation id、中止旧 Hook 并拒绝非法生命周期 URL。
+- **自动备份触发**：页面自动化、生命周期 Hook 和 Apps/Drive 连接状态写入会触发 Archive 自动备份调度，避免配置变化后归档仍停留在旧状态。
+- **审计与版本**：扩展版本、Oracle、upstream surface index 和 source ledger 已同步至 0.57.0；本地静态审计和源账本审计重新通过。上游 Archive v4 的凭据快照、Drive OAuth 状态恢复和回滚合同已纳入对齐记录；扩展当前保持“PortableBackup 不携带凭据、Archive 恢复保留本地凭据”的安全策略，并已补齐 provider 写入失败时的异步 rollback continuation。
+
+## 2026-09-19 Client 0.56.5 增量对齐与上游漂移复核
+
+上游在本轮 QA 期间从 `0.56.4` 漂移到 `0.56.5`。当前 Client SHA-256 为 `29e065f402e6d14518d2327bbb16131e55a4b3d6312098f041f9091d1a25b7e8`，57 个行为测试文件清单 SHA-256 为 `dc43772e5a985da4baefd74b24bd466d1cd690fbeb158ac36034f30a28cff535`；Server 仍为 `0.20.0`，扩展版本、审计基线、surface index 和 source ledger 已同步。
+
+- 上游操作指针现在在页面启动时显示，并以 `wa_agent_operation_pointer_position_v1` 从当前 Tab 的 `sessionStorage` 恢复位置；禁用后重新开启立即恢复。扩展 `operation-pointer.ts` 已加入相同 key、边界钳制、启动默认位置 `(24, 24)`、启动/重新开启恢复和成功移动后的持久化，`ContentPageExecutor` 与 content runtime 已接入。
+- 新增扩展回归覆盖位置恢复、重新开启可见性和 sessionStorage 写入；扩展全量 Vitest 当前为 154 个文件、1255/1255 用例通过，TypeScript、WXT build、Biome 和静态 upstream audit 通过。
+- 当前稳定上游 userscript 行为套件为 1582 通过、20 失败、1 跳过；20 项均由 jsdom harness 未把 `globalThis.structuredClone` 注入 `dom.window` 导致。这些结果不能作为扩展双运行时全绿证据，也未修改上游工作树。
+
+### Agent Provider 可靠性增强
+
+- `packages/agent-core/src/agent/run-agent.ts` 对明确标记为 `retryable` 的 Provider 错误提供预算内退避重试，并支持主 Agent 配置最多 6 次额外尝试和 10 分钟总预算。
+- 首输出和流空闲分别有 AbortSignal 绑定的超时；停止任务会立即取消在途请求和退避等待。
+- 只要一次请求已经产生正文、思考或工具调用，就禁止透明重放，避免重复回答和重复执行工具；重试阶段在 Agent 状态中显示下一次尝试和等待时间。
+- 回归测试覆盖临时错误、部分输出失败、首输出超时和停止退避四类场景。真实 Provider 网络、Retry-After 语义和双运行时差分仍需在允许网络的环境验收。
+
+### Shadow UI 焦点与设置同步收敛
+
+- 设置页和页面设置弹窗统一通过 `deepActiveElement()` 穿透 open Shadow Root 读取焦点；打开页面设置时保留真实触发按钮，设置编辑期间不会被跨 Tab 设置广播覆盖。
+- 普通失焦保存仍按原合同提交；只有焦点转移到另一个设置编辑器时才暂缓外部快照应用，避免 Shadow DOM 焦点修复改变站点范围配置的保存语义。
+- 新增 open Shadow Root 下的脏编辑器回归测试；扩展全量本地测试已达到 154 个文件、1256/1256 用例通过。
+
+## 2026-09-19 Client 0.56.4 对齐与 QA 修复（历史，已被 0.56.5 取代）
+
+重新读取上游当前工作树，Client SHA-256 为 `629fd120fae2682bc6ed3810cd71b1088379a5e7cb00e90dbbb00154767fb9f2`，行为测试清单 SHA-256 为 `06ab3247c57923ee9b335865bdcf2a14c40b4e0cfcdbf8781b8b57e03bbacc5a`；Server 仍为 `0.20.0`，清单 SHA-256 为 `66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7`。
+
+- 上游 0.56.2/0.56.3/0.56.4 的 Agent 操作指针已对齐：扩展新增 `agentOperationPointerEnabled` 严格设置字段，默认开启，进入公开设置投影、全量归档和跨 Tab 设置广播；关闭后立即清理当前 Light DOM 指针，开启时点击、输入、按键、选择、悬停、勾选、拖拽和上传均显示不可命中、可观察的操作指针，操作结束保留最后落点，点击反馈单独结束。
+- 指针 root 标记为 `data-web-assist-root`，从 DOM snapshot、页面正文、页面编辑观察和坐标命中中排除；所有样式带扩展所有权标记，采用 `pointer-events:none`、reduced-motion 和 `0.82` 可见不透明度，宿主页面无法通过普通选择器改变其交互语义。
+- 本地新增 `operation-pointer.test.ts` 以及 SettingsShell 回归，验证默认开启、开关持久化、立即隐藏、重新启用、Light DOM 所有权和动画反馈；扩展类型检查与 55 个定向用例通过。
+- QA 期间发现的测试入口问题已记录在 [qa.md](qa.md)：仓库级 `pnpm` 因环境无法验证 pnpm 签名而拒绝执行；正确入口是先在 `apps/extension` 运行 `wxt prepare`，再运行本地 `vitest`/`tsc`；Server 监听测试在受限沙箱会触发 `listen EPERM`，不应改产品代码规避。
 
 ## 2026-09-18 Client 0.56.1 对齐推进
 

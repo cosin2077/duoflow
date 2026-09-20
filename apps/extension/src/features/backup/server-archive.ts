@@ -75,8 +75,9 @@ export function createServerArchiveAdapter(
       return ArchiveManifestSchema.parse(body.manifest);
     },
     async listSnapshots(cursor, signal) {
-      const query =
-        cursor === null || cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+      const query = `?detail=full&limit=100${
+        cursor === null || cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`
+      }`;
       const body = ok(await client.getJson(settings, `/backups/snapshots${query}`, signal));
       if (!Array.isArray(body.snapshots)) throw new Error("Server 快照列表格式无效");
       return {

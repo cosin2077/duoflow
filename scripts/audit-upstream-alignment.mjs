@@ -101,12 +101,12 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.56.1",
-  clientSha256: "735727d96321fc7eed53b56abe81c0bc8e76f748caca4eaf2083a6686e5ef4a8",
-  clientToolContractSha256: "713c00a6fa935cffa05cfe2c39cfc24cc5ed49f2ef4270442e0e0105132e08a6",
+  clientVersion: "0.57.5",
+  clientSha256: "380cfb7158b6763adb27bfd658b40adf1ee893f67277514ba8052b73f8ba1bd3",
+  clientToolContractSha256: "aa451c7c5d543776660086bee17563d82d11f15013bbb1125966202d66777b11",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 57,
-  behaviorTestsSha256: "59cf38766735c0e5fc4a90478e7ff538504640da1865efe227929ebd867d976c",
+  behaviorTestsCount: 58,
+  behaviorTestsSha256: "4a913e22020ba53c06a3d96691c371c004ef5c6e4736d0db1e535cb8bc6cf84b",
   clientTools: [
     "add_element",
     "check_element",
@@ -130,6 +130,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "hover_element",
     "inject_css",
     "input_text",
+    "manage_agent_config",
     "manage_annotations",
     "manage_cookies",
     "manage_memory",
@@ -170,6 +171,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "web_search",
   ],
   clientSettingsFields: [
+    "agentOperationPointerEnabled",
+    "agentOperationPointerPace",
     "apiBase",
     "apiKey",
     "autoSteerMax",
@@ -225,7 +228,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "xlateModel",
   ],
   serverVersion: "0.20.0",
-  serverSha256: "66999a8ee824127f7fb43a22d3c89db14c72277b74d0c78e12a3a0aed3ac2ca7",
+  serverSha256: "51cd962860fff0862db6afb9983e5e1b636e98a17dae83728fac139c83ee4c9e",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -236,6 +239,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "tts",
   ],
   serverRoutes: [
+    "DELETE /backups/snapshots/:id",
     "DELETE /storage/file",
     "GET /backups/chunks/:hash",
     "GET /backups/snapshots",

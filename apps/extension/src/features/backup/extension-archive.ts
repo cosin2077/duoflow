@@ -15,6 +15,8 @@ import {
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { AgentStorageService } from "../agent/agent-storage";
+import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
+import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
 import {
   ARCHIVE_CATALOG_MAX_BYTES,
   ARCHIVE_CATALOG_MAX_CHUNKS,
@@ -36,6 +38,12 @@ import { PortableBackupSchema } from "./types";
 
 const encoder = new TextEncoder();
 
+async function runRollbackContinuation(error: unknown): Promise<void> {
+  if (typeof error !== "object" || error === null || !("rollback" in error)) return;
+  const rollback = (error as { rollback?: unknown }).rollback;
+  if (typeof rollback === "function") await Promise.resolve(rollback());
+}
+
 export interface ExtensionArchiveBundle {
   manifest: ArchiveManifest;
   chunks: Map<string, string>;
@@ -44,6 +52,30 @@ export interface ExtensionArchiveBundle {
 export interface ArchiveDevice {
   id: string;
   name: string;
+}
+
+export interface ExtensionArchiveRuntimeState {
+  loadPageAutomations?(): Promise<unknown[]>;
+  savePageAutomations?(rules: unknown[]): Promise<void>;
+  loadLifecycleHooks?(): Promise<unknown[]>;
+  saveLifecycleHooks?(hooks: unknown[]): Promise<void>;
+  approveLifecycleHookRestore?(hooks: unknown[]): Promise<boolean>;
+}
+
+function normalizeArchiveRuntimeList(
+  value: unknown,
+  schema: typeof PageAutomationRuleInputSchema | typeof LifecycleHookInputSchema,
+  label: string,
+): unknown[] {
+  if (!Array.isArray(value)) throw domainError("INVALID_CONFIGURATION", `${label} 存储格式无效`);
+  try {
+    return value.map((item) => schema.parse(item));
+  } catch (error) {
+    throw domainError(
+      "INVALID_CONFIGURATION",
+      `${label} 归档格式无效：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 function randomHex(bytes: number): string {
@@ -500,7 +532,7 @@ export async function createExtensionArchive(
   settings: SettingsSnapshot,
   device: ArchiveDevice = { id: `device_${randomHex(16)}`, name: "Web Assist Browser" },
   createdAt = Date.now(),
-  options: { agentStorage?: AgentStorageService } = {},
+  options: { agentStorage?: AgentStorageService; runtimeState?: ExtensionArchiveRuntimeState } = {},
 ): Promise<ExtensionArchiveBundle> {
   const backup = await createPortableBackup(database, settings, createdAt);
   const chunks = new Map<string, string>();
@@ -580,11 +612,27 @@ export async function createExtensionArchive(
       },
     ]),
   );
+  const pageAutomations = options.runtimeState?.loadPageAutomations
+    ? normalizeArchiveRuntimeList(
+        await options.runtimeState.loadPageAutomations(),
+        PageAutomationRuleInputSchema,
+        "页面自动化规则",
+      )
+    : undefined;
+  const lifecycleHooks = options.runtimeState?.loadLifecycleHooks
+    ? normalizeArchiveRuntimeList(
+        await options.runtimeState.loadLifecycleHooks(),
+        LifecycleHookInputSchema,
+        "生命周期 Hook",
+      )
+    : undefined;
   const globals = await createArchivePart(
     {
       settings: backup.settings,
       siteData: Object.fromEntries([...groups.keys()].map((origin) => [origin, { origin }])),
       globalStore: { portableBackup: backup },
+      ...(pageAutomations === undefined ? {} : { pageAutomations }),
+      ...(lifecycleHooks === undefined ? {} : { lifecycleHooks }),
     },
     chunks,
     { maxBytes: ARCHIVE_GLOBAL_MAX_BYTES, maxChunks: ARCHIVE_HISTORY_MAX_CHUNKS },
@@ -674,11 +722,35 @@ async function restoreExtensionArchiveUnlocked(
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
   },
   bundle: ExtensionArchiveBundle,
-  options: { agentStorage?: AgentStorageService } = {},
+  options: { agentStorage?: AgentStorageService; runtimeState?: ExtensionArchiveRuntimeState } = {},
 ): Promise<void> {
   const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
     bundle.chunks.get(hash),
   );
+  const runtimeState = options.runtimeState;
+  const restoredPageAutomations =
+    validated.globals.pageAutomations === undefined
+      ? undefined
+      : normalizeArchiveRuntimeList(
+          validated.globals.pageAutomations,
+          PageAutomationRuleInputSchema,
+          "页面自动化规则",
+        );
+  const restoredLifecycleHooks =
+    validated.globals.lifecycleHooks === undefined
+      ? undefined
+      : normalizeArchiveRuntimeList(
+          validated.globals.lifecycleHooks,
+          LifecycleHookInputSchema,
+          "生命周期 Hook",
+        );
+  if (
+    restoredLifecycleHooks !== undefined &&
+    runtimeState?.approveLifecycleHookRestore &&
+    !(await runtimeState.approveLifecycleHookRestore(restoredLifecycleHooks))
+  ) {
+    throw domainError("PERMISSION_DENIED", "用户取消恢复生命周期 Hook");
+  }
   const globalStore = validated.globals.globalStore;
   const portable =
     globalStore && typeof globalStore === "object" && !Array.isArray(globalStore)
@@ -690,6 +762,12 @@ async function restoreExtensionArchiveUnlocked(
     await settings.replaceSnapshot(restored.settings);
   } else {
     await importSiteConversations(database, validated.sites);
+  }
+  if (restoredPageAutomations !== undefined && runtimeState?.savePageAutomations) {
+    await runtimeState.savePageAutomations(restoredPageAutomations);
+  }
+  if (restoredLifecycleHooks !== undefined && runtimeState?.saveLifecycleHooks) {
+    await runtimeState.saveLifecycleHooks(restoredLifecycleHooks);
   }
   if (validated.agentStorage !== undefined) {
     if (options.agentStorage) {
@@ -735,11 +813,17 @@ export function restoreExtensionArchive(
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
   },
   bundle: ExtensionArchiveBundle,
-  options: { agentStorage?: AgentStorageService } = {},
+  options: { agentStorage?: AgentStorageService; runtimeState?: ExtensionArchiveRuntimeState } = {},
 ): Promise<void> {
   return withRestoreLock(database, async () => {
     const previousSettings = await settings.getSnapshot();
     const previousDatabase = await createPortableBackup(database, previousSettings);
+    const previousPageAutomations = options.runtimeState?.loadPageAutomations
+      ? await options.runtimeState.loadPageAutomations()
+      : undefined;
+    const previousLifecycleHooks = options.runtimeState?.loadLifecycleHooks
+      ? await options.runtimeState.loadLifecycleHooks()
+      : undefined;
     await claimRestoreSnapshot(database, {
       settings: previousSettings,
       backup: previousDatabase,
@@ -753,6 +837,13 @@ export function restoreExtensionArchive(
       try {
         await restorePortableBackupUnlocked(database, previousDatabase, { allowActiveRuns: true });
         await settings.replaceSnapshot(previousSettings);
+        if (previousPageAutomations !== undefined && options.runtimeState?.savePageAutomations) {
+          await options.runtimeState.savePageAutomations(previousPageAutomations);
+        }
+        if (previousLifecycleHooks !== undefined && options.runtimeState?.saveLifecycleHooks) {
+          await options.runtimeState.saveLifecycleHooks(previousLifecycleHooks);
+        }
+        await runRollbackContinuation(error);
         await database.restoreSnapshots.delete("pending");
       } catch {
         await database.restoreSnapshots

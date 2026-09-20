@@ -19,6 +19,11 @@ interface AgentTaskWorkflow {
     prompt: string,
     target: NonNullable<AgentRun["target"]>,
   ): Promise<{ run: Pick<AgentRun, "id"> }>;
+  continueDraftFromRuntime?(
+    runId: RunId,
+    prompt: string,
+    target: NonNullable<AgentRun["target"]>,
+  ): Promise<{ run: Pick<AgentRun, "id"> }>;
   steer(runId: RunId, message: string): void;
   waitForIdle(runId: RunId): Promise<void>;
   stop(runId: RunId, request: { kind: "programmatic"; code: string }): Promise<void>;
@@ -83,11 +88,13 @@ export class AgentTaskExecutor {
       return { status: "deferred", mode: "queued" };
     }
     if (latestRun.target === undefined) throw new Error("Runtime task page target is unavailable");
-    const started = await this.workflow.continueDraft(
-      latestRun.id,
-      task.action.instruction,
-      latestRun.target,
-    );
+    const started = this.workflow.continueDraftFromRuntime
+      ? await this.workflow.continueDraftFromRuntime(
+          latestRun.id,
+          task.action.instruction,
+          latestRun.target,
+        )
+      : await this.workflow.continueDraft(latestRun.id, task.action.instruction, latestRun.target);
     const stopRun = () =>
       this.workflow
         .stop(started.run.id, { kind: "programmatic", code: "CLAIM_LOST" })

@@ -16,6 +16,8 @@ interface ServerSiteSettings {
   xlateModel?: string;
   visionModel?: string;
   customSystemPrompt?: string;
+  holdToExplainEnabled?: boolean | undefined;
+  llmRequestMode?: "auto" | "fetch" | "gm" | undefined;
 }
 
 interface ServerSiteData {
@@ -83,6 +85,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
     ...Object.keys(settings.extensions.siteMemory),
     ...Object.keys(settings.extensions.systemPromptOverrides),
     ...Object.keys(settings.providers.siteOverrides),
+    ...Object.keys(settings.extensions.siteAgentOverrides),
   ]);
   const siteData = Object.fromEntries(
     [...siteKeys].map((site) => {
@@ -96,6 +99,9 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
           : {}),
         ...(override?.visionModel !== undefined ? { visionModel: override.visionModel } : {}),
         ...(systemPromptOverride === undefined ? {} : { customSystemPrompt: systemPromptOverride }),
+        ...(settings.extensions.siteAgentOverrides[site] === undefined
+          ? {}
+          : settings.extensions.siteAgentOverrides[site]),
       };
       return [
         site,
@@ -123,9 +129,12 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       showUsageStats: settings.capabilities.showUsageStats,
       maxConversations: settings.agent.maxConversations,
       historyDisplayMode: settings.agent.historyDisplayMode,
+      holdToExplainEnabled: settings.agent.holdToExplainEnabled,
+      llmRequestMode: settings.agent.llmRequestMode,
       shortcutKey: settings.shortcuts.panel,
       domToolsEnabled: settings.capabilities.domToolsEnabled,
       executionMode: settings.agent.executionMode,
+      fullAccessEnabled: settings.agent.fullAccessEnabled,
       globalToolsRaw: settings.extensions.globalToolsRaw,
       customSystemPrompt: settings.extensions.systemPrompt,
       fabPos: settings.pageLayout.launcher ?? null,
@@ -143,6 +152,8 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       selNoteKey: settings.shortcuts.note,
       driveAutoBackup: settings.services.drive.autoBackup,
       defaultStorageProvider: settings.services.server.defaultStorageProvider,
+      archiveBackupProvider: settings.services.archive.backupProvider,
+      archiveAutoBackup: settings.services.archive.autoBackup,
       autoSteering: settings.agent.autoSteering,
       autoSteerOnComplete: settings.agent.autoSteerOnComplete,
       autoSteerModel: settings.agent.autoSteeringModel,
@@ -227,11 +238,22 @@ export function applyServerConfigPayload(
       chat.executionMode === "autonomous"
         ? { executionMode: chat.executionMode }
         : {}),
+      ...(typeof chat.fullAccessEnabled === "boolean"
+        ? { fullAccessEnabled: chat.fullAccessEnabled }
+        : {}),
       ...(typeof chat.maxConversations === "number"
         ? { maxConversations: chat.maxConversations }
         : {}),
       ...(chat.historyDisplayMode === "context" || chat.historyDisplayMode === "full"
         ? { historyDisplayMode: chat.historyDisplayMode }
+        : {}),
+      ...(typeof chat.holdToExplainEnabled === "boolean"
+        ? { holdToExplainEnabled: chat.holdToExplainEnabled }
+        : {}),
+      ...(chat.llmRequestMode === "auto" ||
+      chat.llmRequestMode === "fetch" ||
+      chat.llmRequestMode === "gm"
+        ? { llmRequestMode: chat.llmRequestMode }
         : {}),
       ...(typeof chat.autoSteering === "boolean" ? { autoSteering: chat.autoSteering } : {}),
       ...(typeof chat.autoSteerOnComplete === "boolean"
@@ -273,6 +295,17 @@ export function applyServerConfigPayload(
           ? { defaultStorageProvider: chat.defaultStorageProvider }
           : {}),
       },
+      archive: {
+        ...current.services.archive,
+        ...(chat.archiveBackupProvider === "" ||
+        chat.archiveBackupProvider === "drive" ||
+        chat.archiveBackupProvider === "server"
+          ? { backupProvider: chat.archiveBackupProvider }
+          : {}),
+        ...(typeof chat.archiveAutoBackup === "boolean"
+          ? { autoBackup: chat.archiveAutoBackup }
+          : {}),
+      },
     },
     pageLayout: {
       ...current.pageLayout,
@@ -302,6 +335,7 @@ export function applyServerConfigPayload(
     const siteMemory = { ...next.extensions.siteMemory };
     const systemPromptOverrides = { ...next.extensions.systemPromptOverrides };
     const providerSiteOverrides = { ...next.providers.siteOverrides };
+    const siteAgentOverrides = { ...next.extensions.siteAgentOverrides };
     for (const [site, rawSite] of Object.entries(siteData)) {
       if (!rawSite || typeof rawSite !== "object" || Array.isArray(rawSite)) continue;
       const value = rawSite as Record<string, unknown>;
@@ -339,6 +373,18 @@ export function applyServerConfigPayload(
       if (typeof remoteSettings.customSystemPrompt === "string") {
         systemPromptOverrides[site] = remoteSettings.customSystemPrompt;
       }
+      const agentPatch: Record<string, "auto" | "fetch" | "gm" | boolean> = {};
+      if (typeof remoteSettings.holdToExplainEnabled === "boolean") {
+        agentPatch.holdToExplainEnabled = remoteSettings.holdToExplainEnabled;
+      }
+      if (
+        remoteSettings.llmRequestMode === "auto" ||
+        remoteSettings.llmRequestMode === "fetch" ||
+        remoteSettings.llmRequestMode === "gm"
+      ) {
+        agentPatch.llmRequestMode = remoteSettings.llmRequestMode;
+      }
+      if (Object.keys(agentPatch).length > 0) siteAgentOverrides[site] = agentPatch;
     }
     return SettingsSnapshotSchema.parse({
       ...next,
@@ -349,6 +395,7 @@ export function applyServerConfigPayload(
         sitePrompts,
         siteToolsRaw,
         siteMemory,
+        siteAgentOverrides,
       },
     });
   }

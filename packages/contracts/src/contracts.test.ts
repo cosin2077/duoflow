@@ -476,6 +476,8 @@ describe("shared contracts", () => {
 
     expect(settings.providers.profiles).toEqual([]);
     expect(settings.capabilities).toEqual({
+      agentOperationPointerEnabled: true,
+      agentOperationPointerPace: "normal",
       domToolsEnabled: true,
       showUsageStats: false,
     });
@@ -497,6 +499,7 @@ describe("shared contracts", () => {
     expect(settings.pageLayout).toEqual({});
     expect(settings.agent).toEqual({
       executionMode: "guarded",
+      fullAccessEnabled: false,
       resumeInterruptedRuns: false,
       compactTimeoutSec: 300,
       crossTabAutoRun: false,
@@ -507,6 +510,9 @@ describe("shared contracts", () => {
       maxConversations: 10_000,
       historyDisplayMode: "context",
       settingsDensity: "medium",
+      showAdvancedSettings: false,
+      holdToExplainEnabled: true,
+      llmRequestMode: "auto",
       reasoningBankEnabled: false,
       desktopNotifications: true,
     });

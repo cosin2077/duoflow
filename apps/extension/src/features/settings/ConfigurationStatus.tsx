@@ -19,7 +19,7 @@ export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }
           <span className="wa-status-icon" aria-hidden="true">
             <WebAssistIcon name="cube" />
           </span>
-          <span>
+          <span className="wa-status-copy">
             <strong>模型</strong>
             <small>{provider ? `已配置 · ${provider.name}` : "未配置"}</small>
           </span>
@@ -28,7 +28,7 @@ export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }
           <span className="wa-status-icon" aria-hidden="true">
             <WebAssistIcon name="server" />
           </span>
-          <span>
+          <span className="wa-status-copy">
             <strong>服务</strong>
             <small>{server ? "HTTP Server" : companion ? "Native Companion" : "未配置"}</small>
           </span>
@@ -37,7 +37,7 @@ export function ConfigurationStatus({ settings }: { settings: SettingsSnapshot }
           <span className="wa-status-icon" aria-hidden="true">
             <WebAssistIcon name="cloud" />
           </span>
-          <span>
+          <span className="wa-status-copy">
             <strong>Google Drive</strong>
             <small>{drive ? "已配置" : "需连接托管授权 Server"}</small>
           </span>

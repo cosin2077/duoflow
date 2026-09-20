@@ -1,0 +1,409 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { createChromeRpcClient } from "../../platform/messaging/client";
+import {
+  LIFECYCLE_HOOK_TRIGGERS,
+  type LifecycleHook,
+  LifecycleHookInputSchema,
+  type LifecycleHookTrigger,
+} from "../agent/lifecycle-hooks";
+
+const triggerLabels: Record<LifecycleHookTrigger, string> = {
+  document_start: "文档开始",
+  dom_ready: "DOM 就绪",
+  elements_available: "元素可用",
+  spa_navigation: "SPA 导航",
+  pageshow: "页面显示",
+};
+
+const defaultSource = `async ({ document, notify }) => {
+  await notify({ title: "Web Assist Hook", text: document.title, timeout: 6000 });
+}`;
+
+type Draft = {
+  name: string;
+  scope: "global" | "site";
+  triggers: LifecycleHookTrigger[];
+  source: string;
+  enabled: boolean;
+};
+
+function draftFromHook(hook?: LifecycleHook, siteOrigin?: string): Draft {
+  if (!hook) {
+    return {
+      name: "新建页面脚本",
+      scope: siteOrigin === undefined ? "global" : "site",
+      triggers: ["dom_ready"],
+      source: defaultSource,
+      enabled: true,
+    };
+  }
+  return {
+    name: hook.name,
+    scope: typeof hook.scope === "string" || hook.scope.type === "global" ? "global" : "site",
+    triggers: [...hook.triggers],
+    source: hook.source,
+    enabled: hook.enabled,
+  };
+}
+
+function createHookId(): string {
+  const suffix =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().replaceAll("-", "")
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  return `hook_${suffix}`.slice(0, 64);
+}
+
+function scopeLabel(hook: LifecycleHook): string {
+  if (typeof hook.scope === "string" || hook.scope.type === "global") return "全局 · 所有网站";
+  return `本站 · ${hook.scope.origin}`;
+}
+
+export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
+  const rpc = useMemo(() => createChromeRpcClient(), []);
+  const [hooks, setHooks] = useState<LifecycleHook[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [draft, setDraft] = useState<Draft>();
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const value = await rpc.call<unknown>("settings.lifecycle-hooks.load", {});
+      const parsed = Array.isArray(value)
+        ? value.flatMap((item) => {
+            const result = LifecycleHookInputSchema.safeParse(item);
+            return result.success ? [result.data as LifecycleHook] : [];
+          })
+        : [];
+      setHooks(parsed);
+      setSelectedId((current) => (parsed.some((hook) => hook.id === current) ? current : ""));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "读取 JS 脚本失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [rpc]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const selected = hooks.find((hook) => hook.id === selectedId);
+  const updateDraft = <K extends keyof Draft>(key: K, value: Draft[K]) =>
+    setDraft((current) => (current === undefined ? current : { ...current, [key]: value }));
+
+  const persist = async (next: LifecycleHook[]) => {
+    await rpc.call("settings.lifecycle-hooks.save", { hooks: next });
+    setHooks(next);
+  };
+
+  const saveDraft = async () => {
+    if (
+      !draft ||
+      draft.name.trim() === "" ||
+      draft.triggers.length === 0 ||
+      draft.source.trim() === ""
+    ) {
+      setError("请填写脚本名称、源码并至少选择一个生命周期触发器");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const now = Date.now();
+      const existing = selected;
+      const origin = siteOrigin ?? (typeof location !== "undefined" ? location.origin : "");
+      const input = {
+        id: existing?.id ?? createHookId(),
+        name: draft.name.trim(),
+        scope: draft.scope === "global" || !origin ? "global" : { type: "origin" as const, origin },
+        triggers: draft.triggers,
+        source: draft.source,
+        options: existing?.options ?? {
+          debounceMs: 200,
+          timeoutMs: 10_000,
+          maxRunsPerDocument: 100,
+        },
+        enabled: draft.enabled,
+        revision: existing?.revision === undefined ? 1 : existing.revision + 1,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+      const normalized = LifecycleHookInputSchema.parse(input) as LifecycleHook;
+      const next = existing
+        ? hooks.map((hook) => (hook.id === existing.id ? normalized : hook))
+        : [...hooks, normalized];
+      await persist(next);
+      setSelectedId(normalized.id ?? "");
+      setDraft(undefined);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "保存 JS 脚本失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = async (hook: LifecycleHook) => {
+    setBusy(true);
+    setError("");
+    try {
+      await persist(
+        hooks.map((item) =>
+          item.id === hook.id
+            ? {
+                ...item,
+                enabled: !item.enabled,
+                revision: item.revision + 1,
+                updatedAt: Date.now(),
+              }
+            : item,
+        ),
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "更新脚本状态失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (hook: LifecycleHook) => {
+    if (!window.confirm(`删除脚本“${hook.name}”？`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await persist(hooks.filter((item) => item.id !== hook.id));
+      setSelectedId("");
+      setDraft(undefined);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "删除 JS 脚本失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="wa-lifecycle-hooks">
+      <div className="wa-hook-toolbar">
+        <div className="wa-hook-toolbar-copy">
+          <strong>页面生命周期脚本</strong>
+          <span>{loading ? "读取中…" : `${hooks.length} 个适用脚本`}</span>
+        </div>
+        <div className="wa-hook-actions">
+          <button
+            className="wa-settings-button"
+            type="button"
+            disabled={busy || loading}
+            onClick={() => void load()}
+          >
+            刷新
+          </button>
+          <button
+            className="wa-settings-button wa-primary-command"
+            type="button"
+            disabled={busy}
+            onClick={() => setDraft(draftFromHook(undefined, siteOrigin))}
+          >
+            新建脚本
+          </button>
+        </div>
+      </div>
+      <div className="wa-hook-list" aria-live="polite">
+        {loading ? <div className="wa-hook-empty">正在读取当前页面适用的 JS 脚本…</div> : null}
+        {!loading && error && hooks.length === 0 ? (
+          <div className="wa-hook-empty wa-hook-empty-error">{error}</div>
+        ) : null}
+        {!loading && !error && hooks.length === 0 ? (
+          <div className="wa-hook-empty">
+            <strong>还没有适用的 JS 脚本</strong>
+            <span>可以新建一个脚本，也可以让 Agent 通过生命周期 Hook 创建。</span>
+          </div>
+        ) : null}
+        {hooks.map((hook) => (
+          <div className={`wa-hook-row${hook.id === selectedId ? " is-active" : ""}`} key={hook.id}>
+            <div className="wa-hook-row-copy">
+              <strong>{hook.name}</strong>
+              <span>
+                {scopeLabel(hook)} ·{" "}
+                {hook.triggers.map((trigger) => triggerLabels[trigger]).join("、")}
+              </span>
+            </div>
+            <span className={`wa-hook-row-state${hook.enabled ? "" : " is-disabled"}`}>
+              {hook.enabled ? "运行中" : "已停用"}
+            </span>
+            <div className="wa-hook-row-actions">
+              <button
+                className="wa-settings-button"
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setSelectedId(hook.id ?? "");
+                  setDraft(undefined);
+                }}
+              >
+                查看
+              </button>
+              <button
+                className="wa-settings-button"
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setSelectedId(hook.id ?? "");
+                  setDraft(draftFromHook(hook));
+                }}
+              >
+                编辑
+              </button>
+              <button
+                className="wa-settings-button"
+                type="button"
+                disabled={busy}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void toggle(hook);
+                }}
+              >
+                {hook.enabled ? "停用" : "启用"}
+              </button>
+              <button
+                className="wa-settings-button"
+                type="button"
+                disabled={busy}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void remove(hook);
+                }}
+              >
+                删除
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {selected || draft ? (
+        <div className="wa-hook-editor">
+          <div className="wa-hook-editor-head">
+            <div className="wa-hook-editor-title">
+              <strong>
+                {draft ? (selected ? selected.name : "新建 JS 脚本") : selected?.name}
+              </strong>
+              <span>{draft ? "尚未保存" : selected ? scopeLabel(selected) : ""}</span>
+            </div>
+            <div className="wa-hook-editor-head-actions">
+              <button
+                className="wa-settings-button"
+                type="button"
+                onClick={() =>
+                  setDraft(draft ? undefined : selected ? draftFromHook(selected) : undefined)
+                }
+              >
+                {draft ? "预览" : "编辑"}
+              </button>
+            </div>
+          </div>
+          {draft ? (
+            <div className="wa-hook-editor-form">
+              <label className="wa-extension-field">
+                <span>脚本名称</span>
+                <input
+                  className="wa-input-f"
+                  value={draft.name}
+                  maxLength={100}
+                  onChange={(event) => updateDraft("name", event.currentTarget.value)}
+                />
+              </label>
+              <div className="wa-extension-field">
+                <span>作用域</span>
+                <div className="wa-hook-options">
+                  <label className="wa-hook-option">
+                    <input
+                      type="radio"
+                      checked={draft.scope === "global"}
+                      onChange={() => updateDraft("scope", "global")}
+                    />
+                    全局 · 所有网站
+                  </label>
+                  <label className="wa-hook-option">
+                    <input
+                      type="radio"
+                      disabled={!siteOrigin}
+                      checked={draft.scope === "site"}
+                      onChange={() => updateDraft("scope", "site")}
+                    />
+                    本站 · {siteOrigin ?? "当前页面不可用"}
+                  </label>
+                </div>
+              </div>
+              <div className="wa-extension-field">
+                <span>生命周期触发器</span>
+                <div className="wa-hook-options">
+                  {LIFECYCLE_HOOK_TRIGGERS.map((trigger) => (
+                    <label className="wa-hook-option" key={trigger}>
+                      <input
+                        type="checkbox"
+                        checked={draft.triggers.includes(trigger)}
+                        onChange={(event) =>
+                          updateDraft(
+                            "triggers",
+                            event.currentTarget.checked
+                              ? [...draft.triggers, trigger]
+                              : draft.triggers.filter((item) => item !== trigger),
+                          )
+                        }
+                      />
+                      {triggerLabels[trigger]}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <label className="wa-extension-field">
+                <span>完整函数源码</span>
+                <textarea
+                  className="wa-input-f wa-textarea wa-hook-source"
+                  value={draft.source}
+                  onChange={(event) => updateDraft("source", event.currentTarget.value)}
+                  spellCheck={false}
+                />
+              </label>
+              <label className="wa-shortcut-check-row">
+                <input
+                  type="checkbox"
+                  checked={draft.enabled}
+                  onChange={(event) => updateDraft("enabled", event.currentTarget.checked)}
+                />
+                <span>保存后启用</span>
+              </label>
+              <div className="wa-hook-editor-footer">
+                <span className={`wa-hint${error ? " wa-hook-editor-error" : ""}`}>
+                  {error || "保存前会校验脚本结构；Hook 在页面主世界执行，请确认源码可信。"}
+                </span>
+                <div className="wa-hook-editor-buttons">
+                  <button
+                    className="wa-settings-button"
+                    type="button"
+                    onClick={() => setDraft(undefined)}
+                  >
+                    取消
+                  </button>
+                  <button
+                    className="wa-settings-button wa-primary-command"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void saveDraft()}
+                  >
+                    保存脚本
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <pre className="wa-hook-source-preview">{selected?.source}</pre>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}

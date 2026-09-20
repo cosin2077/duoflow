@@ -17,6 +17,21 @@ export default defineContentScript({
         return;
       }
       if (message.type === "web-assist.settings.changed") {
+        if (
+          "agentOperationPointerEnabled" in message &&
+          typeof message.agentOperationPointerEnabled === "boolean"
+        ) {
+          installedExecutor.executor.setOperationPointerEnabled(
+            message.agentOperationPointerEnabled,
+          );
+        }
+        if (
+          "agentOperationPointerPace" in message &&
+          (message.agentOperationPointerPace === "normal" ||
+            message.agentOperationPointerPace === "demo")
+        ) {
+          installedExecutor.executor.setOperationPointerPace(message.agentOperationPointerPace);
+        }
         window.dispatchEvent(new Event("web-assist:settings-changed"));
         return;
       }

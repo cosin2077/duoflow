@@ -484,6 +484,10 @@ test("matches the upstream Settings shared structure before native upgrades", as
                         modeSelect: ".pc-form-row .pc-input-f",
                         modeHint: ".pc-form-row .pc-field-hint",
                         firstRow: ".pc-capability-row",
+                        extensionFirstRow: ".wa-capability-row",
+                        extensionCopy: ".wa-capability-row .wa-capability-copy",
+                        extensionSwitch: ".wa-capability-row .wa-switch",
+                        extensionTrack: ".wa-capability-row .wa-switch-track",
                         title: ".pc-capability-title",
                         code: ".pc-inline-code",
                         description: ".pc-capability-desc",
@@ -494,11 +498,12 @@ test("matches the upstream Settings shared structure before native upgrades", as
                         modeLabel: ".wa-capability-mode > span:first-child",
                         modeSelect: ".wa-capability-mode > select",
                         modeHint: ".wa-capability-mode > small",
-                        firstRow: ".wa-switch-line",
-                        title: ".wa-switch-line strong",
-                        code: ".wa-switch-line code",
-                        description: ".wa-switch-line small",
-                        switch: '.wa-switch-line input[role="switch"]',
+                        firstRow: ".wa-capability-row",
+                        title: ".wa-capability-row strong",
+                        code: ".wa-capability-row code",
+                        description: ".wa-capability-row span",
+                        switch: ".wa-capability-row .wa-switch",
+                        track: ".wa-capability-row .wa-switch-track",
                       }),
                     ])
                   : surface.name === "runtime"
@@ -1344,12 +1349,15 @@ for (const scenario of [
       const extensionSearch = extensionSettings.locator(".wa-settings-search-wrap input");
       expect(
         await extensionSearch.evaluate((element) => getComputedStyle(element).paddingLeft),
-      ).toBe("32px");
+      ).toBe("38px");
       const firstSiteToggle = extensionSettings.locator(".wa-site-toggle").first();
       await expect(firstSiteToggle).toBeDisabled();
       const siteToggleBox = await firstSiteToggle.boundingBox();
+      const touchLayout = await options.evaluate(
+        () => window.matchMedia("(hover: none), (pointer: coarse)").matches,
+      );
       expect(roundedBox(siteToggleBox)).toMatchObject(
-        scenario.viewport.width <= 640 ? { width: 44, height: 44 } : { width: 22, height: 22 },
+        touchLayout ? { width: 44, height: 44 } : { width: 32, height: 32 },
       );
 
       await Promise.all([upstreamPage.mouse.move(1, 1), options.mouse.move(1, 1)]);

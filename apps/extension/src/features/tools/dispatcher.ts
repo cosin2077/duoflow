@@ -22,11 +22,14 @@ interface PreparedToolExecution {
 export interface DispatchContext {
   mode: RunMode;
   site: string;
+  /** Full access is scoped to a frozen user initiated main run. */
+  fullAccessEnabled?: boolean;
+  surface?: "agent" | "subagent" | "translation" | "page-ui";
   conversationId?: string;
   target?: PageTarget;
   signal?: AbortSignal;
   approvalContext?: ToolApprovalContext;
-  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui";
+  source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   allowedConnectionIds?: readonly string[];
   allowedResources?: readonly AppsResourceRef[];
 }
@@ -88,6 +91,33 @@ export function requiresGrant(
   return capability.effect === "external-write";
 }
 
+function isFullAccessContext(context: DispatchContext): boolean {
+  return (
+    context.fullAccessEnabled === true &&
+    context.mode !== "read_only" &&
+    (context.surface ?? "agent") === "agent" &&
+    context.source === "user"
+  );
+}
+
+function requiresExplicitConfirmation(call: ToolCall): boolean {
+  const action =
+    call.arguments && typeof call.arguments === "object" && !Array.isArray(call.arguments)
+      ? String((call.arguments as { action?: unknown }).action ?? "").toLowerCase()
+      : "";
+  if (call.name === "manage_agent_config" && action === "set") return true;
+  if (
+    call.name === "manage_page_automations" &&
+    ["create", "update", "delete", "enable", "disable"].includes(action)
+  ) {
+    return true;
+  }
+  if (call.name === "manage_lifecycle_hooks" && !["list", "test"].includes(action)) {
+    return true;
+  }
+  return false;
+}
+
 function isReadOnlyInternalAgentStatus(call: ToolCall, capability: ToolCapability): boolean {
   return isInternalAgentStatusCapability(call.name, capability);
 }
@@ -109,6 +139,10 @@ export class ToolDispatcher {
   requiresApproval(call: ToolCall, context: DispatchContext): boolean {
     const registered = this.registry.get(call.name);
     const capability = registered?.classifyCapability?.(call) ?? call.capability;
+    if (registered && requiresExplicitConfirmation(call)) return true;
+    if (isFullAccessContext(context)) {
+      return registered?.requiresApproval?.(call, context) === true;
+    }
     return (
       requiresGrant(capability, context.mode, call.name) ||
       registered?.requiresApproval?.(call, context) === true
@@ -164,13 +198,16 @@ export class ToolDispatcher {
       };
     }
 
+    const fullAccess = isFullAccessContext(context) && !requiresExplicitConfirmation(call);
     let approvalGranted =
       context.mode === "autonomous" &&
       (capability.effect !== "read" ||
         capability.risk === "high" ||
         capability.risk === "critical");
+    if (fullAccess && capability.effect !== "read") approvalGranted = true;
     if (
-      requiresGrant(capability, context.mode, call.name) ||
+      (!fullAccess && requiresGrant(capability, context.mode, call.name)) ||
+      requiresExplicitConfirmation(call) ||
       registered.requiresApproval?.(call, context) === true
     ) {
       if (

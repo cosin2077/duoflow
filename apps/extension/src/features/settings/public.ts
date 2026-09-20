@@ -19,6 +19,8 @@ const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
 
 const PublicCapabilitySettingsSchema = CapabilitySettingsSchema.pick({
   showUsageStats: true,
+  agentOperationPointerEnabled: true,
+  agentOperationPointerPace: true,
 }).strict();
 
 const PublicShortcutSettingsSchema = ShortcutSettingsSchema.pick({
@@ -99,7 +101,11 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
       settingsDensity: settings.agent.settingsDensity,
       desktopNotifications: settings.agent.desktopNotifications,
     },
-    capabilities: { showUsageStats: settings.capabilities.showUsageStats },
+    capabilities: {
+      showUsageStats: settings.capabilities.showUsageStats,
+      agentOperationPointerEnabled: settings.capabilities.agentOperationPointerEnabled,
+      agentOperationPointerPace: settings.capabilities.agentOperationPointerPace,
+    },
     shortcuts: publicShortcuts(settings),
     pageLayout: settings.pageLayout,
   });
