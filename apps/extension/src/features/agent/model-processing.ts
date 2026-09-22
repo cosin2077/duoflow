@@ -16,6 +16,8 @@ type ProcessingContext = {
   site?: string;
   signal?: AbortSignal;
   target?: PageTarget;
+  operationId?: string;
+  allowedFileRefs?: readonly string[];
 };
 
 type Usage = {
@@ -51,6 +53,18 @@ export interface ModelProcessingDependencies {
   loadProfile(model: "default" | "helper", site?: string): Promise<ProviderProfile>;
   createProvider(profile: ProviderProfile): ModelProvider;
   readResource?(ref: string, context: ProcessingContext): Promise<string>;
+  readFileSource?(
+    fileRef: string,
+    range: { offset?: number; limit?: number; startLine?: number; endLine?: number } | undefined,
+    context: ProcessingContext,
+  ): Promise<{ text: string; complete?: boolean }>;
+  writeFileOutput?(
+    path: string,
+    content: string,
+    mode: "create" | "replace",
+    expectedRevision: string | undefined,
+    context: ProcessingContext,
+  ): Promise<unknown>;
   retainResource?(
     ref: string,
     context: ProcessingContext,
@@ -73,6 +87,7 @@ export type ModelProcessingResponse =
       counts: StoredResult["counts"];
       usage: Usage;
       items: ItemResult[];
+      output?: unknown;
     }
   | {
       ok: false;
@@ -86,6 +101,7 @@ export type ModelProcessingResponse =
       items?: ItemResult[];
       counts?: StoredResult["counts"];
       resultRef?: string;
+      output?: unknown;
     };
 
 const RESULT_TTL_MS = 30 * 60 * 1000;
@@ -476,11 +492,32 @@ export class ModelProcessingService {
       throw processingError("stale_ref");
   }
   private async resolveInput(
-    input: { ref?: string | undefined; text?: string | undefined },
+    input: {
+      ref?: string | undefined;
+      text?: string | undefined;
+      fileRef?: string | undefined;
+      range?: Record<string, unknown> | undefined;
+    },
     context: ProcessingContext,
     releases?: Array<() => void>,
   ): Promise<{ text: string; ref?: string }> {
     if (input.text !== undefined) return { text: input.text };
+    if (input.fileRef !== undefined) {
+      if (!this.deps.readFileSource) throw processingError("file_scope_denied");
+      const file = await this.deps.readFileSource(
+        input.fileRef,
+        input.range as
+          | {
+              offset?: number;
+              limit?: number;
+              startLine?: number;
+              endLine?: number;
+            }
+          | undefined,
+        context,
+      );
+      return { text: file.text, ref: input.fileRef };
+    }
     if (!input.ref || !this.deps.readResource) throw processingError("stale_ref");
     const release = await this.deps.retainResource?.(input.ref, context);
     if (release) releases?.push(release);
@@ -505,6 +542,12 @@ export class ModelProcessingService {
       return {
         ok: false,
         error: error("invalid_output_schema", cause instanceof Error ? cause.message : "参数无效"),
+      };
+    }
+    if (input.output !== undefined && !this.deps.writeFileOutput) {
+      return {
+        ok: false,
+        error: error("file_scope_denied", "当前扩展尚未启用本地 FileSystem 输出"),
       };
     }
     let resolvedContext: Array<{ text: string; ref?: string }>;
@@ -532,7 +575,9 @@ export class ModelProcessingService {
         error: error(
           processingCode(cause) === "target_outside_context"
             ? "target_outside_context"
-            : "stale_ref",
+            : processingCode(cause) === "file_scope_denied"
+              ? "file_scope_denied"
+              : "stale_ref",
           "输入资源不可用",
           true,
         ),
@@ -832,7 +877,7 @@ export class ModelProcessingService {
       );
     }
     const counts = countResults(records, records.length);
-    const status =
+    const status: StoredResult["status"] =
       counts.cancelled > 0
         ? "cancelled"
         : counts.completed === counts.requested
@@ -858,8 +903,52 @@ export class ModelProcessingService {
         resultRef: stored.resultRef,
         expiresAt: stored.expiresAt,
       });
+    const response: Extract<ModelProcessingResponse, { ok: true }> = {
+      ok: true,
+      resultRef: stored.resultRef,
+      status,
+      counts,
+      usage,
+      items: clone(records),
+    };
+    if (input.output !== undefined && this.deps.writeFileOutput) {
+      try {
+        const content = JSON.stringify(
+          {
+            resultRef: stored.resultRef,
+            status,
+            counts,
+            usage,
+            items: stored.items,
+          },
+          null,
+          2,
+        );
+        const output = await this.deps.writeFileOutput(
+          input.output.path,
+          content,
+          input.output.mode,
+          input.output.expectedRevision,
+          { ...context, operationId: `${stored.resultRef}:output` },
+        );
+        releaseResources();
+        return { ...response, output };
+      } catch (cause) {
+        releaseResources();
+        const code =
+          cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
+            ? cause.code
+            : "file_system_error";
+        return {
+          ...response,
+          ok: false,
+          error: error(code, cause instanceof Error ? cause.message : "FileSystem 输出失败"),
+          output: { storageError: true, saved: false, path: input.output.path },
+        };
+      }
+    }
     releaseResources();
-    return { ok: true, resultRef: stored.resultRef, status, counts, usage, items: clone(records) };
+    return response;
   }
 
   async readResult(raw: unknown, context: ProcessingContext = {}) {

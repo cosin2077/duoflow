@@ -1,25 +1,25 @@
 # Web Assist 当前上游对齐文档
 
-> **2026-09-21 复审提示：下文 0.57.5 为历史实施基线，最新上游已到 0.58.1。当前存在 RPC 入口不可达、标注合同缺参、上下文/归档转换缺口与设置 UI 回归。最新功能盘点、逐项源码证据和实际测试结果见 [qa.md 的本轮复审](../qa.md#2026-09-21-当前实现与最新上游复审)。本轮只审查，未修改产品实现或刷新审计指纹。**
+> **2026-09-21 当前复审：上游 Client 已进入 `0.59.1`，Server 为 `0.21.0`。本轮完成 FileSystem（替代公开 Agent Storage）、Archive v5、`fileRef`/`output`/子代理文件授权和审计读取稳定性收敛；扩展版本已同步为 `0.59.1`。上游 sibling 工作树仍在修改，以下哈希是最近一次生成 surface index/source ledger 时的读取快照，不是新的冻结基线；行为测试清单发生变化时严格 upstream audit 会 fail-closed。真实 OAuth/Drive、生产 Server、完整 Chromium 视觉和双运行时逐案差分仍未完成。**
 
-> 审阅日期：2026-09-20。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。本文描述当前源码、已实施对齐、可验证边界和剩余差异。源码改变后必须重新运行审计，不得沿用旧哈希。
+> 审阅日期：2026-09-21。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。本文描述当前源码、已实施对齐、可验证边界和剩余差异。上游是 dirty 工作树；源码或行为测试改变后必须重新运行审计，不得沿用旧哈希。
 
 ## 1. 冻结基线
 
 | 项目 | 当前快照 |
 | --- | --- |
-| Client | `0.57.5`；`userscript/tampermonkey.web-assist.js`；当前稳定工作树 SHA-256 `380cfb7158b6763adb27bfd658b40adf1ee893f67277514ba8052b73f8ba1bd3`；53,935 行；源码随上游工作树变化 |
-| Client 工具合同 | 61 个工具；合同 SHA-256 `aa451c7c5d543776660086bee17563d82d11f15013bbb1125966202d66777b11` |
-| Client 行为测试 | 58 个匹配文件；清单 SHA-256 `4a913e22020ba53c06a3d96691c371c004ef5c6e4736d0db1e535cb8bc6cf84b` |
-| Server | `0.20.0`；`src/**/*.ts` 41 个文件；清单 SHA-256 `51cd962860fff0862db6afb9983e5e1b636e98a17dae83728fac139c83ee4c9e` |
+| Client | `0.59.1`；`userscript/tampermonkey.web-assist.js`；最近结构快照 SHA-256 `36bbfa13077b1eaca2585715e895b5b4312372a72f99882454a8744b8298f333`；58,650 行 |
+| Client 工具合同 | 62 个工具；合同 SHA-256 `2243c8face54aab4a44bac4fcc3f9e3f3d464ec0d61c27a531b1c277f7abe64a`；公开文件工具为 `file_system` |
+| Client 行为测试 | 最近读取 58 个匹配文件；双快照 SHA-256 `3c6fbd429934164dbb678cf60a690865183c8e1a5cb3c434737ad38628e5d346`；上游继续修改时必须重新冻结 |
+| Server | `0.21.0`；`src/**/*.ts` 38 个文件；最近结构快照 SHA-256 `3a2abeb732965b51567926b94cd78d7e04a70746afaf8a8fe5dfdfbc2a501da0` |
 | UI 参考 | `userscript/assets/tampermonkey.web-assist-ui.png`；SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df` |
-| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 均为 `0.57.5` |
+| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 均为 `0.59.1` |
 
-审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。结构索引和源码账本分别是 [`upstream-surface-index.json`](upstream-surface-index.json) 与 [`upstream-source-ledger.json`](upstream-source-ledger.json)。账本当前覆盖率为 100%，94 个区域中仍有 77 个是 `unreviewed`，所以覆盖率不等于功能完成。
+审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。结构索引和源码账本分别是 [`upstream-surface-index.json`](upstream-surface-index.json) 与 [`upstream-source-ledger.json`](upstream-source-ledger.json)。最近生成的账本覆盖 65,431 行、91 个区域，覆盖率 100%；其中 15 个为 `mapped`、76 个仍为 `unreviewed`，所以覆盖率不等于功能完成。由于上游继续修改，必须重新生成并通过严格审计后才能把这些快照视作新的冻结基线。
 
-本次复核读取到上游 Client `0.57.5`、Server `0.20.0` 的稳定工作树；新增的 `showAdvancedSettings`、Server 快照摘要校验、跨 Tab lease 与延迟会话写入保护，以及既有的 `manage_agent_config`、Archive v4 凭据状态恢复、页面自动化/生命周期 Hook 归档校验、SPA Hook 中止和 Apps 归档变化已纳入本地合同。扩展已同步当前版本和审计指纹；真实 OAuth/Drive、Archive 凭据跨设备恢复和双运行时差分仍待验证。
+本次复核读取到上游 Client `0.59.1`、Server `0.21.0`。上游已将公开的 Agent Home/`agent_storage` 迁移为 `file_system`：本地扩展以会话绑定的 IndexedDB workspace、版本、分块、cursor、hash 和 `allowedFileRefs` 实现；`llm_process.output`、`create_file.fileRef`、`spawn_sub_agent.allowedFileRefs/fileRefs` 已进入扩展工具面。旧 Agent Storage 类型和归档字段只用于兼容旧归档/迁移，不再作为当前公开工具注册。真实 OAuth/Drive、生产 Server、跨 provider 恢复和双运行时差分仍待验证。
 
-Server `0.20.0` 的 Drive Auth URL query 拒绝和新源码清单已纳入基线。上游 worktree 的其余 dirty 改动未写回或重置。
+Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝和新源码清单已纳入基线。上游 worktree 的其余 dirty 改动未写回或重置。
 
 ### 2026-09-20 Client 0.57.5 完全访问策略、设置持久化与基线复核
 
@@ -59,25 +59,25 @@ Server `0.20.0` 的 Drive Auth URL query 拒绝和新源码清单已纳入基线
 
 ## 3. Client 功能对齐矩阵
 
-| 功能域 | 上游 0.57.5 行为 | 扩展当前实现 | 状态 |
+| 功能域 | 上游 0.59.1 行为 | 扩展当前实现 | 状态 |
 | --- | --- | --- | --- |
 | 页面读取 | `page_snapshot`、`get_element_text`、PageContent 分段读取、`resolve_text`、`get_page_html` | `features/page-control`、`content/page-content`、资源引用授权 | 已实施待真实差分 |
 | 页面输入 | click/input/key/select/hover/check/drag/upload/scroll/wait/wait_for | DOM executor；CDP trusted input；目标 revision 和敏感字段门禁 | 已实施待真实差分 |
 | 页面编辑 | add/remove/style/CSS/UI/run_js | PageModificationRegistry、Enhanced Control 与权限开关 | 已实施待真实差分；任意 JS 仍受明确权限控制 |
 | 标注与研究 | `manage_annotations` V3、批量 preview/apply/verify/reconcile/undo、阅读和翻译入口 | Annotation V3 service/repository/renderer、research tools | 已实施待复杂锚点和视觉差分 |
-| 模型处理 | `llm_process`、`read_result`、预算、幂等、取消 | ModelProcessingService、分页结果和资源引用 | 已实施待真实模型/长时取消差分 |
-| Agent Home | `agent_storage` 的 list/get/put/delete、Server/Drive provider、ETag/cursor | AgentStorageService、Server/Drive adapter、子代理只读 scope | 已实施待真实 provider 互操作 |
+| 模型处理 | `llm_process`、`read_result`、预算、幂等、取消、fileRef/range、output | ModelProcessingService、分页结果、资源引用和严格 schema；`output` 可写入当前会话 FileSystem | 已实施待真实模型/长时取消差分 |
+| FileSystem | `file_system` 的 info/list/stat/read/search/write/delete/clear、版本/分块/cursor/hash、workspace scope | IndexedDB FileSystemService；会话绑定 workspace、`allowedFileRefs` 子代理只读、二进制读取、Archive v5 导出/恢复和配额 | 已实施待真实 Server/Drive 互操作；旧 Agent Storage 仅兼容读取 |
 | Apps Runtime | connector/operation descriptor、prepare/execute/reconcile、公开连接投影、journal、uncertain result | `features/apps` registry/connector/tool-adapter/journal；13 个 Drive operation | 已实施待 25 个上游 fixture 逐案映射和真实 OAuth |
-| 备份与恢复 | archive v1/v2/v3/v4、catalog、分块/哈希、自动备份、恢复锁和 provider 错误分类 | `features/backup`、Drive/Server archive service、v4 本地往返与 v1/v2 兼容读取；Drive 列表携带不可变 `sourceId`，恢复按选中的 file ID 读取并校验 manifest ID | 已实施待双运行时、真实 Server/Drive 和跨 provider 恢复 |
+| 备份与恢复 | archive v1/v2/v3/v4/v5、FileSystem catalog/正文分块、哈希、自动备份、恢复锁和 provider 错误分类 | `features/backup`、Drive/Server archive service、Archive v5 FileSystem catalog/正文分块、v1-v4 兼容读取；Drive 列表携带不可变 `sourceId`，恢复按选中的 file ID 读取并校验 manifest ID | 已实施待双运行时、真实 Server/Drive 和跨 provider 恢复 |
 | 搜索与网络 | web_search、web_extract、fetch_url、search_magnet、多 key/SSRF 限制；0.55.1 延续流式 HTTP 错误正文受控 JSON 提取 | research/search/server fetch；受限 headers 和超时；原生 Provider 提取 `{error:{message,type,code}}` 并脱敏截断 | 已实施待上游 fixture 错误语义差分 |
 | 浏览器控制 | tabs/open/update/group/close、下载、截图、cookie、通知、剪贴板、console/network log | Chrome tabs/downloads/capture/cookies 与 content observer | 已实施待真实 Chromium UI/权限差分 |
 | 记忆/技能/状态 | memorize、manage_memory、save/manage_skills、memo、var/global store、agent status、compact | IndexedDB repositories、custom tools、state tools | 已实施待恢复、跨会话和安全边界差分 |
 | Shell/UI | 主 Agent、Inline Agent、设置、内部弹窗、toast、标注和锚点；页面操作指针可配置、启动可见、按 Tab 恢复位置、目标矩形高亮且默认保留最后落点 | content shell 已使用 Shadow DOM；Light DOM 保留页面高亮/锚点；操作工具统一通过 `operation-pointer.ts` 渲染可关闭、不可命中的指针和扩展所有权高亮矩形，位置写入 sessionStorage 并在启动/重新开启时恢复，通过 `settings.public` 与跨 Tab 消息同步 | 已实施待完整视觉 Oracle/真实 Chromium |
 | Agent 配置 | `manage_agent_config` 支持 site/global 的非敏感配置读取和审批写入；拒绝凭据、源码和权限自提升，子 Agent 只读 | `agent-config-tools.ts` 注册到原生 Agent surface；Provider、Agent、capability、站点提示词和默认 Agent Home provider 使用 SettingsStore 原子写入；set 强制 approval，get 不暴露凭据 | 已实施并有本地回归；待双运行时逐案差分 |
-| 页面生命周期自动化 | `manage_page_automations`：规则持久化、document_start/dom_ready/异步元素/SPA/BFCache、remove/hide、revision/confirmation | manager、PageCommand、content 生命周期和 background storage RPC；Archive v4 往返规则，规则身份包含完整 origins/paths 作用域 | 本地闭环；待真实 Chromium 生命周期差分 |
-| 持久化生命周期 Hook | `manage_lifecycle_hooks`：确认后保存任意函数表达式；global/精确 origin；document_start/dom_ready/elements_available/spa_navigation/pageshow；test 只编译和风险分析；run_now/写操作确认；debounce、timeout、每文档运行上限、revision、BFCache 中止；结构化观测事件、非法 lifecycle URL fail-closed、SPA 导航中止旧执行 | `lifecycle-hooks-schema.ts`、`lifecycle-hooks.ts`、PageCommand、content runtime、`chrome.storage.local` RPC；生产执行通过后台 `chrome.userScripts.execute({world:"MAIN"})`；Archive v4 保存/恢复 Hook 并在恢复失败时回滚；权限撤销向已启动页面发送中止通知；日志回调异常被隔离，不改变 Hook 结果 | 已实施待真实 Chromium/双运行时差分；MAIN world 已接入，但异步结果回传、GM 通知/跨域请求/工具调用仍按能力不可用明确失败 |
+| 页面生命周期自动化 | `manage_page_automations`：规则持久化、document_start/dom_ready/异步元素/SPA/BFCache、remove/hide、revision/confirmation | manager、PageCommand、content 生命周期和 background storage RPC；storage.onChanged reload、revision merge、deletedIds tombstone、Archive v4 往返和 webNavigation SPA bridge | 本地闭环；待真实 Chromium 生命周期差分 |
+| 持久化生命周期 Hook | `manage_lifecycle_hooks`：确认后保存任意函数表达式；global/精确 origin；document_start/dom_ready/elements_available/spa_navigation/pageshow；test 只编译和风险分析；run_now/写操作确认；debounce、timeout、每文档运行上限、revision、BFCache 中止；结构化观测事件、非法 lifecycle URL fail-closed、SPA 导航中止旧执行 | `lifecycle-hooks-schema.ts`、`lifecycle-hooks.ts`、PageCommand、content runtime、`chrome.storage.local` RPC；生产执行通过后台 `chrome.userScripts.execute({world:"MAIN"})`；Archive v4 保存/恢复 Hook、storage.onChanged reload、revision merge、deletedIds tombstone、webNavigation SPA bridge；权限撤销向已启动页面发送中止通知；日志回调异常被隔离，不改变 Hook 结果 | 已实施待真实 Chromium/双运行时差分；MAIN world 已接入，但异步结果回传、GM 通知/跨域请求/工具调用仍按能力不可用明确失败 |
 
-当前上游工具合同为 61 个，新增 `manage_lifecycle_hooks`。上游公开工具中 `annotate`、`manage_reading_aids` 已撤下，扩展不能用旧别名伪装对齐；对应能力应进入 Annotation V3 和研究入口。`manage_page_automations` 已加入扩展 Agent surface，`manage_lifecycle_hooks` 仅在 Enhanced Control 开启时加入 Agent surface，二者都不暴露给 page-ui。
+当前上游工具合同为 62 个，公开文件工具为 `file_system`；旧 `agent_storage` 已撤下。上游公开工具中 `annotate`、`manage_reading_aids` 也已撤下，扩展不能用旧别名伪装对齐；对应能力应进入 Annotation V3 和研究入口。`manage_page_automations` 已加入扩展 Agent surface，`manage_lifecycle_hooks` 仅在 Enhanced Control 开启时加入 Agent surface，二者都不暴露给 page-ui。扩展保留旧 Agent Storage provider/归档字段只为读取历史归档，生产工具列表不再注册它。
 
 ## 4. 页面自动化的实施合同
 
@@ -146,7 +146,7 @@ enabled/revision/createdAt/updatedAt
 
 本地证据：[`lifecycle-hooks.ts`](../apps/extension/src/features/agent/lifecycle-hooks.ts)、[`lifecycle-hooks-schema.ts`](../apps/extension/src/features/agent/lifecycle-hooks-schema.ts)、[`lifecycle-hooks.test.ts`](../apps/extension/src/features/agent/lifecycle-hooks.test.ts)、[`content/runtime.test.ts`](../apps/extension/src/content/runtime.test.ts) 覆盖恢复、DOM 修改、完整 runtime、元素防抖、BFCache 入口、dry-run、确认/版本冲突、IIFE/origin 拒绝和撤权消息。设置页保存现在也在 background 统一生成合法 ID、revision、时间戳并执行源码语法、重复 ID 和总大小校验。真实差分仍包括真实 Chromium 的 `userScripts` async 结果语义、通知/跨域 GM 请求、Service Worker 重启，以及上游 userscript 的 58 项行为逐案结果。
 
-## 5. Server 0.20.0 对齐范围
+## 5. Server 0.21.0 对齐范围
 
 已纳入当前基线的 Server 路由包括 health/metrics/openapi、storage、fetch/fetch-batch、fs、remote-control、TTS、archive，以及新增的：
 
@@ -159,7 +159,7 @@ POST /drive/oauth/refresh
 
 Server 新增托管 Drive OAuth broker：一次性 code exchange、transaction/state/PKCE 绑定、过期与 scope 校验、refresh 通道和 `WA_DRIVE_AUTH_*` 配置。扩展现在优先使用已配置 Server 的 `/drive/oauth/start`、`/drive/oauth/poll`、`/drive/oauth/refresh`，通过后台标签页完成 handoff 并复用连接 epoch/refresh lock；未配置 Server 时保留 `chrome.identity.launchWebAuthFlow` 本地 connector 路径。真实 Drive API、跨标签 OAuth 竞争和部署配置仍未完成验收，因此不能宣称 OAuth 100% 对齐。
 
-Server 0.20.0 延续 archive/catalog 分块上限、Drive snapshot fileId 绑定、provider 错误分类和大请求 fetch fallback，并收紧 Drive Auth URL：授权 start 不接受 query 参数。扩展生成和读取 archive v4，并保留 v1/v2 读取兼容；全局/站点分段限制为 64 MiB/10,000 chunks，Agent Home catalog 限制为 256 MiB/10,000 chunks，分块按 UTF-8 字节数和 SHA-256 校验；以下必须用真实 fixture 继续验证：超限 fail-closed、transient/auth/corrupt 分类、snapshot/fileId 绑定、取消重试、跨 provider 恢复锁。
+Server 0.21.0 延续 archive/catalog 分块上限、Drive snapshot fileId 绑定、provider 错误分类和大请求 fetch fallback，并收紧 Drive Auth URL：授权 start 不接受 query 参数。扩展生成和读取 archive v5，并保留 v1-v4 读取兼容；全局/站点分段限制为 64 MiB/10,000 chunks，FileSystem catalog 限制为 256 MiB/10,000 chunks，分块按 UTF-8 字节数和 SHA-256 校验；以下必须用真实 fixture 继续验证：超限 fail-closed、transient/auth/corrupt 分类、snapshot/fileId 绑定、取消重试、跨 provider 恢复锁。
 
 ## 6. Chrome 原生增强边界
 
@@ -172,17 +172,18 @@ Shadow DOM 方案已部分落地：主 Agent、Inline Agent、设置和内部弹
 ## 7. 当前已验证命令
 
 ```text
-node scripts/audit-upstream-alignment.mjs                 通过
-node scripts/generate-upstream-surface-index.mjs --check  通过
-node scripts/audit-upstream-source-ledger.mjs --allow-incomplete 通过
-./node_modules/.bin/tsc --noEmit                         通过（extension）
-./node_modules/.bin/vitest run src/features/agent/page-automation.test.ts 通过（7/7）
-./node_modules/.bin/vitest run src/features/apps 通过（26/26）
-./node_modules/.bin/vitest run src/features/backup/archive.test.ts 通过（19/19）
-./node_modules/.bin/vitest run src/features/backup/drive-archive.test.ts src/features/drive/client.test.ts 通过（精确 file ID 回归）
-
-扩展最终全量 Vitest 为 155 个文件、1275/1275 用例；WXT 类型检查和生产构建通过；脚本审计 29/29 通过，surface index、upstream audit 和 source ledger progress audit 通过。当前上游 Client 0.57.5 的静态审计和源账本进度审计通过；上游行为测试、真实 OAuth/Drive、生产 Server、双运行时差分和完整视觉 Oracle 仍不能用本地绿灯替代。完整 Settings shared-structure Oracle 仍在 capabilities surface 因默认高级选项前置状态差异停止。
-./node_modules/.bin/vitest run src/content/executor.test.ts 通过（38/38）
+node scripts/audit-upstream-alignment.mjs                 fail-closed（上游快照继续漂移）
+node scripts/generate-upstream-surface-index.mjs --check  最近生成后通过；上游变化会 drift
+node scripts/audit-upstream-source-ledger.mjs --allow-incomplete 最近生成后通过；上游变化会 drift
+node --test scripts/*.test.mjs                           29/29 通过
+apps/extension/node_modules/.bin/vitest run --maxWorkers=1 156 文件、1290/1290 通过
+packages/contracts/node_modules/.bin/vitest run --maxWorkers=1 52/52 通过
+packages/agent-core/node_modules/.bin/vitest run --maxWorkers=1 82/82 通过
+apps/companion/node_modules/.bin/vitest run --maxWorkers=1 26/26 通过
+apps/extension/node_modules/.bin/wxt prepare && tsc --noEmit 通过
+apps/extension/node_modules/.bin/wxt build                   通过（保留 chunk 大小 warning）
+node_modules/.bin/biome check .                            退出码 0（19 条 warning）
+git diff --check                                           通过
 ```
 
 真实 Chromium fixture/Oracle 在本轮未重跑，受限执行器无法提供可复核的 loopback/浏览器证据。真实 Google OAuth/Drive 账号、生产 Server 互操作、双运行时 58 项逐案差分和模型质量仍未验证。已有视觉 Oracle 只覆盖当前选定关键表面，不等同于全部页面状态的视觉证明；Hook 的本地 manager 测试通过，但不能替代真实 `chrome.userScripts` MAIN world 异步取消/结果语义证据。上游 userscript 的剩余失败属于当前 jsdom harness，不能据此宣称扩展双运行时全绿。
@@ -195,4 +196,4 @@ node scripts/audit-upstream-source-ledger.mjs --allow-incomplete 通过
 4. 对 archive/catalog 做 Client↔extension↔Server 双向 fixture，覆盖超限、缺块、哈希、来源和取消恢复。
 5. 完成 source ledger 当前 77 个 `unreviewed` 区域审阅；只有绑定测试和差分证据后才可改为 verified。
 
-在这些工作完成前，当前项目是“核心功能已实施、最新基线已冻结、部分能力待真实差分”，不是“UI 和功能 100% 对齐”。
+在这些工作完成前，当前项目是“核心功能已实施、上游快照仍在漂移、部分能力待真实差分”，不是“UI 和功能 100% 对齐”。

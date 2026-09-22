@@ -3,12 +3,15 @@ import { createPageAutomationManager, type PageAutomationRule } from "./page-aut
 
 function createStorage(initial: unknown[] = []) {
   let value = initial;
+  const saves: Array<{ value: PageAutomationRule[]; deletedIds?: string[] }> = [];
   return {
     load: () => value,
-    save: (next: PageAutomationRule[]) => {
+    save: (next: PageAutomationRule[], options?: { deletedIds?: string[] }) => {
       value = next;
+      saves.push({ value: next, ...options });
       return true;
     },
+    saves: () => saves,
   };
 }
 
@@ -97,6 +100,38 @@ describe("page automation manager", () => {
         { confirmed: true },
       ),
     ).resolves.toMatchObject({ code: "revision_conflict" });
+  });
+
+  it("propagates deletion identity and reloads rules written by another tab", async () => {
+    const storage = createStorage();
+    const manager = createPageAutomationManager({
+      document,
+      window,
+      storage,
+      documentId: "doc-1",
+      observeMutations: false,
+    });
+    await manager.start();
+    const created = (await manager.manage(
+      { action: "create", rule: rule() },
+      { confirmed: true },
+    )) as { rule: PageAutomationRule };
+    await manager.manage({ action: "delete", id: created.rule.id }, { confirmed: true });
+    expect(storage.saves().at(-1)).toMatchObject({ deletedIds: [created.rule.id], value: [] });
+
+    const external = { ...rule(), id: "rule_external" };
+    storage.saves().length = 0;
+    const writer = createPageAutomationManager({
+      document,
+      window,
+      storage,
+      documentId: "doc-writer",
+      observeMutations: false,
+    });
+    await writer.start();
+    await writer.manage({ action: "create", rule: external }, { confirmed: true });
+    await expect(manager.reload()).resolves.toMatchObject({ ok: true, count: 1 });
+    expect(manager.list()).toEqual([expect.objectContaining({ id: "rule_external" })]);
   });
 
   it("does not mutate on test and honors oncePerDocument", async () => {

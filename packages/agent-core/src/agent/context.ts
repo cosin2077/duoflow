@@ -1,11 +1,18 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
+import {
+  resolveProviderContextWindow,
+  resolveProviderMaxOutputTokens,
+} from "@web-assist/contracts";
 
 import { stringifyPromptEnvelope } from "./prompt-envelope";
 
 export interface ContextProjectionOptions {
   contextWindow: number;
   budgetRatio?: number;
+  outputReserveTokens?: number;
 }
+
+export { resolveProviderContextWindow, resolveProviderMaxOutputTokens };
 
 function estimateTextTokens(value: string): number {
   let ascii = 0;
@@ -53,7 +60,12 @@ export function projectModelContext(
     .slice(latestSummaryIndex + 1)
     .filter((message) => message.role !== "system");
   const required = [...system, ...(latestSummary === undefined ? [] : [latestSummary])];
-  const budget = Math.max(1, Math.floor(options.contextWindow * (options.budgetRatio ?? 0.8)));
+  const budget = Math.max(
+    1,
+    Math.floor(
+      options.contextWindow * (options.budgetRatio ?? 0.8) - (options.outputReserveTokens ?? 0),
+    ),
+  );
   let used = required.reduce((total, message) => total + estimateMessageTokens(message), 0);
   const groups = messageGroups(conversation);
   const selected: CanonicalMessage[][] = [];

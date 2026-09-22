@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { AgentStorageService } from "../agent/agent-storage";
+import { FileSystemService } from "../agent/file-system";
 import { createArchivePart, validateArchiveBundle } from "./archive";
 import { createExtensionArchive, restoreExtensionArchive } from "./extension-archive";
 
@@ -97,6 +98,44 @@ describe("extension archive", () => {
     );
   });
 
+  it("includes per-origin FileSystem catalog and restores it", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const restoredDatabase = new WebAssistDatabase(`archive-restored-${crypto.randomUUID()}`);
+    databases.push(database, restoredDatabase);
+    const fileSystem = new FileSystemService(database);
+    const restoredFileSystem = new FileSystemService(restoredDatabase);
+    const workspaceId = "origin:https://files.example:conversation:conv-1";
+    await fileSystem.execute(
+      { action: "write", path: "report.md", content: "报告内容", mode: "create" },
+      { workspaceId },
+    );
+    const bundle = await createExtensionArchive(database, settings, undefined, Date.now(), {
+      fileSystem,
+    });
+    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
+      bundle.chunks.get(hash),
+    );
+    expect(validated.sites).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          entry: expect.objectContaining({
+            origin: "https://files.example",
+            fileSystem: expect.anything(),
+          }),
+        }),
+      ]),
+    );
+    await restoreExtensionArchive(
+      restoredDatabase,
+      { getSnapshot: async () => settings, replaceSnapshot: async (value) => value },
+      bundle,
+      { fileSystem: restoredFileSystem },
+    );
+    await expect(
+      restoredFileSystem.execute({ action: "read", path: "report.md" }, { workspaceId }),
+    ).resolves.toMatchObject({ content: "报告内容", complete: true });
+  });
+
   it("publishes complete global records and per-origin history with verified chunks", async () => {
     const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
@@ -120,7 +159,10 @@ describe("extension archive", () => {
     expect(bundle.manifest.coverage).toEqual({
       knownOrigins: [],
       missingOrigins: [],
-      limitations: [expect.stringContaining("1 个会话没有可识别页面来源")],
+      limitations: [
+        expect.stringContaining("扩展导出不会写入 Provider"),
+        expect.stringContaining("1 个会话没有可识别页面来源"),
+      ],
     });
     expect(bundle.chunks.size).toBeGreaterThan(0);
     await expect(
@@ -309,10 +351,17 @@ describe("extension archive", () => {
       100,
       { agentStorage },
     );
-    expect(bundle.manifest.agentStorage).toBeDefined();
+    expect(bundle.manifest.agentStorage).toBeUndefined();
+    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
+      bundle.chunks.get(hash),
+    );
+    expect(validated.globals.globalStore).toMatchObject({
+      agentStorageCatalog: { version: 1, files: expect.any(Array) },
+    });
     expect(bundle.manifest.coverage.limitations).toEqual([
       expect.stringContaining("Agent Home provider drive"),
       expect.stringContaining("Agent Home provider server"),
+      expect.stringContaining("扩展导出不会写入 Provider"),
     ]);
   });
 
@@ -344,6 +393,7 @@ describe("extension archive", () => {
     expect(bundle.manifest.coverage.limitations).toEqual([
       expect.stringContaining("Agent Home provider drive"),
       expect.stringContaining("Agent Home provider server"),
+      expect.stringContaining("扩展导出不会写入 Provider"),
     ]);
   });
 
@@ -441,5 +491,91 @@ describe("extension archive", () => {
       records.map((record) => record.content?.sections?.map((section) => section.markdown)),
     ).toEqual(expect.arrayContaining([["旧注释"], ["译文", "解释"]]));
     expect(await database.annotations.count()).toBe(0);
+  });
+
+  it("restores the flat upstream v4 globals contract", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    const chunks = new Map<string, string>();
+    const globals = await createArchivePart(
+      {
+        settings: {
+          apiBase: "https://provider.example/v1",
+          model: "model-a",
+          contextWindow: 128_000,
+          memoryRaw: "global memory",
+          customSystemPrompt: "global prompt",
+          globalToolsRaw: JSON.stringify([
+            {
+              name: "global_tool",
+              description: "Global tool",
+              parameters: { type: "object", properties: {} },
+              implementation: "async () => ({ ok: true })",
+              runtime: "privileged",
+            },
+          ]),
+        },
+        siteData: {
+          "https://archive.example": {
+            tools: "",
+            memory: "site memory",
+            customPrompt: "site prompt",
+          },
+        },
+        memo: {
+          handoff: {
+            title: "handoff",
+            description: "continue",
+            content: "next step",
+            updatedAt: 10,
+          },
+        },
+        globalStore: { project: { status: "ready" } },
+      },
+      chunks,
+    );
+    const manifest = {
+      app: "web-assist-archive" as const,
+      version: 4 as const,
+      id: `snapshot_${"1".repeat(32)}`,
+      createdAt: 1,
+      device: { id: `device_${"1".repeat(32)}`, name: "Userscript" },
+      globals,
+      sites: [],
+      coverage: { knownOrigins: [], missingOrigins: [], limitations: [] },
+    };
+    let restored = settings;
+    await restoreExtensionArchive(
+      database,
+      {
+        getSnapshot: async () => restored,
+        replaceSnapshot: async (value) => {
+          restored = value;
+          return value;
+        },
+      },
+      { manifest, chunks },
+    );
+    expect(restored.extensions).toMatchObject({
+      globalMemory: "global memory",
+      systemPrompt: "global prompt",
+      siteMemory: { "https://archive.example": "site memory" },
+      sitePrompts: { "https://archive.example": "site prompt" },
+    });
+    expect(restored.providers.profiles[0]).toMatchObject({
+      baseUrl: "https://provider.example/v1",
+      model: "model-a",
+      contextWindow: 128_000,
+    });
+    expect(await database.globalState.get("project")).toMatchObject({
+      value: { status: "ready" },
+    });
+    expect(await database.globalState.get("memo:handoff")).toMatchObject({
+      value: { content: "next step" },
+    });
+    expect(await database.skills.get("global:global_tool")).toMatchObject({
+      name: "global_tool",
+      scope: "global",
+    });
   });
 });

@@ -7,13 +7,16 @@ import {
 
 function createStorage(initial: unknown[] = []) {
   let value = structuredClone(initial);
+  const saves: Array<{ value: LifecycleHook[]; deletedIds?: string[] }> = [];
   return {
     load: () => structuredClone(value),
-    save: (next: LifecycleHook[]) => {
+    save: (next: LifecycleHook[], options?: { deletedIds?: string[] }) => {
       value = structuredClone(next);
+      saves.push({ value: structuredClone(next), ...options });
       return true;
     },
     value: () => value,
+    saves: () => saves,
   };
 }
 
@@ -101,6 +104,52 @@ describe("lifecycle hook manager", () => {
     });
   });
 
+  it("propagates deletion identity and reloads an externally changed list", async () => {
+    const saved = normalizeLifecycleHook(hook({ id: "hook_saved" }), {
+      preserveTimestamps: true,
+      preserveCreatedAt: true,
+      now: () => 1,
+    });
+    const storage = createStorage([saved]);
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage,
+      documentId: "doc-1",
+      executeHook: testExecuteHook,
+    });
+    await manager.start();
+    await expect(
+      manager.manage({ action: "delete", id: saved.id }, { confirmed: true }),
+    ).resolves.toMatchObject({ ok: true, action: "delete" });
+    expect(storage.saves().at(-1)).toMatchObject({ deletedIds: [saved.id], value: [] });
+
+    const replacement = normalizeLifecycleHook(hook({ id: "hook_external", name: "外部更新" }), {
+      preserveTimestamps: true,
+      preserveCreatedAt: true,
+      now: () => 2,
+    });
+    storage.saves().length = 0;
+    // The fixture storage intentionally exposes only its load/save contract; mutate the
+    // backing value through a second manager to model another tab's write.
+    const writer = createLifecycleHookManager({
+      document,
+      window,
+      storage,
+      documentId: "doc-writer",
+      executeHook: testExecuteHook,
+    });
+    await writer.start();
+    await writer.manage(
+      { action: "create", hook: replacement as unknown as Record<string, unknown> },
+      { confirmed: true },
+    );
+    await expect(manager.reload()).resolves.toMatchObject({ ok: true, count: 1 });
+    await expect(manager.manage({ action: "list" })).resolves.toMatchObject({
+      hooks: [{ id: "hook_external", name: "外部更新" }],
+    });
+  });
+
   it("executes DOM code on dom_ready and exposes runtime context", async () => {
     const notify = vi.fn(async (details: Record<string, unknown>) => ({ ok: true, ...details }));
     const manager = createLifecycleHookManager({
@@ -173,6 +222,7 @@ describe("lifecycle hook manager", () => {
       documentId: "doc-1",
       executeHook: async () => ({
         __webAssistLifecycleHookExecution: 1 as const,
+        ok: true as const,
         value: { fromMainWorld: true },
         logs: ["main world log"],
       }),
@@ -190,6 +240,33 @@ describe("lifecycle hook manager", () => {
       logs: ["main world log"],
     });
     expect(events).toContain("hook_log");
+  });
+
+  it("turns a structured MAIN-world failure envelope into a failed Hook result", async () => {
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      documentId: "doc-1",
+      executeHook: async () => ({
+        __webAssistLifecycleHookExecution: 1 as const,
+        ok: false as const,
+        error: { name: "TypeError", message: "main world exploded" },
+        logs: ["before failure"],
+      }),
+    });
+    await manager.start();
+    await manager.manage(
+      { action: "create", hook: hook({ triggers: ["dom_ready"] }) },
+      { confirmed: true },
+    );
+    const [result] = await manager.handleLifecycle({ type: "dom_ready" });
+    expect(result).toMatchObject({
+      ok: false,
+      code: "execution_failed",
+      error: "main world exploded",
+      logs: ["before failure"],
+    });
   });
 
   it("records a bounded error detail when a Hook fails", async () => {

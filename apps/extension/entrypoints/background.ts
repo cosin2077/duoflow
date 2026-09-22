@@ -21,6 +21,11 @@ import { type AgentStorageAdapter, AgentStorageService } from "../src/features/a
 import { loadCompanionTools } from "../src/features/agent/companion-tools";
 import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
+import { FileSystemService } from "../src/features/agent/file-system";
+import {
+  lifecycleHookMainWorldCode as buildLifecycleHookMainWorldCode,
+  lifecycleHookCancelMainWorldCode,
+} from "../src/features/agent/lifecycle-hook-main-world";
 import {
   LIFECYCLE_HOOK_STORAGE_KEY,
   type LifecycleHook,
@@ -140,7 +145,7 @@ import { RuntimePluginManager } from "../src/features/runtime/plugins";
 import { RuntimeStartupGate } from "../src/features/runtime/runtime-startup";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/scheduler";
 import { DynamicAnySearchProvider } from "../src/features/search/anysearch";
-import { ServerClient } from "../src/features/server/client";
+import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
 import { registerServerRoutes } from "../src/features/server/routes";
 import { isTrustedExtensionPage } from "../src/features/settings/access";
 import { loadActiveSettingsContext } from "../src/features/settings/active-context";
@@ -220,6 +225,7 @@ const PageAutomationSaveSchema = z
     documentId: z.string().min(1),
     key: z.literal(PAGE_AUTOMATION_STORAGE_KEY),
     rules: z.array(PageAutomationRuleInputSchema).max(50),
+    deletedIds: z.array(z.string().min(1).max(128)).max(50).default([]),
   })
   .strict();
 const LifecycleHookLoadSchema = z.object({ documentId: z.string().min(1) }).strict();
@@ -228,11 +234,13 @@ const LifecycleHookSaveSchema = z
     documentId: z.string().min(1),
     key: z.literal(LIFECYCLE_HOOK_STORAGE_KEY),
     hooks: z.array(LifecycleHookInputSchema).max(50),
+    deletedIds: z.array(z.string().min(1).max(128)).max(50).default([]),
   })
   .strict();
 const LifecycleHookExecuteSchema = z
   .object({
     documentId: z.string().min(1),
+    executionId: z.string().min(1).max(200),
     hookId: z.string().min(1).max(64),
     revision: z.number().int().positive(),
     event: z
@@ -257,8 +265,14 @@ const LifecycleHookExecuteSchema = z
       .strict(),
   })
   .strict();
+const LifecycleHookCancelSchema = z
+  .object({ documentId: z.string().min(1), executionId: z.string().min(1).max(200) })
+  .strict();
 const LifecycleHookSettingsSaveSchema = z
-  .object({ hooks: z.array(LifecycleHookInputSchema).max(50) })
+  .object({
+    hooks: z.array(LifecycleHookInputSchema).max(50),
+    deletedIds: z.array(z.string().min(1).max(128)).max(50).default([]),
+  })
   .strict();
 
 function normalizeStoredLifecycleHooks(rawHooks: unknown[]): LifecycleHook[] {
@@ -284,113 +298,40 @@ function normalizeStoredLifecycleHooks(rawHooks: unknown[]): LifecycleHook[] {
   return hooks;
 }
 
-function lifecycleHookMainWorldCode(
-  source: string,
-  event: z.infer<typeof LifecycleHookExecuteSchema>["event"],
-  documentId: string,
-  hook: {
-    id: string;
-    name: string;
-    revision: number;
-    scope: unknown;
-    triggers: string[];
-    timeoutMs: number;
-  },
-): string {
-  const eventJson = JSON.stringify(event);
-  const hookJson = JSON.stringify(hook);
-  return `(() => {
-    const event = ${eventJson};
-    const hook = (${source});
-    const hookMeta = Object.freeze(${hookJson});
-    const controller = new AbortController();
-    const signal = controller.signal;
-    const timeoutTimer = setTimeout(() => {
-      controller.abort(new Error("生命周期 Hook 执行超时"));
-    }, ${hook.timeoutMs});
-    const hookLogs = [];
-    const log = (...args) => {
-      let message;
-      try { message = args.map((value) => String(value)).join(" ").slice(0, 1000); }
-      catch { message = "[unserializable hook log]"; }
-      if (hookLogs.length < 20) hookLogs.push(message);
-      console.info("[web-assist] lifecycle hook", ...args);
-    };
-    const sleep = (milliseconds) => new Promise((resolve, reject) => {
-      const delay = Math.max(0, Number(milliseconds) || 0);
-      if (signal.aborted) { reject(signal.reason || new Error("生命周期 Hook 已中止")); return; }
-      const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, delay);
-      const onAbort = () => { clearTimeout(timer); signal.removeEventListener("abort", onAbort); reject(signal.reason || new Error("生命周期 Hook 已中止")); };
-      signal.addEventListener("abort", onAbort, { once: true });
-    });
-    const unavailable = (name) => () => { throw new Error("Hook runtime." + name + " 在 MAIN world 执行器中不可用"); };
-    const lifecycle = Object.freeze({
-      event,
-      trigger: event.type,
-      documentId: ${JSON.stringify(documentId)},
-      navigationId: event.navigationId || 0,
-      signal,
-      isAborted: () => signal.aborted,
-      isCurrent: () => !signal.aborted,
-    });
-    const runtime = Object.freeze({
-      version: 1,
-      kind: "web-assist-lifecycle-hook",
-      capabilities: ["page", "lifecycle", "log", "sleep", "fetch"],
-      hook: hookMeta,
-      page: Object.freeze({ document, window, pageWindow: window, location: window.location }),
-      lifecycle,
-      event,
-      signal,
-      log,
-      sleep,
-      fetch: Object.freeze({ page: window.fetch && window.fetch.bind(window), gm: undefined }),
-      gm: Object.freeze({
-        notification: unavailable("gm.notification"),
-        fetch: unavailable("gm.fetch"),
-        storage: undefined,
-        getValue: unavailable("gm.getValue"),
-        setValue: unavailable("gm.setValue"),
-        deleteValue: unavailable("gm.deleteValue"),
-        listValues: unavailable("gm.listValues"),
-        openInTab: unavailable("gm.openInTab"),
-        download: unavailable("gm.download"),
-        setClipboard: unavailable("gm.setClipboard"),
-      }),
-      notify: unavailable("notify"),
-      storage: undefined,
-      tools: Object.freeze({}),
-      callTool: unavailable("callTool"),
-    });
-    return Promise.resolve().then(() => hook({
-      document,
-      window,
-      pageWindow: window,
-      location: window.location,
-      url: event.url || window.location.href,
-      origin: window.location.origin,
-      hook: hookMeta,
-      lifecycle,
-      event,
-      signal,
-      abortSignal: signal,
-      log: runtime.log,
-      sleep,
-      fetch: runtime.fetch.page,
-      pageFetch: runtime.fetch.page,
-      gmFetch: undefined,
-      notify: runtime.notify,
-      systemNotify: runtime.notify,
-      gm: runtime.gm,
-      runtime,
-      tools: runtime.tools,
-      callTool: runtime.callTool,
-    })).then((value) => ({
-      __webAssistLifecycleHookExecution: 1,
-      value,
-      logs: hookLogs,
-    })).finally(() => clearTimeout(timeoutTimer));
-  })()`;
+function mergeVersionedRecords(
+  currentRaw: unknown,
+  incoming: Array<Record<string, unknown>>,
+  deletedIds: string[],
+): Array<Record<string, unknown>> {
+  const merged = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(currentRaw)) {
+    for (const value of currentRaw) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+      const record = value as Record<string, unknown>;
+      if (typeof record.id === "string") merged.set(record.id, record);
+    }
+  }
+  for (const value of incoming) {
+    const id = typeof value.id === "string" ? value.id : undefined;
+    if (!id) continue;
+    const current = merged.get(id);
+    const incomingRevision = typeof value.revision === "number" ? value.revision : 0;
+    const currentRevision = current && typeof current.revision === "number" ? current.revision : -1;
+    if (current === undefined || incomingRevision >= currentRevision) merged.set(id, value);
+  }
+  for (const id of deletedIds) merged.delete(id);
+  return [...merged.values()];
+}
+
+function fileSystemWorkspaceId(ownerConvId?: string, site?: string): string {
+  if (!ownerConvId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
+  let origin = site ?? "about:blank";
+  try {
+    origin = new URL(origin).origin;
+  } catch {
+    // Keep the opaque site key when the caller is not bound to a URL.
+  }
+  return `origin:${origin}:conversation:${ownerConvId}`;
 }
 
 export default defineBackground(() => {
@@ -402,6 +343,7 @@ export default defineBackground(() => {
   const remoteTasks = new RemoteControlTaskRepository(database);
   let workflow: Promise<AgentWorkflow>;
   let artifacts: ArtifactService;
+  let modelProcessing: ModelProcessingService;
   const userScriptsApi = getChromeUserScriptsApi();
   const settings = new SettingsStore(chrome.storage.local, async () => {
     await userScriptsApi.getScripts();
@@ -418,7 +360,16 @@ export default defineBackground(() => {
         return callback;
       },
       broker: {
-        enabled: async () => Boolean((await settings.getSnapshot()).services.server.url.trim()),
+        enabled: async () => {
+          const configured = (await settings.getSnapshot()).services.server;
+          if (!configured.url.trim()) return false;
+          try {
+            await requireServerCapabilities(server, configured, ["drive_auth_managed"]);
+            return true;
+          } catch {
+            return false;
+          }
+        },
         open: async (url) => {
           await chrome.tabs.create({ url, active: true });
         },
@@ -554,6 +505,7 @@ export default defineBackground(() => {
     return profile;
   };
   let agentStorage: AgentStorageService;
+  let fileSystem: FileSystemService | undefined;
   const archiveRuntimeState = {
     async loadPageAutomations() {
       const stored = await chrome.storage.local.get(PAGE_AUTOMATION_STORAGE_KEY);
@@ -586,6 +538,7 @@ export default defineBackground(() => {
     undefined,
     {
       getAgentStorage: () => agentStorage,
+      getFileSystem: () => fileSystem,
       getArchiveRuntimeState: () => archiveRuntimeState,
     },
   );
@@ -730,52 +683,51 @@ export default defineBackground(() => {
     },
   });
   const companion = new CompanionClient();
+  const requireServerAgentHome = async () => {
+    const configured = (await settings.getSnapshot()).services.server;
+    await requireServerCapabilities(server, configured, ["agent_home_v1"]);
+    return configured;
+  };
   const serverStorageAdapter: AgentStorageAdapter = {
     async list(input) {
+      const configured = await requireServerAgentHome();
       const query = new URLSearchParams();
       if (input.path !== undefined) query.set("path", input.path);
       query.set("recursive", String(input.recursive));
       query.set("limit", String(input.limit));
       if (input.cursor !== undefined) query.set("cursor", input.cursor);
       return AgentStorageListResultSchema.parse(
-        await server.getJson(
-          (await settings.getSnapshot()).services.server,
-          `/storage/files?${query.toString()}`,
-        ),
+        await server.getJson(configured, `/storage/files?${query.toString()}`),
       );
     },
     async get(input) {
+      const configured = await requireServerAgentHome();
       return AgentStorageGetResultSchema.parse(
         await server.getJson(
-          (await settings.getSnapshot()).services.server,
+          configured,
           `/storage/file?path=${encodeURIComponent(input.path ?? "")}`,
         ),
       );
     },
     async put(input) {
+      const configured = await requireServerAgentHome();
       return AgentStoragePutResultSchema.parse(
-        await server.requestJson(
-          (await settings.getSnapshot()).services.server,
-          "/storage/file",
-          "PUT",
-          {
-            path: input.path,
-            content: input.content,
-            contentType: input.contentType,
-            ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }),
-            ...(input.ifNoneMatch === undefined ? {} : { ifNoneMatch: input.ifNoneMatch }),
-          },
-        ),
+        await server.requestJson(configured, "/storage/file", "PUT", {
+          path: input.path,
+          content: input.content,
+          contentType: input.contentType,
+          ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }),
+          ...(input.ifNoneMatch === undefined ? {} : { ifNoneMatch: input.ifNoneMatch }),
+        }),
       );
     },
     async delete(input) {
+      const configured = await requireServerAgentHome();
       return AgentStorageDeleteResultSchema.parse(
-        await server.requestJson(
-          (await settings.getSnapshot()).services.server,
-          "/storage/file",
-          "DELETE",
-          { path: input.path, ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }) },
-        ),
+        await server.requestJson(configured, "/storage/file", "DELETE", {
+          path: input.path,
+          ...(input.ifMatch === undefined ? {} : { ifMatch: input.ifMatch }),
+        }),
       );
     },
   };
@@ -809,6 +761,7 @@ export default defineBackground(() => {
     server,
     undefined,
     agentStorage,
+    () => fileSystem,
     archiveRuntimeState,
   );
   archiveAutoBackup = new DriveAutoBackupScheduler(
@@ -835,7 +788,45 @@ export default defineBackground(() => {
   const runtimeState = new ToolStateService(database);
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
   const pageCommandSender = createTrustedPageCommandSender(cdp);
-  const modelProcessing = new ModelProcessingService({
+  fileSystem = new FileSystemService(database, {
+    resolveSource: async (sourceRef, context) => {
+      const kind = sourceRef.kind.toLocaleLowerCase();
+      const ref = sourceRef.fileRef ?? sourceRef.ref ?? sourceRef.id;
+      if (!ref) throw domainError("INVALID_MESSAGE", "sourceRef 缺少引用");
+      if (["model_result", "result"].includes(kind)) {
+        const items = modelProcessing.readRawResult(ref, {
+          ownerConvId: context.ownerConvId ?? "",
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+        });
+        return { content: JSON.stringify(items, null, 2), contentType: "application/json" };
+      }
+      if (["page_text", "text"].includes(kind)) {
+        if (!context.target) throw domainError("STALE_TARGET", "页面 sourceRef 缺少当前目标");
+        const response = await pageCommandSender(context.target, {
+          type: "getPageText",
+          textRef: ref,
+          scope: "main",
+          segment: "paragraph",
+          maxChars: 200_000,
+          ownerConvId: context.ownerConvId ?? "",
+          authorizedResourceRefs: [ref],
+        });
+        if (!response || typeof response !== "object")
+          throw domainError("STALE_TARGET", "页面 sourceRef 已失效");
+        const text =
+          "text" in response && typeof response.text === "string" ? response.text : undefined;
+        if (!text) throw domainError("STALE_TARGET", "页面 sourceRef 没有文本内容");
+        return { content: text, contentType: "text/plain" };
+      }
+      if (["upload", "upload_attachment", "attachment", "capture"].includes(kind)) {
+        const artifact = await artifacts.get(ref as never);
+        if (!artifact) throw domainError("NOT_FOUND", "附件引用不存在");
+        return { content: artifact.blob, contentType: artifact.mimeType };
+      }
+      throw domainError("PERMISSION_DENIED", "sourceRef 类型未获授权");
+    },
+  });
+  modelProcessing = new ModelProcessingService({
     loadProfile: async (model, site) => {
       const profile = await loadProviderProfile(undefined, site);
       if (model !== "helper" || !profile.translationModel.trim()) return profile;
@@ -895,6 +886,63 @@ export default defineBackground(() => {
           () => undefined,
         );
       };
+    },
+    readFileSource: async (fileRef, range, context) => {
+      const fileContext = {
+        workspaceId: fileSystemWorkspaceId(context.ownerConvId, context.site),
+        ...(context.ownerConvId === undefined ? {} : { ownerConvId: context.ownerConvId }),
+        ...(context.signal === undefined ? {} : { signal: context.signal }),
+        ...(context.allowedFileRefs === undefined
+          ? {}
+          : { allowedFileRefs: context.allowedFileRefs }),
+        ...(context.target === undefined ? {} : { target: context.target }),
+      };
+      const parts: string[] = [];
+      let cursor: string | undefined;
+      let complete = false;
+      for (let page = 0; page < 2_048 && !complete; page += 1) {
+        const raw = await fileSystem.execute(
+          {
+            action: "read",
+            fileRef,
+            maxChars: 32_000,
+            ...(range === undefined || cursor !== undefined ? {} : { range }),
+            ...(cursor === undefined ? {} : { cursor }),
+          },
+          fileContext,
+        );
+        if (!raw || typeof raw !== "object")
+          throw domainError("INTERNAL", "FileSystem 读取结果无效");
+        const result = raw as { content?: unknown; complete?: boolean; nextCursor?: unknown };
+        if (typeof result.content !== "string")
+          throw domainError("INVALID_MESSAGE", "llm_process 只接受 UTF-8 文本文件");
+        parts.push(result.content);
+        complete = result.complete !== false;
+        cursor = typeof result.nextCursor === "string" ? result.nextCursor : undefined;
+        if (!cursor && !complete) throw domainError("INTERNAL", "FileSystem 读取缺少续页 cursor");
+      }
+      if (!complete) throw domainError("TOOL_TIMEOUT", "FileSystem 文件读取超过分页上限");
+      return { text: parts.join(""), complete };
+    },
+    writeFileOutput: async (path, content, mode, expectedRevision, context) => {
+      const result = await fileSystem.execute(
+        {
+          action: "write",
+          path,
+          content,
+          contentType: "application/json",
+          mode,
+          ...(expectedRevision === undefined ? {} : { expectedRevision }),
+        },
+        {
+          workspaceId: fileSystemWorkspaceId(context.ownerConvId, context.site),
+          ...(context.ownerConvId === undefined ? {} : { ownerConvId: context.ownerConvId }),
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+          ...(context.operationId === undefined ? {} : { operationId: context.operationId }),
+          ...(context.target === undefined ? {} : { target: context.target }),
+        },
+      );
+      return result;
     },
   });
   const pageSource = createChromePageSourceWorkspace(
@@ -1237,6 +1285,7 @@ export default defineBackground(() => {
         },
         runSubAgent,
         modelProcessing,
+        fileSystem,
         resolveAnnotationTarget: async (binding, context) => {
           if (!context.pageTarget) throw domainError("STALE_TARGET", "页面目标已失效");
           const ref = binding.kind === "text" ? binding.textRef : binding.elementRef;
@@ -1253,7 +1302,6 @@ export default defineBackground(() => {
           return PageAnnotationTargetSchema.parse(response);
         },
         renderAnnotations: (target, command) => pageCommandSender(target, command),
-        agentStorage,
         agentConfig: {
           load: () => settings.getSnapshot(),
           saveProvider: (profile, siteConfiguration) =>
@@ -1648,6 +1696,33 @@ export default defineBackground(() => {
       },
     );
   };
+  const emitHistoryLifecycle = async (
+    binding: DocumentBinding,
+    url: string,
+    navigationId: number,
+  ) => {
+    if (binding.frameId !== 0) return;
+    try {
+      await chrome.tabs.sendMessage(
+        binding.tabId,
+        {
+          type: "web-assist.lifecycle.spa-navigation",
+          documentId: binding.documentId,
+          url,
+          navigationId,
+        },
+        {
+          frameId: binding.frameId,
+          ...(binding.chromeDocumentId === undefined
+            ? {}
+            : { documentId: binding.chromeDocumentId }),
+        },
+      );
+    } catch {
+      // The content document may be between navigations; its next registration
+      // will establish the current lifecycle state.
+    }
+  };
   const handleAgentMessage = createAgentMessageHandler({
     workflow,
     documents,
@@ -1789,8 +1864,16 @@ export default defineBackground(() => {
     .register(
       "settings.lifecycle-hooks.save",
       LifecycleHookSettingsSaveSchema,
-      async ({ hooks }) => {
-        const normalized = normalizeStoredLifecycleHooks(hooks);
+      async ({ hooks, deletedIds }) => {
+        const normalized = normalizeStoredLifecycleHooks(
+          mergeVersionedRecords(
+            (await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY))[
+              LIFECYCLE_HOOK_STORAGE_KEY
+            ],
+            hooks as unknown as Array<Record<string, unknown>>,
+            deletedIds,
+          ),
+        );
         await chrome.storage.local.set({ [LIFECYCLE_HOOK_STORAGE_KEY]: normalized });
         return normalized;
       },
@@ -1930,6 +2013,10 @@ export default defineBackground(() => {
     },
     plugins: runtimePlugins,
   });
+  const activeLifecycleExecutions = new Map<
+    string,
+    { tabId: number; documentId: string; chromeDocumentId?: string }
+  >();
   const handleBackgroundMessage = createBackgroundMessageHandler({
     extensionId: chrome.runtime.id,
     pagePluginRoute,
@@ -2020,7 +2107,12 @@ export default defineBackground(() => {
           value: Array.isArray(rules) ? rules : [],
         };
       }
-      const rules = (params.data as z.infer<typeof PageAutomationSaveSchema>).rules;
+      const saveInput = params.data as z.infer<typeof PageAutomationSaveSchema>;
+      const rules = mergeVersionedRecords(
+        (await chrome.storage.local.get(PAGE_AUTOMATION_STORAGE_KEY))[PAGE_AUTOMATION_STORAGE_KEY],
+        saveInput.rules as unknown as Array<Record<string, unknown>>,
+        saveInput.deletedIds,
+      );
       const encoded = JSON.stringify(rules);
       if (new TextEncoder().encode(encoded).byteLength > 256 * 1024) {
         return {
@@ -2057,7 +2149,9 @@ export default defineBackground(() => {
           ? LifecycleHookLoadSchema.safeParse(request.params)
           : request.method === "page.lifecycle-hooks.save"
             ? LifecycleHookSaveSchema.safeParse(request.params)
-            : LifecycleHookExecuteSchema.safeParse(request.params);
+            : request.method === "page.lifecycle-hooks.execute"
+              ? LifecycleHookExecuteSchema.safeParse(request.params)
+              : LifecycleHookCancelSchema.safeParse(request.params);
       if (!params.success) {
         return {
           version: 1 as const,
@@ -2136,23 +2230,39 @@ export default defineBackground(() => {
             error: domainError("PERMISSION_DENIED", "生命周期 Hook 作用域或触发器不匹配"),
           };
         }
-        const code = lifecycleHookMainWorldCode(hook.source, execute.event, execute.documentId, {
-          id: hook.id ?? execute.hookId,
-          name: hook.name,
-          revision: hook.revision ?? execute.revision,
-          scope: hook.scope,
-          triggers: hook.triggers,
-          timeoutMs: hook.options.timeoutMs,
+        const code = buildLifecycleHookMainWorldCode(
+          hook.source,
+          execute.event,
+          execute.documentId,
+          execute.executionId,
+          {
+            id: hook.id ?? execute.hookId,
+            name: hook.name,
+            revision: hook.revision ?? execute.revision,
+            scope: hook.scope,
+            triggers: hook.triggers,
+            timeoutMs: hook.options.timeoutMs,
+          },
+        );
+        activeLifecycleExecutions.set(execute.executionId, {
+          tabId: sender.tab.id,
+          documentId: execute.documentId,
+          ...(sender.documentId === undefined ? {} : { chromeDocumentId: sender.documentId }),
         });
-        const results = await chrome.userScripts.execute({
-          target:
-            sender.documentId === undefined
-              ? { tabId: sender.tab.id, frameIds: [0] }
-              : { tabId: sender.tab.id, documentIds: [sender.documentId] },
-          world: "MAIN",
-          injectImmediately: true,
-          js: [{ code }],
-        });
+        let results: chrome.userScripts.InjectionResult[];
+        try {
+          results = await chrome.userScripts.execute({
+            target:
+              sender.documentId === undefined
+                ? { tabId: sender.tab.id, frameIds: [0] }
+                : { tabId: sender.tab.id, documentIds: [sender.documentId] },
+            world: "MAIN",
+            injectImmediately: true,
+            js: [{ code }],
+          });
+        } finally {
+          activeLifecycleExecutions.delete(execute.executionId);
+        }
         const failure = results.find((result) => result.error !== undefined);
         if (failure?.error !== undefined) {
           return {
@@ -2164,11 +2274,66 @@ export default defineBackground(() => {
             }),
           };
         }
+        const value =
+          results.length === 1 ? results[0]?.result : results.map((result) => result.result);
+        if (
+          typeof value === "object" &&
+          value !== null &&
+          "__webAssistLifecycleHookExecution" in value &&
+          "ok" in value &&
+          value.ok === false
+        ) {
+          const detail =
+            "error" in value && typeof value.error === "object" ? value.error : undefined;
+          return {
+            version: 1 as const,
+            id: request.id,
+            ok: false as const,
+            error: domainError(
+              detail && "code" in detail && detail.code === "aborted" ? "ABORTED" : "INTERNAL",
+              detail && "message" in detail ? String(detail.message) : "生命周期 Hook 执行失败",
+              false,
+              { executionId: execute.executionId },
+            ),
+          };
+        }
         return {
           version: 1 as const,
           id: request.id,
           ok: true as const,
-          value: results.length === 1 ? results[0]?.result : results.map((result) => result.result),
+          value,
+        };
+      }
+      if (request.method === "page.lifecycle-hooks.cancel") {
+        const cancel = params.data as z.infer<typeof LifecycleHookCancelSchema>;
+        const active = activeLifecycleExecutions.get(cancel.executionId);
+        if (!active || active.documentId !== cancel.documentId || active.tabId !== sender.tab.id) {
+          return {
+            version: 1 as const,
+            id: request.id,
+            ok: true as const,
+            value: { cancelled: false },
+          };
+        }
+        try {
+          await chrome.userScripts.execute({
+            target:
+              active.chromeDocumentId === undefined
+                ? { tabId: active.tabId, frameIds: [0] }
+                : { tabId: active.tabId, documentIds: [active.chromeDocumentId] },
+            world: "MAIN",
+            injectImmediately: true,
+            js: [{ code: lifecycleHookCancelMainWorldCode(cancel.executionId) }],
+          });
+        } catch {
+          // The document may have gone away; the execution will then be
+          // rejected by Chrome and the caller still receives a terminal result.
+        }
+        return {
+          version: 1 as const,
+          id: request.id,
+          ok: true as const,
+          value: { cancelled: true },
         };
       }
       if (request.method === "page.lifecycle-hooks.load") {
@@ -2182,7 +2347,12 @@ export default defineBackground(() => {
             : [],
         };
       }
-      const hooks = (params.data as z.infer<typeof LifecycleHookSaveSchema>).hooks;
+      const saveInput = params.data as z.infer<typeof LifecycleHookSaveSchema>;
+      const hooks = mergeVersionedRecords(
+        (await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY))[LIFECYCLE_HOOK_STORAGE_KEY],
+        saveInput.hooks as unknown as Array<Record<string, unknown>>,
+        saveInput.deletedIds,
+      );
       if (new TextEncoder().encode(JSON.stringify(hooks)).byteLength > 256 * 1024) {
         return {
           version: 1 as const,
@@ -2311,6 +2481,7 @@ export default defineBackground(() => {
         );
         if (result === undefined) return;
         await recoverDocumentRuns(await workflow, result.waitingRuns);
+        await emitHistoryLifecycle(result.binding, details.url, details.timeStamp);
         await emitDocumentReady(result.binding, "web-navigation-history");
       })
       .catch(() => undefined);

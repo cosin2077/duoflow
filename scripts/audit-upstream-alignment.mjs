@@ -101,12 +101,12 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.57.5",
-  clientSha256: "380cfb7158b6763adb27bfd658b40adf1ee893f67277514ba8052b73f8ba1bd3",
-  clientToolContractSha256: "aa451c7c5d543776660086bee17563d82d11f15013bbb1125966202d66777b11",
+  clientVersion: "0.59.1",
+  clientSha256: "1f061fa36f7df5a8f4861108e56926e797dcef1175b0242652380cb4d08bf496",
+  clientToolContractSha256: "2243c8face54aab4a44bac4fcc3f9e3f3d464ec0d61c27a531b1c277f7abe64a",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
   behaviorTestsCount: 58,
-  behaviorTestsSha256: "4a913e22020ba53c06a3d96691c371c004ef5c6e4736d0db1e535cb8bc6cf84b",
+  behaviorTestsSha256: "c8adc0cf19c656e0c462e53463a72c1027467c3027b130c86ba5bcc3e1a7aa0e",
   clientTools: [
     "add_element",
     "check_element",
@@ -121,6 +121,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "download_file",
     "drag_element",
     "fetch_url",
+    "file_system",
     "get_element_text",
     "get_mouse_activity",
     "get_page_html",
@@ -131,15 +132,15 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "inject_css",
     "input_text",
     "manage_agent_config",
+    "manage_agent_library",
     "manage_annotations",
     "manage_cookies",
     "manage_memory",
     "manage_lifecycle_hooks",
+    "manage_skills",
     "llm_process",
     "read_result",
     "resolve_text",
-    "agent_storage",
-    "manage_skills",
     "memo",
     "memorize",
     "navigate",
@@ -181,10 +182,11 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "autoSteering",
     "compactTimeoutSec",
     "contextWindow",
+    "contextWindowByModel",
+    "contextWindowModelKey",
     "crossTabAutoRun",
     "customSystemPrompt",
     "domToolsEnabled",
-    "defaultStorageProvider",
     "archiveBackupProvider",
     "archiveAutoBackup",
     "executionMode",
@@ -227,8 +229,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "visionModel",
     "xlateModel",
   ],
-  serverVersion: "0.20.0",
-  serverSha256: "51cd962860fff0862db6afb9983e5e1b636e98a17dae83728fac139c83ee4c9e",
+  serverVersion: "0.21.0",
+  serverSha256: "ef2d17c544df6e21d51cff6775eebae182ac434a3ac0fb1e68430604911a02fe",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -240,7 +242,6 @@ export const UPSTREAM_BASELINE = Object.freeze({
   ],
   serverRoutes: [
     "DELETE /backups/snapshots/:id",
-    "DELETE /storage/file",
     "GET /backups/chunks/:hash",
     "GET /backups/snapshots",
     "GET /backups/snapshots/:id",
@@ -254,9 +255,6 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "GET /remote-control/clients",
     "GET /remote-control/tasks/:taskId",
     "GET /tools",
-    "GET /storage/file",
-    "GET /storage/files",
-    "GET /storage/files/export",
     "POST /fetch",
     "POST /fetch-batch",
     "POST /fs/read",
@@ -276,7 +274,6 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "POST /vps/approvals/:approvalId/approve",
     "POST /vps/approvals/:approvalId/deny",
     "POST /vps/exec",
-    "PUT /storage/file",
   ],
   remoteActions: ["agent.run", "agent.steer", "tab.open_run"],
 });
@@ -430,7 +427,7 @@ function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-async function hashBehaviorTests(directory) {
+async function readBehaviorTestSnapshot(directory) {
   const names = (await readdir(directory, { withFileTypes: true }))
     .filter(
       (entry) => entry.isFile() && /^tampermonkey\.web-assist.*\.test\.mjs$/u.test(entry.name),
@@ -447,8 +444,35 @@ async function hashBehaviorTests(directory) {
       ),
     ]),
   );
-  const manifest = hashes.map(([name, hash]) => `${name}\0${hash}\n`).join("");
-  return { directory: path.resolve(directory), count: names.length, sha256: sha256(manifest) };
+  return { names, hashes };
+}
+
+function behaviorTestSnapshotSignature(snapshot) {
+  return snapshot.hashes.map(([name, hash]) => `${name}\0${hash}\n`).join("");
+}
+
+async function hashBehaviorTests(directory) {
+  let previous;
+  for (let attempt = 0; attempt < SERVER_SNAPSHOT_ATTEMPTS; attempt += 1) {
+    const current = await readBehaviorTestSnapshot(directory);
+    if (
+      previous !== undefined &&
+      behaviorTestSnapshotSignature(previous) === behaviorTestSnapshotSignature(current)
+    ) {
+      return {
+        directory: path.resolve(directory),
+        count: current.names.length,
+        sha256: sha256(behaviorTestSnapshotSignature(current)),
+      };
+    }
+    previous = current;
+    if (attempt + 1 < SERVER_SNAPSHOT_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+  throw new Error(
+    `${directory} behavior test manifest did not stabilize after ${SERVER_SNAPSHOT_ATTEMPTS} snapshots`,
+  );
 }
 
 function requiredCapabilities(source, definitions) {
@@ -553,6 +577,22 @@ function staticLiteral(node, sourceFile, label, bindings = new Map(), resolving 
   if (ts.isObjectLiteralExpression(node)) {
     const value = {};
     for (const property of node.properties) {
+      if (ts.isSpreadAssignment(property)) {
+        const spread = staticLiteral(
+          property.expression,
+          sourceFile,
+          `${label}...${property.expression.getText(sourceFile)}`,
+          bindings,
+          resolving,
+        );
+        if (spread === null || typeof spread !== "object" || Array.isArray(spread)) {
+          throw new Error(
+            `${label} contains a non-object spread at ${property.getText(sourceFile)}`,
+          );
+        }
+        Object.assign(value, spread);
+        continue;
+      }
       if (!ts.isPropertyAssignment(property)) {
         throw new Error(
           `${label} contains a non-static property at ${property.getText(sourceFile)}`,
@@ -578,6 +618,22 @@ function staticLiteral(node, sourceFile, label, bindings = new Map(), resolving 
     });
   }
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+  if (ts.isTemplateExpression(node)) {
+    let value = node.head.text;
+    for (const span of node.templateSpans) {
+      const expression = staticLiteral(span.expression, sourceFile, label, bindings, resolving);
+      if (
+        expression !== null &&
+        typeof expression !== "string" &&
+        typeof expression !== "number" &&
+        typeof expression !== "boolean"
+      ) {
+        throw new Error(`${label} has a non-primitive template expression`);
+      }
+      value += String(expression) + span.literal.text;
+    }
+    return value;
+  }
   if (ts.isNumericLiteral(node)) return Number(node.text);
   if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
   if (node.kind === ts.SyntaxKind.FalseKeyword) return false;

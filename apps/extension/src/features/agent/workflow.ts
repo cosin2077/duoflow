@@ -6,6 +6,8 @@ import {
   type ModelProvider,
   projectModelContext,
   type RunAgentResult,
+  resolveProviderContextWindow,
+  resolveProviderMaxOutputTokens,
   runAgent,
   SteeringQueue,
   stringifyUntrustedEnvelope,
@@ -1439,8 +1441,12 @@ export class AgentWorkflow {
       const provider = this.options.createProvider(profile);
       const boundedMessages = snapshot.messages.slice(0, throughIndex + 1);
       const input = projectModelContext(boundedMessages, {
-        contextWindow: profile.contextWindow,
+        contextWindow: resolveProviderContextWindow(profile),
         budgetRatio: 0.6,
+        outputReserveTokens: resolveProviderMaxOutputTokens(
+          resolveProviderContextWindow(profile),
+          2_048,
+        ),
       });
       const instruction = CanonicalMessageSchema.parse({
         id: MessageIdSchema.parse(createId("message")),
@@ -1454,7 +1460,14 @@ export class AgentWorkflow {
       let summary = "";
       let finished = false;
       for await (const event of provider.stream(
-        { messages: [...input, instruction], tools: [], maxOutputTokens: 2_048 },
+        {
+          messages: [...input, instruction],
+          tools: [],
+          maxOutputTokens: resolveProviderMaxOutputTokens(
+            resolveProviderContextWindow(profile),
+            2_048,
+          ),
+        },
         signal,
       )) {
         if (event.type === "text") summary += event.delta;

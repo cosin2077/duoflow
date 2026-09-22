@@ -13,13 +13,13 @@ import type { SearchProvider } from "../search/provider";
 import { type ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { type AgentConfigSettingsAdapter, registerAgentConfigTool } from "./agent-config-tools";
 import { registerAgentStatusTools } from "./agent-status-tools";
-import type { AgentStorageService } from "./agent-storage";
-import { registerAgentStorageTool } from "./agent-storage-tools";
 import {
   type BrowserRuntimeToolDependencies,
   registerBrowserRuntimeTools,
 } from "./browser-runtime-tools";
 import { registerConversationTools } from "./conversation-tools";
+import type { FileSystemService } from "./file-system";
+import { registerFileSystemTool } from "./file-system-tools";
 import { registerFileTools } from "./file-tools";
 import { registerMemoryTools } from "./memory-tools";
 import type { ModelProcessingService } from "./model-processing";
@@ -54,9 +54,9 @@ export interface BrowserToolDependencies {
   >;
   runSubAgent: ResearchToolDependencies["runSubAgent"];
   modelProcessing?: ModelProcessingService;
+  fileSystem?: FileSystemService;
   resolveAnnotationTarget?: ResearchToolDependencies["resolveAnnotationTarget"];
   renderAnnotations?: ResearchToolDependencies["renderAnnotations"];
-  agentStorage?: AgentStorageService;
   agentConfig?: AgentConfigSettingsAdapter;
   /** 生产路径关闭 userscript 已撤下的 annotate/reading-aid 工具；测试与迁移可显式保留。 */
   legacyAnnotationTools?: boolean;
@@ -143,8 +143,9 @@ export function createPageToolRegistry(
   navigation: BrowserNavigationExecutor,
   isPageModificationEnabled: () => Promise<boolean>,
   resolveUiToolDefinition?: BrowserToolDependencies["resolveUiToolDefinition"],
+  fileSystem?: FileSystemService,
 ): ToolRegistry {
-  const registry = registerPageTools(new ToolRegistry(), send, navigation);
+  const registry = registerPageTools(new ToolRegistry(), send, navigation, fileSystem);
   return registerPageModificationTools(
     registry,
     send,
@@ -169,6 +170,7 @@ export function createBrowserToolRegistry(
     navigation,
     dependencies.isPageModificationEnabled,
     dependencies.resolveUiToolDefinition,
+    dependencies.fileSystem,
   );
   registerResearchTools(registry, send, {
     search: dependencies.search,
@@ -200,7 +202,7 @@ export function createBrowserToolRegistry(
       : { legacyAnnotationTools: dependencies.legacyAnnotationTools }),
   });
   registerModelProcessingTools(registry, dependencies.modelProcessing);
-  registerAgentStorageTool(registry, dependencies.agentStorage);
+  registerFileSystemTool(registry, dependencies.fileSystem);
   registerAgentConfigTool(registry, dependencies.agentConfig);
   if (dependencies.legacyAnnotationTools === true)
     registerReadingAidTools(registry, send, dependencies.database);
@@ -232,6 +234,7 @@ export function createBrowserToolRegistry(
   registerConversationTools(registry, dependencies.database);
   registerFileTools(registry, dependencies.artifacts, send, {
     cdp: dependencies.cdp,
+    ...(dependencies.fileSystem === undefined ? {} : { fileSystem: dependencies.fileSystem }),
     ...(dependencies.interpretScreenshot === undefined
       ? {}
       : { interpretScreenshot: dependencies.interpretScreenshot }),

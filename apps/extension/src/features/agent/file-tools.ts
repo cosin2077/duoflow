@@ -7,13 +7,24 @@ import type { ArtifactService, CreateArtifactInput } from "../artifacts/service"
 import type { CdpLease } from "../page-control/cdp/controller";
 import type { ToolRegistry } from "../tools/registry";
 import { toolAbortSignal } from "../tools/registry";
+import type { FileSystemService } from "./file-system";
 import type { PageCommandSender } from "./page-tools";
 import type { VisionInterpretationInput } from "./providers";
 import { defineTool, objectParameters } from "./tool-definition";
 
 const CreateFileSchema = z
-  .object({ filename: z.string().min(1).max(255), content: z.string().max(2_000_000) })
-  .strict();
+  .object({
+    filename: z.string().min(1).max(255),
+    content: z
+      .string()
+      .max(30 * 1024 * 1024)
+      .optional(),
+    fileRef: z.string().trim().min(1).max(4_096).optional(),
+  })
+  .strict()
+  .refine((value) => (value.content === undefined) !== (value.fileRef === undefined), {
+    message: "必须提供 content 或 fileRef，且只能提供一个",
+  });
 const VerifyHtmlSchema = z
   .object({
     html: z.string().min(1).max(2_000_000),
@@ -148,6 +159,19 @@ function artifactBlob(filename: string, content: string, mimeType: string): Blob
 export interface FileToolRuntimeDependencies {
   cdp: { acquire(tabId: number): Promise<Pick<CdpLease, "release" | "send">> };
   interpretScreenshot?: (input: VisionInterpretationInput) => Promise<string | undefined>;
+  fileSystem?: FileSystemService;
+}
+
+function fileSystemWorkspaceId(context: { site: string; conversationId?: string }): string {
+  const conversationId = context.conversationId?.trim();
+  if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
+  let origin = context.site;
+  try {
+    origin = new URL(context.site).origin;
+  } catch {
+    // Keep non-URL site identifiers isolated as provided by the host.
+  }
+  return `origin:${origin}:conversation:${conversationId}`;
 }
 
 function requireTarget(target: PageTarget | undefined): PageTarget & { documentId: string } {
@@ -169,16 +193,71 @@ export function registerFileTools(
         objectParameters(
           {
             filename: { type: "string", maxLength: 255 },
-            content: { type: "string", maxLength: 2_000_000 },
+            content: { type: "string", maxLength: 30 * 1024 * 1024 },
+            fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
           },
-          ["filename", "content"],
+          ["filename"],
         ),
         fileWrite,
       ),
-      async (call) => {
+      async (call, context) => {
         const input = CreateFileSchema.parse(call.arguments);
         const name = input.filename;
         const mimeType = fileMimeType(name);
+        if (dependencies.fileSystem && context.conversationId) {
+          const safeName = name.replace(/[^\w\u4e00-\u9fff.\- ]/gu, "_").trim();
+          if (!safeName) throw domainError("INVALID_MESSAGE", "文件名无效");
+          const outputPath = `outputs/${safeName}`;
+          const saved = await dependencies.fileSystem.execute(
+            input.fileRef === undefined
+              ? {
+                  action: "write",
+                  path: outputPath,
+                  content: input.content ?? "",
+                  contentType: mimeType,
+                  mode: "create",
+                }
+              : {
+                  action: "write",
+                  path: outputPath,
+                  sourceRef: { kind: "file", fileRef: input.fileRef },
+                  mode: "create",
+                },
+            {
+              workspaceId: fileSystemWorkspaceId(context),
+              ownerConvId: context.conversationId,
+              ...(context.signal === undefined ? {} : { signal: context.signal }),
+              operationId: `tool:${call.id}`,
+              ...(context.target === undefined ? {} : { target: context.target }),
+            },
+          );
+          const file = (saved as { file?: Record<string, unknown> }).file;
+          const preview = await dependencies.fileSystem.execute(
+            { action: "read", path: outputPath, maxChars: 2_000 },
+            {
+              workspaceId: fileSystemWorkspaceId(context),
+              ownerConvId: context.conversationId,
+              ...(context.signal === undefined ? {} : { signal: context.signal }),
+              ...(context.target === undefined ? {} : { target: context.target }),
+            },
+          );
+          return {
+            observation: JSON.stringify({
+              ok: true,
+              __file: true,
+              filename: name,
+              file,
+              fileRef: file?.fileRef,
+              revision: file?.revision,
+              size: file?.bytes,
+              contentType: file?.contentType ?? mimeType,
+              preview: (preview as { content?: unknown }).content ?? "",
+              previewTruncated: (preview as { complete?: unknown }).complete === false,
+            }),
+          };
+        }
+        if (input.content === undefined)
+          throw domainError("PERMISSION_DENIED", "当前扩展未初始化本地 FileSystem");
         const createInput: CreateArtifactInput = {
           kind: "file",
           name,

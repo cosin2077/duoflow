@@ -403,7 +403,6 @@ describe("page tool registry", () => {
         .sort(),
     ).toEqual(
       [
-        "agent_storage",
         "add_element",
         "annotate",
         "check_element",
@@ -419,6 +418,7 @@ describe("page tool registry", () => {
         "download_file",
         "drag_element",
         "fetch_url",
+        "file_system",
         "get_element_text",
         "get_mouse_activity",
         "get_page_html",

@@ -12,6 +12,12 @@ const TimestampSchema = z.number().int().nonnegative();
 const RevisionSchema = z.number().int().positive();
 const NonEmptyIdSchema = z.string().trim().min(1).max(512);
 
+export const PageAnnotationExpectedTargetRefSchema = z.union([
+  z.object({ textRef: NonEmptyIdSchema }).strict(),
+  z.object({ elementRef: NonEmptyIdSchema }).strict(),
+]);
+export type PageAnnotationExpectedTargetRef = z.infer<typeof PageAnnotationExpectedTargetRefSchema>;
+
 function utf8Bytes(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
@@ -328,7 +334,10 @@ export const ManagePageAnnotationsInputSchema = z.union([
       action: z.literal("verify"),
       ids: z.array(AnnotationIdSchema).min(1).max(ANNOTATION_MAX_BATCH_ITEMS).optional(),
       operationId: z.string().min(1).max(512).optional(),
-      expectedTextRefs: z.array(NonEmptyIdSchema).max(ANNOTATION_MAX_BATCH_ITEMS).optional(),
+      expectedTargetRefs: z
+        .array(PageAnnotationExpectedTargetRefSchema)
+        .min(1)
+        .max(ANNOTATION_MAX_BATCH_ITEMS),
     })
     .strict()
     .refine((input) => (input.ids === undefined) !== (input.operationId === undefined), {

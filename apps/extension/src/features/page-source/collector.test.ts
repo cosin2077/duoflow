@@ -31,7 +31,7 @@ function sourceResponses(method: string, params?: Record<string, unknown>) {
 }
 
 describe("PageSourceCollector", () => {
-  it("records child targets as unavailable instead of reading their script IDs in the root session", async () => {
+  it("captures child target scripts through their own CDP session", async () => {
     let listener: CdpLeaseEventListener | undefined;
     const send = vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === "Debugger.enable") {
@@ -88,8 +88,63 @@ describe("PageSourceCollector", () => {
     );
     expect(store).toHaveBeenCalledWith(
       expect.objectContaining({
-        url: "https://frame.test/",
-        unavailableReason: "child_target_not_captured",
+        url: "https://frame.test/child.js",
+        unavailableReason: "capture_failed",
+      }),
+      undefined,
+    );
+  });
+
+  it("stores child target source from the matching session", async () => {
+    let listener: CdpLeaseEventListener | undefined;
+    const send = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "Debugger.enable") {
+        listener?.("Target.attachedToTarget", {
+          sessionId: "child-session",
+          targetInfo: { targetId: "child-target", type: "iframe", url: "https://frame.test/" },
+        });
+      }
+      if (method === "Page.getResourceTree") return {};
+      return sourceResponses(method, params);
+    });
+    const sendToTarget = vi.fn(async (targetId: string, method: string) => {
+      if (method === "Debugger.enable") {
+        listener?.(
+          "Debugger.scriptParsed",
+          { scriptId: "child-script", url: "https://frame.test/child.js" },
+          { tabId: 17, sessionId: "child-session" },
+        );
+        return {};
+      }
+      if (method === "Debugger.getScriptSource" && targetId === "child-target") {
+        return { scriptSource: "window.childFixture = true;" };
+      }
+      return {};
+    });
+    const store = vi.fn(async (input) => ({ ...input, id: crypto.randomUUID() }));
+    const collector = new PageSourceCollector({
+      cdp: {
+        acquire: async () => ({
+          send,
+          sendToTarget,
+          release: vi.fn(),
+          subscribe: (callback) => {
+            listener = callback;
+            return () => {
+              listener = undefined;
+            };
+          },
+        }),
+      },
+      getTab: async () => ({ url: "https://example.test/" }),
+      captureDom: async () => "<html></html>",
+      store,
+    });
+    await collector.capture({ tabId: 17, documentId: "document-child-session" });
+    expect(store).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://frame.test/child.js",
+        text: "window.childFixture = true;",
       }),
       undefined,
     );

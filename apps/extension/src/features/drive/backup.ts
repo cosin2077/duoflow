@@ -8,6 +8,7 @@ import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
 import type { AgentStorageService } from "../agent/agent-storage";
 import { createDriveAgentStorageAdapter } from "../agent/drive-adapter";
+import type { FileSystemService } from "../agent/file-system";
 import { type ArchiveSummary, summarizeArchive } from "../backup/archive";
 import type { ArchiveAdapter } from "../backup/archive-transfer";
 import { downloadArchive, listArchiveSnapshots, uploadArchive } from "../backup/archive-transfer";
@@ -241,6 +242,7 @@ export function createChromeDriveBackupService(
   request: typeof fetch = (input, init) => fetch(input, init),
   options: {
     getAgentStorage?: () => AgentStorageService | undefined;
+    getFileSystem?: () => FileSystemService | undefined;
     getArchiveRuntimeState?: () => ExtensionArchiveRuntimeState;
   } = {},
 ): DriveBackupService {
@@ -267,6 +269,7 @@ export function createChromeDriveBackupService(
   );
   const client = new DriveClient(auth, request);
   const getAgentStorage = options.getAgentStorage;
+  const getFileSystem = options.getFileSystem;
   const getArchiveRuntimeState = options.getArchiveRuntimeState;
   return new DriveBackupService({
     loadSettings: () => settings.getSnapshot(),
@@ -306,17 +309,21 @@ export function createChromeDriveBackupService(
     },
     async createArchive() {
       const agentStorage = getAgentStorage?.();
+      const fileSystem = getFileSystem?.();
       const runtimeState = getArchiveRuntimeState?.();
       return createExtensionArchive(database, await settings.getSnapshot(), undefined, Date.now(), {
         ...(agentStorage === undefined ? {} : { agentStorage }),
+        ...(fileSystem === undefined ? {} : { fileSystem }),
         ...(runtimeState === undefined ? {} : { runtimeState }),
       });
     },
     async restoreArchive(bundle) {
       const agentStorage = getAgentStorage?.();
+      const fileSystem = getFileSystem?.();
       const runtimeState = getArchiveRuntimeState?.();
       await restoreExtensionArchive(database, settings, bundle, {
         ...(agentStorage === undefined ? {} : { agentStorage }),
+        ...(fileSystem === undefined ? {} : { fileSystem }),
         ...(runtimeState === undefined ? {} : { runtimeState }),
       });
     },

@@ -20,6 +20,7 @@ import { UserScriptExecutor } from "../enhanced-control/user-scripts";
 import type { PageSourceWorkspaceApi } from "../page-source/source";
 import type { SearchProvider } from "../search/provider";
 import type { ToolRegistry } from "../tools/registry";
+import { FileSystemService } from "./file-system";
 import type { PageCommandSender } from "./page-tools";
 import type { BrowserToolDependencies } from "./tools";
 import { createBrowserToolRegistry } from "./tools";
@@ -58,6 +59,7 @@ function createRegistry(
     safeFetchText?: BrowserToolDependencies["safeFetchText"];
     legacyAnnotationTools?: boolean;
     modelProcessing?: BrowserToolDependencies["modelProcessing"];
+    fileSystem?: BrowserToolDependencies["fileSystem"];
     resolveAnnotationTarget?: BrowserToolDependencies["resolveAnnotationTarget"];
     renderAnnotations?: BrowserToolDependencies["renderAnnotations"];
   } = {},
@@ -100,6 +102,7 @@ function createRegistry(
       ...(overrides.modelProcessing === undefined
         ? {}
         : { modelProcessing: overrides.modelProcessing }),
+      ...(overrides.fileSystem === undefined ? {} : { fileSystem: overrides.fileSystem }),
       ...(overrides.resolveAnnotationTarget === undefined
         ? {}
         : { resolveAnnotationTarget: overrides.resolveAnnotationTarget }),
@@ -143,6 +146,7 @@ async function execute(
   signal?: AbortSignal,
   site = "https://example.test/article",
   approvalGranted = false,
+  conversationId?: string,
 ) {
   const registered = registry.get(name);
   if (!registered) throw new Error(`missing tool ${name}`);
@@ -168,6 +172,7 @@ async function execute(
       url: site,
     },
     ...(signal === undefined ? {} : { signal }),
+    ...(conversationId === undefined ? {} : { conversationId }),
   });
 }
 
@@ -222,7 +227,6 @@ describe("complete browser Agent tools", () => {
       "input_text",
       "llm_process",
       "manage_annotations",
-      "agent_storage",
       "manage_cookies",
       "manage_memory",
       "manage_lifecycle_hooks",
@@ -260,7 +264,7 @@ describe("complete browser Agent tools", () => {
       "web_search",
     ];
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstreamTools).toHaveLength(60);
+    expect(upstreamTools).toHaveLength(59);
     expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);
@@ -416,6 +420,51 @@ describe("complete browser Agent tools", () => {
       }
     }
     expect(gaps).toEqual([]);
+  });
+
+  it("paginates get_page_text output into the conversation FileSystem", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const fileSystem = new FileSystemService(database);
+    let page = 0;
+    const send = vi.fn(async () => {
+      page += 1;
+      return page === 1
+        ? {
+            text: "第一页\n",
+            nextCursor: "cursor-1",
+            complete: false,
+            coverage: { complete: true },
+          }
+        : { text: "第二页", complete: true, coverage: { complete: true } };
+    });
+    const registry = createRegistry(database, { send, fileSystem });
+    const conversationId = createId("conversation");
+
+    const result = await execute(
+      registry,
+      "get_page_text",
+      { output: { path: "captures/page.txt" } },
+      createId("run"),
+      undefined,
+      "https://example.test/article",
+      false,
+      conversationId,
+    );
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({ type: "getPageText", cursor: "cursor-1" }),
+    );
+    expect(result.observation).toContain('"paginationComplete":true');
+    await expect(
+      fileSystem.execute(
+        { action: "read", path: "captures/page.txt" },
+        { workspaceId: `origin:https://example.test:conversation:${conversationId}` },
+      ),
+    ).resolves.toMatchObject({ content: "第一页\n第二页" });
   });
 
   it("maps upstream indexed page arguments to native content commands", async () => {

@@ -1,0 +1,1033 @@
+import type { PageTarget } from "@web-assist/contracts";
+import type {
+  FileSystemChunkRecord,
+  FileSystemEntryRecord,
+  FileSystemOperationRecord,
+  FileSystemVersionRecord,
+  WebAssistDatabase,
+} from "../../platform/storage/database";
+
+const CHUNK_BYTES = 256 * 1024;
+const MAX_FILE_BYTES = 30 * 1024 * 1024;
+const MAX_WORKSPACE_BYTES = 64 * 1024 * 1024;
+const MAX_PATH = 1_024;
+
+export type FileContext = {
+  workspaceId?: string;
+  ownerConvId?: string;
+  generation?: string;
+  allowedFileRefs?: readonly string[] | Set<string>;
+  operationId?: string;
+  signal?: AbortSignal;
+  target?: PageTarget;
+};
+
+export type FileRange = {
+  offset?: number;
+  limit?: number;
+  startLine?: number;
+  endLine?: number;
+};
+
+export type FileSourceRef = {
+  kind: string;
+  fileRef?: string;
+  ref?: string;
+  id?: string;
+  path?: string;
+  range?: FileRange;
+};
+
+export type FileEdit = {
+  find?: string;
+  oldText?: string;
+  replacement?: string;
+  newText?: string;
+  text?: string;
+};
+
+export type FileAction =
+  | { action: "info" }
+  | { action: "list"; path?: string; limit?: number; cursor?: string; recursive?: boolean }
+  | { action: "stat"; path?: string; fileRef?: string }
+  | {
+      action: "read";
+      path?: string;
+      fileRef?: string;
+      range?: FileRange;
+      cursor?: string;
+      maxChars?: number;
+      maxBytes?: number;
+      maxMs?: number;
+      maxOutputTokens?: number;
+      encoding?: "utf-8" | "utf8";
+    }
+  | {
+      action: "search";
+      path?: string;
+      query: string;
+      limit?: number;
+      cursor?: string;
+      caseSensitive?: boolean;
+      maxBytes?: number;
+      maxMs?: number;
+      maxOutputTokens?: number;
+    }
+  | {
+      action: "write";
+      path: string;
+      content?: string | Uint8Array | ArrayBuffer | Blob;
+      contentType?: string;
+      encoding?: "utf-8" | "utf8";
+      sourceRef?: FileSourceRef;
+      mode?: "create" | "replace";
+      expectedRevision?: string;
+    }
+  | {
+      action: "append";
+      path: string;
+      content?: string;
+      sourceRef?: FileSourceRef;
+      expectedRevision?: string;
+    }
+  | {
+      action: "edit";
+      path: string;
+      edits: FileEdit[];
+      expectedRevision?: string;
+    }
+  | { action: "remove"; path: string; expectedRevision?: string };
+
+export interface FileSystemFile {
+  fileId: string;
+  fileRef: string;
+  path: string;
+  contentType: string;
+  encoding: "utf-8" | "binary";
+  bytes: number;
+  contentHash: string;
+  revision: string;
+  updatedAt: number;
+}
+
+export interface FileSystemServiceOptions {
+  now?: () => number;
+  makeId?: (prefix: string) => string;
+  hash?: (bytes: Uint8Array) => Promise<string>;
+  assertWritable?: (context: FileContext) => void | Promise<void>;
+  resolveSource?: (
+    sourceRef: FileSourceRef,
+    context: FileContext,
+  ) => Promise<{ content: string | Uint8Array | ArrayBuffer | Blob; contentType?: string }>;
+}
+
+export interface FileSystemArchiveCatalog {
+  schemaVersion: 1;
+  scope: "local-origin";
+  storageKind: "browser-indexeddb";
+  workspaceId: "*";
+  generations: Record<string, string | null>;
+  bytes: number;
+  entries: FileSystemEntryRecord[];
+  versions: FileSystemVersionRecord[];
+  references: never[];
+  contentParts: Array<{
+    partId: string;
+    workspaceId: string;
+    path: string;
+    versionId: string;
+    fileRef: string;
+    chunkIndex: number;
+    bytes: number;
+    hash: string;
+  }>;
+}
+
+export interface FileSystemArchive {
+  catalog: FileSystemArchiveCatalog;
+  contents: Array<{ encoding: "base64"; data: string }>;
+}
+
+export interface FileSystemArchiveExportOptions {
+  origins?: readonly string[];
+}
+
+function fsError(code: string, message: string): Error & { code: string } {
+  return Object.assign(new Error(message), { code });
+}
+
+function pathValue(value: unknown, directory = false): string {
+  if (
+    typeof value !== "string" ||
+    value.length > MAX_PATH ||
+    value.includes("\\") ||
+    value.includes("\0")
+  )
+    throw fsError("file_path_invalid", "FileSystem path 必须是安全的相对路径");
+  const normalized = directory ? value.replace(/\/+$/u, "") : value;
+  if (!normalized && directory) return "";
+  if (
+    !normalized ||
+    normalized.startsWith("/") ||
+    normalized.split("/").some((part) => !part || part === "." || part === "..")
+  )
+    throw fsError("file_path_invalid", "FileSystem path 必须是安全的相对路径");
+  return normalized;
+}
+
+function contextValue(
+  context: FileContext,
+): Required<Pick<FileContext, "workspaceId">> & FileContext {
+  if (
+    typeof context.workspaceId !== "string" ||
+    !context.workspaceId ||
+    context.workspaceId.length > 512
+  )
+    throw fsError("file_scope_denied", "必须由宿主提供受限 workspaceId");
+  return context as Required<Pick<FileContext, "workspaceId">> & FileContext;
+}
+
+function assertSignal(signal?: AbortSignal): void {
+  if (signal?.aborted) throw fsError("cancelled", "FileSystem 操作已取消");
+}
+
+function idFactory(prefix: string): string {
+  return `${prefix}_${crypto.randomUUID()}`;
+}
+
+function fingerprintValue(value: unknown): unknown {
+  if (value instanceof Uint8Array) return { __bytes: Array.from(value) };
+  if (value instanceof ArrayBuffer) return { __bytes: Array.from(new Uint8Array(value)) };
+  if (typeof Blob !== "undefined" && value instanceof Blob) {
+    return { __blob: { size: value.size, type: value.type } };
+  }
+  if (Array.isArray(value)) return value.map(fingerprintValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, child]) => [key, fingerprintValue(child)]),
+    );
+  }
+  return value;
+}
+
+function actionFingerprint(action: FileAction): string {
+  return JSON.stringify(fingerprintValue(action));
+}
+
+function encodeCursor(value: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
+}
+
+function decodeCursor(value: string): Record<string, unknown> {
+  try {
+    const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+    const binary = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const decoded = JSON.parse(new TextDecoder().decode(bytes));
+    if (!decoded || typeof decoded !== "object" || Array.isArray(decoded))
+      throw new Error("invalid");
+    return decoded as Record<string, unknown>;
+  } catch {
+    throw fsError("cursor_invalid", "FileSystem cursor 无效");
+  }
+}
+
+async function digest(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const nodeBuffer = (globalThis as unknown as { Buffer?: { from(value: Uint8Array): unknown } })
+    .Buffer;
+  const source = nodeBuffer?.from ? nodeBuffer.from(copy) : copy.buffer;
+  const value = await crypto.subtle.digest("SHA-256", source as BufferSource);
+  return Array.from(new Uint8Array(value), (item) => item.toString(16).padStart(2, "0")).join("");
+}
+
+function bytesOf(value: string | Uint8Array | ArrayBuffer): Uint8Array {
+  if (typeof value === "string") return new TextEncoder().encode(value);
+  if (value instanceof Uint8Array) return new Uint8Array(value);
+  return new Uint8Array(value);
+}
+
+function archiveOrigin(workspaceId: string): string | undefined {
+  const match = /^origin:(https?:\/\/.*):conversation:/u.exec(workspaceId);
+  return match?.[1];
+}
+
+function encodeBase64(value: Uint8Array): string {
+  if (typeof btoa === "function") {
+    let binary = "";
+    for (const byte of value) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  }
+  const buffer = (
+    globalThis as unknown as {
+      Buffer?: { from(input: Uint8Array): { toString(encoding?: string): string } };
+    }
+  ).Buffer;
+  if (buffer) return buffer.from(value).toString("base64");
+  throw fsError("storage_unavailable", "当前运行时不支持 base64 编码");
+}
+
+function decodeBase64(value: string): Uint8Array {
+  if (!/^[A-Za-z0-9+/]*={0,2}$/u.test(value) || value.length % 4 !== 0)
+    throw fsError("archive_invalid", "FileSystem 归档正文 base64 无效");
+  if (typeof atob === "function") {
+    const binary = atob(value);
+    return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  }
+  const buffer = (
+    globalThis as unknown as { Buffer?: { from(input: string, encoding: string): Uint8Array } }
+  ).Buffer;
+  if (buffer) return new Uint8Array(buffer.from(value, "base64"));
+  throw fsError("storage_unavailable", "当前运行时不支持 base64 解码");
+}
+
+function metadata(version: FileSystemVersionRecord): FileSystemFile {
+  return {
+    fileId: version.fileId,
+    fileRef: version.fileRef,
+    path: version.path,
+    contentType: version.contentType,
+    encoding: version.encoding,
+    bytes: version.bytes,
+    contentHash: version.contentHash,
+    revision: version.revision,
+    updatedAt: version.createdAt,
+  };
+}
+
+export class FileSystemService {
+  private readonly now: () => number;
+  private readonly makeId: (prefix: string) => string;
+
+  constructor(
+    private readonly database: WebAssistDatabase,
+    private readonly options: FileSystemServiceOptions = {},
+  ) {
+    this.now = options.now ?? Date.now;
+    this.makeId = options.makeId ?? idFactory;
+  }
+
+  private async hash(bytes: Uint8Array): Promise<string> {
+    return this.options.hash ? this.options.hash(bytes) : digest(bytes);
+  }
+
+  private assertAllowed(context: FileContext, fileRef: string): void {
+    if (context.allowedFileRefs !== undefined) {
+      const allowed =
+        context.allowedFileRefs instanceof Set
+          ? context.allowedFileRefs
+          : new Set(context.allowedFileRefs);
+      if (!allowed.has(fileRef))
+        throw fsError("file_scope_denied", "文件引用不在当前调用授权范围内");
+    }
+  }
+
+  private async versionFor(
+    input: { path?: string; fileRef?: string },
+    context: FileContext,
+  ): Promise<FileSystemVersionRecord> {
+    const ctx = contextValue(context);
+    if ((input.path === undefined) === (input.fileRef === undefined))
+      throw fsError("invalid_arguments", "path 与 fileRef 必须二选一");
+    if (input.fileRef !== undefined) {
+      this.assertAllowed(ctx, input.fileRef);
+      const version = await this.database.fileSystemVersions
+        .where("[workspaceId+fileRef]")
+        .equals([ctx.workspaceId, input.fileRef])
+        .first();
+      if (!version) throw fsError("file_not_found", "文件引用不存在");
+      return version;
+    }
+    const path = pathValue(input.path);
+    const entry = await this.database.fileSystemEntries.get([ctx.workspaceId, path]);
+    if (!entry || entry.deletedAt) throw fsError("file_not_found", "文件不存在");
+    const version = await this.database.fileSystemVersions.get([
+      ctx.workspaceId,
+      entry.currentVersionId,
+    ]);
+    if (!version) throw fsError("file_not_found", "文件版本不存在");
+    this.assertAllowed(ctx, version.fileRef);
+    return version;
+  }
+
+  private async readBytes(
+    version: FileSystemVersionRecord,
+    context: FileContext,
+  ): Promise<Uint8Array> {
+    const chunks = await this.database.fileSystemChunks
+      .where("[workspaceId+versionId]")
+      .equals([contextValue(context).workspaceId, version.versionId])
+      .sortBy("chunkIndex");
+    const output = new Uint8Array(version.bytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      assertSignal(context.signal);
+      output.set(new Uint8Array(chunk.bytes), offset);
+      offset += chunk.bytes.byteLength;
+    }
+    if (offset !== version.bytes) throw fsError("storage_unavailable", "文件正文分块不完整");
+    return output;
+  }
+
+  private async textFor(
+    version: FileSystemVersionRecord,
+    context: FileContext,
+  ): Promise<string | null> {
+    if (version.encoding !== "utf-8") return null;
+    return new TextDecoder().decode(await this.readBytes(version, context));
+  }
+
+  private async sourcePayload(
+    sourceRef: FileSourceRef,
+    context: FileContext,
+  ): Promise<{ content: string | Uint8Array | ArrayBuffer | Blob; contentType?: string }> {
+    const kind = sourceRef.kind.toLocaleLowerCase();
+    if (["local", "local_file", "file", "file_version"].includes(kind)) {
+      const version = await this.versionFor(
+        sourceRef.fileRef !== undefined
+          ? { fileRef: sourceRef.fileRef }
+          : sourceRef.path !== undefined
+            ? { path: sourceRef.path }
+            : {},
+        context,
+      );
+      const bytes = await this.readBytes(version, context);
+      return {
+        content: version.encoding === "utf-8" ? new TextDecoder().decode(bytes) : bytes,
+        contentType: version.contentType,
+      };
+    }
+    if (!this.options.resolveSource)
+      throw fsError("file_source_denied", "sourceRef 未被宿主授权解析");
+    return this.options.resolveSource(sourceRef, context);
+  }
+
+  async info(context: FileContext) {
+    const ctx = contextValue(context);
+    const versions = await this.database.fileSystemVersions
+      .where("workspaceId")
+      .equals(ctx.workspaceId)
+      .toArray();
+    const entries = (
+      await this.database.fileSystemEntries.where("workspaceId").equals(ctx.workspaceId).toArray()
+    ).filter((entry) => !entry.deletedAt);
+    return {
+      workspaceId: ctx.workspaceId,
+      entries: entries.length,
+      versions: versions.length,
+      usage: { workspaceBytes: versions.reduce((sum, version) => sum + version.bytes, 0) },
+    };
+  }
+
+  async archiveOrigins(): Promise<string[]> {
+    const rows = await this.database.fileSystemEntries.toArray();
+    return [
+      ...new Set(
+        rows
+          .map((row) => archiveOrigin(row.workspaceId))
+          .filter((value): value is string => value !== undefined),
+      ),
+    ].sort();
+  }
+
+  async exportArchive(options: FileSystemArchiveExportOptions = {}): Promise<FileSystemArchive> {
+    const allowedOrigins = options.origins === undefined ? undefined : new Set(options.origins);
+    const entries = (await this.database.fileSystemEntries.toArray()).filter((entry) => {
+      const origin = archiveOrigin(entry.workspaceId);
+      return origin !== undefined && (allowedOrigins === undefined || allowedOrigins.has(origin));
+    });
+    const workspaceIds = new Set(entries.map((entry) => entry.workspaceId));
+    const versions = (await this.database.fileSystemVersions.toArray()).filter((version) =>
+      workspaceIds.has(version.workspaceId),
+    );
+    const contents: Array<{ encoding: "base64"; data: string }> = [];
+    const contentParts: FileSystemArchiveCatalog["contentParts"] = [];
+    let totalBytes = 0;
+    for (const version of versions) {
+      const chunks = await this.database.fileSystemChunks
+        .where("[workspaceId+versionId]")
+        .equals([version.workspaceId, version.versionId])
+        .sortBy("chunkIndex");
+      for (const descriptor of version.chunks) {
+        const chunk = chunks.find((item) => item.chunkIndex === descriptor.chunkIndex);
+        if (!chunk) throw fsError("version_unavailable", "归档读取文件分块失败");
+        const data = new Uint8Array(chunk.bytes);
+        if (data.byteLength !== descriptor.bytes || (await this.hash(data)) !== descriptor.hash)
+          throw fsError("version_unavailable", "归档文件分块完整性校验失败");
+        const part = {
+          partId: `${version.workspaceId}:${version.fileRef}:${descriptor.chunkIndex}`,
+          workspaceId: version.workspaceId,
+          path: version.path,
+          versionId: version.versionId,
+          fileRef: version.fileRef,
+          chunkIndex: descriptor.chunkIndex,
+          bytes: data.byteLength,
+          hash: descriptor.hash,
+        };
+        contentParts.push(part);
+        contents.push({ encoding: "base64", data: encodeBase64(data) });
+        totalBytes += data.byteLength;
+      }
+    }
+    const generations = Object.fromEntries([...workspaceIds].map((id) => [id, null]));
+    return {
+      catalog: {
+        schemaVersion: 1,
+        scope: "local-origin",
+        storageKind: "browser-indexeddb",
+        workspaceId: "*",
+        generations,
+        bytes: totalBytes,
+        entries: structuredClone(entries),
+        versions: structuredClone(versions),
+        references: [],
+        contentParts,
+      },
+      contents,
+    };
+  }
+
+  async importArchive(archive: FileSystemArchive): Promise<{ imported: number; bytes: number }> {
+    const catalog = archive?.catalog;
+    if (
+      !catalog ||
+      catalog.schemaVersion !== 1 ||
+      catalog.scope !== "local-origin" ||
+      catalog.storageKind !== "browser-indexeddb" ||
+      catalog.workspaceId !== "*" ||
+      !Array.isArray(catalog.entries) ||
+      !Array.isArray(catalog.versions) ||
+      !Array.isArray(catalog.contentParts) ||
+      catalog.contentParts.length !== archive.contents.length
+    )
+      throw fsError("archive_invalid", "FileSystem catalog 无效");
+    const parts = new Map<string, Uint8Array>();
+    let totalBytes = 0;
+    for (const [index, descriptor] of catalog.contentParts.entries()) {
+      const payload = archive.contents[index];
+      if (!payload || payload.encoding !== "base64")
+        throw fsError("archive_invalid", "FileSystem 正文 payload 无效");
+      const data = decodeBase64(payload.data);
+      if (data.byteLength !== descriptor.bytes || (await this.hash(data)) !== descriptor.hash)
+        throw fsError("archive_invalid", "FileSystem 正文分块校验失败");
+      parts.set(descriptor.partId, data);
+      totalBytes += data.byteLength;
+    }
+    if (totalBytes !== catalog.bytes)
+      throw fsError("archive_invalid", "FileSystem catalog bytes 不一致");
+    const workspaceIds = new Set(catalog.entries.map((entry) => entry.workspaceId));
+    for (const version of catalog.versions) {
+      if (!workspaceIds.has(version.workspaceId))
+        throw fsError("archive_invalid", "FileSystem 版本工作区无效");
+      const full = new Uint8Array(version.bytes);
+      let offset = 0;
+      for (const chunk of version.chunks) {
+        const descriptor = catalog.contentParts.find(
+          (part) =>
+            part.workspaceId === version.workspaceId &&
+            part.versionId === version.versionId &&
+            part.chunkIndex === chunk.chunkIndex,
+        );
+        if (!descriptor) throw fsError("archive_invalid", "FileSystem 版本缺少正文分段");
+        const data = parts.get(descriptor.partId);
+        if (!data || data.byteLength !== chunk.bytes)
+          throw fsError("archive_invalid", "FileSystem 版本分块大小不一致");
+        full.set(data, offset);
+        offset += data.byteLength;
+      }
+      if (offset !== version.bytes || (await this.hash(full)) !== version.contentHash)
+        throw fsError("archive_invalid", "FileSystem 文件正文 hash 校验失败");
+    }
+    const existingWorkspaces = [...workspaceIds];
+    await this.database.transaction(
+      "rw",
+      this.database.fileSystemEntries,
+      this.database.fileSystemVersions,
+      this.database.fileSystemChunks,
+      this.database.fileSystemOperations,
+      async () => {
+        for (const workspaceId of existingWorkspaces) {
+          await this.database.fileSystemEntries.where("workspaceId").equals(workspaceId).delete();
+          await this.database.fileSystemVersions.where("workspaceId").equals(workspaceId).delete();
+          await this.database.fileSystemChunks.where("workspaceId").equals(workspaceId).delete();
+          await this.database.fileSystemOperations
+            .where("workspaceId")
+            .equals(workspaceId)
+            .delete();
+        }
+        await this.database.fileSystemVersions.bulkPut(
+          catalog.versions.map((version) => structuredClone(version)),
+        );
+        await this.database.fileSystemEntries.bulkPut(
+          catalog.entries.map((entry) => structuredClone(entry)),
+        );
+        const chunkRows: FileSystemChunkRecord[] = [];
+        for (const descriptor of catalog.contentParts) {
+          const data = parts.get(descriptor.partId);
+          if (!data) throw fsError("archive_invalid", "FileSystem 正文缺失");
+          chunkRows.push({
+            workspaceId: descriptor.workspaceId,
+            versionId: descriptor.versionId,
+            chunkIndex: descriptor.chunkIndex,
+            bytes: new Uint8Array(data).buffer as ArrayBuffer,
+          });
+        }
+        await this.database.fileSystemChunks.bulkPut(chunkRows);
+      },
+    );
+    return { imported: catalog.entries.length, bytes: totalBytes };
+  }
+
+  async execute(raw: FileAction, context: FileContext = {}): Promise<unknown> {
+    const ctx = contextValue(context);
+    assertSignal(ctx.signal);
+    const fingerprint = ctx.operationId === undefined ? undefined : actionFingerprint(raw);
+    if (ctx.operationId) {
+      const previous = await this.database.fileSystemOperations.get([
+        ctx.workspaceId,
+        ctx.operationId,
+      ]);
+      if (previous) {
+        if (previous.fingerprint !== undefined && previous.fingerprint !== fingerprint) {
+          throw fsError("idempotency_conflict", "operationId 已用于另一份输入");
+        }
+        return structuredClone(previous.result);
+      }
+    }
+    let result: unknown;
+    switch (raw.action) {
+      case "info":
+        result = await this.info(ctx);
+        break;
+      case "stat":
+        result = { file: metadata(await this.versionFor(raw, ctx)) };
+        break;
+      case "read": {
+        const version = await this.versionFor(raw, ctx);
+        const content = await this.textFor(version, ctx);
+        if (content === null) result = { file: metadata(version), content: null };
+        else {
+          let range = raw.range ?? {};
+          let offset = 0;
+          if (raw.cursor !== undefined) {
+            const cursor = decodeCursor(raw.cursor);
+            if (
+              cursor.kind !== "read" ||
+              cursor.workspaceId !== ctx.workspaceId ||
+              cursor.fileRef !== version.fileRef ||
+              cursor.revision !== version.revision
+            )
+              throw fsError("cursor_stale", "read cursor 已失效");
+            offset = typeof cursor.offset === "number" ? cursor.offset : 0;
+            range = {};
+          } else if (range.startLine !== undefined || range.endLine !== undefined) {
+            const startLine = range.startLine ?? 1;
+            const endLine = range.endLine ?? startLine;
+            if (
+              !Number.isSafeInteger(startLine) ||
+              startLine < 1 ||
+              !Number.isSafeInteger(endLine) ||
+              endLine < startLine
+            )
+              throw fsError("range_invalid", "行范围无效");
+            const lines = content.split("\n");
+            if (startLine > lines.length) throw fsError("range_invalid", "startLine 超出文件行数");
+            offset = lines.slice(0, startLine - 1).join("\n").length + (startLine > 1 ? 1 : 0);
+            const requestedEnd = Math.min(endLine, lines.length);
+            const requested = lines.slice(startLine - 1, requestedEnd).join("\n");
+            range = { offset, limit: requested.length + (requestedEnd < lines.length ? 1 : 0) };
+          } else {
+            offset = range.offset ?? 0;
+          }
+          if (!Number.isSafeInteger(offset) || offset < 0 || offset > content.length)
+            throw fsError("range_invalid", "UTF-16 offset 无效");
+          const limit = Math.min(64_000, Math.max(1, raw.maxChars ?? range.limit ?? 8_000));
+          const value = content.slice(offset, offset + limit);
+          const end = offset + value.length;
+          const complete = end >= content.length;
+          const linesBefore = content.slice(0, offset).split("\n").length;
+          const linesInValue = value.split("\n").length;
+          result = {
+            file: metadata(version),
+            content: value,
+            range: {
+              offset,
+              end,
+              startLine: linesBefore,
+              endLine: linesBefore + linesInValue - 1,
+            },
+            complete,
+            nextCursor: complete
+              ? null
+              : encodeCursor({
+                  kind: "read",
+                  workspaceId: ctx.workspaceId,
+                  fileRef: version.fileRef,
+                  revision: version.revision,
+                  offset: end,
+                }),
+          };
+        }
+        break;
+      }
+      case "list": {
+        const prefix = pathValue(raw.path ?? "", true);
+        const recursive = raw.recursive ?? true;
+        const entries = (
+          await this.database.fileSystemEntries
+            .where("workspaceId")
+            .equals(ctx.workspaceId)
+            .toArray()
+        )
+          .filter((entry) => {
+            if (entry.deletedAt) return false;
+            if (prefix && !entry.path.startsWith(`${prefix}/`)) return false;
+            const relative = prefix ? entry.path.slice(prefix.length + 1) : entry.path;
+            return recursive || !relative.includes("/");
+          })
+          .sort((left, right) => left.path.localeCompare(right.path));
+        let start = 0;
+        if (raw.cursor !== undefined) {
+          const cursor = decodeCursor(raw.cursor);
+          if (
+            cursor.kind !== "list" ||
+            cursor.workspaceId !== ctx.workspaceId ||
+            cursor.path !== prefix ||
+            cursor.recursive !== recursive
+          )
+            throw fsError("cursor_invalid", "list cursor 与当前查询不匹配");
+          start = typeof cursor.offset === "number" ? cursor.offset : 0;
+        }
+        const selected = entries.slice(start, start + (raw.limit ?? 100));
+        const files = await Promise.all(
+          selected.flatMap((entry) => {
+            const versionPromise = this.database.fileSystemVersions.get([
+              ctx.workspaceId,
+              entry.currentVersionId,
+            ]);
+            return [versionPromise.then((version) => (version ? metadata(version) : undefined))];
+          }),
+        );
+        const validFiles = files.filter((file): file is FileSystemFile => file !== undefined);
+        result = {
+          entries: validFiles,
+          total: entries.length,
+          nextCursor:
+            start + selected.length < entries.length
+              ? encodeCursor({
+                  kind: "list",
+                  workspaceId: ctx.workspaceId,
+                  path: prefix,
+                  recursive,
+                  offset: start + selected.length,
+                })
+              : null,
+        };
+        break;
+      }
+      case "search": {
+        const prefix = pathValue(raw.path ?? "", true);
+        const query = raw.query;
+        if (!query || query.length > 8_192) throw fsError("search_invalid", "search query 无效");
+        const entries = await this.database.fileSystemEntries
+          .where("workspaceId")
+          .equals(ctx.workspaceId)
+          .toArray();
+        const matches: Array<{ path: string; fileRef: string; line: number; snippet: string }> = [];
+        const caseSensitive = raw.caseSensitive ?? true;
+        let start = 0;
+        if (raw.cursor !== undefined) {
+          const cursor = decodeCursor(raw.cursor);
+          if (
+            cursor.kind !== "search" ||
+            cursor.workspaceId !== ctx.workspaceId ||
+            cursor.path !== prefix ||
+            cursor.query !== query ||
+            cursor.caseSensitive !== caseSensitive
+          )
+            throw fsError("cursor_invalid", "search cursor 与当前查询不匹配");
+          start = typeof cursor.offset === "number" ? cursor.offset : 0;
+        }
+        const comparableQuery = caseSensitive ? query : query.toLocaleLowerCase();
+        let lastScanned = start - 1;
+        for (let index = start; index < entries.length; index += 1) {
+          const entry = entries[index];
+          if (!entry) continue;
+          lastScanned = index;
+          if (
+            entry.deletedAt ||
+            (prefix && !entry.path.startsWith(`${prefix}/`) && entry.path !== prefix)
+          )
+            continue;
+          const version = await this.database.fileSystemVersions.get([
+            ctx.workspaceId,
+            entry.currentVersionId,
+          ]);
+          if (version?.encoding !== "utf-8") continue;
+          const text = await this.textFor(version, ctx);
+          if (text === null) continue;
+          const matchIndex = (caseSensitive ? text : text.toLocaleLowerCase()).indexOf(
+            comparableQuery,
+          );
+          if (matchIndex >= 0)
+            matches.push({
+              path: entry.path,
+              fileRef: version.fileRef,
+              line: text.slice(0, matchIndex).split("\n").length,
+              snippet: text.slice(Math.max(0, matchIndex - 80), matchIndex + query.length + 80),
+            });
+          if (matches.length >= (raw.limit ?? 30)) break;
+        }
+        const nextOffset = lastScanned + 1 < entries.length ? lastScanned + 1 : -1;
+        result = {
+          matches,
+          complete: nextOffset < 0 || matches.length < (raw.limit ?? 30),
+          nextCursor:
+            nextOffset >= 0 && matches.length >= (raw.limit ?? 30)
+              ? encodeCursor({
+                  kind: "search",
+                  workspaceId: ctx.workspaceId,
+                  path: prefix,
+                  query,
+                  caseSensitive,
+                  offset: nextOffset,
+                })
+              : null,
+        };
+        break;
+      }
+      case "write":
+      case "append":
+      case "edit":
+      case "remove":
+        result = await this.writeAction(raw, ctx);
+        break;
+    }
+    if (ctx.operationId) {
+      const operation: FileSystemOperationRecord = {
+        workspaceId: ctx.workspaceId,
+        operationId: ctx.operationId,
+        status: "completed",
+        ...(fingerprint === undefined ? {} : { fingerprint }),
+        result: structuredClone(result),
+        createdAt: this.now(),
+      };
+      await this.database.fileSystemOperations.put(operation);
+    }
+    return result;
+  }
+
+  private async writeAction(
+    raw: Extract<FileAction, { action: "write" | "append" | "edit" | "remove" }>,
+    context: FileContext,
+  ) {
+    await this.options.assertWritable?.(context);
+    assertSignal(context.signal);
+    const ctx = contextValue(context);
+    if (raw.action === "remove") {
+      const path = pathValue(raw.path);
+      const entry = await this.database.fileSystemEntries.get([ctx.workspaceId, path]);
+      if (!entry || entry.deletedAt) throw fsError("file_not_found", "文件不存在");
+      const version = await this.database.fileSystemVersions.get([
+        ctx.workspaceId,
+        entry.currentVersionId,
+      ]);
+      if (
+        !version ||
+        raw.expectedRevision === undefined ||
+        version.revision !== raw.expectedRevision
+      )
+        throw fsError("file_conflict", "文件 revision 冲突");
+      await this.database.fileSystemEntries.update([ctx.workspaceId, path], {
+        deletedAt: this.now(),
+        updatedAt: this.now(),
+      });
+      return { deleted: true, fileRef: version.fileRef };
+    }
+    const path = pathValue(raw.path);
+    const entry = await this.database.fileSystemEntries.get([ctx.workspaceId, path]);
+    const current =
+      entry && !entry.deletedAt
+        ? await this.database.fileSystemVersions.get([ctx.workspaceId, entry.currentVersionId])
+        : undefined;
+    let content: string | Uint8Array | ArrayBuffer | Blob;
+    let contentType = "text/plain";
+    const sourceRef = "sourceRef" in raw ? raw.sourceRef : undefined;
+    const source = sourceRef === undefined ? undefined : await this.sourcePayload(sourceRef, ctx);
+    if (raw.action === "append") {
+      if (!current) throw fsError("file_not_found", "文件不存在");
+      if (raw.expectedRevision === undefined || current.revision !== raw.expectedRevision)
+        throw fsError("file_conflict", "文件 revision 冲突");
+      const previous = await this.textFor(current, ctx);
+      if (previous === null) throw fsError("file_not_text", "只能向文本文件追加");
+      const suffix =
+        raw.content ??
+        (source?.content instanceof Blob
+          ? new TextDecoder().decode(await source.content.arrayBuffer())
+          : source?.content);
+      if (typeof suffix !== "string")
+        throw fsError("file_not_text", "append 只支持文本 content/sourceRef");
+      content = previous + suffix;
+      contentType = current.contentType;
+    } else if (raw.action === "edit") {
+      if (!current) throw fsError("file_not_found", "文件不存在");
+      if (raw.expectedRevision === undefined || current.revision !== raw.expectedRevision)
+        throw fsError("file_conflict", "文件 revision 冲突");
+      const previous = await this.textFor(current, ctx);
+      if (previous === null) throw fsError("file_not_text", "只能编辑文本文件");
+      content = previous;
+      const locations: Array<{ start: number; end: number; replacement: string }> = [];
+      for (const edit of raw.edits) {
+        const needle = edit.find ?? edit.oldText ?? "";
+        const replacement = edit.replacement ?? edit.newText ?? edit.text ?? "";
+        if (!needle) throw fsError("edit_invalid", "edit 的 find 不能为空");
+        const first = previous.indexOf(needle);
+        const second = previous.indexOf(needle, first + needle.length);
+        if (first < 0) throw fsError("edit_not_found", "edit 目标不存在");
+        if (second >= 0) throw fsError("edit_ambiguous", "edit 目标不唯一");
+        locations.push({
+          start: first,
+          end: first + needle.length,
+          replacement,
+        });
+      }
+      locations.sort((left, right) => left.start - right.start);
+      for (let index = 1; index < locations.length; index += 1) {
+        if ((locations[index - 1]?.end ?? 0) > (locations[index]?.start ?? 0))
+          throw fsError("edit_ambiguous", "edit 范围不能重叠");
+      }
+      content = locations.reduceRight(
+        (value, edit) => `${value.slice(0, edit.start)}${edit.replacement}${value.slice(edit.end)}`,
+        previous,
+      );
+      contentType = current.contentType;
+    } else {
+      if (current && raw.mode !== "replace")
+        throw fsError("file_conflict", "文件已存在，replace 需要显式指定");
+      if (
+        current &&
+        (raw.expectedRevision === undefined || current.revision !== raw.expectedRevision)
+      )
+        throw fsError("file_conflict", "文件 revision 冲突");
+      const nextContent = raw.content ?? source?.content;
+      if (nextContent === undefined)
+        throw fsError("file_source_invalid", "必须提供 content 或 sourceRef");
+      content = nextContent;
+      contentType =
+        raw.contentType ??
+        source?.contentType ??
+        (typeof content === "string" ? "text/plain" : "application/octet-stream");
+    }
+    const inputBytes =
+      content instanceof Blob ? new Uint8Array(await content.arrayBuffer()) : bytesOf(content);
+    if (inputBytes.byteLength > MAX_FILE_BYTES)
+      throw fsError("file_too_large", "文件超过单文件上限");
+    const total = (
+      await this.database.fileSystemVersions.where("workspaceId").equals(ctx.workspaceId).toArray()
+    ).reduce((sum, version) => sum + version.bytes, 0);
+    if (total + inputBytes.byteLength > MAX_WORKSPACE_BYTES)
+      throw fsError("storage_quota_exceeded", "FileSystem 配额不足");
+    const now = this.now();
+    const versionId = this.makeId("version");
+    const fileId = current?.fileId ?? this.makeId("file");
+    const fileRef = this.makeId("fileRef");
+    const revision = this.makeId("revision");
+    const encoding =
+      typeof content === "string" ||
+      /^text\//u.test(contentType) ||
+      /json|javascript|xml|yaml/u.test(contentType)
+        ? "utf-8"
+        : "binary";
+    const chunks: FileSystemChunkRecord[] = [];
+    const descriptors: FileSystemVersionRecord["chunks"] = [];
+    const contentHash = await this.hash(inputBytes);
+    for (
+      let offset = 0, index = 0;
+      offset < inputBytes.byteLength;
+      offset += CHUNK_BYTES, index += 1
+    ) {
+      const part = inputBytes.slice(offset, Math.min(inputBytes.byteLength, offset + CHUNK_BYTES));
+      descriptors.push({ chunkIndex: index, bytes: part.byteLength, hash: await this.hash(part) });
+      chunks.push({
+        workspaceId: ctx.workspaceId,
+        versionId,
+        chunkIndex: index,
+        bytes: part.buffer,
+      });
+    }
+    const version: FileSystemVersionRecord = {
+      workspaceId: ctx.workspaceId,
+      versionId,
+      fileId,
+      fileRef,
+      path,
+      contentType,
+      encoding,
+      bytes: inputBytes.byteLength,
+      contentHash,
+      revision,
+      createdAt: now,
+      chunks: descriptors,
+    };
+    const nextEntry: FileSystemEntryRecord = {
+      workspaceId: ctx.workspaceId,
+      path,
+      fileId,
+      currentVersionId: versionId,
+      currentFileRef: fileRef,
+      updatedAt: now,
+    };
+    await this.database.transaction(
+      "rw",
+      this.database.fileSystemEntries,
+      this.database.fileSystemVersions,
+      this.database.fileSystemChunks,
+      async () => {
+        await this.database.fileSystemVersions.put(version);
+        await this.database.fileSystemChunks.bulkPut(chunks);
+        await this.database.fileSystemEntries.put(nextEntry);
+      },
+    );
+    return { file: metadata(version) };
+  }
+
+  async readSource(
+    input: { kind: "local" | "file"; fileRef: string; range?: FileRange },
+    context: FileContext,
+  ) {
+    const result = await this.execute(
+      {
+        action: "read",
+        fileRef: input.fileRef,
+        ...(input.range === undefined ? {} : { range: input.range }),
+      },
+      context,
+    );
+    if (!result || typeof result !== "object")
+      throw fsError("storage_unavailable", "读取文件结果无效");
+    const read = result as {
+      content?: unknown;
+      range?: FileRange & { end?: number; startLine?: number; endLine?: number };
+      complete?: boolean;
+    };
+    const data =
+      read.content === null
+        ? await this.readBytes(await this.versionFor({ fileRef: input.fileRef }, context), context)
+        : typeof read.content === "string"
+          ? new TextEncoder().encode(read.content)
+          : (() => {
+              throw fsError("storage_unavailable", "读取文件正文无效");
+            })();
+    return {
+      data,
+      range: read.range ?? { offset: 0, end: data.byteLength, startLine: 1, endLine: 1 },
+      complete: read.complete ?? true,
+    };
+  }
+}

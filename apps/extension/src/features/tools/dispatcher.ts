@@ -32,6 +32,7 @@ export interface DispatchContext {
   source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   allowedConnectionIds?: readonly string[];
   allowedResources?: readonly AppsResourceRef[];
+  subagentFileRefs?: readonly string[];
 }
 
 export type DispatchResult =
@@ -260,6 +261,9 @@ export class ToolDispatcher {
         ...(context.allowedResources === undefined
           ? {}
           : { allowedResources: context.allowedResources }),
+        ...(context.subagentFileRefs === undefined
+          ? {}
+          : { subagentFileRefs: context.subagentFileRefs }),
       });
       void execution.catch(() => undefined);
       const aborted = new Promise<never>((_resolve, reject) => {

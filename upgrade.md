@@ -4,7 +4,17 @@
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态（2026-09-20）：目标上游为 Client **0.57.5** / Server **0.20.0**，扩展包版本已同步为 **0.57.5**。页面自动化、PageContent、Annotation V3、Model Processing、Agent Home、Archive v4、Apps Runtime、Shadow UI、持久化生命周期 Hook、Agent 操作指针目标高亮、`manage_agent_config` 和 Provider 预输出重试已有本地实现；本轮又补齐了 `showAdvancedSettings` 持久化、高级设置跨 Tab 同步、原生 fetch 通道收敛、完全访问权限的显式 Run source 隔离、Server 配置同步、规则作用域身份、SPA Hook 中止、页面自动化/Hook 归档往返和相关自动备份触发。真实 OAuth/Drive 账号、生产 Server 互操作、Archive 凭据跨设备恢复、双运行时逐案差分和真实 Provider 网络验证仍未完成，因此不能宣称 100% 对齐。最新规格与证据见 [docs/alignment.md](docs/alignment.md)。下方历史章节保留旧版本证据。
+> 当前状态（2026-09-21）：目标上游为 Client **0.59.1** / Server **0.21.0**，扩展包版本已同步为 **0.59.1**。页面自动化、PageContent、Annotation V3、Model Processing、FileSystem、Archive v5、Apps Runtime、Shadow UI、持久化生命周期 Hook、Agent 操作指针、`manage_agent_config` 和 Provider 预输出重试已有本地实现；本轮补齐 FileSystem workspace/版本/分块/二进制/搜索、`fileRef`/`output`/子代理授权、Archive v5 transfer 与恢复校验，并把上游行为测试目录读取改为双快照 fail-closed。旧 Agent Storage 仅保留历史归档兼容路径，不再作为当前公开工具。真实 OAuth/Drive 账号、生产 Server 互操作、跨设备恢复、双运行时逐案差分、完整 source map mappings 和真实 Provider 网络验证仍未完成；上游 sibling 工作树仍在漂移，严格 audit 会拒绝将瞬时快照视作新基线，不能宣称 100% 对齐。最新规格与证据见 [docs/alignment.md](docs/alignment.md) 和 [qa.md](qa.md)。下方历史章节保留旧版本证据。
+
+## 2026-09-21 Client 0.59.1 FileSystem 与 Archive v5 对齐
+
+上游 Client 从 Agent Storage 迁移到 `file_system`，同时扩展工具合同增加文件引用和模型输出授权。扩展版本、审计工具和浏览器 Oracle 已同步到 Client `0.59.1` / Server `0.21.0`；最近生成的 Client 结构快照为 58,650 行、SHA-256 `36bbfa13077b1eaca2585715e895b5b4312372a72f99882454a8744b8298f333`，工具合同 SHA-256 `2243c8face54aab4a44bac4fcc3f9e3f3d464ec0d61c27a531b1c277f7abe64a`，Server 清单 SHA-256 `3a2abeb732965b51567926b94cd78d7e04a70746afaf8a8fe5dfdfbc2a501da0`，行为测试清单 SHA-256 `3c6fbd429934164dbb678cf60a690865183c8e1a5cb3c434737ad38628e5d346`。这些是上游继续修改前的读取快照，不能替代新的冻结基线。
+
+- **FileSystem workspace**：扩展以会话和站点绑定 IndexedDB workspace，支持 `info/list/stat/read/search/write/delete/clear`、文本/二进制、版本历史、256 KiB 分块、cursor 分页、SHA-256、幂等 operation 和 workspace/origin quota；正文不会自动进入模型上下文。
+- **授权引用**：`create_file.fileRef`、`llm_process.output.fileRef` 和 `spawn_sub_agent.allowedFileRefs/fileRefs` 经过同一 workspace/ref 校验。子代理只允许主 Agent 明确授权的 `stat/read`，缺失或越权引用明确返回 `file_scope_denied`。
+- **Archive v5**：导出 catalog、历史版本、正文分块和完整 hash；恢复前验证 base64、分块 hash、文件 hash 与 catalog bytes，按 workspace 替换并在失败时恢复旧 FileSystem 快照。Drive/Server archive transfer 携带 catalog 和正文分块引用，并要求 `archive_v5` capability。
+- **兼容边界**：旧 `AgentStorageService`、Server/Drive adapter 和 `agentStorage` 归档字段仍用于历史归档读取/迁移，当前工具注册不再公开 `agent_storage`。删除兼容代码需先完成历史归档迁移窗口和双向恢复测试。
+- **审计稳定性**：行为测试目录读取现在要求两次完整目录/文件哈希一致；上游 dirty 状态继续增删测试时返回明确 drift，而不是生成半更新基线。surface index 已重生成，最近 source ledger 覆盖 65,285 行、91 区域，其中 76 个仍为 `unreviewed`；上游继续修改时必须重新生成并重新审计。
 
 ## 2026-09-20 Client 0.57.5 完全访问、设置持久化与配置同步升级
 

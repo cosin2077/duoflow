@@ -21,7 +21,7 @@ const SUB_AGENT_TOOL_NAMES = [
   "web_search",
   "web_extract",
   "fetch_url",
-  "agent_storage",
+  "file_system",
 ] as const;
 const SUB_AGENT_SYSTEM_PROMPT = `你是嵌入在浏览器中的只读子代理，独立完成研究或分析任务。
 - 优先阅读当前页面，需要时再联网检索和提取外部资料。
@@ -50,6 +50,7 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
       task: string;
       context?: string;
       resourceRefs?: readonly string[];
+      allowedFileRefs?: readonly string[];
       maxRounds: number;
       timeoutSeconds: number;
     },
@@ -57,6 +58,7 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
     context: ToolExecutionContext,
   ): Promise<string> => {
     const resourceRefs = input.resourceRefs ?? [];
+    const allowedFileRefs = input.allowedFileRefs ?? [];
     const validatedResourceRefs = dependencies.validateResourceRefs
       ? await dependencies.validateResourceRefs(resourceRefs, context)
       : resourceRefs;
@@ -124,17 +126,29 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
               };
             }
             try {
-              if (
-                call.name === "agent_storage" &&
-                !["list", "get"].includes(String(call.arguments.action ?? ""))
-              ) {
-                return {
-                  ok: false,
-                  error: domainError(
-                    "PERMISSION_DENIED",
-                    "只读子代理只能使用 agent_storage list/get",
-                  ),
-                };
+              if (call.name === "file_system") {
+                const argumentsValue = call.arguments;
+                const action =
+                  argumentsValue &&
+                  typeof argumentsValue === "object" &&
+                  !Array.isArray(argumentsValue)
+                    ? String((argumentsValue as { action?: unknown }).action ?? "")
+                    : "";
+                const fileRef =
+                  argumentsValue &&
+                  typeof argumentsValue === "object" &&
+                  !Array.isArray(argumentsValue)
+                    ? String((argumentsValue as { fileRef?: unknown }).fileRef ?? "")
+                    : "";
+                if (!allowedFileRefs.length || !["stat", "read"].includes(action) || !fileRef) {
+                  return {
+                    ok: false,
+                    error: domainError(
+                      "PERMISSION_DENIED",
+                      "子代理只能对主 Agent 明确授权的 fileRef 执行 stat/read",
+                    ),
+                  };
+                }
               }
               const executionContext = dependencies.listTools
                 ? {
@@ -146,6 +160,9 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
                 : { ...context, readOnly: true as const };
               if (validatedResourceRefs.length > 0) {
                 executionContext.subagentResourceRefs = validatedResourceRefs;
+              }
+              if (allowedFileRefs.length > 0) {
+                executionContext.subagentFileRefs = allowedFileRefs;
               }
               return { ok: true, ...(await registered.execute(call, executionContext)) };
             } catch (error) {

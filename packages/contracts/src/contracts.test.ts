@@ -133,6 +133,38 @@ describe("shared contracts", () => {
     expect(parsed.success).toBe(false);
   });
 
+  it("accepts namespaced kebab-case RPC methods used by extension routes", () => {
+    for (const method of [
+      "settings.lifecycle-hooks.load",
+      "settings.page-layout.save",
+      "agent.ui.run-tool",
+      "apps.auth-profiles.list",
+      "research.anchor.update-translation",
+    ]) {
+      expect(
+        RpcRequestSchema.safeParse({
+          version: 1,
+          id: createId("request"),
+          method,
+          params: {},
+        }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("rejects malformed RPC method segments", () => {
+    for (const method of ["settings..load", "settings.-load", "settings.load-", "settings/load"]) {
+      expect(
+        RpcRequestSchema.safeParse({
+          version: 1,
+          id: createId("request"),
+          method,
+          params: {},
+        }).success,
+      ).toBe(false);
+    }
+  });
+
   it("creates a run ID accepted by the run schema", () => {
     const id = createId("run");
 

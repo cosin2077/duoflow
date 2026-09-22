@@ -33,24 +33,33 @@ export function RuntimeTasksView({
   onSummaryChange?(summary: RuntimeTaskSummary): void;
 }) {
   const [tasks, setTasks] = useState<RuntimeTask[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   useEffect(() => {
     let active = true;
+    setLoaded(false);
     setError(undefined);
     void source
       .list()
       .then((listed) => {
-        if (active) setTasks(listed);
+        if (active) {
+          setTasks(listed);
+          setLoaded(true);
+        }
       })
       .catch(() => {
-        if (active) setError("无法读取后台任务");
+        if (active) {
+          setError("无法读取后台任务");
+          setLoaded(true);
+        }
       });
     return () => {
       active = false;
     };
   }, [source]);
   useEffect(() => {
+    if (!loaded) return;
     const enabled = tasks.filter((task) => task.enabled);
     onSummaryChange?.({
       count: tasks.length,
@@ -61,7 +70,7 @@ export function RuntimeTasksView({
           .filter((value): value is number => value !== null)
           .sort((left, right) => left - right)[0] ?? null,
     });
-  }, [onSummaryChange, tasks]);
+  }, [loaded, onSummaryChange, tasks]);
   const cancel = (id: string) => {
     void source
       .cancel(id)

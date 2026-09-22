@@ -536,13 +536,24 @@ export class ContentPageExecutor {
           this.pageAnnotations.clear();
           for (const record of command.records ?? []) this.pageAnnotations.set(record.id, record);
         }
-        const results = this.pageAnnotationRenderer.render(
-          [...this.pageAnnotations.values()],
-          this.document.body,
-        );
+        if (command.action === "verify") {
+          return {
+            ok: true,
+            coverage: { storage: true, dom: true },
+            results: this.pageAnnotationRenderer.verify(command.records ?? [], this.document.body),
+          };
+        }
+        const recordsToRender =
+          command.action === "reveal" && command.records !== undefined
+            ? command.records
+            : [...this.pageAnnotations.values()];
+        const results = this.pageAnnotationRenderer.render(recordsToRender, this.document.body);
         if (command.action === "reveal") {
           const record =
-            command.id === undefined ? undefined : this.pageAnnotations.get(command.id);
+            command.id === undefined
+              ? undefined
+              : (command.records?.find((candidate) => candidate.id === command.id) ??
+                this.pageAnnotations.get(command.id));
           const mark = record
             ? [
                 ...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]"),
