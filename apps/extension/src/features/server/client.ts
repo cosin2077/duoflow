@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   isSupportedServerToolName,
   SERVER_TOOL_METADATA_BY_NAME,
+  ServerCapabilityError,
   type ServerConnection,
   ServerHealthSchema,
   ServerHttpError,
@@ -336,4 +337,16 @@ export class ServerClient {
       signal?.removeEventListener("abort", onAbort);
     }
   }
+}
+
+export async function requireServerCapabilities(
+  client: Pick<ServerClient, "health">,
+  settings: ServerSettings,
+  required: readonly string[],
+  signal?: AbortSignal,
+): Promise<void> {
+  const health = await client.health(settings, signal);
+  const supported = new Set(health.capabilities);
+  const missing = required.filter((capability) => !supported.has(capability));
+  if (missing.length > 0) throw new ServerCapabilityError(missing);
 }

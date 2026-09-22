@@ -242,6 +242,7 @@ export function registerResearchRoutes<T extends RpcRouter>(
           return pageAnnotations.verify({
             ...(request.ids === undefined ? {} : { ids: request.ids }),
             ...(request.operationId === undefined ? {} : { operationId: request.operationId }),
+            expectedTargetRefs: request.expectedTargetRefs,
             pageUrl,
           });
         }

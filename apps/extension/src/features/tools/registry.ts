@@ -22,6 +22,8 @@ export interface ToolExecutionContext {
   allowedResources?: readonly AppsResourceRef[];
   /** PageContent refs explicitly delegated by the parent Agent to a sub-agent. */
   subagentResourceRefs?: readonly string[];
+  /** Local FileSystem fileRefs explicitly delegated by the parent Agent to a sub-agent. */
+  subagentFileRefs?: readonly string[];
 }
 
 export function toolAbortSignal(context: ToolExecutionContext, timeoutMs: number): AbortSignal {

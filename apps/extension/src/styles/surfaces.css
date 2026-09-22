@@ -2629,6 +2629,14 @@ select:focus-visible {
 .wa-settings-sidepanel .wa-agent-settings-grid {
   grid-template-columns: 1fr;
 }
+.wa-settings-sidepanel .wa-quick-grid {
+  grid-template-columns: 1fr;
+}
+.wa-settings-sidepanel .wa-quick-field .wa-input-f {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 auto;
+}
 .wa-settings-sidepanel .wa-status-grid {
   grid-template-columns: 1fr;
 }
@@ -2716,6 +2724,14 @@ select:focus-visible {
   .wa-settings-body,
   .wa-settings-options .wa-settings-body {
     gap: 0;
+  }
+  .wa-quick-grid {
+    grid-template-columns: 1fr;
+  }
+  .wa-quick-field .wa-input-f {
+    width: auto;
+    min-width: 0;
+    flex: 1 1 auto;
   }
   .wa-provider-form .wa-secret-input:has(.wa-site-toggle) {
     display: grid;

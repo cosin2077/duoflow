@@ -40,6 +40,12 @@ export const ArchivePartSchema = z
       .max(MAX_ARCHIVE_REFS),
   })
   .strict();
+const ArchiveFileSystemSchema = z
+  .object({
+    catalog: ArchivePartSchema,
+    contents: z.array(ArchivePartSchema).max(MAX_ARCHIVE_REFS),
+  })
+  .strict();
 const ArchiveCountsSchema = z
   .object({
     conversations: count,
@@ -66,7 +72,7 @@ const ArchiveHistorySchema = z
 export const ArchiveManifestSchema = z
   .object({
     app: z.literal("web-assist-archive"),
-    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+    version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
     id: ArchiveSnapshotIdSchema,
     createdAt: count,
     device: z
@@ -84,6 +90,7 @@ export const ArchiveManifestSchema = z
             data: ArchivePartSchema,
             counts: ArchiveCountsSchema,
             history: ArchiveHistorySchema.optional(),
+            fileSystem: ArchiveFileSystemSchema.optional(),
           })
           .strict(),
       )
@@ -138,6 +145,28 @@ export const ArchiveManifestSchema = z
             code: "custom",
             path: ["sites", index, "history"],
             message: "archive v4 必须包含历史索引",
+          });
+      }
+    }
+    if (manifest.version === 5) {
+      if (manifest.agentStorage !== undefined)
+        context.addIssue({
+          code: "custom",
+          path: ["agentStorage"],
+          message: "archive v5 不允许顶层 Agent Home catalog",
+        });
+      for (const [index, site] of manifest.sites.entries()) {
+        if (site.history === undefined)
+          context.addIssue({
+            code: "custom",
+            path: ["sites", index, "history"],
+            message: "archive v5 必须包含历史索引",
+          });
+        if (site.counts.translations !== undefined)
+          context.addIssue({
+            code: "custom",
+            path: ["sites", index, "counts", "translations"],
+            message: "archive v5 counts 不能包含 translations",
           });
       }
     }
@@ -481,14 +510,21 @@ export async function validateArchiveBundle(
 ): Promise<{
   manifest: ArchiveManifest;
   globals: ArchiveGlobals;
-  sites: Array<{ entry: ArchiveManifest["sites"][number]; data: ArchiveSiteData }>;
+  sites: Array<{
+    entry: ArchiveManifest["sites"][number];
+    data: ArchiveSiteData;
+    fileSystem?: { catalog: unknown; contents: unknown[] };
+  }>;
   agentStorage?: unknown;
 }> {
   options.signal?.throwIfAborted();
   const manifest = ArchiveManifestSchema.parse(raw);
   const parts = [
     manifest.globals,
-    ...manifest.sites.map(({ data }) => data),
+    ...manifest.sites.flatMap(({ data, fileSystem }) => [
+      data,
+      ...(fileSystem === undefined ? [] : [fileSystem.catalog, ...fileSystem.contents]),
+    ]),
     ...(manifest.agentStorage ? [manifest.agentStorage] : []),
   ];
   const maxBytes = byteLimit(options);
@@ -517,7 +553,11 @@ export async function validateArchiveBundle(
       maxChunks: Math.min(maxChunks, ARCHIVE_HISTORY_MAX_CHUNKS),
     }),
   );
-  const sites: Array<{ entry: ArchiveManifest["sites"][number]; data: ArchiveSiteData }> = [];
+  const sites: Array<{
+    entry: ArchiveManifest["sites"][number];
+    data: ArchiveSiteData;
+    fileSystem?: { catalog: unknown; contents: unknown[] };
+  }> = [];
   for (const entry of manifest.sites) {
     const data = ArchiveSiteDataSchema.parse(
       await readArchivePart(entry.data, readChunk, {
@@ -527,9 +567,9 @@ export async function validateArchiveBundle(
       }),
     );
     if (data.origin !== entry.origin) invalid("归档站点来源不一致");
-    if (manifest.version === 4) {
+    if (manifest.version === 4 || manifest.version === 5) {
       if (Object.hasOwn(data, "inlineConversations"))
-        invalid("archive v4 站点不能包含 inlineConversations");
+        invalid(`archive v${manifest.version} 站点不能包含 inlineConversations`);
       const allowedFields = new Set([
         "origin",
         "url",
@@ -542,37 +582,56 @@ export async function validateArchiveBundle(
       ]);
       const unknownFields = Object.keys(data).filter((field) => !allowedFields.has(field));
       if (unknownFields.length)
-        invalid(`archive v4 站点包含不允许的字段：${unknownFields.join(", ")}`);
+        invalid(`archive v${manifest.version} 站点包含不允许的字段：${unknownFields.join(", ")}`);
     }
     if (
-      (manifest.version === 3 || manifest.version === 4) &&
+      (manifest.version === 3 || manifest.version === 4 || manifest.version === 5) &&
       (data.annotationsV3 === undefined ||
         data.annotations !== undefined ||
         data.translations !== undefined)
     ) {
       invalid("archive v3 站点必须只包含 annotationsV3");
     }
-    if (manifest.version === 3 || manifest.version === 4)
+    if (manifest.version === 3 || manifest.version === 4 || manifest.version === 5)
       validateArchiveHistoryIndex(entry.origin, entry.history, data);
     if (
-      manifest.version === 4 &&
+      (manifest.version === 4 || manifest.version === 5) &&
       (data.url === undefined ||
         data.annotationsV3 === undefined ||
         data.anchorConversations === undefined ||
         data.runtimeTasks === undefined ||
         data.anchorConversations.some((row) => !row.id || !row.mainConvId || "messages" in row))
     )
-      invalid("archive v4 站点字段无效");
+      invalid(`archive v${manifest.version} 站点字段无效`);
     const counts = archiveSiteCounts(data);
     if (
       Object.entries(counts).some(([key, value]) =>
-        manifest.version === 4 && key === "translations"
+        (manifest.version === 4 || manifest.version === 5) && key === "translations"
           ? false
           : entry.counts[key as keyof typeof counts] !== value,
       )
     )
       invalid("归档数量与内容不一致");
-    sites.push({ entry, data });
+    const fileSystem =
+      entry.fileSystem === undefined
+        ? undefined
+        : {
+            catalog: await readArchivePart(entry.fileSystem.catalog, readChunk, {
+              ...options,
+              maxBytes: Math.min(maxBytes, ARCHIVE_CATALOG_MAX_BYTES),
+              maxChunks: Math.min(maxChunks, ARCHIVE_HISTORY_MAX_CHUNKS),
+            }),
+            contents: await Promise.all(
+              entry.fileSystem.contents.map((part) =>
+                readArchivePart(part, readChunk, {
+                  ...options,
+                  maxBytes: Math.min(maxBytes, 2 * 1024 * 1024),
+                  maxChunks: Math.min(maxChunks, ARCHIVE_HISTORY_MAX_CHUNKS),
+                }),
+              ),
+            ),
+          };
+    sites.push({ entry, data, ...(fileSystem === undefined ? {} : { fileSystem }) });
   }
   const agentStorage =
     manifest.agentStorage === undefined

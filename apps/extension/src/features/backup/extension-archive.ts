@@ -11,15 +11,17 @@ import {
   type PageAnnotationRecord,
   PageAnnotationRecordSchema,
   type SettingsSnapshot,
+  StoredSkillSchema,
 } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { AgentStorageService } from "../agent/agent-storage";
+import type { FileSystemArchive, FileSystemService } from "../agent/file-system";
 import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
+import { applyServerConfigPayload, buildServerConfigPayload } from "../server/config";
 import {
   ARCHIVE_CATALOG_MAX_BYTES,
-  ARCHIVE_CATALOG_MAX_CHUNKS,
   ARCHIVE_GLOBAL_MAX_BYTES,
   ARCHIVE_HISTORY_MAX_BYTES,
   ARCHIVE_HISTORY_MAX_CHUNKS,
@@ -527,12 +529,159 @@ async function importSiteConversations(
   });
 }
 
+function plainRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function parseUpstreamToolList(
+  raw: unknown,
+  scope: "global" | "site",
+  site: string | undefined,
+  now: number,
+): Array<ReturnType<typeof StoredSkillSchema.parse>> {
+  if (raw === undefined || raw === null || raw === "") return [];
+  let value: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      value = JSON.parse(raw) as unknown;
+    } catch {
+      throw domainError("INVALID_CONFIGURATION", "上游归档自定义工具不是有效 JSON");
+    }
+  }
+  if (!Array.isArray(value)) {
+    throw domainError("INVALID_CONFIGURATION", "上游归档自定义工具必须是数组");
+  }
+  return value.map((item, index) => {
+    const candidate = plainRecord(item);
+    if (!candidate) {
+      throw domainError("INVALID_CONFIGURATION", `上游归档自定义工具 ${index + 1} 格式无效`);
+    }
+    const name = typeof candidate.name === "string" ? candidate.name : "";
+    const parsed = StoredSkillSchema.safeParse({
+      id: scope === "global" ? `global:${name}` : `site:${site ?? "unknown"}:${name}`,
+      name,
+      description: candidate.description,
+      parameters: candidate.parameters,
+      implementation: candidate.implementation,
+      runtime: candidate.runtime === "page" ? "page" : "privileged",
+      connectOrigins: candidate.connectOrigins,
+      scope,
+      ...(scope === "site" ? { site } : {}),
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (!parsed.success) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        `上游归档自定义工具 ${name || index + 1} 格式无效：${parsed.error.message}`,
+      );
+    }
+    return parsed.data;
+  });
+}
+
+function parseUpstreamMemoRecords(
+  value: unknown,
+  now: number,
+): Array<{
+  key: string;
+  value: { title: string; description: string; content: string; updatedAt: number };
+  updatedAt: number;
+}> {
+  const source = plainRecord(value);
+  if (!source) return [];
+  return Object.entries(source).map(([title, raw]) => {
+    const record = plainRecord(raw);
+    const parsed = {
+      title: typeof record?.title === "string" ? record.title : title,
+      description: typeof record?.description === "string" ? record.description : "",
+      content: typeof record?.content === "string" ? record.content : "",
+      updatedAt:
+        typeof record?.updatedAt === "number" && Number.isSafeInteger(record.updatedAt)
+          ? record.updatedAt
+          : now,
+    };
+    if (
+      !parsed.title.trim() ||
+      parsed.title.length > 200 ||
+      parsed.description.length > 500 ||
+      parsed.content.length > 20_000
+    ) {
+      throw domainError("INVALID_CONFIGURATION", `上游归档备忘录 ${title} 格式无效`);
+    }
+    return {
+      key: `memo:${encodeURIComponent(parsed.title)}`,
+      value: parsed,
+      updatedAt: parsed.updatedAt,
+    };
+  });
+}
+
+async function restoreUpstreamArchiveGlobals(
+  database: WebAssistDatabase,
+  settings: {
+    getSnapshot(): Promise<SettingsSnapshot>;
+    replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
+  },
+  globals: Record<string, unknown>,
+): Promise<void> {
+  const chatSettings = plainRecord(globals.settings) ?? {};
+  const siteData = plainRecord(globals.siteData) ?? {};
+  const currentSettings = await settings.getSnapshot();
+  const restoredSettings = applyServerConfigPayload(currentSettings, {
+    app: "web-assist",
+    chatSettings,
+    siteData,
+  });
+  const now = Date.now();
+  const globalStore = plainRecord(globals.globalStore);
+  const globalEntries = Object.entries(globalStore ?? {}).map(([key, value]) => {
+    if (!/^[a-zA-Z0-9_.:-]{1,200}$/u.test(key) || key.startsWith("agent-home:")) {
+      throw domainError("INVALID_CONFIGURATION", `上游归档全局键名无效：${key}`);
+    }
+    return { key, value, updatedAt: now };
+  });
+  const memoEntries = parseUpstreamMemoRecords(globals.memo, now);
+  const skills = [
+    ...parseUpstreamToolList(chatSettings.globalToolsRaw, "global", undefined, now),
+    ...Object.entries(siteData).flatMap(([site, raw]) => {
+      const data = plainRecord(raw);
+      return parseUpstreamToolList(data?.tools, "site", site, now);
+    }),
+  ];
+  const ids = new Set<string>();
+  for (const skill of skills) {
+    if (ids.has(skill.id)) {
+      throw domainError("REVISION_CONFLICT", "上游归档自定义工具 ID 重复");
+    }
+    ids.add(skill.id);
+  }
+  await database.transaction("rw", database.globalState, database.skills, async () => {
+    const existing = await database.globalState.toArray();
+    await database.globalState.bulkDelete(
+      existing
+        .filter(({ key }) => key.startsWith("memo:") || !key.startsWith("agent-home:"))
+        .map(({ key }) => key),
+    );
+    await database.globalState.bulkPut([...globalEntries, ...memoEntries]);
+    await database.skills.clear();
+    await database.skills.bulkPut(skills);
+  });
+  await settings.replaceSnapshot(restoredSettings);
+}
+
 export async function createExtensionArchive(
   database: WebAssistDatabase,
   settings: SettingsSnapshot,
   device: ArchiveDevice = { id: `device_${randomHex(16)}`, name: "Web Assist Browser" },
   createdAt = Date.now(),
-  options: { agentStorage?: AgentStorageService; runtimeState?: ExtensionArchiveRuntimeState } = {},
+  options: {
+    agentStorage?: AgentStorageService;
+    fileSystem?: FileSystemService;
+    runtimeState?: ExtensionArchiveRuntimeState;
+  } = {},
 ): Promise<ExtensionArchiveBundle> {
   const backup = await createPortableBackup(database, settings, createdAt);
   const chunks = new Map<string, string>();
@@ -554,6 +703,12 @@ export async function createExtensionArchive(
   for (const memory of backup.records.memories) {
     const origin = memory.scope === "site" ? originOf(memory.site) : undefined;
     if (origin && !groups.has(origin)) groups.set(origin, []);
+  }
+  const fileSystem = options.fileSystem;
+  if (fileSystem) {
+    for (const origin of await fileSystem.archiveOrigins()) {
+      if (!groups.has(origin)) groups.set(origin, []);
+    }
   }
   const localStorageFiles = (await database.globalState.toArray())
     .filter((entry) => entry.key.startsWith("agent-home:default:"))
@@ -626,11 +781,21 @@ export async function createExtensionArchive(
         "生命周期 Hook",
       )
     : undefined;
+  const upstreamConfig = buildServerConfigPayload(backup.settings);
+  const privateGlobalStore = {
+    portableBackup: backup,
+    ...(storageFiles.length > 0
+      ? { agentStorageCatalog: { version: 1, files: storageFiles } }
+      : {}),
+  };
   const globals = await createArchivePart(
     {
-      settings: backup.settings,
-      siteData: Object.fromEntries([...groups.keys()].map((origin) => [origin, { origin }])),
-      globalStore: { portableBackup: backup },
+      // Archive v5 uses the userscript's flat settings/siteData contract. Keep
+      // the complete extension backup in a private nested field so an
+      // extension-to-extension restore remains lossless.
+      settings: upstreamConfig.chatSettings,
+      siteData: upstreamConfig.siteData,
+      globalStore: privateGlobalStore,
       ...(pageAutomations === undefined ? {} : { pageAutomations }),
       ...(lifecycleHooks === undefined ? {} : { lifecycleHooks }),
     },
@@ -665,9 +830,34 @@ export async function createExtensionArchive(
         origin,
         siteData as Parameters<typeof createArchiveHistoryIndex>[1],
       ),
+      ...(fileSystem === undefined
+        ? {}
+        : await (async () => {
+            const archive = await fileSystem.exportArchive({ origins: [origin] });
+            if (archive.catalog.entries.length === 0) return {};
+            return {
+              fileSystem: {
+                catalog: await createArchivePart(archive.catalog, chunks, {
+                  maxBytes: ARCHIVE_CATALOG_MAX_BYTES,
+                  maxChunks: ARCHIVE_HISTORY_MAX_CHUNKS,
+                }),
+                contents: await Promise.all(
+                  archive.contents.map((payload) =>
+                    createArchivePart(payload, chunks, {
+                      maxBytes: 2 * 1024 * 1024,
+                      maxChunks: ARCHIVE_HISTORY_MAX_CHUNKS,
+                    }),
+                  ),
+                ),
+              },
+            };
+          })()),
     });
   }
-  const coverageLimitations = [...storageLimitations];
+  const coverageLimitations = [
+    ...storageLimitations,
+    "扩展导出不会写入 Provider、Search、Server 或 OAuth 凭据；恢复后需重新配置或显式导入受保护凭据",
+  ];
   if (grouping.unassignedConversationIds.length > 0) {
     coverageLimitations.push(
       `${grouping.unassignedConversationIds.length} 个会话没有可识别页面来源，未归入站点归档`,
@@ -681,20 +871,12 @@ export async function createExtensionArchive(
   const knownOrigins = [...groups.keys()].sort();
   const manifest = ArchiveManifestSchema.parse({
     app: "web-assist-archive",
-    version: 4,
+    version: 5,
     id: `snapshot_${randomHex(16)}`,
     createdAt,
     device,
     globals,
     sites,
-    ...(storageFiles.length > 0
-      ? {
-          agentStorage: await createArchivePart({ version: 1, files: storageFiles }, chunks, {
-            maxBytes: ARCHIVE_CATALOG_MAX_BYTES,
-            maxChunks: ARCHIVE_CATALOG_MAX_CHUNKS,
-          }),
-        }
-      : {}),
     coverage: { knownOrigins, missingOrigins: [], limitations: coverageLimitations },
   });
   return { manifest, chunks };
@@ -722,7 +904,11 @@ async function restoreExtensionArchiveUnlocked(
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
   },
   bundle: ExtensionArchiveBundle,
-  options: { agentStorage?: AgentStorageService; runtimeState?: ExtensionArchiveRuntimeState } = {},
+  options: {
+    agentStorage?: AgentStorageService;
+    fileSystem?: FileSystemService;
+    runtimeState?: ExtensionArchiveRuntimeState;
+  } = {},
 ): Promise<void> {
   const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
     bundle.chunks.get(hash),
@@ -756,11 +942,21 @@ async function restoreExtensionArchiveUnlocked(
     globalStore && typeof globalStore === "object" && !Array.isArray(globalStore)
       ? (globalStore as Record<string, unknown>).portableBackup
       : undefined;
+  let agentStorageCatalog = validated.agentStorage;
   if (portable) {
     const restored = PortableBackupSchema.parse(portable);
     await restorePortableBackupUnlocked(database, restored);
     await settings.replaceSnapshot(restored.settings);
+    if (agentStorageCatalog === undefined) {
+      const embedded = plainRecord(globalStore)?.agentStorageCatalog;
+      if (embedded !== undefined) agentStorageCatalog = embedded;
+    }
   } else {
+    await restoreUpstreamArchiveGlobals(
+      database,
+      settings,
+      validated.globals as unknown as Record<string, unknown>,
+    );
     await importSiteConversations(database, validated.sites);
   }
   if (restoredPageAutomations !== undefined && runtimeState?.savePageAutomations) {
@@ -769,11 +965,26 @@ async function restoreExtensionArchiveUnlocked(
   if (restoredLifecycleHooks !== undefined && runtimeState?.saveLifecycleHooks) {
     await runtimeState.saveLifecycleHooks(restoredLifecycleHooks);
   }
-  if (validated.agentStorage !== undefined) {
+  const fileSystemSites = validated.sites.filter((site) => site.fileSystem !== undefined);
+  if (fileSystemSites.length > 0 && !options.fileSystem) {
+    throw domainError(
+      "INVALID_CONFIGURATION",
+      "此归档包含 FileSystem 文件，需要初始化扩展 FileSystem 后恢复",
+    );
+  }
+  if (options.fileSystem) {
+    for (const site of fileSystemSites) {
+      await options.fileSystem.importArchive({
+        catalog: site.fileSystem?.catalog,
+        contents: site.fileSystem?.contents,
+      } as FileSystemArchive);
+    }
+  }
+  if (agentStorageCatalog !== undefined) {
     if (options.agentStorage) {
-      await options.agentStorage.importCatalog(validated.agentStorage);
+      await options.agentStorage.importCatalog(agentStorageCatalog);
     } else {
-      const files = parseAgentStorageCatalog(validated.agentStorage);
+      const files = parseAgentStorageCatalog(agentStorageCatalog);
       if (files.some((file) => file.provider !== "default")) {
         throw domainError(
           "INVALID_CONFIGURATION",
@@ -813,7 +1024,11 @@ export function restoreExtensionArchive(
     replaceSnapshot(value: SettingsSnapshot): Promise<SettingsSnapshot>;
   },
   bundle: ExtensionArchiveBundle,
-  options: { agentStorage?: AgentStorageService; runtimeState?: ExtensionArchiveRuntimeState } = {},
+  options: {
+    agentStorage?: AgentStorageService;
+    fileSystem?: FileSystemService;
+    runtimeState?: ExtensionArchiveRuntimeState;
+  } = {},
 ): Promise<void> {
   return withRestoreLock(database, async () => {
     const previousSettings = await settings.getSnapshot();
@@ -823,6 +1038,9 @@ export function restoreExtensionArchive(
       : undefined;
     const previousLifecycleHooks = options.runtimeState?.loadLifecycleHooks
       ? await options.runtimeState.loadLifecycleHooks()
+      : undefined;
+    const previousFileSystem = options.fileSystem
+      ? await options.fileSystem.exportArchive()
       : undefined;
     await claimRestoreSnapshot(database, {
       settings: previousSettings,
@@ -842,6 +1060,9 @@ export function restoreExtensionArchive(
         }
         if (previousLifecycleHooks !== undefined && options.runtimeState?.saveLifecycleHooks) {
           await options.runtimeState.saveLifecycleHooks(previousLifecycleHooks);
+        }
+        if (previousFileSystem && options.fileSystem) {
+          await options.fileSystem.importArchive(previousFileSystem);
         }
         await runRollbackContinuation(error);
         await database.restoreSnapshots.delete("pending");

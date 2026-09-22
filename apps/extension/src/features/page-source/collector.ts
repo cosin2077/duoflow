@@ -123,6 +123,16 @@ function sourceMapUrl(text: string): string | undefined {
   return text.match(/(?:\/\/[#@]|\/\*[#@])\s*sourceMappingURL\s*=\s*([^\s*]+)/iu)?.[1];
 }
 
+function resolveSourceMapUrl(resourceUrl: string, reference: string): string | undefined {
+  if (/^data:/iu.test(reference)) return undefined;
+  try {
+    const resolved = new URL(reference, resourceUrl);
+    return /^https?:$/iu.test(resolved.protocol) ? resolved.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function unavailableReason(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   if (message === "resource_too_large") return "resource_too_large";
@@ -247,6 +257,13 @@ export class PageSourceCollector {
     const styles = new Map<string, string>();
     const responses = new Map<string, { url: string; mimeType: string }>();
     const childTargets = new Map<string, AttachedTarget>();
+    const childScripts = new Map<string, { targetId: string; scriptId: string; url: string }>();
+    const childStyles = new Map<string, { targetId: string; styleSheetId: string; url: string }>();
+    const childResponses = new Map<
+      string,
+      { targetId: string; requestId: string; url: string; mimeType: string }
+    >();
+    const capturedSourceMaps = new Set<string>();
     try {
       const lease = await waitForSignal(
         this.dependencies.cdp.acquire(input.tabId).then((acquired) => {
@@ -265,36 +282,63 @@ export class PageSourceCollector {
           }
         }
         // Script, stylesheet and request IDs are scoped to a CDP session.
-        if (source?.sessionId !== undefined) return;
+        const childTarget =
+          source?.sessionId === undefined
+            ? undefined
+            : [...childTargets.values()].find((target) => target.sessionId === source.sessionId);
+        if (source?.sessionId !== undefined && childTarget === undefined) return;
         if (method === "Debugger.scriptParsed") {
           const parsed = ScriptParsedSchema.safeParse(params);
-          if (
-            parsed.success &&
-            parsed.data.url &&
-            (scripts.has(parsed.data.scriptId) || scripts.size < MAX_CAPTURE_RESOURCES)
-          ) {
-            scripts.set(parsed.data.scriptId, parsed.data.url);
+          if (parsed.success && parsed.data.url) {
+            if (childTarget !== undefined) {
+              const key = `${childTarget.targetId}:${parsed.data.scriptId}`;
+              if (childScripts.has(key) || childScripts.size < MAX_CAPTURE_RESOURCES) {
+                childScripts.set(key, {
+                  targetId: childTarget.targetId,
+                  scriptId: parsed.data.scriptId,
+                  url: parsed.data.url,
+                });
+              }
+            } else if (scripts.has(parsed.data.scriptId) || scripts.size < MAX_CAPTURE_RESOURCES) {
+              scripts.set(parsed.data.scriptId, parsed.data.url);
+            }
           }
         }
         if (method === "CSS.styleSheetAdded") {
           const parsed = StyleSheetAddedSchema.safeParse(params);
-          if (
-            parsed.success &&
-            (styles.has(parsed.data.header.styleSheetId) || styles.size < MAX_CAPTURE_RESOURCES)
-          ) {
-            styles.set(parsed.data.header.styleSheetId, parsed.data.header.sourceURL || tabUrl);
+          if (parsed.success) {
+            const styleSheetId = parsed.data.header.styleSheetId;
+            const url = parsed.data.header.sourceURL || tabUrl;
+            if (childTarget !== undefined) {
+              const key = `${childTarget.targetId}:${styleSheetId}`;
+              if (childStyles.has(key) || childStyles.size < MAX_CAPTURE_RESOURCES) {
+                childStyles.set(key, {
+                  targetId: childTarget.targetId,
+                  styleSheetId,
+                  url,
+                });
+              }
+            } else if (styles.has(styleSheetId) || styles.size < MAX_CAPTURE_RESOURCES) {
+              styles.set(styleSheetId, url);
+            }
           }
         }
         if (method === "Network.responseReceived") {
           const parsed = ResponseReceivedSchema.safeParse(params);
-          if (
-            parsed.success &&
-            (responses.has(parsed.data.requestId) || responses.size < MAX_CAPTURE_RESOURCES)
-          ) {
-            responses.set(parsed.data.requestId, {
+          if (parsed.success) {
+            const requestId = parsed.data.requestId;
+            const response = {
               url: parsed.data.response.url,
               mimeType: parsed.data.response.mimeType ?? "application/octet-stream",
-            });
+            };
+            if (childTarget !== undefined) {
+              const key = `${childTarget.targetId}:${requestId}`;
+              if (childResponses.has(key) || childResponses.size < MAX_CAPTURE_RESOURCES) {
+                childResponses.set(key, { targetId: childTarget.targetId, requestId, ...response });
+              }
+            } else if (responses.has(requestId) || responses.size < MAX_CAPTURE_RESOURCES) {
+              responses.set(requestId, response);
+            }
           }
         }
       });
@@ -309,7 +353,38 @@ export class PageSourceCollector {
       const tree = await waitForSignal(lease.send("Page.getResourceTree"), input.signal);
       input.signal?.throwIfAborted();
 
+      const childCaptureTargets = new Set<string>();
       for (const target of childTargets.values()) {
+        try {
+          await waitForSignal(lease.sendToTarget(target.targetId, "Debugger.enable"), input.signal);
+          await waitForSignal(lease.sendToTarget(target.targetId, "CSS.enable"), input.signal);
+          await waitForSignal(lease.sendToTarget(target.targetId, "Network.enable"), input.signal);
+          childCaptureTargets.add(target.targetId);
+        } catch {
+          // A child target can disappear during capture; retain an explicit
+          // unavailable record below so the UI reports the coverage gap.
+        }
+      }
+
+      for (const target of childTargets.values()) {
+        if (!childCaptureTargets.has(target.targetId)) continue;
+        const hasCapturedResource =
+          [...childScripts.values()].some((item) => item.targetId === target.targetId) ||
+          [...childStyles.values()].some((item) => item.targetId === target.targetId) ||
+          [...childResponses.values()].some((item) => item.targetId === target.targetId);
+        if (!hasCapturedResource) {
+          await store({
+            kind: "response",
+            source: "debugger",
+            url: target.url,
+            mimeType: "application/octet-stream",
+            unavailableReason: "child_target_not_captured",
+            redacted: false,
+          });
+        }
+      }
+      for (const target of childTargets.values()) {
+        if (childCaptureTargets.has(target.targetId)) continue;
         await store({
           kind: "response",
           source: "debugger",
@@ -335,15 +410,50 @@ export class PageSourceCollector {
           if (text === undefined) throw new Error("Resource content is unavailable");
           const safe = redactSourceText(text);
           const mapUrl = sourceMapUrl(safe.text);
+          const resolvedMapUrl =
+            mapUrl === undefined ? undefined : resolveSourceMapUrl(item.url, mapUrl);
           await store({
             kind: kindFor(item.type, item.mimeType, item.url),
             source: "page",
             url: item.url,
             mimeType: item.mimeType,
             text: safe.text,
-            ...(mapUrl === undefined ? {} : { sourceMapUrl: mapUrl }),
+            ...(resolvedMapUrl === undefined ? {} : { sourceMapUrl: resolvedMapUrl }),
             redacted: safe.redacted,
           });
+          if (resolvedMapUrl !== undefined && !capturedSourceMaps.has(resolvedMapUrl)) {
+            capturedSourceMaps.add(resolvedMapUrl);
+            try {
+              const mapResult = await waitForSignal(
+                lease.send("Page.getResourceContent", {
+                  frameId: item.frameId,
+                  url: resolvedMapUrl,
+                }),
+                input.signal,
+              );
+              const mapText = decodeContent(mapResult);
+              if (mapText === undefined) throw new Error("Source map content is unavailable");
+              const safeMap = redactSourceText(mapText);
+              await store({
+                kind: "source-map",
+                source: "page",
+                url: resolvedMapUrl,
+                mimeType: "application/json",
+                text: safeMap.text,
+                redacted: safeMap.redacted,
+              });
+            } catch (mapError) {
+              input.signal?.throwIfAborted();
+              await store({
+                kind: "source-map",
+                source: "page",
+                url: resolvedMapUrl,
+                mimeType: "application/json",
+                unavailableReason: unavailableReason(mapError),
+                redacted: false,
+              });
+            }
+          }
         } catch (error) {
           input.signal?.throwIfAborted();
           await store({
@@ -368,6 +478,18 @@ export class PageSourceCollector {
           mimeType: "text/javascript",
         });
       }
+      for (const script of childScripts.values()) {
+        if (!canCapture()) break;
+        await this.captureCommand(lease, store, input.signal, {
+          method: "Debugger.getScriptSource",
+          params: { scriptId: script.scriptId },
+          kind: "script",
+          source: "debugger",
+          url: script.url,
+          mimeType: "text/javascript",
+          targetId: script.targetId,
+        });
+      }
       for (const [styleSheetId, url] of styles) {
         if (!canCapture()) break;
         await this.captureCommand(lease, store, input.signal, {
@@ -379,6 +501,18 @@ export class PageSourceCollector {
           mimeType: "text/css",
         });
       }
+      for (const style of childStyles.values()) {
+        if (!canCapture()) break;
+        await this.captureCommand(lease, store, input.signal, {
+          method: "CSS.getStyleSheetText",
+          params: { styleSheetId: style.styleSheetId },
+          kind: "stylesheet",
+          source: "debugger",
+          url: style.url,
+          mimeType: "text/css",
+          targetId: style.targetId,
+        });
+      }
       for (const [requestId, response] of responses) {
         if (!canCapture()) break;
         await this.captureCommand(lease, store, input.signal, {
@@ -388,6 +522,18 @@ export class PageSourceCollector {
           source: "network",
           url: response.url,
           mimeType: response.mimeType,
+        });
+      }
+      for (const response of childResponses.values()) {
+        if (!canCapture()) break;
+        await this.captureCommand(lease, store, input.signal, {
+          method: "Network.getResponseBody",
+          params: { requestId: response.requestId },
+          kind: kindFor("response", response.mimeType, response.url),
+          source: "network",
+          url: response.url,
+          mimeType: response.mimeType,
+          targetId: response.targetId,
         });
       }
       return resources;
@@ -409,12 +555,18 @@ export class PageSourceCollector {
       source: "debugger" | "network";
       url: string;
       mimeType: string;
+      targetId?: string;
     },
   ): Promise<void> {
     try {
       signal?.throwIfAborted();
       const text = decodeContent(
-        await waitForSignal(lease.send(input.method, input.params), signal),
+        await waitForSignal(
+          input.targetId === undefined
+            ? lease.send(input.method, input.params)
+            : lease.sendToTarget(input.targetId, input.method, input.params),
+          signal,
+        ),
       );
       signal?.throwIfAborted();
       if (text === undefined) throw new Error("Captured content is unavailable");

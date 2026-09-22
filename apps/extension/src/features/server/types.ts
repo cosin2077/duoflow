@@ -194,6 +194,15 @@ export class ServerHttpError extends Error {
   }
 }
 
+export class ServerCapabilityError extends Error {
+  readonly code = "SERVER_CAPABILITY_UNAVAILABLE" as const;
+
+  constructor(readonly missing: readonly string[]) {
+    super(`Server 不支持所需能力：${missing.join(", ")}`);
+    this.name = "ServerCapabilityError";
+  }
+}
+
 export function normalizeServerUrl(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }

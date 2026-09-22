@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { DocumentIdentity } from "./document-identity";
 import {
+  createContentLifecycleMessageHandler,
   createContentMessageHandler,
   createContentPermissionMessageHandler,
   installDocumentRegistrationLifecycle,
@@ -93,5 +94,36 @@ describe("content runtime messaging", () => {
     expect(revoke).toHaveBeenCalledWith("enhancedControl");
     handler({ type: "web-assist.settings.changed" });
     expect(revoke).toHaveBeenCalledOnce();
+  });
+
+  it("accepts only SPA lifecycle messages for the live document", () => {
+    const dispatch = vi.fn();
+    const handler = createContentLifecycleMessageHandler(
+      {
+        documentId: "content-document",
+        url: "https://example.test/page",
+        top: true,
+        navigationEpoch: 1,
+      },
+      dispatch,
+    );
+    handler({
+      type: "web-assist.lifecycle.spa-navigation",
+      documentId: "stale-document",
+      url: "https://example.test/old",
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+    handler({
+      type: "web-assist.lifecycle.spa-navigation",
+      documentId: "content-document",
+      url: "https://example.test/new",
+      navigationId: 4,
+    });
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "spa_navigation",
+      documentId: "content-document",
+      url: "https://example.test/new",
+      navigationId: 4,
+    });
   });
 });

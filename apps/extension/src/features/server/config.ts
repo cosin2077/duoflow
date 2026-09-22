@@ -47,7 +47,16 @@ function upstreamProviderSettings(
   chat: Record<string, unknown>,
   current: SettingsSnapshot["providers"],
 ): SettingsSnapshot["providers"] | undefined {
-  const keys = ["apiBase", "model", "xlateModel", "visionModel", "contextWindow", "maxTurns"];
+  const keys = [
+    "apiBase",
+    "model",
+    "xlateModel",
+    "visionModel",
+    "contextWindow",
+    "contextWindowByModel",
+    "contextWindowModelKey",
+    "maxTurns",
+  ];
   if (!keys.some((key) => Object.hasOwn(chat, key))) return undefined;
   const selected =
     current.profiles.find(({ id }) => id === current.activeProfileId) ?? current.profiles[0];
@@ -66,6 +75,14 @@ function upstreamProviderSettings(
     ...(typeof chat.xlateModel === "string" ? { translationModel: chat.xlateModel } : {}),
     ...(typeof chat.visionModel === "string" ? { visionModel: chat.visionModel } : {}),
     ...(typeof chat.contextWindow === "number" ? { contextWindow: chat.contextWindow } : {}),
+    ...(chat.contextWindowByModel &&
+    typeof chat.contextWindowByModel === "object" &&
+    !Array.isArray(chat.contextWindowByModel)
+      ? { contextWindowByModel: chat.contextWindowByModel }
+      : {}),
+    ...(typeof chat.contextWindowModelKey === "string"
+      ? { contextWindowModelKey: chat.contextWindowModelKey }
+      : {}),
     ...(typeof chat.maxTurns === "number" ? { maxTurns: chat.maxTurns } : {}),
   });
   return ProviderSettingsSchema.parse({
@@ -124,6 +141,12 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       xlateModel: profile?.translationModel ?? "",
       visionModel: profile?.visionModel ?? "",
       contextWindow: profile?.contextWindow ?? 1_000_000,
+      ...(profile?.contextWindowByModel === undefined
+        ? {}
+        : { contextWindowByModel: profile.contextWindowByModel }),
+      ...(profile?.contextWindowModelKey === undefined
+        ? {}
+        : { contextWindowModelKey: profile.contextWindowModelKey }),
       maxTurns: profile?.maxTurns ?? 2_000,
       memoryRaw: settings.extensions.globalMemory,
       showUsageStats: settings.capabilities.showUsageStats,

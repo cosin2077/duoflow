@@ -110,6 +110,50 @@ export function createContentPermissionMessageHandler(
   };
 }
 
+export interface ContentLifecycleNavigationMessage {
+  type: "web-assist.lifecycle.spa-navigation";
+  documentId: string;
+  url: string;
+  navigationId?: number;
+}
+
+export function createContentLifecycleMessageHandler(
+  identity: DocumentIdentity,
+  dispatch: (event: {
+    type: "spa_navigation";
+    documentId: string;
+    url: string;
+    navigationId?: number;
+  }) => void | Promise<void>,
+): (message: unknown) => undefined {
+  return (message) => {
+    if (
+      typeof message !== "object" ||
+      message === null ||
+      !("type" in message) ||
+      message.type !== "web-assist.lifecycle.spa-navigation" ||
+      !("documentId" in message) ||
+      typeof message.documentId !== "string" ||
+      message.documentId !== identity.documentId ||
+      !("url" in message) ||
+      typeof message.url !== "string"
+    ) {
+      return undefined;
+    }
+    const navigationId =
+      "navigationId" in message && typeof message.navigationId === "number"
+        ? message.navigationId
+        : undefined;
+    void dispatch({
+      type: "spa_navigation",
+      documentId: identity.documentId,
+      url: message.url,
+      ...(navigationId === undefined ? {} : { navigationId }),
+    });
+    return undefined;
+  };
+}
+
 export function installContentExecutor(): InstalledContentExecutor {
   const identity = createDocumentIdentity();
   const background = createChromeRpcClient();
@@ -124,11 +168,12 @@ export function installContentExecutor(): InstalledContentExecutor {
         observeLifecycle: true,
         storage: {
           load: () => background.call("page.automation.load", { documentId: identity.documentId }),
-          save: (rules) =>
+          save: (rules, options) =>
             background.call("page.automation.save", {
               documentId: identity.documentId,
               key: PAGE_AUTOMATION_STORAGE_KEY,
               rules,
+              ...(options?.deletedIds === undefined ? {} : { deletedIds: options.deletedIds }),
             }),
         },
       })
@@ -143,11 +188,12 @@ export function installContentExecutor(): InstalledContentExecutor {
         storage: {
           load: () =>
             background.call("page.lifecycle-hooks.load", { documentId: identity.documentId }),
-          save: (hooks) =>
+          save: (hooks, options) =>
             background.call("page.lifecycle-hooks.save", {
               documentId: identity.documentId,
               key: LIFECYCLE_HOOK_STORAGE_KEY,
               hooks,
+              ...(options?.deletedIds === undefined ? {} : { deletedIds: options.deletedIds }),
             }),
         },
         runtimeApis: {
@@ -180,21 +226,37 @@ export function installContentExecutor(): InstalledContentExecutor {
           const output = console[level as "error" | "warn" | "log"] ?? console.log;
           output.call(console, `[web-assist] lifecycle ${event}`, details ?? {});
         },
-        executeHook: ({ hook, event, signal }) => {
+        executeHook: ({ hook, event, signal, executionId }) => {
+          let cancelSent = false;
+          const sendCancel = () => {
+            if (cancelSent) return;
+            cancelSent = true;
+            void background
+              .call("page.lifecycle-hooks.cancel", {
+                documentId: identity.documentId,
+                executionId,
+              })
+              .catch(() => undefined);
+          };
           const aborted = new Promise<never>((_, reject) => {
             if (signal.aborted) {
+              sendCancel();
               reject(signal.reason ?? new Error("生命周期 Hook 已中止"));
               return;
             }
             signal.addEventListener(
               "abort",
-              () => reject(signal.reason ?? new Error("生命周期 Hook 已中止")),
+              () => {
+                sendCancel();
+                reject(signal.reason ?? new Error("生命周期 Hook 已中止"));
+              },
               { once: true },
             );
           });
           return Promise.race([
             background.call("page.lifecycle-hooks.execute", {
               documentId: identity.documentId,
+              executionId,
               hookId: hook.id,
               revision: hook.revision,
               event: {
@@ -233,7 +295,13 @@ export function installContentExecutor(): InstalledContentExecutor {
     pageAutomation,
     lifecycleHooks,
   );
-  executor.initializeOperationPointer();
+  if (topDocument) {
+    executor.initializeOperationPointer();
+  } else {
+    // A subframe can execute page commands, but the visual pointer is owned by
+    // the top document so embedded pages do not create duplicate overlays.
+    executor.setOperationPointerEnabled(false);
+  }
   void background
     .call<{
       capabilities?: {
@@ -289,17 +357,32 @@ export function installContentExecutor(): InstalledContentExecutor {
       },
     );
   const onMessage = createContentMessageHandler(identity, (message) => router.dispatch(message));
+  const onLifecycleMessage = createContentLifecycleMessageHandler(identity, (event) => {
+    if (window !== window.top) return;
+    void pageAutomation?.handleLifecycle(event).catch(() => undefined);
+    void lifecycleHooks?.handleLifecycle(event).catch(() => undefined);
+  });
   const onPermissionMessage = createContentPermissionMessageHandler((permission) => {
     if (permission === "enhancedControl") lifecycleHooks?.dispose("permission_revoked");
   });
   chrome.runtime.onMessage.addListener(onMessage);
+  chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);
   const registration = installDocumentRegistrationLifecycle(window, () =>
     background.call("document.register", identity),
   );
   const lifecycleDisposers: Array<() => void> = [];
+  let onAutomationStorageChanged:
+    | ((changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void)
+    | undefined;
   if (pageAutomation !== undefined || lifecycleHooks !== undefined) {
     let pageAutomationStarted = false;
+    onAutomationStorageChanged = (changes, areaName) => {
+      if (areaName !== "local") return;
+      if (changes[PAGE_AUTOMATION_STORAGE_KEY] !== undefined) void pageAutomation?.reload();
+      if (changes[LIFECYCLE_HOOK_STORAGE_KEY] !== undefined) void lifecycleHooks?.reload();
+    };
+    chrome.storage.onChanged.addListener(onAutomationStorageChanged);
     let domReadySeen = document.readyState !== "loading";
     let domReadyDispatched = false;
     const dispatch = (type: "dom_ready" | "spa_navigation") => {
@@ -351,9 +434,9 @@ export function installContentExecutor(): InstalledContentExecutor {
       document.removeEventListener("DOMContentLoaded", onDomReady);
     });
     void Promise.all([pageAutomation?.start(), lifecycleHooks?.start()])
-      .then(([started]) => {
-        if (!started?.ok) return;
-        pageAutomationStarted = true;
+      .then(([pageStarted, lifecycleStarted]) => {
+        pageAutomationStarted = pageStarted?.ok === true || lifecycleStarted?.ok === true;
+        if (pageStarted?.ok !== true) return;
         return pageAutomation?.handleLifecycle({
           type: "document_start",
           documentId: identity.documentId,
@@ -373,7 +456,11 @@ export function installContentExecutor(): InstalledContentExecutor {
     executor,
     dispose() {
       chrome.runtime.onMessage.removeListener(onMessage);
+      chrome.runtime.onMessage.removeListener(onLifecycleMessage);
       chrome.runtime.onMessage.removeListener(onPermissionMessage);
+      if (onAutomationStorageChanged !== undefined) {
+        chrome.storage.onChanged.removeListener(onAutomationStorageChanged);
+      }
       while (lifecycleDisposers.length) lifecycleDisposers.pop()?.();
       executor.dispose();
       pageTools.dispose();

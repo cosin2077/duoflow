@@ -170,7 +170,8 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
     if (
       request.method === "page.lifecycle-hooks.load" ||
       request.method === "page.lifecycle-hooks.save" ||
-      request.method === "page.lifecycle-hooks.execute"
+      request.method === "page.lifecycle-hooks.execute" ||
+      request.method === "page.lifecycle-hooks.cancel"
     ) {
       if (dependencies.lifecycleHooks === undefined) {
         return failure(request, "PERMISSION_DENIED", "生命周期 Hook 存储不可用");

@@ -246,6 +246,15 @@ export class PageAnnotationRenderer {
     return results;
   }
 
+  verify(
+    records: readonly PageAnnotationRecord[],
+    root: Document | HTMLElement,
+  ): PageAnnotationRenderResult[] {
+    const results = this.render(records, root);
+    this.clear();
+    return results;
+  }
+
   clear(): void {
     for (const mark of this.marks.splice(0)) {
       const parent = mark.parentNode;

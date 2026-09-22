@@ -3,12 +3,20 @@ import { z } from "zod";
 const RefOrTextBaseSchema = z.object({
   ref: z.string().trim().min(1).max(512).optional(),
   text: z.string().max(100_000).optional(),
+  fileRef: z.string().trim().min(1).max(4_096).optional(),
+  range: z.record(z.string(), z.unknown()).optional(),
 });
 
-export const ModelInputValueSchema = RefOrTextBaseSchema.strict().refine(
-  (value) => (value.ref === undefined) !== (value.text === undefined),
-  "ref 与 text 必须二选一",
-);
+export const ModelInputValueSchema = RefOrTextBaseSchema.strict()
+  .refine(
+    (value) =>
+      [value.ref, value.text, value.fileRef].filter((item) => item !== undefined).length === 1,
+    "ref、text 与 fileRef 必须三选一",
+  )
+  .refine((value) => value.range === undefined || value.fileRef !== undefined, {
+    message: "range 只能与 fileRef 一起使用",
+    path: ["range"],
+  });
 
 export const ModelBindingTargetSchema = z
   .object({
@@ -167,6 +175,14 @@ export const ModelProcessingInputSchema = z
     requestKey: z.string().trim().max(256).optional(),
     timeoutSec: z.number().positive().max(600).default(180),
     maxOutputTokens: z.number().int().min(1).max(8192).default(2048),
+    output: z
+      .object({
+        path: z.string().trim().min(1).max(1_024),
+        mode: z.enum(["create", "replace"]).default("create"),
+        expectedRevision: z.string().trim().min(1).max(1_024).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

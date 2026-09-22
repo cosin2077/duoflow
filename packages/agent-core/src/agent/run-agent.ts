@@ -17,7 +17,11 @@ import {
   buildAgentStatusSnapshot,
   createAgentStatusMessage,
 } from "./agent-status";
-import { projectModelContext } from "./context";
+import {
+  projectModelContext,
+  resolveProviderContextWindow,
+  resolveProviderMaxOutputTokens,
+} from "./context";
 import type { SteeringQueue } from "./steering";
 import { projectToolOutput } from "./tool-output";
 
@@ -403,7 +407,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       await options.checkpoint({ type: "steering", message });
     }
     const projectedMessages = projectModelContext(transcript, {
-      contextWindow: options.provider.profile.contextWindow,
+      contextWindow: resolveProviderContextWindow(options.provider.profile),
+      outputReserveTokens: resolveProviderMaxOutputTokens(
+        resolveProviderContextWindow(options.provider.profile),
+      ),
     });
     const modelMessages = [...projectedMessages, ...(options.transientMessages ?? [])];
     const currentMessageId = [...projectedMessages]
@@ -471,7 +478,13 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     try {
       round = await collectRoundWithRetry(
         options.provider,
-        { messages: requestMessages, tools: options.tools },
+        {
+          messages: requestMessages,
+          tools: options.tools,
+          maxOutputTokens: resolveProviderMaxOutputTokens(
+            resolveProviderContextWindow(options.provider.profile),
+          ),
+        },
         signal,
         options.retry,
         checkpointProgress,
@@ -489,7 +502,13 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       requestMessages = await prepareRequest(recovered);
       round = await collectRoundWithRetry(
         options.provider,
-        { messages: requestMessages, tools: options.tools },
+        {
+          messages: requestMessages,
+          tools: options.tools,
+          maxOutputTokens: resolveProviderMaxOutputTokens(
+            resolveProviderContextWindow(options.provider.profile),
+          ),
+        },
         signal,
         options.retry,
         checkpointProgress,

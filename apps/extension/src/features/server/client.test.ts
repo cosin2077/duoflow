@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  requireServerCapabilities,
   ServerClient,
   type ServerFetcher,
   type ServerFetchResponse,
   serverRequestHeaders,
 } from "./client";
-import { ServerHttpError, ServerToolRuntimeMetadataSchema, serverApiUrl } from "./types";
+import {
+  ServerCapabilityError,
+  ServerHttpError,
+  ServerToolRuntimeMetadataSchema,
+  serverApiUrl,
+} from "./types";
 
 const settings = {
   url: "http://127.0.0.1:8787/remote/assist/",
@@ -355,5 +361,27 @@ describe("ServerClient", () => {
 
     releaseFirstHealth(response({ ok: true, version: "0.12.0", capabilities: [] }));
     await expect(staleProbe).rejects.toThrow("Server connection changed; retry");
+  });
+
+  it("requires explicit negotiated capabilities", async () => {
+    const client = new ServerClient({
+      fetch: vi
+        .fn<ServerFetcher>()
+        .mockImplementation(async () =>
+          response({ ok: true, version: "0.21.0", capabilities: ["archive_v5"] }),
+        ),
+    });
+    await expect(
+      requireServerCapabilities(client, settings, ["archive_v5"]),
+    ).resolves.toBeUndefined();
+    await expect(
+      requireServerCapabilities(client, settings, ["agent_home_v1"]),
+    ).rejects.toBeInstanceOf(ServerCapabilityError);
+    await expect(
+      requireServerCapabilities(client, settings, ["agent_home_v1"]),
+    ).rejects.toMatchObject({
+      code: "SERVER_CAPABILITY_UNAVAILABLE",
+      missing: ["agent_home_v1"],
+    });
   });
 });

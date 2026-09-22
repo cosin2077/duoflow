@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import type { PageCommand } from "../page-control/types";
 import type { ToolRegistry } from "../tools/registry";
+import type { FileSystemService } from "./file-system";
 import {
   LIFECYCLE_HOOK_JSON_SCHEMA,
   LifecycleHookCommandSchema,
@@ -192,6 +193,14 @@ const PageTextSchema = z
     textRef: z.string().min(1).optional(),
     elementRef: z.string().min(1).optional(),
     maxChars: z.number().int().min(1).max(32_000).default(12_000),
+    output: z
+      .object({
+        path: z.string().trim().min(1).max(1_024),
+        mode: z.enum(["create", "replace"]).default("create"),
+        expectedRevision: z.string().trim().min(1).max(1_024).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 const ResolveTextSchema = z
@@ -366,10 +375,23 @@ function hideUndelegatedResourceRefs(
   return result;
 }
 
+function pageFileSystemWorkspaceId(context: { site: string; conversationId?: string }): string {
+  const conversationId = context.conversationId?.trim();
+  if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
+  let origin = context.site;
+  try {
+    origin = new URL(context.site).origin;
+  } catch {
+    // Keep non-URL site identifiers isolated as provided by the host.
+  }
+  return `origin:${origin}:conversation:${conversationId}`;
+}
+
 export function registerPageTools(
   registry: ToolRegistry,
   send: PageCommandSender,
   navigation: BrowserNavigationExecutor,
+  fileSystem?: FileSystemService,
 ): ToolRegistry {
   const execute = async (
     context: { target?: PageTarget; readOnly?: boolean; subagentResourceRefs?: readonly string[] },
@@ -815,20 +837,110 @@ export function registerPageTools(
           textRef: { type: "string", minLength: 1 },
           cursor: { type: "string", minLength: 1 },
           maxChars: { type: "integer", minimum: 1, maximum: 32_000, default: 12_000 },
+          output: {
+            type: "object",
+            properties: {
+              path: { type: "string", minLength: 1, maxLength: 1_024 },
+              mode: { type: "string", enum: ["create", "replace"] },
+              expectedRevision: { type: "string", minLength: 1, maxLength: 1_024 },
+            },
+            required: ["path"],
+            additionalProperties: false,
+          },
         }),
         contentRead,
       ),
       async (call, context) =>
-        (() => {
+        (async () => {
           const input = PageTextSchema.parse(call.arguments);
           assertSubagentPageRead("get_page_text", input, context);
-          return execute(context, {
+          if (input.output !== undefined && context.readOnly) {
+            throw domainError("PERMISSION_DENIED", "子代理不能把页面内容写入 FileSystem");
+          }
+          const { output, ...pageInput } = input;
+          const command = {
             type: "getPageText",
-            ...input,
+            ...pageInput,
             ownerConvId: context.conversationId ?? "",
             pageKey: context.target?.url ?? context.site,
             ...(context.readOnly ? { authorizedResourceRefs: [...delegatedRefs(context)] } : {}),
-          });
+          } as const;
+          if (output === undefined) return execute(context, command);
+          if (!fileSystem) {
+            return {
+              observation: JSON.stringify({
+                ok: false,
+                code: "file_scope_denied",
+                error: "当前扩展未初始化本地 FileSystem",
+              }),
+            };
+          }
+          const pages: Array<Record<string, unknown>> = [];
+          let paginationComplete = false;
+          let nextCommand: PageCommand = command;
+          for (let page = 0; page < 2_048; page += 1) {
+            const value = await send(requireTarget(context.target), nextCommand);
+            if (!value || typeof value !== "object")
+              throw domainError("INVALID_MESSAGE", "页面正文返回格式无效");
+            const pageValue = value as Record<string, unknown>;
+            pages.push(pageValue);
+            const cursor = pageValue.nextCursor;
+            if (pageValue.complete !== false || typeof cursor !== "string" || !cursor) {
+              paginationComplete = true;
+              break;
+            }
+            nextCommand = {
+              type: "getPageText",
+              scope: "main",
+              segment: "paragraph",
+              maxChars: 32_000,
+              ownerConvId: context.conversationId ?? "",
+              cursor,
+            };
+            if (page === 2_047) throw domainError("TOOL_TIMEOUT", "页面正文分页超过上限");
+          }
+          const text = pages.map((page) => String(page.text ?? "")).join("");
+          const bytes = new TextEncoder().encode(text).byteLength;
+          if (bytes > 30 * 1024 * 1024)
+            throw domainError("TOOL_TIMEOUT", "页面正文超过 FileSystem 单文件上限");
+          const first = pages[0] ?? {};
+          const saved = await fileSystem.execute(
+            {
+              action: "write",
+              path: output.path,
+              content: text,
+              contentType: "text/plain",
+              mode: output.mode,
+              ...(output.expectedRevision === undefined
+                ? {}
+                : { expectedRevision: output.expectedRevision }),
+            },
+            {
+              workspaceId: pageFileSystemWorkspaceId(context),
+              ...(context.conversationId === undefined
+                ? {}
+                : { ownerConvId: context.conversationId }),
+              ...(context.signal === undefined ? {} : { signal: context.signal }),
+              operationId: `tool:${call.id}`,
+              ...(context.target === undefined ? {} : { target: context.target }),
+            },
+          );
+          const visibleFirst = hideUndelegatedResourceRefs(first, context);
+          return {
+            observation: JSON.stringify({
+              ...(visibleFirst && typeof visibleFirst === "object" ? visibleFirst : {}),
+              output: {
+                file: (saved as { file?: unknown }).file,
+                complete: paginationComplete,
+                paginationComplete,
+                coverageComplete:
+                  !first.coverage ||
+                  typeof first.coverage !== "object" ||
+                  (first.coverage as { complete?: unknown }).complete !== false,
+                coverage: first.coverage ?? null,
+              },
+            }),
+          };
         })(),
     )
     .register(

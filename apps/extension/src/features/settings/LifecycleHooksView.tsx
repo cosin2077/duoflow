@@ -96,8 +96,11 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
   const updateDraft = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => (current === undefined ? current : { ...current, [key]: value }));
 
-  const persist = async (next: LifecycleHook[]) => {
-    await rpc.call("settings.lifecycle-hooks.save", { hooks: next });
+  const persist = async (next: LifecycleHook[], deletedIds: string[] = []) => {
+    await rpc.call("settings.lifecycle-hooks.save", {
+      hooks: next,
+      ...(deletedIds.length === 0 ? {} : { deletedIds }),
+    });
     setHooks(next);
   };
 
@@ -117,10 +120,16 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
       const now = Date.now();
       const existing = selected;
       const origin = siteOrigin ?? (typeof location !== "undefined" ? location.origin : "");
+      const existingScope = existing?.scope;
       const input = {
         id: existing?.id ?? createHookId(),
         name: draft.name.trim(),
-        scope: draft.scope === "global" || !origin ? "global" : { type: "origin" as const, origin },
+        scope:
+          existingScope !== undefined
+            ? existingScope
+            : draft.scope === "global" || !origin
+              ? "global"
+              : { type: "origin" as const, origin },
         triggers: draft.triggers,
         source: draft.source,
         options: existing?.options ?? {
@@ -175,7 +184,10 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
     setBusy(true);
     setError("");
     try {
-      await persist(hooks.filter((item) => item.id !== hook.id));
+      await persist(
+        hooks.filter((item) => item.id !== hook.id),
+        hook.id === undefined ? [] : [hook.id],
+      );
       setSelectedId("");
       setDraft(undefined);
     } catch (cause) {

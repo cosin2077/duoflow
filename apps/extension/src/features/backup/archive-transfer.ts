@@ -29,7 +29,12 @@ function uniqueReferences(manifest: ArchiveManifest): string[] {
     ...new Set(
       [
         ...manifest.globals.chunks,
-        ...manifest.sites.flatMap(({ data }) => data.chunks),
+        ...manifest.sites.flatMap(({ data, fileSystem }) => [
+          ...data.chunks,
+          ...(fileSystem === undefined
+            ? []
+            : [fileSystem.catalog, ...fileSystem.contents].flatMap((part) => part.chunks)),
+        ]),
         ...(manifest.agentStorage?.chunks ?? []),
       ].map(({ hash }) => hash),
     ),
@@ -70,7 +75,12 @@ export async function uploadArchive(
     throwIfAborted(options.signal);
     const reference = [
       ...manifest.globals.chunks,
-      ...manifest.sites.flatMap(({ data: part }) => part.chunks),
+      ...manifest.sites.flatMap(({ data: part, fileSystem }) => [
+        ...part.chunks,
+        ...(fileSystem === undefined
+          ? []
+          : [fileSystem.catalog, ...fileSystem.contents].flatMap((item) => item.chunks)),
+      ]),
       ...(manifest.agentStorage?.chunks ?? []),
     ].find((ref) => ref.hash === hash);
     if (

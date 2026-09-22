@@ -161,4 +161,35 @@ describe("ModelProcessingService", () => {
     expect(retainResource).toHaveBeenCalledTimes(2);
     expect(release).toHaveBeenCalledTimes(2);
   });
+
+  it("读取 fileRef 并将完整模型结果写入 FileSystem 输出", async () => {
+    const readFileSource = vi.fn(async (fileRef: string, range: unknown) => {
+      expect(fileRef).toBe("file_ref");
+      expect(range).toEqual({ startLine: 2, endLine: 3 });
+      return { text: "第二行\n第三行", complete: true };
+    });
+    const writeFileOutput = vi.fn(
+      async (path: string, content: string, mode: string, revision: string | undefined) => {
+        expect(path).toBe("outputs/result.json");
+        expect(mode).toBe("create");
+        expect(revision).toBeUndefined();
+        expect(content).toContain('"完成"');
+        return { file: { path, revision: "revision_saved" } };
+      },
+    );
+    const runner = service(() => "完成", { readFileSource, writeFileOutput });
+    const result = await runner.process(
+      {
+        instruction: "处理",
+        execution: "independent",
+        items: [{ id: "a", input: [{ fileRef: "file_ref", range: { startLine: 2, endLine: 3 } }] }],
+        outputSchema: stringSchema,
+        output: { path: "outputs/result.json", mode: "create" },
+      },
+      { ownerConvId: "conv", site: "https://example.test/", allowedFileRefs: ["file_ref"] },
+    );
+    expect(result).toMatchObject({ ok: true, output: { file: { revision: "revision_saved" } } });
+    expect(readFileSource).toHaveBeenCalledOnce();
+    expect(writeFileOutput).toHaveBeenCalledOnce();
+  });
 });

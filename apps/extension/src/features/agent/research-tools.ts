@@ -46,8 +46,10 @@ export interface ResearchToolDependencies {
     target: PageTarget,
     command: {
       type: "renderPageAnnotations";
-      action: "reconcile";
-      records: PageAnnotationRecord[];
+      action: "reconcile" | "verify" | "reveal";
+      records?: PageAnnotationRecord[];
+      id?: string;
+      expectedTargetRefs?: Array<{ textRef: string } | { elementRef: string }>;
     },
   ) => Promise<unknown>;
   fetch: typeof fetch;
@@ -301,17 +303,28 @@ const SubAgentSchema = z
     task: z.string().trim().min(1).max(100_000),
     context: z.string().max(100_000).optional(),
     resourceRefs: z.array(z.string().trim().min(1).max(256)).max(32).optional(),
+    allowedFileRefs: z.array(z.string().trim().min(1).max(4_096)).max(32).optional(),
+    fileRefs: z.array(z.string().trim().min(1).max(4_096)).max(32).optional(),
     max_rounds: z.number().int().min(1).max(50).default(10),
     timeout_sec: z.number().int().min(30).max(3_600).default(1_800),
   })
   .strict()
   .superRefine((value, context) => {
-    if (value.resourceRefs === undefined) return;
-    if (new Set(value.resourceRefs).size !== value.resourceRefs.length) {
+    if (
+      value.resourceRefs !== undefined &&
+      new Set(value.resourceRefs).size !== value.resourceRefs.length
+    ) {
       context.addIssue({
         code: "custom",
         path: ["resourceRefs"],
         message: "resourceRefs 不能重复",
+      });
+    }
+    if (value.allowedFileRefs !== undefined && value.fileRefs !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["fileRefs"],
+        message: "allowedFileRefs 与 fileRefs 只能传一个",
       });
     }
   });
@@ -481,10 +494,26 @@ export function registerResearchTools(
             ids: { type: "array", maxItems: 500, items: { type: "string" } },
             operationId: { type: "string" },
             itemIds: { type: "array", maxItems: 500, items: { type: "string" } },
-            expectedTextRefs: {
+            expectedTargetRefs: {
               type: "array",
+              minItems: 1,
               maxItems: 500,
-              items: { type: "string" },
+              items: {
+                oneOf: [
+                  {
+                    type: "object",
+                    properties: { textRef: { type: "string", minLength: 1 } },
+                    required: ["textRef"],
+                    additionalProperties: false,
+                  },
+                  {
+                    type: "object",
+                    properties: { elementRef: { type: "string", minLength: 1 } },
+                    required: ["elementRef"],
+                    additionalProperties: false,
+                  },
+                ],
+              },
             },
             limit: { type: "integer", minimum: 1, maximum: 100 },
             cursor: { type: "string" },
@@ -592,29 +621,125 @@ export function registerResearchTools(
           };
         }
         if (input.action === "verify") {
-          return {
-            observation: JSON.stringify(
-              await dependencies.pageAnnotations.verify({
-                ...(input.ids === undefined ? {} : { ids: input.ids }),
-                ...(input.operationId === undefined ? {} : { operationId: input.operationId }),
-                pageUrl: context.site,
-              }),
-            ),
+          const resolveTarget = dependencies.resolveAnnotationTarget;
+          const pageTarget = context.target;
+          const expectedTargets =
+            resolveTarget && pageTarget
+              ? await Promise.all(
+                  input.expectedTargetRefs.map((expected) => {
+                    const kind = "textRef" in expected ? "text" : "element";
+                    const ref = "textRef" in expected ? expected.textRef : expected.elementRef;
+                    return resolveTarget(
+                      { kind, ...(kind === "text" ? { textRef: ref } : { elementRef: ref }) },
+                      {
+                        pageUrl: context.site,
+                        ownerConvId: annotationContext.ownerConvId,
+                        ...(annotationContext.documentId === undefined
+                          ? {}
+                          : { documentId: annotationContext.documentId }),
+                        pageTarget,
+                      },
+                    );
+                  }),
+                )
+              : undefined;
+          const verified = await dependencies.pageAnnotations.verify({
+            ...(input.ids === undefined ? {} : { ids: input.ids }),
+            ...(input.operationId === undefined ? {} : { operationId: input.operationId }),
+            expectedTargetRefs: input.expectedTargetRefs,
+            ...(expectedTargets === undefined ? {} : { expectedTargets }),
+            pageUrl: context.site,
+          });
+          let domVerification: unknown = {
+            ok: false,
+            coverage: { storage: true, dom: false },
+            error: { code: "RENDERER_UNAVAILABLE", message: "页面渲染器未连接" },
           };
+          if (context.target && dependencies.renderAnnotations) {
+            try {
+              const records = await Promise.all(
+                verified.items.map((item) =>
+                  dependencies.pageAnnotations.get(item.id, context.site),
+                ),
+              );
+              domVerification = await dependencies.renderAnnotations(context.target, {
+                type: "renderPageAnnotations",
+                action: "verify",
+                records,
+                expectedTargetRefs: input.expectedTargetRefs,
+              });
+            } catch (cause) {
+              domVerification = {
+                ok: false,
+                coverage: { storage: true, dom: false },
+                error: {
+                  code: "RENDER_FAILED",
+                  message: cause instanceof Error ? cause.message : String(cause),
+                },
+              };
+            }
+          }
+          return { observation: JSON.stringify({ ...verified, domVerification }) };
         }
         if (input.action === "reconcile") {
-          return {
-            observation: JSON.stringify(
-              await dependencies.pageAnnotations.reconcile(input.ids, context.site),
-            ),
+          const reconciled = await dependencies.pageAnnotations.reconcile(input.ids, context.site);
+          let rendering: unknown = {
+            ok: false,
+            coverage: { storage: true, dom: false },
+            error: { code: "RENDERER_UNAVAILABLE", message: "页面渲染器未连接" },
           };
+          if (context.target && dependencies.renderAnnotations) {
+            try {
+              const records = await Promise.all(
+                reconciled.items
+                  .filter((item) => item.status === "stored")
+                  .map((item) => dependencies.pageAnnotations.get(item.id, context.site)),
+              );
+              rendering = await dependencies.renderAnnotations(context.target, {
+                type: "renderPageAnnotations",
+                action: "reconcile",
+                records,
+              });
+            } catch (cause) {
+              rendering = {
+                ok: false,
+                coverage: { storage: true, dom: false },
+                error: {
+                  code: "RENDER_FAILED",
+                  message: cause instanceof Error ? cause.message : String(cause),
+                },
+              };
+            }
+          }
+          return { observation: JSON.stringify({ ...reconciled, rendering }) };
         }
         if (input.action === "reveal") {
-          return {
-            observation: JSON.stringify(
-              await dependencies.pageAnnotations.reveal(input.id, context.site),
-            ),
+          const revealed = await dependencies.pageAnnotations.reveal(input.id, context.site);
+          let rendering: unknown = {
+            ok: false,
+            coverage: { storage: true, dom: false },
+            error: { code: "RENDERER_UNAVAILABLE", message: "页面渲染器未连接" },
           };
+          if (context.target && dependencies.renderAnnotations) {
+            try {
+              rendering = await dependencies.renderAnnotations(context.target, {
+                type: "renderPageAnnotations",
+                action: "reveal",
+                records: [revealed.record],
+                id: input.id,
+              });
+            } catch (cause) {
+              rendering = {
+                ok: false,
+                coverage: { storage: true, dom: false },
+                error: {
+                  code: "RENDER_FAILED",
+                  message: cause instanceof Error ? cause.message : String(cause),
+                },
+              };
+            }
+          }
+          return { observation: JSON.stringify({ ...revealed, rendering }) };
         }
         return {
           observation: JSON.stringify(
@@ -1091,6 +1216,16 @@ export function registerResearchTools(
               maxItems: 32,
               items: { type: "string", minLength: 1, maxLength: 256 },
             },
+            allowedFileRefs: {
+              type: "array",
+              maxItems: 32,
+              items: { type: "string", minLength: 1, maxLength: 4_096 },
+            },
+            fileRefs: {
+              type: "array",
+              maxItems: 32,
+              items: { type: "string", minLength: 1, maxLength: 4_096 },
+            },
             max_rounds: { type: "integer", minimum: 1, maximum: 50, default: 10 },
             timeout_sec: { type: "integer", minimum: 30, maximum: 3_600, default: 1_800 },
           },
@@ -1106,6 +1241,11 @@ export function registerResearchTools(
               task: input.task,
               ...(input.context === undefined ? {} : { context: input.context }),
               ...(input.resourceRefs === undefined ? {} : { resourceRefs: input.resourceRefs }),
+              ...(input.allowedFileRefs === undefined
+                ? input.fileRefs === undefined
+                  ? {}
+                  : { allowedFileRefs: input.fileRefs }
+                : { allowedFileRefs: input.allowedFileRefs }),
               maxRounds: input.max_rounds,
               timeoutSeconds: input.timeout_sec,
             },

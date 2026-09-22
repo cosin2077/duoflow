@@ -82,7 +82,10 @@ export type PageAutomationCommand =
 
 export interface PageAutomationStorage {
   load(): Promise<unknown> | unknown;
-  save(value: PageAutomationRule[]): Promise<unknown> | unknown;
+  save(
+    value: PageAutomationRule[],
+    options?: { deletedIds?: string[] },
+  ): Promise<unknown> | unknown;
 }
 
 export interface PageAutomationManagerOptions {
@@ -99,6 +102,7 @@ export interface PageAutomationManagerOptions {
 
 export interface PageAutomationManager {
   start(): Promise<{ ok: true; count: number } | { ok: false; code: string; error: string }>;
+  reload(): Promise<{ ok: true; count: number } | { ok: false; code: string; error: string }>;
   manage(command: PageAutomationCommand, context?: { confirmed?: boolean }): Promise<unknown>;
   handleLifecycle(event: PageAutomationEvent): Promise<PageAutomationResult[]>;
   dispose(reason?: string): void;
@@ -581,10 +585,10 @@ export function createPageAutomationManager(
       ),
     );
   };
-  const persist = async (next: PageAutomationRule[]) => {
+  const persist = async (next: PageAutomationRule[], deletedIds: string[] = []) => {
     if (next.length > MAX_RULES || bytes(next) > MAX_RULE_BYTES)
       throw Object.assign(new Error("页面自动化规则超过存储限制"), { code: "storage_unavailable" });
-    if ((await storage.save(clone(next))) === false)
+    if ((await storage.save(clone(next), { deletedIds })) === false)
       throw Object.assign(new Error("页面自动化规则保存失败，请重试"), {
         code: "storage_unavailable",
       });
@@ -720,7 +724,7 @@ export function createPageAutomationManager(
       clearRuleObserverQueue(targetIdentity as string);
     }
     try {
-      await persist(next);
+      await persist(next, command.action === "delete" ? [target.id] : []);
     } catch (error) {
       if (blockObserver) blockedRuleIds.delete(targetIdentity as string);
       return {
@@ -797,8 +801,37 @@ export function createPageAutomationManager(
       };
     }
   };
+  const reload = async () => {
+    if (disposed) return { ok: false as const, code: "disposed", error: "页面自动化已释放" };
+    try {
+      const source = await storage.load();
+      if (!Array.isArray(source)) throw new Error("页面自动化存储格式无效");
+      const loaded: PageAutomationRule[] = [];
+      for (const raw of source) {
+        try {
+          const rule = normalizeRule(raw, document, now, randomString, { preserveMetadata: true });
+          if (!loaded.some((candidate) => idConflicts(candidate, rule))) loaded.push(rule);
+        } catch (error) {
+          logger("invalid_rule_skipped", error);
+        }
+      }
+      clearObserverQueue();
+      rules = loaded;
+      blockedRuleIds.clear();
+      executedOnce.clear();
+      if (rules.some((rule) => rule.action.type === "hide")) ensureStyle();
+      return { ok: true as const, count: rules.length };
+    } catch (error) {
+      return {
+        ok: false as const,
+        code: "storage_unavailable",
+        error: String(error instanceof Error ? error.message : error),
+      };
+    }
+  };
   return {
     start,
+    reload,
     manage,
     handleLifecycle,
     list: () => clone(rules),

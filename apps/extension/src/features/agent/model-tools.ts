@@ -2,6 +2,7 @@ import {
   domainError,
   ModelProcessingInputSchema,
   ReadModelResultInputSchema,
+  type ToolCapability,
 } from "@web-assist/contracts";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { ModelProcessingService } from "./model-processing";
@@ -15,6 +16,13 @@ const modelRead = {
   replay: "safe",
   permissions: [],
   runtime: { outputTrust: "generated-data", timeoutMs: 300_000, surfaces: ["agent", "page-ui"] },
+} as const;
+
+const modelWrite = {
+  ...modelRead,
+  effect: "reversible-write",
+  risk: "medium",
+  replay: "reconcile",
 } as const;
 
 const outputSchema = {
@@ -38,7 +46,12 @@ export function registerModelProcessingTools(
             maxItems: 20,
             items: {
               type: "object",
-              properties: { ref: { type: "string" }, text: { type: "string" } },
+              properties: {
+                ref: { type: "string" },
+                text: { type: "string" },
+                fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
+                range: { type: "object", additionalProperties: false },
+              },
               additionalProperties: false,
             },
           },
@@ -56,11 +69,30 @@ export function registerModelProcessingTools(
                   maxItems: 20,
                   items: {
                     type: "object",
-                    properties: { ref: { type: "string" }, text: { type: "string" } },
+                    properties: {
+                      ref: { type: "string" },
+                      text: { type: "string" },
+                      fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
+                      range: { type: "object", additionalProperties: false },
+                    },
                     additionalProperties: false,
                   },
                 },
-                binding: { type: "object" },
+                binding: {
+                  type: "object",
+                  properties: {
+                    target: {
+                      type: "object",
+                      properties: {
+                        kind: { type: "string", enum: ["text", "element"] },
+                        textRef: { type: "string" },
+                        elementRef: { type: "string" },
+                      },
+                      additionalProperties: false,
+                    },
+                  },
+                  additionalProperties: false,
+                },
               },
               required: ["id", "input"],
               additionalProperties: false,
@@ -72,6 +104,16 @@ export function registerModelProcessingTools(
           requestKey: { type: "string", maxLength: 256 },
           timeoutSec: { type: "number", minimum: 0, maximum: 600, default: 180 },
           maxOutputTokens: { type: "integer", minimum: 1, maximum: 8192, default: 2048 },
+          output: {
+            type: "object",
+            properties: {
+              path: { type: "string", minLength: 1, maxLength: 1_024 },
+              mode: { type: "string", enum: ["create", "replace"] },
+              expectedRevision: { type: "string", minLength: 1, maxLength: 1_024 },
+            },
+            required: ["path"],
+            additionalProperties: false,
+          },
         },
         ["instruction", "items", "outputSchema"],
       ),
@@ -82,8 +124,25 @@ export function registerModelProcessingTools(
         throw domainError("INVALID_CONFIGURATION", "当前扩展未配置 ModelProcessing provider");
       const input = ModelProcessingInputSchema.parse(call.arguments);
       return {
-        observation: JSON.stringify(await service.process(input, modelContext(context))),
+        observation: JSON.stringify(
+          await service.process(input, {
+            ...modelContext(context),
+            operationId: call.id,
+            ...(context.subagentFileRefs === undefined
+              ? {}
+              : { allowedFileRefs: context.subagentFileRefs }),
+          }),
+        ),
       };
+    },
+    (call) => {
+      const output =
+        call.arguments && typeof call.arguments === "object" && !Array.isArray(call.arguments)
+          ? (call.arguments as { output?: unknown }).output
+          : undefined;
+      return (output && typeof output === "object"
+        ? modelWrite
+        : modelRead) as unknown as ToolCapability;
     },
   );
   registry.register(

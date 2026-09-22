@@ -66,6 +66,35 @@ describe("PageAnnotationService", () => {
     expect(await database.annotationOperations.count()).toBe(1);
   });
 
+  it("verifies typed target references against stored annotation targets", async () => {
+    const database = createDatabase();
+    const service = new PageAnnotationService(
+      new PageAnnotationRepository(database, () => 10),
+      () => 10,
+    );
+    const created = await service.applyBatch({
+      changes: [createChange()],
+      requestKey: "verify-request",
+      context,
+    });
+    const id = created.items[0]?.id;
+    if (id === undefined) throw new Error("create operation did not return an annotation id");
+    await expect(
+      service.verify({
+        ids: [id],
+        expectedTargetRefs: [{ textRef: "text-1" }],
+        pageUrl: context.pageUrl,
+      }),
+    ).resolves.toMatchObject({ verified: true, items: [{ targetMatched: true }] });
+    await expect(
+      service.verify({
+        ids: [id],
+        expectedTargetRefs: [{ elementRef: "element-1" }],
+        pageUrl: context.pageUrl,
+      }),
+    ).resolves.toMatchObject({ verified: false, items: [{ targetMatched: false }] });
+  });
+
   it("rejects requestKey reuse and stale revisions without changing stored records", async () => {
     const database = createDatabase();
     const service = new PageAnnotationService(

@@ -1,0 +1,330 @@
+import { domainError, type ToolCapability } from "@web-assist/contracts";
+import { z } from "zod";
+import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
+import type { FileAction, FileRange, FileSystemService } from "./file-system";
+import { defineTool, objectParameters } from "./tool-definition";
+
+const fileRangeSchema = z
+  .object({
+    offset: z.number().int().nonnegative().optional(),
+    limit: z.number().int().positive().optional(),
+    startLine: z.number().int().positive().optional(),
+    endLine: z.number().int().positive().optional(),
+  })
+  .strict();
+
+const fileSourceRefSchema = z
+  .object({
+    kind: z.enum([
+      "local",
+      "local_file",
+      "file",
+      "file_version",
+      "page_text",
+      "model_result",
+      "upload",
+      "upload_attachment",
+      "attachment",
+      "text",
+      "result",
+      "capture",
+    ]),
+    fileRef: z.string().min(1).max(4_096).optional(),
+    ref: z.string().min(1).max(4_096).optional(),
+    id: z.string().min(1).max(4_096).optional(),
+    path: z.string().min(1).max(1_024).optional(),
+    range: fileRangeSchema.optional(),
+  })
+  .strict();
+
+const fileSystemInputSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("info") }).strict(),
+  z
+    .object({
+      action: z.literal("list"),
+      path: z.string().max(1_024).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().max(65_536).optional(),
+      recursive: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("stat"),
+      path: z.string().max(1_024).optional(),
+      fileRef: z.string().min(1).max(4_096).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("read"),
+      path: z.string().max(1_024).optional(),
+      fileRef: z.string().min(1).max(4_096).optional(),
+      range: fileRangeSchema.optional(),
+      cursor: z.string().max(65_536).optional(),
+      maxChars: z.number().int().min(1).max(64_000).optional(),
+      maxBytes: z
+        .number()
+        .int()
+        .min(1)
+        .max(8 * 1024 * 1024)
+        .optional(),
+      maxMs: z.number().int().min(1).max(1_000).optional(),
+      maxOutputTokens: z.number().int().min(1).max(8_000).optional(),
+      encoding: z.enum(["utf-8", "utf8"]).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("search"),
+      path: z.string().max(1_024).optional(),
+      query: z.string().min(1).max(8_192),
+      limit: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().max(65_536).optional(),
+      caseSensitive: z.boolean().optional(),
+      maxBytes: z
+        .number()
+        .int()
+        .min(1)
+        .max(8 * 1024 * 1024)
+        .optional(),
+      maxMs: z.number().int().min(1).max(1_000).optional(),
+      maxOutputTokens: z.number().int().min(1).max(8_000).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("write"),
+      path: z.string().min(1).max(1_024),
+      content: z
+        .string()
+        .max(30 * 1024 * 1024)
+        .optional(),
+      contentType: z.string().max(256).optional(),
+      mode: z.enum(["create", "replace"]).optional(),
+      expectedRevision: z.string().min(1).max(1_024).optional(),
+      encoding: z.enum(["utf-8", "utf8"]).optional(),
+      sourceRef: fileSourceRefSchema.optional(),
+    })
+    .strict()
+    .refine((value) => (value.content === undefined) !== (value.sourceRef === undefined), {
+      message: "write 必须提供 content 或 sourceRef，且只能提供一个",
+    }),
+  z
+    .object({
+      action: z.literal("append"),
+      path: z.string().min(1).max(1_024),
+      content: z
+        .string()
+        .max(30 * 1024 * 1024)
+        .optional(),
+      expectedRevision: z.string().min(1).max(1_024),
+      sourceRef: fileSourceRefSchema.optional(),
+    })
+    .strict()
+    .refine((value) => (value.content === undefined) !== (value.sourceRef === undefined), {
+      message: "append 必须提供 content 或 sourceRef，且只能提供一个",
+    }),
+  z
+    .object({
+      action: z.literal("edit"),
+      path: z.string().min(1).max(1_024),
+      edits: z
+        .array(
+          z
+            .object({
+              find: z.string().min(1).max(100_000).optional(),
+              oldText: z.string().min(1).max(100_000).optional(),
+              replacement: z.string().max(100_000).optional(),
+              newText: z.string().max(100_000).optional(),
+              text: z.string().max(100_000).optional(),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(100)
+        .refine(
+          (items) => items.every((item) => item.find !== undefined || item.oldText !== undefined),
+          { message: "edit 至少需要 find/oldText 或替换字段" },
+        ),
+      expectedRevision: z.string().min(1).max(1_024),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("remove"),
+      path: z.string().min(1).max(1_024),
+      expectedRevision: z.string().min(1).max(1_024),
+    })
+    .strict(),
+]);
+
+const fileSystemRead = {
+  scope: "local",
+  effect: "read",
+  risk: "low",
+  executor: "background",
+  replay: "safe",
+  permissions: [],
+  runtime: { outputTrust: "generated-data", timeoutMs: 60_000, surfaces: ["agent", "page-ui"] },
+} as const;
+
+const fileSystemWrite = {
+  ...fileSystemRead,
+  effect: "reversible-write",
+  risk: "medium",
+  replay: "reconcile",
+} as const;
+
+const fileSystemParameters = objectParameters(
+  {
+    action: {
+      type: "string",
+      enum: ["info", "list", "stat", "read", "search", "write", "append", "edit", "remove"],
+    },
+    path: { type: "string", maxLength: 1_024 },
+    fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
+    range: {
+      type: "object",
+      properties: {
+        offset: { type: "integer", minimum: 0 },
+        limit: { type: "integer", minimum: 1 },
+        startLine: { type: "integer", minimum: 1 },
+        endLine: { type: "integer", minimum: 1 },
+      },
+      additionalProperties: false,
+    },
+    cursor: { type: "string", maxLength: 65_536 },
+    recursive: { type: "boolean" },
+    maxBytes: { type: "integer", minimum: 1, maximum: 8 * 1024 * 1024 },
+    maxMs: { type: "integer", minimum: 1, maximum: 1_000 },
+    maxOutputTokens: { type: "integer", minimum: 1, maximum: 8_000 },
+    encoding: { type: "string", enum: ["utf-8", "utf8"] },
+    maxChars: { type: "integer", minimum: 1, maximum: 64_000 },
+    query: { type: "string", minLength: 1, maxLength: 8_192 },
+    limit: { type: "integer", minimum: 1, maximum: 100 },
+    caseSensitive: { type: "boolean" },
+    content: { type: "string", maxLength: 30 * 1024 * 1024 },
+    contentType: { type: "string", maxLength: 256 },
+    mode: { type: "string", enum: ["create", "replace"] },
+    expectedRevision: { type: "string", minLength: 1, maxLength: 1_024 },
+    sourceRef: {
+      type: "object",
+      properties: {
+        kind: {
+          type: "string",
+          enum: [
+            "local",
+            "local_file",
+            "file",
+            "file_version",
+            "page_text",
+            "model_result",
+            "upload",
+            "upload_attachment",
+            "attachment",
+            "text",
+            "result",
+            "capture",
+          ],
+        },
+        fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
+        ref: { type: "string", minLength: 1, maxLength: 4_096 },
+        id: { type: "string", minLength: 1, maxLength: 4_096 },
+        path: { type: "string", minLength: 1, maxLength: 1_024 },
+        range: { type: "object", additionalProperties: false },
+      },
+      required: ["kind"],
+      additionalProperties: false,
+    },
+    edits: {
+      type: "array",
+      maxItems: 100,
+      items: {
+        type: "object",
+        properties: {
+          find: { type: "string", minLength: 1, maxLength: 100_000 },
+          oldText: { type: "string", minLength: 1, maxLength: 100_000 },
+          replacement: { type: "string", maxLength: 100_000 },
+          newText: { type: "string", maxLength: 100_000 },
+          text: { type: "string", maxLength: 100_000 },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  ["action"],
+);
+
+function workspaceId(context: ToolExecutionContext): string {
+  const conversationId = context.conversationId?.trim();
+  if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
+  let origin = context.site;
+  try {
+    origin = new URL(context.site).origin;
+  } catch {
+    origin = context.site;
+  }
+  return `origin:${origin}:conversation:${conversationId}`;
+}
+
+function operationId(callId: string): string {
+  return `tool:${callId}`;
+}
+
+function fileContext(context: ToolExecutionContext, callId: string) {
+  return {
+    workspaceId: workspaceId(context),
+    ...(context.conversationId === undefined ? {} : { ownerConvId: context.conversationId }),
+    operationId: operationId(callId),
+    ...(context.signal === undefined ? {} : { signal: context.signal }),
+    ...(context.target === undefined ? {} : { target: context.target }),
+    ...(context.subagentFileRefs === undefined
+      ? {}
+      : { allowedFileRefs: context.subagentFileRefs }),
+  };
+}
+
+function isWrite(action: FileAction["action"]): boolean {
+  return ["write", "append", "edit", "remove"].includes(action);
+}
+
+export function registerFileSystemTool(
+  registry: ToolRegistry,
+  service: FileSystemService | undefined,
+): ToolRegistry {
+  registry.register(
+    defineTool(
+      "file_system",
+      "管理当前 Agent 会话的本地、版本化 FileSystem 工作区；文件正文不会自动发送给模型，使用 read/search 按需读取。",
+      fileSystemParameters,
+      fileSystemRead,
+    ),
+    async (call, context) => {
+      if (!service) throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem");
+      const input = fileSystemInputSchema.parse(call.arguments) as FileAction;
+      if (context.surface === "subagent") {
+        if (!isWrite(input.action)) {
+          if (input.action !== "stat" && input.action !== "read")
+            throw domainError("PERMISSION_DENIED", "子代理只能使用 FileSystem stat/read");
+          if (!input.fileRef || !context.subagentFileRefs?.includes(input.fileRef))
+            throw domainError("PERMISSION_DENIED", "子代理只能读取主 Agent 明确授权的 fileRef");
+        } else {
+          throw domainError("PERMISSION_DENIED", "子代理不能修改 FileSystem");
+        }
+      }
+      return {
+        observation: JSON.stringify(await service.execute(input, fileContext(context, call.id))),
+      };
+    },
+    (call) => {
+      const parsed = fileSystemInputSchema.safeParse(call.arguments);
+      return (parsed.success && isWrite(parsed.data.action)
+        ? fileSystemWrite
+        : fileSystemRead) as unknown as ToolCapability;
+    },
+  );
+  return registry;
+}
+
+export type { FileRange };

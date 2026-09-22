@@ -6,6 +6,8 @@ import {
   domainError,
   type PageAnnotationChange,
   PageAnnotationChangesSchema,
+  type PageAnnotationExpectedTargetRef,
+  PageAnnotationExpectedTargetRefSchema,
   type PageAnnotationFailureMode,
   type PageAnnotationOperation,
   type PageAnnotationOperationItem,
@@ -760,10 +762,23 @@ export class PageAnnotationService {
     return record;
   }
 
-  async verify(input: { ids?: string[]; operationId?: string; pageUrl: string }): Promise<{
+  async verify(input: {
+    ids?: string[];
+    operationId?: string;
+    expectedTargetRefs: PageAnnotationExpectedTargetRef[];
+    expectedTargets?: PageAnnotationRecord["target"][];
+    pageUrl: string;
+  }): Promise<{
     ok: true;
     verified: boolean;
-    items: Array<{ id: string; stored: boolean; revision?: number; tombstone?: boolean }>;
+    items: Array<{
+      id: string;
+      stored: boolean;
+      targetMatched: boolean;
+      expectedTargetRef: PageAnnotationExpectedTargetRef;
+      revision?: number;
+      tombstone?: boolean;
+    }>;
     coverage: { storage: true; dom: false };
   }> {
     const ids =
@@ -772,12 +787,29 @@ export class PageAnnotationService {
         ? (await this.repository.operation(input.operationId))?.items.map((item) => item.id)
         : undefined);
     if (!ids?.length) throw domainError("INVALID_MESSAGE", "verify requires ids or operationId");
+    if (input.expectedTargetRefs.length !== ids.length) {
+      throw domainError("INVALID_MESSAGE", "verify expectedTargetRefs 必须与目标数量一致");
+    }
+    if (input.expectedTargets !== undefined && input.expectedTargets.length !== ids.length) {
+      throw domainError("INVALID_MESSAGE", "verify expectedTargets 必须与目标数量一致");
+    }
     const items = await Promise.all(
-      ids.map(async (id) => {
+      ids.map(async (id, index) => {
+        const expectedTargetRef = PageAnnotationExpectedTargetRefSchema.parse(
+          input.expectedTargetRefs[index],
+        );
         const record = await this.repository.get(id, input.pageUrl);
+        const targetMatched =
+          record !== undefined &&
+          ((record.target.kind === "text" && "textRef" in expectedTargetRef) ||
+            (record.target.kind === "element" && "elementRef" in expectedTargetRef)) &&
+          (input.expectedTargets === undefined ||
+            JSON.stringify(record.target) === JSON.stringify(input.expectedTargets[index]));
         return {
           id,
           stored: record !== undefined,
+          targetMatched,
+          expectedTargetRef,
           ...(record === undefined
             ? {}
             : { revision: record.revision, tombstone: record.tombstone }),
@@ -786,7 +818,7 @@ export class PageAnnotationService {
     );
     return {
       ok: true,
-      verified: items.every((item) => item.stored),
+      verified: items.every((item) => item.stored && item.targetMatched && !item.tombstone),
       items,
       coverage: { storage: true, dom: false },
     };

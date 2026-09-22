@@ -30,7 +30,7 @@ import {
   QueuedInstructionIdSchema,
   RunIdSchema,
 } from "@web-assist/contracts";
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Table } from "dexie";
 import { z } from "zod";
 
 export const StoredArtifactSchema = z
@@ -101,6 +101,47 @@ export const CrossPageEnvelopeSchema = z
 export type ToolVariableRecord = z.infer<typeof ToolVariableRecordSchema>;
 export type GlobalStateRecord = z.infer<typeof GlobalStateRecordSchema>;
 export type CrossPageEnvelope = z.infer<typeof CrossPageEnvelopeSchema>;
+
+export interface FileSystemEntryRecord {
+  workspaceId: string;
+  path: string;
+  fileId: string;
+  currentVersionId: string;
+  currentFileRef: string;
+  updatedAt: number;
+  deletedAt?: number;
+}
+
+export interface FileSystemVersionRecord {
+  workspaceId: string;
+  versionId: string;
+  fileId: string;
+  fileRef: string;
+  path: string;
+  contentType: string;
+  encoding: "utf-8" | "binary";
+  bytes: number;
+  contentHash: string;
+  revision: string;
+  createdAt: number;
+  chunks: Array<{ chunkIndex: number; bytes: number; hash: string }>;
+}
+
+export interface FileSystemChunkRecord {
+  workspaceId: string;
+  versionId: string;
+  chunkIndex: number;
+  bytes: ArrayBuffer;
+}
+
+export interface FileSystemOperationRecord {
+  workspaceId: string;
+  operationId: string;
+  status: "completed";
+  fingerprint?: string;
+  result: unknown;
+  createdAt: number;
+}
 
 export const PageSourceIndexRecordSchema = z
   .object({
@@ -232,6 +273,10 @@ export class WebAssistDatabase extends Dexie {
   toolVariables!: EntityTable<ToolVariableRecord, "id">;
   globalState!: EntityTable<GlobalStateRecord, "key">;
   crossPageMailbox!: EntityTable<CrossPageEnvelope, "id">;
+  fileSystemEntries!: Table<FileSystemEntryRecord, [string, string]>;
+  fileSystemVersions!: Table<FileSystemVersionRecord, [string, string]>;
+  fileSystemChunks!: Table<FileSystemChunkRecord, [string, string, number]>;
+  fileSystemOperations!: Table<FileSystemOperationRecord, [string, string]>;
   skills!: EntityTable<StoredSkill, "id">;
   queuedInstructions!: EntityTable<QueuedInstruction, "id">;
   queueClaims!: EntityTable<QueueClaimRecord, "conversationId">;
@@ -346,5 +391,13 @@ export class WebAssistDatabase extends Dexie {
           await transaction.table<PageAnnotationRecord>("pageAnnotations").bulkPut(legacy);
         }
       });
+    this.version(21).stores({
+      fileSystemEntries:
+        "[workspaceId+path],workspaceId,[workspaceId+updatedAt],[workspaceId+currentFileRef]",
+      fileSystemVersions:
+        "[workspaceId+versionId],workspaceId,[workspaceId+fileRef],[workspaceId+fileId]",
+      fileSystemChunks: "[workspaceId+versionId+chunkIndex],[workspaceId+versionId]",
+      fileSystemOperations: "[workspaceId+operationId],workspaceId,createdAt",
+    });
   }
 }

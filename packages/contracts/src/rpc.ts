@@ -7,7 +7,11 @@ export const RpcRequestSchema = z
   .object({
     version: z.literal(1),
     id: RequestIdSchema,
-    method: z.string().regex(/^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)+$/),
+    // RPC method segments are namespaced with dots. Feature names use kebab
+    // case (for example `page.lifecycle-hooks.load`) and a few legacy routes
+    // use underscores, so keep both forms valid while rejecting empty or
+    // punctuation-only segments.
+    method: z.string().regex(/^[a-z](?:[a-z0-9_-]*[a-z0-9])?(?:\.[a-z](?:[a-z0-9_-]*[a-z0-9])?)+$/),
     params: z.unknown(),
   })
   .strict();

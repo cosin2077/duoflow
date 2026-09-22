@@ -269,9 +269,18 @@ export const ResolveAnnotationTargetCommandSchema = z
 export const RenderPageAnnotationsCommandSchema = z
   .object({
     type: z.literal("renderPageAnnotations"),
-    action: z.enum(["reconcile", "reveal", "clear"]),
+    action: z.enum(["reconcile", "verify", "reveal", "clear"]),
     records: z.array(PageAnnotationRecordSchema).max(500).optional(),
     id: z.string().min(1).max(512).optional(),
+    expectedTargetRefs: z
+      .array(
+        z.union([
+          z.object({ textRef: z.string().min(1) }).strict(),
+          z.object({ elementRef: z.string().min(1) }).strict(),
+        ]),
+      )
+      .max(500)
+      .optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -280,6 +289,13 @@ export const RenderPageAnnotationsCommandSchema = z
         code: "custom",
         path: ["records"],
         message: "reconcile requires records",
+      });
+    }
+    if (value.action === "verify" && value.records === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["records"],
+        message: "verify requires records",
       });
     }
     if (value.action === "reveal" && value.id === undefined) {

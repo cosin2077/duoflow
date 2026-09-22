@@ -3,7 +3,8 @@ import { domainError, type SettingsSnapshot } from "@web-assist/contracts";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { SettingsStore } from "../../platform/storage/settings";
 import type { AgentStorageService } from "../agent/agent-storage";
-import type { ServerClient } from "../server/client";
+import type { FileSystemService } from "../agent/file-system";
+import { requireServerCapabilities, type ServerClient } from "../server/client";
 import { type ArchiveSummary, summarizeArchive } from "./archive";
 import { downloadArchive, listArchiveSnapshots, uploadArchive } from "./archive-transfer";
 import {
@@ -23,19 +24,23 @@ export interface ServerArchiveService {
 export function createServerArchiveService(
   database: WebAssistDatabase,
   settings: Pick<SettingsStore, "getSnapshot" | "replaceSnapshot">,
-  client: Pick<ServerClient, "json" | "getJson">,
+  client: Pick<ServerClient, "json" | "getJson" | "health">,
   device?: ArchiveDevice,
   agentStorage?: AgentStorageService,
+  fileSystem?: FileSystemService | (() => FileSystemService | undefined),
   runtimeState?: ExtensionArchiveRuntimeState,
 ): ServerArchiveService {
   const requireSettings = async (): Promise<SettingsSnapshot["services"]["server"]> => {
     const configured = (await settings.getSnapshot()).services.server;
     if (!configured.url.trim()) throw domainError("INVALID_CONFIGURATION", "Server 地址未配置");
+    await requireServerCapabilities(client, configured, ["archive_v5"]);
     return configured;
   };
+  const resolveFileSystem = () => (typeof fileSystem === "function" ? fileSystem() : fileSystem);
   return {
     async backup() {
       const serverSettings = await requireSettings();
+      const activeFileSystem = resolveFileSystem();
       const bundle = await createExtensionArchive(
         database,
         await settings.getSnapshot(),
@@ -43,6 +48,7 @@ export function createServerArchiveService(
         Date.now(),
         {
           ...(agentStorage === undefined ? {} : { agentStorage }),
+          ...(activeFileSystem === undefined ? {} : { fileSystem: activeFileSystem }),
           ...(runtimeState === undefined ? {} : { runtimeState }),
         },
       );
@@ -68,9 +74,11 @@ export function createServerArchiveService(
     },
     async restore(id) {
       const serverSettings = await requireSettings();
+      const activeFileSystem = resolveFileSystem();
       const bundle = await downloadArchive(createServerArchiveAdapter(client, serverSettings), id);
       await restoreExtensionArchive(database, settings, bundle, {
         ...(agentStorage === undefined ? {} : { agentStorage }),
+        ...(activeFileSystem === undefined ? {} : { fileSystem: activeFileSystem }),
         ...(runtimeState === undefined ? {} : { runtimeState }),
       });
       return { restored: true };

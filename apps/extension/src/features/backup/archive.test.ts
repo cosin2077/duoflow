@@ -34,7 +34,7 @@ async function bundle() {
   );
   const manifest = ArchiveManifestSchema.parse({
     app: "web-assist-archive",
-    version: 4,
+    version: 5,
     id: `snapshot_${"a".repeat(32)}`,
     createdAt: 1,
     device: { id: `device_${"b".repeat(32)}`, name: "Test" },

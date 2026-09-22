@@ -64,7 +64,7 @@ export interface LifecycleHookResult {
 
 export interface LifecycleHookStorage {
   load(): Promise<unknown> | unknown;
-  save(value: LifecycleHook[]): Promise<unknown> | unknown;
+  save(value: LifecycleHook[], options?: { deletedIds?: string[] }): Promise<unknown> | unknown;
 }
 
 export interface LifecycleHookRuntimeApis {
@@ -99,6 +99,7 @@ export interface LifecycleHookManagerOptions {
     window: Window;
     signal: AbortSignal;
     context: Record<string, unknown>;
+    executionId: string;
   }) => Promise<unknown>;
   logger?: (event: string, details?: unknown) => void;
 }
@@ -108,6 +109,7 @@ export interface LifecycleHookManager {
     | { ok: true; count: number; initialExecution?: LifecycleHookResult[] }
     | { ok: false; code: string; error: string }
   >;
+  reload(): Promise<{ ok: true; count: number } | { ok: false; code: string; error: string }>;
   manage(
     command: LifecycleHookCommand,
     context?: { confirmed?: boolean; signal?: AbortSignal },
@@ -179,14 +181,21 @@ function validateFunctionSource(source: string): void {
   }
 }
 
-function isExecutionEnvelope(
-  value: unknown,
-): value is { __webAssistLifecycleHookExecution: 1; value: unknown; logs: string[] } {
+function isExecutionEnvelope(value: unknown): value is {
+  __webAssistLifecycleHookExecution: 1;
+  executionId?: string;
+  ok: boolean;
+  value?: unknown;
+  error?: { name?: string; message?: string; code?: string };
+  logs: string[];
+} {
   return (
     typeof value === "object" &&
     value !== null &&
     "__webAssistLifecycleHookExecution" in value &&
     value.__webAssistLifecycleHookExecution === 1 &&
+    "ok" in value &&
+    typeof value.ok === "boolean" &&
     "logs" in value &&
     Array.isArray(value.logs) &&
     value.logs.every((entry) => typeof entry === "string")
@@ -458,6 +467,7 @@ export function createLifecycleHookManager(
     const executionNavigationId = Number.isFinite(Number(event.navigationId))
       ? Number(event.navigationId)
       : navigationId;
+    const executionId = `lifecycle_${documentId}_${randomString()}_${Date.now().toString(36)}`;
     const controller = new AbortController();
     const signal = controller.signal;
     const onExternalAbort = () =>
@@ -606,12 +616,22 @@ export function createLifecycleHookManager(
         );
       }
       const executionValue = await Promise.race([
-        Promise.resolve(options.executeHook({ hook, event, document, window, signal, context })),
+        Promise.resolve(
+          options.executeHook({ hook, event, document, window, signal, context, executionId }),
+        ),
         timeout,
       ]);
       let value = executionValue;
       if (isExecutionEnvelope(executionValue)) {
         for (const message of executionValue.logs) log(message);
+        if (!executionValue.ok) {
+          const failure = executionValue.error;
+          const error = Object.assign(new Error(failure?.message ?? "生命周期 Hook 执行失败"), {
+            name: failure?.name ?? "Error",
+            code: failure?.code ?? (signal.aborted ? "aborted" : "execution_failed"),
+          });
+          throw error;
+        }
         value = executionValue.value;
       }
       const result: LifecycleHookResult = {
@@ -714,10 +734,10 @@ export function createLifecycleHookManager(
     });
     observer.observe(document.documentElement, { childList: true, subtree: true });
   };
-  const persist = async (next: LifecycleHook[]) => {
+  const persist = async (next: LifecycleHook[], deletedIds: string[] = []) => {
     if (next.length > MAX_HOOKS || byteLength(next) > MAX_TOTAL_BYTES)
       throw errorWithCode("storage_unavailable", "生命周期 Hook 超过存储限制");
-    if ((await storage.save(clone(next))) === false)
+    if ((await storage.save(clone(next), { deletedIds })) === false)
       throw errorWithCode("storage_unavailable", "生命周期 Hook 保存失败，请重试");
   };
   const handleLifecycle = async (event: LifecycleHookEvent): Promise<LifecycleHookResult[]> => {
@@ -951,7 +971,7 @@ export function createLifecycleHookManager(
         ? hooks.filter((hook) => hook.id !== current.id)
         : hooks.map((hook) => (hook.id === current.id ? replacement : hook));
     try {
-      await persist(next);
+      await persist(next, command.action === "delete" ? [current.id] : []);
     } catch (error) {
       return {
         ok: false,
@@ -967,6 +987,33 @@ export function createLifecycleHookManager(
       hook: command.action === "delete" ? { id: current.id } : clone(replacement),
     };
   };
+  const reload = async () => {
+    if (disposed) return { ok: false as const, code: "disposed", error: "生命周期 Hook 已释放" };
+    try {
+      const source = await storage.load();
+      if (!Array.isArray(source)) throw new Error("生命周期 Hook 存储格式无效");
+      const loaded: LifecycleHook[] = [];
+      for (const raw of source) {
+        try {
+          const hook = normalize(raw, document, now, randomString, { preserveTimestamps: true });
+          if (!loaded.some((item) => item.id === hook.id)) loaded.push(hook);
+        } catch (error) {
+          logger("invalid_hook_skipped", error);
+        }
+      }
+      abortAll("生命周期 Hook 配置已更新");
+      clearQueue();
+      hooks = loaded;
+      runCounts.clear();
+      return { ok: true as const, count: hooks.length };
+    } catch (error) {
+      return {
+        ok: false as const,
+        code: "storage_unavailable",
+        error: String(error instanceof Error ? error.message : error),
+      };
+    }
+  };
   const dispose = (reason = "shutdown") => {
     if (disposed) return;
     disposed = true;
@@ -978,6 +1025,7 @@ export function createLifecycleHookManager(
   };
   return {
     start,
+    reload,
     manage,
     handleLifecycle,
     dispose,

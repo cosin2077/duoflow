@@ -43,4 +43,21 @@ describe("Annotation V3 contracts", () => {
       ManagePageAnnotationsInputSchema.safeParse({ action: "list", unknown: true }).success,
     ).toBe(false);
   });
+
+  it("requires one typed target reference for every verify target", () => {
+    expect(
+      ManagePageAnnotationsInputSchema.safeParse({
+        action: "verify",
+        ids: [createId("annotation")],
+        expectedTargetRefs: [{ textRef: "text-1" }],
+      }).success,
+    ).toBe(true);
+    expect(
+      ManagePageAnnotationsInputSchema.safeParse({
+        action: "verify",
+        ids: [createId("annotation")],
+        expectedTargetRefs: [{ textRef: "text-1", elementRef: "element-1" }],
+      }).success,
+    ).toBe(false);
+  });
 });
