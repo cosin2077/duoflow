@@ -1014,24 +1014,29 @@
 .wa-send-button {
   display: inline-flex;
   height: 38px;
+  min-height: 38px;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  box-sizing: border-box;
+  gap: 0;
+  margin: 0;
   border: 0;
   border-radius: 10px;
   padding: 8px 16px;
   color: var(--wa-on-accent);
   background: var(--wa-accent);
   cursor: pointer;
-  font:
-    13px / 13px Arial,
-    sans-serif;
+  font: 13px / 13px Arial;
+  transition:
+    transform 0.12s var(--wa-ease-out),
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    filter 0.15s ease;
   white-space: nowrap;
 }
 .wa-root .wa-send-button {
-  font:
-    13px / 13px Arial,
-    sans-serif;
+  font: 13px / 13px Arial;
 }
 .wa-send-button:disabled {
   cursor: not-allowed;
@@ -1039,8 +1044,10 @@
 }
 .wa-send-button.is-stop {
   background: var(--wa-ink-soft);
+  padding-inline: 14px;
 }
 .wa-send-button.is-stop::before {
+  display: inline-block;
   width: 12px;
   height: 12px;
   border: 2px solid rgb(255 255 255 / 35%);
@@ -1048,6 +1055,8 @@
   border-radius: 50%;
   animation: wa-spin 0.8s linear infinite;
   content: "";
+  margin-right: 6px;
+  vertical-align: -2px;
 }
 @keyframes wa-spin {
   to {
@@ -1291,11 +1300,22 @@
   padding: 0.65rem 0.75rem;
   border-bottom: 1px solid var(--wa-line);
 }
-.wa-file-workspace-footer { border-top: 1px solid var(--wa-line); border-bottom: 0; justify-content: flex-end; }
+.wa-file-workspace-footer {
+  border-top: 1px solid var(--wa-line);
+  border-bottom: 0;
+  justify-content: flex-end;
+}
 .wa-file-workspace-title,
 .wa-file-workspace-actions,
-.wa-file-workspace-row-actions { display: flex; align-items: center; gap: 0.4rem; }
-.wa-file-workspace-title span { color: var(--wa-ink-soft); font-size: 0.7rem; }
+.wa-file-workspace-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.wa-file-workspace-title span {
+  color: var(--wa-ink-soft);
+  font-size: 0.7rem;
+}
 .wa-file-workspace-actions button,
 .wa-file-workspace-row-actions button,
 .wa-file-workspace-footer button,
@@ -1312,27 +1332,130 @@
 }
 .wa-file-workspace-actions button:hover,
 .wa-file-workspace-row-actions button:hover,
-.wa-file-workspace-footer button:hover { color: var(--wa-accent); background: var(--wa-paper-muted); }
+.wa-file-workspace-footer button:hover {
+  color: var(--wa-accent);
+  background: var(--wa-paper-muted);
+}
 .wa-file-workspace-actions .is-danger,
-.wa-file-workspace-row-actions .is-danger { color: var(--wa-error); }
-.wa-file-workspace-body { min-height: 8rem; overflow: auto; padding: 0.4rem; }
+.wa-file-workspace-row-actions .is-danger {
+  color: var(--wa-error);
+}
+.wa-file-workspace-body {
+  min-height: 8rem;
+  overflow: auto;
+  padding: 0.4rem;
+}
 .wa-file-workspace-empty,
-.wa-file-workspace-error { margin: 0; padding: 1rem; color: var(--wa-ink-soft); font-size: 0.78rem; }
-.wa-file-workspace-error { color: var(--wa-error); border-bottom: 1px solid var(--wa-line); }
-.wa-file-workspace-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.55rem; border-radius: 0.35rem; }
-.wa-file-workspace-row:hover { background: var(--wa-paper-muted); }
-.wa-file-workspace-meta { display: grid; min-width: 0; gap: 0.15rem; }
-.wa-file-workspace-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.78rem; }
-.wa-file-workspace-meta small { overflow: hidden; color: var(--wa-ink-soft); text-overflow: ellipsis; white-space: nowrap; font-size: 0.65rem; }
-.wa-file-workspace-preview { position: absolute; inset: 2.2rem 0.6rem 2.2rem; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; border: 1px solid var(--wa-line-strong); border-radius: 0.4rem; background: var(--wa-paper); box-shadow: 0 0.8rem 2rem rgb(0 0 0 / 28%); }
-.wa-file-workspace-preview header { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.65rem; border-bottom: 1px solid var(--wa-line); }
-.wa-file-workspace-preview pre { margin: 0; overflow: auto; padding: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.72rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.wa-file-workspace-confirm-backdrop { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; padding: 1rem; background: color-mix(in srgb, #000 28%, transparent); }
-.wa-file-workspace-confirm { width: min(100%, 24rem); border: 1px solid var(--wa-line-strong); border-radius: var(--wa-radius-md); padding: 1rem; background: var(--wa-paper); color: var(--wa-ink); box-shadow: 0 0.8rem 2.4rem rgb(0 0 0 / 30%); }
-.wa-file-workspace-confirm p { margin: 0; font-size: 0.8rem; line-height: 1.5; }
-.wa-file-workspace-confirm-actions { display: flex; justify-content: flex-end; gap: 0.4rem; margin-top: 0.9rem; }
-.wa-file-workspace-confirm-actions button { min-height: 2rem; border: 1px solid var(--wa-line); border-radius: 0.35rem; padding: 0 0.7rem; color: var(--wa-ink); background: var(--wa-paper-raised); }
-.wa-file-workspace-confirm-actions button.is-danger { border-color: var(--wa-error); color: var(--wa-error); }
+.wa-file-workspace-error {
+  margin: 0;
+  padding: 1rem;
+  color: var(--wa-ink-soft);
+  font-size: 0.78rem;
+}
+.wa-file-workspace-error {
+  color: var(--wa-error);
+  border-bottom: 1px solid var(--wa-line);
+}
+.wa-file-workspace-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem;
+  border-radius: 0.35rem;
+}
+.wa-file-workspace-row:hover {
+  background: var(--wa-paper-muted);
+}
+.wa-file-workspace-meta {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+}
+.wa-file-workspace-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+}
+.wa-file-workspace-meta small {
+  overflow: hidden;
+  color: var(--wa-ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.65rem;
+}
+.wa-file-workspace-preview {
+  position: absolute;
+  inset: 2.2rem 0.6rem 2.2rem;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--wa-line-strong);
+  border-radius: 0.4rem;
+  background: var(--wa-paper);
+  box-shadow: 0 0.8rem 2rem rgb(0 0 0 / 28%);
+}
+.wa-file-workspace-preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid var(--wa-line);
+}
+.wa-file-workspace-preview pre {
+  margin: 0;
+  overflow: auto;
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    0.72rem / 1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.wa-file-workspace-confirm-backdrop {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: color-mix(in srgb, #000 28%, transparent);
+}
+.wa-file-workspace-confirm {
+  width: min(100%, 24rem);
+  border: 1px solid var(--wa-line-strong);
+  border-radius: var(--wa-radius-md);
+  padding: 1rem;
+  background: var(--wa-paper);
+  color: var(--wa-ink);
+  box-shadow: 0 0.8rem 2.4rem rgb(0 0 0 / 30%);
+}
+.wa-file-workspace-confirm p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.wa-file-workspace-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  margin-top: 0.9rem;
+}
+.wa-file-workspace-confirm-actions button {
+  min-height: 2rem;
+  border: 1px solid var(--wa-line);
+  border-radius: 0.35rem;
+  padding: 0 0.7rem;
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
+}
+.wa-file-workspace-confirm-actions button.is-danger {
+  border-color: var(--wa-error);
+  color: var(--wa-error);
+}
 .wa-conversation-item-copy strong,
 .wa-conversation-item-copy small {
   overflow: hidden;
@@ -1933,8 +2056,8 @@
 .wa-panel-resize {
   position: absolute;
   z-index: 3;
-  right: 0;
-  bottom: 0;
+  right: 1px;
+  bottom: 1px;
   width: 16px;
   height: 16px;
   border: 0;

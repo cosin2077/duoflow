@@ -1,5 +1,17 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-23 最新冻结快照与真实 Chromium 复验
+
+上游 userscript 在本轮从 `0.61.0` 更新到 `0.61.1`。连续两次读取得到相同快照：SHA-256 `85643fe7b716f0e42c1558502a7f3fa5e4e6a433b8c7dc9ae8fead3974f023aa`、61,625 行；扩展版本、Oracle、AnySearch header、surface index 和审计基线均已同步。
+
+受控本机 loopback 真实 Chromium 已运行 69 项：**60 通过、9 失败**。普通沙箱运行的 69 项全部在 fixture 启动阶段被 `listen EPERM` 阻断，不能计入产品失败。
+
+已通过的范围包含 Agent 流式/工具调用、Shadow Root 重新挂载、跨域与历史导航、Archive Server fixture、Chrome tabs/browser control、CDP 截图与 trusted input、Drive fixture、Companion、Remote Control、页面源码、研究批注、移动端触控、Service Worker 恢复、Settings 几何和运行时工具。
+
+当前 9 个失败均已定位为可修复项：Enhanced Control 启动竞态；Oracle 版本断言已因 `0.61.1` 更新而同步；Settings Provider 行和搜索框宽度；Tool-call/streaming 的 SVG、字体和图标像素差异；暗色遮罩颜色；移动端搜索框宽度。
+
+当前仍不能宣称完整视觉 Oracle 全绿或生产就绪；功能回归和主要真实 Chromium 流程已通过，视觉与 Enhanced Control 仍需完成。
+
 ## 2026-09-23 Server 交付合同复审
 
 本轮针对“`apps/server` 像 toy runtime”做了源码、部署合同和可复现性复审。核心 Server 源码与 `../web-assist-server/src` 的 0.21.0 逐文件对照一致；发现并修复了部署层的四个实际缺口：鉴权文件未安装、`WA_SERVER_SUBDIR` 未传入 systemd、systemd 固定 `/usr/bin/node`、以及 source ledger 允许已删除 evidence path 继续通过。
@@ -10,7 +22,7 @@
 - FileSystem/Archive 互操作测试改为读取仓库内冻结夹具，不再依赖运行时 sibling 路径。
 - ledger audit 现在会检查已填写的 extension/test evidence path 存在且为文件；当前 ledger 已按上游现状重生成（68,027 行、91 区域、100% 行覆盖，76 个 unreviewed），严格完整模式仍应 fail-closed。
 
-上游 Client 当前为 0.60.5，并新增 `autoSteerPrompt`；扩展版本已同步为 0.60.5。版本和静态审计通过仍不能替代真实 OAuth/Drive、生产 Server 或双运行时行为证据。
+上游 Client 当前为 0.61.1；扩展版本已同步为 0.61.1。版本和静态审计通过仍不能替代真实 OAuth/Drive、生产 Server 或双运行时行为证据。
 
 ## 2026-09-21 当前实现与最新上游复审
 

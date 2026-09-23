@@ -509,7 +509,10 @@ select:focus-visible {
   --wa-settings-save-error-bg: #fff7f7;
   --wa-settings-card-border: #e2e4ee;
   --wa-settings-shadow: 0 24px 70px rgb(35 37 58 / 0.18);
-  --wa-settings-backdrop: rgb(30 32 48 / 0.28);
+  /* Keep the modal veil identical to the upstream settings surface in both
+     color schemes.  A tinted dark veil looks similar in light mode but is
+     measurably different against the dark reference. */
+  --wa-settings-backdrop: rgb(0 0 0 / 0.4);
   --wa-paper: var(--wa-settings-surface);
   --wa-paper-raised: var(--wa-settings-surface);
   --wa-paper-muted: var(--wa-settings-surface-soft);
@@ -634,7 +637,10 @@ select:focus-visible {
   min-height: 34px;
   align-items: center;
   gap: 6px;
-  padding: 0;
+  /* The upstream toolbar reserves 8px on both sides of this control.  The
+     padding is part of the grid item width, so omitting it makes the search
+     field 16px wider on narrow settings surfaces. */
+  padding: 0 8px;
   color: var(--wa-settings-muted);
   font-size: 12px;
   font-weight: 600;
@@ -1276,8 +1282,19 @@ select:focus-visible {
   content: "";
   transform: rotate(45deg) translateY(-2px);
 }
+.wa-capability-transport-indicator {
+  position: absolute;
+  top: 22px;
+  right: 10px;
+  width: 15px;
+  height: 15px;
+  color: var(--wa-settings-muted);
+  pointer-events: none;
+}
 .wa-capability-mode > .wa-select-trigger:disabled {
-  opacity: 0.55;
+  /* The native transport is intentionally immutable, but the upstream
+     settings surface keeps its label and control at full contrast. */
+  opacity: 1;
   cursor: not-allowed;
 }
 .wa-shot-mode > .wa-select-trigger {
@@ -1392,7 +1409,7 @@ select:focus-visible {
   min-width: 0;
   min-height: 36px;
   align-items: center;
-  gap: 12px;
+  gap: 0;
   box-sizing: border-box;
   padding: 0;
   border-bottom: 1px solid var(--wa-settings-line);
@@ -1562,8 +1579,9 @@ select:focus-visible {
 .wa-provider-form .wa-field {
   grid-template-columns: 160px minmax(0, 1fr);
   align-items: center;
-  /* Keep the label and control visually distinct at desktop widths. */
-  gap: 4px 10px;
+  /* Upstream's provider rows place the control immediately after the fixed
+     label column; the row's padding supplies the visual separation. */
+  gap: 4px 0;
   padding: 12px 0;
   font-size: 13px;
 }
@@ -1992,7 +2010,7 @@ select:focus-visible {
   background: var(--wa-settings-accent);
 }
 [data-settings-section="extensions"] {
-  font: 14px / 1.65 var(--wa-font-body);
+  font: 13px / 1.65 var(--wa-font-body);
 }
 .wa-extension-grid {
   display: grid;
@@ -2076,6 +2094,10 @@ select:focus-visible {
 .wa-hook-actions .wa-settings-button {
   flex: 1;
   min-width: 0;
+  border-radius: 8px;
+  padding: 7px 12px;
+  font: 13px / 1.4 Arial, sans-serif;
+  font-weight: 400;
 }
 .wa-hook-list {
   display: flex;

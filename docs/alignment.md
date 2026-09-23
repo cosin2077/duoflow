@@ -1,6 +1,6 @@
 # Web Assist 当前上游对齐文档
 
-> **2026-09-23 当前复审：上游 Client 与扩展均为 `0.61.0`，Server 为 `0.21.0`。本仓库 `apps/server` 已切换到上游 0.21.0 Fastify 运行时，当前本地 Server 回归与部署 fixture 通过。扩展已同步上游设置、FileSystem 文件工作区和 Shadow UI。上游快照已连续两次稳定读取；真实 OAuth/Drive、生产部署、完整 Chromium 视觉和双运行时逐案差分仍未完成。**
+> **2026-09-23 当前复审：上游 Client 与扩展均为 `0.61.1`，Server 为 `0.21.0`。本仓库 `apps/server` 已切换到上游 0.21.0 Fastify 运行时，当前本地 Server 回归与部署 fixture 通过。扩展已同步上游设置、FileSystem 文件工作区和 Shadow UI。上游快照已连续两次稳定读取；真实 OAuth/Drive、生产部署、完整 Chromium 视觉和双运行时逐案差分仍未完成。**
 
 > 审阅日期：2026-09-21。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。本文描述当前源码、已实施对齐、可验证边界和剩余差异。上游是 dirty 工作树；源码或行为测试改变后必须重新运行审计，不得沿用旧哈希。
 
@@ -8,16 +8,16 @@
 
 | 项目 | 当前快照 |
 | --- | --- |
-| Client 上游 | `0.61.0`；`userscript/tampermonkey.web-assist.js`；冻结快照 SHA-256 `d1fbcc7d90aea4a283cb97f8a5404829a9d284c4fc91dfbe5c399968e202e994`；61,621 行 |
+| Client 上游 | `0.61.1`；`userscript/tampermonkey.web-assist.js`；冻结快照 SHA-256 `85643fe7b716f0e42c1558502a7f3fa5e4e6a433b8c7dc9ae8fead3974f023aa`；61,625 行 |
 | Client 工具合同 | 62 个工具；合同 SHA-256 `1e9520156bdae4dd8d814dd3ed05925abf73211d2a06efa062ae62c773951545`；公开文件工具为 `file_system` |
 | Client 行为测试 | 最近读取 62 个匹配文件；双快照 SHA-256 `b89fe60b04eb445f2181b9d738c312cb8f111a0fd3550c6e3f2f96c3126629a7`；上游继续修改时必须重新冻结 |
 | Server | `0.21.0`；`src/**/*.ts` 38 个文件；最近结构快照 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3` |
 | UI 参考 | `userscript/assets/tampermonkey.web-assist-ui.png`；SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df` |
-| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 已同步为 `0.61.0`；版本同步不等于行为 100% 等价 |
+| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 已同步为 `0.61.1`；版本同步不等于行为 100% 等价 |
 
 审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。结构索引和源码账本分别是 [`upstream-surface-index.json`](upstream-surface-index.json) 与 [`upstream-source-ledger.json`](upstream-source-ledger.json)。本轮 source ledger 已按当前上游重生成，覆盖 68,027 行、91 个区域、100% 行覆盖；其中 15 个为 `mapped`、76 个仍为 `unreviewed`，所以覆盖率不等于功能完成。账本审计还会检查已填写的 extension/test evidence path 是否真实存在，避免删除文件后静态审计继续报“覆盖”。由于上游继续修改，必须重新生成并通过严格审计后才能把这些快照视作新的冻结基线。
 
-本次复核读取到上游 Client `0.61.0`、Server `0.21.0`。上游已将公开的 Agent Home/`agent_storage` 迁移为 `file_system`，并继续扩展设置、归档和运行时能力；本地扩展已同步当前合同，并补齐 FileSystem 文件工作区。真实 OAuth/Drive、生产 Server、跨 provider 恢复和双运行时差分仍待验证。
+本次复核读取到上游 Client `0.61.1`、Server `0.21.0`。上游已将公开的 Agent Home/`agent_storage` 迁移为 `file_system`，并继续扩展设置、归档和运行时能力；本地扩展已同步当前合同，并补齐 FileSystem 文件工作区。真实 OAuth/Drive、生产 Server、跨 provider 恢复和双运行时差分仍待验证。
 
 Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝和新源码清单已纳入基线。上游 worktree 的其余 dirty 改动未写回或重置。
 
@@ -67,7 +67,7 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 
 ## 3. Client 功能对齐矩阵
 
-| 功能域 | 上游 0.60.5 行为 | 扩展当前实现 | 状态 |
+| 功能域 | 上游 0.61.1 行为 | 扩展当前实现 | 状态 |
 | --- | --- | --- | --- |
 | 页面读取 | `page_snapshot`、`get_element_text`、PageContent 分段读取、`resolve_text`、`get_page_html` | `features/page-control`、`content/page-content`、资源引用授权 | 已实施待真实差分 |
 | 页面输入 | click/input/key/select/hover/check/drag/upload/scroll/wait/wait_for | DOM executor；CDP trusted input；目标 revision 和敏感字段门禁 | 已实施待真实差分 |

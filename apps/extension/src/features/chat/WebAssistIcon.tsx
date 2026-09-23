@@ -4,6 +4,7 @@ export type WebAssistIconName =
   | "archive"
   | "chat"
   | "clock"
+  | "copy"
   | "cloud"
   | "cube"
   | "eye"
@@ -12,10 +13,12 @@ export type WebAssistIconName =
   | "image"
   | "keyboard"
   | "menu"
+  | "pin"
   | "messageSquare"
   | "plus"
   | "puzzle"
   | "refresh"
+  | "fork"
   | "search"
   | "sparkles"
   | "settings"
@@ -30,6 +33,7 @@ const iconTitles: Record<WebAssistIconName, string> = {
   archive: "归档",
   chat: "对话",
   clock: "时间",
+  copy: "复制",
   cloud: "云端",
   cube: "模型",
   eye: "显示",
@@ -38,10 +42,12 @@ const iconTitles: Record<WebAssistIconName, string> = {
   image: "图片",
   keyboard: "快捷键",
   menu: "菜单",
+  pin: "固定",
   messageSquare: "消息",
   plus: "新建",
   puzzle: "扩展",
   refresh: "刷新",
+  fork: "分叉",
   search: "搜索",
   sparkles: "Agent",
   settings: "设置",
@@ -73,6 +79,18 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
         <>
           <circle cx="11" cy="11" r="7" />
           <line x1="21" y1="21" x2="16.65" y2="16.65" />
+        </>
+      ) : null}
+      {name === "copy" ? (
+        <>
+          <rect x="9" y="9" width="13" height="13" rx="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </>
+      ) : null}
+      {name === "pin" ? (
+        <>
+          <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" />
+          <circle cx="12" cy="10" r="3" />
         </>
       ) : null}
       {name === "eye" ? (
@@ -140,6 +158,14 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
           <polyline points="23 4 23 10 17 10" />
           <polyline points="1 20 1 14 7 14" />
           <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+        </>
+      ) : null}
+      {name === "fork" ? (
+        <>
+          <line x1="6" y1="3" x2="6" y2="15" />
+          <circle cx="18" cy="6" r="3" />
+          <circle cx="6" cy="18" r="3" />
+          <path d="M18 9a9 9 0 0 1-9 9" />
         </>
       ) : null}
       {name === "messageSquare" ? (
