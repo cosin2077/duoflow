@@ -27,10 +27,7 @@ export type FileInfo = {
 };
 
 export interface FileWorkspaceSource {
-  list(input: {
-    runId: RunId;
-    cursor?: string;
-  }): Promise<FilePage>;
+  list(input: { runId: RunId; cursor?: string }): Promise<FilePage>;
   info(runId: RunId): Promise<FileInfo>;
   read(runId: RunId, fileRef: string): Promise<{ file: WorkspaceFile; content: string | null }>;
   download(

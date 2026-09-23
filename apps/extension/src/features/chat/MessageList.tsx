@@ -1,18 +1,16 @@
 import type { CanonicalMessage, ConversationActivityState } from "@web-assist/contracts";
 import {
   ArrowDown,
-  Copy,
   Download,
   Eye,
-  GitFork,
   Paperclip,
   Pencil,
-  RotateCcw,
   Volume2,
 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";
+import { WebAssistIcon } from "./WebAssistIcon";
 
 const MESSAGE_RENDER_BATCH = 100;
 
@@ -389,7 +387,7 @@ export function MessageList({
                       title="复制"
                       onClick={() => void navigator.clipboard.writeText(message.content)}
                     >
-                      <Copy aria-hidden="true" size={14} />
+                      <WebAssistIcon name="copy" aria-hidden="true" />
                     </button>
                     {message.role === "assistant" && onSpeak ? (
                       <button
@@ -411,7 +409,7 @@ export function MessageList({
                           void Promise.resolve(onRegenerate(message)).catch(() => undefined)
                         }
                       >
-                        <RotateCcw aria-hidden="true" size={14} />
+                        <WebAssistIcon name="refresh" aria-hidden="true" />
                       </button>
                     ) : null}
                     {message.role === "assistant" ? (
@@ -421,7 +419,7 @@ export function MessageList({
                         title="分叉"
                         onClick={() => onFork?.(message)}
                       >
-                        <GitFork aria-hidden="true" size={14} />
+                        <WebAssistIcon name="fork" aria-hidden="true" />
                       </button>
                     ) : null}
                     <span className="wa-message-time">{formatMessageTime(message.createdAt)}</span>

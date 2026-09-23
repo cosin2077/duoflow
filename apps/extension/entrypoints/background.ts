@@ -812,6 +812,25 @@ export default defineBackground(() => {
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
   const pageCommandSender = createTrustedPageCommandSender(cdp);
   fileSystem = new FileSystemService(database, {
+    assertWritable: async (context) => {
+      // Irreversible UI clears must not race an active run or a restore
+      // transaction. Model writes use their own workflow lease and remain
+      // unaffected by this UI-only guard.
+      if (!context.operationId?.startsWith("ui:file-clear:")) return;
+      if (await database.restoreSnapshots.get("pending")) {
+        throw domainError("UNCERTAIN_SIDE_EFFECT", "恢复任务尚未完成确认，暂不能清空文件工作区");
+      }
+      const conversationId = context.ownerConvId;
+      if (conversationId === undefined) return;
+      const runs = await database.runs.where("conversationId").equals(conversationId).toArray();
+      if (runs.some((run) => !["completed", "failed", "aborted"].includes(run.status))) {
+        throw domainError(
+          "CONVERSATION_BUSY",
+          "当前会话正在运行，任务完成后才能清空文件工作区",
+          true,
+        );
+      }
+    },
     resolveSource: async (sourceRef, context) => {
       const kind = sourceRef.kind.toLocaleLowerCase();
       const ref = sourceRef.fileRef ?? sourceRef.ref ?? sourceRef.id;

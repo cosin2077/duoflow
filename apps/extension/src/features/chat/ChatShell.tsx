@@ -255,16 +255,6 @@ export function ChatShell({
           <button
             type="button"
             className="wa-header-button"
-            aria-label="压缩上下文"
-            title="压缩上下文"
-            disabled={active.includes(status)}
-            onClick={onCompact}
-          >
-            <WebAssistIcon name="archive" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="wa-header-button"
             aria-label="打开文件工作区"
             title="文件工作区"
             onClick={() => {
@@ -275,6 +265,16 @@ export function ChatShell({
             }}
           >
             <WebAssistIcon name="folder" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="wa-header-button"
+            aria-label="压缩上下文"
+            title="压缩上下文"
+            disabled={active.includes(status)}
+            onClick={onCompact}
+          >
+            <WebAssistIcon name="archive" aria-hidden="true" />
           </button>
           <button
             type="button"

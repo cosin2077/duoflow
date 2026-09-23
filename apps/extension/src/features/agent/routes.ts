@@ -17,8 +17,8 @@ import { z } from "zod";
 
 import { isTrustedExtensionPage } from "../settings/access";
 import type { DocumentBinding } from "../supervisor/document-registry";
-import type { StartAgentInput } from "./workflow";
 import type { FileRange, FileSystemService } from "./file-system";
+import type { StartAgentInput } from "./workflow";
 
 interface AgentRouteWorkflow {
   start(input: StartAgentInput): Promise<AgentSessionSnapshot>;
@@ -238,11 +238,7 @@ function fileWorkspaceId(ownerConversationId: string, site: string | undefined):
   return `origin:${origin}:conversation:${ownerConversationId}`;
 }
 
-function fileContext(
-  conversationId: string,
-  sender: AgentMessageSender,
-  operationId: string,
-) {
+function fileContext(conversationId: string, sender: AgentMessageSender, operationId: string) {
   return {
     workspaceId: fileWorkspaceId(conversationId, sender.url),
     ownerConvId: conversationId,
@@ -354,7 +350,11 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
                 ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
                 ...(input.recursive === undefined ? {} : { recursive: input.recursive }),
               },
-              fileContext(snapshot.conversation.id, sender, `ui:file-list:${input.runId}:${input.cursor || "first"}`),
+              fileContext(
+                snapshot.conversation.id,
+                sender,
+                `ui:file-list:${input.runId}:${input.cursor || "first"}`,
+              ),
             ),
           );
         }
@@ -363,7 +363,9 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
           return success(
             request,
-            await filesystem.info(fileContext(snapshot.conversation.id, sender, `ui:file-info:${input.runId}`)),
+            await filesystem.info(
+              fileContext(snapshot.conversation.id, sender, `ui:file-info:${input.runId}`),
+            ),
           );
         }
         case "agent.files.read": {
@@ -396,7 +398,10 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             { action: "stat", fileRef: input.fileRef },
             fileContext(snapshot.conversation.id, sender, `ui:file-stat:${input.fileRef}`),
           );
-          const file = descriptor && typeof descriptor === "object" && "file" in descriptor ? descriptor.file : undefined;
+          const file =
+            descriptor && typeof descriptor === "object" && "file" in descriptor
+              ? descriptor.file
+              : undefined;
           if (!file || typeof file !== "object") throw domainError("NOT_FOUND", "文件不存在");
           const metadata = file as { path?: unknown; contentType?: unknown };
           if (options.downloadFile !== undefined) {
@@ -415,13 +420,22 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.files.remove": {
           const input = FilesRemoveSchema.parse(request.params);
           const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
-          const context = fileContext(snapshot.conversation.id, sender, `ui:file-remove:${input.fileRef}`);
+          const context = fileContext(
+            snapshot.conversation.id,
+            sender,
+            `ui:file-remove:${input.fileRef}`,
+          );
           const stat = await filesystem.execute(
             { action: "stat", fileRef: input.fileRef },
             { ...context, operationId: `${context.operationId}:stat` },
           );
           const path =
-            stat && typeof stat === "object" && "file" in stat && stat.file && typeof stat.file === "object" && "path" in stat.file
+            stat &&
+            typeof stat === "object" &&
+            "file" in stat &&
+            stat.file &&
+            typeof stat.file === "object" &&
+            "path" in stat.file
               ? String(stat.file.path)
               : "";
           if (!path) throw domainError("NOT_FOUND", "文件不存在");

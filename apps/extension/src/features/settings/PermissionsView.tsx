@@ -177,6 +177,11 @@ export function PermissionsView({
             disabled
             onChange={() => undefined}
           />
+          <WebAssistIcon
+            className="wa-capability-transport-indicator"
+            name="pin"
+            aria-hidden="true"
+          />
           <small>
             固定由扩展后台 fetch 发起，可在扩展 Service Worker DevTools Network 查看，不受页面
             CSP/SW 影响。
