@@ -108,9 +108,35 @@ export async function createPortableBackup(
       ),
     ]),
   );
-  const mimeTypes = new Map(artifacts.map((artifact) => [artifact.sha256, artifact.mimeType]));
+  const ephemeralConversationIds = new Set(
+    conversations.filter((conversation) => conversation.ephemeralTask === true).map(({ id }) => id),
+  );
+  const ephemeralRunIds = new Set<string>(
+    runs
+      .filter(({ conversationId }) => ephemeralConversationIds.has(conversationId))
+      .map(({ id }) => id),
+  );
+  const visibleRuns = runs.filter((run) => !ephemeralConversationIds.has(run.conversationId));
+  const visibleRunIds = new Set<string>(visibleRuns.map(({ id }) => id));
+  const visibleMessages = messages.filter(
+    (message) => !ephemeralConversationIds.has(message.conversationId),
+  );
+  const visibleToolCalls = toolCalls.filter((call) => visibleRunIds.has(call.runId));
+  const visibleArtifactIds = new Set([
+    ...visibleMessages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
+    ...visibleToolCalls.flatMap((call) => call.artifactIds),
+  ]);
+  const visibleArtifacts = artifacts.filter((artifact) => visibleArtifactIds.has(artifact.id));
+  const visibleArtifactHashes = new Set(visibleArtifacts.map(({ sha256 }) => sha256));
+  const visibleBlobs = blobs.filter((record) => visibleArtifactHashes.has(record.sha256));
+  const visibleConversations = conversations.filter(
+    (conversation) => !ephemeralConversationIds.has(conversation.id),
+  );
+  const mimeTypes = new Map(
+    visibleArtifacts.map((artifact) => [artifact.sha256, artifact.mimeType]),
+  );
   const artifactBlobs = await Promise.all(
-    blobs.map(async (record) => ({
+    visibleBlobs.map(async (record) => ({
       sha256: record.sha256,
       size: record.size,
       mimeType: mimeTypes.get(record.sha256) ?? "application/octet-stream",
@@ -122,25 +148,42 @@ export async function createPortableBackup(
     createdAt,
     settings: portableSettings(settings),
     records: {
-      runs,
-      runEvents,
-      conversations,
-      conversationAutomationStates,
-      conversationDrafts,
-      messages,
-      toolCalls,
-      approvalGrants,
-      artifacts,
+      runs: visibleRuns,
+      runEvents: runEvents.filter((event) => visibleRunIds.has(event.runId)),
+      conversations: visibleConversations,
+      conversationAutomationStates: conversationAutomationStates.filter(
+        ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
+      ),
+      conversationDrafts: conversationDrafts.filter(
+        ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
+      ),
+      messages: visibleMessages,
+      toolCalls: visibleToolCalls,
+      approvalGrants: approvalGrants.filter(({ runId }) => visibleRunIds.has(runId)),
+      artifacts: visibleArtifacts,
       artifactBlobs,
       annotations,
-      researchAnchors,
+      researchAnchors: researchAnchors.filter(
+        (anchor) =>
+          !("conversationId" in anchor) || !ephemeralConversationIds.has(anchor.conversationId),
+      ),
       memories,
       skills,
       toolVariables,
       globalState,
-      crossPageMailbox,
-      queuedInstructions,
-      runtimeTasks,
+      // Mailbox entries can outlive their source run (for example after a
+      // completed cross-tab handoff). Preserve those entries; only suppress
+      // entries that are provably owned by an ephemeral background run.
+      crossPageMailbox: crossPageMailbox.filter(
+        ({ sourceRunId }) => !ephemeralRunIds.has(sourceRunId),
+      ),
+      queuedInstructions: queuedInstructions.filter(
+        ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
+      ),
+      runtimeTasks: runtimeTasks.filter(
+        ({ conversationId }) =>
+          conversationId === undefined || !ephemeralConversationIds.has(conversationId),
+      ),
       runtimePlugins,
       runtimeEvents,
       modelCapabilities,
@@ -149,7 +192,9 @@ export async function createPortableBackup(
       remoteOutbox,
       pageSourceResources,
       pageSourceIndexes,
-      queueClaims,
+      queueClaims: queueClaims.filter(
+        ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
+      ),
       pageSourceOverlays,
     },
   });

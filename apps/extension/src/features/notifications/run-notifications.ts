@@ -28,6 +28,7 @@ export interface RunNotificationDependencies {
   runtime: { getURL(path: string): string };
   settings(): Promise<RunNotificationSettings>;
   isTargetFocused(run: AgentRun): Promise<boolean>;
+  shouldDisplayRun?(run: AgentRun): Promise<boolean>;
 }
 
 export interface RunNotificationSource {
@@ -94,11 +95,21 @@ export class RunNotificationService {
 
   async hydrate(runs: readonly AgentRun[]): Promise<void> {
     this.runs.clear();
-    for (const run of runs) this.runs.set(run.id, run);
+    for (const run of runs) {
+      if (this.dependencies.shouldDisplayRun && !(await this.dependencies.shouldDisplayRun(run))) {
+        continue;
+      }
+      this.runs.set(run.id, run);
+    }
     await this.refreshBadge();
   }
 
   async handleSnapshot(run: AgentRun, eventType?: RunEventType): Promise<void> {
+    if (this.dependencies.shouldDisplayRun && !(await this.dependencies.shouldDisplayRun(run))) {
+      this.runs.delete(run.id);
+      await this.refreshBadge();
+      return;
+    }
     const previous = this.runs.get(run.id);
     if (previous && previous.revision > run.revision) {
       if (eventType === "runtime_recovered") {

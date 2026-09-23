@@ -18,6 +18,7 @@ import { z } from "zod";
 import { isTrustedExtensionPage } from "../settings/access";
 import type { DocumentBinding } from "../supervisor/document-registry";
 import type { StartAgentInput } from "./workflow";
+import type { FileRange, FileSystemService } from "./file-system";
 
 interface AgentRouteWorkflow {
   start(input: StartAgentInput): Promise<AgentSessionSnapshot>;
@@ -31,6 +32,13 @@ interface AgentRouteWorkflow {
   ): Promise<AgentSessionSnapshot>;
   listForTab(tabId: number): Promise<AgentSessionSnapshot[]>;
   renameConversation(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  setAutoSteeringPrompt(
+    runId: AgentRun["id"],
+    prompt: string | undefined,
+  ): Promise<AgentSessionSnapshot>;
+  getAutoSteeringPrompt(
+    runId: AgentRun["id"],
+  ): Promise<{ text: string; source: "session" | "global" | "builtin" }>;
   forkConversation(
     runId: AgentRun["id"],
     messageId: string,
@@ -109,6 +117,18 @@ export interface AgentMessageHandlerOptions {
   workflow: Promise<AgentRouteWorkflow>;
   documents: AgentRouteDocuments;
   extensionId: string;
+  getFileSystem?: () => FileSystemService | undefined;
+  /**
+   * Streams a file through the browser download manager. Keeping this behind
+   * the route dependency avoids sending large file contents through
+   * chrome.runtime messaging; tests and older hosts may omit it and receive a
+   * base64 fallback instead.
+   */
+  downloadFile?: (input: {
+    filename: string;
+    mimeType: string;
+    bytes: Uint8Array;
+  }) => Promise<number>;
   recoverDocument?:
     | ((input: AgentDocumentRecoveryInput) => Promise<DocumentBinding | undefined>)
     | undefined;
@@ -127,6 +147,9 @@ const StartSchema = z
 const RunSchema = z.object({ runId: RunIdSchema }).strict();
 const RenameSchema = z
   .object({ runId: RunIdSchema, title: z.string().trim().min(1).max(200) })
+  .strict();
+const AutoSteeringPromptSchema = z
+  .object({ runId: RunIdSchema, prompt: z.string().trim().max(4_000).optional() })
   .strict();
 const MessageActionSchema = z.object({ runId: RunIdSchema, messageId: MessageIdSchema }).strict();
 const RestartSchema = z.discriminatedUnion("action", [
@@ -170,6 +193,69 @@ const ResolveApprovalSchema = z
 const ResolveRecoverySchema = z
   .object({ runId: RunIdSchema, decision: z.enum(["resume", "discard"]) })
   .strict();
+const FilesRunSchema = z.object({ runId: RunIdSchema }).strict();
+const FilesListSchema = z
+  .object({
+    runId: RunIdSchema,
+    path: z.string().max(1_024).optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+    cursor: z.string().max(65_536).optional(),
+    recursive: z.boolean().optional(),
+  })
+  .strict();
+const FilesReadSchema = z
+  .object({
+    runId: RunIdSchema,
+    fileRef: z.string().min(1).max(4_096),
+    range: z
+      .object({
+        offset: z.number().int().nonnegative().optional(),
+        limit: z.number().int().positive().optional(),
+        startLine: z.number().int().positive().optional(),
+        endLine: z.number().int().positive().optional(),
+      })
+      .strict()
+      .optional(),
+    maxChars: z.number().int().min(1).max(64_000).optional(),
+  })
+  .strict();
+const FilesRemoveSchema = z
+  .object({
+    runId: RunIdSchema,
+    fileRef: z.string().min(1).max(4_096),
+    expectedRevision: z.string().min(1).max(1_024),
+  })
+  .strict();
+const FilesClearSchema = z.object({ runId: RunIdSchema, confirmed: z.literal(true) }).strict();
+
+function fileWorkspaceId(ownerConversationId: string, site: string | undefined): string {
+  let origin = site || "about:blank";
+  try {
+    origin = new URL(origin).origin;
+  } catch {
+    // Opaque sender URLs remain isolated by their literal site key.
+  }
+  return `origin:${origin}:conversation:${ownerConversationId}`;
+}
+
+function fileContext(
+  conversationId: string,
+  sender: AgentMessageSender,
+  operationId: string,
+) {
+  return {
+    workspaceId: fileWorkspaceId(conversationId, sender.url),
+    ownerConvId: conversationId,
+    operationId,
+    source: "user" as const,
+  };
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
 
 function success(request: RpcRequest, value: unknown): RpcResponse {
   return { version: 1, id: request.id, ok: true, value };
@@ -244,7 +330,119 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
         }
       };
+      const authorizeFilesRun = async (runId: AgentRun["id"]) => {
+        const snapshot = await workflow.getSnapshot(runId);
+        if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+        if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
+          throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+        }
+        const filesystem = options.getFileSystem?.();
+        if (!filesystem) throw domainError("NOT_FOUND", "FileSystem is unavailable");
+        return { snapshot, filesystem };
+      };
       switch (request.method) {
+        case "agent.files.list": {
+          const input = FilesListSchema.parse(request.params);
+          const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
+          return success(
+            request,
+            await filesystem.execute(
+              {
+                action: "list",
+                ...(input.path === undefined ? {} : { path: input.path }),
+                ...(input.limit === undefined ? {} : { limit: input.limit }),
+                ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+                ...(input.recursive === undefined ? {} : { recursive: input.recursive }),
+              },
+              fileContext(snapshot.conversation.id, sender, `ui:file-list:${input.runId}:${input.cursor || "first"}`),
+            ),
+          );
+        }
+        case "agent.files.info": {
+          const input = FilesRunSchema.parse(request.params);
+          const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
+          return success(
+            request,
+            await filesystem.info(fileContext(snapshot.conversation.id, sender, `ui:file-info:${input.runId}`)),
+          );
+        }
+        case "agent.files.read": {
+          const input = FilesReadSchema.parse(request.params);
+          const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
+          return success(
+            request,
+            await filesystem.execute(
+              {
+                action: "read",
+                fileRef: input.fileRef,
+                ...(input.range === undefined ? {} : { range: input.range as FileRange }),
+                ...(input.maxChars === undefined ? {} : { maxChars: input.maxChars }),
+              },
+              fileContext(snapshot.conversation.id, sender, `ui:file-read:${input.fileRef}`),
+            ),
+          );
+        }
+        case "agent.files.download": {
+          const input = z
+            .object({ runId: RunIdSchema, fileRef: z.string().min(1).max(4_096) })
+            .strict()
+            .parse(request.params);
+          const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
+          const result = await filesystem.readSource(
+            { kind: "file", fileRef: input.fileRef },
+            fileContext(snapshot.conversation.id, sender, `ui:file-download:${input.fileRef}`),
+          );
+          const descriptor = await filesystem.execute(
+            { action: "stat", fileRef: input.fileRef },
+            fileContext(snapshot.conversation.id, sender, `ui:file-stat:${input.fileRef}`),
+          );
+          const file = descriptor && typeof descriptor === "object" && "file" in descriptor ? descriptor.file : undefined;
+          if (!file || typeof file !== "object") throw domainError("NOT_FOUND", "文件不存在");
+          const metadata = file as { path?: unknown; contentType?: unknown };
+          if (options.downloadFile !== undefined) {
+            const downloadId = await options.downloadFile({
+              filename: typeof metadata.path === "string" ? metadata.path : "web-assist-file",
+              mimeType:
+                typeof metadata.contentType === "string" && metadata.contentType
+                  ? metadata.contentType
+                  : "application/octet-stream",
+              bytes: result.data,
+            });
+            return success(request, { downloadId, file });
+          }
+          return success(request, { data: base64(result.data), file });
+        }
+        case "agent.files.remove": {
+          const input = FilesRemoveSchema.parse(request.params);
+          const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
+          const context = fileContext(snapshot.conversation.id, sender, `ui:file-remove:${input.fileRef}`);
+          const stat = await filesystem.execute(
+            { action: "stat", fileRef: input.fileRef },
+            { ...context, operationId: `${context.operationId}:stat` },
+          );
+          const path =
+            stat && typeof stat === "object" && "file" in stat && stat.file && typeof stat.file === "object" && "path" in stat.file
+              ? String(stat.file.path)
+              : "";
+          if (!path) throw domainError("NOT_FOUND", "文件不存在");
+          return success(
+            request,
+            await filesystem.execute(
+              { action: "remove", path, expectedRevision: input.expectedRevision },
+              context,
+            ),
+          );
+        }
+        case "agent.files.clear": {
+          const input = FilesClearSchema.parse(request.params);
+          const { snapshot, filesystem } = await authorizeFilesRun(input.runId);
+          return success(
+            request,
+            await filesystem.clearWorkspace(
+              fileContext(snapshot.conversation.id, sender, `ui:file-clear:${input.runId}`),
+            ),
+          );
+        }
         case "agent.start": {
           const { prompt, runId, artifactIds, environment, conversationId } = StartSchema.parse(
             request.params,
@@ -329,17 +527,22 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(request, { resolved: true });
         }
         case "agent.rename":
+        case "agent.auto-steering-prompt.get":
+        case "agent.auto-steering-prompt.set":
         case "agent.delete":
         case "agent.fork":
         case "agent.restart": {
           const parsedRun =
             request.method === "agent.rename"
               ? RenameSchema.parse(request.params)
-              : request.method === "agent.restart"
-                ? RestartSchema.parse(request.params)
-                : request.method === "agent.fork"
-                  ? MessageActionSchema.parse(request.params)
-                  : RunSchema.parse(request.params);
+              : request.method === "agent.auto-steering-prompt.get" ||
+                  request.method === "agent.auto-steering-prompt.set"
+                ? AutoSteeringPromptSchema.parse(request.params)
+                : request.method === "agent.restart"
+                  ? RestartSchema.parse(request.params)
+                  : request.method === "agent.fork"
+                    ? MessageActionSchema.parse(request.params)
+                    : RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(parsedRun.runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           const target = await targetForSender(sender, options.documents, options.recoverDocument);
@@ -349,6 +552,13 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (request.method === "agent.rename") {
             const { title } = RenameSchema.parse(request.params);
             return success(request, await workflow.renameConversation(parsedRun.runId, title));
+          }
+          if (request.method === "agent.auto-steering-prompt.get") {
+            return success(request, await workflow.getAutoSteeringPrompt(parsedRun.runId));
+          }
+          if (request.method === "agent.auto-steering-prompt.set") {
+            const { prompt } = AutoSteeringPromptSchema.parse(request.params);
+            return success(request, await workflow.setAutoSteeringPrompt(parsedRun.runId, prompt));
           }
           if (request.method === "agent.delete") {
             await workflow.deleteConversation(parsedRun.runId);

@@ -1,0 +1,72 @@
+import type { RunId } from "@web-assist/contracts";
+import { createChromeRpcClient } from "../../platform/messaging/client";
+
+export type WorkspaceFile = {
+  fileId: string;
+  fileRef: string;
+  path: string;
+  contentType: string;
+  encoding: "utf-8" | "binary";
+  bytes: number;
+  contentHash: string;
+  revision: string;
+  updatedAt: number;
+};
+
+export type FilePage = {
+  entries: WorkspaceFile[];
+  total: number;
+  nextCursor: string | null;
+};
+
+export type FileInfo = {
+  workspaceId: string;
+  entries: number;
+  versions: number;
+  usage: { workspaceBytes: number };
+};
+
+export interface FileWorkspaceSource {
+  list(input: {
+    runId: RunId;
+    cursor?: string;
+  }): Promise<FilePage>;
+  info(runId: RunId): Promise<FileInfo>;
+  read(runId: RunId, fileRef: string): Promise<{ file: WorkspaceFile; content: string | null }>;
+  download(
+    runId: RunId,
+    fileRef: string,
+  ): Promise<{ downloadId?: number; data?: string; file: WorkspaceFile }>;
+  remove(runId: RunId, fileRef: string, expectedRevision: string): Promise<void>;
+  clear(runId: RunId): Promise<void>;
+}
+
+export const chromeFileWorkspaceSource: FileWorkspaceSource = {
+  async list(input) {
+    return createChromeRpcClient().call("agent.files.list", {
+      runId: input.runId,
+      limit: 30,
+      recursive: true,
+      ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+    });
+  },
+  async info(runId) {
+    return createChromeRpcClient().call("agent.files.info", { runId });
+  },
+  async read(runId, fileRef) {
+    return createChromeRpcClient().call("agent.files.read", { runId, fileRef, maxChars: 32_000 });
+  },
+  async download(runId, fileRef) {
+    return createChromeRpcClient().call("agent.files.download", { runId, fileRef });
+  },
+  async remove(runId, fileRef, expectedRevision) {
+    await createChromeRpcClient().call("agent.files.remove", {
+      runId,
+      fileRef,
+      expectedRevision,
+    });
+  },
+  async clear(runId) {
+    await createChromeRpcClient().call("agent.files.clear", { runId, confirmed: true });
+  },
+};

@@ -162,10 +162,15 @@ export const ConversationSchema = z
   .object({
     id: ConversationIdSchema,
     title: z.string().min(1).max(200),
+    // Keeps automatic naming from overwriting an explicit user/system title.
+    // Older archives omit this field and are normalized from the title value.
+    titleSource: z.enum(["default", "auto", "manual", "system"]).optional(),
     messageIds: z.array(MessageIdSchema).default([]),
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
     revision: z.number().int().nonnegative(),
+    ephemeralTask: z.boolean().optional(),
+    autoSteerPrompt: z.string().trim().max(4_000).optional(),
     agentStatus: AgentStatusNotebookSchema.optional(),
   })
   .strict();

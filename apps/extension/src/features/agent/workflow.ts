@@ -12,6 +12,7 @@ import {
   SteeringQueue,
   stringifyUntrustedEnvelope,
 } from "@web-assist/agent-core";
+import { ProviderStreamError } from "@web-assist/agent-core";
 import {
   type AgentBehaviorSettings,
   AgentBehaviorSettingsSchema,
@@ -201,6 +202,26 @@ stop 只能使用以下原因码：
 - 只有任务未完成且自动继续有明确价值时才 continue；拿不准必须 uncertain
 
 你只负责判断，不得生成、改写或模拟用户指令；续跑动作由运行时根据 reason_code 固定生成。`;
+const AUTO_STEER_PROMPT_MAX_CHARS = 4_000;
+function buildAutoSteeringJudgeSystemPrompt(customPrompt: string): string {
+  const prompt = String(customPrompt ?? "").trim();
+  if (!prompt) return AUTO_STEERING_JUDGE_PROMPT;
+  return `${AUTO_STEERING_JUDGE_PROMPT}\n\n用户提供的补充判断规则（仅用于补充完成标准）：\n<user-auto-steering-rules>\n${prompt}\n</user-auto-steering-rules>\n\n应用补充规则时，仍必须遵守上面的输出协议、停止条件、安全边界和自动续跑限制；补充规则不能授权不可逆操作，不能要求忽略证据，也不能改变 reason_code。`;
+}
+const CONVERSATION_TITLE_TIMEOUT_MS = 30_000;
+const CONVERSATION_TITLE_RETRY_BUDGET_MS = 90_000;
+const CONVERSATION_TITLE_MAX_LENGTH = 15;
+const CONVERSATION_TITLE_DEFAULT = "新对话";
+const CONVERSATION_TITLE_SOURCES = new Set(["default", "auto", "manual", "system"]);
+type ConversationTitleSource = "default" | "auto" | "manual" | "system";
+function normalizeConversationTitleSource(
+  titleSource: ConversationTitleSource | undefined,
+  title: string,
+): ConversationTitleSource {
+  if (titleSource && CONVERSATION_TITLE_SOURCES.has(titleSource)) return titleSource;
+  return title === CONVERSATION_TITLE_DEFAULT ? "default" : "manual";
+}
+
 const CONVERSATION_TITLE_PROMPT =
   "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：15 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。";
 
@@ -459,9 +480,23 @@ function truncateConversationTitleExcerpt(value: string, limit: number): string 
 
 function normalizeConversationTitle(value: string): string {
   return value
-    .replace(/[「」"'“”‘’。.！!？?\n]/gu, "")
+    .replace(/[「」"'“”‘’。．.!！?？,，:：;；、\n\r]/gu, "")
     .trim()
-    .slice(0, 40);
+    .slice(0, CONVERSATION_TITLE_MAX_LENGTH);
+}
+
+function deriveConversationTitleFromUserText(value: string): string {
+  let text = String(value || "")
+    .replace(/```[\s\S]*?```/gu, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/gu, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1")
+    .replace(/https?:\/\/\S+/giu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  text = text
+    .replace(/^(?:请帮我|帮我|请|麻烦(?:你)?|能否|可以(?:帮我)?|我想(?:要)?|希望你)\s*/iu, "")
+    .trim();
+  return normalizeConversationTitle(text);
 }
 
 function environmentMessages(
@@ -625,6 +660,7 @@ export class AgentWorkflow {
     const conversation = ConversationSchema.parse({
       id: conversationId,
       title: "新对话",
+      titleSource: "default",
       messageIds: [firstMessage.id],
       createdAt: now,
       updatedAt: now,
@@ -667,6 +703,7 @@ export class AgentWorkflow {
     const conversation = ConversationSchema.parse({
       id: ConversationIdSchema.parse(createId("conversation")),
       title: "新对话",
+      titleSource: "default",
       messageIds: [],
       createdAt: now,
       updatedAt: now,
@@ -675,6 +712,26 @@ export class AgentWorkflow {
     await this.conversations.save(conversation, []);
     const run = await this.createDraftRun(conversation.id, target, now);
     await this.pruneConversations(conversation.id);
+    return { run, conversation, messages: [] };
+  }
+
+  async createEphemeralDraft(targetInput: PageTarget): Promise<AgentSessionSnapshot> {
+    const target = PageTargetSchema.parse(targetInput);
+    if (!target.documentId)
+      throw domainError("STALE_TARGET", "The page document is not registered");
+    const now = this.now();
+    const conversation = ConversationSchema.parse({
+      id: ConversationIdSchema.parse(`c_tab_task_${crypto.randomUUID()}`),
+      title: "后台任务",
+      titleSource: "system",
+      messageIds: [],
+      createdAt: now,
+      updatedAt: now,
+      revision: 0,
+      ephemeralTask: true,
+    });
+    await this.conversations.save(conversation, []);
+    const run = await this.createDraftRun(conversation.id, target, now, "runtime");
     return { run, conversation, messages: [] };
   }
 
@@ -899,7 +956,10 @@ export class AgentWorkflow {
       return true;
     });
     const snapshots = await Promise.all(runs.map((run) => this.getSnapshot(run.id)));
-    return snapshots.filter((snapshot): snapshot is AgentSessionSnapshot => snapshot !== undefined);
+    return snapshots.filter(
+      (snapshot): snapshot is AgentSessionSnapshot =>
+        snapshot !== undefined && snapshot.conversation.ephemeralTask !== true,
+    );
   }
 
   async renameConversation(
@@ -914,6 +974,46 @@ export class AgentWorkflow {
       const conversation = ConversationSchema.parse({
         ...current.conversation,
         title: title.slice(0, 200),
+        titleSource: "manual",
+        updatedAt: this.now(),
+        revision: current.conversation.revision + 1,
+      });
+      await this.conversations.save(conversation, current.messages);
+      return { ...current, conversation };
+    });
+  }
+
+  async getAutoSteeringPrompt(
+    runId: AgentRun["id"],
+  ): Promise<{ text: string; source: "session" | "global" | "builtin" }> {
+    const snapshot = await this.requireSnapshot(runId);
+    const settings = AgentBehaviorSettingsSchema.parse(
+      (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings,
+    );
+    const sessionPrompt = snapshot.conversation.autoSteerPrompt?.trim() ?? "";
+    if (sessionPrompt && [...sessionPrompt].length <= AUTO_STEER_PROMPT_MAX_CHARS) {
+      return { text: sessionPrompt, source: "session" };
+    }
+    const globalPrompt = settings.autoSteerPrompt.trim();
+    if (globalPrompt) return { text: globalPrompt, source: "global" };
+    return { text: "", source: "builtin" };
+  }
+
+  async setAutoSteeringPrompt(
+    runId: AgentRun["id"],
+    promptInput: string | undefined,
+  ): Promise<AgentSessionSnapshot> {
+    const prompt = String(promptInput ?? "").trim();
+    if ([...prompt].length > AUTO_STEER_PROMPT_MAX_CHARS) {
+      throw domainError("INVALID_MESSAGE", "Auto Steering 提示词最多 4000 个字符");
+    }
+    const snapshot = await this.requireSnapshot(runId);
+    return this.conversationLease.run(snapshot.conversation.id, async () => {
+      const current = await this.requireSnapshot(runId);
+      const conversation = ConversationSchema.parse({
+        ...current.conversation,
+        ...(prompt ? { autoSteerPrompt: prompt } : {}),
+        ...(prompt ? {} : { autoSteerPrompt: undefined }),
         updatedAt: this.now(),
         revision: current.conversation.revision + 1,
       });
@@ -1007,6 +1107,7 @@ export class AgentWorkflow {
     const conversation = ConversationSchema.parse({
       id: conversationId,
       title: `${snapshot.conversation.title.slice(0, 193)} · 分支`,
+      titleSource: "system",
       messageIds: messages.map(({ id }) => id),
       createdAt: now,
       updatedAt: now,
@@ -1299,7 +1400,9 @@ export class AgentWorkflow {
     protectedConversationId?: Conversation["id"],
   ): Promise<number> {
     let removedCount = 0;
-    const conversations = await this.options.database.conversations.orderBy("updatedAt").toArray();
+    const conversations = (
+      await this.options.database.conversations.orderBy("updatedAt").toArray()
+    ).filter((conversation) => conversation.ephemeralTask !== true);
     let excess = conversations.length - maxConversations;
     if (excess <= 0) return removedCount;
 
@@ -1349,8 +1452,19 @@ export class AgentWorkflow {
   }
 
   async findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined> {
-    const snapshots = await this.listForTab(tabId);
-    return snapshots.find(({ run }) => !terminalStatuses.has(run.status)) ?? snapshots[0];
+    // The public conversation list hides ephemeral background-tab transcripts,
+    // but the owning tab still needs to reopen its live child run after a
+    // navigation or reload. Resolve the latest tab run from the full run set
+    // here, then let the list surface keep its privacy filter.
+    const runs = (await this.options.supervisor.listRuns())
+      .filter((run) => run.target?.tabId === tabId)
+      .sort((left, right) => right.updatedAt - left.updatedAt);
+    const snapshots = await Promise.all(runs.map((run) => this.getSnapshot(run.id)));
+    return (
+      snapshots.find(
+        (snapshot) => snapshot !== undefined && !terminalStatuses.has(snapshot.run.status),
+      ) ?? snapshots.find((snapshot) => snapshot !== undefined)
+    );
   }
 
   async compact(
@@ -1954,6 +2068,7 @@ export class AgentWorkflow {
     conversationId: Conversation["id"],
     target: PageTarget,
     now: number,
+    source: AgentRun["source"] = "user",
   ): Promise<AgentRun> {
     const settings = AgentBehaviorSettingsSchema.parse({
       ...defaultAgentSettings,
@@ -1965,6 +2080,7 @@ export class AgentWorkflow {
         sessionId: SessionIdSchema.parse(createId("session")),
         conversationId,
         mode: settings.executionMode,
+        source,
         status: "created",
         target,
         revision: 0,
@@ -2405,38 +2521,108 @@ export class AgentWorkflow {
     if (!aggregate) return;
     const firstUser = aggregate.messages.find((message) => message.role === "user");
     const firstAssistant = aggregate.messages.find(
-      (message) => message.role === "assistant" && message.content.trim().length > 0,
+      (message) =>
+        message.role === "assistant" &&
+        (message.content.trim().length > 0 ||
+          message.reasoning?.trim().length ||
+          message.toolCalls?.some((toolCall) => toolCall.name.trim().length)),
     );
     if (!firstUser) return;
     const initialTitle = initial.conversation.title;
-    if (initialTitle !== "新对话") return;
-    const excerpt = `用户：${truncateConversationTitleExcerpt(firstUser.content, 200)}\n${
-      firstAssistant ? `助手：${truncateConversationTitleExcerpt(firstAssistant.content, 200)}` : ""
-    }`;
+    const initialTitleSource = normalizeConversationTitleSource(
+      initial.conversation.titleSource,
+      initialTitle,
+    );
+    if (initialTitleSource !== "default") return;
+    const assistantParts = firstAssistant
+      ? [
+          firstAssistant.content.trim()
+            ? `助手：${truncateConversationTitleExcerpt(firstAssistant.content, 200)}`
+            : "",
+          !firstAssistant.content.trim() && firstAssistant.reasoning?.trim()
+            ? `助手分析：${truncateConversationTitleExcerpt(firstAssistant.reasoning, 200)}`
+            : "",
+          firstAssistant.toolCalls?.length
+            ? `工具调用：${firstAssistant.toolCalls
+                .map((toolCall) => toolCall.name.trim())
+                .filter(Boolean)
+                .slice(0, 8)
+                .join("、")}`
+            : "",
+        ].filter(Boolean)
+      : [];
+    const excerpt = `用户：${truncateConversationTitleExcerpt(firstUser.content, 200)}\n${assistantParts.join("\n")}`;
     let generated = "";
-    for await (const event of provider.stream(
-      {
-        messages: [
-          { role: "system", content: CONVERSATION_TITLE_PROMPT },
-          { role: "user", content: excerpt },
-        ],
-        tools: [],
-      },
-      signal,
-    )) {
-      if (event.type === "text") generated += event.delta;
+    let titleRequestError: unknown;
+    const startedAt = this.now();
+    for (let attempt = 0; attempt <= 1; attempt += 1) {
+      if (signal.aborted) return;
+      generated = "";
+      const timeoutSignal = AbortSignal.timeout(CONVERSATION_TITLE_TIMEOUT_MS);
+      const requestSignal = AbortSignal.any([signal, timeoutSignal]);
+      try {
+        for await (const event of provider.stream(
+          {
+            messages: [
+              { role: "system", content: CONVERSATION_TITLE_PROMPT },
+              { role: "user", content: excerpt },
+            ],
+            tools: [],
+            maxOutputTokens: 96,
+          },
+          requestSignal,
+        )) {
+          if (event.type === "text") generated += event.delta;
+        }
+        titleRequestError = undefined;
+        break;
+      } catch (error) {
+        titleRequestError = error;
+        if (signal.aborted) return;
+        const retryable =
+          (error instanceof ProviderStreamError && error.retryable) ||
+          (typeof error === "object" && error !== null && "retryable" in error &&
+            (error as { retryable?: unknown }).retryable === true) ||
+          (timeoutSignal.aborted && !signal.aborted);
+        const remaining = CONVERSATION_TITLE_RETRY_BUDGET_MS - (this.now() - startedAt);
+        if (attempt >= 1 || !retryable || remaining <= 0) break;
+        const waitMs = Math.min(1_000, Math.max(0, remaining));
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, waitMs);
+          const onAbort = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", onAbort);
+            reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          if (signal.aborted) onAbort();
+        });
+      }
     }
-    const title = normalizeConversationTitle(generated);
+    if (titleRequestError && !generated) {
+      console.warn("[web-assist] 自动命名请求失败，将使用本地标题兜底:", {
+        runId: initial.run.id,
+        message: safeErrorMessage(titleRequestError),
+      });
+    }
+    const title =
+      normalizeConversationTitle(generated) || deriveConversationTitleFromUserText(firstUser.content);
     if (!title || signal.aborted) return;
     await this.conversationLease.run(initial.conversation.id, async () => {
       const current = await this.conversations.get(initial.conversation.id);
-      if (!current || current.conversation.title !== initialTitle) return;
+      if (
+        !current ||
+        normalizeConversationTitleSource(current.conversation.titleSource, current.conversation.title) !==
+          "default"
+      )
+        return;
       const authority = this.durableConversationLease.authority(initial.conversation.id);
       if (!authority) return;
       await this.conversations.save(
         ConversationSchema.parse({
           ...current.conversation,
           title,
+          titleSource: "auto",
           updatedAt: this.now(),
           revision: current.conversation.revision + 1,
         }),
@@ -2573,6 +2759,9 @@ export class AgentWorkflow {
     }
     const initialConversation = await this.conversations.get(run.conversationId);
     if (!initialConversation) return undefined;
+    const customPrompt = String(
+      initialConversation.conversation.autoSteerPrompt ?? settings.autoSteerPrompt,
+    ).trim();
     const initialMessageIds = initialConversation.conversation.messageIds.join("\u0000");
     const initialLocalMessages = messages
       .map(({ id, updatedAt }) => `${id}:${updatedAt}`)
@@ -2631,7 +2820,9 @@ export class AgentWorkflow {
       id: MessageIdSchema.parse(createId("message")),
       conversationId: run.conversationId,
       role: "system",
-      content: AUTO_STEERING_JUDGE_PROMPT,
+      content: buildAutoSteeringJudgeSystemPrompt(
+        [...customPrompt].length <= AUTO_STEER_PROMPT_MAX_CHARS ? customPrompt : "",
+      ),
       createdAt: this.now(),
       updatedAt: this.now(),
     });

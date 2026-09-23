@@ -98,6 +98,8 @@ function agentSource(overrides: Partial<AgentSource>): AgentSource {
     create: vi.fn(async () => session("created", [])),
     start: vi.fn(async () => session("running", [])),
     rename: vi.fn(async () => session("created", [])),
+    getAutoSteeringPrompt: vi.fn(async () => ({ text: "", source: "builtin" as const })),
+    setAutoSteeringPrompt: vi.fn(async () => session("created", [])),
     delete: vi.fn(async () => undefined),
     compact: vi.fn(async () => session("completed", [])),
     retryConversationSave: vi.fn(async () => session("completed", [])),

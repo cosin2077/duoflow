@@ -101,12 +101,12 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.59.1",
-  clientSha256: "1f061fa36f7df5a8f4861108e56926e797dcef1175b0242652380cb4d08bf496",
-  clientToolContractSha256: "2243c8face54aab4a44bac4fcc3f9e3f3d464ec0d61c27a531b1c277f7abe64a",
+  clientVersion: "0.61.0",
+  clientSha256: "d1fbcc7d90aea4a283cb97f8a5404829a9d284c4fc91dfbe5c399968e202e994",
+  clientToolContractSha256: "1e9520156bdae4dd8d814dd3ed05925abf73211d2a06efa062ae62c773951545",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 58,
-  behaviorTestsSha256: "c8adc0cf19c656e0c462e53463a72c1027467c3027b130c86ba5bcc3e1a7aa0e",
+  behaviorTestsCount: 62,
+  behaviorTestsSha256: "b42c6ddc2698a49aecb09e254da267d2c7d5e5fb696bed2920c9f7fe414357bd",
   clientTools: [
     "add_element",
     "check_element",
@@ -179,6 +179,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "autoSteerMax",
     "autoSteerModel",
     "autoSteerOnComplete",
+    "autoSteerPrompt",
     "autoSteering",
     "compactTimeoutSec",
     "contextWindow",
@@ -230,7 +231,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "xlateModel",
   ],
   serverVersion: "0.21.0",
-  serverSha256: "ef2d17c544df6e21d51cff6775eebae182ac434a3ac0fb1e68430604911a02fe",
+  serverSha256: "d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",

@@ -28,6 +28,13 @@ export interface AgentSource {
     conversationId?: import("@web-assist/contracts").ConversationId,
   ): Promise<AgentSessionSnapshot>;
   rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  getAutoSteeringPrompt(
+    runId: AgentRun["id"],
+  ): Promise<{ text: string; source: "session" | "global" | "builtin" }>;
+  setAutoSteeringPrompt(
+    runId: AgentRun["id"],
+    prompt: string | undefined,
+  ): Promise<AgentSessionSnapshot>;
   delete(runId: AgentRun["id"]): Promise<void>;
   compact(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
@@ -97,6 +104,19 @@ export const chromeAgentSource: AgentSource = {
   async rename(runId, title) {
     return AgentSessionSnapshotSchema.parse(
       await createChromeRpcClient().call("agent.rename", { runId, title }),
+    );
+  },
+  async getAutoSteeringPrompt(runId) {
+    return z
+      .object({ text: z.string(), source: z.enum(["session", "global", "builtin"]) })
+      .parse(await createChromeRpcClient().call("agent.auto-steering-prompt.get", { runId }));
+  },
+  async setAutoSteeringPrompt(runId, prompt) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.auto-steering-prompt.set", {
+        runId,
+        ...(prompt === undefined ? {} : { prompt }),
+      }),
     );
   },
   async delete(runId) {

@@ -21,6 +21,10 @@ export interface ComposerProps {
   onSend(draft: ConversationDraft): Promise<boolean | undefined> | boolean | undefined;
   onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
+  onAutoSteerPrompt?: (command: {
+    kind: "get" | "clear" | "set";
+    prompt?: string;
+  }) => Promise<boolean | undefined> | boolean | undefined;
   onStop?: (() => void) | undefined;
 }
 
@@ -36,6 +40,7 @@ export function Composer({
   onSend,
   onQueue,
   onSteer,
+  onAutoSteerPrompt,
   onStop,
 }: ComposerProps) {
   const [attachmentError, setAttachmentError] = useState<string>();
@@ -56,6 +61,20 @@ export function Composer({
     if (!message || disabled || pendingAttachments > 0) return;
     if (running && attachments.length > 0) {
       setAttachmentError("带附件的消息请等待当前运行结束");
+      return;
+    }
+    const promptCommand = message.match(/^\/auto-steering-prompt(?:\s+([\s\S]*))?$/i);
+    if (promptCommand && onAutoSteerPrompt) {
+      const argument = promptCommand[1]?.trim() ?? "";
+      const command =
+        argument.toLowerCase() === "--clear"
+          ? { kind: "clear" as const }
+          : argument
+            ? { kind: "set" as const, prompt: argument }
+            : { kind: "get" as const };
+      void Promise.resolve(onAutoSteerPrompt(command)).then((accepted) => {
+        if (accepted !== false) void draftController.setText(conversationId, "");
+      });
       return;
     }
     void (async () => {

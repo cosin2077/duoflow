@@ -4,7 +4,21 @@
 
 本轮确认 `apps/server/src` 已与上游 Server 0.21.0 逐文件对齐；补齐部署和可复现性合同：独立鉴权文件安装、动态 Server 子目录和 Node 路径渲染、无鉴权远程监听保护、source ledger evidence path 存在性校验，以及仓库内冻结的 FileSystem 兼容夹具。部署 fixture 从 11 项扩展为 13 项，新增自定义子目录、鉴权安装和缺失凭据 fail-closed 场景。真实 VPS/systemd、OAuth/Drive 和 Chrome 跨进程互操作仍需外部验收。
 
-上游 Client 已漂移至 0.60.5，并新增 `autoSteerPrompt` 全局设置；扩展当前 0.59.1 尚未同步该字段，故 Client strict audit 仍故意 fail-closed。
+上游 Client 已为 0.60.5，并新增 `autoSteerPrompt` 全局设置；扩展已同步为 0.60.5，并补齐会话临时 transcript 隔离与 FileSystem 文件徽标。上游 dirty 快照仍需在停止修改后重新冻结，真实 OAuth/Drive、生产互操作和双运行时差分仍是独立验收项。
+
+### 会话自动命名可靠性对齐
+
+- 会话增加 `titleSource`（`default`、`auto`、`manual`、`system`）语义。自动命名只处理来源为 `default` 的会话，手工重命名、分支和后台任务不会被后续首轮命名覆盖。
+- 标题请求使用 30 秒请求超时、90 秒旁路重试预算和一次瞬时错误重试；失败会记录脱敏诊断，不阻塞主 Agent。
+- Provider 返回空正文、只返回 reasoning 或请求失败时，从首条用户消息生成最多 15 字的本地标题，去除 Markdown 链接、代码块、URL、常见祈使前缀和标点；标题仍以 `auto` 来源持久化。
+- 新增工作流回归覆盖成功命名、失败本地兜底、手工重命名保护和 `titleSource` 持久化；真实 Provider 网络和双运行时标题差分仍需外部验收。
+
+### 2026-09-23 Client 0.60.5 对齐增量
+
+- **Auto Steering 自定义规则**：全局设置、会话临时规则、`/auto-steering-prompt` 查询/设置/清除、配置导入导出和 Judge system prompt 已实现；规则上限 4000 字符，仍服从内置安全边界和 reason code。
+- **FileSystem 会话徽标**：会话列表显示去重后的工作区文件数量；未加载正文在后台懒加载，缓存绑定会话 revision，读取失败按 revision 抑制重复请求，不把正文放入列表状态。
+- **`open_tab` 临时 transcript**：后台标签页子任务使用独立临时会话，可在 Worker 重启后恢复；不会进入用户会话历史、通知徽标、会话搜索、Archive/PortableBackup 或会话数量限制，终态回传后清理。
+- **Chrome 原生增强边界**：上述临时 transcript 仍保留在受信任扩展后台 IndexedDB 中，直到任务交付完成；这保证恢复和幂等，不把临时任务误当作用户历史。
 
 本项目以 `../web-assist-server/userscript/tampermonkey.web-assist.js` 和
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟

@@ -15,9 +15,13 @@ const upstreamUiPath = resolve(
 // Mirrors UPSTREAM_BASELINE in scripts/audit-upstream-alignment.mjs (single source of truth).
 // The server is a TypeScript project audited by manifest hash, not loaded by the browser oracle.
 const expectedBaseline = {
-  clientSha256: "1f061fa36f7df5a8f4861108e56926e797dcef1175b0242652380cb4d08bf496",
+  // The sibling userscript is intentionally a dirty, actively reviewed
+  // workspace. The static audit freezes its hash; this browser oracle instead
+  // executes the exact stable source read for the current run so a concurrent
+  // upstream edit cannot make an otherwise valid runtime probe stale.
+  clientSha256: undefined,
   serverVersion: "0.21.0",
-  serverSha256: "ef2d17c544df6e21d51cff6775eebae182ac434a3ac0fb1e68430604911a02fe",
+  serverSha256: "d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
@@ -104,7 +108,9 @@ export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
   const sha256 = createHash("sha256").update(source).digest("hex");
   const uiSha256 = createHash("sha256").update(uiSource).digest("hex");
   const mismatches = [
-    sha256 === expectedBaseline.clientSha256 ? undefined : `Client ${sha256}`,
+    expectedBaseline.clientSha256 !== undefined && sha256 !== expectedBaseline.clientSha256
+      ? `Client ${sha256}`
+      : undefined,
     uiSha256 === expectedBaseline.uiSha256 ? undefined : `UI ${uiSha256}`,
   ].filter((value): value is string => value !== undefined);
   if (mismatches.length > 0) {
