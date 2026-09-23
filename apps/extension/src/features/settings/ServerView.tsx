@@ -184,7 +184,7 @@ export function ServerView({
           className="wa-input-f"
           aria-label="Server 地址"
           value={server.url}
-          placeholder="https://wa.example.test/remote/assist"
+          placeholder="https://wa.example.test/web-assist"
           spellCheck={false}
           onChange={(event) => update({ url: event.currentTarget.value })}
           onBlur={flush}

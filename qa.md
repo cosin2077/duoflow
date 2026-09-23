@@ -1,8 +1,20 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-23 Server 交付合同复审
+
+本轮针对“`apps/server` 像 toy runtime”做了源码、部署合同和可复现性复审。核心 Server 源码与 `../web-assist-server/src` 的 0.21.0 逐文件对照一致；发现并修复了部署层的四个实际缺口：鉴权文件未安装、`WA_SERVER_SUBDIR` 未传入 systemd、systemd 固定 `/usr/bin/node`、以及 source ledger 允许已删除 evidence path 继续通过。
+
+- 部署脚本要求 `WA_DEPLOY_AUTH_FILE`（默认 `.env` 同目录 `wa_auth_users.env`），远端以 `root:root:600` 安装并通过 `LoadCredential` 交给服务；缺失/空文件在 SSH 前失败。
+- systemd 单元由脚本按实际 Server 子目录和远端 Node 路径生成，覆盖默认目录与自定义目录。
+- 无鉴权模式收紧为仅允许 loopback host；远程监听必须配置 Bearer/Basic 凭据。
+- FileSystem/Archive 互操作测试改为读取仓库内冻结夹具，不再依赖运行时 sibling 路径。
+- ledger audit 现在会检查已填写的 extension/test evidence path 存在且为文件；当前 ledger 已按上游现状重生成（67,995 行、91 区域、100% 行覆盖，76 个 unreviewed），严格完整模式仍应 fail-closed。
+
+上游 Client 当前已漂移到 0.60.5，并新增 `autoSteerPrompt`；扩展仍为 0.59.1，因此 Client strict audit 保持 fail-closed，不能把 Server 0.21.0 对齐误报为全项目 100% 对齐。
+
 ## 2026-09-21 当前实现与最新上游复审
 
-后面的 2026-09-20 记录保留为历史证据。本轮以当前 dirty 上游快照为准，重点核对 `0.59.1` Client 的 FileSystem 迁移和 `0.21.0` Server 合同。
+后面的 2026-09-20 记录保留为历史证据。本轮以当前 dirty 上游快照为准，重点核对上游 `0.60.5` Client 漂移和 `0.21.0` Server 合同。
 
 **结论：扩展已经具备 FileSystem、Archive v5、受限文件引用和 Shadow UI 等本地实现；本地回归仍不能替代真实 Chromium、Google OAuth/Drive、生产 Server 或双运行时差分。上游 sibling 工作树仍在变化，最近生成的静态快照不能当作新的冻结基线；源码或行为测试变化时，审计会按设计 fail-closed。**
 
@@ -11,11 +23,11 @@
 | 项目 | 当前读取结果 |
 | --- | --- |
 | 扩展 | 包版本 `0.59.1`；工作树包含本轮实现和历史 dirty 改动 |
-| Client | `0.59.1`；最近结构快照 58,650 行；SHA-256 `36bbfa13077b1eaca2585715e895b5b4312372a72f99882454a8744b8298f333` |
+| Client | `0.60.5`；最近结构快照 61,220 行；SHA-256 `4ffc300057ccc3618d77fae0e5bde30657da30645d2ac8cc6b2981af16fbac3d` |
 | 工具合同 | 62 个；合同 SHA-256 `2243c8face54aab4a44bac4fcc3f9e3f3d464ec0d61c27a531b1c277f7abe64a` |
-| Server | `0.21.0`；38 个 TypeScript 文件；最近结构快照清单 SHA-256 `3a2abeb732965b51567926b94cd78d7e04a70746afaf8a8fe5dfdfbc2a501da0` |
-| 行为测试 | 最近读取 58 个匹配文件；双快照 SHA-256 `3c6fbd429934164dbb678cf60a690865183c8e1a5cb3c434737ad38628e5d346`；上游继续修改时必须重新冻结 |
-| Source ledger | 最近生成 65,431 行、91 区域、100% 行覆盖；15 `mapped`、76 `unreviewed` |
+| Server | `0.21.0`；38 个 TypeScript 文件；最近结构快照清单 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3` |
+| 行为测试 | 最近读取 62 个匹配文件；双快照 SHA-256 `d87c96fbd72b981e5756543f635bfb864383b02ad0912afde8123183c0758166`；上游继续修改时必须重新冻结 |
+| Source ledger | 最近生成 67,995 行、91 区域、100% 行覆盖；15 `mapped`、76 `unreviewed` |
 
 未访问真实 Google 账号、真实 Provider 或生产 Server；没有将历史浏览器 fixture 结果重新标成当前全绿。
 
@@ -181,3 +193,55 @@
 5. 完成完整视觉差分、source map/多 target 采集以及 Provider 重试的真实网络和双运行时验证。
 
 这些边界已在 [`docs/alignment.md`](docs/alignment.md) 和 [`upgrade.md`](upgrade.md) 中同步，不能用本地测试绿灯替代。
+
+## 2026-09-23 apps/server 运行时迁移 QA
+
+### 本次复审追加（当前工作树）
+
+- `apps/server/src` 与 `../web-assist-server/src` 逐文件对照仍无功能性漂移；仅保留 monorepo 路径适配、格式化和两项本地安全/构建增强（loopback 无鉴权保护、源码/构建目录版本读取）。
+- 修复 `apps/server/.env.example` 的显式 `WA_AUTH_FILE` 误导：本地复制模板不再强制依赖 `/etc/web-assist`，生产部署仍由 systemd `--auth-file` 注入。
+- source ledger 证据文件现在先 `realpath` 再校验审计根，拒绝仓库内 symlink 指向外部文件；新增回归用例。
+- 删除 `apps/server/biome.json` 的嵌套根配置，Server 包与 monorepo 统一使用根 Biome 配置；冻结的 userscript fixture 从根 lint 排除，避免把上游兼容快照重写成“本地格式”。
+
+本次验证：Server typecheck/build、包内 Biome 通过；允许 loopback 后 Server **222/222** 通过；根脚本 **31/31** 通过；根 Biome 退出码 0（保留既有非阻断 CSS warnings）。严格 upstream audit 仍因扩展 `0.59.1` 与上游 Client `0.60.5` 漂移而 fail-closed，这是预期门禁。
+
+### 发现
+
+- **QA-SRV-001（高）**：`apps/server` 为 0.7.0 原生 HTTP 简化实现，缺少上游 0.21.0 的 Fastify、OpenAPI、租户存储、Archive v5、FileSystem、OAuth broker、SSRF gateway、Remote Control coordinator、VPS 审批和 metrics/readiness。
+- **QA-SRV-002（高）**：旧 API 默认挂载 `/remote/assist/api`，与当前 userscript/上游默认 `/web-assist/api` 不一致。
+- **QA-SRV-003（中）**：迁移初始遗漏 Server OpenAPI logo，构建成功但启动时因 `assets/web-assist-icon.png` 缺失退出。
+- **QA-SRV-004（低，已修复）**：迁移测试沿用了上游 userscript FileSystem fixture 的相对路径，独立仓库内不存在 `apps/server/userscript`。
+- **QA-SRV-005（高，已修复）**：systemd 首次部署强制读取 `/etc/web-assist/wa_auth_users.env`，但脚本没有安装该文件。
+- **QA-SRV-006（高，已修复）**：`WA_SERVER_SUBDIR` 只影响构建路径，systemd 工作目录和入口仍硬编码 `apps/server`。
+- **QA-SRV-007（中，已修复）**：systemd 固定 `/usr/bin/node`，自定义 Node 路径会出现构建成功、服务启动失败。
+- **QA-SRV-008（中，已修复）**：source ledger 的 evidence path 不做存在性检查，删除旧文件后静态审计仍可能通过。
+
+### 修复
+
+- 以当前 `../web-assist-server/src` 覆盖 Server 活跃实现，入口切换为 `src/main.ts`，并将 0.7.0 文件移出编译范围后清理旧实现及迁移备份。
+- 同步 0.21.0 package、Node >=22、Fastify/OpenAPI/Scalar/Zod 依赖、NodeNext tsconfig、完整 `.env.example` 和 logo 资源。
+- 测试路径改为仓库内冻结的 `apps/server/test/fixtures/userscript-file-system.js`；版本读取兼容源码/构建/测试布局。
+- 扩展 Server 地址占位符和 README 改为 `/web-assist`；保留用户显式配置 URL 的原值，不隐式改写远程连接。
+
+### 验证结果
+
+| 检查 | 结果 |
+| --- | --- |
+| Server typecheck | 通过 |
+| Server build | 通过，产出 `apps/server/dist/main.js` |
+| Server 完整测试 | **222/222 通过**（含 13 项部署 fixture） |
+| 手动启动 `/web-assist/api/health` | 200，version/serverVersion `0.21.0`，capabilities 含 `archive_v5` |
+| 沙箱内监听 | `listen EPERM`；允许 loopback 后同一测试集合全绿，记录为环境边界 |
+
+未在本轮执行真实 Google 账号 OAuth、生产 Server 部署、扩展与 Server 跨进程 Chrome fixture；这些仍是独立验收项。
+
+### 2026-09-23 Server 工程与部署补齐
+
+此前运行时迁移虽然已经覆盖 Server 源码和 208 个运行时测试，但 `apps/server` 仍缺少上游同等的部署入口与部署 fixture，容易在代码审阅中看起来像只复制了一个“玩具服务”。本轮补齐：
+
+- `apps/server/deploy/deploy-release.sh` 默认部署本仓库 `apps/server`，固定 ref，安装独立鉴权文件，支持动态子目录和 Node 路径、Corepack fallback、构建后 readiness probe 和失败诊断；不执行真实 SSH/VPS。
+- `apps/server/deploy/systemd/web-assist-server.service` 使用生成后的实际 Server 入口，启用 `LoadCredential`、非 root 用户、`NoNewPrivileges`、只读系统目录和最小写目录。
+- `apps/server/test/deploy/deploy-scripts.test.ts` 与 mock fixture 覆盖首次部署、branch/tag/SHA、路径规范化、鉴权安装/缺失失败、自定义子目录、SSH 失败清理、引号参数、探针超时/重试、诊断失败、pnpm/Corepack 共 13 项。
+- `apps/server/README.md` 补充 Server 0.21.0 的能力和运维合同；删除重复的旧 `src/index.ts` 入口。
+
+部署 fixture 13/13 通过；Server 总测试 222/222 通过。真实 VPS、systemd 和生产凭据仍未执行，保持为待验收项。

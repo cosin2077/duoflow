@@ -1,10 +1,16 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-23 Server 交付合同硬化
+
+本轮确认 `apps/server/src` 已与上游 Server 0.21.0 逐文件对齐；补齐部署和可复现性合同：独立鉴权文件安装、动态 Server 子目录和 Node 路径渲染、无鉴权远程监听保护、source ledger evidence path 存在性校验，以及仓库内冻结的 FileSystem 兼容夹具。部署 fixture 从 11 项扩展为 13 项，新增自定义子目录、鉴权安装和缺失凭据 fail-closed 场景。真实 VPS/systemd、OAuth/Drive 和 Chrome 跨进程互操作仍需外部验收。
+
+上游 Client 已漂移至 0.60.5，并新增 `autoSteerPrompt` 全局设置；扩展当前 0.59.1 尚未同步该字段，故 Client strict audit 仍故意 fail-closed。
+
 本项目以 `../web-assist-server/userscript/tampermonkey.web-assist.js` 和
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟
 Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除油猴环境中的妥协。
 
-> 当前状态（2026-09-21）：目标上游为 Client **0.59.1** / Server **0.21.0**，扩展包版本已同步为 **0.59.1**。页面自动化、PageContent、Annotation V3、Model Processing、FileSystem、Archive v5、Apps Runtime、Shadow UI、持久化生命周期 Hook、Agent 操作指针、`manage_agent_config` 和 Provider 预输出重试已有本地实现；本轮补齐 FileSystem workspace/版本/分块/二进制/搜索、`fileRef`/`output`/子代理授权、Archive v5 transfer 与恢复校验，并把上游行为测试目录读取改为双快照 fail-closed。旧 Agent Storage 仅保留历史归档兼容路径，不再作为当前公开工具。真实 OAuth/Drive 账号、生产 Server 互操作、跨设备恢复、双运行时逐案差分、完整 source map mappings 和真实 Provider 网络验证仍未完成；上游 sibling 工作树仍在漂移，严格 audit 会拒绝将瞬时快照视作新基线，不能宣称 100% 对齐。最新规格与证据见 [docs/alignment.md](docs/alignment.md) 和 [qa.md](qa.md)。下方历史章节保留旧版本证据。
+> 历史状态（2026-09-21）：当时目标上游为 Client **0.59.1** / Server **0.21.0**，扩展包版本为 **0.59.1**。页面自动化、PageContent、Annotation V3、Model Processing、FileSystem、Archive v5、Apps Runtime、Shadow UI、持久化生命周期 Hook、Agent 操作指针、`manage_agent_config` 和 Provider 预输出重试已有本地实现；该段保留当时的实现记录。当前上游 Client 已漂移至 **0.60.5**，最新状态以本文件开头、[docs/alignment.md](docs/alignment.md) 和 [qa.md](qa.md) 为准；真实 OAuth/Drive、生产 Server 互操作、跨设备恢复、双运行时逐案差分、完整 source map mappings 和真实 Provider 网络验证仍未完成。
 
 ## 2026-09-21 Client 0.59.1 FileSystem 与 Archive v5 对齐
 
@@ -407,3 +413,32 @@ Tampermonkey，而是保留有效产品能力，并用 Chrome 原生 API 消除�
 - 不照搬上游单文件结构；按 Contracts、Agent Core、Browser Runtime、Content Runtime、Server、Companion 和 UI 分责。
 - 上游每次变化先做契约与行为差异审计，再按 Chrome 原生边界实现，不以复制源码行数作为对齐证据。
 - 功能完成必须同时具备单元测试、独立 Chromium E2E、Service Worker 重启恢复验证、视觉截图证据和最终代码审查。
+
+## 2026-09-23 Server 0.21.0 原生运行时升级
+
+### 工程集成补强（同日追加）
+
+- `.env.example` 不再默认指向不存在的生产鉴权文件；本地使用 `WA_AUTH_USERS`，生产由部署脚本通过 `--auth-file` 注入。
+- source ledger 对 evidence path 增加真实路径边界检查，阻断 symlink 越界，并加入回归测试。
+- 移除 `apps/server` 嵌套 Biome 根配置，改用 monorepo 根配置；冻结的 userscript 兼容夹具不参与根 lint。
+
+此前 `apps/server` 只是 0.7.0 的轻量 HTTP 兼容层，扩展虽然已经实现 Archive v5、FileSystem 和 Server capability negotiation，仓库内实际 Server 却无法提供这些合同。本轮完成 Server 运行时升级：以 `../web-assist-server` 当前 0.21.0 源码为唯一事实来源，迁入 Fastify 应用、配置、路由、存储和测试。
+
+- **架构**：Node 原生 HTTP → Fastify 5 + Zod provider；统一 `AppError`、OpenAPI 3.1、Swagger/Scalar、request id、CORS、限流、metrics、readiness 和 graceful shutdown。
+- **数据与租户**：新增多用户租户路径、配额/磁盘下限、耐久原子写入、FileSystem workspace、Archive v5 chunk/manifest/revision 管理、恢复校验、保留与垃圾回收。
+- **网络与安全**：Fetch gateway 增加 DNS/IP pinning、SSRF 私网拒绝、重定向策略、绝对 deadline、流大小限制；文件工具防敏感文件、路径穿越、符号链接逃逸和跨租户读取。
+- **控制能力**：Remote Control 改为带指纹、幂等、长轮询、取消/恢复/uncertain 语义的 task coordinator；VPS shell 默认关闭并通过硬规则、LLM judge、一次性审批和输出/配额限制 fail-closed。
+- **OAuth/TTS**：加入托管 Drive OAuth start/poll/callback/refresh broker 和 Edge TTS adapter，能力按配置动态暴露。
+- **合同迁移**：默认 base path 改为 `/web-assist`；旧 config/state/conversations 简化接口和旧 WebSocket 不再作为当前 Server 合同。扩展设置占位符与 README 已同步。
+- **验证**：Server typecheck、build 通过；完整上游 Server 测试迁移后 **219/219** 通过（新增 11 项 monorepo 部署 fixture）。测试覆盖 auth、Archive/FileSystem、Drive OAuth、Fetch SSRF、Remote Control、VPS、metrics/readiness、TTS、OpenAPI、graceful shutdown、userscript FileSystem 归档往返及部署失败诊断。
+
+真实 Google OAuth/Drive、生产部署和 Chrome 扩展跨进程互操作需要在允许真实账号/fixture 的环境单独验收；本地 219/219 不替代这些证据。
+
+### 2026-09-23 Server 部署与工程入口补齐
+
+在迁移 Server 运行时后，继续补齐与独立上游 Server 同等级的可运维交付：
+
+- 部署脚本默认从 monorepo 根 checkout 固定 ref，并用 `pnpm --filter @web-assist/server build` 构建真实 Server 包；缺少全局 pnpm 时回退 Corepack。
+- 远端凭据通过受限临时文件传输，SSH 失败、退出和信号都会清理；服务使用 systemd `LoadCredential`、非 root 用户、`NoNewPrivileges`、`ProtectSystem=strict` 和显式可写目录。
+- readiness 探针使用 15 次、每次连接/请求超时的有界重试；失败时采集 systemd/journal 诊断，但不会掩盖原始健康检查失败。
+- 11 项本地 deployment fixture 已通过，覆盖 branch/tag/SHA、路径、超时、诊断、pnpm/Corepack 和敏感临时文件清理；未连接真实 VPS。

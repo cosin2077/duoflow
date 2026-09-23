@@ -1,27 +1,42 @@
 {
   "name": "@web-assist/server",
-  "version": "0.7.0",
+  "version": "0.21.0",
   "private": true,
   "type": "module",
+  "description": "Web Assist Server runtime (aligned with ../web-assist-server)",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@9.15.9",
   "bin": {
-    "web-assist-server": "./dist/index.js"
+    "web-assist-server": "./dist/main.js"
   },
   "scripts": {
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --outfile=dist/index.js --sourcemap",
-    "start": "node dist/index.js",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "dev": "tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm build && node --import tsx/esm --test test/**/*.test.ts test/auth/server-auth.test.mjs test/legacy/remote-control.test.mjs test/legacy/security.test.mjs",
+    "test:live-tts": "pnpm build && node --test test/legacy/tts.test.mjs",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test",
+    "lint": "biome check src test package.json",
+    "format": "biome check --write src test package.json"
   },
   "dependencies": {
-    "@web-assist/contracts": "workspace:*",
+    "@fastify/swagger": "9.8.1",
+    "@scalar/fastify-api-reference": "1.67.0",
+    "fastify": "5.12.1",
+    "fastify-type-provider-zod": "7.0.0",
+    "openapi-types": "12.1.3",
     "ws": "8.21.3",
-    "zod": "4.4.3"
+    "zod": "4.5.4"
   },
   "devDependencies": {
-    "@types/node": "24.10.1",
+    "@types/node": "26.4.0",
     "@types/ws": "8.18.1",
-    "esbuild": "0.27.0",
-    "typescript": "5.9.3",
-    "vitest": "4.1.11"
+    "fake-indexeddb": "^6.2.5",
+    "tsx": "4.23.13",
+    "typescript": "7.0.2",
+    "@biomejs/biome": "2.5.11"
   }
 }

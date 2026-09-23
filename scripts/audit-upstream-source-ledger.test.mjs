@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -46,8 +46,8 @@ async function withLedgerFixture(run) {
         domain: "bootstrap",
         status: "oracle-verified",
         upstreamSymbols: ["boot"],
-        extensionPaths: ["src/bootstrap.ts"],
-        testPaths: ["src/bootstrap.test.ts"],
+        extensionPaths: ["scripts/audit-upstream-source-ledger.mjs"],
+        testPaths: ["scripts/audit-upstream-source-ledger.test.mjs"],
         visualStates: [],
         serverLinks: [],
         nativeUpgrade: null,
@@ -62,8 +62,8 @@ async function withLedgerFixture(run) {
         domain: "ui",
         status: "oracle-verified",
         upstreamSymbols: ["mount"],
-        extensionPaths: ["src/ui.tsx"],
-        testPaths: ["e2e/ui.spec.ts"],
+        extensionPaths: ["scripts/audit-upstream-source-ledger.mjs"],
+        testPaths: ["scripts/audit-upstream-source-ledger.test.mjs"],
         visualStates: ["main.empty"],
         serverLinks: [],
         nativeUpgrade: null,
@@ -79,7 +79,7 @@ async function withLedgerFixture(run) {
         status: "native-upgrade-verified",
         upstreamSymbols: ["route"],
         extensionPaths: ["apps/server/src/app.ts"],
-        testPaths: ["apps/server/src/app.test.ts"],
+        testPaths: ["apps/server/test/http/openapi-contract.test.ts"],
         visualStates: [],
         serverLinks: ["GET /health"],
         nativeUpgrade: "Typed route and stricter error boundary.",
@@ -203,4 +203,90 @@ test("source ledger rejects duplicate ids and unknown file keys", async () => {
       /unknown ledger file: companion/u,
     );
   });
+});
+
+test("source ledger rejects stale or outside-root evidence paths", async () => {
+  const module = await loadAuditModule();
+  await withLedgerFixture(async ({ ledger }) => {
+    const missing = structuredClone(ledger);
+    missing.regions[0].extensionPaths = ["apps/server/does-not-exist.ts"];
+    await assert.rejects(
+      module.auditSourceLedger({ ledger: missing }),
+      /client-bootstrap references missing extensionPaths file/u,
+    );
+
+    const outside = structuredClone(ledger);
+    outside.regions[0].extensionPaths = ["../outside.ts"];
+    await assert.rejects(
+      module.auditSourceLedger({ ledger: outside }),
+      /client-bootstrap references extensionPaths path outside audit root/u,
+    );
+  });
+});
+
+test("source ledger rejects evidence symlinks that resolve outside the audit root", async () => {
+  const module = await loadAuditModule();
+  const directory = await mkdtemp(path.join(tmpdir(), "web-assist-source-ledger-symlink-"));
+  const outsideDirectory = await mkdtemp(path.join(tmpdir(), "web-assist-source-ledger-outside-"));
+  try {
+    const clientPath = path.join(directory, "client.js");
+    const serverPath = path.join(directory, "server.js");
+    const outsidePath = path.join(outsideDirectory, "outside.ts");
+    const evidenceLink = path.join(directory, "evidence.ts");
+    await Promise.all([
+      writeFile(clientPath, "client\n", "utf8"),
+      writeFile(serverPath, "server\n", "utf8"),
+      writeFile(outsidePath, "outside\n", "utf8"),
+      writeFile(path.join(directory, "test.ts"), "test\n", "utf8"),
+    ]);
+    await symlink(outsidePath, evidenceLink);
+    const ledger = {
+      schemaVersion: 1,
+      files: {
+        client: { path: clientPath, lineCount: 1, sha256: sha256("client\n") },
+        server: { path: serverPath, lineCount: 1, sha256: sha256("server\n") },
+      },
+      regions: [
+        {
+          file: "client",
+          id: "client-bootstrap",
+          startLine: 1,
+          endLine: 1,
+          sourceSha256: sha256("client"),
+          domain: "bootstrap",
+          status: "oracle-verified",
+          upstreamSymbols: ["boot"],
+          extensionPaths: ["evidence.ts"],
+          testPaths: ["test.ts"],
+          visualStates: [],
+          serverLinks: [],
+          nativeUpgrade: null,
+          reviewNotes: "Checked evidence path confinement.",
+        },
+        {
+          file: "server",
+          id: "server-http",
+          startLine: 1,
+          endLine: 1,
+          sourceSha256: sha256("server"),
+          domain: "http",
+          status: "oracle-verified",
+          upstreamSymbols: ["route"],
+          extensionPaths: ["test.ts"],
+          testPaths: ["test.ts"],
+          visualStates: [],
+          serverLinks: ["GET /health"],
+          nativeUpgrade: null,
+          reviewNotes: "Checked evidence path confinement.",
+        },
+      ],
+    };
+    await assert.rejects(
+      module.auditSourceLedger({ ledger, rootDirectory: directory }),
+      /client-bootstrap references extensionPaths path outside audit root/u,
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+    await rm(outsideDirectory, { recursive: true, force: true });
+  }
 });

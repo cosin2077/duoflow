@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -29,15 +29,55 @@ function assertNonEmptyStrings(region, field) {
   }
 }
 
-function validateCompleteEvidence(region) {
-  if (!COMPLETE_STATUSES.has(region.status)) return;
-  assertNonEmptyStrings(region, "upstreamSymbols");
-  assertNonEmptyStrings(region, "extensionPaths");
-  assertNonEmptyStrings(region, "testPaths");
-  if (region.domain === "ui") assertNonEmptyStrings(region, "visualStates");
-  if (!region.reviewNotes?.trim()) throw new Error(`${region.id} is missing reviewNotes`);
-  if (region.status === "native-upgrade-verified" && !region.nativeUpgrade?.trim()) {
-    throw new Error(`${region.id} is missing nativeUpgrade`);
+async function validateCompleteEvidence(region, rootDirectory) {
+  if (COMPLETE_STATUSES.has(region.status)) {
+    assertNonEmptyStrings(region, "upstreamSymbols");
+    assertNonEmptyStrings(region, "extensionPaths");
+    assertNonEmptyStrings(region, "testPaths");
+    if (region.domain === "ui") assertNonEmptyStrings(region, "visualStates");
+    if (!region.reviewNotes?.trim()) throw new Error(`${region.id} is missing reviewNotes`);
+    if (region.status === "native-upgrade-verified" && !region.nativeUpgrade?.trim()) {
+      throw new Error(`${region.id} is missing nativeUpgrade`);
+    }
+  }
+  const auditRoot = await realpath(rootDirectory);
+  for (const field of ["extensionPaths", "testPaths"]) {
+    const evidencePaths = Array.isArray(region[field]) ? region[field] : [];
+    for (const relativePath of evidencePaths) {
+      const lexicalPath = path.resolve(rootDirectory, relativePath);
+      const relativeToRoot = path.relative(rootDirectory, lexicalPath);
+      if (
+        path.isAbsolute(relativePath) ||
+        relativeToRoot === ".." ||
+        relativeToRoot.startsWith(`..${path.sep}`)
+      ) {
+        throw new Error(
+          `${region.id} references ${field} path outside audit root: ${relativePath}`,
+        );
+      }
+      let absolutePath;
+      try {
+        absolutePath = await realpath(lexicalPath);
+      } catch {
+        throw new Error(`${region.id} references missing ${field} file: ${relativePath}`);
+      }
+      const realRelativeToRoot = path.relative(auditRoot, absolutePath);
+      if (
+        realRelativeToRoot === ".." ||
+        realRelativeToRoot.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(realRelativeToRoot)
+      ) {
+        throw new Error(
+          `${region.id} references ${field} path outside audit root: ${relativePath}`,
+        );
+      }
+      try {
+        const metadata = await stat(absolutePath);
+        if (!metadata.isFile()) throw new Error("not a file");
+      } catch {
+        throw new Error(`${region.id} references missing ${field} file: ${relativePath}`);
+      }
+    }
   }
 }
 
@@ -49,7 +89,11 @@ function validateLedgerShape(ledger) {
   if (!Array.isArray(ledger.regions)) throw new Error("source ledger regions are missing");
 }
 
-export async function auditSourceLedger({ ledger, requireComplete = false }) {
+export async function auditSourceLedger({
+  ledger,
+  requireComplete = false,
+  rootDirectory = process.cwd(),
+}) {
   validateLedgerShape(ledger);
   const entries = await Promise.all(
     Object.entries(ledger.files).map(async ([key, descriptor]) => {
@@ -125,7 +169,7 @@ export async function auditSourceLedger({ ledger, requireComplete = false }) {
         `${region.file} region ${region.id} SHA-256 drift: expected ${region.sourceSha256}, received ${regionSha256}`,
       );
     }
-    validateCompleteEvidence(region);
+    await validateCompleteEvidence(region, rootDirectory);
   }
 
   const statuses = {};

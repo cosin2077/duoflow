@@ -45,7 +45,7 @@ apps/extension/.output/chrome-mv3
 刷新、跨域导航或 MV3 Service Worker 被回收后，扩展会从持久化状态恢复任务并重新绑定当前文档。
 
 在设置页的“HTTP Server”中填入最新 Server 的基础地址，例如
-`http://127.0.0.1:8787/remote/assist`。扩展会请求其 `/api/health` 和 `/api/tools`，支持
+`http://127.0.0.1:8787/web-assist`。扩展会请求其 `/api/health` 和 `/api/tools`，支持
 Bearer Token 或 Unicode 用户名/密码 Basic 鉴权；配置同步只上传全局/站点业务设置，
 不会上传 Server 地址、Server 鉴权凭据、模型 Provider API Key、AnySearch API Key 或自定义鉴权
 Header；只应连接可信本机 Server，远程连接必须使用受保护的 HTTPS 服务。
@@ -60,7 +60,7 @@ WA_AUTH_USERS='operator|replace-with-password|replace-with-token' \
 
 也可在 `ROOT/wa_auth_users.env` 中按每行 `username|password|token` 配置多用户，或通过
 `WA_AUTH_FILE` 指定鉴权文件。默认监听
-`127.0.0.1:8787`；每个用户的配置、状态和会话写入独立目录。未配置鉴权时 Server 拒绝启动。
+`127.0.0.1:8787`；每个用户的归档、文件、任务和执行工作区写入独立租户目录。未配置鉴权时只允许监听本机回环地址；远程监听必须配置鉴权。
 
 ## Enhanced Page Control
 
