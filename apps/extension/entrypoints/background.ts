@@ -498,6 +498,20 @@ export default defineBackground(() => {
   const supervisor = recoverPendingRestore(database, settings).then(() =>
     AgentSupervisor.open(database),
   );
+  const listVisibleRuns = async () => {
+    const runs = await (await supervisor).listRuns();
+    if (runs.length === 0) return runs;
+    const conversations = await database.conversations.bulkGet(
+      runs.map((run) => run.conversationId),
+    );
+    const ephemeralIds = new Set(
+      conversations
+        .filter((conversation) => conversation?.ephemeralTask === true)
+        .map((conversation) => conversation?.id)
+        .filter((id): id is NonNullable<typeof id> => id !== undefined),
+    );
+    return runs.filter((run) => !ephemeralIds.has(run.conversationId));
+  };
   const loadProviderProfile = async (profileId?: string, site?: string) => {
     const snapshot = await settings.getSnapshot();
     const profile = findProviderForSite(snapshot, site ?? "about:blank", profileId);
@@ -593,6 +607,11 @@ export default defineBackground(() => {
       const draft = await agent.createDraft(target);
       return draft.run;
     },
+    createEphemeralChildDraft: async (target, _signal) => {
+      const agent = await workflow;
+      const draft = await agent.createEphemeralDraft(target);
+      return draft.run;
+    },
     continueChild: async ({ runId, prompt, target }, _signal) => {
       const agent = await workflow;
       return (await agent.continueDraftFromRuntime(runId, prompt, target)).run;
@@ -606,6 +625,10 @@ export default defineBackground(() => {
         .equals(run.conversationId)
         .sortBy("createdAt");
       return messages.findLast((message) => message.role === "assistant")?.content ?? "";
+    },
+    deleteChildConversation: async (runId) => {
+      const agent = await workflow;
+      await agent.deleteConversation(runId);
     },
     appendOutcome: async (sourceRunId, content, messageId) => {
       await (await workflow).appendExternalOutcome(sourceRunId, content, messageId);
@@ -973,6 +996,10 @@ export default defineBackground(() => {
         return false;
       }
     },
+    shouldDisplayRun: async (run) => {
+      const conversation = await database.conversations.get(run.conversationId);
+      return conversation?.ephemeralTask !== true;
+    },
   });
   registerBrowserEntrypoints({
     runtime: { onInstalled: chrome.runtime.onInstalled },
@@ -1010,7 +1037,7 @@ export default defineBackground(() => {
   void supervisor
     .then(async (ready) => {
       await connectRunNotifications(runNotifications, {
-        listRuns: () => ready.listRuns(),
+        listRuns: () => listVisibleRuns(),
         subscribeSnapshots: (listener) =>
           ready.subscribeSnapshots((run, event) => listener(run, event.type)),
       });
@@ -1727,6 +1754,20 @@ export default defineBackground(() => {
     workflow,
     documents,
     extensionId: chrome.runtime.id,
+    getFileSystem: () => fileSystem,
+    downloadFile: async ({ filename, mimeType, bytes }) => {
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      const url = `data:${mimeType};base64,${btoa(binary)}`;
+      const downloadId = await chrome.downloads.download({
+        url,
+        filename: filename.replace(/^\/+|(?:^|\/)\.\.(?=\/|$)/gu, ""),
+        saveAs: false,
+        conflictAction: "uniquify",
+      });
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      return downloadId;
+    },
     recoverDocument: recoverRegisteredDocument,
   });
   void workflow
@@ -1768,7 +1809,7 @@ export default defineBackground(() => {
                 pageLayout: snapshot.pageLayout,
               };
             })
-            .register("run.list", z.object({}).strict(), async () => (await supervisor).listRuns())
+            .register("run.list", z.object({}).strict(), async () => listVisibleRuns())
             .register("run.get", z.object({ id: RunIdSchema }).strict(), async ({ id }) =>
               (await supervisor).getRun(id),
             )
@@ -2503,7 +2544,7 @@ export default defineBackground(() => {
       return;
     }
     const source: RunSnapshotSource = {
-      listRuns: async () => (await supervisor).listRuns(),
+      listRuns: async () => listVisibleRuns(),
       subscribeSnapshots(listener) {
         let active = true;
         let unsubscribe: () => void = () => undefined;

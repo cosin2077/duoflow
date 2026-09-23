@@ -55,6 +55,7 @@ const SAFE_KEYS = new Set([
   "autoSteerModel",
   "autoSteeringMax",
   "autoSteerOnComplete",
+  "autoSteerPrompt",
   "reasoningBankEnabled",
   "desktopNotifications",
   "defaultStorageProvider",
@@ -156,12 +157,14 @@ function validateChanges(scope: "site" | "global", changes: unknown): Record<str
         "visionModel",
         "autoSteeringModel",
         "autoSteerModel",
+        "autoSteerPrompt",
         "customSystemPrompt",
       ].includes(key)
     ) {
       if (
         typeof value !== "string" ||
-        value.length > (key === "customSystemPrompt" ? 12_000 : 200) ||
+        value.length >
+          (key === "customSystemPrompt" ? 12_000 : key === "autoSteerPrompt" ? 4_000 : 200) ||
         [...value].some((character) => {
           const code = character.codePointAt(0);
           return code !== undefined && (code <= 0x1f || code === 0x7f);

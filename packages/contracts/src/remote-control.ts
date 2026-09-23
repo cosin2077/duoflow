@@ -126,6 +126,7 @@ export const RemotePublicTaskSchema = z
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
     expiresAt: TimestampSchema,
+    stateDeadlineAt: TimestampSchema.nullable().optional(),
     finishedAt: TimestampSchema.nullable(),
   })
   .strict();

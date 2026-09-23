@@ -5,6 +5,7 @@ import type {
   ConversationId,
   QueuedInstruction,
   QueuedInstructionId,
+  RunId,
   RunStatus,
   RuntimeTask,
   ToolCall,
@@ -14,13 +15,14 @@ import type { ClipEntry } from "../research/clips";
 import { ActivityBar } from "./ActivityBar";
 import { ApprovalPrompt } from "./ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
-import { Composer } from "./Composer";
+import { Composer, type ComposerProps } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import type { ConversationDraftController } from "./draft-controller";
 import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
 import { useConversationDraft } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
+import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
 
 export interface ChatShellProps {
   messages: CanonicalMessage[];
@@ -32,7 +34,7 @@ export interface ChatShellProps {
   pendingApproval?: ToolCall | undefined;
   approvalError?: string | undefined;
   conversations?: ConversationListItem[];
-  activeRunId?: string | undefined;
+  activeRunId?: RunId | undefined;
   activity?: ConversationActivityState | undefined;
   onResolveRecovery?: ((decision: "resume" | "discard") => void) | undefined;
   onResolveApproval?: ((decision: "approve" | "reject") => void) | undefined;
@@ -54,6 +56,7 @@ export interface ChatShellProps {
   onDisableRuntimeTask?: ((id: RuntimeTask["id"]) => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
   onCompact?: (() => void) | undefined;
+  onOpenFiles?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
   onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
   conversationId: ConversationId;
@@ -64,6 +67,7 @@ export interface ChatShellProps {
   queuedInstructions?: QueuedInstruction[];
   onQueue?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
+  onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
   onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onUpdateQueued?: ((id: QueuedInstructionId, content: string) => void) | undefined;
   onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
@@ -124,6 +128,7 @@ export function ChatShell({
   onDisableRuntimeTask,
   onOpenSettings,
   onCompact,
+  onOpenFiles,
   onClose,
   onHeaderPointerDown,
   conversationId,
@@ -132,6 +137,7 @@ export function ChatShell({
   queuedInstructions = [],
   onQueue,
   onSteer,
+  onAutoSteerPrompt,
   onSteerQueued,
   onUpdateQueued,
   onRemoveQueued,
@@ -160,6 +166,7 @@ export function ChatShell({
     { messageId: CanonicalMessage["id"]; request: number } | undefined
   >();
   const [libraryCloseRequest, setLibraryCloseRequest] = useState(0);
+  const [filesOpen, setFilesOpen] = useState(false);
   const [shortcutError, setShortcutError] = useState<string>();
   const draftView = useConversationDraft(draftController, conversationId);
   const attachmentDrop = useAttachmentDrop({
@@ -254,6 +261,20 @@ export function ChatShell({
             onClick={onCompact}
           >
             <WebAssistIcon name="archive" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="wa-header-button"
+            aria-label="打开文件工作区"
+            title="文件工作区"
+            onClick={() => {
+              if (!activeRunId) return;
+              setLibraryCloseRequest((current) => current + 1);
+              setFilesOpen(true);
+              onOpenFiles?.();
+            }}
+          >
+            <WebAssistIcon name="folder" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -365,6 +386,12 @@ export function ChatShell({
           onStop={onStop}
         />
       )}
+      {filesOpen && activeRunId ? (
+        <FileWorkspaceDialog
+          runId={activeRunId}
+          onClose={() => setFilesOpen(false)}
+        />
+      ) : null}
       {draftView ? (
         <Composer
           running={active.includes(status)}
@@ -377,6 +404,7 @@ export function ChatShell({
           onSend={handleSend}
           onQueue={onQueue}
           onSteer={onSteer}
+          {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
           onStop={onStop}
         />
       ) : null}

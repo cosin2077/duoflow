@@ -66,6 +66,7 @@ function task(status: RemotePublicTask["status"] = "claimed"): RemotePublicTask 
     createdAt: 1,
     updatedAt: 2,
     expiresAt: 60_000,
+    stateDeadlineAt: null,
     finishedAt: null,
   };
 }

@@ -670,6 +670,10 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         } finally {
           await cdp.detach();
         }
+        // Chrome may report the worker as stopped before the runtime message
+        // endpoint is recreated. Wait for the replacement worker so the next
+        // extension-page RPC cannot race service-worker startup.
+        await extensionWorker(context);
       },
     };
     try {

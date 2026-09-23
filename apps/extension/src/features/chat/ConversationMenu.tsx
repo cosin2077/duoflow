@@ -7,7 +7,7 @@ import type {
   RunStatus,
   RuntimeTask,
 } from "@web-assist/contracts";
-import { Check, Eye, Pencil, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
+import { Check, Eye, FileText, Pencil, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { deepActiveElement } from "../../platform/ui/ui-root";
@@ -25,6 +25,7 @@ export interface ConversationListItem {
   activity?: ConversationActivityState;
   messages?: CanonicalMessage[];
   queueCount?: number;
+  fileCount?: number;
   storageStatus?: "saved" | "dirty" | "saving";
   taskError?: AgentTaskError;
   recoveryPending?: boolean;
@@ -464,7 +465,20 @@ export function ConversationMenu({
                           }}
                         >
                           <span className="wa-conversation-item-copy">
-                            <strong>{conversation.title}</strong>
+                            <span className="wa-conversation-title-line">
+                              <strong>{conversation.title}</strong>
+                              {conversation.fileCount && conversation.fileCount > 0 ? (
+                                <span
+                                  className="wa-conversation-files"
+                                  role="img"
+                                  aria-label={`文件工作区：${conversation.fileCount} 个文件`}
+                                  title={`文件工作区：${conversation.fileCount} 个文件`}
+                                >
+                                  <FileText aria-hidden="true" size={12} />
+                                  <span>{conversation.fileCount}</span>
+                                </span>
+                              ) : null}
+                            </span>
                             <small>
                               {activeStatuses.includes(conversation.status) ? "运行中" : "已保存"}
                             </small>

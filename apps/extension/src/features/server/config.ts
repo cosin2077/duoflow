@@ -181,6 +181,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       autoSteerOnComplete: settings.agent.autoSteerOnComplete,
       autoSteerModel: settings.agent.autoSteeringModel,
       autoSteerMax: settings.agent.autoSteeringMax,
+      autoSteerPrompt: settings.agent.autoSteerPrompt,
       settingsDensity: settings.agent.settingsDensity,
       compactTimeoutSec: settings.agent.compactTimeoutSec,
       crossTabAutoRun: settings.agent.crossTabAutoRun,
@@ -286,6 +287,9 @@ export function applyServerConfigPayload(
         ? { autoSteeringModel: chat.autoSteerModel }
         : {}),
       ...(typeof chat.autoSteerMax === "number" ? { autoSteeringMax: chat.autoSteerMax } : {}),
+      ...(typeof chat.autoSteerPrompt === "string"
+        ? { autoSteerPrompt: chat.autoSteerPrompt }
+        : {}),
       ...(chat.settingsDensity === "compact" ||
       chat.settingsDensity === "medium" ||
       chat.settingsDensity === "spacious"

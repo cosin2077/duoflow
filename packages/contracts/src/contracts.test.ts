@@ -539,6 +539,7 @@ describe("shared contracts", () => {
       autoSteerOnComplete: false,
       autoSteeringModel: "",
       autoSteeringMax: 3,
+      autoSteerPrompt: "",
       maxConversations: 10_000,
       historyDisplayMode: "context",
       settingsDensity: "medium",

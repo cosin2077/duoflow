@@ -312,6 +312,12 @@ export function ExtensionsView({
         <LifecycleHooksView
           {...(siteKey === undefined ? {} : { siteOrigin: `https://${siteKey}` })}
         />
+        <div className="wa-info-band" role="note">
+          <WebAssistIcon name="messageSquare" aria-hidden="true" />
+          <span>
+            JS 脚本会在选定生命周期中长期执行。源码不是安全沙箱，提供完整页面、网络、GM、存储和当前工具运行时；保存前会进行编译与明显风险提示，但不会替你保证代码安全或正确。
+          </span>
+        </div>
       </div>
       <div ref={memoryRef} id="wa-extension-memory" className="wa-extension-block">
         <div className="wa-extension-grid">
@@ -345,9 +351,8 @@ export function ExtensionsView({
       <div className="wa-extension-help">
         <WebAssistIcon name="messageSquare" aria-hidden="true" />
         <span>
-          Agent 可在流程层及后用 memorize
-          自动追加，也可直接在此编辑。自定义工具默认在页面域执行；声明 privileged 运行域或跨域
-          Origin 时，保存前会展示完整能力清单和内容标识并重新确认。
+          Agent 可在流程层及后用 memorize 自动追加，也可直接在此编辑。设置页 implementation 默认使用
+          Web Assist 全权限，可操作页面、使用 GM API 与 __wa 辅助函数；仅保存可信代码。
         </span>
       </div>
     </section>

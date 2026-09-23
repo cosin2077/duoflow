@@ -1,12 +1,12 @@
 {
   "name": "@web-assist/extension",
-  "version": "0.59.1",
+  "version": "0.61.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "wxt build",
     "dev": "wxt",
-    "pretest:e2e": "pnpm run build",
+    "pretest:e2e": "pnpm --filter @web-assist/server build && pnpm run build",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "typecheck": "wxt prepare && tsc --noEmit"

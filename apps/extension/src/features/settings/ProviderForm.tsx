@@ -541,6 +541,22 @@ export function ProviderForm({
           />
           <small>连续自动模拟用户继续的上限（0 = 禁用），默认 3；超限即停，防无限循环。</small>
         </label>
+        <label className="wa-field" data-settings-level="advanced">
+          <span>自定义 Auto Steering 提示词</span>
+          <textarea
+            aria-label="Auto Steering 自定义提示词"
+            maxLength={4_000}
+            rows={4}
+            defaultValue={agent.autoSteerPrompt}
+            placeholder="例如：只有完成实现并通过测试后才结束；需要用户决定时停止。"
+            onBlur={(event) =>
+              onAgentChange({ ...agent, autoSteerPrompt: event.currentTarget.value.trim() })
+            }
+          />
+          <small>
+            作为全局默认判断规则；当前会话可用 /auto-steering-prompt 临时覆盖，最多 4000 个字符。
+          </small>
+        </label>
       </div>
       {errors.root ? (
         <p className="wa-form-error" role="alert">

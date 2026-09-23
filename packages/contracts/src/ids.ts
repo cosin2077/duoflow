@@ -30,7 +30,12 @@ function idSchema(prefix: IdPrefix) {
 
 export const RunIdSchema = idSchema("run").brand<"RunId">();
 export const SessionIdSchema = idSchema("session").brand<"SessionId">();
-export const ConversationIdSchema = idSchema("conversation").brand<"ConversationId">();
+const EphemeralConversationIdSchema = z
+  .string()
+  .regex(/^c_tab_task_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+export const ConversationIdSchema = z
+  .union([idSchema("conversation"), EphemeralConversationIdSchema])
+  .brand<"ConversationId">();
 export const MessageIdSchema = idSchema("message").brand<"MessageId">();
 export const ToolCallIdSchema = idSchema("tool").brand<"ToolCallId">();
 export const RunEventIdSchema = idSchema("event").brand<"RunEventId">();

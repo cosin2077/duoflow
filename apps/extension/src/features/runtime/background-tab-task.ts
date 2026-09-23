@@ -59,12 +59,14 @@ interface BackgroundTabTaskDependencies {
   stopRun(runId: RunId): Promise<void>;
   waitForDocument(tabId: number, signal: AbortSignal): Promise<DocumentBinding>;
   createChildDraft(target: PageTarget, signal: AbortSignal): Promise<AgentRun>;
+  createEphemeralChildDraft?(target: PageTarget, signal: AbortSignal): Promise<AgentRun>;
   continueChild(
     input: { runId: RunId; prompt: string; target: PageTarget },
     signal: AbortSignal,
   ): Promise<AgentRun>;
   getRun(runId: RunId): Promise<AgentRun | undefined>;
   getResult(runId: RunId): Promise<string>;
+  deleteChildConversation?(runId: RunId): Promise<void>;
   appendOutcome(
     sourceRunId: RunId,
     message: string,
@@ -79,6 +81,7 @@ interface BackgroundTabTaskDependencies {
   saveEnvelope(envelope: BackgroundTabTaskEnvelope): Promise<void>;
   getEnvelope(id: string): Promise<BackgroundTabTaskEnvelope | undefined>;
   listRecoverableEnvelopes(): Promise<BackgroundTabTaskEnvelope[]>;
+  listEnvelopes?(): Promise<BackgroundTabTaskEnvelope[]>;
   activateEnvelope(id: string): Promise<BackgroundTabTaskEnvelope | undefined>;
   settleEnvelope(
     id: string,
@@ -101,6 +104,11 @@ export function createBackgroundTabTaskPersistence(database: WebAssistDatabase) 
       return (await database.backgroundTabTasks.toArray())
         .map((envelope) => BackgroundTabTaskEnvelopeSchema.parse(envelope))
         .filter((envelope) => envelope.delivery !== "finalized");
+    },
+    async listEnvelopes(): Promise<BackgroundTabTaskEnvelope[]> {
+      return (await database.backgroundTabTasks.toArray()).map((envelope) =>
+        BackgroundTabTaskEnvelopeSchema.parse(envelope),
+      );
     },
     async activateEnvelope(id: string): Promise<BackgroundTabTaskEnvelope | undefined> {
       return database.transaction("rw", database.backgroundTabTasks, async () => {
@@ -280,7 +288,9 @@ export class BackgroundTabTaskService {
     });
     await this.dependencies.saveEnvelope(envelope);
 
-    const creating = this.dependencies.createChildDraft(target, signal);
+    const creating = (
+      this.dependencies.createEphemeralChildDraft ?? this.dependencies.createChildDraft
+    )(target, signal);
     let child: AgentRun;
     try {
       child = await abortable(creating, signal);
@@ -354,14 +364,22 @@ export class BackgroundTabTaskService {
   }
 
   async handleTabClosed(tabId: number): Promise<void> {
-    const envelopes = await this.dependencies.listRecoverableEnvelopes();
+    const envelopes = await (this.dependencies.listEnvelopes?.() ??
+      this.dependencies.listRecoverableEnvelopes());
     await Promise.all(
       envelopes
         .filter(
-          (envelope) =>
-            envelope.tabId === tabId && ["preparing", "active"].includes(envelope.status),
+          (envelope) => envelope.tabId === tabId,
         )
-        .map((envelope) => this.settle(envelope, "closed")),
+        .map(async (envelope) => {
+          if (["preparing", "active"].includes(envelope.status)) {
+            await this.settle(envelope, "closed");
+            return;
+          }
+          if (envelope.childRunId !== undefined && envelope.delivery === "finalized") {
+            await this.dependencies.deleteChildConversation?.(envelope.childRunId);
+          }
+        }),
     );
   }
 
@@ -541,6 +559,8 @@ export class BackgroundTabTaskService {
         : `🪟 后台任务失败 · ${host}（标签页保留，可切换过去排查现场）`;
     await this.dependencies.appendOutcome(claimed.sourceRunId, message, claimed.outcomeMessageId);
     await this.dependencies.finalizeDelivery(claimed.id, owner);
+    if (claimed.childRunId !== undefined) {
+    }
     return { status: resultStatus, runId: claimed.childRunId };
   }
 }

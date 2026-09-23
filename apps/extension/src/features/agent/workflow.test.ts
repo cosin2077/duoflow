@@ -159,6 +159,7 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(started.run.id);
 
     expect(requests[1]).toEqual({
+      maxOutputTokens: 96,
       messages: [
         {
           role: "system",
@@ -174,11 +175,11 @@ describe("AgentWorkflow", () => {
     });
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
-      conversation: { title: "E2E fixture ready" },
+      conversation: { title: "E2E fixture rea", titleSource: "auto" },
     });
   });
 
-  it("keeps the initial title when first-turn conversation naming fails", async () => {
+  it("falls back to the first user message when first-turn conversation naming fails", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     let requestIndex = 0;
@@ -204,7 +205,7 @@ describe("AgentWorkflow", () => {
 
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
-      conversation: { title: "新对话" },
+      conversation: { title: "保留这个标题", titleSource: "auto" },
     });
   });
 
@@ -1664,6 +1665,7 @@ describe("AgentWorkflow", () => {
         autoSteerOnComplete: true,
         autoSteeringModel: "judge-model",
         autoSteeringMax: 2,
+        autoSteerPrompt: "只有完成实现并通过测试后才结束",
         maxConversations: 10_000,
         historyDisplayMode: "context",
         reasoningBankEnabled: false,
@@ -1728,6 +1730,9 @@ describe("AgentWorkflow", () => {
     });
     const judgeUserMessage = String(judgeRequests[0]?.messages.at(-1)?.content);
     expect(judgeUserMessage).toContain("请判断以下 Agent 运行的完成度");
+    expect(String(judgeRequests[0]?.messages[0]?.content)).toContain(
+      "只有完成实现并通过测试后才结束",
+    );
     expect(judgeUserMessage).not.toContain("__wa_message");
     expect(parseAutoSteeringJudgeUserMessage(judgeUserMessage)).toMatchObject({
       taskGoal: "完整检查页面",
@@ -2718,6 +2723,27 @@ describe("AgentWorkflow", () => {
     await expect(workflow.getSnapshot(draft.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
       messages: [{ content: "从草稿开始" }, { content: "草稿已执行" }],
+    });
+  });
+
+  it("keeps open_tab transcripts out of visible history and conversation limits", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const ephemeral = await workflow.createEphemeralDraft(target());
+    expect(ephemeral.conversation.ephemeralTask).toBe(true);
+    await expect(workflow.listForTab(target().tabId)).resolves.toEqual([]);
+    await expect(workflow.enforceConversationLimit(0)).resolves.toBe(0);
+    await expect(database.conversations.get(ephemeral.conversation.id)).resolves.toMatchObject({
+      ephemeralTask: true,
     });
   });
 

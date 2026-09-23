@@ -757,6 +757,9 @@ describe("SettingsView", () => {
     const judgeModel = screen.getByLabelText("Auto Steering 判断模型（可选）");
     await user.type(judgeModel, "judge-model");
     await user.tab();
+    const judgePrompt = screen.getByLabelText("Auto Steering 自定义提示词");
+    await user.type(judgePrompt, "只有完成实现并通过测试后才结束");
+    await user.tab();
     const max = screen.getByLabelText("Auto Steering 连续上限");
     await user.clear(max);
     await user.type(max, "5");
@@ -777,6 +780,7 @@ describe("SettingsView", () => {
           autoSteering: true,
           autoSteeringModel: "judge-model",
           autoSteeringMax: 5,
+          autoSteerPrompt: "只有完成实现并通过测试后才结束",
           compactTimeoutSec: 420,
           maxConversations: 12_000,
           historyDisplayMode: "full",

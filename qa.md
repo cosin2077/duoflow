@@ -8,9 +8,9 @@
 - systemd 单元由脚本按实际 Server 子目录和远端 Node 路径生成，覆盖默认目录与自定义目录。
 - 无鉴权模式收紧为仅允许 loopback host；远程监听必须配置 Bearer/Basic 凭据。
 - FileSystem/Archive 互操作测试改为读取仓库内冻结夹具，不再依赖运行时 sibling 路径。
-- ledger audit 现在会检查已填写的 extension/test evidence path 存在且为文件；当前 ledger 已按上游现状重生成（67,995 行、91 区域、100% 行覆盖，76 个 unreviewed），严格完整模式仍应 fail-closed。
+- ledger audit 现在会检查已填写的 extension/test evidence path 存在且为文件；当前 ledger 已按上游现状重生成（68,027 行、91 区域、100% 行覆盖，76 个 unreviewed），严格完整模式仍应 fail-closed。
 
-上游 Client 当前已漂移到 0.60.5，并新增 `autoSteerPrompt`；扩展仍为 0.59.1，因此 Client strict audit 保持 fail-closed，不能把 Server 0.21.0 对齐误报为全项目 100% 对齐。
+上游 Client 当前为 0.60.5，并新增 `autoSteerPrompt`；扩展版本已同步为 0.60.5。版本和静态审计通过仍不能替代真实 OAuth/Drive、生产 Server 或双运行时行为证据。
 
 ## 2026-09-21 当前实现与最新上游复审
 
@@ -22,12 +22,12 @@
 
 | 项目 | 当前读取结果 |
 | --- | --- |
-| 扩展 | 包版本 `0.59.1`；工作树包含本轮实现和历史 dirty 改动 |
-| Client | `0.60.5`；最近结构快照 61,220 行；SHA-256 `4ffc300057ccc3618d77fae0e5bde30657da30645d2ac8cc6b2981af16fbac3d` |
-| 工具合同 | 62 个；合同 SHA-256 `2243c8face54aab4a44bac4fcc3f9e3f3d464ec0d61c27a531b1c277f7abe64a` |
+| 扩展 | 包版本 `0.60.5`；工作树包含本轮实现和历史 dirty 改动 |
+| Client | `0.60.5`；最近结构快照 61,252 行；SHA-256 `7a7831bcba327880dbd7bc290f46b7a9d9673790b05ff7b6336c96afced24153` |
+| 工具合同 | 62 个；合同 SHA-256 `1e9520156bdae4dd8d814dd3ed05925abf73211d2a06efa062ae62c773951545` |
 | Server | `0.21.0`；38 个 TypeScript 文件；最近结构快照清单 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3` |
-| 行为测试 | 最近读取 62 个匹配文件；双快照 SHA-256 `d87c96fbd72b981e5756543f635bfb864383b02ad0912afde8123183c0758166`；上游继续修改时必须重新冻结 |
-| Source ledger | 最近生成 67,995 行、91 区域、100% 行覆盖；15 `mapped`、76 `unreviewed` |
+| 行为测试 | 最近读取 62 个匹配文件；双快照 SHA-256 `b89fe60b04eb445f2181b9d738c312cb8f111a0fd3550c6e3f2f96c3126629a7`；上游继续修改时必须重新冻结 |
+| Source ledger | 最近生成 68,027 行、91 区域、100% 行覆盖；15 `mapped`、76 `unreviewed` |
 
 未访问真实 Google 账号、真实 Provider 或生产 Server；没有将历史浏览器 fixture 结果重新标成当前全绿。
 
@@ -203,7 +203,14 @@
 - source ledger 证据文件现在先 `realpath` 再校验审计根，拒绝仓库内 symlink 指向外部文件；新增回归用例。
 - 删除 `apps/server/biome.json` 的嵌套根配置，Server 包与 monorepo 统一使用根 Biome 配置；冻结的 userscript fixture 从根 lint 排除，避免把上游兼容快照重写成“本地格式”。
 
-本次验证：Server typecheck/build、包内 Biome 通过；允许 loopback 后 Server **222/222** 通过；根脚本 **31/31** 通过；根 Biome 退出码 0（保留既有非阻断 CSS warnings）。严格 upstream audit 仍因扩展 `0.59.1` 与上游 Client `0.60.5` 漂移而 fail-closed，这是预期门禁。
+本次验证：新增 Auto Steering、文件徽标和临时 transcript 隔离的定向回归通过；扩展 TypeScript 通过。Server typecheck/build、包内 Biome、根脚本和完整扩展套件需在本轮最终命令完成后更新；真实 OAuth/Drive、生产 Server、完整 Chromium 视觉和双运行时差分仍不能由本地测试代替。
+
+### 2026-09-23 本轮新增验收
+
+- `autoSteerPrompt` 已进入 Contracts、设置、会话 RPC、配置导入导出和 Judge prompt；设置、workflow、routes 定向回归通过。
+- `file_system` 会话文件数量徽标支持懒加载、按 revision 缓存、失败抑制和会话级去重；新增计数单测通过。
+- `open_tab` 子任务使用 `c_tab_task_*` + `ephemeralTask` 临时 transcript；历史列表、通知、搜索、备份/归档和会话上限排除临时会话，任务终态清理子会话；workflow/background-tab-task 定向回归通过。
+- 版本、上游 Oracle 和 AnySearch client header 已同步 `0.60.5`；上游 dirty 快照仍需在停止修改后重新冻结。
 
 ### 发现
 

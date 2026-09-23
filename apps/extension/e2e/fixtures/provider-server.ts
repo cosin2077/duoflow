@@ -169,7 +169,7 @@ export class ProviderFixtureServer {
               ok: true,
               name: "web-assist-e2e-server",
               version: "0.5.0",
-              capabilities: ["fetch", "fetch_batch", "fs", "config", "tts"],
+              capabilities: ["fetch", "fetch_batch", "fs", "config", "tts", "archive_v5"],
               root: "/tmp/web-assist-e2e",
             }),
           );

@@ -83,7 +83,9 @@ export function registerConversationTools(
         const normalizedQuery = query.toLocaleLowerCase();
         const conversations = (
           await database.conversations.orderBy("updatedAt").reverse().toArray()
-        ).map((conversation) => ConversationSchema.parse(conversation));
+        )
+          .map((conversation) => ConversationSchema.parse(conversation))
+          .filter((conversation) => conversation.ephemeralTask !== true);
         const results: Array<{
           conversationId: Conversation["id"];
           title: string;
@@ -146,6 +148,9 @@ export function registerConversationTools(
           throw domainError("NOT_FOUND", "Conversation not found");
         }
         const conversation = ConversationSchema.parse(storedConversation);
+        if (conversation.ephemeralTask === true) {
+          throw domainError("NOT_FOUND", "Conversation not found");
+        }
         const candidateIds = conversation.messageIds.slice(-maxMessages);
         const storedMessages = await database.messages.bulkGet(candidateIds);
         let remainingChars = maxChars;

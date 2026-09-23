@@ -1,19 +1,16 @@
 import { mkdtemp, rm } from "node:fs/promises";
+import { spawn, type ChildProcess } from "node:child_process";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { buildApp } from "../../server/src/app";
-import { loadConfig } from "../../server/src/config/config";
 import { expect, test } from "./fixtures/extension";
 
-test("executes an upstream Remote Control task through the unpacked extension", async ({
-  extension,
-  providerServer,
-}) => {
-  const root = await mkdtemp(path.join(tmpdir(), "web-assist-remote-e2e-"));
-  const token = "remote-e2e-token";
-  const port = await new Promise<number>((resolve, reject) => {
+const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../server");
+
+async function allocatePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
     const probe = net.createServer();
     (probe as unknown as { on(event: "error", listener: (error: Error) => void): void }).on(
       "error",
@@ -28,14 +25,79 @@ test("executes an upstream Remote Control task through the unpacked extension", 
       probe.close((error) => (error ? reject(error) : resolve(address.port)));
     });
   });
-  const config = loadConfig(
-    ["--port", String(port), "--root", root],
-    { WA_AUTH_TOKEN: token, WA_AUTH_USERS: "", WA_AUTH_USERNAME: "", WA_AUTH_PASSWORD: "" },
-    { projectDir: root },
-  );
-  const server = await buildApp({ config, logger: false });
-  await server.listen({ port, host: "127.0.0.1" });
+}
+
+async function startServer(root: string, token: string): Promise<{
+  child: ChildProcess;
+  origin: string;
+  close: () => Promise<void>;
+}> {
+  const port = await allocatePort();
+  const child = spawn(process.execPath, [path.join(SERVER_ROOT, "dist/main.js")], {
+    cwd: SERVER_ROOT,
+    env: {
+      ...process.env,
+      WA_PORT: String(port),
+      WA_ROOT: root,
+      WA_AUTH_TOKEN: token,
+      WA_AUTH_USERS: "",
+      WA_AUTH_USERNAME: "",
+      WA_AUTH_PASSWORD: "",
+      WA_BASE_PATH: "/web-assist",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let diagnostics = "";
+  child.stdout?.on("data", (chunk: Buffer) => {
+    diagnostics += chunk.toString();
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    diagnostics += chunk.toString();
+  });
   const origin = `http://127.0.0.1:${port}`;
+  const deadline = Date.now() + 12_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error(`Server exited before readiness (${child.exitCode}): ${diagnostics}`);
+    }
+    try {
+      const response = await fetch(`${origin}/web-assist/api/health/live`);
+      if (response.ok) break;
+    } catch {
+      // Server is still starting.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (child.exitCode !== null) {
+    throw new Error(`Server exited before readiness (${child.exitCode}): ${diagnostics}`);
+  }
+  const ready = await fetch(`${origin}/web-assist/api/health/live`).catch(() => undefined);
+  if (!ready?.ok) throw new Error(`Server readiness timeout: ${diagnostics}`);
+  const close = async () => {
+    if (child.exitCode !== null) return;
+    child.kill("SIGTERM");
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        child.kill("SIGKILL");
+        resolve();
+      }, 5_000);
+      (child as unknown as { on(event: "exit", listener: () => void): void }).on("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  };
+  return { child, origin, close };
+}
+
+test("executes an upstream Remote Control task through the unpacked extension", async ({
+  extension,
+  providerServer,
+}) => {
+  const root = await mkdtemp(path.join(tmpdir(), "web-assist-remote-e2e-"));
+  const token = "remote-e2e-token";
+  const server = await startServer(root, token);
+  const origin = server.origin;
   const api = `${origin}/web-assist/api`;
   const request = (endpoint: string, body?: unknown) =>
     fetch(`${api}${endpoint}`, {

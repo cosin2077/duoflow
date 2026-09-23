@@ -425,6 +425,55 @@ export class FileSystemService {
     };
   }
 
+  /**
+   * Remove the complete local workspace, including historical versions and
+   * chunk rows. The UI uses this as an explicit, irreversible action after a
+   * confirmation prompt; callers still pass through the normal writable
+   * context guard so a model tool cannot silently clear a workspace.
+   */
+  async clearWorkspace(context: FileContext) {
+    const ctx = contextValue(context);
+    await this.options.assertWritable?.(ctx);
+    assertSignal(ctx.signal);
+    const [entries, versions, chunks, operations] = await Promise.all([
+      this.database.fileSystemEntries.where("workspaceId").equals(ctx.workspaceId).toArray(),
+      this.database.fileSystemVersions.where("workspaceId").equals(ctx.workspaceId).toArray(),
+      this.database.fileSystemChunks.where("workspaceId").equals(ctx.workspaceId).toArray(),
+      this.database.fileSystemOperations.where("workspaceId").equals(ctx.workspaceId).toArray(),
+    ]);
+    await this.database.transaction(
+      "rw",
+      this.database.fileSystemEntries,
+      this.database.fileSystemVersions,
+      this.database.fileSystemChunks,
+      this.database.fileSystemOperations,
+      async () => {
+        assertSignal(ctx.signal);
+        await this.database.fileSystemEntries.bulkDelete(
+          entries.map((entry) => [entry.workspaceId, entry.path] as [string, string]),
+        );
+        await this.database.fileSystemVersions.bulkDelete(
+          versions.map((version) => [version.workspaceId, version.versionId] as [string, string]),
+        );
+        await this.database.fileSystemChunks.bulkDelete(
+          chunks.map(
+            (chunk) => [chunk.workspaceId, chunk.versionId, chunk.chunkIndex] as [string, string, number],
+          ),
+        );
+        await this.database.fileSystemOperations.bulkDelete(
+          operations.map((operation) => [operation.workspaceId, operation.operationId] as [string, string]),
+        );
+      },
+    );
+    return {
+      cleared: true,
+      workspaceId: ctx.workspaceId,
+      entries: entries.length,
+      versions: versions.length,
+      bytes: versions.reduce((sum, version) => sum + version.bytes, 0),
+    };
+  }
+
   async archiveOrigins(): Promise<string[]> {
     const rows = await this.database.fileSystemEntries.toArray();
     return [

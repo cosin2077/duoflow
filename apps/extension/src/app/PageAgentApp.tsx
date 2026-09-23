@@ -38,6 +38,7 @@ import {
   type ScreenshotFrame,
 } from "../features/capture/source";
 import { ChatShell } from "../features/chat/ChatShell";
+import { conversationFileCount } from "../features/chat/conversation-file-count";
 import { ConversationDraftController } from "../features/chat/draft-controller";
 import {
   type ConversationDraftSource,
@@ -1380,6 +1381,43 @@ export function PageAgentApp({
     },
     [draftController, newConversationId, sendDraft, session?.conversation.id],
   );
+  const handleAutoSteerPrompt = useCallback(
+    async (command: { kind: "get" | "clear" | "set"; prompt?: string }) => {
+      if (!session || !browserAgentSource) {
+        pushPageToast("error", "请先打开一个 Agent 会话");
+        return false;
+      }
+      try {
+        if (command.kind === "get") {
+          const result = await browserAgentSource.getAutoSteeringPrompt(session.run.id);
+          pushPageToast(
+            "info",
+            result.source === "builtin"
+              ? "当前未设置 Auto Steering 规则，使用内置规则"
+              : `当前使用${result.source === "session" ? "本会话临时" : "全局默认"} Auto Steering 规则：${result.text}`,
+          );
+          return true;
+        }
+        const updated = await browserAgentSource.setAutoSteeringPrompt(
+          session.run.id,
+          command.kind === "clear" ? undefined : command.prompt,
+        );
+        selectSnapshot(updated);
+        upsertSnapshot(updated);
+        pushPageToast(
+          "success",
+          command.kind === "clear"
+            ? "已清除本会话 Auto Steering 规则"
+            : "已设置本会话 Auto Steering 规则",
+        );
+        return true;
+      } catch (error: unknown) {
+        pushPageToast("error", visibleError(error, "无法更新 Auto Steering 规则"));
+        return false;
+      }
+    },
+    [browserAgentSource, pushPageToast, selectSnapshot, session, upsertSnapshot],
+  );
   const completeInline = useCallback(
     (
       input: {
@@ -1925,6 +1963,7 @@ export function PageAgentApp({
               ...(run.taskError === undefined ? {} : { taskError: run.taskError }),
               recoveryPending: recoveryRunIds.has(run.id),
               messages: history,
+              fileCount: conversationFileCount(history),
               queueCount: queueCounts[conversation.id] ?? 0,
             }))}
             activeRunId={session?.run.id}
@@ -2306,6 +2345,7 @@ export function PageAgentApp({
                   }
                 : undefined
             }
+            onAutoSteerPrompt={handleAutoSteerPrompt}
             onSteerQueued={
               mainQueueActions
                 ? (instructionId) => mainQueueActions.steer(instructionId)

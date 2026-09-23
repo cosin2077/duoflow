@@ -407,6 +407,29 @@ describe("BackgroundTabTaskService", () => {
     );
   });
 
+  it("prefers a private child transcript when the host provides one", async () => {
+    const { service, dependencies, complete, child } = setup();
+    const createEphemeralChildDraft = vi.fn(
+      async (_target: PageTarget, _signal: AbortSignal) => child,
+    );
+    (
+      dependencies as typeof dependencies & {
+        createEphemeralChildDraft?: typeof createEphemeralChildDraft;
+      }
+    ).createEphemeralChildDraft = createEphemeralChildDraft;
+
+    await service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "后台读取",
+      wait: false,
+      closeOnDone: true,
+    });
+    expect(createEphemeralChildDraft).toHaveBeenCalledOnce();
+    expect(dependencies.createChildDraft).not.toHaveBeenCalled();
+    complete();
+    await vi.waitFor(() => expect(dependencies.appendOutcome).toHaveBeenCalled());
+  });
+
   it("projects a registered document binding to the canonical child PageTarget", async () => {
     const { service, dependencies } = setup();
     dependencies.waitForDocument.mockResolvedValue({

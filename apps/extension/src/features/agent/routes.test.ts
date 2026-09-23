@@ -44,6 +44,8 @@ function unusedConversationMethods() {
     continueDraft: vi.fn(unused),
     listForTab: vi.fn(async () => []),
     renameConversation: vi.fn(unused),
+    getAutoSteeringPrompt: vi.fn(async () => ({ text: "", source: "builtin" as const })),
+    setAutoSteeringPrompt: vi.fn(unused),
     forkConversation: vi.fn(unused),
     restartConversation: vi.fn(unused),
     compact: vi.fn(unused),

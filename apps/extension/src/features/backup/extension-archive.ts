@@ -131,6 +131,7 @@ function conversationByOrigin(backup: PortableBackup): ConversationGrouping {
   const unassignedConversationIds: string[] = [];
   const ambiguousConversationIds: string[] = [];
   for (const conversation of backup.records.conversations) {
+    if (conversation.ephemeralTask === true) continue;
     const origins = originsByConversation.get(conversation.id);
     if (!origins || origins.size === 0) {
       unassignedConversationIds.push(conversation.id);
