@@ -1,14 +1,14 @@
 # 上游能力对齐矩阵（历史参考）
 
-> 本文件保留早期逐能力记录。当前 Client 0.55.1 / Server 0.19.0 的权威基线、指纹、差异和验收状态见 [docs/alignment.md](alignment.md)；本文件中的旧版本数量和状态不得用于当前完成声明。
+> 本文件保留早期逐能力记录。当前 Client 0.60.5 / Server 0.21.0 的权威基线、指纹、差异和验收状态见 [docs/alignment.md](alignment.md)；本文件中的旧版本数量和状态不得用于当前完成声明。
 
 > **当前结论：未完成，全部能力等待严格 Oracle 复验。** 现有测试只证明扩展内部实现存在或流程可运行，尚未证明与上游逐分支、逐状态、逐像素等价。
 
-下表来自早期 Client `0.44.2` / Server `0.12.0` 快照。它只能保留历史逐能力笔记；当前审计由 `scripts/audit-upstream-alignment.mjs` 固定 Client `0.55.1`、Server `0.19.0`、UI 参考与 57 个上游行为测试的内容哈希。该审计只能发现基线漂移和部分结构缺失，不能证明功能或 UI 已对齐。严格验收由 `docs/upstream-source-ledger.json`、双运行时行为 Oracle 和视觉 Oracle 共同完成。
+下表来自早期 Client `0.44.2` / Server `0.12.0` 快照。它只能保留历史逐能力笔记；当前审计由 `scripts/audit-upstream-alignment.mjs` 固定 Client `0.60.5`、Server `0.21.0`、UI 参考与当前上游行为测试的内容哈希。该审计只能发现基线漂移和部分结构缺失，不能证明功能或 UI 已对齐。严格验收由 `docs/upstream-source-ledger.json`、双运行时行为 Oracle 和视觉 Oracle 共同完成。
 
 状态含义：`unreviewed` 尚未逐行审阅；`mapped` 已映射上游控制流；`implemented-awaiting-oracle` 已有候选实现但未通过双运行时 Oracle；`oracle-verified` 已通过源码、行为和适用视觉证据；`native-upgrade-verified` 为已验证的 Chrome 原生增强；`platform-limited` 为 Chrome 明确不可实现且已记录的边界。下表尚未逐行重建，遗留的 `verified` 与 `native-upgrade` 标记全部失效并统一解释为 `implemented-awaiting-oracle`，不得用于完成声明。
 
-**账本进度（2026-09-01）**：`docs/upstream-source-ledger.json` 80/80 区块已逐区块审阅并标记 `mapped`（含逐区块 upstreamSymbols / 扩展路径 / 测试路径 / 审阅笔记；6 个 server 内部模块如实标记为无客户端映射）。剩余 gate 是逐能力双运行时行为 Oracle（`mapped` → `oracle-verified`），任何 `mapped` 不得解释为已完成等价验收。
+**历史账本进度（2026-09-01）**：本文件中的 80/80、Client 0.55.1、Server 0.19.0 数字属于旧快照，仅供追溯。当前账本以 `docs/upstream-source-ledger.json` 和 `docs/alignment.md` 为准；当前仍有未完成区域，`mapped` 不得解释为已完成等价验收。
 
 | 上游能力 | 当前实现 | Chrome 原生目标 | 验收证据 | 状态 |
 | --- | --- | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Web Assist 当前上游对齐文档
 
-> **2026-09-21 当前复审：上游 Client 已进入 `0.59.1`，Server 为 `0.21.0`。本轮完成 FileSystem（替代公开 Agent Storage）、Archive v5、`fileRef`/`output`/子代理文件授权和审计读取稳定性收敛；扩展版本已同步为 `0.59.1`。上游 sibling 工作树仍在修改，以下哈希是最近一次生成 surface index/source ledger 时的读取快照，不是新的冻结基线；行为测试清单发生变化时严格 upstream audit 会 fail-closed。真实 OAuth/Drive、生产 Server、完整 Chromium 视觉和双运行时逐案差分仍未完成。**
+> **2026-09-23 当前复审：上游 Client 已漂移到 `0.60.5`，Server 为 `0.21.0`；扩展当前仍为 `0.59.1`。本仓库 `apps/server` 已切换到上游 0.21.0 Fastify 运行时，当前本地 Server 回归与部署 fixture 通过。上游 sibling 工作树仍在修改，最新 Client 新增 `autoSteerPrompt` 且行为测试增至 62 项，严格 upstream audit 因扩展未同步而 fail-closed。真实 OAuth/Drive、生产部署、完整 Chromium 视觉和双运行时逐案差分仍未完成。**
 
 > 审阅日期：2026-09-21。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。本文描述当前源码、已实施对齐、可验证边界和剩余差异。上游是 dirty 工作树；源码或行为测试改变后必须重新运行审计，不得沿用旧哈希。
 
@@ -8,18 +8,26 @@
 
 | 项目 | 当前快照 |
 | --- | --- |
-| Client | `0.59.1`；`userscript/tampermonkey.web-assist.js`；最近结构快照 SHA-256 `36bbfa13077b1eaca2585715e895b5b4312372a72f99882454a8744b8298f333`；58,650 行 |
-| Client 工具合同 | 62 个工具；合同 SHA-256 `2243c8face54aab4a44bac4fcc3f9e3f3d464ec0d61c27a531b1c277f7abe64a`；公开文件工具为 `file_system` |
-| Client 行为测试 | 最近读取 58 个匹配文件；双快照 SHA-256 `3c6fbd429934164dbb678cf60a690865183c8e1a5cb3c434737ad38628e5d346`；上游继续修改时必须重新冻结 |
-| Server | `0.21.0`；`src/**/*.ts` 38 个文件；最近结构快照 SHA-256 `3a2abeb732965b51567926b94cd78d7e04a70746afaf8a8fe5dfdfbc2a501da0` |
+| Client 上游 | `0.60.5`；`userscript/tampermonkey.web-assist.js`；最近结构快照 SHA-256 `4ffc300057ccc3618d77fae0e5bde30657da30645d2ac8cc6b2981af16fbac3d`；61,220 行 |
+| Client 工具合同 | 62 个工具；合同 SHA-256 `1e9520156bdae4dd8d814dd3ed05925abf73211d2a06efa062ae62c773951545`；公开文件工具为 `file_system` |
+| Client 行为测试 | 最近读取 62 个匹配文件；双快照 SHA-256 `d87c96fbd72b981e5756543f635bfb864383b02ad0912afde8123183c0758166`；上游继续修改时必须重新冻结 |
+| Server | `0.21.0`；`src/**/*.ts` 38 个文件；最近结构快照 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3` |
 | UI 参考 | `userscript/assets/tampermonkey.web-assist-ui.png`；SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df` |
-| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 均为 `0.59.1` |
+| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 为 `0.59.1`；尚未宣称同步到上游 Client `0.60.5` |
 
-审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。结构索引和源码账本分别是 [`upstream-surface-index.json`](upstream-surface-index.json) 与 [`upstream-source-ledger.json`](upstream-source-ledger.json)。最近生成的账本覆盖 65,431 行、91 个区域，覆盖率 100%；其中 15 个为 `mapped`、76 个仍为 `unreviewed`，所以覆盖率不等于功能完成。由于上游继续修改，必须重新生成并通过严格审计后才能把这些快照视作新的冻结基线。
+审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。结构索引和源码账本分别是 [`upstream-surface-index.json`](upstream-surface-index.json) 与 [`upstream-source-ledger.json`](upstream-source-ledger.json)。本轮 source ledger 已按当前上游重生成，覆盖 67,995 行、91 个区域、100% 行覆盖；其中 15 个为 `mapped`、76 个仍为 `unreviewed`，所以覆盖率不等于功能完成。账本审计还会检查已填写的 extension/test evidence path 是否真实存在，避免删除文件后静态审计继续报“覆盖”。由于上游继续修改，必须重新生成并通过严格审计后才能把这些快照视作新的冻结基线。
 
-本次复核读取到上游 Client `0.59.1`、Server `0.21.0`。上游已将公开的 Agent Home/`agent_storage` 迁移为 `file_system`：本地扩展以会话绑定的 IndexedDB workspace、版本、分块、cursor、hash 和 `allowedFileRefs` 实现；`llm_process.output`、`create_file.fileRef`、`spawn_sub_agent.allowedFileRefs/fileRefs` 已进入扩展工具面。旧 Agent Storage 类型和归档字段只用于兼容旧归档/迁移，不再作为当前公开工具注册。真实 OAuth/Drive、生产 Server、跨 provider 恢复和双运行时差分仍待验证。
+本次复核读取到上游 Client `0.60.5`、Server `0.21.0`。上游已将公开的 Agent Home/`agent_storage` 迁移为 `file_system`，并新增全局 `autoSteerPrompt` 设置；本地扩展已实现前者，但尚未同步后者。真实 OAuth/Drive、生产 Server、跨 provider 恢复和双运行时差分仍待验证。
 
 Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝和新源码清单已纳入基线。上游 worktree 的其余 dirty 改动未写回或重置。
+
+### 本轮 Server 交付合同修复（2026-09-23）
+
+- `apps/server/src` 与 sibling `../web-assist-server/src` 当前 0.21.0 源码逐文件对照一致；本项目只保留 monorepo 包路径和格式化差异，不再存在旧 0.7.0 HTTP toy runtime。
+- 部署脚本现在要求独立 `WA_DEPLOY_AUTH_FILE`（或兼容的 `WA_AUTH_FILE`），以 `root:root:600` 安装到 `/etc/web-assist/wa_auth_users.env`，与 systemd `LoadCredential` 合同一致；缺失或空文件会在 SSH 前 fail-closed。
+- `WA_SERVER_SUBDIR` 会同时作用于构建、readiness 配置解析和生成的 systemd `WorkingDirectory`/`ExecStart`；systemd 单元使用远端实际 `node` 路径，避免自定义 Node 安装位置导致构建成功但服务启动失败。
+- 无鉴权模式只允许 `localhost`、`127.0.0.1` 或 `::1`；远程监听必须提供 Bearer/Basic 鉴权。
+- FileSystem/Archive 互操作测试改用仓库内冻结夹具 `apps/server/test/fixtures/userscript-file-system.js`，Server 包脱离 sibling 仓库仍可复现测试。
 
 ### 2026-09-20 Client 0.57.5 完全访问策略、设置持久化与基线复核
 
@@ -175,7 +183,7 @@ Shadow DOM 方案已部分落地：主 Agent、Inline Agent、设置和内部弹
 node scripts/audit-upstream-alignment.mjs                 fail-closed（上游快照继续漂移）
 node scripts/generate-upstream-surface-index.mjs --check  最近生成后通过；上游变化会 drift
 node scripts/audit-upstream-source-ledger.mjs --allow-incomplete 最近生成后通过；上游变化会 drift
-node --test scripts/*.test.mjs                           29/29 通过
+node --test scripts/*.test.mjs                           30/30 通过
 apps/extension/node_modules/.bin/vitest run --maxWorkers=1 156 文件、1290/1290 通过
 packages/contracts/node_modules/.bin/vitest run --maxWorkers=1 52/52 通过
 packages/agent-core/node_modules/.bin/vitest run --maxWorkers=1 82/82 通过
@@ -197,3 +205,44 @@ git diff --check                                           通过
 5. 完成 source ledger 当前 77 个 `unreviewed` 区域审阅；只有绑定测试和差分证据后才可改为 verified。
 
 在这些工作完成前，当前项目是“核心功能已实施、上游快照仍在漂移、部分能力待真实差分”，不是“UI 和功能 100% 对齐”。
+
+## 2026-09-23 Server 0.21.0 运行时迁移完成
+
+本轮复审确认此前 `apps/server` 仍是 0.7.0 原生 `http.createServer` 简化实现，与上游 Server 不是小幅缺口，而是两套架构和数据合同。现已把 `../web-assist-server` 当前工作树的 Server 运行时迁入 `apps/server/src`，并以该实现作为本仓库唯一编译入口。
+
+### 已同步的 Server 能力
+
+- Fastify 5、Zod Fastify provider、统一错误响应、`x-request-id`、CORS allow-list、业务/metrics 限流、graceful shutdown。
+- 多用户 Bearer/Basic 鉴权、租户目录隔离、配额和磁盘下限、耐久原子写入、Archive 保留与垃圾回收。
+- FileSystem workspace 的文本/二进制读写、分页、敏感路径与符号链接防逃逸。
+- Archive v5 的 manifest/chunk 校验、SHA-256 去重、配额串行化、快照分页、恢复前闭包校验和跨重启持久化。
+- SSRF 安全 Fetch：DNS/IP 校验、私网拒绝、IP pinning、重定向限制、绝对 deadline、流式大小上限和批量顺序稳定性。
+- Remote Control task coordinator：客户端指纹、幂等创建、claim/accept/event/cancel、长轮询、取消确认、uncertain 窗口、重启恢复和持久仓储。
+- 托管 Drive OAuth broker：start/poll/callback/refresh、state/PKCE、scope 绑定、一次性 code、跨用户隔离和失效 refresh token 映射。
+- 可选 VPS shell：L1 硬拒、LLM judge fail-closed、一次性人工审批、命令/CWD/环境脱敏、超时/输出/配额限制和审计。
+- Edge TTS、OpenAPI 3.1、Swagger/Scalar 文档、health/live/ready、metrics 以及可注入测试构建入口。
+
+### API 合同
+
+默认 API 根从旧 `/remote/assist/api` 切换为 `/web-assist/api`，由 `WA_BASE_PATH` 配置；扩展设置占位符和 README 已同步为 `/web-assist`。Server 不再注册旧的 config/state/conversations 简化路由，也不再将旧 Remote Control WebSocket 作为当前合同。`health` 会报告 `0.21.0`、协议版本和 `archive_v5` 能力；Drive OAuth 和 VPS 仅在配置完整/显式启用时注册。
+
+### 工程同步
+
+- `apps/server/package.json` 升级至 0.21.0，使用 Node >=22、Fastify/Zod/OpenAPI/Scalar/tsx 依赖和独立 build/typecheck/test/verify 入口。
+- `tsconfig` 改为 NodeNext；构建输出 `apps/server/dist/main.js`，并同步 Server logo 资源及完整 `.env.example`。
+- 上游 0.7.0 源码和测试已从编译/测试入口移除并清理，不再与新合同并存；未保留迁移备份或 `dist` 中间产物。
+- 上游 Server 测试迁入 `apps/server/test`；FileSystem 双端测试使用 `apps/server/test/fixtures/userscript-file-system.js` 的冻结兼容夹具，Server 测试可脱离 sibling 仓库复现；夹具更新必须随上游 userscript 变更重新生成并审阅。
+- 上游部署能力也已纳入独立 Server 包：`apps/server/deploy/deploy-release.sh` 默认从本仓库部署 `apps/server`，支持固定 branch/tag/SHA、Corepack fallback、独立鉴权文件安装、动态子目录/Node 路径渲染、凭据临时文件清理、15 次有界 readiness probe 和失败诊断；systemd unit 使用 `LoadCredential`、最小权限和 `ReadWritePaths`。部署 fixture 共 13 项通过。
+- `apps/server/README.md` 明确运行时、API 根、环境文件、构建入口和生产部署合同，避免把旧 0.7.0 兼容层与当前 Server 混淆。旧 `src/index.ts` 兼容入口已删除，唯一运行入口为 `src/main.ts`/`dist/main.js`。
+
+### 本轮验证
+
+```text
+/usr/local/bin/pnpm --filter @web-assist/server typecheck  通过
+/usr/local/bin/pnpm --filter @web-assist/server build       通过
+/usr/local/bin/pnpm --filter @web-assist/server test        222/222 通过（含 13 项部署 fixture；直接 Node 入口）
+```
+
+完整测试在允许 loopback 的本机执行，覆盖 222 个用例；受限沙箱中的 `listen EPERM` 仅是环境阻断，未修改 Server 监听逻辑规避。真实 Google OAuth/Drive 账号、生产部署、Chrome 扩展与新 Server 的真实跨进程互操作仍需单独验收，不能把本地 222/222 解释为生产或真实账号证明。
+
+本轮新增的部署 fixture 使用本仓库的 monorepo 目录结构，验证 13 项部署合同；不会连接真实 VPS，也不会把 fixture 通过当作生产部署证明。

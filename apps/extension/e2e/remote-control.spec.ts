@@ -1,10 +1,10 @@
 import { mkdtemp, rm } from "node:fs/promises";
-import type { AddressInfo } from "node:net";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { createWebAssistServer } from "../../server/src/app";
-import type { ServerConfig } from "../../server/src/config";
+import { buildApp } from "../../server/src/app";
+import { loadConfig } from "../../server/src/config/config";
 import { expect, test } from "./fixtures/extension";
 
 test("executes an upstream Remote Control task through the unpacked extension", async ({
@@ -13,21 +13,30 @@ test("executes an upstream Remote Control task through the unpacked extension", 
 }) => {
   const root = await mkdtemp(path.join(tmpdir(), "web-assist-remote-e2e-"));
   const token = "remote-e2e-token";
-  const config: ServerConfig = {
-    host: "127.0.0.1",
-    port: 0,
-    root,
-    authFile: path.join(root, "wa_auth_users.env"),
-    authUsers: [{ username: "e2e", password: "", token }],
-  };
-  const server = createWebAssistServer(config);
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
+  const port = await new Promise<number>((resolve, reject) => {
+    const probe = net.createServer();
+    (probe as unknown as { on(event: "error", listener: (error: Error) => void): void }).on(
+      "error",
+      reject,
+    );
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      if (address === null || typeof address === "string") {
+        reject(new Error("failed to allocate an ephemeral port"));
+        return;
+      }
+      probe.close((error) => (error ? reject(error) : resolve(address.port)));
+    });
   });
-  const address = server.address() as AddressInfo;
-  const origin = `http://127.0.0.1:${address.port}`;
-  const api = `${origin}/remote/assist/api`;
+  const config = loadConfig(
+    ["--port", String(port), "--root", root],
+    { WA_AUTH_TOKEN: token, WA_AUTH_USERS: "", WA_AUTH_USERNAME: "", WA_AUTH_PASSWORD: "" },
+    { projectDir: root },
+  );
+  const server = await buildApp({ config, logger: false });
+  await server.listen({ port, host: "127.0.0.1" });
+  const origin = `http://127.0.0.1:${port}`;
+  const api = `${origin}/web-assist/api`;
   const request = (endpoint: string, body?: unknown) =>
     fetch(`${api}${endpoint}`, {
       method: body === undefined ? "GET" : "POST",
@@ -42,7 +51,7 @@ test("executes an upstream Remote Control task through the unpacked extension", 
     await extension.configureProvider(providerServer.primaryUrl);
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     await expect(extension.page.getByRole("button", { name: "打开 Web Assist" })).toBeVisible();
-    await extension.configureServer(`${origin}/remote/assist`, token);
+    await extension.configureServer(`${origin}/web-assist`, token);
     await extension.enablePermissions(["remoteControl"]);
 
     await expect
@@ -82,8 +91,7 @@ test("executes an upstream Remote Control task through the unpacked extension", 
       .poll(() => extension.messages())
       .toContainEqual(expect.objectContaining({ content: "E2E fixture ready" }));
   } finally {
-    server.closeAllConnections?.();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await server.close();
     await rm(root, { recursive: true });
   }
 });

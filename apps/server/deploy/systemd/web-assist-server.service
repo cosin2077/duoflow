@@ -1,0 +1,34 @@
+[Unit]
+Description=Web Assist Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=web-assist
+Group=web-assist
+WorkingDirectory=/opt/web-assist-server/source/apps/server
+LoadCredential=auth-users:/etc/web-assist/wa_auth_users.env
+ExecStartPre=+/usr/bin/test -s /etc/web-assist/wa_auth_users.env
+ExecStartPre=+/bin/sh -c '[ "$(/usr/bin/stat -c "%%u:%%g:%%a" /etc/web-assist/wa_auth_users.env)" = "0:0:600" ]'
+ExecStart=/usr/bin/node /opt/web-assist-server/source/apps/server/dist/main.js --port 8787 --root /var/lib/web-assist --auth-file %d/auth-users
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+KillSignal=SIGTERM
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/web-assist
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target
