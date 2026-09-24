@@ -49,7 +49,6 @@ export interface BackgroundTabTaskInput {
   instruction: string;
   wait: boolean;
   awaitTerminal?: boolean;
-  closeOnDone: boolean;
   remoteTaskId?: string;
 }
 
@@ -192,7 +191,6 @@ const InputSchema = z
     instruction: z.string().trim().min(1).max(32_000),
     wait: z.boolean().default(false),
     awaitTerminal: z.boolean().default(false),
-    closeOnDone: z.boolean().default(true),
     remoteTaskId: z.string().min(1).optional(),
   })
   .strict();
@@ -228,7 +226,7 @@ export class BackgroundTabTaskService {
       instruction: parsed.instruction,
       ...(parsed.remoteTaskId === undefined ? {} : { remoteTaskId: parsed.remoteTaskId }),
       url: parsed.url,
-      closeOnDone: parsed.closeOnDone,
+      closeOnDone: true,
       status: "preparing",
       phase: "opening",
       delivery: "pending",
@@ -277,7 +275,6 @@ export class BackgroundTabTaskService {
         await this.settle(envelope, "failed");
         throw error;
       }
-      await this.dependencies.closeTab(tab.id).catch(() => undefined);
       return this.settle(envelope, "cancelled");
     }
 
@@ -302,7 +299,6 @@ export class BackgroundTabTaskService {
       void creating
         .then((lateChild) => this.dependencies.stopRun(lateChild.id).catch(() => undefined))
         .catch(() => undefined);
-      await this.dependencies.closeTab(tab.id).catch(() => undefined);
       return this.settle(envelope, "cancelled");
     }
     envelope = BackgroundTabTaskEnvelopeSchema.parse({
@@ -328,7 +324,6 @@ export class BackgroundTabTaskService {
       void continuation
         .then((lateRun) => this.dependencies.stopRun(lateRun.id).catch(() => undefined))
         .catch(() => undefined);
-      await this.dependencies.closeTab(tab.id).catch(() => undefined);
       return this.settle(envelope, "cancelled");
     }
     const active = await this.dependencies.activateEnvelope(envelope.id);
@@ -415,9 +410,6 @@ export class BackgroundTabTaskService {
     if (!current) throw new Error("后台标签页任务信封不存在");
     if (cancelled && envelope.childRunId !== undefined) {
       await this.dependencies.stopRun(envelope.childRunId).catch(() => undefined);
-    }
-    if (cancelled && envelope.tabId !== undefined) {
-      await this.dependencies.closeTab(envelope.tabId).catch(() => undefined);
     }
     return this.deliver(current);
   }
@@ -524,6 +516,9 @@ export class BackgroundTabTaskService {
     const owner = `worker:${crypto.randomUUID()}`;
     const claimed = await this.dependencies.claimDelivery(envelope.id, owner);
     if (!claimed) return { status: resultStatus, runId: envelope.childRunId };
+    if (claimed.status !== "closed" && claimed.tabId !== undefined) {
+      await this.dependencies.closeTab(claimed.tabId).catch(() => undefined);
+    }
     if (claimed.remoteTaskId !== undefined) {
       await this.dependencies.reportRemoteTerminal(
         claimed.remoteTaskId,
@@ -540,9 +535,6 @@ export class BackgroundTabTaskService {
         throw new Error("后台标签页任务缺少 child Run");
       }
       const result = await this.dependencies.getResult(claimed.childRunId);
-      if (claimed.closeOnDone && claimed.tabId !== undefined) {
-        await this.dependencies.closeTab(claimed.tabId);
-      }
       await this.dependencies.appendOutcome(
         claimed.sourceRunId,
         `🪟 后台任务完成 · ${host}：${result || "（无结果内容）"}`,
@@ -552,9 +544,11 @@ export class BackgroundTabTaskService {
       return { status: resultStatus, runId: claimed.childRunId, result };
     }
     const message =
-      claimed.status === "closed" || claimed.status === "cancelled"
+      claimed.status === "closed"
         ? `🪟 后台任务中止 · ${host}：任务标签页已被手动关闭`
-        : `🪟 后台任务失败 · ${host}（标签页保留，可切换过去排查现场）`;
+        : claimed.status === "cancelled"
+          ? `🪟 后台任务中止 · ${host}：任务已取消，标签页已关闭`
+          : `🪟 后台任务失败 · ${host}（任务已终止）`;
     await this.dependencies.appendOutcome(claimed.sourceRunId, message, claimed.outcomeMessageId);
     await this.dependencies.finalizeDelivery(claimed.id, owner);
     if (claimed.childRunId !== undefined) {

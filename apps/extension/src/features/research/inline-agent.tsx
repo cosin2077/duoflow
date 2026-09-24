@@ -22,7 +22,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { isDeepResearchRequest } from "../agent/research-mode";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
@@ -32,6 +32,7 @@ import type { ComposerProps } from "../chat/Composer";
 import type { ConversationDraftController } from "../chat/draft-controller";
 import { type MessageActionResult, MessageList } from "../chat/MessageList";
 import { MessageQueue } from "../chat/MessageQueue";
+import { resizeComposerTextarea } from "../chat/resize-composer-textarea";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
 import { expandComposerSlashPrompt, parseComposerSlashCommand } from "../chat/slash-commands";
 import { useConversationDraft } from "../chat/use-conversation-draft";
@@ -155,6 +156,23 @@ export function InlineAgentCard({
   const dialogRef = useManagedDialog<HTMLElement>(onClose, "textarea");
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    const input = questionRef.current;
+    if (input) resizeComposerTextarea(input);
+  });
+  useEffect(() => {
+    const input = questionRef.current;
+    if (!input || typeof ResizeObserver === "undefined") return;
+    let observedWidth = input.getBoundingClientRect().width;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width;
+      if (width === undefined || width === observedWidth) return;
+      observedWidth = width;
+      resizeComposerTextarea(input);
+    });
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, []);
   const autocomplete = useSlashCommandAutocomplete(draftView?.draft.text ?? "", (command) => {
     const value = `${command.name}${command.acceptsArgs ? " " : ""}`;
     void draftController.setText(conversationId, value);
@@ -528,27 +546,28 @@ export function InlineAgentCard({
             );
           }}
         />
+        <label className="wa-icon-button wa-inline-attach-action" title="添加 Inline 附件">
+          <Paperclip aria-hidden="true" size={15} />
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            aria-label="添加 Inline 附件"
+            onChange={(event) => {
+              void addFiles([...(event.currentTarget.files ?? [])]).catch((error: unknown) =>
+                setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
+              );
+            }}
+          />
+        </label>
         {showCommandHelp ? (
           <div className="wa-command-help" role="status">
             /compact、/super-compact、/auto-steering-prompt、/explain、/research、/summarize、/new、/attach、/stop
           </div>
         ) : null}
         {autocomplete.menu}
-        <div className="wa-inline-composer-actions">
-          <label className="wa-icon-button" title="添加 Inline 附件">
-            <Paperclip aria-hidden="true" size={15} />
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              aria-label="添加 Inline 附件"
-              onChange={(event) => {
-                void addFiles([...(event.currentTarget.files ?? [])]).catch((error: unknown) =>
-                  setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
-                );
-              }}
-            />
-          </label>
+        <fieldset className="wa-inline-composer-actions">
+          <legend className="wa-sr-only">Inline 消息发送选项</legend>
           <button
             type="button"
             className={`wa-icon-button wa-research-mode-toggle${researchArmed ? " is-armed" : ""}`}
@@ -558,8 +577,10 @@ export function InlineAgentCard({
             onClick={() => setResearchArmed((armed) => !armed)}
           >
             <Search aria-hidden="true" size={15} />
+            <span>深度调研</span>
           </button>
           <button
+            className="wa-icon-button wa-inline-submit"
             type={stopping ? "button" : "submit"}
             aria-label={stopping ? "停止中" : stopAvailable ? "停止运行" : "发送 Inline 问题"}
             disabled={
@@ -581,7 +602,7 @@ export function InlineAgentCard({
               <Send aria-hidden="true" size={15} />
             )}
           </button>
-        </div>
+        </fieldset>
       </form>
     </section>
   );

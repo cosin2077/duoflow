@@ -10,6 +10,7 @@ const COMPLETE_STATUSES = new Set([
   "oracle-verified",
   "native-upgrade-verified",
   "platform-limited",
+  "source-verified",
 ]);
 
 function sha256(value) {
@@ -128,6 +129,13 @@ export async function auditSourceLedger({
       region.endLine > file.lines.length
     ) {
       throw new Error(`${region.file} region ${region.id} is out of bounds`);
+    }
+    if (
+      region.status === "source-verified" &&
+      region.file !== "server" &&
+      !region.file.startsWith("server/")
+    ) {
+      throw new Error(`${region.id} uses source-verified outside a Server module`);
     }
   }
 

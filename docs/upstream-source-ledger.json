@@ -4,8 +4,8 @@
   "files": {
     "client": {
       "path": "../web-assist-server/userscript/tampermonkey.web-assist.js",
-      "lineCount": 63239,
-      "sha256": "42cbb8f07ffe82b7dc4e872560858e4f499e7bb9423279de03aafe4c4a15f258"
+      "lineCount": 63299,
+      "sha256": "a910e536d7e217a60260b8c443e895b88f9e5034ff715fbcb2a3ffd354d88d7a"
     },
     "server/app": {
       "path": "../web-assist-server/src/app.ts",
@@ -204,7 +204,7 @@
       "id": "metadata-bootstrap",
       "startLine": 1,
       "endLine": 261,
-      "sourceSha256": "c544d1eef6d25ec19edeea7e12913e4a03568f6824bba74b4b45cf2a4f9a72c3",
+      "sourceSha256": "719b6ab06ddbe5cb7d86160873a74ea509b815f01f500d516fee5efb97ed2c68",
       "domain": "metadata/bootstrap",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -220,7 +220,7 @@
       "id": "constants-shared-state",
       "startLine": 262,
       "endLine": 739,
-      "sourceSha256": "3d2aa78a812c86f5aa3cd7cf98b7107ce7a8e61525fdc437527183ff068e4209",
+      "sourceSha256": "087322862298332deefb060f8b5033b497c8c8fef44fa2c60ae9d76ae50d69c2",
       "domain": "state",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -331,8 +331,8 @@
       "file": "client",
       "id": "selection-context",
       "startLine": 16098,
-      "endLine": 23852,
-      "sourceSha256": "d0c5bde8129bc8e56eaf4b9ed182b8ca5540ed5b8edbe29979908fa25e7406f3",
+      "endLine": 23851,
+      "sourceSha256": "ff3a66e0c43bce3e16532b81e3b48ef07fd42358767fb8870aa4ed50e83f37bc",
       "domain": "selection",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -346,8 +346,8 @@
     {
       "file": "client",
       "id": "network-dom-observer",
-      "startLine": 23853,
-      "endLine": 24182,
+      "startLine": 23852,
+      "endLine": 24181,
       "sourceSha256": "02b291f628237c5dc909f0e25ed9efcafc03c96376e02cfba02faac36c304a62",
       "domain": "observers",
       "status": "unreviewed",
@@ -362,8 +362,8 @@
     {
       "file": "client",
       "id": "dom-edit-helpers",
-      "startLine": 24183,
-      "endLine": 24349,
+      "startLine": 24182,
+      "endLine": 24348,
       "sourceSha256": "3cf3c89eb197ec011df4d0e77946d2b1f561830dc619d202c216877355b8ae65",
       "domain": "page-edit",
       "status": "mapped",
@@ -403,8 +403,8 @@
     {
       "file": "client",
       "id": "structured-ui",
-      "startLine": 24350,
-      "endLine": 24749,
+      "startLine": 24349,
+      "endLine": 24748,
       "sourceSha256": "c8931c033999ebe1199173294fa80541acf908cc93790295b29d88238fab3668",
       "domain": "page-ui",
       "status": "unreviewed",
@@ -419,8 +419,8 @@
     {
       "file": "client",
       "id": "magnet-search",
-      "startLine": 24750,
-      "endLine": 24873,
+      "startLine": 24749,
+      "endLine": 24872,
       "sourceSha256": "d87998e15edf89894b412de2fb5c55605989e9de118d131ed14abba5745b2b13",
       "domain": "search",
       "status": "mapped",
@@ -446,13 +446,13 @@
         "server-module-fetch-fetch-gateway"
       ],
       "nativeUpgrade": "Cross-origin index requests are brokered through the typed Server fetch gateway with redirect-by-redirect DNS and private-address validation instead of a page-global GM transport; parsed results omit raw HTML by default.",
-      "reviewNotes": "Read all 124 current lines and the later search_magnet executor, then traced the extension implementation and Server broker. Both runtimes support wuji, u3c3 and sukebei, size conversion across binary/decimal labels, non-comment dynamic u3c3 token extraction, keyword filtering of u3c3 recommendations, per-site concurrency, result limits and wuji detail-page magnet extraction. Extension improves the contract with strict schema bounds, AbortSignal/time limit, parse5 parsing outside page DOM, typed server calls and safe cross-origin fetch requirements. Differential gaps: the generic extension row parser does not use u3c3's fixed td positions, so it currently uses the entire row as title and leaves date empty; a wuji detail fetch rejection escapes the item map and marks the entire site failed, while upstream preserves the candidate with an item-level error. Upstream includes up to 10,000 characters of raw row HTML per item and sends a fixed browser UA/language with two retries; extension intentionally omits raw HTML and does not expose arbitrary request headers, reducing prompt injection and credential surface but changing output. The extension also requires configured HTTP Server availability because Chrome has no reliable DNS-resolution API for redirect-safe private-IP checks. Differential tests must cover every site fixture, one broken wuji detail among valid items, all/CSV/array site selection, aborts and exact error semantics."
+      "reviewNotes": "Read all 124 current lines and the later search_magnet executor, then traced the extension implementation and Server broker. Both runtimes support wuji, u3c3 and sukebei, binary/decimal size conversion, non-comment dynamic u3c3 token extraction, recommendation filtering, per-site concurrency, result limits and wuji detail-page magnet extraction. Extension uses strict schema bounds, AbortSignal/time limit, parse5 outside page DOM, typed Server calls and redirect-safe fetch. Fixed two parity defects: u3c3 now reads its fixed title/size/date columns, and wuji detail fetch failures stay on the affected candidate without failing the site; complete-tools.test.ts covers both. Intentional differences remain: extension omits raw row HTML and fixed arbitrary browser headers/retries, reducing prompt-injection and credential surface; safe cross-origin fetch requires the configured Server because Chrome has no reliable DNS-resolution API for redirect-safe private-IP checks. Remaining differential evidence should cover every live site fixture, all/CSV/array site selection, aborts and exact error semantics."
     },
     {
       "file": "client",
       "id": "console-capture",
-      "startLine": 24874,
-      "endLine": 24903,
+      "startLine": 24873,
+      "endLine": 24902,
       "sourceSha256": "4ce03d7c0a9dce9805912c6034b9462ab63a08c8937a6e67ac8ed5bb5ba7119f",
       "domain": "observers",
       "status": "unreviewed",
@@ -467,9 +467,9 @@
     {
       "file": "client",
       "id": "builtin-tools",
-      "startLine": 24904,
-      "endLine": 27714,
-      "sourceSha256": "180367367c00c7f84694b76ba5ad87c6b555451c4385ac61fe478afbdfa33752",
+      "startLine": 24903,
+      "endLine": 27711,
+      "sourceSha256": "7f4a868587dd9eebf4fbb3e85cb1615368eedeafe1c16efd2420c8a58a58f31a",
       "domain": "tools",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -483,8 +483,8 @@
     {
       "file": "client",
       "id": "verification-tools",
-      "startLine": 27715,
-      "endLine": 27826,
+      "startLine": 27712,
+      "endLine": 27823,
       "sourceSha256": "c0c939cd3b389a42586c288cf6863d73047bb465d682884bc2f1127c162d9f8b",
       "domain": "verification",
       "status": "unreviewed",
@@ -499,8 +499,8 @@
     {
       "file": "client",
       "id": "result-timeout",
-      "startLine": 27827,
-      "endLine": 28021,
+      "startLine": 27824,
+      "endLine": 28018,
       "sourceSha256": "297d3b03afd08b09b9e1008a4748f593e68799bb65dc6b471ecf1a73b78827a3",
       "domain": "tool-runtime",
       "status": "unreviewed",
@@ -515,8 +515,8 @@
     {
       "file": "client",
       "id": "tool-execution-boundary",
-      "startLine": 28022,
-      "endLine": 30375,
+      "startLine": 28019,
+      "endLine": 30372,
       "sourceSha256": "a67f7ffe1c8f13b99bafe685a7133b4e770d53a47b01d192c69d40fbd19ac713",
       "domain": "tool-runtime",
       "status": "unreviewed",
@@ -531,8 +531,8 @@
     {
       "file": "client",
       "id": "server-tools",
-      "startLine": 30376,
-      "endLine": 30954,
+      "startLine": 30373,
+      "endLine": 30951,
       "sourceSha256": "ff90dbe54f88321477df0e98a30c9409c9d476de322644e5d11103324846bc9e",
       "domain": "server-client",
       "status": "unreviewed",
@@ -547,8 +547,8 @@
     {
       "file": "client",
       "id": "tool-registry",
-      "startLine": 30955,
-      "endLine": 31664,
+      "startLine": 30952,
+      "endLine": 31661,
       "sourceSha256": "43a49139ca1c0c1aef75ebc4f2eb5761e4f69ea30c0b9e566ec0dcd8cebebe1d",
       "domain": "tool-runtime",
       "status": "unreviewed",
@@ -563,8 +563,8 @@
     {
       "file": "client",
       "id": "screenshot-engine",
-      "startLine": 31665,
-      "endLine": 32135,
+      "startLine": 31662,
+      "endLine": 32132,
       "sourceSha256": "610a1a7275002bebd52b94147c3ae7fd54a8b5f7ca3322618e8447ee792a425b",
       "domain": "screenshot",
       "status": "unreviewed",
@@ -579,8 +579,8 @@
     {
       "file": "client",
       "id": "screenshot-recognition",
-      "startLine": 32136,
-      "endLine": 32720,
+      "startLine": 32133,
+      "endLine": 32717,
       "sourceSha256": "6bfc4c572896304d50a187881e032e442b920d58cee235e20fd2d4d6e912b984",
       "domain": "screenshot-ui",
       "status": "unreviewed",
@@ -595,8 +595,8 @@
     {
       "file": "client",
       "id": "attachments",
-      "startLine": 32721,
-      "endLine": 33373,
+      "startLine": 32718,
+      "endLine": 33370,
       "sourceSha256": "8e0d7cdd4bafe21074bbef286ae2e76592565d45845c9d9e795d54e3b870f7e4",
       "domain": "attachments",
       "status": "unreviewed",
@@ -611,8 +611,8 @@
     {
       "file": "client",
       "id": "iframe-renderer",
-      "startLine": 33374,
-      "endLine": 33631,
+      "startLine": 33371,
+      "endLine": 33628,
       "sourceSha256": "13c49cf64976835add8839db71a4e0a8f226d9b9e490034da5c205085248ac3f",
       "domain": "preview",
       "status": "unreviewed",
@@ -627,8 +627,8 @@
     {
       "file": "client",
       "id": "custom-tools",
-      "startLine": 33632,
-      "endLine": 33634,
+      "startLine": 33629,
+      "endLine": 33631,
       "sourceSha256": "158f8e63d4ca825e29b9b5243245b29ef9f34e5160bff03b0b78a838eb60a757",
       "domain": "custom-tools",
       "status": "mapped",
@@ -654,8 +654,8 @@
     {
       "file": "client",
       "id": "network-layer",
-      "startLine": 33635,
-      "endLine": 34809,
+      "startLine": 33632,
+      "endLine": 34806,
       "sourceSha256": "d15264a4c3604e1a875920e77fbe35c0804e5faab0a71b481655556778c6829b",
       "domain": "provider-network",
       "status": "unreviewed",
@@ -670,8 +670,8 @@
     {
       "file": "client",
       "id": "annotations",
-      "startLine": 34810,
-      "endLine": 35455,
+      "startLine": 34807,
+      "endLine": 35452,
       "sourceSha256": "9acfaf1537928fa95dd1a17a7e0316cefdda963847a428be7abb8f85d65f135e",
       "domain": "research",
       "status": "unreviewed",
@@ -686,9 +686,9 @@
     {
       "file": "client",
       "id": "conversation-anchors",
-      "startLine": 35456,
-      "endLine": 36261,
-      "sourceSha256": "5fa66c87edb03de5179b2b24358bed0762cca7b0c3dc762b2e0140020259a999",
+      "startLine": 35453,
+      "endLine": 36258,
+      "sourceSha256": "656905ee9b9d7aad268629193bcfa5fd197caa522d7e592a1f170996456464f1",
       "domain": "research",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -702,8 +702,8 @@
     {
       "file": "client",
       "id": "selection-toolbar",
-      "startLine": 36262,
-      "endLine": 36364,
+      "startLine": 36259,
+      "endLine": 36361,
       "sourceSha256": "335eff16255861458918fe8275f6b1d8f3fdf62166c2f4c0726b8a30c6852846",
       "domain": "ui",
       "status": "unreviewed",
@@ -718,24 +718,38 @@
     {
       "file": "client",
       "id": "mouse-activity",
-      "startLine": 36365,
-      "endLine": 36516,
+      "startLine": 36362,
+      "endLine": 36513,
       "sourceSha256": "c275995b71460b1061d9eb160ca914e8f10e8c502b56dc3eb0bc5d8eb5e22ab9",
       "domain": "observers",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "MOUSE_TRAIL_LIMIT",
+        "normalizeTrailElement",
+        "summarizeTrailElement",
+        "recordMouseTrail",
+        "get_mouse_activity"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/mouse-activity.ts",
+        "apps/extension/src/content/executor.ts",
+        "apps/extension/src/features/agent/page-tools.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/mouse-activity.test.ts",
+        "apps/extension/src/content/executor.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Re-read the full upstream sampling, normalization, event listeners and output paths. The extension records semantic element changes on mouseover; mousemove updates current coordinates and only adds the upstream idle (>5s) plus displacement (>40px) fallback sample. It retains the 10000-sample bounded FIFO, coalesces by tag+summary key at query time, applies the max(limit*4, 200) recent window with limit capped at 200, and returns current coordinates separately from the last sampled hover. The extension additionally excludes its light-DOM owner and .wa-root Shadow UI, avoids input/contenteditable values, clears listeners and in-memory samples on document disposal, emits segmentCount, and reports null trail window for a single sample. Unit tests cover event cadence, fallback, coalescing, window bounds, same-document isolation, sensitive-field omission, composed Shadow DOM paths and Web Assist UI exclusion. This is an explicit source/path mapping with local evidence; there is no separate live two-runtime mouse trajectory oracle."
     },
     {
       "file": "client",
       "id": "annotation-toolbar",
-      "startLine": 36517,
-      "endLine": 36538,
+      "startLine": 36514,
+      "endLine": 36535,
       "sourceSha256": "23f0fb99d620412bae2219f2074c513cd30fca92ca2a590f382b93579f2aa3b4",
       "domain": "ui",
       "status": "unreviewed",
@@ -750,8 +764,8 @@
     {
       "file": "client",
       "id": "translation",
-      "startLine": 36539,
-      "endLine": 37882,
+      "startLine": 36536,
+      "endLine": 37879,
       "sourceSha256": "3bb5a56dace2946171f483b72fdd7b0958553b2dd859a03f80ed634d22868798",
       "domain": "research",
       "status": "unreviewed",
@@ -766,9 +780,9 @@
     {
       "file": "client",
       "id": "inline-agent",
-      "startLine": 37883,
+      "startLine": 37880,
       "endLine": 38896,
-      "sourceSha256": "a5d0ac36f1c21a6659491c148e5e1e0022a55f6b99d883eda94e2c23d7a9dcd3",
+      "sourceSha256": "f49baab82aefe5b472d2bced1c43c1abcde148fc33b66c25b5c37d4a65ad3353",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -848,7 +862,7 @@
       "id": "reasoning-bank",
       "startLine": 42765,
       "endLine": 44647,
-      "sourceSha256": "8d9d16bcbfc04926a95dd93f5dc15d537f88841f9b365c9a99bbdc9316b61bb9",
+      "sourceSha256": "980bd6420482601c5ee43febf9310702638e7d84bc01f65fd68394a407029471",
       "domain": "agent",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -879,8 +893,8 @@
       "file": "client",
       "id": "ui-css",
       "startLine": 44820,
-      "endLine": 47091,
-      "sourceSha256": "ffac4941b513121a4b50eddc86edd0698f75b44a08db46de3c3196e874ecb2d9",
+      "endLine": 47097,
+      "sourceSha256": "01b3fc0343ddf12fa2a146f6c634e12c8a6f5775fc40fb21153a6866e70d04cd",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -894,8 +908,8 @@
     {
       "file": "client",
       "id": "floating-layout",
-      "startLine": 47092,
-      "endLine": 47313,
+      "startLine": 47098,
+      "endLine": 47319,
       "sourceSha256": "0aefd2c64c58af0903035bdc32a0d6f823477c167a2c6005306d1921d266780d",
       "domain": "ui",
       "status": "mapped",
@@ -917,18 +931,19 @@
         "apps/extension/src/app/PageAgentApp.tsx"
       ],
       "testPaths": [
-        "apps/extension/src/features/chat/panel-geometry.test.ts"
+        "apps/extension/src/features/chat/panel-geometry.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Upstream: FAB is the only draggable (4px threshold, persisted fabPos), panel positions near FAB with up/down flip, drag/resize with min 320x240 clamps and persisted panelPos/panelSize, clamps to viewport (8px margin), mobile <=480px bottom-bar with visualViewport keyboard lift. Extension ports geometry as pure functions in panel-geometry.ts (clampPanel/createDefaultPanel/clampLauncher/moveLauncher/movePanel/resizePanel) consumed by PageAgentApp; panel-geometry.test.ts asserts exact upstream desktop panel size and FAB-relative position. Gaps: updateMobileKeyboard (visualViewport keyboard lift) not ported; positionFloat generic anchor/selection flip only approximated by positionResearchPopover; no xlate card."
+      "reviewNotes": "Upstream: FAB is the only draggable (4px threshold, persisted fabPos), panel positions near FAB with up/down flip, drag/resize with min 320x240 clamps and persisted panelPos/panelSize, clamps to viewport (8px margin), mobile <=480px bottom-bar with visualViewport keyboard lift. Extension ports geometry as pure functions in panel-geometry.ts (clampPanel/createDefaultPanel/clampLauncher/moveLauncher/movePanel/resizePanel); PageAgentApp now listens to visualViewport resize/scroll and lifts/resizes the mobile panel while the keyboard is open. panel-geometry.test.ts asserts desktop and keyboard geometry; PageAgentApp.test.tsx exercises viewport event handling and reset. Remaining differences: generic positionFloat anchor/selection placement is approximated by positionResearchPopover; no standalone xlate card."
     },
     {
       "file": "client",
       "id": "host-accommodation",
-      "startLine": 47314,
-      "endLine": 47810,
+      "startLine": 47320,
+      "endLine": 47816,
       "sourceSha256": "50d189123f7a050c78c4838c7a438f4dd8bd92776f1949679b82582d89366e59",
       "domain": "ui",
       "status": "unreviewed",
@@ -943,8 +958,8 @@
     {
       "file": "client",
       "id": "conversation-list",
-      "startLine": 47811,
-      "endLine": 49262,
+      "startLine": 47817,
+      "endLine": 49268,
       "sourceSha256": "d9fb7600279c4739d60ac0442b07f3f3546327262a7ec322cb72def0e1973f10",
       "domain": "ui",
       "status": "unreviewed",
@@ -959,8 +974,8 @@
     {
       "file": "client",
       "id": "message-render",
-      "startLine": 49263,
-      "endLine": 50248,
+      "startLine": 49269,
+      "endLine": 50254,
       "sourceSha256": "e7bba8680321b141c393db7d48bc5326c350f3899986a72445726bae80084545",
       "domain": "ui",
       "status": "unreviewed",
@@ -975,8 +990,8 @@
     {
       "file": "client",
       "id": "stream-render",
-      "startLine": 50249,
-      "endLine": 50913,
+      "startLine": 50255,
+      "endLine": 50919,
       "sourceSha256": "aad49e600a45bc2b52fb686d241b10d11f8b8efa67c12212c474ef8bfff4c5e9",
       "domain": "ui",
       "status": "unreviewed",
@@ -991,8 +1006,8 @@
     {
       "file": "client",
       "id": "tool-render",
-      "startLine": 50914,
-      "endLine": 51220,
+      "startLine": 50920,
+      "endLine": 51226,
       "sourceSha256": "1559efe1b3016ab09b692f5b02b62656b9ce8134854d3566f59550a9068cd2a0",
       "domain": "ui",
       "status": "unreviewed",
@@ -1007,8 +1022,8 @@
     {
       "file": "client",
       "id": "attachment-tray",
-      "startLine": 51221,
-      "endLine": 52261,
+      "startLine": 51227,
+      "endLine": 52267,
       "sourceSha256": "2717c943c3998e8be70685d27175c1a8365995421455740048974e7143564175",
       "domain": "ui",
       "status": "unreviewed",
@@ -1023,8 +1038,8 @@
     {
       "file": "client",
       "id": "settings-ui",
-      "startLine": 52262,
-      "endLine": 53890,
+      "startLine": 52268,
+      "endLine": 53896,
       "sourceSha256": "3e2c3749d6965df5ed5989af51af3c2ccdd78abbb61a2649a076230911f39a7f",
       "domain": "ui",
       "status": "unreviewed",
@@ -1039,9 +1054,9 @@
     {
       "file": "client",
       "id": "conversation-operations",
-      "startLine": 53891,
-      "endLine": 55142,
-      "sourceSha256": "fca9507d87374d9f4664a864c8506285fefa257eb24f8d9b77f7e198bf7c3677",
+      "startLine": 53897,
+      "endLine": 55178,
+      "sourceSha256": "929c49b2dbb1a3bdcb1cdabc19fff0d8033ac36b4a9d6cd6548deedce009820b",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1055,9 +1070,9 @@
     {
       "file": "client",
       "id": "custom-tool-modal",
-      "startLine": 55143,
-      "endLine": 56421,
-      "sourceSha256": "499122627fa0d12c30629f34af7c7b1846b16f2bfb1571613bbe816acc66c963",
+      "startLine": 55179,
+      "endLine": 56479,
+      "sourceSha256": "13d7ef446b667f5167a5b349e0c626f76c58e1a236ddffd217d81f33f9dbc9e9",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1071,9 +1086,9 @@
     {
       "file": "client",
       "id": "mount-chat",
-      "startLine": 56422,
-      "endLine": 58227,
-      "sourceSha256": "fa79dcf42e9cd4f7eed504f3284eba2285587d92e88fb0e6f8e32182f472916d",
+      "startLine": 56480,
+      "endLine": 58287,
+      "sourceSha256": "eb5a323170a645ca0c342a9ecb41e6c12bc166b5e12a23acc554205d9cda9782",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1087,8 +1102,8 @@
     {
       "file": "client",
       "id": "lifecycle-hooks",
-      "startLine": 58228,
-      "endLine": 62997,
+      "startLine": 58288,
+      "endLine": 63057,
       "sourceSha256": "53205e44b6683294ec1793ab6c125b968f80d188f224db13bdbcc61dc1538da8",
       "domain": "lifecycle-hooks",
       "status": "unreviewed",
@@ -1103,8 +1118,8 @@
     {
       "file": "client",
       "id": "startup",
-      "startLine": 62998,
-      "endLine": 63239,
+      "startLine": 63058,
+      "endLine": 63299,
       "sourceSha256": "3d38925d66abdc2356df096e1d5b526c46f794f82e4477c3351fad90d4e45518",
       "domain": "startup",
       "status": "unreviewed",
@@ -1123,14 +1138,25 @@
       "endLine": 361,
       "sourceSha256": "d416787315663fb3ffd1a6c29e70b7815d223c0dc9f9dbc2bd8f8f4e5fc00f64",
       "domain": "server-http",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "BuildAppOptions",
+        "METRICS_RATE_LIMIT_MAX",
+        "METRICS_RATE_LIMIT_WINDOW_MS",
+        "METRICS_SNAPSHOT_TTL_MS",
+        "buildApp",
+        "drainApp"
+      ],
+      "extensionPaths": [
+        "apps/server/src/app.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/auth/auth-tenant",
@@ -1139,25 +1165,25 @@
       "endLine": 128,
       "sourceSha256": "957854f455dee8a0e9e523219cd43911a42da4985e79bd8f56e5a2cd9aae1f85",
       "domain": "server-auth",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
-        "AuthUser",
         "AuthConfig",
+        "AuthUser",
         "Authenticator",
-        "parseAuthUsers",
+        "createAuthenticator",
         "loadAuthConfig",
-        "createAuthenticator"
+        "parseAuthUsers"
       ],
       "extensionPaths": [
-        "apps/extension/src/features/server/client.ts"
+        "apps/server/src/auth/auth-tenant.ts"
       ],
       "testPaths": [
-        "apps/extension/src/features/server/client.test.ts"
+        "apps/server/test/auth/auth-tenant.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "Server authenticates Bearer token or Basic credentials from --auth-file/.env, 401 otherwise; drives per-user tenant partitioning. Extension mirrors only the header side via serverRequestHeaders (Bearer/Basic from ServerSettings.authMode). Gap: multi-user/tenant semantics have no client equivalent; token expiry and auth-file reload are server-only."
+      "nativeUpgrade": "未配置鉴权时限制监听地址为 localhost、127.0.0.1 或 ::1，避免服务意外暴露到远程网络。",
+      "reviewNotes": "除排版外，本地增加未鉴权远程监听拒绝逻辑；auth-tenant.test.ts 覆盖拒绝路径。其余上游功能保留，仍需生产配置验收。"
     },
     {
       "file": "server/branding/logo",
@@ -1166,14 +1192,20 @@
       "endLine": 6,
       "sourceSha256": "6114dac57a27b0638f091b533f9c14a0078408ed758065a35ed3f6bdb9169d4b",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "WEB_ASSIST_LOGO_DATA_URL"
+      ],
+      "extensionPaths": [
+        "apps/server/src/branding/logo.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/config/config",
@@ -1182,14 +1214,23 @@
       "endLine": 279,
       "sourceSha256": "ed68ce37d60c844c1f37f7c3b16835986e0955aa3e2ef864013258633aa3b835",
       "domain": "server-config",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "Environment",
+        "ServerConfig",
+        "loadConfig",
+        "parseDotEnv"
+      ],
+      "extensionPaths": [
+        "apps/server/src/config/config.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/drive-auth/drive-auth-broker",
@@ -1198,14 +1239,31 @@
       "endLine": 572,
       "sourceSha256": "3191774713650e8acee520a0206efbfeb8279eb6646d5d71661ac0490a1a3a07",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "DriveAuthBroker",
+        "DriveAuthBrokerError",
+        "DriveAuthBrokerLike",
+        "DriveAuthBrokerOptions",
+        "DriveAuthPollResult",
+        "DriveAuthRefreshToken",
+        "DriveAuthRefreshTokenSchema",
+        "DriveAuthScope",
+        "DriveAuthStartResult",
+        "DriveAuthStatus",
+        "DriveAuthToken",
+        "DriveAuthTokenSchema"
+      ],
+      "extensionPaths": [
+        "apps/server/src/drive-auth/drive-auth-broker.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/fetch/fetch-gateway",
@@ -1214,14 +1272,27 @@
       "endLine": 313,
       "sourceSha256": "e9a83a1f5377d191e22ea3f277e06acd13eadd0806a3ac230fc3f66600d27775",
       "domain": "server-fetch",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "FetchGateway",
+        "FetchOnceOptions",
+        "FetchResult",
+        "HttpFetchResult",
+        "ResolvedAddress",
+        "fetchHttpOnce",
+        "isPublicIp",
+        "resolvePublicAddresses"
+      ],
+      "extensionPaths": [
+        "apps/server/src/fetch/fetch-gateway.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/files/file-workspace",
@@ -1230,14 +1301,20 @@
       "endLine": 129,
       "sourceSha256": "c3a22685c3e1dc3c3ac9f4ec10114ba2834e1cabf7b14fc64c2316c9f3d106af",
       "domain": "server-files",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "FileWorkspace"
+      ],
+      "extensionPaths": [
+        "apps/server/src/files/file-workspace.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/archive-contracts",
@@ -1246,14 +1323,49 @@
       "endLine": 355,
       "sourceSha256": "ebd8793bf5ee225aa623f875f8b7b2ec3b8b13c345a0280e3b3e4204abe3357f",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "ArchiveChunkCheckBodySchema",
+        "ArchiveChunkCheckResponseSchema",
+        "ArchiveChunkGetResponseSchema",
+        "ArchiveChunkParamsSchema",
+        "ArchiveChunkPutBodySchema",
+        "ArchiveChunkPutResponseSchema",
+        "ArchiveDeviceIdSchema",
+        "ArchiveFilePayload",
+        "ArchiveFilePayloadSchema",
+        "ArchiveFileSystem",
+        "ArchiveFileSystemCatalog",
+        "ArchiveFileSystemCatalogSchema",
+        "ArchiveFileSystemSchema",
+        "ArchiveManifest",
+        "ArchiveManifestSchema",
+        "ArchiveManifestV5",
+        "ArchiveManifestV5Schema",
+        "ArchiveRevisionSchema",
+        "ArchiveSnapshotDeleteResponseSchema",
+        "ArchiveSnapshotGetResponseSchema",
+        "ArchiveSnapshotIdSchema",
+        "ArchiveSnapshotListQuerySchema",
+        "ArchiveSnapshotListResponseSchema",
+        "ArchiveSnapshotParamsSchema",
+        "ArchiveSnapshotPutBodySchema",
+        "ArchiveSnapshotPutResponseSchema",
+        "ArchiveSnapshotSummarySchema",
+        "MAX_FILE_SYSTEM_CATALOG_BYTES",
+        "MAX_FILE_SYSTEM_CATALOG_ENTRIES",
+        "MAX_FILE_SYSTEM_CONTENT_BYTES"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/archive-contracts.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/content-contracts",
@@ -1262,14 +1374,24 @@
       "endLine": 28,
       "sourceSha256": "0a2d9a077d9226ce58e52ec2fa77b0878cb6b92ce75fbd1df8ada53c20a57101",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "ArchiveChunkHashSchema",
+        "ArchiveChunkReference",
+        "ArchiveChunkReferenceSchema",
+        "ArchivePart",
+        "ArchivePartSchema"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/content-contracts.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/contracts",
@@ -1278,14 +1400,56 @@
       "endLine": 253,
       "sourceSha256": "0fab8e1c70fdefa0a46c60f870d27a4685475201c7e900b81fb841394d12f720",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "ErrorResponseSchema",
+        "FetchBatchBodySchema",
+        "FetchBatchResponseSchema",
+        "FetchBodySchema",
+        "FetchResultSchema",
+        "FileReadBodySchema",
+        "FileReadResponseSchema",
+        "FileWriteBodySchema",
+        "FileWriteResponseSchema",
+        "HealthResponseSchema",
+        "LiveResponseSchema",
+        "PublicRemoteTaskSchema",
+        "ReadyResponseSchema",
+        "RemoteAcceptBodySchema",
+        "RemoteAcceptResponseSchema",
+        "RemoteClientsResponseSchema",
+        "RemoteDisconnectBodySchema",
+        "RemoteDisconnectResponseSchema",
+        "RemoteEventBodySchema",
+        "RemoteEventResponseSchema",
+        "RemotePullBodySchema",
+        "RemotePullResponseSchema",
+        "RemoteTaskCreateBodySchema",
+        "RemoteTaskResponseSchema",
+        "TaskParamsSchema",
+        "ToolsResponseSchema",
+        "TtsAudioResponseSchema",
+        "TtsBodySchema",
+        "TtsErrorResponseSchema",
+        "VpsApprovalActionResponseSchema",
+        "VpsApprovalApproveBodySchema",
+        "VpsApprovalDenyResponseSchema",
+        "VpsApprovalErrorSchema",
+        "VpsApprovalParamsSchema",
+        "VpsApprovalSchema",
+        "VpsExecBodySchema",
+        "VpsExecResultSchema"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/contracts.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/openapi",
@@ -1294,14 +1458,21 @@
       "endLine": 59,
       "sourceSha256": "dae8054e194f55a059c5b003a31657dadf8f84fd0f8daefe66ae75c60c85da25",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "registerOpenApiGenerator",
+        "registerOpenApiRoutes"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/openapi.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/route-context",
@@ -1310,14 +1481,21 @@
       "endLine": 38,
       "sourceSha256": "a41092c9b800400ba1e2cb876670b7fd46d386e10779b99a8972490f53516589",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "RouteContext",
+        "TenantModules"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/route-context.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/routes/archive-routes",
@@ -1326,14 +1504,20 @@
       "endLine": 134,
       "sourceSha256": "ddc46cbd3af072d86ea1cd0c35aea48b08b64506963f815326c931a7d22cf4ff",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "registerArchiveRoutes"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/routes/archive-routes.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/routes/drive-auth-routes",
@@ -1342,14 +1526,20 @@
       "endLine": 97,
       "sourceSha256": "df3f9c631e31ccc532cb6c952895b30fcb27aa98cb26da05ecabb02cf6d2f3a6",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "registerDriveAuthRoutes"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/routes/drive-auth-routes.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/routes/fetch-file-routes",
@@ -1358,20 +1548,20 @@
       "endLine": 60,
       "sourceSha256": "c1515a279ac347a4b9585aa2e0896bed6ff054a5e35622e7e37a29370c1f25b0",
       "domain": "server",
-      "status": "mapped",
+      "status": "source-verified",
       "upstreamSymbols": [
         "registerFetchFileRoutes"
       ],
       "extensionPaths": [
-        "apps/extension/src/features/agent/server-tools.ts"
+        "apps/server/src/http/routes/fetch-file-routes.ts"
       ],
       "testPaths": [
-        "apps/extension/src/features/agent/server-tools.test.ts"
+        "scripts/audit-upstream-server-parity.test.mjs"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Mounts POST /fetch, /fetch-batch, /fs/read, /fs/write. All four consumed by extension server tools (server_fetch/server_fetch_batch/server_fs_read/server_fs_write) in features/agent/server-tools.ts. Complete 1:1 mapping, no gaps."
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/routes/health-routes",
@@ -1380,14 +1570,20 @@
       "endLine": 89,
       "sourceSha256": "4606f0d7d0406f76f4b193afa1f09fbaf3e50f2d5b60e30748d240b232ee4d97",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "registerHealthRoutes"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/routes/health-routes.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/routes/remote-control-routes",
@@ -1396,14 +1592,20 @@
       "endLine": 132,
       "sourceSha256": "0c36d0062ef32846aaa5ef8fcb9efe5b900311698db35e7434f99c1b1fccdafd",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "registerRemoteControlRoutes"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/routes/remote-control-routes.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/routes/tts-routes",
@@ -1412,22 +1614,20 @@
       "endLine": 39,
       "sourceSha256": "9e71bc736d4579436119e40adf441008fe0249813af77d0e66b8fa6f97e8b0e6",
       "domain": "server",
-      "status": "mapped",
+      "status": "source-verified",
       "upstreamSymbols": [
         "registerTtsRoutes"
       ],
       "extensionPaths": [
-        "apps/extension/src/features/agent/server-tools.ts",
-        "apps/extension/src/features/audio/tts.ts"
+        "apps/server/src/http/routes/tts-routes.ts"
       ],
       "testPaths": [
-        "apps/extension/src/features/agent/server-tools.test.ts",
-        "apps/extension/src/features/audio/tts.test.ts"
+        "scripts/audit-upstream-server-parity.test.mjs"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "POST /tts/edge proxies to EdgeTtsAdapter returning audio/mpeg or JSON error. Extension reaches it via tts server tool (client.binary -> /tts/edge) and plays MP3 in-page. features/audio/tts.ts is a distinct client TTS path (Companion tts.speak + speechSynthesis fallback) that never calls /tts/edge."
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/routes/vps-routes",
@@ -1436,14 +1636,20 @@
       "endLine": 159,
       "sourceSha256": "94b0a87db2a4bdd9c30b6140e15816b3d24629be04c3e9b68655e1bdfdbf0f1d",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "registerVpsRoutes"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/routes/vps-routes.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/main",
@@ -1452,14 +1658,20 @@
       "endLine": 61,
       "sourceSha256": "0526eb4e7291243dfbc9f3911cca259ec839c488e7d77e6f5552a57617baab4c",
       "domain": "server-startup",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "server/main"
+      ],
+      "extensionPaths": [
+        "apps/server/src/main.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/observability/metrics",
@@ -1468,17 +1680,21 @@
       "endLine": 80,
       "sourceSha256": "b4ee8d3407394926b62ef1f07d54899c76b7ef006db2b5ad60cd5912373cfda3",
       "domain": "server",
-      "status": "mapped",
+      "status": "source-verified",
       "upstreamSymbols": [
-        "MetricsSnapshot",
-        "MetricsRegistry"
+        "MetricsRegistry",
+        "MetricsSnapshot"
       ],
-      "extensionPaths": [],
-      "testPaths": [],
+      "extensionPaths": [
+        "apps/server/src/observability/metrics.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "MetricsRegistry renders Prometheus text at GET /metrics (request counts, remote task statuses, storage usage, active long polls). Extension never reads /metrics; no observability counterpart. Server-side only."
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/remote-control/connection-fingerprint",
@@ -1487,14 +1703,25 @@
       "endLine": 71,
       "sourceSha256": "fe735aaaf36b369a343cb14447a8db06139b1770c67db1402bfcbf16cb41dd82",
       "domain": "server-remote",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "FingerprintAlgorithm",
+        "buildServerConnectionIdentity",
+        "computeRemoteControlFingerprint",
+        "fingerprintsEqual",
+        "fnv1a32Hex",
+        "parseFingerprint"
+      ],
+      "extensionPaths": [
+        "apps/server/src/remote-control/connection-fingerprint.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/remote-control/json-task-repository",
@@ -1503,14 +1730,21 @@
       "endLine": 111,
       "sourceSha256": "d4d543b8c36c607bf10c0984c926bdea6fe62d8c03f3bbe62dcf2673369ed98c",
       "domain": "server-remote",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "JsonRemoteTaskRepository",
+        "JsonRemoteTaskRepositoryOptions"
+      ],
+      "extensionPaths": [
+        "apps/server/src/remote-control/json-task-repository.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/remote-control/model",
@@ -1519,14 +1753,32 @@
       "endLine": 102,
       "sourceSha256": "e8f960d49fd0b1b13ac3f16e2c605cf7f157e6226a43a959fb31609a61db04a9",
       "domain": "server-remote",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "ConversationMode",
+        "PublicRemoteTask",
+        "RecentConversation",
+        "RemoteAction",
+        "RemoteClaim",
+        "RemoteClient",
+        "RemoteConversationTarget",
+        "RemoteExecution",
+        "RemoteInput",
+        "RemoteTab",
+        "RemoteTarget",
+        "RemoteTask",
+        "RemoteTaskStatus"
+      ],
+      "extensionPaths": [
+        "apps/server/src/remote-control/model.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/remote-control/task-coordinator",
@@ -1535,14 +1787,24 @@
       "endLine": 706,
       "sourceSha256": "b98553ddee63a7d6389836a299839cec89ef18bb3dc8ef7560b3f6b0a90ab731",
       "domain": "server-remote",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "RemoteTaskStats",
+        "RemoteTaskStore",
+        "RemoteTaskStoreOptions",
+        "createRemoteTaskStore",
+        "publicRemoteTask"
+      ],
+      "extensionPaths": [
+        "apps/server/src/remote-control/task-coordinator.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/remote-control/task-repository",
@@ -1551,20 +1813,20 @@
       "endLine": 8,
       "sourceSha256": "c20a4514355a449607201affdde5a4066f1db83f2cd3e0ebd7f7da4cca3e53e0",
       "domain": "server-remote",
-      "status": "mapped",
+      "status": "source-verified",
       "upstreamSymbols": [
         "RemoteTaskRepository"
       ],
       "extensionPaths": [
-        "apps/extension/src/features/remote-control/recovery.ts"
+        "apps/server/src/remote-control/task-repository.ts"
       ],
       "testPaths": [
-        "apps/extension/src/features/remote-control/recovery.test.ts"
+        "scripts/audit-upstream-server-parity.test.mjs"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Nine-line persistence interface (ready/loadAll/save/delete) implemented by JsonRemoteTaskRepository. No extension equivalent interface; recovery.ts (recoverRemoteControlState/reportRecoveredRunTerminal) is closest analog for reconstructing in-flight tasks over browser storage."
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/shared/archive-limits",
@@ -1573,14 +1835,34 @@
       "endLine": 84,
       "sourceSha256": "b9cd513a0858311bdbfcdb35e2189c7cb7e4ecb89a91468288935e99caaafa95",
       "domain": "server-shared",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "ArchiveLimits",
+        "DEFAULT_ARCHIVE_LIMITS",
+        "DEFAULT_ARCHIVE_RETENTION_BYTES",
+        "DEFAULT_ARCHIVE_RETENTION_SNAPSHOTS",
+        "MAX_ARCHIVE_CHUNK_BODY_BYTES",
+        "MAX_ARCHIVE_CHUNK_BYTES",
+        "MAX_ARCHIVE_MANIFEST_BODY_BYTES",
+        "MAX_ARCHIVE_PART_BYTES",
+        "MAX_ARCHIVE_PART_CHUNKS",
+        "MAX_ARCHIVE_RETENTION_SNAPSHOTS",
+        "MAX_ARCHIVE_SNAPSHOT_BYTES",
+        "MAX_ARCHIVE_SNAPSHOT_CHUNKS",
+        "MAX_ARCHIVE_TENANT_BYTES",
+        "resolveArchiveLimits",
+        "validateArchiveLimits"
+      ],
+      "extensionPaths": [
+        "apps/server/src/shared/archive-limits.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/shared/errors",
@@ -1589,24 +1871,22 @@
       "endLine": 21,
       "sourceSha256": "2e4198cbcc281e82226cf765febd77288b0d231205a43d2c91bc591b9ef032bd",
       "domain": "server-shared",
-      "status": "mapped",
+      "status": "source-verified",
       "upstreamSymbols": [
         "AppError",
         "errorMessage",
         "isNodeError"
       ],
       "extensionPaths": [
-        "packages/contracts/src/errors.ts",
-        "apps/extension/src/features/server/types.ts"
+        "apps/server/src/shared/errors.ts"
       ],
       "testPaths": [
-        "apps/extension/src/features/server/client.test.ts",
-        "packages/contracts/src/contracts.test.ts"
+        "scripts/audit-upstream-server-parity.test.mjs"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "AppError carries statusCode/code/message and drives JSON error responses. Extension ServerHttpError (features/server/types.ts) carries status, thrown by ServerClient on non-OK; packages/contracts/src/errors.ts is the shared error contract. Gap: server error codes mapped ad hoc rather than round-tripped from server code strings."
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/storage/archive-repository",
@@ -1615,14 +1895,22 @@
       "endLine": 879,
       "sourceSha256": "667d294b255addcde4c6caeaad5501494ec33b1f91737e76955b0bf03d60c5c4",
       "domain": "server-storage",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "ArchiveDeleteResult",
+        "ArchiveRepository",
+        "ArchiveSnapshotSummary"
+      ],
+      "extensionPaths": [
+        "apps/server/src/storage/archive-repository.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/storage/durable-file",
@@ -1631,14 +1919,22 @@
       "endLine": 68,
       "sourceSha256": "85970906dcd4ddd16388007b06bbaea6d4a9c576c44244c4d5eab42cc8d9099b",
       "domain": "server-storage",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "DurableFileHandle",
+        "DurableFileOperations",
+        "durableWriteFile"
+      ],
+      "extensionPaths": [
+        "apps/server/src/storage/durable-file.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/storage/storage-policy",
@@ -1647,14 +1943,24 @@
       "endLine": 233,
       "sourceSha256": "1b6c3706e99b5d1e876244ac75fd723a8eb3c13d1b3dff237fb64a41be1f7cdc",
       "domain": "server-storage",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "StoragePolicy",
+        "StoragePolicyOptions",
+        "StorageWriteReservation",
+        "StorageWriteTarget",
+        "storageDirectoryUsage"
+      ],
+      "extensionPaths": [
+        "apps/server/src/storage/storage-policy.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/storage/tenant-storage",
@@ -1663,14 +1969,22 @@
       "endLine": 43,
       "sourceSha256": "f83726b1f305e78ac3bd766337b2f98b1fc3cdebec575c6a647415c03480690a",
       "domain": "server-storage",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "TenantStoragePaths",
+        "storagePaths",
+        "userStorageSegment"
+      ],
+      "extensionPaths": [
+        "apps/server/src/storage/tenant-storage.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/tools",
@@ -1679,14 +1993,21 @@
       "endLine": 97,
       "sourceSha256": "b9a5282e830e27696470f7e8a54bc1827debabe6536379e24391b3fee18377d5",
       "domain": "server-tools",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "TOOL_DEFINITIONS",
+        "serverToolDefinitions"
+      ],
+      "extensionPaths": [
+        "apps/server/src/tools.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/tts/edge-tts-adapter",
@@ -1695,14 +2016,20 @@
       "endLine": 100,
       "sourceSha256": "ee2a9419624cb844233ea962b3e193c16c0ce8d6a22d99f2f580754702b11889",
       "domain": "server-tts",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "EdgeTtsAdapter"
+      ],
+      "extensionPaths": [
+        "apps/server/src/tts/edge-tts-adapter.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/version",
@@ -1711,22 +2038,21 @@
       "endLine": 11,
       "sourceSha256": "aec2e0ecb48bd20ae0a9e969b86caf4b7cdfb182944636a96ad110f5861d51f8",
       "domain": "server-config",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
-        "SERVER_VERSION",
-        "REMOTE_CONTROL_PROTOCOL_VERSION"
+        "REMOTE_CONTROL_PROTOCOL_VERSION",
+        "SERVER_VERSION"
       ],
       "extensionPaths": [
-        "scripts/audit-upstream-alignment.mjs",
-        "apps/extension/src/version.ts"
+        "apps/server/src/version.ts"
       ],
       "testPaths": [
-        "apps/extension/e2e/upstream-oracle.spec.ts"
+        "apps/server/test/http/openapi-contract.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": "SERVER_VERSION from package.json (audit pins 0.12.0), REMOTE_CONTROL_PROTOCOL_VERSION=1 echoed in /health. Extension pins WEB_ASSIST_VERSION 0.44.2 matching baseline clientVersion; audit script asserts server.version. Version contract enforced by audit script + e2e/upstream-oracle.spec.ts."
+      "nativeUpgrade": "版本读取兼容源码、构建输出和测试目录的包根位置，避免独立测试/构建布局读取错误 manifest。",
+      "reviewNotes": "本地以有界候选路径替代单一 package.json 相对路径；OpenAPI contract test 验证 /health 和 OpenAPI 暴露的版本。"
     },
     {
       "file": "server/vps/approval-store",
@@ -1735,14 +2061,31 @@
       "endLine": 253,
       "sourceSha256": "222765b20947b8a24ad7728cb5f7e91a03b7d7d6ab3d03ae3db5c6843bb74401",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "VPS_APPROVAL_TTL_MS",
+        "VpsApprovalDecision",
+        "VpsApprovalExecution",
+        "VpsApprovalFailure",
+        "VpsApprovalFailureCode",
+        "VpsApprovalPublic",
+        "VpsApprovalRisk",
+        "VpsApprovalStatus",
+        "VpsApprovalStore",
+        "approvalCommandHash",
+        "createVpsApprovalStore",
+        "redactApprovalText"
+      ],
+      "extensionPaths": [
+        "apps/server/src/vps/approval-store.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/vps/command-judge",
@@ -1751,14 +2094,24 @@
       "endLine": 239,
       "sourceSha256": "770ef6dc364fa48d36c4ac81b5ae5c0645e3d4082e6585fa11fa5f4f71875cc3",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "CommandJudge",
+        "JUDGE_UNAVAILABLE_VERDICT",
+        "JudgeDecision",
+        "JudgeVerdict",
+        "createCommandJudge"
+      ],
+      "extensionPaths": [
+        "apps/server/src/vps/command-judge.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/vps/exec-gateway",
@@ -1767,14 +2120,29 @@
       "endLine": 377,
       "sourceSha256": "eca90a02c751520f046577f30c6286427e3a4cf6961b958eaa35f2c4c2626bb0",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "VpsCwdResolution",
+        "VpsExecGateway",
+        "VpsExecOptions",
+        "VpsExecRejection",
+        "VpsExecResult",
+        "VpsExecSuccess",
+        "VpsTenantStorageContext",
+        "classifyHardRules",
+        "createVpsExecGateway",
+        "rejectHard"
+      ],
+      "extensionPaths": [
+        "apps/server/src/vps/exec-gateway.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     }
   ]
 }

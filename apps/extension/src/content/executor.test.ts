@@ -1130,7 +1130,15 @@ describe("ContentPageExecutor", () => {
     if (!button) throw new Error("mouse activity fixture is missing");
     const executor = new ContentPageExecutor(document, "document-1");
     button.dispatchEvent(
-      new MouseEvent("pointermove", {
+      new MouseEvent("mouseover", {
+        bubbles: true,
+        composed: true,
+        clientX: 18,
+        clientY: 24,
+      }),
+    );
+    button.dispatchEvent(
+      new MouseEvent("mousemove", {
         bubbles: true,
         composed: true,
         clientX: 18,

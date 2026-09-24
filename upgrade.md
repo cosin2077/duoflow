@@ -1,10 +1,34 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-24 Client 0.63.5 `open_tab` 终态自动关闭
+
+- 同步上游移除 `close_on_done` 公开合同；后台任务成功、失败或取消进入终态后统一关闭标签页，`wait` 超时只返回 pending，任务继续运行。
+- 扩展工具 schema 与后台 dispatch 输入均不再接受关闭开关，新任务固定启用终态关闭。旧 IndexedDB envelope 字段保留读取兼容，但历史 `false` 不再阻止终态关闭；用户手动关闭仍单独记录为 `closed`。
+- 上游 Client `0.63.5` 稳定 SHA-256：`a910e536d7e217a60260b8c443e895b88f9e5034ff715fbcb2a3ffd354d88d7a`；行为测试清单 SHA-256：`a111f0f6df38b1729adc557ff2945f84a0aa7ff43706176a7532ca4f9cf55b41`。
+- 本地验证结果见 [qa.md](qa.md)；真实 Chrome 多标签行为仍以实际 E2E 结果为准。
+
+## 2026-09-24 Client 0.63.4 Composer、移动键盘布局与磁力搜索修复
+
+- 上游 Client 已更新到 `0.63.4`，扩展包版本、运行时版本、Oracle、surface index 和 source ledger 均同步；当前 Client 为 63,280 行、SHA-256 `7786462710c67f073acb80e27a030a54199406280d86ae26472ee7d381e1c35a`。
+- 主 Composer 与 Inline Composer 共用 `resizeComposerTextarea`：根据 computed font size、line-height、padding 和边框动态计算四行最大高度；内容较长时显示内部滚动。
+- Inline Composer 将附件、深度调研开关与发送按钮放进同一发送操作组；窄屏下切换为输入框在上、操作组在下，并维持至少 44px 触控目标。
+- Inline 在布局可见后测量输入高度，使用 ResizeObserver 在可用宽度变化时重排；主 Composer 继续在输入内容及尺寸变化后重测。
+- 移动端 Page Agent 监听 visualViewport 的 resize/scroll，软键盘覆盖布局视口时抬升面板并缩到可视区高度；键盘收起时移除内联尺寸，恢复响应式底栏。
+- 搜索磁力链接时按上游 u3c3 的固定列提取标题/大小/日期；wuji 详情页失败现在只标记该候选并保留同站其他候选。
+- `get_mouse_activity` 保留 10,000 条有界轨迹采样，再按语义元素合并最近窗口；轨迹排除页面 Shadow UI 和输入/可编辑内容值，卸载时清空内存并移除监听。
+- 组件/页面回归、扩展全量测试、类型检查、生产构建、完整 Playwright E2E 与静态审计通过；真实手机软键盘、真实索引响应、上游版本和逐项双运行时差分仍需持续复核。Server 38 个模块已完成可重复源码 AST 比对；全账本剩 48 个 `unreviewed` 区域。
+
+## 2026-09-24 Server 0.21.0 源码语义核验
+
+- 新增 `scripts/audit-upstream-server-parity.mjs`，按 source ledger 冻结的 Server 路径、行数与 SHA-256 检查上游未漂移，再用仓库固定 TypeScript 编译器分别转译上游与扩展 Server，比较 JavaScript AST。排版、括号和已审阅的 `ChildProcess` 类型别名不影响运行时对比；意外差异会 fail-closed。
+- 38 个 Server 模块中，36 个运行时 AST 相同并记为 `source-verified`；鉴权增加未配置凭据时仅允许 loopback、版本读取兼容源码/构建/测试目录两项已分别审阅，记为 `native-upgrade-verified`。
+- `audit:server-parity` 只读运行；`audit:server-parity:write` 先通过全部源码审计，再更新 38 个 Server ledger 区域。Server TypeScript typecheck/build 通过；鉴权与 OpenAPI/health 定向测试 `6/6`。这项源码核验不替代真实 Server 部署或扩展到 Server 的跨进程测试。
+
 ## 2026-09-24 Client 0.63.3 Annotation V3 与深度研究队列对齐
 
 - Annotation V3 renderer 已加入按 group 打开的详情卡、同组失败翻译/解释逐条重试、文本范围重定位与卸载清理；研究锚点卡继续使用独立的单条重试路径。
 - 深度研究由 `/research` 和 Composer 单次开关显式启用。模式保存在 Run 和 QueuedInstruction 中，跨入队、编辑、自动消费、显式执行、恢复和重新生成传递；队列 UI 展示模式标记并提供编辑开关，用户消息不保留命令前缀。
-- 上游 Client `0.63.3` 基线已同步到包版本、运行时版本、Oracle、surface index 和 source ledger。62 个行为测试与 62 个工具合同保持当前快照；source ledger 仍有 80 个区域待逐项绑定行为证据。
+- 当时 Client `0.63.3` 基线已同步到包版本、运行时版本、Oracle、surface index 和 source ledger。该历史快照有 80 个区域待逐项绑定行为证据；后续 `0.63.4` 审计已将当前未审阅区域收敛到 48 个 Client 区域。
 - 本地单测、类型检查、生产构建和静态审计只证明当前 checkout 的实现，不替代真实 Chromium、OAuth/Drive、生产 Server 和完整双运行时差分。
 
 ## 2026-09-24 Client 0.62.4 阅读辅助任务与锚点层复审

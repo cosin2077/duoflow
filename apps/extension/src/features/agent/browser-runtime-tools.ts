@@ -32,7 +32,6 @@ export interface BrowserRuntimeToolDependencies {
       url: string;
       instruction: string;
       wait: boolean;
-      closeOnDone: boolean;
     },
   ): Promise<Record<string, unknown>>;
 }
@@ -83,7 +82,6 @@ const OpenTabSchema = z
     url: z.url().refine((value) => /^https?:\/\//iu.test(value), "HTTP(S) required"),
     instruction: z.string().trim().min(1).max(32_000),
     wait: z.boolean().default(false),
-    close_on_done: z.boolean().default(true),
   })
   .strict();
 
@@ -279,13 +277,12 @@ export function registerBrowserRuntimeTools(
     .register(
       defineTool(
         "open_tab",
-        "在后台新标签页启动独立 Agent 任务；默认立即返回，成功后自动关闭标签页，失败保留现场",
+        "在后台新标签页启动独立 Agent 任务；fire-and-forget 立即返回，任务到达成功、失败或中止终态后自动关闭标签页；wait 超时返回 pending 且任务继续运行",
         objectParameters(
           {
             url: { type: "string", format: "uri" },
             instruction: { type: "string" },
             wait: { type: "boolean", default: false },
-            close_on_done: { type: "boolean", default: true },
           },
           ["url", "instruction"],
         ),
@@ -314,7 +311,6 @@ export function registerBrowserRuntimeTools(
               url: input.url,
               instruction: input.instruction,
               wait: input.wait,
-              closeOnDone: input.close_on_done,
             }),
           ),
         };

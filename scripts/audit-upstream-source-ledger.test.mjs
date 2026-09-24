@@ -76,13 +76,13 @@ async function withLedgerFixture(run) {
         endLine: 2,
         sourceSha256: sha256("server one\nserver two"),
         domain: "http",
-        status: "native-upgrade-verified",
+        status: "source-verified",
         upstreamSymbols: ["route"],
         extensionPaths: ["apps/server/src/app.ts"],
         testPaths: ["apps/server/test/http/openapi-contract.test.ts"],
         visualStates: [],
         serverLinks: ["GET /health"],
-        nativeUpgrade: "Typed route and stricter error boundary.",
+        nativeUpgrade: null,
         reviewNotes: "Compared success, auth and malformed request branches.",
       },
     ],
@@ -106,8 +106,8 @@ test("source ledger accepts complete non-overlapping Oracle evidence", async () 
       server: { lineCount: 2, coveredLines: 2, coverage: 1 },
     });
     assert.deepEqual(result.statuses, {
-      "native-upgrade-verified": 1,
       "oracle-verified": 2,
+      "source-verified": 1,
     });
     assert.deepEqual(result.incompleteRegions, []);
   });
@@ -182,6 +182,17 @@ test("strict source ledger rejects unreviewed regions and missing evidence", asy
     await assert.rejects(
       module.auditSourceLedger({ ledger: missingVisualEvidence, requireComplete: true }),
       /client-ui is missing visualStates/u,
+    );
+  });
+});
+
+test("source-verified status is restricted to Server modules", async () => {
+  const module = await loadAuditModule();
+  await withLedgerFixture(async ({ ledger }) => {
+    ledger.regions[0].status = "source-verified";
+    await assert.rejects(
+      module.auditSourceLedger({ ledger, requireComplete: true }),
+      /uses source-verified outside a Server module/,
     );
   });
 });

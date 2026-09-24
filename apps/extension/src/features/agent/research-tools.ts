@@ -209,13 +209,32 @@ interface MagnetCandidate {
   date: string;
   magnet?: string;
   detailUrl?: string;
+  error?: string;
 }
 
-function rowCandidate(row: DefaultTreeAdapterMap["element"]): MagnetCandidate | undefined {
+function rowCandidate(
+  row: DefaultTreeAdapterMap["element"],
+  site: "wuji" | "u3c3" | "sukebei",
+): MagnetCandidate | undefined {
   const descendants = htmlElements(row);
   const magnet = descendants
     .map((element) => htmlAttribute(element, "href"))
     .find((href) => href.startsWith("magnet:"));
+  if (site === "u3c3") {
+    const cells = row.childNodes.filter(
+      (child): child is DefaultTreeAdapterMap["element"] =>
+        "tagName" in child && child.tagName === "td",
+    );
+    const title = htmlText(cells[1] ?? ({ childNodes: [] } as unknown as HtmlNode));
+    if (!title || !magnet) return undefined;
+    const sizeMB = parseSizeMb(htmlText(cells[3] ?? ({ childNodes: [] } as unknown as HtmlNode)));
+    return {
+      title,
+      ...(sizeMB === undefined ? {} : { sizeMB }),
+      date: htmlText(cells[4] ?? ({ childNodes: [] } as unknown as HtmlNode)),
+      magnet,
+    };
+  }
   const titleElement = descendants.find(
     (element) => htmlClass(element, "col-name") || htmlClass(element, "result-title"),
   );
@@ -245,12 +264,12 @@ function rowCandidate(row: DefaultTreeAdapterMap["element"]): MagnetCandidate | 
   };
 }
 
-function magnetRows(source: string): MagnetCandidate[] {
+function magnetRows(source: string, site: "wuji" | "u3c3" | "sukebei"): MagnetCandidate[] {
   const document = parseHtml(source);
   return htmlElements(document)
     .filter((element) => element.tagName === "tr")
     .flatMap((row) => {
-      const candidate = rowCandidate(row);
+      const candidate = rowCandidate(row, site);
       return candidate ? [candidate] : [];
     });
 }
@@ -986,7 +1005,7 @@ export function registerResearchTools(
               if (!token) throw new Error("u3c3 search token is unavailable");
               searchUrl = `https://example.test/?search2=${encodeURIComponent(token)}&search=${encodeURIComponent(input.keyword)}`;
             }
-            let items = magnetRows(await dependencies.safeFetchText(searchUrl, signal))
+            let items = magnetRows(await dependencies.safeFetchText(searchUrl, signal), site)
               .filter(
                 (item) =>
                   site !== "u3c3" || item.title.toLowerCase().includes(input.keyword.toLowerCase()),
@@ -998,8 +1017,15 @@ export function registerResearchTools(
                   if (!item.detailUrl || item.magnet) return item;
                   const detailUrl = new URL(item.detailUrl, "https://example.test/").toString();
                   const { detailUrl: _detailUrl, ...candidate } = item;
-                  const magnet = firstMagnet(await dependencies.safeFetchText(detailUrl, signal));
-                  return { ...candidate, ...(magnet === undefined ? {} : { magnet }) };
+                  try {
+                    const magnet = firstMagnet(await dependencies.safeFetchText(detailUrl, signal));
+                    return { ...candidate, ...(magnet === undefined ? {} : { magnet }) };
+                  } catch (error) {
+                    return {
+                      ...candidate,
+                      error: error instanceof Error ? error.message : "Magnet detail fetch failed",
+                    };
+                  }
                 }),
               );
             }

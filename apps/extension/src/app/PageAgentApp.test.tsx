@@ -540,6 +540,54 @@ describe("PageAgentApp agent workflow", () => {
     expect(panel).toHaveStyle({ left: "140px", top: "96px", width: "520px", height: "580px" });
   });
 
+  it("lifts the mobile page Agent while the visual viewport is covered by the keyboard", async () => {
+    const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const originalInnerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const originalVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    const visualViewport = new EventTarget();
+    let visualHeight = 844;
+    Object.defineProperties(visualViewport, {
+      offsetTop: { configurable: true, get: () => 0 },
+      height: { configurable: true, get: () => visualHeight },
+    });
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: visualViewport,
+    });
+
+    try {
+      render(<PageAgentApp />);
+      await userEvent.setup().click(await screen.findByRole("button", { name: "打开 Web Assist" }));
+      const panel = screen.getByRole("region", { name: "Web Assist 对话" }).parentElement;
+      expect(panel).not.toBeNull();
+
+      visualHeight = 360;
+      act(() => visualViewport.dispatchEvent(new Event("resize")));
+      await waitFor(() => {
+        expect(panel).toHaveStyle({ bottom: "484px", height: "344px", minHeight: "344px" });
+      });
+
+      visualHeight = 844;
+      act(() => visualViewport.dispatchEvent(new Event("resize")));
+      await waitFor(() => {
+        expect(panel?.style.bottom).toBe("");
+        expect(panel?.style.height).toBe("");
+      });
+    } finally {
+      if (originalInnerWidth) Object.defineProperty(window, "innerWidth", originalInnerWidth);
+      else Reflect.deleteProperty(window, "innerWidth");
+      if (originalInnerHeight) Object.defineProperty(window, "innerHeight", originalInnerHeight);
+      else Reflect.deleteProperty(window, "innerHeight");
+      if (originalVisualViewport) {
+        Object.defineProperty(window, "visualViewport", originalVisualViewport);
+      } else {
+        Reflect.deleteProperty(window, "visualViewport");
+      }
+    }
+  });
+
   it("saves panel geometry after a completed drag", async () => {
     const savePageLayout = vi.fn(async () => undefined);
     const extensionSource = {

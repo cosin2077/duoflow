@@ -147,8 +147,7 @@ test("moves the run into an agent-created tab and continues there", async ({
   await expect
     .poll(() => extension.messages())
     .toContainEqual(expect.objectContaining({ content: "新标签页子任务已完成" }));
-  await openAgent(newPage);
-  await expect(newPage.getByText("新标签页子任务已完成")).toBeVisible();
+  await expect.poll(() => newPage.isClosed()).toBe(true);
   await expect(extension.page.getByText("新标签页任务已完成")).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
