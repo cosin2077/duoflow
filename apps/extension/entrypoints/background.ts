@@ -371,13 +371,19 @@ export default defineBackground(() => {
           }
         },
         open: async (url) => {
-          await chrome.tabs.create({ url, active: true });
+          const tab = await chrome.tabs.create({ url, active: true });
+          return {
+            close: async () => {
+              if (tab.id !== undefined) await chrome.tabs.remove(tab.id);
+            },
+          };
         },
-        start: async (scope) => {
+        start: async (scope, signal) => {
           const result = await server.json(
             (await settings.getSnapshot()).services.server,
             "/drive/oauth/start",
             { scope },
+            signal,
           );
           const parsed = z
             .object({
@@ -391,10 +397,11 @@ export default defineBackground(() => {
           const { ok: _ok, ...started } = parsed;
           return started;
         },
-        poll: async (state) => {
+        poll: async (state, signal) => {
           const result = await server.getJson(
             (await settings.getSnapshot()).services.server,
             `/drive/oauth/poll?state=${encodeURIComponent(state)}`,
+            signal,
           );
           const parsed = z
             .union([

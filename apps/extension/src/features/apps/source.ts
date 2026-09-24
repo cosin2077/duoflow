@@ -24,6 +24,7 @@ export interface AppsSource {
     mode: "file" | "full";
     connectionId?: string;
   }): Promise<AppsConnectionSummary>;
+  cancelAuthorization(): Promise<boolean>;
   disconnect(id: string): Promise<void>;
   discover(input: { appId?: string; allowedConnectionIds: string[] }): Promise<AppsDiscoverResult>;
 }
@@ -63,6 +64,12 @@ export const chromeAppsSource: AppsSource = {
   },
   async connect(input) {
     return AppsConnectionSummarySchema.parse(await rpc().call("apps.authorization.connect", input));
+  },
+  async cancelAuthorization() {
+    return z
+      .object({ cancelled: z.boolean() })
+      .strict()
+      .parse(await rpc().call("apps.authorization.cancel", {})).cancelled;
   },
   async disconnect(id) {
     await rpc().call("apps.connection.disconnect", { id });

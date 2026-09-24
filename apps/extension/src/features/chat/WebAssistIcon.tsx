@@ -74,7 +74,9 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
           <polyline points="21 15 16 10 5 21" />
         </>
       ) : null}
-      {name === "folder" ? <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H10l2 2h6.5A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-10Z" /> : null}
+      {name === "folder" ? (
+        <path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H10l2 2h6.5A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-10Z" />
+      ) : null}
       {name === "search" ? (
         <>
           <circle cx="11" cy="11" r="7" />

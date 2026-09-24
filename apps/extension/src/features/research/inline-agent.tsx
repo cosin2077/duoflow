@@ -17,6 +17,7 @@ import {
   Paperclip,
   RotateCw,
   Send,
+  Sparkles,
   Square,
   X,
 } from "lucide-react";
@@ -467,30 +468,35 @@ export function InlineAgentCard({
 }
 
 export function TranslationCard({
+  kind = "translation",
   selectedText,
   result,
   error,
   loading = false,
   position,
   size,
+  anchorRange,
   onClose,
   onPromote,
   onRetry,
   onPositionChange,
   onSizeChange,
 }: {
+  kind?: "translation" | "explanation";
   selectedText: string;
   result?: string;
   error?: string;
   loading?: boolean;
   position: ResearchPopoverPosition;
   size?: { width: number; height: number };
+  anchorRange?: Range;
   onClose(): void;
   onPromote?(result: string): void;
   onRetry?(): void;
   onPositionChange?(position: ResearchPopoverPosition): void;
   onSizeChange?(size: { width: number; height: number }): void;
 }) {
+  const label = kind === "explanation" ? "解释" : "翻译";
   const dragRef = useRef<
     | {
         startX: number;
@@ -515,6 +521,7 @@ export function TranslationCard({
       }
     | undefined
   >(undefined);
+  const cardRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const move = (event: PointerEvent) => {
       if (dragRef.current) {
@@ -568,11 +575,59 @@ export function TranslationCard({
       window.removeEventListener("pointercancel", up);
     };
   }, [onPositionChange, onSizeChange]);
+  useEffect(() => {
+    if (!anchorRange) return;
+    const reposition = () => {
+      let rects: DOMRect[] = [];
+      try {
+        rects = [...anchorRange.getClientRects()].filter(
+          (rect) => rect.width > 0 && rect.height > 0,
+        );
+      } catch {
+        rects = [];
+      }
+      const visible = rects.filter(
+        (rect) =>
+          rect.bottom > 0 &&
+          rect.top < window.innerHeight &&
+          rect.right > 0 &&
+          rect.left < window.innerWidth,
+      );
+      if (visible.length === 0) return;
+      const target = visible.at(-1);
+      if (!target) return;
+      const card = cardRef.current;
+      const width = card?.getBoundingClientRect().width ?? size?.width ?? 340;
+      const height = card?.getBoundingClientRect().height ?? size?.height ?? 240;
+      const x = Math.max(8, Math.min(target.left, window.innerWidth - width - 8));
+      const below = target.bottom + 8;
+      const y =
+        below + height <= window.innerHeight - 8 ? below : Math.max(8, target.top - height - 8);
+      onPositionChange?.({
+        x,
+        y,
+        placement: below + height <= window.innerHeight - 8 ? "bottom" : "top",
+        alignment: "left",
+      });
+    };
+    document.addEventListener("scroll", reposition, true);
+    window.addEventListener("resize", reposition);
+    window.visualViewport?.addEventListener("scroll", reposition);
+    window.visualViewport?.addEventListener("resize", reposition);
+    reposition();
+    return () => {
+      document.removeEventListener("scroll", reposition, true);
+      window.removeEventListener("resize", reposition);
+      window.visualViewport?.removeEventListener("scroll", reposition);
+      window.visualViewport?.removeEventListener("resize", reposition);
+    };
+  }, [anchorRange, onPositionChange, size?.height, size?.width]);
   return (
     <section
+      ref={cardRef}
       className={`wa-xlate-card is-${position.placement}${position.alignment ? ` is-${position.alignment}` : ""}`}
       role="dialog"
-      aria-label="翻译"
+      aria-label={label}
       style={{
         left: position.x,
         top: position.y,
@@ -599,16 +654,25 @@ export function TranslationCard({
         }}
       >
         <strong>
-          <Globe2 aria-hidden="true" size={14} />
-          翻译
+          {kind === "explanation" ? (
+            <Sparkles aria-hidden="true" size={14} />
+          ) : (
+            <Globe2 aria-hidden="true" size={14} />
+          )}
+          {label}
         </strong>
         <span className="wa-xlate-head-actions">
           {onRetry ? (
-            <button type="button" aria-label="重新翻译" title="重新翻译" onClick={onRetry}>
+            <button
+              type="button"
+              aria-label={`重新${label}`}
+              title={`重新${label}`}
+              onClick={onRetry}
+            >
               <RotateCw aria-hidden="true" size={15} />
             </button>
           ) : null}
-          <button type="button" aria-label="关闭翻译" onClick={onClose}>
+          <button type="button" aria-label={`关闭${label}`} onClick={onClose}>
             <X aria-hidden="true" size={15} />
           </button>
         </span>
@@ -617,7 +681,7 @@ export function TranslationCard({
         <div className="wa-xlate-src">「{selectedText}」</div>
         {loading ? (
           <p className="wa-xlate-status" role="status">
-            翻译中...
+            {label}中...
           </p>
         ) : null}
         {error ? (
@@ -627,7 +691,7 @@ export function TranslationCard({
         ) : null}
         {result ? (
           <section className="wa-xlate-sec">
-            <span className="wa-xlate-label">译文</span>
+            <span className="wa-xlate-label">{kind === "explanation" ? "解释" : "译文"}</span>
             <div className="wa-xlate-result">
               <SafeMarkdown>{result}</SafeMarkdown>
             </div>
@@ -636,7 +700,7 @@ export function TranslationCard({
         {result && onPromote ? (
           <button type="button" className="wa-xlate-promote" onClick={() => onPromote(result)}>
             <ArrowUpRight aria-hidden="true" size={15} />
-            打开主会话
+            {kind === "explanation" ? "打开主会话讨论解释" : "打开主会话"}
           </button>
         ) : null}
       </div>

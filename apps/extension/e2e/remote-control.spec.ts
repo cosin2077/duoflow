@@ -1,5 +1,5 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
-import { spawn, type ChildProcess } from "node:child_process";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -27,7 +27,10 @@ async function allocatePort(): Promise<number> {
   });
 }
 
-async function startServer(root: string, token: string): Promise<{
+async function startServer(
+  root: string,
+  token: string,
+): Promise<{
   child: ChildProcess;
   origin: string;
   close: () => Promise<void>;

@@ -18,11 +18,11 @@ import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
 import { Composer, type ComposerProps } from "./Composer";
 import { type ConversationListItem, ConversationMenu } from "./ConversationMenu";
 import type { ConversationDraftController } from "./draft-controller";
+import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
 import { type MessageActionResult, MessageList } from "./MessageList";
 import { MessageQueue } from "./MessageQueue";
 import { useConversationDraft } from "./use-conversation-draft";
 import { WebAssistIcon } from "./WebAssistIcon";
-import { FileWorkspaceDialog } from "./FileWorkspaceDialog";
 
 export interface ChatShellProps {
   messages: CanonicalMessage[];
@@ -387,10 +387,7 @@ export function ChatShell({
         />
       )}
       {filesOpen && activeRunId ? (
-        <FileWorkspaceDialog
-          runId={activeRunId}
-          onClose={() => setFilesOpen(false)}
-        />
+        <FileWorkspaceDialog runId={activeRunId} onClose={() => setFilesOpen(false)} />
       ) : null}
       {draftView ? (
         <Composer

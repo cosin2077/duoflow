@@ -19,7 +19,6 @@ import {
   type TextQuoteAnchor,
   type ToolCall,
 } from "@web-assist/contracts";
-import { Languages, MessageSquareText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { ArtifactPreviewDialog } from "../features/artifacts/preview";
@@ -80,6 +79,8 @@ import {
 } from "../features/research/floating-position";
 import { type HoldSelection, HoldToExplainController } from "../features/research/hold-to-explain";
 import { InlineAgentCard, TranslationCard } from "../features/research/inline-agent";
+import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
+import { beginSelectionOperationMarker } from "../features/research/selection-operation-marker";
 import { SelectionToolbar } from "../features/research/selection-toolbar";
 import { chromeResearchSource, type ResearchSource } from "../features/research/source";
 import {
@@ -147,8 +148,18 @@ function acceptsTextInput(target: EventTarget | null): boolean {
 }
 
 function visibleError(error: unknown, fallback: string): string {
-  if (!(error instanceof Error)) return fallback;
-  const message = error.message.trim();
+  const candidates =
+    error instanceof Error
+      ? [error.message]
+      : error && typeof error === "object"
+        ? [
+            "message" in error && typeof error.message === "string" ? error.message : "",
+            "error" in error && typeof error.error === "string" ? error.error : "",
+            "detail" in error && typeof error.detail === "string" ? error.detail : "",
+            "reason" in error && typeof error.reason === "string" ? error.reason : "",
+          ]
+        : [];
+  const message = candidates.find((value) => value.trim())?.trim() ?? "";
   return /[\u3400-\u9fff]/u.test(message) && !/(api.?key|token|secret|authorization)/i.test(message)
     ? message
     : fallback;
@@ -274,6 +285,7 @@ interface InlineAgentState {
   position: ResearchPopoverPosition;
   conversationId: ConversationId;
   anchor?: TextQuoteAnchor;
+  range?: Range;
   researchAnchorId?: ResearchAnchorRecord["id"];
   response?: string;
   queueError?: string;
@@ -283,14 +295,20 @@ interface InlineAgentState {
 }
 
 interface TranslationCardState {
+  kind?: "translation" | "explanation";
   mode: "loading" | "answer" | "error";
   selectedText: string;
   position: ResearchPopoverPosition;
   size?: { width: number; height: number };
   anchor?: TextQuoteAnchor;
+  range?: Range;
   researchAnchorId?: ResearchAnchorRecord["id"];
   response?: string;
   error?: string;
+}
+
+function sameResearchAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boolean {
+  return left.exact === right.exact && left.prefix === right.prefix && left.suffix === right.suffix;
 }
 
 function inlineStateFromSnapshot(
@@ -525,7 +543,6 @@ export function PageAgentApp({
   const [researchAnchors, setResearchAnchors] = useState<ResearchAnchorRecord[]>([]);
   const [siteAnnotations, setSiteAnnotations] = useState<AnnotationRecord[]>([]);
   const [siteResearchAnchors, setSiteResearchAnchors] = useState<ResearchAnchorRecord[]>([]);
-  const [researchLayoutRevision, setResearchLayoutRevision] = useState(0);
   const [bfcacheRevision, setBfcacheRevision] = useState(0);
   const selectedRunId = useRef<string | undefined>(undefined);
   const selectionRef = useRef<SelectionState | undefined>(undefined);
@@ -534,6 +551,10 @@ export function PageAgentApp({
   const launcherMoved = useRef(false);
   const launcherDraggedAt = useRef(0);
   const knownRuns = useRef(new Map<string, AgentSessionSnapshot["run"]>());
+  const translationTaskId = useRef(0);
+  const readingAidTasks = useRef(new Map<string, number>());
+  const annotationOperationMarker =
+    useRef<ReturnType<typeof beginSelectionOperationMarker>>(undefined);
   const renderer = useMemo(
     () => createBrowserAnnotationRenderer(shortcuts.highlightEngine),
     [shortcuts.highlightEngine],
@@ -645,6 +666,7 @@ export function PageAgentApp({
   }, [browserCaptureSource, pushPageToast, shortcuts.screenshotMode]);
   const highlightRange = useCallback(
     (range: Range) => {
+      const operationMarker = beginSelectionOperationMarker(range, "highlight");
       try {
         const anchor = createTextQuote(range);
         void source
@@ -658,19 +680,23 @@ export function PageAgentApp({
             setSiteAnnotations((current) => [...current, annotation]);
             pushPageToast("success", "已高亮选中文本");
           })
-          .catch(() => pushPageToast("error", "高亮失败，请重新选择文本后重试"));
+          .catch(() => pushPageToast("error", "高亮失败，请重新选择文本后重试"))
+          .finally(() => operationMarker?.clear());
       } catch {
+        operationMarker?.clear();
         pushPageToast("error", "高亮失败，请重新选择文本后重试");
       }
     },
     [pushPageToast, shortcuts.highlightColor, source],
   );
   const speakSelection = useCallback(
-    (text: string) => {
+    (text: string, range?: Range) => {
+      const operationMarker = beginSelectionOperationMarker(range, "tts");
       void speech
         .speak(text)
         .then(() => pushPageToast("success", "朗读已完成"))
-        .catch(() => pushPageToast("error", "朗读失败，请检查语音服务后重试"));
+        .catch(() => pushPageToast("error", "朗读失败，请检查语音服务后重试"))
+        .finally(() => operationMarker?.clear());
     },
     [pushPageToast, speech],
   );
@@ -1108,23 +1134,220 @@ export function PageAgentApp({
     selectionRef.current = selection;
   }, [selection]);
 
-  const openInlineForHoldSelection = useCallback((holdSelection: HoldSelection) => {
-    const anchor = createTextQuote(holdSelection.range);
-    const bounds = holdSelection.range.getBoundingClientRect?.() ?? {
-      left: window.innerWidth / 2,
-      top: window.innerHeight / 2,
-      bottom: window.innerHeight / 2,
-      width: 0,
-    };
-    setInlineAgent({
-      mode: "question",
-      selectedText: anchor.exact,
-      position: positionResearchPopover(bounds, window.innerWidth),
-      conversationId: createId("conversation"),
-      anchor,
-    });
-    setSelection(undefined);
-  }, []);
+  const completeTranslation = useCallback(
+    (
+      input:
+        | { kind: "translate"; text: string; targetLanguage: string; pageUrl: string }
+        | { kind: "explain"; text: string; pageUrl: string },
+      current: TranslationCardState,
+    ) => {
+      const recordKind = input.kind === "explain" ? "explanation" : "translation";
+      const anchor = current.anchor;
+      const taskKey = anchor
+        ? `${normalizePageKey(input.pageUrl)}\0${anchor.exact}\0${anchor.prefix}\0${anchor.suffix}`
+        : undefined;
+      if (taskKey && readingAidTasks.current.has(taskKey)) return;
+      const existing = anchor
+        ? [...researchAnchors, ...siteResearchAnchors].find(
+            (
+              record,
+            ): record is Extract<ResearchAnchorRecord, { kind: "translation" | "explanation" }> =>
+              (record.kind === "translation" || record.kind === "explanation") &&
+              record.pageKey === normalizePageKey(input.pageUrl) &&
+              sameResearchAnchor(record.anchor, anchor),
+          )
+        : undefined;
+      if (existing) {
+        setTranslationCard({
+          ...current,
+          kind: existing.kind,
+          mode: "answer",
+          researchAnchorId: existing.id,
+          response: existing.content ?? existing.explanation ?? existing.translation ?? "",
+        });
+        return;
+      }
+      const taskId = ++translationTaskId.current;
+      if (taskKey) readingAidTasks.current.set(taskKey, taskId);
+      const selectionMarker = beginSelectionOperationMarker(
+        current.range,
+        input.kind === "explain" ? "explanation" : "translation",
+      );
+      setTranslationCard({ ...current, kind: recordKind, mode: "loading" });
+      void (async () => {
+        let persisted: ResearchAnchorRecord | undefined;
+        if (current.anchor) {
+          try {
+            persisted = await source.createResearchAnchor(
+              input.kind === "explain"
+                ? {
+                    kind: "explanation",
+                    pageUrl: input.pageUrl,
+                    anchor: current.anchor,
+                    content: "正在理解…关闭卡片后仍会继续。",
+                    model: "pending",
+                  }
+                : {
+                    kind: "translation",
+                    pageUrl: input.pageUrl,
+                    anchor: current.anchor,
+                    content: "正在翻译…关闭卡片后仍会继续。",
+                    model: "pending",
+                    targetLanguage: input.targetLanguage,
+                  },
+            );
+            const pendingRecord = persisted;
+            setResearchAnchors((records) => [
+              ...records.filter(({ id }) => id !== pendingRecord.id),
+              pendingRecord,
+            ]);
+            setSiteResearchAnchors((records) => [
+              ...records.filter(({ id }) => id !== pendingRecord.id),
+              pendingRecord,
+            ]);
+            if (translationTaskId.current === taskId) {
+              setTranslationCard((active) =>
+                active?.selectedText === current.selectedText
+                  ? { ...active, researchAnchorId: pendingRecord.id }
+                  : active,
+              );
+            }
+          } catch {
+            // Continue with an in-memory preview if storage is temporarily unavailable.
+          }
+        }
+        try {
+          const result =
+            input.kind === "explain"
+              ? await source.complete({ kind: "explain", text: input.text, pageUrl: input.pageUrl })
+              : await source.complete(input);
+          const { text, model } = result;
+          try {
+            if (persisted) {
+              persisted = await source.updateResearchTranslation(persisted.id, {
+                content: text,
+                model,
+              });
+            } else if (current.anchor) {
+              persisted = await source.createResearchAnchor(
+                input.kind === "explain"
+                  ? {
+                      kind: "explanation",
+                      pageUrl: input.pageUrl,
+                      anchor: current.anchor,
+                      content: text,
+                      model,
+                    }
+                  : {
+                      kind: "translation",
+                      pageUrl: input.pageUrl,
+                      anchor: current.anchor,
+                      content: text,
+                      model,
+                      targetLanguage: input.targetLanguage,
+                    },
+              );
+            }
+          } catch {
+            // The model result remains useful even when persistence is temporarily unavailable.
+          }
+          selectionMarker?.clear();
+          const completedRecord = persisted;
+          if (completedRecord) {
+            setResearchAnchors((records) => [
+              ...records.filter(({ id }) => id !== completedRecord.id),
+              completedRecord,
+            ]);
+            setSiteResearchAnchors((records) => [
+              ...records.filter(({ id }) => id !== completedRecord.id),
+              completedRecord,
+            ]);
+          }
+          if (translationTaskId.current === taskId) {
+            setTranslationCard((active) =>
+              active?.selectedText !== current.selectedText
+                ? active
+                : {
+                    ...current,
+                    kind: recordKind,
+                    mode: "answer",
+                    response: text,
+                    ...(persisted === undefined ? {} : { researchAnchorId: persisted.id }),
+                  },
+            );
+          }
+        } catch (error: unknown) {
+          const message = visibleError(
+            error,
+            input.kind === "explain"
+              ? "无法解释选中文本，请检查模型连接后重试"
+              : "无法处理选中文本，请检查模型连接后重试",
+          );
+          if (persisted) {
+            try {
+              persisted = await source.updateResearchTranslation(persisted.id, {
+                content: `${input.kind === "explain" ? "解释" : "翻译"}失败：${message}`,
+                model: "pending",
+              });
+              const failedRecord = persisted;
+              setResearchAnchors((records) => [
+                ...records.filter(({ id }) => id !== failedRecord.id),
+                failedRecord,
+              ]);
+              setSiteResearchAnchors((records) => [
+                ...records.filter(({ id }) => id !== failedRecord.id),
+                failedRecord,
+              ]);
+            } catch {
+              // Preserve the pending marker when the failure result cannot be stored.
+            }
+          }
+          selectionMarker?.clear();
+          if (translationTaskId.current === taskId) {
+            setTranslationCard((active) =>
+              active?.selectedText !== current.selectedText
+                ? active
+                : {
+                    ...current,
+                    kind: recordKind,
+                    mode: "error",
+                    ...(persisted === undefined ? {} : { researchAnchorId: persisted.id }),
+                    error: message,
+                  },
+            );
+          }
+        }
+        if (taskKey && readingAidTasks.current.get(taskKey) === taskId) {
+          readingAidTasks.current.delete(taskKey);
+        }
+      })();
+    },
+    [researchAnchors, siteResearchAnchors, source],
+  );
+
+  const openExplanationForHoldSelection = useCallback(
+    (holdSelection: HoldSelection) => {
+      const anchor = createTextQuote(holdSelection.range);
+      const bounds = holdSelection.range.getBoundingClientRect?.() ?? {
+        left: window.innerWidth / 2,
+        top: window.innerHeight / 2,
+        bottom: window.innerHeight / 2,
+        width: 0,
+      };
+      const current: TranslationCardState = {
+        kind: "explanation",
+        mode: "loading",
+        selectedText: anchor.exact,
+        position: positionResearchPopover(bounds, window.innerWidth),
+        anchor,
+        range: holdSelection.range,
+      };
+      setTranslationCard(current);
+      completeTranslation({ kind: "explain", text: anchor.exact, pageUrl: location.href }, current);
+      setSelection(undefined);
+    },
+    [completeTranslation],
+  );
 
   useEffect(() => {
     const readSelection = (): HoldSelection | undefined => {
@@ -1150,7 +1373,7 @@ export function PageAgentApp({
       hasBlockingModal: () =>
         Boolean(settingsOpen || editingAnnotation || translationCard || inlineAgent),
       getSelection: readSelection,
-      onTrigger: openInlineForHoldSelection,
+      onTrigger: openExplanationForHoldSelection,
     });
     const onKeyDown = (event: KeyboardEvent) => {
       controller.handleKeyDown(event);
@@ -1190,20 +1413,11 @@ export function PageAgentApp({
     editingAnnotation,
     holdToExplainEnabled,
     inlineAgent,
-    openInlineForHoldSelection,
+    openExplanationForHoldSelection,
     settingsOpen,
     shortcuts.hostSelectionBySite,
     translationCard,
   ]);
-  useEffect(() => {
-    const relayout = () => setResearchLayoutRevision((current) => current + 1);
-    window.addEventListener("resize", relayout);
-    document.addEventListener("scroll", relayout, true);
-    return () => {
-      window.removeEventListener("resize", relayout);
-      document.removeEventListener("scroll", relayout, true);
-    };
-  }, []);
   useEffect(() => {
     const captureSelection = (event: Event) => {
       if (isWebAssistEvent(event)) return;
@@ -1428,7 +1642,9 @@ export function PageAgentApp({
       },
       current: InlineAgentState,
     ) => {
+      const operationMarker = beginSelectionOperationMarker(current.range, "conversation");
       if (!browserAgentSource) {
+        operationMarker?.clear();
         setInlineAgent({
           ...current,
           mode: "answer",
@@ -1437,12 +1653,14 @@ export function PageAgentApp({
         return false;
       }
       if (providerConfigured === false) {
+        operationMarker?.clear();
         setAgentError(CONFIGURATION_ERROR);
         openSettings();
         return false;
       }
       if (current.session && activeRunStatuses.has(current.session.run.status)) {
         if (input.draft.artifactIds.length > 0) {
+          operationMarker?.clear();
           setInlineAgent({
             ...current,
             queueError: "带附件的消息请等待当前运行结束；输入与附件已保留",
@@ -1473,6 +1691,7 @@ export function PageAgentApp({
                 : active,
             ),
           );
+        operationMarker?.clear();
         return true;
       }
       const prompt = current.session
@@ -1525,6 +1744,7 @@ export function PageAgentApp({
                 })()
               : active,
           );
+          operationMarker?.clear();
         })
         .catch((error: unknown) =>
           setInlineAgent({
@@ -1532,70 +1752,30 @@ export function PageAgentApp({
             mode: "answer",
             response: visibleError(error, "Inline Agent 启动失败，请检查模型连接后重试"),
           }),
-        );
+        )
+        .finally(() => operationMarker?.clear());
       return true;
     },
     [browserAgentSource, draftController, openSettings, providerConfigured, source, upsertSnapshot],
-  );
-  const completeTranslation = useCallback(
-    (
-      input: { kind: "translate"; text: string; targetLanguage: string; pageUrl: string },
-      current: TranslationCardState,
-    ) => {
-      setTranslationCard({ ...current, mode: "loading" });
-      void source
-        .complete(input)
-        .then(async ({ text, model }) => {
-          const persisted = current.anchor
-            ? await source.createResearchAnchor({
-                kind: "translation",
-                pageUrl: input.pageUrl,
-                anchor: current.anchor,
-                content: text,
-                model,
-                targetLanguage: input.targetLanguage,
-              })
-            : undefined;
-          if (persisted) {
-            setResearchAnchors((records) => [...records, persisted]);
-            setSiteResearchAnchors((records) => [...records, persisted]);
-          }
-          setTranslationCard((active) =>
-            active?.selectedText !== current.selectedText
-              ? active
-              : {
-                  ...current,
-                  mode: "answer",
-                  response: text,
-                  ...(persisted === undefined ? {} : { researchAnchorId: persisted.id }),
-                },
-          );
-        })
-        .catch((error: unknown) =>
-          setTranslationCard((active) =>
-            active?.selectedText !== current.selectedText
-              ? active
-              : {
-                  ...current,
-                  mode: "error",
-                  error: visibleError(error, "无法处理选中文本，请检查模型连接后重试"),
-                },
-          ),
-        );
-      return true;
-    },
-    [source],
   );
   const retryTranslation = useCallback(
     (current: TranslationCardState) => {
       const anchorId = current.researchAnchorId;
       if (!anchorId) return;
-      const input = {
-        kind: "translate" as const,
-        text: current.selectedText,
-        targetLanguage: "zh-CN",
-        pageUrl: location.href,
-      };
+      const taskId = ++translationTaskId.current;
+      const selectionMarker = beginSelectionOperationMarker(
+        current.range,
+        current.kind === "explanation" ? "explanation" : "translation",
+      );
+      const input =
+        current.kind === "explanation"
+          ? ({ kind: "explain", text: current.selectedText, pageUrl: location.href } as const)
+          : ({
+              kind: "translate",
+              text: current.selectedText,
+              targetLanguage: "zh-CN",
+              pageUrl: location.href,
+            } as const);
       const loading = { ...current, mode: "loading" as const };
       delete loading.error;
       setTranslationCard(loading);
@@ -1613,23 +1793,38 @@ export function PageAgentApp({
             records.map((record) => (record.id === updated.id ? updated : record)),
           );
           setTranslationCard((active) => {
-            if (active?.researchAnchorId !== anchorId) return active;
+            if (translationTaskId.current !== taskId || active?.researchAnchorId !== anchorId)
+              return active;
             const next = { ...active, mode: "answer" as const, response: text };
             delete next.error;
             return next;
           });
         })
-        .catch((error: unknown) =>
+        .catch(async (error: unknown) => {
+          const label = current.kind === "explanation" ? "解释" : "翻译";
+          const message = visibleError(error, `重新${label}失败，请稍后重试`);
+          try {
+            const failed = await source.updateResearchTranslation(anchorId, {
+              content: `${label}失败：${message}`,
+              model: "pending",
+            });
+            setResearchAnchors((records) =>
+              records.map((record) => (record.id === failed.id ? failed : record)),
+            );
+            setSiteResearchAnchors((records) =>
+              records.map((record) => (record.id === failed.id ? failed : record)),
+            );
+          } catch {
+            // Keep the last persisted result if the failure write is unavailable.
+          }
+          if (translationTaskId.current !== taskId) return;
           setTranslationCard((active) =>
             active?.researchAnchorId === anchorId
-              ? {
-                  ...active,
-                  mode: "error",
-                  error: visibleError(error, "重新翻译失败，请稍后重试"),
-                }
+              ? { ...active, mode: "error", error: message }
               : active,
-          ),
-        );
+          );
+        })
+        .finally(() => selectionMarker?.clear());
     },
     [source],
   );
@@ -1654,6 +1849,7 @@ export function PageAgentApp({
           selectedText: selection.text,
           position: selection.position,
           anchor: selection.anchor,
+          range: selection.range,
         };
         setTranslationCard(current);
         completeTranslation(
@@ -1676,6 +1872,8 @@ export function PageAgentApp({
       }
       if (matchesShortcut(event, shortcuts.note)) {
         event.preventDefault();
+        annotationOperationMarker.current?.clear();
+        annotationOperationMarker.current = beginSelectionOperationMarker(selection.range, "note");
         setEditingAnnotation(true);
       }
     };
@@ -1740,6 +1938,7 @@ export function PageAgentApp({
           position,
           conversationId: createId("conversation"),
           ...(anchor === undefined ? {} : { anchor }),
+          ...(range === undefined ? {} : { range }),
         });
         setSelection(undefined);
         return;
@@ -1750,6 +1949,7 @@ export function PageAgentApp({
           selectedText: selectionText,
           position,
           ...(anchor === undefined ? {} : { anchor }),
+          ...(range === undefined ? {} : { range }),
         };
         setTranslationCard(current);
         completeTranslation(
@@ -1805,44 +2005,31 @@ export function PageAgentApp({
             }),
         )
       : undefined;
-  const positionedResearchAnchors = useMemo(() => {
-    void researchLayoutRevision;
-    void pageUrl;
-    return researchAnchors.flatMap((record) => {
-      const range = resolveTextQuote(record.anchor, document.body);
-      if (!range || typeof range.getBoundingClientRect !== "function") return [];
-      const bounds = range.getBoundingClientRect();
-      if (!Number.isFinite(bounds.right) || !Number.isFinite(bounds.top)) return [];
-      return [
-        {
-          record,
-          x: Math.max(8, Math.min(window.innerWidth - 36, bounds.right + 6)),
-          y: Math.max(8, Math.min(window.innerHeight - 36, bounds.top - 2)),
-        },
-      ];
-    });
-  }, [pageUrl, researchAnchors, researchLayoutRevision]);
-
   const openResearchAnchor = useCallback(
     (record: ResearchAnchorRecord, x: number, y: number) => {
       const position = { x, y, placement: "bottom" as const };
       if (record.kind === "translation") {
+        const range = resolveTextQuote(record.anchor, document.body);
         setTranslationCard({
           mode: "answer",
           selectedText: record.anchor.exact,
           position,
           anchor: record.anchor,
+          ...(range === undefined ? {} : { range }),
           researchAnchorId: record.id,
           ...(record.content === undefined ? {} : { response: record.content }),
         });
         return;
       }
       if (record.kind === "explanation") {
+        const range = resolveTextQuote(record.anchor, document.body);
         setTranslationCard({
+          kind: "explanation",
           mode: "answer",
           selectedText: record.anchor.exact,
           position,
           anchor: record.anchor,
+          ...(range === undefined ? {} : { range }),
           researchAnchorId: record.id,
           response: record.explanation ?? record.content ?? "",
         });
@@ -1891,7 +2078,7 @@ export function PageAgentApp({
       ? siteAnnotations.find(({ id }) => id === entry.sourceId)
       : undefined;
   const researchAnchorForClip = (entry: ClipEntry) =>
-    entry.kind === "translation" || entry.kind === "conversation"
+    entry.kind === "translation" || entry.kind === "explanation" || entry.kind === "conversation"
       ? siteResearchAnchors.find(({ id }) => id === entry.sourceId)
       : undefined;
   const visibleInlineAgent = useMemo(
@@ -1906,16 +2093,15 @@ export function PageAgentApp({
           ? event.target.closest<HTMLElement>("mark[data-web-assist-research]")
           : null;
       if (!target) return;
-      const item = positionedResearchAnchors.find(
-        ({ record }) => record.id === target.dataset.webAssistResearch,
-      );
+      const item = researchAnchors.find((record) => record.id === target.dataset.webAssistResearch);
       if (!item) return;
       event.preventDefault();
-      openResearchAnchor(item.record, item.x, item.y);
+      const bounds = target.getBoundingClientRect();
+      openResearchAnchor(item, bounds.left, bounds.bottom + 8);
     };
     document.addEventListener("click", onResearchMarkClick);
     return () => document.removeEventListener("click", onResearchMarkClick);
-  }, [openResearchAnchor, positionedResearchAnchors]);
+  }, [openResearchAnchor, researchAnchors]);
 
   const runCaptureAction = (
     region: NormalizedCaptureRegion,
@@ -2214,26 +2400,34 @@ export function PageAgentApp({
             }}
             onOpenClipTranslation={(entry) => {
               const record = researchAnchorForClip(entry);
-              if (record?.kind !== "translation") return;
+              if (record?.kind !== "translation" && record?.kind !== "explanation") return;
+              const range = resolveTextQuote(record.anchor, document.body);
+              const response = record.content ?? record.explanation ?? record.translation;
               setTranslationCard({
+                kind: record.kind,
                 mode: "answer",
                 selectedText: record.anchor.exact,
                 position: { x: Math.max(8, window.innerWidth - 400), y: 96, placement: "bottom" },
                 anchor: record.anchor,
+                ...(range === undefined ? {} : { range }),
                 researchAnchorId: record.id,
-                ...(record.content === undefined ? {} : { response: record.content }),
+                ...(response === undefined ? {} : { response }),
               });
             }}
             onRetranslateClip={(entry) => {
               const record = researchAnchorForClip(entry);
-              if (record?.kind !== "translation") return;
+              if (record?.kind !== "translation" && record?.kind !== "explanation") return;
+              const range = resolveTextQuote(record.anchor, document.body);
+              const response = record.content ?? record.explanation ?? record.translation;
               retryTranslation({
+                kind: record.kind,
                 mode: "answer",
                 selectedText: record.anchor.exact,
                 position: { x: Math.max(8, window.innerWidth - 400), y: 96, placement: "bottom" },
                 anchor: record.anchor,
+                ...(range === undefined ? {} : { range }),
                 researchAnchorId: record.id,
-                ...(record.content === undefined ? {} : { response: record.content }),
+                ...(response === undefined ? {} : { response }),
               });
             }}
             onOpenClipConversation={(entry) => {
@@ -2432,23 +2626,10 @@ export function PageAgentApp({
           />
         </div>
       ) : null}
-      {positionedResearchAnchors.map(({ record, x, y }) => (
-        <button
-          key={record.id}
-          type="button"
-          className={`wa-research-anchor is-${record.kind}`}
-          style={{ left: x, top: y }}
-          aria-label={record.kind === "translation" ? "打开已保存翻译" : "打开已保存 Inline 对话"}
-          title={record.kind === "translation" ? "打开翻译" : "打开 Inline 对话"}
-          onClick={() => openResearchAnchor(record, x, y)}
-        >
-          {record.kind === "translation" ? (
-            <Languages aria-hidden="true" size={14} />
-          ) : (
-            <MessageSquareText aria-hidden="true" size={14} />
-          )}
-        </button>
-      ))}
+      <ResearchAnchorIcons
+        records={researchAnchors}
+        onOpen={(record, position) => openResearchAnchor(record, position.x, position.y)}
+      />
       {selection && !editingAnnotation && !shortcuts.hostSelectionBySite[location.hostname] ? (
         <SelectionToolbar
           text={selection.text}
@@ -2457,13 +2638,21 @@ export function PageAgentApp({
             highlightRange(selection.range);
             setSelection(undefined);
           }}
-          onAnnotate={() => setEditingAnnotation(true)}
+          onAnnotate={() => {
+            annotationOperationMarker.current?.clear();
+            annotationOperationMarker.current = beginSelectionOperationMarker(
+              selection.range,
+              "note",
+            );
+            setEditingAnnotation(true);
+          }}
           onTranslate={() => {
             const current: TranslationCardState = {
               mode: "loading",
               selectedText: selection.text,
               position: selection.position,
               anchor: selection.anchor,
+              range: selection.range,
             };
             setTranslationCard(current);
             completeTranslation(
@@ -2484,11 +2673,12 @@ export function PageAgentApp({
               position: selection.position,
               conversationId: createId("conversation"),
               anchor: selection.anchor,
+              range: selection.range,
             });
             setSelection(undefined);
           }}
           onSpeak={() => {
-            speakSelection(selection.text);
+            speakSelection(selection.text, selection.range);
             setSelection(undefined);
           }}
         />
@@ -2498,7 +2688,11 @@ export function PageAgentApp({
           text={selection.text}
           position={selection.position}
           initialColor={shortcuts.noteColor}
-          onCancel={() => setEditingAnnotation(false)}
+          onCancel={() => {
+            annotationOperationMarker.current?.clear();
+            annotationOperationMarker.current = undefined;
+            setEditingAnnotation(false);
+          }}
           onSave={({ color, note }) => {
             const anchor = createTextQuote(selection.range);
             void source
@@ -2511,18 +2705,26 @@ export function PageAgentApp({
               .then((annotation) => {
                 setAnnotations((current) => [...current, annotation]);
                 setSiteAnnotations((current) => [...current, annotation]);
+                annotationOperationMarker.current?.clear();
+                annotationOperationMarker.current = undefined;
                 setEditingAnnotation(false);
                 setSelection(undefined);
               })
-              .catch(() => pushPageToast("error", "批注保存失败，请重新选择文本后重试"));
+              .catch(() => pushPageToast("error", "批注保存失败，请重新选择文本后重试"))
+              .finally(() => {
+                annotationOperationMarker.current?.clear();
+                annotationOperationMarker.current = undefined;
+              });
           }}
         />
       ) : null}
       {translationCard ? (
         <TranslationCard
+          {...(translationCard.kind === undefined ? {} : { kind: translationCard.kind })}
           selectedText={translationCard.selectedText}
           position={translationCard.position}
           {...(translationCard.size === undefined ? {} : { size: translationCard.size })}
+          {...(translationCard.range === undefined ? {} : { anchorRange: translationCard.range })}
           loading={translationCard.mode === "loading"}
           {...(translationCard.response === undefined ? {} : { result: translationCard.response })}
           {...(translationCard.error === undefined ? {} : { error: translationCard.error })}
@@ -2538,7 +2740,7 @@ export function PageAgentApp({
           onPromote={(response) => {
             setOpen(true);
             sendMessage(
-              `继续讨论以下选中文本和翻译结果：\n\n选中文本：${translationCard.selectedText}\n\n翻译结果：${response}`,
+              `继续讨论以下选中文本和${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n\n选中文本：${translationCard.selectedText}\n\n${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：${response}`,
               true,
             );
             setTranslationCard(undefined);

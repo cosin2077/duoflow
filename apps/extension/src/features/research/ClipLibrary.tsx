@@ -122,6 +122,7 @@ export function ClipLibrary({
               ["highlight", "高亮"],
               ["note", "注释"],
               ["translation", "翻译"],
+              ["explanation", "解释"],
               ["conversation", "问 Agent"],
             ] as const
           ).map(([kind, label]) => (

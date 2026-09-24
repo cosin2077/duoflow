@@ -62,14 +62,20 @@ export interface AppsOAuthAdapters {
 
 export interface AppsOAuthBroker {
   enabled?(): Promise<boolean> | boolean;
-  start(scope: "drive.file" | "drive"): Promise<{
+  start(
+    scope: "drive.file" | "drive",
+    signal?: AbortSignal,
+  ): Promise<{
     state: string;
     authorizeUrl: string;
     scope: string;
     expiresAt: number;
   }>;
-  open?(url: string): Promise<void>;
-  poll(state: string): Promise<
+  open?(url: string): Promise<{ close?(): Promise<void> | void } | void>;
+  poll(
+    state: string,
+    signal?: AbortSignal,
+  ): Promise<
     | { status: "pending" }
     | { status: "failed"; error: string }
     | {
@@ -208,7 +214,46 @@ function capabilities(scopes: readonly string[]): string[] {
   return [];
 }
 
+function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(error("authorization_cancelled", "Google 授权已取消"));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      reject(error("authorization_cancelled", "Google 授权已取消"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    // Abort may happen between the initial check and listener registration.
+    if (signal.aborted) onAbort();
+  });
+}
+
+function throwIfAborted(signal: AbortSignal): void {
+  if (signal.aborted) throw error("authorization_cancelled", "Google 授权已取消");
+}
+
+function closeAuthorizationWindow(window: { close?(): Promise<void> | void } | undefined): void {
+  try {
+    const closing = window?.close?.();
+    if (closing !== undefined) void Promise.resolve(closing).catch(() => undefined);
+  } catch {
+    // The user may have already closed the authorization tab.
+  }
+}
+
 export class AppsConnectionStore {
+  private brokerAuthorization:
+    | {
+        controller: AbortController;
+        attemptKey: string;
+        window: { close?(): Promise<void> | void } | undefined;
+        finalizing: boolean;
+      }
+    | undefined;
   private readonly session: AppsStorageArea;
   private readonly ownerId: string;
   private readonly refreshes = new Map<string, Promise<string>>();
@@ -377,11 +422,19 @@ export class AppsConnectionStore {
     authProfileId?: string;
     mode: AppsAuthorizationMode;
   }): Promise<AppsConnectionSummary> {
-    if (
-      this.options.oauth?.broker &&
-      (!this.options.oauth.broker.enabled || (await this.options.oauth.broker.enabled()))
-    )
-      return this.connectViaBroker(input);
+    if (this.options.oauth?.broker) {
+      try {
+        return await this.connectViaBroker(input);
+      } catch (cause) {
+        if (
+          !cause ||
+          typeof cause !== "object" ||
+          !("code" in cause) ||
+          cause.code !== "oauth_unavailable"
+        )
+          throw cause;
+      }
+    }
     if (!this.options.oauth?.launch)
       throw error("oauth_unavailable", "Chrome OAuth flow is unavailable");
     const authProfileId = input.authProfileId;
@@ -389,6 +442,17 @@ export class AppsConnectionStore {
     const started = await this.startAuthorization({ ...input, authProfileId });
     const callbackUrl = await this.options.oauth.launch(started.url);
     return this.finishAuthorization(started.attemptId, callbackUrl);
+  }
+
+  async cancelAuthorization(): Promise<boolean> {
+    const active = this.brokerAuthorization;
+    if (active === undefined || active.finalizing) return false;
+    active.controller.abort();
+    const authWindow = active.window;
+    active.window = undefined;
+    closeAuthorizationWindow(authWindow);
+    await this.session.remove(active.attemptKey);
+    return true;
   }
 
   async finishAuthorization(
@@ -465,84 +529,113 @@ export class AppsConnectionStore {
   }): Promise<AppsConnectionSummary> {
     const broker = this.options.oauth?.broker;
     if (!broker) throw error("oauth_unavailable", "Server OAuth broker is unavailable");
-    if (broker.enabled && !(await broker.enabled()))
-      throw error("oauth_unavailable", "Server OAuth broker is not configured");
     const mode = AppsAuthorizationModeSchema.parse(input.mode);
     const scope = mode === "full" ? "drive" : "drive.file";
-    const existing = input.connectionId ? await this.readConnection(input.connectionId) : null;
-    if (input.connectionId && !existing) throw error("connection_missing", "授权连接不存在");
-    const connectionId = input.connectionId ?? `drive-${randomOf(this.options)}`;
     const attemptId = `attempt-${randomOf(this.options)}`;
-    const started = await broker.start(scope);
-    if (
-      typeof started.state !== "string" ||
-      started.state.length < 43 ||
-      started.scope !== scopesFor(mode) ||
-      !Number.isSafeInteger(started.expiresAt) ||
-      started.expiresAt <= nowOf(this.options)
-    )
-      throw error("invalid_callback", "Server OAuth broker 返回格式无效");
+    const attemptKey = `${ATTEMPT_PREFIX}${attemptId}`;
+    const controller = new AbortController();
+    if (this.brokerAuthorization !== undefined)
+      throw error("authorization_in_progress", "已有 Google Drive 授权正在进行");
+    this.brokerAuthorization = { controller, attemptKey, window: undefined, finalizing: false };
+    let authWindow: { close?(): Promise<void> | void } | undefined;
     try {
-      const authorizeUrl = new URL(started.authorizeUrl);
+      const enabled = broker.enabled ? await broker.enabled() : true;
+      throwIfAborted(controller.signal);
+      if (!enabled) throw error("oauth_unavailable", "Server OAuth broker is not configured");
+      const existing = input.connectionId ? await this.readConnection(input.connectionId) : null;
+      if (input.connectionId && !existing) throw error("connection_missing", "授权连接不存在");
+      const connectionId = input.connectionId ?? `drive-${randomOf(this.options)}`;
+      const started = await broker.start(scope, controller.signal);
+      throwIfAborted(controller.signal);
       if (
-        !/^https?:$/u.test(authorizeUrl.protocol) ||
-        authorizeUrl.username ||
-        authorizeUrl.password
+        typeof started.state !== "string" ||
+        started.state.length < 43 ||
+        started.scope !== scopesFor(mode) ||
+        !Number.isSafeInteger(started.expiresAt) ||
+        started.expiresAt <= nowOf(this.options)
       )
-        throw new Error("invalid authorize URL");
-    } catch {
-      throw error("invalid_callback", "Server OAuth broker 返回授权地址无效");
-    }
-    const attempt: StoredAttempt = {
-      connectionId,
-      authProfileId: SERVER_BROKER_PROFILE_ID,
-      clientId: "server-broker",
-      epoch: existing?.public.epoch ?? `epoch-${randomOf(this.options)}`,
-      mode,
-      state: started.state,
-      verifier: "server-broker",
-      redirectUri: "https://server-broker.invalid/callback",
-      existingConnection: Boolean(existing),
-      startedAt: nowOf(this.options),
-      brokerState: started.state,
-    };
-    await this.session.set(`${ATTEMPT_PREFIX}${attemptId}`, attempt);
-    if (broker.open) await broker.open(started.authorizeUrl);
-    else {
-      if (!this.options.oauth?.launch)
-        throw error("oauth_unavailable", "Chrome OAuth flow is unavailable");
-      const callbackUrl = await this.options.oauth.launch(started.authorizeUrl);
-      let callback: URL;
+        throw error("invalid_callback", "Server OAuth broker 返回格式无效");
       try {
-        callback = new URL(callbackUrl);
+        const authorizeUrl = new URL(started.authorizeUrl);
+        if (
+          !/^https?:$/u.test(authorizeUrl.protocol) ||
+          authorizeUrl.username ||
+          authorizeUrl.password
+        )
+          throw new Error("invalid authorize URL");
       } catch {
-        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
-        throw error("invalid_callback", "OAuth 回跳无效");
+        throw error("invalid_callback", "Server OAuth broker 返回授权地址无效");
       }
-      if (callback.searchParams.get("error")) {
-        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
-        throw error("authorization_cancelled", "Google 授权未完成");
+      const attempt: StoredAttempt = {
+        connectionId,
+        authProfileId: SERVER_BROKER_PROFILE_ID,
+        clientId: "server-broker",
+        epoch: existing?.public.epoch ?? `epoch-${randomOf(this.options)}`,
+        mode,
+        state: started.state,
+        verifier: "server-broker",
+        redirectUri: "https://server-broker.invalid/callback",
+        existingConnection: Boolean(existing),
+        startedAt: nowOf(this.options),
+        brokerState: started.state,
+      };
+      await this.session.set(attemptKey, attempt);
+      if (broker.open) {
+        authWindow = (await broker.open(started.authorizeUrl)) ?? undefined;
+        this.brokerAuthorization.window = authWindow;
+        if (controller.signal.aborted) {
+          closeAuthorizationWindow(authWindow);
+          authWindow = undefined;
+          this.brokerAuthorization.window = undefined;
+        }
+        throwIfAborted(controller.signal);
+      } else {
+        if (!this.options.oauth?.launch)
+          throw error("oauth_unavailable", "Chrome OAuth flow is unavailable");
+        const callbackUrl = await this.options.oauth.launch(started.authorizeUrl);
+        let callback: URL;
+        try {
+          callback = new URL(callbackUrl);
+        } catch {
+          await this.session.remove(attemptKey);
+          throw error("invalid_callback", "OAuth 回跳无效");
+        }
+        if (callback.searchParams.get("error")) {
+          await this.session.remove(attemptKey);
+          throw error("authorization_cancelled", "Google 授权未完成");
+        }
+        if (callback.searchParams.get("state") !== started.state) {
+          await this.session.remove(attemptKey);
+          throw error("invalid_state", "OAuth state 校验失败");
+        }
       }
-      if (callback.searchParams.get("state") !== started.state) {
-        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
-        throw error("invalid_state", "OAuth state 校验失败");
+      const deadline = Math.min(started.expiresAt, nowOf(this.options) + ATTEMPT_TTL_MS);
+      for (;;) {
+        throwIfAborted(controller.signal);
+        const result = await broker.poll(started.state, controller.signal);
+        if (result.status === "failed") {
+          await this.session.remove(attemptKey);
+          throw error("authorization_failed", result.error);
+        }
+        if (result.status === "completed") {
+          throwIfAborted(controller.signal);
+          if (this.brokerAuthorization?.controller === controller)
+            this.brokerAuthorization.finalizing = true;
+          return this.commitAuthorizationToken(attempt, result, attemptKey);
+        }
+        if (nowOf(this.options) >= deadline) {
+          await this.session.remove(attemptKey);
+          throw error("authorization_expired", "授权请求已过期");
+        }
+        await abortableDelay(1_000, controller.signal);
       }
-    }
-    const deadline = Math.min(started.expiresAt, nowOf(this.options) + ATTEMPT_TTL_MS);
-    for (;;) {
-      const result = await broker.poll(started.state);
-      if (result.status === "failed") {
-        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
-        throw error("authorization_failed", result.error);
-      }
-      if (result.status === "completed") {
-        return this.commitAuthorizationToken(attempt, result, `${ATTEMPT_PREFIX}${attemptId}`);
-      }
-      if (nowOf(this.options) >= deadline) {
-        await this.session.remove(`${ATTEMPT_PREFIX}${attemptId}`);
-        throw error("authorization_expired", "授权请求已过期");
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    } catch (cause) {
+      if (!controller.signal.aborted) closeAuthorizationWindow(authWindow);
+      await this.session.remove(attemptKey);
+      if (controller.signal.aborted) throw error("authorization_cancelled", "Google 授权已取消");
+      throw cause;
+    } finally {
+      if (this.brokerAuthorization?.controller === controller) this.brokerAuthorization = undefined;
     }
   }
 

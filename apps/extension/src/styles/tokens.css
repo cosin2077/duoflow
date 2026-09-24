@@ -1026,7 +1026,9 @@
   color: var(--wa-on-accent);
   background: var(--wa-accent);
   cursor: pointer;
-  font: 13px / 13px Arial;
+  font:
+    13px / 13px Arial,
+    sans-serif;
   transition:
     transform 0.12s var(--wa-ease-out),
     background-color 0.15s ease,
@@ -1036,7 +1038,9 @@
   white-space: nowrap;
 }
 .wa-root .wa-send-button {
-  font: 13px / 13px Arial;
+  font:
+    13px / 13px Arial,
+    sans-serif;
 }
 .wa-send-button:disabled {
   cursor: not-allowed;
@@ -1765,7 +1769,6 @@
   align-items: center;
   gap: 0.6rem;
   border: 1px solid var(--wa-line);
-  border-left: 3px solid var(--wa-accent);
   border-radius: 0.5rem;
   padding: 0.55rem 0.55rem 0.55rem 0.7rem;
   color: var(--wa-ink);
@@ -1776,15 +1779,6 @@
 }
 .wa-page-toast:hover {
   animation-play-state: paused;
-}
-.wa-page-toast.is-success {
-  border-left-color: var(--wa-success);
-}
-.wa-page-toast.is-error {
-  border-left-color: var(--wa-error);
-}
-.wa-page-toast.is-warning {
-  border-left-color: var(--wa-warning-ink);
 }
 /* biome-ignore lint/style/noDescendingSpecificity: page-toast and header-button SVG selectors are independently scoped. */
 .wa-page-toast > svg {
@@ -2109,6 +2103,10 @@ mark.wa-research-text.is-translation {
 }
 mark.wa-research-text.is-agent {
   text-decoration-color: color-mix(in oklab, var(--wa-success) 72%, transparent);
+}
+mark.wa-research-text.is-pending {
+  text-decoration-style: dashed;
+  animation: wa-pending-pulse 1.6s ease-in-out infinite;
 }
 .wa-selection-toolbar,
 .wa-annotation-editor,

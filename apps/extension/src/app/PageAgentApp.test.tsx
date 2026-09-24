@@ -852,11 +852,15 @@ describe("PageAgentApp agent workflow", () => {
     expect(research.createResearchAnchor).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "translation",
-        content: "快捷键译文",
-        model: "translation-model",
+        content: "正在翻译…关闭卡片后仍会继续。",
+        model: "pending",
         targetLanguage: "zh-CN",
       }),
     );
+    expect(research.updateResearchTranslation).toHaveBeenCalledWith(expect.any(String), {
+      content: "快捷键译文",
+      model: "translation-model",
+    });
     article.remove();
     document.getSelection()?.removeAllRanges();
   });
@@ -1057,7 +1061,7 @@ describe("PageAgentApp agent workflow", () => {
     document.getSelection()?.removeAllRanges();
   });
 
-  it("opens Inline Agent after an Alt drag selection", async () => {
+  it("opens the explanation card after an Alt drag selection", async () => {
     const article = document.createElement("p");
     article.textContent = "Alt 拖选后询问 Agent";
     document.body.append(article);
@@ -1085,7 +1089,7 @@ describe("PageAgentApp agent workflow", () => {
     setSelection();
     pointer(article, "pointerup", 40, 40);
 
-    expect(await screen.findByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "解释" })).toBeInTheDocument();
     article.remove();
     document.getSelection()?.removeAllRanges();
   });
@@ -1794,6 +1798,56 @@ describe("PageAgentApp agent workflow", () => {
         expect.any(String),
       ),
     );
+  });
+
+  it("keeps a pending translation anchored after the card is closed", async () => {
+    const article = document.createElement("p");
+    article.textContent = "关闭卡片后继续翻译";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("fixture");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    const completion = Promise.withResolvers<{ text: string; model: string }>();
+    const pending = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      kind: "translation",
+      pageKey: location.href,
+      anchor: { exact: article.textContent, prefix: "", suffix: "", start: 0, end: 9 },
+      content: "正在翻译…关闭卡片后仍会继续。",
+      model: "pending",
+      targetLanguage: "zh-CN",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const research = researchSource({
+      complete: vi.fn(() => completion.promise),
+      createResearchAnchor: vi.fn(async () => pending),
+      updateResearchTranslation: vi.fn(async (_id, input) =>
+        ResearchAnchorRecordSchema.parse({ ...pending, ...input, updatedAt: 2 }),
+      ),
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp researchSource={research} />);
+    fireEvent.pointerUp(document);
+    await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
+    await waitFor(() => expect(research.createResearchAnchor).toHaveBeenCalledOnce());
+    await user.click(screen.getByRole("button", { name: "关闭翻译" }));
+    expect(screen.queryByRole("dialog", { name: "翻译" })).not.toBeInTheDocument();
+    completion.resolve({ text: "关闭后得到的译文", model: "translation-model" });
+    await waitFor(() =>
+      expect(research.updateResearchTranslation).toHaveBeenCalledWith(pending.id, {
+        content: "关闭后得到的译文",
+        model: "translation-model",
+      }),
+    );
+    expect(document.querySelector("mark.wa-research-text.is-translation")).toHaveTextContent(
+      "关闭卡片后继续翻译",
+    );
+    article.remove();
+    document.getSelection()?.removeAllRanges();
   });
 
   it("retranslates an existing selection and updates the persisted anchor in place", async () => {

@@ -58,7 +58,7 @@ async function withFixture(run) {
       "stableCapabilityHash",
       "toolDescriptorIdentity",
       "runtimePluginEventAllowed",
-      "requestToolRegistration",
+      "buildSiteToolRegistrationManifest",
       "normalizeCustomToolRuntime",
       'runtime === "privileged"',
       'runtime === "page"',

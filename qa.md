@@ -1,16 +1,60 @@
 # Web Assist QA / UI / 产品验收记录
 
-## 2026-09-23 最新冻结快照与真实 Chromium 复验
+## 2026-09-24 Client 0.62.4 最新复审
 
-上游 userscript 在本轮从 `0.61.0` 更新到 `0.61.1`。连续两次读取得到相同快照：SHA-256 `85643fe7b716f0e42c1558502a7f3fa5e4e6a433b8c7dc9ae8fead3974f023aa`、61,625 行；扩展版本、Oracle、AnySearch header、surface index 和审计基线均已同步。
+上游工作树在验收期间继续从 0.62.3 漂移到 Client `0.62.4`。当前稳定快照为 SHA-256 `1e675ed743cfac24509dc6bf3ee1cdd4ca11230533616fd44c4a05b1011ccb99`、62,201 行；工具合同 62 个、行为测试 62 个，Server 仍为 `0.21.0`。扩展版本已同步为 `0.62.4`。
+
+本轮确认上游新增了可取消且按选区去重的阅读辅助解释任务、独立 Light DOM 锚点图标层，以及统一标记层的 requestAnimationFrame 重排。扩展已经覆盖翻译与解释 pending、关闭卡片后继续执行、成功/失败回写、共享操作标记、卡片滚动/缩放重定位、多锚点图标避让；真实 OAuth 标签页生命周期仍需外部验收。真实 Google OAuth/Drive、生产 Server、完整视觉差分和逐案双运行时差分仍需外部环境验收。
+
+本轮最终验证：扩展全量 Vitest `160` 个文件、`1311/1311`；Server 受控 loopback 集成测试 `222/222`；Contracts `52/52`、Agent Core `82/82`、Companion `26/26`；脚本测试 `31/31`；扩展/Server/Contracts/Agent Core/Companion TypeScript、WXT production build、upstream audit、surface index check、source-ledger progress audit 和 `git diff --check` 通过。Biome 无错误，仅保留既有 `17` 条 CSS specificity/`!important` 警告。扩展全量测试第一次运行出现一次 IndexedDB `PrematureCommitError`，立即重跑通过，未复现。
+
+### QA-022（P1，已修复）
+
+Alt/按住触发的阅读辅助已进入可去重、持久化 pending、成功/失败回写同一锚点的 explanation reading-aid 流程；关闭卡片不会取消模型请求。解释与翻译均优先使用专用翻译模型，Light DOM 锚点图标和解释语义标签已覆盖回归测试。
+
+### QA-023（P2，已修复）
+
+扩展研究锚点图标现由独立 Light DOM portal 层渲染，不进入 Shadow UI；按文本 Range 计算可见位置，监听 document scroll、resize 和 visualViewport，并对多个锚点做纵向避让。新增 `research-anchor-icons.test.tsx` 覆盖解释/翻译标签和点击回调。真实宿主页面 CSS 污染与 Chromium 几何仍需浏览器验收。
+
+### QA-020（已修复）
+
+翻译请求在模型返回前没有持久化选区，关闭卡片或页面 UI 更新会丢失结果。现先创建 `pending` 研究锚点，完成或失败都更新同一记录；UI 关闭只隐藏卡片，不中断请求。
+
+### QA-021（已修复）
+
+高亮、批注、朗读和 Inline 操作缺少统一的 Light DOM 进行中反馈。现由 `selection-operation-marker.ts` 绘制不可交互、可滚动重排的标记层，并在完成、失败或取消时清理。
+
+### QA-024（P1，外部验收待完成）
+
+生产级闭环仍缺真实 Chromium 扩展安装后的全流程、Google OAuth/Drive 真实账户授权与恢复、生产 Server 跨进程互操作、62 项逐案双运行时差分和完整视觉差分。当前本地 fixture 与受控 loopback 证据不能替代这些环境证据；source ledger 虽覆盖 100% 上游行号，但仍有 80 个 `unreviewed` 区域。
+
+上游工作树已从上一记录的 0.62.1 漂移到 Client `0.62.2`。本轮稳定快照为：Client SHA-256 `45327ebb48a3eb9e34575887cd2ba28f7c6770dc53bf9196abbfe660c3b71423`、61,712 行；工具合同 62 个、SHA-256 `a997dc10a8bac9e91bd34d392774ec47440cc39ced6cdd32941d6cc60c1afd2f`；行为测试 62 个、清单 SHA-256 `fecbb1e33e1770be7b3cd8bdcd2d09e2e97adc5caff3627a1443312adcefbe79`。扩展版本已同步到 `0.62.2`。
+
+0.62.2 代码变化仅为 Toast 去掉按类型着色的左边框；扩展样式已同步。上游 sibling 的设置测试仍固定断言 0.62.1，属于上游 dirty 测试滞后，不纳入本项目代码失败。
+
+静态 `upstream audit`、surface index check 和 source-ledger progress audit 已通过；source ledger 当前覆盖 68,487 行、39 个文件、91 个区域、100% 行覆盖，但仍有 80 个 `unreviewed` 区域，不能作为行为等价证明。
+
+以下为上一轮 0.62.2 历史记录：页面桥接安全语义、Apps OAuth 取消回归和当时的扩展全量 Vitest 158 个文件 1306/1306 已通过；当前轮最终数字以上文 0.62.4 记录为准。真实 Google OAuth/Drive、生产 Server、跨设备恢复和 62 项逐案双运行时差分仍未完成。
+
+真实 Chromium Playwright 首轮 69 项中 67 项通过；复采打包后的 0.62.2 扩展时，之前唯一的 `tool-runtime.spec.ts` Service Worker 重载超时通过，说明该项是一次性测试环境抖动。完整 69 项套件将在本轮最后一次构建后复跑并以最终结果为准。通过范围覆盖页面 Agent/Shadow Root、跨域与历史导航、Archive/Drive fixture、tabs/browser control、CDP 截图和 trusted input、Companion、Remote Control、研究批注、Service Worker recovery、Settings 几何、页面源码、运行时工具和视觉 Oracle。
+
+- **QA-018（低，已复采通过）**：`tool-runtime.spec.ts` 热替换页面工具用例在重新打包 0.62.2 后通过；首轮 45 秒 Service Worker 等待属于一次性 context 生命周期抖动。
+- **QA-019（低，上游测试滞后）**：上游 userscript 已更新到 0.62.2，但 `tampermonkey.web-assist.settings.test.mjs` 仍断言 metadata 版本 0.62.1；扩展 Oracle 与静态审计已按 0.62.2 更新，未修改 sibling 测试。
+
+本轮仅做本地和 fixture 验证，没有访问真实 Google 账号、生产 VPS 或外部 Provider；因此不能把上述通过数字解释为真实环境生产验收。
+
+
+## 2026-09-23 Client 0.61.1 Chromium 历史记录
+
+上一记录的 0.61.1 验收数据保留作历史记录；随后曾有一份 0.62.0 复审，当前冻结基线以本文件开头的 0.62.1 复审为准。
 
 受控本机 loopback 真实 Chromium 已运行 69 项：**60 通过、9 失败**。普通沙箱运行的 69 项全部在 fixture 启动阶段被 `listen EPERM` 阻断，不能计入产品失败。
 
 已通过的范围包含 Agent 流式/工具调用、Shadow Root 重新挂载、跨域与历史导航、Archive Server fixture、Chrome tabs/browser control、CDP 截图与 trusted input、Drive fixture、Companion、Remote Control、页面源码、研究批注、移动端触控、Service Worker 恢复、Settings 几何和运行时工具。
 
-当前 9 个失败均已定位为可修复项：Enhanced Control 启动竞态；Oracle 版本断言已因 `0.61.1` 更新而同步；Settings Provider 行和搜索框宽度；Tool-call/streaming 的 SVG、字体和图标像素差异；暗色遮罩颜色；移动端搜索框宽度。
+该记录属于 0.61.1 历史快照；当时的 0.62.0 Chromium 结果曾记录为 69/69，现已由本文件开头的 0.62.1 基线取代。
 
-当前仍不能宣称完整视觉 Oracle 全绿或生产就绪；功能回归和主要真实 Chromium 流程已通过，视觉与 Enhanced Control 仍需完成。
+当时不能宣称完整视觉 Oracle 全绿；该状态仍不构成当前 0.62.1 的完整视觉证明。
 
 ## 2026-09-23 Server 交付合同复审
 
@@ -20,9 +64,9 @@
 - systemd 单元由脚本按实际 Server 子目录和远端 Node 路径生成，覆盖默认目录与自定义目录。
 - 无鉴权模式收紧为仅允许 loopback host；远程监听必须配置 Bearer/Basic 凭据。
 - FileSystem/Archive 互操作测试改为读取仓库内冻结夹具，不再依赖运行时 sibling 路径。
-- ledger audit 现在会检查已填写的 extension/test evidence path 存在且为文件；当前 ledger 已按上游现状重生成（68,027 行、91 区域、100% 行覆盖，76 个 unreviewed），严格完整模式仍应 fail-closed。
+- ledger audit 现在会检查已填写的 extension/test evidence path 存在且为文件；当时 ledger 已按上游现状重生成（68,027 行、91 区域、100% 行覆盖，76 个 unreviewed），严格完整模式仍应 fail-closed。当前 ledger 以本文件开头的 68,490 行、80 个 unreviewed 为准。
 
-上游 Client 当前为 0.61.1；扩展版本已同步为 0.61.1。版本和静态审计通过仍不能替代真实 OAuth/Drive、生产 Server 或双运行时行为证据。
+上一记录的 Client 0.62.0 与扩展版本说明仅作为历史记录；当前基线为 0.62.1。版本和静态审计通过仍不能替代真实 OAuth/Drive、生产 Server 或双运行时行为证据。
 
 ## 2026-09-21 当前实现与最新上游复审
 

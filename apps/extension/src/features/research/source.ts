@@ -39,6 +39,7 @@ export interface ResearchSource {
   complete(
     input:
       | { kind: "translate"; text: string; targetLanguage: string; pageUrl: string }
+      | { kind: "explain"; text: string; pageUrl: string }
       | { kind: "ask"; text: string; question: string; pageUrl: string },
   ): Promise<{ text: string; model: string }>;
 }

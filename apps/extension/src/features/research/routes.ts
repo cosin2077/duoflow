@@ -318,6 +318,13 @@ export function registerResearchRoutes<T extends RpcRouter>(
           .strict(),
         z
           .object({
+            kind: z.literal("explain"),
+            text: z.string().trim().min(1).max(100_000),
+            pageUrl: PageUrlSchema,
+          })
+          .strict(),
+        z
+          .object({
             kind: z.literal("ask"),
             text: z.string().trim().min(1).max(100_000),
             question: z.string().trim().min(1).max(100_000),

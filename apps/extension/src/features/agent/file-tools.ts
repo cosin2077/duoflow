@@ -244,7 +244,7 @@ export function registerFileTools(
           return {
             observation: JSON.stringify({
               ok: true,
-              __file: true,
+              resultType: "file",
               filename: name,
               file,
               fileRef: file?.fileRef,

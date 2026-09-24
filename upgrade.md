@@ -1,10 +1,40 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-24 Client 0.62.4 阅读辅助任务与锚点层复审
+
+- 上游 Client 已更新到 `0.62.4`，当前稳定快照 SHA-256 为 `1e675ed743cfac24509dc6bf3ee1cdd4ca11230533616fd44c4a05b1011ccb99`（62,201 行）；扩展版本、静态审计基线、surface index 和 source ledger 已同步。
+- 上游阅读辅助解释现在按选区 key 去重，使用 `AbortController` 可取消，先写入 pending reading-aid，再将生成结果或失败信息回写同一批记录；失败可通过标记上的重试入口重新执行。扩展已对齐翻译与解释路径，解释和翻译均优先使用专用 `translationModel`，并保留关闭卡片后继续执行的 pending 记录。
+- 上游新增独立 Light DOM 锚点图标层，图标不依赖 Shadow UI，按可见文本 Range 重排并处理多锚点避让；扩展已使用独立 portal 层、滚动/缩放重排和解释/翻译/Inline 语义图标，并加入组件回归测试。
+- 上游统一选区操作标记使用单层、多任务注册表和 `requestAnimationFrame` 重排；扩展已有 Light DOM 标记和滚动/resize 清理，后续可合并为单层 registry 以进一步减少页面节点。
+- Drive OAuth polling 新增可中止授权标签页句柄；扩展已有 broker 级 `AbortSignal` 和取消清理，但真实 Chrome 标签页创建/关闭与跨进程 Server 仍需验收。
+
+## 2026-09-24 Client 0.62.3 阅读辅助与选区操作对齐
+
+- 上游 Client 已更新到 `0.62.3`，当前稳定快照 SHA-256 为 `e919dc86745822e28a6f75ceb7887058cd2fc424f7574132ab5c0fd1a1c9f4f6`（62,116 行）；扩展版本、静态审计基线、surface index 和 source ledger 已同步。
+- 翻译/阅读辅助现在先创建 pending 锚点；关闭卡片不会取消模型请求，成功或失败会回写原记录，页面刷新后仍能看到状态。
+- 新增 Light DOM 选区操作层，覆盖翻译、高亮、批注、Inline 对话和朗读；标记不接收事件，随滚动和窗口变化重排，并在完成、失败或取消时清除。
+- 翻译卡片根据文本 Range 在滚动、缩放和 visualViewport 变化后重新定位，避免脱离原文。
+- UI 错误消息支持从 `Error`、RPC 对象、`error/detail/reason` 字段提取安全可读文本。
+
+## 2026-09-24 Client 0.62.2 Toast 视觉同步与 OAuth 取消保护
+
+- 上游 Client 已漂移到 `0.62.2`，稳定 SHA-256 为 `45327ebb48a3eb9e34575887cd2ba28f7c6770dc53bf9196abbfe660c3b71423`（61,712 行）；工具合同、行为测试清单和 Server `0.21.0` 合同未变化。
+- 扩展 Page Toast 同步上游变化：移除按成功/错误/警告类型显示的左侧彩色边框，保留图标颜色、可访问性、自动关闭/悬停暂停和操作按钮。
+- Apps Runtime 保留 0.62.1 的可取消授权与提交阶段保护：`start/poll`、退避等待接收 `AbortSignal`；取消清除 pending attempt、关闭授权标签页；提交开始后拒绝取消。
+- 本轮真实 Chromium 首轮 69 项通过 67 项；复采重新打包的 0.62.2 扩展后，之前唯一的 tool-runtime Service Worker 重载用例通过，属于一次性 context 生命周期抖动。上游 dirty 测试仍有 1 项固定断言旧版本 0.62.1，已单独记录。
+
+- 上一条 0.62.1 记录保留 Apps OAuth 取消实现的历史变更；当前版本和静态基线以本节 0.62.2 记录为准。
+- Apps Runtime 对齐托管 Google Drive OAuth 的可取消流程：`start/poll`、退避等待接收 `AbortSignal`；取消清除 session pending attempt、关闭授权标签页并返回 `authorization_cancelled`；并发授权明确拒绝。
+- 取消入口仅在授权进行中显示。Server broker 返回 completed 后，连接进入 `finalizing` 提交阶段，此时取消返回 `false`，UI 提示已进入提交阶段，避免身份查询或连接写入被误中断。
+- 修复 `abortableDelay` 的 abort 注册竞态，并新增连接层和设置层回归测试，覆盖 broker 可用性等待、标签页关闭失败、非取消错误传播和真实 pending profile 保存。Apps 定向测试 17/17 通过。
+- 本轮验证通过扩展全量 Vitest 158 个文件、1306/1306，Contracts 52/52，Agent Core 82/82，Companion 26/26，Server 222/222，脚本测试 31/31，扩展 TypeScript、WXT build、Biome、upstream audit、surface index check、source-ledger progress audit 和 `git diff --check`。真实 Google OAuth/Drive、生产部署和完整双运行时差分仍需外部验收。
+- 本轮增量后的最终验证为扩展全量 Vitest 160 个文件、1311/1311；Server 受控 loopback 集成测试 222/222；新增解释卡片、解释锚点、Clip Library 解释筛选和 Light DOM 图标测试均通过。真实 Google OAuth/Drive、生产部署和完整双运行时差分仍需外部验收。
+
 ## 2026-09-23 Server 交付合同硬化
 
 本轮确认 `apps/server/src` 已与上游 Server 0.21.0 逐文件对齐；补齐部署和可复现性合同：独立鉴权文件安装、动态 Server 子目录和 Node 路径渲染、无鉴权远程监听保护、source ledger evidence path 存在性校验，以及仓库内冻结的 FileSystem 兼容夹具。部署 fixture 从 11 项扩展为 13 项，新增自定义子目录、鉴权安装和缺失凭据 fail-closed 场景。真实 VPS/systemd、OAuth/Drive 和 Chrome 跨进程互操作仍需外部验收。
 
-上游 Client 已为 0.61.1；扩展已同步为 0.61.1，并补齐会话文件工作区、受控确认弹窗及浏览器下载通道。当前快照已连续两次稳定读取；真实 OAuth/Drive、生产互操作和双运行时差分仍是独立验收项。
+上一记录的 Client 0.62.0 说明保留作历史记录；当前基线以本文件开头的 Client 0.62.1 增量为准。当前快照已稳定读取；真实 OAuth/Drive、生产互操作和双运行时差分仍是独立验收项。
 
 ### 会话自动命名可靠性对齐
 
@@ -13,7 +43,7 @@
 - Provider 返回空正文、只返回 reasoning 或请求失败时，从首条用户消息生成最多 15 字的本地标题，去除 Markdown 链接、代码块、URL、常见祈使前缀和标点；标题仍以 `auto` 来源持久化。
 - 新增工作流回归覆盖成功命名、失败本地兜底、手工重命名保护和 `titleSource` 持久化；真实 Provider 网络和双运行时标题差分仍需外部验收。
 
-### 2026-09-23 Client 0.61.1 对齐增量
+### 2026-09-23 Client 0.61.1 对齐增量（历史记录）
 
 - 同步上游 Client `0.61.1`，冻结 SHA-256 `85643fe7b716f0e42c1558502a7f3fa5e4e6a433b8c7dc9ae8fead3974f023aa`，并同步扩展版本、AnySearch client header、Chromium Oracle 和审计基线。
 - 文件工作区提供列表、分页、信息、文本预览、下载、删除和清空；下载优先走 `chrome.downloads`，避免大文件通过 runtime 消息传输。
@@ -23,6 +53,13 @@
 - **FileSystem 会话徽标**：会话列表显示去重后的工作区文件数量；未加载正文在后台懒加载，缓存绑定会话 revision，读取失败按 revision 抑制重复请求，不把正文放入列表状态。
 - **`open_tab` 临时 transcript**：后台标签页子任务使用独立临时会话，可在 Worker 重启后恢复；不会进入用户会话历史、通知徽标、会话搜索、Archive/PortableBackup 或会话数量限制，终态回传后清理。
 - **Chrome 原生增强边界**：上述临时 transcript 仍保留在受信任扩展后台 IndexedDB 中，直到任务交付完成；这保证恢复和幂等，不把临时任务误当作用户历史。
+
+## 2026-09-23 Client 0.62.0 对齐增量
+
+- 上游 Client 已同步到 `0.62.0`；当前稳定 Client SHA-256 为 `d502b8519a2eb5963c163a0971cdd92bb851183b0a7cc0a7741d085070453523`，工具合同 SHA-256 为 `a997dc10a8bac9e91bd34d392774ec47440cc39ced6cdd32941d6cc60c1afd2f`，行为测试清单为 62 个、SHA-256 `0e4b96d166de22016ab403bcfbe9a3c844db9bdee61140a5351951e0ed25716a`。扩展版本、Oracle、surface index、source ledger 和 AnySearch header 已同步。
+- `webAssistBridge.registerTools` 兼容桥已接入；字符串实现使用目标页面 realm 的 `Function` 编译，确保 `document`/`window` 指向真实页面。
+- 页面桥接对 `runtime:"privileged"` 和 `persist:true` fail-closed，避免把页面权限误报为特权权限或静默丢失持久化；扩展设置中的受审批自定义工具仍是特权/持久化入口。
+- 静态 audit、surface index check、source-ledger progress audit 通过；真实 Chromium、Google OAuth/Drive、生产互操作、完整视觉差分和逐案双运行时差分仍需外部证据。
 
 本项目以 `../web-assist-server/userscript/tampermonkey.web-assist.js` 和
 `../web-assist-server/src/` 的当前内容为业务基线。目标不是在扩展中模拟

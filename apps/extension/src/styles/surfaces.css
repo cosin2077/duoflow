@@ -1292,9 +1292,8 @@ select:focus-visible {
   pointer-events: none;
 }
 .wa-capability-mode > .wa-select-trigger:disabled {
-  /* The native transport is intentionally immutable, but the upstream
-     settings surface keeps its label and control at full contrast. */
-  opacity: 1;
+  /* Match the muted disabled control used by the upstream settings surface. */
+  opacity: 0.55;
   cursor: not-allowed;
 }
 .wa-shot-mode > .wa-select-trigger {
@@ -1581,7 +1580,7 @@ select:focus-visible {
   align-items: center;
   /* Upstream's provider rows place the control immediately after the fixed
      label column; the row's padding supplies the visual separation. */
-  gap: 4px 0;
+  column-gap: 0;
   padding: 12px 0;
   font-size: 13px;
 }
@@ -2096,7 +2095,9 @@ select:focus-visible {
   min-width: 0;
   border-radius: 8px;
   padding: 7px 12px;
-  font: 13px / 1.4 Arial, sans-serif;
+  font:
+    13px / 1.4 Arial,
+    sans-serif;
   font-weight: 400;
 }
 .wa-hook-list {
@@ -2817,6 +2818,14 @@ select:focus-visible {
   }
   .wa-status-grid {
     grid-template-columns: 1fr;
+  }
+  /* Keep the mobile capability copy width aligned with the upstream narrow
+     settings surface; desktop uses the denser native layout above. */
+  .wa-capability-row {
+    gap: 12px;
+  }
+  .wa-capability-transport-indicator {
+    display: none;
   }
   .wa-form-grid .wa-span-two,
   /* biome-ignore lint/style/noDescendingSpecificity: mobile shortcut layout intentionally follows the side-panel override. */

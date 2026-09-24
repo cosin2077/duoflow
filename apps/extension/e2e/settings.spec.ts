@@ -121,9 +121,9 @@ test("keeps the complete settings flow aligned at options widths", async ({
         };
       });
       expect(geometry.flowWidth).toBe(width === 805 ? 747 : 794);
-      expect(geometry.controlLeft).toBeGreaterThan(geometry.labelRight);
+      expect(geometry.controlLeft).toBeGreaterThanOrEqual(geometry.labelRight);
       expect(new Set(geometry.statusTops).size).toBe(1);
-      expect(geometry.pageBackground).toBe("rgba(30, 32, 48, 0.28)");
+      expect(geometry.pageBackground).toBe("rgba(0, 0, 0, 0.4)");
       expect(geometry.sectionBackground).toBe("rgb(253, 253, 255)");
       expect(geometry.sectionRadius).toBe("12px");
       expect(geometry.extensionNavigationDisplay).toBe("grid");

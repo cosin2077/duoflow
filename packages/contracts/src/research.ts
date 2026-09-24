@@ -169,6 +169,15 @@ export const NewResearchAnchorSchema = z.discriminatedUnion("kind", [
     .strict(),
   z
     .object({
+      kind: z.literal("explanation"),
+      pageUrl: z.string().url(),
+      anchor: TextQuoteAnchorSchema,
+      content: z.string().min(1).max(100_000),
+      model: z.string().min(1).max(500),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal("agent"),
       pageUrl: z.string().url(),
       anchor: TextQuoteAnchorSchema,
