@@ -761,6 +761,27 @@ describe("AnnotationRenderer", () => {
 });
 
 describe("translation and inline agent", () => {
+  it("groups Inline research actions and gives the composer a four-line height cap", () => {
+    render(
+      <DraftInlineAgentCard
+        mode="question"
+        selectedText="目标文本"
+        position={{ x: 120, y: 100, placement: "top" }}
+        onAsk={() => undefined}
+        onPromote={() => undefined}
+        onClose={() => undefined}
+      />,
+    );
+
+    expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
+    const actions = screen.getByRole("group", { name: "Inline 消息发送选项" });
+    expect(within(actions).getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(within(actions).getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
+  });
+
   it("uses the dedicated translation model and falls back to the main model", async () => {
     const requestedModels: string[] = [];
     const loadProfile = vi.fn(async () => base);

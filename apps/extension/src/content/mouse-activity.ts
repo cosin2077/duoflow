@@ -14,14 +14,25 @@ export interface MouseActivitySnapshot {
 }
 
 interface TrackedSegment {
-  target: Element;
+  key: string;
   tag: string;
   text: string;
   startedAt: number;
   endedAt: number;
 }
 
-const MAX_SEGMENTS = 200;
+interface TrackedSample {
+  key: string;
+  tag: string;
+  text: string;
+  timestamp: number;
+  x: number;
+  y: number;
+}
+
+const MAX_TRAIL_SAMPLES = 10_000;
+const MAX_SNAPSHOT_SEGMENTS = 200;
+const MIN_SNAPSHOT_SAMPLE_WINDOW = 200;
 const INTERACTIVE_SELECTOR =
   'a,button,input,textarea,select,summary,label,[contenteditable],[role="button"],[role="link"],[role="tab"],[role="menuitem"],li';
 const BLOCK_SELECTOR = "h1,h2,h3,h4,h5,h6,p,div,section,article,main,ul,ol";
@@ -32,14 +43,18 @@ function isElement(value: EventTarget | null): value is Element {
 }
 
 function eventElement(event: MouseEvent): Element | null {
-  for (const item of event.composedPath()) {
+  const path = event.composedPath();
+  if (path.some((item) => isElement(item) && item.matches(".wa-root, [data-web-assist-root]"))) {
+    return null;
+  }
+  for (const item of path) {
     if (isElement(item)) return item;
   }
   return isElement(event.target) ? event.target : null;
 }
 
 function normalizeElement(element: Element): Element | null {
-  if (element.closest("[data-web-assist-root]")) return null;
+  if (element.closest(".wa-root, [data-web-assist-root]")) return null;
   return element.closest(INTERACTIVE_SELECTOR) ?? element.closest(BLOCK_SELECTOR) ?? element;
 }
 
@@ -75,64 +90,105 @@ function clampCoordinate(value: number, maximum: number | undefined): number {
 }
 
 export class MouseActivityTracker {
-  private readonly segments: TrackedSegment[] = [];
-  private readonly onPointerMove = (event: Event) => this.record(event as MouseEvent);
-  private recordCount = 0;
-  private lastSample: { target: Element; timestamp: number; x: number; y: number } | undefined;
+  private readonly samples: TrackedSample[] = [];
+  private readonly onMouseMove = (event: Event) => this.trackMouseMove(event as MouseEvent);
+  private readonly onMouseOver = (event: Event) => this.record(event as MouseEvent);
+  private lastSample: { key: string; timestamp: number; x: number; y: number } | undefined;
+  private lastSampleTarget: Element | undefined;
   private lastPosition: { x: number; y: number } | undefined;
   private disposed = false;
 
   constructor(private readonly document: Document) {
-    document.addEventListener("pointermove", this.onPointerMove, { passive: true });
+    document.addEventListener("mousemove", this.onMouseMove, { passive: true });
+    document.addEventListener("mouseover", this.onMouseOver, { passive: true });
   }
 
-  record(event: MouseEvent): void {
+  private trackMouseMove(event: MouseEvent): void {
     if (this.disposed) return;
-    const raw = eventElement(event);
-    if (raw === null) return;
-    const target = normalizeElement(raw);
-    if (target === null || target.ownerDocument !== this.document) return;
-    const view = this.document.defaultView;
-    const x = clampCoordinate(event.clientX, view?.innerWidth);
-    const y = clampCoordinate(event.clientY, view?.innerHeight);
-    const timestamp = Date.now();
+    const position = this.position(event);
+    this.lastPosition = position;
+    if (
+      event
+        .composedPath()
+        .some((item) => isElement(item) && item.matches(".wa-root, [data-web-assist-root]"))
+    ) {
+      return;
+    }
     const last = this.lastSample;
     if (
-      last?.target === target &&
+      this.lastSampleTarget === undefined ||
+      last === undefined ||
+      Date.now() - last.timestamp <= 5_000 ||
+      Math.abs(position.x - last.x) + Math.abs(position.y - last.y) <= 40
+    ) {
+      return;
+    }
+    this.record(event, this.lastSampleTarget);
+  }
+
+  private position(event: MouseEvent): { x: number; y: number } {
+    const view = this.document.defaultView;
+    return {
+      x: clampCoordinate(event.clientX, view?.innerWidth),
+      y: clampCoordinate(event.clientY, view?.innerHeight),
+    };
+  }
+
+  private record(event: MouseEvent, explicitTarget?: Element): void {
+    if (this.disposed) return;
+    const { x, y } = this.position(event);
+    const raw = explicitTarget ?? eventElement(event);
+    if (raw === null || raw === undefined) return;
+    const target = normalizeElement(raw);
+    if (target === null || target.ownerDocument !== this.document) return;
+    const timestamp = Date.now();
+    const summary = summarizeElement(target);
+    const key = `${summary.tag}|${summary.text}`;
+    const last = this.lastSample;
+    if (
+      last?.key === key &&
       Math.abs(x - last.x) + Math.abs(y - last.y) < 12 &&
       timestamp - last.timestamp < 250
     ) {
       return;
     }
-    const summary = summarizeElement(target);
-    const current = this.segments.at(-1);
-    if (current?.target === target) {
-      current.endedAt = timestamp;
-    } else {
-      this.segments.push({
-        target,
-        tag: summary.tag,
-        text: summary.text,
-        startedAt: timestamp,
-        endedAt: timestamp,
-      });
-      if (this.segments.length > MAX_SEGMENTS) this.segments.shift();
-    }
-    this.recordCount += 1;
-    this.lastSample = { target, timestamp, x, y };
-    this.lastPosition = { x, y };
+    this.samples.push({ key, ...summary, timestamp, x, y });
+    if (this.samples.length > MAX_TRAIL_SAMPLES) this.samples.shift();
+    this.lastSample = { key, timestamp, x, y };
+    this.lastSampleTarget = target;
   }
 
   snapshot(limit = 40): MouseActivitySnapshot {
-    const boundedLimit = Math.min(Math.max(Math.trunc(limit) || 40, 1), MAX_SEGMENTS);
-    const first = this.segments[0];
-    const last = this.segments.at(-1);
+    const boundedLimit = Math.min(Math.max(Math.trunc(limit) || 40, 1), MAX_SNAPSHOT_SEGMENTS);
+    const recentSamples = this.samples.slice(
+      -Math.max(boundedLimit * 4, MIN_SNAPSHOT_SAMPLE_WINDOW),
+    );
+    const recentSegments: TrackedSegment[] = [];
+    let segmentCount = 0;
+    for (const [index, sample] of this.samples.entries()) {
+      if (index === 0 || sample.key !== this.samples[index - 1]?.key) segmentCount += 1;
+    }
+    for (const sample of recentSamples) {
+      const current = recentSegments.at(-1);
+      if (current?.key === sample.key) {
+        current.endedAt = sample.timestamp;
+      } else {
+        recentSegments.push({
+          key: sample.key,
+          tag: sample.tag,
+          text: sample.text,
+          startedAt: sample.timestamp,
+          endedAt: sample.timestamp,
+        });
+      }
+    }
+    const first = this.samples[0];
+    const last = this.samples.at(-1);
     const active = new Map<string, { tag: string; text: string; count: number }>();
-    for (const segment of this.segments) {
-      const key = `${segment.tag}\u0000${segment.text}`;
-      const existing = active.get(key);
+    for (const segment of recentSegments) {
+      const existing = active.get(segment.key);
       if (existing === undefined) {
-        active.set(key, { tag: segment.tag, text: segment.text, count: 1 });
+        active.set(segment.key, { tag: segment.tag, text: segment.text, count: 1 });
       } else {
         existing.count += 1;
       }
@@ -140,17 +196,16 @@ export class MouseActivityTracker {
     const position = this.lastPosition;
     return {
       now: position === undefined ? null : { ...position, ts: formatTime(Date.now()) },
-      hover:
-        position === undefined || last === undefined ? null : { ...position, element: last.text },
+      hover: last === undefined ? null : { x: last.x, y: last.y, element: last.text },
       trail: {
-        count: this.recordCount,
-        segmentCount: this.segments.length,
+        count: this.samples.length,
+        segmentCount,
         window:
-          first === undefined || last === undefined
+          first === undefined || last === undefined || first === last
             ? null
-            : `${formatTime(first.startedAt)} -> ${formatTime(last.endedAt)}`,
+            : `${formatTime(first.timestamp)} -> ${formatTime(last.timestamp)}`,
       },
-      segments: this.segments.slice(-boundedLimit).map((segment) => ({
+      segments: recentSegments.slice(-boundedLimit).map((segment) => ({
         element: segment.text,
         from: formatTime(segment.startedAt),
         to: formatTime(segment.endedAt),
@@ -165,10 +220,11 @@ export class MouseActivityTracker {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.document.removeEventListener("pointermove", this.onPointerMove);
-    this.segments.length = 0;
-    this.recordCount = 0;
+    this.document.removeEventListener("mousemove", this.onMouseMove);
+    this.document.removeEventListener("mouseover", this.onMouseOver);
+    this.samples.length = 0;
     this.lastSample = undefined;
+    this.lastSampleTarget = undefined;
     this.lastPosition = undefined;
   }
 }

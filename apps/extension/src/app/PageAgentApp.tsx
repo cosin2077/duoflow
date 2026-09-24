@@ -52,6 +52,7 @@ import {
   createDefaultLauncher,
   createDefaultPanel,
   type LauncherPosition,
+  mobileKeyboardPanelViewport,
   moveLauncher,
   movePanel,
   type PanelGeometry,
@@ -524,6 +525,9 @@ export function PageAgentApp({
   const [usageLimits, setUsageLimits] = useState({ maxTurns: 2_000, contextWindow: 1_000_000 });
   const [shortcuts, setShortcuts] = useState<ShortcutSettings>(defaultShortcuts);
   const [panel, setPanel] = useState<PanelGeometry>(() => createDefaultPanel(viewportSize()));
+  const [mobilePanelViewport, setMobilePanelViewport] = useState(() =>
+    mobileKeyboardPanelViewport(window.innerHeight, window.visualViewport),
+  );
   const [panelInteraction, setPanelInteraction] = useState<PanelInteraction>();
   const [launcher, setLauncher] = useState<LauncherPosition>(() =>
     createDefaultLauncher(viewportSize()),
@@ -792,6 +796,29 @@ export function PageAgentApp({
   const savePageLayout = useCallback(() => {
     void browserExtensionSource?.savePageLayout?.(pageLayout.current).catch(() => undefined);
   }, [browserExtensionSource]);
+  useEffect(() => {
+    const visualViewport = window.visualViewport;
+    if (!visualViewport) {
+      setMobilePanelViewport(undefined);
+      return;
+    }
+    const updateMobilePanelViewport = () => {
+      setMobilePanelViewport(
+        window.innerWidth <= 480
+          ? mobileKeyboardPanelViewport(window.innerHeight, visualViewport)
+          : undefined,
+      );
+    };
+    visualViewport.addEventListener("resize", updateMobilePanelViewport, { passive: true });
+    visualViewport.addEventListener("scroll", updateMobilePanelViewport, { passive: true });
+    window.addEventListener("resize", updateMobilePanelViewport);
+    updateMobilePanelViewport();
+    return () => {
+      visualViewport.removeEventListener("resize", updateMobilePanelViewport);
+      visualViewport.removeEventListener("scroll", updateMobilePanelViewport);
+      window.removeEventListener("resize", updateMobilePanelViewport);
+    };
+  }, []);
   useEffect(() => {
     const handleResize = () => {
       if (window.innerWidth <= 480 && inlineAgent) setOpen(false);
@@ -2149,7 +2176,7 @@ export function PageAgentApp({
                   width: panel.width,
                   height: panel.height,
                 }
-              : undefined
+              : mobilePanelViewport
           }
         >
           <ChatShell

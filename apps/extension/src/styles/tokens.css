@@ -2473,7 +2473,7 @@ mark.wa-research-text.is-pending {
   border-top: 1px solid var(--wa-line);
   padding: 0.55rem 0.65rem 0.65rem;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 2rem;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: end;
   gap: 0.45rem;
 }
@@ -2483,8 +2483,53 @@ mark.wa-research-text.is-pending {
   left: 0;
 }
 .wa-inline-composer-actions {
-  display: grid;
-  gap: 0.25rem;
+  display: flex;
+  grid-column: 3;
+  min-width: 0;
+  align-items: center;
+  flex: none;
+  gap: 0.375rem;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+.wa-inline-agent .wa-inline-attach-action,
+.wa-inline-agent .wa-research-mode-toggle,
+.wa-inline-agent .wa-inline-submit {
+  min-width: 2rem;
+  min-height: 2rem;
+}
+.wa-inline-agent .wa-inline-attach-action {
+  align-self: end;
+  grid-column: 1;
+  grid-row: 1;
+}
+.wa-inline-agent form > textarea {
+  grid-column: 2;
+}
+.wa-inline-agent .wa-research-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding-inline: 0.5rem;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  color: var(--wa-ink-soft);
+  background: transparent;
+  font-size: 0.72rem;
+  line-height: 1;
+}
+.wa-inline-agent .wa-research-mode-toggle.is-armed {
+  border-color: var(--wa-accent);
+  color: var(--wa-accent-strong);
+  background: var(--wa-accent-soft);
+}
+.wa-inline-agent .wa-inline-submit {
+  border: 1px solid var(--wa-accent);
+  color: white;
+  background: var(--wa-accent);
 }
 .wa-inline-agent .wa-icon-button {
   position: relative;
@@ -2498,13 +2543,18 @@ mark.wa-research-text.is-pending {
   white-space: nowrap;
 }
 .wa-inline-agent textarea {
-  min-height: 4rem;
-  resize: vertical;
+  width: 100%;
+  min-width: 0;
+  min-height: 2rem;
+  max-height: calc(6em + 14px);
+  resize: none;
   border: 1px solid var(--wa-line);
   border-radius: var(--wa-radius-sm);
-  padding: 0.55rem;
+  padding: 0.375rem 0.5rem;
   color: var(--wa-ink);
   background: var(--wa-paper);
+  font-size: 0.8125rem;
+  line-height: 1.5;
 }
 .wa-inline-agent > button {
   justify-self: start;
@@ -2932,7 +2982,28 @@ mark.wa-research-text.is-pending {
     place-items: center;
   }
   .wa-inline-agent form {
-    grid-template-columns: minmax(0, 1fr) 2.75rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .wa-inline-agent form > textarea {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .wa-inline-agent .wa-inline-attach-action {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .wa-inline-agent .wa-inline-composer-actions {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+  }
+  .wa-inline-agent .wa-research-mode-toggle span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .wa-inline-agent .wa-inline-resize,
   .wa-xlate-card .wa-xlate-resize {

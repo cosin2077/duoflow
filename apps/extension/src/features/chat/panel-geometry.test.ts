@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { clampPanel, createDefaultPanel, movePanel, resizePanel } from "./panel-geometry";
+import {
+  clampPanel,
+  createDefaultPanel,
+  mobileKeyboardPanelViewport,
+  movePanel,
+  resizePanel,
+} from "./panel-geometry";
 
 describe("page Agent panel geometry", () => {
   it("matches the upstream desktop panel size and FAB-relative opening position", () => {
@@ -46,5 +52,18 @@ describe("page Agent panel geometry", () => {
     expect(
       clampPanel({ x: 700, y: 200, width: 500, height: 700 }, { width: 390, height: 844 }),
     ).toEqual({ x: 12, y: 132, width: 366, height: 700 });
+  });
+
+  it("lifts and resizes the mobile panel above the virtual keyboard", () => {
+    expect(mobileKeyboardPanelViewport(844, { offsetTop: 0, height: 360 })).toEqual({
+      bottom: 484,
+      height: 344,
+      minHeight: 344,
+    });
+  });
+
+  it("leaves the mobile panel layout unchanged when the keyboard is closed", () => {
+    expect(mobileKeyboardPanelViewport(844, { offsetTop: 0, height: 844 })).toBeUndefined();
+    expect(mobileKeyboardPanelViewport(844, undefined)).toBeUndefined();
   });
 });

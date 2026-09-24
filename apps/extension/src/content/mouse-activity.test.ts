@@ -9,15 +9,20 @@ function append(document: Document, html: string): HTMLElement {
   return element;
 }
 
-function move(target: Element, x: number, y: number): void {
+function mouseEvent(target: Element, type: "mousemove" | "mouseover", x: number, y: number): void {
   target.dispatchEvent(
-    new MouseEvent("pointermove", {
+    new MouseEvent(type, {
       bubbles: true,
       composed: true,
       clientX: x,
       clientY: y,
     }),
   );
+}
+
+function move(target: Element, x: number, y: number): void {
+  mouseEvent(target, "mouseover", x, y);
+  mouseEvent(target, "mousemove", x, y);
 }
 
 describe("MouseActivityTracker", () => {
@@ -69,7 +74,33 @@ describe("MouseActivityTracker", () => {
     ]);
   });
 
-  it("bounds the ring to 200 segments and applies the requested snapshot limit", () => {
+  it("samples element changes on mouseover and only adds same-element fallback after an idle move", () => {
+    const first = append(document, '<button aria-label="First"></button>');
+    const second = document.createElement("button");
+    second.setAttribute("aria-label", "Second");
+    document.body.append(second);
+    const tracker = new MouseActivityTracker(document);
+
+    mouseEvent(first, "mouseover", 5, 5);
+    mouseEvent(first, "mousemove", 70, 70);
+    expect(tracker.snapshot(40).trail.count).toBe(1);
+
+    mouseEvent(second, "mouseover", 75, 75);
+    expect(tracker.snapshot(40).segments.map(({ element }) => element)).toEqual([
+      'button "First"',
+      'button "Second"',
+    ]);
+
+    vi.advanceTimersByTime(5_001);
+    mouseEvent(second, "mousemove", 130, 130);
+    expect(tracker.snapshot(40).trail.count).toBe(3);
+    expect(tracker.snapshot(40).segments.at(-1)).toMatchObject({
+      element: 'button "Second"',
+      dwellMs: 5_001,
+    });
+  });
+
+  it("applies the upstream 200-sample minimum window and the requested segment limit", () => {
     const tracker = new MouseActivityTracker(document);
     for (let index = 0; index < 205; index += 1) {
       const element = document.createElement("button");
@@ -80,7 +111,7 @@ describe("MouseActivityTracker", () => {
     }
 
     const snapshot = tracker.snapshot(3);
-    expect(snapshot.trail).toMatchObject({ count: 205, segmentCount: 200 });
+    expect(snapshot.trail).toMatchObject({ count: 205, segmentCount: 205 });
     expect(snapshot.segments).toHaveLength(3);
     expect(snapshot.segments.map(({ element }) => element)).toEqual([
       'button "Item 202"',
@@ -88,6 +119,18 @@ describe("MouseActivityTracker", () => {
       'button "Item 204"',
     ]);
     expect(tracker.snapshot(500).segments).toHaveLength(200);
+  });
+
+  it("keeps a bounded 10000-sample trail while merging adjacent semantic segments", () => {
+    const button = append(document, '<button aria-label="Page action"></button>');
+    const tracker = new MouseActivityTracker(document);
+    for (let index = 0; index < 10_005; index += 1) {
+      move(button, (index % 80) * 12, 8);
+      vi.advanceTimersByTime(1);
+    }
+
+    expect(tracker.snapshot(40).trail).toMatchObject({ count: 10_000, segmentCount: 1 });
+    expect(tracker.snapshot(40).segments).toHaveLength(1);
   });
 
   it("never exposes password, form, or editable values", () => {
@@ -121,6 +164,32 @@ describe("MouseActivityTracker", () => {
     expect(tracker.snapshot(40).segments).toEqual([
       expect.objectContaining({ element: 'button "Shadow action"' }),
     ]);
+  });
+
+  it("ignores events from the Web Assist light and shadow roots", () => {
+    const lightRoot = append(
+      document,
+      "<div data-web-assist-root><button>Extension light button</button></div>",
+    );
+    const lightButton = lightRoot.querySelector("button");
+    if (!lightButton) throw new Error("light DOM button is missing");
+    const shadowRoot = append(document, "<div></div>").attachShadow({ mode: "open" });
+    shadowRoot.innerHTML = '<div class="wa-root"><button>Extension shadow button</button></div>';
+    const shadowButton = shadowRoot.querySelector("button");
+    if (!shadowButton) throw new Error("shadow DOM button is missing");
+    const tracker = new MouseActivityTracker(document);
+
+    move(lightButton, 10, 10);
+    move(shadowButton, 20, 20);
+    vi.advanceTimersByTime(5_001);
+    mouseEvent(shadowButton, "mousemove", 30, 30);
+
+    expect(tracker.snapshot(40)).toMatchObject({
+      now: { x: 30, y: 30 },
+      hover: null,
+      trail: { count: 0, segmentCount: 0 },
+      segments: [],
+    });
   });
 
   it("removes its listener and clears document memory on dispose", () => {

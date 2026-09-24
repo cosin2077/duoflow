@@ -15,6 +15,12 @@ export interface LauncherPosition {
   y: number;
 }
 
+export interface MobilePanelViewport {
+  bottom: number;
+  height: number;
+  minHeight: number;
+}
+
 const EDGE_GAP = 12;
 const MIN_WIDTH = 320;
 const MIN_HEIGHT = 360;
@@ -91,6 +97,17 @@ export function createDefaultLauncher(viewport: ViewportSize): LauncherPosition 
     },
     viewport,
   );
+}
+
+export function mobileKeyboardPanelViewport(
+  layoutHeight: number,
+  viewport: { offsetTop: number; height: number } | null | undefined,
+): MobilePanelViewport | undefined {
+  if (!viewport) return undefined;
+  const bottom = Math.max(0, layoutHeight - (viewport.offsetTop + viewport.height));
+  if (bottom <= 1) return undefined;
+  const height = Math.max(240, Math.round(viewport.height - 16));
+  return { bottom, height, minHeight: height };
 }
 
 export function moveLauncher(

@@ -1,6 +1,39 @@
 # Web Assist QA / UI / 产品验收记录
 
-## 2026-09-24 Client 0.63.3 当前复审与队列研究模式验收
+## 2026-09-24 Client 0.63.5 `open_tab` 终态自动关闭
+
+当前工作树对齐上游 Client `0.63.5`，源码 SHA-256 `a910e536d7e217a60260b8c443e895b88f9e5034ff715fbcb2a3ffd354d88d7a`、63,299 行；工具合同 62 个，行为测试清单 SHA-256 `a111f0f6df38b1729adc557ff2945f84a0aa7ff43706176a7532ca4f9cf55b41`；Server `0.21.0`。扩展包和运行时版本为 `0.63.5`。
+
+本轮同步 `open_tab`：移除公开 `close_on_done` 和后台 dispatch 输入字段；新任务在成功、失败或取消等终态关闭标签页，旧 IndexedDB envelope 仍保留该字段供读取，但终态清理忽略历史 `false`。手动关闭仍产生独立 `closed` 状态。
+
+### 本轮验证
+
+- `background-tab-task.test.ts` 与 `complete-tools.test.ts` 定向回归：72/72；扩展全量 Vitest：163 个文件、1344/1344。
+- `wxt prepare`、`tsc --noEmit`、WXT production build 通过；构建保留既有 large chunk 提示。
+- Playwright 完整 E2E：69/69，包括 `open_tab` 标签关闭、Service Worker 恢复、页面控制、Archive fixture 和关键视觉 Oracle。
+- 脚本 Node 测试 35/35；strict upstream audit、surface index check、source-ledger progress audit、Server parity audit 和 `git diff --check` 通过。Source ledger 仍有 48 个 Client `unreviewed` 区域。
+- 全仓 Biome 退出码 0，保留 17 条现有 CSS 警告。真实 Google OAuth/Drive、生产 Server 和完整逐案双运行时差分仍未验收。
+- `pnpm --filter @web-assist/extension typecheck` 被 registry 签名身份校验拦截（`ERR_PNPM_PNPM_ENGINE_IDENTITY_UNVERIFIABLE`）；等价的本地 `wxt prepare` 与 `tsc --noEmit` 已直接运行通过。
+
+
+## 2026-09-24 Client 0.63.4 Composer、页面布局与鼠标轨迹对齐
+
+当前工作树对齐上游 Client `0.63.4`，源码 SHA-256 `7786462710c67f073acb80e27a030a54199406280d86ae26472ee7d381e1c35a`、63,280 行；工具合同 62 个，行为测试 62 个；Server `0.21.0`。扩展包和运行时版本均为 `0.63.4`。上游工作树本轮只读复核，未修改。
+
+本轮将主/Inline Composer 的 textarea 高度计算抽为共享函数，按 computed font size、line-height、padding 和 border 计算四行上限；主 Composer 在内容/容器变化后重测，Inline Composer 在展示和宽度变化后重测。Inline 深度研究开关与发送操作同组，窄屏下改为输入区在上、操作按钮在下。移动端 Page Agent 监听 visualViewport resize/scroll，键盘打开时将面板抬升并收窄到可视高度。磁力搜索现在按 u3c3 固定列解析标题/大小/日期，wuji 单条详情页失败留在该候选，不再使整站搜索失败。鼠标活动轨迹现与上游一致：`mouseover` 记录元素变化，`mousemove` 仅更新当前坐标并在空闲超过 5 秒、位移超过 40px 时补采样；输出当前位置与最后采样 hover 分离。扩展继续额外排除 Shadow UI 和输入值。Annotation V3 分组详情卡、失败项逐条重试和跨队列研究模式来自上一轮，继续保留。
+
+### 本轮验证
+
+- 扩展 Vitest：163 个测试文件，`1343/1343` 通过（单 worker；后续鼠标事件差异修正后的定向回归 `99/99` 通过）。
+- 扩展 TypeScript 检查、WXT production build 通过；构建保留既有大 chunk 提示。
+- 脚本 Node 测试 `35/35`；严格 upstream audit、surface index check、source-ledger progress 和 Server parity audit 通过。
+- Server typecheck、build 与完整测试 `222/222` 通过（获准在沙箱外执行 loopback fixture）。
+- 本轮 Playwright E2E 尚待最新构建后重跑；先前 `69/69` 是鼠标事件语义修正前的结果。
+- 修改文件 Biome 和 `git diff --check` 通过；全仓 Biome 上一轮退出码 0、保留 17 条既有 CSS specificity warning。
+- source ledger 覆盖 Client 与 Server 共 70,055 行、39 个文件、91 个区域；36 个 Server 区域 `source-verified`、2 个 `native-upgrade-verified`、Client 有 5 个 `mapped`、48 个 `unreviewed`。`mapped` 只表示源码/路径对应，不表示行为等价。真实 OAuth/Drive、生产 Server、完整逐案双运行时差分仍未验收。
+- visualViewport 通过可控组件事件 fixture 验证，真实手机设备/软键盘表现仍待实机验收。
+
+## 历史：2026-09-24 Client 0.63.3 复审与队列研究模式验收
 
 当前工作树对齐上游 Client `0.63.3`，源码 SHA-256 `42cbb8f07ffe82b7dc4e872560858e4f499e7bb9423279de03aafe4c4a15f258`，工具合同 62 个，行为测试 62 个；Server `0.21.0`、38 个源码文件。脚本连续稳定读取审计通过，扩展版本为 `0.63.3`。上游 sibling 工作树仍有三项 userscript dirty 修改，本轮只读取，没有修改或清理。
 
@@ -42,7 +75,7 @@ Alt/按住触发的阅读辅助已进入可去重、持久化 pending、成功/�
 
 高亮、批注、朗读和 Inline 操作缺少统一的 Light DOM 进行中反馈。现由 `selection-operation-marker.ts` 绘制不可交互、可滚动重排的标记层，并在完成、失败或取消时清理。
 
-### QA-024（P1，外部验收待完成）
+### QA-024（P1，0.62.2 时记录；外部验收待完成）
 
 生产级闭环仍缺真实 Chromium 扩展安装后的全流程、Google OAuth/Drive 真实账户授权与恢复、生产 Server 跨进程互操作、62 项逐案双运行时差分和完整视觉差分。当前本地 fixture 与受控 loopback 证据不能替代这些环境证据；source ledger 虽覆盖 100% 上游行号，但仍有 80 个 `unreviewed` 区域。
 

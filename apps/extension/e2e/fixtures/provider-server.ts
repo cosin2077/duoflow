@@ -690,7 +690,6 @@ export class ProviderFixtureServer {
             url: `${this.secondaryUrl}/next`,
             instruction: "OPEN_TAB_CHILD",
             wait: false,
-            close_on_done: false,
           });
           return;
         case "OPEN_TAB_CHILD":

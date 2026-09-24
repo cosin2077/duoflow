@@ -7,6 +7,8 @@
     "audit:repo": "node scripts/audit-repository.mjs",
     "audit:source-ledger": "node scripts/audit-upstream-source-ledger.mjs",
     "audit:source-ledger:progress": "node scripts/audit-upstream-source-ledger.mjs --allow-incomplete",
+    "audit:server-parity": "node scripts/audit-upstream-server-parity.mjs",
+    "audit:server-parity:write": "node scripts/audit-upstream-server-parity.mjs --write-ledger",
     "audit:upstream:index": "node scripts/generate-upstream-surface-index.mjs --check",
     "audit:upstream": "node scripts/audit-upstream-alignment.mjs",
     "build": "pnpm --recursive --if-present run build",

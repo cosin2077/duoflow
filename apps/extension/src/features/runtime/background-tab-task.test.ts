@@ -174,7 +174,6 @@ describe("BackgroundTabTaskService", () => {
         url: "https://child.example/task",
         instruction: "完成签到",
         wait: true,
-        closeOnDone: true,
       },
       controller.signal,
     );
@@ -183,6 +182,7 @@ describe("BackgroundTabTaskService", () => {
 
     await expect(dispatched).resolves.toMatchObject({ status: "cancelled" });
     expect(dependencies.stopRun).toHaveBeenCalledWith(firstEnvelope(envelopes).childRunId);
+    expect(dependencies.closeTab).toHaveBeenCalledOnce();
     await service.restore();
     expect(dependencies.continueChild).toHaveBeenCalledTimes(1);
   });
@@ -193,7 +193,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
       remoteTaskId: "remote-task-restored",
     });
     const envelope = firstEnvelope(first.envelopes);
@@ -216,7 +215,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
       remoteTaskId: "remote-task-restarted",
     });
     const envelope = firstEnvelope(first.envelopes);
@@ -238,7 +236,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
       remoteTaskId: "remote-task-cancel-race",
     });
     const envelope = firstEnvelope(first.envelopes);
@@ -269,7 +266,6 @@ describe("BackgroundTabTaskService", () => {
         url: "https://child.example/task",
         instruction: "完成签到",
         wait: true,
-        closeOnDone: true,
         remoteTaskId: "remote-task-opening",
       },
       controller.signal,
@@ -294,7 +290,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
     });
     const envelope = firstEnvelope(first.envelopes);
     const interrupted = {
@@ -344,7 +339,6 @@ describe("BackgroundTabTaskService", () => {
         url: "https://child.example/task",
         instruction: "完成签到",
         wait: true,
-        closeOnDone: true,
         remoteTaskId: `remote-task-${phase}`,
       },
       controller.signal,
@@ -369,7 +363,6 @@ describe("BackgroundTabTaskService", () => {
         url: "https://child.example/task",
         instruction: "完成签到",
         wait: true,
-        closeOnDone: true,
         remoteTaskId: "remote-task-late-continuation",
       },
       controller.signal,
@@ -392,7 +385,6 @@ describe("BackgroundTabTaskService", () => {
         url: "https://child.example/task",
         instruction: "完成签到",
         wait: false,
-        closeOnDone: true,
       }),
     ).resolves.toMatchObject({ status: "dispatched" });
     complete();
@@ -422,7 +414,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "后台读取",
       wait: false,
-      closeOnDone: true,
     });
     expect(createEphemeralChildDraft).toHaveBeenCalledOnce();
     expect(dependencies.createChildDraft).not.toHaveBeenCalled();
@@ -445,7 +436,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
     });
 
     expect(dependencies.createChildDraft).toHaveBeenCalledWith(
@@ -469,7 +459,6 @@ describe("BackgroundTabTaskService", () => {
         url: "https://child.example/task",
         instruction: "完成签到",
         wait: false,
-        closeOnDone: true,
       }),
     ).rejects.toThrow("draft creation failed");
 
@@ -480,22 +469,23 @@ describe("BackgroundTabTaskService", () => {
     });
   });
 
-  it("keeps the failed tab open for inspection", async () => {
-    const { service, dependencies, fail } = setup();
+  it("closes a failed task tab even when a legacy envelope opted to keep it", async () => {
+    const { service, dependencies, envelopes, fail } = setup();
     await service.dispatch(createId("run"), {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
     });
+    const envelope = firstEnvelope(envelopes);
+    envelopes.set(envelope.id, { ...envelope, closeOnDone: false });
 
     fail();
     await vi.waitFor(() => expect(dependencies.appendOutcome).toHaveBeenCalled());
 
-    expect(dependencies.closeTab).not.toHaveBeenCalled();
+    expect(dependencies.closeTab).toHaveBeenCalledWith(9);
     expect(dependencies.appendOutcome).toHaveBeenCalledWith(
       expect.any(String),
-      expect.stringContaining("后台任务失败 · child.example"),
+      expect.stringContaining("后台任务失败 · child.example（任务已终止）"),
       expect.stringMatching(/^message_/),
     );
   });
@@ -507,7 +497,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
     });
     const envelope = firstEnvelope(first.envelopes);
     expect(envelope).toMatchObject({ sourceRunId, childRunId: first.child.id, status: "active" });
@@ -530,7 +519,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
     });
     const envelope = firstEnvelope(first.envelopes);
     first.envelopes.set(envelope.id, { ...envelope, status: "completed", delivery: "pending" });
@@ -554,7 +542,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
     });
     const envelope = firstEnvelope(first.envelopes);
     first.envelopes.set(envelope.id, {
@@ -584,7 +571,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
     });
     const envelope = firstEnvelope(first.envelopes);
     first.envelopes.set(envelope.id, { ...envelope, status: "preparing" });
@@ -618,7 +604,6 @@ describe("BackgroundTabTaskService", () => {
       url: "https://child.example/task",
       instruction: "完成签到",
       wait: false,
-      closeOnDone: true,
     });
 
     await Promise.all([service.handleTabClosed(9), service.handleTabClosed(9)]);

@@ -16,21 +16,10 @@ import type { StoredArtifact } from "../../platform/storage/database";
 import { isDeepResearchRequest } from "../agent/research-mode";
 import { AttachmentTray, clipboardImageFiles } from "./AttachmentTray";
 import type { ConversationDraftController } from "./draft-controller";
+import { resizeComposerTextarea } from "./resize-composer-textarea";
 import { expandComposerSlashPrompt, parseComposerSlashCommand } from "./slash-commands";
 import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 import { WebAssistIcon } from "./WebAssistIcon";
-
-function resizeComposerInput(input: HTMLTextAreaElement) {
-  input.style.height = "auto";
-  const style = getComputedStyle(input);
-  const maxHeight = Math.max(40, Number.parseFloat(style.maxHeight) || 120);
-  const borderHeight =
-    (Number.parseFloat(style.borderTopWidth) || 0) +
-    (Number.parseFloat(style.borderBottomWidth) || 0);
-  const height = Math.min(input.scrollHeight + borderHeight, maxHeight);
-  input.style.height = `${height}px`;
-  input.style.overflowY = input.scrollHeight > maxHeight ? "auto" : "hidden";
-}
 
 export interface ComposerProps {
   running?: boolean;
@@ -84,7 +73,7 @@ function ComposerSession({
   const autoSteering = activityPhase === "steering";
   useLayoutEffect(() => {
     const input = composerInput.current;
-    if (input) resizeComposerInput(input);
+    if (input) resizeComposerTextarea(input);
   });
   useEffect(() => {
     const input = composerInput.current;
@@ -94,7 +83,7 @@ function ComposerSession({
       const width = entry?.contentRect.width;
       if (width === undefined || width === observedWidth) return;
       observedWidth = width;
-      resizeComposerInput(input);
+      resizeComposerTextarea(input);
     });
     observer.observe(input);
     return () => observer.disconnect();
