@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { WEB_ASSIST_VERSION } from "../../version";
 import { AnySearchProvider, DynamicAnySearchProvider } from "./anysearch";
 import { HttpMcpConnector } from "./http-mcp";
 
@@ -149,7 +150,7 @@ describe("AnySearchProvider", () => {
     expect(url).toBe("https://api.anysearch.com/mcp");
     expect(init?.headers).toMatchObject({
       "content-type": "application/json",
-      "x-anysearch-client": "web-assist/0.61.1",
+      "x-anysearch-client": `web-assist/${WEB_ASSIST_VERSION}`,
     });
     expect(JSON.parse(String(init?.body))).toMatchObject({
       jsonrpc: "2.0",

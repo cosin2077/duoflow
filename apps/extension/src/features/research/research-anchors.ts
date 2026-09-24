@@ -54,7 +54,9 @@ export class ResearchAnchorService {
   ): Promise<ResearchAnchorRecord> {
     return this.database.transaction("rw", this.database.researchAnchors, async () => {
       const current = await this.database.researchAnchors.get(id);
-      if (current?.kind !== "translation") throw new Error("翻译记录不存在");
+      if (current?.kind !== "translation" && current?.kind !== "explanation") {
+        throw new Error("阅读辅助记录不存在");
+      }
       const next = ResearchAnchorRecordSchema.parse({
         ...current,
         content: input.content,

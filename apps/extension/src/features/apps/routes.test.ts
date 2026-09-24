@@ -31,6 +31,7 @@ describe("Apps RPC routes", () => {
       finishAuthorization: async () => {
         throw new Error("not used");
       },
+      cancelAuthorization: async () => false,
       disconnect: async () => undefined,
     } as never;
     const registry = {

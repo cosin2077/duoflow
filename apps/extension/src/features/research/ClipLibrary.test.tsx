@@ -53,6 +53,16 @@ function clipEntries() {
       ResearchAnchorRecordSchema.parse({
         id: createId("research"),
         pageKey: "https://example.test/article",
+        anchor: { exact: "explanation source", prefix: "", suffix: "", start: 35, end: 53 },
+        kind: "explanation",
+        content: "解释结果",
+        model: "translation-model",
+        createdAt: 35,
+        updatedAt: 35,
+      }),
+      ResearchAnchorRecordSchema.parse({
+        id: createId("research"),
+        pageKey: "https://example.test/article",
         anchor: { exact: "Agent 来源", prefix: "", suffix: "", start: 26, end: 34 },
         kind: "agent",
         conversationId,
@@ -94,6 +104,12 @@ describe("ClipLibrary", () => {
     await user.click(screen.getByRole("button", { name: "注释" }));
     expect(screen.getByText("跨页注释")).toBeInTheDocument();
     expect(screen.queryByText("当前页高亮")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "当前页面" }));
+    await user.click(screen.getByRole("button", { name: "解释" }));
+    expect(screen.getByText("explanation source")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "查看解释：explanation source" }),
+    ).toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "搜索摘录" }), "不存在");
     expect(screen.getByText("没有匹配的摘录")).toBeInTheDocument();
   });

@@ -368,9 +368,7 @@ export class BackgroundTabTaskService {
       this.dependencies.listRecoverableEnvelopes());
     await Promise.all(
       envelopes
-        .filter(
-          (envelope) => envelope.tabId === tabId,
-        )
+        .filter((envelope) => envelope.tabId === tabId)
         .map(async (envelope) => {
           if (["preparing", "active"].includes(envelope.status)) {
             await this.settle(envelope, "closed");

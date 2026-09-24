@@ -1,23 +1,27 @@
 # Web Assist 当前上游对齐文档
 
-> **2026-09-23 当前复审：上游 Client 与扩展均为 `0.61.1`，Server 为 `0.21.0`。本仓库 `apps/server` 已切换到上游 0.21.0 Fastify 运行时，当前本地 Server 回归与部署 fixture 通过。扩展已同步上游设置、FileSystem 文件工作区和 Shadow UI。上游快照已连续两次稳定读取；真实 OAuth/Drive、生产部署、完整 Chromium 视觉和双运行时逐案差分仍未完成。**
+> **2026-09-24 追加复审（上游 Client `0.62.4`）**：当前稳定读取的 Client SHA-256 为 `1e675ed743cfac24509dc6bf3ee1cdd4ca11230533616fd44c4a05b1011ccb99`（62,201 行），工具合同仍为 62 个，行为测试清单仍为 62 个；Server 为 `0.21.0`。本轮重新生成了 surface index 和 source ledger，并复核上游新增的阅读辅助任务、锚点图标层、统一选区操作标记和 OAuth 轮询中止行为。扩展已补齐解释任务持久化、专用翻译模型选择、解释语义标签、Light DOM 锚点图标和操作标记回归覆盖；完整 OAuth 标签页生命周期仍需真实差分。真实 OAuth/Drive、生产部署和完整双运行时逐案差分仍是外部验收边界。
 
-> 审阅日期：2026-09-21。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。本文描述当前源码、已实施对齐、可验证边界和剩余差异。上游是 dirty 工作树；源码或行为测试改变后必须重新运行审计，不得沿用旧哈希。
+本轮上游新增行为：阅读辅助与翻译在模型请求前创建 pending 标记，卡片关闭不取消请求，成功/失败回写同一记录；高亮、批注、Inline 对话、朗读共享选区操作标记；锚点卡片随滚动、缩放和 visualViewport 变化重新定位；通知错误从对象结构提取可读消息。扩展对应实现位于 `PageAgentApp`、`selection-operation-marker.ts`、`TranslationCard` 和 `ResearchAnchorRenderer`。
+
+> **2026-09-24 当前复审：上游 Client 与扩展均为 `0.62.2`，Server 为 `0.21.0`。本轮稳定 Client SHA-256 `45327ebb48a3eb9e34575887cd2ba28f7c6770dc53bf9196abbfe660c3b71423`、61,712 行，行为测试清单 62 个、SHA-256 `fecbb1e33e1770be7b3cd8bdcd2d09e2e97adc5caff3627a1443312adcefbe79`。静态 upstream audit、surface index 和 source-ledger progress audit 已通过；真实 OAuth/Drive、生产部署、完整视觉和双运行时逐案差分仍未完成。**
+
+> 审阅日期：2026-09-24。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。本文描述当前源码、已实施对齐、可验证边界和剩余差异。上游是 dirty 工作树；源码或行为测试改变后必须重新运行审计，不得沿用旧哈希。
 
 ## 1. 冻结基线
 
 | 项目 | 当前快照 |
 | --- | --- |
-| Client 上游 | `0.61.1`；`userscript/tampermonkey.web-assist.js`；冻结快照 SHA-256 `85643fe7b716f0e42c1558502a7f3fa5e4e6a433b8c7dc9ae8fead3974f023aa`；61,625 行 |
-| Client 工具合同 | 62 个工具；合同 SHA-256 `1e9520156bdae4dd8d814dd3ed05925abf73211d2a06efa062ae62c773951545`；公开文件工具为 `file_system` |
-| Client 行为测试 | 最近读取 62 个匹配文件；双快照 SHA-256 `b89fe60b04eb445f2181b9d738c312cb8f111a0fd3550c6e3f2f96c3126629a7`；上游继续修改时必须重新冻结 |
+| Client 上游 | `0.62.4`；`userscript/tampermonkey.web-assist.js`；当前稳定快照 SHA-256 `1e675ed743cfac24509dc6bf3ee1cdd4ca11230533616fd44c4a05b1011ccb99`；62,201 行 |
+| Client 工具合同 | 62 个工具；合同 SHA-256 `a997dc10a8bac9e91bd34d392774ec47440cc39ced6cdd32941d6cc60c1afd2f`；公开文件工具为 `file_system` |
+| Client 行为测试 | 62 个匹配文件；稳定清单 SHA-256 `fecbb1e33e1770be7b3cd8bdcd2d09e2e97adc5caff3627a1443312adcefbe79` |
 | Server | `0.21.0`；`src/**/*.ts` 38 个文件；最近结构快照 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3` |
 | UI 参考 | `userscript/assets/tampermonkey.web-assist-ui.png`；SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df` |
-| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 已同步为 `0.61.1`；版本同步不等于行为 100% 等价 |
+| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 已同步为 `0.62.4`；版本同步不等于行为 100% 等价 |
 
-审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。结构索引和源码账本分别是 [`upstream-surface-index.json`](upstream-surface-index.json) 与 [`upstream-source-ledger.json`](upstream-source-ledger.json)。本轮 source ledger 已按当前上游重生成，覆盖 68,027 行、91 个区域、100% 行覆盖；其中 15 个为 `mapped`、76 个仍为 `unreviewed`，所以覆盖率不等于功能完成。账本审计还会检查已填写的 extension/test evidence path 是否真实存在，避免删除文件后静态审计继续报“覆盖”。由于上游继续修改，必须重新生成并通过严格审计后才能把这些快照视作新的冻结基线。
+审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。结构索引和源码账本分别是 [`upstream-surface-index.json`](upstream-surface-index.json) 与 [`upstream-source-ledger.json`](upstream-source-ledger.json)。本轮 source ledger 已按当前上游重生成，覆盖 68,976 行、39 个文件、91 个区域、100% 行覆盖；其中 11 个为 `mapped`、80 个仍为 `unreviewed`，所以覆盖率不等于功能完成。账本审计还会检查已填写的 extension/test evidence path 是否真实存在，避免删除文件后静态审计继续报“覆盖”。由于上游继续修改，必须重新生成并通过严格审计后才能把这些快照视作新的冻结基线。
 
-本次复核读取到上游 Client `0.61.1`、Server `0.21.0`。上游已将公开的 Agent Home/`agent_storage` 迁移为 `file_system`，并继续扩展设置、归档和运行时能力；本地扩展已同步当前合同，并补齐 FileSystem 文件工作区。真实 OAuth/Drive、生产 Server、跨 provider 恢复和双运行时差分仍待验证。
+本次复核读取到上游 Client `0.62.4`、Server `0.21.0`。0.62.4 延续 Toast 视觉同步，并把阅读辅助解释迁移为可取消、可去重、可回写的 reading-aid 任务，新增独立 Light DOM 锚点图标层和统一选区操作标记布局；扩展已同步翻译/解释 pending、专用模型选择、操作标记、卡片重定位、错误消息和独立图标层行为。上游已将公开的 Agent Home/`agent_storage` 迁移为 `file_system`，并继续扩展设置、归档和运行时能力；本地扩展已同步当前合同，并补齐 FileSystem 文件工作区。真实 OAuth/Drive、生产 Server、跨 provider 恢复和双运行时差分仍待验证。
 
 Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝和新源码清单已纳入基线。上游 worktree 的其余 dirty 改动未写回或重置。
 
@@ -54,6 +58,27 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 
 设置页和页面设置弹窗在 open Shadow Root 中统一使用 `deepActiveElement()`。跨 Tab 设置广播不会覆盖仍在编辑的字段，页面设置关闭时能恢复真实触发按钮焦点；普通失焦保存仍按原有站点范围合同提交。新增 Shadow Root 脏编辑器回归，扩展最终全量本地套件为 155 个文件、1275/1275 用例通过。
 
+## 1.1 0.62.2 本轮新增审阅结论
+
+- 上游 Client 由 0.62.1 漂移到 0.62.2；变化仅为 `pc-toast` 去掉按 `success/error/warn` 设置彩色左边框，版本元数据和运行时 `SCRIPT_VERSION` 同步为 0.62.2。
+- 扩展 Page Toast 已移除类型左边框颜色，保留图标颜色、可访问性语义、持续时间、暂停和操作按钮；新增版本与样式同步后，真实 Chromium 视觉 Oracle 关键表面保持通过。
+- 上游 sibling 的设置测试仍固定断言 0.62.1，属于上游 dirty 工作树的测试滞后；本项目不修改 sibling 测试，已在 QA 中单独记录。
+
+## 1.2 0.62.0 本轮新增审阅结论
+
+- 上游 `webAssistBridge.registerTools` 已在扩展页面桥接提供，函数实现会在目标页面 realm 编译，页面自有的 `webAssistAgent`/`webAssistBridge` 全局被占用时 fail-closed。
+- 页面桥接不伪装支持上游的特权运行域和持久化注册：`runtime:"privileged"`、`persist:true` 明确拒绝，并引导使用扩展设置中的受审批自定义工具。这样避免把页面权限错误报告为扩展权限，也避免静默丢失持久化语义。
+- 这两项是安全边界修复，不代表 `privileged` 页面注册和 `persist` 跨文档持久化已经完成；它们仍是待实现的兼容差异。
+
+## 1.3 0.62.1 Apps OAuth 取消流程
+
+- Server broker 的 `start`、`poll` 和等待退避均接收 `AbortSignal`；扩展只保留一个活动授权，重复授权会返回 `authorization_in_progress`。
+- 设置页的取消按钮只在真正的授权流程中出现，保存 OAuth profile、默认连接和其他忙碌操作不会误显示取消入口。
+- 取消会中止轮询、删除 session 中的 pending attempt 并关闭扩展打开的授权标签页；连接 Promise 返回 `authorization_cancelled`，再次取消返回 `false`。
+- broker 返回 completed 后进入 `finalizing` 阶段；身份查询和连接写入已经开始时，取消返回 `false`，UI 恢复可操作状态并提示“已进入提交阶段”，避免误报取消成功或留下半写入连接。
+- `abortableDelay` 在监听器注册后再次检查信号，覆盖检查与注册之间的 abort 竞态。
+- 本地证据位于 [`connections.test.ts`](../apps/extension/src/features/apps/connections.test.ts) 和 [`AppsView.test.tsx`](../apps/extension/src/features/settings/AppsView.test.tsx)，当前 Apps 定向测试为 17/17；真实 Google OAuth、标签页生命周期和 Server 跨进程互操作仍需外部 fixture/账号验收。
+
 ## 2. 完成标准
 
 “全面对齐”同时要求工具名称和完整 JSON Schema、默认值、权限、surface、确认门禁、成功输出、错误码、取消、超时、持久化、恢复、跨标签页竞争、UI/键盘/几何行为和 Server 协议一致。静态 AST 集合、一次本地 fixture 通过或相同工具名都不能单独证明 100%。
@@ -67,7 +92,7 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 
 ## 3. Client 功能对齐矩阵
 
-| 功能域 | 上游 0.61.1 行为 | 扩展当前实现 | 状态 |
+| 功能域 | 上游 0.62.2 行为 | 扩展当前实现 | 状态 |
 | --- | --- | --- | --- |
 | 页面读取 | `page_snapshot`、`get_element_text`、PageContent 分段读取、`resolve_text`、`get_page_html` | `features/page-control`、`content/page-content`、资源引用授权 | 已实施待真实差分 |
 | 页面输入 | click/input/key/select/hover/check/drag/upload/scroll/wait/wait_for | DOM executor；CDP trusted input；目标 revision 和敏感字段门禁 | 已实施待真实差分 |
@@ -85,7 +110,7 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 | 页面生命周期自动化 | `manage_page_automations`：规则持久化、document_start/dom_ready/异步元素/SPA/BFCache、remove/hide、revision/confirmation | manager、PageCommand、content 生命周期和 background storage RPC；storage.onChanged reload、revision merge、deletedIds tombstone、Archive v4 往返和 webNavigation SPA bridge | 本地闭环；待真实 Chromium 生命周期差分 |
 | 持久化生命周期 Hook | `manage_lifecycle_hooks`：确认后保存任意函数表达式；global/精确 origin；document_start/dom_ready/elements_available/spa_navigation/pageshow；test 只编译和风险分析；run_now/写操作确认；debounce、timeout、每文档运行上限、revision、BFCache 中止；结构化观测事件、非法 lifecycle URL fail-closed、SPA 导航中止旧执行 | `lifecycle-hooks-schema.ts`、`lifecycle-hooks.ts`、PageCommand、content runtime、`chrome.storage.local` RPC；生产执行通过后台 `chrome.userScripts.execute({world:"MAIN"})`；Archive v4 保存/恢复 Hook、storage.onChanged reload、revision merge、deletedIds tombstone、webNavigation SPA bridge；权限撤销向已启动页面发送中止通知；日志回调异常被隔离，不改变 Hook 结果 | 已实施待真实 Chromium/双运行时差分；MAIN world 已接入，但异步结果回传、GM 通知/跨域请求/工具调用仍按能力不可用明确失败 |
 
-当前上游工具合同为 62 个，公开文件工具为 `file_system`；旧 `agent_storage` 已撤下。上游公开工具中 `annotate`、`manage_reading_aids` 也已撤下，扩展不能用旧别名伪装对齐；对应能力应进入 Annotation V3 和研究入口。`manage_page_automations` 已加入扩展 Agent surface，`manage_lifecycle_hooks` 仅在 Enhanced Control 开启时加入 Agent surface，二者都不暴露给 page-ui。扩展保留旧 Agent Storage provider/归档字段只为读取历史归档，生产工具列表不再注册它。
+当前上游 0.62.2 工具合同为 62 个，公开文件工具为 `file_system`；旧 `agent_storage` 已撤下。上游公开工具中 `annotate`、`manage_reading_aids` 也已撤下，扩展不能用旧别名伪装对齐；对应能力应进入 Annotation V3 和研究入口。`manage_page_automations` 已加入扩展 Agent surface，`manage_lifecycle_hooks` 仅在 Enhanced Control 开启时加入 Agent surface，二者都不暴露给 page-ui。扩展保留旧 Agent Storage provider/归档字段只为读取历史归档，生产工具列表不再注册它。
 
 ## 4. 页面自动化的实施合同
 

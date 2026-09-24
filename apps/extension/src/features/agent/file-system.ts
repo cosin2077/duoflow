@@ -457,11 +457,14 @@ export class FileSystemService {
         );
         await this.database.fileSystemChunks.bulkDelete(
           chunks.map(
-            (chunk) => [chunk.workspaceId, chunk.versionId, chunk.chunkIndex] as [string, string, number],
+            (chunk) =>
+              [chunk.workspaceId, chunk.versionId, chunk.chunkIndex] as [string, string, number],
           ),
         );
         await this.database.fileSystemOperations.bulkDelete(
-          operations.map((operation) => [operation.workspaceId, operation.operationId] as [string, string]),
+          operations.map(
+            (operation) => [operation.workspaceId, operation.operationId] as [string, string],
+          ),
         );
       },
     );
@@ -545,22 +548,21 @@ export class FileSystemService {
   async importArchive(archive: FileSystemArchive): Promise<{ imported: number; bytes: number }> {
     const catalog = archive?.catalog;
     if (
-      !catalog ||
-      catalog.schemaVersion !== 1 ||
-      catalog.scope !== "local-origin" ||
-      catalog.storageKind !== "browser-indexeddb" ||
-      catalog.workspaceId !== "*" ||
-      !Array.isArray(catalog.entries) ||
-      !Array.isArray(catalog.versions) ||
-      !Array.isArray(catalog.contentParts) ||
-      catalog.contentParts.length !== archive.contents.length
+      catalog?.schemaVersion !== 1 ||
+      catalog?.scope !== "local-origin" ||
+      catalog?.storageKind !== "browser-indexeddb" ||
+      catalog?.workspaceId !== "*" ||
+      !Array.isArray(catalog?.entries) ||
+      !Array.isArray(catalog?.versions) ||
+      !Array.isArray(catalog?.contentParts) ||
+      catalog?.contentParts.length !== archive.contents.length
     )
       throw fsError("archive_invalid", "FileSystem catalog 无效");
     const parts = new Map<string, Uint8Array>();
     let totalBytes = 0;
     for (const [index, descriptor] of catalog.contentParts.entries()) {
       const payload = archive.contents[index];
-      if (!payload || payload.encoding !== "base64")
+      if (payload?.encoding !== "base64")
         throw fsError("archive_invalid", "FileSystem 正文 payload 无效");
       const data = decodeBase64(payload.data);
       if (data.byteLength !== descriptor.bytes || (await this.hash(data)) !== descriptor.hash)

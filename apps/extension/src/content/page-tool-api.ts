@@ -5,6 +5,7 @@ import {
   type RuntimePluginRegistrationInput,
   RuntimePluginRegistrationSchema,
 } from "@web-assist/contracts";
+import { WEB_ASSIST_VERSION } from "../version";
 import { installPageNetworkObserver } from "./network-observer";
 
 export interface PageToolRegistration {
@@ -30,10 +31,36 @@ export interface RegisterPageToolsInput {
   replace?: boolean;
 }
 
+/**
+ * Compatibility shape used by the upstream userscript's public page bridge.
+ * The extension keeps its stricter manifest based API (`webAssistAgent`) and
+ * adapts this shape to the same permissioned page-tool registry.
+ */
+export interface WebAssistBridgeRegistration {
+  name: string;
+  description: string;
+  parameters?: Record<string, unknown>;
+  implementation: PageToolRegistration["implementation"] | string;
+  runtime?: "page" | "privileged";
+  connectOrigins?: string[];
+  manifest?: PageToolRegistration["manifest"];
+}
+
+export interface WebAssistBridgeRegistrationInput {
+  tools: WebAssistBridgeRegistration[];
+  context?: Record<string, unknown>;
+  replace?: boolean;
+  /** Kept for upstream source compatibility; page registrations are document scoped. */
+  persist?: boolean;
+}
+
 export interface PageToolRegistrationResult {
   ok: boolean;
   registered: string[];
   errors: string[];
+  approvalRequired?: boolean;
+  pending?: boolean;
+  capabilityHash?: string;
 }
 
 export interface WebAssistAgentPageApi {
@@ -45,6 +72,11 @@ export interface WebAssistAgentPageApi {
   unregisterRuntimePlugin(id: string): Promise<unknown>;
 }
 
+export interface WebAssistBridgePageApi {
+  readonly version: string;
+  registerTools(input: WebAssistBridgeRegistrationInput): PageToolRegistrationResult;
+}
+
 interface InstalledPageTool {
   definition: Omit<PageToolRegistration, "implementation">;
   implementation: PageToolRegistration["implementation"];
@@ -53,6 +85,7 @@ interface InstalledPageTool {
 
 interface PageApiWindow extends Window {
   webAssistAgent?: WebAssistAgentPageApi;
+  webAssistBridge?: WebAssistBridgePageApi;
 }
 
 type PendingPluginRequest = {
@@ -89,6 +122,80 @@ function serialize(value: unknown): string {
   }
 }
 
+function bridgeRuntime(target: Window, signal: AbortSignal): Record<string, unknown> {
+  const unavailable = (name: string) => () => {
+    throw new Error(`runtime.${name} 在 Chrome 页面工具桥中不可用`);
+  };
+  const sleep = (milliseconds: number) =>
+    new Promise<void>((resolve, reject) => {
+      if (signal.aborted) {
+        reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+        return;
+      }
+      const timer = setTimeout(resolve, Math.max(0, Number(milliseconds) || 0));
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+        },
+        { once: true },
+      );
+    });
+  const page = Object.freeze({
+    document: target.document,
+    window: target,
+    pageWindow: target,
+    location: target.location,
+    url: target.location.href,
+    origin: target.location.origin,
+  });
+  return Object.freeze({
+    page,
+    document: target.document,
+    window: target,
+    pageWindow: target,
+    location: target.location,
+    url: target.location.href,
+    origin: target.location.origin,
+    signal,
+    abortSignal: signal,
+    sleep,
+    fetch: Object.freeze({ page: target.fetch.bind(target) }),
+    state: Object.freeze({
+      save: unavailable("state.save"),
+      get: unavailable("state.get"),
+      load: unavailable("state.load"),
+      keys: unavailable("state.keys"),
+      clear: unavailable("state.clear"),
+    }),
+    files: Object.freeze({
+      save: unavailable("files.save"),
+      writeStream: unavailable("files.writeStream"),
+      stat: unavailable("files.stat"),
+      read: unavailable("files.read"),
+    }),
+  });
+}
+
+function compilePageImplementation(
+  target: Window,
+  source: string,
+): (runtime: Record<string, unknown>, pageWindow: Window) => unknown {
+  const FunctionCtor = (target as Window & { Function?: FunctionConstructor }).Function;
+  if (typeof FunctionCtor !== "function") {
+    throw new Error("当前页面不支持 page 运行域编译");
+  }
+  const factory = new FunctionCtor(
+    "runtime",
+    "window",
+    `"use strict"; return (${source});`,
+  ) as unknown as (runtime: Record<string, unknown>, pageWindow: Window) => unknown;
+  const probe = factory(bridgeRuntime(target, new AbortController().signal), target);
+  if (typeof probe !== "function") throw new Error("工具 implementation 必须返回函数");
+  return factory;
+}
+
 export function installPageToolApi(target: PageApiWindow = window): {
   api: WebAssistAgentPageApi;
   activate(): void;
@@ -96,6 +203,9 @@ export function installPageToolApi(target: PageApiWindow = window): {
 } {
   if (target.webAssistAgent !== undefined) {
     throw new Error("window.webAssistAgent 已被页面占用，拒绝安装不可信桥接");
+  }
+  if (target.webAssistBridge !== undefined) {
+    throw new Error("window.webAssistBridge 已被页面占用，拒绝安装不可信桥接");
   }
   let pageObserver: ReturnType<typeof installPageNetworkObserver> | undefined;
   let active = false;
@@ -175,6 +285,96 @@ export function installPageToolApi(target: PageApiWindow = window): {
     writable: false,
   });
 
+  // Upstream 0.62.0 renamed the public userscript bridge to
+  // `webAssistBridge.registerTools`. Keep the extension's richer
+  // `webAssistAgent` contract while accepting the upstream registration shape
+  // and compiling string implementations in the page world.
+  {
+    const bridge: WebAssistBridgePageApi = Object.freeze({
+      version: WEB_ASSIST_VERSION,
+      registerTools(input: WebAssistBridgeRegistrationInput) {
+        if (!input || !Array.isArray(input.tools)) {
+          return { ok: false, registered: [], errors: ["tools 必须是数组"] };
+        }
+        const tools: PageToolRegistration[] = [];
+        const errors: string[] = [];
+        for (const item of input.tools) {
+          if (!item || typeof item !== "object") {
+            errors.push("工具条目需为对象");
+            continue;
+          }
+          const runtime = item.runtime ?? "page";
+          if (runtime === "privileged") {
+            errors.push(
+              `工具 ${String(item.name)} 的 privileged 运行域不能通过页面桥接注册，请改用扩展设置中的自定义工具`,
+            );
+            continue;
+          }
+          let implementation: PageToolRegistration["implementation"];
+          if (typeof item.implementation === "function") implementation = item.implementation;
+          else if (typeof item.implementation === "string") {
+            const source = item.implementation;
+            let factory: (runtime: Record<string, unknown>, pageWindow: Window) => unknown;
+            try {
+              factory = compilePageImplementation(target, source);
+            } catch (error) {
+              errors.push(
+                `工具 ${String(item.name)} 编译失败：${
+                  error instanceof Error ? error.message : "implementation 无效"
+                }`,
+              );
+              continue;
+            }
+            implementation = async (args, context) => {
+              const runtimeValue = bridgeRuntime(target, context.signal as AbortSignal);
+              const fn = factory(runtimeValue, target);
+              if (typeof fn !== "function") throw new Error("工具 implementation 必须返回函数");
+              return await (fn as (value: unknown, ctx: unknown) => unknown)(args, context);
+            };
+          } else {
+            errors.push(`工具 ${String(item.name)} 缺少 implementation（函数或函数体字符串）`);
+            continue;
+          }
+          const manifest =
+            item.manifest ??
+            ({
+              dom: "read",
+              connectOrigins: item.connectOrigins ?? [],
+              storage: "none",
+              surfaces: ["agent"],
+              timeoutMs: 30_000,
+            } as const);
+          tools.push({
+            name: item.name,
+            description: item.description,
+            parameters: item.parameters ?? { type: "object", properties: {} },
+            manifest,
+            implementation,
+          });
+        }
+        if (input.persist === true) {
+          errors.push("扩展页面桥接只支持当前文档注册，不支持 persist:true");
+        }
+        const result = api.registerTools({
+          tools,
+          ...(input.context === undefined ? {} : { context: input.context }),
+          ...(input.replace === undefined ? {} : { replace: input.replace }),
+        });
+        return {
+          ok: result.ok && errors.length === 0,
+          registered: result.registered,
+          errors: [...errors, ...result.errors],
+        };
+      },
+    });
+    Object.defineProperty(target, "webAssistBridge", {
+      configurable: false,
+      enumerable: false,
+      value: bridge,
+      writable: false,
+    });
+  }
+
   const respond = (channel: string, id: string, value: unknown, error?: string) => {
     target.postMessage(
       error === undefined
@@ -234,12 +434,13 @@ export function installPageToolApi(target: PageApiWindow = window): {
     }
     const controller = new AbortController();
     activeExecutions.set(message.id, controller);
-    void Promise.resolve(
-      tool.implementation(args as Record<string, unknown>, {
-        ...tool.context,
-        signal: controller.signal,
-      }),
-    )
+    void Promise.resolve()
+      .then(() =>
+        tool.implementation(args as Record<string, unknown>, {
+          ...tool.context,
+          signal: controller.signal,
+        }),
+      )
       .then((value) => respond(message.channel, message.id, { observation: serialize(value) }))
       .catch((error: unknown) =>
         respond(

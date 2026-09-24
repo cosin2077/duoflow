@@ -396,4 +396,165 @@ describe("AppsConnectionStore", () => {
       accountId: "broker-account",
     });
   });
+
+  it("cancels a managed Drive authorization, closes its tab, and removes the pending attempt", async () => {
+    const local = storage();
+    const session = storage();
+    const close = vi.fn(async () => {
+      throw new Error("tab already closed");
+    });
+    let rejectPoll!: (reason?: unknown) => void;
+    const service = new AppsConnectionStore({
+      local,
+      session,
+      network: network(),
+      oauth: {
+        broker: {
+          enabled: () => true,
+          start: async () => ({
+            state: "s".repeat(43),
+            authorizeUrl: "https://server.example.test/authorize",
+            scope: "https://www.googleapis.com/auth/drive.file",
+            expiresAt: Date.now() + 60_000,
+          }),
+          open: async () => ({ close }),
+          poll: async (_state, signal) =>
+            new Promise((_, reject) => {
+              rejectPoll = reject;
+              signal?.addEventListener("abort", () => reject(new Error("aborted")), {
+                once: true,
+              });
+            }),
+          refresh: async () => ({
+            access_token: "unused",
+            token_type: "Bearer",
+            scope: "https://www.googleapis.com/auth/drive.file",
+          }),
+        },
+      },
+    });
+    const connecting = service.connect({ mode: "file" });
+    await vi.waitFor(() => expect(rejectPoll).toBeTypeOf("function"));
+    await expect(service.cancelAuthorization()).resolves.toBe(true);
+    await expect(connecting).rejects.toMatchObject({ code: "authorization_cancelled" });
+    expect(close).toHaveBeenCalledOnce();
+    expect(await session.keys("wa_apps:v1:connection-lock:")).toEqual([]);
+    expect(await session.keys("wa_apps:v1:auth-attempt:")).toEqual([]);
+    await expect(service.cancelAuthorization()).resolves.toBe(false);
+  });
+
+  it("does not cancel after the broker enters credential commit", async () => {
+    const local = storage();
+    const session = storage();
+    const api = network();
+    const service = new AppsConnectionStore({
+      local,
+      session,
+      network: api,
+      ownerId: "broker-finalizing-test",
+      oauth: {
+        broker: {
+          enabled: () => true,
+          start: async () => ({
+            state: "s".repeat(43),
+            authorizeUrl: "https://server.example.test/authorize",
+            scope: "https://www.googleapis.com/auth/drive.file",
+            expiresAt: Date.now() + 60_000,
+          }),
+          open: async () => undefined,
+          poll: async () => ({
+            status: "completed" as const,
+            access_token: "broker-access",
+            token_type: "Bearer",
+            scope: "https://www.googleapis.com/auth/drive.file",
+            refresh_token: "broker-refresh",
+            expires_in: 3600,
+          }),
+          refresh: async () => ({
+            access_token: "unused",
+            token_type: "Bearer",
+            scope: "https://www.googleapis.com/auth/drive.file",
+          }),
+        },
+      },
+    });
+    const connecting = service.connect({ mode: "file" });
+    await vi.waitFor(() => expect(api.requests).toHaveLength(1));
+    await expect(service.cancelAuthorization()).resolves.toBe(false);
+    api.requests[0]?.resolve({
+      status: 200,
+      body: { user: { permissionId: "broker-account", emailAddress: "broker@example.test" } },
+    });
+    await expect(connecting).resolves.toMatchObject({
+      status: "ready",
+      accountId: "broker-account",
+    });
+  });
+
+  it("cleans the pending attempt when closing an authorization tab fails", async () => {
+    const local = storage();
+    const session = storage();
+    const api = network();
+    const service = new AppsConnectionStore({
+      local,
+      session,
+      network: api,
+      oauth: {
+        broker: {
+          enabled: () => true,
+          start: async () => ({
+            state: "s".repeat(43),
+            authorizeUrl: "https://server.example.test/authorize",
+            scope: "https://www.googleapis.com/auth/drive.file",
+            expiresAt: Date.now() + 60_000,
+          }),
+          open: async () => ({
+            close: async () => {
+              throw new Error("tab already closed");
+            },
+          }),
+          poll: async () => ({ status: "failed" as const, error: "broker failed" }),
+          refresh: async () => ({ access_token: "unused", token_type: "Bearer" }),
+        },
+      },
+    });
+
+    await expect(service.connect({ mode: "file" })).rejects.toMatchObject({
+      code: "authorization_failed",
+    });
+    expect(api.requests).toHaveLength(0);
+    expect(await session.keys("wa_apps:v1:auth-attempt:")).toEqual([]);
+  });
+
+  it("registers cancellation before waiting for broker availability", async () => {
+    const local = storage();
+    const session = storage();
+    let resolveEnabled!: (value: boolean) => void;
+    const service = new AppsConnectionStore({
+      local,
+      session,
+      network: network(),
+      oauth: {
+        broker: {
+          enabled: () =>
+            new Promise<boolean>((resolve) => {
+              resolveEnabled = resolve;
+            }),
+          start: async () => {
+            throw new Error("start should not run after cancellation");
+          },
+          poll: async () => ({ status: "pending" as const }),
+          refresh: async () => ({
+            access_token: "unused",
+            token_type: "Bearer",
+          }),
+        },
+      },
+    });
+    const connecting = service.connect({ mode: "file" });
+    await vi.waitFor(() => expect(resolveEnabled).toBeTypeOf("function"));
+    await expect(service.cancelAuthorization()).resolves.toBe(true);
+    resolveEnabled(true);
+    await expect(connecting).rejects.toMatchObject({ code: "authorization_cancelled" });
+  });
 });

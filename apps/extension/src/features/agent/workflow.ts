@@ -4,6 +4,7 @@ import {
   estimateMessageTokens,
   type ModelMessage,
   type ModelProvider,
+  ProviderStreamError,
   projectModelContext,
   type RunAgentResult,
   resolveProviderContextWindow,
@@ -12,7 +13,6 @@ import {
   SteeringQueue,
   stringifyUntrustedEnvelope,
 } from "@web-assist/agent-core";
-import { ProviderStreamError } from "@web-assist/agent-core";
 import {
   type AgentBehaviorSettings,
   AgentBehaviorSettingsSchema,
@@ -2581,7 +2581,9 @@ export class AgentWorkflow {
         if (signal.aborted) return;
         const retryable =
           (error instanceof ProviderStreamError && error.retryable) ||
-          (typeof error === "object" && error !== null && "retryable" in error &&
+          (typeof error === "object" &&
+            error !== null &&
+            "retryable" in error &&
             (error as { retryable?: unknown }).retryable === true) ||
           (timeoutSignal.aborted && !signal.aborted);
         const remaining = CONVERSATION_TITLE_RETRY_BUDGET_MS - (this.now() - startedAt);
@@ -2606,14 +2608,17 @@ export class AgentWorkflow {
       });
     }
     const title =
-      normalizeConversationTitle(generated) || deriveConversationTitleFromUserText(firstUser.content);
+      normalizeConversationTitle(generated) ||
+      deriveConversationTitleFromUserText(firstUser.content);
     if (!title || signal.aborted) return;
     await this.conversationLease.run(initial.conversation.id, async () => {
       const current = await this.conversations.get(initial.conversation.id);
       if (
         !current ||
-        normalizeConversationTitleSource(current.conversation.titleSource, current.conversation.title) !==
-          "default"
+        normalizeConversationTitleSource(
+          current.conversation.titleSource,
+          current.conversation.title,
+        ) !== "default"
       )
         return;
       const authority = this.durableConversationLease.authority(initial.conversation.id);

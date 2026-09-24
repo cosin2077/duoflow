@@ -1,13 +1,34 @@
 import type { AppsConnectionSummary } from "@web-assist/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { type AppsSource, chromeAppsSource } from "../apps/source";
+
+function isAuthorizationCancelled(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if ("code" in error && error.code === "authorization_cancelled") return true;
+  if (
+    "details" in error &&
+    error.details &&
+    typeof error.details === "object" &&
+    "appsCode" in error.details &&
+    error.details.appsCode === "authorization_cancelled"
+  )
+    return true;
+  return (
+    "message" in error &&
+    typeof error.message === "string" &&
+    error.message.startsWith("authorization_cancelled:")
+  );
+}
 
 export function AppsView({ source = chromeAppsSource }: { source?: AppsSource }) {
   const [connections, setConnections] = useState<AppsConnectionSummary[]>([]);
   const [defaultConnectionId, setDefaultConnectionId] = useState<string | null>(null);
   const [profileId, setProfileId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [authorizing, setAuthorizing] = useState(false);
+  const [cancelRequested, setCancelRequested] = useState(false);
+  const cancelRequestedRef = useRef(false);
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const [clientId, setClientId] = useState("");
@@ -17,6 +38,9 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
 
   const connectDrive = (mode: "file" | "full", connectionId?: string) => {
     setBusy(true);
+    setAuthorizing(true);
+    setCancelRequested(false);
+    cancelRequestedRef.current = false;
     setError(undefined);
     void source
       .connect({
@@ -28,8 +52,38 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
         setMessage(mode === "full" ? "已重新授权完整文件管理" : "Apps 已连接");
         reload();
       })
-      .catch(() => setError(mode === "full" ? "完整文件管理重新授权失败" : "Apps 授权失败"))
-      .finally(() => setBusy(false));
+      .catch((cause) => {
+        if (!cancelRequestedRef.current || !isAuthorizationCancelled(cause))
+          setError(mode === "full" ? "完整文件管理重新授权失败" : "Apps 授权失败");
+      })
+      .finally(() => {
+        setBusy(false);
+        setAuthorizing(false);
+        setCancelRequested(false);
+        cancelRequestedRef.current = false;
+      });
+  };
+
+  const cancelDriveAuthorization = () => {
+    if (!authorizing || cancelRequested) return;
+    setCancelRequested(true);
+    cancelRequestedRef.current = true;
+    setError(undefined);
+    void source
+      .cancelAuthorization()
+      .then((cancelled) => {
+        if (cancelled) setMessage("Google Drive 授权已取消");
+        else {
+          cancelRequestedRef.current = false;
+          setCancelRequested(false);
+          setMessage("Google Drive 授权已进入提交阶段，无法取消");
+        }
+      })
+      .catch(() => {
+        cancelRequestedRef.current = false;
+        setCancelRequested(false);
+        setError("取消 Google Drive 授权失败");
+      });
   };
 
   const reload = () => {
@@ -128,6 +182,16 @@ export function AppsView({ source = chromeAppsSource }: { source?: AppsSource })
         >
           连接 Google Drive
         </button>
+        {authorizing && serverBroker ? (
+          <button
+            className="wa-settings-button"
+            type="button"
+            disabled={cancelRequested}
+            onClick={cancelDriveAuthorization}
+          >
+            {cancelRequested ? "取消中" : "取消授权"}
+          </button>
+        ) : null}
       </div>
       <ul aria-label="Apps 连接列表">
         {connections.map((connection) => (

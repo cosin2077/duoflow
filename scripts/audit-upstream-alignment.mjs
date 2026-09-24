@@ -101,12 +101,12 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.61.1",
-  clientSha256: "85643fe7b716f0e42c1558502a7f3fa5e4e6a433b8c7dc9ae8fead3974f023aa",
-  clientToolContractSha256: "1e9520156bdae4dd8d814dd3ed05925abf73211d2a06efa062ae62c773951545",
+  clientVersion: "0.62.4",
+  clientSha256: "1e675ed743cfac24509dc6bf3ee1cdd4ca11230533616fd44c4a05b1011ccb99",
+  clientToolContractSha256: "a997dc10a8bac9e91bd34d392774ec47440cc39ced6cdd32941d6cc60c1afd2f",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
   behaviorTestsCount: 62,
-  behaviorTestsSha256: "3ab25eca0cc9f6b315268c664863d5ad5d574fa7f775b7754030fa4194179a58",
+  behaviorTestsSha256: "fecbb1e33e1770be7b3cd8bdcd2d09e2e97adc5caff3627a1443312adcefbe79",
   clientTools: [
     "add_element",
     "check_element",
@@ -334,7 +334,10 @@ const CLIENT_CAPABILITIES = Object.freeze({
     "runtimePluginEventAllowed",
   ],
   dynamicToolRuntimeDomains: [
-    "requestToolRegistration",
+    // 0.62.x exposes registration through the page bridge and the persisted
+    // site-tool compiler; the older requestToolRegistration helper no longer
+    // exists in the upstream userscript.
+    "buildSiteToolRegistrationManifest",
     "normalizeCustomToolRuntime",
     'runtime === "privileged"',
     'runtime === "page"',

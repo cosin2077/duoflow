@@ -1,12 +1,5 @@
 import type { CanonicalMessage, ConversationActivityState } from "@web-assist/contracts";
-import {
-  ArrowDown,
-  Download,
-  Eye,
-  Paperclip,
-  Pencil,
-  Volume2,
-} from "lucide-react";
+import { ArrowDown, Download, Eye, Paperclip, Pencil, Volume2 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";

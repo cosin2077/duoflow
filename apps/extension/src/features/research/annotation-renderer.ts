@@ -50,9 +50,17 @@ export class ResearchAnchorRenderer {
       try {
         this.removeExistingRecordMark(root, record.id);
         const mark = document.createElement("mark");
-        mark.className = `wa-research-text is-${record.kind}`;
+        const pending =
+          (record.kind === "translation" || record.kind === "explanation") &&
+          (record.model === "pending" || record.content?.startsWith("正在"));
+        mark.className = `wa-research-text is-${record.kind}${pending ? " is-pending" : ""}`;
         mark.dataset.webAssistResearch = record.id;
-        mark.title = record.kind === "translation" ? "翻译（点击查看）" : "Inline 对话（点击继续）";
+        mark.title =
+          record.kind === "translation"
+            ? "翻译（点击查看）"
+            : record.kind === "explanation"
+              ? "解释（点击查看）"
+              : "Inline 对话（点击继续）";
         mark.append(range.extractContents());
         range.insertNode(mark);
         this.marks.push(mark);

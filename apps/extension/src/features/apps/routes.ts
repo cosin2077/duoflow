@@ -94,6 +94,9 @@ export function registerAppsRoutes<T extends RpcRouter>(
           }),
         ),
     )
+    .register("apps.authorization.cancel", EmptySchema, () =>
+      guarded(async () => ({ cancelled: await connections.cancelAuthorization() })),
+    )
     .register(
       "apps.authorization.finish",
       z

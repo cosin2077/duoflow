@@ -648,6 +648,33 @@ describe("AnnotationRenderer", () => {
     expect(article.querySelectorAll("mark[data-web-assist-research]")).toHaveLength(1);
     expect(article.querySelector("mark mark")).toBeNull();
   });
+
+  it("labels explanation anchors as explanations", () => {
+    document.body.innerHTML = "<article>之前 目标 之后</article>";
+    const article = document.querySelector("article");
+    const text = article?.firstChild;
+    if (!(article instanceof HTMLElement) || !(text instanceof Text)) throw new Error("fixture");
+    const anchor = createTextQuote(selectText(text, 3, 5), article);
+    const record = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      pageKey: "https://example.test/",
+      anchor,
+      kind: "explanation",
+      content: "meaning",
+      model: "test-model",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const renderer = new ResearchAnchorRenderer();
+
+    renderer.render([record], article);
+
+    expect(article.querySelector("mark[data-web-assist-research]")).toHaveAttribute(
+      "title",
+      "解释（点击查看）",
+    );
+    renderer.clear();
+  });
 });
 
 describe("translation and inline agent", () => {
@@ -693,8 +720,16 @@ describe("translation and inline agent", () => {
       },
       { loadProfile: async () => ({ ...base, translationModel: "" }), createProvider },
     );
+    await completeResearchRequest(
+      {
+        kind: "explain",
+        text: "hello",
+        pageUrl: "https://example.test",
+      },
+      { loadProfile, createProvider },
+    );
 
-    expect(requestedModels).toEqual(["translation-model", "main-model"]);
+    expect(requestedModels).toEqual(["translation-model", "main-model", "translation-model"]);
     expect(loadProfile).toHaveBeenCalledWith("https://example.test");
   });
 
@@ -1105,6 +1140,25 @@ describe("translation and inline agent", () => {
     expect(onRetry).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole("button", { name: "关闭翻译" }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("renders explanation-specific card labels and icon", async () => {
+    const onPromote = vi.fn();
+    render(
+      <TranslationCard
+        kind="explanation"
+        selectedText="隐喻"
+        result="含义说明"
+        position={{ x: 120, y: 100, placement: "bottom" }}
+        onClose={() => undefined}
+        onPromote={onPromote}
+      />,
+    );
+
+    expect(screen.getByRole("dialog", { name: "解释" })).toBeInTheDocument();
+    expect(screen.getByText("解释", { selector: "strong" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "打开主会话讨论解释" }));
+    expect(onPromote).toHaveBeenCalledWith("含义说明");
   });
 
   it("uses the same safe Markdown image policy in translation results", () => {

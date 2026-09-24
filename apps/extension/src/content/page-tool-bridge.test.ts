@@ -1,11 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WEB_ASSIST_VERSION } from "../version";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
-import { installPageToolApi, type WebAssistAgentPageApi } from "./page-tool-api";
+import {
+  installPageToolApi,
+  type WebAssistAgentPageApi,
+  type WebAssistBridgePageApi,
+} from "./page-tool-api";
 import { PageToolBridgeClient } from "./page-tool-bridge";
 
 declare global {
   interface Window {
     webAssistAgent?: WebAssistAgentPageApi;
+    webAssistBridge?: WebAssistBridgePageApi;
   }
 }
 
@@ -73,6 +79,78 @@ describe("page-provided tool bridge", () => {
       observation: '"doc:outline"',
     });
     client.dispose();
+  });
+
+  it("exposes the upstream 0.62 webAssistBridge registration contract", async () => {
+    dispose = installPageToolApi(target).dispose;
+    const bridge = target.webAssistBridge;
+    expect(bridge?.version).toBe(WEB_ASSIST_VERSION);
+    const result = bridge?.registerTools({
+      tools: [
+        {
+          name: "upstream_compat_tool",
+          description: "上游兼容页面工具",
+          parameters: { type: "object", properties: {} },
+          implementation:
+            "async (args, context) => ({ ok: true, title: document.title, hasSignal: Boolean(context.signal), args })",
+        },
+      ],
+    });
+    expect(result).toEqual({ ok: true, registered: ["upstream_compat_tool"], errors: [] });
+    const client = new PageToolBridgeClient(target, 1_000);
+    await expect(client.list()).resolves.toEqual([
+      expect.objectContaining({ name: "upstream_compat_tool" }),
+    ]);
+    await expect(client.execute("upstream_compat_tool", {})).resolves.toMatchObject({
+      observation: expect.stringContaining('"ok":true'),
+    });
+    client.dispose();
+  });
+
+  it("executes string implementations in the target page realm", async () => {
+    dispose = installPageToolApi(target).dispose;
+    target.document.title = "target-document";
+    const result = target.webAssistBridge?.registerTools({
+      tools: [
+        {
+          name: "target_realm_title",
+          description: "读取目标页面标题",
+          implementation:
+            "(args) => ({ title: document.title, sameWindow: window === runtime.window, args })",
+        },
+      ],
+    });
+    expect(result).toEqual({ ok: true, registered: ["target_realm_title"], errors: [] });
+    const client = new PageToolBridgeClient(target, 1_000);
+    await client.list();
+    await expect(client.execute("target_realm_title", { value: 1 })).resolves.toMatchObject({
+      observation: expect.stringContaining('"title":"target-document"'),
+    });
+    client.dispose();
+  });
+
+  it("rejects privileged and persistent registrations instead of silently weakening them", () => {
+    dispose = installPageToolApi(target).dispose;
+    expect(
+      target.webAssistBridge?.registerTools({
+        persist: true,
+        tools: [
+          {
+            name: "privileged_tool",
+            description: "不应在页面域执行特权代码",
+            runtime: "privileged",
+            implementation: "async () => ({ secret: true })",
+          },
+        ],
+      }),
+    ).toMatchObject({
+      ok: false,
+      registered: [],
+      errors: [
+        "工具 privileged_tool 的 privileged 运行域不能通过页面桥接注册，请改用扩展设置中的自定义工具",
+        "扩展页面桥接只支持当前文档注册，不支持 persist:true",
+      ],
+    });
   });
 
   it("propagates cancellation to the active MAIN-world page tool", async () => {
@@ -243,5 +321,14 @@ describe("page-provided tool bridge", () => {
       configurable: false,
       writable: false,
     });
+  });
+
+  it("does not partially install webAssistAgent when webAssistBridge is already occupied", () => {
+    Object.defineProperty(target, "webAssistBridge", {
+      configurable: true,
+      value: Object.freeze({ version: "page-owned" }),
+    });
+    expect(() => installPageToolApi(target)).toThrow("window.webAssistBridge 已被页面占用");
+    expect(target.webAssistAgent).toBeUndefined();
   });
 });
