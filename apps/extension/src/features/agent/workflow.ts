@@ -81,6 +81,11 @@ import {
   buildAutoSteeringRecent,
   compactAutoSteeringPromptText,
 } from "./auto-steering-context";
+import {
+  DEEP_RESEARCH_SYSTEM_PROMPT,
+  isDeepResearchRequest,
+  stripDeepResearchCommand,
+} from "./research-mode";
 import { RunQueueRepository } from "./run-queue";
 
 const StartAgentInputSchema = z
@@ -89,6 +94,7 @@ const StartAgentInputSchema = z
     target: PageTargetSchema,
     mode: RunModeSchema.optional(),
     source: z.enum(["user", "server-remote", "runtime", "system"]).default("user"),
+    researchMode: z.boolean().optional(),
     conversationId: ConversationIdSchema.optional(),
     artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
     environment: AgentEnvironmentContextSchema.optional(),
@@ -364,6 +370,7 @@ export interface StartAgentInput {
   conversationId?: Conversation["id"];
   artifactIds?: CanonicalMessage["artifactIds"];
   environment?: AgentEnvironmentContext;
+  researchMode?: boolean;
 }
 
 export interface AgentWorkflowOptions {
@@ -644,6 +651,7 @@ export class AgentWorkflow {
 
   async start(input: StartAgentInput): Promise<AgentSessionSnapshot> {
     const parsed = StartAgentInputSchema.parse(input);
+    const researchMode = parsed.researchMode === true || isDeepResearchRequest(parsed.prompt);
     if (!parsed.target.documentId) {
       throw domainError("STALE_TARGET", "The page document is not registered");
     }
@@ -656,7 +664,13 @@ export class AgentWorkflow {
     const now = this.now();
     const conversationId =
       parsed.conversationId ?? ConversationIdSchema.parse(createId("conversation"));
-    const firstMessage = userMessage(conversationId, parsed.prompt, now, parsed.artifactIds);
+    const prompt = stripDeepResearchCommand(parsed.prompt);
+    const firstMessage = userMessage(
+      conversationId,
+      prompt || "请先询问我本次研究的主题，不要猜测。",
+      now,
+      parsed.artifactIds,
+    );
     const conversation = ConversationSchema.parse({
       id: conversationId,
       title: "新对话",
@@ -674,6 +688,7 @@ export class AgentWorkflow {
         conversationId,
         mode: parsed.mode ?? settings.executionMode,
         source: parsed.source,
+        ...(researchMode ? { researchMode: true } : {}),
         status: "created",
         target: parsed.target,
         providerProfileId: profile.id,
@@ -757,6 +772,7 @@ export class AgentWorkflow {
     environment?: AgentEnvironmentContext,
     queuedClaim?: QueuedContinuationClaim,
     source: AgentRunSource = "user",
+    researchMode?: boolean,
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
     return this.conversationLease.run(snapshot.conversation.id, () =>
@@ -768,7 +784,28 @@ export class AgentWorkflow {
         environment,
         queuedClaim,
         source,
+        researchMode,
       ),
+    );
+  }
+
+  continueDraftFromUser(
+    runId: AgentRun["id"],
+    prompt: string,
+    target: PageTarget,
+    artifactIds: CanonicalMessage["artifactIds"] = [],
+    environment?: AgentEnvironmentContext,
+    researchMode?: boolean,
+  ): Promise<AgentSessionSnapshot> {
+    return this.continueDraft(
+      runId,
+      prompt,
+      target,
+      artifactIds,
+      environment,
+      undefined,
+      "user",
+      researchMode,
     );
   }
 
@@ -856,6 +893,7 @@ export class AgentWorkflow {
     environment?: AgentEnvironmentContext,
     queuedClaim?: QueuedContinuationClaim,
     source: AgentRunSource = "user",
+    researchMode?: boolean,
   ): Promise<AgentSessionSnapshot> {
     const snapshot = await this.requireSnapshot(runId);
     const isDraft = snapshot.run.status === "created" && !this.active.has(runId);
@@ -873,8 +911,15 @@ export class AgentWorkflow {
     if (!target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
     const profile = await this.options.loadProviderProfile(undefined, target.url);
+    const enableResearchMode = researchMode === true || isDeepResearchRequest(prompt);
+    const userPrompt = stripDeepResearchCommand(prompt);
     const now = this.now();
-    const message = userMessage(snapshot.conversation.id, prompt.trim(), now, artifactIds);
+    const message = userMessage(
+      snapshot.conversation.id,
+      userPrompt || "请先询问我本次研究的主题，不要猜测。",
+      now,
+      artifactIds,
+    );
     const conversation = ConversationSchema.parse({
       ...snapshot.conversation,
       title: snapshot.conversation.title,
@@ -894,6 +939,7 @@ export class AgentWorkflow {
           conversationId: conversation.id,
           mode: snapshot.run.mode,
           source,
+          ...(enableResearchMode ? { researchMode: true } : {}),
           status: "created",
           target,
           providerProfileId: profile.id,
@@ -932,7 +978,13 @@ export class AgentWorkflow {
         await this.conversations.save(conversation, messages);
         return isDraft
           ? this.options.supervisor.transitionWith(runId, "document_rebound", { target }, (next) =>
-              AgentRunSchema.parse({ ...next, source, target, providerProfileId: profile.id }),
+              AgentRunSchema.parse({
+                ...next,
+                source,
+                target,
+                providerProfileId: profile.id,
+                ...(enableResearchMode ? { researchMode: true } : {}),
+              }),
             )
           : this.options.supervisor.createRun(runSeed);
       },
@@ -1208,11 +1260,15 @@ export class AgentWorkflow {
         throw domainError("INVALID_MESSAGE", "Conversation prompt message is unavailable");
       }
       const now = this.now();
+      const researchMode =
+        isDeepResearchRequest(prompt) ||
+        (input.action === "regenerate" && initial.run.researchMode === true);
+      const userPrompt = stripDeepResearchCommand(prompt);
       const acceptedUserMessage =
         input.action === "edit"
           ? CanonicalMessageSchema.parse({
               ...existingUserMessage,
-              content: prompt,
+              content: userPrompt || "请先询问我本次研究的主题，不要猜测。",
               updatedAt: now,
             })
           : existingUserMessage;
@@ -1229,6 +1285,7 @@ export class AgentWorkflow {
         conversationId: conversation.id,
         mode: settings.executionMode,
         status: "created",
+        ...(researchMode ? { researchMode: true } : {}),
         target,
         providerProfileId: profile.id,
         revision: 0,
@@ -1469,8 +1526,11 @@ export class AgentWorkflow {
 
   async compact(
     runId: AgentRun["id"],
+    modeOrSignal: "normal" | "super" | AbortSignal = "normal",
     signal = new AbortController().signal,
   ): Promise<AgentSessionSnapshot> {
+    const mode = typeof modeOrSignal === "string" ? modeOrSignal : "normal";
+    const abortSignal = typeof modeOrSignal === "string" ? signal : modeOrSignal;
     await this.waitForIdle(runId);
     const snapshot = await this.requireSnapshot(runId);
     if (!terminalStatuses.has(snapshot.run.status) || snapshot.messages.length === 0) {
@@ -1478,7 +1538,7 @@ export class AgentWorkflow {
     }
     const through = snapshot.messages.findLast(isCompactionContent);
     if (!through) throw domainError("INVALID_CONFIGURATION", "No complete context is available");
-    return this.compactThrough(snapshot, through.id, signal);
+    return this.compactThrough(snapshot, through.id, abortSignal, mode);
   }
 
   async requestCompaction(runId: AgentRun["id"]): Promise<{ throughMessageId: MessageId }> {
@@ -1514,9 +1574,10 @@ export class AgentWorkflow {
     snapshot: AgentSessionSnapshot,
     throughMessageId: MessageId,
     signal: AbortSignal,
+    mode: "normal" | "super" = "normal",
   ): Promise<AgentSessionSnapshot> {
     return this.withCompactionGuard(snapshot.conversation.id, () =>
-      this.compactThroughGuarded(snapshot, throughMessageId, signal),
+      this.compactThroughGuarded(snapshot, throughMessageId, signal, mode),
     );
   }
 
@@ -1524,6 +1585,7 @@ export class AgentWorkflow {
     snapshot: AgentSessionSnapshot,
     throughMessageId: MessageId,
     signal: AbortSignal,
+    mode: "normal" | "super" = "normal",
   ): Promise<AgentSessionSnapshot> {
     if (this.isCompactedThrough(snapshot, throughMessageId)) {
       throw domainError(
@@ -1567,7 +1629,9 @@ export class AgentWorkflow {
         conversationId: snapshot.conversation.id,
         role: "system",
         content:
-          "Summarize the durable conversation above for future agent turns. Preserve user intent, decisions, constraints, page state, tool findings, unresolved work, and exact identifiers that remain useful. Return only the summary.",
+          mode === "super"
+            ? "为后续 Agent 轮次生成极简持久摘要。只保留用户目标、不可违反的约束、仍有效的关键发现和标识符、未完成事项与下一步；删除已完成过程、重复解释和例子。不能丢失会改变下一步判断的信息。只输出摘要。"
+            : "Summarize the durable conversation above for future agent turns. Preserve user intent, decisions, constraints, page state, tool findings, unresolved work, and exact identifiers that remain useful. Return only the summary.",
         createdAt: this.now(),
         updatedAt: this.now(),
       });
@@ -1654,21 +1718,26 @@ export class AgentWorkflow {
     return this.queue.listPending((await this.requireSnapshot(runId)).conversation.id);
   }
 
-  async enqueueInstruction(runId: AgentRun["id"], content: string): Promise<QueuedInstruction> {
+  async enqueueInstruction(
+    runId: AgentRun["id"],
+    content: string,
+    researchMode?: boolean,
+  ): Promise<QueuedInstruction> {
     const snapshot = await this.requireSnapshot(runId);
     if (!this.active.has(runId)) {
       throw domainError("INVALID_CONFIGURATION", "Instructions can only queue for an active run");
     }
-    return this.queue.enqueue(snapshot.conversation.id, content);
+    return this.queue.enqueue(snapshot.conversation.id, content, researchMode);
   }
 
   async updateQueuedInstruction(
     runId: AgentRun["id"],
     instructionId: QueuedInstructionId,
     content: string,
+    researchMode?: boolean,
   ): Promise<QueuedInstruction> {
     const current = await this.requireQueuedInstruction(runId, instructionId);
-    return this.queue.update(current.id, content);
+    return this.queue.update(current.id, content, researchMode);
   }
 
   async removeQueuedInstruction(
@@ -2175,6 +2244,8 @@ export class AgentWorkflow {
     let run = initial.run;
     let conversation = initial.conversation;
     const messages = [...initial.messages];
+    const researchMode = initial.run.researchMode === true;
+    const maxTurns = researchMode ? 60 : RUNTIME_TURN_SAFETY_LIMIT;
     const saveMessage = async (message: CanonicalMessage) => {
       const storedMessage = this.options.toolCallProtection?.sanitizeMessage(message) ?? message;
       await this.conversationLease.run(initial.conversation.id, async () => {
@@ -2245,6 +2316,7 @@ export class AgentWorkflow {
           source: initial.run.source ?? "user",
           surface: "agent",
           conversationId: run.conversationId,
+          researchMode: run.researchMode === true,
           ...(run.target === undefined ? {} : { target: run.target }),
           signal: active.controller.signal,
         };
@@ -2318,12 +2390,21 @@ export class AgentWorkflow {
           run.target?.url ?? "about:blank",
           run.target,
         );
-        const runtimeMessages = runtime?.systemPrompt
-          ? [
-              runtimeSystemMessage(initial.conversation.id, runtime.systemPrompt, this.now()),
-              ...messages,
-            ]
-          : messages;
+        const runtimeMessages = [
+          ...(researchMode
+            ? [
+                runtimeSystemMessage(
+                  initial.conversation.id,
+                  DEEP_RESEARCH_SYSTEM_PROMPT,
+                  this.now(),
+                ),
+              ]
+            : []),
+          ...(runtime?.systemPrompt
+            ? [runtimeSystemMessage(initial.conversation.id, runtime.systemPrompt, this.now())]
+            : []),
+          ...messages,
+        ];
         const knownToolNames = new Set(this.options.tools.map(({ name }) => name));
         const runtimeTools = (runtime?.tools ?? []).filter(({ name }) => {
           if (knownToolNames.has(name)) return false;
@@ -2373,7 +2454,7 @@ export class AgentWorkflow {
               ...(phase === undefined ? {} : { phase }),
               ...(detail === undefined ? {} : { detail }),
               iteration,
-              maxIterations: RUNTIME_TURN_SAFETY_LIMIT,
+              maxIterations: maxTurns,
               queue: queued.length,
               toolCalls: Math.max(toolCalls, persistedToolCalls.length),
               ...toolFacts,
@@ -2394,7 +2475,8 @@ export class AgentWorkflow {
               );
             },
           },
-          maxTurns: RUNTIME_TURN_SAFETY_LIMIT,
+          maxTurns,
+          maxToolCalls: researchMode ? maxTurns : 50,
           transientMessages: [
             ...active.transientMessages,
             ...(runtime?.contextMessages ?? []).map((content) =>
@@ -2718,6 +2800,8 @@ export class AgentWorkflow {
         next.artifactIds,
         undefined,
         { runId: plannedRunId, instructionId: next.id, claimId },
+        "user",
+        next.researchMode,
       );
       if (options.waitForCompletion === false) return continued;
       await this.waitForIdle(continued.run.id);

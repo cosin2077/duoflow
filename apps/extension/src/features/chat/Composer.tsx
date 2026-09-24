@@ -3,11 +3,34 @@ import type {
   ConversationDraft,
   ConversationId,
 } from "@web-assist/contracts";
-import { type FormEvent, type KeyboardEvent, useRef, useState } from "react";
+import { Search } from "lucide-react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { StoredArtifact } from "../../platform/storage/database";
+import { isDeepResearchRequest } from "../agent/research-mode";
 import { AttachmentTray, clipboardImageFiles } from "./AttachmentTray";
 import type { ConversationDraftController } from "./draft-controller";
+import { expandComposerSlashPrompt, parseComposerSlashCommand } from "./slash-commands";
+import { useSlashCommandAutocomplete } from "./use-slash-command-autocomplete";
 import { WebAssistIcon } from "./WebAssistIcon";
+
+function resizeComposerInput(input: HTMLTextAreaElement) {
+  input.style.height = "auto";
+  const style = getComputedStyle(input);
+  const maxHeight = Math.max(40, Number.parseFloat(style.maxHeight) || 120);
+  const borderHeight =
+    (Number.parseFloat(style.borderTopWidth) || 0) +
+    (Number.parseFloat(style.borderBottomWidth) || 0);
+  const height = Math.min(input.scrollHeight + borderHeight, maxHeight);
+  input.style.height = `${height}px`;
+  input.style.overflowY = input.scrollHeight > maxHeight ? "auto" : "hidden";
+}
 
 export interface ComposerProps {
   running?: boolean;
@@ -25,10 +48,16 @@ export interface ComposerProps {
     kind: "get" | "clear" | "set";
     prompt?: string;
   }) => Promise<boolean | undefined> | boolean | undefined;
+  onNewConversation?: (() => void) | undefined;
+  onCompact?: ((mode?: "normal" | "super") => void) | undefined;
   onStop?: (() => void) | undefined;
 }
 
-export function Composer({
+export function Composer({ ...props }: ComposerProps) {
+  return <ComposerSession key={props.conversationId} {...props} />;
+}
+
+function ComposerSession({
   running = false,
   stopping = false,
   activityPhase,
@@ -41,13 +70,40 @@ export function Composer({
   onQueue,
   onSteer,
   onAutoSteerPrompt,
+  onNewConversation,
+  onCompact,
   onStop,
 }: ComposerProps) {
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
+  const [researchArmed, setResearchArmed] = useState(false);
+  const [showCommandHelp, setShowCommandHelp] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
   const hasText = Boolean(draft.text.trim());
   const autoSteering = activityPhase === "steering";
+  useLayoutEffect(() => {
+    const input = composerInput.current;
+    if (input) resizeComposerInput(input);
+  });
+  useEffect(() => {
+    const input = composerInput.current;
+    if (!input || typeof ResizeObserver === "undefined") return;
+    let observedWidth = input.getBoundingClientRect().width;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry?.contentRect.width;
+      if (width === undefined || width === observedWidth) return;
+      observedWidth = width;
+      resizeComposerInput(input);
+    });
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, []);
+  const autocomplete = useSlashCommandAutocomplete(draft.text, (command) => {
+    const value = `${command.name}${command.acceptsArgs ? " " : ""}`;
+    void draftController.setText(conversationId, value);
+    setShowCommandHelp(false);
+  });
   const submit = () => {
     if (autoSteering && !hasText && attachments.length === 0) {
       if (!stopping && !disabled) onStop?.();
@@ -63,9 +119,57 @@ export function Composer({
       setAttachmentError("带附件的消息请等待当前运行结束");
       return;
     }
-    const promptCommand = message.match(/^\/auto-steering-prompt(?:\s+([\s\S]*))?$/i);
-    if (promptCommand && onAutoSteerPrompt) {
-      const argument = promptCommand[1]?.trim() ?? "";
+    const parsed = parseComposerSlashCommand(message);
+    if (parsed && !parsed.command.acceptsArgs && parsed.args) {
+      setAttachmentError(`${parsed.command.name} 不接受参数`);
+      return;
+    }
+    if (parsed?.command.action === "help") {
+      setShowCommandHelp(true);
+      setAttachmentError(undefined);
+      void draftController.setText(conversationId, "");
+      return;
+    }
+    if (parsed?.command.action === "new") {
+      setShowCommandHelp(false);
+      if (attachments.length > 0) {
+        setAttachmentError("请先发送或移除待发送附件，再新建会话");
+        return;
+      }
+      void draftController.setText(conversationId, "");
+      if (!onNewConversation) setAttachmentError("当前无法新建会话");
+      else onNewConversation();
+      return;
+    }
+    if (parsed?.command.action === "attach") {
+      setShowCommandHelp(false);
+      void draftController.setText(conversationId, "");
+      if (fileInput.current) fileInput.current.click();
+      else setAttachmentError("当前无法选择附件");
+      return;
+    }
+    if (parsed?.command.action === "stop") {
+      setShowCommandHelp(false);
+      if (!running || !onStop) {
+        setAttachmentError("当前没有正在运行的任务");
+        return;
+      }
+      void draftController.setText(conversationId, "");
+      onStop();
+      return;
+    }
+    if (parsed?.command.action === "compact") {
+      setShowCommandHelp(false);
+      if (running || !onCompact) {
+        setAttachmentError(running ? "请等待当前任务结束后再压缩会话" : "当前无法压缩会话");
+        return;
+      }
+      void draftController.setText(conversationId, "");
+      onCompact(parsed.command.name === "/super-compact" ? "super" : "normal");
+      return;
+    }
+    if (parsed?.command.action === "auto-steering-prompt" && onAutoSteerPrompt) {
+      const argument = parsed.args;
       const command =
         argument.toLowerCase() === "--clear"
           ? { kind: "clear" as const }
@@ -77,14 +181,30 @@ export function Composer({
       });
       return;
     }
+    if (parsed?.command.action === "auto-steering-prompt") {
+      setAttachmentError("请先启动一个 Agent 会话，再设置 Auto Steering 规则");
+      return;
+    }
+    const prompt = expandComposerSlashPrompt(message);
+    if (!prompt) {
+      setAttachmentError("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
+      return;
+    }
+    if (prompt !== message) setShowCommandHelp(false);
     void (async () => {
-      const prepared = (await draftController.prepareSubmission(conversationId, message)).draft;
-      const accepted = await (autoSteering
-        ? onSteer?.(message)
+      const researchMessage =
+        researchArmed || parsed?.command.action === "research" || isDeepResearchRequest(prompt);
+      const researchPrompt =
+        researchMessage && !isDeepResearchRequest(prompt) ? `/research ${prompt}` : prompt;
+      const prepared = (await draftController.prepareSubmission(conversationId, researchPrompt))
+        .draft;
+      const accepted = await (autoSteering && !researchMessage
+        ? onSteer?.(researchPrompt)
         : running
-          ? onQueue?.(message)
+          ? onQueue?.(researchPrompt)
           : onSend(prepared));
       if (accepted === false) return;
+      setResearchArmed(false);
       if (running || autoSteering) await draftController.setText(conversationId, "");
       setAttachmentError(undefined);
       if (fileInput.current) fileInput.current.value = "";
@@ -106,6 +226,8 @@ export function Composer({
     submit();
   };
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    autocomplete.onKeyDown(event);
+    if (event.defaultPrevented) return;
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     if (running && (event.ctrlKey || event.metaKey)) {
@@ -115,6 +237,10 @@ export function Composer({
       }
       const message = draft.text.trim();
       if (!message || disabled || pendingAttachments > 0 || !onSteer) return;
+      if (parseComposerSlashCommand(message) || isDeepResearchRequest(message)) {
+        submit();
+        return;
+      }
       void (async () => {
         await draftController.prepareSubmission(conversationId, message);
         const accepted = await onSteer(message);
@@ -142,6 +268,12 @@ export function Composer({
         }
       />
       {attachmentError ? <p className="wa-attachment-error">{attachmentError}</p> : null}
+      {showCommandHelp ? (
+        <div className="wa-command-help" role="status">
+          命令：/compact、/super-compact、/auto-steering-prompt、/explain、/research、/summarize、/new、/attach、/stop
+        </div>
+      ) : null}
+      {autocomplete.menu}
       <label className="wa-sr-only" htmlFor="wa-agent-composer">
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
       </label>
@@ -158,6 +290,7 @@ export function Composer({
         />
       </label>
       <textarea
+        ref={composerInput}
         id="wa-agent-composer"
         aria-label={running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
         disabled={disabled}
@@ -179,54 +312,72 @@ export function Composer({
           addFiles(selected);
         }}
       />
-      <button
-        className={`wa-send-button${autoSteering || (running && !hasText) ? " is-stop" : ""}`}
-        type="submit"
-        disabled={
-          stopping ||
-          disabled ||
-          (!running && pendingAttachments > 0) ||
-          (running && !hasText && attachments.length === 0 && onStop === undefined)
-        }
-        aria-label={
-          stopping
-            ? "停止中"
+      <fieldset className="wa-composer-actions">
+        <legend className="wa-sr-only">消息发送选项</legend>
+        <button
+          type="button"
+          className={`wa-deep-research-toggle${researchArmed ? " is-armed" : ""}`}
+          aria-label="单次深度调研"
+          aria-pressed={researchArmed}
+          title={
+            researchArmed
+              ? "取消单次深度调研"
+              : "开启后仅应用于下一条成功提交的消息；不会自动判断或触发"
+          }
+          onClick={() => setResearchArmed((armed) => !armed)}
+        >
+          <Search aria-hidden="true" size={13} />
+          <span>深度调研</span>
+        </button>
+        <button
+          className={`wa-send-button${autoSteering || (running && !hasText) ? " is-stop" : ""}`}
+          type="submit"
+          disabled={
+            stopping ||
+            disabled ||
+            (!running && pendingAttachments > 0) ||
+            (running && !hasText && attachments.length === 0 && onStop === undefined)
+          }
+          aria-label={
+            stopping
+              ? "停止中"
+              : autoSteering
+                ? hasText || attachments.length > 0
+                  ? "Auto Steering 运行中，发送新指令"
+                  : "停止 Auto Steering"
+                : running && !hasText && attachments.length === 0
+                  ? "停止运行"
+                  : running
+                    ? "加入待运行队列"
+                    : "发送指令"
+          }
+          title={
+            stopping
+              ? "停止中"
+              : autoSteering
+                ? hasText || attachments.length > 0
+                  ? "Auto Steering 运行中，发送新指令"
+                  : "停止 Auto Steering"
+                : running && !hasText && attachments.length === 0
+                  ? "停止运行"
+                  : running
+                    ? "加入待运行队列"
+                    : "发送指令"
+          }
+        >
+          {stopping
+            ? "停止中…"
             : autoSteering
               ? hasText || attachments.length > 0
-                ? "Auto Steering 运行中，发送新指令"
-                : "停止 Auto Steering"
+                ? "AT… 发送"
+                : "AT…"
               : running && !hasText && attachments.length === 0
-                ? "停止运行"
-                : running
-                  ? "加入待运行队列"
-                  : "发送指令"
-        }
-        title={
-          stopping
-            ? "停止中"
-            : autoSteering
-              ? hasText || attachments.length > 0
-                ? "Auto Steering 运行中，发送新指令"
-                : "停止 Auto Steering"
-              : running && !hasText && attachments.length === 0
-                ? "停止运行"
-                : running
-                  ? "加入待运行队列"
-                  : "发送指令"
-        }
-      >
-        {stopping
-          ? "停止中…"
-          : autoSteering
-            ? hasText || attachments.length > 0
-              ? "AT… 发送"
-              : "AT…"
-            : running && !hasText && attachments.length === 0
-              ? "停止"
-              : running && hasText
-                ? "排队 ↵"
-                : "发送"}
-      </button>
+                ? "停止"
+                : running && hasText
+                  ? "排队 ↵"
+                  : "发送"}
+        </button>
+      </fieldset>
     </form>
   );
 }

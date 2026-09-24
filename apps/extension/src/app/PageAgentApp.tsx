@@ -20,6 +20,7 @@ import {
   type ToolCall,
 } from "@web-assist/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { ArtifactPreviewDialog } from "../features/artifacts/preview";
 import type { ResolvedArtifact } from "../features/artifacts/service";
@@ -196,9 +197,9 @@ function createQueueActionHandlers(
         "无法立即调整方向",
       );
     },
-    update(instructionId: QueuedInstructionId, content: string) {
+    update(instructionId: QueuedInstructionId, content: string, researchMode?: boolean) {
       run(
-        () => source.updateQueued(runId, instructionId, content),
+        () => source.updateQueued(runId, instructionId, content, researchMode),
         (current, updated) => current.map((item) => (item.id === updated.id ? updated : item)),
         "无法编辑队列项",
       );
@@ -1596,14 +1597,17 @@ export function PageAgentApp({
     [draftController, newConversationId, sendDraft, session?.conversation.id],
   );
   const handleAutoSteerPrompt = useCallback(
-    async (command: { kind: "get" | "clear" | "set"; prompt?: string }) => {
-      if (!session || !browserAgentSource) {
+    async (
+      command: { kind: "get" | "clear" | "set"; prompt?: string },
+      targetRunId = session?.run.id,
+    ) => {
+      if (!targetRunId || !browserAgentSource) {
         pushPageToast("error", "请先打开一个 Agent 会话");
         return false;
       }
       try {
         if (command.kind === "get") {
-          const result = await browserAgentSource.getAutoSteeringPrompt(session.run.id);
+          const result = await browserAgentSource.getAutoSteeringPrompt(targetRunId);
           pushPageToast(
             "info",
             result.source === "builtin"
@@ -1613,11 +1617,16 @@ export function PageAgentApp({
           return true;
         }
         const updated = await browserAgentSource.setAutoSteeringPrompt(
-          session.run.id,
+          targetRunId,
           command.kind === "clear" ? undefined : command.prompt,
         );
-        selectSnapshot(updated);
+        if (session?.run.id === targetRunId) selectSnapshot(updated);
         upsertSnapshot(updated);
+        setInlineAgent((current) =>
+          current?.session?.run.id === targetRunId
+            ? inlineStateFromSnapshot(current, updated)
+            : current,
+        );
         pushPageToast(
           "success",
           command.kind === "clear"
@@ -1630,7 +1639,7 @@ export function PageAgentApp({
         return false;
       }
     },
-    [browserAgentSource, pushPageToast, selectSnapshot, session, upsertSnapshot],
+    [browserAgentSource, pushPageToast, selectSnapshot, session?.run.id, upsertSnapshot],
   );
   const completeInline = useCallback(
     (
@@ -1696,7 +1705,9 @@ export function PageAgentApp({
       }
       const prompt = current.session
         ? input.draft.text
-        : `围绕网页选中文本完成任务。你可以使用页面工具核对证据并执行必要操作。\n\n选中文本：${input.text}\n\n任务：${input.draft.text}`;
+        : isDeepResearchRequest(input.draft.text)
+          ? `/research ${stripDeepResearchCommand(input.draft.text)}\n\n把网页选中文本作为背景资料：\n${input.text}`
+          : `围绕网页选中文本完成任务。你可以使用页面工具核对证据并执行必要操作。\n\n选中文本：${input.text}\n\n任务：${input.draft.text}`;
       const draftRunId =
         current.session && resumableStatuses.has(current.session.run.status)
           ? current.session.run.id
@@ -2115,6 +2126,14 @@ export function PageAgentApp({
         pushPageToast("error", visibleError(error, "截图处理失败，请重新框选后重试")),
       );
   };
+  const loadArtifactPreview = useCallback(
+    async (artifactId: string) => {
+      const artifact = await artifacts.get(artifactId);
+      if (!artifact) throw new Error("附件不存在");
+      return artifact;
+    },
+    [artifacts],
+  );
 
   return (
     <div ref={rootRef} className="wa-root wa-page-root">
@@ -2140,6 +2159,7 @@ export function PageAgentApp({
             draftController={draftController}
             title={session?.conversation.title ?? "新对话"}
             activity={session?.run.activity}
+            onLoadArtifact={loadArtifactPreview}
             conversations={conversations.map(({ run, conversation, messages: history }) => ({
               runId: run.id,
               title: conversation.title,
@@ -2187,8 +2207,13 @@ export function PageAgentApp({
                   setPendingApproval(undefined);
                   const updated = await browserAgentSource.get(runId);
                   if (updated) {
-                    selectSnapshot(updated);
+                    if (session?.run.id === runId) selectSnapshot(updated);
                     upsertSnapshot(updated);
+                    setInlineAgent((current) =>
+                      current && current.session?.run.id === runId
+                        ? inlineStateFromSnapshot(current, updated)
+                        : current,
+                    );
                   }
                 })
                 .catch((error: unknown) => setApprovalError(visibleError(error, "无法处理此操作")));
@@ -2330,10 +2355,10 @@ export function PageAgentApp({
             onOpenSettings={openSettings}
             onCompact={
               session && browserAgentSource
-                ? () => {
+                ? (mode = "normal") => {
                     setAgentError(undefined);
                     void browserAgentSource
-                      .compact(session.run.id)
+                      .compact(session.run.id, mode)
                       .then((compacted) => {
                         selectSnapshot(compacted);
                         upsertSnapshot(compacted);
@@ -2547,7 +2572,8 @@ export function PageAgentApp({
             }
             onUpdateQueued={
               mainQueueActions
-                ? (instructionId, content) => mainQueueActions.update(instructionId, content)
+                ? (instructionId, content, researchMode) =>
+                    mainQueueActions.update(instructionId, content, researchMode)
                 : undefined
             }
             onRemoveQueued={
@@ -2789,6 +2815,60 @@ export function PageAgentApp({
                 }
               : undefined
           }
+          onAutoSteerPrompt={
+            visibleInlineAgent.session && browserAgentSource
+              ? (command) => handleAutoSteerPrompt(command, visibleInlineAgent.session?.run.id)
+              : undefined
+          }
+          onCompact={
+            visibleInlineAgent.session && browserAgentSource
+              ? (mode = "normal") => {
+                  const runId = visibleInlineAgent.session?.run.id;
+                  if (!runId) return;
+                  void browserAgentSource
+                    .compact(runId, mode)
+                    .then((compacted) => {
+                      upsertSnapshot(compacted);
+                      setInlineAgent((current) =>
+                        current?.session?.run.id === runId
+                          ? inlineStateFromSnapshot(current, compacted)
+                          : current,
+                      );
+                    })
+                    .catch((error: unknown) =>
+                      setInlineAgent((current) =>
+                        current?.session?.run.id === runId
+                          ? {
+                              ...current,
+                              queueError: visibleError(error, "无法压缩 Inline 会话上下文"),
+                            }
+                          : current,
+                      ),
+                    );
+                }
+              : undefined
+          }
+          onNewConversation={
+            browserAgentSource
+              ? () => {
+                  setOpen(true);
+                  void browserAgentSource
+                    .create()
+                    .then((created) => {
+                      selectSnapshot(created);
+                      upsertSnapshot(created);
+                      setInlineAgent(undefined);
+                    })
+                    .catch((error: unknown) =>
+                      setInlineAgent((current) =>
+                        current
+                          ? { ...current, queueError: visibleError(error, "无法新建会话") }
+                          : current,
+                      ),
+                    );
+                }
+              : undefined
+          }
           onEdit={
             visibleInlineAgent.session && browserAgentSource
               ? (message, content) => {
@@ -2898,7 +2978,8 @@ export function PageAgentApp({
           }
           onUpdateQueued={
             inlineQueueActions
-              ? (instructionId, content) => inlineQueueActions.update(instructionId, content)
+              ? (instructionId, content, researchMode) =>
+                  inlineQueueActions.update(instructionId, content, researchMode)
               : undefined
           }
           onRemoveQueued={

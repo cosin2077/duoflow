@@ -257,6 +257,70 @@ export function registerResearchRoutes<T extends RpcRouter>(
         });
       },
     )
+    .register(
+      "research.annotation.v3.retry",
+      z
+        .object({
+          pageUrl: PageUrlSchema,
+          id: AnnotationIdSchema,
+          expectedRevision: z.number().int().positive(),
+        })
+        .strict(),
+      async ({ pageUrl, id, expectedRevision }) => {
+        if (!complete) {
+          throw domainError("PROVIDER_ERROR", "阅读辅助重试不可用：未配置模型服务");
+        }
+        const current = await pageAnnotations.get(id, pageUrl);
+        if (current.revision !== expectedRevision) {
+          throw domainError("REVISION_CONFLICT", "标注已变化，请刷新后重试");
+        }
+        if (
+          current.tombstone ||
+          current.target.kind !== "text" ||
+          (current.purpose !== "translation" && current.purpose !== "explanation")
+        ) {
+          throw domainError("INVALID_MESSAGE", "该标注不是可重试的翻译或解释记录");
+        }
+        const kind = current.purpose === "explanation" ? "explain" : "translate";
+        const result = await complete(
+          kind === "explain"
+            ? { kind, text: current.target.anchor.exact, pageUrl }
+            : {
+                kind,
+                text: current.target.anchor.exact,
+                targetLanguage: "zh-CN",
+                pageUrl,
+              },
+        );
+        const content = {
+          ...(current.content?.title === undefined ? {} : { title: current.content.title }),
+          sections: [
+            {
+              title: kind === "explain" ? "解释" : "译文",
+              markdown: result.text,
+            },
+          ],
+          ...(current.content?.sources === undefined ? {} : { sources: current.content.sources }),
+        };
+        const requestKey = `page-ui-retry-${crypto.randomUUID()}`;
+        const committed = await pageAnnotations.applyBatch({
+          changes: [
+            {
+              itemId: requestKey,
+              op: "update",
+              id,
+              expectedRevision,
+              patch: { content },
+            },
+          ],
+          requestKey,
+          context: { pageUrl, ownerConvId: "page-ui", source: "translation" },
+        });
+        const updated = committed.items[0]?.after;
+        if (!updated) throw domainError("INTERNAL", "阅读辅助重试未写回标注记录");
+        return updated;
+      },
+    )
     .register("research.memory.remember", NewMemoryInputSchema, (input) => memories.remember(input))
     .register(
       "research.memory.list",

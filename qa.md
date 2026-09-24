@@ -1,12 +1,30 @@
 # Web Assist QA / UI / 产品验收记录
 
-## 2026-09-24 Client 0.62.4 最新复审
+## 2026-09-24 Client 0.63.3 当前复审与队列研究模式验收
+
+当前工作树对齐上游 Client `0.63.3`，源码 SHA-256 `42cbb8f07ffe82b7dc4e872560858e4f499e7bb9423279de03aafe4c4a15f258`，工具合同 62 个，行为测试 62 个；Server `0.21.0`、38 个源码文件。脚本连续稳定读取审计通过，扩展版本为 `0.63.3`。上游 sibling 工作树仍有三项 userscript dirty 修改，本轮只读取，没有修改或清理。
+
+本轮实现 Annotation V3 分组详情卡与逐项重试；深度研究标记现跨队列 schema/RPC/UI 编辑、自动队列消费、显式执行与 Run 持久化传递。队列 UI 可看到研究标记并在编辑时开关它，`/research` 不会进入已保存的用户消息。source ledger 覆盖 70,014 行、39 个文件、91 个区域，11 个 `mapped`、80 个 `unreviewed`；未把映射覆盖解释为行为等价。
+
+### 本轮验证
+
+- 扩展 Vitest：162 个测试文件，`1331/1331` 通过（单 worker）。
+- Contracts：`43/43`；队列/Workflow/Agent routes/ChatShell 定向回归 `179/179`。
+- 扩展 TypeScript：`wxt prepare` 后 `tsc --noEmit` 通过。
+- WXT production build 通过；保留既有大 chunk 提示。
+- Upstream audit、surface index check、source-ledger progress audit、scripts Node tests `31/31` 通过；`git diff --check` 通过。
+- 本轮 TS/TSX 格式修复后仍待重新确认全仓 Biome 汇总；此前全仓扫描发现 17 条既有 CSS warning 和新增的格式/导入排序错误，随后已对 dirty TS/TSX 执行自动整理。
+- 真实 Chromium 扩展安装与交互、真实 OAuth/Drive、生产 Server、62 项双运行时差分均未在本轮验收；source ledger 的 80 个区域仍未审阅。
+
+## 历史：2026-09-24 Client 0.62.4 复审
 
 上游工作树在验收期间继续从 0.62.3 漂移到 Client `0.62.4`。当前稳定快照为 SHA-256 `1e675ed743cfac24509dc6bf3ee1cdd4ca11230533616fd44c4a05b1011ccb99`、62,201 行；工具合同 62 个、行为测试 62 个，Server 仍为 `0.21.0`。扩展版本已同步为 `0.62.4`。
 
-本轮确认上游新增了可取消且按选区去重的阅读辅助解释任务、独立 Light DOM 锚点图标层，以及统一标记层的 requestAnimationFrame 重排。扩展已经覆盖翻译与解释 pending、关闭卡片后继续执行、成功/失败回写、共享操作标记、卡片滚动/缩放重定位、多锚点图标避让；真实 OAuth 标签页生命周期仍需外部验收。真实 Google OAuth/Drive、生产 Server、完整视觉差分和逐案双运行时差分仍需外部环境验收。
+该记录描述上一阶段 Client `0.62.4` 状态；当前基线和验收结论以上方 `0.63.3` 复审为准。本地延续实现已将 Annotation V3 分组详情卡与逐项重试补齐。真实 Google OAuth/Drive、生产 Server、完整视觉差分和逐案双运行时差分仍需外部环境验收。
 
-本轮最终验证：扩展全量 Vitest `160` 个文件、`1311/1311`；Server 受控 loopback 集成测试 `222/222`；Contracts `52/52`、Agent Core `82/82`、Companion `26/26`；脚本测试 `31/31`；扩展/Server/Contracts/Agent Core/Companion TypeScript、WXT production build、upstream audit、surface index check、source-ledger progress audit 和 `git diff --check` 通过。Biome 无错误，仅保留既有 `17` 条 CSS specificity/`!important` 警告。扩展全量测试第一次运行出现一次 IndexedDB `PrematureCommitError`，立即重跑通过，未复现。
+上一阶段全量验证（本轮增量前）：扩展 Vitest `160` 个文件、`1311/1311`；Server 受控 loopback 集成测试 `222/222`；Contracts `52/52`、Agent Core `82/82`、Companion `26/26`；脚本测试 `31/31`；扩展/Server/Contracts/Agent Core/Companion TypeScript、WXT production build、upstream audit、surface index check、source-ledger progress audit 和 `git diff --check` 通过。Biome 无错误，仅保留既有 `17` 条 CSS specificity/`!important` 警告。扩展全量测试第一次运行出现一次 IndexedDB `PrematureCommitError`，立即重跑通过，未复现。
+
+本轮后续增量将并发选区操作标记合并为 per-document 单层 registry，并用单组 scroll/resize 监听及 `requestAnimationFrame` 合并重排；最后一个标记清理时释放图层、监听和待执行帧。定向 Vitest `selection-operation-marker.test.ts` `3/3`；扩展全量 Vitest `160` 个文件、`1313/1313`；扩展 TypeScript、目标文件 Biome、WXT production build、upstream audit、surface index check、source-ledger progress audit、`git diff --check` 均通过。WXT 构建仍有既有的大 chunk 提示；未执行真实 Chromium 滚动/宿主 CSS 差分。
 
 ### QA-022（P1，已修复）
 

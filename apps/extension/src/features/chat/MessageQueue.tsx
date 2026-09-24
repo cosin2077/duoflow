@@ -11,12 +11,15 @@ export function MessageQueue({
 }: {
   items: QueuedInstruction[];
   onSteer?: ((id: QueuedInstructionId) => void) | undefined;
-  onUpdate?: ((id: QueuedInstructionId, content: string) => void) | undefined;
+  onUpdate?:
+    | ((id: QueuedInstructionId, content: string, researchMode?: boolean) => void)
+    | undefined;
   onRemove?: ((id: QueuedInstructionId) => void) | undefined;
   onReorder?: ((ids: QueuedInstructionId[]) => void) | undefined;
 }) {
   const [editingId, setEditingId] = useState<QueuedInstructionId>();
   const [draft, setDraft] = useState("");
+  const [draftResearchMode, setDraftResearchMode] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   if (items.length === 0) return null;
 
@@ -50,7 +53,7 @@ export function MessageQueue({
                 onSubmit={(event) => {
                   event.preventDefault();
                   const content = draft.trim();
-                  if (content) onUpdate?.(item.id, content);
+                  if (content) onUpdate?.(item.id, content, draftResearchMode);
                   setEditingId(undefined);
                 }}
               >
@@ -59,10 +62,25 @@ export function MessageQueue({
                   value={draft}
                   onChange={(event) => setDraft(event.currentTarget.value)}
                 />
+                <label className="wa-queue-research-toggle">
+                  <input
+                    type="checkbox"
+                    className="wa-queue-research-checkbox"
+                    aria-label="队列项使用深度调研模式"
+                    checked={draftResearchMode}
+                    onChange={(event) => setDraftResearchMode(event.currentTarget.checked)}
+                  />
+                  深度调研
+                </label>
                 <button type="submit">保存</button>
               </form>
             ) : (
-              <span title={item.content}>{item.content}</span>
+              <span title={item.content}>
+                {item.content}
+                {item.researchMode ? (
+                  <small className="wa-queue-research-badge">深度调研</small>
+                ) : null}
+              </span>
             )}
             <div className="wa-queue-actions">
               <button
@@ -109,6 +127,7 @@ export function MessageQueue({
                 title="编辑"
                 onClick={() => {
                   setDraft(item.content);
+                  setDraftResearchMode(item.researchMode === true);
                   setEditingId(item.id);
                 }}
               >

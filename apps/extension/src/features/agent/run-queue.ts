@@ -9,6 +9,7 @@ import {
 } from "@web-assist/contracts";
 
 import { QueueClaimRecordSchema, type WebAssistDatabase } from "../../platform/storage/database";
+import { isDeepResearchRequest, stripDeepResearchCommand } from "./research-mode";
 
 export interface QueueClaim {
   instruction: QueuedInstruction;
@@ -21,8 +22,15 @@ export class RunQueueRepository {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async enqueue(conversationId: ConversationId, contentInput: string): Promise<QueuedInstruction> {
-    const content = contentInput.trim();
+  async enqueue(
+    conversationId: ConversationId,
+    contentInput: string,
+    researchMode?: boolean,
+  ): Promise<QueuedInstruction> {
+    const enableResearchMode = researchMode === true || isDeepResearchRequest(contentInput);
+    const content =
+      stripDeepResearchCommand(contentInput) ||
+      (enableResearchMode ? "请先询问我本次研究的主题，不要猜测。" : "");
     return this.database.transaction("rw", this.database.queuedInstructions, async () => {
       const existing = await this.list(conversationId);
       const timestamp = this.now();
@@ -30,6 +38,7 @@ export class RunQueueRepository {
         id: QueuedInstructionIdSchema.parse(createId("queue")),
         conversationId,
         content,
+        ...(enableResearchMode ? { researchMode: true } : {}),
         position: existing.length,
         createdAt: timestamp,
         updatedAt: timestamp,
@@ -57,12 +66,28 @@ export class RunQueueRepository {
       : instructions;
   }
 
-  async update(id: QueuedInstructionId, contentInput: string): Promise<QueuedInstruction> {
+  async update(
+    id: QueuedInstructionId,
+    contentInput: string,
+    researchMode?: boolean,
+  ): Promise<QueuedInstruction> {
     const current = await this.database.queuedInstructions.get(id);
     if (!current) throw new Error("Queued instruction not found");
+    const enableResearchMode =
+      isDeepResearchRequest(contentInput) ||
+      researchMode === true ||
+      (researchMode === undefined && current.researchMode === true);
+    const content =
+      stripDeepResearchCommand(contentInput) ||
+      (enableResearchMode ? "请先询问我本次研究的主题，不要猜测。" : "");
     const instruction = QueuedInstructionSchema.parse({
       ...current,
-      content: contentInput.trim(),
+      content,
+      ...(researchMode !== undefined || isDeepResearchRequest(contentInput)
+        ? { researchMode: enableResearchMode }
+        : current.researchMode === true
+          ? { researchMode: true }
+          : {}),
       updatedAt: this.now(),
     });
     await this.database.queuedInstructions.put(instruction);

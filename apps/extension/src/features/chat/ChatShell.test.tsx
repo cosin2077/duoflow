@@ -85,6 +85,36 @@ function DraftComposer(
   ) : null;
 }
 
+function ConversationSwitchingComposer() {
+  const harness = useMemo(createDraftTestHarness, []);
+  const alternateConversationId = useMemo(() => createId("conversation"), []);
+  const [conversationId, setConversationId] = useState(harness.conversationId);
+  const view = useConversationDraft(harness.controller, conversationId);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() =>
+          setConversationId((currentId) =>
+            currentId === harness.conversationId ? alternateConversationId : harness.conversationId,
+          )
+        }
+      >
+        切换会话
+      </button>
+      {view ? (
+        <Composer
+          conversationId={conversationId}
+          draft={view.draft}
+          attachments={view.attachments}
+          draftController={harness.controller}
+          onSend={() => true}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function DraftChatShell(props: Omit<ChatShellProps, "conversationId" | "draftController">) {
   const harness = useMemo(createDraftTestHarness, []);
   return (
@@ -124,6 +154,50 @@ function NestedLightboxHarness() {
 }
 
 describe("Composer", () => {
+  it("marks the next submitted prompt as explicit deep research", async () => {
+    const onSend = vi.fn(() => true);
+    const user = userEvent.setup();
+    render(<DraftComposer onSend={onSend} />);
+
+    await user.type(
+      await screen.findByRole("textbox", { name: "给 Agent 的指令" }),
+      "核对浏览器 API",
+    );
+    const toggle = screen.getByRole("button", { name: "单次深度调研" });
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "发送指令" }));
+
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "/research 核对浏览器 API" }),
+      ),
+    );
+  });
+
+  it("clears an armed research mode when switching conversations", async () => {
+    const user = userEvent.setup();
+    render(<ConversationSwitchingComposer />);
+
+    const toggle = await screen.findByRole("button", { name: "单次深度调研" });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByRole("button", { name: "切换会话" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "切换会话" }));
+    expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
   it("keeps selected files in an attachment tray and submits them with the message", async () => {
     const onSend = vi.fn(() => true);
     const user = userEvent.setup();
@@ -1058,6 +1132,30 @@ describe("ChatShell", () => {
     expect(document.querySelector("[aria-live='polite']")).toHaveTextContent(
       "已将“先检查标题”移动到第 2 项，共 2 项",
     );
+  });
+
+  it("shows and edits the queued research mode", async () => {
+    const user = userEvent.setup();
+    const instruction = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: createId("conversation"),
+      content: "比较浏览器 Agent 架构",
+      researchMode: true,
+      position: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const onUpdate = vi.fn();
+    render(<MessageQueue items={[instruction]} onUpdate={onUpdate} />);
+
+    expect(screen.getByText("深度调研")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "编辑队列项：比较浏览器 Agent 架构" }));
+    const researchToggle = screen.getByRole("checkbox", { name: "队列项使用深度调研模式" });
+    expect(researchToggle).toBeChecked();
+    await user.click(researchToggle);
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(onUpdate).toHaveBeenCalledWith(instruction.id, instruction.content, false);
   });
 
   it("shows functional conversation, new, settings, and close commands", async () => {

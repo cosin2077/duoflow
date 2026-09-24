@@ -28,6 +28,9 @@ const SUB_AGENT_SYSTEM_PROMPT = `你是嵌入在浏览器中的只读子代理�
 - 不能点击、输入、改写页面、执行脚本或派生其他子代理。
 - 最终只输出直接结论，不复述工具中间过程；无法完成时如实说明。
 - 使用中文，言简意赅。`;
+const SUB_AGENT_RESEARCH_PROMPT = `${SUB_AGENT_SYSTEM_PROMPT}
+- 深度研究时为关键主张提供可直接打开的来源链接，优先官方或一手资料，并说明冲突、反证和不确定性。
+- 不得把搜索摘要当作已核实事实；最终只返回结论和证据条目。`;
 
 export interface SubAgentRunnerDependencies {
   loadProvider(site: string): Promise<ProviderProfile>;
@@ -53,6 +56,7 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
       allowedFileRefs?: readonly string[];
       maxRounds: number;
       timeoutSeconds: number;
+      researchMode?: boolean;
     },
     signal: AbortSignal,
     context: ToolExecutionContext,
@@ -79,7 +83,7 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
         id: createId("message"),
         conversationId,
         role: "system",
-        content: SUB_AGENT_SYSTEM_PROMPT,
+        content: input.researchMode ? SUB_AGENT_RESEARCH_PROMPT : SUB_AGENT_SYSTEM_PROMPT,
         createdAt: now,
         updatedAt: now,
       }),

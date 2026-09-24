@@ -1,4 +1,10 @@
-import { domainError, RpcRequestSchema, type RpcResponse } from "@web-assist/contracts";
+import {
+  domainError,
+  type PageAnnotationRecord,
+  PageAnnotationRecordSchema,
+  RpcRequestSchema,
+  type RpcResponse,
+} from "@web-assist/contracts";
 import { z } from "zod";
 import {
   createLifecycleHookManager,
@@ -11,6 +17,7 @@ import {
 import { PageCommandSchema, PageControlError } from "../features/page-control/types";
 import { createChromeRpcClient } from "../platform/messaging/client";
 import { RpcRouter } from "../platform/messaging/router";
+import { collectAllAnnotationPages } from "./annotation-pagination";
 import { createDocumentIdentity, type DocumentIdentity } from "./document-identity";
 import { ContentPageExecutor } from "./executor";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
@@ -294,7 +301,189 @@ export function installContentExecutor(): InstalledContentExecutor {
       background.call("agent.ui.run-tool", { runId, name, definitionDigest, arguments: args }),
     pageAutomation,
     lifecycleHooks,
+    {
+      retryPageAnnotation: (record) =>
+        background.call("research.annotation.v3.retry", {
+          pageUrl: record.pageKey,
+          id: record.id,
+          expectedRevision: record.revision,
+        }),
+      refreshPageAnnotation: async (record) =>
+        PageAnnotationRecordSchema.parse(
+          await background.call("research.annotation.v3.manage", {
+            pageUrl: record.pageKey,
+            ownerConvId: "page-ui",
+            documentId: identity.documentId,
+            request: { action: "get", id: record.id },
+          }),
+        ),
+      mutatePageAnnotations: async (records, action, note) => {
+        if (records.length > 500) throw new Error("同组标注超过单次操作上限");
+        const first = records[0];
+        if (!first) return [];
+        const colors: PageAnnotationRecord["presentation"]["color"][] = [
+          "yellow",
+          "green",
+          "blue",
+          "pink",
+        ];
+        const changes = records.map((record) => {
+          if (action === "delete") {
+            return {
+              itemId: `delete_${record.id}`,
+              op: "delete" as const,
+              id: record.id,
+              expectedRevision: record.revision,
+            };
+          }
+          if (action === "color") {
+            const index = colors.indexOf(record.presentation.color);
+            return {
+              itemId: `color_${record.id}`,
+              op: "update" as const,
+              id: record.id,
+              expectedRevision: record.revision,
+              patch: {
+                presentation: {
+                  ...record.presentation,
+                  color: colors[(index + 1) % colors.length] ?? "yellow",
+                },
+              },
+            };
+          }
+          const sections = [...(record.content?.sections ?? [])];
+          const noteIndex = sections.findIndex((section) =>
+            /^(注释|note)$/i.test(section.title ?? ""),
+          );
+          const nextSection = { title: "注释", markdown: note ?? "" };
+          if (noteIndex >= 0) sections[noteIndex] = nextSection;
+          else sections.push(nextSection);
+          return {
+            itemId: `note_${record.id}`,
+            op: "update" as const,
+            id: record.id,
+            expectedRevision: record.revision,
+            patch: {
+              content: { ...(record.content ?? {}), sections },
+              presentation: { ...record.presentation, style: "note" as const },
+              purpose: "note",
+            },
+          };
+        });
+        const result = z
+          .object({ ok: z.boolean(), saved: z.boolean().optional() })
+          .passthrough()
+          .parse(
+            await background.call("research.annotation.v3.manage", {
+              pageUrl: first.pageKey,
+              ownerConvId: "page-ui",
+              documentId: identity.documentId,
+              request: {
+                action: "apply_batch",
+                requestKey: `annotation-card-${crypto.randomUUID()}`,
+                changes,
+                failureMode: "all_or_nothing",
+              },
+            }),
+          );
+        if (!result.ok || result.saved === false) {
+          throw new Error("标注更新未提交，请刷新后重试");
+        }
+        if (action === "delete") return [];
+        return Promise.all(
+          records.map(async (record) =>
+            PageAnnotationRecordSchema.parse(
+              await background.call("research.annotation.v3.manage", {
+                pageUrl: record.pageKey,
+                ownerConvId: "page-ui",
+                documentId: identity.documentId,
+                request: { action: "get", id: record.id },
+              }),
+            ),
+          ),
+        );
+      },
+    },
   );
+  let annotationLoadGeneration = 0;
+  const annotationLifecycleDisposers: Array<() => void> = [];
+  const annotationRescanTimers = new Set<number>();
+  const clearAnnotationRescanTimers = () => {
+    for (const timer of annotationRescanTimers) window.clearTimeout(timer);
+    annotationRescanTimers.clear();
+  };
+  const reconcilePageAnnotations = async (pageUrl: string) => {
+    const generation = ++annotationLoadGeneration;
+    const records = await collectAllAnnotationPages(async (cursor) =>
+      z
+        .object({
+          items: z.array(PageAnnotationRecordSchema),
+          nextCursor: z.string().nullable(),
+        })
+        .strict()
+        .parse(
+          await background.call("research.annotation.v3.manage", {
+            pageUrl,
+            ownerConvId: "page-ui",
+            documentId: identity.documentId,
+            request: {
+              action: "list",
+              limit: 100,
+              ...(cursor === undefined ? {} : { cursor }),
+            },
+          }),
+        ),
+    );
+    if (generation !== annotationLoadGeneration || pageUrl !== location.href) return;
+    const batchId = crypto.randomUUID();
+    await executor.execute({ type: "renderPageAnnotations", action: "beginReconcile", batchId });
+    for (let offset = 0; offset < records.length; offset += 100) {
+      if (generation !== annotationLoadGeneration || pageUrl !== location.href) return;
+      await executor.execute({
+        type: "renderPageAnnotations",
+        action: "appendReconcile",
+        batchId,
+        records: records.slice(offset, offset + 100),
+      });
+    }
+    if (generation !== annotationLoadGeneration || pageUrl !== location.href) return;
+    const rendered = (await executor.execute({
+      type: "renderPageAnnotations",
+      action: "commitReconcile",
+      batchId,
+    })) as { results?: Array<{ status?: string }> };
+    return rendered.results?.some((result) => result.status === "unresolved") ?? false;
+  };
+  const reconcileWithLazyContentRetries = async (pageUrl: string, attempt = 0): Promise<void> => {
+    try {
+      const unresolved = await reconcilePageAnnotations(pageUrl);
+      if (!unresolved || attempt >= 2 || pageUrl !== location.href) return;
+      const timer = window.setTimeout(
+        () => {
+          annotationRescanTimers.delete(timer);
+          void reconcileWithLazyContentRetries(pageUrl, attempt + 1);
+        },
+        attempt === 0 ? 2_000 : 4_000,
+      );
+      annotationRescanTimers.add(timer);
+    } catch (error) {
+      console.warn("[web-assist] 页面标注加载失败", error);
+    }
+  };
+  const schedulePageAnnotationReconcile = (pageUrl = location.href) => {
+    clearAnnotationRescanTimers();
+    if (document.body) {
+      void reconcileWithLazyContentRetries(pageUrl);
+      return;
+    }
+    const onDomReady = () => {
+      void reconcileWithLazyContentRetries(pageUrl);
+    };
+    document.addEventListener("DOMContentLoaded", onDomReady, { once: true });
+    annotationLifecycleDisposers.push(() =>
+      document.removeEventListener("DOMContentLoaded", onDomReady),
+    );
+  };
   if (topDocument) {
     executor.initializeOperationPointer();
   } else {
@@ -361,6 +550,7 @@ export function installContentExecutor(): InstalledContentExecutor {
     if (window !== window.top) return;
     void pageAutomation?.handleLifecycle(event).catch(() => undefined);
     void lifecycleHooks?.handleLifecycle(event).catch(() => undefined);
+    if (event.type === "spa_navigation") schedulePageAnnotationReconcile(event.url);
   });
   const onPermissionMessage = createContentPermissionMessageHandler((permission) => {
     if (permission === "enhancedControl") lifecycleHooks?.dispose("permission_revoked");
@@ -368,9 +558,10 @@ export function installContentExecutor(): InstalledContentExecutor {
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);
-  const registration = installDocumentRegistrationLifecycle(window, () =>
-    background.call("document.register", identity),
-  );
+  const registration = installDocumentRegistrationLifecycle(window, () => {
+    void background.call("document.register", identity).catch(() => undefined);
+    if (topDocument) schedulePageAnnotationReconcile(location.href);
+  });
   const lifecycleDisposers: Array<() => void> = [];
   let onAutomationStorageChanged:
     | ((changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void)
@@ -386,6 +577,7 @@ export function installContentExecutor(): InstalledContentExecutor {
     let domReadySeen = document.readyState !== "loading";
     let domReadyDispatched = false;
     const dispatch = (type: "dom_ready" | "spa_navigation") => {
+      if (type === "spa_navigation") schedulePageAnnotationReconcile(location.href);
       if (type === "dom_ready") {
         domReadySeen = true;
         if (!pageAutomationStarted || domReadyDispatched) return;
@@ -455,6 +647,8 @@ export function installContentExecutor(): InstalledContentExecutor {
     identity,
     executor,
     dispose() {
+      annotationLoadGeneration += 1;
+      clearAnnotationRescanTimers();
       chrome.runtime.onMessage.removeListener(onMessage);
       chrome.runtime.onMessage.removeListener(onLifecycleMessage);
       chrome.runtime.onMessage.removeListener(onPermissionMessage);
@@ -466,6 +660,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       pageTools.dispose();
       pageRuntimePlugins.dispose();
       registration.dispose();
+      while (annotationLifecycleDisposers.length) annotationLifecycleDisposers.pop()?.();
     },
   };
 }

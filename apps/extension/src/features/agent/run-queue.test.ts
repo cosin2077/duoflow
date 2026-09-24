@@ -54,6 +54,32 @@ describe("RunQueueRepository", () => {
     ]);
   });
 
+  it("strips and persists research mode when a queued prompt is edited", async () => {
+    const queue = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const instruction = await queue.enqueue(conversationId, "/research 比较浏览器 Agent 架构");
+
+    expect(instruction).toMatchObject({
+      content: "比较浏览器 Agent 架构",
+      researchMode: true,
+    });
+    await expect(queue.update(instruction.id, "补充核对浏览器 API")).resolves.toMatchObject({
+      content: "补充核对浏览器 API",
+      researchMode: true,
+    });
+    await expect(queue.update(instruction.id, "改为普通任务", false)).resolves.toMatchObject({
+      content: "改为普通任务",
+      researchMode: false,
+    });
+    await expect(
+      queue.update(instruction.id, "/research 比较安全模型", false),
+    ).resolves.toMatchObject({ content: "比较安全模型", researchMode: true });
+    await expect(queue.enqueue(conversationId, "/research")).resolves.toMatchObject({
+      content: "请先询问我本次研究的主题，不要猜测。",
+      researchMode: true,
+    });
+  });
+
   it("takes one instruction atomically and compacts the remaining positions", async () => {
     const queue = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));

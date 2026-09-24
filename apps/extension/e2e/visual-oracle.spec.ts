@@ -195,28 +195,13 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
       upstreamPanel.screenshot({ path: testInfo.outputPath("upstream-main-empty.png") }),
       extensionPanel.screenshot({ path: testInfo.outputPath("extension-main-empty.png") }),
     ]);
-    const diagnostics = await upstreamPage.evaluate(() => {
-      const panel = document.querySelector<HTMLElement>("#webassist-panel");
-      const root = document.querySelector<HTMLElement>("#webassist-root");
-      return {
-        panelStyle: panel
-          ? {
-              left: panel.style.left,
-              top: panel.style.top,
-              transform: getComputedStyle(panel).transform,
-            }
-          : null,
-        rootBox: root?.getBoundingClientRect().toJSON(),
-        rootStyle: root
-          ? { filter: getComputedStyle(root).filter, transform: getComputedStyle(root).transform }
-          : null,
-      };
-    });
     const [upstreamElements, extensionElements] = await Promise.all([
       inspectElements(upstreamPanel, {
         header: ".pc-header",
         empty: ".pc-empty-state",
         composer: ".pc-footer",
+        actions: ".wa-composer-actions",
+        researchToggle: "#pc-deep-research-toggle",
         input: ".pc-input",
         attach: ".pc-attach-btn",
         send: ".pc-send",
@@ -235,6 +220,8 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
         header: ".wa-chat-header",
         empty: ".wa-conversation-empty-state",
         composer: ".wa-composer",
+        actions: ".wa-composer-actions",
+        researchToggle: ".wa-deep-research-toggle",
         input: ".wa-composer textarea",
         attach: ".wa-attach-button",
         send: ".wa-send-button",
@@ -250,7 +237,13 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
         attachIcon: ".wa-attach-button svg",
       }),
     ]);
-    console.log(JSON.stringify({ ...diagnostics, upstreamElements, extensionElements }));
+    for (const key of ["composer", "actions", "researchToggle", "input", "attach", "send"]) {
+      const upstreamElement = upstreamElements[key] as { box: Parameters<typeof roundedBox>[0] };
+      const extensionElement = extensionElements[key] as { box: Parameters<typeof roundedBox>[0] };
+      expect(roundedBox(extensionElement.box), `${key} geometry`).toEqual(
+        roundedBox(upstreamElement.box),
+      );
+    }
     const diff = await comparePngBuffers({
       expected: upstreamPng,
       actual: extensionPng,
@@ -1239,6 +1232,7 @@ for (const scenario of [
       const extensionPanel = extension.page.locator(".wa-page-panel");
       await expect(extensionPanel).toBeVisible();
       await settleAnimations(extensionPanel);
+      await Promise.all([upstreamPage.mouse.move(1, 1), extension.page.mouse.move(1, 1)]);
 
       const [upstreamPanelBox, extensionPanelBox, upstreamPanelPng, extensionPanelPng] =
         await Promise.all([
@@ -1274,6 +1268,8 @@ for (const scenario of [
             emptyActions: ".pc-empty-actions",
             firstEmptyAction: ".pc-empty-actions button:first-child",
             composer: ".pc-footer",
+            composerActions: ".wa-composer-actions",
+            researchToggle: "#pc-deep-research-toggle",
             attach: ".pc-attach-btn",
             input: ".pc-input",
             send: ".pc-send",
@@ -1294,6 +1290,8 @@ for (const scenario of [
             emptyActions: ".wa-conversation-empty-state > div",
             firstEmptyAction: ".wa-conversation-empty-state button:first-child",
             composer: ".wa-composer",
+            composerActions: ".wa-composer-actions",
+            researchToggle: ".wa-deep-research-toggle",
             attach: ".wa-attach-button",
             input: ".wa-composer textarea",
             send: ".wa-send-button",
@@ -1328,6 +1326,8 @@ for (const scenario of [
           emptyTitle: ".pc-empty-title",
           emptyActions: ".pc-empty-actions",
           composer: ".pc-footer",
+          composerActions: ".wa-composer-actions",
+          researchToggle: "#pc-deep-research-toggle",
           attach: ".pc-attach-btn",
           attachIcon: ".pc-attach-btn svg",
           input: ".pc-input",
@@ -1352,6 +1352,8 @@ for (const scenario of [
           emptyTitle: ".wa-conversation-empty-state strong",
           emptyActions: ".wa-conversation-empty-state > div",
           composer: ".wa-composer",
+          composerActions: ".wa-composer-actions",
+          researchToggle: ".wa-deep-research-toggle",
           attach: ".wa-attach-button",
           attachIcon: ".wa-attach-button svg",
           input: ".wa-composer textarea",

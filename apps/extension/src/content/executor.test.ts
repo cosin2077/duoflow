@@ -276,6 +276,53 @@ describe("ContentPageExecutor", () => {
     ).resolves.toMatchObject({ revealed: true });
   });
 
+  it("stages and renders more than 500 annotations in bounded messages", async () => {
+    const records = Array.from({ length: 620 }, () =>
+      PageAnnotationRecordSchema.parse({
+        schemaVersion: 3,
+        id: createId("annotation"),
+        pageKey: "http://localhost/fixture",
+        target: {
+          kind: "element",
+          selectorHint: "[data-missing-annotation-target]",
+          fingerprint: "missing",
+        },
+        presentation: { style: "outline", color: "yellow" },
+        revision: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        provenance: { source: "agent", sourceConvId: "conversation-1" },
+        tombstone: false,
+      }),
+    );
+    const executor = new ContentPageExecutor(document, "document-1");
+    const batchId = "annotation-reconcile-test";
+
+    await executor.execute({ type: "renderPageAnnotations", action: "beginReconcile", batchId });
+    for (let offset = 0; offset < records.length; offset += 100) {
+      await executor.execute({
+        type: "renderPageAnnotations",
+        action: "appendReconcile",
+        batchId,
+        records: records.slice(offset, offset + 100),
+      });
+    }
+    const result = await executor.execute({
+      type: "renderPageAnnotations",
+      action: "commitReconcile",
+      batchId,
+    });
+
+    expect(result).toMatchObject({
+      coverage: { storage: true, dom: true },
+      results: expect.arrayContaining([
+        expect.objectContaining({ id: records[0]?.id, status: "unresolved" }),
+        expect.objectContaining({ id: records[619]?.id, status: "unresolved" }),
+      ]),
+    });
+    expect((result as { results: unknown[] }).results).toHaveLength(620);
+  });
+
   it("dispatches right-click and modified double-click browser event sequences", async () => {
     document.body.innerHTML = '<button aria-label="Target">Target</button>';
     const executor = new ContentPageExecutor(document, "document-1");
