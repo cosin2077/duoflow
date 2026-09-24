@@ -18,6 +18,7 @@ import {
   PageProvidedToolSchema,
   ProviderProfileSchema,
   ProviderSettingsSchema,
+  QueuedInstructionSchema,
   RpcRequestSchema,
   RpcResponseSchema,
   RunEventSchema,
@@ -37,6 +38,41 @@ import {
 } from "./index";
 
 describe("shared contracts", () => {
+  it("preserves explicit research mode in queued instructions", () => {
+    const instruction = QueuedInstructionSchema.parse({
+      id: createId("queue"),
+      conversationId: createId("conversation"),
+      content: "比较浏览器 Agent 架构",
+      researchMode: true,
+      position: 0,
+      createdAt: 10,
+      updatedAt: 10,
+    });
+
+    expect(instruction.researchMode).toBe(true);
+    expect(
+      QueuedInstructionSchema.parse({ ...instruction, researchMode: undefined }).researchMode,
+    ).toBeUndefined();
+  });
+
+  it("persists the research execution mode on a run", () => {
+    const run = AgentRunSchema.parse({
+      id: createId("run"),
+      sessionId: createId("session"),
+      conversationId: createId("conversation"),
+      mode: "guarded",
+      status: "created",
+      researchMode: true,
+      revision: 0,
+      eventSequence: 0,
+      createdAt: 10,
+      updatedAt: 10,
+    });
+
+    expect(run.researchMode).toBe(true);
+    expect(AgentRunSchema.parse({ ...run, researchMode: undefined }).researchMode).toBeUndefined();
+  });
+
   it("persists a sanitized task error with an explicit recovery action on a run", () => {
     const messageId = createId("message");
     const run = AgentRunSchema.parse({

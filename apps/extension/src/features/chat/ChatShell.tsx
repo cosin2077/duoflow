@@ -11,6 +11,7 @@ import type {
   ToolCall,
 } from "@web-assist/contracts";
 import { type PointerEventHandler, useState } from "react";
+import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
 import { ActivityBar } from "./ActivityBar";
 import { ApprovalPrompt } from "./ApprovalPrompt";
@@ -55,7 +56,7 @@ export interface ChatShellProps {
   runtimeTasks?: RuntimeTask[];
   onDisableRuntimeTask?: ((id: RuntimeTask["id"]) => void) | undefined;
   onOpenSettings?: (() => void) | undefined;
-  onCompact?: (() => void) | undefined;
+  onCompact?: ((mode?: "normal" | "super") => void) | undefined;
   onOpenFiles?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
   onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
@@ -69,7 +70,9 @@ export interface ChatShellProps {
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
   onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
-  onUpdateQueued?: ((id: QueuedInstructionId, content: string) => void) | undefined;
+  onUpdateQueued?:
+    | ((id: QueuedInstructionId, content: string, researchMode?: boolean) => void)
+    | undefined;
   onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
   onStop?: (() => void) | undefined;
@@ -79,6 +82,7 @@ export interface ChatShellProps {
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
   onPreviewArtifact?: ((artifactId: string) => void) | undefined;
+  onLoadArtifact?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
   clipEntries?: readonly ClipEntry[];
   onLocateClip?: ((entry: ClipEntry) => void) | undefined;
@@ -149,6 +153,7 @@ export function ChatShell({
   onFork,
   onSpeak,
   onPreviewArtifact,
+  onLoadArtifact,
   onDownloadArtifact,
   clipEntries = [],
   onLocateClip,
@@ -272,7 +277,7 @@ export function ChatShell({
             aria-label="压缩上下文"
             title="压缩上下文"
             disabled={active.includes(status)}
-            onClick={onCompact}
+            onClick={() => onCompact?.()}
           >
             <WebAssistIcon name="archive" aria-hidden="true" />
           </button>
@@ -307,6 +312,7 @@ export function ChatShell({
         onFork={onFork}
         onSpeak={onSpeak}
         onPreviewArtifact={onPreviewArtifact}
+        onLoadArtifact={onLoadArtifact}
         onDownloadArtifact={onDownloadArtifact}
         followRequest={followRequest}
         searchTarget={searchTarget}
@@ -402,6 +408,8 @@ export function ChatShell({
           onQueue={onQueue}
           onSteer={onSteer}
           {...(onAutoSteerPrompt === undefined ? {} : { onAutoSteerPrompt })}
+          onNewConversation={onNewConversation}
+          onCompact={onCompact}
           onStop={onStop}
         />
       ) : null}

@@ -1,12 +1,26 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-24 Client 0.63.3 Annotation V3 与深度研究队列对齐
+
+- Annotation V3 renderer 已加入按 group 打开的详情卡、同组失败翻译/解释逐条重试、文本范围重定位与卸载清理；研究锚点卡继续使用独立的单条重试路径。
+- 深度研究由 `/research` 和 Composer 单次开关显式启用。模式保存在 Run 和 QueuedInstruction 中，跨入队、编辑、自动消费、显式执行、恢复和重新生成传递；队列 UI 展示模式标记并提供编辑开关，用户消息不保留命令前缀。
+- 上游 Client `0.63.3` 基线已同步到包版本、运行时版本、Oracle、surface index 和 source ledger。62 个行为测试与 62 个工具合同保持当前快照；source ledger 仍有 80 个区域待逐项绑定行为证据。
+- 本地单测、类型检查、生产构建和静态审计只证明当前 checkout 的实现，不替代真实 Chromium、OAuth/Drive、生产 Server 和完整双运行时差分。
+
 ## 2026-09-24 Client 0.62.4 阅读辅助任务与锚点层复审
 
 - 上游 Client 已更新到 `0.62.4`，当前稳定快照 SHA-256 为 `1e675ed743cfac24509dc6bf3ee1cdd4ca11230533616fd44c4a05b1011ccb99`（62,201 行）；扩展版本、静态审计基线、surface index 和 source ledger 已同步。
 - 上游阅读辅助解释现在按选区 key 去重，使用 `AbortController` 可取消，先写入 pending reading-aid，再将生成结果或失败信息回写同一批记录；失败可通过标记上的重试入口重新执行。扩展已对齐翻译与解释路径，解释和翻译均优先使用专用 `translationModel`，并保留关闭卡片后继续执行的 pending 记录。
 - 上游新增独立 Light DOM 锚点图标层，图标不依赖 Shadow UI，按可见文本 Range 重排并处理多锚点避让；扩展已使用独立 portal 层、滚动/缩放重排和解释/翻译/Inline 语义图标，并加入组件回归测试。
-- 上游统一选区操作标记使用单层、多任务注册表和 `requestAnimationFrame` 重排；扩展已有 Light DOM 标记和滚动/resize 清理，后续可合并为单层 registry 以进一步减少页面节点。
+- 上游统一选区操作标记使用单层、多任务注册表和 `requestAnimationFrame` 重排；本轮扩展已同步这一实现并额外监听 visualViewport 变化。
+- 上游 V3 标注卡会展示分组记录并支持同组翻译/解释逐条重试；扩展 V3 renderer 当前只有标记渲染，没有交互详情卡和分组重试入口，列为未完成对齐项。研究锚点卡片已有单条重试和按 Range 滚动重定位。
 - Drive OAuth polling 新增可中止授权标签页句柄；扩展已有 broker 级 `AbortSignal` 和取消清理，但真实 Chrome 标签页创建/关闭与跨进程 Server 仍需验收。
+
+### 原生选区操作标记共享层优化
+
+- 扩展把并行高亮、批注、翻译、解释、Inline 对话和朗读标记合并到每个 document 一个 Light DOM 图层和 registry；滚动容器使用单个捕获监听，窗口及 visualViewport 变化通过一帧一次的 `requestAnimationFrame` 重排。
+- 最后一个任务结束时统一取消待执行帧、释放监听并移除图层；单个任务结束不会影响其他任务。
+- 定向 Vitest `selection-operation-marker.test.ts` 为 3/3；扩展全量 Vitest 为 160 个文件、`1313/1313`；扩展 TypeScript 检查和 WXT production build 通过。该检查不替代真实 Chromium 中宿主页面样式和滚动几何验收。
 
 ## 2026-09-24 Client 0.62.3 阅读辅助与选区操作对齐
 

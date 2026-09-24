@@ -1,6 +1,7 @@
 import type { CanonicalMessage, ConversationActivityState } from "@web-assist/contracts";
 import { ArrowDown, Download, Eye, Paperclip, Pencil, Volume2 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ResolvedArtifact } from "../artifacts/service";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -56,6 +57,7 @@ export interface MessageListProps {
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
   onPreviewArtifact?: ((artifactId: string) => void) | undefined;
+  onLoadArtifact?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
   onDownloadArtifact?: ((artifactId: string) => void) | undefined;
   onEmptyPrompt?: ((prompt: string) => void) | undefined;
   followRequest?: number | undefined;
@@ -72,6 +74,7 @@ export function MessageList({
   onFork,
   onSpeak,
   onPreviewArtifact,
+  onLoadArtifact,
   onDownloadArtifact,
   onEmptyPrompt,
   followRequest,
@@ -337,15 +340,12 @@ export function MessageList({
                           <ul className="wa-message-artifacts" aria-label="消息附件">
                             {artifactIds.map((artifactId, index) => (
                               <li key={artifactId}>
-                                <Paperclip aria-hidden="true" size={13} />
-                                <span>附件 {index + 1}</span>
-                                <button
-                                  type="button"
-                                  aria-label={`预览附件 ${index + 1}`}
-                                  onClick={() => onPreviewArtifact?.(artifactId)}
-                                >
-                                  <Eye aria-hidden="true" size={13} />
-                                </button>
+                                <MessageArtifactPreview
+                                  artifactId={artifactId}
+                                  index={index}
+                                  onLoad={onLoadArtifact}
+                                  onPreview={onPreviewArtifact}
+                                />
                                 <button
                                   type="button"
                                   aria-label={`下载附件 ${index + 1}`}
@@ -443,5 +443,84 @@ export function MessageList({
         </>
       )}
     </div>
+  );
+}
+
+function MessageArtifactPreview({
+  artifactId,
+  index,
+  onLoad,
+  onPreview,
+}: {
+  artifactId: string;
+  index: number;
+  onLoad?: ((artifactId: string) => Promise<ResolvedArtifact>) | undefined;
+  onPreview?: ((artifactId: string) => void) | undefined;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [artifact, setArtifact] = useState<ResolvedArtifact>();
+  const [imageUrl, setImageUrl] = useState<string>();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!onLoad) return;
+    let active = true;
+    let objectUrl: string | undefined;
+    const load = () => {
+      void onLoad(artifactId)
+        .then((value) => {
+          if (!active) return;
+          setArtifact(value);
+          if (value.mimeType.startsWith("image/")) {
+            objectUrl = URL.createObjectURL(value.blob);
+            setImageUrl(objectUrl);
+          }
+        })
+        .catch(() => {
+          if (active) setFailed(true);
+        });
+    };
+    if (typeof IntersectionObserver === "undefined") {
+      load();
+    } else {
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          observer.disconnect();
+          load();
+        },
+        { rootMargin: "240px" },
+      );
+      if (ref.current) observer.observe(ref.current);
+      return () => {
+        active = false;
+        observer.disconnect();
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+      };
+    }
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [artifactId, onLoad]);
+
+  const label = artifact?.name || `附件 ${index + 1}`;
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className={`wa-message-attachment-preview${imageUrl ? " is-image" : ""}`}
+      aria-label={`预览附件 ${index + 1}${artifact?.name ? `：${artifact.name}` : ""}`}
+      title={failed ? "无法读取附件预览" : `${label} · 点击预览`}
+      onClick={() => onPreview?.(artifactId)}
+    >
+      {imageUrl ? (
+        <img src={imageUrl} alt={label} loading="lazy" />
+      ) : (
+        <Paperclip aria-hidden="true" size={13} />
+      )}
+      <span>{failed ? `附件 ${index + 1}` : label}</span>
+      {!imageUrl ? <Eye aria-hidden="true" size={13} /> : null}
+    </button>
   );
 }

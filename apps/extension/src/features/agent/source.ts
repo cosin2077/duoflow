@@ -36,7 +36,7 @@ export interface AgentSource {
     prompt: string | undefined,
   ): Promise<AgentSessionSnapshot>;
   delete(runId: AgentRun["id"]): Promise<void>;
-  compact(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  compact(runId: AgentRun["id"], mode?: "normal" | "super"): Promise<AgentSessionSnapshot>;
   retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   dismissTaskError(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   fork(runId: AgentRun["id"], messageId: CanonicalMessage["id"]): Promise<AgentSessionSnapshot>;
@@ -53,11 +53,16 @@ export interface AgentSource {
   ): Promise<AgentSessionSnapshot>;
   steer(runId: AgentRun["id"], message: string): Promise<void>;
   listQueue(runId: AgentRun["id"]): Promise<QueuedInstruction[]>;
-  enqueue(runId: AgentRun["id"], content: string): Promise<QueuedInstruction>;
+  enqueue(
+    runId: AgentRun["id"],
+    content: string,
+    researchMode?: boolean,
+  ): Promise<QueuedInstruction>;
   updateQueued(
     runId: AgentRun["id"],
     instructionId: QueuedInstructionId,
     content: string,
+    researchMode?: boolean,
   ): Promise<QueuedInstruction>;
   removeQueued(runId: AgentRun["id"], instructionId: QueuedInstructionId): Promise<void>;
   reorderQueue(
@@ -122,9 +127,9 @@ export const chromeAgentSource: AgentSource = {
   async delete(runId) {
     await createChromeRpcClient().call("agent.delete", { runId });
   },
-  async compact(runId) {
+  async compact(runId, mode = "normal") {
     return AgentSessionSnapshotSchema.parse(
-      await createChromeRpcClient().call("agent.compact", { runId }),
+      await createChromeRpcClient().call("agent.compact", { runId, mode }),
     );
   },
   async retryConversationSave(runId) {
@@ -166,17 +171,22 @@ export const chromeAgentSource: AgentSource = {
       await createChromeRpcClient().call("agent.queue.list", { runId }),
     );
   },
-  async enqueue(runId, content) {
+  async enqueue(runId, content, researchMode) {
     return QueuedInstructionSchema.parse(
-      await createChromeRpcClient().call("agent.queue.add", { runId, content }),
+      await createChromeRpcClient().call("agent.queue.add", {
+        runId,
+        content,
+        ...(researchMode === undefined ? {} : { researchMode }),
+      }),
     );
   },
-  async updateQueued(runId, instructionId, content) {
+  async updateQueued(runId, instructionId, content, researchMode) {
     return QueuedInstructionSchema.parse(
       await createChromeRpcClient().call("agent.queue.update", {
         runId,
         instructionId,
         content,
+        ...(researchMode === undefined ? {} : { researchMode }),
       }),
     );
   },

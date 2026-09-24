@@ -269,8 +269,17 @@ export const ResolveAnnotationTargetCommandSchema = z
 export const RenderPageAnnotationsCommandSchema = z
   .object({
     type: z.literal("renderPageAnnotations"),
-    action: z.enum(["reconcile", "verify", "reveal", "clear"]),
+    action: z.enum([
+      "reconcile",
+      "verify",
+      "reveal",
+      "clear",
+      "beginReconcile",
+      "appendReconcile",
+      "commitReconcile",
+    ]),
     records: z.array(PageAnnotationRecordSchema).max(500).optional(),
+    batchId: z.string().min(1).max(512).optional(),
     id: z.string().min(1).max(512).optional(),
     expectedTargetRefs: z
       .array(
@@ -300,6 +309,23 @@ export const RenderPageAnnotationsCommandSchema = z
     }
     if (value.action === "reveal" && value.id === undefined) {
       context.addIssue({ code: "custom", path: ["id"], message: "reveal requires id" });
+    }
+    if (
+      ["beginReconcile", "appendReconcile", "commitReconcile"].includes(value.action) &&
+      value.batchId === undefined
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["batchId"],
+        message: "reconciliation batch ID is required",
+      });
+    }
+    if (value.action === "appendReconcile" && value.records === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["records"],
+        message: "annotation records are required",
+      });
     }
   });
 export const RenderReadingAidCommandSchema = z

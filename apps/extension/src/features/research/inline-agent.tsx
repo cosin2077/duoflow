@@ -16,6 +16,7 @@ import {
   LoaderCircle,
   Paperclip,
   RotateCw,
+  Search,
   Send,
   Sparkles,
   Square,
@@ -23,14 +24,18 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
+import { isDeepResearchRequest } from "../agent/research-mode";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
 import { AttachmentTray, clipboardImageFiles } from "../chat/AttachmentTray";
+import type { ComposerProps } from "../chat/Composer";
 import type { ConversationDraftController } from "../chat/draft-controller";
 import { type MessageActionResult, MessageList } from "../chat/MessageList";
 import { MessageQueue } from "../chat/MessageQueue";
 import { SafeMarkdown } from "../chat/SafeMarkdown";
+import { expandComposerSlashPrompt, parseComposerSlashCommand } from "../chat/slash-commands";
 import { useConversationDraft } from "../chat/use-conversation-draft";
+import { useSlashCommandAutocomplete } from "../chat/use-slash-command-autocomplete";
 import type { ResearchPopoverPosition } from "./floating-position";
 
 export function createInlineAgentSession(
@@ -84,6 +89,9 @@ export function InlineAgentCard({
   onPositionChange,
   onSizeChange,
   onStop,
+  onAutoSteerPrompt,
+  onCompact,
+  onNewConversation,
   stopping = false,
   onClose,
 }: {
@@ -104,7 +112,9 @@ export function InlineAgentCard({
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
   onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
-  onUpdateQueued?: ((id: QueuedInstructionId, content: string) => void) | undefined;
+  onUpdateQueued?:
+    | ((id: QueuedInstructionId, content: string, researchMode?: boolean) => void)
+    | undefined;
   onRemoveQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onReorderQueue?: ((ids: QueuedInstructionId[]) => void) | undefined;
   onResolveApproval?: ((decision: "approve" | "reject") => void) | undefined;
@@ -112,12 +122,17 @@ export function InlineAgentCard({
   onPositionChange?(position: ResearchPopoverPosition): void;
   onSizeChange?(size: { width: number; height: number }): void;
   onStop?: (() => void) | undefined;
+  onAutoSteerPrompt?: ComposerProps["onAutoSteerPrompt"] | undefined;
+  onCompact?: ComposerProps["onCompact"] | undefined;
+  onNewConversation?: (() => void) | undefined;
   stopping?: boolean;
   onClose(): void;
 }) {
   const [attachmentError, setAttachmentError] = useState<string>();
   const [pendingAttachments, setPendingAttachments] = useState(0);
   const [followRequest, setFollowRequest] = useState(0);
+  const [showCommandHelp, setShowCommandHelp] = useState(false);
+  const [researchArmed, setResearchArmed] = useState(false);
   const draftView = useConversationDraft(draftController, conversationId);
   const hasDraftText = Boolean(draftView?.draft.text.trim());
   const hasDraftAttachments = (draftView?.attachments.length ?? 0) > 0;
@@ -140,6 +155,11 @@ export function InlineAgentCard({
   const dialogRef = useManagedDialog<HTMLElement>(onClose, "textarea");
   const questionRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const autocomplete = useSlashCommandAutocomplete(draftView?.draft.text ?? "", (command) => {
+    const value = `${command.name}${command.acceptsArgs ? " " : ""}`;
+    void draftController.setText(conversationId, value);
+    setShowCommandHelp(false);
+  });
   const dragRef = useRef<
     | {
         startX: number;
@@ -371,9 +391,82 @@ export function InlineAgentCard({
           if (!value) return;
           if (!draftView) return;
           if (pendingAttachments > 0) return;
+          const parsed = parseComposerSlashCommand(value);
+          if (parsed && !parsed.command.acceptsArgs && parsed.args) {
+            setAttachmentError(`${parsed.command.name} 不接受参数`);
+            return;
+          }
+          if (parsed?.command.action === "help") {
+            setShowCommandHelp(true);
+            void draftController.setText(conversationId, "");
+            return;
+          }
+          if (parsed?.command.action === "new") {
+            if (hasDraftAttachments) {
+              setAttachmentError("请先发送或移除待发送附件，再新建会话");
+              return;
+            }
+            if (!onNewConversation) {
+              setAttachmentError("当前无法新建会话");
+              return;
+            }
+            void draftController.setText(conversationId, "");
+            onNewConversation();
+            return;
+          }
+          if (parsed?.command.action === "attach") {
+            void draftController.setText(conversationId, "");
+            fileInputRef.current?.click();
+            return;
+          }
+          if (parsed?.command.action === "stop") {
+            if (mode !== "loading" || !onStop) {
+              setAttachmentError("当前没有正在运行的任务");
+              return;
+            }
+            void draftController.setText(conversationId, "");
+            onStop();
+            return;
+          }
+          if (parsed?.command.action === "compact") {
+            if (mode === "loading" || !onCompact) {
+              setAttachmentError("请在主会话空闲时压缩上下文");
+              return;
+            }
+            void draftController.setText(conversationId, "");
+            onCompact(parsed.command.name === "/super-compact" ? "super" : "normal");
+            return;
+          }
+          if (parsed?.command.action === "auto-steering-prompt" && onAutoSteerPrompt) {
+            const command =
+              parsed.args.toLowerCase() === "--clear"
+                ? { kind: "clear" as const }
+                : parsed.args
+                  ? { kind: "set" as const, prompt: parsed.args }
+                  : { kind: "get" as const };
+            void Promise.resolve(onAutoSteerPrompt(command)).then((accepted) => {
+              if (accepted !== false) void draftController.setText(conversationId, "");
+            });
+            return;
+          }
+          if (parsed?.command.action === "auto-steering-prompt") {
+            setAttachmentError("请先启动 Inline Agent，再设置 Auto Steering 规则");
+            return;
+          }
+          const prompt = expandComposerSlashPrompt(value);
+          if (!prompt) {
+            setAttachmentError("深度研究需要一个研究主题，例如：/research 比较浏览器 Agent 架构");
+            return;
+          }
+          const researchMessage =
+            researchArmed || parsed?.command.action === "research" || isDeepResearchRequest(prompt);
+          const researchPrompt =
+            researchMessage && !isDeepResearchRequest(prompt) ? `/research ${prompt}` : prompt;
           void (async () => {
-            const draft = (await draftController.prepareSubmission(conversationId, value)).draft;
+            const draft = (await draftController.prepareSubmission(conversationId, researchPrompt))
+              .draft;
             await onAsk(draft);
+            setResearchArmed(false);
           })();
         }}
       >
@@ -382,6 +475,8 @@ export function InlineAgentCard({
           aria-label="围绕选区提问"
           value={draftView?.draft.text ?? ""}
           onKeyDown={(event) => {
+            autocomplete.onKeyDown(event);
+            if (event.defaultPrevented) return;
             if (
               event.key !== "Enter" ||
               event.shiftKey ||
@@ -398,6 +493,15 @@ export function InlineAgentCard({
             }
             const message = draftView?.draft.text.trim();
             if (!message || pendingAttachments > 0 || !onSteer) return;
+            if (parseComposerSlashCommand(message) || isDeepResearchRequest(message)) {
+              const parsed = parseComposerSlashCommand(message);
+              const prompt = parsed ? expandComposerSlashPrompt(message) : message;
+              if (!prompt) return;
+              void draftController
+                .prepareSubmission(conversationId, prompt)
+                .then(({ draft }) => onAsk(draft));
+              return;
+            }
             void (async () => {
               await draftController.prepareSubmission(conversationId, message);
               const accepted = await onSteer(message);
@@ -424,6 +528,12 @@ export function InlineAgentCard({
             );
           }}
         />
+        {showCommandHelp ? (
+          <div className="wa-command-help" role="status">
+            /compact、/super-compact、/auto-steering-prompt、/explain、/research、/summarize、/new、/attach、/stop
+          </div>
+        ) : null}
+        {autocomplete.menu}
         <div className="wa-inline-composer-actions">
           <label className="wa-icon-button" title="添加 Inline 附件">
             <Paperclip aria-hidden="true" size={15} />
@@ -439,6 +549,16 @@ export function InlineAgentCard({
               }}
             />
           </label>
+          <button
+            type="button"
+            className={`wa-icon-button wa-research-mode-toggle${researchArmed ? " is-armed" : ""}`}
+            aria-label="单次深度调研"
+            aria-pressed={researchArmed}
+            title={researchArmed ? "取消单次深度调研" : "开启单次深度调研"}
+            onClick={() => setResearchArmed((armed) => !armed)}
+          >
+            <Search aria-hidden="true" size={15} />
+          </button>
           <button
             type={stopping ? "button" : "submit"}
             aria-label={stopping ? "停止中" : stopAvailable ? "停止运行" : "发送 Inline 问题"}

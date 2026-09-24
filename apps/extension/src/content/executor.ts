@@ -18,7 +18,10 @@ import {
   type ResolveClickAtCommand,
 } from "../features/page-control/types";
 import {
+  type PageAnnotationMutationHandler,
+  type PageAnnotationRefreshHandler,
   PageAnnotationRenderer,
+  type PageAnnotationRetryHandler,
   ResearchAnchorRenderer,
 } from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
@@ -230,8 +233,11 @@ export class ContentPageExecutor {
   private readonly mouseActivity: MouseActivityTracker;
   private readonly network: NetworkObserver;
   private readonly researchAnchorRenderer = new ResearchAnchorRenderer();
-  private readonly pageAnnotationRenderer = new PageAnnotationRenderer();
+  private readonly pageAnnotationRenderer: PageAnnotationRenderer;
   private readonly pageAnnotations = new Map<string, PageAnnotationRecord>();
+  private pendingPageAnnotationReconcile:
+    | { batchId: string; records: Map<string, PageAnnotationRecord> }
+    | undefined;
   private readonly researchAnchors = new Map<
     string,
     Extract<PageCommand, { type: "renderReadingAid" }>["record"]
@@ -249,7 +255,26 @@ export class ContentPageExecutor {
     runUiTool?: RunUiTool,
     private readonly pageAutomation?: PageAutomationManager,
     private readonly lifecycleHooks?: LifecycleHookManager,
+    options: {
+      retryPageAnnotation?: PageAnnotationRetryHandler;
+      mutatePageAnnotations?: PageAnnotationMutationHandler;
+      refreshPageAnnotation?: PageAnnotationRefreshHandler;
+    } = {},
   ) {
+    this.pageAnnotationRenderer = new PageAnnotationRenderer(
+      options.retryPageAnnotation
+        ? async (record) => {
+            const updated = await options.retryPageAnnotation?.(record);
+            if (!updated) throw new PageControlError("NOT_FOUND", "重试未返回标注记录");
+            this.pageAnnotations.set(updated.id, updated);
+            return updated;
+          }
+        : undefined,
+      document,
+      true,
+      options.mutatePageAnnotations,
+      options.refreshPageAnnotation,
+    );
     this.modifications = new PageModificationRegistry(document, runUiTool);
     this.mouseActivity = new MouseActivityTracker(document);
     this.network = new NetworkObserver(document.defaultView?.performance ?? performance);
@@ -271,6 +296,7 @@ export class ContentPageExecutor {
     this.researchAnchorRenderer.clear();
     this.pageAnnotationRenderer.clear();
     this.pageAnnotations.clear();
+    this.pendingPageAnnotationReconcile = undefined;
     this.researchAnchors.clear();
     for (const release of this.pageResourceLeases.values()) release();
     this.pageResourceLeases.clear();
@@ -526,13 +552,48 @@ export class ContentPageExecutor {
           authorizedResourceRefs: command.authorizedResourceRefs,
         });
       case "renderPageAnnotations": {
+        if (command.action === "beginReconcile") {
+          this.pendingPageAnnotationReconcile = {
+            batchId: command.batchId as string,
+            records: new Map(),
+          };
+          return { staged: true };
+        }
+        if (command.action === "appendReconcile") {
+          const pending = this.pendingPageAnnotationReconcile;
+          if (!pending || pending.batchId !== command.batchId) {
+            throw new PageControlError("STALE_TARGET", "页面标注加载已被更新任务取代");
+          }
+          for (const record of command.records ?? []) {
+            pending.records.set(record.id, record);
+          }
+          return { staged: true, count: pending.records.size };
+        }
+        if (command.action === "commitReconcile") {
+          const pending = this.pendingPageAnnotationReconcile;
+          if (!pending || pending.batchId !== command.batchId) {
+            throw new PageControlError("STALE_TARGET", "页面标注加载已被更新任务取代");
+          }
+          this.pageAnnotations.clear();
+          for (const [id, record] of pending.records) {
+            this.pageAnnotations.set(id, record);
+          }
+          this.pendingPageAnnotationReconcile = undefined;
+          const results = this.pageAnnotationRenderer.render(
+            [...this.pageAnnotations.values()],
+            this.document.body,
+          );
+          return { coverage: { storage: true, dom: true }, results };
+        }
         if (command.action === "clear") {
+          this.pendingPageAnnotationReconcile = undefined;
           if (command.id === undefined) {
             this.pageAnnotations.clear();
           } else {
             this.pageAnnotations.delete(command.id);
           }
         } else if (command.action === "reconcile") {
+          this.pendingPageAnnotationReconcile = undefined;
           this.pageAnnotations.clear();
           for (const record of command.records ?? []) this.pageAnnotations.set(record.id, record);
         }

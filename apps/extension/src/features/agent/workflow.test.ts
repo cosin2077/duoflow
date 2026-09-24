@@ -132,6 +132,77 @@ function parseAutoSteeringJudgeUserMessage(content: string): Record<string, unkn
 }
 
 describe("AgentWorkflow", () => {
+  it("persists deep research mode and restores its instructions into model requests", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          yield { type: "text" as const, delta: "研究完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({
+      prompt: "/research 比较 MV3 Service Worker 恢复策略",
+      target: target(),
+    });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(started.run.researchMode).toBe(true);
+    expect(started.messages[0]?.content).toBe("比较 MV3 Service Worker 恢复策略");
+    expect(requests[0]?.messages[0]).toMatchObject({ role: "system" });
+    expect(requests[0]?.messages[0]?.content).toContain("深度研究模式");
+  });
+
+  it("enables deep research mode for an explicit continuation request", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          yield { type: "text" as const, delta: "第一轮完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({
+      prompt: "初始主题",
+      target: target(),
+    });
+    await workflow.waitForIdle(started.run.id);
+    const continued = await workflow.continueDraftFromUser(
+      started.run.id,
+      "继续核验",
+      target(),
+      [],
+      undefined,
+      true,
+    );
+    await workflow.waitForIdle(continued.run.id);
+
+    expect(continued.run.researchMode).toBe(true);
+    expect(requests.at(-1)?.messages[0]?.content).toContain("深度研究模式");
+  });
+
   it("uses the first completed exchange to name a new conversation", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -621,6 +692,44 @@ describe("AgentWorkflow", () => {
       messages: expect.arrayContaining([
         expect.objectContaining({ role: "user", content: "显式运行队首" }),
         expect.objectContaining({ role: "assistant", content: "队首完成" }),
+      ]),
+    });
+  });
+
+  it("runs queued research in deep research mode without storing the command marker", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          yield { type: "text" as const, delta: "已完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "初始任务", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    await new RunQueueRepository(database).enqueue(
+      started.conversation.id,
+      "/research 比较浏览器 Agent 架构",
+    );
+
+    const continued = await workflow.runQueuedInstruction(started.run.id, target());
+    await workflow.waitForIdle(continued.run.id);
+
+    expect(continued.run.researchMode).toBe(true);
+    expect(requests.at(-1)?.messages[0]?.content).toContain("深度研究模式");
+    await expect(workflow.getSnapshot(continued.run.id)).resolves.toMatchObject({
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: "user", content: "比较浏览器 Agent 架构" }),
       ]),
     });
   });

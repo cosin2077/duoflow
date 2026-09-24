@@ -396,7 +396,7 @@ describe("agent message routes", () => {
       target,
     );
     expect(workflow.deleteConversation).toHaveBeenCalledWith(draftRun.id);
-    expect(workflow.compact).toHaveBeenCalledWith(draftRun.id);
+    expect(workflow.compact).toHaveBeenCalledWith(draftRun.id, "normal");
     expect(workflow.retryConversationSave).toHaveBeenCalledWith(draftRun.id);
     expect(workflow.dismissTaskError).toHaveBeenCalledWith(draftRun.id);
     expect(workflow.recoveryPending).toHaveBeenCalledWith(draftRun.id);
@@ -433,12 +433,20 @@ describe("agent message routes", () => {
     });
     const sender = { id: "extension-id", url: "https://example.test/", tab: { id: 7 } };
 
-    await handler(request("agent.queue.add", { runId: activeRun.id, content: "下一步" }), sender);
+    await handler(
+      request("agent.queue.add", {
+        runId: activeRun.id,
+        content: "下一步",
+        researchMode: true,
+      }),
+      sender,
+    );
     await handler(
       request("agent.queue.update", {
         runId: activeRun.id,
         instructionId,
         content: "修改后的下一步",
+        researchMode: true,
       }),
       sender,
     );
@@ -448,11 +456,12 @@ describe("agent message routes", () => {
     );
     await handler(request("agent.queue.steer", { runId: activeRun.id, instructionId }), sender);
 
-    expect(workflow.enqueueInstruction).toHaveBeenCalledWith(activeRun.id, "下一步");
+    expect(workflow.enqueueInstruction).toHaveBeenCalledWith(activeRun.id, "下一步", true);
     expect(workflow.updateQueuedInstruction).toHaveBeenCalledWith(
       activeRun.id,
       instructionId,
       "修改后的下一步",
+      true,
     );
     expect(workflow.reorderQueuedInstructions).toHaveBeenCalledWith(activeRun.id, [instructionId]);
     expect(workflow.steerQueuedInstruction).toHaveBeenCalledWith(activeRun.id, instructionId);

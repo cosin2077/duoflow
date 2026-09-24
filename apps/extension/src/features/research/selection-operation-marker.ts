@@ -10,6 +10,23 @@ export interface SelectionOperationMarker {
   clear(): void;
 }
 
+interface MarkerEntry {
+  range: Range;
+  action: SelectionOperationAction;
+  nodes: HTMLSpanElement[];
+  background: string;
+  color: string;
+}
+
+interface SelectionOperationRegistry {
+  ownerDocument: Document;
+  layer: HTMLDivElement;
+  markers: Map<symbol, MarkerEntry>;
+  frame: number | undefined;
+  scheduleLayout(): void;
+  dispose(): void;
+}
+
 function rectsForRange(range: Range): DOMRect[] {
   try {
     const rects = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0);
@@ -30,10 +47,101 @@ const colors: Record<SelectionOperationAction, { background: string; color: stri
   tts: { background: "rgba(217, 119, 6, .2)", color: "#d97706" },
 };
 
+const registries = new WeakMap<Document, SelectionOperationRegistry>();
+
+function layoutMarker(registry: SelectionOperationRegistry, marker: MarkerEntry): void {
+  const rects = rectsForRange(marker.range);
+  while (marker.nodes.length < rects.length) {
+    const node = registry.ownerDocument.createElement("span");
+    node.setAttribute("aria-hidden", "true");
+    node.dataset.webAssistSelectionOperation = marker.action;
+    node.style.setProperty("position", "fixed", "important");
+    node.style.setProperty("display", "block", "important");
+    node.style.setProperty("pointer-events", "none", "important");
+    node.style.setProperty("box-sizing", "border-box", "important");
+    node.style.setProperty("border-radius", "2px", "important");
+    node.style.setProperty("background", marker.background, "important");
+    node.style.setProperty("box-shadow", `inset 0 -2px 0 ${marker.color}`, "important");
+    registry.layer.append(node);
+    marker.nodes.push(node);
+  }
+  marker.nodes.forEach((node, index) => {
+    const rect = rects[index];
+    if (!rect) {
+      node.hidden = true;
+      node.style.setProperty("display", "none", "important");
+      return;
+    }
+    node.hidden = false;
+    node.style.setProperty("display", "block", "important");
+    node.style.setProperty("left", `${rect.left}px`, "important");
+    node.style.setProperty("top", `${rect.top}px`, "important");
+    node.style.setProperty("width", `${rect.width}px`, "important");
+    node.style.setProperty("height", `${rect.height}px`, "important");
+  });
+}
+
+function createRegistry(ownerDocument: Document): SelectionOperationRegistry | undefined {
+  const parent = ownerDocument.documentElement ?? ownerDocument.body;
+  if (!parent) return undefined;
+
+  const layer = ownerDocument.createElement("div");
+  layer.dataset.webAssistSelectionOperationLayer = "true";
+  layer.style.setProperty("position", "fixed", "important");
+  layer.style.setProperty("inset", "0", "important");
+  layer.style.setProperty("z-index", "2147482999", "important");
+  layer.style.setProperty("pointer-events", "none", "important");
+  layer.style.setProperty("overflow", "visible", "important");
+  parent.append(layer);
+
+  let registry: SelectionOperationRegistry;
+  const layout = () => {
+    registry.frame = undefined;
+    for (const marker of registry.markers.values()) layoutMarker(registry, marker);
+  };
+  const scheduleLayout = () => {
+    if (registry.frame !== undefined) return;
+    const view = ownerDocument.defaultView;
+    if (!view?.requestAnimationFrame) {
+      layout();
+      return;
+    }
+    registry.frame = view.requestAnimationFrame(layout);
+  };
+  const onScroll = () => scheduleLayout();
+  const onResize = () => scheduleLayout();
+  const view = ownerDocument.defaultView;
+  ownerDocument.addEventListener("scroll", onScroll, true);
+  view?.addEventListener("resize", onResize, { passive: true });
+  view?.visualViewport?.addEventListener("scroll", onResize, { passive: true });
+  view?.visualViewport?.addEventListener("resize", onResize, { passive: true });
+
+  registry = {
+    ownerDocument,
+    layer,
+    markers: new Map(),
+    frame: undefined,
+    scheduleLayout,
+    dispose() {
+      ownerDocument.removeEventListener("scroll", onScroll, true);
+      view?.removeEventListener("resize", onResize);
+      view?.visualViewport?.removeEventListener("scroll", onResize);
+      view?.visualViewport?.removeEventListener("resize", onResize);
+      if (registry.frame !== undefined) view?.cancelAnimationFrame(registry.frame);
+      registry.frame = undefined;
+      registry.markers.clear();
+      layer.remove();
+      registries.delete(ownerDocument);
+    },
+  };
+  registries.set(ownerDocument, registry);
+  return registry;
+}
+
 /**
- * Draws a temporary Light DOM marker over the selected text while a page
- * operation is running. The marker is independent from the Shadow DOM UI and
- * never captures pointer events.
+ * Draws temporary, non-interactive markers over page selections. Concurrent
+ * operations share one Light DOM layer and one frame-coalesced layout registry
+ * per document.
  */
 export function beginSelectionOperationMarker(
   sourceRange: Range | undefined,
@@ -49,61 +157,25 @@ export function beginSelectionOperationMarker(
   }
   if (rectsForRange(range).length === 0) return undefined;
 
-  const view = ownerDocument.defaultView;
-  const layer = ownerDocument.createElement("div");
-  layer.dataset.webAssistSelectionOperationLayer = "true";
-  Object.assign(layer.style, {
-    position: "fixed",
-    inset: "0",
-    zIndex: "2147482999",
-    pointerEvents: "none",
-    overflow: "visible",
-  });
-  const nodes: HTMLSpanElement[] = [];
+  const registry = registries.get(ownerDocument) ?? createRegistry(ownerDocument);
+  if (!registry) return undefined;
+  const token = Symbol("selection-operation");
   const { background, color } = colors[action];
-  const layout = () => {
-    const rects = rectsForRange(range);
-    while (nodes.length < rects.length) {
-      const node = ownerDocument.createElement("span");
-      node.setAttribute("aria-hidden", "true");
-      Object.assign(node.style, {
-        position: "fixed",
-        display: "block",
-        pointerEvents: "none",
-        boxSizing: "border-box",
-        boxShadow: `inset 0 -2px 0 ${color}`,
-        background,
-        borderRadius: "2px",
-        transition: "opacity 120ms ease",
-      });
-      node.dataset.webAssistSelectionOperation = action;
-      layer.append(node);
-      nodes.push(node);
-    }
-    nodes.forEach((node, index) => {
-      const rect = rects[index];
-      if (!rect) {
-        node.hidden = true;
-        return;
-      }
-      node.hidden = false;
-      node.style.left = `${rect.left}px`;
-      node.style.top = `${rect.top}px`;
-      node.style.width = `${rect.width}px`;
-      node.style.height = `${rect.height}px`;
-    });
-  };
+  const marker: MarkerEntry = { range, action, nodes: [], background, color };
+  registry.markers.set(token, marker);
+  layoutMarker(registry, marker);
 
-  (ownerDocument.documentElement ?? ownerDocument.body).append(layer);
-  layout();
-  const onViewportChange = () => layout();
-  view?.addEventListener("resize", onViewportChange);
-  view?.addEventListener("scroll", onViewportChange, true);
   return {
     clear() {
-      view?.removeEventListener("resize", onViewportChange);
-      view?.removeEventListener("scroll", onViewportChange, true);
-      layer.remove();
+      const current = registries.get(ownerDocument);
+      if (!current?.markers.has(token)) return;
+      const active = current.markers.get(token);
+      active?.nodes.forEach((node) => {
+        node.remove();
+      });
+      current.markers.delete(token);
+      if (current.markers.size === 0) current.dispose();
+      else current.scheduleLayout();
     },
   };
 }

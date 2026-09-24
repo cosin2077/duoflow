@@ -1,8 +1,12 @@
 import "fake-indexeddb/auto";
 
-import { AnnotationRecordSchema, createId } from "@web-assist/contracts";
+import {
+  AnnotationRecordSchema,
+  createId,
+  PageAnnotationRecordSchema,
+} from "@web-assist/contracts";
 import Dexie from "dexie";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { PageAnnotationRenderer } from "./annotation-renderer";
@@ -324,5 +328,64 @@ describe("PageAnnotationService", () => {
     renderer.clear();
     expect(document.querySelector("mark[data-web-assist-annotation-v3]")).toBeNull();
     expect(document.querySelector<HTMLElement>("#target")?.style.outline).toBe("");
+  });
+
+  it("opens a grouped detail card and retries eligible records one at a time", async () => {
+    document.body.innerHTML = "<article>First target and second target</article>";
+    const first = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/article",
+      target: { kind: "text", anchor: { exact: "First target" } },
+      presentation: { style: "underline", color: "auto" },
+      content: { title: "第一段", sections: [{ title: "译文", markdown: "旧译文一" }] },
+      purpose: "translation",
+      groupId: "selection-group",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "translation", sourceConvId: "page-ui" },
+      tombstone: false,
+    });
+    const second = PageAnnotationRecordSchema.parse({
+      ...first,
+      id: createId("annotation"),
+      target: { kind: "text", anchor: { exact: "second target" } },
+      content: { title: "第二段", sections: [{ title: "译文", markdown: "旧译文二" }] },
+    });
+    const retry = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...first,
+        revision: 2,
+        content: { sections: [{ title: "译文", markdown: "新译文一" }] },
+      })
+      .mockRejectedValueOnce(new Error("revision changed"));
+    const renderer = new PageAnnotationRenderer(retry, document, false);
+
+    renderer.render([first, second], document.body);
+    document
+      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${first.id}"]`)
+      ?.click();
+
+    const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    expect(host?.shadowRoot?.textContent).toContain("第一段");
+    expect(host?.shadowRoot?.textContent).toContain("第二段");
+    expect(host?.shadowRoot?.textContent).toContain("旧译文一");
+
+    const retryGroup = [...(host?.shadowRoot?.querySelectorAll("button") ?? [])].find(
+      (button) => button.textContent === "重试同组翻译",
+    );
+    retryGroup?.click();
+    await vi.waitFor(() => expect(retry).toHaveBeenCalledTimes(2));
+
+    expect(retry.mock.calls.map(([record]) => record.id)).toEqual([first.id, second.id]);
+    expect(host?.shadowRoot?.textContent).toContain("新译文一");
+    expect(host?.shadowRoot?.textContent).toContain("旧译文二");
+    expect(host?.shadowRoot?.textContent).toContain("revision changed");
+
+    renderer.clear();
+    expect(document.querySelector("[data-web-assist-annotation-card]")).toBeNull();
+    expect(document.body.textContent).toContain("First target and second target");
   });
 });

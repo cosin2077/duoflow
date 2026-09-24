@@ -7,6 +7,7 @@ import {
   AnnotationRecordSchema,
   CanonicalMessageSchema,
   createId,
+  PageAnnotationRecordSchema,
   type ProviderProfile,
   ResearchAnchorRecordSchema,
 } from "@web-assist/contracts";
@@ -393,6 +394,88 @@ describe("research persistence", () => {
     expect(updated).toMatchObject({ ok: true, value: { color: "blue", note: "新备注" } });
     expect(removed).toMatchObject({ ok: true, value: { deleted: true } });
     await expect(service.list("https://example.test/article")).resolves.toEqual([]);
+  });
+
+  it("retries V3 reading aids with revision checks and preserves stored content on failure", async () => {
+    const database = createDatabase();
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/article",
+      target: { kind: "text", anchor: { exact: "Selected passage" } },
+      presentation: { style: "underline", color: "auto" },
+      content: { sections: [{ title: "译文", markdown: "先前译文" }] },
+      purpose: "translation",
+      groupId: "selection-group",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "translation", sourceConvId: "page-ui" },
+      tombstone: false,
+    });
+    await database.pageAnnotations.put(record);
+    const complete = vi.fn(async () => ({ text: "更新译文", model: "translation-model" }));
+    const router = registerResearchRoutes(new RpcRouter(), database, () => 30, complete);
+
+    const retried = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.v3.retry",
+      params: { pageUrl: record.pageKey, id: record.id, expectedRevision: 1 },
+    });
+
+    expect(retried).toMatchObject({
+      ok: true,
+      value: {
+        id: record.id,
+        revision: 2,
+        content: { sections: [{ title: "译文", markdown: "更新译文" }] },
+      },
+    });
+    expect(complete).toHaveBeenCalledWith({
+      kind: "translate",
+      text: "Selected passage",
+      targetLanguage: "zh-CN",
+      pageUrl: record.pageKey,
+    });
+
+    const stale = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.v3.retry",
+      params: { pageUrl: record.pageKey, id: record.id, expectedRevision: 1 },
+    });
+    expect(stale).toMatchObject({ ok: false, error: { code: "REVISION_CONFLICT" } });
+    await expect(database.pageAnnotations.get(record.id)).resolves.toMatchObject({
+      revision: 2,
+      content: { sections: [{ title: "译文", markdown: "更新译文" }] },
+    });
+
+    const failureRecord = PageAnnotationRecordSchema.parse({
+      ...record,
+      id: createId("annotation"),
+      target: { kind: "text", anchor: { exact: "Other passage" } },
+    });
+    await database.pageAnnotations.put(failureRecord);
+    const failureRouter = registerResearchRoutes(
+      new RpcRouter(),
+      database,
+      () => 40,
+      async () => {
+        throw new Error("provider unavailable");
+      },
+    );
+    const failed = await failureRouter.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.v3.retry",
+      params: { pageUrl: record.pageKey, id: failureRecord.id, expectedRevision: 1 },
+    });
+    expect(failed).toMatchObject({ ok: false });
+    await expect(database.pageAnnotations.get(failureRecord.id)).resolves.toMatchObject({
+      revision: 1,
+      content: { sections: [{ title: "译文", markdown: "先前译文" }] },
+    });
   });
 
   it("keeps global memory separate from matching site memory", async () => {
@@ -1209,6 +1292,8 @@ describe("translation and inline agent", () => {
     const close = screen.getByRole("button", { name: "关闭 Inline Agent" });
     await waitFor(() => expect(textbox).toHaveFocus());
     close.focus();
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(screen.getByRole("button", { name: "单次深度调研" })).toHaveFocus();
     await user.keyboard("{Shift>}{Tab}{/Shift}");
     expect(attachmentInput).toHaveFocus();
     await user.keyboard("{Escape}");

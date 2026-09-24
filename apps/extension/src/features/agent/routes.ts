@@ -22,6 +22,14 @@ import type { StartAgentInput } from "./workflow";
 
 interface AgentRouteWorkflow {
   start(input: StartAgentInput): Promise<AgentSessionSnapshot>;
+  continueDraftFromUser?(
+    runId: AgentRun["id"],
+    prompt: string,
+    target: StartAgentInput["target"],
+    artifactIds?: StartAgentInput["artifactIds"],
+    environment?: StartAgentInput["environment"],
+    researchMode?: boolean,
+  ): Promise<AgentSessionSnapshot>;
   createDraft(target: StartAgentInput["target"]): Promise<AgentSessionSnapshot>;
   continueDraft(
     runId: AgentRun["id"],
@@ -51,7 +59,7 @@ interface AgentRouteWorkflow {
     target: StartAgentInput["target"],
   ): Promise<AgentSessionSnapshot>;
   deleteConversation(runId: AgentRun["id"]): Promise<void>;
-  compact(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
+  compact(runId: AgentRun["id"], mode?: "normal" | "super"): Promise<AgentSessionSnapshot>;
   retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   dismissTaskError(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   getSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
@@ -64,11 +72,16 @@ interface AgentRouteWorkflow {
   resumeAutomation(conversationId: z.infer<typeof ConversationIdSchema>): Promise<void>;
   steer(runId: AgentRun["id"], message: string): void;
   listQueuedInstructions(runId: AgentRun["id"]): Promise<unknown>;
-  enqueueInstruction(runId: AgentRun["id"], content: string): Promise<unknown>;
+  enqueueInstruction(
+    runId: AgentRun["id"],
+    content: string,
+    researchMode?: boolean,
+  ): Promise<unknown>;
   updateQueuedInstruction(
     runId: AgentRun["id"],
     instructionId: z.infer<typeof QueuedInstructionIdSchema>,
     content: string,
+    researchMode?: boolean,
   ): Promise<unknown>;
   removeQueuedInstruction(
     runId: AgentRun["id"],
@@ -142,9 +155,13 @@ const StartSchema = z
     conversationId: ConversationIdSchema.optional(),
     artifactIds: z.array(ArtifactIdSchema).max(20).default([]),
     environment: AgentEnvironmentContextSchema.optional(),
+    researchMode: z.boolean().optional(),
   })
   .strict();
 const RunSchema = z.object({ runId: RunIdSchema }).strict();
+const CompactSchema = z
+  .object({ runId: RunIdSchema, mode: z.enum(["normal", "super"]).default("normal") })
+  .strict();
 const RenameSchema = z
   .object({ runId: RunIdSchema, title: z.string().trim().min(1).max(200) })
   .strict();
@@ -173,13 +190,18 @@ const SteerSchema = z
   .object({ runId: RunIdSchema, message: z.string().trim().min(1).max(100_000) })
   .strict();
 const QueueInstructionSchema = z
-  .object({ runId: RunIdSchema, content: z.string().trim().min(1).max(100_000) })
+  .object({
+    runId: RunIdSchema,
+    content: z.string().trim().min(1).max(100_000),
+    researchMode: z.boolean().optional(),
+  })
   .strict();
 const QueueItemSchema = z
   .object({ runId: RunIdSchema, instructionId: QueuedInstructionIdSchema })
   .strict();
 const QueueUpdateSchema = QueueItemSchema.extend({
   content: z.string().trim().min(1).max(100_000),
+  researchMode: z.boolean().optional(),
 }).strict();
 const QueueReorderSchema = z
   .object({
@@ -458,9 +480,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           );
         }
         case "agent.start": {
-          const { prompt, runId, artifactIds, environment, conversationId } = StartSchema.parse(
-            request.params,
-          );
+          const { prompt, runId, artifactIds, environment, conversationId, researchMode } =
+            StartSchema.parse(request.params);
           const target = await targetForSender(sender, options.documents, options.recoverDocument);
           if (runId !== undefined) {
             const snapshot = await workflow.getSnapshot(runId);
@@ -469,12 +490,19 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
             }
             await workflow.resumeAutomation(snapshot.conversation.id);
-            return success(
-              request,
-              environment === undefined
-                ? await workflow.continueDraft(runId, prompt, target, artifactIds)
-                : await workflow.continueDraft(runId, prompt, target, artifactIds, environment),
-            );
+            const continuation = workflow.continueDraftFromUser
+              ? workflow.continueDraftFromUser(
+                  runId,
+                  prompt,
+                  target,
+                  artifactIds,
+                  environment,
+                  researchMode,
+                )
+              : environment === undefined
+                ? workflow.continueDraft(runId, prompt, target, artifactIds)
+                : workflow.continueDraft(runId, prompt, target, artifactIds, environment);
+            return success(request, await continuation);
           }
           if (conversationId !== undefined) await workflow.resumeAutomation(conversationId);
           return success(
@@ -484,6 +512,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               artifactIds,
               ...(conversationId === undefined ? {} : { conversationId }),
               ...(environment === undefined ? {} : { environment }),
+              ...(researchMode === undefined ? {} : { researchMode }),
               target,
             }),
           );
@@ -612,18 +641,20 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         case "agent.queue.steer":
         case "agent.queue.run": {
           const runId =
-            request.method === "agent.steer"
-              ? SteerSchema.parse(request.params).runId
-              : request.method === "agent.queue.add"
-                ? QueueInstructionSchema.parse(request.params).runId
-                : request.method === "agent.queue.update"
-                  ? QueueUpdateSchema.parse(request.params).runId
-                  : request.method === "agent.queue.reorder"
-                    ? QueueReorderSchema.parse(request.params).runId
-                    : request.method === "agent.queue.remove" ||
-                        request.method === "agent.queue.steer"
-                      ? QueueItemSchema.parse(request.params).runId
-                      : RunSchema.parse(request.params).runId;
+            request.method === "agent.compact"
+              ? CompactSchema.parse(request.params).runId
+              : request.method === "agent.steer"
+                ? SteerSchema.parse(request.params).runId
+                : request.method === "agent.queue.add"
+                  ? QueueInstructionSchema.parse(request.params).runId
+                  : request.method === "agent.queue.update"
+                    ? QueueUpdateSchema.parse(request.params).runId
+                    : request.method === "agent.queue.reorder"
+                      ? QueueReorderSchema.parse(request.params).runId
+                      : request.method === "agent.queue.remove" ||
+                          request.method === "agent.queue.steer"
+                        ? QueueItemSchema.parse(request.params).runId
+                        : RunSchema.parse(request.params).runId;
           const snapshot = await workflow.getSnapshot(runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
@@ -631,7 +662,8 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           }
           if (request.method === "agent.get") return success(request, snapshot);
           if (request.method === "agent.compact") {
-            return success(request, await workflow.compact(runId));
+            const { mode } = CompactSchema.parse(request.params);
+            return success(request, await workflow.compact(runId, mode));
           }
           if (request.method === "agent.save.retry") {
             return success(request, await workflow.retryConversationSave(runId));
@@ -654,14 +686,19 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
             return success(request, await workflow.runQueuedInstruction(runId, target));
           }
           if (request.method === "agent.queue.add") {
-            const { content } = QueueInstructionSchema.parse(request.params);
-            return success(request, await workflow.enqueueInstruction(runId, content));
-          }
-          if (request.method === "agent.queue.update") {
-            const { instructionId, content } = QueueUpdateSchema.parse(request.params);
+            const { content, researchMode } = QueueInstructionSchema.parse(request.params);
             return success(
               request,
-              await workflow.updateQueuedInstruction(runId, instructionId, content),
+              await workflow.enqueueInstruction(runId, content, researchMode),
+            );
+          }
+          if (request.method === "agent.queue.update") {
+            const { instructionId, content, researchMode } = QueueUpdateSchema.parse(
+              request.params,
+            );
+            return success(
+              request,
+              await workflow.updateQueuedInstruction(runId, instructionId, content, researchMode),
             );
           }
           if (request.method === "agent.queue.remove") {

@@ -64,6 +64,7 @@ export interface ResearchToolDependencies {
       task: string;
       context?: string;
       resourceRefs?: readonly string[];
+      researchMode?: boolean;
       maxRounds: number;
       timeoutSeconds: number;
     },
@@ -305,7 +306,7 @@ const SubAgentSchema = z
     resourceRefs: z.array(z.string().trim().min(1).max(256)).max(32).optional(),
     allowedFileRefs: z.array(z.string().trim().min(1).max(4_096)).max(32).optional(),
     fileRefs: z.array(z.string().trim().min(1).max(4_096)).max(32).optional(),
-    max_rounds: z.number().int().min(1).max(50).default(10),
+    max_rounds: z.number().int().min(1).max(50).optional(),
     timeout_sec: z.number().int().min(30).max(3_600).default(1_800),
   })
   .strict()
@@ -1226,7 +1227,12 @@ export function registerResearchTools(
               maxItems: 32,
               items: { type: "string", minLength: 1, maxLength: 4_096 },
             },
-            max_rounds: { type: "integer", minimum: 1, maximum: 50, default: 10 },
+            max_rounds: {
+              type: "integer",
+              minimum: 1,
+              maximum: 50,
+              description: "默认普通任务 10 轮，深度研究 24 轮，最大 50",
+            },
             timeout_sec: { type: "integer", minimum: 30, maximum: 3_600, default: 1_800 },
           },
           ["task"],
@@ -1246,8 +1252,9 @@ export function registerResearchTools(
                   ? {}
                   : { allowedFileRefs: input.fileRefs }
                 : { allowedFileRefs: input.allowedFileRefs }),
-              maxRounds: input.max_rounds,
+              maxRounds: input.max_rounds ?? (context.researchMode ? 24 : 10),
               timeoutSeconds: input.timeout_sec,
+              researchMode: context.researchMode === true,
             },
             toolAbortSignal(context, input.timeout_sec * 1_000),
             context,

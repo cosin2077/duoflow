@@ -14,6 +14,7 @@ export interface ToolExecutionContext {
   conversationId?: string;
   approvalGranted?: boolean;
   signal?: AbortSignal;
+  researchMode?: boolean;
   approvalContext?: ToolApprovalContext;
   readOnly?: boolean;
   surface?: "agent" | "page-ui" | "subagent" | "translation";
