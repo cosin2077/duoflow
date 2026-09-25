@@ -67,6 +67,211 @@ describe("Google Drive Apps connector", () => {
     expect(discovered.operations).toEqual([]);
   });
 
+  it("pins Drive fetch to the provider origin and never follows redirects", async () => {
+    const drive = store(["drive.all_files"]);
+    const fetcher = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ id: "file-1", name: "File", mimeType: "text/plain" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const connector = createGoogleDriveConnector(drive, { request: fetcher });
+    const get = connector.operations.find(({ id }) => id === "drive.files.get");
+    if (!get) throw new Error("get operation missing");
+    const context = {
+      connection: { ...connection(["drive.all_files"]), epoch: "epoch-a" },
+      signal: new AbortController().signal,
+      operationId: "operation-get",
+    };
+
+    await get.execute(
+      await get.prepare({ connectionId: "drive-a", fileId: "file-1" }, context),
+      context,
+    );
+
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.stringMatching(/^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/file-1/u),
+      expect.objectContaining({ credentials: "omit", redirect: "error" }),
+    );
+  });
+
+  it("retries only safe reads for transient Drive failures and honors Retry-After", async () => {
+    const drive = store(["drive.all_files"]);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "2" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "file-1", name: "File", mimeType: "text/plain" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    const delays: number[] = [];
+    const connector = createGoogleDriveConnector(drive, {
+      request: fetcher,
+      random: () => 1,
+      sleep: async (milliseconds) => {
+        delays.push(milliseconds);
+      },
+    });
+    const get = connector.operations.find(({ id }) => id === "drive.files.get");
+    if (!get) throw new Error("get operation missing");
+    const context = {
+      connection: { ...connection(["drive.all_files"]), epoch: "epoch-a" },
+      signal: new AbortController().signal,
+      operationId: "operation-get",
+    };
+
+    await expect(
+      get.execute(
+        await get.prepare({ connectionId: "drive-a", fileId: "file-1" }, context),
+        context,
+      ),
+    ).resolves.toMatchObject({ data: { file: { id: "file-1" } } });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(delays).toEqual([2_000]);
+  });
+
+  it("maps Drive conflict and quota responses and does not retry writes", async () => {
+    const drive = store(["drive.all_files"]);
+    const fetcher = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }), {
+          status: 403,
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const connector = createGoogleDriveConnector(drive, {
+      request: fetcher,
+      sleep: async () => undefined,
+    });
+    const get = connector.operations.find(({ id }) => id === "drive.files.get");
+    const create = connector.operations.find(({ id }) => id === "drive.folders.create");
+    if (!get || !create) throw new Error("Drive operation missing");
+    const context = {
+      connection: { ...connection(["drive.all_files"]), epoch: "epoch-a" },
+      signal: new AbortController().signal,
+      operationId: "operation-test",
+    };
+
+    await expect(
+      get.execute(
+        await get.prepare({ connectionId: "drive-a", fileId: "file-1" }, context),
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "rate_limited", status: 403 });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+
+    fetcher.mockClear();
+    fetcher.mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "conflict" } }), {
+        status: 409,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    await expect(
+      create.execute(
+        await create.prepare({ connectionId: "drive-a", name: "Folder" }, context),
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "conflict", status: 409 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    fetcher.mockClear();
+    fetcher.mockRejectedValue(new TypeError("transient network failure"));
+    await expect(
+      create.execute(
+        await create.prepare({ connectionId: "drive-a", name: "Folder" }, context),
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "network_error" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts a stalled Drive request at its timeout and retries only the read", async () => {
+    const drive = store(["drive.all_files"]);
+    const signals: AbortSignal[] = [];
+    const fetcher = vi.fn<typeof fetch>(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!(signal instanceof AbortSignal)) throw new Error("request signal missing");
+          signals.push(signal);
+          signal.addEventListener(
+            "abort",
+            () => reject(new DOMException("aborted", "AbortError")),
+            {
+              once: true,
+            },
+          );
+        }),
+    );
+    const connector = createGoogleDriveConnector(drive, {
+      request: fetcher,
+      timeoutMs: 100,
+      random: () => 0,
+      sleep: async () => undefined,
+    });
+    const get = connector.operations.find(({ id }) => id === "drive.files.get");
+    if (!get) throw new Error("get operation missing");
+    const context = {
+      connection: { ...connection(["drive.all_files"]), epoch: "epoch-a" },
+      signal: new AbortController().signal,
+      operationId: "operation-get-timeout",
+    };
+
+    await expect(
+      get.execute(
+        await get.prepare({ connectionId: "drive-a", fileId: "file-1" }, context),
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "network_error" });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+  });
+
+  it("enforces byte limits while streaming responses without Content-Length", async () => {
+    const drive = store(["drive.all_files"]);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "file-1", name: "File", mimeType: "text/plain" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array(10 * 1024 * 1024 + 1), {
+          status: 200,
+          headers: { "content-type": "text/plain" },
+        }),
+      );
+    const connector = createGoogleDriveConnector(drive, {
+      request: fetcher,
+      download: async () => true,
+    });
+    const download = connector.operations.find(({ id }) => id === "drive.files.download");
+    if (!download) throw new Error("download operation missing");
+    const context = {
+      connection: { ...connection(["drive.all_files"]), epoch: "epoch-a" },
+      signal: new AbortController().signal,
+      operationId: "operation-read",
+    };
+
+    await expect(
+      download.execute(
+        await download.prepare({ connectionId: "drive-a", fileId: "file-1" }, context),
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "too_large" });
+  });
+
   it("builds a query-bound cursor and rejects it for another query", async () => {
     const limited = store(["drive.all_files"]);
     const fetcher = vi.fn<typeof fetch>(async (input) => {

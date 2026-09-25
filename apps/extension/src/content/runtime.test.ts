@@ -12,8 +12,18 @@ import {
 describe("content runtime messaging", () => {
   it("keeps the same document alive through BFCache and registers it again on restore", async () => {
     const currentWindow = new EventTarget();
-    const register = vi.fn(async () => undefined);
+    let resolveRestore: (() => void) | undefined;
+    const register = vi
+      .fn<() => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveRestore = resolve;
+          }),
+      );
     const lifecycle = installDocumentRegistrationLifecycle(currentWindow, register);
+    await lifecycle.ready();
     await Promise.resolve();
     expect(register).toHaveBeenCalledTimes(1);
 
@@ -25,13 +35,54 @@ describe("content runtime messaging", () => {
     const pageshow = new Event("pageshow");
     Object.defineProperty(pageshow, "persisted", { value: true });
     currentWindow.dispatchEvent(pageshow);
+    let restored = false;
+    const restoredReady = lifecycle.ready().then(() => {
+      restored = true;
+    });
     await Promise.resolve();
-
     expect(register).toHaveBeenCalledTimes(2);
+    expect(restored).toBe(false);
+    resolveRestore?.();
+    await restoredReady;
+    expect(restored).toBe(true);
+
     lifecycle.dispose();
     currentWindow.dispatchEvent(pageshow);
     await Promise.resolve();
     expect(register).toHaveBeenCalledTimes(2);
+  });
+
+  it("exposes the pending registration so document-bound RPCs can await it", async () => {
+    let resolveRegistration: (() => void) | undefined;
+    const register = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRegistration = resolve;
+        }),
+    );
+    const lifecycle = installDocumentRegistrationLifecycle(new EventTarget(), register);
+    let ready = false;
+    void lifecycle.ready().then(() => {
+      ready = true;
+    });
+    await Promise.resolve();
+    expect(register).toHaveBeenCalledOnce();
+    expect(ready).toBe(false);
+
+    resolveRegistration?.();
+    await lifecycle.ready();
+    expect(ready).toBe(true);
+    lifecycle.dispose();
+  });
+
+  it("preserves document registration failures so document-bound RPCs fail closed", async () => {
+    const failure = new Error("worker unavailable");
+    const register = vi.fn(() => Promise.reject(failure));
+    const lifecycle = installDocumentRegistrationLifecycle(new EventTarget(), register);
+
+    await expect(lifecycle.ready()).rejects.toBe(failure);
+    expect(register).toHaveBeenCalledOnce();
+    lifecycle.dispose();
   });
 
   it("returns the live document identity so a restarted worker can rebuild its registry", async () => {

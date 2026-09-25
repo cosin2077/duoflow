@@ -47,12 +47,17 @@ export interface InstalledContentExecutor {
 export function installDocumentRegistrationLifecycle(
   currentWindow: EventTarget,
   register: () => void | Promise<void>,
-): { dispose(): void } {
+): { ready(): Promise<void>; dispose(): void } {
   let suspendedInBfCache = false;
-  const registerSafely = () =>
-    void Promise.resolve()
-      .then(register)
-      .catch(() => undefined);
+  let readiness: Promise<void> = Promise.resolve();
+  const registerSafely = () => {
+    try {
+      readiness = Promise.resolve(register());
+    } catch (error) {
+      readiness = Promise.reject(error);
+    }
+    void readiness.catch(() => undefined);
+  };
   const onPageHide = (event: Event) => {
     if ("persisted" in event && event.persisted === true) suspendedInBfCache = true;
   };
@@ -65,6 +70,7 @@ export function installDocumentRegistrationLifecycle(
   currentWindow.addEventListener("pageshow", onPageShow);
   registerSafely();
   return {
+    ready: () => readiness,
     dispose() {
       currentWindow.removeEventListener("pagehide", onPageHide);
       currentWindow.removeEventListener("pageshow", onPageShow);
@@ -164,7 +170,7 @@ export function createContentLifecycleMessageHandler(
 export function installContentExecutor(): InstalledContentExecutor {
   const identity = createDocumentIdentity();
   const background = createChromeRpcClient();
-  let documentRegistration: Promise<void> = Promise.resolve();
+  let documentRegistrationReady: () => Promise<void> = () => Promise.resolve();
   const pageTools = new PageToolBridgeClient();
   const topDocument = window === window.top;
   const pageAutomation = topDocument
@@ -176,11 +182,11 @@ export function installContentExecutor(): InstalledContentExecutor {
         observeLifecycle: true,
         storage: {
           load: async () => {
-            await documentRegistration;
+            await documentRegistrationReady();
             return background.call("page.automation.load", { documentId: identity.documentId });
           },
           save: async (rules, options) => {
-            await documentRegistration;
+            await documentRegistrationReady();
             return background.call("page.automation.save", {
               documentId: identity.documentId,
               key: PAGE_AUTOMATION_STORAGE_KEY,
@@ -200,13 +206,13 @@ export function installContentExecutor(): InstalledContentExecutor {
         observeLifecycle: true,
         storage: {
           load: async () => {
-            await documentRegistration;
+            await documentRegistrationReady();
             return background.call("page.lifecycle-hooks.load", {
               documentId: identity.documentId,
             });
           },
           save: async (hooks, options) => {
-            await documentRegistration;
+            await documentRegistrationReady();
             return background.call("page.lifecycle-hooks.save", {
               documentId: identity.documentId,
               key: LIFECYCLE_HOOK_STORAGE_KEY,
@@ -250,7 +256,7 @@ export function installContentExecutor(): InstalledContentExecutor {
           const sendCancel = () => {
             if (cancelSent) return;
             cancelSent = true;
-            void documentRegistration
+            void documentRegistrationReady()
               .then(() =>
                 background.call("page.lifecycle-hooks.cancel", {
                   documentId: identity.documentId,
@@ -275,7 +281,7 @@ export function installContentExecutor(): InstalledContentExecutor {
             );
           });
           return Promise.race([
-            documentRegistration.then(() =>
+            documentRegistrationReady().then(() =>
               background.call("page.lifecycle-hooks.execute", {
                 documentId: identity.documentId,
                 executionId,
@@ -605,10 +611,10 @@ export function installContentExecutor(): InstalledContentExecutor {
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);
   const registration = installDocumentRegistrationLifecycle(window, () => {
-    documentRegistration = background.call("document.register", identity).then(() => undefined);
-    void documentRegistration.catch(() => undefined);
-    if (topDocument) schedulePageAnnotationReconcile(location.href);
+    return background.call("document.register", identity).then(() => undefined);
   });
+  documentRegistrationReady = registration.ready;
+  if (topDocument) schedulePageAnnotationReconcile(location.href);
   const lifecycleDisposers: Array<() => void> = [];
   let onAutomationStorageChanged:
     | ((changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void)

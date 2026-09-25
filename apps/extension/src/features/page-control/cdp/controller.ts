@@ -233,6 +233,10 @@ export class CdpPageController {
     return filtered.slice(-Math.min(Math.max(options.limit, 1), 500));
   }
 
+  clearConsoleLogs(tabId: number): void {
+    this.consoleEntries.delete(tabId);
+  }
+
   dispose(): void {
     this.debuggerAdapter.removeDetachListener(this.onDetach);
     this.debuggerAdapter.removeEventListener(this.onEvent);

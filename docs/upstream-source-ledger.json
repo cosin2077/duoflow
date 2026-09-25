@@ -455,14 +455,28 @@
       "endLine": 25295,
       "sourceSha256": "4ce03d7c0a9dce9805912c6034b9462ab63a08c8937a6e67ac8ed5bb5ba7119f",
       "domain": "observers",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "CONSOLE_LOG_CAP",
+        "isWebAssistConsoleEntry",
+        "serializeLogArg",
+        "hookedConsoleFunctions"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/page-control/cdp/controller.ts",
+        "apps/extension/src/features/page-control/cdp/console-lifecycle.ts",
+        "apps/extension/src/features/agent/browser-runtime-tools.ts",
+        "apps/extension/entrypoints/background.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/page-control/cdp/controller.test.ts",
+        "apps/extension/src/features/page-control/cdp/console-lifecycle.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
+      "nativeUpgrade": "Uses Chrome DevTools Protocol Console events instead of replacing page console functions, returns structured source and source location fields, excludes Web Assist diagnostics, and clears the per-tab history when a new top-level document commits or its tab closes.",
+      "reviewNotes": "Reviewed the complete 30-line upstream console hook, console_logs contract and clear behavior. The extension captures Console.messageAdded through the tab-scoped CDP controller, bounds history to 500 entries, caps serialized text, excludes [web-assist] diagnostics, and returns source URL/line/column when CDP supplies them. Added top-level onCommitted and tab-close cache cleanup so a newly loaded document cannot read a previous document's logs; clear:true now reports {ok:true,cleared:true}. Controller and tool regression tests pass. Unlike the userscript's always-installed console wrappers, CDP capture is leased on demand and detaches after the idle interval; continuous capture outside that window and real OOPIF/worker console behavior are not proven equivalent."
     },
     {
       "file": "client",
@@ -1187,17 +1201,71 @@
       "file": "client",
       "id": "lifecycle-hooks",
       "startLine": 58849,
-      "endLine": 63618,
-      "sourceSha256": "53205e44b6683294ec1793ab6c125b968f80d188f224db13bdbcc61dc1538da8",
+      "endLine": 59685,
+      "sourceSha256": "440a70167eb9b27074feca090c6f8a8aa3550a647e40f72dc162e6d84b8b8ab9",
       "domain": "lifecycle-hooks",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "LIFECYCLE_HOOK_STORAGE_KEY",
+        "createPageLifecycleHookManager",
+        "handleLifecycleHookEvent",
+        "initializeLifecycleHookRuntime"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/lifecycle-hooks-schema.ts",
+        "apps/extension/src/features/agent/lifecycle-hooks.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-main-world.ts",
+        "apps/extension/src/content/runtime.ts",
+        "apps/extension/entrypoints/background.ts",
+        "apps/extension/src/features/settings/LifecycleHooksView.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/lifecycle-hooks.test.ts",
+        "apps/extension/src/content/runtime.test.ts",
+        "apps/extension/e2e/lifecycle-hooks.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Reviewed only the 837-line lifecycle-hook source region and mapped hook schema, storage, approval, scheduling, MAIN-world execution, results/logs, cancellation and runtime initialization to extension paths and local evidence. Fixed a registration race: content RPCs now await the current document.register request before page automation or lifecycle-hook load/save/execute/cancel; startup settles the two managers independently and reports failures. The Chromium fixture verifies an async MAIN-world mutation after refresh and confirms a different origin does not run the hook. Mapping is not behavioral equivalence: the upstream runtime exposes GM storage, native notification, privileged GM request, cookies, clipboard, download, open-tab and direct tools/callTool. The extension MAIN-world adapter still offers page fetch, page toast, DOM/page globals, lifecycle/signal, log and sleep; extension-private capabilities remain unavailable pending a safe broker."
+    },
+    {
+      "file": "client",
+      "id": "apps-runtime",
+      "startLine": 59686,
+      "endLine": 63618,
+      "sourceSha256": "10d2f9b7dd5408e62213fb1bd9d602dc71dbd54b2d4a4903ba1427567df2b0b4",
+      "domain": "apps-runtime",
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createAppsConnections",
+        "createAppsJournal",
+        "createDriveConnector",
+        "createAppsRuntime",
+        "registerAppsTools",
+        "appsNetworkRequest"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/apps/connections.ts",
+        "apps/extension/src/features/apps/journal.ts",
+        "apps/extension/src/features/apps/registry.ts",
+        "apps/extension/src/features/apps/connectors.ts",
+        "apps/extension/src/features/apps/tool-adapter.ts",
+        "apps/extension/src/features/apps/routes.ts",
+        "apps/extension/entrypoints/background.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/apps/connections.test.ts",
+        "apps/extension/src/features/apps/journal.test.ts",
+        "apps/extension/src/features/apps/registry.test.ts",
+        "apps/extension/src/features/apps/connectors.test.ts",
+        "apps/extension/src/features/apps/tool-adapter.test.ts",
+        "apps/extension/src/features/apps/routes.test.ts"
+      ],
+      "visualStates": [],
+      "serverLinks": [],
+      "nativeUpgrade": "The extension uses Chrome downloads for local delivery and a background-owned Drive transport with credentials omitted, redirects blocked, streamed byte limits, bounded read retries, and operation approval enforced by the dispatcher.",
+      "reviewNotes": "Mapped the complete 3,933-line Apps Runtime region to the extension schema and connection handling, operation journal, discover/prepare/execute/reconcile registry, Drive connector, tool registration, RPC, and background transport. Confirmed that the shared Drive catalog contains 13 operations. The upstream Apps-specific behavior tests are 22 cases in tampermonkey.web-assist.apps-drive.test.mjs plus 4 Apps cases in tampermonkey.web-assist.tool-runtime.test.mjs; these are test cases, not 25 fixtures. The extension has explicit catalog, scope, approval, retry, timeout, error mapping, cursor, content, write-preflight, reconcile, and download coverage. This source mapping and local fixtures do not establish live Google OAuth/Drive behavior or 26-case dual-runtime equivalence."
     },
     {
       "file": "client",

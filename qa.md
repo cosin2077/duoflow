@@ -1,5 +1,31 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-25 Client `console_logs` 文档隔离
+
+- 上游 console capture 源码与工具清空合同已复核。扩展顶层导航提交会清除该 Tab 的旧文档日志；关闭 Tab 会清理缓存。`clear:true` 返回 `{"ok":true,"cleared":true}`。
+- Extension 定向 Vitest：`controller.test.ts`、`console-lifecycle.test.ts` + `complete-tools.test.ts`，65/65。
+- Extension 全量 Vitest：166 个文件，限两 worker 1,394/1,394。默认 worker 首次运行有 1 条 ChatShell 键盘 tab 用例失败，单独重跑和双 worker 全量复跑均通过。
+- Extension TypeScript、WXT production build、7 个改动文件 Biome、`git diff --check`、upstream audit、surface index 与 source-ledger progress 通过；构建保留既有 500 kB chunk warning。
+- source ledger 为 14 个 Client `mapped`、40 个 `unreviewed`。完整 source diff、双运行时清空语义和持续 CDP 捕获仍未证明等价。
+
+## 2026-09-25 Apps Runtime Drive transport 对齐
+
+- Extension Apps 定向 Vitest：6 个测试文件、36/36 通过；新增覆盖 credentials omission、禁止重定向、Retry-After、403 限流分类、409 conflict、写请求不重试、超时取消以及无 Content-Length 时的流式下载上限。
+- Extension 全量 Vitest：165 个文件、1,392/1,392 通过；包含 Annotation V3 分组详情卡与同组逐项重试回归。
+- Extension `tsc --noEmit`、WXT production build 和改动文件 Biome 检查通过。构建保留既有 500 kB chunk warning。
+- 上游 Apps 专项用例已核实为 26 项（Drive 22 项、Tool Runtime 4 项）。本地测试通过不代表真实 Google OAuth/Drive、Server 跨进程互操作或 26 项完整双运行时差分已通过。
+
+## 2026-09-25 Lifecycle Hook 文档注册竞态修复
+
+- Extension runtime 现在暴露当前 Document registration Promise；页面自动化与 Lifecycle Hook 的 load/save/execute/cancel 在注册完成前不会发送 document-bound RPC。BFCache 恢复会等待该文档重新注册。
+- 页面自动化与 Lifecycle Hook 的 startup 单独 settle，单个 manager 失败不会阻断另一 manager。
+- 定向 Extension Vitest：`runtime.test.ts` + `lifecycle-hooks.test.ts`，23/23；覆盖注册 pending、注册错误 fail-closed、BFCache 新注册等待和 Hook manager 场景。Extension `wxt prepare && tsc --noEmit` 退出码 0。
+- Extension 全量 Vitest：165 个文件、1,387/1,387。首次全量执行有 1 条 SettingsView 计时用例失败，发生时并行运行 WXT/TypeScript 与审计；该用例连续独立执行 8/8、SettingsView 整文件 45/45、`--maxWorkers=2` 全量和默认 worker 全量复跑均通过。没有发现产品代码回归。
+- WXT production build 成功，生成 MV3 产物，最低 Chrome 138；保留既有 500 kB chunk warning。
+- Chromium `lifecycle-hooks.spec.ts` 采用 `document_start`，确认精确 origin 首次导航与整页刷新后都在 MAIN world 完成异步 Hook，1/1。默认沙箱因 loopback `listen EPERM` 未启动；本机隔离 fixture 获准执行后通过。
+- 当次记录：`audit-upstream-source-ledger.mjs --allow-incomplete` 覆盖 70,635 行/39 个文件/92 个区域；36 个 Server `source-verified`、2 个 `native-upgrade-verified`、Client 12 个 `mapped` 和 42 个 `unreviewed`。Lifecycle Hook 区域为 837 行；Apps Runtime 当时尚未审阅。本轮后 Apps Runtime 已映射，当前为 Client 13 个 `mapped`/41 个 `unreviewed`。`git diff --check` 通过。
+- 未运行 Contracts、Agent Core、Companion、Server 的全仓交付套件；未执行真实生产 OAuth/Drive。当前 fixture 不证明生产 Server 或 62 项完整双运行时差分。MAIN-world 特权 broker 仍未实现，GM storage、桌面通知、受控跨域请求和工具调用仍不可用。
+
 ## 2026-09-25 Client 0.63.7 Annotation V3 对齐与交付复验
 
 - 扩展 selection toolbar/快捷键对精确匹配 Annotation V3 记录执行复用/改色；同色不写 revision，交叉或多条匹配可选择目标。注释修改使用冻结 revision，冲突保留草稿；关闭确认和保存中锁定均有测试覆盖。
@@ -8,7 +34,7 @@
 - Extension TypeScript `tsc --noEmit`、WXT production build 通过；生成 manifest 版本 `0.63.7`、最低 Chrome `138`。构建保留既有 500 kB chunk warning。
 - Contracts 54/54、Agent Core 82/82、Companion 26/26、Server 222/222；各包 TypeScript 检查通过，Server TypeScript build 和 Companion bundle build 通过。
 - 脚本测试 35/35；upstream audit、surface index、source-ledger progress、Server parity 和 `git diff --check` 通过。全仓 Biome 退出码 0，保留 17 条既有 CSS warning。
-- Client 源码账本现有 42 个 `unreviewed`、11 个 `mapped` 区域；选区、翻译/阅读辅助、锚点入口和鼠标活动模块均已绑定本地实现与测试证据（`mapped`），不代表双运行时 Oracle 等价。真实 OAuth/Drive、生产 Server、日常浏览器 OOPIF/设备行为和 62 项完整逐案双运行时差分仍未验收。
+- 当时 Client 源码账本为 42 个 `unreviewed`、11 个 `mapped` 区域；当前计数见本文件 Lifecycle Hook 最新记录。`mapped` 不代表双运行时 Oracle 等价。真实 OAuth/Drive、生产 Server、日常浏览器 OOPIF/设备行为和 62 项完整逐案双运行时差分仍未验收。
 
 ## 2026-09-25 页面工具 factory 延迟实例化
 

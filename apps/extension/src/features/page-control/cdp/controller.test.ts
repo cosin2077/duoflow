@@ -314,6 +314,24 @@ describe("CdpPageController", () => {
     lease.release();
     controller.dispose();
   });
+
+  it("clears console history for a replaced document without affecting another tab", async () => {
+    const debuggerAdapter = new FakeDebugger();
+    const controller = new CdpPageController(debuggerAdapter);
+    for (const tabId of [4, 5]) {
+      const lease = await controller.acquire(tabId);
+      debuggerAdapter.emitEvent(tabId, "Console.messageAdded", {
+        message: { source: "console-api", level: "log", text: `tab-${tabId}`, timestamp: tabId },
+      });
+      lease.release();
+    }
+
+    controller.clearConsoleLogs(4);
+
+    expect(controller.consoleLogs(4, { limit: 20 })).toEqual([]);
+    expect(controller.consoleLogs(5, { limit: 20 })).toMatchObject([{ text: "tab-5" }]);
+    controller.dispose();
+  });
 });
 
 describe("redactCdpValue", () => {
