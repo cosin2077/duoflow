@@ -72,7 +72,9 @@ function setup() {
         ({ ...child, status: "running" }) as AgentRun,
     ),
     getRun: vi.fn(async () => child),
+    waitForRunIdle: vi.fn(async (_runId: RunId) => undefined),
     getResult: vi.fn(async () => "任务结果"),
+    deleteChildConversation: vi.fn(async () => undefined),
     appendOutcome: vi.fn(
       async (_sourceRunId: RunId, _message: string, _messageId: string) => undefined,
     ),
@@ -88,12 +90,14 @@ function setup() {
     listRecoverableEnvelopes: vi.fn(async () =>
       [...envelopes.values()].filter((envelope) => envelope.delivery !== "finalized"),
     ),
-    settleEnvelope: vi.fn(async (id: string, status: "completed" | "failed" | "closed") => {
-      const envelope = envelopes.get(id);
-      if (envelope?.status !== "active" && envelope?.status !== "preparing") return false;
-      envelopes.set(id, { ...envelope, status, phase: "terminal", delivery: "pending" });
-      return true;
-    }),
+    settleEnvelope: vi.fn(
+      async (id: string, status: "completed" | "failed" | "closed" | "cancelled") => {
+        const envelope = envelopes.get(id);
+        if (envelope?.status !== "active" && envelope?.status !== "preparing") return false;
+        envelopes.set(id, { ...envelope, status, phase: "terminal", delivery: "pending" });
+        return true;
+      },
+    ),
     activateEnvelope: vi.fn(async (id: string) => {
       const envelope = envelopes.get(id);
       if (!envelope) return undefined;
@@ -183,6 +187,9 @@ describe("BackgroundTabTaskService", () => {
     await expect(dispatched).resolves.toMatchObject({ status: "cancelled" });
     expect(dependencies.stopRun).toHaveBeenCalledWith(firstEnvelope(envelopes).childRunId);
     expect(dependencies.closeTab).toHaveBeenCalledOnce();
+    expect(dependencies.deleteChildConversation).toHaveBeenCalledWith(
+      firstEnvelope(envelopes).childRunId,
+    );
     await service.restore();
     expect(dependencies.continueChild).toHaveBeenCalledTimes(1);
   });
@@ -377,7 +384,7 @@ describe("BackgroundTabTaskService", () => {
   });
 
   it("dispatches fire-and-forget work to an inactive tab and reports completion", async () => {
-    const { service, dependencies, complete } = setup();
+    const { service, dependencies, complete, envelopes } = setup();
     const sourceRunId = createId("run");
 
     await expect(
@@ -392,6 +399,9 @@ describe("BackgroundTabTaskService", () => {
 
     expect(dependencies.openTab).toHaveBeenCalledWith("https://child.example/task", false);
     expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+    expect(dependencies.deleteChildConversation).toHaveBeenCalledWith(
+      firstEnvelope(envelopes).childRunId,
+    );
     expect(dependencies.appendOutcome).toHaveBeenCalledWith(
       sourceRunId,
       expect.stringContaining("后台任务完成 · child.example"),
@@ -483,11 +493,66 @@ describe("BackgroundTabTaskService", () => {
     await vi.waitFor(() => expect(dependencies.appendOutcome).toHaveBeenCalled());
 
     expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+    expect(dependencies.deleteChildConversation).toHaveBeenCalledWith(
+      firstEnvelope(envelopes).childRunId,
+    );
     expect(dependencies.appendOutcome).toHaveBeenCalledWith(
       expect.any(String),
       expect.stringContaining("后台任务失败 · child.example（任务已终止）"),
       expect.stringMatching(/^message_/),
     );
+  });
+
+  it("closes a terminal tab if its outcome cannot be persisted yet", async () => {
+    const { service, dependencies, envelopes, fail } = setup();
+    await service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "完成签到",
+      wait: false,
+    });
+    dependencies.appendOutcome.mockRejectedValueOnce(new Error("temporary delivery failure"));
+
+    fail();
+
+    await vi.waitFor(() => expect(dependencies.closeTab).toHaveBeenCalledWith(9));
+    expect(firstEnvelope(envelopes)).toMatchObject({ status: "failed", delivery: "claimed" });
+  });
+
+  it("waits for the child workflow to release its run before deleting its transcript", async () => {
+    const { service, dependencies, complete } = setup();
+    const order: string[] = [];
+    await service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "完成签到",
+      wait: false,
+    });
+    dependencies.closeTab.mockImplementationOnce(async () => {
+      order.push("close-tab");
+    });
+    dependencies.appendOutcome.mockImplementationOnce(async () => {
+      order.push("append-outcome");
+    });
+    dependencies.waitForRunIdle.mockImplementationOnce(async () => {
+      order.push("wait-for-run-idle");
+    });
+    dependencies.deleteChildConversation.mockImplementationOnce(async () => {
+      order.push("delete-child-conversation");
+    });
+    dependencies.finalizeDelivery.mockImplementationOnce(async () => {
+      order.push("finalize-delivery");
+      return true;
+    });
+
+    complete();
+
+    await vi.waitFor(() => expect(dependencies.finalizeDelivery).toHaveBeenCalled());
+    expect(order).toEqual([
+      "close-tab",
+      "append-outcome",
+      "wait-for-run-idle",
+      "delete-child-conversation",
+      "finalize-delivery",
+    ]);
   });
 
   it("restores an active background task after service-worker restart", async () => {
@@ -599,7 +664,7 @@ describe("BackgroundTabTaskService", () => {
   });
 
   it("settles a manually closed task once even when Chrome delivers duplicate removal events", async () => {
-    const { service, dependencies } = setup();
+    const { service, dependencies, envelopes } = setup();
     await service.dispatch(createId("run"), {
       url: "https://child.example/task",
       instruction: "完成签到",
@@ -609,6 +674,10 @@ describe("BackgroundTabTaskService", () => {
     await Promise.all([service.handleTabClosed(9), service.handleTabClosed(9)]);
 
     await vi.waitFor(() => expect(dependencies.appendOutcome).toHaveBeenCalledTimes(1));
+    expect(dependencies.stopRun).toHaveBeenCalledWith(firstEnvelope(envelopes).childRunId);
+    expect(dependencies.deleteChildConversation).toHaveBeenCalledWith(
+      firstEnvelope(envelopes).childRunId,
+    );
     expect(dependencies.appendOutcome).toHaveBeenCalledWith(
       expect.any(String),
       expect.stringContaining("后台任务中止 · child.example"),
