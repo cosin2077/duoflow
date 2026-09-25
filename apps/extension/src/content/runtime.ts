@@ -164,6 +164,7 @@ export function createContentLifecycleMessageHandler(
 export function installContentExecutor(): InstalledContentExecutor {
   const identity = createDocumentIdentity();
   const background = createChromeRpcClient();
+  let documentRegistration: Promise<void> = Promise.resolve();
   const pageTools = new PageToolBridgeClient();
   const topDocument = window === window.top;
   const pageAutomation = topDocument
@@ -174,14 +175,19 @@ export function installContentExecutor(): InstalledContentExecutor {
         observeMutations: true,
         observeLifecycle: true,
         storage: {
-          load: () => background.call("page.automation.load", { documentId: identity.documentId }),
-          save: (rules, options) =>
-            background.call("page.automation.save", {
+          load: async () => {
+            await documentRegistration;
+            return background.call("page.automation.load", { documentId: identity.documentId });
+          },
+          save: async (rules, options) => {
+            await documentRegistration;
+            return background.call("page.automation.save", {
               documentId: identity.documentId,
               key: PAGE_AUTOMATION_STORAGE_KEY,
               rules,
               ...(options?.deletedIds === undefined ? {} : { deletedIds: options.deletedIds }),
-            }),
+            });
+          },
         },
       })
     : undefined;
@@ -193,15 +199,21 @@ export function installContentExecutor(): InstalledContentExecutor {
         observeMutations: true,
         observeLifecycle: true,
         storage: {
-          load: () =>
-            background.call("page.lifecycle-hooks.load", { documentId: identity.documentId }),
-          save: (hooks, options) =>
-            background.call("page.lifecycle-hooks.save", {
+          load: async () => {
+            await documentRegistration;
+            return background.call("page.lifecycle-hooks.load", {
+              documentId: identity.documentId,
+            });
+          },
+          save: async (hooks, options) => {
+            await documentRegistration;
+            return background.call("page.lifecycle-hooks.save", {
               documentId: identity.documentId,
               key: LIFECYCLE_HOOK_STORAGE_KEY,
               hooks,
               ...(options?.deletedIds === undefined ? {} : { deletedIds: options.deletedIds }),
-            }),
+            });
+          },
         },
         runtimeApis: {
           fetch: (input, init) => window.fetch(input, init),
@@ -238,11 +250,13 @@ export function installContentExecutor(): InstalledContentExecutor {
           const sendCancel = () => {
             if (cancelSent) return;
             cancelSent = true;
-            void background
-              .call("page.lifecycle-hooks.cancel", {
-                documentId: identity.documentId,
-                executionId,
-              })
+            void documentRegistration
+              .then(() =>
+                background.call("page.lifecycle-hooks.cancel", {
+                  documentId: identity.documentId,
+                  executionId,
+                }),
+              )
               .catch(() => undefined);
           };
           const aborted = new Promise<never>((_, reject) => {
@@ -261,29 +275,31 @@ export function installContentExecutor(): InstalledContentExecutor {
             );
           });
           return Promise.race([
-            background.call("page.lifecycle-hooks.execute", {
-              documentId: identity.documentId,
-              executionId,
-              hookId: hook.id,
-              revision: hook.revision,
-              event: {
-                type: event.type,
-                ...(event.url === undefined ? {} : { url: event.url }),
-                ...(event.navigationId === undefined ? {} : { navigationId: event.navigationId }),
-                ...(event.persisted === undefined ? {} : { persisted: event.persisted }),
-                ...(event.addedRoots === undefined
-                  ? {}
-                  : {
-                      addedRoots: event.addedRoots.slice(0, 200).map((root) => ({
-                        tagName: root.tagName,
-                        ...(root.id ? { id: root.id } : {}),
-                        ...(typeof root.className === "string" && root.className
-                          ? { className: root.className.slice(0, 512) }
-                          : {}),
-                      })),
-                    }),
-              },
-            }),
+            documentRegistration.then(() =>
+              background.call("page.lifecycle-hooks.execute", {
+                documentId: identity.documentId,
+                executionId,
+                hookId: hook.id,
+                revision: hook.revision,
+                event: {
+                  type: event.type,
+                  ...(event.url === undefined ? {} : { url: event.url }),
+                  ...(event.navigationId === undefined ? {} : { navigationId: event.navigationId }),
+                  ...(event.persisted === undefined ? {} : { persisted: event.persisted }),
+                  ...(event.addedRoots === undefined
+                    ? {}
+                    : {
+                        addedRoots: event.addedRoots.slice(0, 200).map((root) => ({
+                          tagName: root.tagName,
+                          ...(root.id ? { id: root.id } : {}),
+                          ...(typeof root.className === "string" && root.className
+                            ? { className: root.className.slice(0, 512) }
+                            : {}),
+                        })),
+                      }),
+                },
+              }),
+            ),
             aborted,
           ]);
         },
@@ -589,7 +605,8 @@ export function installContentExecutor(): InstalledContentExecutor {
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
   chrome.runtime.onMessage.addListener(onPermissionMessage);
   const registration = installDocumentRegistrationLifecycle(window, () => {
-    void background.call("document.register", identity).catch(() => undefined);
+    documentRegistration = background.call("document.register", identity).then(() => undefined);
+    void documentRegistration.catch(() => undefined);
     if (topDocument) schedulePageAnnotationReconcile(location.href);
   });
   const lifecycleDisposers: Array<() => void> = [];
@@ -655,15 +672,30 @@ export function installContentExecutor(): InstalledContentExecutor {
       history.replaceState = originalReplaceState;
       document.removeEventListener("DOMContentLoaded", onDomReady);
     });
-    void Promise.all([pageAutomation?.start(), lifecycleHooks?.start()])
-      .then(([pageStarted, lifecycleStarted]) => {
+    void Promise.allSettled([pageAutomation?.start(), lifecycleHooks?.start()])
+      .then(([pageResult, lifecycleResult]) => {
+        const pageStarted = pageResult.status === "fulfilled" ? pageResult.value : undefined;
+        const lifecycleStarted =
+          lifecycleResult.status === "fulfilled" ? lifecycleResult.value : undefined;
+        if (pageResult.status === "rejected") {
+          console.error("[web-assist] page automation startup failed", pageResult.reason);
+        } else if (pageStarted?.ok !== true) {
+          console.error("[web-assist] page automation startup failed", pageStarted);
+        }
+        if (lifecycleResult.status === "rejected") {
+          console.error("[web-assist] lifecycle Hook startup failed", lifecycleResult.reason);
+        } else if (lifecycleStarted?.ok !== true) {
+          console.error("[web-assist] lifecycle Hook startup failed", lifecycleStarted);
+        }
         pageAutomationStarted = pageStarted?.ok === true || lifecycleStarted?.ok === true;
-        if (pageStarted?.ok !== true) return;
-        return pageAutomation?.handleLifecycle({
-          type: "document_start",
-          documentId: identity.documentId,
-          url: location.href,
-        });
+        if (pageStarted?.ok === true) {
+          return pageAutomation?.handleLifecycle({
+            type: "document_start",
+            documentId: identity.documentId,
+            url: location.href,
+          });
+        }
+        return undefined;
       })
       .then(() => {
         // DOMContentLoaded may have fired while chrome.storage was still loading.

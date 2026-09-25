@@ -1,5 +1,15 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-25 Client 0.63.7 Annotation V3 选区与编辑安全
+
+- 同步上游 Client `0.63.7`。Client SHA-256 为 `906984a71bcfa01660d0a590c05e5977a4e888c20f070fefbc40894838df08e1`（63,860 行）；62 个工具合同摘要未变；62 个行为测试文件清单 SHA-256 为 `769181eae1619e4d15bee79309f23d33acef1963fe987a152db3d7c00ba1796f`。Server 保持 `0.21.0`。
+- 扩展 selection toolbar/快捷键现在直接读写 Annotation V3：精确匹配时复用既有记录；同色重复高亮不写入、不增加 revision；颜色改变时带当前 revision 更新；部分重叠或多条匹配不会误合并。
+- 编辑既有批注会冻结 Range、选区和版本，列表读取失败/跳页时不对新页面执行旧请求；保存冲突时保留文本草稿。SPA URL 变化会清理编辑弹窗、候选项、旧选区和标记。
+- 注释编辑器对内容或颜色变更的取消/Escape 提供二次确认；保存期间禁止重复提交、修改和关闭。V3 卡片已有分组详情、候选切换、移除注释确认、交互锁、批量重试和 revision 冲突后草稿恢复。
+- 对齐审计、surface index、source-ledger progress audit 已按 sibling dirty snapshot 更新。source ledger 现覆盖 70,635 行、39 个文件、91 个区域；Client 有 11 个 `mapped`、42 个 `unreviewed` 区域。批注、选区工具栏、锚点入口、翻译阅读辅助和鼠标活动采集已绑定实现与本地测试；`mapped` 只记录源码/路径及本地证据，不代表行为等价。
+- 本地交付复验：扩展全量 Vitest 1385/1385、完整 Chromium E2E 70/70（研究子套件 9/9）、Contracts 54/54、Agent Core 82/82、Companion 26/26、Server 222/222；各包 TypeScript 检查、Extension/Server/Companion 构建、upstream/ledger/Server 审计和脚本测试 35/35 通过；Biome 退出码 0（17 条既有 CSS warning）。新增 E2E 覆盖 Inline 未发送问题草稿随持久锚点跨整页刷新恢复。详见 [qa.md](qa.md)。
+- 上游 sibling 的 userscript 与测试仍有未提交修改；本项目只读冻结该工作树，不修改、不清理。真实 Chromium UI、OAuth/Drive、生产 Server 和完整逐项双运行时差分仍需外部验收。
+
 ## 2026-09-25 Client 0.63.6 基线同步
 
 - 上游 Client 仅将 metadata `@version` 与运行时 `SCRIPT_VERSION` 从 `0.63.5` 升至 `0.63.6`；62 个工具合同、62 个行为测试清单与 Server `0.21.0` 摘要未变化。

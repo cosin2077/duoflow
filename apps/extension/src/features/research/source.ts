@@ -2,8 +2,8 @@ import {
   type AnnotationColor,
   type AnnotationRecord,
   AnnotationRecordSchema,
-  type PageAnnotationChange,
   type NewResearchAnchor,
+  type PageAnnotationChange,
   type PageAnnotationRecord,
   PageAnnotationRecordSchema,
   type ResearchAnchorRecord,
@@ -18,7 +18,7 @@ export interface ResearchSource {
   listPageAnnotations(pageUrl: string): Promise<PageAnnotationRecord[]>;
   updatePageAnnotation(
     record: PageAnnotationRecord,
-    patch: Extract<PageAnnotationChange, { op: "update" }>['patch'],
+    patch: Extract<PageAnnotationChange, { op: "update" }>["patch"],
   ): Promise<PageAnnotationRecord>;
   listAnnotations(pageUrl: string): Promise<AnnotationRecord[]>;
   listResearchAnchors(pageUrl: string): Promise<ResearchAnchorRecord[]>;
@@ -83,9 +83,7 @@ export const chromeResearchSource: ResearchSource = {
         ok: z.literal(true),
         saved: z.literal(true),
         items: z.array(
-          z
-            .object({ id: z.string(), after: PageAnnotationRecordSchema.nullable() })
-            .passthrough(),
+          z.object({ id: z.string(), after: PageAnnotationRecordSchema.nullable() }).passthrough(),
         ),
       })
       .passthrough()

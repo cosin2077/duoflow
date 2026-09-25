@@ -7,7 +7,6 @@ import type { ResearchPopoverPosition } from "./floating-position";
 const swatches: { color: AnnotationColor; label: string }[] = [
   { color: "yellow", label: "黄色批注" },
   { color: "pink", label: "粉色批注" },
-  { color: "red", label: "红色批注" },
   { color: "blue", label: "蓝色批注" },
   { color: "green", label: "绿色批注" },
 ];
@@ -26,13 +25,28 @@ export function AnnotationEditor({
   initialColor?: AnnotationColor;
   initialNote?: string;
   requireNote?: boolean;
-  onSave(value: { color: AnnotationColor; note?: string }): void;
+  onSave(value: { color: AnnotationColor; note?: string }): void | Promise<void>;
   onCancel(): void;
 }) {
   const [color, setColor] = useState<AnnotationColor>(initialColor);
   const [note, setNote] = useState(initialNote);
   const [noteError, setNoteError] = useState<string>();
-  const dialogRef = useManagedDialog<HTMLDivElement>(onCancel, "textarea");
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const requestCancel = () => {
+    if (saving) return;
+    if (note !== initialNote || color !== initialColor) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onCancel();
+  };
+  const dialogRef = useManagedDialog<HTMLDivElement>(requestCancel, "textarea");
+  const confirmRef = useManagedDialog<HTMLDivElement>(
+    () => setConfirmDiscard(false),
+    "[data-discard-cancel]",
+    { enabled: confirmDiscard },
+  );
   return (
     <div
       ref={dialogRef}
@@ -52,6 +66,7 @@ export function AnnotationEditor({
             name="annotation-color"
             aria-label={swatch.label}
             checked={color === swatch.color}
+            disabled={saving}
             className={`wa-swatch wa-swatch-${swatch.color}`}
             onChange={() => setColor(swatch.color)}
           />
@@ -63,6 +78,7 @@ export function AnnotationEditor({
           aria-label="批注备注"
           rows={2}
           value={note}
+          disabled={saving}
           placeholder="备注（可选）"
           onChange={(event) => {
             setNote(event.currentTarget.value);
@@ -72,24 +88,57 @@ export function AnnotationEditor({
       </label>
       {noteError ? <p role="alert">{noteError}</p> : null}
       <div className="wa-annotation-actions">
-        <button type="button" aria-label="取消批注" title="取消" onClick={onCancel}>
+        <button
+          type="button"
+          aria-label="取消批注"
+          title="取消"
+          disabled={saving}
+          onClick={requestCancel}
+        >
           <X aria-hidden="true" size={16} />
         </button>
         <button
           type="button"
           aria-label="保存批注"
-          title="保存"
+          title={saving ? "保存中" : "保存"}
+          disabled={saving}
           onClick={() => {
             if (requireNote && !note.trim()) {
               setNoteError("注释内容不能为空");
               return;
             }
-            onSave({ color, ...(note.trim() ? { note: note.trim() } : {}) });
+            setSaving(true);
+            void Promise.resolve()
+              .then(() => onSave({ color, ...(note.trim() ? { note: note.trim() } : {}) }))
+              .catch(() => undefined)
+              .finally(() => setSaving(false));
           }}
         >
-          <Check aria-hidden="true" size={16} />
+          {saving ? "保存中…" : <Check aria-hidden="true" size={16} />}
         </button>
       </div>
+      {confirmDiscard ? (
+        <div className="wa-annotation-discard-backdrop" role="presentation">
+          <div
+            ref={confirmRef}
+            className="wa-annotation-discard-confirm"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="放弃注释修改"
+            aria-describedby="wa-annotation-discard-message"
+          >
+            <p id="wa-annotation-discard-message">放弃尚未保存的注释修改？</p>
+            <div className="wa-annotation-discard-actions">
+              <button type="button" data-discard-cancel onClick={() => setConfirmDiscard(false)}>
+                继续编辑
+              </button>
+              <button type="button" className="is-danger" onClick={onCancel}>
+                放弃修改
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

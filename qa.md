@@ -1,5 +1,15 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-25 Client 0.63.7 Annotation V3 对齐与交付复验
+
+- 扩展 selection toolbar/快捷键对精确匹配 Annotation V3 记录执行复用/改色；同色不写 revision，交叉或多条匹配可选择目标。注释修改使用冻结 revision，冲突保留草稿；关闭确认和保存中锁定均有测试覆盖。
+- 上游新增后的批注相关 userscript 测试：2 个文件、259/259；扩展 `PageAgentApp.test.tsx` + `research.test.tsx`：118/118；Annotation V3 renderer/service：16/16；扩展全量 Vitest：165 个文件、1385/1385。
+- Chromium `e2e/research.spec.ts`：新增 Inline 未发送草稿跨整页刷新恢复用例后为 9/9；完整 Chromium E2E：70/70（单 worker，当前 0.63.7 源码 Oracle 与本机隔离 fixtures）。新增用例确认草稿已写入后关闭卡片，整页刷新并点击持久锚点可恢复输入。
+- Extension TypeScript `tsc --noEmit`、WXT production build 通过；生成 manifest 版本 `0.63.7`、最低 Chrome `138`。构建保留既有 500 kB chunk warning。
+- Contracts 54/54、Agent Core 82/82、Companion 26/26、Server 222/222；各包 TypeScript 检查通过，Server TypeScript build 和 Companion bundle build 通过。
+- 脚本测试 35/35；upstream audit、surface index、source-ledger progress、Server parity 和 `git diff --check` 通过。全仓 Biome 退出码 0，保留 17 条既有 CSS warning。
+- Client 源码账本现有 42 个 `unreviewed`、11 个 `mapped` 区域；选区、翻译/阅读辅助、锚点入口和鼠标活动模块均已绑定本地实现与测试证据（`mapped`），不代表双运行时 Oracle 等价。真实 OAuth/Drive、生产 Server、日常浏览器 OOPIF/设备行为和 62 项完整逐案双运行时差分仍未验收。
+
 ## 2026-09-25 页面工具 factory 延迟实例化
 
 - 上游页面工具的字符串 IIFE 现只在注册阶段编译；列举工具不会执行页面代码，首次实际调用时才构造闭包实例。串行调用复用空闲实例以保留闭包状态，并发调用仍各自创建实例。
