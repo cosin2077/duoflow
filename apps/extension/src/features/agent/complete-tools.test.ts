@@ -713,15 +713,18 @@ describe("complete browser Agent tools", () => {
     });
   });
 
-  it("downloads a public file and reads filtered CDP console logs", async () => {
+  it("downloads a public file and reads or clears filtered CDP console logs", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 42);
     const send = vi.fn(async () => ({}));
     const release = vi.fn();
-    const consoleLogs = vi.fn(() => [
-      { level: "error", text: "Fixture error", source: "javascript", timestamp: 10 },
-    ]);
+    const consoleLogs = vi.fn(
+      (_tabId: number, options: { level?: string; limit: number; clear?: boolean }) =>
+        options.clear
+          ? []
+          : [{ level: "error", text: "Fixture error", source: "javascript", timestamp: 10 }],
+    );
     const controlledFetch = vi.fn(
       async () =>
         new Response(new Uint8Array([37, 80, 68, 70]), {
@@ -775,6 +778,9 @@ describe("complete browser Agent tools", () => {
           '{"count":1,"logs":[{"level":"error","text":"Fixture error","source":"javascript","timestamp":10}]}',
       },
     );
+    await expect(execute(registry, "console_logs", { clear: true })).resolves.toEqual({
+      observation: '{"ok":true,"cleared":true}',
+    });
     expect(download).toHaveBeenCalledWith({
       url: "data:application/pdf;base64,JVBERg==",
       filename: "reports/report.pdf",
@@ -787,6 +793,8 @@ describe("complete browser Agent tools", () => {
     );
     expect(send).toHaveBeenCalledWith("Console.enable");
     expect(consoleLogs).toHaveBeenCalledWith(1, { level: "error", limit: 20, clear: false });
+    expect(consoleLogs).toHaveBeenCalledWith(1, { limit: 50, clear: true });
+    expect(send).toHaveBeenCalledOnce();
     expect(release).toHaveBeenCalledOnce();
   });
 

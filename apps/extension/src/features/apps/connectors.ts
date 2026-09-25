@@ -10,6 +10,14 @@ import type {
 } from "./registry";
 
 const API_ROOT = "https://www.googleapis.com/drive/v3";
+const DRIVE_REQUEST_HEADERS = new Set([
+  "accept",
+  "content-type",
+  "if-match",
+  "if-none-match",
+  "x-upload-content-type",
+  "x-upload-content-length",
+]);
 const META_FIELDS =
   "id,name,mimeType,parents,size,modifiedTime,version,trashed,capabilities,webViewLink,shortcutDetails";
 const READ_MAX = 256 * 1024;
@@ -147,6 +155,10 @@ export interface DriveContentRef {
 }
 export interface GoogleDriveConnectorOptions {
   request?: typeof fetch;
+  now?: () => number;
+  random?: () => number;
+  sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  timeoutMs?: number;
   download?: (input: DriveDownloadRequest) => Promise<boolean>;
   resolveContentRef?: (
     ref: string,
@@ -171,6 +183,117 @@ function required(value: Record<string, AppsJson>, key: string): AppsJson {
   const result = value[key];
   if (result === undefined) throw error("invalid_args", `${key} is required`);
   return result;
+}
+
+const DRIVE_RETRY_REASONS = new Set(["backendError", "rateLimitExceeded", "userRateLimitExceeded"]);
+
+function driveErrorFromResponse(
+  status: number,
+  body: unknown,
+): Error & { code: string; status: number } {
+  const providerError = record(body) && record(body.error) ? body.error : null;
+  const reason =
+    providerError && Array.isArray(providerError.errors) && record(providerError.errors[0])
+      ? providerError.errors[0].reason
+      : undefined;
+  const providerStatus = providerError?.status;
+  const code =
+    status === 401
+      ? "auth_required"
+      : status === 403
+        ? DRIVE_RETRY_REASONS.has(String(reason)) || providerStatus === "RESOURCE_EXHAUSTED"
+          ? "rate_limited"
+          : "permission_denied"
+        : status === 404
+          ? "not_found"
+          : status === 409
+            ? "conflict"
+            : status === 408 || status === 429
+              ? "rate_limited"
+              : status >= 500 && status <= 599
+                ? "network_error"
+                : "provider_error";
+  return error(code, `Google Drive request failed: ${status}`, status) as Error & {
+    code: string;
+    status: number;
+  };
+}
+
+function retryAfterMilliseconds(headers: Headers, now: number): number | undefined {
+  const value = headers.get("retry-after")?.trim();
+  if (!value) return undefined;
+  if (/^\d+(?:\.\d+)?$/u.test(value)) return Math.max(0, Math.round(Number(value) * 1_000));
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? Math.max(0, timestamp - now) : undefined;
+}
+
+function driveRequestHeaders(
+  supplied: Record<string, string> | undefined,
+  token: string,
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(supplied ?? {})) {
+    if (!DRIVE_REQUEST_HEADERS.has(name.toLowerCase()) || /[\r\n]/u.test(value))
+      throw error("invalid_request", `Google Drive header ${name} is not supported`);
+    headers[name] = value;
+  }
+  headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(error("aborted", "Google Drive request was cancelled"));
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, milliseconds);
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      reject(error("aborted", "Google Drive request was cancelled"));
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  });
+}
+
+async function readResponseBytes(response: Response, maxBytes?: number): Promise<Uint8Array> {
+  const contentLength = Number(response.headers.get("content-length") ?? "");
+  if (maxBytes !== undefined && Number.isFinite(contentLength) && contentLength > maxBytes)
+    throw error("too_large", "Google Drive 响应超出大小限制");
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const data = new Uint8Array(await response.arrayBuffer());
+    if (maxBytes !== undefined && data.byteLength > maxBytes)
+      throw error("too_large", "Google Drive 响应超出大小限制");
+    return data;
+  }
+
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (maxBytes !== undefined && total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw error("too_large", "Google Drive 响应超出大小限制");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 function bytes(value: string): Uint8Array {
   return new TextEncoder().encode(value);
@@ -494,6 +617,13 @@ export function createGoogleDriveConnector(
   options: GoogleDriveConnectorOptions = {},
 ): AppsConnector {
   const request = options.request ?? fetch;
+  const now = options.now ?? Date.now;
+  const random = options.random ?? Math.random;
+  const sleep = options.sleep ?? abortableDelay;
+  const requestedTimeoutMs = options.timeoutMs ?? 30_000;
+  const timeoutMs = Number.isFinite(requestedTimeoutMs)
+    ? Math.max(100, Math.min(60_000, requestedTimeoutMs))
+    : 30_000;
   async function driveRequest(
     context: AppsConnectorContext,
     input: {
@@ -506,51 +636,151 @@ export function createGoogleDriveConnector(
       maxBytes?: number;
     },
   ): Promise<unknown> {
-    return connections.withConnectionToken(
-      context.connection.id,
-      async (token) => {
-        const url = new URL(`${API_ROOT}${input.path}`);
-        for (const [key, value] of Object.entries(input.query ?? {}))
-          if (value !== undefined && value !== "") url.searchParams.set(key, value);
-        const response = await request(url.toString(), {
-          method: input.method ?? "GET",
-          headers: { Authorization: `Bearer ${token}`, ...(input.headers ?? {}) },
-          ...(input.body === undefined ? {} : { body: input.body }),
-          signal: context.signal,
-        });
+    const method = String(input.method ?? "GET").toUpperCase();
+    const retryableRead = method === "GET";
+    const startedAt = now();
+    let transientRetries = 0;
+    for (;;) {
+      if (context.signal.aborted) throw error("aborted", "Google Drive request was cancelled");
+      let response: Response;
+      let cleanupRequest: () => void = () => undefined;
+      try {
+        response = await connections.withConnectionToken(
+          context.connection.id,
+          async (token) => {
+            const url = new URL(`${API_ROOT}${input.path}`);
+            for (const [key, value] of Object.entries(input.query ?? {}))
+              if (value !== undefined && value !== "") url.searchParams.set(key, value);
+            const controller = new AbortController();
+            let timedOut = false;
+            const abortFromContext = () => controller.abort();
+            context.signal.addEventListener("abort", abortFromContext, { once: true });
+            if (context.signal.aborted) abortFromContext();
+            const timer = setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+            }, timeoutMs);
+            const cleanup = () => {
+              clearTimeout(timer);
+              context.signal.removeEventListener("abort", abortFromContext);
+            };
+            cleanupRequest = cleanup;
+            let response: Response;
+            try {
+              response = await request(url.toString(), {
+                method,
+                credentials: "omit",
+                redirect: "error",
+                headers: driveRequestHeaders(input.headers, token),
+                ...(input.body === undefined ? {} : { body: input.body }),
+                signal: controller.signal,
+              });
+            } catch (cause) {
+              cleanup();
+              if (timedOut) throw error("timeout", "Google Drive request timed out");
+              throw cause;
+            }
+            if (
+              response.redirected ||
+              (response.url !== "" && new URL(response.url).origin !== new URL(API_ROOT).origin)
+            )
+              throw error(
+                "unsafe_redirect",
+                "Google Drive request refused a cross-origin redirect",
+              );
+            if (response.status === 401) {
+              const text = await response
+                .clone()
+                .text()
+                .catch(() => "");
+              let body: unknown;
+              try {
+                body = text ? JSON.parse(text) : undefined;
+              } catch {
+                body = undefined;
+              }
+              cleanup();
+              throw driveErrorFromResponse(response.status, body);
+            }
+            return response;
+          },
+          { retryOnAuth: retryableRead },
+        );
+      } catch (cause) {
+        cleanupRequest();
+        if (context.signal.aborted) throw error("aborted", "Google Drive request was cancelled");
+        if (
+          record(cause) &&
+          typeof cause.code === "string" &&
+          !["network_error", "timeout"].includes(cause.code)
+        )
+          throw cause;
+        if (!retryableRead || transientRetries >= 2)
+          throw error("network_error", "Google Drive network request failed");
+        const jitter = Math.max(0, Math.min(1, Number(random()) || 0));
+        const delay = Math.min(5_000, 500 * 2 ** transientRetries) * jitter;
+        if (now() - startedAt + delay >= 60_000)
+          throw error("network_error", "Google Drive network request failed");
+        transientRetries += 1;
+        await sleep(delay, context.signal);
+        continue;
+      }
+
+      try {
+        if (
+          response.redirected ||
+          (response.url !== "" && new URL(response.url).origin !== new URL(API_ROOT).origin)
+        )
+          throw error("unsafe_redirect", "Google Drive request refused a cross-origin redirect");
         if (!response.ok) {
-          const code =
-            response.status === 401
-              ? "auth_required"
-              : response.status === 403
-                ? "permission_denied"
-                : response.status === 404
-                  ? "not_found"
-                  : response.status === 429
-                    ? "rate_limited"
-                    : response.status >= 500
-                      ? "provider_unavailable"
-                      : "provider_error";
-          throw error(code, `Google Drive request failed: ${response.status}`, response.status);
+          let body: unknown;
+          const text = await response.text().catch(() => "");
+          try {
+            body = text ? JSON.parse(text) : undefined;
+          } catch {
+            body = undefined;
+          }
+          const failure = driveErrorFromResponse(response.status, body);
+          const retryable =
+            failure.code === "network_error" ||
+            failure.code === "rate_limited" ||
+            [408, 429, 500, 502, 503, 504].includes(response.status);
+          if (!retryableRead || !retryable || transientRetries >= 2) throw failure;
+          const retryAfter = retryAfterMilliseconds(response.headers, now());
+          const jitter = Math.max(0, Math.min(1, Number(random()) || 0));
+          const delay = retryAfter ?? Math.min(5_000, 500 * 2 ** transientRetries) * jitter;
+          if (now() - startedAt + delay >= 60_000) throw failure;
+          transientRetries += 1;
+          await sleep(delay, context.signal);
+          continue;
         }
         if (response.status === 204) return null;
-        const length = Number(response.headers.get("content-length") ?? "");
-        if (input.maxBytes !== undefined && Number.isFinite(length) && length > input.maxBytes)
-          throw error("too_large", "Google Drive 响应超出大小限制");
-        if (input.response === "bytes") {
-          const data = new Uint8Array(await response.arrayBuffer());
-          if (input.maxBytes !== undefined && data.byteLength > input.maxBytes)
-            throw error("too_large", "Google Drive 响应超出大小限制");
-          return data;
-        }
+        if (input.response === "bytes") return await readResponseBytes(response, input.maxBytes);
         try {
           return await response.json();
         } catch {
-          throw error("network_error", "Google Drive JSON 响应格式无效");
+          throw error("network_error", "Google Drive JSON response is invalid");
         }
-      },
-      { retryOnAuth: String(input.method ?? "GET").toUpperCase() === "GET" },
-    );
+      } catch (cause) {
+        if (context.signal.aborted) throw error("aborted", "Google Drive request was cancelled");
+        if (
+          record(cause) &&
+          typeof cause.code === "string" &&
+          !["network_error", "timeout"].includes(cause.code)
+        )
+          throw cause;
+        if (!retryableRead || transientRetries >= 2)
+          throw error("network_error", "Google Drive network request failed");
+        const jitter = Math.max(0, Math.min(1, Number(random()) || 0));
+        const delay = Math.min(5_000, 500 * 2 ** transientRetries) * jitter;
+        if (now() - startedAt + delay >= 60_000)
+          throw error("network_error", "Google Drive network request failed");
+        transientRetries += 1;
+        await sleep(delay, context.signal);
+      } finally {
+        cleanupRequest();
+      }
+    }
   }
   async function getFile(
     input: Record<string, AppsJson>,

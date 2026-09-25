@@ -122,6 +122,7 @@ import {
   RunNotificationService,
 } from "../src/features/notifications/run-notifications";
 import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
+import { installConsoleHistoryLifecycle } from "../src/features/page-control/cdp/console-lifecycle";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
 import { createTrustedPageCommandSender } from "../src/features/page-control/cdp/trusted-input";
 import { registerPageSourceRoutes } from "../src/features/page-source/routes";
@@ -2515,6 +2516,7 @@ export default defineBackground(() => {
     fallback: (message) => router.dispatch(message),
   });
   chrome.runtime.onMessage.addListener(handleBackgroundMessage);
+  installConsoleHistoryLifecycle(chrome, cdp);
   const handleHistoryDocument = (
     details: chrome.webNavigation.WebNavigationTransitionCallbackDetails,
   ) => {

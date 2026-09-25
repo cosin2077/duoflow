@@ -460,6 +460,13 @@ export function registerBrowserRuntimeTools(
       async (call, context) => {
         if (!context.target) throw domainError("STALE_TARGET", "The target page is not bound");
         const input = ConsoleLogsSchema.parse(call.arguments);
+        if (input.clear) {
+          dependencies.cdp.consoleLogs(context.target.tabId, {
+            limit: input.limit,
+            clear: true,
+          });
+          return { observation: JSON.stringify({ ok: true, cleared: true }) };
+        }
         const lease = await dependencies.cdp.acquire(context.target.tabId);
         try {
           await lease.send("Console.enable");
@@ -467,7 +474,7 @@ export function registerBrowserRuntimeTools(
           const logs = dependencies.cdp.consoleLogs(context.target.tabId, {
             ...(level === undefined ? {} : { level }),
             limit: input.limit,
-            clear: input.clear,
+            clear: false,
           });
           return { observation: JSON.stringify({ count: logs.length, logs }) };
         } finally {
