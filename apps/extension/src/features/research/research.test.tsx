@@ -125,6 +125,9 @@ function selectText(node: Text, start = 0, end = node.data.length): Range {
 function researchSource(overrides: Partial<ResearchSource> = {}): ResearchSource {
   return {
     listPageAnnotations: vi.fn(async () => []),
+    updatePageAnnotation: vi.fn(async () => {
+      throw new Error("not configured");
+    }),
     listAnnotations: vi.fn(async () => []),
     listResearchAnchors: vi.fn(async () => []),
     listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [] })),
@@ -396,6 +399,10 @@ describe("research persistence", () => {
         expectedRevision: 1,
       },
     });
+    expect(updated).toMatchObject({ ok: true, value: { color: "blue", note: "新备注" } });
+    expect(staleUpdate).toMatchObject({ ok: false, error: { code: "REVISION_CONFLICT" } });
+    expect((await database.pageAnnotations.get(annotation.id))?.revision).toBe(2);
+
     const removed = await router.dispatch({
       version: 1,
       id: createId("request"),
@@ -403,9 +410,6 @@ describe("research persistence", () => {
       params: { id: annotation.id, pageUrl: "https://example.test/article#current" },
     });
 
-    expect(updated).toMatchObject({ ok: true, value: { color: "blue", note: "新备注" } });
-    expect(staleUpdate).toMatchObject({ ok: false, error: { code: "REVISION_CONFLICT" } });
-    expect((await database.pageAnnotations.get(annotation.id))?.revision).toBe(2);
     expect(removed).toMatchObject({ ok: true, value: { deleted: true } });
     await expect(service.list("https://example.test/article")).resolves.toEqual([]);
   });
@@ -1431,6 +1435,79 @@ describe("SelectionToolbar", () => {
     expect(trigger).toHaveFocus();
   });
 
+  it("confirms before discarding annotation drafts and restores editing when canceled", async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            添加测试批注
+          </button>
+          {open ? (
+            <AnnotationEditor
+              text="目标文本"
+              position={{ x: 120, y: 80, placement: "top" }}
+              initialNote="原备注"
+              requireNote
+              onSave={() => undefined}
+              onCancel={() => setOpen(false)}
+            />
+          ) : null}
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "添加测试批注" }));
+    const note = screen.getByRole("textbox", { name: "批注备注" });
+    await user.clear(note);
+    await user.type(note, "本地未保存草稿");
+    await user.click(screen.getByRole("button", { name: "取消批注" }));
+
+    const confirmation = screen.getByRole("alertdialog", { name: "放弃注释修改" });
+    expect(confirmation).toHaveTextContent("放弃尚未保存的注释修改？");
+    await user.click(within(confirmation).getByRole("button", { name: "继续编辑" }));
+    expect(screen.queryByRole("alertdialog", { name: "放弃注释修改" })).not.toBeInTheDocument();
+    expect(note).toHaveValue("本地未保存草稿");
+
+    await user.keyboard("{Escape}");
+    const reopenedConfirmation = screen.getByRole("alertdialog", { name: "放弃注释修改" });
+    await user.click(within(reopenedConfirmation).getByRole("button", { name: "放弃修改" }));
+    expect(screen.queryByRole("dialog", { name: "编辑批注" })).not.toBeInTheDocument();
+  });
+
+  it("prevents duplicate saves and closing the editor while an annotation is saving", async () => {
+    let finishSave: (() => void) | undefined;
+    const onSave = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    render(
+      <AnnotationEditor
+        text="目标文本"
+        position={{ x: 120, y: 80, placement: "top" }}
+        onSave={onSave}
+        onCancel={() => undefined}
+      />,
+    );
+    const editor = screen.getByRole("dialog", { name: "编辑批注" });
+    await user.type(within(editor).getByRole("textbox", { name: "批注备注" }), "保存中");
+    const save = within(editor).getByRole("button", { name: "保存批注" });
+    await user.click(save);
+    expect(save).toBeDisabled();
+    expect(save).toHaveTextContent("保存中…");
+    expect(within(editor).getByRole("button", { name: "取消批注" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
+    expect(onSave).toHaveBeenCalledOnce();
+
+    finishSave?.();
+    await waitFor(() => expect(save).toBeEnabled());
+  });
+
   it("saves the chosen annotation color and optional note", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn();
@@ -1443,11 +1520,11 @@ describe("SelectionToolbar", () => {
       />,
     );
 
-    await user.click(screen.getByRole("radio", { name: "红色批注" }));
+    await user.click(screen.getByRole("radio", { name: "绿色批注" }));
     await user.type(screen.getByRole("textbox", { name: "批注备注" }), "核对来源");
     await user.click(screen.getByRole("button", { name: "保存批注" }));
 
-    expect(onSave).toHaveBeenCalledWith({ color: "red", note: "核对来源" });
+    expect(onSave).toHaveBeenCalledWith({ color: "green", note: "核对来源" });
   });
 
   it("exposes highlight, annotation, translation, inline-agent, and speech actions", async () => {
@@ -1542,7 +1619,7 @@ describe("SelectionToolbar", () => {
           endHint: 7,
         },
       },
-      presentation: { style: "highlight", color: "yellow" },
+      presentation: { style: "highlight", color: "blue" },
       purpose: "highlight",
       revision: 1,
       createdAt: 1,
@@ -1550,17 +1627,15 @@ describe("SelectionToolbar", () => {
       provenance: { source: "user" },
       tombstone: false,
     });
-    const updated = AnnotationRecordSchema.parse({
-      id: existing.id,
-      pageKey: location.href,
-      anchor: quote,
-      color: "blue",
-      createdAt: 1,
+    const updated = PageAnnotationRecordSchema.parse({
+      ...existing,
+      presentation: { ...existing.presentation, color: "yellow" },
+      revision: 2,
       updatedAt: 2,
     });
     const source = researchSource({
       listPageAnnotations: vi.fn(async () => [existing]),
-      updateAnnotation: vi.fn(async () => updated),
+      updatePageAnnotation: vi.fn(async () => updated),
     });
     render(<PageAgentApp researchSource={source} />);
 
@@ -1568,14 +1643,60 @@ describe("SelectionToolbar", () => {
     await userEvent.click(await screen.findByRole("button", { name: "高亮选中文本" }));
 
     await waitFor(() =>
-      expect(source.updateAnnotation).toHaveBeenCalledWith(
-        existing.id,
-        { color: "yellow" },
-        location.href,
+      expect(source.updatePageAnnotation).toHaveBeenCalledWith(
+        existing,
+        expect.objectContaining({
+          presentation: expect.objectContaining({ color: "yellow" }),
+        }),
       ),
     );
     expect(source.createAnnotation).not.toHaveBeenCalled();
+    expect(source.updateAnnotation).not.toHaveBeenCalled();
     expect(await screen.findByText("已更新标注颜色")).toBeInTheDocument();
+  });
+
+  it("reuses an exact annotation without revising it when the selected color is unchanged", async () => {
+    const article = document.createElement("p");
+    article.textContent = "之前 不重复修改 之后";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = selectText(text, 3, 8);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    const quote = createTextQuote(range);
+    const existing = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: location.href,
+      target: {
+        kind: "text",
+        anchor: {
+          exact: quote.exact,
+          prefix: quote.prefix,
+          suffix: quote.suffix,
+          startHint: quote.start,
+          endHint: quote.end,
+        },
+      },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "highlight",
+      revision: 3,
+      createdAt: 1,
+      updatedAt: 3,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const source = researchSource({ listPageAnnotations: vi.fn(async () => [existing]) });
+    render(<PageAgentApp researchSource={source} />);
+
+    fireEvent.pointerUp(document);
+    await userEvent.click(await screen.findByRole("button", { name: "高亮选中文本" }));
+
+    expect(await screen.findByText("已高亮选中文本")).toBeInTheDocument();
+    expect(source.createAnnotation).not.toHaveBeenCalled();
+    expect(source.updatePageAnnotation).not.toHaveBeenCalled();
+    expect(existing.revision).toBe(3);
   });
 
   it("opens the existing annotation chooser for multiple exact matches", async () => {

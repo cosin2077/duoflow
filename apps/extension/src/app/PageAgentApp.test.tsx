@@ -10,6 +10,7 @@ import {
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
+  PageAnnotationRecordSchema,
   QueuedInstructionSchema,
   ResearchAnchorRecordSchema,
   RuntimeTaskSchema,
@@ -130,6 +131,9 @@ function agentSource(overrides: Partial<AgentSource>): AgentSource {
 function researchSource(overrides: Partial<ResearchSource> = {}): ResearchSource {
   return {
     listPageAnnotations: vi.fn(async () => []),
+    updatePageAnnotation: vi.fn(async () => {
+      throw new Error("not configured");
+    }),
     listAnnotations: vi.fn(async () => []),
     listResearchAnchors: vi.fn(async () => []),
     listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [] })),
@@ -696,8 +700,9 @@ describe("PageAgentApp agent workflow", () => {
     if (!(text instanceof Text)) throw new Error("selection fixture is missing");
     const range = document.createRange();
     range.selectNodeContents(text);
-    document.getSelection()?.removeAllRanges();
-    document.getSelection()?.addRange(range);
+    const currentRange = document.getSelection();
+    currentRange?.removeAllRanges();
+    currentRange?.addRange(range);
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1_280 });
     try {
       render(<PageAgentApp />);
@@ -866,6 +871,101 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.getByRole("radio", { name: "粉色批注" })).toBeChecked();
     article.remove();
     document.getSelection()?.removeAllRanges();
+  });
+
+  it("edits an exact V3 note without losing its draft on a revision conflict", async () => {
+    const article = document.createElement("p");
+    article.textContent = "需要修改的批注";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: location.href,
+      target: {
+        kind: "text",
+        anchor: {
+          exact: text.data,
+          prefix: "",
+          suffix: "",
+          startHint: 0,
+          endHint: text.data.length,
+        },
+      },
+      presentation: { style: "note", color: "pink" },
+      content: { sections: [{ title: "注释", markdown: "原备注" }] },
+      purpose: "note",
+      revision: 2,
+      createdAt: 1,
+      updatedAt: 2,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const source = researchSource({
+      listPageAnnotations: vi.fn(async () => [record]),
+      updatePageAnnotation: vi.fn(async () => {
+        throw new Error("REVISION_CONFLICT");
+      }),
+    });
+    render(<PageAgentApp researchSource={source} />);
+
+    fireEvent.pointerUp(document);
+    await userEvent.click(await screen.findByRole("button", { name: "添加批注" }));
+
+    const editor = await screen.findByRole("dialog", { name: "编辑批注" });
+    const note = within(editor).getByRole("textbox", { name: "批注备注" });
+    expect(note).toHaveValue("原备注");
+    await userEvent.clear(note);
+    await userEvent.type(note, "保留这份草稿");
+    await userEvent.click(within(editor).getByRole("button", { name: "保存批注" }));
+
+    expect(await screen.findByText("注释已被更新，请重新打开后重试")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("dialog", { name: "编辑批注" })).getByRole("textbox", {
+        name: "批注备注",
+      }),
+    ).toHaveValue("保留这份草稿");
+    expect(source.updatePageAnnotation).toHaveBeenCalledWith(
+      record,
+      expect.objectContaining({
+        presentation: expect.objectContaining({ style: "note" }),
+        purpose: "note",
+        content: expect.objectContaining({
+          sections: [{ title: "注释", markdown: "保留这份草稿" }],
+        }),
+      }),
+    );
+
+    const holdPointer = (type: "pointerdown" | "pointerup", x: number) => {
+      const event = new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: 12 });
+      Object.defineProperties(event, {
+        pointerId: { value: 7 },
+        pointerType: { value: "mouse" },
+        isPrimary: { value: true },
+      });
+      fireEvent(article, event);
+    };
+    document.getSelection()?.removeAllRanges();
+    fireEvent.keyDown(document, { key: "Alt", repeat: false });
+    holdPointer("pointerdown", 10);
+    document.getSelection()?.addRange(range);
+    holdPointer("pointerup", 40);
+    expect(screen.getByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "解释" })).not.toBeInTheDocument();
+
+    const originalUrl = location.href;
+    history.pushState({}, "", "/spa-note-next");
+    await waitFor(() => expect(source.listAnnotations).toHaveBeenCalledWith(location.href), {
+      timeout: 1_500,
+    });
+    expect(screen.queryByRole("dialog", { name: "编辑批注" })).not.toBeInTheDocument();
+    history.replaceState({}, "", new URL(originalUrl).pathname);
   });
 
   it("uses the configured translation shortcut for the active selection", async () => {
@@ -1082,7 +1182,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(await screen.findByRole("button", { name: "继续任务" })).toBeVisible();
   });
 
-  it("opens Inline Agent for a browser context-menu selection", async () => {
+  it("persists an Inline anchor before opening a browser context-menu question", async () => {
     const article = document.createElement("p");
     article.textContent = "需要询问的文本";
     document.body.append(article);
@@ -1092,7 +1192,10 @@ describe("PageAgentApp agent workflow", () => {
     range.selectNodeContents(text);
     document.getSelection()?.removeAllRanges();
     document.getSelection()?.addRange(range);
-    render(<PageAgentApp />);
+    const draft = session("created", []);
+    const agents = agentSource({ create: vi.fn(async () => draft) });
+    const research = researchSource();
+    render(<PageAgentApp agentSource={agents} researchSource={research} />);
 
     act(() => {
       window.dispatchEvent(
@@ -1105,9 +1208,61 @@ describe("PageAgentApp agent workflow", () => {
       );
     });
 
-    expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(agents.create).toHaveBeenCalledOnce();
+      expect(research.createResearchAnchor).toHaveBeenCalledWith({
+        kind: "agent",
+        pageUrl: location.href,
+        anchor: expect.objectContaining({ exact: "需要询问的文本" }),
+        conversationId: draft.conversation.id,
+      });
+    });
     article.remove();
     document.getSelection()?.removeAllRanges();
+  });
+
+  it("keeps a captured selection available after the host clears its native range", async () => {
+    const originalRangeBounds = Object.getOwnPropertyDescriptor(
+      Range.prototype,
+      "getBoundingClientRect",
+    );
+    Object.defineProperty(Range.prototype, "getBoundingClientRect", {
+      configurable: true,
+      value: () => ({ left: 100, top: 100, right: 200, bottom: 120, width: 100, height: 20 }),
+    });
+    const article = document.createElement("p");
+    article.textContent = "宿主页面会主动清除选区";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    try {
+      render(<PageAgentApp />);
+      fireEvent.pointerUp(document, { clientX: 150, clientY: 110 });
+
+      await screen.findByRole("button", { name: "询问 Inline Agent" });
+      const getSelection = vi.spyOn(document, "getSelection").mockReturnValue({
+        isCollapsed: true,
+        rangeCount: 0,
+      } as Selection);
+      act(() => document.dispatchEvent(new Event("selectionchange")));
+      getSelection.mockRestore();
+
+      expect(await screen.findByRole("button", { name: "询问 Inline Agent" })).toBeVisible();
+      expect(screen.getByText("宿主页面会主动清除选区")).toBeInTheDocument();
+    } finally {
+      document.getSelection()?.removeAllRanges();
+      article.remove();
+      if (originalRangeBounds) {
+        Object.defineProperty(Range.prototype, "getBoundingClientRect", originalRangeBounds);
+      } else {
+        Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+      }
+    }
   });
 
   it("opens the explanation card after an Alt drag selection", async () => {
@@ -1202,6 +1357,130 @@ describe("PageAgentApp agent workflow", () => {
         Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
       }
     }
+  });
+
+  it("reopens the existing Inline conversation when a selection intersects its page anchor", async () => {
+    document.body.replaceChildren();
+    const article = document.createElement("p");
+    article.textContent = "可继续讨论的原文";
+    document.body.append(article);
+    const inlineConversation = session("completed", ["解释原文", "已有回答"]);
+    const anchor = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      kind: "agent",
+      pageKey: location.href,
+      anchor: {
+        exact: "可继续讨论的原文",
+        prefix: "",
+        suffix: "",
+        start: 0,
+        end: 8,
+      },
+      conversationId: inlineConversation.conversation.id,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const agents = agentSource({
+      current: vi.fn(async () => inlineConversation),
+      list: vi.fn(async () => [inlineConversation]),
+    });
+    const research = researchSource({
+      listResearchAnchors: vi.fn(async () => [anchor]),
+      listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [anchor] })),
+    });
+    const user = userEvent.setup();
+    render(<PageAgentApp agentSource={agents} researchSource={research} />);
+
+    await waitFor(() =>
+      expect(document.querySelector("mark[data-web-assist-research]")).not.toBeNull(),
+    );
+    const mark = document.querySelector<HTMLElement>("mark[data-web-assist-research]");
+    const text = mark?.firstChild;
+    if (!(mark instanceof HTMLElement) || !(text instanceof Text)) {
+      throw new Error("anchor marker text is missing");
+    }
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    expect(range.intersectsNode(mark)).toBe(true);
+    fireEvent.pointerUp(document);
+    await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+
+    expect(await screen.findByText("已有回答")).toBeInTheDocument();
+    expect(agents.create).not.toHaveBeenCalled();
+    expect(research.createResearchAnchor).not.toHaveBeenCalled();
+
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("web-assist:shell-command", {
+          detail: {
+            type: "web-assist.shell.ask-selection",
+            selectionText: "可继续讨论的原文",
+          },
+        }),
+      );
+    });
+    expect(await screen.findByText("已有回答")).toBeInTheDocument();
+    expect(agents.create).not.toHaveBeenCalled();
+    expect(research.createResearchAnchor).not.toHaveBeenCalled();
+    article.remove();
+    document.getSelection()?.removeAllRanges();
+  });
+
+  it("persists an Inline anchor and draft before the first question is sent", async () => {
+    document.body.replaceChildren();
+    const article = document.createElement("p");
+    article.textContent = "可先保存再继续的原文";
+    document.body.append(article);
+    const draft = session("created", []);
+    const agents = agentSource({
+      create: vi.fn(async () => draft),
+      start: vi.fn(async () => session("running", ["围绕选区分析", "已开始分析"])),
+    });
+    const research = researchSource();
+    const user = userEvent.setup();
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    render(<PageAgentApp agentSource={agents} researchSource={research} />);
+
+    fireEvent.pointerUp(document);
+    await user.click(await screen.findByRole("button", { name: "询问 Inline Agent" }));
+    await waitFor(() => {
+      expect(agents.create).toHaveBeenCalledOnce();
+      expect(research.createResearchAnchor).toHaveBeenCalledWith({
+        kind: "agent",
+        pageUrl: location.href,
+        anchor: expect.objectContaining({ exact: "可先保存再继续的原文" }),
+        conversationId: draft.conversation.id,
+      });
+    });
+    expect(screen.getByRole("textbox", { name: "围绕选区提问" })).toBeInTheDocument();
+    expect(screen.queryByText("Agent 正在处理...")).not.toBeInTheDocument();
+
+    await user.type(screen.getByRole("textbox", { name: "围绕选区提问" }), "分析这段内容");
+    await user.click(screen.getByRole("button", { name: "发送 Inline 问题" }));
+    await waitFor(() =>
+      expect(agents.start).toHaveBeenCalledWith(
+        expect.stringContaining("分析这段内容"),
+        draft.run.id,
+        [],
+        expect.objectContaining({
+          selection: expect.objectContaining({
+            text: "可先保存再继续的原文",
+            sourceHost: location.host,
+          }),
+        }),
+        draft.conversation.id,
+      ),
+    );
+    expect(research.createResearchAnchor).toHaveBeenCalledOnce();
+    article.remove();
+    document.getSelection()?.removeAllRanges();
   });
 
   it("runs Inline questions through an isolated full Agent conversation", async () => {
@@ -1688,10 +1967,18 @@ describe("PageAgentApp agent workflow", () => {
   it("keeps a started main Run visible when another surface edits the draft before cleanup", async () => {
     const releaseStart = Promise.withResolvers<void>();
     const started = session("completed", ["并发任务", "任务已经启动"]);
-    const start = vi.fn<AgentSource["start"]>(async () => {
-      await releaseStart.promise;
-      return started;
-    });
+    const start = vi.fn<AgentSource["start"]>(
+      async (_prompt, _runId, _artifactIds, _environment, conversationId) => {
+        await releaseStart.promise;
+        if (!conversationId) throw new Error("start conversation id is missing");
+        return {
+          ...started,
+          run: { ...started.run, conversationId },
+          conversation: { ...started.conversation, id: conversationId },
+          messages: started.messages.map((message) => ({ ...message, conversationId })),
+        };
+      },
+    );
     const drafts = createMemoryConversationDraftSource();
     const user = userEvent.setup();
     render(

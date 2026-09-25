@@ -256,6 +256,13 @@ interface SelectionState {
   toolbarPosition: ResearchPopoverPosition;
 }
 
+interface InlineSelectionInput {
+  text: string;
+  position: ResearchPopoverPosition;
+  anchor?: TextQuoteAnchor;
+  range?: Range;
+}
+
 function environmentForSelection(
   selection: SelectionState | undefined,
   annotations: readonly AnnotationRecord[] = [],
@@ -363,16 +370,13 @@ function inlineStateFromSnapshot(
   const response = [...snapshot.messages]
     .reverse()
     .find((message) => message.role === "assistant" && message.content.trim())?.content;
-  const running = [
-    "created",
-    "running",
-    "waiting_model",
-    "waiting_tool",
-    "waiting_document",
-  ].includes(snapshot.run.status);
+  const running = ["running", "waiting_model", "waiting_tool", "waiting_document"].includes(
+    snapshot.run.status,
+  );
+  const draft = snapshot.run.status === "created" && snapshot.messages.length === 0;
   return {
     ...current,
-    mode: running ? "loading" : "answer",
+    mode: draft ? "question" : running ? "loading" : "answer",
     session: snapshot,
     ...(response === undefined ? {} : { response }),
   };
@@ -578,10 +582,8 @@ export function PageAgentApp({
   const [launcherInteraction, setLauncherInteraction] = useState<LauncherInteraction>();
   const [selection, setSelection] = useState<SelectionState>();
   const [editingAnnotation, setEditingAnnotation] = useState(false);
-  const [editingAnnotationSelection, setEditingAnnotationSelection] =
-    useState<SelectionState>();
-  const [editingPageAnnotation, setEditingPageAnnotation] =
-    useState<PageAnnotationEditorState>();
+  const [editingAnnotationSelection, setEditingAnnotationSelection] = useState<SelectionState>();
+  const [editingPageAnnotation, setEditingPageAnnotation] = useState<PageAnnotationEditorState>();
   const [managingAnnotationId, setManagingAnnotationId] = useState<AnnotationRecord["id"]>();
   const [managingAnnotationCandidates, setManagingAnnotationCandidates] = useState<
     AnnotationRecord[]
@@ -601,6 +603,9 @@ export function PageAgentApp({
   const [bfcacheRevision, setBfcacheRevision] = useState(0);
   const selectedRunId = useRef<string | undefined>(undefined);
   const selectionRef = useRef<SelectionState | undefined>(undefined);
+  const openInlineSelectionRef = useRef<((current: InlineSelectionInput) => void) | undefined>(
+    undefined,
+  );
   const readinessRequest = useRef(0);
   const pageLayout = useRef<PageLayoutSettings>({});
   const launcherMoved = useRef(false);
@@ -608,6 +613,15 @@ export function PageAgentApp({
   const knownRuns = useRef(new Map<string, AgentSessionSnapshot["run"]>());
   const translationTaskId = useRef(0);
   const readingAidTasks = useRef(new Map<string, number>());
+  const recentSelection = useRef<
+    | {
+        value: SelectionState;
+        capturedAt: number;
+        consumed: boolean;
+        pointer?: { x: number; y: number };
+      }
+    | undefined
+  >(undefined);
   const annotationOperationMarker =
     useRef<ReturnType<typeof beginSelectionOperationMarker>>(undefined);
   const renderer = useMemo(
@@ -786,6 +800,7 @@ export function PageAgentApp({
       let markerHandedOff = false;
       try {
         const pageRecords = await source.listPageAnnotations(pageUrl);
+        if (pageUrl !== window.location.href) return;
         const matches = findExactPageAnnotationMatches(pageRecords, frozenRange, document.body);
         const matchedAnnotations = matches.flatMap((record) => {
           const annotation = pageAnnotationForManager(record);
@@ -812,7 +827,7 @@ export function PageAgentApp({
         clearSelectionIfCurrent();
         if (action === "note" && matches.length === 1) {
           const record = matches[0];
-          if (!record || record.target.kind !== "text") {
+          if (record?.target.kind !== "text") {
             throw new Error("已有标注不支持在当前页面编辑");
           }
           const sections = record.content?.sections ?? [];
@@ -825,7 +840,7 @@ export function PageAgentApp({
             record,
             text: record.target.anchor.exact,
             note,
-            position: positionResearchPopover(range.getBoundingClientRect(), window.innerWidth),
+            position: positionResearchPopover(bounds, window.innerWidth),
           });
           operationMarker?.clear();
           return;
@@ -834,13 +849,19 @@ export function PageAgentApp({
           const current = matchedAnnotations[0];
           const currentRecord = matches.find((record) => record.id === current?.id);
           if (!current || !currentRecord) return;
+          const selectedColor = shortcuts.highlightColor;
+          if (currentRecord.presentation.color === selectedColor) {
+            pushPageToast("success", "已高亮选中文本");
+            return;
+          }
           operationMarker?.clear();
           const updatedPageAnnotation = await source.updatePageAnnotation(currentRecord, {
             presentation: {
               ...currentRecord.presentation,
-              color: shortcuts.highlightColor === "red" ? "auto" : shortcuts.highlightColor,
+              color: selectedColor,
             },
           });
+          if (pageUrl !== window.location.href) return;
           const updated = pageAnnotationForManager(updatedPageAnnotation);
           if (!updated) throw new Error("标注目标类型不支持此操作");
           setAnnotations((records) => [
@@ -1266,8 +1287,15 @@ export function PageAgentApp({
       if (location.href === previous) return;
       previous = location.href;
       setPageUrl(previous);
+      selectionRef.current = undefined;
       setSelection(undefined);
       setEditingAnnotation(false);
+      setEditingAnnotationSelection(undefined);
+      setEditingPageAnnotation(undefined);
+      setManagingAnnotationId(undefined);
+      setManagingAnnotationCandidates([]);
+      annotationOperationMarker.current?.clear();
+      annotationOperationMarker.current = undefined;
       setInlineAgent(undefined);
     };
     window.addEventListener("popstate", refresh);
@@ -1576,7 +1604,13 @@ export function PageAgentApp({
     const controller = new HoldToExplainController({
       enabled: () => holdToExplainEnabled && !shortcuts.hostSelectionBySite[location.hostname],
       hasBlockingModal: () =>
-      Boolean(settingsOpen || editingAnnotation || translationCard || inlineAgent),
+        Boolean(
+          settingsOpen ||
+            editingAnnotation ||
+            editingPageAnnotation ||
+            translationCard ||
+            inlineAgent,
+        ),
       getSelection: readSelection,
       onTrigger: openExplanationForHoldSelection,
     });
@@ -1629,6 +1663,56 @@ export function PageAgentApp({
       if (isWebAssistEvent(event)) return;
       const current = document.getSelection();
       if (!current || current.isCollapsed || current.rangeCount === 0) {
+        const saved = recentSelection.current;
+        if (
+          event.type === "selectionchange" &&
+          saved?.consumed &&
+          Date.now() - saved.capturedAt < 1_500
+        ) {
+          return;
+        }
+        if (
+          (event.type === "pointerup" || event.type === "selectionchange") &&
+          saved &&
+          !saved.consumed &&
+          Date.now() - saved.capturedAt < 1_500
+        ) {
+          try {
+            const attached = saved.value.range.commonAncestorContainer.isConnected;
+            const textMatches = saved.value.range.toString() === saved.value.anchor.exact;
+            if (event.type === "selectionchange" && attached && textMatches) {
+              saved.consumed = true;
+              selectionRef.current = saved.value;
+              setSelection(saved.value);
+              return;
+            }
+            if (event.type === "pointerup") {
+              const bounds = saved.value.range.getBoundingClientRect?.();
+              const pointer = event as MouseEvent;
+              const near =
+                attached &&
+                textMatches &&
+                bounds !== undefined &&
+                (bounds.width > 0 || bounds.height > 0) &&
+                Number.isFinite(pointer.clientX) &&
+                Number.isFinite(pointer.clientY) &&
+                pointer.clientX >= bounds.left - 60 &&
+                pointer.clientX <= bounds.right + 60 &&
+                pointer.clientY >= bounds.top - 60 &&
+                pointer.clientY <= bounds.bottom + 60;
+              if (near) {
+                saved.consumed = true;
+                selectionRef.current = saved.value;
+                setSelection(saved.value);
+                return;
+              }
+            }
+          } catch {
+            // A detached selection cannot be restored.
+          }
+        }
+        recentSelection.current = undefined;
+        selectionRef.current = undefined;
         setSelection(undefined);
         return;
       }
@@ -1667,16 +1751,29 @@ export function PageAgentApp({
             width: 228,
           }),
         };
+        const pointerEvent = event.type === "pointerup" ? (event as MouseEvent) : undefined;
+        recentSelection.current = {
+          value: nextSelection,
+          capturedAt: Date.now(),
+          consumed: false,
+          ...(pointerEvent === undefined
+            ? {}
+            : { pointer: { x: pointerEvent.clientX, y: pointerEvent.clientY } }),
+        };
+        if (event.type === "selectionchange") return;
         selectionRef.current = nextSelection;
         setSelection(nextSelection);
       } catch {
+        selectionRef.current = undefined;
         setSelection(undefined);
       }
     };
-    document.addEventListener("pointerup", captureSelection);
+    document.addEventListener("selectionchange", captureSelection);
+    document.addEventListener("pointerup", captureSelection, true);
     document.addEventListener("keyup", captureSelection);
     return () => {
-      document.removeEventListener("pointerup", captureSelection);
+      document.removeEventListener("selectionchange", captureSelection);
+      document.removeEventListener("pointerup", captureSelection, true);
       document.removeEventListener("keyup", captureSelection);
     };
   }, []);
@@ -1919,9 +2016,20 @@ export function PageAgentApp({
         current.session && resumableStatuses.has(current.session.run.status)
           ? current.session.run.id
           : undefined;
+      const selectionContext =
+        current.range && current.anchor
+          ? {
+              range: current.range,
+              anchor: current.anchor,
+              text: current.selectedText,
+              position: current.position,
+              toolbarPosition: current.position,
+            }
+          : undefined;
+      const environment = selectionContext ? environmentForSelection(selectionContext) : undefined;
       setInlineAgent(withoutInlineQueueError({ ...current, mode: "loading" }));
       void browserAgentSource
-        .start(prompt, draftRunId, input.draft.artifactIds, undefined, input.draft.conversationId)
+        .start(prompt, draftRunId, input.draft.artifactIds, environment, input.draft.conversationId)
         .then(async (started) => {
           upsertSnapshot(started);
           let draftCleanupFailed = false;
@@ -2143,19 +2251,20 @@ export function PageAgentApp({
           ? event.detail.selectionText.trim()
           : "";
       if (!selectionText) return;
-      const range = rangeForShellSelection(selectionText);
+      const captured = selectionRef.current;
+      const range =
+        captured && captured.text === selectionText
+          ? captured.range.cloneRange()
+          : rangeForShellSelection(selectionText);
       const position = shellPopoverPosition(range);
       const anchor = range ? createTextQuote(range) : undefined;
       if (type === "web-assist.shell.ask-selection") {
-        setInlineAgent({
-          mode: "question",
-          selectedText: selectionText,
+        openInlineSelectionRef.current?.({
+          text: selectionText,
           position,
-          conversationId: createId("conversation"),
           ...(anchor === undefined ? {} : { anchor }),
           ...(range === undefined ? {} : { range }),
         });
-        setSelection(undefined);
         return;
       }
       if (type === "web-assist.shell.translate-selection") {
@@ -2273,6 +2382,136 @@ export function PageAgentApp({
     },
     [conversations, pushPageToast],
   );
+  const openInlineSelection = useCallback(
+    (current: InlineSelectionInput) => {
+      const pageUrl = window.location.href;
+      const marker = current.range
+        ? [...document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]")].find(
+            (element) => {
+              try {
+                return current.range?.intersectsNode(element) ?? false;
+              } catch {
+                return false;
+              }
+            },
+          )
+        : undefined;
+      const existingAnchor = marker
+        ? researchAnchors.find(
+            (record): record is Extract<ResearchAnchorRecord, { kind: "agent" }> =>
+              record.kind === "agent" && record.id === marker.dataset.webAssistResearch,
+          )
+        : undefined;
+      const fallback = () => {
+        setInlineAgent({
+          mode: "question",
+          selectedText: current.text,
+          position: current.position,
+          conversationId: createId("conversation"),
+          ...(current.anchor === undefined ? {} : { anchor: current.anchor }),
+          ...(current.range === undefined ? {} : { range: current.range }),
+        });
+        setSelection(undefined);
+      };
+      if (existingAnchor) {
+        void (async () => {
+          let anchoredSession = conversations.find(
+            ({ conversation }) => conversation.id === existingAnchor.conversationId,
+          );
+          if (!anchoredSession && browserAgentSource) {
+            try {
+              const listed = await browserAgentSource.list();
+              if (window.location.href !== pageUrl) return;
+              setConversations(
+                [...listed].sort(
+                  (left, right) => right.conversation.updatedAt - left.conversation.updatedAt,
+                ),
+              );
+              anchoredSession = listed.find(
+                ({ conversation }) => conversation.id === existingAnchor.conversationId,
+              );
+            } catch {
+              // Report the missing canonical session below; do not create a duplicate anchor.
+            }
+          }
+          setSelection(undefined);
+          if (!anchoredSession) {
+            pushPageToast("error", "未找到这段 Inline 对话，请从摘录中检查其会话状态");
+            return;
+          }
+          setInlineAgent(
+            inlineStateFromSnapshot(
+              {
+                mode: "answer",
+                selectedText: current.text,
+                position: current.position,
+                conversationId: anchoredSession.conversation.id,
+                anchor: existingAnchor.anchor,
+                researchAnchorId: existingAnchor.id,
+              },
+              anchoredSession,
+            ),
+          );
+        })();
+        return;
+      }
+      if (!browserAgentSource || !current.anchor || !current.range) {
+        fallback();
+        return;
+      }
+      const selectionAnchor = current.anchor;
+      const selectionRange = current.range;
+      const operationMarker = beginSelectionOperationMarker(selectionRange, "conversation");
+      setSelection(undefined);
+      void (async () => {
+        let draft: AgentSessionSnapshot | undefined;
+        try {
+          draft = await browserAgentSource.create();
+          if (window.location.href !== pageUrl) {
+            await browserAgentSource.delete(draft.run.id).catch(() => undefined);
+            return;
+          }
+          const anchor = await source.createResearchAnchor({
+            kind: "agent",
+            pageUrl,
+            anchor: selectionAnchor,
+            conversationId: draft.conversation.id,
+          });
+          if (window.location.href !== pageUrl) {
+            await source.deleteResearchAnchor(anchor.id).catch(() => undefined);
+            await browserAgentSource.delete(draft.run.id).catch(() => undefined);
+            return;
+          }
+          upsertSnapshot(draft);
+          setResearchAnchors((records) => [...records, anchor]);
+          setSiteResearchAnchors((records) => [...records, anchor]);
+          setInlineAgent(
+            inlineStateFromSnapshot(
+              {
+                mode: "question",
+                selectedText: current.text,
+                position: current.position,
+                conversationId: draft.conversation.id,
+                anchor: selectionAnchor,
+                range: selectionRange,
+                researchAnchorId: anchor.id,
+              },
+              draft,
+            ),
+          );
+        } catch (error: unknown) {
+          if (draft) await browserAgentSource.delete(draft.run.id).catch(() => undefined);
+          pushPageToast("error", visibleError(error, "无法创建 Inline 对话锚点，请重试"));
+        } finally {
+          operationMarker?.clear();
+        }
+      })();
+    },
+    [browserAgentSource, conversations, pushPageToast, researchAnchors, source, upsertSnapshot],
+  );
+  useEffect(() => {
+    openInlineSelectionRef.current = openInlineSelection;
+  }, [openInlineSelection]);
 
   const clipEntries = useMemo(
     () =>
@@ -2886,17 +3125,7 @@ export function PageAgentApp({
             );
             setSelection(undefined);
           }}
-          onAsk={() => {
-            setInlineAgent({
-              mode: "question",
-              selectedText: selection.text,
-              position: selection.position,
-              conversationId: createId("conversation"),
-              anchor: selection.anchor,
-              range: selection.range,
-            });
-            setSelection(undefined);
-          }}
+          onAsk={() => openInlineSelection(selection)}
           onSpeak={() => {
             speakSelection(selection.text, selection.range);
             setSelection(undefined);
@@ -2916,7 +3145,7 @@ export function PageAgentApp({
           }}
           onSave={({ color, note }) => {
             const anchor = createTextQuote(editingAnnotationSelection.range);
-            void source
+            return source
               .createAnnotation({
                 pageUrl: location.href,
                 anchor,
@@ -2972,7 +3201,7 @@ export function PageAgentApp({
             const nextSection = { title: "注释", markdown: nextNote };
             if (noteIndex >= 0 && noteIndex < sections.length) sections[noteIndex] = nextSection;
             else sections.push(nextSection);
-            void source
+            return source
               .updatePageAnnotation(current, {
                 presentation: {
                   ...current.presentation,
@@ -2985,6 +3214,7 @@ export function PageAgentApp({
               .then((updatedPageAnnotation) => {
                 const updated = pageAnnotationForManager(updatedPageAnnotation);
                 if (!updated) throw new Error("标注目标类型不支持此操作");
+                if (normalizePageKey(window.location.href) !== current.pageKey) return;
                 setAnnotations((records) => [
                   ...records.filter((record) => record.id !== updated.id),
                   updated,
@@ -2993,12 +3223,15 @@ export function PageAgentApp({
                   ...records.filter((record) => record.id !== updated.id),
                   updated,
                 ]);
-                setEditingPageAnnotation(undefined);
+                setEditingPageAnnotation((active) =>
+                  active?.record.id === current.id ? undefined : active,
+                );
                 pushPageToast("success", "已更新注释");
               })
-              .catch((error: unknown) =>
-                pushPageToast("error", visibleError(error, "注释已被更新，请重新打开后重试")),
-              );
+              .catch((error: unknown) => {
+                if (normalizePageKey(window.location.href) !== current.pageKey) return;
+                pushPageToast("error", visibleError(error, "注释已被更新，请重新打开后重试"));
+              });
           }}
         />
       ) : null}

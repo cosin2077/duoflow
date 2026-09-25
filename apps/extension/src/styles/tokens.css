@@ -2331,6 +2331,48 @@ mark.wa-research-text.is-pending {
   color: var(--wa-ink);
   background: var(--wa-paper);
 }
+.wa-annotation-discard-backdrop {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--wa-md);
+  border-radius: inherit;
+  background: color-mix(in srgb, #000 28%, transparent);
+}
+.wa-annotation-discard-confirm {
+  width: min(100%, 22rem);
+  border: 1px solid var(--wa-line-strong);
+  border-radius: var(--wa-radius-md);
+  padding: var(--wa-md);
+  background: var(--wa-paper);
+  color: var(--wa-ink);
+  box-shadow: var(--wa-shadow);
+}
+.wa-annotation-discard-confirm p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.wa-annotation-discard-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--wa-sm);
+  margin-top: var(--wa-md);
+}
+.wa-annotation-discard-actions button {
+  min-height: 2rem;
+  border: 1px solid var(--wa-line);
+  border-radius: var(--wa-radius-sm);
+  padding: 0 var(--wa-md);
+  color: var(--wa-ink);
+  background: var(--wa-paper-raised);
+}
+.wa-annotation-discard-actions button.is-danger {
+  border-color: var(--wa-error);
+  color: var(--wa-error);
+}
 .wa-annotation-swatches,
 .wa-annotation-actions {
   display: flex;

@@ -26,7 +26,7 @@ test("persists annotations across reload and supports editing and deletion", asy
   const pageUrl = extension.page.url();
   await selectText(extension.page, "h1");
   await extension.page.getByRole("button", { name: "添加批注" }).click();
-  await extension.page.getByRole("radio", { name: "红色批注" }).click();
+  await extension.page.getByRole("radio", { name: "黄色批注" }).click();
   await extension.page.getByRole("textbox", { name: "批注备注" }).fill("首次批注");
   await extension.page.getByRole("button", { name: "保存批注" }).click();
   await expect(extension.page.getByRole("dialog", { name: "编辑批注" })).toBeHidden();
@@ -189,6 +189,36 @@ test("renders the Inline Agent card with the reference interaction model", async
   await expect(inline.getByRole("heading", { name: "问 Agent" })).toBeVisible();
   await expect(inline.getByRole("button", { name: "发送 Inline 问题" })).toBeDisabled();
   await extension.page.screenshot({ path: testInfo.outputPath("inline-agent-card.png") });
+});
+
+test("restores an unsent Inline question from its persisted page anchor after reload", async ({
+  extension,
+}) => {
+  const question = "刷新后继续追问这段内容";
+  await selectText(extension.page, "h1");
+  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+
+  const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
+  const composer = inline.getByRole("textbox", { name: "围绕选区提问" });
+  await expect(composer).toBeVisible();
+  await composer.fill(question);
+  await expect
+    .poll(() => extension.drafts())
+    .toContainEqual(expect.objectContaining({ text: question }));
+  await inline.getByRole("button", { name: "关闭 Inline Agent" }).click();
+
+  await extension.page.reload();
+  const openSavedConversation = extension.page.getByRole("button", {
+    name: "打开已保存 Inline 对话",
+  });
+  await expect(openSavedConversation).toBeVisible();
+  await openSavedConversation.click();
+
+  await expect(
+    extension.page.getByRole("dialog", { name: "Inline Agent" }).getByRole("textbox", {
+      name: "围绕选区提问",
+    }),
+  ).toHaveValue(question);
 });
 
 test("keeps Inline and translation actions at least 44px on narrow touch layouts", async ({

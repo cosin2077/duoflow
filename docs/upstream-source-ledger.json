@@ -4,8 +4,8 @@
   "files": {
     "client": {
       "path": "../web-assist-server/userscript/tampermonkey.web-assist.js",
-      "lineCount": 63811,
-      "sha256": "b1c6c79c9d46993901e8f3e4da4e1f883f8edc851fa7e764f3b6b7016a0c3e6e"
+      "lineCount": 63860,
+      "sha256": "906984a71bcfa01660d0a590c05e5977a4e888c20f070fefbc40894838df08e1"
     },
     "server/app": {
       "path": "../web-assist-server/src/app.ts",
@@ -204,7 +204,7 @@
       "id": "metadata-bootstrap",
       "startLine": 1,
       "endLine": 261,
-      "sourceSha256": "2c1aec531977e80f51bd4c4475dcc946d4fccaa5859d526d1dacbde853e93421",
+      "sourceSha256": "4e400ac34871c68d9a5e12cd0c74d2230beb6bdd89f03a181d86f6bdb80e54b4",
       "domain": "metadata/bootstrap",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -220,7 +220,7 @@
       "id": "constants-shared-state",
       "startLine": 262,
       "endLine": 739,
-      "sourceSha256": "b297215e474ef3d6ddc62e5c8054a6f73f81b01562807cfef1f5bdd502a27dd6",
+      "sourceSha256": "55fa537af361afd50eca13e0909f3ef5c90a8cfdfc62f6962994e1c79409ffc5",
       "domain": "state",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -283,8 +283,8 @@
       "file": "client",
       "id": "long-running-state-tools",
       "startLine": 8549,
-      "endLine": 14849,
-      "sourceSha256": "436790537ca917537ff1daca2e081d4f1818bba88170d252524e57cfaf944efc",
+      "endLine": 14855,
+      "sourceSha256": "eb4029501cf04bc55fbffa5f7a6b711f41b8a778a50ab760de2122f80c654c9e",
       "domain": "state-tools",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -298,8 +298,8 @@
     {
       "file": "client",
       "id": "dom-snapshot",
-      "startLine": 14850,
-      "endLine": 15070,
+      "startLine": 14856,
+      "endLine": 15076,
       "sourceSha256": "72d2f094a340bd8d3a12d62cc6705c3393f7d174b61cc1a5d09a9e754e718ca5",
       "domain": "page-snapshot",
       "status": "unreviewed",
@@ -314,8 +314,8 @@
     {
       "file": "client",
       "id": "page-events",
-      "startLine": 15071,
-      "endLine": 16117,
+      "startLine": 15077,
+      "endLine": 16123,
       "sourceSha256": "faed69fbbb3cbdfb7bf5bb5b61a9126bbc6d2cfdd5ada9bb534ea3ce765cafa3",
       "domain": "page-events",
       "status": "unreviewed",
@@ -330,9 +330,9 @@
     {
       "file": "client",
       "id": "selection-context",
-      "startLine": 16118,
-      "endLine": 24219,
-      "sourceSha256": "e54b7e9aeb5f8766f04fa4628abab253357daf41badd423b51e80ebcae306b11",
+      "startLine": 16124,
+      "endLine": 24244,
+      "sourceSha256": "0b81f2af78dbacda6afa251204e073d4ed72a43287d213e7a0a6ca09d1963258",
       "domain": "selection",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -346,8 +346,8 @@
     {
       "file": "client",
       "id": "network-dom-observer",
-      "startLine": 24220,
-      "endLine": 24549,
+      "startLine": 24245,
+      "endLine": 24574,
       "sourceSha256": "02b291f628237c5dc909f0e25ed9efcafc03c96376e02cfba02faac36c304a62",
       "domain": "observers",
       "status": "unreviewed",
@@ -362,8 +362,8 @@
     {
       "file": "client",
       "id": "dom-edit-helpers",
-      "startLine": 24550,
-      "endLine": 24716,
+      "startLine": 24575,
+      "endLine": 24741,
       "sourceSha256": "3cf3c89eb197ec011df4d0e77946d2b1f561830dc619d202c216877355b8ae65",
       "domain": "page-edit",
       "status": "mapped",
@@ -403,8 +403,8 @@
     {
       "file": "client",
       "id": "structured-ui",
-      "startLine": 24717,
-      "endLine": 25116,
+      "startLine": 24742,
+      "endLine": 25141,
       "sourceSha256": "c8931c033999ebe1199173294fa80541acf908cc93790295b29d88238fab3668",
       "domain": "page-ui",
       "status": "unreviewed",
@@ -419,8 +419,8 @@
     {
       "file": "client",
       "id": "magnet-search",
-      "startLine": 25117,
-      "endLine": 25240,
+      "startLine": 25142,
+      "endLine": 25265,
       "sourceSha256": "d87998e15edf89894b412de2fb5c55605989e9de118d131ed14abba5745b2b13",
       "domain": "search",
       "status": "mapped",
@@ -451,8 +451,8 @@
     {
       "file": "client",
       "id": "console-capture",
-      "startLine": 25241,
-      "endLine": 25270,
+      "startLine": 25266,
+      "endLine": 25295,
       "sourceSha256": "4ce03d7c0a9dce9805912c6034b9462ab63a08c8937a6e67ac8ed5bb5ba7119f",
       "domain": "observers",
       "status": "unreviewed",
@@ -467,8 +467,8 @@
     {
       "file": "client",
       "id": "builtin-tools",
-      "startLine": 25271,
-      "endLine": 28079,
+      "startLine": 25296,
+      "endLine": 28104,
       "sourceSha256": "7f4a868587dd9eebf4fbb3e85cb1615368eedeafe1c16efd2420c8a58a58f31a",
       "domain": "tools",
       "status": "unreviewed",
@@ -483,8 +483,8 @@
     {
       "file": "client",
       "id": "verification-tools",
-      "startLine": 28080,
-      "endLine": 28191,
+      "startLine": 28105,
+      "endLine": 28216,
       "sourceSha256": "c0c939cd3b389a42586c288cf6863d73047bb465d682884bc2f1127c162d9f8b",
       "domain": "verification",
       "status": "unreviewed",
@@ -499,8 +499,8 @@
     {
       "file": "client",
       "id": "result-timeout",
-      "startLine": 28192,
-      "endLine": 28386,
+      "startLine": 28217,
+      "endLine": 28411,
       "sourceSha256": "297d3b03afd08b09b9e1008a4748f593e68799bb65dc6b471ecf1a73b78827a3",
       "domain": "tool-runtime",
       "status": "unreviewed",
@@ -515,8 +515,8 @@
     {
       "file": "client",
       "id": "tool-execution-boundary",
-      "startLine": 28387,
-      "endLine": 30740,
+      "startLine": 28412,
+      "endLine": 30765,
       "sourceSha256": "a67f7ffe1c8f13b99bafe685a7133b4e770d53a47b01d192c69d40fbd19ac713",
       "domain": "tool-runtime",
       "status": "unreviewed",
@@ -531,8 +531,8 @@
     {
       "file": "client",
       "id": "server-tools",
-      "startLine": 30741,
-      "endLine": 31319,
+      "startLine": 30766,
+      "endLine": 31344,
       "sourceSha256": "ff90dbe54f88321477df0e98a30c9409c9d476de322644e5d11103324846bc9e",
       "domain": "server-client",
       "status": "unreviewed",
@@ -547,8 +547,8 @@
     {
       "file": "client",
       "id": "tool-registry",
-      "startLine": 31320,
-      "endLine": 32029,
+      "startLine": 31345,
+      "endLine": 32054,
       "sourceSha256": "43a49139ca1c0c1aef75ebc4f2eb5761e4f69ea30c0b9e566ec0dcd8cebebe1d",
       "domain": "tool-runtime",
       "status": "unreviewed",
@@ -563,8 +563,8 @@
     {
       "file": "client",
       "id": "screenshot-engine",
-      "startLine": 32030,
-      "endLine": 32500,
+      "startLine": 32055,
+      "endLine": 32525,
       "sourceSha256": "610a1a7275002bebd52b94147c3ae7fd54a8b5f7ca3322618e8447ee792a425b",
       "domain": "screenshot",
       "status": "unreviewed",
@@ -579,8 +579,8 @@
     {
       "file": "client",
       "id": "screenshot-recognition",
-      "startLine": 32501,
-      "endLine": 33085,
+      "startLine": 32526,
+      "endLine": 33110,
       "sourceSha256": "6bfc4c572896304d50a187881e032e442b920d58cee235e20fd2d4d6e912b984",
       "domain": "screenshot-ui",
       "status": "unreviewed",
@@ -595,8 +595,8 @@
     {
       "file": "client",
       "id": "attachments",
-      "startLine": 33086,
-      "endLine": 33738,
+      "startLine": 33111,
+      "endLine": 33763,
       "sourceSha256": "8e0d7cdd4bafe21074bbef286ae2e76592565d45845c9d9e795d54e3b870f7e4",
       "domain": "attachments",
       "status": "unreviewed",
@@ -611,8 +611,8 @@
     {
       "file": "client",
       "id": "iframe-renderer",
-      "startLine": 33739,
-      "endLine": 33996,
+      "startLine": 33764,
+      "endLine": 34021,
       "sourceSha256": "13c49cf64976835add8839db71a4e0a8f226d9b9e490034da5c205085248ac3f",
       "domain": "preview",
       "status": "unreviewed",
@@ -627,8 +627,8 @@
     {
       "file": "client",
       "id": "custom-tools",
-      "startLine": 33997,
-      "endLine": 33999,
+      "startLine": 34022,
+      "endLine": 34024,
       "sourceSha256": "158f8e63d4ca825e29b9b5243245b29ef9f34e5160bff03b0b78a838eb60a757",
       "domain": "custom-tools",
       "status": "mapped",
@@ -654,8 +654,8 @@
     {
       "file": "client",
       "id": "network-layer",
-      "startLine": 34000,
-      "endLine": 35174,
+      "startLine": 34025,
+      "endLine": 35199,
       "sourceSha256": "d15264a4c3604e1a875920e77fbe35c0804e5faab0a71b481655556778c6829b",
       "domain": "provider-network",
       "status": "unreviewed",
@@ -670,120 +670,218 @@
     {
       "file": "client",
       "id": "annotations",
-      "startLine": 35175,
-      "endLine": 35859,
-      "sourceSha256": "fd2df860fd1f02ef1f9106944a33f1d57745e964dbd747131dbebff8e582a042",
+      "startLine": 35200,
+      "endLine": 35904,
+      "sourceSha256": "3566a39997933062d5f4dc2b186da01fc847c12515b23a0fb987fca8bf82adaf",
       "domain": "research",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "readSelectionAnnotationTargets/selectionAnnotationChanges",
+        "commitPageAnnotationChanges/undoPageAnnotationOperation",
+        "locateQuote/locateQuoteManual/locateQuoteNormalized",
+        "addAnnotationFromRange/deleteAnnotationById/updateAnnotationById",
+        "updateAnnotationsByIds/removeAnnotationNotesByIds/deleteAnnotationsByIds",
+        "renderAnnotationsWithRetry/watchUrlChanges"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/annotation-v3.ts",
+        "apps/extension/src/features/research/annotation-renderer.ts",
+        "apps/extension/src/features/research/source.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/content/executor.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/src/content/executor.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Read the full 705-line upstream region and traced selection target preparation, PageContent refs, apply_batch/undo, revision guards, pending reading aids, range recovery, SPA/lazy-load recovery and group operations into the extension modules listed above. Targeted Extension suites pass (PageAgentApp/research 118 tests; Annotation V3 16 tests), and the current full Extension suite passes 1385 tests. This is source-to-implementation mapping with local regression evidence, not dual-runtime oracle proof: overlapping DOM ranges, real selection preservation, lazy-page restoration and UI geometry still require paired Chromium differential coverage."
     },
     {
       "file": "client",
       "id": "conversation-anchors",
-      "startLine": 35860,
-      "endLine": 36707,
+      "startLine": 35905,
+      "endLine": 36752,
       "sourceSha256": "ae6721b1b862bf4efcdadd808b747b1c83facff6ec66e35a7bd502d495ca7265",
       "domain": "research",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "getAnchorConvos",
+        "createAnchorForRange",
+        "syncInlineAnchor",
+        "openAnchorConversation"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/research/source.ts",
+        "apps/extension/src/features/research/text-quote.ts",
+        "apps/extension/src/features/research/research-anchor-icons.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/src/features/research/research.test.tsx"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped anchored Inline conversation creation, marker rendering, canonical session reuse and text quote resolution to native extension modules and local regressions. mapped records path correspondence only; browser Oracle and cross-runtime persistence parity remain unverified."
     },
     {
       "file": "client",
       "id": "selection-toolbar",
-      "startLine": 36708,
-      "endLine": 36811,
+      "startLine": 36753,
+      "endLine": 36856,
       "sourceSha256": "90a87174bea2baeb21707ebf744084b98ca1e9f1ef9198d2a48fed28390210d8",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "getSelBar",
+        "refreshSelBarTtsBtn",
+        "hideSelBar",
+        "selBarAnchor/updateSelBar"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/selection-toolbar.tsx",
+        "apps/extension/src/features/research/floating-position.ts",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the upstream selection action toolbar, capability-gated speech action, dismissal and range-relative positioning to the React toolbar and page selection controller. Component tests cover all actions and positioning; Chromium exercises selection actions and touch targets. The host-cleared selection recovery and persisted Inline anchor flow have separate PageAgentApp regressions and reload E2E. No paired userscript-vs-extension toolbar geometry oracle is recorded."
     },
     {
       "file": "client",
       "id": "mouse-activity",
-      "startLine": 36812,
-      "endLine": 36965,
-      "sourceSha256": "cd5c8ead23edcadef28394c3710bed37b613e5a7f25bb9868a0b649a6ecf0d75",
+      "startLine": 36857,
+      "endLine": 37010,
+      "sourceSha256": "d0a65cb5a68c24c42a7f6c62ea0bffc9d34360a7c51ece16a337e48f3eba7cd5",
       "domain": "observers",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "MOUSE_TRAIL_LIMIT",
+        "normalizeTrailElement/summarizeTrailElement",
+        "recordMouseTrail"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/mouse-activity.ts",
+        "apps/extension/src/content/executor.ts",
+        "apps/extension/src/features/agent/page-tools.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/mouse-activity.test.ts",
+        "apps/extension/src/content/executor.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/e2e/mouse-activity.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the upstream bounded in-memory mouse trail, semantic ancestor normalization, rate-limited sampling and private input-value exclusion to MouseActivityTracker and the page read tool. The extension preserves the 10,000-sample bound and does not persist the trail; it additionally excludes contenteditable values and extension-owned UI. Component, command-boundary, tool-contract and Chromium tests cover sampling, private text and navigation reset. Exact time-window and live pointer-stream differential remains unverified."
     },
     {
       "file": "client",
       "id": "annotation-toolbar",
-      "startLine": 36966,
-      "endLine": 36987,
+      "startLine": 37011,
+      "endLine": 37032,
       "sourceSha256": "23f0fb99d620412bae2219f2074c513cd30fca92ca2a590f382b93579f2aa3b4",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "getAnchorActs",
+        "hideAnchorActs"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/research-anchor-icons.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The extension maps the upstream anchor action entry point to its Light DOM ResearchAnchorIcons layer and PageAgentApp open handlers. The user-facing interaction intentionally uses persistent typed anchor icons instead of the userscript hover action strip; this is a native UI redesign, not exact hover parity. Component and Chromium tests cover opening saved Inline, translation and annotation-related surfaces, but no paired hover/geometry oracle is recorded."
     },
     {
       "file": "client",
       "id": "translation",
-      "startLine": 36988,
-      "endLine": 38334,
+      "startLine": 37033,
+      "endLine": 38379,
       "sourceSha256": "5b93ec63d2c35f28e3c63362fb6f21130f44034574c3ff32dca6ba5d2e4fe677",
       "domain": "research",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "buildReadingAidPrompt/parseReadingAidResult",
+        "runTranslation/runReadingAidGeneration",
+        "openReadingAidCard/reTranslate/deleteXlate",
+        "selectionReadingAidContext"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/reading-aids.ts",
+        "apps/extension/src/features/research/translation.ts",
+        "apps/extension/src/features/research/inline-agent.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/reading-aids.test.ts",
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Traced the current upstream prompt/result parsing, bounded web-search generation, pending selection annotation, same-record completion/failure, deduplication, cancellation, retry and translation-card actions to the extension reading-aid repository, PageAgentApp and TranslationCard. Local tests cover persisted pending work, close-card continuation, retry/update and reload restoration; Chromium covers selection translation, result promotion, marker reload and card geometry. This is source/path mapping with local evidence, not a complete two-runtime model-output or visual differential."
     },
     {
       "file": "client",
       "id": "inline-agent",
-      "startLine": 38335,
-      "endLine": 39351,
+      "startLine": 38380,
+      "endLine": 39396,
       "sourceSha256": "f49baab82aefe5b472d2bced1c43c1abcde148fc33b66c25b5c37d4a65ad3353",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "openInlineChat",
+        "runInlineAgent",
+        "runInlineAgentForSession",
+        "sendInlineMsg",
+        "hideInlineChat"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/agent/source.ts",
+        "apps/extension/src/features/chat/draft-controller.ts",
+        "apps/extension/src/features/research/selection-operation-marker.ts"
+      ],
+      "testPaths": [
+        "apps/extension/e2e/research.spec.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/src/features/research/selection-operation-marker.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped Inline Agent lifecycle, canonical conversation/draft handling, selection environment, queued continuation and operation marker to native extension paths. Shell selection commands share anchor reuse and persistence behavior. Component tests cover host-cleared selections and anchor reuse; Chromium E2E covers unsent draft restoration after full-page reload. Local regressions do not establish complete visual or dual-runtime parity."
     },
     {
       "file": "client",
       "id": "llm-client",
-      "startLine": 39352,
-      "endLine": 40156,
+      "startLine": 39397,
+      "endLine": 40201,
       "sourceSha256": "4c97deb5b62ed48a6d019b2ba71b0ea1c8002f9bdf9871c416eb729f43bdc00c",
       "domain": "provider",
       "status": "unreviewed",
@@ -798,8 +896,8 @@
     {
       "file": "client",
       "id": "agent-subagents",
-      "startLine": 40157,
-      "endLine": 42624,
+      "startLine": 40202,
+      "endLine": 42669,
       "sourceSha256": "07cf082273bc641d15316f79cc81f3bf0adeeb3b572213b35d8cf3d2d6a44e4c",
       "domain": "agent",
       "status": "unreviewed",
@@ -814,8 +912,8 @@
     {
       "file": "client",
       "id": "usage",
-      "startLine": 42625,
-      "endLine": 42709,
+      "startLine": 42670,
+      "endLine": 42754,
       "sourceSha256": "e7dff054c37cee39d54261961807f383362d0e73567e8d1f074cd8582204d16f",
       "domain": "usage",
       "status": "unreviewed",
@@ -830,8 +928,8 @@
     {
       "file": "client",
       "id": "auto-steering",
-      "startLine": 42710,
-      "endLine": 43219,
+      "startLine": 42755,
+      "endLine": 43264,
       "sourceSha256": "98a6e011345f382427a27ae70a8277103db5fda8546e97d9f810d11af1258e08",
       "domain": "agent",
       "status": "unreviewed",
@@ -846,8 +944,8 @@
     {
       "file": "client",
       "id": "reasoning-bank",
-      "startLine": 43220,
-      "endLine": 45102,
+      "startLine": 43265,
+      "endLine": 45147,
       "sourceSha256": "980bd6420482601c5ee43febf9310702638e7d84bc01f65fd68394a407029471",
       "domain": "agent",
       "status": "unreviewed",
@@ -862,8 +960,8 @@
     {
       "file": "client",
       "id": "markdown",
-      "startLine": 45103,
-      "endLine": 45274,
+      "startLine": 45148,
+      "endLine": 45319,
       "sourceSha256": "9145ad7ff4a2d83dc850a9f9a344d0754f8e458416565ae27a61dab47c5707f5",
       "domain": "ui",
       "status": "unreviewed",
@@ -878,8 +976,8 @@
     {
       "file": "client",
       "id": "ui-css",
-      "startLine": 45275,
-      "endLine": 47552,
+      "startLine": 45320,
+      "endLine": 47597,
       "sourceSha256": "01b3fc0343ddf12fa2a146f6c634e12c8a6f5775fc40fb21153a6866e70d04cd",
       "domain": "ui",
       "status": "unreviewed",
@@ -894,8 +992,8 @@
     {
       "file": "client",
       "id": "floating-layout",
-      "startLine": 47553,
-      "endLine": 47774,
+      "startLine": 47598,
+      "endLine": 47819,
       "sourceSha256": "0aefd2c64c58af0903035bdc32a0d6f823477c167a2c6005306d1921d266780d",
       "domain": "ui",
       "status": "mapped",
@@ -928,9 +1026,9 @@
     {
       "file": "client",
       "id": "host-accommodation",
-      "startLine": 47775,
-      "endLine": 48325,
-      "sourceSha256": "c52f31732d1653d07b11bd085b2ef168503755f944928c2cf786f9034eab1eed",
+      "startLine": 47820,
+      "endLine": 48372,
+      "sourceSha256": "32c2ad136e8e12118ca0130e242dbb80d39103428f5dad56ef006418b02e7e25",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -944,8 +1042,8 @@
     {
       "file": "client",
       "id": "conversation-list",
-      "startLine": 48326,
-      "endLine": 49777,
+      "startLine": 48373,
+      "endLine": 49824,
       "sourceSha256": "d9fb7600279c4739d60ac0442b07f3f3546327262a7ec322cb72def0e1973f10",
       "domain": "ui",
       "status": "unreviewed",
@@ -960,8 +1058,8 @@
     {
       "file": "client",
       "id": "message-render",
-      "startLine": 49778,
-      "endLine": 50763,
+      "startLine": 49825,
+      "endLine": 50810,
       "sourceSha256": "e7bba8680321b141c393db7d48bc5326c350f3899986a72445726bae80084545",
       "domain": "ui",
       "status": "unreviewed",
@@ -976,8 +1074,8 @@
     {
       "file": "client",
       "id": "stream-render",
-      "startLine": 50764,
-      "endLine": 51428,
+      "startLine": 50811,
+      "endLine": 51475,
       "sourceSha256": "aad49e600a45bc2b52fb686d241b10d11f8b8efa67c12212c474ef8bfff4c5e9",
       "domain": "ui",
       "status": "unreviewed",
@@ -992,8 +1090,8 @@
     {
       "file": "client",
       "id": "tool-render",
-      "startLine": 51429,
-      "endLine": 51735,
+      "startLine": 51476,
+      "endLine": 51782,
       "sourceSha256": "1559efe1b3016ab09b692f5b02b62656b9ce8134854d3566f59550a9068cd2a0",
       "domain": "ui",
       "status": "unreviewed",
@@ -1008,8 +1106,8 @@
     {
       "file": "client",
       "id": "attachment-tray",
-      "startLine": 51736,
-      "endLine": 52776,
+      "startLine": 51783,
+      "endLine": 52823,
       "sourceSha256": "2717c943c3998e8be70685d27175c1a8365995421455740048974e7143564175",
       "domain": "ui",
       "status": "unreviewed",
@@ -1024,8 +1122,8 @@
     {
       "file": "client",
       "id": "settings-ui",
-      "startLine": 52777,
-      "endLine": 54405,
+      "startLine": 52824,
+      "endLine": 54452,
       "sourceSha256": "3e2c3749d6965df5ed5989af51af3c2ccdd78abbb61a2649a076230911f39a7f",
       "domain": "ui",
       "status": "unreviewed",
@@ -1040,8 +1138,8 @@
     {
       "file": "client",
       "id": "conversation-operations",
-      "startLine": 54406,
-      "endLine": 55687,
+      "startLine": 54453,
+      "endLine": 55734,
       "sourceSha256": "929c49b2dbb1a3bdcb1cdabc19fff0d8033ac36b4a9d6cd6548deedce009820b",
       "domain": "ui",
       "status": "unreviewed",
@@ -1056,8 +1154,8 @@
     {
       "file": "client",
       "id": "custom-tool-modal",
-      "startLine": 55688,
-      "endLine": 56988,
+      "startLine": 55735,
+      "endLine": 57035,
       "sourceSha256": "13d7ef446b667f5167a5b349e0c626f76c58e1a236ddffd217d81f33f9dbc9e9",
       "domain": "ui",
       "status": "unreviewed",
@@ -1072,9 +1170,9 @@
     {
       "file": "client",
       "id": "mount-chat",
-      "startLine": 56989,
-      "endLine": 58799,
-      "sourceSha256": "5461b999e1cd51de8095c3276aa3175b84e874bc1663c7e8cdb57ab6dd28bfaf",
+      "startLine": 57036,
+      "endLine": 58848,
+      "sourceSha256": "2c25da8ada01e77b9ef4b7d78186a2d9bc8a80483ecda1bc107e7f628d8912d3",
       "domain": "ui",
       "status": "unreviewed",
       "upstreamSymbols": [],
@@ -1088,8 +1186,8 @@
     {
       "file": "client",
       "id": "lifecycle-hooks",
-      "startLine": 58800,
-      "endLine": 63569,
+      "startLine": 58849,
+      "endLine": 63618,
       "sourceSha256": "53205e44b6683294ec1793ab6c125b968f80d188f224db13bdbcc61dc1538da8",
       "domain": "lifecycle-hooks",
       "status": "unreviewed",
@@ -1104,8 +1202,8 @@
     {
       "file": "client",
       "id": "startup",
-      "startLine": 63570,
-      "endLine": 63811,
+      "startLine": 63619,
+      "endLine": 63860,
       "sourceSha256": "3d38925d66abdc2356df096e1d5b526c46f794f82e4477c3351fad90d4e45518",
       "domain": "startup",
       "status": "unreviewed",
