@@ -16,17 +16,22 @@ export function AnnotationEditor({
   text,
   position,
   initialColor = "yellow",
+  initialNote = "",
+  requireNote = false,
   onSave,
   onCancel,
 }: {
   text: string;
   position: ResearchPopoverPosition;
   initialColor?: AnnotationColor;
+  initialNote?: string;
+  requireNote?: boolean;
   onSave(value: { color: AnnotationColor; note?: string }): void;
   onCancel(): void;
 }) {
   const [color, setColor] = useState<AnnotationColor>(initialColor);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(initialNote);
+  const [noteError, setNoteError] = useState<string>();
   const dialogRef = useManagedDialog<HTMLDivElement>(onCancel, "textarea");
   return (
     <div
@@ -59,9 +64,13 @@ export function AnnotationEditor({
           rows={2}
           value={note}
           placeholder="备注（可选）"
-          onChange={(event) => setNote(event.currentTarget.value)}
+          onChange={(event) => {
+            setNote(event.currentTarget.value);
+            setNoteError(undefined);
+          }}
         />
       </label>
+      {noteError ? <p role="alert">{noteError}</p> : null}
       <div className="wa-annotation-actions">
         <button type="button" aria-label="取消批注" title="取消" onClick={onCancel}>
           <X aria-hidden="true" size={16} />
@@ -70,7 +79,13 @@ export function AnnotationEditor({
           type="button"
           aria-label="保存批注"
           title="保存"
-          onClick={() => onSave({ color, ...(note.trim() ? { note: note.trim() } : {}) })}
+          onClick={() => {
+            if (requireNote && !note.trim()) {
+              setNoteError("注释内容不能为空");
+              return;
+            }
+            onSave({ color, ...(note.trim() ? { note: note.trim() } : {}) });
+          }}
         >
           <Check aria-hidden="true" size={16} />
         </button>

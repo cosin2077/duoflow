@@ -1,9 +1,29 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-25 页面工具 factory 延迟实例化
+
+- 上游页面工具的字符串 IIFE 现只在注册阶段编译；列举工具不会执行页面代码，首次实际调用时才构造闭包实例。串行调用复用空闲实例以保留闭包状态，并发调用仍各自创建实例。
+- 页面桥定向 Vitest：18/18；新增回归确认注册和列表读取均无 factory 副作用，首次执行后闭包状态被复用。Extension TypeScript 检查通过。
+- Extension 全量 Vitest：165 个文件、1371/1371。第一次全量运行有 1 个 SettingsView 失焦保存用例失败；该用例单独重跑 1/1、SettingsView 文件 45/45 均通过，全量重跑 1371/1371 通过，需留意全量并发/时序间歇性。
+- 本地 Playwright `runtime-tools.spec.ts`：3/3，包含页面提供的 runtime tool；沙箱运行因 loopback `listen EPERM` 未启动 fixture，获准后在本机 loopback fixture 通过。
+- Settings shared-structure Visual Oracle：1/1 通过；上游和扩展均为默认折叠高级选项。旧的 `capabilities advanced` 前置状态差异记录已被当前源码和此项实测结果取代。
+- WXT production build、extension TypeScript、改动 TS 文件 Biome、脚本测试 35/35、strict upstream audit、surface index check、source-ledger progress audit、Server parity audit 和 `git diff --check` 通过。构建保留既有大 chunk warning。
+- 当前 Client `0.63.5` / Server `0.21.0` 快照未漂移。Source ledger 仍有 48 个 Client `unreviewed` 区域；真实 OAuth/Drive、生产 Server、目标浏览器 OOPIF/设备行为及 62 项逐案双运行时差分仍未完成。
+
+## 2026-09-25 页面工具跨 realm 取消与交付复验
+
+- 页面工具 `signal`、`runtime.signal`、`runtime.fetch.page()` 与 `runtime.fetch.gm()` 使用目标页面 realm 的 `AbortSignal`；`gmFetch` 白名单受注册 capability 限制且只调用页面 fetch。扩展任务取消会桥接到该 signal，调用完成后移除监听器。
+- `persist:true` 页面注册请求现在原子拒绝，不编译、不注册任何条目；避免回报失败却留下当前文档工具。
+- 页面桥定向测试：16/16；Extension 全量 Vitest：165 个文件、1368/1368（全量套件在页面 helper 增量前通过；helper 增量后的全量复验进行中）；Contracts 54/54、Agent Core 82/82、Companion 26/26、Server 222/222。扩展 TypeScript 检查通过。
+- Chromium 定向 E2E：Page Source 2/2、Tool Runtime 1/1；使用本机隔离 Chromium 与 loopback fixture。WXT production build 与 Server/Companion 构建通过，保留现有 WXT 大 chunk 提示。
+- 脚本 Node 测试 35/35；严格 upstream audit、surface index、source-ledger progress、Server parity audit 和 `git diff --check` 通过。全仓 Biome 退出码 0，保留 17 条 CSS warning。
+- 当前冻结快照仍为 Client `0.63.5` / Server `0.21.0`，上游工作树干净。Source ledger 有 48 个 Client `unreviewed` 区域；真实 OAuth/Drive、生产 Server、日常浏览器 OOPIF/设备行为与 62 项逐案双运行时差分仍待外部验收。
+
 ## 2026-09-25 页面工具桥上下文差分
 
 - 上游函数与字符串实现都接收 `(args, registrationContext, invocationContext)`；扩展此前参数顺序错误，且每次字符串调用都会重建闭包实例。
 - 扩展现按注册上下文 JSON 校验/复制、单次调用上下文、idle 实例池和并发独立实例语义实现；调用上下文含 `signal`、`toolName` 和 `invocationId`。
+- `signal`、`runtime.signal` 和页面 fetch 使用目标页面 realm 的 `AbortSignal`；取消由扩展调用 signal 桥接，闭包等待与页面 fetch 都能观察取消。
 - 注册 context 在注册后与调用方对象隔离；函数实现共享注册时的克隆 context，字符串实现每次调用克隆 context；两种形式都会收到克隆的 arguments，循环对象在注册或调用时拒绝。
 - `page-tool-bridge.test.ts` 定向回归覆盖闭包计数、并发隔离、上下文签名和取消信号。
 
@@ -332,7 +352,7 @@ Alt/按住触发的阅读辅助已进入可去重、持久化 pending、成功/�
 - Server/Remote Control loopback 集成：沙箱 `listen EPERM`。
 - 真实 Chromium Playwright：允许 loopback 的本机执行 69 项中 54 项首轮通过；修复指纹、工具竞态和 Settings 几何后，剩余重点为能力开关原生增强的共享结构差异和流式 surface 的极小像素差异。
 - 根目录 Biome：已通过；QA-007 中列出的 3 个 E2E 文件格式差异已修复。
-- 完整 Settings 视觉 Oracle：capabilities advanced 前置状态不一致。
+- 历史完整 Settings 视觉 Oracle 曾记录 `capabilities advanced` 前置状态不一致；2026-09-25 按当前上游重跑 shared-structure Oracle 1/1 通过，旧记录已过时。
 
 ## 尚未完成的交付验收
 

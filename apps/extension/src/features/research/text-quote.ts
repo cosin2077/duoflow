@@ -1,4 +1,9 @@
-import { domainError, type TextQuoteAnchor, TextQuoteAnchorSchema } from "@web-assist/contracts";
+import {
+  domainError,
+  type PageAnnotationRecord,
+  type TextQuoteAnchor,
+  TextQuoteAnchorSchema,
+} from "@web-assist/contracts";
 
 import { isSensitiveField } from "../../content/redaction";
 
@@ -176,6 +181,48 @@ export function resolveTextQuote(
   range.setStart(...startPoint);
   range.setEnd(...endPoint);
   return range;
+}
+
+export function findExactPageAnnotationMatches(
+  records: readonly PageAnnotationRecord[],
+  selection: Range,
+  root: Node = document.body,
+): PageAnnotationRecord[] {
+  const selected = createTextQuote(selection, root);
+  return records.filter((record) => {
+    if (
+      record.tombstone ||
+      record.groupId ||
+      record.target.kind !== "text" ||
+      record.purpose === "translation" ||
+      record.purpose === "explanation" ||
+      (record.presentation.style !== "highlight" && record.presentation.style !== "note")
+    ) {
+      return false;
+    }
+    const anchor = record.target.anchor;
+    if (anchor.exact !== selected.exact) return false;
+    if (anchor.startHint !== undefined) {
+      const start = anchor.startHint;
+      const end = anchor.endHint ?? start + anchor.exact.length;
+      return start === selected.start && end === selected.end;
+    }
+    const candidate = resolveTextQuote(
+      {
+        exact: anchor.exact,
+        prefix: anchor.prefix ?? "",
+        suffix: anchor.suffix ?? "",
+        start: 0,
+        end: anchor.exact.length,
+      },
+      root,
+    );
+    return Boolean(
+      candidate &&
+        selection.compareBoundaryPoints(Range.START_TO_START, candidate) === 0 &&
+        selection.compareBoundaryPoints(Range.END_TO_END, candidate) === 0,
+    );
+  });
 }
 
 export function resolveTextQuoteMatch(

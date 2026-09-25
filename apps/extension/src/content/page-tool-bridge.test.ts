@@ -134,6 +134,134 @@ describe("page-provided tool bridge", () => {
     client.dispose();
   });
 
+  it("defers string implementation factories until the first tool execution", async () => {
+    dispose = installPageToolApi(target).dispose;
+    const result = target.webAssistBridge?.registerTools({
+      tools: [
+        {
+          name: "deferred_page_tool_factory",
+          description: "首次调用时才创建页面工具实例",
+          implementation:
+            "(() => { document.body.dataset.factoryRuns = String(Number(document.body.dataset.factoryRuns ?? 0) + 1); let calls = 0; return async () => ({ factoryRuns: document.body.dataset.factoryRuns, calls: ++calls }); })()",
+        },
+      ],
+    });
+    expect(result).toEqual({
+      ok: true,
+      registered: ["deferred_page_tool_factory"],
+      errors: [],
+    });
+    expect(target.document.body.dataset.factoryRuns).toBeUndefined();
+
+    const client = new PageToolBridgeClient(target, 1_000);
+    await client.list();
+    expect(target.document.body.dataset.factoryRuns).toBeUndefined();
+    await expect(client.execute("deferred_page_tool_factory", {})).resolves.toEqual({
+      observation: '{"factoryRuns":"1","calls":1}',
+    });
+    await expect(client.execute("deferred_page_tool_factory", {})).resolves.toEqual({
+      observation: '{"factoryRuns":"1","calls":2}',
+    });
+    expect(target.document.body.dataset.factoryRuns).toBe("1");
+    client.dispose();
+  });
+
+  it("provides upstream page helpers and limits gmFetch to declared origins", async () => {
+    dispose = installPageToolApi(target).dispose;
+    const input = target.document.createElement("input");
+    input.id = "helper-input";
+    const button = target.document.createElement("button");
+    button.id = "helper-button";
+    button.addEventListener("click", () => {
+      button.dataset.clicks = String(Number(button.dataset.clicks ?? 0) + 1);
+    });
+    target.document.body.append(input, button);
+    const pageFetch = vi
+      .spyOn(target, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ source: "allowed" })));
+    target.webAssistBridge?.registerTools({
+      tools: [
+        {
+          name: "use_page_helpers",
+          description: "验证页面 helper 的兼容行为",
+          connectOrigins: ["https://api.example.test"],
+          implementation: `async (args, _registrationContext, invocationContext) => {
+            const inputUpdated = runtime.input('#helper-input', args.value);
+            const clicked = runtime.click('#helper-button');
+            const response = await runtime.gmFetch('https://api.example.test/data');
+            let denied = false;
+            try {
+              await runtime.gmFetch('https://blocked.example/data');
+            } catch (error) {
+              denied = String(error.message).includes('origin 未授权');
+            }
+            return {
+              inputUpdated,
+              text: runtime.text('#helper-input'),
+              matches: runtime.$$('.helper, #helper-input').length,
+              selected: runtime.$('#helper-input')?.value,
+              clicked,
+              clicks: runtime.$('#helper-button')?.dataset.clicks,
+              json: runtime.json({ ok: true }),
+              payload: await response.json(),
+              denied,
+              signalRealm: invocationContext.signal instanceof window.AbortSignal,
+              runtimeSignal: runtime.signal === invocationContext.signal,
+            };
+          }`,
+        },
+      ],
+    });
+
+    const client = new PageToolBridgeClient(target, 1_000);
+    await client.list();
+    const result = await client.execute("use_page_helpers", { value: "Ada" });
+    expect(JSON.parse(result.observation)).toEqual({
+      inputUpdated: true,
+      text: "Ada",
+      matches: 1,
+      selected: "Ada",
+      clicked: true,
+      clicks: "1",
+      json: '{"ok":true}',
+      payload: { source: "allowed" },
+      denied: true,
+      signalRealm: true,
+      runtimeSignal: true,
+    });
+    expect(pageFetch).toHaveBeenCalledOnce();
+    expect(pageFetch).toHaveBeenCalledWith(
+      "https://api.example.test/data",
+      expect.objectContaining({
+        signal: expect.any((target as Window & typeof globalThis).AbortSignal),
+      }),
+    );
+    client.dispose();
+  });
+
+  it("validates helper origins before compiling a page implementation", () => {
+    dispose = installPageToolApi(target).dispose;
+    target.document.title = "unchanged";
+    const result = target.webAssistBridge?.registerTools({
+      tools: [
+        {
+          name: "invalid_origin_tool",
+          description: "不得编译无效 capability 的实现",
+          connectOrigins: ["javascript:alert(1)"],
+          implementation:
+            "(() => { window.document.title = 'changed'; return async () => true; })()",
+        },
+      ],
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      registered: [],
+      errors: ["工具 invalid_origin_tool 的 capability manifest 无效"],
+    });
+    expect(target.document.title).toBe("unchanged");
+    expect(target.webAssistAgent?.listTools()).toEqual([]);
+  });
+
   it("passes registration and invocation contexts to string implementations", async () => {
     dispose = installPageToolApi(target).dispose;
     const result = target.webAssistBridge?.registerTools({
@@ -143,7 +271,7 @@ describe("page-provided tool bridge", () => {
           name: "read_registration_context",
           description: "读取注册上下文",
           implementation:
-            "async (_args, registrationContext, invocationContext) => ({ prefix: registrationContext.prefix, hasSignal: Boolean(invocationContext.signal), pageRealmSignal: invocationContext.signal instanceof window.AbortSignal, runtimePageRealmSignal: runtime.signal instanceof window.AbortSignal, toolName: invocationContext.toolName, hasInvocationId: typeof invocationContext.invocationId === 'string' })",
+            "async (_args, registrationContext, invocationContext) => ({ prefix: registrationContext.prefix, hasSignal: Boolean(invocationContext.signal), pageRealmSignal: invocationContext.signal instanceof window.AbortSignal, runtimePageRealmSignal: runtime.signal instanceof window.AbortSignal, pageRealmContext: Object.getPrototypeOf(invocationContext) === window.Object.prototype, frozenContext: Object.isFrozen(invocationContext), toolName: invocationContext.toolName, hasInvocationId: typeof invocationContext.invocationId === 'string' })",
         },
       ],
     });
@@ -153,7 +281,7 @@ describe("page-provided tool bridge", () => {
     await client.list();
     await expect(client.execute("read_registration_context", {})).resolves.toEqual({
       observation:
-        '{"prefix":"site-context","hasSignal":true,"pageRealmSignal":true,"runtimePageRealmSignal":true,"toolName":"read_registration_context","hasInvocationId":true}',
+        '{"prefix":"site-context","hasSignal":true,"pageRealmSignal":true,"runtimePageRealmSignal":true,"pageRealmContext":true,"frozenContext":true,"toolName":"read_registration_context","hasInvocationId":true}',
     });
     client.dispose();
   });
@@ -174,7 +302,13 @@ describe("page-provided tool bridge", () => {
               contextPrefix,
               nextPrefix: context.prefix,
               hasSignal: Boolean(invocationContext.signal),
-              pageRealmSignal: invocationContext.signal instanceof target.AbortSignal,
+              pageRealmSignal:
+                invocationContext.signal instanceof
+                (target as Window & typeof globalThis).AbortSignal,
+              pageRealmContext:
+                Object.getPrototypeOf(invocationContext) ===
+                (target as Window & typeof globalThis).Object.prototype,
+              frozenContext: Object.isFrozen(invocationContext),
               toolName: invocationContext.toolName,
               hasInvocationId: typeof invocationContext.invocationId === "string",
             };
@@ -189,11 +323,11 @@ describe("page-provided tool bridge", () => {
     await client.list();
     await expect(client.execute("read_function_contexts", {})).resolves.toEqual({
       observation:
-        '{"contextPrefix":"site-context","nextPrefix":"mutated","hasSignal":true,"pageRealmSignal":true,"toolName":"read_function_contexts","hasInvocationId":true}',
+        '{"contextPrefix":"site-context","nextPrefix":"mutated","hasSignal":true,"pageRealmSignal":true,"pageRealmContext":true,"frozenContext":true,"toolName":"read_function_contexts","hasInvocationId":true}',
     });
     await expect(client.execute("read_function_contexts", {})).resolves.toEqual({
       observation:
-        '{"contextPrefix":"mutated","nextPrefix":"mutated","hasSignal":true,"pageRealmSignal":true,"toolName":"read_function_contexts","hasInvocationId":true}',
+        '{"contextPrefix":"mutated","nextPrefix":"mutated","hasSignal":true,"pageRealmSignal":true,"pageRealmContext":true,"frozenContext":true,"toolName":"read_function_contexts","hasInvocationId":true}',
     });
     client.dispose();
   });
@@ -256,6 +390,11 @@ describe("page-provided tool bridge", () => {
         persist: true,
         tools: [
           {
+            name: "persistent_page_tool",
+            description: "persist 请求失败时不得留下临时页面工具",
+            implementation: "async () => true",
+          },
+          {
             name: "privileged_tool",
             description: "不应在页面域执行特权代码",
             runtime: "privileged",
@@ -271,6 +410,7 @@ describe("page-provided tool bridge", () => {
         "扩展页面桥接只支持当前文档注册，不支持 persist:true",
       ],
     });
+    expect(target.webAssistAgent?.listTools()).toEqual([]);
   });
 
   it("propagates cancellation to the active MAIN-world page tool", async () => {
@@ -297,11 +437,45 @@ describe("page-provided tool bridge", () => {
     await client.list();
     const controller = new AbortController();
     const execution = client.execute("wait_for_page", {}, controller.signal);
-    await vi.waitFor(() => expect(executionSignal).toBeInstanceOf(target.AbortSignal));
+    await vi.waitFor(() =>
+      expect(executionSignal).toBeInstanceOf((target as Window & typeof globalThis).AbortSignal),
+    );
     controller.abort(new DOMException("cancelled", "AbortError"));
 
     await expect(execution).rejects.toMatchObject({ name: "AbortError" });
     await vi.waitFor(() => expect(executionSignal?.aborted).toBe(true));
+    client.dispose();
+  });
+
+  it("passes a target-realm AbortSignal to page fetch and propagates cancellation", async () => {
+    dispose = installPageToolApi(target).dispose;
+    const pageFetch = vi.spyOn(target, "fetch").mockImplementation((_input, init) => {
+      const signal = init?.signal;
+      if (!signal) throw new Error("page fetch did not receive a signal");
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    });
+    target.webAssistBridge?.registerTools({
+      tools: [
+        {
+          name: "fetch_until_cancelled",
+          description: "验证页面 fetch 取消",
+          implementation: "async () => await runtime.fetch.page('/pending')",
+        },
+      ],
+    });
+
+    const client = new PageToolBridgeClient(target, 1_000);
+    await client.list();
+    const controller = new AbortController();
+    const execution = client.execute("fetch_until_cancelled", {}, controller.signal);
+    await vi.waitFor(() => expect(pageFetch).toHaveBeenCalledOnce());
+    const pageSignal = pageFetch.mock.calls[0]?.[1]?.signal;
+    expect(pageSignal).toBeInstanceOf((target as Window & typeof globalThis).AbortSignal);
+    controller.abort();
+    await expect(execution).rejects.toMatchObject({ name: "AbortError" });
+    await vi.waitFor(() => expect(pageSignal?.aborted).toBe(true));
     client.dispose();
   });
 

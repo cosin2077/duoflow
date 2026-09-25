@@ -2,7 +2,10 @@ import {
   type AnnotationColor,
   type AnnotationRecord,
   AnnotationRecordSchema,
+  type PageAnnotationChange,
   type NewResearchAnchor,
+  type PageAnnotationRecord,
+  PageAnnotationRecordSchema,
   type ResearchAnchorRecord,
   ResearchAnchorRecordSchema,
   type TextQuoteAnchor,
@@ -12,6 +15,11 @@ import { z } from "zod";
 import { createChromeRpcClient } from "../../platform/messaging/client";
 
 export interface ResearchSource {
+  listPageAnnotations(pageUrl: string): Promise<PageAnnotationRecord[]>;
+  updatePageAnnotation(
+    record: PageAnnotationRecord,
+    patch: Extract<PageAnnotationChange, { op: "update" }>['patch'],
+  ): Promise<PageAnnotationRecord>;
   listAnnotations(pageUrl: string): Promise<AnnotationRecord[]>;
   listResearchAnchors(pageUrl: string): Promise<ResearchAnchorRecord[]>;
   listLibrary(pageUrl: string): Promise<{
@@ -26,7 +34,7 @@ export interface ResearchSource {
   }): Promise<AnnotationRecord>;
   updateAnnotation(
     id: AnnotationRecord["id"],
-    input: { color?: AnnotationColor; note?: string },
+    input: { color?: AnnotationColor; note?: string; expectedRevision?: number },
     pageUrl: string,
   ): Promise<AnnotationRecord>;
   deleteAnnotation(id: AnnotationRecord["id"], pageUrl: string): Promise<void>;
@@ -45,6 +53,66 @@ export interface ResearchSource {
 }
 
 export const chromeResearchSource: ResearchSource = {
+  async listPageAnnotations(pageUrl) {
+    const client = createChromeRpcClient();
+    const records: PageAnnotationRecord[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = z
+        .object({
+          items: z.array(PageAnnotationRecordSchema),
+          nextCursor: z.string().nullable(),
+        })
+        .strict()
+        .parse(
+          await client.call("research.annotation.v3.manage", {
+            pageUrl,
+            ownerConvId: "page-ui",
+            request: { action: "list", limit: 100, ...(cursor ? { cursor } : {}) },
+          }),
+        );
+      records.push(...page.items);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined && records.length < 5_000);
+    return records;
+  },
+  async updatePageAnnotation(record, patch) {
+    const requestKey = `page-ui-update-${crypto.randomUUID()}`;
+    const result = z
+      .object({
+        ok: z.literal(true),
+        saved: z.literal(true),
+        items: z.array(
+          z
+            .object({ id: z.string(), after: PageAnnotationRecordSchema.nullable() })
+            .passthrough(),
+        ),
+      })
+      .passthrough()
+      .parse(
+        await createChromeRpcClient().call("research.annotation.v3.manage", {
+          pageUrl: record.pageKey,
+          ownerConvId: "page-ui",
+          request: {
+            action: "apply_batch",
+            requestKey,
+            changes: [
+              {
+                itemId: requestKey,
+                op: "update",
+                id: record.id,
+                expectedRevision: record.revision,
+                patch,
+              },
+            ],
+            failureMode: "all_or_nothing",
+          },
+        }),
+      );
+    const updated = result.items.find(({ id }) => id === record.id)?.after;
+    if (!updated) throw new Error("标注更新未返回最新记录");
+    return updated;
+  },
   async listAnnotations(pageUrl) {
     const result = await createChromeRpcClient().call<unknown[]>("research.annotation.list", {
       pageUrl,

@@ -178,8 +178,8 @@ export type PageAnnotationRetryHandler = (
 ) => Promise<PageAnnotationRecord>;
 export type PageAnnotationMutationHandler = (
   records: readonly PageAnnotationRecord[],
-  action: "note" | "color" | "delete",
-  note?: string,
+  action: "note" | "removeNote" | "color" | "delete",
+  value?: string,
 ) => Promise<PageAnnotationRecord[]>;
 export type PageAnnotationRefreshHandler = (
   record: PageAnnotationRecord,
@@ -194,19 +194,41 @@ export interface PageAnnotationCardActions {
 const isReadingAid = (record: PageAnnotationRecord) =>
   record.purpose === "translation" || record.purpose === "explanation";
 
+function hasBlockingWebAssistUi(document: Document): boolean {
+  const roots: Array<Document | ShadowRoot> = [document];
+  for (let index = 0; index < roots.length; index += 1) {
+    const root = roots[index];
+    if (!root) continue;
+    if (root.querySelector(".wa-selection-toolbar,[aria-modal='true']")) return true;
+    for (const host of root.querySelectorAll<HTMLElement>("[data-web-assist-root],.wa-root")) {
+      if (host.shadowRoot && !roots.includes(host.shadowRoot)) roots.push(host.shadowRoot);
+    }
+  }
+  return false;
+}
+
 class PageAnnotationCard {
   private host: HTMLDivElement | undefined;
   private panel: HTMLElement | undefined;
   private anchor: HTMLElement | undefined;
   private records: PageAnnotationRecord[] = [];
+  private candidates: PageAnnotationRecord[] = [];
+  private activeCandidateId = "";
   private readonly statuses = new Map<string, string>();
   private readonly busy = new Set<string>();
   private editing: { recordId: string; value: string } | undefined;
   private deleteConfirmationId: string | undefined;
+  private removeNoteConfirmationId: string | undefined;
   private pinned = false;
   private retryBatchActive = false;
   private visible = false;
   private hideTimer: number | undefined;
+  private hoverTimer: number | undefined;
+  private hoverCandidateKey = "";
+  private pointerGesture: { x: number; y: number } | undefined;
+  private suppressNextPointerClick = false;
+  private suppressedRects: DOMRect[] = [];
+  private suppressHoverUntilPointerLeaves = false;
   private layoutFrame = 0;
   private readonly disposers: Array<() => void> = [];
 
@@ -216,6 +238,11 @@ class PageAnnotationCard {
     private readonly mutate?: PageAnnotationMutationHandler,
     private readonly refresh?: PageAnnotationRefreshHandler,
     private readonly requireTrustedActions = true,
+    private readonly isUiLocked: () => boolean = () => false,
+    private readonly onSelectCandidate?: (
+      record: PageAnnotationRecord,
+      candidates: readonly PageAnnotationRecord[],
+    ) => void,
   ) {}
 
   get isPinned(): boolean {
@@ -226,9 +253,15 @@ class PageAnnotationCard {
     return this.anchor;
   }
 
-  show(records: readonly PageAnnotationRecord[], anchor: HTMLElement, pin: boolean): void {
+  show(
+    records: readonly PageAnnotationRecord[],
+    anchor: HTMLElement,
+    pin: boolean,
+    candidates: readonly PageAnnotationRecord[] = records,
+  ): void {
     if (this.hideTimer !== undefined) this.document.defaultView?.clearTimeout(this.hideTimer);
     this.hideTimer = undefined;
+    this.cancelHover();
     const sameGroup =
       this.records.length === records.length &&
       this.records.every((record, index) => record.id === records[index]?.id);
@@ -236,8 +269,14 @@ class PageAnnotationCard {
       this.statuses.clear();
       this.editing = undefined;
       this.deleteConfirmationId = undefined;
+      this.removeNoteConfirmationId = undefined;
     }
     this.records = [...records];
+    this.candidates = [...candidates];
+    this.activeCandidateId =
+      candidates.find((candidate) => records.some((record) => record.id === candidate.id))?.id ??
+      records[0]?.id ??
+      "";
     this.anchor = anchor;
     if (pin) this.pinned = true;
     this.visible = true;
@@ -248,6 +287,106 @@ class PageAnnotationCard {
       this.host.style.display = "block";
     }
     this.position();
+  }
+
+  scheduleShow(
+    records: readonly PageAnnotationRecord[],
+    anchor: HTMLElement,
+    pin: boolean,
+    candidates: readonly PageAnnotationRecord[],
+    event?: { clientX?: number; clientY?: number },
+  ): void {
+    if (this.isUiLocked() || (!pin && event !== undefined && this.shouldSuppressHover(event)))
+      return;
+    const recordKey = records
+      .map(({ id }) => id)
+      .sort()
+      .join("\u0000");
+    const targetKey = [
+      recordKey,
+      candidates
+        .map(({ id }) => id)
+        .sort()
+        .join("\u0000"),
+    ].join("\u0001");
+    if (pin) {
+      const currentKey = this.records
+        .map(({ id }) => id)
+        .sort()
+        .join("\u0000");
+      if (this.visible && this.pinned && recordKey === currentKey) {
+        this.dismiss(true);
+      } else {
+        this.show(records, anchor, true, candidates);
+      }
+      return;
+    }
+    if (this.pinned) return;
+    if (
+      this.visible &&
+      this.candidates
+        .map(({ id }) => id)
+        .sort()
+        .join("\u0000") ===
+        candidates
+          .map(({ id }) => id)
+          .sort()
+          .join("\u0000")
+    ) {
+      this.cancelHide();
+      this.anchor = anchor;
+      this.position();
+      return;
+    }
+    this.cancelHide();
+    if (this.hoverTimer !== undefined && this.hoverCandidateKey === targetKey) return;
+    this.cancelHover();
+    this.hoverCandidateKey = targetKey;
+    const delay = this.visible ? 110 : 180;
+    this.hoverTimer = this.document.defaultView?.setTimeout(() => {
+      this.hoverTimer = undefined;
+      this.hoverCandidateKey = "";
+      if (this.isUiLocked() || this.pinned) return;
+      this.show(records, anchor, false, candidates);
+    }, delay);
+  }
+
+  private cancelHover(): void {
+    if (this.hoverTimer !== undefined) this.document.defaultView?.clearTimeout(this.hoverTimer);
+    this.hoverTimer = undefined;
+    this.hoverCandidateKey = "";
+  }
+
+  private shouldSuppressHover(event?: { clientX?: number; clientY?: number }): boolean {
+    if (!this.suppressHoverUntilPointerLeaves) return false;
+    const x = Number(event?.clientX);
+    const y = Number(event?.clientY);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return true;
+    if (
+      this.suppressedRects.some(
+        (rect) =>
+          x >= rect.left - 3 && x <= rect.right + 3 && y >= rect.top - 3 && y <= rect.bottom + 3,
+      )
+    )
+      return true;
+    this.suppressHoverUntilPointerLeaves = false;
+    this.suppressedRects = [];
+    return false;
+  }
+
+  dismiss(suppressHover = false, restoreFocus = false): void {
+    if (suppressHover) {
+      const rects = [
+        this.anchor?.getBoundingClientRect(),
+        this.panel?.getBoundingClientRect(),
+      ].filter((rect): rect is DOMRect => !!rect && (rect.width > 0 || rect.height > 0));
+      this.suppressedRects = rects;
+      this.suppressHoverUntilPointerLeaves = true;
+    }
+    this.cancelHide();
+    this.cancelHover();
+    this.hide();
+    if (restoreFocus) this.anchor?.focus?.();
   }
 
   hide(): void {
@@ -261,10 +400,11 @@ class PageAnnotationCard {
 
   scheduleHide(): void {
     if (this.pinned || this.hideTimer !== undefined) return;
+    this.cancelHover();
     this.hideTimer = this.document.defaultView?.setTimeout(() => {
       this.hideTimer = undefined;
       this.hide();
-    }, 180);
+    }, 250);
   }
 
   cancelHide(): void {
@@ -274,6 +414,7 @@ class PageAnnotationCard {
 
   clear(): void {
     this.cancelHide();
+    this.cancelHover();
     if (this.layoutFrame) this.document.defaultView?.cancelAnimationFrame(this.layoutFrame);
     this.layoutFrame = 0;
     for (const dispose of this.disposers.splice(0)) dispose();
@@ -282,17 +423,25 @@ class PageAnnotationCard {
     this.panel = undefined;
     this.anchor = undefined;
     this.records = [];
+    this.candidates = [];
+    this.activeCandidateId = "";
     this.statuses.clear();
     this.busy.clear();
     this.editing = undefined;
     this.deleteConfirmationId = undefined;
+    this.removeNoteConfirmationId = undefined;
     this.retryBatchActive = false;
     this.pinned = false;
     this.visible = false;
+    this.pointerGesture = undefined;
+    this.suppressNextPointerClick = false;
+    this.suppressedRects = [];
+    this.suppressHoverUntilPointerLeaves = false;
   }
 
   private ensureHost(): void {
     if (this.host?.isConnected) return;
+    this.observeUiRoots();
     const host = this.document.createElement("div");
     host.dataset.webAssistAnnotationCard = "true";
     host.dataset.webAssistRoot = "true";
@@ -309,6 +458,9 @@ class PageAnnotationCard {
       .close:hover{background:#f1f5f9;color:#0f172a}
       section{padding:10px 12px;border-bottom:1px solid #edf0f4}
       section:last-of-type{border-bottom:0}
+      .targets{display:flex;flex-wrap:wrap;gap:4px;padding:8px 12px;border-bottom:1px solid #e5e7eb}
+      button.target{margin:0;max-width:100%;overflow-wrap:anywhere}
+      button.target[aria-pressed="true"]{border-color:#2563eb;background:#eff6ff;color:#1d4ed8}
       strong{display:block;margin-bottom:5px;font-size:13px}
       h4{margin:8px 0 3px;color:#64748b;font-size:11px;font-weight:650}
       p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -321,6 +473,10 @@ class PageAnnotationCard {
       button.action{margin-top:7px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;color:#1f2937;padding:4px 8px;font:inherit;cursor:pointer}
       button.action:hover{background:#eff6ff;border-color:#93c5fd}
       button.action:disabled{cursor:wait;opacity:.65}
+      .colors{display:flex;align-items:center;gap:7px;margin-top:9px}
+      button.swatch{width:20px;height:20px;padding:0;border:1px solid rgba(15,23,42,.28);border-radius:50%;background:var(--swatch);cursor:pointer}
+      button.swatch[aria-pressed="true"]{outline:2px solid #334155;outline-offset:2px}
+      button.swatch:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
       .status{margin-top:4px;color:#64748b;font-size:12px}
       .status[data-error="true"]{color:#b42318}
       footer{padding:8px 12px;background:#f8fafc;border-top:1px solid #e5e7eb}
@@ -332,11 +488,71 @@ class PageAnnotationCard {
     panel.tabIndex = -1;
     shadow.append(style, panel);
     const pointerEnter = () => this.cancelHide();
-    const pointerLeave = () => this.scheduleHide();
+    const pointerLeave = (event: PointerEvent) => {
+      if (this.isAnnotationTarget(event.relatedTarget)) return;
+      this.scheduleHide();
+    };
     panel.addEventListener("pointerenter", pointerEnter);
     panel.addEventListener("pointerleave", pointerLeave);
     this.disposers.push(() => panel.removeEventListener("pointerenter", pointerEnter));
     this.disposers.push(() => panel.removeEventListener("pointerleave", pointerLeave));
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button != null && event.button !== 0) return;
+      this.pointerGesture = { x: event.clientX, y: event.clientY };
+      this.suppressNextPointerClick = false;
+      const target = this.eventElement(event.target);
+      if (
+        this.pinned &&
+        !target?.closest("[data-web-assist-annotation-card]") &&
+        !this.isAnnotationTarget(target)
+      )
+        this.dismiss(true);
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (
+        this.pointerGesture &&
+        Math.hypot(event.clientX - this.pointerGesture.x, event.clientY - this.pointerGesture.y) > 5
+      )
+        this.suppressNextPointerClick = true;
+      this.shouldSuppressHover(event);
+    };
+    const onPointerUp = () => {
+      this.pointerGesture = undefined;
+    };
+    const onPointerCancel = () => {
+      this.pointerGesture = undefined;
+      this.suppressNextPointerClick = false;
+    };
+    const onClickCapture = (event: MouseEvent) => {
+      const target = this.eventElement(event.target);
+      if (this.suppressNextPointerClick && event.detail > 0 && this.isAnnotationTarget(target)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      this.suppressNextPointerClick = false;
+      this.pointerGesture = undefined;
+    };
+    const onFocusIn = () => {
+      if (this.isUiLocked()) this.dismiss(true);
+    };
+    this.document.addEventListener("pointerdown", onPointerDown, true);
+    this.document.addEventListener("pointermove", onPointerMove, true);
+    this.document.addEventListener("pointerup", onPointerUp, true);
+    this.document.addEventListener("pointercancel", onPointerCancel, true);
+    this.document.addEventListener("click", onClickCapture, true);
+    this.document.addEventListener("focusin", onFocusIn, true);
+    this.disposers.push(() =>
+      this.document.removeEventListener("pointerdown", onPointerDown, true),
+    );
+    this.disposers.push(() =>
+      this.document.removeEventListener("pointermove", onPointerMove, true),
+    );
+    this.disposers.push(() => this.document.removeEventListener("pointerup", onPointerUp, true));
+    this.disposers.push(() =>
+      this.document.removeEventListener("pointercancel", onPointerCancel, true),
+    );
+    this.disposers.push(() => this.document.removeEventListener("click", onClickCapture, true));
+    this.disposers.push(() => this.document.removeEventListener("focusin", onFocusIn, true));
     const view = this.document.defaultView;
     const schedulePosition = () => {
       if (this.layoutFrame) return;
@@ -349,7 +565,7 @@ class PageAnnotationCard {
       });
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && this.pinned) this.hide();
+      if (event.key === "Escape" && this.pinned) this.dismiss(true, true);
     };
     this.document.addEventListener("scroll", schedulePosition, true);
     view?.addEventListener("resize", schedulePosition);
@@ -370,6 +586,27 @@ class PageAnnotationCard {
     this.panel = panel;
   }
 
+  private observeUiRoots(): void {
+    const Observer = this.document.defaultView?.MutationObserver;
+    if (!Observer) return;
+    for (const rootHost of this.document.querySelectorAll<HTMLElement>(
+      "[data-web-assist-root],.wa-root",
+    )) {
+      const root = rootHost.shadowRoot;
+      if (!root) continue;
+      const observer = new Observer(() => {
+        if (this.isUiLocked()) this.dismiss(true);
+      });
+      observer.observe(root, {
+        attributes: true,
+        attributeFilter: ["aria-modal", "class", "hidden"],
+        childList: true,
+        subtree: true,
+      });
+      this.disposers.push(() => observer.disconnect());
+    }
+  }
+
   private render(): void {
     if (!this.panel) return;
     const header = this.document.createElement("header");
@@ -381,9 +618,43 @@ class PageAnnotationCard {
     close.type = "button";
     close.setAttribute("aria-label", "关闭标注详情");
     close.textContent = "关闭";
-    close.addEventListener("click", () => this.hide());
+    close.addEventListener("click", () => this.dismiss(true, true));
     header.append(title, close);
     this.panel.replaceChildren(header);
+
+    if (this.candidates.length > 1) {
+      const targets = this.document.createElement("div");
+      targets.className = "targets";
+      targets.setAttribute("role", "group");
+      targets.setAttribute("aria-label", "重叠标注目标");
+      const activeId = this.activeCandidateId;
+      for (const candidate of this.candidates) {
+        const selector = this.document.createElement("button");
+        selector.className = "action target";
+        selector.type = "button";
+        selector.dataset.waAnnotationTarget = candidate.id;
+        selector.setAttribute("aria-pressed", String(candidate.id === activeId));
+        const kind =
+          candidate.presentation.style === "note" || candidate.purpose === "note"
+            ? "注释"
+            : candidate.purpose === "translation"
+              ? "翻译"
+              : candidate.purpose === "explanation"
+                ? "解释"
+                : "高亮";
+        const exact =
+          candidate.target.kind === "text"
+            ? candidate.target.anchor.exact
+            : candidate.content?.title || "标注";
+        const preview = exact.length > 36 ? `${exact.slice(0, 35)}…` : exact;
+        selector.textContent = `${kind} · ${preview}`;
+        selector.addEventListener("click", () =>
+          this.onSelectCandidate?.(candidate, this.candidates),
+        );
+        targets.append(selector);
+      }
+      this.panel.append(targets);
+    }
 
     const renderedMutationGroups = new Set<string>();
     for (const record of this.records) {
@@ -478,6 +749,17 @@ class PageAnnotationCard {
     }
   }
 
+  private eventElement(target: EventTarget | null): Element | undefined {
+    if (target instanceof Element) return target;
+    if (target instanceof Node) return target.parentElement ?? undefined;
+    return undefined;
+  }
+
+  private isAnnotationTarget(target: EventTarget | Element | null | undefined): boolean {
+    const element = target instanceof Element ? target : null;
+    return !!element?.closest("[data-web-assist-annotation-v3]");
+  }
+
   private appendMutationActions(section: HTMLElement, record: PageAnnotationRecord): void {
     if (!this.mutate) return;
     const group = record.groupId
@@ -487,8 +769,9 @@ class PageAnnotationCard {
     actions.className = "actions";
     const actionButton = (
       label: string,
-      action: "note" | "color" | "delete",
+      action: "note" | "removeNote" | "color" | "delete",
       affected = [record],
+      value?: string,
     ) => {
       const button = this.document.createElement("button");
       button.className = "action";
@@ -501,11 +784,17 @@ class PageAnnotationCard {
       button.addEventListener("click", (event) => {
         if (this.requireTrustedActions && !event.isTrusted) return;
         if (action === "note") {
+          const noteSections = record.content?.sections?.filter((item) =>
+            /^(注释|note)$/i.test(item.title ?? ""),
+          );
           this.editing = {
             recordId: record.id,
             value:
-              record.content?.sections?.find((item) => /^(注释|note)$/i.test(item.title ?? ""))
-                ?.markdown ?? "",
+              noteSections?.[0]?.markdown ??
+              (record.purpose === "note" || record.presentation.style === "note"
+                ? record.content?.sections?.map((item) => item.markdown).join("\n\n")
+                : undefined) ??
+              "",
           };
           this.render();
         } else if (action === "delete") {
@@ -514,25 +803,82 @@ class PageAnnotationCard {
             this.deleteConfirmationId = record.id;
             this.render();
           }
+        } else if (action === "removeNote") {
+          if (this.removeNoteConfirmationId === record.id) {
+            void this.mutateRecords(affected, action, value);
+          } else {
+            this.removeNoteConfirmationId = record.id;
+            this.render();
+          }
         } else {
-          void this.mutateRecords(affected, action);
+          void this.mutateRecords(affected, action, value);
         }
       });
       actions.append(button);
     };
 
     if (isReadingAid(record)) {
-      actionButton(this.deleteConfirmationId === record.id ? "确认删除" : "删除", "delete", group);
+      actionButton(
+        this.deleteConfirmationId === record.id ? "确认删除" : "删除标注",
+        "delete",
+        group,
+      );
     } else if (record.presentation.style === "note" || record.purpose === "note") {
       actionButton("编辑", "note");
-      actionButton("换色", "color");
-      actionButton(this.deleteConfirmationId === record.id ? "确认删除" : "删除", "delete");
+      actionButton(
+        this.removeNoteConfirmationId === record.id ? "确认移除注释" : "移除注释",
+        "removeNote",
+        group,
+      );
+      actionButton(
+        this.deleteConfirmationId === record.id ? "确认删除" : "删除标注",
+        "delete",
+        group,
+      );
     } else if (record.presentation.style === "highlight") {
-      actionButton("换色", "color", group);
       actionButton("添加注释", "note", group);
-      actionButton(this.deleteConfirmationId === record.id ? "确认删除" : "删除", "delete", group);
+      actionButton(
+        this.deleteConfirmationId === record.id ? "确认删除" : "删除标注",
+        "delete",
+        group,
+      );
     } else {
-      actionButton(this.deleteConfirmationId === record.id ? "确认删除" : "删除", "delete");
+      actionButton(this.deleteConfirmationId === record.id ? "确认删除" : "删除标注", "delete");
+    }
+    if (
+      !isReadingAid(record) &&
+      (record.presentation.style === "note" || record.presentation.style === "highlight")
+    ) {
+      const palette = this.document.createElement("div");
+      palette.className = "colors";
+      palette.setAttribute("role", "group");
+      palette.setAttribute("aria-label", "标注颜色");
+      const swatches: Array<{
+        color: "yellow" | "green" | "blue" | "pink";
+        label: string;
+        value: string;
+      }> = [
+        { color: "yellow", label: "柔黄", value: "#eab308" },
+        { color: "green", label: "柔绿", value: "#22c55e" },
+        { color: "blue", label: "柔蓝", value: "#38bdf8" },
+        { color: "pink", label: "柔粉", value: "#ec4899" },
+      ];
+      for (const swatch of swatches) {
+        const button = this.document.createElement("button");
+        button.type = "button";
+        button.className = "swatch";
+        button.dataset.annotationColor = swatch.color;
+        button.title = swatch.label;
+        button.setAttribute("aria-label", `设为${swatch.label}`);
+        button.setAttribute("aria-pressed", String(record.presentation.color === swatch.color));
+        button.style.setProperty("--swatch", swatch.value);
+        button.addEventListener("click", (event) => {
+          if (this.requireTrustedActions && !event.isTrusted) return;
+          void this.mutateRecords(group, "color", swatch.color);
+        });
+        palette.append(button);
+      }
+      actions.append(palette);
     }
     if (this.deleteConfirmationId === record.id) {
       actions.setAttribute("aria-label", "确认删除这条标注");
@@ -544,6 +890,20 @@ class PageAnnotationCard {
       cancel.addEventListener("click", (event) => {
         if (this.requireTrustedActions && !event.isTrusted) return;
         this.deleteConfirmationId = undefined;
+        this.render();
+      });
+      actions.append(cancel);
+    }
+    if (this.removeNoteConfirmationId === record.id) {
+      actions.setAttribute("aria-label", "确认移除注释并保留标注");
+      const cancel = this.document.createElement("button");
+      cancel.className = "action";
+      cancel.type = "button";
+      cancel.textContent = "取消";
+      cancel.dataset.cancelAnnotationNoteRemoval = record.id;
+      cancel.addEventListener("click", (event) => {
+        if (this.requireTrustedActions && !event.isTrusted) return;
+        this.removeNoteConfirmationId = undefined;
         this.render();
       });
       actions.append(cancel);
@@ -579,7 +939,7 @@ class PageAnnotationCard {
         textarea.reportValidity();
         return;
       }
-      this.editing = undefined;
+      this.editing = { recordId: record.id, value: note };
       void this.mutateRecords(group, "note", note);
     });
     form.append(textarea, save, cancel);
@@ -612,8 +972,8 @@ class PageAnnotationCard {
 
   private async mutateRecords(
     records: readonly PageAnnotationRecord[],
-    action: "note" | "color" | "delete",
-    note?: string,
+    action: "note" | "removeNote" | "color" | "delete",
+    value?: string,
   ): Promise<void> {
     if (!this.mutate || records.length === 0) return;
     const primary = records[0];
@@ -621,13 +981,15 @@ class PageAnnotationCard {
     this.busy.add(primary.id);
     this.render();
     try {
-      const updated = await this.mutate(records, action, note);
+      const updated = await this.mutate(records, action, value);
       const updatedById = new Map(updated.map((record) => [record.id, record]));
       this.records = this.records
         .map((record) => updatedById.get(record.id) ?? record)
         .filter((record) => action !== "delete" || !records.some(({ id }) => record.id === id));
+      if (action === "note") this.editing = undefined;
       this.statuses.set(primary.id, action === "delete" ? "已删除" : "已更新");
       this.deleteConfirmationId = undefined;
+      this.removeNoteConfirmationId = undefined;
     } catch (error) {
       this.statuses.set(
         primary.id,
@@ -739,6 +1101,8 @@ export class PageAnnotationRenderer {
   private readonly records = new Map<string, PageAnnotationRecord>();
   private readonly listeners: Array<() => void> = [];
   private readonly card: PageAnnotationCard;
+  private interactionLocked = false;
+  private readonly isExternalUiLocked: () => boolean;
 
   constructor(
     onRetry?: PageAnnotationRetryHandler,
@@ -746,8 +1110,10 @@ export class PageAnnotationRenderer {
     requireTrustedActions = true,
     onMutate?: PageAnnotationMutationHandler,
     onRefresh?: PageAnnotationRefreshHandler,
+    isExternalUiLocked?: () => boolean,
   ) {
     this.document = pageDocument;
+    this.isExternalUiLocked = isExternalUiLocked ?? (() => hasBlockingWebAssistUi(pageDocument));
     const retryAndStore = onRetry
       ? async (record: PageAnnotationRecord) => {
           const updated = await onRetry(record);
@@ -757,33 +1123,21 @@ export class PageAnnotationRenderer {
       : undefined;
     const refreshAndStore = onRefresh
       ? async (record: PageAnnotationRecord) => {
-          const anchorId = this.card.currentAnchor?.dataset.webAssistAnnotationV3;
-          const pinned = this.card.isPinned;
           const updated = await onRefresh(record);
           this.records.set(updated.id, updated);
-          this.render([...this.records.values()], pageDocument.body);
-          const refreshedAnchor = this.findRenderedAnchor(anchorId ? [anchorId] : [updated.id]);
-          if (refreshedAnchor) {
-            const group = updated.groupId
-              ? [...this.records.values()].filter(
-                  (candidate) => candidate.groupId === updated.groupId,
-                )
-              : [updated];
-            this.card.show(group, refreshedAnchor, pinned);
-          }
           return updated;
         }
       : undefined;
     const mutateAndStore = onMutate
       ? async (
           records: readonly PageAnnotationRecord[],
-          action: "note" | "color" | "delete",
-          note?: string,
+          action: "note" | "removeNote" | "color" | "delete",
+          value?: string,
         ) => {
           const anchorId = this.card.currentAnchor?.dataset.webAssistAnnotationV3;
           const pinned = this.card.isPinned;
           const groupId = records[0]?.groupId;
-          const updated = await onMutate(records, action, note);
+          const updated = await onMutate(records, action, value);
           if (action === "delete") {
             for (const record of records) this.records.delete(record.id);
           } else {
@@ -809,7 +1163,14 @@ export class PageAnnotationRenderer {
       mutateAndStore,
       refreshAndStore,
       requireTrustedActions,
+      () => this.interactionLocked || this.isExternalUiLocked(),
+      (record, candidates) => this.selectCandidate(record, candidates),
     );
+  }
+
+  setInteractionLocked(locked: boolean): void {
+    this.interactionLocked = locked;
+    if (locked) this.card.dismiss(true);
   }
 
   replaceRecord(record: PageAnnotationRecord): void {
@@ -924,29 +1285,49 @@ export class PageAnnotationRenderer {
     this.outlined.clear();
   }
 
+  private selectCandidate(
+    record: PageAnnotationRecord,
+    candidates: readonly PageAnnotationRecord[],
+  ): void {
+    const anchor = this.findRenderedAnchor([record.id]);
+    if (!anchor) return;
+    const group = record.groupId
+      ? [...this.records.values()].filter((candidate) => candidate.groupId === record.groupId)
+      : [record];
+    this.card.show(group, anchor, true, candidates);
+  }
+
   private attachInteractions(element: HTMLElement, record: PageAnnotationRecord): void {
     const nativeInteractive = element.matches(
       "a[href],button,input,select,textarea,[role='button'],[contenteditable='true']",
     );
     if (!element.hasAttribute("title")) element.title = "查看标注详情";
     if (!nativeInteractive && !element.hasAttribute("tabindex")) element.tabIndex = 0;
-    const show = (pin: boolean) => {
-      const grouped = record.groupId
-        ? [...this.records.values()].filter((candidate) => candidate.groupId === record.groupId)
-        : [record];
-      this.card.show(grouped, element, pin);
+    const show = (pin: boolean, event?: PointerEvent | MouseEvent) => {
+      const candidates = this.findCandidates(element, record, event);
+      const active = candidates[0] ?? record;
+      const grouped = active.groupId
+        ? [...this.records.values()].filter((candidate) => candidate.groupId === active.groupId)
+        : [active];
+      const anchor = this.findRenderedAnchor([active.id]) ?? element;
+      this.card.scheduleShow(grouped, anchor, pin, candidates, event);
     };
-    const onPointerEnter = () => {
-      if (!this.card.isPinned) show(false);
+    const onPointerEnter = (event: PointerEvent) => {
+      if (event.pointerType === "touch" || this.isInteractionLocked()) return;
+      if (!this.card.isPinned) show(false, event);
       else this.card.cancelHide();
     };
-    const onPointerLeave = () => this.card.scheduleHide();
+    const onPointerLeave = (event: PointerEvent) => {
+      if (event.relatedTarget instanceof Node && this.cardHostContains(event.relatedTarget)) return;
+      this.card.scheduleHide();
+    };
     const onClick = (event: MouseEvent) => {
       if (event.button !== 0) return;
-      show(true);
+      if (this.isInteractionLocked()) return;
+      show(true, event);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (nativeInteractive) return;
+      if (nativeInteractive || this.isInteractionLocked()) return;
       if (event.key !== "Enter" && event.key !== " ") return;
       event.preventDefault();
       show(true);
@@ -959,6 +1340,70 @@ export class PageAnnotationRenderer {
     this.listeners.push(() => element.removeEventListener("pointerleave", onPointerLeave));
     this.listeners.push(() => element.removeEventListener("click", onClick));
     this.listeners.push(() => element.removeEventListener("keydown", onKeyDown));
+  }
+
+  private isInteractionLocked(): boolean {
+    const locked = this.interactionLocked || this.isExternalUiLocked();
+    if (locked) this.card.dismiss(true);
+    return locked;
+  }
+
+  private cardHostContains(target: Node): boolean {
+    const host = this.document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    return Boolean(
+      host && (target === host || host.contains(target) || host.shadowRoot?.contains(target)),
+    );
+  }
+
+  private findCandidates(
+    trigger: HTMLElement,
+    record: PageAnnotationRecord,
+    event?: { clientX?: number; clientY?: number },
+  ): PageAnnotationRecord[] {
+    const candidates = new Map<string, PageAnnotationRecord>();
+    const x = Number(event?.clientX);
+    const y = Number(event?.clientY);
+    for (const record of this.records.values()) {
+      const anchor = this.findRenderedAnchor([record.id]);
+      if (!anchor) continue;
+      const rect = anchor.getBoundingClientRect();
+      const containsPointer =
+        Number.isFinite(x) &&
+        Number.isFinite(y) &&
+        (rect.width > 0 || rect.height > 0) &&
+        x >= rect.left &&
+        x <= rect.right &&
+        y >= rect.top &&
+        y <= rect.bottom;
+      if (
+        anchor === trigger ||
+        trigger.contains(anchor) ||
+        anchor.contains(trigger) ||
+        containsPointer
+      ) {
+        const key = record.groupId ? `group:${record.groupId}` : `id:${record.id}`;
+        const previous = candidates.get(key);
+        if (!previous || this.recordSpan(record) < this.recordSpan(previous))
+          candidates.set(key, record);
+      }
+    }
+    const triggerKey = record.groupId ? `group:${record.groupId}` : `id:${record.id}`;
+    if (!candidates.has(triggerKey)) candidates.set(triggerKey, record);
+    return [...candidates.values()].sort(
+      (left, right) =>
+        this.recordSpan(left) - this.recordSpan(right) ||
+        this.recordStart(left) - this.recordStart(right) ||
+        left.id.localeCompare(right.id),
+    );
+  }
+
+  private recordSpan(record: PageAnnotationRecord): number {
+    if (record.target.kind !== "text") return Number.MAX_SAFE_INTEGER;
+    return record.target.anchor.exact.length || Number.MAX_SAFE_INTEGER;
+  }
+
+  private recordStart(record: PageAnnotationRecord): number {
+    return record.target.kind === "text" ? (record.target.anchor.startHint ?? 0) : 0;
   }
 
   private findRenderedAnchor(ids: readonly string[]): HTMLElement | undefined {

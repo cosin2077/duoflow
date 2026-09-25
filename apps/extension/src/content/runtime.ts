@@ -317,7 +317,7 @@ export function installContentExecutor(): InstalledContentExecutor {
             request: { action: "get", id: record.id },
           }),
         ),
-      mutatePageAnnotations: async (records, action, note) => {
+      mutatePageAnnotations: async (records, action, value) => {
         if (records.length > 500) throw new Error("同组标注超过单次操作上限");
         const first = records[0];
         if (!first) return [];
@@ -337,7 +337,9 @@ export function installContentExecutor(): InstalledContentExecutor {
             };
           }
           if (action === "color") {
-            const index = colors.indexOf(record.presentation.color);
+            if (!colors.includes(value as (typeof colors)[number])) {
+              throw new Error("标注颜色无效");
+            }
             return {
               itemId: `color_${record.id}`,
               op: "update" as const,
@@ -346,7 +348,7 @@ export function installContentExecutor(): InstalledContentExecutor {
               patch: {
                 presentation: {
                   ...record.presentation,
-                  color: colors[(index + 1) % colors.length] ?? "yellow",
+                  color: value as (typeof colors)[number],
                 },
               },
             };
@@ -355,7 +357,35 @@ export function installContentExecutor(): InstalledContentExecutor {
           const noteIndex = sections.findIndex((section) =>
             /^(注释|note)$/i.test(section.title ?? ""),
           );
-          const nextSection = { title: "注释", markdown: note ?? "" };
+          if (action === "removeNote") {
+            const hasNamedNote = sections.some((section) =>
+              /^(注释|note)$/i.test(section.title ?? ""),
+            );
+            const retainedSections = sections.filter((section) =>
+              hasNamedNote
+                ? !/^(注释|note)$/i.test(section.title ?? "")
+                : record.purpose !== "note" && record.presentation.style !== "note",
+            );
+            const content =
+              record.content &&
+              (record.content.title ||
+                retainedSections.length > 0 ||
+                (record.content.sources?.length ?? 0) > 0)
+                ? { ...record.content, sections: retainedSections }
+                : null;
+            return {
+              itemId: `remove_note_${record.id}`,
+              op: "update" as const,
+              id: record.id,
+              expectedRevision: record.revision,
+              patch: {
+                content,
+                presentation: { ...record.presentation, style: "highlight" as const },
+                purpose: null,
+              },
+            };
+          }
+          const nextSection = { title: "注释", markdown: value ?? "" };
           if (noteIndex >= 0) sections[noteIndex] = nextSection;
           else sections.push(nextSection);
           return {

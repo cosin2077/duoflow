@@ -124,6 +124,7 @@ function selectText(node: Text, start = 0, end = node.data.length): Range {
 
 function researchSource(overrides: Partial<ResearchSource> = {}): ResearchSource {
   return {
+    listPageAnnotations: vi.fn(async () => []),
     listAnnotations: vi.fn(async () => []),
     listResearchAnchors: vi.fn(async () => []),
     listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [] })),
@@ -384,6 +385,17 @@ describe("research persistence", () => {
         note: "新备注",
       },
     });
+    const staleUpdate = await router.dispatch({
+      version: 1,
+      id: createId("request"),
+      method: "research.annotation.update",
+      params: {
+        id: annotation.id,
+        pageUrl: "https://example.test/article#current",
+        color: "green",
+        expectedRevision: 1,
+      },
+    });
     const removed = await router.dispatch({
       version: 1,
       id: createId("request"),
@@ -392,6 +404,8 @@ describe("research persistence", () => {
     });
 
     expect(updated).toMatchObject({ ok: true, value: { color: "blue", note: "新备注" } });
+    expect(staleUpdate).toMatchObject({ ok: false, error: { code: "REVISION_CONFLICT" } });
+    expect((await database.pageAnnotations.get(annotation.id))?.revision).toBe(2);
     expect(removed).toMatchObject({ ok: true, value: { deleted: true } });
     await expect(service.list("https://example.test/article")).resolves.toEqual([]);
   });
@@ -1502,6 +1516,112 @@ describe("SelectionToolbar", () => {
       ),
     );
     expect(await screen.findByText("已高亮选中文本")).toBeInTheDocument();
+  });
+
+  it("updates an existing exact annotation instead of creating a duplicate", async () => {
+    const article = document.createElement("p");
+    article.textContent = "之前 直接高亮 之后";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = selectText(text, 3, 7);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    const quote = createTextQuote(range);
+    const existing = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: location.href,
+      target: {
+        kind: "text",
+        anchor: {
+          exact: quote.exact,
+          prefix: quote.prefix,
+          suffix: quote.suffix,
+          startHint: 3,
+          endHint: 7,
+        },
+      },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "highlight",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const updated = AnnotationRecordSchema.parse({
+      id: existing.id,
+      pageKey: location.href,
+      anchor: quote,
+      color: "blue",
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    const source = researchSource({
+      listPageAnnotations: vi.fn(async () => [existing]),
+      updateAnnotation: vi.fn(async () => updated),
+    });
+    render(<PageAgentApp researchSource={source} />);
+
+    fireEvent.pointerUp(document);
+    await userEvent.click(await screen.findByRole("button", { name: "高亮选中文本" }));
+
+    await waitFor(() =>
+      expect(source.updateAnnotation).toHaveBeenCalledWith(
+        existing.id,
+        { color: "yellow" },
+        location.href,
+      ),
+    );
+    expect(source.createAnnotation).not.toHaveBeenCalled();
+    expect(await screen.findByText("已更新标注颜色")).toBeInTheDocument();
+  });
+
+  it("opens the existing annotation chooser for multiple exact matches", async () => {
+    const article = document.createElement("p");
+    article.textContent = "之前 重叠批注 之后";
+    document.body.append(article);
+    const text = article.firstChild;
+    if (!(text instanceof Text)) throw new Error("selection fixture is missing");
+    const range = selectText(text, 3, 7);
+    document.getSelection()?.removeAllRanges();
+    document.getSelection()?.addRange(range);
+    const quote = createTextQuote(range);
+    const anchor = {
+      exact: quote.exact,
+      prefix: quote.prefix,
+      suffix: quote.suffix,
+      startHint: 3,
+      endHint: 7,
+    };
+    const records = ["第一条批注", "第二条批注"].map((note, index) =>
+      PageAnnotationRecordSchema.parse({
+        schemaVersion: 3,
+        id: createId("annotation"),
+        pageKey: location.href,
+        target: { kind: "text", anchor },
+        presentation: { style: "note", color: index === 0 ? "yellow" : "blue" },
+        content: { sections: [{ title: "注释", markdown: note }] },
+        purpose: "note",
+        revision: 1,
+        createdAt: index + 1,
+        updatedAt: index + 1,
+        provenance: { source: "user" },
+        tombstone: false,
+      }),
+    );
+    const source = researchSource({ listPageAnnotations: vi.fn(async () => records) });
+    render(<PageAgentApp researchSource={source} />);
+
+    fireEvent.pointerUp(document);
+    await userEvent.click(await screen.findByRole("button", { name: "高亮选中文本" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "管理批注" });
+    expect(within(dialog).getAllByText("第一条批注")).toHaveLength(2);
+    expect(within(dialog).getAllByText("第二条批注")).toHaveLength(1);
+    expect(source.createAnnotation).not.toHaveBeenCalled();
+    expect(source.updateAnnotation).not.toHaveBeenCalled();
   });
 
   it("reads a live selection and reports speech failures", async () => {

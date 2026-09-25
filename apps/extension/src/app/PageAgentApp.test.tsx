@@ -129,6 +129,7 @@ function agentSource(overrides: Partial<AgentSource>): AgentSource {
 
 function researchSource(overrides: Partial<ResearchSource> = {}): ResearchSource {
   return {
+    listPageAnnotations: vi.fn(async () => []),
     listAnnotations: vi.fn(async () => []),
     listResearchAnchors: vi.fn(async () => []),
     listLibrary: vi.fn(async () => ({ annotations: [], researchAnchors: [] })),
@@ -856,12 +857,12 @@ describe("PageAgentApp agent workflow", () => {
       openSettings: vi.fn(async () => undefined),
     };
 
-    render(<PageAgentApp extensionSource={extensionSource} />);
+    render(<PageAgentApp researchSource={researchSource()} extensionSource={extensionSource} />);
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalledOnce());
     fireEvent.pointerUp(document);
     fireEvent.keyDown(document, { key: "n", ctrlKey: true });
 
-    expect(screen.getByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "编辑批注" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "粉色批注" })).toBeChecked();
     article.remove();
     document.getSelection()?.removeAllRanges();
