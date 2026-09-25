@@ -2,6 +2,7 @@ import {
   domainError,
   type PageSourceKind,
   type PageSourceOrigin,
+  type PageSourceOriginalLocation,
   type PageSourceReadRequest,
   type PageSourceReadResult,
   type PageSourceResource,
@@ -12,6 +13,11 @@ import {
 } from "@web-assist/contracts";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
+import {
+  embeddedSourceMapSources,
+  resolveOriginalSourceLocation,
+  sourceMapReferences,
+} from "./source-map";
 
 const DEFAULT_ARTIFACT_THRESHOLD = 128 * 1024;
 const DEFAULT_INDEX_LIMIT = 2_000_000;
@@ -166,12 +172,11 @@ export class PageSourceIndexer {
 
   async search(input: PageSourceSearchQuery): Promise<PageSourceSearchHit[]> {
     const query = PageSourceSearchQuerySchema.parse(input);
-    const resources = (
-      await this.list({
-        tabId: query.tabId,
-        ...(query.documentId ? { documentId: query.documentId } : {}),
-      })
-    )
+    const allResources = await this.list({
+      tabId: query.tabId,
+      ...(query.documentId ? { documentId: query.documentId } : {}),
+    });
+    const resources = allResources
       .filter(({ availability }) => availability === "available")
       .filter(({ kind }) => query.kinds === undefined || query.kinds.includes(kind))
       .filter(
@@ -206,6 +211,21 @@ export class PageSourceIndexer {
               : line.toLocaleLowerCase().includes(query.text.toLocaleLowerCase());
         if (matcher) matcher.lastIndex = 0;
         if (!matches) continue;
+        let generatedColumn = 1;
+        if (query.text !== undefined) {
+          const match = matcher?.exec(line);
+          const matchedTextIndex =
+            match?.index ?? line.toLocaleLowerCase().indexOf(query.text.toLocaleLowerCase());
+          if (matchedTextIndex >= 0) generatedColumn = matchedTextIndex + 1;
+          if (matcher) matcher.lastIndex = 0;
+        }
+        const originalLocation = resource.sourceMapUrl
+          ? await this.resolveSourceMapLocation({
+              resourceId: resource.id,
+              generatedLine: offset + 1,
+              generatedColumn,
+            })
+          : undefined;
         hits.push({
           resourceId: resource.id,
           kind: resource.kind,
@@ -213,6 +233,7 @@ export class PageSourceIndexer {
           line: offset + 1,
           snippet: line.slice(0, SNIPPET_LIMIT),
           ...(resource.artifactId === undefined ? {} : { artifactId: resource.artifactId }),
+          ...(originalLocation === undefined ? {} : { originalLocation }),
         });
         if (hits.length >= query.limit) return hits;
       }
@@ -252,5 +273,53 @@ export class PageSourceIndexer {
       text: selected.join("\n"),
       hasMore: endLine < allLines.length,
     };
+  }
+
+  async resolveSourceMapLocation(input: {
+    resourceId: string;
+    generatedLine: number;
+    generatedColumn: number;
+  }): Promise<PageSourceOriginalLocation | undefined> {
+    const generatedInput = await this.database.pageSourceResources.get(input.resourceId);
+    if (!generatedInput) throw domainError("NOT_FOUND", "Page source resource not found");
+    const generated = PageSourceResourceSchema.parse(generatedInput);
+    if (
+      generated.availability !== "available" ||
+      generated.sourceMapUrl === undefined ||
+      (generated.kind !== "script" && generated.kind !== "stylesheet")
+    ) {
+      return undefined;
+    }
+    const resources = await this.list({ tabId: generated.tabId, documentId: generated.documentId });
+    const readMap = async (url: string) => {
+      const resource = resources.find(
+        (candidate) =>
+          candidate.kind === "source-map" &&
+          candidate.url === url &&
+          candidate.availability === "available",
+      );
+      if (!resource) return undefined;
+      return (await this.database.pageSourceIndexes.get(resource.id))?.text;
+    };
+    const rootMap = resources.find(
+      (resource) => resource.kind === "source-map" && resource.url === generated.sourceMapUrl,
+    );
+    if (rootMap?.availability !== "available") return undefined;
+    const rootText = await readMap(generated.sourceMapUrl);
+    if (rootText === undefined) return undefined;
+    const mappedSources = new Set([
+      ...embeddedSourceMapSources(rootText, generated.sourceMapUrl).map(({ url }) => url),
+      ...sourceMapReferences(rootText, generated.sourceMapUrl)
+        .filter(({ kind }) => kind === "source")
+        .map(({ url }) => url),
+    ]);
+    if (mappedSources.has(generated.url)) return undefined;
+    return resolveOriginalSourceLocation(
+      rootText,
+      generated.sourceMapUrl,
+      input.generatedLine,
+      input.generatedColumn,
+      readMap,
+    );
   }
 }

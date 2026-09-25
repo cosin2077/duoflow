@@ -169,6 +169,39 @@ describe("CdpPageController", () => {
     controller.dispose();
   });
 
+  it("retains child targets attached before a lease subscribes and removes detached sessions", async () => {
+    const debuggerAdapter = new FakeDebugger();
+    const controller = new CdpPageController(debuggerAdapter);
+    const lease = await controller.acquire(10);
+    debuggerAdapter.emitEvent(10, "Target.attachedToTarget", {
+      sessionId: "session-before-subscribe",
+      targetInfo: {
+        targetId: "target-before-subscribe",
+        type: "iframe",
+        url: "https://frame.test/",
+      },
+    });
+    expect(lease.attachedTargets?.()).toEqual([
+      {
+        targetId: "target-before-subscribe",
+        sessionId: "session-before-subscribe",
+        type: "iframe",
+        url: "https://frame.test/",
+      },
+    ]);
+
+    debuggerAdapter.emitEvent(10, "Target.detachedFromTarget", {
+      sessionId: "session-before-subscribe",
+    });
+
+    expect(lease.attachedTargets?.()).toEqual([]);
+    await expect(lease.sendToTarget("target-before-subscribe", "Debugger.enable")).rejects.toThrow(
+      "CDP target is not attached",
+    );
+    lease.release();
+    controller.dispose();
+  });
+
   it("rejects non-approved CDP methods at runtime", async () => {
     const controller = new CdpPageController(new FakeDebugger());
     const lease = await controller.acquire(1);
@@ -191,6 +224,7 @@ describe("CdpPageController", () => {
     await lease.send("CSS.enable");
     await lease.send("CSS.getStyleSheetText", { styleSheetId: "style-1" });
     await lease.send("Network.getResponseBody", { requestId: "request-1" });
+    await lease.send("Page.enable");
     await lease.send("Page.getResourceTree");
     await lease.send("Page.getResourceContent", {
       frameId: "frame-1",
@@ -206,6 +240,7 @@ describe("CdpPageController", () => {
         "CSS.enable",
         "CSS.getStyleSheetText",
         "Network.getResponseBody",
+        "Page.enable",
         "Page.getResourceTree",
         "Page.getResourceContent",
       ]),

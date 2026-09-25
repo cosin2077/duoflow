@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { PageAnnotationRenderer } from "./annotation-renderer";
 import { PageAnnotationRepository, PageAnnotationService } from "./annotation-v3";
+import { appendSafeMarkdown } from "./safe-markdown";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -387,5 +388,24 @@ describe("PageAnnotationService", () => {
     renderer.clear();
     expect(document.querySelector("[data-web-assist-annotation-card]")).toBeNull();
     expect(document.body.textContent).toContain("First target and second target");
+  });
+
+  it("renders safe Markdown formatting and treats raw HTML and unsafe links as text", () => {
+    const container = document.createElement("div");
+    appendSafeMarkdown(
+      container,
+      "## **标题**\n\n- `code` and **strong**\n- [安全链接](https://example.test/path)\n\n[危险链接](javascript:alert(1))\n<img src=x onerror=alert(1)>",
+    );
+
+    expect(container.querySelector("h2 strong")?.textContent).toBe("标题");
+    expect(container.querySelector("li code")?.textContent).toBe("code");
+    expect(container.querySelector("li strong")?.textContent).toBe("strong");
+    expect(
+      container.querySelector<HTMLAnchorElement>('a[href="https://example.test/path"]')?.rel,
+    ).toBe("noopener noreferrer");
+    expect(container.querySelector("a[href^='javascript:']")).toBeNull();
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("危险链接");
+    expect(container.textContent).toContain("<img src=x onerror=alert(1)>");
   });
 });

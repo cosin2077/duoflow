@@ -468,9 +468,30 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url === "/page-source.js.map") {
+        response.setHeader("content-type", "application/json; charset=utf-8");
+        response.end(
+          JSON.stringify({
+            version: 3,
+            sourceRoot: "/src",
+            sources: ["page-source.ts"],
+            sourcesContent: [null],
+            names: [],
+            mappings: "AAAA",
+          }),
+        );
+        return;
+      }
+      if (request.url === "/src/page-source.ts") {
+        response.setHeader("content-type", "text/plain; charset=utf-8");
+        response.end('window.RESTORED_SOURCE_MAP_FIXTURE = "original source";');
+        return;
+      }
       if (request.url === "/page-source.js") {
         response.setHeader("content-type", "text/javascript; charset=utf-8");
-        response.end('window.PAGE_SOURCE_FIXTURE = "indexed JavaScript source";');
+        response.end(
+          'window.PAGE_SOURCE_FIXTURE = "indexed JavaScript source";window.RESTORED_SOURCE_MAP_FIXTURE = "generated source";/*# sourceMappingURL=/page-source.js.map */',
+        );
         return;
       }
       if (request.url === "/page-source") {

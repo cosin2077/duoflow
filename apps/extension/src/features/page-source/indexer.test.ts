@@ -80,6 +80,124 @@ describe("PageSourceIndexer", () => {
     });
   });
 
+  it("adds generated source map locations to search hits", async () => {
+    const { indexer } = setup();
+    const map = await indexer.store({
+      tabId: 6,
+      documentId: "document-map",
+      kind: "source-map",
+      source: "page",
+      url: "https://example.test/app.js.map",
+      mimeType: "application/json",
+      text: JSON.stringify({
+        version: 3,
+        sources: ["src/app.ts"],
+        names: [],
+        mappings: "AAAA",
+      }),
+      redacted: false,
+    });
+    const script = await indexer.store({
+      tabId: 6,
+      documentId: "document-map",
+      kind: "script",
+      source: "page",
+      url: "https://example.test/app.js",
+      mimeType: "text/javascript",
+      text: "const fixture = true;",
+      sourceMapUrl: map.url,
+      redacted: false,
+    });
+    const original = await indexer.store({
+      tabId: 6,
+      documentId: "document-map",
+      kind: "script",
+      source: "page",
+      url: "https://example.test/src/app.ts",
+      mimeType: "text/typescript",
+      text: "export const originalFixture = true;",
+      sourceMapUrl: map.url,
+      redacted: false,
+    });
+
+    const hits = await indexer.search({ tabId: 6, text: "const", regex: false, limit: 5 });
+    expect(hits).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          resourceId: script.id,
+          line: 1,
+          originalLocation: {
+            url: "https://example.test/src/app.ts",
+            line: 1,
+            column: 1,
+          },
+        }),
+        expect.objectContaining({ resourceId: original.id }),
+      ]),
+    );
+    expect(hits.find(({ resourceId }) => resourceId === original.id)).not.toHaveProperty(
+      "originalLocation",
+    );
+  });
+
+  it("resolves original positions through captured external indexed map sections", async () => {
+    const { indexer } = setup();
+    const rootMapUrl = "https://example.test/app.js.map";
+    await indexer.store({
+      tabId: 7,
+      documentId: "document-indexed-map",
+      kind: "source-map",
+      source: "page",
+      url: rootMapUrl,
+      mimeType: "application/json",
+      text: JSON.stringify({
+        version: 3,
+        sections: [{ offset: { line: 0, column: 0 }, url: "chunks/part.map" }],
+      }),
+      redacted: false,
+    });
+    await indexer.store({
+      tabId: 7,
+      documentId: "document-indexed-map",
+      kind: "source-map",
+      source: "page",
+      url: "https://example.test/chunks/part.map",
+      mimeType: "application/json",
+      text: JSON.stringify({
+        version: 3,
+        sourceRoot: "../../src",
+        sources: ["part.ts"],
+        names: [],
+        mappings: "AAAA",
+      }),
+      redacted: false,
+    });
+    const script = await indexer.store({
+      tabId: 7,
+      documentId: "document-indexed-map",
+      kind: "script",
+      source: "page",
+      url: "https://example.test/app.js",
+      mimeType: "text/javascript",
+      text: "const indexedFixture = true;",
+      sourceMapUrl: rootMapUrl,
+      redacted: false,
+    });
+
+    await expect(
+      indexer.search({ tabId: 7, text: "indexedFixture", regex: false, limit: 1 }),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        resourceId: script.id,
+        originalLocation: {
+          url: "https://example.test/src/part.ts",
+          line: 1,
+          column: 1,
+        },
+      }),
+    ]);
+  });
+
   it("rolls back an unavailable resource when permission is revoked during its write", async () => {
     const { database, indexer } = setup();
     const controller = new AbortController();

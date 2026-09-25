@@ -6,7 +6,7 @@ import type {
   CdpDetachListener,
   CdpTarget,
 } from "./client";
-import { parseAttachedTarget } from "./targets";
+import { type AttachedTarget, parseAttachedTarget } from "./targets";
 
 export type ApprovedCdpMethod =
   | "Accessibility.getFullAXTree"
@@ -23,6 +23,7 @@ export type ApprovedCdpMethod =
   | "Network.enable"
   | "Network.getResponseBody"
   | "Page.captureScreenshot"
+  | "Page.enable"
   | "Page.getResourceContent"
   | "Page.getResourceTree"
   | "Page.getLayoutMetrics"
@@ -44,6 +45,7 @@ const approvedMethods = new Set<ApprovedCdpMethod>([
   "Network.enable",
   "Network.getResponseBody",
   "Page.captureScreenshot",
+  "Page.enable",
   "Page.getResourceContent",
   "Page.getResourceTree",
   "Page.getLayoutMetrics",
@@ -59,6 +61,7 @@ interface AttachmentState {
   idleTimer?: ReturnType<typeof setTimeout>;
   detaching?: Promise<void>;
   sessions: Map<string, string>;
+  targets: Map<string, AttachedTarget>;
   subscribers: Set<CdpLeaseEventListener>;
 }
 
@@ -109,6 +112,7 @@ export interface CdpLease {
     params?: Record<string, unknown>,
   ): Promise<unknown>;
   subscribe(listener: CdpLeaseEventListener): () => void;
+  attachedTargets?(): AttachedTarget[];
   release(): void;
 }
 
@@ -130,6 +134,7 @@ export class CdpPageController {
     state.references = 0;
     state.reason = reason;
     state.sessions.clear();
+    state.targets.clear();
   };
   private readonly onEvent: CdpDebuggerEventListener = (source, method, params) => {
     if (source.tabId === undefined) return;
@@ -147,7 +152,22 @@ export class CdpPageController {
     if (method === "Target.attachedToTarget") {
       const attached = parseAttachedTarget(params);
       const state = this.states.get(source.tabId);
-      if (attached && state) state.sessions.set(attached.targetId, attached.sessionId);
+      if (attached && state) {
+        state.sessions.set(attached.targetId, attached.sessionId);
+        state.targets.set(attached.targetId, attached);
+      }
+    }
+    if (method === "Target.detachedFromTarget" && params && typeof params === "object") {
+      const sessionId = (params as Record<string, unknown>).sessionId;
+      const state = this.states.get(source.tabId);
+      if (typeof sessionId === "string" && state) {
+        for (const [targetId, target] of state.targets) {
+          if (target.sessionId !== sessionId) continue;
+          state.sessions.delete(targetId);
+          state.targets.delete(targetId);
+          break;
+        }
+      }
     }
     for (const listener of this.states.get(source.tabId)?.subscribers ?? []) {
       listener(method, params, source);
@@ -181,6 +201,7 @@ export class CdpPageController {
         state.subscribers.add(listener);
         return () => state.subscribers.delete(listener);
       },
+      attachedTargets: () => [...state.targets.values()],
       release: () => {
         if (released) return;
         released = true;
@@ -241,6 +262,7 @@ export class CdpPageController {
         attached: true,
         references: 0,
         sessions: new Map(),
+        targets: new Map(),
         subscribers: new Set(),
       };
       this.states.set(tabId, state);
@@ -295,6 +317,7 @@ export class CdpPageController {
           state.attached = false;
           state.reason = "idle";
           state.sessions.clear();
+          state.targets.clear();
         })
         .catch(() => {
           state.reason = "idle detach failed";

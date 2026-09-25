@@ -98,9 +98,9 @@ export function PageSourceView({
       setBusy(false);
     }
   };
-  const read = (resourceId: string) =>
+  const read = (resourceId: string, startLine = 1) =>
     run(async () => {
-      setSelected(await source.read({ resourceId, startLine: 1, lineCount: 200 }));
+      setSelected(await source.read({ resourceId, startLine, lineCount: 200 }));
     });
 
   return (
@@ -176,11 +176,30 @@ export function PageSourceView({
                   key={`${hit.resourceId}:${hit.line}`}
                   type="button"
                   aria-label={`打开命中 ${resourceName(hit)} 第 ${hit.line} 行`}
-                  onClick={() => void read(hit.resourceId)}
+                  onClick={() => {
+                    const original = hit.originalLocation
+                      ? resources.find(
+                          (resource) =>
+                            resource.url === hit.originalLocation?.url &&
+                            resource.availability === "available",
+                        )
+                      : undefined;
+                    void read(
+                      original?.id ?? hit.resourceId,
+                      original ? hit.originalLocation?.line : hit.line,
+                    );
+                  }}
                 >
                   <strong>{resourceName(hit)}</strong>
                   <small>
                     第 {hit.line} 行 · {hit.snippet}
+                    {hit.originalLocation ? (
+                      <>
+                        {" "}
+                        · 原始位置 {resourceName({ url: hit.originalLocation.url, kind: hit.kind })}
+                        :{hit.originalLocation.line}:{hit.originalLocation.column}
+                      </>
+                    ) : null}
                   </small>
                 </button>
               ))}
@@ -234,7 +253,10 @@ export function PageSourceView({
                 ) : null}
               </header>
               {selected.resource.sourceMapUrl ? (
-                <p>已发现 source map 引用；尚未解析原始源码映射。</p>
+                <p>
+                  关联 Source Map：<code>{selected.resource.sourceMapUrl}</code>。存在
+                  <code> sourcesContent </code> 时，原始文件也会作为独立资源加入列表。
+                </p>
               ) : null}
               <pre>{selected.text}</pre>
             </>

@@ -14,6 +14,7 @@ import type { DocumentBinding } from "../supervisor/document-registry";
 import { PageSourceCollector } from "./collector";
 import { PageSourceIndexer } from "./indexer";
 import { type ApplyPageSourceOverlayInput, PageSourceOverlayService } from "./overlay";
+import { fetchSameOriginSourceMap } from "./source-map-fetch";
 
 export interface PageSourceWorkspaceApi {
   capture(input: {
@@ -181,6 +182,7 @@ export function createChromePageSourceWorkspace(
       if (typeof html !== "string") throw new Error("The current DOM could not be serialized");
       return html;
     },
+    fetchSourceMap: fetchSameOriginSourceMap,
     store: (input, signal) => indexer.store(input, signal),
   });
   return new PageSourceWorkspace(collector, indexer, overlays);
