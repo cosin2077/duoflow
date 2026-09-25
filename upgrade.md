@@ -1,11 +1,20 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-25 Client 0.63.6 基线同步
+
+- 上游 Client 仅将 metadata `@version` 与运行时 `SCRIPT_VERSION` 从 `0.63.5` 升至 `0.63.6`；62 个工具合同、62 个行为测试清单与 Server `0.21.0` 摘要未变化。
+- 扩展 package version、运行时版本和 upstream oracle 固定版本同步至 `0.63.6`。这次版本同步不改变功能实现，也不把此前对 `0.63.5` 的运行结果伪称为 0.63.6 行为差分。
+- 上游工作树另有一项 AGENTS.md 用户修改；本项目只读保留，未改动上游。
+
 ## 2026-09-25 上游页面工具桥调用与上下文语义
 
 - `webAssistBridge.registerTools` 的函数和字符串实现统一按上游签名 `(args, registrationContext, invocationContext)` 接收参数；调用上下文包含可取消的 `signal`、`toolName` 与 `invocationId`。
+- 调用上下文在目标页面 realm 中创建，`signal` 使用目标页面自己的 `AbortController`；扩展取消会跨 realm 中止该 signal，避免把扩展 realm 的 `AbortSignal` 交给页面 `fetch`/工具代码。
+- 字符串实现的 `runtime` 补齐页面 helper：`$`、`$$`、`click`、`text`、`input`、`json`、`gmFetch`，并提供 `fetch.page` 与 `fetch.gm` 兼容入口。`gmFetch` 只按注册时经 capability schema 校验的 `connectOrigins` 放行，仍调用页面 `fetch`、服从页面 CORS，不授予扩展后台网络权限。
 - 注册上下文和每次调用 arguments 都做 JSON 序列化校验并克隆到页面 realm；函数实现复用注册时克隆的 context，字符串实现每次调用复制 context，循环引用等非 JSON 数据会拒绝注册或调用。
 - 字符串实现的 idle instance 会跨串行调用复用以保留闭包状态，并发调用分配独立实例；每个实例在调用结束后解绑取消信号。`runtime` 变量仍来自目标页面 realm，不获得扩展后台权限。
-- 本地 `page-tool-bridge.test.ts` 覆盖字符串/函数两种签名、注册上下文、调用元数据和取消信号。`runtime:"privileged"` 与 `persist:true` 仍不会经不可信页面事件直接获得扩展权限或写入持久配置；需要持久/特权工具时使用扩展设置内经过审批的自定义工具。
+- 字符串实现注册阶段只编译 factory，不执行页面提供的函数体；首次实际调用时才创建闭包实例，列表读取不会触发 factory 副作用。
+- 本地 `page-tool-bridge.test.ts` 覆盖字符串/函数两种签名、注册上下文、调用元数据、页面 realm 类型、取消信号和 helper 行为。`runtime:"privileged"` 与 `persist:true` 不会经不可信页面事件直接获得扩展权限或写入持久配置；持久化请求整体 fail-closed，不会留下临时工具。需要持久/特权工具时使用扩展设置内经过审批的自定义工具。
 
 ## 2026-09-25 标注详情与页面恢复
 

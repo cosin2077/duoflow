@@ -7,6 +7,7 @@ import {
   type ConversationDraft,
   type ConversationId,
   createId,
+  type PageAnnotationRecord,
   type PageLayoutSettings,
   type QueuedInstruction,
   type QueuedInstructionId,
@@ -87,6 +88,7 @@ import { SelectionToolbar } from "../features/research/selection-toolbar";
 import { chromeResearchSource, type ResearchSource } from "../features/research/source";
 import {
   createTextQuote,
+  findExactPageAnnotationMatches,
   normalizePageKey,
   resolveTextQuote,
 } from "../features/research/text-quote";
@@ -165,6 +167,30 @@ function visibleError(error: unknown, fallback: string): string {
   return /[\u3400-\u9fff]/u.test(message) && !/(api.?key|token|secret|authorization)/i.test(message)
     ? message
     : fallback;
+}
+
+function pageAnnotationForManager(record: PageAnnotationRecord): AnnotationRecord | undefined {
+  if (record.target.kind !== "text") return undefined;
+  const color = record.presentation.color;
+  return {
+    id: record.id,
+    pageKey: record.pageKey,
+    anchor: {
+      exact: record.target.anchor.exact,
+      prefix: record.target.anchor.prefix ?? "",
+      suffix: record.target.anchor.suffix ?? "",
+      start: record.target.anchor.startHint ?? 0,
+      end:
+        record.target.anchor.endHint ??
+        (record.target.anchor.startHint ?? 0) + record.target.anchor.exact.length,
+    },
+    color: color === "auto" ? "yellow" : color,
+    ...(record.content?.sections?.length
+      ? { note: record.content.sections.map((section) => section.markdown).join("\n\n") }
+      : {}),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
 }
 
 type QueueActionSource = Pick<
@@ -309,8 +335,25 @@ interface TranslationCardState {
   error?: string;
 }
 
+interface PageAnnotationEditorState {
+  record: PageAnnotationRecord;
+  text: string;
+  note: string;
+  position: ResearchPopoverPosition;
+}
+
 function sameResearchAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boolean {
   return left.exact === right.exact && left.prefix === right.prefix && left.suffix === right.suffix;
+}
+
+function sameSelectionAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boolean {
+  return (
+    left.exact === right.exact &&
+    left.prefix === right.prefix &&
+    left.suffix === right.suffix &&
+    left.start === right.start &&
+    left.end === right.end
+  );
 }
 
 function inlineStateFromSnapshot(
@@ -535,7 +578,14 @@ export function PageAgentApp({
   const [launcherInteraction, setLauncherInteraction] = useState<LauncherInteraction>();
   const [selection, setSelection] = useState<SelectionState>();
   const [editingAnnotation, setEditingAnnotation] = useState(false);
+  const [editingAnnotationSelection, setEditingAnnotationSelection] =
+    useState<SelectionState>();
+  const [editingPageAnnotation, setEditingPageAnnotation] =
+    useState<PageAnnotationEditorState>();
   const [managingAnnotationId, setManagingAnnotationId] = useState<AnnotationRecord["id"]>();
+  const [managingAnnotationCandidates, setManagingAnnotationCandidates] = useState<
+    AnnotationRecord[]
+  >([]);
   const [inlineAgent, setInlineAgent] = useState<InlineAgentState>();
   const [translationCard, setTranslationCard] = useState<TranslationCardState>();
   const [previewArtifact, setPreviewArtifact] = useState<ResolvedArtifact>();
@@ -670,8 +720,8 @@ export function PageAgentApp({
     }
   }, [browserCaptureSource, pushPageToast, shortcuts.screenshotMode]);
   const highlightRange = useCallback(
-    (range: Range) => {
-      const operationMarker = beginSelectionOperationMarker(range, "highlight");
+    (range: Range, existingMarker?: ReturnType<typeof beginSelectionOperationMarker>) => {
+      const operationMarker = existingMarker ?? beginSelectionOperationMarker(range, "highlight");
       try {
         const anchor = createTextQuote(range);
         void source
@@ -693,6 +743,133 @@ export function PageAgentApp({
       }
     },
     [pushPageToast, shortcuts.highlightColor, source],
+  );
+  const handleSelectedAnnotation = useCallback(
+    async (range: Range, action: "highlight" | "note") => {
+      const pageUrl = window.location.href;
+      let frozenRange: Range;
+      let selectionAnchor: TextQuoteAnchor;
+      try {
+        frozenRange = range.cloneRange();
+        selectionAnchor = createTextQuote(frozenRange);
+      } catch (error: unknown) {
+        pushPageToast("error", visibleError(error, "无法定位选中文本"));
+        return;
+      }
+      const previousSelection = selectionRef.current;
+      const bounds =
+        typeof frozenRange.getBoundingClientRect === "function"
+          ? frozenRange.getBoundingClientRect()
+          : { left: 0, top: 0, bottom: 0, width: 0 };
+      const frozenSelection: SelectionState =
+        previousSelection && sameSelectionAnchor(previousSelection.anchor, selectionAnchor)
+          ? { ...previousSelection, range: frozenRange }
+          : {
+              range: frozenRange,
+              anchor: selectionAnchor,
+              text: selectionAnchor.exact,
+              position: positionResearchPopover(bounds, window.innerWidth),
+              toolbarPosition: positionResearchPopover(bounds, window.innerWidth, {
+                alignment: "left",
+                width: 228,
+              }),
+            };
+      const clearSelectionIfCurrent = () => {
+        const current = selectionRef.current;
+        if (!current || !sameSelectionAnchor(current.anchor, selectionAnchor)) return;
+        selectionRef.current = undefined;
+        setSelection((active) =>
+          active && sameSelectionAnchor(active.anchor, selectionAnchor) ? undefined : active,
+        );
+      };
+      const operationMarker = beginSelectionOperationMarker(frozenRange, action);
+      let markerHandedOff = false;
+      try {
+        const pageRecords = await source.listPageAnnotations(pageUrl);
+        const matches = findExactPageAnnotationMatches(pageRecords, frozenRange, document.body);
+        const matchedAnnotations = matches.flatMap((record) => {
+          const annotation = pageAnnotationForManager(record);
+          return annotation ? [annotation] : [];
+        });
+        if (matches.length === 0) {
+          if (action === "highlight") {
+            clearSelectionIfCurrent();
+            markerHandedOff = true;
+            highlightRange(frozenRange, operationMarker);
+          } else {
+            clearSelectionIfCurrent();
+            annotationOperationMarker.current?.clear();
+            annotationOperationMarker.current = operationMarker;
+            markerHandedOff = true;
+            setEditingAnnotationSelection(frozenSelection);
+            setEditingAnnotation(true);
+          }
+          return;
+        }
+        if (matchedAnnotations.length !== matches.length) {
+          throw new Error("已有标注已变化，请重新选择文本后重试");
+        }
+        clearSelectionIfCurrent();
+        if (action === "note" && matches.length === 1) {
+          const record = matches[0];
+          if (!record || record.target.kind !== "text") {
+            throw new Error("已有标注不支持在当前页面编辑");
+          }
+          const sections = record.content?.sections ?? [];
+          const note =
+            sections.find((section) => /^(注释|note)$/i.test(section.title ?? ""))?.markdown ??
+            (record.purpose === "note" || record.presentation.style === "note"
+              ? sections.map((section) => section.markdown).join("\n\n")
+              : "");
+          setEditingPageAnnotation({
+            record,
+            text: record.target.anchor.exact,
+            note,
+            position: positionResearchPopover(range.getBoundingClientRect(), window.innerWidth),
+          });
+          operationMarker?.clear();
+          return;
+        }
+        if (action === "highlight" && matchedAnnotations.length === 1) {
+          const current = matchedAnnotations[0];
+          const currentRecord = matches.find((record) => record.id === current?.id);
+          if (!current || !currentRecord) return;
+          operationMarker?.clear();
+          const updatedPageAnnotation = await source.updatePageAnnotation(currentRecord, {
+            presentation: {
+              ...currentRecord.presentation,
+              color: shortcuts.highlightColor === "red" ? "auto" : shortcuts.highlightColor,
+            },
+          });
+          const updated = pageAnnotationForManager(updatedPageAnnotation);
+          if (!updated) throw new Error("标注目标类型不支持此操作");
+          setAnnotations((records) => [
+            ...records.filter((record) => record.id !== updated.id),
+            updated,
+          ]);
+          setSiteAnnotations((records) => [
+            ...records.filter((record) => record.id !== updated.id),
+            updated,
+          ]);
+          pushPageToast("success", "已更新标注颜色");
+        } else {
+          operationMarker?.clear();
+          setManagingAnnotationCandidates(matchedAnnotations);
+          setManagingAnnotationId(matchedAnnotations[0]?.id);
+        }
+      } catch (error: unknown) {
+        operationMarker?.clear();
+        if (annotationOperationMarker.current === operationMarker) {
+          annotationOperationMarker.current = undefined;
+        }
+        setManagingAnnotationId(undefined);
+        setManagingAnnotationCandidates([]);
+        pushPageToast("error", visibleError(error, "标注操作失败，请刷新后重试"));
+      } finally {
+        if (!markerHandedOff) operationMarker?.clear();
+      }
+    },
+    [highlightRange, pushPageToast, shortcuts.highlightColor, source],
   );
   const speakSelection = useCallback(
     (text: string, range?: Range) => {
@@ -1399,7 +1576,7 @@ export function PageAgentApp({
     const controller = new HoldToExplainController({
       enabled: () => holdToExplainEnabled && !shortcuts.hostSelectionBySite[location.hostname],
       hasBlockingModal: () =>
-        Boolean(settingsOpen || editingAnnotation || translationCard || inlineAgent),
+      Boolean(settingsOpen || editingAnnotation || translationCard || inlineAgent),
       getSelection: readSelection,
       onTrigger: openExplanationForHoldSelection,
     });
@@ -1439,6 +1616,7 @@ export function PageAgentApp({
     };
   }, [
     editingAnnotation,
+    editingPageAnnotation,
     holdToExplainEnabled,
     inlineAgent,
     openExplanationForHoldSelection,
@@ -1479,7 +1657,7 @@ export function PageAgentApp({
                     : window.innerHeight / 2,
                 width: 0,
               };
-        setSelection({
+        const nextSelection = {
           range,
           anchor,
           text: anchor.exact,
@@ -1488,7 +1666,9 @@ export function PageAgentApp({
             alignment: "left",
             width: 228,
           }),
-        });
+        };
+        selectionRef.current = nextSelection;
+        setSelection(nextSelection);
       } catch {
         setSelection(undefined);
       }
@@ -1904,20 +2084,17 @@ export function PageAgentApp({
       }
       if (matchesShortcut(event, shortcuts.highlight)) {
         event.preventDefault();
-        highlightRange(selection.range);
-        setSelection(undefined);
+        void handleSelectedAnnotation(selection.range, "highlight");
         return;
       }
       if (matchesShortcut(event, shortcuts.note)) {
         event.preventDefault();
-        annotationOperationMarker.current?.clear();
-        annotationOperationMarker.current = beginSelectionOperationMarker(selection.range, "note");
-        setEditingAnnotation(true);
+        void handleSelectedAnnotation(selection.range, "note");
       }
     };
     document.addEventListener("keydown", handleShortcut);
     return () => document.removeEventListener("keydown", handleShortcut);
-  }, [beginRegionCapture, completeTranslation, highlightRange, selection, shortcuts]);
+  }, [beginRegionCapture, completeTranslation, handleSelectedAnnotation, selection, shortcuts]);
   const downloadArtifact = (artifact: ResolvedArtifact) => {
     const url = URL.createObjectURL(artifact.blob);
     const anchor = document.createElement("a");
@@ -2003,11 +2180,11 @@ export function PageAgentApp({
         return;
       }
       if (type !== "web-assist.shell.highlight-selection" || !range) return;
-      highlightRange(range);
+      void handleSelectedAnnotation(range, "highlight");
     };
     window.addEventListener("web-assist:shell-command", handleShellCommand);
     return () => window.removeEventListener("web-assist:shell-command", handleShellCommand);
-  }, [completeTranslation, highlightRange, pushPageToast, sendMessage]);
+  }, [completeTranslation, handleSelectedAnnotation, pushPageToast, sendMessage]);
 
   const mainQueueActions =
     session && browserAgentSource
@@ -2687,18 +2864,8 @@ export function PageAgentApp({
         <SelectionToolbar
           text={selection.text}
           position={selection.toolbarPosition}
-          onHighlight={() => {
-            highlightRange(selection.range);
-            setSelection(undefined);
-          }}
-          onAnnotate={() => {
-            annotationOperationMarker.current?.clear();
-            annotationOperationMarker.current = beginSelectionOperationMarker(
-              selection.range,
-              "note",
-            );
-            setEditingAnnotation(true);
-          }}
+          onHighlight={() => void handleSelectedAnnotation(selection.range, "highlight")}
+          onAnnotate={() => void handleSelectedAnnotation(selection.range, "note")}
           onTranslate={() => {
             const current: TranslationCardState = {
               mode: "loading",
@@ -2736,18 +2903,19 @@ export function PageAgentApp({
           }}
         />
       ) : null}
-      {selection && editingAnnotation ? (
+      {editingAnnotationSelection && editingAnnotation ? (
         <AnnotationEditor
-          text={selection.text}
-          position={selection.position}
+          text={editingAnnotationSelection.text}
+          position={editingAnnotationSelection.position}
           initialColor={shortcuts.noteColor}
           onCancel={() => {
             annotationOperationMarker.current?.clear();
             annotationOperationMarker.current = undefined;
             setEditingAnnotation(false);
+            setEditingAnnotationSelection(undefined);
           }}
           onSave={({ color, note }) => {
-            const anchor = createTextQuote(selection.range);
+            const anchor = createTextQuote(editingAnnotationSelection.range);
             void source
               .createAnnotation({
                 pageUrl: location.href,
@@ -2761,13 +2929,76 @@ export function PageAgentApp({
                 annotationOperationMarker.current?.clear();
                 annotationOperationMarker.current = undefined;
                 setEditingAnnotation(false);
-                setSelection(undefined);
+                setEditingAnnotationSelection(undefined);
               })
               .catch(() => pushPageToast("error", "批注保存失败，请重新选择文本后重试"))
               .finally(() => {
                 annotationOperationMarker.current?.clear();
                 annotationOperationMarker.current = undefined;
               });
+          }}
+        />
+      ) : null}
+      {editingPageAnnotation ? (
+        <AnnotationEditor
+          key={editingPageAnnotation.record.id}
+          text={editingPageAnnotation.text}
+          position={editingPageAnnotation.position}
+          initialColor={
+            editingPageAnnotation.record.presentation.color === "auto"
+              ? "yellow"
+              : editingPageAnnotation.record.presentation.color
+          }
+          initialNote={editingPageAnnotation.note}
+          requireNote
+          onCancel={() => setEditingPageAnnotation(undefined)}
+          onSave={({ color, note }) => {
+            const current = editingPageAnnotation.record;
+            const nextNote = note?.trim();
+            if (!nextNote) {
+              pushPageToast("warning", "注释内容不能为空");
+              return;
+            }
+            const sections = [...(current.content?.sections ?? [])];
+            const namedNoteIndex = sections.findIndex((section) =>
+              /^(注释|note)$/i.test(section.title ?? ""),
+            );
+            const noteIndex =
+              namedNoteIndex >= 0
+                ? namedNoteIndex
+                : current.purpose === "note" || current.presentation.style === "note"
+                  ? 0
+                  : -1;
+            const nextSection = { title: "注释", markdown: nextNote };
+            if (noteIndex >= 0 && noteIndex < sections.length) sections[noteIndex] = nextSection;
+            else sections.push(nextSection);
+            void source
+              .updatePageAnnotation(current, {
+                presentation: {
+                  ...current.presentation,
+                  style: "note",
+                  color: color === "red" ? "auto" : color,
+                },
+                content: { ...(current.content ?? {}), sections },
+                purpose: "note",
+              })
+              .then((updatedPageAnnotation) => {
+                const updated = pageAnnotationForManager(updatedPageAnnotation);
+                if (!updated) throw new Error("标注目标类型不支持此操作");
+                setAnnotations((records) => [
+                  ...records.filter((record) => record.id !== updated.id),
+                  updated,
+                ]);
+                setSiteAnnotations((records) => [
+                  ...records.filter((record) => record.id !== updated.id),
+                  updated,
+                ]);
+                setEditingPageAnnotation(undefined);
+                pushPageToast("success", "已更新注释");
+              })
+              .catch((error: unknown) =>
+                pushPageToast("error", visibleError(error, "注释已被更新，请重新打开后重试")),
+              );
           }}
         />
       ) : null}
@@ -3052,7 +3283,11 @@ export function PageAgentApp({
       ) : null}
       {managingAnnotationId ? (
         <AnnotationManager
-          annotations={siteAnnotations.filter(({ id }) => id === managingAnnotationId)}
+          annotations={
+            managingAnnotationCandidates.length > 0
+              ? managingAnnotationCandidates
+              : siteAnnotations.filter(({ id }) => id === managingAnnotationId)
+          }
           initialAnnotationId={managingAnnotationId}
           onUpdate={(id, input) => {
             void source
@@ -3062,6 +3297,9 @@ export function PageAgentApp({
                   current.map((annotation) => (annotation.id === id ? updated : annotation)),
                 );
                 setSiteAnnotations((current) =>
+                  current.map((annotation) => (annotation.id === id ? updated : annotation)),
+                );
+                setManagingAnnotationCandidates((current) =>
                   current.map((annotation) => (annotation.id === id ? updated : annotation)),
                 );
               })
@@ -3075,11 +3313,17 @@ export function PageAgentApp({
                 setSiteAnnotations((current) =>
                   current.filter((annotation) => annotation.id !== id),
                 );
+                setManagingAnnotationCandidates((current) =>
+                  current.filter((annotation) => annotation.id !== id),
+                );
                 setManagingAnnotationId(undefined);
               })
               .catch((error: unknown) => setAgentError(visibleError(error, "无法删除这条批注")));
           }}
-          onClose={() => setManagingAnnotationId(undefined)}
+          onClose={() => {
+            setManagingAnnotationId(undefined);
+            setManagingAnnotationCandidates([]);
+          }}
         />
       ) : null}
       {previewArtifact ? (

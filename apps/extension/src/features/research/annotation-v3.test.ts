@@ -3,6 +3,7 @@ import "fake-indexeddb/auto";
 import {
   AnnotationRecordSchema,
   createId,
+  type PageAnnotationRecord,
   PageAnnotationRecordSchema,
 } from "@web-assist/contracts";
 import Dexie from "dexie";
@@ -39,6 +40,7 @@ function createChange(itemId = "create-1") {
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(databases.splice(0).map((database) => database.delete()));
   document.body.replaceChildren();
 });
@@ -388,6 +390,281 @@ describe("PageAnnotationService", () => {
     renderer.clear();
     expect(document.querySelector("[data-web-assist-annotation-card]")).toBeNull();
     expect(document.body.textContent).toContain("First target and second target");
+  });
+
+  it("applies a chosen color to an annotation group from the detail card", async () => {
+    document.body.innerHTML = "<article>Color this text</article>";
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: context.pageUrl,
+      target: { kind: "text", anchor: { exact: "Color this text" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "research",
+      groupId: "color-group",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "agent", sourceConvId: context.ownerConvId },
+      tombstone: false,
+    });
+    const mutate = vi.fn(
+      async (
+        records: readonly PageAnnotationRecord[],
+        action: "note" | "removeNote" | "color" | "delete",
+        value?: string,
+      ) =>
+        action === "color" && value === "green"
+          ? records.map((item) => ({
+              ...item,
+              revision: item.revision + 1,
+              presentation: { ...item.presentation, color: "green" as const },
+            }))
+          : [...records],
+    );
+    const renderer = new PageAnnotationRenderer(undefined, document, false, mutate);
+    renderer.render([record], document.body);
+    document
+      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${record.id}"]`)
+      ?.click();
+    const card = document.querySelector<HTMLElement>(
+      "[data-web-assist-annotation-card]",
+    )?.shadowRoot;
+    card?.querySelector<HTMLButtonElement>('[data-annotation-color="green"]')?.click();
+
+    await vi.waitFor(() => expect(mutate).toHaveBeenCalledWith([record], "color", "green"));
+    renderer.clear();
+  });
+
+  it("removes an annotation note while retaining its highlight", async () => {
+    document.body.innerHTML = "<article>Keep this highlight</article>";
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: context.pageUrl,
+      target: { kind: "text", anchor: { exact: "Keep this highlight" } },
+      presentation: { style: "note", color: "blue" },
+      content: { sections: [{ title: "注释", markdown: "remove this note" }] },
+      purpose: "note",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const updated = PageAnnotationRecordSchema.parse({
+      ...record,
+      presentation: { style: "highlight", color: "blue" },
+      content: undefined,
+      purpose: undefined,
+      revision: 2,
+      updatedAt: 2,
+    });
+    const mutate = vi.fn(
+      async (
+        _records: readonly PageAnnotationRecord[],
+        action: "note" | "removeNote" | "color" | "delete",
+      ) => (action === "removeNote" ? [updated] : []),
+    );
+    const renderer = new PageAnnotationRenderer(undefined, document, false, mutate);
+    renderer.render([record], document.body);
+    document
+      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${record.id}"]`)
+      ?.click();
+    const card = document.querySelector<HTMLElement>(
+      "[data-web-assist-annotation-card]",
+    )?.shadowRoot;
+    [...(card?.querySelectorAll<HTMLButtonElement>("button.action") ?? [])]
+      .find((button) => button.textContent === "移除注释")
+      ?.click();
+    [...(card?.querySelectorAll<HTMLButtonElement>("button.action") ?? [])]
+      .find((button) => button.textContent === "确认移除注释")
+      ?.click();
+
+    await vi.waitFor(() => expect(mutate).toHaveBeenCalledWith([record], "removeNote", undefined));
+    renderer.clear();
+  });
+
+  it("keeps an annotation note draft open after a revision conflict", async () => {
+    document.body.innerHTML = "<article>Keep this note</article>";
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: context.pageUrl,
+      target: { kind: "text", anchor: { exact: "Keep this note" } },
+      presentation: { style: "note", color: "blue" },
+      content: { sections: [{ title: "注释", markdown: "旧注释" }] },
+      purpose: "note",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const refreshed = PageAnnotationRecordSchema.parse({
+      ...record,
+      content: { sections: [{ title: "注释", markdown: "远端修改" }] },
+      revision: 2,
+      updatedAt: 2,
+    });
+    const saved = PageAnnotationRecordSchema.parse({
+      ...refreshed,
+      content: { sections: [{ title: "注释", markdown: "本地草稿" }] },
+      revision: 3,
+      updatedAt: 3,
+    });
+    const conflict = Object.assign(new Error("Annotation batch preflight failed"), {
+      code: "REVISION_CONFLICT",
+    });
+    const mutate = vi.fn().mockRejectedValueOnce(conflict).mockResolvedValueOnce([saved]);
+    const refresh = vi.fn(async () => refreshed);
+    const renderer = new PageAnnotationRenderer(undefined, document, false, mutate, refresh);
+    renderer.render([record], document.body);
+    document
+      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${record.id}"]`)
+      ?.click();
+    const card = document.querySelector<HTMLElement>(
+      "[data-web-assist-annotation-card]",
+    )?.shadowRoot;
+    [...(card?.querySelectorAll<HTMLButtonElement>("button.action") ?? [])]
+      .find((button) => button.textContent === "编辑")
+      ?.click();
+    const form = card?.querySelector<HTMLFormElement>("form.edit-form");
+    const textarea = form?.querySelector<HTMLTextAreaElement>("textarea");
+    if (!form || !textarea) throw new Error("annotation editor is missing");
+    textarea.value = "本地草稿";
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledWith(record));
+    const reopenedForm = card?.querySelector<HTMLFormElement>("form.edit-form");
+    const retainedDraft = reopenedForm?.querySelector<HTMLTextAreaElement>("textarea");
+    expect(retainedDraft?.value).toBe("本地草稿");
+    expect(card?.textContent).toContain("记录已更新，请重新操作");
+
+    reopenedForm?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(mutate).toHaveBeenCalledTimes(2));
+    expect(mutate.mock.calls[1]?.[0][0]?.revision).toBe(2);
+    const currentCard = document.querySelector<HTMLElement>(
+      "[data-web-assist-annotation-card]",
+    )?.shadowRoot;
+    expect(currentCard?.querySelector("form.edit-form")).toBeNull();
+    renderer.clear();
+  });
+
+  it("delays hover, lets a user switch overlapping candidates, and suppresses reopen after close", async () => {
+    vi.useFakeTimers();
+    document.body.innerHTML = "<article>First target and second target</article>";
+    const makeRecord = (id: string, exact: string, groupId: string) =>
+      PageAnnotationRecordSchema.parse({
+        schemaVersion: 3,
+        id,
+        pageKey: "https://example.test/article",
+        target: { kind: "text", anchor: { exact } },
+        presentation: { style: "highlight", color: "yellow" },
+        content: { title: id, sections: [{ markdown: id }] },
+        purpose: "research",
+        groupId,
+        revision: 1,
+        createdAt: 1,
+        updatedAt: 1,
+        provenance: { source: "agent", sourceConvId: "page-ui" },
+        tombstone: false,
+      });
+    const first = makeRecord(createId("annotation"), "First target", "group-first");
+    const second = makeRecord(createId("annotation"), "second target", "group-second");
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    renderer.render([first, second], document.body);
+    const firstMark = document.querySelector<HTMLElement>(
+      `mark[data-web-assist-annotation-v3="${first.id}"]`,
+    );
+    const secondMark = document.querySelector<HTMLElement>(
+      `mark[data-web-assist-annotation-v3="${second.id}"]`,
+    );
+    if (!firstMark || !secondMark) throw new Error("annotation marks not rendered");
+    firstMark.getBoundingClientRect = () => new DOMRect(10, 10, 80, 20);
+    secondMark.getBoundingClientRect = () => new DOMRect(10, 10, 80, 20);
+
+    firstMark.dispatchEvent(
+      new MouseEvent("pointerenter", {
+        bubbles: true,
+        clientX: 20,
+        clientY: 15,
+      }),
+    );
+    expect(document.querySelector("[data-web-assist-annotation-card]")).toBeNull();
+    await vi.advanceTimersByTimeAsync(180);
+
+    const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    const card = host?.shadowRoot;
+    expect(
+      card
+        ?.querySelector(`[data-wa-annotation-target='${first.id}']`)
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(card?.querySelector(`[data-wa-annotation-target='${second.id}']`)).not.toBeNull();
+    card?.querySelector<HTMLButtonElement>(`[data-wa-annotation-target='${second.id}']`)?.click();
+    expect(card?.querySelector(`[data-annotation-id='${second.id}']`)).not.toBeNull();
+    expect(
+      card
+        ?.querySelector(`[data-wa-annotation-target='${second.id}']`)
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    card?.querySelector<HTMLButtonElement>(".close")?.click();
+    expect(host?.hidden).toBe(true);
+    document.dispatchEvent(
+      new MouseEvent("pointermove", {
+        bubbles: true,
+        clientX: 20,
+        clientY: 15,
+      }),
+    );
+    firstMark.dispatchEvent(
+      new MouseEvent("pointerenter", {
+        bubbles: true,
+        clientX: 20,
+        clientY: 15,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(250);
+    expect(host?.hidden).toBe(true);
+
+    renderer.clear();
+  });
+
+  it("dismisses the detail card when a blocking Web Assist dialog opens in its Shadow DOM", async () => {
+    document.body.innerHTML = "<div data-web-assist-root></div><article>Example</article>";
+    const uiHost = document.querySelector<HTMLElement>("[data-web-assist-root]");
+    const uiRoot = uiHost?.attachShadow({ mode: "open" });
+    if (!uiRoot) throw new Error("Web Assist UI root is missing");
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: context.pageUrl,
+      target: { kind: "text", anchor: { exact: "Example" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "research",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "agent", sourceConvId: context.ownerConvId },
+      tombstone: false,
+    });
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    renderer.render([record], document.body);
+    const mark = document.querySelector<HTMLElement>(
+      `mark[data-web-assist-annotation-v3="${record.id}"]`,
+    );
+    mark?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const card = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    expect(card?.hidden).toBe(false);
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    uiRoot.append(dialog);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(card?.hidden).toBe(true);
+    renderer.clear();
   });
 
   it("renders safe Markdown formatting and treats raw HTML and unsafe links as text", () => {

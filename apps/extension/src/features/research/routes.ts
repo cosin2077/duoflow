@@ -121,14 +121,11 @@ export function registerResearchRoutes<T extends RpcRouter>(
           pageUrl: PageUrlSchema,
           color: AnnotationColorSchema.optional(),
           note: z.string().max(10_000).optional(),
+          expectedRevision: z.number().int().positive().optional(),
         })
         .strict(),
-      async ({ id, pageUrl, color, note }) => {
+      async ({ id, pageUrl, color, note, expectedRevision }) => {
         const current = await pageAnnotations.get(id, pageUrl);
-        const existingNote = current.content?.sections
-          ?.map((section) => section.markdown)
-          .join("\n\n");
-        const nextNote = note === undefined ? existingNote : note;
         const currentColor =
           current.presentation.color === "auto" ? "yellow" : current.presentation.color;
         const nextColor = color ?? currentColor;
@@ -139,16 +136,24 @@ export function registerResearchRoutes<T extends RpcRouter>(
               itemId: requestKey,
               op: "update",
               id,
-              expectedRevision: current.revision,
+              expectedRevision: expectedRevision ?? current.revision,
               patch: {
                 presentation: {
-                  style: nextNote ? "note" : "highlight",
+                  style:
+                    note === undefined
+                      ? current.presentation.style
+                      : note.trim()
+                        ? "note"
+                        : "highlight",
                   color: nextColor === "red" ? "auto" : nextColor,
                 },
                 ...(note === undefined
                   ? {}
-                  : nextNote
-                    ? { content: { sections: [{ markdown: nextNote }] }, purpose: "note" }
+                  : note.trim()
+                    ? {
+                        content: { sections: [{ title: "注释", markdown: note }] },
+                        purpose: "note",
+                      }
                     : { content: null, purpose: "highlight" }),
               },
             },

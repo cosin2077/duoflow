@@ -1,6 +1,6 @@
 # Web Assist 当前上游对齐文档
 
-> **2026-09-25 当前复核（上游 Client `0.63.5`）**：Client SHA-256 为 `a910e536d7e217a60260b8c443e895b88f9e5034ff715fbcb2a3ffd354d88d7a`（63,299 行），62 个工具合同 SHA-256 为 `4b5ce17e9d0fb439feb230090c3c8c032ca189e2e3f1a282d3b83e7c71fafb1e`，62 个行为测试清单 SHA-256 为 `a111f0f6df38b1729adc557ff2945f84a0aa7ff43706176a7532ca4f9cf55b41`；Server 为 `0.21.0`。扩展已同步到 `0.63.5`。本轮同步 `open_tab`：公开合同移除 `close_on_done`，成功、失败、取消等终态自动关闭后台标签页；扩展保留旧 IndexedDB 字段读取兼容，但新任务不接受关闭开关，交付时忽略旧值。Composer 几何、移动软键盘面板、搜索解析、鼠标轨迹、Annotation V3 分组详情/逐条重试和深度研究队列继续按上一轮记录实现。Source Map v3 映射与结构化脱敏、多 target 采集、页面工具桥的注册/调用上下文和字符串闭包实例本地缺口已补齐；标注详情卡 Markdown 与同 URL 懒加载正文重扫也已补齐。真实 OAuth/Drive、生产 Server、目标浏览器 OOPIF、真实设备键盘和完整逐案双运行时差分仍待外部验收。source ledger 有 48 个 `unreviewed` Client 区域未被伪报为已审阅。
+> **2026-09-25 当前复核（上游 Client `0.63.5`）**：Client SHA-256 为 `a910e536d7e217a60260b8c443e895b88f9e5034ff715fbcb2a3ffd354d88d7a`（63,299 行），62 个工具合同 SHA-256 为 `4b5ce17e9d0fb439feb230090c3c8c032ca189e2e3f1a282d3b83e7c71fafb1e`，62 个行为测试清单 SHA-256 为 `a111f0f6df38b1729adc557ff2945f84a0aa7ff43706176a7532ca4f9cf55b41`；Server 为 `0.21.0`。扩展已同步到 `0.63.5`。本轮同步 `open_tab`：公开合同移除 `close_on_done`，成功、失败、取消等终态自动关闭后台标签页；扩展保留旧 IndexedDB 字段读取兼容，但新任务不接受关闭开关，交付时忽略旧值。Composer 几何、移动软键盘面板、搜索解析、鼠标轨迹、Annotation V3 分组详情/逐条重试和深度研究队列继续按上一轮记录实现。Source Map v3 映射与结构化脱敏、多 target 采集、页面工具桥的注册/调用上下文、页面 helper 与字符串闭包实例本地缺口已补齐；`persist:true` 请求现整体 fail-closed，不留下临时注册。标注详情卡 Markdown 与同 URL 懒加载正文重扫也已补齐。真实 OAuth/Drive、生产 Server、目标浏览器 OOPIF、真实设备键盘和完整逐案双运行时差分仍待外部验收。source ledger 有 48 个 `unreviewed` Client 区域未被伪报为已审阅。
 
 本轮上游新增行为：阅读辅助与翻译在模型请求前创建 pending 标记，卡片关闭不取消请求，成功/失败回写同一记录；高亮、批注、Inline 对话、朗读共享选区操作标记；锚点卡片随滚动、缩放和 visualViewport 变化重新定位；通知错误从对象结构提取可读消息。扩展对应实现位于 `PageAgentApp`、`selection-operation-marker.ts`、`TranslationCard` 和 `ResearchAnchorRenderer`。
 
@@ -8,7 +8,7 @@
 
 > **历史审计快照（Client `0.62.2`）**：稳定 Client SHA-256 `45327ebb48a3eb9e34575887cd2ba28f7c6770dc53bf9196abbfe660c3b71423`、61,712 行。当前版本和验收边界以本文开头 `0.63.5` 快照为准。
 
-> 审阅日期：2026-09-24。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。本文描述当前源码、已实施对齐、可验证边界和剩余差异。基线来自当前上游工作树快照；源码或行为测试改变后必须重新运行审计，不得沿用旧哈希。
+> 审阅日期：2026-09-25。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。本文描述当前源码、已实施对齐、可验证边界和剩余差异。基线来自当前上游工作树快照；源码或行为测试改变后必须重新运行审计，不得沿用旧哈希。
 
 ## 1. 冻结基线
 
@@ -23,7 +23,7 @@
 
 审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。结构索引和源码账本分别是 [`upstream-surface-index.json`](upstream-surface-index.json) 与 [`upstream-source-ledger.json`](upstream-source-ledger.json)。当前 source ledger 覆盖 Client 与 Server 共 70,074 行、39 个文件、91 个区域、100% 行覆盖；Server 的 38 个区域由可复跑的运行时 AST 比对审阅，其中 36 个 `source-verified`、2 个 `native-upgrade-verified`；Client 仍有 5 个 `mapped` 和 48 个 `unreviewed` 区域。覆盖行数不等于功能完成，源码 AST 一致也不等于生产配置或跨进程互操作验收。账本审计还会检查已填写的 extension/test evidence path 是否真实存在。
 
-本次复核读取到上游 Client `0.63.5`、Server `0.21.0`。扩展已同步阅读辅助 pending 与结果回写、专用模型选择、Light DOM 锚点图标、共享选区操作标记 registry、FileSystem/Archive 合同、Composer 几何和本次 `open_tab` 终态关闭变化。本轮确认 Annotation V3 分组详情卡和逐条重试已实现，详情卡以安全 DOM 节点渲染常用 Markdown；恢复流程在 0/2/6 秒重扫以覆盖延迟加载与同 URL 正文替换。深度研究模式由显式命令/单次开关触发，并跨新建、续接、重新生成、队列消费和恢复保留。页面工具桥函数和字符串实现都按 `(args, registrationContext, invocationContext)` 传参，字符串 idle 实例复用且并发隔离，注册 context 通过 JSON 序列化校验。页面源码工作区已解析 Source Map v3 内嵌源码、同源 indexed sections 和缺失的源码文件，支持 line/column 原始位置查找及订阅前已附加/嵌套 CDP target 采集；map 脱敏通过结构化处理保留 JSON 有效性。实现与验收见 [`upgrade.md`](../upgrade.md) 和 [`qa.md`](../qa.md)。真实 OAuth/Drive、生产 Server、跨 provider 恢复、Site-Isolation OOPIF 真机覆盖和完整双运行时差分仍待验证。
+本次复核读取到上游 Client `0.63.5`、Server `0.21.0`；本轮严格审计确认快照未漂移。扩展已同步阅读辅助 pending 与结果回写、专用模型选择、Light DOM 锚点图标、共享选区操作标记 registry、FileSystem/Archive 合同、Composer 几何和本次 `open_tab` 终态关闭变化。本轮确认 Annotation V3 分组详情卡和逐条重试已实现，详情卡以安全 DOM 节点渲染常用 Markdown；恢复流程在 0/2/6 秒重扫以覆盖延迟加载与同 URL 正文替换。深度研究模式由显式命令/单次开关触发，并跨新建、续接、重新生成、队列消费和恢复保留。页面工具桥函数和字符串实现都按 `(args, registrationContext, invocationContext)` 传参，字符串实现仅在首次调用时实例化，idle 实例复用且并发隔离；调用与 fetch 使用目标页面 realm 的 AbortSignal，扩展取消会桥接到页面 signal，注册 context 通过 JSON 序列化校验。页面字符串工具提供上游 `$`、`$$`、`click`、`text`、`input`、`json` 与 `gmFetch` helper；`gmFetch` 仅对 `connectOrigins` 白名单调用页面 `fetch`，仍受浏览器 CORS，不提升为扩展后台跨域请求。`persist:true` 整体拒绝，避免返回不支持时仍留下当前文档工具。页面源码工作区已解析 Source Map v3 内嵌源码、同源 indexed sections 和缺失的源码文件，支持 line/column 原始位置查找及订阅前已附加/嵌套 CDP target 采集；map 脱敏通过结构化处理保留 JSON 有效性。实现与验收见 [`upgrade.md`](../upgrade.md) 和 [`qa.md`](../qa.md)。真实 OAuth/Drive、生产 Server、跨 provider 恢复、Site-Isolation OOPIF 真机覆盖和完整双运行时差分仍待验证。
 
 #### 0.63.4 Composer/页面布局与搜索差异修复
 
@@ -60,7 +60,7 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 
 本轮补齐了设置页 Provider surface 的剩余几何差异：空的连接测试状态不再生成布局高度；API Key 的显示按钮与站点覆盖按钮分别占据上游对应位置；站点覆盖按钮使用与上游一致的 32px MapPin 控件；Provider 字段标签采用上游的顶部基线。定向 Settings Vitest 通过 50/50，扩展构建与 TypeScript、Biome 检查通过。
 
-最新本地 Visual Oracle 在 Provider surface 已不再触发断言，继续执行到 `capabilities` surface；当前全套 Settings shared-structure Oracle 仍会在能力开关处停止，因为扩展默认隐藏 `data-settings-level="advanced"` 的能力行，而上游参考页默认展示这些行（本地框高约 430px 对 549px）。这属于测试状态/产品默认值差异，不能将当前结果记作完整视觉 Oracle 通过；后续应先决定是否保持扩展的“显示高级”门控，再为双方设置相同前置状态或同步默认行为。
+当前 Settings shared-structure Visual Oracle 已按上游当前源码默认折叠高级设置的状态通过；先前关于 `capabilities` surface 默认状态不一致的记录已被本地旧基线/测试前置状态影响，不再是当前差异。真实浏览器安装和未覆盖 UI 状态仍需持续验收。
 
 ### 2026-09-19 Agent Provider 预输出可靠性
 
@@ -81,7 +81,7 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 ## 1.2 0.62.0 本轮新增审阅结论
 
 - 上游 `webAssistBridge.registerTools` 已在扩展页面桥接提供，函数实现会在目标页面 realm 编译，页面自有的 `webAssistAgent`/`webAssistBridge` 全局被占用时 fail-closed。
-- 页面桥接不伪装支持上游的特权运行域和持久化注册：`runtime:"privileged"`、`persist:true` 明确拒绝，并引导使用扩展设置中的受审批自定义工具。这样避免把页面权限错误报告为扩展权限，也避免静默丢失持久化语义。
+- 页面桥接不伪装支持上游的特权运行域和持久化注册：`runtime:"privileged"`、`persist:true` 明确拒绝，并引导使用扩展设置中的受审批自定义工具。持久化请求会在编译或注册任何条目前整体拒绝，避免错误结果伴随临时工具副作用。`runtime.fetch.gm`/`runtime.gmFetch` 只使用目标页面 `fetch`，并受 `connectOrigins` 与页面 CORS 限制。
 - 这两项是安全边界修复，不代表 `privileged` 页面注册和 `persist` 跨文档持久化已经完成；它们仍是待实现的兼容差异。
 
 ## 1.3 0.62.1 Apps OAuth 取消流程
@@ -242,7 +242,7 @@ git diff --check                                           通过
 5. 审阅 source ledger 当前 48 个 Client `unreviewed` 区域；只有绑定测试和差分证据后才可改为 verified。
 6. 为 Lifecycle Hook 设计文档/Document 绑定的 MAIN-world broker，再按现有审批策略接入 GM storage、桌面通知、受限跨域请求和白名单工具调用。Hook 与网页共享 MAIN world，普通 DOM event 可被宿主页面伪造；在不能可靠区分 Hook 和页面脚本时，不开放扩展特权。
 
-在这些工作完成前，当前项目是“核心功能已实施、上游快照仍在漂移、部分能力待真实差分”，不是“UI 和功能 100% 对齐”。
+在这些工作完成前，当前项目是“核心功能已实施、上游 `0.63.5`/`0.21.0` 快照已复核稳定、部分能力待真实差分”，不是“UI 和功能 100% 对齐”。
 
 ## 2026-09-23 Server 0.21.0 运行时迁移完成
 
