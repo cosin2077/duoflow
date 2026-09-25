@@ -64,6 +64,7 @@ interface BackgroundTabTaskDependencies {
     signal: AbortSignal,
   ): Promise<AgentRun>;
   getRun(runId: RunId): Promise<AgentRun | undefined>;
+  waitForRunIdle(runId: RunId): Promise<void>;
   getResult(runId: RunId): Promise<string>;
   deleteChildConversation?(runId: RunId): Promise<void>;
   appendOutcome(
@@ -366,7 +367,7 @@ export class BackgroundTabTaskService {
         .filter((envelope) => envelope.tabId === tabId)
         .map(async (envelope) => {
           if (["preparing", "active"].includes(envelope.status)) {
-            await this.settle(envelope, "closed");
+            await this.settleClosed(envelope);
             return;
           }
           if (envelope.childRunId !== undefined && envelope.delivery === "finalized") {
@@ -488,7 +489,7 @@ export class BackgroundTabTaskService {
         if (settled) return;
         settled = true;
         cleanup();
-        void this.settle(envelope, "closed").then(resolve, reject);
+        void this.settleClosed(envelope).then(resolve, reject);
       });
       signal.addEventListener("abort", abort, { once: true });
       if (signal.aborted) abort();
@@ -509,6 +510,18 @@ export class BackgroundTabTaskService {
     return this.deliver(current, current.status === status ? resultStatus : current.status);
   }
 
+  private async settleClosed(
+    envelope: BackgroundTabTaskEnvelope,
+  ): Promise<Record<string, unknown>> {
+    const settled = await this.dependencies.settleEnvelope(envelope.id, "closed");
+    const current = await this.dependencies.getEnvelope(envelope.id);
+    if (!current) throw new Error("后台标签页任务信封不存在");
+    if (settled && envelope.childRunId !== undefined) {
+      await this.dependencies.stopRun(envelope.childRunId).catch(() => undefined);
+    }
+    return this.deliver(current, current.status);
+  }
+
   private async deliver(
     envelope: BackgroundTabTaskEnvelope,
     resultStatus: string = envelope.status,
@@ -524,7 +537,7 @@ export class BackgroundTabTaskService {
         claimed.remoteTaskId,
         claimed.status === "completed"
           ? "completed"
-          : claimed.status === "cancelled"
+          : claimed.status === "cancelled" || claimed.status === "closed"
             ? "cancelled"
             : "failed",
       );
@@ -540,6 +553,7 @@ export class BackgroundTabTaskService {
         `🪟 后台任务完成 · ${host}：${result || "（无结果内容）"}`,
         claimed.outcomeMessageId,
       );
+      await this.cleanupChildConversation(claimed.childRunId);
       await this.dependencies.finalizeDelivery(claimed.id, owner);
       return { status: resultStatus, runId: claimed.childRunId, result };
     }
@@ -550,9 +564,23 @@ export class BackgroundTabTaskService {
           ? `🪟 后台任务中止 · ${host}：任务已取消，标签页已关闭`
           : `🪟 后台任务失败 · ${host}（任务已终止）`;
     await this.dependencies.appendOutcome(claimed.sourceRunId, message, claimed.outcomeMessageId);
-    await this.dependencies.finalizeDelivery(claimed.id, owner);
     if (claimed.childRunId !== undefined) {
+      await this.cleanupChildConversation(claimed.childRunId);
     }
+    await this.dependencies.finalizeDelivery(claimed.id, owner);
     return { status: resultStatus, runId: claimed.childRunId };
+  }
+
+  private async cleanupChildConversation(runId: RunId): Promise<void> {
+    const cleanup = this.dependencies.deleteChildConversation;
+    if (cleanup === undefined) return;
+    await this.dependencies.waitForRunIdle(runId);
+    if (!(await this.dependencies.getRun(runId))) return;
+    try {
+      await cleanup(runId);
+    } catch (error) {
+      const domainError = DomainErrorSchema.safeParse(error);
+      if (!domainError.success || domainError.data.code !== "NOT_FOUND") throw error;
+    }
   }
 }

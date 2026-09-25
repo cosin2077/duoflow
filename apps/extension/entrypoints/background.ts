@@ -624,6 +624,7 @@ export default defineBackground(() => {
       return (await agent.continueDraftFromRuntime(runId, prompt, target)).run;
     },
     getRun: async (runId) => (await supervisor).getRun(runId),
+    waitForRunIdle: async (runId) => (await workflow).waitForIdle(runId),
     getResult: async (runId) => {
       const run = await (await supervisor).getRun(runId);
       if (!run) return "";
