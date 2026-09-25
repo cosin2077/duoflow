@@ -82,6 +82,14 @@ export const PageSourceReadRequestSchema = z
   })
   .strict();
 
+export const PageSourceOriginalLocationSchema = z
+  .object({
+    url: z.string().max(4_000),
+    line: z.number().int().min(1),
+    column: z.number().int().min(1),
+  })
+  .strict();
+
 export const PageSourceSearchHitSchema = z
   .object({
     resourceId: z.string().min(1),
@@ -90,6 +98,7 @@ export const PageSourceSearchHitSchema = z
     line: z.number().int().min(1),
     snippet: z.string().max(2_048),
     artifactId: ArtifactIdSchema.optional(),
+    originalLocation: PageSourceOriginalLocationSchema.optional(),
   })
   .strict();
 
@@ -137,4 +146,5 @@ export type PageSourceSearchQuery = z.infer<typeof PageSourceSearchQuerySchema>;
 export type PageSourceReadRequest = z.infer<typeof PageSourceReadRequestSchema>;
 export type PageSourceSearchHit = z.infer<typeof PageSourceSearchHitSchema>;
 export type PageSourceReadResult = z.infer<typeof PageSourceReadResultSchema>;
+export type PageSourceOriginalLocation = z.infer<typeof PageSourceOriginalLocationSchema>;
 export type PageSourceOverlay = z.infer<typeof PageSourceOverlaySchema>;

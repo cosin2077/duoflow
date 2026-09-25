@@ -25,9 +25,15 @@ describe("PageSourceView", () => {
       redacted: false,
       truncated: false,
     };
+    const originalResource = {
+      ...resource,
+      id: "source-original",
+      url: "https://example.test/src/app.ts",
+      mimeType: "text/typescript",
+    };
     const source = {
       activeTab: vi.fn(async () => ({ id: 8, url: "https://example.test/", title: "Fixture" })),
-      capture: vi.fn(async () => [resource]),
+      capture: vi.fn(async () => [resource, originalResource]),
       list: vi.fn(async () => []),
       search: vi.fn(async () => [
         {
@@ -36,12 +42,17 @@ describe("PageSourceView", () => {
           url: "https://example.test/app.js",
           line: 1,
           snippet: "const fixture = true;",
+          originalLocation: {
+            url: "https://example.test/src/app.ts",
+            line: 12,
+            column: 5,
+          },
         },
       ]),
-      read: vi.fn(async () => ({
-        resource,
-        startLine: 1,
-        endLine: 1,
+      read: vi.fn(async (input: { resourceId: string; startLine: number; lineCount: number }) => ({
+        resource: input.resourceId === originalResource.id ? originalResource : resource,
+        startLine: input.startLine,
+        endLine: input.startLine,
         text: "const fixture = true;",
         hasMore: false,
       })),
@@ -61,8 +72,8 @@ describe("PageSourceView", () => {
 
     expect(await screen.findByText("const fixture = true;")).toBeInTheDocument();
     expect(source.read).toHaveBeenCalledWith({
-      resourceId: "source-1",
-      startLine: 1,
+      resourceId: "source-original",
+      startLine: 12,
       lineCount: 200,
     });
   });

@@ -456,8 +456,8 @@ export function installContentExecutor(): InstalledContentExecutor {
   };
   const reconcileWithLazyContentRetries = async (pageUrl: string, attempt = 0): Promise<void> => {
     try {
-      const unresolved = await reconcilePageAnnotations(pageUrl);
-      if (!unresolved || attempt >= 2 || pageUrl !== location.href) return;
+      await reconcilePageAnnotations(pageUrl);
+      if (attempt >= 2 || pageUrl !== location.href) return;
       const timer = window.setTimeout(
         () => {
           annotationRescanTimers.delete(timer);

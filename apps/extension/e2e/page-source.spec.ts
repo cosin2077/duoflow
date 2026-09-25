@@ -59,6 +59,7 @@ test("captures, searches and reads HTML, JavaScript and CSS, then rolls back an 
       kind: string;
       url: string;
       availability: string;
+      sourceMapUrl?: string;
     }>;
     expect(resources).toEqual(
       expect.arrayContaining([
@@ -67,6 +68,11 @@ test("captures, searches and reads HTML, JavaScript and CSS, then rolls back an 
         expect.objectContaining({
           kind: "stylesheet",
           url: expect.stringContaining("page-source.css"),
+        }),
+        expect.objectContaining({
+          kind: "script",
+          url: expect.stringContaining("/src/page-source.ts"),
+          sourceMapUrl: expect.stringContaining("page-source.js.map"),
         }),
       ]),
     );
@@ -79,13 +85,45 @@ test("captures, searches and reads HTML, JavaScript and CSS, then rolls back an 
       tabId,
       text: "--page-source-accent",
     });
+    const mappedSourceSearch = await rpc(sidepanel, "page.source.search", {
+      tabId,
+      text: "RESTORED_SOURCE_MAP_FIXTURE",
+    });
+    const generatedMappedSearch = await rpc(sidepanel, "page.source.search", {
+      tabId,
+      text: 'window.RESTORED_SOURCE_MAP_FIXTURE = "generated source"',
+    });
     expect(scriptSearch).toMatchObject({ ok: true });
     expect(cssSearch).toMatchObject({ ok: true });
+    expect(mappedSourceSearch).toMatchObject({ ok: true });
+    expect(generatedMappedSearch).toMatchObject({ ok: true });
     const scriptHit = (scriptSearch.value as Array<{ resourceId: string; snippet: string }>)[0];
     expect(scriptHit?.snippet).toContain("PAGE_SOURCE_FIXTURE");
     expect((cssSearch.value as Array<{ snippet: string }>)[0]?.snippet).toContain(
       "--page-source-accent",
     );
+    const mappedSourceHit = (mappedSourceSearch.value as Array<{ resourceId: string }>)[0];
+    expect(mappedSourceHit).toBeDefined();
+    const mappedSourceRead = await rpc(sidepanel, "page.source.read", {
+      resourceId: mappedSourceHit?.resourceId,
+      startLine: 1,
+      lineCount: 20,
+    });
+    expect(mappedSourceRead).toMatchObject({ ok: true });
+    expect((mappedSourceRead.value as { text: string }).text).toContain(
+      "RESTORED_SOURCE_MAP_FIXTURE",
+    );
+    const generatedMappedHit = (
+      generatedMappedSearch.value as Array<{
+        resourceId: string;
+        originalLocation?: { url: string; line: number; column: number };
+      }>
+    )[0];
+    expect(generatedMappedHit?.originalLocation).toEqual({
+      url: `${providerServer.primaryUrl}/src/page-source.ts`,
+      line: 1,
+      column: 1,
+    });
 
     const read = await rpc(sidepanel, "page.source.read", {
       resourceId: scriptHit?.resourceId,

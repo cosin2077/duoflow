@@ -4,7 +4,7 @@ import type {
   PageAnnotationRecord,
   ResearchAnchorRecord,
 } from "@web-assist/contracts";
-
+import { appendSafeMarkdown } from "./safe-markdown";
 import { resolveTextQuote } from "./text-quote";
 
 interface HighlightRegistry {
@@ -312,6 +312,9 @@ class PageAnnotationCard {
       strong{display:block;margin-bottom:5px;font-size:13px}
       h4{margin:8px 0 3px;color:#64748b;font-size:11px;font-weight:650}
       p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+      h1,h2,h3,h4,h5,h6{margin:8px 0 4px;font-size:13px;line-height:1.35}
+      pre{margin:6px 0;padding:8px;overflow:auto;border-radius:6px;background:#f1f5f9;white-space:pre-wrap}
+      code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}
       blockquote{margin:6px 0;padding-left:8px;border-left:2px solid #cbd5e1;color:#64748b}
       ul{margin:4px 0;padding-left:19px}
       a{color:#2563eb;text-decoration:underline;overflow-wrap:anywhere}
@@ -397,9 +400,7 @@ class PageAnnotationCard {
           subheading.textContent = item.title;
           section.append(subheading);
         }
-        const content = this.document.createElement("p");
-        content.textContent = item.markdown;
-        section.append(content);
+        appendSafeMarkdown(section, item.markdown);
       }
       if (record.content?.sources?.length) {
         const heading = this.document.createElement("h4");

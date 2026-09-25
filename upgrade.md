@@ -1,5 +1,26 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-25 上游页面工具桥调用与上下文语义
+
+- `webAssistBridge.registerTools` 的函数和字符串实现统一按上游签名 `(args, registrationContext, invocationContext)` 接收参数；调用上下文包含可取消的 `signal`、`toolName` 与 `invocationId`。
+- 注册上下文和每次调用 arguments 都做 JSON 序列化校验并克隆到页面 realm；函数实现复用注册时克隆的 context，字符串实现每次调用复制 context，循环引用等非 JSON 数据会拒绝注册或调用。
+- 字符串实现的 idle instance 会跨串行调用复用以保留闭包状态，并发调用分配独立实例；每个实例在调用结束后解绑取消信号。`runtime` 变量仍来自目标页面 realm，不获得扩展后台权限。
+- 本地 `page-tool-bridge.test.ts` 覆盖字符串/函数两种签名、注册上下文、调用元数据和取消信号。`runtime:"privileged"` 与 `persist:true` 仍不会经不可信页面事件直接获得扩展权限或写入持久配置；需要持久/特权工具时使用扩展设置内经过审批的自定义工具。
+
+## 2026-09-25 标注详情与页面恢复
+
+- Annotation V3 详情卡通过项目已有 `react-markdown` 渲染标题、段落、列表、引用、代码、强调和安全链接；原始 HTML 不被解释为 DOM，危险链接只显示文本。
+- 标注恢复与上游一致，在初次恢复后约 2 秒和 6 秒补扫一次，以覆盖正文延迟加载以及同 URL 动态替换；SPA 导航和文档释放时清理待执行计时器。
+- 对应回归位于 `annotation-v3.test.ts` 与 `content/runtime.test.ts`；真实 Chromium 宿主 CSS、懒加载页面和视觉差分仍按 QA 边界验收。
+
+## 2026-09-25 Source Map 原始源码与行列映射
+
+- `page.source.capture` 在现有预算内解析 Source Map v3 的 `sourcesContent`、`sourceRoot`、内嵌 indexed sections 和同源外部 indexed sections；缺失的源码优先从当前 CDP target 已加载资源读取，必要时再用不带凭据、不跟随重定向的同源请求补取。
+- Source Map `mappings` 现支持 generated line/column 到原始 URL、line/column 的定位。源码搜索结果附带原始位置，打开命中时直接进入已采集的原始文件和对应行；读取失败仍记录不可用状态，不向跨源页面发送认证信息。
+- Source Map JSON 脱敏按结构解析后处理字段与 `sourcesContent`，再重新序列化，避免通用源码替换破坏 JSON 字符串和原始位置索引；无法解析的 map 仍按普通文本脱敏并保留其不可映射状态。
+- CDP target 会话快照保留订阅建立前已附加的 frame/worker target；源码采集递归配置子 target，并按 target/session 收集脚本、样式和响应。嵌套 target 失败会保留明确的不可用资源。
+- 本地覆盖包含 inline/外部/嵌套 indexed map、VLQ line/column、同源缺失源码、CDP 已加载源码及嵌套 target。完整 Chromium page-source E2E 见 [qa.md](qa.md)。跨域原始源码仅在当前页面/CDP 可读时取得，通用 CDN/CORS 禁止的源码会明确不可用；不承诺恢复无法读取的闭包状态或运行时代码。
+
 ## 2026-09-24 Client 0.63.5 `open_tab` 终态自动关闭
 
 - 同步上游移除 `close_on_done` 公开合同；后台任务成功、失败或取消进入终态后统一关闭标签页，`wait` 超时只返回 pending，任务继续运行。
@@ -37,7 +58,7 @@
 - 上游阅读辅助解释现在按选区 key 去重，使用 `AbortController` 可取消，先写入 pending reading-aid，再将生成结果或失败信息回写同一批记录；失败可通过标记上的重试入口重新执行。扩展已对齐翻译与解释路径，解释和翻译均优先使用专用 `translationModel`，并保留关闭卡片后继续执行的 pending 记录。
 - 上游新增独立 Light DOM 锚点图标层，图标不依赖 Shadow UI，按可见文本 Range 重排并处理多锚点避让；扩展已使用独立 portal 层、滚动/缩放重排和解释/翻译/Inline 语义图标，并加入组件回归测试。
 - 上游统一选区操作标记使用单层、多任务注册表和 `requestAnimationFrame` 重排；本轮扩展已同步这一实现并额外监听 visualViewport 变化。
-- 上游 V3 标注卡会展示分组记录并支持同组翻译/解释逐条重试；扩展 V3 renderer 当前只有标记渲染，没有交互详情卡和分组重试入口，列为未完成对齐项。研究锚点卡片已有单条重试和按 Range 滚动重定位。
+- 当时发现上游 V3 标注卡会展示分组记录，而扩展 renderer 缺少交互详情卡和分组重试入口；此差异已在后续 `0.63.3` 对齐中关闭。当前实现包括分组详情、失败项逐条重试及同组顺序重试，验收证据见本文件 `2026-09-24 Client 0.63.3` 记录和 [`qa.md`](qa.md)。研究锚点卡片保留独立的单条重试路径。
 - Drive OAuth polling 新增可中止授权标签页句柄；扩展已有 broker 级 `AbortSignal` 和取消清理，但真实 Chrome 标签页创建/关闭与跨进程 Server 仍需验收。
 
 ### 原生选区操作标记共享层优化

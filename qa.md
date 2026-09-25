@@ -1,5 +1,47 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-25 页面工具桥上下文差分
+
+- 上游函数与字符串实现都接收 `(args, registrationContext, invocationContext)`；扩展此前参数顺序错误，且每次字符串调用都会重建闭包实例。
+- 扩展现按注册上下文 JSON 校验/复制、单次调用上下文、idle 实例池和并发独立实例语义实现；调用上下文含 `signal`、`toolName` 和 `invocationId`。
+- 注册 context 在注册后与调用方对象隔离；函数实现共享注册时的克隆 context，字符串实现每次调用克隆 context；两种形式都会收到克隆的 arguments，循环对象在注册或调用时拒绝。
+- `page-tool-bridge.test.ts` 定向回归覆盖闭包计数、并发隔离、上下文签名和取消信号。
+
+## 2026-09-25 Annotation、页面恢复与 Source Map 脱敏差异修复
+
+- 标注详情卡从纯文本显示改为安全 DOM Markdown 子集；HTTP(S) 链接用 `noopener noreferrer` 打开，危险协议和原始 HTML 保持文本。
+- 标注页面恢复改为初次、2 秒和 6 秒有限重扫，不再只在初次解析失败时重试，覆盖同 URL 内容替换。
+- Source Map JSON 先结构化解析，再对敏感键和字符串源码脱敏并重新序列化；`sourcesContent` 中 `const token = '…'` 不再产生非法 JSON。
+- 定向 Vitest：5 个文件、48/48；扩展 TypeScript、9 个改动文件 Biome、`git diff --check` 通过。
+- 全量本地 ledger 仍有 48 个 Client `unreviewed` 区域；不把覆盖率记作等价。真实 OAuth/Drive、生产 Server、目标浏览器 OOPIF 和 62 项双运行时差分尚未完成。
+- `runtime:"privileged"` 与 `persist:true` 继续由安全边界拒绝；持久化和特权工具使用扩展设置内经过用户审批的自定义工具。该结论不代表外部真机差分。
+
+## 2026-09-25 Source Map 与多 target 原始源码闭环
+
+基线仍为上游 Client `0.63.5`、Server `0.21.0`；上游 SHA 与 62 项行为测试清单未漂移。上游工作树保持干净。
+
+- Source Map v3 支持内嵌源码、`sourceRoot`、data URL、inline/external indexed sections，以及从同源已加载资源或受限 HTTP 请求补取 `sourcesContent` 缺失的原文件。
+- Source Map `mappings` 支持 generated line/column 到原始 URL/line/column 的定位；源码搜索结果携带原始位置，点击可打开原始资源的对应行。
+- CDP target 会话在订阅前后均可发现；已递归启用嵌套 target，并按 target/session 收集脚本、样式和网络响应。不可读取资源保留明确 unavailable 记录。
+- 定向 Source Map、Collector、Indexer、Page Source UI 和 CDP 测试：42/42；扩展全量 Vitest：165 个文件、1361/1361；Contracts：54/54；Agent Core：82/82；脚本测试：35/35。
+- Page Source Chromium E2E 验证生成代码搜索结果映射到 `/src/page-source.ts:1:1`，并实际读取没有内嵌源码的同源原文件。完整 Playwright：69/69。
+- `wxt prepare`、extension/Contracts `tsc --noEmit`、WXT production build、全仓 Biome、upstream audit、surface index、source ledger progress、Server parity audit、`git diff --check` 通过。Biome 保留 17 条 CSS warning，WXT 保留现有 chunk size warning。
+- source ledger 仍有 48 个 Client `unreviewed` 区域。真实 Google OAuth/Drive、生产 Server、Site-Isolation OOPIF 日常配置验收、Provider 真实网络以及 62 项逐案双运行时差分仍未完成；仅支持当前页/CDP 可读取或同源可请求的原文件，不保证恢复缺失源码、闭包或运行时状态。
+
+## 2026-09-25 Client 0.63.5 对齐复验
+
+基线仍为上游 Client `0.63.5`、Server `0.21.0`；本轮未改动或清理上游工作树。
+
+全量 Chromium Playwright 首轮为 68/69。唯一失败来自 `enableUserScripts()` 后停止 MV3 Service Worker 的测试夹具：停止 Worker 不会自行触发新 Worker，夹具却直接等待启动事件。夹具现通过扩展 RPC `run.list` 主动唤醒 Worker 后再返回；Enhanced Control 用例重复运行 2/2，全量 Playwright 重跑 69/69。
+
+### 本轮复验
+
+- 全量 Chromium Playwright：69/69 通过（本机隔离 Chromium 与确定性 fixture，不代表真实 OAuth/Drive 或生产 Server）。
+- 扩展全量 Vitest：163 个测试文件，1346/1346 通过（单 worker）。
+- 脚本 Node 测试：35/35；严格 upstream audit、surface index check、source-ledger progress audit、Server parity audit 通过。
+- 夹具文件 Biome、`git diff --check` 通过。pnpm CLI 本机仍被 registry 签名身份校验拒绝；本轮使用已安装的 Playwright 可执行文件完成浏览器验证。
+- source ledger 有 48 个 Client `unreviewed` 区域；真实 Google OAuth/Drive、生产 Server、实机软键盘与 OOPIF 表现，以及 62 项逐案双运行时差分仍未完成。Source Map 本地映射和多 target 实现见本文件最新一节。
+
 ## 2026-09-24 Client 0.63.5 `open_tab` 终态自动关闭
 
 当前工作树对齐上游 Client `0.63.5`，源码 SHA-256 `a910e536d7e217a60260b8c443e895b88f9e5034ff715fbcb2a3ffd354d88d7a`、63,299 行；工具合同 62 个，行为测试清单 SHA-256 `a111f0f6df38b1729adc557ff2945f84a0aa7ff43706176a7532ca4f9cf55b41`；Server `0.21.0`。扩展包和运行时版本为 `0.63.5`。
@@ -8,9 +50,9 @@
 
 ### 本轮验证
 
-- `background-tab-task.test.ts` 与 `complete-tools.test.ts` 定向回归：72/72；扩展全量 Vitest：163 个文件、1344/1344。
+- `background-tab-task.test.ts` 与 `complete-tools.test.ts` 定向回归：72/72；本轮后续全量 Vitest 复验见上方记录：163 个文件、1346/1346。
 - `wxt prepare`、`tsc --noEmit`、WXT production build 通过；构建保留既有 large chunk 提示。
-- Playwright 完整 E2E：69/69，包括 `open_tab` 标签关闭、Service Worker 恢复、页面控制、Archive fixture 和关键视觉 Oracle。
+- Playwright 完整 E2E 的最新结果见上方 2026-09-25 复验；覆盖 `open_tab` 标签关闭、Service Worker 恢复、页面控制、Archive fixture 和关键视觉 Oracle。
 - 脚本 Node 测试 35/35；strict upstream audit、surface index check、source-ledger progress audit、Server parity audit 和 `git diff --check` 通过。Source ledger 仍有 48 个 Client `unreviewed` 区域。
 - 全仓 Biome 退出码 0，保留 17 条现有 CSS 警告。真实 Google OAuth/Drive、生产 Server 和完整逐案双运行时差分仍未验收。
 - `pnpm --filter @web-assist/extension typecheck` 被 registry 签名身份校验拦截（`ERR_PNPM_PNPM_ENGINE_IDENTITY_UNVERIFIABLE`）；等价的本地 `wxt prepare` 与 `tsc --noEmit` 已直接运行通过。
@@ -179,12 +221,13 @@ Alt/按住触发的阅读辅助已进入可去重、持久化 pending、成功/�
 - 建议：按可用容器宽度让快捷键网格改单列/控件伸缩，验证 360/480/600 和放大字体；截图失败时采集实际 Side Panel，当前 fixture 默认截图有时只记录已关闭设置页之外的 `/basic` 页面。
 - 已完成：Side Panel 和 640px 以下布局将快捷键网格改为单列，输入框使用 `min-width:0` 和可伸缩宽度；仍需在真实 Chromium 复采 360/480/600 几何。
 
-#### R12 · P2 · 源码工作区仍未实现 source map 还原与跨 target 完整采集（部分修复）
+#### R12 · P2 · 源码工作区 source map 还原与跨 target 采集（本地代码路径已修复，2026-09-25）
 
-- [`collector.ts`](apps/extension/src/features/page-source/collector.ts:122) 仅抽取 `sourceMappingURL`；未建立 sourcesContent/sourceRoot/mappings 的原源码还原。子 target 明确写入 `child_target_not_captured`（约 318 行），没有按 session 分别采集。
-- 这是已知的实现缺口，不只是“待真实验证”。当前 HTML/JS/CSS 查询和 Overlay E2E 通过只能证明已实现子集可用。
-- 建议：分阶段实现受预算/权限约束的 map 下载和解析、session 归属的子 target 采集，并显示覆盖率/不可用原因。JS Overlay 停用不能通用撤销已有副作用。
-- 已完成：采集器会解析并下载可取得的 source map 资源，child target 的 Debugger/CSS/Network 请求按 session 使用 `sendToTarget`，失败时保存具体不可用原因。尚未实现 sourcesContent/mappings 的原始工程重建。
+- 历史发现：当时采集器只记录 `sourceMappingURL`，没有解析 `sourcesContent/sourceRoot/mappings`；CDP 子 target 也未按 target/session 采集。该描述仅反映问题发现时的实现，不代表当前状态。
+- 当前实现解析 Source Map v3 内嵌和 indexed sections、`sourceRoot`、`sourcesContent` 与 VLQ mappings；缺少内嵌源码时先读 CDP 已加载资源，再在同源、无凭据、拒绝重定向和字节上限约束下请求。搜索命中可映射到原文件行列并打开对应资源。
+- CDP target 会话快照包含订阅前已附加 target；采集递归附加子 target，并按 target/session 收集 Debugger、CSS、Network 数据。不可读或超预算资源保留 unavailable 状态和原因。
+- Source Map、Collector、Indexer、Page Source UI 和 CDP 定向回归 42/42，Page Source Chromium E2E 2/2；完整 Playwright 69/69。全量结果和命令见本文件顶部 2026-09-25 记录。
+- **本地实现缺口已关闭；真实日常配置中的 Site-Isolation/OOPIF 行为仍待验收。** 浏览器无法取得的跨域源码、闭包或运行时状态不在恢复保证内；JS Overlay 停用也不能通用撤销已有副作用。
 
 #### R13 · P2 · iframe 会显示第二个常驻 Agent 操作指针（已修复代码路径）
 
@@ -291,15 +334,16 @@ Alt/按住触发的阅读辅助已进入可去重、持久化 pending、成功/�
 - 根目录 Biome：已通过；QA-007 中列出的 3 个 E2E 文件格式差异已修复。
 - 完整 Settings 视觉 Oracle：capabilities advanced 前置状态不一致。
 
-## 尚未完成的真实验收
+## 尚未完成的交付验收
 
-1. 真实 Chromium 中验证 Shadow Root 生命周期、BFCache、跨 frame、Service Worker 重启和操作指针在后台 Tab/reduced-motion 下的视觉与命中隔离。
+1. 当前本机 Chromium fixture 全量 69/69 通过；仍需在真实安装/日常配置下验证浏览器权限、扩展生命周期、后台 Tab 操作指针和 reduced-motion 命中隔离。
 2. 用真实 Google OAuth/Drive 账号验证授权、refresh lock、snapshot/fileId 恢复、配额/取消和跨 provider 恢复。
-3. 用允许 loopback 的真实 Server fixture/部署验证 0.20.0 路由、认证、fetch SSRF、Remote Control 和 archive 互操作。
-4. 对上游 58 个行为测试逐案运行扩展 runtime，并保存输入、输出、错误码、取消和持久化结果差异。
-5. 完成完整视觉差分、source map/多 target 采集以及 Provider 重试的真实网络和双运行时验证。
+3. 本地 Server `0.21.0` fixture 已覆盖应用合同；生产部署、生产认证配置、持久存储和扩展跨进程互操作仍需目标环境验收。
+4. 对上游 62 个行为测试逐案运行扩展 runtime，并保存输入、输出、错误码、取消和持久化结果差异。
+5. 在目标浏览器配置中验收 OOPIF/CDP target 生命周期；验证真实 Provider 重试网络，并完成逐案行为与视觉差分。
+6. 逐项审阅 source ledger 的 48 个 Client `unreviewed` 区域；只有绑定实现、测试和差分证据后才推进状态。
 
-这些边界已在 [`docs/alignment.md`](docs/alignment.md) 和 [`upgrade.md`](upgrade.md) 中同步，不能用本地测试绿灯替代。
+这些边界已在 [`docs/alignment.md`](docs/alignment.md) 和 [`upgrade.md`](upgrade.md) 中同步，不能用本地 fixture 绿灯替代外部环境或未覆盖行为的证据。
 
 ## 2026-09-23 apps/server 运行时迁移 QA
 

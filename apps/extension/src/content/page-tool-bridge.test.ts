@@ -126,7 +126,127 @@ describe("page-provided tool bridge", () => {
     await expect(client.execute("target_realm_title", { value: 1 })).resolves.toMatchObject({
       observation: expect.stringContaining('"title":"target-document"'),
     });
+    const cyclicArguments: Record<string, unknown> = {};
+    cyclicArguments.self = cyclicArguments;
+    await expect(client.execute("target_realm_title", cyclicArguments)).rejects.toThrow(
+      "页面工具 arguments 无效",
+    );
     client.dispose();
+  });
+
+  it("passes registration and invocation contexts to string implementations", async () => {
+    dispose = installPageToolApi(target).dispose;
+    const result = target.webAssistBridge?.registerTools({
+      context: { prefix: "site-context" },
+      tools: [
+        {
+          name: "read_registration_context",
+          description: "读取注册上下文",
+          implementation:
+            "async (_args, registrationContext, invocationContext) => ({ prefix: registrationContext.prefix, hasSignal: Boolean(invocationContext.signal), pageRealmSignal: invocationContext.signal instanceof window.AbortSignal, runtimePageRealmSignal: runtime.signal instanceof window.AbortSignal, toolName: invocationContext.toolName, hasInvocationId: typeof invocationContext.invocationId === 'string' })",
+        },
+      ],
+    });
+    expect(result).toEqual({ ok: true, registered: ["read_registration_context"], errors: [] });
+
+    const client = new PageToolBridgeClient(target, 1_000);
+    await client.list();
+    await expect(client.execute("read_registration_context", {})).resolves.toEqual({
+      observation:
+        '{"prefix":"site-context","hasSignal":true,"pageRealmSignal":true,"runtimePageRealmSignal":true,"toolName":"read_registration_context","hasInvocationId":true}',
+    });
+    client.dispose();
+  });
+
+  it("passes registration and per-call contexts to function implementations", async () => {
+    dispose = installPageToolApi(target).dispose;
+    const registrationContext = { prefix: "site-context" };
+    const result = target.webAssistBridge?.registerTools({
+      context: registrationContext,
+      tools: [
+        {
+          name: "read_function_contexts",
+          description: "读取函数工具上下文",
+          implementation: (_args, context, invocationContext) => {
+            const contextPrefix = context.prefix;
+            context.prefix = "mutated";
+            return {
+              contextPrefix,
+              nextPrefix: context.prefix,
+              hasSignal: Boolean(invocationContext.signal),
+              pageRealmSignal: invocationContext.signal instanceof target.AbortSignal,
+              toolName: invocationContext.toolName,
+              hasInvocationId: typeof invocationContext.invocationId === "string",
+            };
+          },
+        },
+      ],
+    });
+    expect(result).toEqual({ ok: true, registered: ["read_function_contexts"], errors: [] });
+    registrationContext.prefix = "changed-after-registration";
+
+    const client = new PageToolBridgeClient(target, 1_000);
+    await client.list();
+    await expect(client.execute("read_function_contexts", {})).resolves.toEqual({
+      observation:
+        '{"contextPrefix":"site-context","nextPrefix":"mutated","hasSignal":true,"pageRealmSignal":true,"toolName":"read_function_contexts","hasInvocationId":true}',
+    });
+    await expect(client.execute("read_function_contexts", {})).resolves.toEqual({
+      observation:
+        '{"contextPrefix":"mutated","nextPrefix":"mutated","hasSignal":true,"pageRealmSignal":true,"toolName":"read_function_contexts","hasInvocationId":true}',
+    });
+    client.dispose();
+  });
+
+  it("reuses idle string implementations and isolates concurrent closure state", async () => {
+    dispose = installPageToolApi(target).dispose;
+    const result = target.webAssistBridge?.registerTools({
+      tools: [
+        {
+          name: "count_page_tool_calls",
+          description: "验证工具实例状态",
+          implementation:
+            "(() => { let count = 0; return async (args, registrationContext, invocationContext) => { const value = ++count; if (args.delay) await runtime.sleep(args.delay); return { value, hasRegistrationContext: registrationContext.site === 'example', hasSignal: Boolean(invocationContext.signal) }; }; })()",
+        },
+      ],
+      context: { site: "example" },
+    });
+    expect(result).toMatchObject({ ok: true, registered: ["count_page_tool_calls"] });
+
+    const client = new PageToolBridgeClient(target, 1_000);
+    await client.list();
+    const [first, second] = await Promise.all([
+      client.execute("count_page_tool_calls", { delay: 10 }),
+      client.execute("count_page_tool_calls", { delay: 10 }),
+    ]);
+    expect(first.observation).toBe('{"value":1,"hasRegistrationContext":true,"hasSignal":true}');
+    expect(second.observation).toBe('{"value":1,"hasRegistrationContext":true,"hasSignal":true}');
+    await expect(client.execute("count_page_tool_calls", {})).resolves.toEqual({
+      observation: '{"value":2,"hasRegistrationContext":true,"hasSignal":true}',
+    });
+    client.dispose();
+  });
+
+  it("rejects registration contexts that cannot be serialized as JSON", () => {
+    dispose = installPageToolApi(target).dispose;
+    const context: Record<string, unknown> = {};
+    context.self = context;
+    expect(
+      target.webAssistBridge?.registerTools({
+        context,
+        tools: [
+          {
+            name: "cyclic_context_tool",
+            description: "循環上下文不得註冊",
+            implementation: "() => async () => true",
+          },
+        ],
+      }),
+    ).toMatchObject({
+      ok: false,
+      registered: [],
+      errors: [expect.stringContaining("context 无效")],
+    });
   });
 
   it("rejects privileged and persistent registrations instead of silently weakening them", () => {
@@ -177,7 +297,7 @@ describe("page-provided tool bridge", () => {
     await client.list();
     const controller = new AbortController();
     const execution = client.execute("wait_for_page", {}, controller.signal);
-    await vi.waitFor(() => expect(executionSignal).toBeInstanceOf(AbortSignal));
+    await vi.waitFor(() => expect(executionSignal).toBeInstanceOf(target.AbortSignal));
     controller.abort(new DOMException("cancelled", "AbortError"));
 
     await expect(execution).rejects.toMatchObject({ name: "AbortError" });

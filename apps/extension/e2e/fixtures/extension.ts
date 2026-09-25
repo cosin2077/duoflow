@@ -670,10 +670,15 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         } finally {
           await cdp.detach();
         }
-        // Chrome may report the worker as stopped before the runtime message
-        // endpoint is recreated. Wait for the replacement worker so the next
-        // extension-page RPC cannot race service-worker startup.
-        await extensionWorker(context);
+        // Stopping an MV3 worker does not itself create another worker. Wake it
+        // with the same extension RPC the application uses, and wait for that
+        // request to complete before the next test action.
+        const wakePage = await openExtensionPage("options.html");
+        try {
+          await trustedRpc(wakePage, "run.list", {});
+        } finally {
+          await wakePage.close();
+        }
       },
     };
     try {

@@ -40,11 +40,17 @@ export interface WebAssistBridgeRegistration {
   name: string;
   description: string;
   parameters?: Record<string, unknown>;
-  implementation: PageToolRegistration["implementation"] | string;
+  implementation: WebAssistBridgeToolImplementation | string;
   runtime?: "page" | "privileged";
   connectOrigins?: string[];
   manifest?: PageToolRegistration["manifest"];
 }
+
+export type WebAssistBridgeToolImplementation = (
+  args: Record<string, unknown>,
+  registrationContext: Record<string, unknown>,
+  invocationContext: Record<string, unknown>,
+) => unknown | Promise<unknown>;
 
 export interface WebAssistBridgeRegistrationInput {
   tools: WebAssistBridgeRegistration[];
@@ -122,46 +128,72 @@ function serialize(value: unknown): string {
   }
 }
 
-function bridgeRuntime(target: Window, signal: AbortSignal): Record<string, unknown> {
+function bridgeRuntime(target: Window): {
+  runtime: Record<string, unknown>;
+  bindSignal(signal?: AbortSignal): void;
+} {
+  let currentSignal: AbortSignal | undefined;
   const unavailable = (name: string) => () => {
     throw new Error(`runtime.${name} 在 Chrome 页面工具桥中不可用`);
   };
   const sleep = (milliseconds: number) =>
     new Promise<void>((resolve, reject) => {
-      if (signal.aborted) {
+      const signal = currentSignal;
+      if (signal?.aborted) {
         reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
         return;
       }
-      const timer = setTimeout(resolve, Math.max(0, Number(milliseconds) || 0));
-      signal.addEventListener(
-        "abort",
+      const timer = target.setTimeout(
         () => {
-          clearTimeout(timer);
-          reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+          signal?.removeEventListener("abort", onAbort);
+          resolve();
         },
-        { once: true },
+        Math.max(0, Number(milliseconds) || 0),
       );
+      const onAbort = () => {
+        target.clearTimeout(timer);
+        reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (signal?.aborted) onAbort();
+    });
+  const pageFetch = (input: RequestInfo | URL, init: RequestInit = {}) =>
+    target.fetch(input, {
+      ...init,
+      ...(currentSignal === undefined ? {} : { signal: currentSignal }),
     });
   const page = Object.freeze({
     document: target.document,
     window: target,
     pageWindow: target,
     location: target.location,
-    url: target.location.href,
-    origin: target.location.origin,
+    get url() {
+      return target.location.href;
+    },
+    get origin() {
+      return target.location.origin;
+    },
   });
-  return Object.freeze({
+  const runtime = Object.freeze({
     page,
     document: target.document,
     window: target,
     pageWindow: target,
     location: target.location,
-    url: target.location.href,
-    origin: target.location.origin,
-    signal,
-    abortSignal: signal,
+    get url() {
+      return target.location.href;
+    },
+    get origin() {
+      return target.location.origin;
+    },
+    get signal() {
+      return currentSignal;
+    },
+    get abortSignal() {
+      return currentSignal;
+    },
     sleep,
-    fetch: Object.freeze({ page: target.fetch.bind(target) }),
+    fetch: Object.freeze({ page: pageFetch }),
     state: Object.freeze({
       save: unavailable("state.save"),
       get: unavailable("state.get"),
@@ -176,6 +208,12 @@ function bridgeRuntime(target: Window, signal: AbortSignal): Record<string, unkn
       read: unavailable("files.read"),
     }),
   });
+  return {
+    runtime,
+    bindSignal(signal) {
+      currentSignal = signal;
+    },
+  };
 }
 
 function compilePageImplementation(
@@ -191,9 +229,58 @@ function compilePageImplementation(
     "window",
     `"use strict"; return (${source});`,
   ) as unknown as (runtime: Record<string, unknown>, pageWindow: Window) => unknown;
-  const probe = factory(bridgeRuntime(target, new AbortController().signal), target);
-  if (typeof probe !== "function") throw new Error("工具 implementation 必须返回函数");
   return factory;
+}
+
+function createPageToolInvocation(
+  target: Window,
+  signal: AbortSignal | undefined,
+  toolName: string,
+  invocationId: string,
+) {
+  const AbortControllerCtor = target.AbortController;
+  const FunctionCtor = (target as Window & { Function?: FunctionConstructor }).Function;
+  if (typeof AbortControllerCtor !== "function" || typeof FunctionCtor !== "function") {
+    throw new Error("页面不支持隔离的工具调用上下文");
+  }
+  const controller = new AbortControllerCtor();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) abort();
+  const createContext = new FunctionCtor(
+    "signal",
+    "toolName",
+    "invocationId",
+    '"use strict"; return Object.freeze({ signal, toolName, invocationId });',
+  ) as (signal: AbortSignal, toolName: string, invocationId: string) => Record<string, unknown>;
+  return {
+    context: createContext(controller.signal, toolName, invocationId),
+    signal: controller.signal,
+    dispose() {
+      signal?.removeEventListener("abort", abort);
+    },
+  };
+}
+
+function clonePageJson<T>(
+  target: Window,
+  value: T,
+  label = "context",
+  fallback: Record<string, unknown> = {},
+) {
+  try {
+    const json = JSON.stringify(value == null ? fallback : value);
+    const FunctionCtor = (target as Window & { Function?: FunctionConstructor }).Function;
+    if (typeof FunctionCtor !== "function") throw new Error("页面不支持 JSON 隔离");
+    const parse = new FunctionCtor("json", '"use strict"; return JSON.parse(json);') as (
+      json: string,
+    ) => unknown;
+    return parse(json ?? JSON.stringify(fallback)) as T;
+  } catch (error) {
+    throw new Error(
+      `页面工具 ${label} 无效：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 export function installPageToolApi(target: PageApiWindow = window): {
@@ -298,6 +385,18 @@ export function installPageToolApi(target: PageApiWindow = window): {
         }
         const tools: PageToolRegistration[] = [];
         const errors: string[] = [];
+        let registrationContext: Record<string, unknown>;
+        try {
+          const rawContext =
+            input.context !== null && typeof input.context === "object" ? input.context : {};
+          registrationContext = clonePageJson(target, rawContext);
+        } catch (error) {
+          return {
+            ok: false,
+            registered: [],
+            errors: [error instanceof Error ? error.message : String(error)],
+          };
+        }
         for (const item of input.tools) {
           if (!item || typeof item !== "object") {
             errors.push("工具条目需为对象");
@@ -310,13 +409,40 @@ export function installPageToolApi(target: PageApiWindow = window): {
             );
             continue;
           }
+          const pageImplementation = item.implementation;
           let implementation: PageToolRegistration["implementation"];
-          if (typeof item.implementation === "function") implementation = item.implementation;
-          else if (typeof item.implementation === "string") {
-            const source = item.implementation;
+          if (typeof pageImplementation === "function") {
+            implementation = (args, invocationContext) =>
+              pageImplementation(args, registrationContext, invocationContext);
+          } else if (typeof pageImplementation === "string") {
+            const source = pageImplementation;
             let factory: (runtime: Record<string, unknown>, pageWindow: Window) => unknown;
+            let idle: Array<{
+              runtimeBinding: ReturnType<typeof bridgeRuntime>;
+              implementation: (
+                args: Record<string, unknown>,
+                runtimeContext: Record<string, unknown>,
+                registrationContext: Record<string, unknown>,
+              ) => unknown | Promise<unknown>;
+            }>;
             try {
               factory = compilePageImplementation(target, source);
+              const createInstance = () => {
+                const runtimeBinding = bridgeRuntime(target);
+                const value = factory(runtimeBinding.runtime, target);
+                if (typeof value !== "function") {
+                  throw new Error("工具 implementation 必须返回函数");
+                }
+                return {
+                  runtimeBinding,
+                  implementation: value as (
+                    args: Record<string, unknown>,
+                    runtimeContext: Record<string, unknown>,
+                    registrationContext: Record<string, unknown>,
+                  ) => unknown | Promise<unknown>,
+                };
+              };
+              idle = [createInstance()];
             } catch (error) {
               errors.push(
                 `工具 ${String(item.name)} 编译失败：${
@@ -325,11 +451,35 @@ export function installPageToolApi(target: PageApiWindow = window): {
               );
               continue;
             }
-            implementation = async (args, context) => {
-              const runtimeValue = bridgeRuntime(target, context.signal as AbortSignal);
-              const fn = factory(runtimeValue, target);
-              if (typeof fn !== "function") throw new Error("工具 implementation 必须返回函数");
-              return await (fn as (value: unknown, ctx: unknown) => unknown)(args, context);
+            implementation = async (args, runtimeContext) => {
+              const instance =
+                idle.pop() ??
+                (() => {
+                  const runtimeBinding = bridgeRuntime(target);
+                  const value = factory(runtimeBinding.runtime, target);
+                  if (typeof value !== "function") {
+                    throw new Error("工具 implementation 必须返回函数");
+                  }
+                  return {
+                    runtimeBinding,
+                    implementation: value as (
+                      args: Record<string, unknown>,
+                      runtimeContext: Record<string, unknown>,
+                      registrationContext: Record<string, unknown>,
+                    ) => unknown | Promise<unknown>,
+                  };
+                })();
+              instance.runtimeBinding.bindSignal(runtimeContext.signal as AbortSignal | undefined);
+              try {
+                return await instance.implementation(
+                  args,
+                  clonePageJson(target, registrationContext),
+                  runtimeContext,
+                );
+              } finally {
+                instance.runtimeBinding.bindSignal(undefined);
+                idle.push(instance);
+              }
             };
           } else {
             errors.push(`工具 ${String(item.name)} 缺少 implementation（函数或函数体字符串）`);
@@ -357,7 +507,6 @@ export function installPageToolApi(target: PageApiWindow = window): {
         }
         const result = api.registerTools({
           tools,
-          ...(input.context === undefined ? {} : { context: input.context }),
           ...(input.replace === undefined ? {} : { replace: input.replace }),
         });
         return {
@@ -432,15 +581,29 @@ export function installPageToolApi(target: PageApiWindow = window): {
       respond(message.channel, message.id, undefined, `页面工具不存在：${name}`);
       return;
     }
+    let pageArguments: Record<string, unknown>;
+    try {
+      pageArguments = clonePageJson(target, args as Record<string, unknown>, "arguments");
+    } catch (error) {
+      respond(
+        message.channel,
+        message.id,
+        undefined,
+        error instanceof Error ? error.message : "页面工具 arguments 无效",
+      );
+      return;
+    }
     const controller = new AbortController();
     activeExecutions.set(message.id, controller);
+    let invocation: ReturnType<typeof createPageToolInvocation> | undefined;
     void Promise.resolve()
-      .then(() =>
-        tool.implementation(args as Record<string, unknown>, {
+      .then(() => {
+        invocation = createPageToolInvocation(target, controller.signal, name, message.id);
+        return tool.implementation(pageArguments, {
           ...tool.context,
-          signal: controller.signal,
-        }),
-      )
+          ...invocation.context,
+        });
+      })
       .then((value) => respond(message.channel, message.id, { observation: serialize(value) }))
       .catch((error: unknown) =>
         respond(
@@ -451,6 +614,7 @@ export function installPageToolApi(target: PageApiWindow = window): {
         ),
       )
       .finally(() => {
+        invocation?.dispose();
         if (activeExecutions.get(message.id) === controller) activeExecutions.delete(message.id);
       });
   };
