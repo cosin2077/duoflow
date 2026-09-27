@@ -33,10 +33,12 @@ describe("RuntimeTasksView", () => {
     render(<RuntimeTasksView source={source} onSummaryChange={onSummaryChange} />);
 
     expect(await screen.findByText("检查页面")).toBeInTheDocument();
-    expect(onSummaryChange).toHaveBeenLastCalledWith({
-      count: 1,
-      enabledCount: 1,
-      nextRunAt: 60_000,
+    await vi.waitFor(() => {
+      expect(onSummaryChange).toHaveBeenLastCalledWith({
+        count: 1,
+        enabledCount: 1,
+        nextRunAt: 60_000,
+      });
     });
     await userEvent.setup().click(screen.getByRole("button", { name: "取消任务" }));
 

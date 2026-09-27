@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  LIFECYCLE_HOOK_EXECUTION_REGISTRY,
   type LifecycleHookExecutionEvent,
   type LifecycleHookMainWorldDescriptor,
   lifecycleHookMainWorldCode,
@@ -18,6 +19,55 @@ const hook: LifecycleHookMainWorldDescriptor = {
   triggers: ["document_start"],
   timeoutMs: 1_000,
 };
+
+function createFileStreamHarness() {
+  const stages = new Map<string, Uint8Array[]>();
+  const chunks: Array<{ streamId: string; sequence: number; bytes: Uint8Array }> = [];
+  const completed: Array<{ streamId: string; content: Uint8Array }> = [];
+  const handle = async (message: Record<string, unknown>) => {
+    const input = message.input as Record<string, unknown> | undefined;
+    if (message.operation === "files.stage.begin") {
+      const streamId = String(input?.streamId || crypto.randomUUID());
+      stages.set(streamId, []);
+      return { ok: true, value: { streamId, chunkBytes: 256 * 1024 } };
+    }
+    if (message.operation === "files.stage.chunk" && input) {
+      const streamId = String(input.streamId);
+      const binary = atob(String(input.contentBase64));
+      const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      stages.get(streamId)?.push(bytes);
+      chunks.push({ streamId, sequence: Number(input.sequence), bytes });
+      return { ok: true, value: { byteLength: bytes.byteLength } };
+    }
+    if (message.operation === "files.stage.finish" && input) {
+      const streamId = String(input.streamId);
+      const parts = stages.get(streamId) || [];
+      const byteLength = parts.reduce((total, bytes) => total + bytes.byteLength, 0);
+      const content = new Uint8Array(byteLength);
+      let offset = 0;
+      for (const part of parts) {
+        content.set(part, offset);
+        offset += part.byteLength;
+      }
+      completed.push({ streamId, content });
+      const digest = await crypto.subtle.digest("SHA-256", content);
+      const sha256 = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+      return { ok: true, value: { streamId, byteLength, sha256 } };
+    }
+    if (message.operation === "files.stage.abort" && input) {
+      stages.delete(String(input.streamId));
+      return { ok: true, value: { aborted: true } };
+    }
+    if (message.operation === "tools.call" && input) {
+      const args = input.args as Record<string, unknown> | undefined;
+      if (typeof args?.contentStreamId === "string") stages.delete(args.contentStreamId);
+    }
+    return undefined;
+  };
+  return { handle, chunks, completed, stages };
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -79,6 +129,87 @@ describe("lifecycle Hook execution adapter", () => {
     });
   });
 
+  it("watches Hook storage changes and reports whether the write came from another execution", async () => {
+    const values: Record<string, unknown> = {};
+    const sources: Record<string, string> = {};
+    const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
+      const input = message.input as Record<string, unknown>;
+      const key = String(input.key);
+      if (message.operation === "storage.get") {
+        return { ok: true, value: key in values ? values[key] : input.fallback };
+      }
+      if (message.operation === "storage.set") {
+        values[key] = input.value;
+        sources[key] = String(message.token);
+        return { ok: true, value: true };
+      }
+      if (message.operation === "storage.snapshot") {
+        return {
+          ok: true,
+          value: {
+            exists: key in values,
+            value: values[key],
+            sourceToken: sources[key],
+          },
+        };
+      }
+      return { ok: true, value: true };
+    });
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+    const code = lifecycleHookMainWorldCode(
+      `async ({ gm, runtime }) => {
+        await gm.setValue("cursor", { page: 1 });
+        const change = await new Promise((resolve) => {
+          const listenerId = gm.storage.watch("cursor", (key, oldValue, newValue, remote) => {
+            gm.storage.unwatch(listenerId);
+            resolve({ key, oldValue, newValue, remote });
+          }, { intervalMs: 100 });
+          setTimeout(() => gm.setValue("cursor", { page: 2 }), 25);
+        });
+        return {
+          change,
+          hasAddListener: typeof gm.addValueChangeListener,
+          hasRemoveListener: typeof gm.removeValueChangeListener,
+          runtimeStorageWatch: typeof runtime.storage.watch,
+        };
+      }`,
+      event,
+      "doc-storage-watch",
+      "execution-storage-watch",
+      hook,
+      { token: "watch-token", fetchToken: "fetch-token" },
+    );
+    const execute = new Function(`return ${code}`) as () => Promise<{
+      ok: boolean;
+      value: {
+        change: {
+          key: string;
+          oldValue: { page: number };
+          newValue: { page: number };
+          remote: boolean;
+        };
+        hasAddListener: string;
+        hasRemoveListener: string;
+        runtimeStorageWatch: string;
+      };
+    }>;
+
+    await expect(execute()).resolves.toMatchObject({
+      ok: true,
+      value: {
+        change: {
+          key: "cursor",
+          oldValue: { page: 1 },
+          newValue: { page: 2 },
+          remote: false,
+        },
+        hasAddListener: "function",
+        hasRemoveListener: "function",
+        runtimeStorageWatch: "function",
+      },
+    });
+  });
+
   it("exposes only granted Hook tools and routes callTool through the isolated broker", async () => {
     const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
       if (
@@ -126,7 +257,10 @@ describe("lifecycle Hook execution adapter", () => {
   it("bridges native GM helpers, Hook state, bounded files, progress, and page waits", async () => {
     const values: Record<string, unknown> = {};
     const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    const fileStreams = createFileStreamHarness();
     const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
+      const fileReply = await fileStreams.handle(message);
+      if (fileReply !== undefined) return fileReply;
       const input = message.input as Record<string, unknown>;
       if (message.operation === "storage.get") {
         const key = String(input.key);
@@ -141,17 +275,49 @@ describe("lifecycle Hook execution adapter", () => {
         return { ok: true, value: true };
       }
       if (message.operation === "storage.list") return { ok: true, value: Object.keys(values) };
+      if (message.operation === "state.save") {
+        values[`state:${String(input.name)}`] = input.value;
+        return { ok: true, value: { ok: true, name: input.name } };
+      }
+      if (message.operation === "state.get") {
+        return { ok: true, value: values[`state:${String(input.name)}`] };
+      }
+      if (message.operation === "state.load") {
+        const key = `state:${String(input.name)}`;
+        return {
+          ok: true,
+          value:
+            key in values
+              ? { ok: true, found: true, name: input.name, value: values[key] }
+              : { ok: true, found: false, name: input.name },
+        };
+      }
+      if (message.operation === "state.keys") {
+        return {
+          ok: true,
+          value: Object.keys(values)
+            .filter((key) => key.startsWith("state:"))
+            .map((key) => key.slice(6)),
+        };
+      }
+      if (message.operation === "state.clear") {
+        const key = `state:${String(input.name)}`;
+        const cleared = key in values ? 1 : 0;
+        delete values[key];
+        return { ok: true, value: { ok: true, cleared } };
+      }
       if (message.operation === "tools.call") {
         const name = String(input.name);
         const args = input.args as Record<string, unknown>;
         calls.push({ name, args });
-        const observation = name === "manage_cookies"
-          ? { cookies: [{ name: "session", value: "secret" }], truncated: false }
-          : name === "browser_tab_open"
-            ? { tab: { id: 42, url: args.url } }
-            : name === "file_system"
-              ? { file: { path: args.path, contentType: args.contentType } }
-              : { copied: true };
+        const observation =
+          name === "manage_cookies"
+            ? { cookies: [{ name: "session", value: "secret" }], truncated: false }
+            : name === "browser_tab_open"
+              ? { tab: { id: 42, url: args.url } }
+              : name === "file_system"
+                ? { file: { path: args.path, contentType: args.contentType } }
+                : { copied: true };
         return { ok: true, value: { ok: true, observation: JSON.stringify(observation) } };
       }
       return { ok: false, error: { code: "NOT_FOUND", message: "unsupported" } };
@@ -163,16 +329,21 @@ describe("lifecycle Hook execution adapter", () => {
         await gm.setClipboard("copy me");
         const cookies = await gm.cookie.list({ url: "https://page.example/path" });
         const tab = await gm.openInTab("https://other.example/");
-        await runtime.state.save("cursor", { page: 2 });
+        const stateSave = await runtime.state.save("cursor", { page: 2 });
+        const stateLoad = await runtime.state.load("cursor");
+        const stateKeys = await runtime.state.keys();
         const saved = await runtime.files.save("hello", { path: "notes/result.txt" });
         const wait = await runtime.page.waitFor(() => true);
         const progress = runtime.progress.report({ message: "batch complete" });
-        return { cookie: cookies[0], tabId: tab.id, state: await runtime.state.get("cursor"), file: saved.file, wait, progress };
+        return { cookie: cookies[0], tabId: tab.id, stateSave, stateLoad, stateKeys, state: await runtime.state.get("cursor"), file: saved.file, wait, progress };
       }`,
       event,
       "doc-runtime",
       "execution-runtime",
-      { ...hook, allowedToolNames: ["copy_text", "manage_cookies", "browser_tab_open", "file_system"] },
+      {
+        ...hook,
+        allowedToolNames: ["copy_text", "manage_cookies", "browser_tab_open", "file_system"],
+      },
       { token: "runtime-token", fetchToken: "fetch-token" },
     );
     const execute = new Function(`return ${code}`) as () => Promise<{
@@ -180,6 +351,9 @@ describe("lifecycle Hook execution adapter", () => {
       value: {
         cookie: { name: string };
         tabId: number;
+        stateSave: { ok: boolean; name: string };
+        stateLoad: { found: boolean; value: { page: number } };
+        stateKeys: string[];
         state: { page: number };
         file: { path: string };
         wait: { matched: boolean };
@@ -192,6 +366,9 @@ describe("lifecycle Hook execution adapter", () => {
       value: {
         cookie: { name: "session" },
         tabId: 42,
+        stateSave: { ok: true, name: "cursor" },
+        stateLoad: { found: true, value: { page: 2 } },
+        stateKeys: ["cursor"],
         state: { page: 2 },
         file: { path: "notes/result.txt" },
         wait: { matched: true },
@@ -208,15 +385,24 @@ describe("lifecycle Hook execution adapter", () => {
     expect(calls[3]?.args).toMatchObject({
       action: "write",
       path: "notes/result.txt",
+      operationId: expect.any(String),
       contentType: "text/plain",
-      contentBase64: "aGVsbG8=",
+      contentStreamByteLength: 5,
+      contentStreamSha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
     });
-    expect(values["__runtime_state__:cursor"]).toEqual({ page: 2 });
+    expect(calls[3]?.args).not.toHaveProperty("contentBase64");
+    expect(fileStreams.chunks.map(({ sequence, bytes }) => [sequence, ...bytes])).toEqual([
+      [0, 104, 101, 108, 108, 111],
+    ]);
+    expect(values["state:cursor"]).toEqual({ page: 2 });
   });
 
   it("allows a binary FileSystem write larger than the ordinary tool argument limit", async () => {
     let captured: Record<string, unknown> | undefined;
+    const fileStreams = createFileStreamHarness();
     const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
+      const fileReply = await fileStreams.handle(message);
+      if (fileReply !== undefined) return fileReply;
       if (message.operation === "tools.call") {
         const input = message.input as { args: Record<string, unknown> };
         captured = input.args;
@@ -238,7 +424,53 @@ describe("lifecycle Hook execution adapter", () => {
 
     await expect(execute()).resolves.toMatchObject({ ok: true, value: "saved" });
     expect(captured?.action).toBe("write");
-    expect(captured?.contentBase64).toHaveProperty("length", 4 * Math.ceil((20 * 1024) / 3));
+    expect(captured?.contentStreamByteLength).toBe(20 * 1024);
+    expect(captured?.contentStreamSha256).toMatch(/^[a-f0-9]{64}$/u);
+    expect(captured).not.toHaveProperty("contentBase64");
+    expect(fileStreams.chunks).toHaveLength(1);
+    expect(fileStreams.chunks[0]?.bytes.byteLength).toBe(20 * 1024);
+  });
+
+  it("rejects invalid write modes before consuming or staging a stream", async () => {
+    const operations: string[] = [];
+    let iteratorStarts = 0;
+    const stream = {
+      async *[Symbol.asyncIterator]() {
+        iteratorStarts += 1;
+        yield new Uint8Array([1, 2, 3]);
+      },
+    };
+    const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
+      operations.push(String(message.operation));
+      return { ok: true, value: { ok: true, observation: "saved" } };
+    });
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+    const execute = new Function(
+      "stream",
+      `return ${lifecycleHookMainWorldCode(
+        `async ({ runtime }) => {
+          const errors = [];
+          for (const options of [{ mode: "append" }, { mode: "replace" }]) {
+            try {
+              await runtime.files.writeStream({ stream, path: "payload.bin", ...options });
+              errors.push(false);
+            } catch {
+              errors.push(true);
+            }
+          }
+          return errors;
+        }`,
+        event,
+        "doc-invalid-file-mode",
+        "execution-invalid-file-mode",
+        { ...hook, allowedToolNames: ["file_system"] },
+        { token: "invalid-mode-token", fetchToken: "fetch-token" },
+      )}`,
+    ) as (stream: AsyncIterable<Uint8Array>) => Promise<{ ok: boolean; value: boolean[] }>;
+
+    await expect(execute(stream)).resolves.toMatchObject({ ok: true, value: [true, true] });
+    expect(iteratorStarts).toBe(0);
+    expect(operations).toEqual([]);
   });
 
   it("forwards GM XMLHttpRequest abort to the per-request extension fetch broker", async () => {
@@ -288,7 +520,10 @@ describe("lifecycle Hook execution adapter", () => {
 
   it("validates streamed response metadata and content before writing to FileSystem", async () => {
     const captured: Array<Record<string, unknown>> = [];
+    const fileStreams = createFileStreamHarness();
     const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
+      const fileReply = await fileStreams.handle(message);
+      if (fileReply !== undefined) return fileReply;
       if (message.operation === "tools.call") {
         captured.push((message.input as { args: Record<string, unknown> }).args);
         return { ok: true, value: { ok: true, observation: "saved" } };
@@ -307,6 +542,36 @@ describe("lifecycle Hook execution adapter", () => {
           operationId: "stable-result-write",
           validate: { httpOk: true, contentLength: true, format: "json", sha256 },
         });
+        const jsonlText = '{"word":"中文"}\\r\\n{"ok":true}';
+        const jsonlBytes = new TextEncoder().encode(jsonlText);
+        const multibyteSplit = jsonlBytes.findIndex((byte, index) => index > 0 && (byte & 0xc0) === 0x80);
+        const newlineSplit = jsonlBytes.indexOf(13) + 1;
+        const chunks = [
+          jsonlBytes.slice(0, multibyteSplit + 1),
+          jsonlBytes.slice(multibyteSplit + 1, newlineSplit),
+          jsonlBytes.slice(newlineSplit),
+        ];
+        const jsonl = {
+          async *[Symbol.asyncIterator]() {
+            for (const chunk of chunks) yield chunk;
+          },
+        };
+        const savedJsonl = await runtime.files.writeStream({
+          stream: jsonl,
+          path: "api/result.jsonl",
+          contentType: "application/x-ndjson",
+          validate: { format: "jsonl" },
+        });
+        const savedVendorJson = await runtime.files.save(
+          new Response('{"vendor":true}', {
+            headers: { "content-type": "application/vnd.web-assist+json" },
+          }),
+          { path: "api/vendor.json", validate: { format: "json" } },
+        );
+        const savedPlainJson = await runtime.files.save('{"plain":true}', {
+          path: "api/plain.json",
+          validate: { format: "json" },
+        });
         let invalidJsonRejected = false;
         try {
           await runtime.files.save(new Response("not-json", { headers: { "content-type": "application/json" } }), {
@@ -314,6 +579,20 @@ describe("lifecycle Hook execution adapter", () => {
             validate: { format: "json" },
           });
         } catch { invalidJsonRejected = true; }
+        let invalidMimeRejections = 0;
+        for (const [path, contentType, body] of [
+          ["api/script.js", "application/javascript", "{}"],
+          ["api/document.xml", "application/xml", "<root/>"],
+          ["api/script.txt", "text/javascript", "{}"],
+          ["api/document.txt", "text/xml", "<root/>"],
+        ]) {
+          try {
+            await runtime.files.save(new Response(body, { headers: { "content-type": contentType } }), {
+              path,
+              validate: { format: "json" },
+            });
+          } catch { invalidMimeRejections += 1; }
+        }
         let httpRejected = false;
         try {
           await runtime.files.save(new Response("missing", { status: 404 }), {
@@ -321,7 +600,15 @@ describe("lifecycle Hook execution adapter", () => {
             validate: { httpOk: true },
           });
         } catch { httpRejected = true; }
-        return { saved: Boolean(saved), invalidJsonRejected, httpRejected };
+        return {
+          saved: Boolean(saved),
+          savedJsonl: Boolean(savedJsonl),
+          savedVendorJson: Boolean(savedVendorJson),
+          savedPlainJson: Boolean(savedPlainJson),
+          invalidJsonRejected,
+          invalidMimeRejections,
+          httpRejected,
+        };
       }`,
       event,
       "doc-file-validation",
@@ -331,21 +618,110 @@ describe("lifecycle Hook execution adapter", () => {
     );
     const execute = new Function(`return ${code}`) as () => Promise<{
       ok: boolean;
-      value: { saved: boolean; invalidJsonRejected: boolean; httpRejected: boolean };
+      value: {
+        saved: boolean;
+        savedJsonl: boolean;
+        savedVendorJson: boolean;
+        savedPlainJson: boolean;
+        invalidJsonRejected: boolean;
+        invalidMimeRejections: number;
+        httpRejected: boolean;
+      };
     }>;
 
     await expect(execute()).resolves.toMatchObject({
       ok: true,
-      value: { saved: true, invalidJsonRejected: true, httpRejected: true },
+      value: {
+        saved: true,
+        savedJsonl: true,
+        savedVendorJson: true,
+        savedPlainJson: true,
+        invalidJsonRejected: true,
+        invalidMimeRejections: 4,
+        httpRejected: true,
+      },
     });
-    expect(captured).toHaveLength(1);
+    expect(captured).toHaveLength(4);
     expect(captured[0]).toMatchObject({
       path: "api/result.json",
       operationId: "stable-result-write",
       mode: "create",
       contentType: "application/json",
     });
-    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(captured[1]).toMatchObject({
+      path: "api/result.jsonl",
+      contentStreamByteLength: new TextEncoder().encode('{"word":"中文"}\r\n{"ok":true}')
+        .byteLength,
+    });
+    expect(captured[2]).toMatchObject({
+      path: "api/vendor.json",
+      contentType: "application/vnd.web-assist+json",
+    });
+    expect(captured[3]).toMatchObject({
+      path: "api/plain.json",
+      contentType: "text/plain",
+    });
+    expect(Array.from(fileStreams.completed[1]?.content ?? [])).toEqual(
+      Array.from(new TextEncoder().encode('{"word":"中文"}\r\n{"ok":true}')),
+    );
+    const operations = sendMessage.mock.calls.map(([message]) => message.operation);
+    expect(operations.filter((operation) => operation === "files.stage.begin")).toHaveLength(5);
+    expect(operations.filter((operation) => operation === "files.stage.finish")).toHaveLength(4);
+    expect(operations.filter((operation) => operation === "tools.call")).toHaveLength(4);
+    expect(operations.at(-1)).toBe("files.stage.abort");
+  });
+
+  it("cancels a pending source reader and removes its staged FileSystem body when the Hook aborts", async () => {
+    const fileStreams = createFileStreamHarness();
+    const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
+      const reply = await fileStreams.handle(message);
+      return reply ?? { ok: true, value: { ok: true, observation: "saved" } };
+    });
+    vi.stubGlobal("chrome", { runtime: { sendMessage } });
+    let sourceCancelled = false;
+    const source = new ReadableStream<Uint8Array>({
+      pull() {
+        return new Promise(() => undefined);
+      },
+      cancel() {
+        sourceCancelled = true;
+      },
+    });
+    const code = lifecycleHookMainWorldCode(
+      `async ({ runtime }) => {
+        try { await runtime.files.writeStream({ stream: source, path: "cancelled.bin" }); }
+        catch { return { cancelled: true }; }
+        return { cancelled: false };
+      }`,
+      event,
+      "doc-aborted-stream",
+      "execution-aborted-stream",
+      { ...hook, allowedToolNames: ["file_system"] },
+      { token: "file-abort-token", fetchToken: "fetch-token" },
+    );
+    const execute = new Function("source", `return ${code}`) as (
+      stream: ReadableStream<Uint8Array>,
+    ) => Promise<{ ok: boolean; value: { cancelled: boolean } }>;
+    const running = execute(source);
+    await vi.waitFor(() => {
+      expect(sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ operation: "files.stage.begin" }),
+      );
+    });
+    const registry = (globalThis as Record<string, unknown>)[
+      LIFECYCLE_HOOK_EXECUTION_REGISTRY
+    ] as Map<string, AbortController>;
+    registry.get("execution-aborted-stream")?.abort(new Error("test cancellation"));
+
+    await expect(running).resolves.toMatchObject({ ok: true, value: { cancelled: true } });
+    expect(sourceCancelled).toBe(true);
+    expect(fileStreams.stages.size).toBe(0);
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        operation: "files.stage.abort",
+        input: expect.objectContaining({ streamId: expect.any(String) }),
+      }),
+    );
   });
 
   it("settles a hook that ignores its abort signal when the execution deadline expires", async () => {

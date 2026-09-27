@@ -302,6 +302,59 @@ describe("FileSystemService", () => {
     ).resolves.toMatchObject({ content: "one" });
   });
 
+  it("用常量空间摘要绑定大二进制操作的 idempotency key", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-stream", operationId: "hook-write-1" };
+    const bytes = new Uint8Array(256 * 1024).fill(7);
+    const input = {
+      action: "write" as const,
+      path: "payload.bin",
+      content: bytes,
+      contentType: "application/octet-stream",
+      mode: "create" as const,
+    };
+
+    const created = await service.execute(input, context);
+    await expect(service.execute(input, context)).resolves.toEqual(created);
+    await expect(
+      service.execute({ ...input, content: new Uint8Array(256 * 1024).fill(8) }, context),
+    ).rejects.toMatchObject({ code: "idempotency_conflict" });
+  });
+
+  it("仍能回放升级前保存的二进制 operation fingerprint", async () => {
+    const database = new WebAssistDatabase(`file-system-legacy-operation-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const workspaceId = "workspace-legacy-stream";
+    const operationId = "old-binary-write";
+    const input = {
+      action: "write" as const,
+      path: "payload.bin",
+      content: new Uint8Array([1, 2, 3]),
+      contentType: "application/octet-stream",
+      mode: "create" as const,
+    };
+    const previousResult = { file: { path: "payload.bin", revision: "existing" } };
+    await database.fileSystemOperations.put({
+      workspaceId,
+      operationId,
+      status: "completed",
+      fingerprint: JSON.stringify({
+        action: "write",
+        content: { __bytes: [1, 2, 3] },
+        contentType: "application/octet-stream",
+        mode: "create",
+        path: "payload.bin",
+      }),
+      result: previousResult,
+      createdAt: 1,
+    });
+
+    await expect(service.execute(input, { workspaceId, operationId })).resolves.toEqual(
+      previousResult,
+    );
+  });
+
   it("支持文本搜索分页和非法路径拒绝", async () => {
     const service = create();
     const context = { workspaceId: "workspace-search" };

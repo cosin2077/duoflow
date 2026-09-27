@@ -2,17 +2,19 @@
 
 ## 2026-09-27 Client `0.63.9` 对齐与交付复验
 
-- Lifecycle Hook 新增隔离工具调用审批 Chromium 回归：Hook allowlist 命中后提示完整参数；拒绝、可信批准、页面工具实际执行和三条审计记录均通过。用例等待导航 commit 后执行审批交互，避免普通导航等待生命周期 Hook 的异步完成。定向 Playwright 1/1，WXT production build 通过。
-- Extension 全量 Vitest 174 个文件、1,453/1,453；Hook broker/UI/审计与 lifecycle runtime 定向测试 6 个文件、33/33；Extension TypeScript 检查通过。
-- 完整 Chromium Playwright 75/75 通过。首次整套运行有一例 Worker `stopped` 状态竞态；fixture 现在在显式停止 Worker 前导航离开测试页，关闭页面 Port，唤醒后恢复页面，再次完整复验通过。扩展文件自身不因这次 fixture 调整重建。
-- WXT production build 通过，保留已有大 chunk warning。根 `pnpm test` 与递归 test 脚本被 package manager identity verification 阻止（当前无法连 registry 验证签名）；单独运行的 Extension、Contracts 通过，Agent Core、Companion、Server 与 scripts 本轮未重新运行。
+- Lifecycle Hook 的 256 KiB 分块 FileSystem 写入新增 Chromium 回归：通过逐次用户审批写入 300 KiB JSONL，验证 SHA-256、IndexedDB 文件列表与读取正文。Hook 定向 Playwright 5/5；完整 Chromium Playwright 使用最新 production build 76/76。
+- Extension 全量 Vitest 175 个文件、1,470/1,470；Lifecycle Hook/FileSystem/Annotation V3 上次定向回归 6 个文件、53/53。追加 Biome 可选链格式清理后，Hook runtime 单测 12/12。
+- Contracts 54/54、Agent Core 83/83、Companion 26/26、Server 222/222、仓库脚本 35/35。Extension、Contracts、Agent Core、Companion、Server TypeScript 检查通过；WXT production build、Server TypeScript build、Companion bundle build 通过。
+- Upstream audit、surface index check、source-ledger progress 和 Server parity audit 通过；改动文件 Biome 与 `git diff --check` 通过。生产构建保留已有大 chunk warning。
+- Source ledger 共 92 个区域：Client 14 `mapped`、1 `native-upgrade-verified`、39 `unreviewed`；Server 36 `source-verified`、2 `native-upgrade-verified`。metadata/bootstrap 已映射 WXT 权限、版本与 document_start 入口；Trusted Types CSP 实机差分仍未验证。全量源码行覆盖不是行为等价证明。
+- 追加修复 MAIN-world Hook FileSystem MIME 校验的生成脚本语法错误，并加入文本/供应商 JSON MIME 接受、JavaScript/XML MIME 拒绝回归。Extension 最新全量 Vitest 为 175 个文件、1,470/1,470；Lifecycle Hook Chromium E2E 5/5，包含审批后 300 KiB JSONL 写入与回读。TypeScript、WXT production build、改动文件 Biome、仓库 scripts 测试 35/35、upstream audit、surface index、source-ledger progress、Server parity 和 `git diff --check` 通过。最初全量测试中的 RuntimeTasksView 汇总回调断言与 React effect 顺序竞态已改为等待回调，复跑全量通过。pnpm wrapper 因 registry 签名无法联网校验而拒绝启动，本轮改用仓库本地二进制执行验证。Trusted Types CSP 实机差分、本地完整双运行时差分与 Service Worker 中断续传仍未验收。
 
 - 当前扩展包和运行时版本为 Client `0.63.9`；上游只读基线为 Client `0.63.9` / Server `0.21.0`，上游工作树保留原样。
 - 设置窄屏布局修正：恢复上游设置分区 12px 间距、Provider 标签/控件 6px 间距及提示文字的实际 4px 间距；完整视觉 Oracle 的 mobile-light、mobile-dark 通过，未修改 upstream Oracle 快照。更新了受影响的 `settings-provider-narrow` 基线图。
 - 修复 E2E fixture 在 Service Worker 刚唤醒时 `runtime.sendMessage` 短暂没有 receiver 的竞态；只对 Chrome 明确返回的无接收端错误重试只读 `run.list`。此前完整 Chromium Playwright 74/74；加入工具审批回归后完整套件 75/75（见本节顶部）。
 - Extension Vitest 170 个文件、1,438/1,438；Contracts 54/54；Agent Core 83/83；Companion 26/26；Server 222/222。全量脚本 Node tests 35/35。
 - Extension、Contracts、Agent Core、Companion、Server TypeScript 检查，Server 和 Companion build、WXT production build 均通过。Biome check 退出码 0，仍报告 17 条 CSS warning 和 1 条配置 schema 版本提示（仓库配置 2.5.9、CLI 2.5.11）；WXT 仍报告现有大 chunk warning。
-- Strict upstream audit、surface index check、source-ledger progress、Server parity audit 和 `git diff --check` 通过。source ledger 仍有 41 个 Client `unreviewed` 区域；100% 行覆盖与本机 E2E 不能证明完整双运行时等价。
+- Strict upstream audit、surface index check、source-ledger progress、Server parity audit 和 `git diff --check` 通过。source ledger 仍有 39 个 Client `unreviewed` 区域；100% 行覆盖与本机 E2E 不能证明完整双运行时等价。
 - E2E 使用隔离 Chromium、确定性 Provider/Server/Drive fixtures；没有访问真实 Google OAuth/Drive 账号或生产 Server。真实 OAuth/Drive、生产互操作、OOPIF/worker/设备行为及 62 项逐案双运行时差分仍未验收。普通沙箱不能监听 loopback（`listen EPERM`），本轮本机隔离 fixture 在获准执行环境中通过。
 
 ## 2026-09-26 `console_logs` 持续捕获与立即读取

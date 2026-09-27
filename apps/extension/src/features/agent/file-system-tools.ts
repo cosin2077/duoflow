@@ -12,6 +12,7 @@ const fileRangeSchema = z
     endLine: z.number().int().positive().optional(),
   })
   .strict();
+const MAX_FILE_BYTES = 30 * 1024 * 1024;
 
 const fileSourceRefSchema = z
   .object({
@@ -100,7 +101,14 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
         .string()
         .max(30 * 1024 * 1024)
         .optional(),
-      contentBase64: z.string().max(40 * 1024 * 1024).optional(),
+      contentBase64: z
+        .string()
+        .max(40 * 1024 * 1024)
+        .optional(),
+      contentBytes: z
+        .instanceof(Uint8Array)
+        .refine((bytes) => bytes.byteLength <= MAX_FILE_BYTES)
+        .optional(),
       contentType: z.string().max(256).optional(),
       mode: z.enum(["create", "replace"]).optional(),
       expectedRevision: z.string().min(1).max(1_024).optional(),
@@ -111,11 +119,11 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
     .strict()
     .refine(
       (value) =>
-        [value.content, value.contentBase64, value.sourceRef].filter(
+        [value.content, value.contentBase64, value.contentBytes, value.sourceRef].filter(
           (entry) => entry !== undefined,
         ).length === 1,
       {
-        message: "write 必须且只能提供 content、contentBase64 或 sourceRef 其中一个",
+        message: "write 必须且只能提供一种正文或 sourceRef",
       },
     ),
   z
@@ -169,7 +177,7 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
 
 type FileSystemToolInput = z.output<typeof fileSystemInputSchema>;
 type FileSystemActionInput =
-  | (Omit<Extract<FileSystemToolInput, { action: "write" }>, "operationId">)
+  | Omit<Extract<FileSystemToolInput, { action: "write" }>, "operationId">
   | Exclude<FileSystemToolInput, { action: "write" }>;
 
 const fileSystemRead = {
@@ -302,9 +310,7 @@ function isWrite(action: FileAction["action"]): boolean {
   return ["write", "append", "edit", "remove"].includes(action);
 }
 
-function withoutOperationId(
-  input: FileSystemToolInput,
-): FileSystemActionInput {
+function withoutOperationId(input: FileSystemToolInput): FileSystemActionInput {
   if (input.action !== "write") return input;
   const { operationId: _ignored, ...write } = input;
   return write;
@@ -327,7 +333,12 @@ export function registerFileSystemTool(
       const explicitOperationId =
         parsedInput.action === "write" ? parsedInput.operationId : undefined;
       let input: FileAction;
-      if (parsedInput.action === "write" && parsedInput.contentBase64 !== undefined) {
+      if (parsedInput.action === "write" && parsedInput.contentBytes !== undefined) {
+        const { contentBytes, ...rest } = parsedInput;
+        const action = { ...rest };
+        delete action.operationId;
+        input = { ...action, content: contentBytes } as FileAction;
+      } else if (parsedInput.action === "write" && parsedInput.contentBase64 !== undefined) {
         const { contentBase64, ...rest } = parsedInput;
         let binary: string;
         try {

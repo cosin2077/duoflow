@@ -280,6 +280,13 @@ describe("encrypted backup", () => {
       value: { page: 4 },
       updatedAt: 4,
     });
+    await source.lifecycleHookStates.add({
+      conversationId,
+      name: "hook-progress",
+      value: { page: 6 },
+      savedAt: 4,
+      size: 10,
+    });
     await source.globalState.add({ key: "project", value: { name: "Web Assist" }, updatedAt: 5 });
     await source.crossPageMailbox.add({
       id: "mail_1",
@@ -433,6 +440,13 @@ describe("encrypted backup", () => {
     ]);
     await expect(destination.toolVariables.toArray()).resolves.toEqual([
       expect.objectContaining({ key: "cursor", value: { page: 4 } }),
+    ]);
+    await expect(destination.lifecycleHookStates.toArray()).resolves.toEqual([
+      expect.objectContaining({
+        conversationId,
+        name: "hook-progress",
+        value: { page: 6 },
+      }),
     ]);
     await expect(destination.globalState.toArray()).resolves.toEqual([
       expect.objectContaining({ key: "project" }),

@@ -206,14 +206,30 @@
       "endLine": 261,
       "sourceSha256": "74539ac9073198abc66de33b7c4839ba9995df3db2a7597d4c642e102d99d1c8",
       "domain": "metadata/bootstrap",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "userscript metadata header",
+        "disableServiceWorkerForHosts",
+        "trustedTypes default policy bootstrap"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/version.ts",
+        "apps/extension/wxt.config.ts",
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/src/content/runtime.ts",
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/content/page-modifications.ts",
+        "apps/extension/src/features/research/safe-markdown.ts"
+      ],
+      "testPaths": [
+        "apps/extension/e2e/page-shell.spec.ts",
+        "apps/extension/src/content/runtime.test.ts",
+        "apps/extension/src/features/agent/page-modification-tools.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Userscript metadata version/matches/run-at/grants/resources map to WEB_ASSIST_VERSION, the WXT MV3 manifest, document_start content entrypoints and native permission grants. The x.com/grok.com Service Worker mutation exists to work around Tampermonkey CSP header rewriting and has no extension equivalent. The upstream Trusted Types default-policy bootstrap has no direct counterpart; extension markdown and page-modification rendering have separate implementation paths, but a live require-trusted-types-for CSP differential is still unverified. file:// use also remains controlled by Chrome's per-extension file access setting. This is source/path mapping only, not behavior parity."
     },
     {
       "file": "client",

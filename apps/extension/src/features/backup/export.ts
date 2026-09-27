@@ -53,6 +53,7 @@ export async function createPortableBackup(
     memories,
     skills,
     toolVariables,
+    lifecycleHookStates,
     globalState,
     crossPageMailbox,
     queuedInstructions,
@@ -84,6 +85,7 @@ export async function createPortableBackup(
       database.memories.toArray(),
       database.skills.toArray(),
       database.toolVariables.toArray(),
+      database.lifecycleHookStates.toArray(),
       database.globalState.toArray(),
       database.crossPageMailbox.toArray(),
       database.queuedInstructions.toArray(),
@@ -170,6 +172,9 @@ export async function createPortableBackup(
       memories,
       skills,
       toolVariables,
+      lifecycleHookStates: lifecycleHookStates.filter(
+        ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
+      ),
       globalState,
       // Mailbox entries can outlive their source run (for example after a
       // completed cross-tab handoff). Preserve those entries; only suppress

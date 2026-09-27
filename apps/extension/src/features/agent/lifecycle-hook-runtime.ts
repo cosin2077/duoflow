@@ -1,10 +1,18 @@
 import { domainError } from "@web-assist/contracts";
 import { z } from "zod";
+import type { LifecycleHookRuntimePersistence } from "./lifecycle-hook-runtime-persistence";
 
 const MAX_VALUE_BYTES = 64 * 1024;
 const MAX_TOOL_ARGUMENT_BYTES = 16 * 1024;
 const MAX_BINARY_FILE_ARGUMENT_BYTES = 42 * 1024 * 1024;
+const MAX_FILE_STREAM_BYTES = 30 * 1024 * 1024;
+const MAX_FILE_STREAM_CHUNK_BYTES = 256 * 1024;
+const MAX_FILE_STREAM_CHUNKS = MAX_FILE_STREAM_BYTES / MAX_FILE_STREAM_CHUNK_BYTES;
 const TOKEN_TTL_MS = 130_000;
+const HOOK_STATE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const HOOK_STATE_MAX_VALUE_CHARS = 256 * 1024;
+const HOOK_STATE_MAX_CONVERSATION_CHARS = 1024 * 1024;
+const HOOK_STATE_RESERVED_NAMES = new Set(["__proto__", "prototype", "constructor"]);
 export const LIFECYCLE_HOOK_RUNTIME_MESSAGE = "web-assist.lifecycle-hook.call";
 
 function containsAsciiControlCharacters(value: string): boolean {
@@ -32,8 +40,18 @@ const HookCallSchema = z
       "storage.set",
       "storage.delete",
       "storage.list",
+      "storage.snapshot",
+      "state.save",
+      "state.get",
+      "state.load",
+      "state.keys",
+      "state.clear",
       "notify",
       "tools.call",
+      "files.stage.begin",
+      "files.stage.chunk",
+      "files.stage.finish",
+      "files.stage.abort",
     ]),
     input: z.record(z.string(), z.unknown()).default({}),
   })
@@ -62,9 +80,40 @@ interface Grant {
   hookName: string;
   revision: number;
   allowedToolNames: string[];
+  stateConversationId?: string;
   target: LifecycleHookRuntimeTarget;
   controller: AbortController;
+  fileStreams: Map<string, FileStreamStage>;
+  ready?: Promise<void>;
 }
+
+interface FileStreamStage {
+  chunks: Uint8Array[];
+  bytes: number;
+  nextSequence: number;
+  submitted?: boolean;
+  complete?: { content?: Uint8Array; sha256: string };
+}
+
+const PersistedGrantSchema = z
+  .object({
+    token: z.string().uuid(),
+    expiresAt: z.number().finite(),
+    hookId: z.string().min(1),
+    hookName: z.string().min(1),
+    revision: z.number().int().positive(),
+    allowedToolNames: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u)).max(128),
+    stateConversationId: z.string().min(1).max(200).optional(),
+    target: z
+      .object({
+        tabId: z.number().int().nonnegative(),
+        frameId: z.number().int().nonnegative(),
+        documentId: z.string().min(1).max(256),
+        origin: z.string().min(1).max(2048),
+      })
+      .strict(),
+  })
+  .strict();
 
 interface BrokerOptions {
   extensionId: string;
@@ -73,12 +122,14 @@ interface BrokerOptions {
   now?: () => number;
   notifications: LifecycleHookRuntimeNotifications;
   storage: LifecycleHookRuntimeStore;
+  persistence?: LifecycleHookRuntimePersistence;
   callTool?(input: {
     hookId: string;
     revision: number;
     hookName: string;
     toolName: string;
     arguments: Record<string, unknown>;
+    fileContent?: { content: Uint8Array; sha256: string };
     target: LifecycleHookRuntimeTarget;
     signal: AbortSignal;
   }): Promise<unknown>;
@@ -122,6 +173,10 @@ function storageKey(hookId: string, key: string): string {
   return `__wa_lifecycle_hook_storage_v1__:${hookId}:${key}`;
 }
 
+function storageOriginKey(hookId: string, key: string): string {
+  return `__wa_lifecycle_hook_storage_origin_v1__:${hookId}:${key}`;
+}
+
 function parseInput<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
@@ -153,6 +208,7 @@ export class LifecycleHookRuntimeBroker {
 
   constructor(private readonly options: BrokerOptions) {
     this.now = options.now ?? Date.now;
+    void options.persistence?.cleanupExpired(this.now()).catch(() => undefined);
   }
 
   issue(input: {
@@ -161,23 +217,100 @@ export class LifecycleHookRuntimeBroker {
     revision: number;
     target: LifecycleHookRuntimeTarget;
     allowedToolNames?: string[];
+    stateConversationId?: string;
   }): {
     token: string;
     signal: AbortSignal;
+    ready: Promise<void>;
     revoke: () => void;
   } {
     const token = crypto.randomUUID();
     const controller = new AbortController();
-    this.grants.set(token, {
+    const grant: Grant = {
       hookId: input.hookId,
       hookName: input.hookName ?? input.hookId,
       revision: input.revision,
       allowedToolNames: [...new Set(input.allowedToolNames ?? [])],
+      ...(input.stateConversationId === undefined
+        ? {}
+        : { stateConversationId: input.stateConversationId }),
+      fileStreams: new Map(),
       target: { ...input.target },
       controller,
       expiresAt: this.now() + TOKEN_TTL_MS,
-    });
-    return { token, signal: controller.signal, revoke: () => this.revoke(token) };
+    };
+    if (this.options.persistence) {
+      grant.ready = this.options.persistence.putGrant({
+        token,
+        expiresAt: grant.expiresAt,
+        hookId: grant.hookId,
+        hookName: grant.hookName,
+        revision: grant.revision,
+        allowedToolNames: grant.allowedToolNames,
+        ...(grant.stateConversationId === undefined
+          ? {}
+          : { stateConversationId: grant.stateConversationId }),
+        target: grant.target,
+      });
+    }
+    this.grants.set(token, grant);
+    return {
+      token,
+      signal: controller.signal,
+      ready: grant.ready ?? Promise.resolve(),
+      revoke: () => this.revoke(token),
+    };
+  }
+
+  private async restoreGrant(
+    token: string,
+    sender: chrome.runtime.MessageSender,
+  ): Promise<Grant | undefined> {
+    const record = await this.options.persistence?.getGrant(token);
+    const parsed = PersistedGrantSchema.safeParse(record);
+    if (!parsed.success || parsed.data.expiresAt <= this.now()) return undefined;
+    const stored = parsed.data;
+    if (!senderMatches(this.options.extensionId, sender, stored.target)) return undefined;
+    if (!(await this.options.isHookCurrent(stored.hookId, stored.revision, stored.target.origin))) {
+      await this.options.persistence?.deleteGrant(token);
+      return undefined;
+    }
+    const grant: Grant = {
+      hookId: stored.hookId,
+      hookName: stored.hookName,
+      revision: stored.revision,
+      allowedToolNames: stored.allowedToolNames,
+      ...(stored.stateConversationId === undefined
+        ? {}
+        : { stateConversationId: stored.stateConversationId }),
+      target: stored.target,
+      controller: new AbortController(),
+      expiresAt: stored.expiresAt,
+      fileStreams: new Map(),
+    };
+    for (const stage of (await this.options.persistence?.listStages(token)) ?? []) {
+      if (
+        stage.expiresAt <= this.now() ||
+        stage.status === "submitted" ||
+        stage.bytes < 0 ||
+        stage.bytes > MAX_FILE_STREAM_BYTES ||
+        stage.nextSequence < 0 ||
+        stage.nextSequence > MAX_FILE_STREAM_CHUNKS ||
+        !["receiving", "complete"].includes(stage.status)
+      ) {
+        await this.options.persistence?.deleteStage(stage.id);
+        continue;
+      }
+      grant.fileStreams.set(stage.id, {
+        chunks: [],
+        bytes: stage.bytes,
+        nextSequence: stage.nextSequence,
+        submitted: false,
+        ...(stage.status === "complete" ? { complete: { sha256: stage.sha256 ?? "" } } : {}),
+      });
+    }
+    this.grants.set(token, grant);
+    return grant;
   }
 
   async handleMessage(
@@ -196,10 +329,23 @@ export class LifecycleHookRuntimeBroker {
     if (!parsed.success)
       return failure(domainError("INVALID_MESSAGE", "Invalid Lifecycle Hook request"));
 
-    const grant = this.grants.get(parsed.data.token);
+    let grant = this.grants.get(parsed.data.token);
+    if (grant === undefined && this.options.persistence) {
+      try {
+        grant = await this.restoreGrant(parsed.data.token, sender);
+      } catch {
+        return failure(domainError("INTERNAL", "Lifecycle Hook capability recovery failed", true));
+      }
+    }
     if (grant === undefined || grant.expiresAt <= this.now()) {
       if (grant !== undefined) this.revoke(parsed.data.token);
       return failure(domainError("PERMISSION_DENIED", "Lifecycle Hook capability is unavailable"));
+    }
+    try {
+      await grant.ready;
+    } catch {
+      this.revoke(parsed.data.token);
+      return failure(domainError("INTERNAL", "Lifecycle Hook capability persistence failed", true));
     }
     if (!senderMatches(this.options.extensionId, sender, grant.target)) {
       return failure(domainError("STALE_TARGET", "Lifecycle Hook document binding changed"));
@@ -223,15 +369,36 @@ export class LifecycleHookRuntimeBroker {
         }
         case "storage.set": {
           const args = parseInput(z.object({ key: KeySchema, value: z.unknown() }).strict(), input);
+          const key = storageKey(grant.hookId, args.key);
+          const originKey = storageOriginKey(grant.hookId, args.key);
+          const nextValue = jsonValue(args.value);
           await this.options.storage.set({
-            [storageKey(grant.hookId, args.key)]: jsonValue(args.value),
+            [key]: nextValue,
+            [originKey]: parsed.data.token,
           });
           return { ok: true, value: true };
         }
         case "storage.delete": {
           const args = parseInput(z.object({ key: KeySchema }).strict(), input);
-          await this.options.storage.remove(storageKey(grant.hookId, args.key));
+          const key = storageKey(grant.hookId, args.key);
+          const originKey = storageOriginKey(grant.hookId, args.key);
+          await this.options.storage.set({ [originKey]: parsed.data.token });
+          await this.options.storage.remove(key);
           return { ok: true, value: true };
+        }
+        case "storage.snapshot": {
+          const args = parseInput(z.object({ key: KeySchema }).strict(), input);
+          const key = storageKey(grant.hookId, args.key);
+          const originKey = storageOriginKey(grant.hookId, args.key);
+          const stored = await this.options.storage.get([key, originKey]);
+          return {
+            ok: true,
+            value: {
+              exists: key in stored,
+              value: key in stored ? jsonValue(stored[key]) : undefined,
+              sourceToken: typeof stored[originKey] === "string" ? stored[originKey] : undefined,
+            },
+          };
         }
         case "storage.list": {
           parseInput(z.object({}).strict(), input);
@@ -242,6 +409,133 @@ export class LifecycleHookRuntimeBroker {
             value: Object.keys(stored)
               .filter((key) => key.startsWith(prefix))
               .map((key) => key.slice(prefix.length)),
+          };
+        }
+        case "state.save": {
+          const args = parseInput(
+            z.object({ name: z.string().max(256), value: z.unknown() }).strict(),
+            input,
+          );
+          if (!grant.stateConversationId) {
+            return { ok: true, value: { ok: false, error: "无当前对话" } };
+          }
+          if (HOOK_STATE_RESERVED_NAMES.has(args.name)) {
+            return {
+              ok: true,
+              value: { ok: false, error: `变量名 ${args.name} 为保留名，无法保存` },
+            };
+          }
+          let serialized: string | undefined;
+          try {
+            serialized = JSON.stringify(args.value);
+          } catch {
+            return {
+              ok: true,
+              value: { ok: false, error: "值必须 JSON 可序列化（不含函数/循环引用）" },
+            };
+          }
+          if (serialized === undefined) {
+            return {
+              ok: true,
+              value: { ok: false, error: "值必须 JSON 可序列化（不含函数/循环引用）" },
+            };
+          }
+          const size = serialized.length;
+          if (size > HOOK_STATE_MAX_VALUE_CHARS) {
+            return {
+              ok: true,
+              value: {
+                ok: false,
+                error: `值过大(${size} 字符 > ${HOOK_STATE_MAX_VALUE_CHARS} 字符)`,
+              },
+            };
+          }
+          if (!this.options.persistence) {
+            throw domainError(
+              "INTERNAL",
+              "Lifecycle Hook conversation state storage is unavailable",
+            );
+          }
+          const evicted = await this.options.persistence.saveState(
+            {
+              conversationId: grant.stateConversationId,
+              name: args.name,
+              value: JSON.parse(serialized),
+              savedAt: this.now(),
+              size,
+            },
+            HOOK_STATE_MAX_CONVERSATION_CHARS,
+          );
+          return { ok: true, value: { ok: true, name: args.name, size, evicted } };
+        }
+        case "state.get":
+        case "state.load": {
+          const args = parseInput(z.object({ name: z.string().max(256) }).strict(), input);
+          if (!grant.stateConversationId) {
+            return {
+              ok: true,
+              value:
+                parsed.data.operation === "state.get"
+                  ? undefined
+                  : { ok: false, error: "无当前对话" },
+            };
+          }
+          if (!this.options.persistence) {
+            return {
+              ok: true,
+              value:
+                parsed.data.operation === "state.get"
+                  ? undefined
+                  : { ok: false, found: false, name: args.name, error: "状态存储不可用" },
+            };
+          }
+          const record = await this.options.persistence.getState(
+            grant.stateConversationId,
+            args.name,
+            this.now(),
+            HOOK_STATE_TTL_MS,
+          );
+          if (parsed.data.operation === "state.get") {
+            return { ok: true, value: record?.value };
+          }
+          return {
+            ok: true,
+            value: record
+              ? { ok: true, found: true, name: args.name, value: record.value }
+              : { ok: true, found: false, name: args.name },
+          };
+        }
+        case "state.keys": {
+          parseInput(z.object({}).strict(), input);
+          if (!grant.stateConversationId || !this.options.persistence)
+            return { ok: true, value: [] };
+          const records = await this.options.persistence.listState(
+            grant.stateConversationId,
+            this.now(),
+            HOOK_STATE_TTL_MS,
+          );
+          return { ok: true, value: records.map((record) => record.name) };
+        }
+        case "state.clear": {
+          const args = parseInput(
+            z.object({ name: z.string().max(256).optional() }).strict(),
+            input,
+          );
+          if (!grant.stateConversationId) {
+            return { ok: true, value: { ok: false, cleared: 0, error: "无当前对话" } };
+          }
+          if (!this.options.persistence) {
+            return { ok: true, value: { ok: false, cleared: 0, error: "状态存储不可用" } };
+          }
+          return {
+            ok: true,
+            value: {
+              ok: true,
+              cleared: await this.options.persistence.deleteState(
+                grant.stateConversationId,
+                args.name,
+              ),
+            },
           };
         }
         case "notify": {
@@ -263,6 +557,181 @@ export class LifecycleHookRuntimeBroker {
           });
           return { ok: true, value: { id } };
         }
+        case "files.stage.begin": {
+          const args = parseInput(
+            z.object({ streamId: z.string().uuid().optional() }).strict(),
+            input,
+          );
+          if (!grant.allowedToolNames.includes("file_system")) {
+            throw domainError("PERMISSION_DENIED", "Lifecycle Hook has no FileSystem grant");
+          }
+          const streamId = args.streamId ?? crypto.randomUUID();
+          const existing = grant.fileStreams.get(streamId);
+          if (existing) {
+            return {
+              ok: true,
+              value: { streamId, chunkBytes: MAX_FILE_STREAM_CHUNK_BYTES },
+            };
+          }
+          if (grant.fileStreams.size > 0) {
+            throw domainError(
+              "INVALID_MESSAGE",
+              "Lifecycle Hook already has an active FileSystem write",
+            );
+          }
+          const stage = { chunks: [], bytes: 0, nextSequence: 0 };
+          grant.fileStreams.set(streamId, stage);
+          await this.options.persistence?.createStage({
+            id: streamId,
+            token: parsed.data.token,
+            expiresAt: grant.expiresAt,
+            bytes: 0,
+            nextSequence: 0,
+            status: "receiving",
+          });
+          return { ok: true, value: { streamId, chunkBytes: MAX_FILE_STREAM_CHUNK_BYTES } };
+        }
+        case "files.stage.chunk": {
+          const args = parseInput(
+            z
+              .object({
+                streamId: z.string().uuid(),
+                sequence: z.number().int().nonnegative(),
+                contentBase64: z.string().max(349_528),
+              })
+              .strict(),
+            input,
+          );
+          const stage = grant.fileStreams.get(args.streamId);
+          if (
+            !stage ||
+            stage.complete ||
+            args.sequence > stage.nextSequence ||
+            args.sequence >= MAX_FILE_STREAM_CHUNKS
+          ) {
+            throw domainError(
+              "PERMISSION_DENIED",
+              "Lifecycle Hook FileSystem stream is unavailable",
+            );
+          }
+          if (
+            !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(
+              args.contentBase64,
+            )
+          ) {
+            throw domainError("INVALID_MESSAGE", "FileSystem stream chunk 不是标准 Base64");
+          }
+          const binary = atob(args.contentBase64);
+          if (btoa(binary) !== args.contentBase64) {
+            throw domainError("INVALID_MESSAGE", "FileSystem stream chunk 不是规范 Base64");
+          }
+          const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+          if (bytes.byteLength === 0 || bytes.byteLength > MAX_FILE_STREAM_CHUNK_BYTES) {
+            throw domainError("INVALID_MESSAGE", "FileSystem stream chunk 必须为 1..256 KiB");
+          }
+          if (
+            args.sequence === stage.nextSequence &&
+            stage.bytes + bytes.byteLength > MAX_FILE_STREAM_BYTES
+          ) {
+            grant.fileStreams.delete(args.streamId);
+            await this.options.persistence?.deleteStage(args.streamId);
+            throw domainError("QUOTA_EXCEEDED", "FileSystem 单文件不能超过 30 MiB");
+          }
+          if (this.options.persistence) {
+            const updated = await this.options.persistence.appendChunk(
+              args.streamId,
+              args.sequence,
+              bytes,
+              MAX_FILE_STREAM_BYTES,
+            );
+            stage.bytes = updated.bytes;
+            stage.nextSequence = updated.nextSequence;
+          } else {
+            if (args.sequence < stage.nextSequence) {
+              const previous = stage.chunks[args.sequence];
+              if (
+                !previous ||
+                previous.byteLength !== bytes.byteLength ||
+                previous.some((byte, index) => byte !== bytes[index])
+              ) {
+                throw domainError("INVALID_MESSAGE", "FileSystem stream 重试块与已保存内容不一致");
+              }
+              return { ok: true, value: { byteLength: bytes.byteLength, totalBytes: stage.bytes } };
+            }
+            stage.chunks.push(bytes);
+            stage.bytes += bytes.byteLength;
+            stage.nextSequence += 1;
+          }
+          return { ok: true, value: { byteLength: bytes.byteLength, totalBytes: stage.bytes } };
+        }
+        case "files.stage.finish": {
+          const args = parseInput(z.object({ streamId: z.string().uuid() }).strict(), input);
+          const stage = grant.fileStreams.get(args.streamId);
+          if (!stage) {
+            throw domainError(
+              "PERMISSION_DENIED",
+              "Lifecycle Hook FileSystem stream is unavailable",
+            );
+          }
+          if (stage.complete) {
+            return {
+              ok: true,
+              value: {
+                streamId: args.streamId,
+                byteLength: stage.bytes,
+                sha256: stage.complete.sha256,
+              },
+            };
+          }
+          const content = new Uint8Array(stage.bytes);
+          let offset = 0;
+          const chunks = this.options.persistence
+            ? await this.options.persistence.getChunks(args.streamId)
+            : stage.chunks;
+          if (chunks.length !== stage.nextSequence) {
+            await this.options.persistence?.deleteStage(args.streamId);
+            grant.fileStreams.delete(args.streamId);
+            throw domainError("INTERNAL", "Lifecycle Hook FileSystem stage is incomplete", true);
+          }
+          for (const entry of chunks) {
+            const chunk = entry instanceof Uint8Array ? entry : new Uint8Array(entry.bytes);
+            content.set(chunk, offset);
+            offset += chunk.byteLength;
+          }
+          if (offset !== stage.bytes) {
+            await this.options.persistence?.deleteStage(args.streamId);
+            grant.fileStreams.delete(args.streamId);
+            throw domainError(
+              "INTERNAL",
+              "Lifecycle Hook FileSystem stage length is inconsistent",
+              true,
+            );
+          }
+          const digest = await crypto.subtle.digest("SHA-256", content);
+          const sha256 = Array.from(new Uint8Array(digest), (byte) =>
+            byte.toString(16).padStart(2, "0"),
+          ).join("");
+          stage.complete = { content, sha256 };
+          stage.chunks.length = 0;
+          await this.options.persistence?.updateStage({
+            id: args.streamId,
+            token: parsed.data.token,
+            expiresAt: grant.expiresAt,
+            bytes: stage.bytes,
+            nextSequence: stage.nextSequence,
+            status: "complete",
+            sha256,
+          });
+          return { ok: true, value: { streamId: args.streamId, byteLength: stage.bytes, sha256 } };
+        }
+        case "files.stage.abort": {
+          const args = parseInput(z.object({ streamId: z.string().uuid() }).strict(), input);
+          if (!grant.fileStreams.get(args.streamId)?.submitted) {
+            grant.fileStreams.delete(args.streamId);
+            await this.options.persistence?.deleteStage(args.streamId);
+          }
+          return { ok: true, value: { aborted: true } };
+        }
         case "tools.call": {
           const args = parseInput(
             z
@@ -278,9 +747,68 @@ export class LifecycleHookRuntimeBroker {
               domainError("PERMISSION_DENIED", "Lifecycle Hook has no grant for this tool"),
             );
           }
+          let fileContent: { content: Uint8Array; sha256: string } | undefined;
+          let fileContentStreamId: string | undefined;
+          let fileContentStage: FileStreamStage | undefined;
+          const toolArguments = { ...args.args };
+          if (args.args.contentStreamId !== undefined) {
+            if (args.name !== "file_system" || typeof args.args.contentStreamId !== "string") {
+              throw domainError("INVALID_MESSAGE", "FileSystem stream 只能用于 file_system");
+            }
+            if (args.args.action !== "write") {
+              throw domainError("INVALID_MESSAGE", "FileSystem stream 只能用于 write 操作");
+            }
+            const streamId = args.args.contentStreamId;
+            const stage = grant.fileStreams.get(streamId);
+            if (!stage?.complete || stage.submitted) {
+              throw domainError("PERMISSION_DENIED", "Lifecycle Hook FileSystem stream 尚未完成");
+            }
+            if (
+              args.args.contentStreamByteLength !== stage.bytes ||
+              args.args.contentStreamSha256 !== stage.complete.sha256
+            ) {
+              grant.fileStreams.delete(streamId);
+              throw domainError("INVALID_MESSAGE", "FileSystem stream 元数据与暂存正文不匹配");
+            }
+            let content = stage.complete.content;
+            if (!content && this.options.persistence) {
+              const chunks = await this.options.persistence.getChunks(streamId);
+              content = new Uint8Array(stage.bytes);
+              let offset = 0;
+              for (const chunk of chunks) {
+                const bytes = new Uint8Array(chunk.bytes);
+                content.set(bytes, offset);
+                offset += bytes.byteLength;
+              }
+              if (
+                offset !== stage.bytes ||
+                chunks.length !== stage.nextSequence ||
+                (await sha256(content)) !== stage.complete.sha256
+              ) {
+                throw domainError(
+                  "INTERNAL",
+                  "Lifecycle Hook FileSystem stage integrity check failed",
+                  true,
+                );
+              }
+              stage.complete.content = content;
+            }
+            if (!content)
+              throw domainError(
+                "INTERNAL",
+                "Lifecycle Hook FileSystem stage body is unavailable",
+                true,
+              );
+            fileContent = { content, sha256: stage.complete.sha256 };
+            fileContentStreamId = streamId;
+            fileContentStage = stage;
+            delete toolArguments.contentStreamId;
+            delete toolArguments.contentStreamByteLength;
+            delete toolArguments.contentStreamSha256;
+          }
           let serialized: string;
           try {
-            serialized = JSON.stringify(args.args);
+            serialized = JSON.stringify(toolArguments);
           } catch {
             return failure(
               domainError("INVALID_MESSAGE", "Lifecycle Hook tool arguments are not serializable"),
@@ -303,18 +831,42 @@ export class LifecycleHookRuntimeBroker {
               ),
             );
           }
-          return {
-            ok: true,
-            value: await this.options.callTool({
-              hookId: grant.hookId,
-              revision: grant.revision,
-              hookName: grant.hookName,
-              toolName: args.name,
-              arguments: args.args,
-              target: grant.target,
-              signal: grant.controller.signal,
-            }),
-          };
+          if (fileContentStage) {
+            fileContentStage.submitted = true;
+            if (fileContentStreamId && this.options.persistence) {
+              await this.options.persistence.updateStage({
+                id: fileContentStreamId,
+                token: parsed.data.token,
+                expiresAt: grant.expiresAt,
+                bytes: fileContentStage.bytes,
+                nextSequence: fileContentStage.nextSequence,
+                status: "submitted",
+                ...(fileContentStage.complete?.sha256 === undefined
+                  ? {}
+                  : { sha256: fileContentStage.complete.sha256 }),
+              });
+            }
+          }
+          try {
+            return {
+              ok: true,
+              value: await this.options.callTool({
+                hookId: grant.hookId,
+                revision: grant.revision,
+                hookName: grant.hookName,
+                toolName: args.name,
+                arguments: toolArguments,
+                ...(fileContent === undefined ? {} : { fileContent }),
+                target: grant.target,
+                signal: grant.controller.signal,
+              }),
+            };
+          } finally {
+            if (fileContentStreamId) {
+              grant.fileStreams.delete(fileContentStreamId);
+              await this.options.persistence?.deleteStage(fileContentStreamId);
+            }
+          }
         }
       }
     } catch (error) {
@@ -326,10 +878,20 @@ export class LifecycleHookRuntimeBroker {
     const grant = this.grants.get(token);
     if (!grant) return false;
     grant.controller.abort(new DOMException("Lifecycle Hook capability revoked", "AbortError"));
+    grant.fileStreams.clear();
+    void grant.ready
+      ?.then(() => this.options.persistence?.deleteGrant(token))
+      .catch(() => undefined);
     return this.grants.delete(token);
   }
 
   revokeAll(): void {
     for (const token of this.grants.keys()) this.revoke(token);
+    void this.options.persistence?.clearGrants().catch(() => undefined);
   }
+}
+
+async function sha256(content: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", content.slice().buffer as ArrayBuffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

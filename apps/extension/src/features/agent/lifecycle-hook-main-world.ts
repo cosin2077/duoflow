@@ -78,21 +78,43 @@ export function lifecycleHookMainWorldCode(
       if (hookLogs.length < 20) hookLogs.push(message);
       console.info("[web-assist] lifecycle hook", ...args);
     };
-    const bridgeCall = async (operation, input) => {
+    const bridgeCall = async (operation, input, options = {}) => {
       if (!bridge) throw new Error("Hook runtime capability is unavailable in MAIN world");
-      if (signal.aborted) throw signal.reason || new Error("生命周期 Hook 已中止");
-      const reply = await chrome.runtime.sendMessage({
+      if (signal.aborted && options.allowAborted !== true) throw signal.reason || new Error("生命周期 Hook 已中止");
+      const request = {
         type: "web-assist.lifecycle-hook.call",
         token: bridge.token,
         operation,
         input,
-      });
+      };
+      let reply;
+      try {
+        reply = await chrome.runtime.sendMessage(request);
+      } catch (error) {
+        if (options.retry !== true) throw error;
+        if (signal.aborted) throw signal.reason || error;
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            signal.removeEventListener("abort", onAbort);
+            resolve();
+          }, 80);
+          const onAbort = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", onAbort);
+            reject(signal.reason || new Error("生命周期 Hook 已中止"));
+          };
+          if (signal.aborted) onAbort();
+          else signal.addEventListener("abort", onAbort, { once: true });
+        });
+        if (signal.aborted) throw signal.reason || error;
+        reply = await chrome.runtime.sendMessage(request);
+      }
       if (!reply || reply.ok !== true) {
         const error = new Error(reply && reply.error && reply.error.message || "Lifecycle Hook runtime failed");
         error.code = reply && reply.error && reply.error.code || "INTERNAL";
         throw error;
       }
-      if (signal.aborted) throw signal.reason || new Error("生命周期 Hook 已中止");
+      if (signal.aborted && options.allowAborted !== true) throw signal.reason || new Error("生命周期 Hook 已中止");
       return reply.value;
     };
     const encode = (bytes) => {
@@ -169,11 +191,74 @@ export function lifecycleHookMainWorldCode(
         headers: reply.response.headers,
       });
     } : undefined;
+    const storageWatchers = new Map();
+    let nextStorageWatcherId = 1;
+    const storageWatch = (key, listener, options = {}) => {
+      if (!bridge) throw new Error("Hook runtime.gm.storage.watch 不可用");
+      if (typeof key !== "string" || !key.trim() || key.length > 256) {
+        throw new TypeError("storage.watch 需要 1..256 字符的 key");
+      }
+      if (typeof listener !== "function") throw new TypeError("storage.watch listener 必须是函数");
+      const intervalMs = Math.min(5_000, Math.max(100, Number(options.intervalMs) || 250));
+      const id = nextStorageWatcherId++;
+      const watcher = { stopped: false, busy: false, timer: null, snapshot: undefined };
+      const stop = () => {
+        if (watcher.stopped) return false;
+        watcher.stopped = true;
+        if (watcher.timer !== null) clearTimeout(watcher.timer);
+        signal.removeEventListener("abort", stop);
+        storageWatchers.delete(id);
+        return true;
+      };
+      const tick = async () => {
+        if (watcher.stopped || signal.aborted) return stop();
+        if (watcher.busy) return schedule();
+        watcher.busy = true;
+        try {
+          const next = await bridgeCall("storage.snapshot", { key });
+          if (watcher.stopped || signal.aborted) return stop();
+          if (watcher.snapshot === undefined) watcher.snapshot = next;
+          else if (
+            watcher.snapshot.exists !== next.exists ||
+            JSON.stringify(watcher.snapshot.value) !== JSON.stringify(next.value)
+          ) {
+            const previous = watcher.snapshot;
+            watcher.snapshot = next;
+            try {
+              listener(
+                key,
+                previous.exists ? previous.value : undefined,
+                next.exists ? next.value : undefined,
+                next.sourceToken !== bridge.token,
+              );
+            } catch {}
+          } else {
+            watcher.snapshot = next;
+          }
+        } catch (error) {
+          if (signal.aborted || error && error.code === "PERMISSION_DENIED") return stop();
+        } finally {
+          watcher.busy = false;
+        }
+        schedule();
+      };
+      const schedule = () => {
+        if (watcher.stopped || signal.aborted) return stop();
+        watcher.timer = setTimeout(() => { watcher.timer = null; void tick(); }, intervalMs);
+      };
+      storageWatchers.set(id, stop);
+      signal.addEventListener("abort", stop, { once: true });
+      void tick();
+      return id;
+    };
+    const storageUnwatch = (id) => storageWatchers.get(Number(id))?.() === true;
     const storageApi = bridge ? Object.freeze({
       get: (key, fallback) => bridgeCall("storage.get", { key, ...(fallback === undefined ? {} : { fallback }) }),
       set: (key, value) => bridgeCall("storage.set", { key, value }),
       delete: (key) => bridgeCall("storage.delete", { key }),
       list: () => bridgeCall("storage.list", {}),
+      watch: storageWatch,
+      unwatch: storageUnwatch,
     }) : undefined;
     const callTool = (name, args = {}) => bridgeCall("tools.call", { name, args });
     const toolValue = async (name, args = {}) => {
@@ -279,109 +364,251 @@ export function lifecycleHookMainWorldCode(
       promise.abort = () => controller.abort(new Error("GM_xmlhttpRequest aborted"));
       return promise;
     };
-    const runtimeStatePrefix = "__runtime_state__:";
-    const state = storageApi ? Object.freeze({
-      save: (name, value) => storageApi.set(runtimeStatePrefix + String(name), value),
-      get: (name) => storageApi.get(runtimeStatePrefix + String(name)),
-      load: async (name) => {
-        const key = runtimeStatePrefix + String(name);
-        const value = await storageApi.get(key);
-        return { value, found: value !== undefined };
-      },
-      keys: async () => (await storageApi.list()).filter((key) => key.startsWith(runtimeStatePrefix)).map((key) => key.slice(runtimeStatePrefix.length)),
-      clear: async (name) => {
-        const keys = name == null
-          ? (await storageApi.list()).filter((key) => key.startsWith(runtimeStatePrefix))
-          : [runtimeStatePrefix + String(name)];
-        await Promise.all(keys.map((key) => storageApi.delete(key)));
-        return { deleted: keys.length };
-      },
+    const state = bridge ? Object.freeze({
+      save: (name, value) => bridgeCall("state.save", { name: String(name), value }),
+      get: (name) => bridgeCall("state.get", { name: String(name) }),
+      load: (name) => bridgeCall("state.load", { name: String(name) }),
+      keys: () => bridgeCall("state.keys", {}),
+      clear: (name) => bridgeCall("state.clear", name == null ? {} : { name: String(name) }),
     }) : undefined;
     const fileTool = async (action, args = {}) => {
       const input = { action, ...args };
-      const binaryWrite = action === "write" && typeof input.contentBase64 === "string";
-      const maxArgumentBytes = binaryWrite ? 42 * 1024 * 1024 : 16 * 1024;
-      if (new TextEncoder().encode(JSON.stringify(input)).byteLength > maxArgumentBytes) {
-        throw new Error(binaryWrite
-          ? "Hook FileSystem 二进制参数超过 42 MiB 上限"
-          : "Hook FileSystem 工具审批窗口最多接受 16 KiB 参数");
+      if (new TextEncoder().encode(JSON.stringify(input)).byteLength > 16 * 1024) {
+        throw new Error("Hook FileSystem 工具审批窗口最多接受 16 KiB 元数据");
       }
       return toolValue("file_system", input);
     };
-    const fileBytes = async (value) => {
+    const fileReader = (value) => {
+      let stream;
+      let contentType;
       if (value instanceof Response) {
-        return { bytes: new Uint8Array(await value.arrayBuffer()), contentType: value.headers.get("content-type") || undefined };
+        stream = value.body || new ReadableStream({ start(controller) { controller.close(); } });
+        contentType = value.headers.get("content-type") || undefined;
+      } else if (value instanceof Blob) {
+        stream = value.stream();
+        contentType = value.type || undefined;
+      } else if (value && typeof value.getReader === "function") {
+        stream = value;
+      } else if (value && typeof value[Symbol.asyncIterator] === "function") {
+        const iterator = value[Symbol.asyncIterator]();
+        stream = new ReadableStream({
+          async pull(controller) {
+            try {
+              const next = await iterator.next();
+              if (next.done) {
+                controller.close();
+                return;
+              }
+              const chunk = next.value;
+              if (chunk instanceof Uint8Array) controller.enqueue(chunk);
+              else if (chunk instanceof ArrayBuffer) controller.enqueue(new Uint8Array(chunk));
+              else if (ArrayBuffer.isView(chunk)) {
+                controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+              } else {
+                throw new TypeError("runtime.files stream chunks must be byte arrays");
+              }
+            } catch (error) {
+              controller.error(error);
+            }
+          },
+          async cancel(reason) {
+            await iterator.return?.(reason);
+          },
+        });
+      } else {
+        let bytes;
+        if (value instanceof ArrayBuffer) bytes = new Uint8Array(value);
+        else if (ArrayBuffer.isView(value)) bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        else if (typeof value === "string") { bytes = new TextEncoder().encode(value); contentType = "text/plain"; }
+        else throw new TypeError("runtime.files expects a Response, Blob, string, or byte buffer");
+        let offset = 0;
+        stream = new ReadableStream({
+          pull(controller) {
+            if (offset >= bytes.byteLength) {
+              controller.close();
+              return;
+            }
+            controller.enqueue(bytes.slice(offset, Math.min(bytes.byteLength, offset + 256 * 1024)));
+            offset += 256 * 1024;
+          },
+        });
       }
-      if (value instanceof Blob) return { bytes: new Uint8Array(await value.arrayBuffer()), contentType: value.type || undefined };
-      if (value instanceof ArrayBuffer) return { bytes: new Uint8Array(value), contentType: undefined };
-      if (ArrayBuffer.isView(value)) return { bytes: new Uint8Array(value.buffer, value.byteOffset, value.byteLength), contentType: undefined };
-      if (typeof value === "string") return { bytes: new TextEncoder().encode(value), contentType: "text/plain" };
-      throw new TypeError("runtime.files expects a Response, Blob, string, or byte buffer");
+      return { reader: stream.getReader(), contentType };
     };
     const files = bridge ? Object.freeze({
       save: async (source, options = {}) => {
-        if (!options.path) throw new TypeError("files.save 需要 path");
-        const { bytes, contentType } = await fileBytes(source);
+        if (typeof options.path !== "string" || !options.path || options.path.length > 1_024) {
+          throw new TypeError("files.save 需要 1..1024 字符的 path");
+        }
+        const mode = options.mode === undefined ? "create" : options.mode;
+        if (mode !== "create" && mode !== "replace") {
+          throw new TypeError("files.save mode 只支持 create / replace");
+        }
+        if (
+          mode === "replace" &&
+          (typeof options.expectedRevision !== "string" ||
+            !options.expectedRevision.trim() ||
+            options.expectedRevision.length > 1_024)
+        ) {
+          throw new TypeError("files.save mode=replace 需要有效 expectedRevision");
+        }
+        const operationId = options.operationId === undefined ? crypto.randomUUID() : options.operationId;
+        if (typeof operationId !== "string" || !operationId.trim() || operationId.length > 256) {
+          throw new TypeError("files.save operationId 必须为 1..256 字符");
+        }
         const validation = options.validate && typeof options.validate === "object" ? options.validate : {};
         if (validation.httpOk === true && source instanceof Response && !source.ok) throw new Error("files.save source returned HTTP " + source.status);
-        const maxBytes = 30 * 1024 * 1024;
-        if (bytes.byteLength > maxBytes) throw new Error("FileSystem 单文件上限为 30 MiB");
         const rawContentLength = source instanceof Response ? source.headers.get("content-length") : null;
         const declaredLength = rawContentLength && /^(?:0|[1-9][0-9]*)$/.test(rawContentLength.trim())
           ? Number(rawContentLength)
           : undefined;
-        if (declaredLength !== undefined && (!Number.isSafeInteger(declaredLength) || declaredLength !== bytes.byteLength)) {
-          throw new Error("Content-Length 与实际字节数不一致");
+        if (declaredLength !== undefined && !Number.isSafeInteger(declaredLength)) throw new Error("Content-Length 无效");
+        if (validation.contentLength === true && declaredLength === undefined) throw new Error("无法校验 Content-Length：响应未提供有效长度");
+        const requestedLength = options.expectedBytes === undefined ? declaredLength : Number(options.expectedBytes);
+        if (requestedLength !== undefined && (!Number.isSafeInteger(requestedLength) || requestedLength < 0 || requestedLength > 30 * 1024 * 1024)) {
+          throw new Error("expectedBytes 无效或超过 30 MiB");
         }
-        if (validation.contentLength === true && declaredLength === undefined) {
-          throw new Error("无法校验 Content-Length：响应未提供有效长度");
-        }
-        if (options.expectedBytes !== undefined) {
-          const expectedBytes = Number(options.expectedBytes);
-          if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 0 || expectedBytes !== bytes.byteLength) {
-            throw new Error("正文长度与 expectedBytes 不一致");
-          }
+        if (declaredLength !== undefined && options.expectedBytes !== undefined && declaredLength !== requestedLength) {
+          throw new Error("Content-Length 与 expectedBytes 不一致");
         }
         const format = String(validation.format || "").toLowerCase();
         if (format && format !== "json" && format !== "jsonl") throw new Error("validate.format 只支持 json/jsonl");
+        const sourceContentType = source instanceof Response
+          ? source.headers.get("content-type") || undefined
+          : source instanceof Blob
+            ? source.type || undefined
+            : typeof source === "string"
+              ? "text/plain"
+              : undefined;
+        const finalContentType = String(options.contentType || sourceContentType || "application/octet-stream");
+        const hasForbiddenContentTypeCharacter = Array.from(finalContentType).some((character) => {
+          const code = character.charCodeAt(0);
+          return code === 0 || code === 10 || code === 13;
+        });
+        if (finalContentType.length > 256 || hasForbiddenContentTypeCharacter) {
+          throw new Error("contentType 无效或超过 256 字符");
+        }
         if (format) {
-          const mime = String(options.contentType || contentType || "").split(";", 1)[0].trim().toLowerCase();
-          const jsonMime = mime === "application/json" || mime === "application/xml" ||
-            (mime.startsWith("application/") && (mime.endsWith("+json") || mime.endsWith("+xml")));
-          if (!mime.startsWith("text/") && !jsonMime) {
-            throw new Error("JSON 校验需要 UTF-8 文本 Content-Type");
-          }
-          const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-          if (format === "json") JSON.parse(text);
-          else {
-            for (const [index, line] of text.split("\\n").entries()) {
-              const value = line.endsWith("\\r") ? line.slice(0, -1) : line;
-              if (!value.trim()) continue;
-              try { JSON.parse(value); }
-              catch { throw new Error("JSONL 正文第 " + (index + 1) + " 行无效"); }
-            }
+          const mime = finalContentType.split(";", 1)[0].trim().toLowerCase();
+          const structuredTextMime =
+            mime === "application/json" ||
+            mime === "application/x-ndjson" ||
+            mime === "application/ndjson" ||
+            ((mime.startsWith("application/") || mime.startsWith("text/")) &&
+              mime.endsWith("+json"));
+          const mimeSubtype = mime.slice(mime.indexOf("/") + 1);
+          const unsafeStructuredMime = ["xml", "javascript", "ecmascript", "jscript"].some(
+            (type) => mimeSubtype.includes(type),
+          );
+          const textMime = mime.startsWith("text/") && !unsafeStructuredMime;
+          if (unsafeStructuredMime || (!textMime && !structuredTextMime)) {
+            throw new Error("JSON/JSONL 校验需要兼容的文本 Content-Type");
           }
         }
         const expectedHash = validation.sha256 ?? validation.contentHash ?? options.expectedContentHash;
-        if (expectedHash !== undefined && expectedHash !== null) {
-          if (typeof expectedHash !== "string" || !/^[a-f0-9]{64}$/iu.test(expectedHash)) {
-            throw new Error("expectedContentHash 必须是 SHA-256 十六进制摘要");
-          }
-          const digest = await crypto.subtle.digest("SHA-256", bytes);
-          const actualHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-          if (actualHash !== expectedHash.toLowerCase()) throw new Error("正文 SHA-256 与声明值不一致");
+        if (expectedHash !== undefined && expectedHash !== null && (typeof expectedHash !== "string" || !/^[a-f0-9]{64}$/iu.test(expectedHash))) {
+          throw new Error("expectedContentHash 必须是 SHA-256 十六进制摘要");
         }
-        return fileTool("write", {
-          path: String(options.path),
-          contentBase64: encode(bytes),
-          contentType: String(options.contentType || contentType || "application/octet-stream"),
-          mode: options.mode === "replace" ? "replace" : "create",
-          operationId: String(options.operationId || crypto.randomUUID()),
-          ...(options.expectedRevision === undefined ? {} : { expectedRevision: options.expectedRevision }),
-        });
+        let streamId;
+        let bytesTotal = 0;
+        let sequence = 0;
+        let formatText = "";
+        let jsonlRemainder = "";
+        const decoder = format ? new TextDecoder("utf-8", { fatal: true }) : undefined;
+        let reader;
+        let cancelReaderOnAbort;
+        const validateText = (text) => {
+          if (!text || !format) return;
+          if (format === "json") { formatText += text; return; }
+          const lines = (jsonlRemainder + text).split("\\n");
+          jsonlRemainder = lines.pop() || "";
+          for (const line of lines) {
+            const value = line.endsWith("\\r") ? line.slice(0, -1) : line;
+            if (!value.trim()) continue;
+            try { JSON.parse(value); }
+            catch { throw new Error("JSONL 文件包含无效行"); }
+          }
+        };
+        try {
+          if (signal.aborted) throw signal.reason || new Error("生命周期 Hook 已中止");
+          reader = fileReader(source).reader;
+          cancelReaderOnAbort = () => {
+            void reader.cancel(signal.reason).catch(() => undefined);
+          };
+          signal.addEventListener("abort", cancelReaderOnAbort, { once: true });
+          const requestedStreamId = crypto.randomUUID();
+          const stage = await bridgeCall(
+            "files.stage.begin",
+            { streamId: requestedStreamId },
+            { allowAborted: true, retry: true },
+          );
+          streamId = stage && stage.streamId;
+          if (streamId !== requestedStreamId) throw new Error("FileSystem stream stage 未建立");
+          if (signal.aborted) throw signal.reason || new Error("生命周期 Hook 已中止");
+          while (true) {
+            if (signal.aborted) throw signal.reason || new Error("生命周期 Hook 已中止");
+            const part = await reader.read();
+            if (part.done) break;
+            const chunk = part.value;
+            const bytes = chunk instanceof Uint8Array
+              ? chunk
+              : chunk instanceof ArrayBuffer
+                ? new Uint8Array(chunk)
+                : ArrayBuffer.isView(chunk)
+                  ? new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+                  : (() => { throw new TypeError("runtime.files stream chunks must be byte arrays"); })();
+            if (!bytes.byteLength) continue;
+            if (bytesTotal + bytes.byteLength > 30 * 1024 * 1024) throw new Error("FileSystem 单文件上限为 30 MiB");
+            bytesTotal += bytes.byteLength;
+            if (decoder) validateText(decoder.decode(bytes, { stream: true }));
+            for (let offset = 0; offset < bytes.byteLength; offset += 256 * 1024) {
+              const chunk = bytes.subarray(offset, Math.min(bytes.byteLength, offset + 256 * 1024));
+              await bridgeCall("files.stage.chunk", {
+                streamId,
+                sequence,
+                contentBase64: encode(chunk),
+              }, { retry: true });
+              sequence += 1;
+            }
+          }
+          if (decoder) {
+            const tail = decoder.decode();
+            validateText(tail);
+            if (format === "json") JSON.parse(formatText);
+            if (format === "jsonl" && jsonlRemainder.trim()) {
+              const value = jsonlRemainder.endsWith("\\r") ? jsonlRemainder.slice(0, -1) : jsonlRemainder;
+              JSON.parse(value);
+            }
+          }
+          if (declaredLength !== undefined && declaredLength !== bytesTotal) throw new Error("Content-Length 与实际字节数不一致");
+          if (options.expectedBytes !== undefined && Number(options.expectedBytes) !== bytesTotal) throw new Error("正文长度与 expectedBytes 不一致");
+          const staged = await bridgeCall("files.stage.finish", { streamId }, { retry: true });
+          if (!staged || staged.streamId !== streamId || staged.byteLength !== bytesTotal || typeof staged.sha256 !== "string") {
+            throw new Error("FileSystem stream 暂存回执无效");
+          }
+          if (expectedHash && staged.sha256 !== expectedHash.toLowerCase()) throw new Error("正文 SHA-256 与声明值不一致");
+          return await fileTool("write", {
+            path: String(options.path),
+            contentStreamId: streamId,
+            contentStreamByteLength: bytesTotal,
+            contentStreamSha256: staged.sha256,
+            contentType: finalContentType,
+            mode,
+            operationId,
+            ...(options.expectedRevision === undefined ? {} : { expectedRevision: options.expectedRevision }),
+          });
+        } catch (error) {
+          await reader?.cancel(error).catch(() => undefined);
+          if (typeof streamId === "string") {
+            await bridgeCall("files.stage.abort", { streamId }, { allowAborted: true }).catch(() => undefined);
+          }
+          throw error;
+        } finally {
+          if (cancelReaderOnAbort) signal.removeEventListener("abort", cancelReaderOnAbort);
+        }
       },
       writeStream: async (options = {}) => {
-        const source = options.response ?? options.body;
+        const source = options.response ?? options.stream ?? options.body;
         return files.save(source, options);
       },
       stat: (path) => fileTool("stat", { path: String(path) }),
@@ -481,6 +708,8 @@ export function lifecycleHookMainWorldCode(
         setValue: storageApi ? storageApi.set : unavailable("gm.setValue"),
         deleteValue: storageApi ? storageApi.delete : unavailable("gm.deleteValue"),
         listValues: storageApi ? storageApi.list : unavailable("gm.listValues"),
+        addValueChangeListener: storageApi ? storageApi.watch : unavailable("gm.addValueChangeListener"),
+        removeValueChangeListener: storageApi ? storageApi.unwatch : unavailable("gm.removeValueChangeListener"),
         openInTab: bridge ? gmOpenInTab : unavailable("gm.openInTab"),
         download: bridge ? gmDownload : unavailable("gm.download"),
         setClipboard: bridge ? gmSetClipboard : unavailable("gm.setClipboard"),
@@ -503,6 +732,7 @@ export function lifecycleHookMainWorldCode(
     });
     const finish = () => {
       clearTimeout(timeoutTimer);
+      if (!controller.signal.aborted) controller.abort(new DOMException("Hook execution settled", "AbortError"));
       if (registry.get(executionId) === controller) registry.delete(executionId);
       if (registry.size === 0 && root[registryKey] === registry) delete root[registryKey];
     };

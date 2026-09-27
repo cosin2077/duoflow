@@ -32,6 +32,7 @@ import {
   LifecycleHookRuntimeBroker,
   type LifecycleHookRuntimeTarget,
 } from "../src/features/agent/lifecycle-hook-runtime";
+import { DexieLifecycleHookRuntimePersistence } from "../src/features/agent/lifecycle-hook-runtime-persistence";
 import {
   LIFECYCLE_HOOK_TOOL_APPROVAL_PORT,
   LifecycleHookToolApproval,
@@ -216,6 +217,7 @@ type LifecycleHookToolCallRequest = {
   hookName: string;
   toolName: string;
   arguments: Record<string, unknown>;
+  fileContent?: { content: Uint8Array; sha256: string };
   target: LifecycleHookRuntimeTarget;
   signal: AbortSignal;
 };
@@ -1132,6 +1134,7 @@ export default defineBackground(() => {
     iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
     notifications: chrome.notifications,
     storage: chrome.storage.local,
+    persistence: new DexieLifecycleHookRuntimePersistence(database),
     async isHookCurrent(hookId, revision, origin) {
       const snapshot = await settings.getSnapshot();
       if (
@@ -1653,10 +1656,15 @@ export default defineBackground(() => {
     let approved = false;
     try {
       toolArguments = JSON.parse(JSON.stringify(input.arguments)) as Record<string, unknown>;
-      const approvalArguments = await summarizeLifecycleHookToolApprovalArguments(
-        input.toolName,
-        toolArguments,
-      );
+      const approvalArguments = await summarizeLifecycleHookToolApprovalArguments(input.toolName, {
+        ...toolArguments,
+        ...(input.fileContent === undefined
+          ? {}
+          : {
+              contentStreamByteLength: input.fileContent.content.byteLength,
+              contentStreamSha256: input.fileContent.sha256,
+            }),
+      });
       approved = await lifecycleHookToolApproval.request({
         hookId: input.hookId,
         hookName: input.hookName,
@@ -1694,6 +1702,12 @@ export default defineBackground(() => {
     if (toolArguments === undefined) {
       throw domainError("INVALID_MESSAGE", "Hook 工具参数无法序列化");
     }
+    if (input.fileContent !== undefined) {
+      if (input.toolName !== "file_system" || toolArguments.action !== "write") {
+        throw domainError("INVALID_MESSAGE", "FileSystem stream 只能提交为 write 操作");
+      }
+      toolArguments.contentBytes = input.fileContent.content;
+    }
 
     await lifecycleHookToolAudit.append({
       hookId: input.hookId,
@@ -1710,7 +1724,10 @@ export default defineBackground(() => {
           ? await (await workflow).findLatestForTab(input.target.tabId)
           : undefined;
       if (input.toolName === "file_system" && activeSession === undefined) {
-        throw domainError("PERMISSION_DENIED", "Lifecycle Hook FileSystem 需要当前标签页的 Agent 会话");
+        throw domainError(
+          "PERMISSION_DENIED",
+          "Lifecycle Hook FileSystem 需要当前标签页的 Agent 会话",
+        );
       }
       const callId = createId("tool");
       const now = Date.now();
@@ -2692,15 +2709,20 @@ export default defineBackground(() => {
             documentId: sender.documentId,
             origin: eventOrigin,
           };
+          const stateSession = await (await workflow).findLatestForTab(sender.tab.id);
           runtimeGrant = lifecycleHookRuntime.issue({
             hookId: hook.id ?? execute.hookId,
             hookName: hook.name,
             revision: hook.revision ?? execute.revision,
             target: capabilityTarget,
+            ...(stateSession === undefined
+              ? {}
+              : { stateConversationId: stateSession.conversation.id }),
             allowedToolNames: hook.allowedToolNames.filter(
               (name) => !LIFECYCLE_HOOK_TOOL_BLOCKLIST.has(name),
             ),
           });
+          await runtimeGrant.ready;
           fetchGrant = privilegedCustomToolFetch.issue({
             runId: RunIdSchema.parse(createId("run")),
             target: {
