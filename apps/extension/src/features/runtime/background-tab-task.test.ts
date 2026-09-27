@@ -5,10 +5,18 @@ import {
   type PageTarget,
   type RunId,
 } from "@web-assist/contracts";
+import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import type { BackgroundTabTaskEnvelope } from "../../platform/storage/database";
+import { WebAssistDatabase } from "../../platform/storage/database";
 import type { DocumentBinding } from "../supervisor/document-registry";
-import { BackgroundTabTaskService, cancelPersistedRun } from "./background-tab-task";
+import {
+  BACKGROUND_TAB_TASK_PREPARING_TTL_MS,
+  BACKGROUND_TAB_TASK_RUNNING_TTL_MS,
+  BackgroundTabTaskService,
+  cancelPersistedRun,
+  createBackgroundTabTaskPersistence,
+} from "./background-tab-task";
 
 function firstEnvelope(envelopes: Map<string, BackgroundTabTaskEnvelope>) {
   const envelope = [...envelopes.values()][0];
@@ -90,6 +98,7 @@ function setup() {
     listRecoverableEnvelopes: vi.fn(async () =>
       [...envelopes.values()].filter((envelope) => envelope.delivery !== "finalized"),
     ),
+    listEnvelopes: vi.fn(async () => [...envelopes.values()]),
     settleEnvelope: vi.fn(
       async (id: string, status: "completed" | "failed" | "closed" | "cancelled") => {
         const envelope = envelopes.get(id);
@@ -98,6 +107,27 @@ function setup() {
         return true;
       },
     ),
+    expireEnvelope: vi.fn(async (id: string, failureReason: string, now: number) => {
+      const envelope = envelopes.get(id);
+      if (envelope?.status !== "active" && envelope?.status !== "preparing") return undefined;
+      const expired = {
+        ...envelope,
+        status: "failed" as const,
+        phase: "terminal" as const,
+        delivery: "pending" as const,
+        deliveryClaim: undefined,
+        failureReason,
+        settledAt: now,
+        updatedAt: now,
+      };
+      envelopes.set(id, expired);
+      return expired;
+    }),
+    deleteEnvelope: vi.fn(async (id: string) => {
+      envelopes.delete(id);
+    }),
+    scheduleExpiryAlarm: vi.fn(async (_when: number) => undefined),
+    clearExpiryAlarm: vi.fn(async () => undefined),
     activateEnvelope: vi.fn(async (id: string) => {
       const envelope = envelopes.get(id);
       if (!envelope) return undefined;
@@ -166,6 +196,20 @@ describe("BackgroundTabTaskService", () => {
 
     expect(order).toEqual(["persist", "stop"]);
     expect(persisted.status).toBe("aborted");
+  });
+
+  it("schedules a durable one-shot alarm for the running-task deadline", async () => {
+    const { service, dependencies, envelopes } = setup();
+    await service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "读取页面",
+      wait: false,
+    });
+    const envelope = firstEnvelope(envelopes);
+
+    expect(dependencies.scheduleExpiryAlarm).toHaveBeenLastCalledWith(
+      envelope.createdAt + BACKGROUND_TAB_TASK_RUNNING_TTL_MS,
+    );
   });
 
   it("aborts the child Run and settles a cancelled envelope without restoring it", async () => {
@@ -431,6 +475,142 @@ describe("BackgroundTabTaskService", () => {
     await vi.waitFor(() => expect(dependencies.appendOutcome).toHaveBeenCalled());
   });
 
+  it("expires a preparation stalled beyond thirty minutes and closes its tab", async () => {
+    const { service, dependencies, envelopes } = setup();
+    const document = deferred<DocumentBinding>();
+    dependencies.waitForDocument.mockReturnValue(document.promise);
+    const dispatch = service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "读取页面",
+      wait: true,
+    });
+    await vi.waitFor(() => expect(firstEnvelope(envelopes).phase).toBe("waiting-document"));
+    const envelope = firstEnvelope(envelopes);
+    envelopes.set(envelope.id, {
+      ...envelope,
+      createdAt: Date.now() - BACKGROUND_TAB_TASK_PREPARING_TTL_MS - 1,
+    });
+
+    await service.expireStaleTasks(Date.now());
+    await expect(dispatch).resolves.toMatchObject({ status: "failed" });
+
+    expect(firstEnvelope(envelopes)).toMatchObject({
+      status: "failed",
+      failureReason: expect.stringContaining("30 分钟"),
+      delivery: "finalized",
+    });
+    expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+    expect(dependencies.appendOutcome).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining("30 分钟"),
+      expect.any(String),
+    );
+  });
+
+  it("expires a seven-day run and removes finalized task records after retention", async () => {
+    const { service, dependencies, envelopes, child } = setup();
+    await service.dispatch(createId("run"), {
+      url: "https://child.example/task",
+      instruction: "读取页面",
+      wait: false,
+    });
+    const envelope = firstEnvelope(envelopes);
+    envelopes.set(envelope.id, {
+      ...envelope,
+      createdAt: Date.now() - BACKGROUND_TAB_TASK_RUNNING_TTL_MS - 1,
+    });
+
+    await service.expireStaleTasks(Date.now());
+
+    expect(firstEnvelope(envelopes)).toMatchObject({
+      status: "failed",
+      failureReason: expect.stringContaining("7 天"),
+      delivery: "finalized",
+    });
+    expect(dependencies.stopRun).toHaveBeenCalledWith(child.id);
+    expect(dependencies.closeTab).toHaveBeenCalledWith(9);
+    expect(dependencies.appendOutcome).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining("7 天"),
+      expect.any(String),
+    );
+
+    const failed = firstEnvelope(envelopes);
+    envelopes.set(failed.id, {
+      ...failed,
+      createdAt: Date.now() - BACKGROUND_TAB_TASK_RUNNING_TTL_MS - 1,
+    });
+    await service.expireStaleTasks(Date.now());
+    expect(envelopes.has(failed.id)).toBe(false);
+    expect(dependencies.deleteEnvelope).toHaveBeenCalledWith(failed.id);
+  });
+
+  it("retries expired delivery claims and continues sweeping after one task fails", async () => {
+    const { service, dependencies, envelopes } = setup();
+    await service.dispatch(createId("run"), {
+      url: "https://first.example/task",
+      instruction: "处理第一项",
+      wait: false,
+    });
+    await service.dispatch(createId("run"), {
+      url: "https://second.example/task",
+      instruction: "处理第二项",
+      wait: false,
+    });
+    const [first, second] = [...envelopes.values()];
+    if (!first || !second) throw new Error("expected two background task envelopes");
+    for (const envelope of [first, second]) {
+      envelopes.set(envelope.id, {
+        ...envelope,
+        status: "failed",
+        phase: "terminal",
+        delivery: "claimed",
+        deliveryClaim: { owner: "dead-worker", claimedAt: 0, expiresAt: 0 },
+      });
+    }
+    dependencies.appendOutcome.mockImplementation(async (_runId, message) => {
+      if (message.includes("first.example")) throw new Error("source conversation is unavailable");
+    });
+
+    await expect(service.expireStaleTasks()).rejects.toThrow("source conversation is unavailable");
+
+    expect(dependencies.appendOutcome).toHaveBeenCalledTimes(2);
+    expect(envelopes.get(first.id)?.delivery).toBe("claimed");
+    expect(envelopes.get(second.id)?.delivery).toBe("finalized");
+    expect(dependencies.scheduleExpiryAlarm).toHaveBeenCalled();
+  });
+
+  it("does not let a late preparation write replace an expired terminal record", async () => {
+    const database = new WebAssistDatabase(`background-tab-task-expiry-${crypto.randomUUID()}`);
+    const persistence = createBackgroundTabTaskPersistence(database);
+    const envelope: BackgroundTabTaskEnvelope = {
+      id: "background-tab-task:late-write",
+      sourceRunId: createId("run"),
+      outcomeMessageId: createId("message"),
+      url: "https://child.example/task",
+      closeOnDone: true,
+      instruction: "读取页面",
+      status: "preparing",
+      phase: "opening",
+      delivery: "pending",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    try {
+      await persistence.saveEnvelope(envelope);
+      await persistence.expireEnvelope(envelope.id, "已过期", Date.now());
+      await expect(
+        persistence.saveEnvelope({ ...envelope, phase: "waiting-document" }),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      await expect(persistence.getEnvelope(envelope.id)).resolves.toMatchObject({
+        status: "failed",
+        failureReason: "已过期",
+      });
+    } finally {
+      database.close();
+    }
+  });
+
   it("projects a registered document binding to the canonical child PageTarget", async () => {
     const { service, dependencies } = setup();
     dependencies.waitForDocument.mockResolvedValue({
@@ -498,7 +678,7 @@ describe("BackgroundTabTaskService", () => {
     );
     expect(dependencies.appendOutcome).toHaveBeenCalledWith(
       expect.any(String),
-      expect.stringContaining("后台任务失败 · child.example（任务已终止）"),
+      expect.stringContaining("后台任务失败 · child.example：任务已终止"),
       expect.stringMatching(/^message_/),
     );
   });

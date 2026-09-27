@@ -126,7 +126,7 @@ test("brokers isolated Hook storage, notifications, and exact-origin gmFetch", a
   }
 
   try {
-    await extension.page.goto(pageUrl);
+    await extension.page.goto(pageUrl, { waitUntil: "commit" });
     for (const hook of hooks) {
       await expect(extension.page.locator("html")).toHaveAttribute(
         `data-${hook.id}`,
@@ -227,7 +227,7 @@ test("revokes an isolated Hook capability when its execution times out", async (
   }
 
   try {
-    await extension.page.goto(pageUrl);
+    await extension.page.goto(pageUrl, { waitUntil: "commit" });
     await expect(extension.page.locator("html")).toHaveAttribute(
       "data-hook-timeout-started",
       "true",
@@ -240,6 +240,112 @@ test("revokes an isolated Hook capability when its execution times out", async (
       );
     });
     expect(stored).toEqual([]);
+  } finally {
+    await (await extension.worker()).evaluate(async () => {
+      await chrome.storage.local.remove("lifecycle-hooks.v1");
+    });
+  }
+});
+
+test("requires per-call approval before an isolated Hook can run a browser tool", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  const pageUrl = `${providerServer.primaryUrl}/basic`;
+  const hook = {
+    schemaVersion: 1,
+    id: "hook_tool_approval_e2e",
+    name: "审批后读取页面",
+    scope: { type: "origin", origin: new URL(pageUrl).origin },
+    triggers: ["dom_ready"],
+    source: `async ({ document, callTool }) => {
+      document.documentElement.dataset.hookToolStarted = "true";
+      try {
+        const result = await callTool("get_page_text", { scope: "main", segment: "paragraph", maxChars: 1000 });
+        document.documentElement.dataset.hookToolResult = result.observation;
+      } catch (error) {
+        document.documentElement.dataset.hookToolError = JSON.stringify({
+          name: error && error.name,
+          code: error && error.code,
+          message: error && error.message,
+        });
+      }
+    }`,
+    executionWorld: "USER_SCRIPT",
+    connectOrigins: [],
+    allowedToolNames: ["get_page_text"],
+    options: { debounceMs: 50, timeoutMs: 30_000, maxRunsPerDocument: 1 },
+    enabled: true,
+    revision: 1,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  await extension.rpc("settings.lifecycle-hooks.save", { hooks: [hook], deletedIds: [] });
+  expect(
+    await extension.rpc<Array<{ id: string; allowedToolNames: string[] }>>(
+      "settings.lifecycle-hooks.load",
+      {},
+    ),
+  ).toEqual([expect.objectContaining({ id: hook.id, allowedToolNames: ["get_page_text"] })]);
+
+  try {
+    await extension.page.goto(pageUrl, { waitUntil: "commit" });
+    await expect(extension.page.locator("html")).toHaveAttribute("data-hook-tool-started", "true");
+    const approvalHost = extension.page.locator("[data-web-assist-hook-approval]");
+    await expect(approvalHost).toHaveAttribute("data-state", "pending");
+    await expect
+      .poll(() =>
+        extension.page.evaluate(() => {
+          const host = document.querySelector<HTMLElement>("[data-web-assist-hook-approval]");
+          return host !== null && host.shadowRoot === null;
+        }),
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        extension.page.evaluate(() =>
+          document.activeElement?.matches("[data-web-assist-hook-approval]"),
+        ),
+      )
+      .toBe(true);
+    await extension.page.keyboard.press("Enter");
+    await expect(approvalHost).toHaveAttribute("data-state", "idle");
+    await expect
+      .poll(() => extension.page.locator("html").getAttribute("data-hook-tool-error"))
+      .toContain("用户拒绝");
+    await expect
+      .poll(async () =>
+        extension.rpc<Array<{ outcome: string; toolName: string }>>(
+          "settings.lifecycle-hooks.audit",
+          { hookId: hook.id },
+        ),
+      )
+      .toEqual([expect.objectContaining({ outcome: "denied", toolName: "get_page_text" })]);
+
+    await extension.page.goto(pageUrl, { waitUntil: "commit" });
+    await expect(extension.page.locator("html")).toHaveAttribute("data-hook-tool-started", "true");
+    await expect(approvalHost).toHaveAttribute("data-state", "pending");
+    // Focus starts on the safe default (deny); Tab reaches allow and Enter is a trusted input.
+    await extension.page.keyboard.press("Tab");
+    await extension.page.keyboard.press("Enter");
+    await expect(approvalHost).toHaveAttribute("data-state", "idle");
+    await expect
+      .poll(() => extension.page.locator("html").getAttribute("data-hook-tool-result"))
+      .toContain("Web Assist E2E");
+    await expect
+      .poll(async () =>
+        extension.rpc<Array<{ outcome: string; toolName: string }>>(
+          "settings.lifecycle-hooks.audit",
+          { hookId: hook.id },
+        ),
+      )
+      .toEqual([
+        expect.objectContaining({ outcome: "succeeded", toolName: "get_page_text" }),
+        expect.objectContaining({ outcome: "approved", toolName: "get_page_text" }),
+        expect.objectContaining({ outcome: "denied", toolName: "get_page_text" }),
+      ]);
   } finally {
     await (await extension.worker()).evaluate(async () => {
       await chrome.storage.local.remove("lifecycle-hooks.v1");

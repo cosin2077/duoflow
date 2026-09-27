@@ -44,6 +44,16 @@ const LifecycleHookConnectOriginsSchema = z
   })
   .default([]);
 
+const LifecycleHookAllowedToolNamesSchema = z
+  .array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u))
+  .max(80)
+  .superRefine((values, context) => {
+    if (new Set(values).size !== values.length) {
+      context.addIssue({ code: "custom", message: "allowedToolNames 不能重复" });
+    }
+  })
+  .default([]);
+
 export const LifecycleHookScopeSchema = z.union([
   z.literal("global"),
   z.object({ type: z.literal("global") }).strict(),
@@ -84,13 +94,23 @@ export const LifecycleHookInputSchema = z
       .max(64 * 1024),
     executionWorld: LifecycleHookExecutionWorldSchema.default("MAIN"),
     connectOrigins: LifecycleHookConnectOriginsSchema,
+    allowedToolNames: LifecycleHookAllowedToolNamesSchema,
     options: LifecycleHookOptionsSchema,
     enabled: z.boolean().default(true),
     revision: z.number().int().positive().optional(),
     createdAt: z.number().int().positive().optional(),
     updatedAt: z.number().int().positive().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    if (value.allowedToolNames.length > 0 && value.executionWorld !== "USER_SCRIPT") {
+      context.addIssue({
+        code: "custom",
+        path: ["executionWorld"],
+        message: "Hook 工具调用需要启用扩展隔离世界",
+      });
+    }
+  });
 
 export const LifecycleHookCommandSchema = z
   .object({
@@ -145,6 +165,13 @@ export const LIFECYCLE_HOOK_JSON_SCHEMA = {
       maxItems: 50,
       uniqueItems: true,
       items: { type: "string", format: "uri" },
+      default: [],
+    },
+    allowedToolNames: {
+      type: "array",
+      maxItems: 80,
+      uniqueItems: true,
+      items: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
       default: [],
     },
     options: {

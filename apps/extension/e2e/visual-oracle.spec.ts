@@ -379,6 +379,15 @@ test("matches the upstream Settings shared structure before native upgrades", as
       },
     ];
     for (const surface of surfaces) {
+      if (surface.name === "provider") {
+        // Clearing a locally stored secret is a Chrome-native extension control.
+        // Remove that extra action for the shared-structure comparison only.
+        await surface.extension.evaluate((section) => {
+          for (const button of section.querySelectorAll<HTMLButtonElement>(".wa-secret-clear")) {
+            button.remove();
+          }
+        });
+      }
       const [upstreamElements, extensionElements] =
         surface.name === "header"
           ? await Promise.all([
@@ -531,6 +540,11 @@ test("matches the upstream Settings shared structure before native upgrades", as
                             selectField: ".pc-select-field",
                             selectLabel: ".pc-select-field label",
                             select: ".pc-select-field .pc-input-f",
+                            holdToExplain: ".pc-capability-row",
+                            holdToExplainCopy: ".pc-capability-copy",
+                            holdToExplainControl: ".pc-field-control",
+                            holdToExplainSwitch: ".pc-switch",
+                            holdToExplainSiteToggle: ".pc-site-toggle",
                           }),
                           inspectElements(surface.extension, {
                             heading: ".wa-section-heading",
@@ -549,6 +563,11 @@ test("matches the upstream Settings shared structure before native upgrades", as
                             selectField: ".wa-select-field",
                             selectLabel: ".wa-select-field label",
                             select: ".wa-select-field .wa-input-f",
+                            holdToExplain: ".wa-capability-row",
+                            holdToExplainCopy: ".wa-capability-copy",
+                            holdToExplainControl: ".wa-site-agent-control",
+                            holdToExplainSwitch: ".wa-site-agent-control .wa-switch",
+                            holdToExplainSiteToggle: ".wa-site-agent-control .wa-site-toggle",
                           }),
                         ])
                       : surface.name === "services"
@@ -677,7 +696,7 @@ test("matches the upstream Settings shared structure before native upgrades", as
             ])
           : undefined;
       const capabilityRows =
-        surface.name === "capabilities"
+        surface.name === "capabilities" || surface.name === "shortcuts"
           ? await Promise.all([
               surface.upstream.locator(".pc-capability-row").evaluateAll((rows) =>
                 rows.map((row) => {
@@ -687,7 +706,11 @@ test("matches the upstream Settings shared structure before native upgrades", as
                 }),
               ),
               surface.extension
-                .locator(".wa-capability-list > .wa-switch-line")
+                .locator(
+                  surface.name === "shortcuts"
+                    ? ".wa-capability-row"
+                    : ".wa-capability-list > .wa-field, .wa-capability-list > .wa-capability-row",
+                )
                 .evaluateAll((rows) =>
                   rows.map((row) => {
                     const box = row.getBoundingClientRect();

@@ -649,35 +649,63 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
         return { root, backupRoot, home: nativeHome };
       },
       async reload() {
-        const current = await extensionWorker(context);
-        const cdp = await context.newCDPSession(page);
-        let versionId: string | undefined;
-        let runningStatus: string | undefined;
-        cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
-          const version = versions.find((candidate) => candidate.scriptURL === current.url());
-          if (version) {
-            versionId = version.versionId;
-            runningStatus = version.runningStatus;
+        const pageUrl = page.url();
+        if (pageUrl !== "about:blank") await page.goto("about:blank");
+        try {
+          const current = await extensionWorker(context);
+          const cdp = await context.newCDPSession(page);
+          let versionId: string | undefined;
+          let runningStatus: string | undefined;
+          cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
+            const version = versions.find((candidate) => candidate.scriptURL === current.url());
+            if (version) {
+              versionId = version.versionId;
+              runningStatus = version.runningStatus;
+            }
+          });
+          try {
+            await cdp.send("ServiceWorker.enable");
+            await expect.poll(() => runningStatus).toBe("running");
+            if (versionId === undefined)
+              throw new Error("Extension service worker version is missing");
+            await cdp.send("ServiceWorker.stopWorker", { versionId });
+            await expect.poll(() => runningStatus).toBe("stopped");
+          } finally {
+            await cdp.detach();
           }
-        });
-        try {
-          await cdp.send("ServiceWorker.enable");
-          await expect.poll(() => runningStatus).toBe("running");
-          if (versionId === undefined)
-            throw new Error("Extension service worker version is missing");
-          await cdp.send("ServiceWorker.stopWorker", { versionId });
-          await expect.poll(() => runningStatus).toBe("stopped");
+          // Stopping an MV3 worker does not itself create another worker. Wake it
+          // with the same extension RPC the application uses, and wait for that
+          // request to complete before the next test action.
+          const wakePage = await openExtensionPage("options.html");
+          try {
+            await expect
+              .poll(
+                async () => {
+                  try {
+                    await trustedRpc(wakePage, "run.list", {});
+                    return true;
+                  } catch (error) {
+                    if (
+                      error instanceof Error &&
+                      /Could not establish connection|Receiving end does not exist/.test(
+                        error.message,
+                      )
+                    ) {
+                      return false;
+                    }
+                    throw error;
+                  }
+                },
+                { timeout: 5_000, intervals: [25, 50, 100, 250] },
+              )
+              .toBe(true);
+          } finally {
+            await wakePage.close();
+          }
         } finally {
-          await cdp.detach();
-        }
-        // Stopping an MV3 worker does not itself create another worker. Wake it
-        // with the same extension RPC the application uses, and wait for that
-        // request to complete before the next test action.
-        const wakePage = await openExtensionPage("options.html");
-        try {
-          await trustedRpc(wakePage, "run.list", {});
-        } finally {
-          await wakePage.close();
+          if (pageUrl !== "about:blank" && !page.isClosed()) {
+            await page.goto(pageUrl, { waitUntil: "commit" });
+          }
         }
       },
     };

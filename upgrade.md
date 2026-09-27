@@ -1,5 +1,24 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-27 Lifecycle Hook 内置工具调用审批闭环
+
+- 对齐上游 `runtime.tools/callTool` 的直接工具运行时入口，同时利用 Chrome 扩展能力加入更细授权：工具默认关闭，用户为每个隔离 Hook 配置 allowlist，调用时再按具体工具和完整参数单次确认；不继承 Agent 自主执行授权。
+- 审批通过 content script 预建立的 Chrome Port 按 tab/frame/Document 绑定。页面 UI 使用闭合 Shadow Root 隔离完整参数，初始焦点为拒绝，并只接受 `isTrusted` 的鼠标/键盘决定；超时、撤权、导航、断连、重复 Port 和超额请求均 fail-closed。决定后再次检查增强控制权限、Hook revision、作用域与工具 allowlist，再经现有 guarded ToolDispatcher 执行，并签发 10 秒、单工具、单次 grant。
+- 设置页展示当前内置页面工具清单与最近审计记录。审计限制为 Hook/工具身份、时间、结果和截断错误码，不保存参数或工具结果；配置管理工具不能从 Hook 内调用。文件、Agent state/progress/wait、开标签和下载暂未开放。
+- Chromium 用例覆盖拒绝、可信输入批准、实际读取页面正文、一次性审批与 `denied/approved/succeeded` 审计；用例等待导航 commit 后执行审批交互。首次整套运行还发现 Worker 显式停止和活跃页面 Port 的 fixture 竞态；fixture 现在在停止前暂离页面、唤醒 Worker 后恢复，完整 Playwright 75/75 通过。
+- 最新验证：Hook 定向测试 33/33，Extension 全量 Vitest 174 文件/1,453 项，Extension TypeScript 与 WXT production build 通过。根 `pnpm test` 身份签名验证需联网且本轮不可用，Contracts 54/54 已单独通过；其余 workspace 测试未重跑。
+- 该能力与其余 Hook 同属上游 `0.63.9` 对齐快照，不提升扩展版本。source ledger 的 `lifecycle-hooks` 上游区仍是 `unreviewed`，真实浏览器长期运行和逐项双运行时差分没有因此完成。
+
+## 2026-09-27 Client `0.63.9` 设置对齐与交付复验
+
+- Client `0.63.9` / Server `0.21.0` 基线、upstream Oracle、surface index 与源码账本保持同步；本轮不修改 dirty sibling 上游。扩展版本不因样式/fixture 修正重复递增。
+- 设置页窄屏现恢复上游 12px 分区间距、Provider 标签与控件 6px 间距、提示文字 4px 间距。修复前两个 mobile Oracle 的 Provider 区纵向偏移；修复后 desktop-dark/mobile-light/mobile-dark 均通过。更新唯一受影响的窄侧栏 Provider 截图，不更新上游视觉 Oracle。
+- E2E harness 在 Chrome MV3 Worker 刚重启且 message listener 尚未注册时，对只读 `run.list` RPC 的 transient no-receiver 错误短暂轮询，避免把 Worker 启动竞态误报成扩展功能失败；增强控制与 Lifecycle Hook 组合用例重复两轮 8/8。
+- 后台标签任务持久化清理沿用本轮 dirty 实现：30 分钟准备态与 7 天运行态期限由 durable Chrome alarm 触发；超期时中止子 Run、关闭任务页、向源会话投递失败状态，终态记录到保留期后清理；崩溃中断的结果投递可重试。定向回归包含 stall、超期、关闭、投递重试和 sweep 错误隔离。
+- Hook 安全边界复核发现文档过期：生产 `USER_SCRIPT` runtime 已支持文档/Hook revision 绑定的一次性 broker，提供 Hook 私有 storage、Chrome 通知和限制到 `connectOrigins` 的 gmFetch；每次执行结束或撤权会撤销能力。**当时**仍未开放 `runtime.tools/callTool` 与文件/Agent 工具；工具调用审批现已按上方新记录实现。
+- 最终验证数据见 [`qa.md`](qa.md)：Extension Vitest 170 文件/1,438 项，Contracts 54、Agent Core 83、Companion 26、Server 222、scripts 35 全部通过；完整 Playwright 74/74；各包 TypeScript、WXT/Server/Companion build、upstream audit、surface index、source ledger progress、Server parity、Biome 和 `git diff --check` 通过。
+- 本机确定性 fixture 未覆盖真实 Google OAuth/Drive 账号或生产 Server；41 个 Client source-ledger 区域仍未逐项审阅，OOPIF/worker/设备行为及 62 项逐案双运行时差分尚未完成。
+
 ## 2026-09-26 Client `console_logs` 持续捕获与读取屏障
 
 - 将页面日志捕获移到 `document_start` MAIN world，保留页面原有 console 调用；隔离世界以可重试 ready/ack 握手确认安装，并用当前 Chrome Document ID 绑定后台记录路由。

@@ -1,11 +1,16 @@
 import { mountPageShell } from "../../src/content/mount-page-shell";
 import { installContentExecutor } from "../../src/content/runtime";
+import {
+  disposeChromeLifecycleHookToolApprovalSource,
+  installChromeLifecycleHookToolApprovalSource,
+} from "../../src/features/agent/lifecycle-hook-tool-approval-client";
 import "../../src/styles/highlights.css";
 
 export default defineContentScript({
   matches: ["<all_urls>"],
   runAt: "document_start",
   async main(ctx) {
+    installChromeLifecycleHookToolApprovalSource();
     const installedExecutor = installContentExecutor();
     const handlePageMessage = (message: unknown) => {
       if (
@@ -117,6 +122,7 @@ export default defineContentScript({
       disposed = true;
       shellObserver.disconnect();
       chrome.runtime.onMessage.removeListener(handlePageMessage);
+      disposeChromeLifecycleHookToolApprovalSource();
       installedExecutor.dispose();
       ui.remove();
     });

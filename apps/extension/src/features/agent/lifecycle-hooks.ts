@@ -39,6 +39,7 @@ export interface LifecycleHook {
   source: string;
   executionWorld: LifecycleHookExecutionWorld;
   connectOrigins: string[];
+  allowedToolNames: string[];
   options: { debounceMs: number; timeoutMs: number; maxRunsPerDocument: number };
   enabled: boolean;
   revision: number;
@@ -288,6 +289,7 @@ function normalize(
     source,
     executionWorld: input.executionWorld,
     connectOrigins: [...input.connectOrigins].sort(),
+    allowedToolNames: [...input.allowedToolNames].sort(),
     options: input.options,
     enabled: input.enabled,
     revision: input.revision ?? 1,

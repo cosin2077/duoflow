@@ -488,12 +488,26 @@ select:focus-visible {
   --wa-settings-muted: #6b7084;
   --wa-settings-label: #4c5167;
   --wa-settings-line: #e2e4ee;
+  --wa-settings-code: #62677b;
   --wa-settings-accent: #5747ee;
   --wa-settings-accent-soft: #eeecff;
   --wa-settings-success: #23814c;
   --wa-settings-success-soft: #eaf8ef;
   --wa-settings-warning: #a66b13;
   --wa-settings-warning-soft: #fff8e9;
+  --wa-settings-warning-line: #f0d9ad;
+  --wa-settings-risk-danger: #a13c45;
+  --wa-settings-body-size: 13px;
+  --wa-settings-caption-size: 12px;
+  --wa-settings-control-height: 36px;
+  --wa-settings-control-padding-y: 7px;
+  --wa-settings-label-column: 160px;
+  --wa-settings-label-offset: 8px;
+  --wa-settings-site-toggle-size: 32px;
+  --wa-settings-space-1: 6px;
+  --wa-settings-space-2: 8px;
+  --wa-settings-space-3: 12px;
+  --wa-settings-row-padding: 12px;
   --wa-settings-info-border: #bed3ff;
   --wa-settings-info-bg: #f2f6ff;
   --wa-settings-info-text: #59627a;
@@ -565,8 +579,33 @@ select:focus-visible {
 .wa-settings-view[data-settings-density="compact"] .wa-settings-card {
   width: min(100%, 45rem);
 }
+.wa-settings-view[data-settings-density="compact"] {
+  --wa-settings-space-1: 4px;
+  --wa-settings-space-2: 6px;
+  --wa-settings-space-3: 8px;
+  --wa-settings-row-padding: 6px;
+  --wa-settings-body-size: 12px;
+  --wa-settings-caption-size: 11px;
+  --wa-settings-control-height: 30px;
+  --wa-settings-control-padding-y: 5px;
+  --wa-settings-label-column: 128px;
+  --wa-settings-label-offset: 4px;
+  --wa-settings-site-toggle-size: 28px;
+}
 .wa-settings-view[data-settings-density="spacious"] .wa-settings-card {
   width: min(100%, 57.5rem);
+}
+.wa-settings-view[data-settings-density="spacious"] {
+  --wa-settings-space-1: 8px;
+  --wa-settings-space-2: 12px;
+  --wa-settings-space-3: 16px;
+  --wa-settings-row-padding: 16px;
+  --wa-settings-body-size: 14px;
+  --wa-settings-control-height: 40px;
+  --wa-settings-control-padding-y: 9px;
+  --wa-settings-label-column: 176px;
+  --wa-settings-label-offset: 10px;
+  --wa-settings-site-toggle-size: 34px;
 }
 .wa-settings-body {
   display: flex;
@@ -1199,25 +1238,38 @@ select:focus-visible {
 .wa-capability-list {
   border-top: 1px solid var(--wa-settings-line);
 }
+.wa-settings-section[data-settings-section="capabilities"] .wa-capability-list {
+  padding: 0 4px;
+}
+.wa-settings-section[data-settings-section="capabilities"] .wa-capability-list > .wa-field {
+  padding-right: var(--wa-settings-space-2);
+  padding-left: var(--wa-settings-space-2);
+  border-bottom: 1px solid var(--wa-settings-line);
+}
+.wa-settings-section[data-settings-section="capabilities"]
+  .wa-capability-list
+  > .wa-field:last-child {
+  border-bottom: 0;
+}
 .wa-capability-group-title {
-  padding: 14px 8px 6px;
+  padding: 14px var(--wa-settings-space-2) 6px;
   border-bottom: 1px solid var(--wa-settings-line);
   color: var(--wa-settings-muted);
-  font-size: 12px;
+  font-size: var(--wa-settings-caption-size);
   font-weight: 700;
   letter-spacing: 0.02em;
 }
 .wa-capability-group-title:first-child {
-  padding-top: 4px;
+  padding-top: 8px;
 }
 .wa-capability-mode {
   display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
+  grid-template-columns: var(--wa-settings-label-column) minmax(0, 1fr);
   align-items: start;
-  gap: 4px 0;
+  gap: 4px var(--wa-settings-space-3);
   min-height: 100px;
   box-sizing: border-box;
-  padding: 12px 0;
+  padding: var(--wa-settings-row-padding) 0;
   font: 13px / 1.65 var(--wa-font-body);
 }
 .wa-capability-transport,
@@ -1228,7 +1280,7 @@ select:focus-visible {
   grid-column: 1;
   grid-row: 1 / span 2;
   align-self: start;
-  padding-top: 8px;
+  padding-top: var(--wa-settings-label-offset);
   color: var(--wa-settings-label);
   font-size: 13px;
   line-height: 1.4;
@@ -1263,13 +1315,13 @@ select:focus-visible {
   grid-column: 2;
   grid-row: 1;
   width: 100%;
-  min-height: 36px;
+  min-height: var(--wa-settings-control-height);
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   border: 1px solid var(--wa-settings-line);
   border-radius: 8px;
-  padding: 7px 10px;
+  padding: var(--wa-settings-control-padding-y) 10px;
   color: var(--wa-settings-text);
   background: var(--wa-settings-surface);
   font: inherit;
@@ -1412,19 +1464,20 @@ select:focus-visible {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   min-width: 0;
-  min-height: 36px;
+  min-height: var(--wa-settings-control-height);
   align-items: center;
-  gap: 0;
+  gap: var(--wa-settings-space-3);
   box-sizing: border-box;
-  padding: 0;
+  padding: var(--wa-settings-row-padding) var(--wa-settings-space-2);
   border-bottom: 1px solid var(--wa-settings-line);
-  font: 13px / 1.65 var(--wa-font-body);
+  font: var(--wa-settings-body-size) / 1.65 var(--wa-font-body);
 }
 .wa-capability-row:last-child {
   border-bottom: 0;
 }
 .wa-capability-row.wa-risk {
-  border: 1px solid #f0d9ad;
+  margin: var(--wa-settings-space-1) 0;
+  border: 1px solid var(--wa-settings-warning-line);
   border-radius: 8px;
   background: var(--wa-settings-warning-soft);
 }
@@ -1437,14 +1490,41 @@ select:focus-visible {
   cursor: pointer;
 }
 :where(.wa-capability-copy) strong {
-  font-size: 13px;
+  font-size: var(--wa-settings-body-size);
   font-weight: 700;
   line-height: 1.65;
+  overflow-wrap: anywhere;
 }
 .wa-capability-copy > span {
   color: var(--wa-settings-text);
-  font-size: 12px;
+  font-size: var(--wa-settings-caption-size);
   line-height: 1.5;
+}
+.wa-settings-section[data-settings-section="capabilities"] .wa-capability-row {
+  font-size: var(--wa-settings-body-size);
+}
+.wa-settings-section[data-settings-section="capabilities"] .wa-capability-row.wa-risk {
+  border-color: var(--wa-settings-warning-line);
+}
+.wa-settings-section[data-settings-section="capabilities"] .wa-capability-copy strong {
+  font-size: var(--wa-settings-body-size);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.wa-settings-section[data-settings-section="capabilities"] .wa-capability-copy > span {
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-settings-caption-size);
+  overflow-wrap: anywhere;
+}
+.wa-settings-section[data-settings-section="capabilities"] .wa-capability-copy code {
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--wa-settings-code, #62677b);
+  background: var(--wa-settings-surface-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.65;
 }
 .wa-capability-row.wa-risk-lite .wa-capability-copy {
   position: relative;
@@ -1458,9 +1538,9 @@ select:focus-visible {
   width: 14px;
   height: 14px;
   place-items: center;
-  border: 1px solid #d76a72;
+  border: 1px solid currentColor;
   border-radius: 50%;
-  color: #b63e49;
+  color: var(--wa-settings-risk-danger);
   content: "!";
   font-size: 10px;
   font-weight: 700;
@@ -1584,9 +1664,7 @@ select:focus-visible {
 .wa-provider-form .wa-field {
   grid-template-columns: 160px minmax(0, 1fr);
   align-items: center;
-  /* Upstream's provider rows place the control immediately after the fixed
-     label column; the row's padding supplies the visual separation. */
-  column-gap: 0;
+  column-gap: var(--wa-settings-space-3);
   padding: 12px 0;
   font-size: 13px;
 }
@@ -1617,12 +1695,12 @@ select:focus-visible {
 }
 .wa-provider-form .wa-secret-input:has(.wa-site-toggle) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 32px 36px;
+  grid-template-columns: minmax(0, 1fr) 32px 32px;
   align-items: center;
   gap: 8px;
 }
 .wa-provider-form .wa-secret-input:has(.wa-secret-clear):has(.wa-site-toggle) {
-  grid-template-columns: minmax(0, 1fr) 32px 32px 36px;
+  grid-template-columns: minmax(0, 1fr) 32px 32px 32px;
 }
 .wa-provider-form .wa-secret-input:has(.wa-site-toggle) > input {
   width: auto;
@@ -1689,7 +1767,7 @@ select:focus-visible {
   margin-top: 0.7rem;
 }
 .wa-provider-actions {
-  margin-top: 3px;
+  margin-top: 0;
 }
 .wa-service-actions {
   display: grid;
@@ -1717,15 +1795,16 @@ select:focus-visible {
   display: block;
   width: 100%;
   min-height: 36px;
+  margin-top: 3px;
   border-color: var(--wa-settings-accent);
-  border-radius: 7px;
-  padding: 8px;
+  border-radius: 8px;
+  padding: 7px 12px;
   color: var(--wa-settings-accent);
   background: transparent;
-  font-size: 12px;
-  font-weight: 600;
-  font-family: Arial, sans-serif;
-  line-height: normal;
+  font:
+    13px / 1.4 Arial,
+    sans-serif;
+  font-weight: 400;
 }
 .wa-service-actions button {
   padding-inline: 0.45rem;
@@ -1934,14 +2013,25 @@ select:focus-visible {
 .wa-site-agent-control {
   display: flex;
   align-items: center;
-  gap: 19px;
+  gap: 8px;
   margin-left: auto;
 }
 .wa-site-agent-control .wa-site-toggle {
   position: static;
-  width: 22px;
-  height: 22px;
+  width: var(--wa-settings-site-toggle-size);
+  height: var(--wa-settings-site-toggle-size);
   flex: none;
+  border-color: transparent;
+  border-radius: 8px;
+  background: transparent;
+}
+.wa-site-agent-control .wa-site-toggle:hover {
+  background: var(--wa-settings-surface-soft);
+  color: var(--wa-settings-accent);
+}
+.wa-site-agent-control .wa-site-toggle svg {
+  width: 50%;
+  height: 50%;
 }
 .wa-shortcut-check-row {
   display: flex;
@@ -2225,6 +2315,61 @@ select:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+.wa-hook-tool-list {
+  display: grid;
+  max-height: 240px;
+  gap: 5px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 8px;
+  background: var(--wa-settings-surface);
+}
+.wa-hook-tool-list .wa-hook-option {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.wa-hook-audit {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 8px;
+  color: var(--wa-settings-muted);
+  font-size: 12px;
+}
+.wa-hook-save-review {
+  position: fixed;
+  z-index: 1000;
+  inset: 50% auto auto 50%;
+  display: grid;
+  width: min(680px, calc(100vw - 32px));
+  max-height: min(84vh, 760px);
+  gap: 10px;
+  overflow: auto;
+  padding: 18px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 12px;
+  background: var(--wa-settings-surface);
+  box-shadow: 0 16px 50px rgb(0 0 0 / 24%);
+}
+.wa-hook-save-review h3,
+.wa-hook-save-review p {
+  margin: 0;
+}
+.wa-hook-save-review pre {
+  max-height: 36vh;
+  overflow: auto;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--wa-settings-line);
+  border-radius: 8px;
+  background: var(--wa-settings-surface-soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .wa-hook-option {
   display: inline-flex;
@@ -2721,12 +2866,15 @@ select:focus-visible {
     --wa-settings-muted: #a6aabd;
     --wa-settings-label: #d5d7e2;
     --wa-settings-line: #393d4f;
+    --wa-settings-code: #b5b9ca;
     --wa-settings-accent: #9187ff;
     --wa-settings-accent-soft: #302c55;
     --wa-settings-success: #65d696;
     --wa-settings-success-soft: #203c30;
     --wa-settings-warning: #efb75d;
     --wa-settings-warning-soft: #3b3020;
+    --wa-settings-warning-line: #6b542e;
+    --wa-settings-risk-danger: #f2a0a6;
     --wa-settings-info-border: #42547e;
     --wa-settings-info-bg: #232b43;
     --wa-settings-info-text: #bdc8e5;
@@ -2767,7 +2915,7 @@ select:focus-visible {
   }
   .wa-settings-body,
   .wa-settings-options .wa-settings-body {
-    gap: 0;
+    gap: 12px;
   }
   .wa-quick-grid {
     grid-template-columns: 1fr;
@@ -2779,9 +2927,12 @@ select:focus-visible {
   }
   .wa-provider-form .wa-secret-input:has(.wa-site-toggle) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px 44px 32px;
+    grid-template-columns: minmax(0, 1fr) 44px 44px 44px;
     align-items: center;
     gap: 8px;
+  }
+  .wa-provider-form .wa-secret-input:has(.wa-secret-clear):has(.wa-site-toggle) {
+    grid-template-columns: minmax(0, 1fr) 44px 44px 44px;
   }
   .wa-provider-form .wa-secret-input:has(.wa-site-toggle) > input {
     width: auto;
@@ -2789,10 +2940,10 @@ select:focus-visible {
     padding-right: 10px;
   }
   .wa-provider-form .wa-field {
-    gap: 0;
+    gap: var(--wa-settings-space-1);
   }
   .wa-provider-form .wa-field:has(> small) > small {
-    margin-top: 4px;
+    margin-top: -2px;
   }
   .wa-provider-form .wa-secret-input:has(.wa-site-toggle) > button:not(.wa-site-toggle) {
     position: static;
@@ -2804,8 +2955,8 @@ select:focus-visible {
   .wa-provider-form .wa-secret-input:has(.wa-site-toggle) > .wa-site-toggle {
     position: static;
     inset: auto;
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     transform: none;
   }
   .wa-secret-input .wa-site-toggle.is-shifted,
@@ -2819,7 +2970,7 @@ select:focus-visible {
     width: 100%;
   }
   .wa-settings-options .wa-settings-flow {
-    gap: 0;
+    gap: 12px;
   }
   .wa-settings-body,
   .wa-settings-options .wa-settings-body {

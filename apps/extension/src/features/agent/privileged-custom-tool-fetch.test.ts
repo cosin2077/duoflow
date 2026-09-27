@@ -1,7 +1,10 @@
 import { createId, RunIdSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
-import { PrivilegedCustomToolFetchBroker } from "./privileged-custom-tool-fetch";
+import {
+  PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE,
+  PrivilegedCustomToolFetchBroker,
+} from "./privileged-custom-tool-fetch";
 
 const runId = RunIdSchema.parse(createId("run"));
 const target = {
@@ -214,6 +217,49 @@ describe("PrivilegedCustomToolFetchBroker", () => {
     await expect(pending).resolves.toMatchObject({
       ok: false,
       error: { code: "PERMISSION_DENIED" },
+    });
+  });
+
+  it("aborts only the matching in-flight request when a Hook cancels GM XHR", async () => {
+    let observedSignal: AbortSignal | undefined;
+    const fetch_ = vi.fn(async (_url: string, init?: RequestInit) => {
+      observedSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        observedSignal?.addEventListener("abort", () => reject(observedSignal?.reason), {
+          once: true,
+        });
+      });
+    });
+    const broker = new PrivilegedCustomToolFetchBroker({
+      extensionId: "extension-id",
+      fetch: fetch_,
+    });
+    const grant = broker.issue({
+      runId,
+      target,
+      connectOrigins: ["https://api.example"],
+    });
+    const requestId = "hook-fetch-1";
+    const pending = broker.handleMessage(
+      { ...request(grant.token, "https://api.example/data"), requestId },
+      sender,
+    );
+    await vi.waitFor(() => expect(observedSignal).toBeDefined());
+
+    await expect(
+      broker.handleMessage(
+        {
+          type: PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE,
+          token: grant.token,
+          requestId,
+        },
+        sender,
+      ),
+    ).resolves.toEqual({ ok: true });
+    expect(observedSignal?.aborted).toBe(true);
+    await expect(pending).resolves.toMatchObject({
+      ok: false,
+      error: { code: "ABORTED" },
     });
   });
 });
