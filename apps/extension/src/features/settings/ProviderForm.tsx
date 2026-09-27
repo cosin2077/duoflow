@@ -8,7 +8,6 @@ import {
 import { type FocusEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 
-import { WebAssistIcon } from "../chat/WebAssistIcon";
 import type { ProviderConnectionResult } from "./contracts";
 import { SecretInput } from "./SecretInput";
 import { SiteOverrideButton } from "./SiteOverrideButton";
@@ -88,7 +87,12 @@ export function ProviderForm({
   ): void;
   onPendingSiteDraftChange?(pending: boolean): void;
 }) {
-  const [showSecret, setShowSecret] = useState(false);
+  const [clearApiKey, setClearApiKey] = useState(false);
+  const clearApiKeyRef = useRef(false);
+  const [searchSecretDraft, setSearchSecretDraft] = useState("");
+  const searchSecretResetSignalRef = useRef(resetSignal);
+  const profileIdRef = useRef(profile?.id);
+  const resetSignalRef = useRef(resetSignal);
   const [testStatus, setTestStatus] = useState<string>();
   const [maxConversationsDraft, setMaxConversationsDraft] = useState(
     String(agent.maxConversations),
@@ -108,6 +112,7 @@ export function ProviderForm({
     handleSubmit,
     getValues,
     reset,
+    setValue,
     setError,
     formState: { errors },
   } = useForm<ProviderFormValues>({
@@ -124,6 +129,11 @@ export function ProviderForm({
     },
   });
   useEffect(() => {
+    const sameProfile = profileIdRef.current === profile?.id;
+    const sameResetSignal = resetSignalRef.current === resetSignal;
+    const apiKeyDraft = sameProfile && sameResetSignal ? getValues("apiKey") : "";
+    profileIdRef.current = profile?.id;
+    resetSignalRef.current = resetSignal;
     reset({
       name: profile?.name ?? "主模型",
       kind: profile?.kind ?? "openai-compatible",
@@ -133,9 +143,13 @@ export function ProviderForm({
       visionModel: profile?.visionModel ?? "",
       contextWindow: profile?.contextWindow ?? 1_000_000,
       maxTurns: profile?.maxTurns ?? 2_000,
-      apiKey: "",
+      apiKey: apiKeyDraft,
     });
-  }, [profile, reset]);
+    if (!sameProfile || !sameResetSignal || (clearApiKeyRef.current && profile?.apiKey === "")) {
+      clearApiKeyRef.current = false;
+      setClearApiKey(false);
+    }
+  }, [getValues, profile, reset, resetSignal]);
   useEffect(
     () => () => {
       if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
@@ -145,6 +159,11 @@ export function ProviderForm({
   useEffect(() => {
     setMaxConversationsDraft(String(agent.maxConversations));
   }, [agent.maxConversations]);
+  useEffect(() => {
+    if (searchSecretResetSignalRef.current === resetSignal) return;
+    searchSecretResetSignalRef.current = resetSignal;
+    setSearchSecretDraft("");
+  }, [resetSignal]);
 
   const cancelAutoSave = () => {
     if (saveTimer.current === undefined) return;
@@ -172,7 +191,7 @@ export function ProviderForm({
     const parsed = ProviderProfileSchema.safeParse({
       id: profile?.id ?? "primary",
       ...values,
-      apiKey: values.apiKey || profile?.apiKey,
+      apiKey: clearApiKeyRef.current ? undefined : values.apiKey || profile?.apiKey,
     });
     if (!parsed.success) {
       if (silent) return undefined;
@@ -208,6 +227,19 @@ export function ProviderForm({
       const projected = projectPendingSiteDrafts(parsed);
       if (!profile || !sameProviderProfile(profile, projected)) void onSave(projected);
     }, 500);
+  };
+  const clearProviderApiKey = () => {
+    if (!window.confirm("确认清除当前 Provider 的 API Key？该模型将无法继续调用。")) return;
+    clearApiKeyRef.current = true;
+    setClearApiKey(true);
+    setValue("apiKey", "", { shouldDirty: true });
+    scheduleAutoSave();
+  };
+  const clearSearchApiKey = () => {
+    if (!window.confirm("确认清除 AnySearch API Key？搜索功能将停止工作。")) return;
+    setSearchSecretDraft("");
+    setSearchDraft({ apiKey: "" });
+    flushSearch();
   };
   const autoSave = (event: FormEvent<HTMLFormElement>) => {
     if (!(event.target instanceof HTMLElement) || !event.target.dataset.providerField) return;
@@ -326,27 +358,34 @@ export function ProviderForm({
           <label className="wa-field-label" htmlFor="wa-provider-api-key">
             API Key
           </label>
-          <span className="wa-secret-input">
-            <input
-              id="wa-provider-api-key"
-              aria-label="API Key"
-              type={showSecret ? "text" : "password"}
-              autoComplete="new-password"
-              data-provider-field="true"
-              data-provider-site-key="apiKey"
-              data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
-              placeholder={profile?.apiKey ? "已保存，留空保持不变" : "sk-..."}
-              {...register("apiKey")}
-            />
-            <button
-              type="button"
-              aria-label={showSecret ? "隐藏 API Key" : "显示 API Key"}
-              onClick={() => setShowSecret((value) => !value)}
-            >
-              <WebAssistIcon name={showSecret ? "eyeOff" : "eye"} aria-hidden="true" />
-            </button>
+          <SecretInput
+            id="wa-provider-api-key"
+            label="API Key"
+            configured={Boolean(profile?.apiKey || getValues("apiKey"))}
+            onClear={clearProviderApiKey}
+            clearLabel="清除 API Key"
+            autoComplete="new-password"
+            data-provider-field="true"
+            data-provider-site-key="apiKey"
+            data-site-draft-pending={pendingSiteDraftKeys.includes("apiKey") ? "1" : undefined}
+            placeholder={
+              clearApiKey
+                ? "已清除，保存后生效"
+                : profile?.apiKey
+                  ? "已配置，留空保持原值"
+                  : "sk-..."
+            }
+            {...register("apiKey", {
+              onChange: () => {
+                if (clearApiKeyRef.current) {
+                  clearApiKeyRef.current = false;
+                  setClearApiKey(false);
+                }
+              },
+            })}
+          >
             {siteToggle("apiKey", "API Key", true)}
-          </span>
+          </SecretInput>
         </div>
         <div className="wa-field wa-span-two">
           <label className="wa-field-label" htmlFor="wa-provider-model">
@@ -411,10 +450,23 @@ export function ProviderForm({
             id="wa-provider-anysearch-api-key"
             label="AnySearch API Key"
             autoComplete="new-password"
-            value={searchDraft.apiKey}
-            placeholder="用于 web_search / web_extract"
-            onChange={(event) => setSearchDraft({ apiKey: event.currentTarget.value })}
-            onBlur={flushSearch}
+            configured={Boolean(searchDraft.apiKey)}
+            onClear={clearSearchApiKey}
+            value={searchSecretDraft}
+            placeholder={
+              searchDraft.apiKey ? "已配置，留空保持原值" : "用于 web_search / web_extract"
+            }
+            onChange={(event) => {
+              const next = event.currentTarget.value;
+              setSearchSecretDraft(next);
+              if (next) setSearchDraft({ apiKey: next });
+            }}
+            onBlur={() => {
+              if (searchSecretDraft) {
+                flushSearch();
+                setSearchSecretDraft("");
+              }
+            }}
           />
           <small>
             逗号分隔可填多个 Key：按序自动轮换，单个 Key

@@ -1,10 +1,20 @@
-import { Eye, EyeOff } from "lucide-react";
-import { type InputHTMLAttributes, useState } from "react";
+import { Eye, EyeOff, Trash2 } from "lucide-react";
+import { type InputHTMLAttributes, type ReactNode, useState } from "react";
 
 export function SecretInput({
   label,
+  configured = false,
+  onClear,
+  clearLabel,
+  children,
   ...props
-}: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+}: InputHTMLAttributes<HTMLInputElement> & {
+  label: string;
+  configured?: boolean;
+  onClear?: () => void;
+  clearLabel?: string;
+  children?: ReactNode;
+}) {
   const [visible, setVisible] = useState(false);
   return (
     <span className="wa-secret-input">
@@ -16,6 +26,19 @@ export function SecretInput({
       >
         {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
       </button>
+      {onClear ? (
+        <button
+          type="button"
+          className="wa-secret-clear"
+          aria-label={clearLabel ?? `清除 ${label}`}
+          title={clearLabel ?? `清除 ${label}`}
+          disabled={!configured}
+          onClick={onClear}
+        >
+          <Trash2 aria-hidden="true" />
+        </button>
+      ) : null}
+      {children}
     </span>
   );
 }

@@ -3592,12 +3592,15 @@ export function PageAgentApp({
                 inlineAgent?.conversationId ?? session?.conversation.id ?? newConversationId;
               void draftController
                 .addFiles(conversationId, [file])
-                .then(() =>
+                .then((view) => {
+                  if (view.attachmentWarnings?.length) {
+                    throw new Error(view.attachmentWarnings.join("；"));
+                  }
                   pushPageToast(
                     "success",
                     inlineAgent ? "截图已加入 Inline 待发送附件" : "截图已加入主 Agent 待发送附件",
-                  ),
-                )
+                  );
+                })
                 .catch((error: unknown) =>
                   pushPageToast("error", visibleError(error, "截图加入草稿失败")),
                 );

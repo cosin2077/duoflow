@@ -1,0 +1,418 @@
+import {
+  domainError,
+  RpcRequestSchema,
+  type RpcResponse,
+  RpcResponseSchema,
+} from "@web-assist/contracts";
+import { z } from "zod";
+import {
+  MAX_PAGE_CONSOLE_BATCH_SIZE,
+  MAX_PAGE_CONSOLE_TEXT_LENGTH,
+  PAGE_CONSOLE_BATCH_DELAY_MS,
+  PAGE_CONSOLE_CAPTURE_CHANNEL,
+  PAGE_CONSOLE_CLEAR_CHANNEL,
+  PAGE_CONSOLE_FLUSH_CHANNEL,
+} from "../../../content/page-console-channel";
+
+const PAGE_CONSOLE_RETRY_DELAY_MS = 1_000;
+export const PAGE_CONSOLE_ACK_TIMEOUT_MS = 5_000;
+
+export {
+  MAX_PAGE_CONSOLE_BATCH_SIZE,
+  PAGE_CONSOLE_BATCH_DELAY_MS,
+  PAGE_CONSOLE_CAPTURE_CHANNEL,
+  PAGE_CONSOLE_CLEAR_CHANNEL,
+  PAGE_CONSOLE_FLUSH_CHANNEL,
+} from "../../../content/page-console-channel";
+
+export const PageConsoleCaptureEntrySchema = z
+  .object({
+    level: z.enum(["log", "info", "warn", "error", "debug"]),
+    text: z.string().max(MAX_PAGE_CONSOLE_TEXT_LENGTH),
+    timestamp: z.number().finite().nonnegative(),
+  })
+  .strict();
+
+export const PageConsoleCaptureRequestSchema = z
+  .object({
+    documentId: z.string().min(1).max(256),
+    entries: z.array(PageConsoleCaptureEntrySchema).min(1).max(MAX_PAGE_CONSOLE_BATCH_SIZE),
+  })
+  .strict();
+
+export const PageConsoleCaptureReadyRequestSchema = z
+  .object({ documentId: z.string().min(1).max(256) })
+  .strict();
+
+export type PageConsoleCaptureEntry = z.infer<typeof PageConsoleCaptureEntrySchema>;
+
+export function assertPageConsoleCommandAck(response: unknown, command: "clear" | "flush"): void {
+  const field = command === "clear" ? "cleared" : "flushed";
+  if (
+    typeof response !== "object" ||
+    response === null ||
+    !(field in response) ||
+    Reflect.get(response, field) !== true
+  ) {
+    throw new Error(`页面控制台${command === "clear" ? "清空" : "读取"}屏障未确认`);
+  }
+}
+
+interface AckWaiter {
+  resolve(): void;
+  reject(error: Error): void;
+  timer: number;
+}
+
+interface MessageTarget extends EventTarget {
+  postMessage(message: unknown, targetOrigin: string): void;
+  setTimeout(handler: TimerHandler, timeout?: number): number;
+  clearTimeout(handle: number): void;
+}
+
+function isMessageFromTarget(source: MessageEventSource | null, target: MessageTarget): boolean {
+  return source === (target as unknown as MessageEventSource);
+}
+
+export function installPageConsoleCaptureBridge(
+  target: MessageTarget,
+  documentId: string,
+  ensureReady: () => Promise<void>,
+  send: (entries: PageConsoleCaptureEntry[]) => Promise<unknown>,
+  onMainWorldReady: () => Promise<unknown> = async () => undefined,
+): { flush(): Promise<void>; clearPending(): Promise<void>; dispose(): void } {
+  const queue: PageConsoleCaptureEntry[] = [];
+  let timer: number | undefined;
+  let sending: Promise<void> | undefined;
+  let disposed = false;
+  let clearing = false;
+  let mainWorldReady = false;
+  let retryTimer: number | undefined;
+  let readyTimer: number | undefined;
+  let clearSequence = 0;
+  let flushSequence = 0;
+  const clearWaiters = new Map<string, AckWaiter>();
+  const flushWaiters = new Map<string, AckWaiter>();
+  const readyWaiters = new Set<() => void>();
+
+  const waitForMainWorldAck = (
+    channel: string,
+    direction: "clear" | "flush",
+    waiters: Map<string, AckWaiter>,
+    requestId: string,
+  ) =>
+    new Promise<void>((resolve, reject) => {
+      const timer = target.setTimeout(() => {
+        waiters.delete(requestId);
+        reject(new Error(`页面控制台${direction === "clear" ? "清空" : "读取"}屏障确认超时`));
+      }, PAGE_CONSOLE_ACK_TIMEOUT_MS);
+      waiters.set(requestId, { resolve, reject, timer });
+      try {
+        target.postMessage({ channel, direction, documentId, requestId }, "*");
+      } catch (error) {
+        target.clearTimeout(timer);
+        waiters.delete(requestId);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+
+  const waitForReady = () => {
+    if (mainWorldReady || disposed) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const finish = () => {
+        target.clearTimeout(timeout);
+        readyWaiters.delete(finish);
+        resolve();
+      };
+      const timeout = target.setTimeout(finish, PAGE_CONSOLE_RETRY_DELAY_MS);
+      readyWaiters.add(finish);
+    });
+  };
+
+  const sendReady = () => {
+    if (disposed) return;
+    target.postMessage(
+      { channel: PAGE_CONSOLE_CAPTURE_CHANNEL, direction: "ready", documentId },
+      "*",
+    );
+  };
+
+  const schedule = () => {
+    if (disposed || clearing || timer !== undefined || sending !== undefined) return;
+    timer = target.setTimeout(() => {
+      timer = undefined;
+      void flush();
+    }, PAGE_CONSOLE_BATCH_DELAY_MS);
+  };
+
+  const flush = async () => {
+    if (!mainWorldReady || clearing) return;
+    if (timer !== undefined) {
+      target.clearTimeout(timer);
+      timer = undefined;
+    }
+    if (sending !== undefined) {
+      await sending;
+      if (queue.length > 0 && retryTimer === undefined) await flush();
+      return;
+    }
+    if (queue.length === 0) return;
+    const entries = queue.slice(0, MAX_PAGE_CONSOLE_BATCH_SIZE);
+    const sentEntries = new Set(entries);
+    const activeSend = send(entries)
+      .then(() => {
+        for (let index = queue.length - 1; index >= 0; index -= 1) {
+          const entry = queue[index];
+          if (entry !== undefined && sentEntries.has(entry)) queue.splice(index, 1);
+        }
+      })
+      .catch(() => {
+        if (!disposed && retryTimer === undefined) {
+          retryTimer = target.setTimeout(() => {
+            retryTimer = undefined;
+            void flush().catch(() => undefined);
+          }, PAGE_CONSOLE_RETRY_DELAY_MS);
+        }
+      })
+      .finally(() => {
+        sending = undefined;
+      });
+    sending = activeSend;
+    await sending;
+    if (queue.length > 0 && retryTimer === undefined) await flush();
+  };
+
+  const onMessage = (event: Event) => {
+    const messageEvent = event as MessageEvent<unknown>;
+    if (!isMessageFromTarget(messageEvent.source, target)) return;
+    const message = messageEvent.data;
+    if (!message || typeof message !== "object") return;
+    const value = message as Record<string, unknown>;
+    if (
+      value.channel === PAGE_CONSOLE_CAPTURE_CHANNEL &&
+      value.direction === "ready-ack" &&
+      value.documentId === documentId
+    ) {
+      if (readyTimer !== undefined) target.clearTimeout(readyTimer);
+      readyTimer = undefined;
+      if (!mainWorldReady) {
+        void onMainWorldReady()
+          .then(() => {
+            mainWorldReady = true;
+            for (const resolve of [...readyWaiters]) resolve();
+            void flush().catch(() => undefined);
+          })
+          .catch(() => announceReady());
+      }
+      return;
+    }
+    if (
+      value.channel === PAGE_CONSOLE_CLEAR_CHANNEL &&
+      value.direction === "cleared" &&
+      value.documentId === documentId &&
+      typeof value.requestId === "string"
+    ) {
+      const pending = clearWaiters.get(value.requestId);
+      if (pending) {
+        target.clearTimeout(pending.timer);
+        clearWaiters.delete(value.requestId);
+        pending.resolve();
+      }
+      return;
+    }
+    if (
+      value.channel === PAGE_CONSOLE_FLUSH_CHANNEL &&
+      value.direction === "flushed" &&
+      value.documentId === documentId &&
+      typeof value.requestId === "string"
+    ) {
+      const pending = flushWaiters.get(value.requestId);
+      if (pending) {
+        target.clearTimeout(pending.timer);
+        flushWaiters.delete(value.requestId);
+        pending.resolve();
+      }
+      return;
+    }
+    if (value.channel !== PAGE_CONSOLE_CAPTURE_CHANNEL || value.direction !== "batch") return;
+    if (value.documentId !== documentId || !Array.isArray(value.entries)) return;
+    for (const candidate of value.entries.slice(0, MAX_PAGE_CONSOLE_BATCH_SIZE)) {
+      const entry = PageConsoleCaptureEntrySchema.safeParse(candidate);
+      if (!entry.success || isWebAssistLog(entry.data.text)) continue;
+      queue.push(entry.data);
+      if (queue.length > 500) queue.shift();
+    }
+    if (queue.length >= MAX_PAGE_CONSOLE_BATCH_SIZE && !clearing)
+      void flush().catch(() => undefined);
+    else schedule();
+  };
+
+  target.addEventListener("message", onMessage);
+  const announceReady = () => {
+    void ensureReady()
+      .then(() => {
+        if (disposed) return;
+        readyTimer = target.setTimeout(() => {
+          readyTimer = undefined;
+          announceReady();
+        }, PAGE_CONSOLE_RETRY_DELAY_MS);
+        sendReady();
+      })
+      .catch(() => {
+        if (disposed || readyTimer !== undefined) return;
+        readyTimer = target.setTimeout(() => {
+          readyTimer = undefined;
+          announceReady();
+        }, PAGE_CONSOLE_RETRY_DELAY_MS);
+      });
+  };
+  announceReady();
+  return {
+    async flush() {
+      if (disposed) throw new Error("页面控制台采集桥已释放");
+      await waitForReady();
+      if (!mainWorldReady || disposed) throw new Error("页面控制台采集尚未就绪");
+      flushSequence += 1;
+      const requestId = `${documentId}:${flushSequence}`;
+      await waitForMainWorldAck(PAGE_CONSOLE_FLUSH_CHANNEL, "flush", flushWaiters, requestId);
+      await flush();
+      if (queue.length > 0) throw new Error("页面控制台缓冲区未能刷新");
+    },
+    async clearPending() {
+      if (disposed) throw new Error("页面控制台采集桥已释放");
+      await waitForReady();
+      if (!mainWorldReady || disposed) throw new Error("页面控制台采集尚未就绪");
+      clearing = true;
+      try {
+        queue.length = 0;
+        if (timer !== undefined) target.clearTimeout(timer);
+        if (retryTimer !== undefined) target.clearTimeout(retryTimer);
+        timer = undefined;
+        retryTimer = undefined;
+        if (sending !== undefined) await sending;
+        if (retryTimer !== undefined) target.clearTimeout(retryTimer);
+        retryTimer = undefined;
+        queue.length = 0;
+        clearSequence += 1;
+        const requestId = `${documentId}:${clearSequence}`;
+        await waitForMainWorldAck(PAGE_CONSOLE_CLEAR_CHANNEL, "clear", clearWaiters, requestId);
+      } finally {
+        clearing = false;
+        if (!disposed) {
+          if (queue.length >= MAX_PAGE_CONSOLE_BATCH_SIZE) void flush().catch(() => undefined);
+          else schedule();
+        }
+      }
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      target.removeEventListener("message", onMessage);
+      if (timer !== undefined) target.clearTimeout(timer);
+      if (retryTimer !== undefined) target.clearTimeout(retryTimer);
+      if (readyTimer !== undefined) target.clearTimeout(readyTimer);
+      const error = new Error("页面控制台采集桥已释放");
+      for (const pending of clearWaiters.values()) {
+        target.clearTimeout(pending.timer);
+        pending.reject(error);
+      }
+      clearWaiters.clear();
+      for (const pending of flushWaiters.values()) {
+        target.clearTimeout(pending.timer);
+        pending.reject(error);
+      }
+      flushWaiters.clear();
+      for (const resolve of [...readyWaiters]) resolve();
+      readyWaiters.clear();
+    },
+  };
+}
+
+function isWebAssistLog(text: string): boolean {
+  return /^(?:%c)?\[web-assist\](?:\s|$)/iu.test(text.trim());
+}
+
+export interface PageConsoleDocumentBinding {
+  documentId: string;
+  chromeDocumentId?: string;
+  url: string;
+}
+
+export function createPageConsoleCaptureRoute(dependencies: {
+  extensionId: string;
+  getDocument(tabId: number, frameId: number): PageConsoleDocumentBinding | undefined;
+  record(tabId: number, entries: PageConsoleCaptureEntry[]): void;
+  ready(tabId: number): void;
+}) {
+  return (
+    request: unknown,
+    sender: {
+      id?: string;
+      documentId?: string;
+      frameId?: number;
+      tab?: { id?: number };
+    },
+  ): RpcResponse | undefined => {
+    const parsedRequest = RpcRequestSchema.safeParse(request);
+    if (
+      !parsedRequest.success ||
+      (parsedRequest.data.method !== "console.capture" &&
+        parsedRequest.data.method !== "console.capture.ready")
+    ) {
+      return undefined;
+    }
+    const isReadyRequest = parsedRequest.data.method === "console.capture.ready";
+    const params = isReadyRequest
+      ? PageConsoleCaptureReadyRequestSchema.safeParse(parsedRequest.data.params)
+      : PageConsoleCaptureRequestSchema.safeParse(parsedRequest.data.params);
+    const tabId = sender.tab?.id;
+    if (
+      !params.success ||
+      tabId === undefined ||
+      sender.id !== dependencies.extensionId ||
+      sender.frameId !== 0 ||
+      sender.documentId === undefined
+    ) {
+      return {
+        version: 1 as const,
+        id: parsedRequest.data.id,
+        ok: false as const,
+        error: domainError("PERMISSION_DENIED", "控制台记录来源无效"),
+      };
+    }
+    const binding = dependencies.getDocument(tabId, 0);
+    let isHttpDocument = false;
+    try {
+      isHttpDocument = /^(?:https?|file):$/iu.test(new URL(binding?.url ?? "").protocol);
+    } catch {
+      isHttpDocument = false;
+    }
+    if (
+      binding === undefined ||
+      binding.documentId !== params.data.documentId ||
+      binding.chromeDocumentId !== sender.documentId ||
+      !isHttpDocument
+    ) {
+      return {
+        version: 1 as const,
+        id: parsedRequest.data.id,
+        ok: false as const,
+        error: domainError("STALE_TARGET", "控制台记录文档已切换"),
+      };
+    }
+    let accepted: number | undefined;
+    if (isReadyRequest) dependencies.ready(tabId);
+    else {
+      const captureParams = PageConsoleCaptureRequestSchema.parse(params.data);
+      accepted = captureParams.entries.length;
+      dependencies.record(tabId, captureParams.entries);
+    }
+    const response = {
+      version: 1,
+      id: parsedRequest.data.id,
+      ok: true,
+      value: accepted === undefined ? { ready: true } : { accepted },
+    };
+    return RpcResponseSchema.parse(response);
+  };
+}

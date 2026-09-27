@@ -14,6 +14,7 @@ import {
   createPageAutomationManager,
   PAGE_AUTOMATION_STORAGE_KEY,
 } from "../features/agent/page-automation";
+import { installPageConsoleCaptureBridge } from "../features/page-control/cdp/console-capture";
 import { PageCommandSchema, PageControlError } from "../features/page-control/types";
 import { createChromeRpcClient } from "../platform/messaging/client";
 import { RpcRouter } from "../platform/messaging/router";
@@ -171,6 +172,53 @@ export function installContentExecutor(): InstalledContentExecutor {
   const identity = createDocumentIdentity();
   const background = createChromeRpcClient();
   let documentRegistrationReady: () => Promise<void> = () => Promise.resolve();
+  const consoleCapture =
+    window === window.top
+      ? installPageConsoleCaptureBridge(
+          window,
+          identity.documentId,
+          () => documentRegistrationReady(),
+          (entries) =>
+            background.call("console.capture", { documentId: identity.documentId, entries }),
+          () => background.call("console.capture.ready", { documentId: identity.documentId }),
+        )
+      : undefined;
+  const onConsoleFlushRequest = (
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+    sendResponse: (response?: unknown) => void,
+  ) => {
+    const consoleCommand =
+      typeof message === "object" && message !== null && "type" in message
+        ? message.type
+        : undefined;
+    const messageDocumentId =
+      typeof message === "object" && message !== null && "documentId" in message
+        ? message.documentId
+        : undefined;
+    if (
+      consoleCapture === undefined ||
+      sender.id !== chrome.runtime.id ||
+      messageDocumentId !== identity.documentId ||
+      (consoleCommand !== "web-assist.console.clear" &&
+        consoleCommand !== "web-assist.console.flush")
+    ) {
+      return undefined;
+    }
+    if (consoleCommand === "web-assist.console.clear") {
+      void consoleCapture
+        .clearPending()
+        .then(() => sendResponse({ cleared: true }))
+        .catch(() => sendResponse({ cleared: false }));
+    } else {
+      void consoleCapture
+        .flush()
+        .then(() => sendResponse({ flushed: true }))
+        .catch(() => sendResponse({ flushed: false }));
+    }
+    return true;
+  };
+  chrome.runtime.onMessage.addListener(onConsoleFlushRequest);
   const pageTools = new PageToolBridgeClient();
   const topDocument = window === window.top;
   const pageAutomation = topDocument
@@ -720,6 +768,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       chrome.runtime.onMessage.removeListener(onMessage);
       chrome.runtime.onMessage.removeListener(onLifecycleMessage);
       chrome.runtime.onMessage.removeListener(onPermissionMessage);
+      chrome.runtime.onMessage.removeListener(onConsoleFlushRequest);
       if (onAutomationStorageChanged !== undefined) {
         chrome.storage.onChanged.removeListener(onAutomationStorageChanged);
       }
@@ -728,6 +777,7 @@ export function installContentExecutor(): InstalledContentExecutor {
       pageTools.dispose();
       pageRuntimePlugins.dispose();
       registration.dispose();
+      consoleCapture?.dispose();
       while (annotationLifecycleDisposers.length) annotationLifecycleDisposers.pop()?.();
     },
   };

@@ -18,6 +18,8 @@ interface DownloadsApi {
 
 export interface BrowserRuntimeToolDependencies {
   downloads: DownloadsApi;
+  clearConsoleLogs(tabId: number): Promise<void>;
+  flushConsoleLogs(tabId: number): Promise<void>;
   requestCompaction(runId: RunId): Promise<{ throughMessageId: string }>;
   cdp: {
     acquire(tabId: number): Promise<Pick<CdpLease, "release" | "send">>;
@@ -72,7 +74,7 @@ const DownloadSchema = z
   .strict();
 const ConsoleLogsSchema = z
   .object({
-    level: z.enum(["log", "info", "warn", "warning", "error", "debug"]).optional(),
+    level: z.enum(["log", "info", "warn", "error", "debug"]).optional(),
     limit: z.number().int().min(1).max(500).default(50),
     clear: z.boolean().default(false),
   })
@@ -450,7 +452,7 @@ export function registerBrowserRuntimeTools(
         objectParameters({
           level: {
             type: "string",
-            enum: ["log", "info", "warn", "warning", "error", "debug"],
+            enum: ["log", "info", "warn", "error", "debug"],
           },
           limit: { type: "integer", minimum: 1, maximum: 500, default: 50 },
           clear: { type: "boolean", default: false },
@@ -461,18 +463,15 @@ export function registerBrowserRuntimeTools(
         if (!context.target) throw domainError("STALE_TARGET", "The target page is not bound");
         const input = ConsoleLogsSchema.parse(call.arguments);
         if (input.clear) {
-          dependencies.cdp.consoleLogs(context.target.tabId, {
-            limit: input.limit,
-            clear: true,
-          });
+          await dependencies.clearConsoleLogs(context.target.tabId);
           return { observation: JSON.stringify({ ok: true, cleared: true }) };
         }
+        await dependencies.flushConsoleLogs(context.target.tabId);
         const lease = await dependencies.cdp.acquire(context.target.tabId);
         try {
           await lease.send("Console.enable");
-          const level = input.level === "warn" ? "warning" : input.level;
           const logs = dependencies.cdp.consoleLogs(context.target.tabId, {
-            ...(level === undefined ? {} : { level }),
+            ...(input.level === undefined ? {} : { level: input.level }),
             limit: input.limit,
             clear: false,
           });

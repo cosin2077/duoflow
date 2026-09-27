@@ -2,15 +2,21 @@ import { parseExpressionAt } from "acorn";
 import {
   LIFECYCLE_HOOK_TRIGGERS,
   type LifecycleHookCommand,
+  type LifecycleHookExecutionWorld,
   LifecycleHookInputSchema,
   type LifecycleHookTrigger,
 } from "./lifecycle-hooks-schema";
 
-export type { LifecycleHookCommand, LifecycleHookTrigger } from "./lifecycle-hooks-schema";
+export type {
+  LifecycleHookCommand,
+  LifecycleHookExecutionWorld,
+  LifecycleHookTrigger,
+} from "./lifecycle-hooks-schema";
 export {
   LIFECYCLE_HOOK_JSON_SCHEMA,
   LIFECYCLE_HOOK_TRIGGERS,
   LifecycleHookCommandSchema,
+  LifecycleHookExecutionWorldSchema,
   LifecycleHookInputSchema,
   ManageLifecycleHooksCommandSchema,
 } from "./lifecycle-hooks-schema";
@@ -31,6 +37,8 @@ export interface LifecycleHook {
   scope: LifecycleHookScope;
   triggers: LifecycleHookTrigger[];
   source: string;
+  executionWorld: LifecycleHookExecutionWorld;
+  connectOrigins: string[];
   options: { debounceMs: number; timeoutMs: number; maxRunsPerDocument: number };
   enabled: boolean;
   revision: number;
@@ -278,6 +286,8 @@ function normalize(
     scope,
     triggers: [...new Set(input.triggers)].sort() as LifecycleHookTrigger[],
     source,
+    executionWorld: input.executionWorld,
+    connectOrigins: [...input.connectOrigins].sort(),
     options: input.options,
     enabled: input.enabled,
     revision: input.revision ?? 1,

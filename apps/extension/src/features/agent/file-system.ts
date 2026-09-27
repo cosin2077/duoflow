@@ -10,6 +10,7 @@ import type {
 const CHUNK_BYTES = 256 * 1024;
 const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_WORKSPACE_BYTES = 64 * 1024 * 1024;
+const MAX_ORIGIN_BYTES = 128 * 1024 * 1024;
 const MAX_PATH = 1_024;
 
 export type FileContext = {
@@ -256,6 +257,44 @@ function bytesOf(value: string | Uint8Array | ArrayBuffer): Uint8Array {
 function archiveOrigin(workspaceId: string): string | undefined {
   const match = /^origin:(https?:\/\/.*):conversation:/u.exec(workspaceId);
   return match?.[1];
+}
+
+function assertArchiveRestoreQuota(
+  incoming: readonly FileSystemVersionRecord[],
+  existing: readonly FileSystemVersionRecord[],
+  replacedWorkspaces: ReadonlySet<string>,
+): void {
+  const incomingWorkspaceBytes = new Map<string, number>();
+  const incomingOriginBytes = new Map<string, number>();
+  for (const version of incoming) {
+    const bytes = Number(version.bytes);
+    const origin = archiveOrigin(version.workspaceId);
+    if (!Number.isSafeInteger(bytes) || bytes < 0 || origin === undefined) {
+      throw fsError("archive_invalid", "FileSystem 归档工作区或字节数无效");
+    }
+    const workspaceBytes = (incomingWorkspaceBytes.get(version.workspaceId) ?? 0) + bytes;
+    if (workspaceBytes > MAX_WORKSPACE_BYTES) {
+      throw fsError("storage_quota_exceeded", "恢复后的工作区超过 FileSystem 配额");
+    }
+    incomingWorkspaceBytes.set(version.workspaceId, workspaceBytes);
+    incomingOriginBytes.set(origin, (incomingOriginBytes.get(origin) ?? 0) + bytes);
+  }
+
+  const untouchedOriginBytes = new Map<string, number>();
+  for (const version of existing) {
+    if (replacedWorkspaces.has(version.workspaceId)) continue;
+    const origin = archiveOrigin(version.workspaceId);
+    if (origin === undefined) continue;
+    untouchedOriginBytes.set(
+      origin,
+      (untouchedOriginBytes.get(origin) ?? 0) + Number(version.bytes || 0),
+    );
+  }
+  for (const [origin, incomingBytes] of incomingOriginBytes) {
+    if (incomingBytes + (untouchedOriginBytes.get(origin) ?? 0) > MAX_ORIGIN_BYTES) {
+      throw fsError("storage_quota_exceeded", "恢复后的来源超过 FileSystem 配额");
+    }
+  }
 }
 
 function encodeBase64(value: Uint8Array): string {
@@ -558,6 +597,8 @@ export class FileSystemService {
       catalog?.contentParts.length !== archive.contents.length
     )
       throw fsError("archive_invalid", "FileSystem catalog 无效");
+    const workspaceIds = new Set(catalog.entries.map((entry) => entry.workspaceId));
+    assertArchiveRestoreQuota(catalog.versions, [], workspaceIds);
     const parts = new Map<string, Uint8Array>();
     let totalBytes = 0;
     for (const [index, descriptor] of catalog.contentParts.entries()) {
@@ -572,7 +613,6 @@ export class FileSystemService {
     }
     if (totalBytes !== catalog.bytes)
       throw fsError("archive_invalid", "FileSystem catalog bytes 不一致");
-    const workspaceIds = new Set(catalog.entries.map((entry) => entry.workspaceId));
     for (const version of catalog.versions) {
       if (!workspaceIds.has(version.workspaceId))
         throw fsError("archive_invalid", "FileSystem 版本工作区无效");
@@ -603,6 +643,8 @@ export class FileSystemService {
       this.database.fileSystemChunks,
       this.database.fileSystemOperations,
       async () => {
+        const existingVersions = await this.database.fileSystemVersions.toArray();
+        assertArchiveRestoreQuota(catalog.versions, existingVersions, workspaceIds);
         for (const workspaceId of existingWorkspaces) {
           await this.database.fileSystemEntries.where("workspaceId").equals(workspaceId).delete();
           await this.database.fileSystemVersions.where("workspaceId").equals(workspaceId).delete();
@@ -979,11 +1021,6 @@ export class FileSystemService {
       content instanceof Blob ? new Uint8Array(await content.arrayBuffer()) : bytesOf(content);
     if (inputBytes.byteLength > MAX_FILE_BYTES)
       throw fsError("file_too_large", "文件超过单文件上限");
-    const total = (
-      await this.database.fileSystemVersions.where("workspaceId").equals(ctx.workspaceId).toArray()
-    ).reduce((sum, version) => sum + version.bytes, 0);
-    if (total + inputBytes.byteLength > MAX_WORKSPACE_BYTES)
-      throw fsError("storage_quota_exceeded", "FileSystem 配额不足");
     const now = this.now();
     const versionId = this.makeId("version");
     const fileId = current?.fileId ?? this.makeId("file");
@@ -1040,6 +1077,20 @@ export class FileSystemService {
       this.database.fileSystemVersions,
       this.database.fileSystemChunks,
       async () => {
+        const existingVersions = await this.database.fileSystemVersions.toArray();
+        const workspaceBytes = existingVersions
+          .filter((version) => version.workspaceId === ctx.workspaceId)
+          .reduce((sum, version) => sum + version.bytes, 0);
+        if (workspaceBytes + inputBytes.byteLength > MAX_WORKSPACE_BYTES)
+          throw fsError("storage_quota_exceeded", "FileSystem 工作区配额不足");
+        const origin = archiveOrigin(ctx.workspaceId);
+        if (origin !== undefined) {
+          const originBytes = existingVersions
+            .filter((version) => archiveOrigin(version.workspaceId) === origin)
+            .reduce((sum, version) => sum + version.bytes, 0);
+          if (originBytes + inputBytes.byteLength > MAX_ORIGIN_BYTES)
+            throw fsError("storage_quota_exceeded", "FileSystem 来源配额不足");
+        }
         await this.database.fileSystemVersions.put(version);
         await this.database.fileSystemChunks.bulkPut(chunks);
         await this.database.fileSystemEntries.put(nextEntry);

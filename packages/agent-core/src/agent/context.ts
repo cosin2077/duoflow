@@ -53,13 +53,29 @@ export function projectModelContext(
     (message) => message.contextSummary !== undefined,
   );
   const latestSummary = latestSummaryIndex < 0 ? undefined : complete[latestSummaryIndex];
+  const throughIndex = latestSummary?.contextSummary
+    ? complete.findIndex(({ id }) => id === latestSummary.contextSummary?.throughMessageId)
+    : -1;
+  const summaryAnchorId = latestSummary?.contextSummary?.anchorUserId;
+  const summaryAnchor = summaryAnchorId
+    ? complete.find((message) => message.id === summaryAnchorId && message.role === "user")
+    : undefined;
   const system = complete.filter(
     (message) => message.role === "system" && message.contextSummary === undefined,
   );
   const conversation = complete
-    .slice(latestSummaryIndex + 1)
-    .filter((message) => message.role !== "system");
-  const required = [...system, ...(latestSummary === undefined ? [] : [latestSummary])];
+    .slice(throughIndex < 0 ? latestSummaryIndex + 1 : throughIndex + 1)
+    .filter(
+      (message) =>
+        message.role !== "system" &&
+        message.contextSummary === undefined &&
+        message.id !== summaryAnchor?.id,
+    );
+  const required = [
+    ...system,
+    ...(latestSummary === undefined ? [] : [latestSummary]),
+    ...(summaryAnchor === undefined ? [] : [summaryAnchor]),
+  ];
   const budget = Math.max(
     1,
     Math.floor(

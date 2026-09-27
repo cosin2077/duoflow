@@ -1,5 +1,13 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-26 Client `console_logs` 持续捕获与读取屏障
+
+- 将页面日志捕获移到 `document_start` MAIN world，保留页面原有 console 调用；隔离世界以可重试 ready/ack 握手确认安装，并用当前 Chrome Document ID 绑定后台记录路由。
+- 页面与扩展侧队列均限 500 条，批量转发并过滤 Web Assist 自身诊断。读取 `console_logs` 前执行 MAIN queue → isolated queue → background store flush 屏障；清空同时清 CDP 历史和页面待发队列，并等清空确认，避免紧邻清空的新日志丢失。
+- CDP 继续补充 JavaScript runtime exception 与可附加子 target 的日志；顶层已由 MAIN hook 捕获的 console API 事件会抑制重复。公开等级按上游合同使用 `log/info/warn/error/debug`，映射 CDP `warning/verbose`。
+- 验证：7 个定向 Vitest 文件 105/105、扩展全量 168 个文件 1409/1409、Extension TypeScript、改动文件 Biome、WXT production build 通过；完整 CDP Chromium 文件 capture/read/clear/read 与截图/空闲 detach 2/2。
+- 双运行时面仍未完成：当前 E2E 是本机确定性顶层页面 fixture；OOPIF/worker、真实站点和 62 项逐案差分未覆盖。构建保留既有 500 kB chunk warning。
+
 ## 2026-09-25 Client `console_logs` 文档隔离与清空回执
 
 - 页面日志由 Chrome DevTools Protocol `Console.messageAdded` 收集，不覆盖页面 `console` 函数；记录按 Tab 分区，最多保留 500 条，截断超长内容并忽略 Web Assist 自身诊断日志，同时保留 CDP 提供的源码 URL、行和列。

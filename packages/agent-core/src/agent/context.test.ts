@@ -74,6 +74,36 @@ describe("projectModelContext", () => {
     expect(messages).toHaveLength(5);
   });
 
+  it("keeps the summary tail and its protected first user message", () => {
+    const boundaryId = MessageIdSchema.parse(createId("message"));
+    const anchorId = MessageIdSchema.parse(createId("message"));
+    const messages = [
+      message("system", "system"),
+      message("user", "compressed request"),
+      message("assistant", "compressed answer", { id: boundaryId }),
+      message("user", "tail anchor", { id: anchorId }),
+      message("assistant", "tail response"),
+      message("user", "latest request"),
+      message("system", "summary", {
+        contextSummary: {
+          throughMessageId: boundaryId,
+          anchorUserId: anchorId,
+          originalMessageCount: 2,
+          estimatedTokens: 40,
+        },
+      }),
+    ];
+
+    const projected = projectModelContext(messages, { contextWindow: 1_000 });
+    const content = projected.map(({ content }) => content);
+
+    expect(content).toContain("tail anchor");
+    expect(content).toContain("tail response");
+    expect(content).toContain("latest request");
+    expect(content).not.toContain("compressed request");
+    expect(content).not.toContain("compressed answer");
+  });
+
   it("counts assistant reasoning toward the context budget", () => {
     const messages = [
       message("system", "system"),

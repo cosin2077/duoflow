@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it } from "vitest";
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { type FileSystemVersionRecord, WebAssistDatabase } from "../../platform/storage/database";
 import { FileSystemService } from "./file-system";
 
 const databases: WebAssistDatabase[] = [];
@@ -15,6 +15,27 @@ function create() {
   return new FileSystemService(database, {
     makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
   });
+}
+
+function storedVersion(
+  workspaceId: string,
+  versionId: string,
+  bytes: number,
+): FileSystemVersionRecord {
+  return {
+    workspaceId,
+    versionId,
+    fileId: `file-${versionId}`,
+    fileRef: `ref-${versionId}`,
+    path: "stored.bin",
+    contentType: "application/octet-stream",
+    encoding: "binary",
+    bytes,
+    contentHash: "0".repeat(64),
+    revision: `revision-${versionId}`,
+    createdAt: 1,
+    chunks: [],
+  };
 }
 
 describe("FileSystemService", () => {
@@ -61,6 +82,107 @@ describe("FileSystemService", () => {
     await expect(
       target.execute({ action: "read", path: "image.bin" }, { workspaceId: workspace }),
     ).resolves.toMatchObject({ content: null, file: { bytes: 4 } });
+  });
+
+  it("在写入事务内限制工作区和来源总配额", async () => {
+    const database = new WebAssistDatabase(`file-system-quota-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const mib = 1024 * 1024;
+    const origin = "https://quota.example";
+    await database.fileSystemVersions.bulkPut([
+      storedVersion(`origin:${origin}:conversation:one`, "origin-one", 64 * mib),
+      storedVersion(`origin:${origin}:conversation:two`, "origin-two", 64 * mib),
+    ]);
+
+    await expect(
+      service.execute(
+        { action: "write", path: "new.bin", content: new Uint8Array([1]), mode: "create" },
+        { workspaceId: `origin:${origin}:conversation:three` },
+      ),
+    ).rejects.toMatchObject({ code: "storage_quota_exceeded" });
+
+    const workspace = `origin:${origin}:conversation:one`;
+    await expect(
+      service.execute(
+        { action: "write", path: "new.bin", content: new Uint8Array([1]), mode: "create" },
+        { workspaceId: workspace },
+      ),
+    ).rejects.toMatchObject({ code: "storage_quota_exceeded" });
+  });
+
+  it("拒绝超过工作区或来源配额的 FileSystem Archive 恢复", async () => {
+    const sourceDatabase = new WebAssistDatabase(`file-system-quota-source-${crypto.randomUUID()}`);
+    const targetDatabase = new WebAssistDatabase(`file-system-quota-target-${crypto.randomUUID()}`);
+    databases.push(sourceDatabase, targetDatabase);
+    const source = new FileSystemService(sourceDatabase);
+    const target = new FileSystemService(targetDatabase);
+    const workspaceId = "origin:https://archive.example:conversation:source";
+    await source.execute(
+      { action: "write", path: "notes.txt", content: "x", mode: "create" },
+      { workspaceId },
+    );
+    const archive = await source.exportArchive({ origins: ["https://archive.example"] });
+    const mib = 1024 * 1024;
+
+    const oversizedWorkspace = structuredClone(archive);
+    const version = oversizedWorkspace.catalog.versions[0];
+    if (!version) throw new Error("archive version is missing");
+    version.bytes = 64 * mib + 1;
+    await expect(target.importArchive(oversizedWorkspace)).rejects.toMatchObject({
+      code: "storage_quota_exceeded",
+    });
+
+    const oversizedOrigin = structuredClone(archive);
+    const baseEntry = oversizedOrigin.catalog.entries[0];
+    const baseVersion = oversizedOrigin.catalog.versions[0];
+    if (!baseEntry || !baseVersion) throw new Error("archive records are missing");
+    for (const suffix of ["two", "three"]) {
+      const nextWorkspace = `origin:https://archive.example:conversation:${suffix}`;
+      const nextVersionId = `version-${suffix}`;
+      const nextFileRef = `ref-${suffix}`;
+      oversizedOrigin.catalog.entries.push({
+        ...structuredClone(baseEntry),
+        workspaceId: nextWorkspace,
+        fileId: `file-${suffix}`,
+        currentVersionId: nextVersionId,
+        currentFileRef: nextFileRef,
+      });
+      oversizedOrigin.catalog.versions.push({
+        ...structuredClone(baseVersion),
+        workspaceId: nextWorkspace,
+        versionId: nextVersionId,
+        fileId: `file-${suffix}`,
+        fileRef: nextFileRef,
+        bytes: 64 * mib,
+      });
+    }
+    await expect(target.importArchive(oversizedOrigin)).rejects.toMatchObject({
+      code: "storage_quota_exceeded",
+    });
+
+    const nearQuotaTarget = new WebAssistDatabase(
+      `file-system-quota-existing-${crypto.randomUUID()}`,
+    );
+    databases.push(nearQuotaTarget);
+    await nearQuotaTarget.fileSystemVersions.bulkPut([
+      storedVersion(
+        "origin:https://archive.example:conversation:existing-one",
+        "existing-one",
+        64 * mib,
+      ),
+      storedVersion(
+        "origin:https://archive.example:conversation:existing-two",
+        "existing-two",
+        64 * mib,
+      ),
+    ]);
+    await expect(
+      new FileSystemService(nearQuotaTarget).importArchive(archive),
+    ).rejects.toMatchObject({
+      code: "storage_quota_exceeded",
+    });
+    await expect(nearQuotaTarget.fileSystemEntries.count()).resolves.toBe(0);
   });
 
   it("支持创建、范围读取、追加、精确编辑和删除墓碑", async () => {

@@ -6,6 +6,7 @@ import type {
   CdpDetachListener,
   CdpTarget,
 } from "./client";
+import type { PageConsoleCaptureEntry } from "./console-capture";
 import { type AttachedTarget, parseAttachedTarget } from "./targets";
 
 export type ApprovedCdpMethod =
@@ -90,7 +91,12 @@ function parseConsoleMessage(params: unknown): PageConsoleEntry | undefined {
   if (/^(?:%c)?\[web-assist\](?:\s|$)/iu.test(value.text.trim())) return undefined;
   return {
     source: value.source.slice(0, 100),
-    level: value.level.slice(0, 100),
+    level:
+      value.level === "warning"
+        ? "warn"
+        : value.level === "verbose" || value.level === "debug"
+          ? "debug"
+          : value.level.slice(0, 100),
     text: value.text.slice(0, 20_000),
     timestamp: typeof value.timestamp === "number" ? value.timestamp : Date.now(),
     ...(typeof value.url === "string" ? { url: value.url.slice(0, 4_000) } : {}),
@@ -126,6 +132,7 @@ export class CdpPageController {
   private readonly states = new Map<number, AttachmentState>();
   private readonly attaching = new Map<number, Promise<AttachmentState>>();
   private readonly consoleEntries = new Map<number, PageConsoleEntry[]>();
+  private readonly pageCaptureTabs = new Set<number>();
   private readonly onDetach: CdpDetachListener = (source, reason) => {
     const state = source.tabId === undefined ? undefined : this.states.get(source.tabId);
     if (!state) return;
@@ -141,9 +148,16 @@ export class CdpPageController {
     if (method === "Console.messageAdded") {
       const entry = parseConsoleMessage(params);
       if (!entry) return;
+      if (
+        entry.source === "console-api" &&
+        source.sessionId === undefined &&
+        this.pageCaptureTabs.has(source.tabId)
+      ) {
+        return;
+      }
       const entries = this.consoleEntries.get(source.tabId) ?? [];
       entries.push(entry);
-      this.consoleEntries.set(source.tabId, entries.slice(-500));
+      this.storeConsoleEntries(source.tabId, entries);
       for (const listener of this.states.get(source.tabId)?.subscribers ?? []) {
         listener(method, params, source);
       }
@@ -237,6 +251,30 @@ export class CdpPageController {
     this.consoleEntries.delete(tabId);
   }
 
+  forgetConsoleLogs(tabId: number): void {
+    this.clearConsoleLogs(tabId);
+    this.pageCaptureTabs.delete(tabId);
+  }
+
+  recordConsoleLogs(tabId: number, entries: PageConsoleCaptureEntry[]): void {
+    this.markPageConsoleCaptureReady(tabId);
+    const stored = this.consoleEntries.get(tabId) ?? [];
+    for (const entry of entries) {
+      if (/^(?:%c)?\[web-assist\](?:\s|$)/iu.test(entry.text.trim())) continue;
+      stored.push({
+        source: "console-api",
+        level: entry.level,
+        text: entry.text,
+        timestamp: entry.timestamp,
+      });
+    }
+    this.storeConsoleEntries(tabId, stored);
+  }
+
+  markPageConsoleCaptureReady(tabId: number): void {
+    this.pageCaptureTabs.add(tabId);
+  }
+
   dispose(): void {
     this.debuggerAdapter.removeDetachListener(this.onDetach);
     this.debuggerAdapter.removeEventListener(this.onEvent);
@@ -246,6 +284,7 @@ export class CdpPageController {
     }
     this.states.clear();
     this.consoleEntries.clear();
+    this.pageCaptureTabs.clear();
   }
 
   private async ensureAttached(tabId: number): Promise<AttachmentState> {
@@ -290,6 +329,11 @@ export class CdpPageController {
     } finally {
       this.attaching.delete(tabId);
     }
+  }
+
+  private storeConsoleEntries(tabId: number, entries: PageConsoleEntry[]): void {
+    this.consoleEntries.delete(tabId);
+    this.consoleEntries.set(tabId, entries.slice(-500));
   }
 
   private send(

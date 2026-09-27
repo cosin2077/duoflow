@@ -27,14 +27,18 @@ describe("console history lifecycle", () => {
       },
     };
     const clearConsoleLogs = vi.fn();
-    const dispose = installConsoleHistoryLifecycle({ webNavigation, tabs }, { clearConsoleLogs });
+    const forgetConsoleLogs = vi.fn();
+    const dispose = installConsoleHistoryLifecycle(
+      { webNavigation, tabs },
+      { clearConsoleLogs, forgetConsoleLogs },
+    );
 
     onCommitted?.({ tabId: 7, frameId: 2 });
     expect(clearConsoleLogs).not.toHaveBeenCalled();
     onCommitted?.({ tabId: 7, frameId: 0 });
-    expect(clearConsoleLogs).toHaveBeenCalledWith(7);
+    expect(forgetConsoleLogs).toHaveBeenCalledWith(7);
     onRemoved?.(7);
-    expect(clearConsoleLogs).toHaveBeenCalledTimes(2);
+    expect(forgetConsoleLogs).toHaveBeenCalledTimes(2);
 
     dispose();
     expect(onCommitted).toBeUndefined();

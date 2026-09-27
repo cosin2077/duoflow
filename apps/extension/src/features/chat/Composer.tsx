@@ -205,6 +205,7 @@ function ComposerSession({
     setPendingAttachments((count) => count + 1);
     void draftController
       .addFiles(conversationId, files)
+      .then((view) => setAttachmentError(view.attachmentWarnings?.join("；")))
       .catch((error: unknown) =>
         setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
       )

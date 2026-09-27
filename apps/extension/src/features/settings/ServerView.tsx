@@ -93,6 +93,9 @@ export function ServerView({
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
+  const [tokenDraft, setTokenDraft] = useState("");
+  const [passwordDraft, setPasswordDraft] = useState("");
+  const credentialResetSignalRef = useRef(resetSignal);
   const [clientName, setClientName] = useState(remoteControlEnabled ? remoteClientName : "");
   const displayedToolDiagnostics = Array.from(
     new Map(
@@ -105,6 +108,16 @@ export function ServerView({
   useEffect(() => {
     if (remoteControlEnabled) setClientName(remoteClientName);
   }, [remoteClientName, remoteControlEnabled]);
+  useEffect(() => {
+    if (credentialResetSignalRef.current === resetSignal) return;
+    credentialResetSignalRef.current = resetSignal;
+    setTokenDraft("");
+    setPasswordDraft("");
+  }, [resetSignal]);
+  useEffect(() => {
+    if (server.authMode !== "token") setTokenDraft("");
+    if (server.authMode !== "basic") setPasswordDraft("");
+  }, [server.authMode]);
   const currentServer = useRef(server);
   currentServer.current = server;
   const update = (next: Partial<typeof server>, immediate = false) => {
@@ -245,12 +258,26 @@ export function ServerView({
             <SecretInput
               id="wa-server-token"
               label="Server Token"
+              configured={Boolean(server.token)}
+              onClear={() => {
+                if (!window.confirm("确认清除 Server Token？Server 鉴权将失败。")) return;
+                setTokenDraft("");
+                update({ token: "" }, true);
+              }}
+              clearLabel="清除 Server Token"
               autoComplete="new-password"
-              placeholder="Token"
+              placeholder={server.token ? "已配置，留空保持原值" : "Token"}
               spellCheck={false}
-              value={server.token}
-              onChange={(event) => update({ token: event.currentTarget.value })}
-              onBlur={flush}
+              value={tokenDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                setTokenDraft(next);
+                if (next) update({ token: next });
+              }}
+              onBlur={() => {
+                flush();
+                setTokenDraft("");
+              }}
             />
           </div>
         ) : null}
@@ -267,10 +294,25 @@ export function ServerView({
             <SecretInput
               id="wa-server-password"
               label="密码"
+              configured={Boolean(server.password)}
+              onClear={() => {
+                if (!window.confirm("确认清除 Server 密码？Server 鉴权将失败。")) return;
+                setPasswordDraft("");
+                update({ password: "" }, true);
+              }}
+              clearLabel="清除 Server 密码"
               autoComplete="new-password"
-              value={server.password}
-              onChange={(event) => update({ password: event.currentTarget.value })}
-              onBlur={flush}
+              placeholder={server.password ? "已配置，留空保持原值" : "密码"}
+              value={passwordDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                setPasswordDraft(next);
+                if (next) update({ password: next });
+              }}
+              onBlur={() => {
+                flush();
+                setPasswordDraft("");
+              }}
             />
           </div>
         ) : null}

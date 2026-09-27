@@ -6,7 +6,12 @@ import type { AgentStorageService } from "../agent/agent-storage";
 import type { FileSystemService } from "../agent/file-system";
 import { requireServerCapabilities, type ServerClient } from "../server/client";
 import { type ArchiveSummary, summarizeArchive } from "./archive";
-import { downloadArchive, listArchiveSnapshots, uploadArchive } from "./archive-transfer";
+import {
+  downloadArchive,
+  listArchiveSnapshots,
+  serializeArchiveUpload,
+  uploadArchiveAgainstLatest,
+} from "./archive-transfer";
 import {
   type ArchiveDevice,
   createExtensionArchive,
@@ -40,30 +45,31 @@ export function createServerArchiveService(
   return {
     async backup() {
       const serverSettings = await requireSettings();
-      const activeFileSystem = resolveFileSystem();
-      const bundle = await createExtensionArchive(
-        database,
-        await settings.getSnapshot(),
-        device,
-        Date.now(),
-        {
-          ...(agentStorage === undefined ? {} : { agentStorage }),
-          ...(activeFileSystem === undefined ? {} : { fileSystem: activeFileSystem }),
-          ...(runtimeState === undefined ? {} : { runtimeState }),
-        },
-      );
       const adapter = createServerArchiveAdapter(client, serverSettings);
-      const manifest = await uploadArchive(adapter, bundle.manifest, async (hash) =>
-        bundle.chunks.get(hash),
-      );
-      return {
-        id: manifest.id,
-        sites: manifest.sites.length,
-        bytes: [...bundle.chunks.values()].reduce(
-          (total, chunk) => total + new TextEncoder().encode(chunk).byteLength,
-          0,
-        ),
-      };
+      return serializeArchiveUpload(`server:${serverSettings.url}`, async () => {
+        const { bundle, manifest } = await uploadArchiveAgainstLatest(adapter, async () => {
+          const activeFileSystem = resolveFileSystem();
+          return createExtensionArchive(
+            database,
+            await settings.getSnapshot(),
+            device,
+            Date.now(),
+            {
+              ...(agentStorage === undefined ? {} : { agentStorage }),
+              ...(activeFileSystem === undefined ? {} : { fileSystem: activeFileSystem }),
+              ...(runtimeState === undefined ? {} : { runtimeState }),
+            },
+          );
+        });
+        return {
+          id: manifest.id,
+          sites: manifest.sites.length,
+          bytes: [...bundle.chunks.values()].reduce(
+            (total, chunk) => total + new TextEncoder().encode(chunk).byteLength,
+            0,
+          ),
+        };
+      });
     },
     async list() {
       const serverSettings = await requireSettings();

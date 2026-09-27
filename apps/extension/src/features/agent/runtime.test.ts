@@ -75,6 +75,8 @@ function browserDependencies(
       consoleLogs: vi.fn(() => []),
     },
     downloads: { download: vi.fn(async () => 1) },
+    clearConsoleLogs: vi.fn(async () => undefined),
+    flushConsoleLogs: vi.fn(async () => undefined),
     artifacts: overrides.artifacts ?? { create: vi.fn(), get: vi.fn() },
     runSubAgent: vi.fn(async () => ""),
     legacyAnnotationTools: true,

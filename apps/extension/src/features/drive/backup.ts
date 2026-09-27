@@ -11,7 +11,12 @@ import { createDriveAgentStorageAdapter } from "../agent/drive-adapter";
 import type { FileSystemService } from "../agent/file-system";
 import { type ArchiveSummary, summarizeArchive } from "../backup/archive";
 import type { ArchiveAdapter } from "../backup/archive-transfer";
-import { downloadArchive, listArchiveSnapshots, uploadArchive } from "../backup/archive-transfer";
+import {
+  downloadArchive,
+  listArchiveSnapshots,
+  serializeArchiveUpload,
+  uploadArchiveAgainstLatest,
+} from "../backup/archive-transfer";
 import { createDriveArchiveAdapter } from "../backup/drive-archive";
 import { createPortableBackup, exportEncryptedBackup } from "../backup/export";
 import {
@@ -144,13 +149,15 @@ export class DriveBackupService {
     if (!this.dependencies.createArchive || !this.dependencies.archiveAdapter) {
       throw domainError("INVALID_CONFIGURATION", "Archive backup is unavailable");
     }
-    const bundle = await this.dependencies.createArchive();
-    const manifest = await uploadArchive(
-      this.dependencies.archiveAdapter(clientId),
-      bundle.manifest,
-      async (hash) => bundle.chunks.get(hash),
-    );
-    return { id: manifest.id, sites: manifest.sites.length, bytes: archiveBytes(bundle) };
+    const createArchive = this.dependencies.createArchive;
+    const createArchiveAdapter = this.dependencies.archiveAdapter;
+    return serializeArchiveUpload(`drive:${clientId}`, async () => {
+      const { bundle, manifest } = await uploadArchiveAgainstLatest(
+        createArchiveAdapter(clientId),
+        createArchive,
+      );
+      return { id: manifest.id, sites: manifest.sites.length, bytes: archiveBytes(bundle) };
+    });
   }
 
   async archiveList(): Promise<ArchiveSummary[]> {

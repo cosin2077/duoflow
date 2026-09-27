@@ -74,6 +74,7 @@ const fileWrite = {
   runtime: { outputTrust: "local-file", timeoutMs: 120_000, surfaces: ["agent", "page-ui"] },
 } as const;
 const fileRead = { ...fileWrite, effect: "read", risk: "low", replay: "safe" } as const;
+const fileCodeExecution = { ...fileRead, risk: "critical" } as const;
 
 function htmlVerification(source: string): {
   valid: boolean;
@@ -282,7 +283,7 @@ export function registerFileTools(
           },
           ["html"],
         ),
-        fileRead,
+        fileCodeExecution,
       ),
       async (call, context) => {
         const input = VerifyHtmlSchema.parse(call.arguments);
@@ -377,7 +378,7 @@ export function registerFileTools(
           },
           ["code"],
         ),
-        fileRead,
+        fileCodeExecution,
       ),
       async (call, context) => {
         const input = VerifyJsSchema.parse(call.arguments);

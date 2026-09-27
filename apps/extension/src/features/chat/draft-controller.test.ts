@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ArtifactSource } from "../artifacts/source";
 import { ConversationDraftController } from "./draft-controller";
 import type { ConversationDraftSource } from "./draft-source";
+import { maximumDraftAttachmentBytes } from "./drafts";
 
 function setup() {
   const stored = new Map<string, ReturnType<typeof ConversationDraftSchema.parse>>();
@@ -96,6 +97,19 @@ describe("ConversationDraftController", () => {
       }),
     ]);
     expect(JSON.stringify(view.draft)).not.toContain("report");
+  });
+
+  it("keeps valid files when another selected attachment exceeds the per-file limit", async () => {
+    const { controller } = setup();
+    const conversationId = createId("conversation");
+    const oversized = new File([new Uint8Array(maximumDraftAttachmentBytes + 1)], "large.txt");
+    const valid = new File(["keep"], "kept.txt");
+
+    const view = await controller.addFiles(conversationId, [oversized, valid]);
+
+    expect(view.draft.artifactIds).toHaveLength(1);
+    expect(view.attachments.map(({ name }) => name)).toEqual(["kept.txt"]);
+    expect(view.attachmentWarnings).toEqual(["large.txt：单个附件不能超过 10 MB"]);
   });
 
   it("binds asynchronous conversion to the originating conversation", async () => {

@@ -71,6 +71,7 @@ export const AgentEnvironmentContextSchema = z
 export const ContextSummaryBoundarySchema = z
   .object({
     throughMessageId: MessageIdSchema,
+    anchorUserId: MessageIdSchema.nullable().optional(),
     originalMessageCount: z.number().int().positive(),
     estimatedTokens: z.number().int().nonnegative(),
   })

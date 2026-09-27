@@ -24,6 +24,8 @@ type Draft = {
   scope: "global" | "site";
   triggers: LifecycleHookTrigger[];
   source: string;
+  executionWorld: "MAIN" | "USER_SCRIPT";
+  connectOrigins: string;
   enabled: boolean;
 };
 
@@ -34,6 +36,8 @@ function draftFromHook(hook?: LifecycleHook, siteOrigin?: string): Draft {
       scope: siteOrigin === undefined ? "global" : "site",
       triggers: ["dom_ready"],
       source: defaultSource,
+      executionWorld: "MAIN",
+      connectOrigins: "",
       enabled: true,
     };
   }
@@ -42,6 +46,8 @@ function draftFromHook(hook?: LifecycleHook, siteOrigin?: string): Draft {
     scope: typeof hook.scope === "string" || hook.scope.type === "global" ? "global" : "site",
     triggers: [...hook.triggers],
     source: hook.source,
+    executionWorld: hook.executionWorld,
+    connectOrigins: hook.connectOrigins.join("\n"),
     enabled: hook.enabled,
   };
 }
@@ -132,6 +138,11 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
               : { type: "origin" as const, origin },
         triggers: draft.triggers,
         source: draft.source,
+        executionWorld: draft.executionWorld,
+        connectOrigins: draft.connectOrigins
+          .split(/\r?\n/u)
+          .map((origin) => origin.trim())
+          .filter(Boolean),
         options: existing?.options ?? {
           debounceMs: 200,
           timeoutMs: 10_000,
@@ -240,7 +251,8 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
               <strong>{hook.name}</strong>
               <span>
                 {scopeLabel(hook)} ·{" "}
-                {hook.triggers.map((trigger) => triggerLabels[trigger]).join("、")}
+                {hook.triggers.map((trigger) => triggerLabels[trigger]).join("、")} ·{" "}
+                {hook.executionWorld === "USER_SCRIPT" ? "扩展隔离世界" : "页面主世界"}
               </span>
             </div>
             <span className={`wa-hook-row-state${hook.enabled ? "" : " is-disabled"}`}>
@@ -371,6 +383,39 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   ))}
                 </div>
               </div>
+              <div className="wa-extension-field">
+                <span>执行环境</span>
+                <div className="wa-hook-options">
+                  <label className="wa-hook-option">
+                    <input
+                      type="radio"
+                      checked={draft.executionWorld === "MAIN"}
+                      onChange={() => updateDraft("executionWorld", "MAIN")}
+                    />
+                    页面主世界
+                  </label>
+                  <label className="wa-hook-option">
+                    <input
+                      type="radio"
+                      checked={draft.executionWorld === "USER_SCRIPT"}
+                      onChange={() => updateDraft("executionWorld", "USER_SCRIPT")}
+                    />
+                    扩展隔离世界
+                  </label>
+                </div>
+              </div>
+              {draft.executionWorld === "USER_SCRIPT" ? (
+                <label className="wa-extension-field">
+                  <span>允许 gmFetch 的精确 origin（每行一个）</span>
+                  <textarea
+                    className="wa-input-f wa-textarea wa-hook-origins"
+                    value={draft.connectOrigins}
+                    onChange={(event) => updateDraft("connectOrigins", event.currentTarget.value)}
+                    placeholder="https://api.example.com"
+                    spellCheck={false}
+                  />
+                </label>
+              ) : null}
               <label className="wa-extension-field">
                 <span>完整函数源码</span>
                 <textarea
@@ -390,7 +435,10 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
               </label>
               <div className="wa-hook-editor-footer">
                 <span className={`wa-hint${error ? " wa-hook-editor-error" : ""}`}>
-                  {error || "保存前会校验脚本结构；Hook 在页面主世界执行，请确认源码可信。"}
+                  {error ||
+                    (draft.executionWorld === "USER_SCRIPT"
+                      ? "隔离世界需要启用增强页面控制；GM 存储按 Hook 隔离，网络请求只访问上方 origin。"
+                      : "脚本在页面主世界访问 DOM，无法读取扩展存储或绕过页面 CORS。请确认源码可信。")}
                 </span>
                 <div className="wa-hook-editor-buttons">
                   <button
