@@ -127,6 +127,7 @@ export async function restorePortableBackupUnlocked(
     database.memories,
     database.skills,
     database.toolVariables,
+    database.lifecycleHookStates,
     database.globalState,
     database.crossPageMailbox,
     database.queuedInstructions,
@@ -168,6 +169,7 @@ export async function restorePortableBackupUnlocked(
     await database.memories.bulkPut(backup.records.memories);
     await database.skills.bulkPut(backup.records.skills);
     await database.toolVariables.bulkPut(backup.records.toolVariables);
+    await database.lifecycleHookStates.bulkPut(backup.records.lifecycleHookStates);
     await database.globalState.bulkPut(backup.records.globalState);
     await database.crossPageMailbox.bulkPut(backup.records.crossPageMailbox);
     await database.queuedInstructions.bulkPut(backup.records.queuedInstructions);

@@ -258,9 +258,10 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
       typeof message !== "object" ||
       message === null ||
       !("type" in message) ||
-      ![PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE, PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE].includes(
+      (![PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE, PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE].includes(
         String(message.type),
-      ) && message.type !== PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE
+      ) &&
+        message.type !== PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE)
     ) {
       return undefined;
     }
@@ -363,7 +364,8 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
     sender: chrome.runtime.MessageSender,
   ): ResultAcknowledgement {
     const parsed = FetchCancelMessageSchema.safeParse(message);
-    if (!parsed.success) return failure(domainError("INVALID_MESSAGE", "Invalid fetch cancel request"));
+    if (!parsed.success)
+      return failure(domainError("INVALID_MESSAGE", "Invalid fetch cancel request"));
     const grant = this.grants.get(parsed.data.token);
     if (grant === undefined || grant.expiresAt <= this.now()) {
       if (grant !== undefined) this.revoke(parsed.data.token);

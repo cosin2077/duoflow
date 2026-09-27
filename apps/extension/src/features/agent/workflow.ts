@@ -1370,6 +1370,7 @@ export class AgentWorkflow {
         this.options.database.toolCalls,
         this.options.database.approvalGrants,
         this.options.database.toolVariables,
+        this.options.database.lifecycleHookStates,
         this.options.database.crossPageMailbox,
         this.options.database.queuedInstructions,
         this.options.database.queueClaims,
@@ -1413,6 +1414,10 @@ export class AgentWorkflow {
         await this.options.database.toolCalls.bulkDelete(toolCalls.map(({ id }) => id));
         await this.options.database.approvalGrants.bulkDelete(grants.map(({ id }) => id));
         await this.options.database.toolVariables.bulkDelete(toolVariables.map(({ id }) => id));
+        await this.options.database.lifecycleHookStates
+          .where("conversationId")
+          .equals(snapshot.conversation.id)
+          .delete();
         await this.options.database.crossPageMailbox.bulkDelete(mailboxEntries.map(({ id }) => id));
         await this.options.database.queuedInstructions.bulkDelete(queuedInstructionIds);
         await this.options.database.queueClaims.delete(snapshot.conversation.id);

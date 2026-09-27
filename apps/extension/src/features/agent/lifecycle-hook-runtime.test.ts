@@ -1,8 +1,11 @@
+import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { WebAssistDatabase } from "../../platform/storage/database";
 import {
   LIFECYCLE_HOOK_RUNTIME_MESSAGE,
   LifecycleHookRuntimeBroker,
 } from "./lifecycle-hook-runtime";
+import { DexieLifecycleHookRuntimePersistence } from "./lifecycle-hook-runtime-persistence";
 
 const target = {
   tabId: 9,
@@ -84,6 +87,28 @@ describe("LifecycleHookRuntimeBroker", () => {
     await expect(
       broker.handleMessage(call(second.token, "storage.get", { key: "own" }), sender),
     ).resolves.toEqual({ ok: true, value: { enabled: true } });
+  });
+
+  it("reports per-execution origin when Hook storage changes or is deleted", async () => {
+    const writer = broker.issue({ hookId: "hook_shared", revision: 1, target });
+    const observer = broker.issue({ hookId: "hook_shared", revision: 1, target });
+    await broker.handleMessage(
+      call(writer.token, "storage.set", { key: "cursor", value: { page: 1 } }),
+      sender,
+    );
+    await expect(
+      broker.handleMessage(call(observer.token, "storage.snapshot", { key: "cursor" }), sender),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { exists: true, value: { page: 1 }, sourceToken: writer.token },
+    });
+    await broker.handleMessage(call(observer.token, "storage.delete", { key: "cursor" }), sender);
+    await expect(
+      broker.handleMessage(call(writer.token, "storage.snapshot", { key: "cursor" }), sender),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: { exists: false, sourceToken: observer.token },
+    });
   });
 
   it("requires the exact extension document and current Hook revision", async () => {
@@ -230,6 +255,474 @@ describe("LifecycleHookRuntimeBroker", () => {
         arguments: { action: "write", path: "payload.bin", contentBase64 },
       }),
     );
+  });
+
+  it("stages FileSystem bodies in bounded chunks and consumes them once through the Hook grant", async () => {
+    const grant = broker.issue({
+      hookId: "hook_first",
+      revision: 1,
+      target,
+      allowedToolNames: ["file_system"],
+    });
+    const started = await broker.handleMessage(call(grant.token, "files.stage.begin"), sender);
+    expect(started).toMatchObject({ ok: true, value: { streamId: expect.any(String) } });
+    if (started?.ok !== true || !started.value || typeof started.value !== "object")
+      throw new Error("FileSystem stream stage was not opened");
+    const streamId = (started.value as { streamId: string }).streamId;
+
+    await expect(
+      broker.handleMessage(
+        call(grant.token, "files.stage.chunk", {
+          streamId,
+          sequence: 0,
+          contentBase64: "aGVsbG8=",
+        }),
+        sender,
+      ),
+    ).resolves.toMatchObject({ ok: true, value: { byteLength: 5 } });
+    await expect(
+      broker.handleMessage(call(grant.token, "files.stage.finish", { streamId }), sender),
+    ).resolves.toMatchObject({
+      ok: true,
+      value: {
+        streamId,
+        byteLength: 5,
+        sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+      },
+    });
+    await expect(
+      broker.handleMessage(
+        call(grant.token, "tools.call", {
+          name: "file_system",
+          args: {
+            action: "write",
+            path: "hello.txt",
+            contentStreamId: streamId,
+            contentStreamByteLength: 5,
+            contentStreamSha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+          },
+        }),
+        sender,
+      ),
+    ).resolves.toMatchObject({ ok: true });
+
+    const callInput = callTool.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(callInput.arguments).toEqual({ action: "write", path: "hello.txt" });
+    expect(callInput.fileContent).toMatchObject({
+      sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+    });
+    expect(Array.from((callInput.fileContent as { content: Uint8Array }).content)).toEqual([
+      104, 101, 108, 108, 111,
+    ]);
+    await expect(
+      broker.handleMessage(
+        call(grant.token, "tools.call", {
+          name: "file_system",
+          args: {
+            action: "write",
+            path: "hello.txt",
+            contentStreamId: streamId,
+            contentStreamByteLength: 5,
+            contentStreamSha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+          },
+        }),
+        sender,
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+  });
+
+  it("restores a document-bound grant and staged chunks in a new broker instance", async () => {
+    const database = new WebAssistDatabase(`lifecycle-hook-recovery-${crypto.randomUUID()}`);
+    const persistence = new DexieLifecycleHookRuntimePersistence(database);
+    const makeBroker = () =>
+      new LifecycleHookRuntimeBroker({
+        extensionId: "extension-id",
+        iconUrl: "chrome-extension://extension-id/icons/icon-128.png",
+        notifications,
+        storage: {
+          async get(keys) {
+            if (typeof keys === "string") return keys in values ? { [keys]: values[keys] } : {};
+            return { ...values };
+          },
+          async set(items) {
+            values = { ...values, ...items };
+          },
+          async remove(keys) {
+            for (const key of typeof keys === "string" ? [keys] : keys) delete values[key];
+          },
+        },
+        persistence,
+        isHookCurrent,
+        callTool,
+      });
+    try {
+      const firstBroker = makeBroker();
+      const grant = firstBroker.issue({
+        hookId: "hook_recovered",
+        hookName: "Recovered Hook",
+        revision: 7,
+        target,
+        allowedToolNames: ["file_system"],
+        stateConversationId: "conversation_recovered",
+      });
+      await grant.ready;
+      await expect(
+        firstBroker.handleMessage(
+          call(grant.token, "state.save", { name: "progress", value: { cursor: 3 } }),
+          sender,
+        ),
+      ).resolves.toMatchObject({
+        ok: true,
+        value: { ok: true, name: "progress", evicted: [] },
+      });
+      const started = await firstBroker.handleMessage(
+        call(grant.token, "files.stage.begin"),
+        sender,
+      );
+      if (started?.ok !== true || !started.value || typeof started.value !== "object") {
+        throw new Error("FileSystem stream stage was not opened");
+      }
+      const streamId = (started.value as { streamId: string }).streamId;
+      await expect(
+        firstBroker.handleMessage(call(grant.token, "files.stage.begin", { streamId }), sender),
+      ).resolves.toMatchObject({ ok: true, value: { streamId } });
+      await firstBroker.handleMessage(
+        call(grant.token, "files.stage.chunk", {
+          streamId,
+          sequence: 0,
+          contentBase64: "cGVyc2lzdGVkLXN0YWdl",
+        }),
+        sender,
+      );
+      await expect(
+        firstBroker.handleMessage(
+          call(grant.token, "files.stage.chunk", {
+            streamId,
+            sequence: 0,
+            contentBase64: "cGVyc2lzdGVkLXN0YWdl",
+          }),
+          sender,
+        ),
+      ).resolves.toMatchObject({ ok: true, value: { totalBytes: 15 } });
+
+      const restartedBroker = makeBroker();
+      await expect(
+        restartedBroker.handleMessage(
+          call(grant.token, "state.load", { name: "progress" }),
+          sender,
+        ),
+      ).resolves.toEqual({
+        ok: true,
+        value: { ok: true, found: true, name: "progress", value: { cursor: 3 } },
+      });
+      await expect(
+        restartedBroker.handleMessage(call(grant.token, "state.keys"), sender),
+      ).resolves.toEqual({ ok: true, value: ["progress"] });
+      await expect(
+        restartedBroker.handleMessage(call(grant.token, "files.stage.finish", { streamId }), {
+          ...sender,
+          frameId: 2,
+        } as chrome.runtime.MessageSender),
+      ).resolves.toMatchObject({ ok: false, error: { code: "STALE_TARGET" } });
+      await expect(
+        restartedBroker.handleMessage(
+          call(grant.token, "files.stage.chunk", {
+            streamId,
+            sequence: 0,
+            contentBase64: "cGVyc2lzdGVkLXN0YWdl",
+          }),
+          sender,
+        ),
+      ).resolves.toMatchObject({ ok: true, value: { totalBytes: 15 } });
+      await expect(
+        restartedBroker.handleMessage(
+          call(grant.token, "files.stage.finish", { streamId }),
+          sender,
+        ),
+      ).resolves.toMatchObject({
+        ok: true,
+        value: {
+          streamId,
+          byteLength: 15,
+          sha256: "19242cf986cb6ef81382179a6909e25d7e5bb6a5ab025662e55ef33f5fb5b17c",
+        },
+      });
+      await expect(
+        restartedBroker.handleMessage(
+          call(grant.token, "tools.call", {
+            name: "file_system",
+            args: {
+              action: "write",
+              path: "recovered.txt",
+              contentStreamId: streamId,
+              contentStreamByteLength: 15,
+              contentStreamSha256:
+                "19242cf986cb6ef81382179a6909e25d7e5bb6a5ab025662e55ef33f5fb5b17c",
+            },
+          }),
+          sender,
+        ),
+      ).resolves.toMatchObject({ ok: true });
+      const recoveredCall = callTool.mock.calls.at(-1)?.[0];
+      expect(recoveredCall).toMatchObject({
+        hookId: "hook_recovered",
+        revision: 7,
+        fileContent: {
+          sha256: "19242cf986cb6ef81382179a6909e25d7e5bb6a5ab025662e55ef33f5fb5b17c",
+        },
+      });
+      if (!recoveredCall) throw new Error("Recovered FileSystem call was not recorded");
+      const recoveredFileContent = recoveredCall.fileContent as { content: Uint8Array };
+      expect(Array.from(recoveredFileContent.content)).toEqual(
+        Array.from(new TextEncoder().encode("persisted-stage")),
+      );
+      await expect(persistence.getGrant(grant.token)).resolves.toBeDefined();
+      await expect(persistence.getStage(streamId)).resolves.toBeUndefined();
+      restartedBroker.revoke(grant.token);
+    } finally {
+      await database.delete();
+    }
+  });
+
+  it("clears a staged FileSystem body when its document-bound Hook grant is revoked", async () => {
+    const grant = broker.issue({
+      hookId: "hook_first",
+      revision: 1,
+      target,
+      allowedToolNames: ["file_system"],
+    });
+    const started = await broker.handleMessage(call(grant.token, "files.stage.begin"), sender);
+    if (started?.ok !== true || !started.value || typeof started.value !== "object")
+      throw new Error("FileSystem stream stage was not opened");
+    const streamId = (started.value as { streamId: string }).streamId;
+    await broker.handleMessage(
+      call(grant.token, "files.stage.chunk", {
+        streamId,
+        sequence: 0,
+        contentBase64: "aGVsbG8=",
+      }),
+      sender,
+    );
+
+    grant.revoke();
+
+    await expect(
+      broker.handleMessage(call(grant.token, "files.stage.finish", { streamId }), sender),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+  });
+
+  it("keeps runtime state scoped to the tab's conversation with upstream TTL and eviction rules", async () => {
+    const database = new WebAssistDatabase(`lifecycle-hook-state-${crypto.randomUUID()}`);
+    const persistence = new DexieLifecycleHookRuntimePersistence(database);
+    let now = 1_800_000_000_000;
+    const stateBroker = new LifecycleHookRuntimeBroker({
+      extensionId: "extension-id",
+      iconUrl: "chrome-extension://extension-id/icons/icon-128.png",
+      notifications,
+      storage: {
+        async get(keys) {
+          if (typeof keys === "string") return keys in values ? { [keys]: values[keys] } : {};
+          return { ...values };
+        },
+        async set(items) {
+          values = { ...values, ...items };
+        },
+        async remove(keys) {
+          for (const key of typeof keys === "string" ? [keys] : keys) delete values[key];
+        },
+      },
+      persistence,
+      isHookCurrent,
+      now: () => now,
+    });
+    try {
+      const grant = stateBroker.issue({
+        hookId: "hook_state",
+        revision: 1,
+        target,
+        stateConversationId: "conversation_state_a",
+      });
+      await grant.ready;
+      await expect(
+        stateBroker.handleMessage(
+          call(grant.token, "state.save", { name: "cursor", value: { page: 2 } }),
+          sender,
+        ),
+      ).resolves.toMatchObject({ ok: true, value: { ok: true, name: "cursor" } });
+      await expect(
+        stateBroker.handleMessage(call(grant.token, "state.get", { name: "cursor" }), sender),
+      ).resolves.toEqual({ ok: true, value: { page: 2 } });
+      await expect(
+        stateBroker.handleMessage(call(grant.token, "state.load", { name: "missing" }), sender),
+      ).resolves.toEqual({ ok: true, value: { ok: true, found: false, name: "missing" } });
+      await expect(
+        stateBroker.handleMessage(
+          call(grant.token, "state.save", { name: "__proto__", value: true }),
+          sender,
+        ),
+      ).resolves.toMatchObject({ ok: true, value: { ok: false } });
+
+      const otherConversation = stateBroker.issue({
+        hookId: "hook_state",
+        revision: 1,
+        target,
+        stateConversationId: "conversation_state_b",
+      });
+      await otherConversation.ready;
+      await expect(
+        stateBroker.handleMessage(
+          call(otherConversation.token, "state.get", { name: "cursor" }),
+          sender,
+        ),
+      ).resolves.toEqual({ ok: true, value: undefined });
+
+      await stateBroker.handleMessage(call(grant.token, "state.clear"), sender);
+      const evictionResults = [];
+      for (let index = 0; index < 5; index += 1) {
+        evictionResults.push(
+          await stateBroker.handleMessage(
+            call(grant.token, "state.save", {
+              name: `value-${index}`,
+              value: "x".repeat(220_000),
+            }),
+            sender,
+          ),
+        );
+      }
+      expect(evictionResults.at(-1)).toMatchObject({
+        ok: true,
+        value: { evicted: ["value-0"] },
+      });
+      await expect(
+        stateBroker.handleMessage(call(grant.token, "state.keys"), sender),
+      ).resolves.toEqual({
+        ok: true,
+        value: ["value-1", "value-2", "value-3", "value-4"],
+      });
+      now += 8 * 24 * 60 * 60 * 1000;
+      const afterExpiry = stateBroker.issue({
+        hookId: "hook_state",
+        revision: 1,
+        target,
+        stateConversationId: "conversation_state_a",
+      });
+      await afterExpiry.ready;
+      await expect(
+        stateBroker.handleMessage(call(afterExpiry.token, "state.keys"), sender),
+      ).resolves.toEqual({ ok: true, value: [] });
+      afterExpiry.revoke();
+      grant.revoke();
+      otherConversation.revoke();
+    } finally {
+      await database.delete();
+    }
+  });
+
+  it("rejects malformed, empty, oversized, duplicated, and out-of-order stream chunks", async () => {
+    const grant = broker.issue({
+      hookId: "hook_first",
+      revision: 1,
+      target,
+      allowedToolNames: ["file_system"],
+    });
+    const started = await broker.handleMessage(call(grant.token, "files.stage.begin"), sender);
+    if (started?.ok !== true || !started.value || typeof started.value !== "object")
+      throw new Error("FileSystem stream stage was not opened");
+    const streamId = (started.value as { streamId: string }).streamId;
+
+    await expect(
+      broker.handleMessage(call(grant.token, "files.stage.begin"), sender),
+    ).resolves.toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    await expect(
+      broker.handleMessage(
+        call(grant.token, "files.stage.chunk", {
+          streamId,
+          sequence: 1,
+          contentBase64: "YQ==",
+        }),
+        sender,
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    for (const contentBase64 of ["a===", ""]) {
+      await expect(
+        broker.handleMessage(
+          call(grant.token, "files.stage.chunk", {
+            streamId,
+            sequence: 0,
+            contentBase64,
+          }),
+          sender,
+        ),
+      ).resolves.toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    }
+    const tooLarge = btoa("x".repeat(256 * 1024 + 1));
+    await expect(
+      broker.handleMessage(
+        call(grant.token, "files.stage.chunk", {
+          streamId,
+          sequence: 0,
+          contentBase64: tooLarge,
+        }),
+        sender,
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    await expect(
+      broker.handleMessage(
+        call(grant.token, "files.stage.chunk", {
+          streamId,
+          sequence: 0,
+          contentBase64: "YQ==",
+        }),
+        sender,
+      ),
+    ).resolves.toMatchObject({ ok: true, value: { byteLength: 1 } });
+    await expect(
+      broker.handleMessage(
+        call(grant.token, "files.stage.chunk", {
+          streamId,
+          sequence: 0,
+          contentBase64: "YQ==",
+        }),
+        sender,
+      ),
+    ).resolves.toMatchObject({ ok: true, value: { byteLength: 1, totalBytes: 1 } });
+  });
+
+  it("enforces the exact 30 MiB staged FileSystem limit", async () => {
+    const grant = broker.issue({
+      hookId: "hook_first",
+      revision: 1,
+      target,
+      allowedToolNames: ["file_system"],
+    });
+    const started = await broker.handleMessage(call(grant.token, "files.stage.begin"), sender);
+    if (started?.ok !== true || !started.value || typeof started.value !== "object")
+      throw new Error("FileSystem stream stage was not opened");
+    const streamId = (started.value as { streamId: string }).streamId;
+    const fullChunk = btoa("x".repeat(256 * 1024));
+    for (let sequence = 0; sequence < 120; sequence += 1) {
+      await expect(
+        broker.handleMessage(
+          call(grant.token, "files.stage.chunk", { streamId, sequence, contentBase64: fullChunk }),
+          sender,
+        ),
+      ).resolves.toMatchObject({ ok: true, value: { totalBytes: (sequence + 1) * 256 * 1024 } });
+    }
+
+    await expect(
+      broker.handleMessage(
+        call(grant.token, "files.stage.chunk", {
+          streamId,
+          sequence: 120,
+          contentBase64: "YQ==",
+        }),
+        sender,
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    await expect(
+      broker.handleMessage(call(grant.token, "files.stage.finish", { streamId }), sender),
+    ).resolves.toMatchObject({ ok: true, value: { byteLength: 30 * 1024 * 1024 } });
+    grant.revoke();
   });
 
   it("passes cancellation through to an in-flight tool call", async () => {

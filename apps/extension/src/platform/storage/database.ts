@@ -143,6 +143,50 @@ export interface FileSystemOperationRecord {
   createdAt: number;
 }
 
+export interface LifecycleHookRuntimeGrantRecord {
+  token: string;
+  expiresAt: number;
+  hookId: string;
+  hookName: string;
+  revision: number;
+  allowedToolNames: string[];
+  stateConversationId?: string;
+  target: {
+    tabId: number;
+    frameId: number;
+    documentId: string;
+    origin: string;
+  };
+}
+
+export interface LifecycleHookFileStageRecord {
+  id: string;
+  token: string;
+  expiresAt: number;
+  bytes: number;
+  nextSequence: number;
+  status: "receiving" | "complete" | "submitted";
+  sha256?: string;
+}
+
+export interface LifecycleHookFileChunkRecord {
+  streamId: string;
+  sequence: number;
+  bytes: ArrayBuffer;
+}
+
+export const LifecycleHookStateRecordSchema = z
+  .object({
+    conversationId: z.string().min(1).max(200),
+    name: z.string().max(256),
+    value: z.unknown(),
+    savedAt: StorageTimestampSchema,
+    size: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export type LifecycleHookStateRecord = z.infer<typeof LifecycleHookStateRecordSchema>;
+
 export const PageSourceIndexRecordSchema = z
   .object({
     resourceId: z.string().min(1),
@@ -293,6 +337,10 @@ export class WebAssistDatabase extends Dexie {
   pageSourceOverlays!: EntityTable<PageSourceOverlay, "id">;
   conversationLeases!: EntityTable<ConversationLeaseRecord, "conversationId">;
   restoreSnapshots!: EntityTable<RestoreSnapshotRecord, "id">;
+  lifecycleHookRuntimeGrants!: EntityTable<LifecycleHookRuntimeGrantRecord, "token">;
+  lifecycleHookFileStages!: EntityTable<LifecycleHookFileStageRecord, "id">;
+  lifecycleHookFileChunks!: Table<LifecycleHookFileChunkRecord, [string, number]>;
+  lifecycleHookStates!: Table<LifecycleHookStateRecord, [string, string]>;
 
   constructor(name = "web-assist") {
     super(name);
@@ -399,6 +447,14 @@ export class WebAssistDatabase extends Dexie {
         "[workspaceId+versionId],workspaceId,[workspaceId+fileRef],[workspaceId+fileId]",
       fileSystemChunks: "[workspaceId+versionId+chunkIndex],[workspaceId+versionId]",
       fileSystemOperations: "[workspaceId+operationId],workspaceId,createdAt",
+    });
+    this.version(22).stores({
+      lifecycleHookRuntimeGrants: "token,expiresAt",
+      lifecycleHookFileStages: "id,token,expiresAt,status",
+      lifecycleHookFileChunks: "[streamId+sequence],streamId",
+    });
+    this.version(23).stores({
+      lifecycleHookStates: "[conversationId+name],conversationId,savedAt",
     });
   }
 }

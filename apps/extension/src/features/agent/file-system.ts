@@ -196,25 +196,68 @@ function idFactory(prefix: string): string {
   return `${prefix}_${crypto.randomUUID()}`;
 }
 
-function fingerprintValue(value: unknown): unknown {
+async function fingerprintBytes(
+  bytes: Uint8Array,
+): Promise<{ byteLength: number; sha256: string }> {
+  const input = new Uint8Array<ArrayBuffer>(new ArrayBuffer(bytes.byteLength));
+  input.set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", input);
+  return {
+    byteLength: bytes.byteLength,
+    sha256: Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join(
+      "",
+    ),
+  };
+}
+
+async function fingerprintValue(value: unknown): Promise<unknown> {
+  if (value instanceof Uint8Array) return { __bytes: await fingerprintBytes(value) };
+  if (value instanceof ArrayBuffer)
+    return { __bytes: await fingerprintBytes(new Uint8Array(value)) };
+  if (typeof Blob !== "undefined" && value instanceof Blob) {
+    return {
+      __blob: {
+        size: value.size,
+        type: value.type,
+        ...(await fingerprintBytes(new Uint8Array(await value.arrayBuffer()))),
+      },
+    };
+  }
+  if (Array.isArray(value)) return Promise.all(value.map(fingerprintValue));
+  if (value && typeof value === "object") {
+    const entries = await Promise.all(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(async ([key, child]) => [key, await fingerprintValue(child)] as const),
+    );
+    return Object.fromEntries(entries);
+  }
+  return value;
+}
+
+async function actionFingerprint(action: FileAction): Promise<string> {
+  return JSON.stringify(await fingerprintValue(action));
+}
+
+function legacyFingerprintValue(value: unknown): unknown {
   if (value instanceof Uint8Array) return { __bytes: Array.from(value) };
   if (value instanceof ArrayBuffer) return { __bytes: Array.from(new Uint8Array(value)) };
   if (typeof Blob !== "undefined" && value instanceof Blob) {
     return { __blob: { size: value.size, type: value.type } };
   }
-  if (Array.isArray(value)) return value.map(fingerprintValue);
+  if (Array.isArray(value)) return value.map(legacyFingerprintValue);
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>)
         .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, child]) => [key, fingerprintValue(child)]),
+        .map(([key, child]) => [key, legacyFingerprintValue(child)]),
     );
   }
   return value;
 }
 
-function actionFingerprint(action: FileAction): string {
-  return JSON.stringify(fingerprintValue(action));
+function legacyActionFingerprint(action: FileAction): string {
+  return JSON.stringify(legacyFingerprintValue(action));
 }
 
 function encodeCursor(value: unknown): string {
@@ -680,14 +723,18 @@ export class FileSystemService {
   async execute(raw: FileAction, context: FileContext = {}): Promise<unknown> {
     const ctx = contextValue(context);
     assertSignal(ctx.signal);
-    const fingerprint = ctx.operationId === undefined ? undefined : actionFingerprint(raw);
+    const fingerprint = ctx.operationId === undefined ? undefined : await actionFingerprint(raw);
     if (ctx.operationId) {
       const previous = await this.database.fileSystemOperations.get([
         ctx.workspaceId,
         ctx.operationId,
       ]);
       if (previous) {
-        if (previous.fingerprint !== undefined && previous.fingerprint !== fingerprint) {
+        if (
+          previous.fingerprint !== undefined &&
+          previous.fingerprint !== fingerprint &&
+          previous.fingerprint !== legacyActionFingerprint(raw)
+        ) {
           throw fsError("idempotency_conflict", "operationId 已用于另一份输入");
         }
         return structuredClone(previous.result);

@@ -25,33 +25,67 @@ export async function summarizeLifecycleHookToolApprovalArguments(
   if (
     toolName !== "file_system" ||
     args.action !== "write" ||
-    typeof args.contentBase64 !== "string"
+    (typeof args.contentBase64 !== "string" &&
+      !(args.contentBytes instanceof Uint8Array) &&
+      !(
+        Number.isSafeInteger(args.contentStreamByteLength) &&
+        typeof args.contentStreamSha256 === "string"
+      ))
   ) {
     return args;
   }
 
-  const payload = args.contentBase64;
+  let bytes: Uint8Array;
   if (
-    payload.length > 40 * 1024 * 1024 ||
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(payload)
+    Number.isSafeInteger(args.contentStreamByteLength) &&
+    typeof args.contentStreamSha256 === "string"
   ) {
-    throw new Error("FileSystem 二进制正文必须是标准 Base64，且不超过 30 MiB");
+    const byteLength = Number(args.contentStreamByteLength);
+    const sha256 = args.contentStreamSha256.toLowerCase();
+    if (byteLength < 0 || byteLength > MAX_BINARY_FILE_BYTES || !/^[a-f0-9]{64}$/u.test(sha256)) {
+      throw new Error("FileSystem stream 元数据无效或超过 30 MiB");
+    }
+    const metadata = { ...args };
+    delete metadata.contentStreamByteLength;
+    delete metadata.contentStreamSha256;
+    return {
+      ...metadata,
+      binaryContent: { encoding: "stream", byteLength, sha256 },
+    };
   }
-  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
-  const byteLength = (payload.length / 4) * 3 - padding;
+  if (args.contentBytes instanceof Uint8Array) {
+    bytes = args.contentBytes;
+  } else {
+    const payload = args.contentBase64 as string;
+    if (
+      payload.length > 40 * 1024 * 1024 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(payload)
+    ) {
+      throw new Error("FileSystem 二进制正文必须是标准 Base64，且不超过 30 MiB");
+    }
+    const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+    const byteLength = (payload.length / 4) * 3 - padding;
+    if (byteLength > MAX_BINARY_FILE_BYTES) {
+      throw new Error("FileSystem 二进制正文超过 30 MiB");
+    }
+    const binary = atob(payload);
+    if (btoa(binary) !== payload) throw new Error("FileSystem 二进制正文不是规范 Base64");
+    bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  }
+  const byteLength = bytes.byteLength;
   if (byteLength > MAX_BINARY_FILE_BYTES) {
     throw new Error("FileSystem 二进制正文超过 30 MiB");
   }
 
-  const binary = atob(payload);
-  if (btoa(binary) !== payload) throw new Error("FileSystem 二进制正文不是规范 Base64");
-  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const digestInput = new Uint8Array<ArrayBuffer>(new ArrayBuffer(bytes.byteLength));
+  digestInput.set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", digestInput);
   const sha256 = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
   const metadata = { ...args };
   delete metadata.contentBase64;
+  delete metadata.contentBytes;
   return {
     ...metadata,
     binaryContent: {

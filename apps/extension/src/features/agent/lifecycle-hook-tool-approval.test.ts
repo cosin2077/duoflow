@@ -7,9 +7,9 @@ import {
   LIFECYCLE_HOOK_TOOL_APPROVAL_PREFIX,
   LIFECYCLE_HOOK_TOOL_APPROVAL_REQUEST,
   LifecycleHookToolApproval,
-  summarizeLifecycleHookToolApprovalArguments,
   type LifecycleHookToolApprovalPort,
   type LifecycleHookToolApprovalTarget,
+  summarizeLifecycleHookToolApprovalArguments,
 } from "./lifecycle-hook-tool-approval";
 
 interface Sender {
