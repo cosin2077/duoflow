@@ -177,6 +177,7 @@ export const BackgroundTabTaskEnvelopeSchema = z
     instruction: z.string().trim().min(1).max(32_000),
     remoteTaskId: z.string().min(1).optional(),
     status: z.enum(["preparing", "active", "completed", "failed", "closed", "cancelled"]),
+    failureReason: z.string().max(512).optional(),
     phase: z.enum([
       "opening",
       "waiting-document",

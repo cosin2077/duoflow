@@ -100,16 +100,24 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
         .string()
         .max(30 * 1024 * 1024)
         .optional(),
+      contentBase64: z.string().max(40 * 1024 * 1024).optional(),
       contentType: z.string().max(256).optional(),
       mode: z.enum(["create", "replace"]).optional(),
       expectedRevision: z.string().min(1).max(1_024).optional(),
+      operationId: z.string().trim().min(1).max(256).optional(),
       encoding: z.enum(["utf-8", "utf8"]).optional(),
       sourceRef: fileSourceRefSchema.optional(),
     })
     .strict()
-    .refine((value) => (value.content === undefined) !== (value.sourceRef === undefined), {
-      message: "write 必须提供 content 或 sourceRef，且只能提供一个",
-    }),
+    .refine(
+      (value) =>
+        [value.content, value.contentBase64, value.sourceRef].filter(
+          (entry) => entry !== undefined,
+        ).length === 1,
+      {
+        message: "write 必须且只能提供 content、contentBase64 或 sourceRef 其中一个",
+      },
+    ),
   z
     .object({
       action: z.literal("append"),
@@ -158,6 +166,11 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
     })
     .strict(),
 ]);
+
+type FileSystemToolInput = z.output<typeof fileSystemInputSchema>;
+type FileSystemActionInput =
+  | (Omit<Extract<FileSystemToolInput, { action: "write" }>, "operationId">)
+  | Exclude<FileSystemToolInput, { action: "write" }>;
 
 const fileSystemRead = {
   scope: "local",
@@ -272,11 +285,11 @@ function operationId(callId: string): string {
   return `tool:${callId}`;
 }
 
-function fileContext(context: ToolExecutionContext, callId: string) {
+function fileContext(context: ToolExecutionContext, callId: string, operationIdOverride?: string) {
   return {
     workspaceId: workspaceId(context),
     ...(context.conversationId === undefined ? {} : { ownerConvId: context.conversationId }),
-    operationId: operationId(callId),
+    operationId: operationId(operationIdOverride ? `hook:${operationIdOverride}` : callId),
     ...(context.signal === undefined ? {} : { signal: context.signal }),
     ...(context.target === undefined ? {} : { target: context.target }),
     ...(context.subagentFileRefs === undefined
@@ -287,6 +300,14 @@ function fileContext(context: ToolExecutionContext, callId: string) {
 
 function isWrite(action: FileAction["action"]): boolean {
   return ["write", "append", "edit", "remove"].includes(action);
+}
+
+function withoutOperationId(
+  input: FileSystemToolInput,
+): FileSystemActionInput {
+  if (input.action !== "write") return input;
+  const { operationId: _ignored, ...write } = input;
+  return write;
 }
 
 export function registerFileSystemTool(
@@ -302,7 +323,28 @@ export function registerFileSystemTool(
     ),
     async (call, context) => {
       if (!service) throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem");
-      const input = fileSystemInputSchema.parse(call.arguments) as FileAction;
+      const parsedInput = fileSystemInputSchema.parse(call.arguments);
+      const explicitOperationId =
+        parsedInput.action === "write" ? parsedInput.operationId : undefined;
+      let input: FileAction;
+      if (parsedInput.action === "write" && parsedInput.contentBase64 !== undefined) {
+        const { contentBase64, ...rest } = parsedInput;
+        let binary: string;
+        try {
+          binary = atob(contentBase64);
+        } catch {
+          throw domainError("INVALID_MESSAGE", "contentBase64 不是有效 Base64");
+        }
+        const content = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+        if (content.byteLength > 30 * 1024 * 1024) {
+          throw domainError("INVALID_MESSAGE", "文件超过单文件上限");
+        }
+        const action = { ...rest };
+        delete action.operationId;
+        input = { ...action, content } as FileAction;
+      } else {
+        input = withoutOperationId(parsedInput) as FileAction;
+      }
       if (context.surface === "subagent") {
         if (!isWrite(input.action)) {
           if (input.action !== "stat" && input.action !== "read")
@@ -314,7 +356,9 @@ export function registerFileSystemTool(
         }
       }
       return {
-        observation: JSON.stringify(await service.execute(input, fileContext(context, call.id))),
+        observation: JSON.stringify(
+          await service.execute(input, fileContext(context, call.id, explicitOperationId)),
+        ),
       };
     },
     (call) => {

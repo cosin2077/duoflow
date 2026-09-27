@@ -71,6 +71,30 @@ describe("lifecycle hook manager", () => {
     ).toBe(false);
   });
 
+  it("accepts a bounded, unique tool allowlist only for isolated-world Hooks", () => {
+    expect(
+      LifecycleHookInputSchema.safeParse(
+        hook({ executionWorld: "USER_SCRIPT", allowedToolNames: ["get_page_text"] }),
+      ).success,
+    ).toBe(true);
+    expect(
+      LifecycleHookInputSchema.safeParse(hook({ allowedToolNames: ["get_page_text"] })).success,
+    ).toBe(false);
+    expect(
+      LifecycleHookInputSchema.safeParse(
+        hook({
+          executionWorld: "USER_SCRIPT",
+          allowedToolNames: ["get_page_text", "get_page_text"],
+        }),
+      ).success,
+    ).toBe(false);
+    expect(
+      LifecycleHookInputSchema.safeParse(
+        hook({ executionWorld: "USER_SCRIPT", allowedToolNames: ["get_page_text", "bad tool"] }),
+      ).success,
+    ).toBe(false);
+  });
+
   it("normalizes settings records with stable identity and preserved timestamps", () => {
     const normalized = normalizeLifecycleHook(hook(), {
       now: () => 2_000,

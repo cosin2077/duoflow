@@ -373,7 +373,7 @@ export function ProviderForm({
                 ? "已清除，保存后生效"
                 : profile?.apiKey
                   ? "已配置，留空保持原值"
-                  : "sk-..."
+                  : "未配置"
             }
             {...register("apiKey", {
               onChange: () => {
@@ -453,9 +453,7 @@ export function ProviderForm({
             configured={Boolean(searchDraft.apiKey)}
             onClear={clearSearchApiKey}
             value={searchSecretDraft}
-            placeholder={
-              searchDraft.apiKey ? "已配置，留空保持原值" : "用于 web_search / web_extract"
-            }
+            placeholder={searchDraft.apiKey ? "已配置，留空保持原值" : "未配置"}
             onChange={(event) => {
               const next = event.currentTarget.value;
               setSearchSecretDraft(next);

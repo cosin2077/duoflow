@@ -74,10 +74,15 @@ function CapabilityRow({
       data-settings-level={advanced ? "advanced" : undefined}
     >
       <label className="wa-capability-copy" htmlFor={id}>
-        <strong>
-          {label} {code ? <code>{code}</code> : null}
-        </strong>
-        <span>{description}</span>
+        <strong>{label}</strong>
+        <span>
+          {description}
+          {code ? (
+            <>
+              ：<code>{code}</code>
+            </>
+          ) : null}
+        </span>
       </label>
       <label className="wa-switch" htmlFor={id}>
         <input

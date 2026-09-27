@@ -26,7 +26,31 @@ type Draft = {
   source: string;
   executionWorld: "MAIN" | "USER_SCRIPT";
   connectOrigins: string;
+  allowedToolNames: string[];
   enabled: boolean;
+};
+
+interface HookToolSummary {
+  name: string;
+  description: string;
+  effect: string;
+  risk: string;
+}
+
+interface HookToolAuditEntry {
+  at: number;
+  hookId: string;
+  hookName: string;
+  toolName: string;
+  outcome: "approved" | "denied" | "succeeded" | "failed";
+  detail?: string;
+}
+
+const auditLabels: Record<HookToolAuditEntry["outcome"], string> = {
+  approved: "已批准",
+  denied: "已拒绝",
+  succeeded: "已完成",
+  failed: "失败",
 };
 
 function draftFromHook(hook?: LifecycleHook, siteOrigin?: string): Draft {
@@ -38,6 +62,7 @@ function draftFromHook(hook?: LifecycleHook, siteOrigin?: string): Draft {
       source: defaultSource,
       executionWorld: "MAIN",
       connectOrigins: "",
+      allowedToolNames: [],
       enabled: true,
     };
   }
@@ -48,6 +73,7 @@ function draftFromHook(hook?: LifecycleHook, siteOrigin?: string): Draft {
     source: hook.source,
     executionWorld: hook.executionWorld,
     connectOrigins: hook.connectOrigins.join("\n"),
+    allowedToolNames: [...hook.allowedToolNames],
     enabled: hook.enabled,
   };
 }
@@ -73,6 +99,11 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [toolCatalog, setToolCatalog] = useState<HookToolSummary[]>([]);
+  const [auditEntries, setAuditEntries] = useState<HookToolAuditEntry[]>([]);
+  const [pendingReview, setPendingReview] = useState<
+    { hook: LifecycleHook; next: LifecycleHook[] } | undefined
+  >();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -98,7 +129,40 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    void rpc
+      .call<unknown>("settings.lifecycle-hooks.tools", {})
+      .then((value) => {
+        if (!Array.isArray(value)) return;
+        setToolCatalog(
+          value.flatMap((item) => {
+            if (typeof item !== "object" || item === null) return [];
+            const candidate = item as Partial<HookToolSummary>;
+            return typeof candidate.name === "string" &&
+              typeof candidate.description === "string" &&
+              typeof candidate.effect === "string" &&
+              typeof candidate.risk === "string"
+              ? [candidate as HookToolSummary]
+              : [];
+          }),
+        );
+      })
+      .catch(() => setToolCatalog([]));
+  }, [rpc]);
+
   const selected = hooks.find((hook) => hook.id === selectedId);
+
+  useEffect(() => {
+    if (!selected?.id) {
+      setAuditEntries([]);
+      return;
+    }
+    void rpc
+      .call<unknown>("settings.lifecycle-hooks.audit", { hookId: selected.id })
+      .then((value) => setAuditEntries(Array.isArray(value) ? (value as HookToolAuditEntry[]) : []))
+      .catch(() => setAuditEntries([]));
+  }, [rpc, selected?.id]);
+
   const updateDraft = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => (current === undefined ? current : { ...current, [key]: value }));
 
@@ -143,6 +207,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
           .split(/\r?\n/u)
           .map((origin) => origin.trim())
           .filter(Boolean),
+        allowedToolNames: [...new Set(draft.allowedToolNames)].sort(),
         options: existing?.options ?? {
           debounceMs: 200,
           timeoutMs: 10_000,
@@ -157,9 +222,23 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
       const next = existing
         ? hooks.map((hook) => (hook.id === existing.id ? normalized : hook))
         : [...hooks, normalized];
-      await persist(next);
-      setSelectedId(normalized.id ?? "");
+      setPendingReview({ hook: normalized, next });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "保存 JS 脚本失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmSave = async () => {
+    if (!pendingReview) return;
+    setBusy(true);
+    setError("");
+    try {
+      await persist(pendingReview.next);
+      setSelectedId(pendingReview.hook.id);
       setDraft(undefined);
+      setPendingReview(undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "保存 JS 脚本失败");
     } finally {
@@ -405,16 +484,50 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                 </div>
               </div>
               {draft.executionWorld === "USER_SCRIPT" ? (
-                <label className="wa-extension-field">
-                  <span>允许 gmFetch 的精确 origin（每行一个）</span>
-                  <textarea
-                    className="wa-input-f wa-textarea wa-hook-origins"
-                    value={draft.connectOrigins}
-                    onChange={(event) => updateDraft("connectOrigins", event.currentTarget.value)}
-                    placeholder="https://api.example.com"
-                    spellCheck={false}
-                  />
-                </label>
+                <>
+                  <label className="wa-extension-field">
+                    <span>允许 gmFetch 的精确 origin（每行一个）</span>
+                    <textarea
+                      className="wa-input-f wa-textarea wa-hook-origins"
+                      value={draft.connectOrigins}
+                      onChange={(event) => updateDraft("connectOrigins", event.currentTarget.value)}
+                      placeholder="https://api.example.com"
+                      spellCheck={false}
+                    />
+                  </label>
+                  <div className="wa-extension-field">
+                    <span>逐项授权可直接调用的工具</span>
+                    <small>
+                      默认全部关闭。Hook 每次调用都要在 Chrome
+                      通知中再次确认；只开放扩展内置工具，调用权限不会继承 Agent 自主模式。
+                    </small>
+                    <div className="wa-hook-tool-list">
+                      {toolCatalog.map((tool) => (
+                        <label className="wa-hook-option" key={tool.name}>
+                          <input
+                            type="checkbox"
+                            checked={draft.allowedToolNames.includes(tool.name)}
+                            onChange={(event) =>
+                              updateDraft(
+                                "allowedToolNames",
+                                event.currentTarget.checked
+                                  ? [...draft.allowedToolNames, tool.name]
+                                  : draft.allowedToolNames.filter((name) => name !== tool.name),
+                              )
+                            }
+                          />
+                          <span>
+                            <code>{tool.name}</code> · {tool.description} · {tool.effect}/
+                            {tool.risk}
+                          </span>
+                        </label>
+                      ))}
+                      {toolCatalog.length === 0 ? (
+                        <span>工具清单暂时不可用；调用授权保持关闭。</span>
+                      ) : null}
+                    </div>
+                  </div>
+                </>
               ) : null}
               <label className="wa-extension-field">
                 <span>完整函数源码</span>
@@ -458,9 +571,64 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   </button>
                 </div>
               </div>
+              {pendingReview ? (
+                <section
+                  className="wa-hook-save-review"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="wa-hook-save-review-title"
+                >
+                  <h3 id="wa-hook-save-review-title">确认保存并授权页面脚本</h3>
+                  <p>
+                    {pendingReview.hook.name} · {scopeLabel(pendingReview.hook)} ·
+                    {pendingReview.hook.triggers
+                      .map((trigger) => triggerLabels[trigger])
+                      .join("、")}{" "}
+                    ·
+                    {pendingReview.hook.executionWorld === "USER_SCRIPT"
+                      ? "扩展隔离世界"
+                      : "页面主世界"}
+                  </p>
+                  <p>允许 gmFetch：{pendingReview.hook.connectOrigins.join("、") || "无"}</p>
+                  <p>
+                    工具白名单：{pendingReview.hook.allowedToolNames.join("、") || "无"}
+                    。每次工具调用仍需单独审批。
+                  </p>
+                  <pre>{pendingReview.hook.source}</pre>
+                  <div className="wa-hook-approval-actions">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setPendingReview(undefined)}
+                    >
+                      返回修改
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => void confirmSave()}>
+                      确认保存
+                    </button>
+                  </div>
+                </section>
+              ) : null}
             </div>
           ) : (
-            <pre className="wa-hook-source-preview">{selected?.source}</pre>
+            <>
+              <pre className="wa-hook-source-preview">{selected?.source}</pre>
+              {selected?.allowedToolNames.length ? (
+                <section className="wa-hook-audit" aria-label="Hook 工具调用记录">
+                  <strong>最近工具调用</strong>
+                  {auditEntries.length === 0 ? <span>暂无调用记录。</span> : null}
+                  {auditEntries.map((entry) => (
+                    <span
+                      key={`${entry.at}-${entry.toolName}-${entry.outcome}-${entry.detail ?? ""}`}
+                    >
+                      {new Date(entry.at).toLocaleString()} · {entry.toolName} ·{" "}
+                      {auditLabels[entry.outcome]}
+                      {entry.detail ? ` · ${entry.detail}` : ""}
+                    </span>
+                  ))}
+                </section>
+              ) : null}
+            </>
           )}
         </div>
       ) : null}

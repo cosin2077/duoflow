@@ -1,13 +1,55 @@
 import { createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
 import { PageAgentApp } from "../app/PageAgentApp";
+import { LifecycleHookToolApprovalOverlay } from "../features/agent/LifecycleHookToolApprovalOverlay";
+import { getChromeLifecycleHookToolApprovalSource } from "../features/agent/lifecycle-hook-tool-approval-client";
 import { UiRootProvider } from "../platform/ui/ui-root";
 
-export function mountPageShell(container: HTMLElement): Root {
+export function mountPageShell(container: HTMLElement): { unmount(): void } {
   const rootNode = container.getRootNode();
   if (rootNode instanceof ShadowRoot && rootNode.host instanceof HTMLElement)
     rootNode.host.dataset.webAssistRoot = "";
-  const root = createRoot(container);
-  root.render(createElement(UiRootProvider, { container }, createElement(PageAgentApp)));
-  return root;
+  const appRoot = createRoot(container);
+  appRoot.render(createElement(UiRootProvider, { container }, createElement(PageAgentApp)));
+
+  const document = container.ownerDocument;
+  const approvalHost = document.createElement("div");
+  approvalHost.dataset.webAssistHookApproval = "";
+  approvalHost.style.setProperty("all", "initial", "important");
+  approvalHost.style.setProperty("display", "block", "important");
+  approvalHost.style.setProperty("position", "fixed", "important");
+  approvalHost.style.setProperty("inset", "0", "important");
+  approvalHost.style.setProperty("width", "100vw", "important");
+  approvalHost.style.setProperty("height", "100vh", "important");
+  approvalHost.style.setProperty("z-index", "2147483647", "important");
+  approvalHost.style.setProperty("pointer-events", "none", "important");
+  const closedRoot = approvalHost.attachShadow({ mode: "closed" });
+  const approvalMount = document.createElement("div");
+  closedRoot.append(approvalMount);
+  const approvalRoot = createRoot(approvalMount);
+  const source = getChromeLifecycleHookToolApprovalSource();
+  approvalRoot.render(
+    createElement(LifecycleHookToolApprovalOverlay, {
+      ...(source === undefined ? {} : { source }),
+      onVisibilityChange: (visible: boolean) => {
+        approvalHost.dataset.state = visible ? "pending" : "idle";
+      },
+    }),
+  );
+  document.documentElement.append(approvalHost);
+  const approvalObserver = new MutationObserver(() => {
+    if (!approvalHost.isConnected && document.documentElement) {
+      document.documentElement.append(approvalHost);
+    }
+  });
+  approvalObserver.observe(document, { childList: true, subtree: true });
+
+  return {
+    unmount() {
+      appRoot.unmount();
+      approvalRoot.unmount();
+      approvalObserver.disconnect();
+      approvalHost.remove();
+    },
+  };
 }

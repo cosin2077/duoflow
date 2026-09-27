@@ -1,5 +1,20 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-27 Client `0.63.9` 对齐与交付复验
+
+- Lifecycle Hook 新增隔离工具调用审批 Chromium 回归：Hook allowlist 命中后提示完整参数；拒绝、可信批准、页面工具实际执行和三条审计记录均通过。用例等待导航 commit 后执行审批交互，避免普通导航等待生命周期 Hook 的异步完成。定向 Playwright 1/1，WXT production build 通过。
+- Extension 全量 Vitest 174 个文件、1,453/1,453；Hook broker/UI/审计与 lifecycle runtime 定向测试 6 个文件、33/33；Extension TypeScript 检查通过。
+- 完整 Chromium Playwright 75/75 通过。首次整套运行有一例 Worker `stopped` 状态竞态；fixture 现在在显式停止 Worker 前导航离开测试页，关闭页面 Port，唤醒后恢复页面，再次完整复验通过。扩展文件自身不因这次 fixture 调整重建。
+- WXT production build 通过，保留已有大 chunk warning。根 `pnpm test` 与递归 test 脚本被 package manager identity verification 阻止（当前无法连 registry 验证签名）；单独运行的 Extension、Contracts 通过，Agent Core、Companion、Server 与 scripts 本轮未重新运行。
+
+- 当前扩展包和运行时版本为 Client `0.63.9`；上游只读基线为 Client `0.63.9` / Server `0.21.0`，上游工作树保留原样。
+- 设置窄屏布局修正：恢复上游设置分区 12px 间距、Provider 标签/控件 6px 间距及提示文字的实际 4px 间距；完整视觉 Oracle 的 mobile-light、mobile-dark 通过，未修改 upstream Oracle 快照。更新了受影响的 `settings-provider-narrow` 基线图。
+- 修复 E2E fixture 在 Service Worker 刚唤醒时 `runtime.sendMessage` 短暂没有 receiver 的竞态；只对 Chrome 明确返回的无接收端错误重试只读 `run.list`。此前完整 Chromium Playwright 74/74；加入工具审批回归后完整套件 75/75（见本节顶部）。
+- Extension Vitest 170 个文件、1,438/1,438；Contracts 54/54；Agent Core 83/83；Companion 26/26；Server 222/222。全量脚本 Node tests 35/35。
+- Extension、Contracts、Agent Core、Companion、Server TypeScript 检查，Server 和 Companion build、WXT production build 均通过。Biome check 退出码 0，仍报告 17 条 CSS warning 和 1 条配置 schema 版本提示（仓库配置 2.5.9、CLI 2.5.11）；WXT 仍报告现有大 chunk warning。
+- Strict upstream audit、surface index check、source-ledger progress、Server parity audit 和 `git diff --check` 通过。source ledger 仍有 41 个 Client `unreviewed` 区域；100% 行覆盖与本机 E2E 不能证明完整双运行时等价。
+- E2E 使用隔离 Chromium、确定性 Provider/Server/Drive fixtures；没有访问真实 Google OAuth/Drive 账号或生产 Server。真实 OAuth/Drive、生产互操作、OOPIF/worker/设备行为及 62 项逐案双运行时差分仍未验收。普通沙箱不能监听 loopback（`listen EPERM`），本轮本机隔离 fixture 在获准执行环境中通过。
+
 ## 2026-09-26 `console_logs` 持续捕获与立即读取
 
 - 修复 isolated content 与 MAIN-world `document_start` 脚本之间一次性握手丢包；现在 MAIN-world 返回 ready ACK 后，扩展才标记连续捕获就绪。

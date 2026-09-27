@@ -13,7 +13,9 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 120_000;
 const GRANT_TTL_MS = 5 * 60_000;
 const MAX_OBSERVATION_CHARS = 200_000;
+const MAX_PENDING_FETCHES_PER_GRANT = 20;
 export const PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE = "web-assist.custom-tool.fetch";
+export const PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE = "web-assist.custom-tool.fetch.cancel";
 export const PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE = "web-assist.custom-tool.result";
 
 const HeaderSchema = z.tuple([z.string().trim().min(1).max(256), z.string().max(8_192)]);
@@ -21,6 +23,7 @@ const FetchMessageSchema = z
   .object({
     type: z.literal(PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE),
     token: z.string().min(1).max(128),
+    requestId: z.string().min(1).max(128).optional(),
     request: z
       .object({
         url: z.string().url().max(8_000),
@@ -42,6 +45,13 @@ const FetchMessageSchema = z
         timeoutMs: z.number().int().min(100).max(MAX_TIMEOUT_MS).default(DEFAULT_TIMEOUT_MS),
       })
       .strict(),
+  })
+  .strict();
+const FetchCancelMessageSchema = z
+  .object({
+    type: z.literal(PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE),
+    token: z.string().min(1).max(128),
+    requestId: z.string().min(1).max(128),
   })
   .strict();
 const ResultMessageSchema = z
@@ -84,6 +94,7 @@ interface Grant {
   rejectResult(error: DomainError): void;
   resolveResult(result: { observation: string }): void;
   settled: boolean;
+  requests: Map<string, AbortController>;
   runId: RunId;
   signal?: AbortSignal;
   signalListener?: () => void;
@@ -228,6 +239,7 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
       rejectResult,
       resolveResult,
       settled: false,
+      requests: new Map(),
       ...(signal === undefined ? {} : { signal, signalListener: revoke }),
     };
     this.grants.set(token, grant);
@@ -248,12 +260,15 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
       !("type" in message) ||
       ![PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE, PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE].includes(
         String(message.type),
-      )
+      ) && message.type !== PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE
     ) {
       return undefined;
     }
     if (message.type === PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE) {
       return this.handleResultMessage(message, sender);
+    }
+    if (message.type === PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE) {
+      return this.handleCancelMessage(message, sender);
     }
     const parsed = FetchMessageSchema.safeParse(message);
     if (!parsed.success) {
@@ -272,6 +287,16 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
       return failure(domainError("PERMISSION_DENIED", "Custom tool origin was not approved"));
     }
 
+    if (grant.requests.size >= MAX_PENDING_FETCHES_PER_GRANT) {
+      return failure(domainError("QUOTA_EXCEEDED", "Too many concurrent custom tool requests"));
+    }
+    const requestId = parsed.data.requestId ?? crypto.randomUUID();
+    if (grant.requests.has(requestId)) {
+      return failure(domainError("INVALID_MESSAGE", "Duplicate custom tool request id"));
+    }
+    const requestController = new AbortController();
+    grant.requests.set(requestId, requestController);
+
     try {
       const body = requestBody(parsed.data.request.method, parsed.data.request.body);
       const timeoutMs = Math.min(
@@ -284,7 +309,11 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
         ...(body === undefined ? {} : { body }),
         credentials: "omit",
         redirect: "error",
-        signal: AbortSignal.any([grant.controller.signal, AbortSignal.timeout(timeoutMs)]),
+        signal: AbortSignal.any([
+          grant.controller.signal,
+          requestController.signal,
+          AbortSignal.timeout(timeoutMs),
+        ]),
       });
       const declaredLength = Number(response.headers.get("content-length"));
       if (Number.isFinite(declaredLength) && declaredLength > parsed.data.request.maxBytes) {
@@ -308,6 +337,9 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
       if (grant.controller.signal.aborted) {
         return failure(domainError("PERMISSION_DENIED", "Custom tool network grant was revoked"));
       }
+      if (requestController.signal.aborted) {
+        return failure(domainError("ABORTED", "Custom tool network request was aborted"));
+      }
       if (error instanceof DOMException && error.name === "TimeoutError") {
         return failure(domainError("TOOL_TIMEOUT", "Custom tool network request timed out", true));
       }
@@ -321,7 +353,28 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
         return failure(error as DomainError);
       }
       return failure(domainError("INTERNAL", "Custom tool network request failed", true));
+    } finally {
+      if (grant.requests.get(requestId) === requestController) grant.requests.delete(requestId);
     }
+  }
+
+  private handleCancelMessage(
+    message: unknown,
+    sender: chrome.runtime.MessageSender,
+  ): ResultAcknowledgement {
+    const parsed = FetchCancelMessageSchema.safeParse(message);
+    if (!parsed.success) return failure(domainError("INVALID_MESSAGE", "Invalid fetch cancel request"));
+    const grant = this.grants.get(parsed.data.token);
+    if (grant === undefined || grant.expiresAt <= this.now()) {
+      if (grant !== undefined) this.revoke(parsed.data.token);
+      return failure(domainError("PERMISSION_DENIED", "Custom tool network grant is unavailable"));
+    }
+    if (!senderMatches(this.options.extensionId, sender, grant.target)) {
+      return failure(domainError("STALE_TARGET", "Custom tool network grant target changed"));
+    }
+    const request = grant.requests.get(parsed.data.requestId);
+    if (request) request.abort(new DOMException("Custom tool request aborted", "AbortError"));
+    return { ok: true };
   }
 
   private handleResultMessage(
@@ -363,6 +416,10 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
       grant.settled = true;
       grant.rejectResult(domainError("PERMISSION_DENIED", "Custom tool grant was revoked"));
     }
+    for (const request of grant.requests.values()) {
+      request.abort(new DOMException("Custom tool grant revoked", "AbortError"));
+    }
+    grant.requests.clear();
     grant.controller.abort(new DOMException("Custom tool grant revoked", "AbortError"));
     return true;
   }

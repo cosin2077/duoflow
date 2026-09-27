@@ -15,6 +15,7 @@ import {
   type SettingsSnapshot,
   Sha256DigestSchema,
   ToolCallSchema,
+  toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
@@ -29,7 +30,14 @@ import {
 import {
   LIFECYCLE_HOOK_RUNTIME_MESSAGE,
   LifecycleHookRuntimeBroker,
+  type LifecycleHookRuntimeTarget,
 } from "../src/features/agent/lifecycle-hook-runtime";
+import {
+  LIFECYCLE_HOOK_TOOL_APPROVAL_PORT,
+  LifecycleHookToolApproval,
+  summarizeLifecycleHookToolApprovalArguments,
+} from "../src/features/agent/lifecycle-hook-tool-approval";
+import { LifecycleHookToolAudit } from "../src/features/agent/lifecycle-hook-tool-audit";
 import {
   LIFECYCLE_HOOK_STORAGE_KEY,
   type LifecycleHook,
@@ -47,6 +55,7 @@ import {
   PageAutomationRuleInputSchema,
 } from "../src/features/agent/page-automation";
 import {
+  PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE,
   PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
   PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE,
   PrivilegedCustomToolFetchBroker,
@@ -141,6 +150,7 @@ import { MemoryService } from "../src/features/research/memory";
 import { registerResearchRoutes } from "../src/features/research/routes";
 import { AgentTaskExecutor } from "../src/features/runtime/agent-task-executor";
 import {
+  BACKGROUND_TAB_TASK_SWEEP_ALARM,
   BackgroundTabTaskService,
   cancelPersistedRun,
   createBackgroundTabTaskPersistence,
@@ -166,6 +176,7 @@ import { registerBrowserEntrypoints } from "../src/features/shell/browser-entryp
 import {
   type DocumentBinding,
   DocumentRegistry,
+  pageTargetFromDocument,
   registerContentDocument,
 } from "../src/features/supervisor/document-registry";
 import { NavigationService } from "../src/features/supervisor/navigation";
@@ -199,6 +210,15 @@ import {
 } from "../src/platform/storage/settings";
 
 const REMOTE_CONTROL_ALARM = "web-assist-remote-control";
+type LifecycleHookToolCallRequest = {
+  hookId: string;
+  revision: number;
+  hookName: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  target: LifecycleHookRuntimeTarget;
+  signal: AbortSignal;
+};
 
 function reportBackgroundFailure(
   stage: string,
@@ -284,6 +304,15 @@ const LifecycleHookSettingsSaveSchema = z
   })
   .strict();
 
+const LifecycleHookToolAuditReadSchema = z
+  .object({ hookId: z.string().regex(/^[a-z][a-z0-9_-]{1,63}$/u) })
+  .strict();
+const LIFECYCLE_HOOK_TOOL_BLOCKLIST = new Set([
+  "manage_lifecycle_hooks",
+  "manage_page_automations",
+  "manage_agent_config",
+]);
+
 function normalizeStoredLifecycleHooks(rawHooks: unknown[]): LifecycleHook[] {
   let hooks: LifecycleHook[];
   try {
@@ -350,7 +379,10 @@ export default defineBackground(() => {
   const toolCallProtection = createSessionToolCallProtection(chrome.storage.session);
   const runtimeTasks = new RuntimeTaskRepository(database);
   const remoteTasks = new RemoteControlTaskRepository(database);
+  const lifecycleHookToolAudit = new LifecycleHookToolAudit(chrome.storage.local);
   let workflow: Promise<AgentWorkflow>;
+  let toolDispatcher: ToolDispatcher;
+  let pageTools: ToolRegistry;
   let artifacts: ArtifactService;
   let modelProcessing: ModelProcessingService;
   const userScriptsApi = getChromeUserScriptsApi();
@@ -675,6 +707,9 @@ export default defineBackground(() => {
         if (listeners.size === 0) tabCloseListeners.delete(tabId);
       };
     },
+    scheduleExpiryAlarm: (when) => chrome.alarms.create(BACKGROUND_TAB_TASK_SWEEP_ALARM, { when }),
+    clearExpiryAlarm: () =>
+      chrome.alarms.clear(BACKGROUND_TAB_TASK_SWEEP_ALARM).then(() => undefined),
   });
   remoteControlCoordinator = new RemoteControlCoordinator({
     database,
@@ -1087,6 +1122,11 @@ export default defineBackground(() => {
   const privilegedCustomToolFetch = new PrivilegedCustomToolFetchBroker({
     extensionId: chrome.runtime.id,
   });
+  const lifecycleHookToolApproval = new LifecycleHookToolApproval(chrome.runtime.id);
+  let executeLifecycleHookToolCall: (input: LifecycleHookToolCallRequest) => Promise<unknown> =
+    async () => {
+      throw domainError("PERMISSION_DENIED", "Lifecycle Hook tool runtime is not ready");
+    };
   const lifecycleHookRuntime = new LifecycleHookRuntimeBroker({
     extensionId: chrome.runtime.id,
     iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
@@ -1125,6 +1165,7 @@ export default defineBackground(() => {
         parsed.data.scope.origin === origin
       );
     },
+    callTool: (input) => executeLifecycleHookToolCall(input),
   });
   const activeLifecycleExecutions = new Map<
     string,
@@ -1144,6 +1185,7 @@ export default defineBackground(() => {
       !("type" in message) ||
       ![
         PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
+        PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE,
         PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE,
         LIFECYCLE_HOOK_RUNTIME_MESSAGE,
       ].includes(String(message.type))
@@ -1176,7 +1218,6 @@ export default defineBackground(() => {
     await enhancedPageScript.reconcile(snapshot.permissions.enhancedControl.enabled);
   };
   void reconcileEnhancedPageScript().catch(() => undefined);
-  let pageTools: ToolRegistry;
   let resolveUiToolDefinition: NonNullable<
     BrowserToolDependencies["resolveUiToolDefinition"]
   > = async (name) => pageTools?.get(name)?.definition;
@@ -1499,7 +1540,7 @@ export default defineBackground(() => {
     runtimeCustomization.load(site, target);
   const grants = new GrantService();
   const resolveAppsTool = createAppsToolResolver(appsRegistry, appsConnections);
-  const toolDispatcher = new ToolDispatcher(
+  toolDispatcher = new ToolDispatcher(
     pageTools,
     grants,
     async (name, context) => {
@@ -1556,6 +1597,174 @@ export default defineBackground(() => {
       return true;
     },
   );
+  const readHookForToolCall = async (input: LifecycleHookToolCallRequest) => {
+    const snapshot = await settings.getSnapshot();
+    if (
+      !snapshot.permissions.enhancedControl.enabled ||
+      snapshot.permissions.enhancedControl.acknowledgedAt === undefined
+    ) {
+      throw domainError("PERMISSION_DENIED", "增强页面控制已关闭");
+    }
+    const binding = documents.get(input.target.tabId, input.target.frameId);
+    if (
+      !binding ||
+      binding.chromeDocumentId !== input.target.documentId ||
+      new URL(binding.url).origin !== input.target.origin
+    ) {
+      throw domainError("STALE_TARGET", "Hook 工具调用目标文档已切换");
+    }
+    const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
+    const hooks = stored[LIFECYCLE_HOOK_STORAGE_KEY];
+    const rawHook = Array.isArray(hooks)
+      ? hooks.find(
+          (candidate: unknown) =>
+            typeof candidate === "object" &&
+            candidate !== null &&
+            "id" in candidate &&
+            candidate.id === input.hookId,
+        )
+      : undefined;
+    const parsed = LifecycleHookInputSchema.safeParse(rawHook);
+    if (
+      !parsed.success ||
+      parsed.data.enabled !== true ||
+      parsed.data.executionWorld !== "USER_SCRIPT" ||
+      parsed.data.revision !== input.revision ||
+      parsed.data.name !== input.hookName ||
+      !parsed.data.allowedToolNames.includes(input.toolName) ||
+      (parsed.data.scope !== "global" &&
+        parsed.data.scope.type !== "global" &&
+        parsed.data.scope.origin !== input.target.origin)
+    ) {
+      throw domainError("PERMISSION_DENIED", "Hook 工具授权已更新或撤销");
+    }
+    if (input.signal.aborted) throw domainError("ABORTED", "Hook 工具调用已取消");
+    return { hook: parsed.data, binding };
+  };
+  executeLifecycleHookToolCall = async (input) => {
+    await readHookForToolCall(input);
+    if (LIFECYCLE_HOOK_TOOL_BLOCKLIST.has(input.toolName)) {
+      throw domainError("PERMISSION_DENIED", "该管理工具不能从 Lifecycle Hook 内调用");
+    }
+    const registered = pageTools.get(input.toolName);
+    if (!registered) throw domainError("NOT_FOUND", "Hook 允许的工具当前不可用");
+
+    let toolArguments: Record<string, unknown> | undefined;
+    let approved = false;
+    try {
+      toolArguments = JSON.parse(JSON.stringify(input.arguments)) as Record<string, unknown>;
+      const approvalArguments = await summarizeLifecycleHookToolApprovalArguments(
+        input.toolName,
+        toolArguments,
+      );
+      approved = await lifecycleHookToolApproval.request({
+        hookId: input.hookId,
+        hookName: input.hookName,
+        toolName: input.toolName,
+        toolDescription: registered.definition.description,
+        origin: input.target.origin,
+        arguments: approvalArguments,
+        target: {
+          tabId: input.target.tabId,
+          frameId: input.target.frameId,
+          documentId: input.target.documentId,
+        },
+        signal: input.signal,
+      });
+    } catch (error) {
+      await lifecycleHookToolAudit.append({
+        hookId: input.hookId,
+        hookName: input.hookName,
+        toolName: input.toolName,
+        outcome: "denied",
+        detail: safeErrorMessage(error, "invalid_args").slice(0, 120),
+      });
+      throw domainError("PERMISSION_DENIED", "Hook 工具调用未获批准");
+    }
+    if (!approved) {
+      await lifecycleHookToolAudit.append({
+        hookId: input.hookId,
+        hookName: input.hookName,
+        toolName: input.toolName,
+        outcome: "denied",
+        detail: input.signal.aborted ? "cancelled" : "user_denied_or_expired",
+      });
+      throw domainError("PERMISSION_DENIED", "用户拒绝或未及时批准 Hook 工具调用");
+    }
+    if (toolArguments === undefined) {
+      throw domainError("INVALID_MESSAGE", "Hook 工具参数无法序列化");
+    }
+
+    await lifecycleHookToolAudit.append({
+      hookId: input.hookId,
+      hookName: input.hookName,
+      toolName: input.toolName,
+      outcome: "approved",
+    });
+    try {
+      const authorized = await readHookForToolCall(input);
+      const target = pageTargetFromDocument(authorized.binding);
+      const runId = createId("run");
+      const activeSession =
+        input.toolName === "file_system"
+          ? await (await workflow).findLatestForTab(input.target.tabId)
+          : undefined;
+      if (input.toolName === "file_system" && activeSession === undefined) {
+        throw domainError("PERMISSION_DENIED", "Lifecycle Hook FileSystem 需要当前标签页的 Agent 会话");
+      }
+      const callId = createId("tool");
+      const now = Date.now();
+      const definitionDigest = await toolDefinitionDigest(registered.definition);
+      const approvalGrant = await grants.issue({
+        runId,
+        sitePattern: `${input.target.origin}/*`,
+        capabilities: [input.toolName],
+        definitionDigest,
+        toolCallId: callId,
+        ttlMs: 10_000,
+        replayAllowed: false,
+      });
+      const call = ToolCallSchema.parse({
+        id: callId,
+        runId,
+        name: input.toolName,
+        arguments: toolArguments,
+        capability: registered.definition.capability,
+        definitionDigest,
+        status: "approved",
+        idempotencyKey: `lifecycle-hook:${crypto.randomUUID()}`,
+        approvalGrantId: approvalGrant.id,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const result = await toolDispatcher.dispatch(call, {
+        mode: "guarded",
+        site: authorized.binding.url,
+        target,
+        ...(activeSession === undefined ? {} : { conversationId: activeSession.conversation.id }),
+        source: "runtime",
+        signal: input.signal,
+      });
+      if (!result.ok) throw result.error;
+      await lifecycleHookToolAudit.append({
+        hookId: input.hookId,
+        hookName: input.hookName,
+        toolName: input.toolName,
+        outcome: "succeeded",
+      });
+      return result;
+    } catch (error) {
+      const errorShape = DomainErrorSchema.safeParse(error);
+      await lifecycleHookToolAudit.append({
+        hookId: input.hookId,
+        hookName: input.hookName,
+        toolName: input.toolName,
+        outcome: "failed",
+        detail: errorShape.success ? errorShape.data.code : "execution_failed",
+      });
+      throw error;
+    }
+  };
   resolveUiToolDefinition = async (name, context) => {
     const appsDefinition = (await listAppsToolDefinitions(appsRegistry, appsConnections)).find(
       (definition) => definition.name === name,
@@ -2013,10 +2222,36 @@ export default defineBackground(() => {
       if (!Array.isArray(stored[LIFECYCLE_HOOK_STORAGE_KEY])) return [];
       return normalizeStoredLifecycleHooks(stored[LIFECYCLE_HOOK_STORAGE_KEY]);
     })
+    .register("settings.lifecycle-hooks.tools", z.object({}).strict(), () =>
+      pageTools
+        .definitions()
+        .filter(({ name }) => !LIFECYCLE_HOOK_TOOL_BLOCKLIST.has(name))
+        .map(({ name, description, capability }) => ({
+          name,
+          description,
+          effect: capability.effect,
+          risk: capability.risk,
+        }))
+        .sort((left, right) => left.name.localeCompare(right.name)),
+    )
+    .register("settings.lifecycle-hooks.audit", LifecycleHookToolAuditReadSchema, ({ hookId }) =>
+      lifecycleHookToolAudit.list(hookId, 50),
+    )
     .register(
       "settings.lifecycle-hooks.save",
       LifecycleHookSettingsSaveSchema,
       async ({ hooks, deletedIds }) => {
+        const availableToolNames = new Set(
+          pageTools
+            .definitions()
+            .filter(({ name }) => !LIFECYCLE_HOOK_TOOL_BLOCKLIST.has(name))
+            .map(({ name }) => name),
+        );
+        if (
+          hooks.some((hook) => hook.allowedToolNames.some((name) => !availableToolNames.has(name)))
+        ) {
+          throw domainError("INVALID_MESSAGE", "Hook 白名单包含未知或禁止的工具");
+        }
         const normalized = normalizeStoredLifecycleHooks(
           mergeVersionedRecords(
             (await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY))[
@@ -2156,6 +2391,11 @@ export default defineBackground(() => {
     }
     if (alarm.name === REMOTE_CONTROL_ALARM) {
       void remoteControlCoordinator.handleAlarm().catch(() => undefined);
+    }
+    if (alarm.name === BACKGROUND_TAB_TASK_SWEEP_ALARM) {
+      void backgroundTabTasks
+        .expireStaleTasks()
+        .catch((error: unknown) => reportBackgroundFailure("background-tab-task-expiry", error));
     }
   });
   const pagePluginRoute = createPagePluginRoute({
@@ -2454,8 +2694,12 @@ export default defineBackground(() => {
           };
           runtimeGrant = lifecycleHookRuntime.issue({
             hookId: hook.id ?? execute.hookId,
+            hookName: hook.name,
             revision: hook.revision ?? execute.revision,
             target: capabilityTarget,
+            allowedToolNames: hook.allowedToolNames.filter(
+              (name) => !LIFECYCLE_HOOK_TOOL_BLOCKLIST.has(name),
+            ),
           });
           fetchGrant = privilegedCustomToolFetch.issue({
             runId: RunIdSchema.parse(createId("run")),
@@ -2482,6 +2726,9 @@ export default defineBackground(() => {
             scope: hook.scope,
             triggers: hook.triggers,
             timeoutMs: hook.options.timeoutMs,
+            allowedToolNames: hook.allowedToolNames.filter(
+              (name) => !LIFECYCLE_HOOK_TOOL_BLOCKLIST.has(name),
+            ),
           },
           runtimeGrant === undefined || fetchGrant === undefined
             ? undefined
@@ -2764,6 +3011,10 @@ export default defineBackground(() => {
     tabCloseListeners.delete(tabId);
   });
   chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === LIFECYCLE_HOOK_TOOL_APPROVAL_PORT) {
+      lifecycleHookToolApproval.connect(port);
+      return;
+    }
     if (port.name !== RUN_SNAPSHOT_PORT) {
       registerPort(port, router);
       return;

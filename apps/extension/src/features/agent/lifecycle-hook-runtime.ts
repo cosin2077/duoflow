@@ -2,6 +2,8 @@ import { domainError } from "@web-assist/contracts";
 import { z } from "zod";
 
 const MAX_VALUE_BYTES = 64 * 1024;
+const MAX_TOOL_ARGUMENT_BYTES = 16 * 1024;
+const MAX_BINARY_FILE_ARGUMENT_BYTES = 42 * 1024 * 1024;
 const TOKEN_TTL_MS = 130_000;
 export const LIFECYCLE_HOOK_RUNTIME_MESSAGE = "web-assist.lifecycle-hook.call";
 
@@ -25,7 +27,14 @@ const HookCallSchema = z
   .object({
     type: z.literal(LIFECYCLE_HOOK_RUNTIME_MESSAGE),
     token: z.string().min(1).max(128),
-    operation: z.enum(["storage.get", "storage.set", "storage.delete", "storage.list", "notify"]),
+    operation: z.enum([
+      "storage.get",
+      "storage.set",
+      "storage.delete",
+      "storage.list",
+      "notify",
+      "tools.call",
+    ]),
     input: z.record(z.string(), z.unknown()).default({}),
   })
   .strict();
@@ -50,8 +59,11 @@ export interface LifecycleHookRuntimeNotifications {
 interface Grant {
   expiresAt: number;
   hookId: string;
+  hookName: string;
   revision: number;
+  allowedToolNames: string[];
   target: LifecycleHookRuntimeTarget;
+  controller: AbortController;
 }
 
 interface BrokerOptions {
@@ -61,6 +73,15 @@ interface BrokerOptions {
   now?: () => number;
   notifications: LifecycleHookRuntimeNotifications;
   storage: LifecycleHookRuntimeStore;
+  callTool?(input: {
+    hookId: string;
+    revision: number;
+    hookName: string;
+    toolName: string;
+    arguments: Record<string, unknown>;
+    target: LifecycleHookRuntimeTarget;
+    signal: AbortSignal;
+  }): Promise<unknown>;
 }
 
 type BrokerReply =
@@ -134,18 +155,29 @@ export class LifecycleHookRuntimeBroker {
     this.now = options.now ?? Date.now;
   }
 
-  issue(input: { hookId: string; revision: number; target: LifecycleHookRuntimeTarget }): {
+  issue(input: {
+    hookId: string;
+    hookName?: string;
+    revision: number;
+    target: LifecycleHookRuntimeTarget;
+    allowedToolNames?: string[];
+  }): {
     token: string;
+    signal: AbortSignal;
     revoke: () => void;
   } {
     const token = crypto.randomUUID();
+    const controller = new AbortController();
     this.grants.set(token, {
       hookId: input.hookId,
+      hookName: input.hookName ?? input.hookId,
       revision: input.revision,
+      allowedToolNames: [...new Set(input.allowedToolNames ?? [])],
       target: { ...input.target },
+      controller,
       expiresAt: this.now() + TOKEN_TTL_MS,
     });
-    return { token, revoke: () => this.revoke(token) };
+    return { token, signal: controller.signal, revoke: () => this.revoke(token) };
   }
 
   async handleMessage(
@@ -231,6 +263,59 @@ export class LifecycleHookRuntimeBroker {
           });
           return { ok: true, value: { id } };
         }
+        case "tools.call": {
+          const args = parseInput(
+            z
+              .object({
+                name: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
+                args: z.record(z.string(), z.unknown()).default({}),
+              })
+              .strict(),
+            input,
+          );
+          if (!grant.allowedToolNames.includes(args.name) || !this.options.callTool) {
+            return failure(
+              domainError("PERMISSION_DENIED", "Lifecycle Hook has no grant for this tool"),
+            );
+          }
+          let serialized: string;
+          try {
+            serialized = JSON.stringify(args.args);
+          } catch {
+            return failure(
+              domainError("INVALID_MESSAGE", "Lifecycle Hook tool arguments are not serializable"),
+            );
+          }
+          const binaryFileWrite =
+            args.name === "file_system" &&
+            args.args.action === "write" &&
+            typeof args.args.contentBase64 === "string";
+          const maxArgumentBytes = binaryFileWrite
+            ? MAX_BINARY_FILE_ARGUMENT_BYTES
+            : MAX_TOOL_ARGUMENT_BYTES;
+          if (new TextEncoder().encode(serialized).byteLength > maxArgumentBytes) {
+            return failure(
+              domainError(
+                "INVALID_MESSAGE",
+                binaryFileWrite
+                  ? "Lifecycle Hook FileSystem payload exceeds 42 MiB"
+                  : "Lifecycle Hook tool arguments exceed 16 KiB",
+              ),
+            );
+          }
+          return {
+            ok: true,
+            value: await this.options.callTool({
+              hookId: grant.hookId,
+              revision: grant.revision,
+              hookName: grant.hookName,
+              toolName: args.name,
+              arguments: args.args,
+              target: grant.target,
+              signal: grant.controller.signal,
+            }),
+          };
+        }
       }
     } catch (error) {
       return failure(error);
@@ -238,10 +323,13 @@ export class LifecycleHookRuntimeBroker {
   }
 
   revoke(token: string): boolean {
+    const grant = this.grants.get(token);
+    if (!grant) return false;
+    grant.controller.abort(new DOMException("Lifecycle Hook capability revoked", "AbortError"));
     return this.grants.delete(token);
   }
 
   revokeAll(): void {
-    this.grants.clear();
+    for (const token of this.grants.keys()) this.revoke(token);
   }
 }
