@@ -950,14 +950,37 @@
       "endLine": 42917,
       "sourceSha256": "e7dff054c37cee39d54261961807f383362d0e73567e8d1f074cd8582204d16f",
       "domain": "usage",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "fmtTokens",
+        "fmtLatency",
+        "recordAgentTurn",
+        "recordTurn",
+        "updateStatsBar"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/ChatShell.tsx",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/backup/types.ts",
+        "packages/agent-core/src/agent/context.ts",
+        "packages/agent-core/src/agent/run-agent.ts",
+        "packages/contracts/src/messages.ts",
+        "packages/contracts/src/providers.ts",
+        "packages/contracts/src/runs.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/backup/backup.test.ts",
+        "packages/agent-core/src/agent/context.test.ts",
+        "packages/agent-core/src/agent/run-agent.test.ts",
+        "packages/contracts/src/contracts.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Conversation stats retain turns, aggregate provider token usage, last prompt tokens/latency, and contextCalibrationByModel; RunUsage remains available for per-run output detail. Prompt estimates are taken after model-message preparation and include text, image parts, and tools. Calibration is keyed by credential-free API origin/path plus model, retains the highest observed factor up to 32, and applies to future model-context projection and summary compaction budgets. Successful provider usage updates the factor; a no-output context-window rejection updates the factor and retries once with a smaller request. Portable Backup v5 preserves stats and migrates v4 while continuing v2/v3 migrations. Tests cover credential stripping, model separation, calibration, projection, overflow retry, workflow persistence, and backup round trips. Estimates remain approximate and do not use provider tokenizers."
     },
     {
       "file": "client",
@@ -1232,23 +1255,33 @@
         "handleLifecycleHookEvent"
       ],
       "extensionPaths": [
+        "apps/extension/src/features/agent/conversation-state.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime-persistence.ts",
         "apps/extension/src/features/agent/lifecycle-hooks.ts",
         "apps/extension/src/features/agent/lifecycle-hook-main-world.ts",
         "apps/extension/src/features/agent/lifecycle-hook-runtime.ts",
-        "apps/extension/src/features/agent/lifecycle-hook-tool-approval.ts"
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval.ts",
+        "apps/extension/src/platform/storage/database.ts",
+        "apps/extension/src/features/backup/types.ts",
+        "apps/extension/src/features/backup/export.ts",
+        "apps/extension/src/features/backup/import.ts"
       ],
       "testPaths": [
         "apps/extension/src/features/agent/lifecycle-hooks.test.ts",
         "apps/extension/src/features/agent/lifecycle-hook-main-world.test.ts",
         "apps/extension/src/features/agent/lifecycle-hook-runtime.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
         "apps/extension/src/features/agent/lifecycle-hook-tool-approval.test.ts",
         "apps/extension/src/features/agent/lifecycle-hook-tool-audit.test.ts",
+        "apps/extension/src/platform/storage/database-migration.test.ts",
+        "apps/extension/src/features/backup/backup.test.ts",
         "apps/extension/e2e/lifecycle-hooks.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "The Hook manager and MAIN-world adapter map to the native document-bound runtime. Extension-only capabilities use a short-lived broker and per-call trusted approval; large binary writes display path, byte count, and SHA-256 rather than the body. Storage is Hook-private, progress reports are log projections, and the runtime helper surface is bounded by Chrome APIs. Local tests cover the mapped paths, not full Tampermonkey or long-lived Chrome behavior equivalence."
+      "reviewNotes": "The Hook manager and MAIN-world adapter map to the native document-bound runtime. Extension-only capabilities use a short-lived broker and per-call trusted approval; large binary writes display path, byte count, and SHA-256 rather than the body. GM storage remains Hook-private; storage watch uses bounded snapshot polling. runtime.state and var_* share conversation-keyed IndexedDB state with the upstream TTL, value/conversation budgets, eviction, deletion cleanup, and backup coverage. Dexie v24 folds Run variables and old Hook state into one keyspace; Portable Backup v5 exports it and imports v2/v3/v4 state. FileSystem stage grants and chunks persist in IndexedDB and a rebuilt broker revalidates document, origin, Hook revision, and expiry before resuming identical chunks; local tests verify simulated broker reconstruction, not real Chrome Service Worker termination/wakeup. GM_getResourceText remains unsupported because the upstream html2canvas-pro resource is not packaged. Progress reports are log projections, and the runtime helper surface is bounded by Chrome APIs. Local tests cover these mapped paths, not full Tampermonkey or long-lived Chrome behavior equivalence."
     },
     {
       "file": "client",

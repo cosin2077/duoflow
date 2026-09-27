@@ -10,7 +10,7 @@ import {
   type ToolDefinition,
   toolDefinitionDigest,
 } from "@web-assist/contracts";
-import { ProviderStreamError } from "../providers/errors";
+import { isContextWindowExceededError, ProviderStreamError } from "../providers/errors";
 import type { ModelMessage, ModelProvider } from "../providers/types";
 import {
   type AgentStatusProjectionInput,
@@ -18,6 +18,7 @@ import {
   createAgentStatusMessage,
 } from "./agent-status";
 import {
+  estimateModelRequestTokens,
   projectModelContext,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
@@ -46,8 +47,14 @@ export interface AgentToolDispatcher {
 export type AgentCheckpoint =
   | { type: "steering"; message: CanonicalMessage }
   | { type: "assistant-stream"; message: CanonicalMessage }
-  | { type: "assistant"; message: CanonicalMessage; usage?: Usage; durationMs: number }
-  | { type: "empty-response"; usage?: Usage; durationMs: number }
+  | {
+      type: "assistant";
+      message: CanonicalMessage;
+      usage?: Usage;
+      estimatedPromptTokens: number;
+      durationMs: number;
+    }
+  | { type: "empty-response"; usage?: Usage; estimatedPromptTokens: number; durationMs: number }
   | { type: "tool-planned"; call: ToolCall }
   | { type: "tool-result"; call: ToolCall; message: CanonicalMessage; result: AgentToolResult };
 
@@ -71,11 +78,13 @@ export interface RunAgentOptions {
     iteration: number;
     toolCalls: number;
   }): Promise<AgentStatusProjectionInput | undefined>;
+  getContextCalibrationFactor?(): number;
   recoverModelInput?(
     error: unknown,
     messages: CanonicalMessage[],
     context: { signal: AbortSignal; currentMessageId?: CanonicalMessage["id"] },
   ): Promise<CanonicalMessage[] | undefined>;
+  onContextOverflow?(estimatedPromptTokens: number, error: unknown): number | Promise<number>;
   checkpoint(checkpoint: AgentCheckpoint): Promise<void>;
   verifyAuthority?(): Promise<boolean>;
   steering?: SteeringQueue;
@@ -406,13 +415,19 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       transcript.push(message);
       await options.checkpoint({ type: "steering", message });
     }
-    const projectedMessages = projectModelContext(transcript, {
-      contextWindow: resolveProviderContextWindow(options.provider.profile),
-      outputReserveTokens: resolveProviderMaxOutputTokens(
-        resolveProviderContextWindow(options.provider.profile),
-      ),
-    });
-    const modelMessages = [...projectedMessages, ...(options.transientMessages ?? [])];
+    const projectTranscript = () =>
+      projectModelContext(transcript, {
+        contextWindow: resolveProviderContextWindow(options.provider.profile),
+        ...(options.getContextCalibrationFactor === undefined
+          ? {}
+          : { calibrationFactor: options.getContextCalibrationFactor() }),
+        outputReserveTokens: resolveProviderMaxOutputTokens(
+          resolveProviderContextWindow(options.provider.profile),
+        ),
+      });
+    let projectedMessages = projectTranscript();
+    const transientMessages = options.transientMessages ?? [];
+    let modelMessages = [...projectedMessages, ...transientMessages];
     const currentMessageId = [...projectedMessages]
       .reverse()
       .find((message) => message.role === "user")?.id;
@@ -442,16 +457,22 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         : Promise.resolve(safeMessages);
     };
     let requestMessages = await prepareRequest(modelMessages);
+    let estimatedPromptTokens = estimateModelRequestTokens({
+      messages: requestMessages,
+      tools: options.tools,
+    });
     const assistantIdentity = {
       id: MessageIdSchema.parse(createId("message")),
       createdAt: Date.now(),
     };
+    let emittedProgress = false;
     const checkpointProgress = async (
       progress: Pick<CollectedRound, "content" | "reasoning" | "calls">,
     ) => {
       if (!progress.content.trim() && !progress.reasoning.trim() && progress.calls.length === 0) {
         return;
       }
+      emittedProgress = true;
       await options.checkpoint({
         type: "assistant-stream",
         message: createMessage(
@@ -490,29 +511,64 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         checkpointProgress,
       );
     } catch (error) {
-      const recovered = await options.recoverModelInput?.(error, modelMessages, context);
-      if (recovered === undefined) throw error;
-      const updates = new Map(recovered.map((message) => [message.id, message]));
-      for (let index = 0; index < transcript.length; index += 1) {
-        const message = transcript[index];
-        if (message === undefined) continue;
-        const update = updates.get(message.id);
-        if (update !== undefined) transcript[index] = update;
-      }
-      requestMessages = await prepareRequest(recovered);
-      round = await collectRoundWithRetry(
-        options.provider,
-        {
+      if (
+        !emittedProgress &&
+        isContextWindowExceededError(error) &&
+        options.onContextOverflow !== undefined
+      ) {
+        const previousFactor = options.getContextCalibrationFactor?.() ?? 1;
+        const nextFactor = await options.onContextOverflow(estimatedPromptTokens, error);
+        if (nextFactor <= previousFactor) throw error;
+        projectedMessages = projectTranscript();
+        modelMessages = [...projectedMessages, ...transientMessages];
+        requestMessages = await prepareRequest(modelMessages);
+        estimatedPromptTokens = estimateModelRequestTokens({
           messages: requestMessages,
           tools: options.tools,
-          maxOutputTokens: resolveProviderMaxOutputTokens(
-            resolveProviderContextWindow(options.provider.profile),
-          ),
-        },
-        signal,
-        options.retry,
-        checkpointProgress,
-      );
+        });
+        round = await collectRoundWithRetry(
+          options.provider,
+          {
+            messages: requestMessages,
+            tools: options.tools,
+            maxOutputTokens: resolveProviderMaxOutputTokens(
+              resolveProviderContextWindow(options.provider.profile),
+            ),
+          },
+          signal,
+          options.retry,
+          checkpointProgress,
+        );
+      } else {
+        const recovered = await options.recoverModelInput?.(error, modelMessages, context);
+        if (recovered === undefined) throw error;
+        const updates = new Map(recovered.map((message) => [message.id, message]));
+        for (let index = 0; index < transcript.length; index += 1) {
+          const message = transcript[index];
+          if (message === undefined) continue;
+          const update = updates.get(message.id);
+          if (update !== undefined) transcript[index] = update;
+        }
+        requestMessages = await prepareRequest(recovered);
+        estimatedPromptTokens = estimateModelRequestTokens({
+          messages: requestMessages,
+          tools: options.tools,
+        });
+        emittedProgress = false;
+        round = await collectRoundWithRetry(
+          options.provider,
+          {
+            messages: requestMessages,
+            tools: options.tools,
+            maxOutputTokens: resolveProviderMaxOutputTokens(
+              resolveProviderContextWindow(options.provider.profile),
+            ),
+          },
+          signal,
+          options.retry,
+          checkpointProgress,
+        );
+      }
     }
     await verifyAuthority();
     const plannedCalls = await Promise.all(
@@ -538,6 +594,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       await options.checkpoint({
         type: "empty-response",
         ...(round.usage ? { usage: round.usage } : {}),
+        estimatedPromptTokens,
         durationMs: round.durationMs,
       });
       return { status: "empty-response", messages: transcript, turns, toolCalls };
@@ -565,6 +622,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       type: "assistant",
       message: assistant,
       ...(round.usage ? { usage: round.usage } : {}),
+      estimatedPromptTokens,
       durationMs: round.durationMs,
     });
 

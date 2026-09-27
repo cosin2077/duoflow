@@ -283,6 +283,21 @@ describe("lifecycle Hook execution adapter", () => {
         return { ok: true, value: values[`state:${String(input.name)}`] };
       }
       if (message.operation === "state.load") {
+        if (input.name === undefined || input.name === "") {
+          const entries = Object.entries(values).filter(([key]) => key.startsWith("state:"));
+          const stateValues = Object.fromEntries(
+            entries.map(([key, value]) => [key.slice(6), value]),
+          );
+          return {
+            ok: true,
+            value: {
+              ok: true,
+              found: entries.length > 0,
+              keys: Object.keys(stateValues),
+              values: stateValues,
+            },
+          };
+        }
         const key = `state:${String(input.name)}`;
         return {
           ok: true,
@@ -331,11 +346,12 @@ describe("lifecycle Hook execution adapter", () => {
         const tab = await gm.openInTab("https://other.example/");
         const stateSave = await runtime.state.save("cursor", { page: 2 });
         const stateLoad = await runtime.state.load("cursor");
+        const stateSnapshot = await runtime.state.load();
         const stateKeys = await runtime.state.keys();
         const saved = await runtime.files.save("hello", { path: "notes/result.txt" });
         const wait = await runtime.page.waitFor(() => true);
         const progress = runtime.progress.report({ message: "batch complete" });
-        return { cookie: cookies[0], tabId: tab.id, stateSave, stateLoad, stateKeys, state: await runtime.state.get("cursor"), file: saved.file, wait, progress };
+        return { cookie: cookies[0], tabId: tab.id, stateSave, stateLoad, stateSnapshot, stateKeys, state: await runtime.state.get("cursor"), file: saved.file, wait, progress };
       }`,
       event,
       "doc-runtime",
@@ -353,6 +369,7 @@ describe("lifecycle Hook execution adapter", () => {
         tabId: number;
         stateSave: { ok: boolean; name: string };
         stateLoad: { found: boolean; value: { page: number } };
+        stateSnapshot: { found: boolean; keys: string[]; values: Record<string, unknown> };
         stateKeys: string[];
         state: { page: number };
         file: { path: string };
@@ -368,6 +385,7 @@ describe("lifecycle Hook execution adapter", () => {
         tabId: 42,
         stateSave: { ok: true, name: "cursor" },
         stateLoad: { found: true, value: { page: 2 } },
+        stateSnapshot: { found: true, keys: ["cursor"], values: { cursor: { page: 2 } } },
         stateKeys: ["cursor"],
         state: { page: 2 },
         file: { path: "notes/result.txt" },

@@ -1,12 +1,35 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-27 Agent 用量显示格式
+
+- 对齐 `fmtTokens` 与 `fmtLatency`：token 按 1,000/1,000,000 缩写为一位小数 k/M，1 秒以内耗时按毫秒显示；会话统计跨 Run 持久化，单轮 usage 仍保存在 Run。
+- 校准按脱敏 API origin/path 与模型存储 provider prompt token 对请求估算值的最大观测比率，并影响后续 history projection 与手动压缩预算；Portable Backup v5 round-trip 保留，v4 导入迁移覆盖。
+- 本轮定向验证和最新全量检查结果见本节顶部新增的「上下文校准」记录；本地字符/图像估算不是 provider tokenizer 的精确值。
+
+## 2026-09-27 `var_*` 与 Lifecycle Hook 状态统一
+
+- `var_save/load/clear` 与 Hook `runtime.state` 共享 conversation 键控 IndexedDB；覆盖无参快照、同名冲突、TTL/容量淘汰、删除清理和跨 Run/Hook 读写。`var_save` 名称 trim/字符集合同与上游一致，Hook state 允许超过 256 字符的 key。
+- Dexie v24 将旧 Run 变量按 Run→Conversation 归并，并按更新时间合并 Hook 状态；Portable Backup v4 导出统一格式，分别覆盖 v2/v3 旧备份迁移与恢复。
+- 定向 Vitest：6 个文件、185/185；Extension 全量 Vitest：176 个文件、1477/1477；Extension TypeScript 检查和 WXT production build 通过。
+- 完整 Chromium Playwright：76/76；Lifecycle Hook 定向用例 5/5，验证 MAIN-world Hook、broker、权限撤销、可信逐次审批和 300 KiB FileSystem 写入/回读。使用本机确定性 fixture，不访问真实账号或生产服务；默认沙箱首次因 `listen EPERM 127.0.0.1` 未启动，获准使用本机回环 fixture 后通过。
+- 仓库脚本测试 35/35、upstream audit、surface index、source-ledger progress、Server parity、改动文件 Biome 和 `git diff --check` 通过。pnpm 启动器因 registry 签名验证不可用，验证使用仓库已安装的本地二进制；WXT 构建保留既有大 chunk warning。
+- Client source ledger 为 15 `mapped`、1 `native-upgrade-verified`、38 `unreviewed`；`usage` 区域的按模型上下文校准尚未实现。外部 OAuth/Drive、生产 Server、真实 Service Worker 终止/唤醒、OOPIF/设备行为和 62 项逐案双运行时差分仍未验收。
+
+## 2026-09-27 Lifecycle Hook 持久化交付复验
+
+- 补齐 `runtime.state.load()` 省略名称时读取会话 `{keys, values}` 的上游语义，并保留 `get/load/keys/clear`、7 天 TTL、单值/会话限额、最旧项淘汰、删除清理及备份恢复。
+- Lifecycle Hook 文件分块现在持久化在 IndexedDB；定向 runtime、MAIN-world、backup、workflow 回归 4 文件 130/130 通过，覆盖模拟 broker 重建后 grant/stage 恢复、重复块幂等、完整 SHA-256 与会话状态隔离。
+- Extension 全量 Vitest：175 文件、1474/1474；Lifecycle Hook Chromium Playwright：5/5，包括可信逐次审批与 300 KiB FileSystem 写入后读取回验。首次沙箱运行的 fixture 因 `listen EPERM` 未启动；批准后在本机回环确定性 fixture 重跑通过，不访问真实账号或生产服务。
+- Extension `tsc --noEmit`、WXT production build、改动文件 Biome、严格 upstream audit、surface index、source-ledger progress、Server parity audit、仓库脚本测试及 `git diff --check` 通过。构建保留已有大 chunk warning。
+- GM storage watch 使用快照轮询，可能合并间隔内的多次写入；`GM_getResourceText` 仍因未打包上游 `html2canvas-pro@2.3.9` 未实现。真实 Chrome Service Worker 终止/唤醒、OOPIF/设备、真实 OAuth/Drive、生产 Server 和 62 项逐案双运行时差分仍待验；Client source ledger 保留 39 个 `unreviewed` 区域。
+
 ## 2026-09-27 Client `0.63.9` 对齐与交付复验
 
 - Lifecycle Hook 的 256 KiB 分块 FileSystem 写入新增 Chromium 回归：通过逐次用户审批写入 300 KiB JSONL，验证 SHA-256、IndexedDB 文件列表与读取正文。Hook 定向 Playwright 5/5；完整 Chromium Playwright 使用最新 production build 76/76。
 - Extension 全量 Vitest 175 个文件、1,470/1,470；Lifecycle Hook/FileSystem/Annotation V3 上次定向回归 6 个文件、53/53。追加 Biome 可选链格式清理后，Hook runtime 单测 12/12。
 - Contracts 54/54、Agent Core 83/83、Companion 26/26、Server 222/222、仓库脚本 35/35。Extension、Contracts、Agent Core、Companion、Server TypeScript 检查通过；WXT production build、Server TypeScript build、Companion bundle build 通过。
 - Upstream audit、surface index check、source-ledger progress 和 Server parity audit 通过；改动文件 Biome 与 `git diff --check` 通过。生产构建保留已有大 chunk warning。
-- Source ledger 共 92 个区域：Client 14 `mapped`、1 `native-upgrade-verified`、39 `unreviewed`；Server 36 `source-verified`、2 `native-upgrade-verified`。metadata/bootstrap 已映射 WXT 权限、版本与 document_start 入口；Trusted Types CSP 实机差分仍未验证。全量源码行覆盖不是行为等价证明。
+- Source ledger 共 92 个区域：Client 15 `mapped`、1 `native-upgrade-verified`、38 `unreviewed`；Server 36 `source-verified`、2 `native-upgrade-verified`。metadata/bootstrap 已映射 WXT 权限、版本与 document_start 入口；Trusted Types CSP 实机差分仍未验证。全量源码行覆盖不是行为等价证明。
 - 追加修复 MAIN-world Hook FileSystem MIME 校验的生成脚本语法错误，并加入文本/供应商 JSON MIME 接受、JavaScript/XML MIME 拒绝回归。Extension 最新全量 Vitest 为 175 个文件、1,470/1,470；Lifecycle Hook Chromium E2E 5/5，包含审批后 300 KiB JSONL 写入与回读。TypeScript、WXT production build、改动文件 Biome、仓库 scripts 测试 35/35、upstream audit、surface index、source-ledger progress、Server parity 和 `git diff --check` 通过。最初全量测试中的 RuntimeTasksView 汇总回调断言与 React effect 顺序竞态已改为等待回调，复跑全量通过。pnpm wrapper 因 registry 签名无法联网校验而拒绝启动，本轮改用仓库本地二进制执行验证。Trusted Types CSP 实机差分、本地完整双运行时差分与 Service Worker 中断续传仍未验收。
 
 - 当前扩展包和运行时版本为 Client `0.63.9`；上游只读基线为 Client `0.63.9` / Server `0.21.0`，上游工作树保留原样。

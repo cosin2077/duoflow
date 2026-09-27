@@ -3,9 +3,13 @@ import type {
   LifecycleHookFileChunkRecord,
   LifecycleHookFileStageRecord,
   LifecycleHookRuntimeGrantRecord,
-  LifecycleHookStateRecord,
   WebAssistDatabase,
 } from "../../platform/storage/database";
+import {
+  type ConversationStateRecord,
+  ConversationStateStore,
+  type SaveConversationStateResult,
+} from "./conversation-state";
 
 export interface LifecycleHookRuntimePersistence {
   putGrant(record: LifecycleHookRuntimeGrantRecord): Promise<void>;
@@ -25,23 +29,26 @@ export interface LifecycleHookRuntimePersistence {
   updateStage(record: LifecycleHookFileStageRecord): Promise<void>;
   deleteStage(id: string): Promise<void>;
   cleanupExpired(now: number): Promise<void>;
-  saveState(record: LifecycleHookStateRecord, maxConversationSize: number): Promise<string[]>;
+  saveState(
+    record: ConversationStateRecord,
+    maxConversationSize: number,
+  ): Promise<SaveConversationStateResult>;
   getState(
     conversationId: string,
     name: string,
     now: number,
     ttlMs: number,
-  ): Promise<LifecycleHookStateRecord | undefined>;
-  listState(
-    conversationId: string,
-    now: number,
-    ttlMs: number,
-  ): Promise<LifecycleHookStateRecord[]>;
+  ): Promise<ConversationStateRecord | undefined>;
+  listState(conversationId: string, now: number, ttlMs: number): Promise<ConversationStateRecord[]>;
   deleteState(conversationId: string, name?: string): Promise<number>;
 }
 
 export class DexieLifecycleHookRuntimePersistence implements LifecycleHookRuntimePersistence {
-  constructor(private readonly database: WebAssistDatabase) {}
+  private readonly conversationState: ConversationStateStore;
+
+  constructor(private readonly database: WebAssistDatabase) {
+    this.conversationState = new ConversationStateStore(database);
+  }
 
   async putGrant(record: LifecycleHookRuntimeGrantRecord): Promise<void> {
     await this.database.lifecycleHookRuntimeGrants.put(record);
@@ -114,8 +121,11 @@ export class DexieLifecycleHookRuntimePersistence implements LifecycleHookRuntim
       this.database.lifecycleHookFileChunks,
       async () => {
         const stage = await this.database.lifecycleHookFileStages.get(id);
-        if (!stage || stage.status !== "receiving") {
-            throw domainError("PERMISSION_DENIED", "Lifecycle Hook FileSystem stage sequence changed");
+        if (stage?.status !== "receiving") {
+          throw domainError(
+            "PERMISSION_DENIED",
+            "Lifecycle Hook FileSystem stage sequence changed",
+          );
         }
         if (sequence < stage.nextSequence) {
           const previous = await this.database.lifecycleHookFileChunks.get([id, sequence]);
@@ -130,10 +140,16 @@ export class DexieLifecycleHookRuntimePersistence implements LifecycleHookRuntim
           return stage;
         }
         if (stage.nextSequence !== sequence) {
-          throw domainError("PERMISSION_DENIED", "Lifecycle Hook FileSystem stage sequence changed");
+          throw domainError(
+            "PERMISSION_DENIED",
+            "Lifecycle Hook FileSystem stage sequence changed",
+          );
         }
         if (stage.bytes + bytes.byteLength > maxBytes) {
-          throw domainError("QUOTA_EXCEEDED", "Lifecycle Hook FileSystem stage exceeds its byte limit");
+          throw domainError(
+            "QUOTA_EXCEEDED",
+            "Lifecycle Hook FileSystem stage exceeds its byte limit",
+          );
         }
         await this.database.lifecycleHookFileChunks.add({
           streamId: id,
@@ -205,32 +221,16 @@ export class DexieLifecycleHookRuntimePersistence implements LifecycleHookRuntim
   }
 
   async saveState(
-    record: LifecycleHookStateRecord,
+    record: ConversationStateRecord,
     maxConversationSize: number,
-  ): Promise<string[]> {
-    return this.database.transaction("rw", this.database.lifecycleHookStates, async () => {
-      const rows = await this.database.lifecycleHookStates
-        .where("conversationId")
-        .equals(record.conversationId)
-        .toArray();
-      const existing = rows.find((row) => row.name === record.name);
-      let total =
-        rows.reduce((sum, row) => sum + row.size, 0) - (existing?.size ?? 0) + record.size;
-      const evicted: string[] = [];
-      const candidates = rows
-        .filter((row) => row.name !== record.name)
-        .sort((left, right) => left.savedAt - right.savedAt);
-      for (const row of candidates) {
-        if (total <= maxConversationSize) break;
-        total -= row.size;
-        evicted.push(row.name);
-        await this.database.lifecycleHookStates.delete([record.conversationId, row.name]);
-      }
-      if (total > maxConversationSize)
-        throw new Error("Lifecycle Hook state value exceeds conversation budget");
-      await this.database.lifecycleHookStates.put(record);
-      return evicted;
-    });
+  ): Promise<SaveConversationStateResult> {
+    return this.conversationState.save(
+      record.conversationId,
+      record.name,
+      record.value,
+      maxConversationSize,
+      record.savedAt,
+    );
   }
 
   async getState(
@@ -238,43 +238,19 @@ export class DexieLifecycleHookRuntimePersistence implements LifecycleHookRuntim
     name: string,
     now: number,
     ttlMs: number,
-  ): Promise<LifecycleHookStateRecord | undefined> {
-    const record = await this.database.lifecycleHookStates.get([conversationId, name]);
-    if (!record) return undefined;
-    if (now - record.savedAt > ttlMs) {
-      await this.database.lifecycleHookStates.delete([conversationId, name]);
-      return undefined;
-    }
-    return record;
+  ): Promise<ConversationStateRecord | undefined> {
+    return this.conversationState.get(conversationId, name, now, ttlMs);
   }
 
   async listState(
     conversationId: string,
     now: number,
     ttlMs: number,
-  ): Promise<LifecycleHookStateRecord[]> {
-    const rows = await this.database.lifecycleHookStates
-      .where("conversationId")
-      .equals(conversationId)
-      .toArray();
-    const expired = rows.filter((row) => now - row.savedAt > ttlMs);
-    if (expired.length > 0) {
-      await this.database.lifecycleHookStates.bulkDelete(
-        expired.map((row) => [conversationId, row.name] as [string, string]),
-      );
-    }
-    return rows.filter((row) => now - row.savedAt <= ttlMs);
+  ): Promise<ConversationStateRecord[]> {
+    return this.conversationState.list(conversationId, now, ttlMs);
   }
 
   async deleteState(conversationId: string, name?: string): Promise<number> {
-    if (name !== undefined) {
-      const exists = await this.database.lifecycleHookStates.get([conversationId, name]);
-      await this.database.lifecycleHookStates.delete([conversationId, name]);
-      return exists === undefined ? 0 : 1;
-    }
-    return this.database.lifecycleHookStates
-      .where("conversationId")
-      .equals(conversationId)
-      .delete();
+    return this.conversationState.clear(conversationId, name);
   }
 }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AgentStatusNotebookSchema } from "./agent-status";
 import { ArtifactIdSchema, ConversationIdSchema, MessageIdSchema, ToolCallIdSchema } from "./ids";
+import { ContextCalibrationMapSchema } from "./providers";
 import { AgentRunSchema } from "./runs";
 import { ToolOutputTrustSchema } from "./tools";
 
@@ -173,6 +174,16 @@ export const ConversationSchema = z
     ephemeralTask: z.boolean().optional(),
     autoSteerPrompt: z.string().trim().max(4_000).optional(),
     agentStatus: AgentStatusNotebookSchema.optional(),
+    stats: z
+      .object({
+        turns: z.number().int().nonnegative().default(0),
+        totalTokens: z.number().int().nonnegative().default(0),
+        lastPromptTokens: z.number().int().nonnegative().optional(),
+        lastLatencyMs: z.number().int().nonnegative().optional(),
+        contextCalibrationByModel: ContextCalibrationMapSchema.optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

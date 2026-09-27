@@ -1,15 +1,20 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
 import {
+  type Conversation,
+  type ProviderProfile,
+  resolveContextCalibrationFactor as resolveStoredContextCalibrationFactor,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
 } from "@web-assist/contracts";
 
 import { stringifyPromptEnvelope } from "./prompt-envelope";
+import type { ModelRequest } from "../providers/types";
 
 export interface ContextProjectionOptions {
   contextWindow: number;
   budgetRatio?: number;
   outputReserveTokens?: number;
+  calibrationFactor?: number;
 }
 
 export { resolveProviderContextWindow, resolveProviderMaxOutputTokens };
@@ -30,6 +35,44 @@ export function estimateMessageTokens(message: CanonicalMessage): number {
     estimateTextTokens(message.content) +
     estimateTextTokens(message.reasoning ?? "") +
     message.toolCallIds.length * 4
+  );
+}
+
+function estimateProviderTextTokens(value: string): number {
+  const cjk = value.match(/[\u2e80-\u9fff\u3040-\u30ff\uac00-\ud7af\uff00-\uffef]/gu)?.length ?? 0;
+  return Math.ceil((value.length - cjk) / 4 + cjk);
+}
+
+function estimateModelContentTokens(content: ModelRequest["messages"][number]["content"]): number {
+  if (typeof content === "string") return estimateProviderTextTokens(content);
+  return content.reduce(
+    (total, part) =>
+      total + (part.type === "image" ? 400 : estimateProviderTextTokens(part.text)),
+    0,
+  );
+}
+
+/** Estimates the provider request in the same coarse units as the upstream prompt budget. */
+export function estimateModelRequestTokens(request: ModelRequest): number {
+  const messages = request.messages.reduce((total, message) => {
+    const toolCalls = message.toolCalls?.length ? JSON.stringify(message.toolCalls) : "";
+    return (
+      total +
+      estimateModelContentTokens(message.content) +
+      estimateProviderTextTokens(message.reasoning ?? "") +
+      estimateProviderTextTokens(toolCalls)
+    );
+  }, 0);
+  return messages + estimateProviderTextTokens(JSON.stringify(request.tools));
+}
+
+export function resolveConversationContextCalibrationFactor(
+  conversation: Pick<Conversation, "stats"> | undefined,
+  profile: Pick<ProviderProfile, "baseUrl" | "model">,
+): number {
+  return resolveStoredContextCalibrationFactor(
+    conversation?.stats?.contextCalibrationByModel,
+    profile,
   );
 }
 
@@ -76,10 +119,15 @@ export function projectModelContext(
     ...(latestSummary === undefined ? [] : [latestSummary]),
     ...(summaryAnchor === undefined ? [] : [summaryAnchor]),
   ];
+  const calibrationFactor = Number.isFinite(options.calibrationFactor)
+    ? Math.max(1, Math.min(32, options.calibrationFactor ?? 1))
+    : 1;
   const budget = Math.max(
     1,
     Math.floor(
-      options.contextWindow * (options.budgetRatio ?? 0.8) - (options.outputReserveTokens ?? 0),
+      (options.contextWindow * (options.budgetRatio ?? 0.8) -
+        (options.outputReserveTokens ?? 0)) /
+        calibrationFactor,
     ),
   );
   let used = required.reduce((total, message) => total + estimateMessageTokens(message), 0);

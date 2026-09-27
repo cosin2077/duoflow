@@ -1,12 +1,13 @@
 import "fake-indexeddb/auto";
 
-import type { ModelEvent, ModelProvider } from "@web-assist/agent-core";
+import { ProviderStreamError, type ModelEvent, type ModelProvider } from "@web-assist/agent-core";
 import {
   AgentRunSchema,
   ArtifactIdSchema,
   CanonicalMessageSchema,
   type ConversationId,
   ConversationSchema,
+  contextCalibrationModelKey,
   createId,
   domainError,
   type MessageId,
@@ -20,7 +21,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { toolVariableRecordId, WebAssistDatabase } from "../../platform/storage/database";
 import {
   ConversationAutomationRepository,
   ConversationLeaseRepository,
@@ -832,7 +833,7 @@ describe("AgentWorkflow", () => {
     expect(snapshot?.messages[0]).toMatchObject({
       artifactDescriptions: { [artifact.id]: "页面显示一张数据仪表盘" },
     });
-    expect(snapshot?.conversation.revision).toBe(4);
+    expect(snapshot?.conversation.revision).toBe(5);
   });
 
   it("reports a failed run to the failure reflection hook exactly once", async () => {
@@ -1221,6 +1222,141 @@ describe("AgentWorkflow", () => {
           outputTokens: 30,
           totalTokens: 150,
           lastTurnMs: expect.any(Number),
+        },
+      },
+      conversation: {
+        stats: {
+          turns: 1,
+          totalTokens: 150,
+          lastPromptTokens: 120,
+          lastLatencyMs: expect.any(Number),
+          contextCalibrationByModel: {
+            [contextCalibrationModelKey(profile)]: {
+              factor: expect.any(Number),
+              estimateTokens: expect.any(Number),
+              promptTokens: 120,
+              updatedAt: expect.any(Number),
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("uses saved per-model context calibration to trim prior exchanges in the next run", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const limitedProfile = ProviderProfileSchema.parse({ ...profile, contextWindow: 16_384 });
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => limitedProfile,
+      createProvider: () => ({
+        profile: limitedProfile,
+        async *stream(request) {
+          requests.push(request);
+          yield { type: "text" as const, delta: "完成" };
+          if (requests.length === 1) {
+            yield {
+              type: "usage" as const,
+              inputTokens: 100_000,
+              outputTokens: 1,
+              totalTokens: 100_001,
+            };
+          }
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const oldPrompt = "x".repeat(12_000);
+    const started = await workflow.start({ prompt: oldPrompt, target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const continued = await workflow.continueDraftFromUser(
+      started.run.id,
+      "latest request",
+      target(),
+    );
+    await workflow.waitForIdle(continued.run.id);
+
+    const secondRequest = requests[1];
+    expect(secondRequest).toBeDefined();
+    expect(JSON.stringify(secondRequest?.messages)).toContain("latest request");
+    expect(JSON.stringify(secondRequest?.messages)).not.toContain(oldPrompt);
+    await expect(workflow.getSnapshot(continued.run.id)).resolves.toMatchObject({
+      conversation: {
+        stats: {
+          turns: 2,
+          totalTokens: 100_001,
+          contextCalibrationByModel: {
+            [contextCalibrationModelKey(limitedProfile)]: {
+              factor: expect.any(Number),
+              promptTokens: 100_000,
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("persists context-overflow calibration and retries once with a smaller request", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const limitedProfile = ProviderProfileSchema.parse({ ...profile, contextWindow: 16_384 });
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => limitedProfile,
+      createProvider: () => ({
+        profile: limitedProfile,
+        async *stream(request) {
+          requests.push(request);
+          if (requests.length === 2) {
+            throw new ProviderStreamError(
+              "PROVIDER_ERROR",
+              "Model provider returned HTTP 400: maximum context length exceeded",
+            );
+          }
+          yield {
+            type: "text" as const,
+            delta: requests.length === 1 ? "旧回复" : "重试成功",
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const oldPrompt = "x".repeat(12_000);
+    const started = await workflow.start({ prompt: oldPrompt, target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const continued = await workflow.continueDraftFromUser(
+      started.run.id,
+      "latest request",
+      target(),
+    );
+    await workflow.waitForIdle(continued.run.id);
+
+    expect(requests).toHaveLength(3);
+    expect(JSON.stringify(requests[1]?.messages)).toContain(oldPrompt);
+    expect(JSON.stringify(requests[2]?.messages)).not.toContain(oldPrompt);
+    expect(JSON.stringify(requests[2]?.messages)).toContain("latest request");
+    await expect(workflow.getSnapshot(continued.run.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      conversation: {
+        stats: {
+          contextCalibrationByModel: {
+            [contextCalibrationModelKey(limitedProfile)]: {
+              factor: expect.any(Number),
+              estimateTokens: expect.any(Number),
+              updatedAt: expect.any(Number),
+            },
+          },
         },
       },
     });
@@ -3168,7 +3304,7 @@ describe("AgentWorkflow", () => {
         target(),
       ),
     ).rejects.toThrow("系统生成");
-    expect(snapshot?.conversation.revision).toBe(5);
+    expect(snapshot?.conversation.revision).toBe(6);
   });
 
   it("appends a recovered external outcome idempotently", async () => {
@@ -3645,8 +3781,8 @@ describe("AgentWorkflow", () => {
       }),
     );
     await database.toolVariables.put({
-      id: `${removed.run.id}:token`,
-      runId: removed.run.id,
+      id: toolVariableRecordId(removed.conversation.id, "token"),
+      conversationId: removed.conversation.id,
       key: "token",
       value: "ephemeral",
       updatedAt: 1,
@@ -3669,7 +3805,7 @@ describe("AgentWorkflow", () => {
     await workflow.deleteConversation(removed.run.id);
 
     await expect(
-      database.toolVariables.where("runId").equals(removed.run.id).count(),
+      database.toolVariables.where("conversationId").equals(removed.conversation.id).count(),
     ).resolves.toBe(0);
     await expect(
       database.crossPageMailbox.where("sourceRunId").equals(removed.run.id).count(),
@@ -4567,7 +4703,10 @@ describe("AgentWorkflow", () => {
         status: "approved",
         approvalGrantId: expect.stringMatching(/^grant_/),
       }),
-      expect.objectContaining({ site: "https://example.test/article" }),
+      expect.objectContaining({
+        site: "https://example.test/article",
+        conversationId: started.conversation.id,
+      }),
     );
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed" },

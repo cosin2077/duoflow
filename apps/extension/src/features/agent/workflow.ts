@@ -2,10 +2,12 @@ import {
   type AgentCheckpoint,
   type AgentToolDispatcher,
   estimateMessageTokens,
+  estimateModelRequestTokens,
   type ModelMessage,
   type ModelProvider,
   ProviderStreamError,
   projectModelContext,
+  resolveConversationContextCalibrationFactor,
   type RunAgentResult,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
@@ -25,6 +27,7 @@ import {
   type AgentStopRequest,
   AgentStopRequestSchema,
   ArtifactIdSchema,
+  ContextCalibrationMapSchema,
   type AutoSteeringContinueReason,
   type CanonicalMessage,
   CanonicalMessageSchema,
@@ -41,6 +44,9 @@ import {
   type PromptEnvelopeProjection,
   type ProviderProfile,
   ProviderProfileSchema,
+  contextCalibrationModelKey,
+  recordContextCalibration,
+  recordContextOverflowCalibration,
   type QueuedInstruction,
   type QueuedInstructionId,
   RunIdSchema,
@@ -230,6 +236,12 @@ function normalizeConversationTitleSource(
 
 const CONVERSATION_TITLE_PROMPT =
   "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：15 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。";
+
+interface ConversationUsageUpdate {
+  estimatedPromptTokens: number;
+  latencyMs: number;
+  usage?: { inputTokens: number; outputTokens: number; totalTokens: number };
+}
 
 interface AutoSteeringContinuation {
   evidence: string;
@@ -1370,7 +1382,6 @@ export class AgentWorkflow {
         this.options.database.toolCalls,
         this.options.database.approvalGrants,
         this.options.database.toolVariables,
-        this.options.database.lifecycleHookStates,
         this.options.database.crossPageMailbox,
         this.options.database.queuedInstructions,
         this.options.database.queueClaims,
@@ -1393,10 +1404,10 @@ export class AgentWorkflow {
           runIds.length === 0
             ? []
             : await this.options.database.approvalGrants.where("runId").anyOf(runIds).toArray();
-        const toolVariables =
-          runIds.length === 0
-            ? []
-            : await this.options.database.toolVariables.where("runId").anyOf(runIds).toArray();
+        const toolVariables = await this.options.database.toolVariables
+          .where("conversationId")
+          .equals(snapshot.conversation.id)
+          .toArray();
         const mailboxEntries =
           runIds.length === 0
             ? []
@@ -1414,10 +1425,6 @@ export class AgentWorkflow {
         await this.options.database.toolCalls.bulkDelete(toolCalls.map(({ id }) => id));
         await this.options.database.approvalGrants.bulkDelete(grants.map(({ id }) => id));
         await this.options.database.toolVariables.bulkDelete(toolVariables.map(({ id }) => id));
-        await this.options.database.lifecycleHookStates
-          .where("conversationId")
-          .equals(snapshot.conversation.id)
-          .delete();
         await this.options.database.crossPageMailbox.bulkDelete(mailboxEntries.map(({ id }) => id));
         await this.options.database.queuedInstructions.bulkDelete(queuedInstructionIds);
         await this.options.database.queueClaims.delete(snapshot.conversation.id);
@@ -1623,6 +1630,10 @@ export class AgentWorkflow {
       const boundedMessages = snapshot.messages.slice(0, throughIndex + 1);
       const input = projectModelContext(boundedMessages, {
         contextWindow: resolveProviderContextWindow(profile),
+        calibrationFactor: resolveConversationContextCalibrationFactor(
+          snapshot.conversation,
+          profile,
+        ),
         budgetRatio: 0.6,
         outputReserveTokens: resolveProviderMaxOutputTokens(
           resolveProviderContextWindow(profile),
@@ -1640,11 +1651,15 @@ export class AgentWorkflow {
         createdAt: this.now(),
         updatedAt: this.now(),
       });
+      const requestMessages = [...input, instruction];
+      const estimatedPromptTokens = estimateModelRequestTokens({ messages: requestMessages, tools: [] });
       let summary = "";
       let finished = false;
+      let summaryUsage: { inputTokens: number; outputTokens: number; totalTokens: number } | undefined;
+      const startedAt = this.now();
       for await (const event of provider.stream(
         {
-          messages: [...input, instruction],
+          messages: requestMessages,
           tools: [],
           maxOutputTokens: resolveProviderMaxOutputTokens(
             resolveProviderContextWindow(profile),
@@ -1654,6 +1669,7 @@ export class AgentWorkflow {
         signal,
       )) {
         if (event.type === "text") summary += event.delta;
+        if (event.type === "usage") summaryUsage = event;
         if (event.type === "finish") finished = true;
       }
       summary = summary.trim();
@@ -1689,9 +1705,33 @@ export class AgentWorkflow {
           updatedAt: now,
         });
         const messages = [...current.messages, summaryMessage];
+        const latestCalibration = current.conversation.stats?.contextCalibrationByModel ?? {};
+        const nextCalibration =
+          summaryUsage && summaryUsage.inputTokens > 0
+            ? recordContextCalibration(
+                latestCalibration,
+                profile,
+                summaryUsage.inputTokens,
+                estimatedPromptTokens,
+                now,
+              )
+            : ContextCalibrationMapSchema.parse(latestCalibration);
         const conversation = ConversationSchema.parse({
           ...current.conversation,
           messageIds: messages.map(({ id }) => id),
+          stats: {
+            turns: (current.conversation.stats?.turns ?? 0) + 1,
+            totalTokens:
+              (current.conversation.stats?.totalTokens ?? 0) +
+              Math.max(0, Math.floor(summaryUsage?.totalTokens ?? 0)),
+            ...(summaryUsage === undefined
+              ? {}
+              : { lastPromptTokens: Math.max(0, Math.floor(summaryUsage.inputTokens)) }),
+            lastLatencyMs: Math.max(0, this.now() - startedAt),
+            ...(Object.keys(nextCalibration).length === 0
+              ? {}
+              : { contextCalibrationByModel: nextCalibration }),
+          },
           updatedAt: now,
           revision: current.conversation.revision + 1,
         });
@@ -1851,6 +1891,7 @@ export class AgentWorkflow {
         result = await this.options.dispatchTool(executionCall, {
           mode: dispatchedRun.mode,
           site: dispatchedRun.target?.url ?? "about:blank",
+          conversationId: dispatchedRun.conversationId,
           ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
           ...(executionCall.approvalContext === undefined
             ? {}
@@ -2281,6 +2322,110 @@ export class AgentWorkflow {
         await this.conversations.save(conversation, nextMessages, { lease: authority });
       });
     };
+    let contextCalibrationByModel = ContextCalibrationMapSchema.parse(
+      conversation.stats?.contextCalibrationByModel ?? {},
+    );
+    const getContextCalibrationFactor = () =>
+      resolveConversationContextCalibrationFactor(
+        { stats: { turns: 0, totalTokens: 0, contextCalibrationByModel } },
+        provider.profile,
+      );
+    const updateConversationUsage = async (update: ConversationUsageUpdate) => {
+      await this.conversationLease.run(conversationId, async () => {
+        if (!(await this.verifyOrRecoverConversationLease(conversationId))) {
+          throw domainError("INTERNAL", "Conversation lease authority is invalid");
+        }
+        const authority = this.durableConversationLease.authority(conversationId);
+        if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
+        const current = await this.conversations.get(conversationId);
+        if (!current) throw domainError("INTERNAL", "Run conversation is missing");
+        const timestamp = this.now();
+        const usage = update.usage;
+        const latestCalibration = current.conversation.stats?.contextCalibrationByModel ?? {};
+        const nextCalibration =
+          usage && usage.inputTokens > 0 && update.estimatedPromptTokens > 0
+            ? recordContextCalibration(
+                latestCalibration,
+                provider.profile,
+                Math.floor(usage.inputTokens),
+                Math.floor(update.estimatedPromptTokens),
+                timestamp,
+              )
+            : ContextCalibrationMapSchema.parse(latestCalibration);
+        conversation = ConversationSchema.parse({
+          ...current.conversation,
+          stats: {
+            turns: (current.conversation.stats?.turns ?? 0) + 1,
+            totalTokens:
+              (current.conversation.stats?.totalTokens ?? 0) +
+              Math.max(0, Math.floor(usage?.totalTokens ?? 0)),
+            ...(usage === undefined
+              ? {}
+              : { lastPromptTokens: Math.max(0, Math.floor(usage.inputTokens)) }),
+            lastLatencyMs: Math.max(0, Math.floor(update.latencyMs)),
+            ...(Object.keys(nextCalibration).length === 0
+              ? {}
+              : { contextCalibrationByModel: nextCalibration }),
+          },
+          updatedAt: timestamp,
+          revision: current.conversation.revision + 1,
+        });
+        await this.conversations.save(conversation, current.messages, { lease: authority });
+        contextCalibrationByModel = nextCalibration;
+      });
+    };
+    const updateContextOverflowCalibration = async (
+      estimatedPromptTokens: number,
+      error: unknown,
+    ) =>
+      this.conversationLease.run(conversationId, async () => {
+        if (!(await this.verifyOrRecoverConversationLease(conversationId))) {
+          throw domainError("INTERNAL", "Conversation lease authority is invalid");
+        }
+        const authority = this.durableConversationLease.authority(conversationId);
+        if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
+        const current = await this.conversations.get(conversationId);
+        if (!current) throw domainError("INTERNAL", "Run conversation is missing");
+        const timestamp = this.now();
+        const currentMap = current.conversation.stats?.contextCalibrationByModel ?? {};
+        const previousFactor = getContextCalibrationFactor();
+        const message = error instanceof Error ? error.message : String(error ?? "");
+        const providerUsage = /requested\s+[\d,]+\s+tokens\s*\(\s*([\d,]+)\s+in\s+the\s+messages\s*,/iu.exec(
+          message,
+        );
+        const providerPromptTokens = Number(providerUsage?.[1]?.replaceAll(",", ""));
+        const nextMap =
+          Number.isFinite(providerPromptTokens) && providerPromptTokens > 0
+            ? recordContextCalibration(
+                currentMap,
+                provider.profile,
+                providerPromptTokens,
+                estimatedPromptTokens,
+                timestamp,
+              )
+            : recordContextOverflowCalibration(
+                currentMap,
+                provider.profile,
+                estimatedPromptTokens,
+                resolveProviderContextWindow(provider.profile),
+                resolveProviderMaxOutputTokens(resolveProviderContextWindow(provider.profile)),
+                timestamp,
+              );
+        const nextFactor = nextMap[contextCalibrationModelKey(provider.profile)]?.factor ?? previousFactor;
+        if (nextFactor <= previousFactor) return previousFactor;
+        conversation = ConversationSchema.parse({
+          ...current.conversation,
+          stats: {
+            ...(current.conversation.stats ?? { turns: 0, totalTokens: 0 }),
+            contextCalibrationByModel: nextMap,
+          },
+          updatedAt: timestamp,
+          revision: current.conversation.revision + 1,
+        });
+        await this.conversations.save(conversation, current.messages, { lease: authority });
+        contextCalibrationByModel = nextMap;
+        return nextFactor;
+      });
     const currentRun = async () => {
       const current = await this.options.supervisor.getRun(initial.run.id);
       if (!current) throw domainError("NOT_FOUND", "Run disappeared during execution");
@@ -2471,6 +2616,8 @@ export class AgentWorkflow {
             };
           },
           dispatcher,
+          getContextCalibrationFactor,
+          onContextOverflow: updateContextOverflowCalibration,
           steering: active.steering,
           signal: active.controller.signal,
           retry: {
@@ -2493,7 +2640,13 @@ export class AgentWorkflow {
               userMessage(initial.conversation.id, content, this.now()),
             ),
           ],
-          checkpoint: (checkpoint) => this.checkpoint(initial.run.id, checkpoint, saveMessage),
+          checkpoint: (checkpoint) =>
+            this.checkpoint(
+              initial.run.id,
+              checkpoint,
+              saveMessage,
+              updateConversationUsage,
+            ),
           verifyAuthority: () => this.verifyOrRecoverConversationLease(conversationId),
         });
         run = await currentRun();
@@ -3123,6 +3276,7 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     checkpoint: AgentCheckpoint,
     saveMessage: (message: CanonicalMessage) => Promise<void>,
+    updateConversationUsage: (update: ConversationUsageUpdate) => Promise<void>,
   ): Promise<void> {
     switch (checkpoint.type) {
       case "steering":
@@ -3139,6 +3293,11 @@ export class AgentWorkflow {
         return;
       case "assistant":
         await saveMessage(checkpoint.message);
+        await updateConversationUsage({
+          estimatedPromptTokens: checkpoint.estimatedPromptTokens,
+          latencyMs: checkpoint.durationMs,
+          ...(checkpoint.usage === undefined ? {} : { usage: checkpoint.usage }),
+        });
         await this.options.supervisor.transitionWith(
           runId,
           "model_completed",
@@ -3163,6 +3322,11 @@ export class AgentWorkflow {
         await saveMessage(
           emptyResponseNotice((await this.requireSnapshot(runId)).conversation.id, this.now()),
         );
+        await updateConversationUsage({
+          estimatedPromptTokens: checkpoint.estimatedPromptTokens,
+          latencyMs: checkpoint.durationMs,
+          ...(checkpoint.usage === undefined ? {} : { usage: checkpoint.usage }),
+        });
         await this.options.supervisor.transitionWith(
           runId,
           "model_completed",
@@ -3261,6 +3425,7 @@ export class AgentWorkflow {
     const result = await this.options.dispatchTool(call, {
       mode: dispatchedRun.mode,
       site: dispatchedRun.target?.url ?? "about:blank",
+      conversationId: snapshot.run.conversationId,
       fullAccessEnabled: false,
       surface: "agent",
       source: "system",

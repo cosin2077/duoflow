@@ -62,7 +62,7 @@ const StorageTimestampSchema = z.number().int().nonnegative();
 export const ToolVariableRecordSchema = z
   .object({
     id: z.string().min(1),
-    runId: z.string().min(1),
+    conversationId: z.string().min(1),
     key: z.string().min(1),
     value: z.unknown(),
     updatedAt: StorageTimestampSchema,
@@ -101,6 +101,10 @@ export const CrossPageEnvelopeSchema = z
 export type ToolVariableRecord = z.infer<typeof ToolVariableRecordSchema>;
 export type GlobalStateRecord = z.infer<typeof GlobalStateRecordSchema>;
 export type CrossPageEnvelope = z.infer<typeof CrossPageEnvelopeSchema>;
+
+export function toolVariableRecordId(conversationId: string, key: string): string {
+  return `state:${JSON.stringify([conversationId, key])}`;
+}
 
 export interface FileSystemEntryRecord {
   workspaceId: string;
@@ -173,6 +177,14 @@ export interface LifecycleHookFileChunkRecord {
   streamId: string;
   sequence: number;
   bytes: ArrayBuffer;
+}
+
+interface LegacyToolVariableRecord {
+  id: string;
+  runId: AgentRun["id"];
+  key: string;
+  value: unknown;
+  updatedAt: number;
 }
 
 export const LifecycleHookStateRecordSchema = z
@@ -340,7 +352,6 @@ export class WebAssistDatabase extends Dexie {
   lifecycleHookRuntimeGrants!: EntityTable<LifecycleHookRuntimeGrantRecord, "token">;
   lifecycleHookFileStages!: EntityTable<LifecycleHookFileStageRecord, "id">;
   lifecycleHookFileChunks!: Table<LifecycleHookFileChunkRecord, [string, number]>;
-  lifecycleHookStates!: Table<LifecycleHookStateRecord, [string, string]>;
 
   constructor(name = "web-assist") {
     super(name);
@@ -456,5 +467,52 @@ export class WebAssistDatabase extends Dexie {
     this.version(23).stores({
       lifecycleHookStates: "[conversationId+name],conversationId,savedAt",
     });
+    this.version(24)
+      .stores({
+        toolVariables: "id,conversationId,[conversationId+key],updatedAt",
+        lifecycleHookStates: null,
+      })
+      .upgrade(async (transaction) => {
+        // Fold Run-scoped variables and Hook state into the owning conversation.
+        const [runs, variables, hookStates] = await Promise.all([
+          transaction.table<Pick<AgentRun, "id" | "conversationId">>("runs").toArray(),
+          transaction.table<LegacyToolVariableRecord>("toolVariables").toArray(),
+          transaction.table<LifecycleHookStateRecord>("lifecycleHookStates").toArray(),
+        ]);
+        const conversationByRun = new Map<string, string>(
+          runs.map((run) => [run.id, run.conversationId] as const),
+        );
+        const merged = new Map<string, ToolVariableRecord>();
+        const add = (record: ToolVariableRecord) => {
+          const current = merged.get(record.id);
+          if (current === undefined || record.updatedAt > current.updatedAt) {
+            merged.set(record.id, record);
+          }
+        };
+
+        for (const variable of variables) {
+          const conversationId = conversationByRun.get(variable.runId) ?? variable.runId;
+          add({
+            id: toolVariableRecordId(conversationId, variable.key),
+            conversationId,
+            key: variable.key,
+            value: variable.value,
+            updatedAt: variable.updatedAt,
+          });
+        }
+        for (const state of hookStates) {
+          add({
+            id: toolVariableRecordId(state.conversationId, state.name),
+            conversationId: state.conversationId,
+            key: state.name,
+            value: state.value,
+            updatedAt: state.savedAt,
+          });
+        }
+
+        const variableTable = transaction.table<ToolVariableRecord>("toolVariables");
+        await variableTable.clear();
+        if (merged.size > 0) await variableTable.bulkPut([...merged.values()]);
+      });
   }
 }

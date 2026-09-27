@@ -16,7 +16,7 @@ import {
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { toolVariableRecordId, WebAssistDatabase } from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "./export";
 import {
@@ -26,6 +26,7 @@ import {
   restorePortableBackupAndSettings,
 } from "./import";
 import { createChromeBackupSource } from "./source";
+import { PortableBackupSchema } from "./types";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -213,6 +214,20 @@ describe("encrypted backup", () => {
         counters: { checks: 2 },
         updatedAt: 10,
       },
+      stats: {
+        turns: 4,
+        totalTokens: 2_400,
+        lastPromptTokens: 900,
+        lastLatencyMs: 1_200,
+        contextCalibrationByModel: {
+          "https://provider.example/v1\nmodel-a": {
+            factor: 1.5,
+            estimateTokens: 600,
+            promptTokens: 900,
+            updatedAt: 10,
+          },
+        },
+      },
     });
     await source.conversations.add(conversation);
 
@@ -222,6 +237,123 @@ describe("encrypted backup", () => {
 
     await expect(destination.conversations.get(conversation.id)).resolves.toEqual(conversation);
   });
+
+  it("upgrades Portable Backup v4 without losing conversation usage calibration", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    const conversation = ConversationSchema.parse({
+      id: createId("conversation"),
+      title: "Calibrated conversation",
+      messageIds: [],
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 10,
+      stats: {
+        turns: 2,
+        totalTokens: 1_100,
+        contextCalibrationByModel: {
+          "https://provider.example/v1\nmodel-a": {
+            factor: 1.4,
+            estimateTokens: 500,
+            promptTokens: 700,
+            updatedAt: 10,
+          },
+        },
+      },
+    });
+    await source.conversations.add(conversation);
+
+    const current = await createPortableBackup(source, settings, 100);
+    const migrated = PortableBackupSchema.parse({ ...current, schemaVersion: 4 });
+
+    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.records.conversations).toContainEqual(conversation);
+    await restorePortableBackup(destination, migrated);
+    await expect(destination.conversations.get(conversation.id)).resolves.toEqual(conversation);
+  });
+
+  it.each([2, 3] as const)(
+    "migrates v%s run variables and lifecycle Hook states into conversation state",
+    async (schemaVersion) => {
+      const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+      const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+      databases.push(source, destination);
+      const conversationId = createId("conversation");
+      const runId = createId("run");
+      await source.conversations.add(
+        ConversationSchema.parse({
+          id: conversationId,
+          title: "Legacy state",
+          messageIds: [],
+          revision: 1,
+          createdAt: 1,
+          updatedAt: 10,
+        }),
+      );
+      await source.runs.add(
+        AgentRunSchema.parse({
+          id: runId,
+          sessionId: createId("session"),
+          conversationId,
+          mode: "guarded",
+          status: "completed",
+          revision: 1,
+          eventSequence: 0,
+          createdAt: 1,
+          updatedAt: 10,
+        }),
+      );
+      await source.toolVariables.add({
+        id: toolVariableRecordId(conversationId, "cursor"),
+        conversationId,
+        key: "cursor",
+        value: { page: 4 },
+        updatedAt: 4,
+      });
+      const current = await createPortableBackup(source, settings, 100);
+      const legacy = {
+        ...current,
+        schemaVersion,
+        records: {
+          ...current.records,
+          toolVariables: current.records.toolVariables.map(({ key, value, updatedAt }) => ({
+            id: `${runId}:${key}`,
+            runId,
+            key,
+            value,
+            updatedAt,
+          })),
+          lifecycleHookStates: [
+            {
+              conversationId,
+              name: "cursor",
+              value: { page: 8 },
+              savedAt: 5,
+              size: 10,
+            },
+          ],
+        },
+      };
+
+      const migrated = PortableBackupSchema.parse(legacy);
+      expect(migrated.schemaVersion).toBe(5);
+      expect(migrated.records.toolVariables).toEqual([
+        {
+          id: toolVariableRecordId(conversationId, "cursor"),
+          conversationId,
+          key: "cursor",
+          value: { page: 8 },
+          updatedAt: 5,
+        },
+      ]);
+
+      await restorePortableBackup(destination, migrated);
+      await expect(destination.toolVariables.toArray()).resolves.toEqual(
+        migrated.records.toolVariables,
+      );
+    },
+  );
 
   it("rejects a wrong passphrase without exposing cryptographic details", async () => {
     const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
@@ -250,6 +382,30 @@ describe("encrypted backup", () => {
       updatedAt: 1,
     });
     const conversationId = createId("conversation");
+    const runId = createId("run");
+    await source.conversations.add(
+      ConversationSchema.parse({
+        id: conversationId,
+        title: "Legacy state",
+        messageIds: [],
+        revision: 1,
+        createdAt: 1,
+        updatedAt: 4,
+      }),
+    );
+    await source.runs.add(
+      AgentRunSchema.parse({
+        id: runId,
+        sessionId: createId("session"),
+        conversationId,
+        mode: "guarded",
+        status: "completed",
+        revision: 1,
+        eventSequence: 0,
+        createdAt: 1,
+        updatedAt: 4,
+      }),
+    );
     await source.researchAnchors.add(
       ResearchAnchorRecordSchema.parse({
         id: createId("research"),
@@ -274,18 +430,18 @@ describe("encrypted backup", () => {
       }),
     );
     await source.toolVariables.add({
-      id: "run_1:cursor",
-      runId: "run_1",
+      id: toolVariableRecordId(conversationId, "cursor"),
+      conversationId,
       key: "cursor",
       value: { page: 4 },
       updatedAt: 4,
     });
-    await source.lifecycleHookStates.add({
+    await source.toolVariables.add({
+      id: toolVariableRecordId(conversationId, "hook-progress"),
       conversationId,
-      name: "hook-progress",
+      key: "hook-progress",
       value: { page: 6 },
-      savedAt: 4,
-      size: 10,
+      updatedAt: 5,
     });
     await source.globalState.add({ key: "project", value: { name: "Web Assist" }, updatedAt: 5 });
     await source.crossPageMailbox.add({
@@ -426,6 +582,9 @@ describe("encrypted backup", () => {
       text: "stale",
     });
     const payload = await createPortableBackup(source, settings, 100);
+    expect(payload.schemaVersion).toBe(5);
+    expect(payload.records.toolVariables).toHaveLength(2);
+    expect(payload.records).not.toHaveProperty("lifecycleHookStates");
 
     await restorePortableBackup(destination, payload);
 
@@ -439,12 +598,14 @@ describe("encrypted backup", () => {
       expect.objectContaining({ name: "extract_article" }),
     ]);
     await expect(destination.toolVariables.toArray()).resolves.toEqual([
-      expect.objectContaining({ key: "cursor", value: { page: 4 } }),
-    ]);
-    await expect(destination.lifecycleHookStates.toArray()).resolves.toEqual([
       expect.objectContaining({
         conversationId,
-        name: "hook-progress",
+        key: "cursor",
+        value: { page: 4 },
+      }),
+      expect.objectContaining({
+        conversationId,
+        key: "hook-progress",
         value: { page: 6 },
       }),
     ]);
