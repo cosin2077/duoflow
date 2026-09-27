@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ToolRegistry } from "../tools/registry";
+import { ConversationStateStore } from "./conversation-state";
 import { validateCustomToolImplementation } from "./runtime-customization";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -18,10 +19,11 @@ const KeySchema = z
   .min(1)
   .max(200)
   .regex(/^[a-zA-Z0-9_.:-]+$/);
+const StateNameSchema = z.string();
 const JsonValueSchema = z.unknown();
-const VarSaveSchema = z.object({ name: KeySchema, value: JsonValueSchema }).strict();
-const VarLoadSchema = z.object({ name: KeySchema }).strict();
-const VarClearSchema = z.object({ name: KeySchema.optional() }).strict();
+const VarSaveSchema = z.object({ name: StateNameSchema, value: JsonValueSchema }).strict();
+const VarLoadSchema = z.object({ name: z.string().optional() }).strict();
+const VarClearSchema = z.object({ name: z.string().optional() }).strict();
 const GlobalStoreSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("get"), key: KeySchema }).strict(),
   z.object({ action: z.literal("set"), key: KeySchema, value: JsonValueSchema }).strict(),
@@ -106,32 +108,27 @@ const ManageSkillsSchema = z.discriminatedUnion("action", [
 ]);
 
 export class ToolStateService {
+  private readonly conversationState: ConversationStateStore;
+  private readonly now: () => number;
+
   constructor(
     private readonly database: WebAssistDatabase,
-    private readonly now: () => number = Date.now,
-  ) {}
-
-  async saveVariable(runId: string, key: string, value: unknown): Promise<void> {
-    await this.database.toolVariables.put({
-      id: `${runId}:${key}`,
-      runId,
-      key,
-      value,
-      updatedAt: this.now(),
-    });
+    now: () => number = Date.now,
+  ) {
+    this.now = now;
+    this.conversationState = new ConversationStateStore(database, now);
   }
 
-  async loadVariable(runId: string, key: string): Promise<unknown> {
-    return (await this.database.toolVariables.get(`${runId}:${key}`))?.value;
+  async saveVariable(conversationId: string, key: string, value: unknown) {
+    return this.conversationState.save(conversationId, key, value);
   }
 
-  async clearVariables(runId: string, key?: string): Promise<number> {
-    if (key !== undefined) {
-      const exists = await this.database.toolVariables.get(`${runId}:${key}`);
-      await this.database.toolVariables.delete(`${runId}:${key}`);
-      return exists === undefined ? 0 : 1;
-    }
-    return this.database.toolVariables.where("runId").equals(runId).delete();
+  async loadVariable(conversationId: string, key?: string) {
+    return this.conversationState.load(conversationId, key);
+  }
+
+  async clearVariables(conversationId: string, key?: string): Promise<number> {
+    return this.conversationState.clear(conversationId, key);
   }
 
   async global(input: z.infer<typeof GlobalStoreSchema>): Promise<unknown> {
@@ -289,41 +286,62 @@ export function registerStateTools(
     .register(
       defineTool(
         "var_save",
-        "保存当前 Run 的结构化变量",
+        "保存当前对话的结构化状态变量，供后续 Run 和 runtime.state 恢复",
         objectParameters({ name: { type: "string" }, value: {} }, ["name", "value"]),
         localWrite,
       ),
-      async (call) => {
-        const { name, value } = VarSaveSchema.parse(call.arguments);
-        await state.saveVariable(call.runId, name, value);
-        return { observation: `已保存变量 ${name}` };
+      async (call, context) => {
+        const args = VarSaveSchema.parse(call.arguments);
+        const name = args.name.trim();
+        if (!name) {
+          return { observation: JSON.stringify({ ok: false, error: "缺少 name" }) };
+        }
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) {
+          return {
+            observation: JSON.stringify({
+              ok: false,
+              error: "变量名需字母或下划线开头，仅含字母数字下划线",
+            }),
+          };
+        }
+        const conversationId = context.conversationId ?? call.runId;
+        return {
+          observation: JSON.stringify(await state.saveVariable(conversationId, name, args.value)),
+        };
       },
     )
     .register(
       defineTool(
         "var_load",
-        "读取当前 Run 的变量",
+        "读取当前对话的状态变量；省略 name 时返回全部 keys 和 values",
         objectParameters({ name: { type: "string" } }),
         { ...localWrite, effect: "read", replay: "safe" },
       ),
-      async (call) => {
+      async (call, context) => {
         const { name } = VarLoadSchema.parse(call.arguments);
+        const conversationId = context.conversationId ?? call.runId;
         return {
-          observation: JSON.stringify(await state.loadVariable(call.runId, name)) ?? "null",
+          observation: JSON.stringify(await state.loadVariable(conversationId, name)),
         };
       },
     )
     .register(
       defineTool(
         "var_clear",
-        "清除当前 Run 的一个或全部变量",
+        "清除当前对话的一个或全部状态变量",
         objectParameters({ name: { type: "string" } }),
         localWrite,
       ),
-      async (call) => {
+      async (call, context) => {
         const { name } = VarClearSchema.parse(call.arguments);
+        const conversationId = context.conversationId ?? call.runId;
+        const cleared = await state.clearVariables(conversationId, name);
         return {
-          observation: JSON.stringify({ deleted: await state.clearVariables(call.runId, name) }),
+          observation: JSON.stringify({
+            ok: true,
+            cleared,
+            ...(cleared === 0 || name === undefined ? {} : { name }),
+          }),
         };
       },
     )

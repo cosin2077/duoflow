@@ -2620,7 +2620,20 @@ export function PageAgentApp({
             recoveryCanResume={session?.run.status !== "uncertain"}
             pendingApproval={pendingApproval}
             approvalError={approvalError}
-            usage={showUsageStats ? session?.run.usage : undefined}
+            usage={
+              showUsageStats && session
+                ? {
+                    turns: session.conversation.stats?.turns ?? session.run.usage.turns,
+                    inputTokens:
+                      session.conversation.stats?.lastPromptTokens ?? session.run.usage.inputTokens,
+                    outputTokens: session.run.usage.outputTokens,
+                    totalTokens:
+                      session.conversation.stats?.totalTokens ?? session.run.usage.totalTokens,
+                    lastTurnMs:
+                      session.conversation.stats?.lastLatencyMs ?? session.run.usage.lastTurnMs,
+                  }
+                : undefined
+            }
             usageLimits={usageLimits}
             onResolveRecovery={(decision) => {
               if (!session || !browserAgentSource) return;

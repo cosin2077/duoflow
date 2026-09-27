@@ -98,6 +98,19 @@ export interface ChatShellProps {
 
 const active: RunStatus[] = ["running", "waiting_model", "waiting_tool", "waiting_document"];
 
+function formatUsageTokens(value: number): string {
+  const tokens = Math.max(0, value || 0);
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`;
+  return String(tokens);
+}
+
+function formatUsageLatency(milliseconds: number): string {
+  return milliseconds >= 1_000
+    ? `${(milliseconds / 1_000).toFixed(1)}s`
+    : `${Math.round(milliseconds)}ms`;
+}
+
 function webAssistLogoUrl(): string {
   return typeof chrome !== "undefined" && chrome.runtime?.getURL
     ? chrome.runtime.getURL("icons/web-assist-logo.png")
@@ -381,10 +394,11 @@ export function ChatShell({
             轮次 {usage.turns}/{usageLimits.maxTurns}
           </span>
           <span>
-            Context {usage.inputTokens}/{usageLimits.contextWindow}
+            Context {formatUsageTokens(usage.inputTokens)}/
+            {formatUsageTokens(usageLimits.contextWindow)}
           </span>
-          <span>累计 {usage.totalTokens}</span>
-          <span>单轮 {(usage.lastTurnMs / 1_000).toFixed(1)}s</span>
+          <span>累计 {formatUsageTokens(usage.totalTokens)}</span>
+          <span>单轮 {formatUsageLatency(usage.lastTurnMs)}</span>
         </div>
       ) : null}
       {hasStreamingAssistant ? null : (

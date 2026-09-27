@@ -945,13 +945,78 @@ describe("complete browser Agent tools", () => {
     });
   });
 
-  it("persists run variables, global values, and executable skills", async () => {
+  it("persists conversation variables, global values, and executable skills", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const runId = createId("run");
+    const nextRunId = createId("run");
+    const conversationId = createId("conversation");
     const first = createRegistry(database);
 
-    await execute(first, "var_save", { name: "result", value: { ok: true } }, runId);
+    await expect(
+      execute(
+        first,
+        "var_save",
+        { name: "result", value: { ok: true } },
+        runId,
+        undefined,
+        undefined,
+        false,
+        conversationId,
+      ),
+    ).resolves.toEqual({
+      observation: '{"ok":true,"name":"result","size":11,"evicted":[]}',
+    });
+    await expect(
+      execute(
+        first,
+        "var_save",
+        { name: "  ", value: true },
+        runId,
+        undefined,
+        undefined,
+        false,
+        conversationId,
+      ),
+    ).resolves.toEqual({ observation: '{"ok":false,"error":"缺少 name"}' });
+    await expect(
+      execute(
+        first,
+        "var_save",
+        { name: "bad.name", value: true },
+        runId,
+        undefined,
+        undefined,
+        false,
+        conversationId,
+      ),
+    ).resolves.toEqual({
+      observation: '{"ok":false,"error":"变量名需字母或下划线开头，仅含字母数字下划线"}',
+    });
+    await expect(
+      execute(
+        first,
+        "var_save",
+        { name: "  normalized  ", value: true },
+        runId,
+        undefined,
+        undefined,
+        false,
+        conversationId,
+      ),
+    ).resolves.toEqual({
+      observation: '{"ok":true,"name":"normalized","size":4,"evicted":[]}',
+    });
+    await execute(
+      first,
+      "var_clear",
+      { name: "normalized" },
+      runId,
+      undefined,
+      undefined,
+      false,
+      conversationId,
+    );
     await execute(first, "global_store", { action: "set", key: "theme", value: "dark" }, runId);
     await execute(
       first,
@@ -973,9 +1038,51 @@ describe("complete browser Agent tools", () => {
     );
 
     const restored = createRegistry(database);
-    await expect(execute(restored, "var_load", { name: "result" }, runId)).resolves.toEqual({
-      observation: '{"ok":true}',
+    await expect(
+      execute(
+        restored,
+        "var_load",
+        { name: "result" },
+        nextRunId,
+        undefined,
+        undefined,
+        false,
+        conversationId,
+      ),
+    ).resolves.toEqual({
+      observation: '{"ok":true,"found":true,"name":"result","value":{"ok":true}}',
     });
+    await expect(
+      execute(restored, "var_load", {}, nextRunId, undefined, undefined, false, conversationId),
+    ).resolves.toEqual({
+      observation: '{"ok":true,"found":true,"keys":["result"],"values":{"result":{"ok":true}}}',
+    });
+    await expect(
+      execute(
+        restored,
+        "var_clear",
+        { name: "result" },
+        nextRunId,
+        undefined,
+        undefined,
+        false,
+        conversationId,
+      ),
+    ).resolves.toEqual({
+      observation: '{"ok":true,"cleared":1,"name":"result"}',
+    });
+    await expect(
+      execute(
+        restored,
+        "var_clear",
+        { name: "result" },
+        nextRunId,
+        undefined,
+        undefined,
+        false,
+        conversationId,
+      ),
+    ).resolves.toEqual({ observation: '{"ok":true,"cleared":0}' });
     await expect(
       execute(restored, "global_store", { action: "get", key: "theme" }, runId),
     ).resolves.toEqual({ observation: '"dark"' });

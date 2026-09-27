@@ -9,7 +9,7 @@ import {
 } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 
-import { projectModelContext } from "./context";
+import { estimateModelRequestTokens, projectModelContext } from "./context";
 
 const conversationId = createId("conversation");
 
@@ -38,6 +38,42 @@ function message(
 }
 
 describe("projectModelContext", () => {
+  it("reduces local context budget by the model calibration factor", () => {
+    const messages = [
+      message("system", "system"),
+      message("user", "x".repeat(220)),
+      message("assistant", "older answer"),
+      message("user", "latest"),
+    ];
+
+    expect(projectModelContext(messages, { contextWindow: 120 }).map(({ content }) => content)).toContain(
+      "older answer",
+    );
+    expect(
+      projectModelContext(messages, { contextWindow: 120, calibrationFactor: 2 }).map(
+        ({ content }) => content,
+      ),
+    ).not.toContain("older answer");
+  });
+
+  it("estimates provider text, image, and tool request content", () => {
+    expect(
+      estimateModelRequestTokens({
+        messages: [
+          { role: "user", content: "hello世界" },
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "test" },
+              { type: "image", mediaType: "image/png", data: "base64" },
+            ],
+          },
+        ],
+        tools: [],
+      }),
+    ).toBe(406);
+  });
+
   it("uses the latest summary as the boundary for earlier non-system messages", () => {
     const oldAssistantId = MessageIdSchema.parse(createId("message"));
     const messages = [

@@ -413,7 +413,7 @@ export class LifecycleHookRuntimeBroker {
         }
         case "state.save": {
           const args = parseInput(
-            z.object({ name: z.string().max(256), value: z.unknown() }).strict(),
+            z.object({ name: z.string().min(1), value: z.unknown() }).strict(),
             input,
           );
           if (!grant.stateConversationId) {
@@ -456,7 +456,7 @@ export class LifecycleHookRuntimeBroker {
               "Lifecycle Hook conversation state storage is unavailable",
             );
           }
-          const evicted = await this.options.persistence.saveState(
+          const result = await this.options.persistence.saveState(
             {
               conversationId: grant.stateConversationId,
               name: args.name,
@@ -466,11 +466,12 @@ export class LifecycleHookRuntimeBroker {
             },
             HOOK_STATE_MAX_CONVERSATION_CHARS,
           );
-          return { ok: true, value: { ok: true, name: args.name, size, evicted } };
+          return { ok: true, value: result };
         }
         case "state.get":
         case "state.load": {
-          const args = parseInput(z.object({ name: z.string().max(256) }).strict(), input);
+          const args = parseInput(z.object({ name: z.string().optional() }).strict(), input);
+          const snapshot = parsed.data.operation === "state.load" && !args.name;
           if (!grant.stateConversationId) {
             return {
               ok: true,
@@ -486,9 +487,40 @@ export class LifecycleHookRuntimeBroker {
               value:
                 parsed.data.operation === "state.get"
                   ? undefined
-                  : { ok: false, found: false, name: args.name, error: "状态存储不可用" },
+                  : snapshot
+                    ? {
+                        ok: false,
+                        found: false,
+                        keys: [],
+                        values: {},
+                        error: "状态存储不可用",
+                      }
+                    : {
+                        ok: false,
+                        found: false,
+                        name: args.name,
+                        error: "状态存储不可用",
+                      },
             };
           }
+          if (snapshot) {
+            const records = await this.options.persistence.listState(
+              grant.stateConversationId,
+              this.now(),
+              HOOK_STATE_TTL_MS,
+            );
+            const keys = records.map((record) => record.name);
+            return {
+              ok: true,
+              value: {
+                ok: true,
+                found: keys.length > 0,
+                keys,
+                values: Object.fromEntries(records.map((record) => [record.name, record.value])),
+              },
+            };
+          }
+          if (args.name === undefined) return { ok: true, value: undefined };
           const record = await this.options.persistence.getState(
             grant.stateConversationId,
             args.name,
@@ -517,24 +549,23 @@ export class LifecycleHookRuntimeBroker {
           return { ok: true, value: records.map((record) => record.name) };
         }
         case "state.clear": {
-          const args = parseInput(
-            z.object({ name: z.string().max(256).optional() }).strict(),
-            input,
-          );
+          const args = parseInput(z.object({ name: z.string().optional() }).strict(), input);
           if (!grant.stateConversationId) {
-            return { ok: true, value: { ok: false, cleared: 0, error: "无当前对话" } };
+            return { ok: true, value: { ok: false, error: "无当前对话" } };
           }
           if (!this.options.persistence) {
-            return { ok: true, value: { ok: false, cleared: 0, error: "状态存储不可用" } };
+            return { ok: true, value: { ok: false, error: "状态存储不可用" } };
           }
+          const cleared = await this.options.persistence.deleteState(
+            grant.stateConversationId,
+            args.name,
+          );
           return {
             ok: true,
             value: {
               ok: true,
-              cleared: await this.options.persistence.deleteState(
-                grant.stateConversationId,
-                args.name,
-              ),
+              cleared,
+              ...(cleared === 0 || args.name == null ? {} : { name: args.name }),
             },
           };
         }

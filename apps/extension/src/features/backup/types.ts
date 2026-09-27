@@ -33,6 +33,7 @@ import {
   StoredArtifactSchema,
   StoredRemoteTaskSchema,
   ToolVariableRecordSchema,
+  toolVariableRecordId,
 } from "../../platform/storage/database";
 
 export const PortableArtifactBlobSchema = z
@@ -44,47 +45,137 @@ export const PortableArtifactBlobSchema = z
   })
   .strict();
 
-export const PortableBackupSchema = z
+const LegacyToolVariableRecordSchema = z
+  .object({
+    id: z.string().min(1),
+    runId: AgentRunSchema.shape.id,
+    key: z.string().min(1),
+    value: z.unknown(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+const PortableBackupRecordCommonShape = {
+  runs: z.array(AgentRunSchema),
+  runEvents: z.array(RunEventSchema),
+  conversations: z.array(ConversationSchema),
+  conversationAutomationStates: z.array(ConversationAutomationStateSchema),
+  conversationDrafts: z.array(ConversationDraftSchema),
+  messages: z.array(CanonicalMessageSchema),
+  toolCalls: z.array(ToolCallSchema),
+  approvalGrants: z.array(ApprovalGrantSchema).default([]),
+  artifacts: z.array(StoredArtifactSchema),
+  artifactBlobs: z.array(PortableArtifactBlobSchema),
+  annotations: z.array(AnnotationRecordSchema),
+  researchAnchors: z.array(ResearchAnchorRecordSchema),
+  memories: z.array(MemoryEntrySchema),
+  skills: z.array(StoredSkillSchema),
+  globalState: z.array(GlobalStateRecordSchema),
+  crossPageMailbox: z.array(CrossPageEnvelopeSchema),
+  queuedInstructions: z.array(QueuedInstructionSchema),
+  runtimeTasks: z.array(RuntimeTaskSchema),
+  runtimePlugins: z.array(RuntimePluginSchema),
+  runtimeEvents: z.array(RuntimeEventEnvelopeSchema),
+  modelCapabilities: z.array(ModelCapabilityRecordSchema).default([]),
+  backgroundTabTasks: z.array(BackgroundTabTaskEnvelopeSchema).default([]),
+  remoteTasks: z.array(StoredRemoteTaskSchema).default([]),
+  remoteOutbox: z.array(RemoteOutboxRecordSchema).default([]),
+  pageSourceResources: z.array(PageSourceResourceSchema).default([]),
+  pageSourceIndexes: z.array(PageSourceIndexRecordSchema).default([]),
+  queueClaims: z.array(QueueClaimRecordSchema).default([]),
+  pageSourceOverlays: z.array(PageSourceOverlaySchema),
+};
+
+const PortableBackupCurrentSchema = z
+  .object({
+    schemaVersion: z.literal(5),
+    createdAt: z.number().int().nonnegative(),
+    settings: SettingsSnapshotSchema,
+    records: z
+      .object({
+        ...PortableBackupRecordCommonShape,
+        toolVariables: z.array(ToolVariableRecordSchema),
+      })
+      .strict(),
+  })
+  .strict();
+
+const PortableBackupV4Schema = z
+  .object({
+    schemaVersion: z.literal(4),
+    createdAt: z.number().int().nonnegative(),
+    settings: SettingsSnapshotSchema,
+    records: z
+      .object({
+        ...PortableBackupRecordCommonShape,
+        toolVariables: z.array(ToolVariableRecordSchema),
+      })
+      .strict(),
+  })
+  .strict();
+
+const PortableBackupLegacySchema = z
   .object({
     schemaVersion: z.union([z.literal(2), z.literal(3)]),
     createdAt: z.number().int().nonnegative(),
     settings: SettingsSnapshotSchema,
     records: z
       .object({
-        runs: z.array(AgentRunSchema),
-        runEvents: z.array(RunEventSchema),
-        conversations: z.array(ConversationSchema),
-        conversationAutomationStates: z.array(ConversationAutomationStateSchema),
-        conversationDrafts: z.array(ConversationDraftSchema),
-        messages: z.array(CanonicalMessageSchema),
-        toolCalls: z.array(ToolCallSchema),
-        approvalGrants: z.array(ApprovalGrantSchema).default([]),
-        artifacts: z.array(StoredArtifactSchema),
-        artifactBlobs: z.array(PortableArtifactBlobSchema),
-        annotations: z.array(AnnotationRecordSchema),
-        researchAnchors: z.array(ResearchAnchorRecordSchema),
-        memories: z.array(MemoryEntrySchema),
-        skills: z.array(StoredSkillSchema),
-        toolVariables: z.array(ToolVariableRecordSchema),
+        ...PortableBackupRecordCommonShape,
+        toolVariables: z.array(LegacyToolVariableRecordSchema),
         lifecycleHookStates: z.array(LifecycleHookStateRecordSchema).default([]),
-        globalState: z.array(GlobalStateRecordSchema),
-        crossPageMailbox: z.array(CrossPageEnvelopeSchema),
-        queuedInstructions: z.array(QueuedInstructionSchema),
-        runtimeTasks: z.array(RuntimeTaskSchema),
-        runtimePlugins: z.array(RuntimePluginSchema),
-        runtimeEvents: z.array(RuntimeEventEnvelopeSchema),
-        modelCapabilities: z.array(ModelCapabilityRecordSchema).default([]),
-        backgroundTabTasks: z.array(BackgroundTabTaskEnvelopeSchema).default([]),
-        remoteTasks: z.array(StoredRemoteTaskSchema).default([]),
-        remoteOutbox: z.array(RemoteOutboxRecordSchema).default([]),
-        pageSourceResources: z.array(PageSourceResourceSchema).default([]),
-        pageSourceIndexes: z.array(PageSourceIndexRecordSchema).default([]),
-        queueClaims: z.array(QueueClaimRecordSchema).default([]),
-        pageSourceOverlays: z.array(PageSourceOverlaySchema),
       })
       .strict(),
   })
   .strict();
+
+function migrateLegacyPortableBackup(
+  backup: z.output<typeof PortableBackupLegacySchema>,
+): z.output<typeof PortableBackupCurrentSchema> {
+  const conversationByRun = new Map<string, string>(
+    backup.records.runs.map((run) => [run.id, run.conversationId] as const),
+  );
+  const variables = new Map<string, z.infer<typeof ToolVariableRecordSchema>>();
+  const add = (record: z.infer<typeof ToolVariableRecordSchema>) => {
+    const current = variables.get(record.id);
+    if (current === undefined || record.updatedAt > current.updatedAt) {
+      variables.set(record.id, record);
+    }
+  };
+
+  for (const variable of backup.records.toolVariables) {
+    const conversationId = conversationByRun.get(variable.runId) ?? variable.runId;
+    add({
+      id: toolVariableRecordId(conversationId, variable.key),
+      conversationId,
+      key: variable.key,
+      value: variable.value,
+      updatedAt: variable.updatedAt,
+    });
+  }
+  for (const state of backup.records.lifecycleHookStates) {
+    add({
+      id: toolVariableRecordId(state.conversationId, state.name),
+      conversationId: state.conversationId,
+      key: state.name,
+      value: state.value,
+      updatedAt: state.savedAt,
+    });
+  }
+
+  const { lifecycleHookStates: _legacyHookStates, ...records } = backup.records;
+  return {
+    ...backup,
+    schemaVersion: 5,
+    records: { ...records, toolVariables: [...variables.values()] },
+  };
+}
+
+export const PortableBackupSchema = z.union([
+  PortableBackupCurrentSchema,
+  PortableBackupV4Schema.transform((backup) => ({ ...backup, schemaVersion: 5 as const })),
+  PortableBackupLegacySchema.transform(migrateLegacyPortableBackup),
+]);
 
 export const EncryptedBackupEnvelopeSchema = z
   .object({

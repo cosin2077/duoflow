@@ -122,6 +122,57 @@ describe("runAgent", () => {
     ]);
   });
 
+  it("rebuilds an output-free request after a provider context-window rejection", async () => {
+    const first = userMessage("x".repeat(500));
+    const latest = CanonicalMessageSchema.parse({
+      ...first,
+      id: createId("message"),
+      content: "latest request",
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const requests: ModelRequest[] = [];
+    let attempt = 0;
+    let calibrationFactor = 1;
+    const baseProfile = new FixtureProvider([]).profile;
+    const provider: ModelProvider = {
+      profile: { ...baseProfile, contextWindow: 1_000 },
+      async *stream(request) {
+        requests.push(request);
+        if (attempt++ === 0) {
+          throw new ProviderStreamError(
+            "PROVIDER_ERROR",
+            "Model provider returned HTTP 400: maximum context length exceeded",
+          );
+        }
+        yield { type: "text", delta: "Recovered with a smaller request" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const onContextOverflow = vi.fn((_estimatedTokens: number) => {
+      calibrationFactor = 5;
+      return calibrationFactor;
+    });
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [first, latest],
+      tools: [],
+      provider,
+      dispatcher: { async dispatch() { return { ok: true }; } },
+      getContextCalibrationFactor: () => calibrationFactor,
+      onContextOverflow,
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests[0]?.messages)).toContain("x".repeat(500));
+    expect(JSON.stringify(requests[1]?.messages)).not.toContain("x".repeat(500));
+    expect(JSON.stringify(requests[1]?.messages)).toContain("latest request");
+    expect(onContextOverflow).toHaveBeenCalledTimes(1);
+  });
+
   it("treats whitespace-only content and reasoning as an empty response", async () => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];

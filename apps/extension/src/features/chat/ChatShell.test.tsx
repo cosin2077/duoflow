@@ -958,10 +958,33 @@ describe("ChatShell", () => {
 
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("轮次 3/2000");
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent(
-      "Context 1200/1000000",
+      "Context 1.2k/1.0M",
     );
-    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("累计 1500");
+    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("累计 1.5k");
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("单轮 2.4s");
+  });
+
+  it("formats sub-second usage latency in milliseconds", () => {
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="completed"
+        usage={{
+          turns: 1,
+          inputTokens: 999,
+          outputTokens: 0,
+          totalTokens: 999,
+          lastTurnMs: 368,
+        }}
+        usageLimits={{ maxTurns: 20, contextWindow: 32_000 }}
+        onSend={() => true}
+      />,
+    );
+
+    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent(
+      "Context 999/32.0k",
+    );
+    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("单轮 368ms");
   });
 
   it("shows durable activity with an independent stop control", async () => {

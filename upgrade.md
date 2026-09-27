@@ -1,12 +1,32 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-27 Agent 用量展示对齐
+
+- Agent 用量条的大 token 数按上游显示为一位小数 `k/M`，不足 1 秒的耗时显示毫秒；会话级轮次、累计 token、最近 prompt token 和耗时进入 Conversation stats，Run usage 继续保留单次 Run 明细。
+- prompt token 校准现在按脱敏 API origin/path 与模型持久化，估算使用实际准备后的文本、多模态图片和工具定义；以 provider 回传 token 更新最高观测系数（上限 32），并作用于后续模型上下文投影和摘要压缩预算。校准映射保留最多 128 个模型条目。
+- Portable Backup 升至 schema v5，保留用量/校准 stats；v4 直接迁移，v2/v3 继续迁移变量与 Hook 状态。
+- provider 报上下文超限且未产生流式输出时，扩展会提高并持久化估算系数，再用更小投影重试一次；可解析 provider 给出的 prompt 数量时优先按实测量校准。
+- 回归覆盖校准 key 的凭据/查询剥离、模型隔离、请求估算、投影预算、overflow 缩小重试、workflow 跨 Run 使用和 v4 备份恢复。估算仍是粗略字符/图片权重，不是 tokenizer 精确值。
+- 本轮仍沿用扩展 `0.63.9`，未修改上游；Client source ledger 为 15 `mapped`、1 `native-upgrade-verified`、38 `unreviewed`。
+
+## 2026-09-27 Lifecycle Hook 持久化与运行时状态续接
+
+- FileSystem 暂存从 Service Worker 内存迁移到 IndexedDB：grant、stage 元数据和每个 256 KiB 分块分别落库。重建 broker 后会按 sender 的 tab/frame/Document、origin、Hook revision 与 TTL 复核 grant，再恢复未完成 stage；相同序号、相同字节的重试幂等，不同内容或缺序号 fail-closed。完成阶段仍逐块复读并校验总长度、块数和 SHA-256，只有审批通过后才调用现有 FileSystem 事务发布文件。
+- `var_save/load/clear` 与 `runtime.state` 统一使用 conversation 键控 IndexedDB，共享状态 key space；跨 Run 读取与上游按对话隔离语义一致。保留 7 天 TTL、256 Ki 字符单值上限、1 Mi 字符会话预算和最旧项淘汰，单项/全量读取和清理返回上游结果合同。删除会话会原子清理状态。
+- `var_save` 名称校验同步上游：去除首尾空格，要求 ASCII 字母/下划线开头且后续仅含字母、数字或下划线；`runtime.state` 保持独立名称语义，二者仍可共享超过 256 字符的状态 key。
+- Portable Backup 升至 schema v4，只导出统一会话状态；v2/v3 的 Run 变量会按 Run→Conversation 关系迁移，旧 Lifecycle Hook 状态按更新时间合并。原有加密封套保持不变，恢复旧备份后仍可由 `var_*` 与 `runtime.state` 共同读取。
+- `runtime.gm.storage.watch/unwatch` 和 GM value-change listener 别名已经开放，通过有界间隔 snapshot polling 报告变化和写入来源。它可能合并轮询间隔内的多次写入，仍需与 Tampermonkey listener 逐案比较。
+- 定向回归覆盖 runtime、MAIN-world、backup、workflow、跨 Run 变量、名称合同、旧 v2/v3 备份迁移与 Dexie v23→v24 实库迁移；最终测试数字见 [`qa.md`](qa.md)。模拟新 broker 不等于实测 Chrome Service Worker 被终止后的唤醒时序。
+- `GM_getResourceText("html2canvasPro")` 仍未实现：上游 resource 指向 `html2canvas-pro@2.3.9`，当前扩展没有可打包资源副本；Oracle 中的确定性 fixture 不作为产品资源。
+- 本轮保持扩展 `0.63.9`，未修改上游。source ledger 仍有 38 个 Client `unreviewed` 区域；真实 Chrome worker、Google OAuth/Drive、生产 Server、OOPIF/设备与 62 项逐案双运行时差分继续作为交付验收边界。
+
 ## 2026-09-27 Lifecycle Hook FileSystem 分块写入
 
 - Hook 的内部 FileSystem 写入现在把稳定 `operationId` 传入本地操作记录，二进制幂等指纹使用字节长度和 SHA-256；公开 Agent `file_system` schema 不暴露内部 Base64 正文和 `operationId`。
 - `runtime.files.save` / `writeStream` 接受 Response、Blob、ReadableStream、AsyncIterable 和字节输入。正文按最多 256 KiB 分块，通过绑定 tab/frame/Document 的 broker RPC 传输，单文件限制 30 MiB；接收端校验块序号、Base64、长度和最终 SHA-256，并支持 HTTP 状态、JSON/JSONL 校验。
 - 修复 MAIN-world 代码生成中的 MIME 正则转义错误；JSON/JSONL MIME 检查同时拒绝 XML 与 JavaScript 类型，防止生成脚本语法错误及错误内容类型通过校验。
 - 用户审批只展示路径、字节数和正文 SHA-256；摘要不含正文。批准后由现有 FileSystem 写入事务创建版本和分块，完整提交后才对工作区可见；失败、取消、撤权和 Hook 结束时清理暂存。普通工具参数仍限制 16 KiB。
-- 当前限制：分块暂存在 Service Worker 内存，完成校验时需要一次性组装正文；Service Worker 终止后不能恢复上传。上游使用持久化文件分块和租约恢复，本地 Worker 重启恢复语义仍未对齐。
+- 当时限制：分块暂存在 Service Worker 内存且 Worker 终止后不能恢复；已由上方 2026-09-27 持久化续接改为 IndexedDB 分块与 broker 重建恢复。
 - Hook `GM_xmlhttpRequest.abort()` 现在按请求 ID 中止对应扩展后台请求，不会误取消同 Hook 的其他请求。
 - Annotation V3 分组详情卡、失败记录逐条重试和同组顺序重试均已在 `annotation-renderer.ts` 实现；`annotation-v3.test.ts` 覆盖详情卡、成功写回及失败状态保留。
 - 本轮实际验证数据记入 [`qa.md`](qa.md)；不沿用之前未复验的完整 Chromium E2E 数字。
@@ -16,7 +36,7 @@
 
 - 对齐上游 `runtime.tools/callTool` 的直接工具运行时入口，同时利用 Chrome 扩展能力加入更细授权：工具默认关闭，用户为每个隔离 Hook 配置 allowlist，调用时再按具体工具和完整参数单次确认；不继承 Agent 自主执行授权。
 - 审批通过 content script 预建立的 Chrome Port 按 tab/frame/Document 绑定。页面 UI 使用闭合 Shadow Root 隔离完整参数，初始焦点为拒绝，并只接受 `isTrusted` 的鼠标/键盘决定；超时、撤权、导航、断连、重复 Port 和超额请求均 fail-closed。决定后再次检查增强控制权限、Hook revision、作用域与工具 allowlist，再经现有 guarded ToolDispatcher 执行，并签发 10 秒、单工具、单次 grant。
-- 设置页展示当前内置页面工具清单与最近审计记录。审计限制为 Hook/工具身份、时间、结果和截断错误码，不保存参数或工具结果；配置管理工具不能从 Hook 内调用。当前已提供受单次审批保护的 FileSystem、Hook 私有 state、页面 progress/wait、标签打开及下载入口；GM storage watch、resource text 与上游 Agent conversation state 语义仍未开放。
+- 设置页展示当前内置页面工具清单与最近审计记录。审计限制为 Hook/工具身份、时间、结果和截断错误码，不保存参数或工具结果；配置管理工具不能从 Hook 内调用。当前已提供受单次审批保护的 FileSystem、Hook 私有 storage、会话共享 runtime.state、页面 progress/wait、标签打开、下载入口和 GM storage watch（轮询适配）；`GM_getResourceText` 因资源未随包提供仍未实现。
 - Chromium 用例覆盖拒绝、可信输入批准、实际读取页面正文、一次性审批与 `denied/approved/succeeded` 审计；用例等待导航 commit 后执行审批交互。首次整套运行还发现 Worker 显式停止和活跃页面 Port 的 fixture 竞态；fixture 现在在停止前暂离页面、唤醒 Worker 后恢复，完整 Playwright 75/75 通过。
 - 最新验证：Hook 定向测试 33/33，Extension 全量 Vitest 174 文件/1,453 项，Extension TypeScript 与 WXT production build 通过。根 `pnpm test` 身份签名验证需联网且本轮不可用，Contracts 54/54 已单独通过；其余 workspace 测试未重跑。
 - 该能力与其余 Hook 同属上游 `0.63.9` 对齐快照，不提升扩展版本。source ledger 的 `lifecycle-hooks` 上游区仍是 `unreviewed`，真实浏览器长期运行和逐项双运行时差分没有因此完成。

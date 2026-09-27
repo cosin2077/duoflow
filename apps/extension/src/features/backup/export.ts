@@ -53,7 +53,6 @@ export async function createPortableBackup(
     memories,
     skills,
     toolVariables,
-    lifecycleHookStates,
     globalState,
     crossPageMailbox,
     queuedInstructions,
@@ -85,7 +84,6 @@ export async function createPortableBackup(
       database.memories.toArray(),
       database.skills.toArray(),
       database.toolVariables.toArray(),
-      database.lifecycleHookStates.toArray(),
       database.globalState.toArray(),
       database.crossPageMailbox.toArray(),
       database.queuedInstructions.toArray(),
@@ -110,7 +108,7 @@ export async function createPortableBackup(
       ),
     ]),
   );
-  const ephemeralConversationIds = new Set(
+  const ephemeralConversationIds = new Set<string>(
     conversations.filter((conversation) => conversation.ephemeralTask === true).map(({ id }) => id),
   );
   const ephemeralRunIds = new Set<string>(
@@ -146,7 +144,7 @@ export async function createPortableBackup(
     })),
   );
   return PortableBackupSchema.parse({
-    schemaVersion: 3,
+    schemaVersion: 5,
     createdAt,
     settings: portableSettings(settings),
     records: {
@@ -171,8 +169,7 @@ export async function createPortableBackup(
       ),
       memories,
       skills,
-      toolVariables,
-      lifecycleHookStates: lifecycleHookStates.filter(
+      toolVariables: toolVariables.filter(
         ({ conversationId }) => !ephemeralConversationIds.has(conversationId),
       ),
       globalState,

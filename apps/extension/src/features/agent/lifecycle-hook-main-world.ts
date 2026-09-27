@@ -367,7 +367,7 @@ export function lifecycleHookMainWorldCode(
     const state = bridge ? Object.freeze({
       save: (name, value) => bridgeCall("state.save", { name: String(name), value }),
       get: (name) => bridgeCall("state.get", { name: String(name) }),
-      load: (name) => bridgeCall("state.load", { name: String(name) }),
+      load: (name) => bridgeCall("state.load", name == null ? {} : { name: String(name) }),
       keys: () => bridgeCall("state.keys", {}),
       clear: (name) => bridgeCall("state.clear", name == null ? {} : { name: String(name) }),
     }) : undefined;

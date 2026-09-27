@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { ConversationStateStore } from "./conversation-state";
 import {
   LIFECYCLE_HOOK_RUNTIME_MESSAGE,
   LifecycleHookRuntimeBroker,
@@ -535,6 +536,8 @@ describe("LifecycleHookRuntimeBroker", () => {
       isHookCurrent,
       now: () => now,
     });
+    const agentState = new ConversationStateStore(database, () => now);
+    await agentState.save("conversation_state_a", "from-var", { page: 1 });
     try {
       const grant = stateBroker.issue({
         hookId: "hook_state",
@@ -552,6 +555,36 @@ describe("LifecycleHookRuntimeBroker", () => {
       await expect(
         stateBroker.handleMessage(call(grant.token, "state.get", { name: "cursor" }), sender),
       ).resolves.toEqual({ ok: true, value: { page: 2 } });
+      await expect(
+        stateBroker.handleMessage(call(grant.token, "state.load"), sender),
+      ).resolves.toEqual({
+        ok: true,
+        value: {
+          ok: true,
+          found: true,
+          keys: ["cursor", "from-var"],
+          values: { "from-var": { page: 1 }, cursor: { page: 2 } },
+        },
+      });
+      await expect(agentState.load("conversation_state_a", "cursor")).resolves.toEqual({
+        ok: true,
+        found: true,
+        name: "cursor",
+        value: { page: 2 },
+      });
+      const longName = `state_${"x".repeat(300)}`;
+      await expect(
+        stateBroker.handleMessage(
+          call(grant.token, "state.save", { name: longName, value: "long-key" }),
+          sender,
+        ),
+      ).resolves.toMatchObject({ ok: true, value: { ok: true, name: longName } });
+      await expect(agentState.load("conversation_state_a", longName)).resolves.toEqual({
+        ok: true,
+        found: true,
+        name: longName,
+        value: "long-key",
+      });
       await expect(
         stateBroker.handleMessage(call(grant.token, "state.load", { name: "missing" }), sender),
       ).resolves.toEqual({ ok: true, value: { ok: true, found: false, name: "missing" } });

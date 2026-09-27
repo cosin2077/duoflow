@@ -9,6 +9,9 @@ import {
   BrowserTargetClassSchema,
   CanonicalMessageSchema,
   ConversationAutomationStateSchema,
+  ConversationSchema,
+  contextCalibrationModelKey,
+  ContextCalibrationMapSchema,
   CustomToolSchema,
   createId,
   DomainErrorCodeSchema,
@@ -17,6 +20,8 @@ import {
   nativeCapabilityForMethod,
   PageProvidedToolSchema,
   ProviderProfileSchema,
+  recordContextCalibration,
+  resolveContextCalibrationFactor,
   ProviderSettingsSchema,
   QueuedInstructionSchema,
   RpcRequestSchema,
@@ -515,6 +520,42 @@ describe("shared contracts", () => {
       totalTokens: 0,
       lastTurnMs: 0,
     });
+  });
+
+  it("stores bounded context calibration by a credential-free API and model key", () => {
+    const profile = ProviderProfileSchema.parse({
+      id: "primary",
+      name: "Primary",
+      kind: "openai-compatible",
+      baseUrl: "https://user:password@provider.example/v1?token=private",
+      model: " model-a ",
+      apiKey: "secret",
+    });
+    const key = contextCalibrationModelKey(profile);
+    expect(key).toBe("https://provider.example/v1\nmodel-a");
+    expect(key).not.toContain("password");
+    expect(key).not.toContain("private");
+
+    const calibration = recordContextCalibration(undefined, profile, 900, 100, 50);
+    expect(resolveContextCalibrationFactor(calibration, profile)).toBe(9);
+    expect(ContextCalibrationMapSchema.safeParse(calibration).success).toBe(true);
+    expect(
+      resolveContextCalibrationFactor(
+        calibration,
+        ProviderProfileSchema.parse({ ...profile, model: "model-b" }),
+      ),
+    ).toBe(1);
+
+    const conversation = ConversationSchema.parse({
+      id: createId("conversation"),
+      title: "会话",
+      messageIds: [],
+      createdAt: 1,
+      updatedAt: 1,
+      revision: 0,
+      stats: { contextCalibrationByModel: calibration },
+    });
+    expect(conversation.stats?.contextCalibrationByModel?.[key]?.factor).toBe(9);
   });
 
   it("rejects an active provider that is not present in the profile list", () => {
