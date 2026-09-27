@@ -1669,6 +1669,11 @@ export class AgentWorkflow {
           content: summary,
           contextSummary: {
             throughMessageId: through.id,
+            anchorUserId:
+              snapshot.messages
+                .slice(throughIndex + 1)
+                .find((message) => message.role === "user" && message.status === "complete")?.id ??
+              null,
             originalMessageCount: boundedMessages.filter(isCompactionContent).length,
             estimatedTokens: input.reduce(
               (total, message) => total + estimateMessageTokens(message),
@@ -3290,7 +3295,31 @@ export class AgentWorkflow {
     await this.conversationLease.run(snapshot.conversation.id, async () => {
       const current = await this.requireSnapshot(snapshot.run.id);
       const message = recoveredToolMessage(current.conversation.id, call, result, completedAt);
-      const messages = [...current.messages, message];
+      const hasAssistantCall = current.messages.some(
+        (item) => item.role === "assistant" && item.toolCallIds.includes(call.id),
+      );
+      const assistantCall = hasAssistantCall
+        ? undefined
+        : CanonicalMessageSchema.parse({
+            id: MessageIdSchema.parse(createId("message")),
+            conversationId: current.conversation.id,
+            role: "assistant",
+            content: "",
+            toolCallIds: [call.id],
+            toolCalls: [{ id: call.idempotencyKey, name: call.name, arguments: call.arguments }],
+            status: "complete",
+            createdAt: call.createdAt,
+            updatedAt: completedAt,
+          });
+      const storedAssistantCall =
+        assistantCall === undefined
+          ? undefined
+          : (this.options.toolCallProtection?.sanitizeMessage(assistantCall) ?? assistantCall);
+      const messages = [
+        ...current.messages,
+        ...(storedAssistantCall === undefined ? [] : [storedAssistantCall]),
+        message,
+      ];
       const conversation = ConversationSchema.parse({
         ...current.conversation,
         messageIds: messages.map(({ id }) => id),

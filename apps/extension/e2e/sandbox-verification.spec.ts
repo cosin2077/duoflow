@@ -12,8 +12,16 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
   await composer.fill("SANDBOX_JS_ERROR");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await expect.poll(() => extension.toolCalls("create_file")).toHaveLength(1);
   await extension.page.getByRole("button", { name: "批准并继续" }).click();
-  await expect(extension.page.getByText("JavaScript sandbox 捕获完成")).toBeVisible();
+  await expect
+    .poll(async () => (await extension.toolCalls("create_file"))[0]?.status)
+    .toBe("committed");
+  await expect
+    .poll(() => extension.toolCalls("verify_js"))
+    .toContainEqual(expect.objectContaining({ status: "planned" }));
+  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await extension.page.getByRole("button", { name: "批准并继续" }).click();
   await expect
     .poll(() => extension.toolCalls("verify_js"))
     .toContainEqual(
@@ -22,9 +30,19 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
         observation: expect.stringContaining("sandbox runtime boom"),
       }),
     );
+  await expect(extension.page.getByText("JavaScript sandbox 捕获完成")).toBeVisible();
 
   await composer.fill("SANDBOX_HTML_VISUAL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
+  await expect.poll(() => extension.toolCalls("create_file")).toHaveLength(2);
+  await extension.page.getByRole("button", { name: "批准并继续" }).click();
+  await expect
+    .poll(async () => (await extension.toolCalls("create_file"))[1]?.status)
+    .toBe("committed");
+  await expect
+    .poll(() => extension.toolCalls("verify_html"))
+    .toContainEqual(expect.objectContaining({ status: "planned" }));
   await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toBeVisible();
   await extension.page.getByRole("button", { name: "批准并继续" }).click();
   await expect(extension.page.getByText("HTML sandbox 验证完成")).toBeVisible();

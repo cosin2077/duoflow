@@ -1083,6 +1083,9 @@ select:focus-visible {
 .wa-secret-input input {
   padding-right: 2.75rem;
 }
+.wa-secret-input:has(.wa-secret-clear) input {
+  padding-right: 4.5rem;
+}
 .wa-secret-input:focus-within input,
 .wa-secret-input:has(.wa-site-toggle.is-active) input {
   padding-right: 80px;
@@ -1106,6 +1109,9 @@ select:focus-visible {
   position: static;
   width: 15px;
   height: 15px;
+}
+.wa-secret-input .wa-secret-clear {
+  right: 34px;
 }
 .wa-site-toggle,
 .wa-secret-input .wa-site-toggle {
@@ -1614,6 +1620,9 @@ select:focus-visible {
   grid-template-columns: minmax(0, 1fr) 32px 36px;
   align-items: center;
   gap: 8px;
+}
+.wa-provider-form .wa-secret-input:has(.wa-secret-clear):has(.wa-site-toggle) {
+  grid-template-columns: minmax(0, 1fr) 32px 32px 36px;
 }
 .wa-provider-form .wa-secret-input:has(.wa-site-toggle) > input {
   width: auto;
@@ -2248,6 +2257,15 @@ select:focus-visible {
     monospace;
   tab-size: 2;
 }
+.wa-hook-origins {
+  min-height: 72px;
+  font:
+    12px / 1.55 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
 .wa-hook-source-preview {
   max-height: 360px;
   overflow: auto;
@@ -2761,7 +2779,7 @@ select:focus-visible {
   }
   .wa-provider-form .wa-secret-input:has(.wa-site-toggle) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    grid-template-columns: minmax(0, 1fr) 44px 44px 32px;
     align-items: center;
     gap: 8px;
   }

@@ -44,6 +44,8 @@ export interface BrowserToolDependencies {
   safeFetchText?: ResearchToolDependencies["safeFetchText"];
   cdp: ResearchToolDependencies["cdp"] & BrowserRuntimeToolDependencies["cdp"];
   downloads: BrowserRuntimeToolDependencies["downloads"];
+  clearConsoleLogs: BrowserRuntimeToolDependencies["clearConsoleLogs"];
+  flushConsoleLogs: BrowserRuntimeToolDependencies["flushConsoleLogs"];
   artifacts: Pick<ArtifactService, "create" | "get">;
   browserControl?: Parameters<typeof registerBrowserControlTools>[1];
   nativeBrowser?: NativeBrowserToolDependencies;
@@ -209,6 +211,8 @@ export function createBrowserToolRegistry(
   registerBrowserRuntimeTools(registry, {
     cdp: dependencies.cdp,
     downloads: dependencies.downloads,
+    clearConsoleLogs: dependencies.clearConsoleLogs,
+    flushConsoleLogs: dependencies.flushConsoleLogs,
     requestCompaction: dependencies.requestCompaction,
     ...(dependencies.openBackgroundTask === undefined
       ? {}

@@ -4,6 +4,7 @@ import {
   type LifecycleHook,
   normalizeLifecycleHook,
 } from "./lifecycle-hooks";
+import { LifecycleHookInputSchema } from "./lifecycle-hooks-schema";
 
 function createStorage(initial: unknown[] = []) {
   let value = structuredClone(initial);
@@ -46,6 +47,30 @@ const testExecuteHook = async ({
 };
 
 describe("lifecycle hook manager", () => {
+  it("keeps legacy records in MAIN and validates isolated-world network origins", () => {
+    const legacy = LifecycleHookInputSchema.parse(hook());
+    expect(legacy).toMatchObject({ executionWorld: "MAIN", connectOrigins: [] });
+
+    expect(
+      LifecycleHookInputSchema.safeParse(
+        hook({ executionWorld: "USER_SCRIPT", connectOrigins: ["https://api.example"] }),
+      ).success,
+    ).toBe(true);
+    expect(
+      LifecycleHookInputSchema.safeParse(
+        hook({ executionWorld: "USER_SCRIPT", connectOrigins: ["https://api.example/path"] }),
+      ).success,
+    ).toBe(false);
+    expect(
+      LifecycleHookInputSchema.safeParse(
+        hook({
+          executionWorld: "USER_SCRIPT",
+          connectOrigins: ["https://api.example", "https://api.example"],
+        }),
+      ).success,
+    ).toBe(false);
+  });
+
   it("normalizes settings records with stable identity and preserved timestamps", () => {
     const normalized = normalizeLifecycleHook(hook(), {
       now: () => 2_000,

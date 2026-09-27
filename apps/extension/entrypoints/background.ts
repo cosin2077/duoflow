@@ -27,6 +27,10 @@ import {
   lifecycleHookCancelMainWorldCode,
 } from "../src/features/agent/lifecycle-hook-main-world";
 import {
+  LIFECYCLE_HOOK_RUNTIME_MESSAGE,
+  LifecycleHookRuntimeBroker,
+} from "../src/features/agent/lifecycle-hook-runtime";
+import {
   LIFECYCLE_HOOK_STORAGE_KEY,
   type LifecycleHook,
   normalizeLifecycleHook,
@@ -122,6 +126,10 @@ import {
   RunNotificationService,
 } from "../src/features/notifications/run-notifications";
 import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
+import {
+  assertPageConsoleCommandAck,
+  createPageConsoleCaptureRoute,
+} from "../src/features/page-control/cdp/console-capture";
 import { installConsoleHistoryLifecycle } from "../src/features/page-control/cdp/console-lifecycle";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
 import { createTrustedPageCommandSender } from "../src/features/page-control/cdp/trusted-input";
@@ -1079,26 +1087,79 @@ export default defineBackground(() => {
   const privilegedCustomToolFetch = new PrivilegedCustomToolFetchBroker({
     extensionId: chrome.runtime.id,
   });
+  const lifecycleHookRuntime = new LifecycleHookRuntimeBroker({
+    extensionId: chrome.runtime.id,
+    iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
+    notifications: chrome.notifications,
+    storage: chrome.storage.local,
+    async isHookCurrent(hookId, revision, origin) {
+      const snapshot = await settings.getSnapshot();
+      if (
+        !snapshot.permissions.enhancedControl.enabled ||
+        snapshot.permissions.enhancedControl.acknowledgedAt === undefined
+      ) {
+        return false;
+      }
+      const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
+      const rawHooks = stored[LIFECYCLE_HOOK_STORAGE_KEY];
+      if (!Array.isArray(rawHooks)) return false;
+      const rawHook = rawHooks.find(
+        (candidate: unknown) =>
+          typeof candidate === "object" &&
+          candidate !== null &&
+          "id" in candidate &&
+          candidate.id === hookId,
+      );
+      const parsed = LifecycleHookInputSchema.safeParse(rawHook);
+      if (
+        !parsed.success ||
+        parsed.data.enabled !== true ||
+        parsed.data.executionWorld !== "USER_SCRIPT" ||
+        parsed.data.revision !== revision
+      ) {
+        return false;
+      }
+      return (
+        parsed.data.scope === "global" ||
+        parsed.data.scope.type === "global" ||
+        parsed.data.scope.origin === origin
+      );
+    },
+  });
+  const activeLifecycleExecutions = new Map<
+    string,
+    {
+      tabId: number;
+      documentId: string;
+      chromeDocumentId?: string;
+      world: chrome.userScripts.ExecutionWorld;
+      worldId?: string;
+      revokeCapabilities: () => void;
+    }
+  >();
   chrome.runtime.onUserScriptMessage.addListener((message, sender, sendResponse) => {
     if (
       typeof message !== "object" ||
       message === null ||
       !("type" in message) ||
-      ![PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE, PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE].includes(
-        String(message.type),
-      )
+      ![
+        PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
+        PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE,
+        LIFECYCLE_HOOK_RUNTIME_MESSAGE,
+      ].includes(String(message.type))
     ) {
       return undefined;
     }
-    void privilegedCustomToolFetch
-      .handleMessage(message, sender)
-      .then(sendResponse)
-      .catch(() =>
-        sendResponse({
-          ok: false,
-          error: domainError("INTERNAL", "Custom tool network request failed", true),
-        }),
-      );
+    const operation =
+      message.type === LIFECYCLE_HOOK_RUNTIME_MESSAGE
+        ? lifecycleHookRuntime.handleMessage(message, sender)
+        : privilegedCustomToolFetch.handleMessage(message, sender);
+    void operation.then(sendResponse).catch(() =>
+      sendResponse({
+        ok: false,
+        error: domainError("INTERNAL", "Custom tool network request failed", true),
+      }),
+    );
     return true;
   });
   const enhancedPageScript = new EnhancedPageScriptManager(
@@ -1313,6 +1374,28 @@ export default defineBackground(() => {
         },
         cdp,
         downloads: chrome.downloads,
+        clearConsoleLogs: async (tabId) => {
+          const documentId = documents.get(tabId, 0)?.documentId;
+          if (documentId === undefined) throw new Error("页面文档尚未注册，无法清空控制台缓冲区");
+          cdp.clearConsoleLogs(tabId);
+          const response = await chrome.tabs.sendMessage(
+            tabId,
+            { type: "web-assist.console.clear", documentId },
+            { frameId: 0 },
+          );
+          assertPageConsoleCommandAck(response, "clear");
+          cdp.clearConsoleLogs(tabId);
+        },
+        flushConsoleLogs: async (tabId) => {
+          const documentId = documents.get(tabId, 0)?.documentId;
+          if (documentId === undefined) throw new Error("页面文档尚未注册，无法读取控制台缓冲区");
+          const response = await chrome.tabs.sendMessage(
+            tabId,
+            { type: "web-assist.console.flush", documentId },
+            { frameId: 0 },
+          );
+          assertPageConsoleCommandAck(response, "flush");
+        },
         artifacts,
         browserControl,
         nativeBrowser: {
@@ -1969,6 +2052,11 @@ export default defineBackground(() => {
   void settings.restrictToTrustedContexts().catch(() => undefined);
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
+    if (changes[LIFECYCLE_HOOK_STORAGE_KEY] !== undefined) {
+      for (const execution of activeLifecycleExecutions.values()) {
+        execution.revokeCapabilities();
+      }
+    }
     if (
       changes[PAGE_AUTOMATION_STORAGE_KEY] !== undefined ||
       changes[LIFECYCLE_HOOK_STORAGE_KEY] !== undefined ||
@@ -1982,6 +2070,10 @@ export default defineBackground(() => {
     if (revocation.enhancedControl) {
       void enhancedControl.cleanupAll().catch(() => undefined);
       privilegedCustomToolFetch.revokeAll();
+      lifecycleHookRuntime.revokeAll();
+      for (const execution of activeLifecycleExecutions.values()) {
+        execution.revokeCapabilities();
+      }
       void pageSource.revokeJavaScriptOverlays().catch(() => undefined);
       void chrome.tabs
         .query({})
@@ -2082,10 +2174,37 @@ export default defineBackground(() => {
     },
     plugins: runtimePlugins,
   });
-  const activeLifecycleExecutions = new Map<
-    string,
-    { tabId: number; documentId: string; chromeDocumentId?: string }
-  >();
+  const captureConsoleRoute = createPageConsoleCaptureRoute({
+    extensionId: chrome.runtime.id,
+    getDocument: (tabId, frameId) => documents.get(tabId, frameId),
+    record: (tabId, entries) => cdp.recordConsoleLogs(tabId, entries),
+    ready: (tabId) => cdp.markPageConsoleCaptureReady(tabId),
+  });
+  const captureConsole = async (
+    request: Parameters<typeof captureConsoleRoute>[0],
+    sender: Parameters<typeof captureConsoleRoute>[1],
+  ) => {
+    const tabId = sender.tab?.id;
+    if (tabId === undefined || sender.frameId !== 0 || sender.documentId === undefined) {
+      return captureConsoleRoute(request, sender);
+    }
+    try {
+      const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+      if (frame?.documentId !== sender.documentId) return captureConsoleRoute(request, sender);
+      const current = documents.get(tabId, 0);
+      if (current?.chromeDocumentId !== sender.documentId) {
+        await recoverRegisteredDocument({
+          tabId,
+          frameId: 0,
+          chromeDocumentId: sender.documentId,
+          url: frame.url,
+        });
+      }
+    } catch {
+      return captureConsoleRoute(request, sender);
+    }
+    return captureConsoleRoute(request, sender);
+  };
   const handleBackgroundMessage = createBackgroundMessageHandler({
     extensionId: chrome.runtime.id,
     pagePluginRoute,
@@ -2093,6 +2212,7 @@ export default defineBackground(() => {
     openUrl: (url) => chrome.tabs.create({ url, active: true }),
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
     isTrusted: isTrustedExtensionPage,
+    captureConsole,
     publicSettings: publicSettingsRoute,
     readiness: async (_request, sender) => {
       const [status, snapshot] = await Promise.all([
@@ -2279,13 +2399,17 @@ export default defineBackground(() => {
         }
         const eventUrl = execute.event.url ?? target.url ?? sender.url;
         let eventOrigin = "";
+        let targetOrigin = "";
         try {
           eventOrigin = new URL(eventUrl ?? "").origin;
+          targetOrigin = new URL(target.url ?? "").origin;
         } catch {
           eventOrigin = "";
         }
         if (
           !eventOrigin ||
+          eventOrigin !== targetOrigin ||
+          !["http:", "https:"].includes(new URL(eventUrl ?? "").protocol) ||
           (typeof hook.scope === "object" &&
             hook.scope !== null &&
             hook.scope.type === "origin" &&
@@ -2299,6 +2423,53 @@ export default defineBackground(() => {
             error: domainError("PERMISSION_DENIED", "生命周期 Hook 作用域或触发器不匹配"),
           };
         }
+        const world = hook.executionWorld;
+        let worldId: string | undefined;
+        let runtimeGrant: ReturnType<typeof lifecycleHookRuntime.issue> | undefined;
+        let fetchGrant: ReturnType<typeof privilegedCustomToolFetch.issue> | undefined;
+        if (world === "USER_SCRIPT") {
+          const permission = (await settings.getSnapshot()).permissions.enhancedControl;
+          if (!permission.enabled || permission.acknowledgedAt === undefined) {
+            return {
+              version: 1 as const,
+              id: request.id,
+              ok: false as const,
+              error: domainError("PERMISSION_DENIED", "隔离世界 Hook 需要先启用并确认增强页面控制"),
+            };
+          }
+          if (chrome.userScripts.configureWorld === undefined) {
+            return {
+              version: 1 as const,
+              id: request.id,
+              ok: false as const,
+              error: domainError("INVALID_CONFIGURATION", "Chrome userScripts 消息通道不可用"),
+            };
+          }
+          worldId = `wa-lifecycle-${crypto.randomUUID()}`;
+          const capabilityTarget = {
+            tabId: sender.tab.id,
+            frameId: 0,
+            documentId: sender.documentId,
+            origin: eventOrigin,
+          };
+          runtimeGrant = lifecycleHookRuntime.issue({
+            hookId: hook.id ?? execute.hookId,
+            revision: hook.revision ?? execute.revision,
+            target: capabilityTarget,
+          });
+          fetchGrant = privilegedCustomToolFetch.issue({
+            runId: RunIdSchema.parse(createId("run")),
+            target: {
+              ...capabilityTarget,
+              chromeDocumentId: sender.documentId,
+            },
+            connectOrigins: hook.connectOrigins,
+          });
+        }
+        const revokeCapabilities = () => {
+          runtimeGrant?.revoke();
+          fetchGrant?.revoke();
+        };
         const code = buildLifecycleHookMainWorldCode(
           hook.source,
           execute.event,
@@ -2312,25 +2483,48 @@ export default defineBackground(() => {
             triggers: hook.triggers,
             timeoutMs: hook.options.timeoutMs,
           },
+          runtimeGrant === undefined || fetchGrant === undefined
+            ? undefined
+            : { token: runtimeGrant.token, fetchToken: fetchGrant.token },
         );
         activeLifecycleExecutions.set(execute.executionId, {
           tabId: sender.tab.id,
           documentId: execute.documentId,
           ...(sender.documentId === undefined ? {} : { chromeDocumentId: sender.documentId }),
+          world,
+          ...(worldId === undefined ? {} : { worldId }),
+          revokeCapabilities,
         });
-        let results: chrome.userScripts.InjectionResult[];
+        let results: chrome.userScripts.InjectionResult[] = [];
         try {
+          if (worldId !== undefined) {
+            await chrome.userScripts.configureWorld({ worldId, messaging: true });
+          }
           results = await chrome.userScripts.execute({
             target:
               sender.documentId === undefined
                 ? { tabId: sender.tab.id, frameIds: [0] }
                 : { tabId: sender.tab.id, documentIds: [sender.documentId] },
-            world: "MAIN",
+            world,
+            ...(worldId === undefined ? {} : { worldId }),
             injectImmediately: true,
             js: [{ code }],
           });
+        } catch (error) {
+          return {
+            version: 1 as const,
+            id: request.id,
+            ok: false as const,
+            error: domainError("INTERNAL", "生命周期 Hook 执行失败", true, {
+              error: String(error instanceof Error ? error.message : error).slice(0, 1000),
+            }),
+          };
         } finally {
           activeLifecycleExecutions.delete(execute.executionId);
+          revokeCapabilities();
+          if (worldId !== undefined) {
+            await chrome.userScripts.resetWorldConfiguration(worldId).catch(() => undefined);
+          }
         }
         const failure = results.find((result) => result.error !== undefined);
         if (failure?.error !== undefined) {
@@ -2338,7 +2532,7 @@ export default defineBackground(() => {
             version: 1 as const,
             id: request.id,
             ok: false as const,
-            error: domainError("INTERNAL", "生命周期 Hook MAIN world 执行失败", false, {
+            error: domainError("INTERNAL", `生命周期 Hook ${world} 执行失败`, false, {
               error: failure.error,
             }),
           };
@@ -2384,13 +2578,15 @@ export default defineBackground(() => {
             value: { cancelled: false },
           };
         }
+        active.revokeCapabilities();
         try {
           await chrome.userScripts.execute({
             target:
               active.chromeDocumentId === undefined
                 ? { tabId: active.tabId, frameIds: [0] }
                 : { tabId: active.tabId, documentIds: [active.chromeDocumentId] },
-            world: "MAIN",
+            world: active.world,
+            ...(active.worldId === undefined ? {} : { worldId: active.worldId }),
             injectImmediately: true,
             js: [{ code: lifecycleHookCancelMainWorldCode(cancel.executionId) }],
           });

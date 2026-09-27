@@ -787,7 +787,7 @@ describe("ChatShell", () => {
       dataTransfer: { files: [oversized], types: ["Files"] },
     });
 
-    expect(await screen.findByText("单个附件不能超过 10 MB")).toBeVisible();
+    expect(await screen.findByText(/单个附件不能超过 10 MB/)).toBeVisible();
   });
 
   it("restores message following after the user sends an accepted instruction", async () => {

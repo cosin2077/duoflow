@@ -302,21 +302,25 @@ export class ConversationRepository {
   }
 
   async get(id: ConversationId): Promise<ConversationAggregate | undefined> {
-    const storedConversation = await this.database.conversations.get(id);
-    if (storedConversation === undefined) {
-      return undefined;
-    }
+    return this.database.transaction(
+      "r",
+      [this.database.conversations, this.database.messages],
+      async () => {
+        const storedConversation = await this.database.conversations.get(id);
+        if (storedConversation === undefined) return undefined;
 
-    const conversation = ConversationSchema.parse(storedConversation);
-    const storedMessages = await this.database.messages.bulkGet(conversation.messageIds);
-    const messages = storedMessages.map((message, index) => {
-      if (message === undefined) {
-        throw new Error(`Conversation message is missing at index ${index}`);
-      }
-      return CanonicalMessageSchema.parse(message);
-    });
+        const conversation = ConversationSchema.parse(storedConversation);
+        const storedMessages = await this.database.messages.bulkGet(conversation.messageIds);
+        const messages = storedMessages.map((message, index) => {
+          if (message === undefined) {
+            throw new Error(`Conversation message is missing at index ${index}`);
+          }
+          return CanonicalMessageSchema.parse(message);
+        });
 
-    return { conversation, messages };
+        return { conversation, messages };
+      },
+    );
   }
 
   async updateAgentStatus(

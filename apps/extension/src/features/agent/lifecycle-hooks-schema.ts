@@ -10,6 +10,8 @@ export const LIFECYCLE_HOOK_TRIGGERS = [
 
 export const LifecycleHookTriggerSchema = z.enum(LIFECYCLE_HOOK_TRIGGERS);
 export type LifecycleHookTrigger = (typeof LIFECYCLE_HOOK_TRIGGERS)[number];
+export const LifecycleHookExecutionWorldSchema = z.enum(["MAIN", "USER_SCRIPT"]);
+export type LifecycleHookExecutionWorld = z.infer<typeof LifecycleHookExecutionWorldSchema>;
 
 const ExactOriginSchema = z
   .string()
@@ -31,6 +33,16 @@ const ExactOriginSchema = z
       return false;
     }
   }, "origin 必须是精确的 http/https origin");
+
+const LifecycleHookConnectOriginsSchema = z
+  .array(ExactOriginSchema)
+  .max(50)
+  .superRefine((values, context) => {
+    if (new Set(values).size !== values.length) {
+      context.addIssue({ code: "custom", message: "connectOrigins 不能重复" });
+    }
+  })
+  .default([]);
 
 export const LifecycleHookScopeSchema = z.union([
   z.literal("global"),
@@ -70,6 +82,8 @@ export const LifecycleHookInputSchema = z
       .trim()
       .min(1)
       .max(64 * 1024),
+    executionWorld: LifecycleHookExecutionWorldSchema.default("MAIN"),
+    connectOrigins: LifecycleHookConnectOriginsSchema,
     options: LifecycleHookOptionsSchema,
     enabled: z.boolean().default(true),
     revision: z.number().int().positive().optional(),
@@ -125,6 +139,14 @@ export const LIFECYCLE_HOOK_JSON_SCHEMA = {
       items: { enum: [...LIFECYCLE_HOOK_TRIGGERS] },
     },
     source: { type: "string", minLength: 1, maxLength: 64 * 1024 },
+    executionWorld: { type: "string", enum: ["MAIN", "USER_SCRIPT"], default: "MAIN" },
+    connectOrigins: {
+      type: "array",
+      maxItems: 50,
+      uniqueItems: true,
+      items: { type: "string", format: "uri" },
+      default: [],
+    },
     options: {
       type: "object",
       additionalProperties: false,

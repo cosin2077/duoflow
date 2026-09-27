@@ -2524,6 +2524,7 @@ describe("AgentWorkflow", () => {
       content: "用户要求读取页面，页面标题为 Example。",
       contextSummary: {
         throughMessageId: before.messages.at(-1)?.id,
+        anchorUserId: null,
         originalMessageCount: before.messages.length,
       },
     });
@@ -4588,7 +4589,7 @@ describe("AgentWorkflow", () => {
     });
   });
 
-  it("persists only redacted tool arguments while restoring protected values after approval", async () => {
+  it("restores protected values after approval and repairs a missing assistant tool call", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const download = ToolDefinitionSchema.parse({
@@ -4712,6 +4713,19 @@ describe("AgentWorkflow", () => {
       }),
     ).not.toContain("secret-cookie");
 
+    const pending = await workflow.getPendingApproval(started.run.id);
+    const interrupted = await workflow.getSnapshot(started.run.id);
+    if (!pending || !interrupted) throw new Error("approval snapshot is missing");
+    const retainedMessages = interrupted.messages.filter(({ role }) => role !== "assistant");
+    await new ConversationRepository(database).save(
+      ConversationSchema.parse({
+        ...interrupted.conversation,
+        messageIds: retainedMessages.map(({ id }) => id),
+        revision: interrupted.conversation.revision + 1,
+      }),
+      retainedMessages,
+    );
+
     await workflow.resolveApproval(started.run.id, "approve");
     await workflow.waitForIdle(started.run.id);
 
@@ -4719,6 +4733,41 @@ describe("AgentWorkflow", () => {
       expect.objectContaining({ arguments: rawArguments }),
       expect.objectContaining({ site: "https://example.test/article" }),
     );
+    const completed = await workflow.getSnapshot(started.run.id);
+    const repairedAssistant = completed?.messages.find(
+      (message) => message.role === "assistant" && message.toolCallIds.includes(pending.id),
+    );
+    expect(repairedAssistant).toMatchObject({
+      content: "",
+      toolCalls: [
+        {
+          id: pending.idempotencyKey,
+          name: "download_file",
+          arguments: {
+            url: "https://cdn.example.test/private.pdf",
+            headerNames: ["Authorization", "Cookie"],
+          },
+        },
+      ],
+    });
+    expect(completed?.messages.map(({ role }) => role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "assistant",
+    ]);
+    expect(
+      JSON.stringify({
+        messages: await database.messages.toArray(),
+        toolCalls: await database.toolCalls.toArray(),
+      }),
+    ).not.toContain("secret-token");
+    expect(
+      JSON.stringify({
+        messages: await database.messages.toArray(),
+        toolCalls: await database.toolCalls.toArray(),
+      }),
+    ).not.toContain("secret-cookie");
     expect(cleared).toHaveBeenCalledOnce();
   });
 

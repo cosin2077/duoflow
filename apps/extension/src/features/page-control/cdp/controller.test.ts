@@ -61,8 +61,9 @@ class FakeDebugger implements CdpDebuggerAdapter {
     for (const listener of this.detachListeners) listener({ tabId }, reason);
   }
 
-  emitEvent(tabId: number, method: string, params: unknown): void {
-    for (const listener of this.eventListeners) listener({ tabId }, method, params);
+  emitEvent(tabId: number, method: string, params: unknown, sessionId?: string): void {
+    const source = { tabId, ...(sessionId === undefined ? {} : { sessionId }) };
+    for (const listener of this.eventListeners) listener(source, method, params);
   }
 }
 
@@ -312,6 +313,50 @@ describe("CdpPageController", () => {
     expect(controller.consoleLogs(4, { clear: true, limit: 20 })).toEqual([]);
     expect(controller.consoleLogs(4, { limit: 20 })).toEqual([]);
     lease.release();
+    controller.dispose();
+  });
+
+  it("keeps document-start console API records and avoids CDP duplicates", () => {
+    const debuggerAdapter = new FakeDebugger();
+    const controller = new CdpPageController(debuggerAdapter);
+    controller.markPageConsoleCaptureReady(4);
+    controller.recordConsoleLogs(4, [{ level: "warn", text: "page warning", timestamp: 123 }]);
+    debuggerAdapter.emitEvent(4, "Console.messageAdded", {
+      message: { source: "console-api", level: "warning", text: "page warning", timestamp: 123 },
+    });
+    debuggerAdapter.emitEvent(4, "Console.messageAdded", {
+      message: {
+        source: "javascript",
+        level: "error",
+        text: "Uncaught page failure",
+        timestamp: 124,
+      },
+    });
+    debuggerAdapter.emitEvent(
+      4,
+      "Console.messageAdded",
+      {
+        message: { source: "console-api", level: "warning", text: "frame warning", timestamp: 125 },
+      },
+      "subframe-session",
+    );
+
+    expect(controller.consoleLogs(4, { limit: 20 })).toEqual([
+      {
+        source: "console-api",
+        level: "warn",
+        text: "page warning",
+        timestamp: 123,
+      },
+      { source: "javascript", level: "error", text: "Uncaught page failure", timestamp: 124 },
+      { source: "console-api", level: "warn", text: "frame warning", timestamp: 125 },
+    ]);
+
+    controller.clearConsoleLogs(4);
+    debuggerAdapter.emitEvent(4, "Console.messageAdded", {
+      message: { source: "console-api", level: "log", text: "duplicate", timestamp: 125 },
+    });
+    expect(controller.consoleLogs(4, { limit: 20 })).toEqual([]);
     controller.dispose();
   });
 

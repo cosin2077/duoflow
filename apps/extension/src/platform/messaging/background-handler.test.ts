@@ -27,6 +27,7 @@ function dependencies() {
       "page.source": vi.fn(async (input: unknown) => ({ routed: "source", input })),
     },
     registerDocument: vi.fn(async () => ({ registered: true })),
+    captureConsole: vi.fn(async () => ({ accepted: 1 })),
     routeAgent: vi.fn(async () => ({ agent: true })),
     fallback: vi.fn(async () => ({ fallback: true })),
   } satisfies BackgroundMessageHandlerDependencies;
@@ -118,5 +119,30 @@ describe("background runtime message handler", () => {
     expect(deps.registerDocument).toHaveBeenCalledOnce();
     expect(deps.routeAgent).toHaveBeenCalledOnce();
     expect(deps.fallback).toHaveBeenCalledOnce();
+  });
+
+  it("routes page console capture with the actual extension content sender", async () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+    const sender = {
+      id: "extension-id",
+      url: "https://example.test/",
+      documentId: "chrome-document-1",
+      frameId: 0,
+      tab: { id: 4 },
+    };
+
+    await expect(handle(request("console.capture"), sender)).resolves.toEqual({ accepted: 1 });
+    await expect(
+      handle(request("console.capture.ready", { documentId: "doc" }), sender),
+    ).resolves.toEqual({ accepted: 1 });
+    expect(deps.captureConsole).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "console.capture" }),
+      sender,
+    );
+    expect(deps.captureConsole).toHaveBeenLastCalledWith(
+      expect.objectContaining({ method: "console.capture.ready" }),
+      sender,
+    );
   });
 });

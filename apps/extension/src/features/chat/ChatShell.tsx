@@ -175,7 +175,10 @@ export function ChatShell({
   const [shortcutError, setShortcutError] = useState<string>();
   const draftView = useConversationDraft(draftController, conversationId);
   const attachmentDrop = useAttachmentDrop({
-    onFiles: (files) => draftController.addFiles(conversationId, files).then(() => undefined),
+    onFiles: async (files) => {
+      const view = await draftController.addFiles(conversationId, files);
+      if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
+    },
   });
   const hasStreamingAssistant =
     active.includes(status) &&

@@ -17,6 +17,7 @@ import {
 export interface ConversationDraftView {
   draft: ConversationDraft;
   attachments: StoredArtifact[];
+  attachmentWarnings?: string[];
 }
 
 type DraftViewListener = (view: ConversationDraftView) => void;
@@ -70,9 +71,6 @@ export class ConversationDraftController {
     conversationId: ConversationId,
     files: readonly File[],
   ): Promise<ConversationDraftView> {
-    if (files.some(({ size }) => size > maximumDraftAttachmentBytes)) {
-      throw domainError("INVALID_MESSAGE", "单个附件不能超过 10 MB");
-    }
     return this.serialize(conversationId, async () => {
       const [current, artifacts] = await Promise.all([
         this.source.get(conversationId),
@@ -84,20 +82,46 @@ export class ConversationDraftController {
         if (artifact === undefined) throw domainError("NOT_FOUND", "Draft attachment is missing");
         return artifact;
       });
-      if (currentAttachments.length + files.length > maximumDraftAttachmentCount) {
-        throw domainError("INVALID_MESSAGE", "最多只能添加 20 个附件");
+      let count = currentAttachments.length;
+      let total = currentAttachments.reduce((sum, { size }) => sum + size, 0);
+      const accepted: File[] = [];
+      const warnings: string[] = [];
+      for (const file of files) {
+        if (file.size > maximumDraftAttachmentBytes) {
+          warnings.push(`${file.name}：单个附件不能超过 10 MB`);
+        } else if (count >= maximumDraftAttachmentCount) {
+          warnings.push(`${file.name}：草稿最多只能添加 20 个附件`);
+        } else if (total + file.size > maximumDraftBytes) {
+          warnings.push(`${file.name}：附件总大小不能超过 50 MB`);
+        } else {
+          accepted.push(file);
+          count += 1;
+          total += file.size;
+        }
       }
-      const total =
-        currentAttachments.reduce((sum, { size }) => sum + size, 0) +
-        files.reduce((sum, { size }) => sum + size, 0);
-      if (total > maximumDraftBytes) {
-        throw domainError("INVALID_MESSAGE", "附件总大小不能超过 50 MB");
+      if (accepted.length === 0) {
+        if (warnings.length > 0) throw domainError("INVALID_MESSAGE", warnings.join("；"));
+        return this.refreshView(current);
       }
-      const created = await Promise.all(files.map((file) => this.artifacts.create(file)));
+      const settled = await Promise.allSettled(accepted.map((file) => this.artifacts.create(file)));
+      const created = settled.flatMap((result, index) => {
+        if (result.status === "fulfilled") return [result.value];
+        const reason = result.reason;
+        warnings.push(
+          `${accepted[index]?.name ?? "附件"}：${
+            reason instanceof Error ? reason.message : "保存失败"
+          }`,
+        );
+        return [];
+      });
+      if (created.length === 0) {
+        throw new Error(warnings.join("；") || "所有附件均未能保存");
+      }
       const updated = await this.source.update(conversationId, current.revision, {
         artifactIds: [...current.artifactIds, ...created.map(({ id }) => id)],
       });
-      return this.refreshView(updated);
+      const view = await this.refreshView(updated);
+      return warnings.length === 0 ? view : { ...view, attachmentWarnings: warnings };
     });
   }
 

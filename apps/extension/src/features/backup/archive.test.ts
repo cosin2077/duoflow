@@ -2,7 +2,7 @@ import { webcrypto } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import vm from "node:vm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ArchiveManifestSchema,
@@ -14,7 +14,9 @@ import {
   type ArchiveAdapter,
   downloadArchive,
   listArchiveSnapshots,
+  serializeArchiveUpload,
   uploadArchive,
+  uploadArchiveAgainstLatest,
 } from "./archive-transfer";
 import { createServerArchiveAdapter } from "./server-archive";
 
@@ -319,6 +321,76 @@ describe("archive transfer", () => {
   it("accepts an empty first page when the remote cursor is null", async () => {
     const server = remote();
     await expect(listArchiveSnapshots(server.adapter)).resolves.toEqual([]);
+  });
+
+  it("serializes publication for the same provider target", async () => {
+    const order: string[] = [];
+    let release: (() => void) | undefined;
+    const first = serializeArchiveUpload("server:one", async () => {
+      order.push("first-start");
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      order.push("first-end");
+    });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const second = serializeArchiveUpload("server:one", async () => {
+      order.push("second");
+    });
+
+    expect(order).toEqual(["first-start"]);
+    release?.();
+    await Promise.all([first, second]);
+    expect(order).toEqual(["first-start", "first-end", "second"]);
+  });
+
+  it("uses Web Locks to serialize uploads across extension contexts", async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, "locks");
+    const request = vi.fn(async (_name: string, callback: () => Promise<unknown>) => callback());
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: { request },
+    });
+
+    try {
+      await expect(serializeArchiveUpload("drive:client", async () => "uploaded")).resolves.toBe(
+        "uploaded",
+      );
+      expect(request).toHaveBeenCalledWith(
+        "web-assist:archive-upload:drive:client",
+        expect.any(Function),
+      );
+    } finally {
+      if (previous === undefined) Reflect.deleteProperty(navigator, "locks");
+      else Object.defineProperty(navigator, "locks", previous);
+    }
+  });
+
+  it("rebuilds a snapshot when the remote target changes before publication", async () => {
+    const server = remote();
+    const external = await bundle();
+    external.manifest.id = `snapshot_${"c".repeat(32)}`;
+    external.manifest.createdAt = 2;
+    const putChunk = server.adapter.putChunk;
+    let injected = false;
+    server.adapter.putChunk = async (hash, data, signal) => {
+      if (!injected) {
+        injected = true;
+        server.snapshots.set(external.manifest.id, external.manifest);
+      }
+      await putChunk(hash, data, signal);
+    };
+    let builds = 0;
+    const result = await uploadArchiveAgainstLatest(server.adapter, async () => {
+      builds += 1;
+      const next = await bundle();
+      next.manifest.id = `snapshot_${builds === 1 ? "d" : "e"}`.padEnd(41, "0");
+      return next;
+    });
+
+    expect(builds).toBe(2);
+    expect(result.manifest.createdAt).toBe(3);
+    expect(server.snapshots.has(result.manifest.id)).toBe(true);
   });
 
   it("rejects extra or repeated missing hashes before uploading or publishing", async () => {

@@ -20,6 +20,34 @@ export interface ArchiveAdapter {
   ): Promise<{ snapshots: unknown[]; nextCursor: string | null }>;
 }
 
+export interface ArchiveBundleForUpload {
+  manifest: ArchiveManifest;
+  chunks: Map<string, string>;
+}
+
+const archiveUploadQueues = new Map<string, Promise<void>>();
+
+export function serializeArchiveUpload<T>(key: string, operation: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  if (locks !== undefined) {
+    return locks
+      .request<Promise<T>>(`web-assist:archive-upload:${key}`, operation)
+      .then((result) => result);
+  }
+
+  const previous = archiveUploadQueues.get(key) ?? Promise.resolve();
+  const result = previous.then(operation, operation);
+  const settled = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  archiveUploadQueues.set(key, settled);
+  void settled.finally(() => {
+    if (archiveUploadQueues.get(key) === settled) archiveUploadQueues.delete(key);
+  });
+  return result;
+}
+
 function throwIfAborted(signal?: AbortSignal): void {
   signal?.throwIfAborted();
 }
@@ -53,7 +81,7 @@ export async function uploadArchive(
   adapter: ArchiveAdapter,
   rawManifest: unknown,
   readChunk: ArchiveChunkReader,
-  options: ArchiveReadOptions = {},
+  options: ArchiveReadOptions & { beforePublish?: () => Promise<void> } = {},
 ): Promise<ArchiveManifest> {
   throwIfAborted(options.signal);
   const manifest = ArchiveManifestSchema.parse(rawManifest);
@@ -94,6 +122,8 @@ export async function uploadArchive(
     await adapter.putChunk(hash, data, options.signal);
     throwIfAborted(options.signal);
   }
+  throwIfAborted(options.signal);
+  await options.beforePublish?.();
   throwIfAborted(options.signal);
   await adapter.putSnapshot(manifest, options.signal);
   throwIfAborted(options.signal);
@@ -163,4 +193,56 @@ export async function listArchiveSnapshots(
     cursor = page.nextCursor;
   } while (cursor !== null);
   return snapshots;
+}
+
+function latestSnapshot(snapshots: readonly ArchiveManifest[]): ArchiveManifest | undefined {
+  return [...snapshots].sort(
+    (left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id),
+  )[0];
+}
+
+export async function uploadArchiveAgainstLatest(
+  adapter: ArchiveAdapter,
+  build: () => Promise<ArchiveBundleForUpload>,
+  options: ArchiveReadOptions = {},
+): Promise<{ bundle: ArchiveBundleForUpload; manifest: ArchiveManifest }> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    throwIfAborted(options.signal);
+    const baseline = latestSnapshot(await listArchiveSnapshots(adapter, options.signal));
+    const baselineId = baseline?.id ?? "";
+    const bundle = await build();
+    if (baseline && bundle.manifest.createdAt <= baseline.createdAt) {
+      bundle.manifest.createdAt = baseline.createdAt + 1;
+    }
+    try {
+      const manifest = await uploadArchive(
+        adapter,
+        bundle.manifest,
+        async (hash) => bundle.chunks.get(hash),
+        {
+          ...options,
+          beforePublish: async () => {
+            throwIfAborted(options.signal);
+            const currentId =
+              latestSnapshot(await listArchiveSnapshots(adapter, options.signal))?.id ?? "";
+            throwIfAborted(options.signal);
+            if (currentId !== baselineId) {
+              throw Object.assign(new Error("归档目标已更新，正在重新生成快照"), {
+                code: "ARCHIVE_SOURCE_CONFLICT",
+              });
+            }
+          },
+        },
+      );
+      return { bundle, manifest };
+    } catch (error) {
+      const conflict =
+        error !== null &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === "ARCHIVE_SOURCE_CONFLICT";
+      if (!conflict || attempt === 2) throw error;
+    }
+  }
+  throw new Error("Archive 上传重试耗尽");
 }

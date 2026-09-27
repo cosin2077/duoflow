@@ -254,9 +254,10 @@ describe("extension archive", () => {
     const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
       bundle.chunks.get(hash),
     );
-    expect(validated.globals).toEqual(
-      expect.objectContaining({ pageAutomations: [pageRule], lifecycleHooks: [lifecycleHook] }),
-    );
+    expect(validated.globals).toMatchObject({
+      pageAutomations: [expect.objectContaining(pageRule)],
+      lifecycleHooks: [expect.objectContaining(lifecycleHook)],
+    });
     pageRules = [];
     hooks = [];
     await restoreExtensionArchive(
@@ -265,8 +266,8 @@ describe("extension archive", () => {
       bundle,
       { runtimeState },
     );
-    expect(pageRules).toEqual([pageRule]);
-    expect(hooks).toEqual([lifecycleHook]);
+    expect(pageRules).toEqual([expect.objectContaining(pageRule)]);
+    expect(hooks).toEqual([expect.objectContaining(lifecycleHook)]);
   });
 
   it("includes a conversation whose page record has an origin even without a run", async () => {

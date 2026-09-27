@@ -164,13 +164,61 @@ describe("SettingsView", () => {
     const search = await screen.findByLabelText("AnySearch API Key");
     const token = screen.getByLabelText("Server Token");
     expect(search).toHaveAttribute("type", "password");
+    expect(search).toHaveValue("");
     expect(token).toHaveAttribute("type", "password");
+    expect(token).toHaveValue("");
 
     await user.click(screen.getByRole("button", { name: "显示 AnySearch API Key" }));
     await user.click(screen.getByRole("button", { name: "显示 Server Token" }));
 
     expect(search).toHaveAttribute("type", "text");
     expect(token).toHaveAttribute("type", "text");
+  });
+
+  it("clears saved Search, Server Token, and Server password credentials explicitly", async () => {
+    const base = snapshot();
+    const initial = snapshot({
+      services: {
+        ...base.services,
+        search: { apiKey: "search-secret" },
+        server: {
+          ...base.services.server,
+          url: "https://server.example",
+          authMode: "token",
+          token: "token-secret",
+          username: "server-user",
+          password: "password-secret",
+        },
+      },
+    });
+    const source = sourceFor(initial);
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<OptionsApp settingsSource={source} />);
+
+    await user.click(await screen.findByRole("button", { name: "清除 AnySearch API Key" }));
+    await waitFor(() =>
+      expect(source.saveServices).toHaveBeenLastCalledWith(
+        expect.objectContaining({ search: { apiKey: "" } }),
+      ),
+    );
+
+    await user.click(screen.getByRole("button", { name: "清除 Server Token" }));
+    await waitFor(() =>
+      expect(source.saveServices).toHaveBeenLastCalledWith(
+        expect.objectContaining({ server: expect.objectContaining({ token: "" }) }),
+      ),
+    );
+
+    await user.selectOptions(screen.getByLabelText("鉴权方式"), "basic");
+    const password = await screen.findByLabelText("密码");
+    expect(password).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "清除 Server 密码" }));
+    await waitFor(() =>
+      expect(source.saveServices).toHaveBeenLastCalledWith(
+        expect.objectContaining({ server: expect.objectContaining({ password: "" }) }),
+      ),
+    );
   });
 
   it("renders the approved settings sections in one stable document order", async () => {
@@ -367,6 +415,44 @@ describe("SettingsView", () => {
     );
     expect(screen.getByRole("button", { name: "测试连接" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "保存模型配置" })).not.toBeInTheDocument();
+  });
+
+  it("does not backfill a saved Provider API Key and can explicitly clear it", async () => {
+    const initial = snapshot({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "主模型",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "agent-model",
+            translationModel: "",
+            visionModel: "",
+            contextWindow: 1_000_000,
+            maxTurns: 2_000,
+            apiKey: "provider-secret",
+          },
+        ],
+        activeProfileId: "primary",
+        siteOverrides: {},
+      },
+    });
+    const source = sourceFor(initial);
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<OptionsApp settingsSource={source} />);
+
+    const apiKey = await screen.findByLabelText("API Key");
+    expect(apiKey).toHaveValue("");
+    expect(apiKey).toHaveAttribute("placeholder", "已配置，留空保持原值");
+
+    await user.click(screen.getByRole("button", { name: "清除 API Key" }));
+    await waitFor(() =>
+      expect(
+        vi.mocked(source.saveProvider).mock.calls.some(([profile]) => profile.apiKey === undefined),
+      ).toBe(true),
+    );
   });
 
   it("keeps an inactive site-aware provider draft pending until pin selects site scope", async () => {
@@ -604,7 +690,7 @@ describe("SettingsView", () => {
     expect(source.loadContext).toHaveBeenCalledOnce();
   });
 
-  it("updates the AnySearch input after a trusted Server restore", async () => {
+  it("keeps restored AnySearch credentials redacted in the settings input", async () => {
     const base = snapshot();
     const initial = snapshot({
       services: {
@@ -621,14 +707,16 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={source} serverSource={serverSource} />);
 
     const input = await screen.findByLabelText("AnySearch API Key");
-    await waitFor(() => expect(input).toHaveValue("before-secret"));
+    expect(input).toHaveValue("");
+    expect(input).toHaveAttribute("placeholder", "已配置，留空保持原值");
     await userEvent.setup().click(screen.getByRole("button", { name: "检测连接" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled(),
     );
     await userEvent.setup().click(screen.getByRole("button", { name: "从 Server 恢复配置" }));
 
-    await waitFor(() => expect(input).toHaveValue("restored-secret"));
+    await waitFor(() => expect(screen.getByText("旧版配置已读取，请迁移到归档中心")).toBeVisible());
+    expect(input).toHaveValue("");
   });
 
   it("rolls back AnySearch state when saving fails", async () => {

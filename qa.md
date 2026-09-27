@@ -1,5 +1,13 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-26 `console_logs` 持续捕获与立即读取
+
+- 修复 isolated content 与 MAIN-world `document_start` 脚本之间一次性握手丢包；现在 MAIN-world 返回 ready ACK 后，扩展才标记连续捕获就绪。
+- `console_logs` 读取前要求 MAIN-world 清空批次计时器并 flush，等待 isolated queue 批量转发和 background 入队完成；清空等待主世界确认，屏障后产生的新日志会保留。
+- 定向 Extension Vitest：7 个文件、105/105；全量 Extension Vitest：168 个文件、1409/1409；TypeScript、相关文件 Biome、WXT production build 通过。MV3 manifest 将入口列为 `world: MAIN`、`run_at: document_start`。
+- 完整 CDP Chromium E2E 文件：2/2，通过，包含 capture/read/clear/read 和既有截图/空闲 detach。首次 E2E 明确暴露紧邻清空后读取的 200ms 批次延迟，加入读取 flush 屏障后复验通过。
+- 未覆盖真实站点、OOPIF/worker、文件 URL 授权和 62 项完整双运行时差分。上游仍为 Client `0.63.7` / Server `0.21.0`，sibling worktree 干净。
+
 ## 2026-09-25 Client `console_logs` 文档隔离
 
 - 上游 console capture 源码与工具清空合同已复核。扩展顶层导航提交会清除该 Tab 的旧文档日志；关闭 Tab 会清理缓存。`clear:true` 返回 `{"ok":true,"cleared":true}`。

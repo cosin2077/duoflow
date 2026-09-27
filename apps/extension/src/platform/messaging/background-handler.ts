@@ -45,6 +45,7 @@ export interface BackgroundMessageHandlerDependencies {
   pageAutomation?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   lifecycleHooks?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   registerDocument(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
+  captureConsole(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown> | unknown;
   routeAgent(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
   fallback(message: unknown): Promise<unknown>;
 }
@@ -160,6 +161,9 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
 
     if (request.method === "document.register") {
       return dependencies.registerDocument(request, sender);
+    }
+    if (request.method === "console.capture" || request.method === "console.capture.ready") {
+      return Promise.resolve(dependencies.captureConsole(request, sender));
     }
     if (request.method === "page.automation.load" || request.method === "page.automation.save") {
       if (dependencies.pageAutomation === undefined) {

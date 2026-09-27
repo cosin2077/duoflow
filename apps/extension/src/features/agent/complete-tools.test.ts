@@ -111,6 +111,8 @@ function createRegistry(
         : { renderAnnotations: overrides.renderAnnotations }),
       cdp: overrides.cdp ?? { acquire: vi.fn(), consoleLogs: vi.fn(() => []) },
       downloads: { download: overrides.download ?? vi.fn(async () => 1) },
+      clearConsoleLogs: vi.fn(async () => undefined),
+      flushConsoleLogs: vi.fn(async () => undefined),
       artifacts,
       runSubAgent: vi.fn(async () => "子任务结果"),
       ...(overrides.interpretScreenshot === undefined
@@ -717,6 +719,8 @@ describe("complete browser Agent tools", () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
     const download = vi.fn(async () => 42);
+    const clearConsoleLogs = vi.fn(async () => undefined);
+    const flushConsoleLogs = vi.fn(async () => undefined);
     const send = vi.fn(async () => ({}));
     const release = vi.fn();
     const consoleLogs = vi.fn(
@@ -756,6 +760,8 @@ describe("complete browser Agent tools", () => {
           consoleLogs,
         },
         downloads: { download },
+        clearConsoleLogs,
+        flushConsoleLogs,
         artifacts,
         runSubAgent: vi.fn(),
         requestCompaction: vi.fn(async () => ({ throughMessageId: createId("message") })),
@@ -793,7 +799,8 @@ describe("complete browser Agent tools", () => {
     );
     expect(send).toHaveBeenCalledWith("Console.enable");
     expect(consoleLogs).toHaveBeenCalledWith(1, { level: "error", limit: 20, clear: false });
-    expect(consoleLogs).toHaveBeenCalledWith(1, { limit: 50, clear: true });
+    expect(clearConsoleLogs).toHaveBeenCalledWith(1);
+    expect(flushConsoleLogs).toHaveBeenCalledWith(1);
     expect(send).toHaveBeenCalledOnce();
     expect(release).toHaveBeenCalledOnce();
   });
@@ -1347,6 +1354,21 @@ describe("complete browser Agent tools", () => {
       source: "const ready = true;",
       timeout: 3_000,
       visual: false,
+    });
+  });
+
+  it("requires high-risk approval for HTML and JavaScript sandbox execution", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = createRegistry(database);
+
+    expect(registry.get("verify_html")?.definition.capability).toMatchObject({
+      effect: "read",
+      risk: "critical",
+    });
+    expect(registry.get("verify_js")?.definition.capability).toMatchObject({
+      effect: "read",
+      risk: "critical",
     });
   });
 

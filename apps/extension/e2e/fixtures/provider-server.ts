@@ -126,7 +126,14 @@ export class ProviderFixtureServer {
 
   async start(): Promise<void> {
     this.secondary = createServer((request, response) => {
-      response.setHeader("access-control-allow-origin", "*");
+      if (request.url !== "/lifecycle-hook-data") {
+        response.setHeader("access-control-allow-origin", "*");
+      }
+      if (request.url === "/lifecycle-hook-data") {
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify({ source: "extension-broker" }));
+        return;
+      }
       if (request.url === "/custom-tool-data") {
         this.customToolFetchRequests.push({
           ...(request.headers.cookie === undefined ? {} : { cookie: request.headers.cookie }),
@@ -725,6 +732,12 @@ export class ProviderFixtureServer {
           return;
         case "CDP_SCREENSHOT":
           sendTool(response, "provider-cdp", "take_screenshot", { area: "fullpage" });
+          return;
+        case "CONSOLE_LOG_CAPTURE":
+          sendTool(response, "provider-console-capture", "console_logs", { limit: 20 });
+          return;
+        case "CONSOLE_LOG_CLEAR":
+          sendTool(response, "provider-console-clear", "console_logs", { clear: true });
           return;
         case "CLICK_AT":
           sendTool(response, "provider-click-at", "click_at", {

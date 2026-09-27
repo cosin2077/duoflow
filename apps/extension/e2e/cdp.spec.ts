@@ -1,5 +1,63 @@
 import { expect, test } from "./fixtures/extension";
 
+test("captures page console output continuously and clears queued document records", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await extension.page.evaluate(() => console.error("continuous-console-capture-marker"));
+  await extension.page.waitForTimeout(300);
+
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page
+    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .fill("CONSOLE_LOG_CAPTURE");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect
+    .poll(() => extension.toolCalls("console_logs"))
+    .toContainEqual(
+      expect.objectContaining({
+        status: "committed",
+        observation: expect.stringContaining("continuous-console-capture-marker"),
+      }),
+    );
+
+  await extension.page.evaluate(() => console.warn("console-log-clear-marker"));
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("CONSOLE_LOG_CLEAR");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect
+    .poll(() => extension.toolCalls("console_logs"))
+    .toContainEqual(
+      expect.objectContaining({
+        status: "committed",
+        observation: '{"ok":true,"cleared":true}',
+      }),
+    );
+
+  await extension.page.evaluate(() => console.log("console-log-after-clear-marker"));
+  await extension.page
+    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .fill("CONSOLE_LOG_CAPTURE");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect
+    .poll(() => extension.toolCalls("console_logs"))
+    .toContainEqual(
+      expect.objectContaining({
+        status: "committed",
+        observation: expect.stringContaining("console-log-after-clear-marker"),
+      }),
+    );
+  const observations = (await extension.toolCalls("console_logs")).map(
+    ({ observation }) => observation ?? "",
+  );
+  const afterClearRead = observations.find((observation) =>
+    observation.includes("console-log-after-clear-marker"),
+  );
+  expect(afterClearRead).toBeDefined();
+  expect(afterClearRead).not.toContain("console-log-clear-marker");
+});
+
 test("captures a full-page screenshot through the real CDP controller", async ({
   extension,
   providerServer,

@@ -1,5 +1,6 @@
 import type { ServiceSettings } from "@web-assist/contracts";
 import { Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { SecretInput } from "./SecretInput";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -17,6 +18,19 @@ export function SearchSettingsView({
     onCommit: onSave,
     resetSignal,
   });
+  const [secretDraft, setSecretDraft] = useState("");
+  const secretResetSignalRef = useRef(resetSignal);
+  useEffect(() => {
+    if (secretResetSignalRef.current === resetSignal) return;
+    secretResetSignalRef.current = resetSignal;
+    setSecretDraft("");
+  }, [resetSignal]);
+  const clearSecret = () => {
+    if (!window.confirm("确认清除 AnySearch API Key？搜索功能将停止工作。")) return;
+    setSecretDraft("");
+    setDraft({ apiKey: "" });
+    flush();
+  };
 
   return (
     <details className="wa-service-block wa-service-disclosure" open>
@@ -34,13 +48,21 @@ export function SearchSettingsView({
             id="wa-anysearch-api-key"
             label="AnySearch API Key"
             autoComplete="new-password"
-            value={draft.apiKey}
-            placeholder="as_sk_...，多个 Key 用逗号分隔"
+            configured={Boolean(draft.apiKey)}
+            onClear={clearSecret}
+            value={secretDraft}
+            placeholder={draft.apiKey ? "已配置，留空保持原值" : "as_sk_...，多个 Key 用逗号分隔"}
             onChange={(event) => {
               const next = event.currentTarget.value;
-              setDraft({ apiKey: next });
+              setSecretDraft(next);
+              if (next) setDraft({ apiKey: next });
             }}
-            onBlur={flush}
+            onBlur={() => {
+              if (secretDraft) {
+                flush();
+                setSecretDraft("");
+              }
+            }}
           />
         </label>
         <p className="wa-service-help">
