@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 
-import { ProviderStreamError, type ModelEvent, type ModelProvider } from "@web-assist/agent-core";
+import { type ModelEvent, type ModelProvider, ProviderStreamError } from "@web-assist/agent-core";
 import {
   AgentRunSchema,
   ArtifactIdSchema,
@@ -488,6 +488,35 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("persists long assistant message display preferences on the conversation snapshot", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "A long answer" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "Question", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const assistant = (await workflow.getSnapshot(started.run.id))?.messages.at(-1);
+    if (assistant?.role !== "assistant") throw new Error("assistant fixture missing");
+
+    const collapsed = await workflow.setMessageCollapsed(started.run.id, assistant.id, true);
+    expect(collapsed.messages.at(-1)).toMatchObject({ id: assistant.id, collapsed: true });
+    const expanded = await workflow.setMessageCollapsed(started.run.id, assistant.id, false);
+    expect(expanded.messages.at(-1)).toMatchObject({ id: assistant.id, collapsed: false });
+  });
+
   it("uses the current execution setting for new runs and drafts", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -556,6 +585,7 @@ describe("AgentWorkflow", () => {
     await vi.waitFor(() => expect(entered).toBe(true));
 
     await workflow.stop(started.run.id, { kind: "user", code: "USER_STOPPED" });
+    await workflow.waitForIdle(started.run.id);
 
     expect(stateAtAbort).toMatchObject({
       conversationId: started.conversation.id,
@@ -566,6 +596,12 @@ describe("AgentWorkflow", () => {
       runId: started.run.id,
       type: "aborted",
       payload: { kind: "user", code: "USER_STOPPED" },
+    });
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "aborted" },
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: "assistant", runOutcome: "aborted", status: "complete" }),
+      ]),
     });
   });
 
@@ -773,6 +809,7 @@ describe("AgentWorkflow", () => {
     const artifact = await artifacts.create({
       kind: "file",
       mimeType: "image/png",
+      name: "dashboard.png",
       blob: new Blob(["image"], { type: "image/png" }),
     });
     const conversations = new ConversationRepository(database);
@@ -785,13 +822,29 @@ describe("AgentWorkflow", () => {
     });
     let attempts = 0;
     const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const judgeRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
     const workflow = new AgentWorkflow({
       database,
       supervisor,
       loadProviderProfile: async () => profile,
-      createProvider: () => ({
-        profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 1,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
         async *stream(request) {
+          if (selected.model === "judge-model") {
+            judgeRequests.push(request);
+            yield {
+              type: "text" as const,
+              delta: '{"decision":"stop","reason_code":"completed","evidence":"已核验完成"}',
+            };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
           requests.push(request);
           attempts += 1;
           if (attempts === 1) throw new Error("This model does not support image input");
@@ -833,7 +886,67 @@ describe("AgentWorkflow", () => {
     expect(snapshot?.messages[0]).toMatchObject({
       artifactDescriptions: { [artifact.id]: "页面显示一张数据仪表盘" },
     });
-    expect(snapshot?.conversation.revision).toBe(5);
+    const judgePayload = parseAutoSteeringJudgeUserMessage(
+      String(judgeRequests[0]?.messages.at(-1)?.content),
+    );
+    expect(judgePayload.taskGoal).toContain("附件：dashboard.png（image/png，5 字符/字节）");
+    expect(judgePayload.taskGoal).toContain("图片解读：页面显示一张数据仪表盘");
+    expect(JSON.stringify(judgePayload)).not.toContain("aW1hZ2U=");
+    expect(snapshot?.conversation.revision).toBe(6);
+  });
+
+  it("includes attachment metadata and image descriptions in Auto Steering context", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const artifact = await new ArtifactService(database, () => 10).create({
+      kind: "file",
+      mimeType: "text/plain",
+      name: "brief.txt",
+      blob: new Blob(["PRIVATE_FILE_CONTENT"], { type: "text/plain" }),
+    });
+    const judgeRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 1,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream(request) {
+          if (selected.model === "judge-model") {
+            judgeRequests.push(request);
+            yield {
+              type: "text" as const,
+              delta: '{"decision":"stop","reason_code":"completed","evidence":"已核验完成"}',
+            };
+          } else {
+            yield { type: "text" as const, delta: "文件摘要已完成" };
+          }
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({
+      prompt: "总结附件",
+      target: target(),
+      artifactIds: [artifact.id],
+    });
+    await workflow.waitForIdle(started.run.id);
+
+    const payload = parseAutoSteeringJudgeUserMessage(
+      String(judgeRequests[0]?.messages.at(-1)?.content),
+    );
+    expect(payload.taskGoal).toContain("附件：brief.txt（text/plain，20 字符/字节）");
+    expect(JSON.stringify(payload)).not.toContain("PRIVATE_FILE_CONTENT");
+    expect(JSON.stringify(payload)).not.toContain("blob");
   });
 
   it("reports a failed run to the failure reflection hook exactly once", async () => {
@@ -846,8 +959,8 @@ describe("AgentWorkflow", () => {
       loadProviderProfile: async () => profile,
       createProvider: () => ({
         profile,
-        // biome-ignore lint/correctness/useYield: this provider exercises failure before the first stream event.
         async *stream() {
+          yield { type: "text" as const, delta: "已开始执行" };
           throw new Error("页面结构与预期不一致");
         },
       }),
@@ -867,6 +980,16 @@ describe("AgentWorkflow", () => {
       profile,
     );
     const snapshot = await workflow.getSnapshot(started.run.id);
+    expect(snapshot?.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: "assistant",
+          content: "已开始执行",
+          runOutcome: "error",
+          status: "complete",
+        }),
+      ]),
+    );
     expect(snapshot?.run.taskError).toEqual({
       message: "页面结构与预期不一致",
       at: snapshot?.run.taskError?.at,
@@ -1136,6 +1259,18 @@ describe("AgentWorkflow", () => {
 
     const started = await workflow.start({ prompt: "统计工具", target: target() });
     await workflow.waitForIdle(started.run.id);
+
+    const completed = await workflow.getSnapshot(started.run.id);
+    expect(completed?.run.status).toBe("completed");
+    expect(completed?.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: "assistant", runOutcome: "success", status: "complete" }),
+        expect.objectContaining({
+          role: "assistant",
+          toolCalls: [expect.objectContaining({ id: "status-tool-call", status: "committed" })],
+        }),
+      ]),
+    );
 
     const statusMessage = requests[1]?.messages.find((message) => {
       try {
@@ -1455,6 +1590,55 @@ describe("AgentWorkflow", () => {
     expect(judgeCalls).toBe(3);
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "completed", usage: { turns: 4 } },
+    });
+  });
+
+  it("resets the Auto Steering retry count after ten inactive minutes", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let now = 1_000_000;
+    let agentCalls = 0;
+    let judgeCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      now: () => now,
+      loadProviderProfile: async () => profile,
+      loadAgentSettings: async () => ({
+        autoSteering: true,
+        autoSteerOnComplete: true,
+        autoSteeringModel: "judge-model",
+        autoSteeringMax: 1,
+      }),
+      createProvider: (selected) => ({
+        profile: selected,
+        async *stream() {
+          if (selected.model === "judge-model") {
+            judgeCalls += 1;
+            yield {
+              type: "text" as const,
+              delta:
+                '{"decision":"continue","reason_code":"task_incomplete","evidence":"仍有交付未完成"}',
+            };
+          } else {
+            agentCalls += 1;
+            if (agentCalls === 2) now += 10 * 60 * 1000 + 1;
+            yield { type: "text" as const, delta: `Agent 回答 ${agentCalls}` };
+          }
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "完成检查", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(agentCalls).toBe(3);
+    expect(judgeCalls).toBe(2);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed", autoSteeringCount: 1 },
     });
   });
 
@@ -2163,11 +2347,11 @@ describe("AgentWorkflow", () => {
           }
           yield {
             type: "text" as const,
-            delta: JSON.stringify({
+            delta: `判定如下：\n\`\`\`json\n${JSON.stringify({
               decision: "continue",
               reason_code: "task_incomplete",
               evidence: "页面检查还未完成",
-            }),
+            })}\n\`\`\``,
           };
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -3304,7 +3488,7 @@ describe("AgentWorkflow", () => {
         target(),
       ),
     ).rejects.toThrow("系统生成");
-    expect(snapshot?.conversation.revision).toBe(6);
+    expect(snapshot?.conversation.revision).toBe(7);
   });
 
   it("appends a recovered external outcome idempotently", async () => {

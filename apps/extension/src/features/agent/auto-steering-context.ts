@@ -21,10 +21,19 @@ interface AutoSteeringSourceToolResult {
 }
 
 export interface AutoSteeringSourceMessage {
+  attachments?: readonly AutoSteeringSourceAttachment[] | undefined;
   content: string;
+  imgDescs?: readonly string[] | undefined;
   role: "assistant" | "system" | "tool" | "user";
   toolCalls?: readonly AutoSteeringSourceToolCall[] | undefined;
   toolResult?: AutoSteeringSourceToolResult | undefined;
+}
+
+export interface AutoSteeringSourceAttachment {
+  name?: string | undefined;
+  size?: number | undefined;
+  status?: string | undefined;
+  type?: string | undefined;
 }
 
 interface AutoSteeringRecentToolCall {
@@ -40,6 +49,26 @@ export interface AutoSteeringRecentMessage {
   role: AutoSteeringSourceMessage["role"];
   toolCalls?: AutoSteeringRecentToolCall[];
   toolResult?: AutoSteeringSourceToolResult;
+}
+
+export function formatMessageForAutoSteering(message: AutoSteeringSourceMessage): string {
+  const attachments = message.attachments ?? [];
+  const attachmentLines = attachments.slice(0, 8).map((attachment, index) => {
+    const name = foldAutoSteeringField(String(attachment.name || `附件 ${index + 1}`), 100, 0);
+    const type = String(attachment.type || "unknown").slice(0, 60);
+    const size = Number(attachment.size);
+    const sizeText = Number.isFinite(size) && size > 0 ? `，${size} 字符/字节` : "";
+    const status = attachment.status ? `，${String(attachment.status).slice(0, 40)}` : "";
+    return `附件：${name}（${type}${sizeText}${status}）`;
+  });
+  if (attachments.length > attachmentLines.length) {
+    attachmentLines.push(`附件：其余 ${attachments.length - attachmentLines.length} 个已省略`);
+  }
+  const descriptions = (message.imgDescs ?? [])
+    .filter((description) => String(description || "").trim())
+    .slice(0, 4)
+    .map((description) => `图片解读：${foldAutoSteeringField(String(description), 180, 180)}`);
+  return [message.content, ...attachmentLines, ...descriptions].filter(Boolean).join("\n");
 }
 
 function graphemes(source: string): Iterable<string> {
@@ -124,7 +153,7 @@ export function buildAutoSteeringRecent(
     Math.floor(Number(charBudget) || AUTO_STEERING_RECENT_CHAR_BUDGET),
   );
   const source = messages.slice(-10);
-  const originalContents = source.map(({ content }) => content);
+  const originalContents = source.map(formatMessageForAutoSteering);
   const omittedToolCalls = source.map(({ toolCalls }) => Math.max(0, (toolCalls?.length ?? 0) - 8));
   const recent = source.map<AutoSteeringRecentMessage>((message, index) => {
     const toolCalls = message.toolCalls?.slice(-8).map((call) => ({
@@ -133,7 +162,7 @@ export function buildAutoSteeringRecent(
     }));
     return {
       role: message.role,
-      content: foldAutoSteeringField(message.content),
+      content: foldAutoSteeringField(originalContents[index] ?? ""),
       ...(toolCalls?.length ? { toolCalls } : {}),
       ...(message.toolResult === undefined
         ? {}

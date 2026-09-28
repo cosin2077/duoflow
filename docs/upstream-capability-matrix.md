@@ -1,10 +1,10 @@
 # 上游能力对齐矩阵（历史参考）
 
-> 本文件保留早期逐能力记录。当前 Client 0.60.5 / Server 0.21.0 的权威基线、指纹、差异和验收状态见 [docs/alignment.md](alignment.md)；本文件中的旧版本数量和状态不得用于当前完成声明。
+> 本文件保留早期逐能力记录。当前 Client `0.64.3` / Server `0.21.0` 的权威基线、指纹、差异和验收状态见 [docs/alignment.md](alignment.md)；本文件中的旧版本数量和状态不得用于当前完成声明。
 
 > **当前结论：未完成，全部能力等待严格 Oracle 复验。** 现有测试只证明扩展内部实现存在或流程可运行，尚未证明与上游逐分支、逐状态、逐像素等价。
 
-下表来自早期 Client `0.44.2` / Server `0.12.0` 快照。它只能保留历史逐能力笔记；当前审计由 `scripts/audit-upstream-alignment.mjs` 固定 Client `0.60.5`、Server `0.21.0`、UI 参考与当前上游行为测试的内容哈希。该审计只能发现基线漂移和部分结构缺失，不能证明功能或 UI 已对齐。严格验收由 `docs/upstream-source-ledger.json`、双运行时行为 Oracle 和视觉 Oracle 共同完成。
+下表来自早期 Client `0.44.2` / Server `0.12.0` 快照。它只能保留历史逐能力笔记；当前审计由 `scripts/audit-upstream-alignment.mjs` 固定 Client `0.64.3`、Server `0.21.0`、UI 参考与当前上游行为测试的内容哈希。该审计只能发现基线漂移和部分结构缺失，不能证明功能或 UI 已对齐。严格验收由 `docs/upstream-source-ledger.json`、双运行时行为 Oracle 和视觉 Oracle 共同完成。
 
 状态含义：`unreviewed` 尚未逐行审阅；`mapped` 已映射上游控制流；`implemented-awaiting-oracle` 已有候选实现但未通过双运行时 Oracle；`oracle-verified` 已通过源码、行为和适用视觉证据；`native-upgrade-verified` 为已验证的 Chrome 原生增强；`platform-limited` 为 Chrome 明确不可实现且已记录的边界。下表尚未逐行重建，遗留的 `verified` 与 `native-upgrade` 标记全部失效并统一解释为 `implemented-awaiting-oracle`，不得用于完成声明。
 
@@ -14,7 +14,7 @@
 | --- | --- | --- | --- | --- |
 | 0.34.8–0.35.1 租约、恢复原子性、空响应、重新生成滚动、宿主重挂与站点草稿范围 | Conversation Lease Repository 在每个模型轮次和最终保存前验证/恢复 token；缺失、过期或不同 token 一律拒绝。备份设置提交失败会补偿回滚完整 IndexedDB 与可信设置；空模型流不会生成空白 assistant，而会持久化兼容性 `warn` 并以独立停止原因进入 Auto Steering；ChatShell 在重新生成和编辑后重跑前恢复消息滚底跟随；页面宿主删除 Shadow Host 后重挂同一 Agent 实例 | IndexedDB token fencing 阻止旧页面迟到写入；跨 IndexedDB/chrome.storage 补偿事务避免半恢复；后台持久 notice 可跨刷新恢复；React 内部滚动边界不会滚动宿主页面；Content Script 看门狗保留草稿和运行态 | `run-agent.test.ts`、`conversation-lease.test.ts`、`repositories.test.ts`、`workflow.test.ts`、`backup.test.ts`、`ChatShell.test.tsx`、`page-shell.spec.ts`；待双运行时行为与视觉 Oracle | implemented-awaiting-oracle |
 | 0.30.4 活动栏、任务中心、持久错误与正文定位 | 已有活动阶段、停止反馈、会话任务错误、重试/清除、待恢复会话、Runtime Tasks 和消息正文精确定位候选实现 | 任务事实由 IndexedDB/Supervisor 持久化，页面、Side Panel 与 Worker 重启后共享；Chrome 定时任务直接并入任务中心 | `conversation-activity.test.ts`、`workflow.test.ts`、`ChatShell.test.tsx`、`PageAgentApp.test.tsx`；待双运行时行为与视觉 Oracle | implemented-awaiting-oracle |
-| 0.29.1 Prompt Envelope 与 Auto Steering 安全边界 | 上游已改为统一 `__wa_message` control/context/data envelope，并禁止 Judge 自由文本成为主 Agent 指令；扩展已审阅对齐：`prompt-envelope.ts` 与上游 `makePromptEnvelope` 1:1（version/kind/trust/保留字段/`{__wa_message,payload}` 形状），工具输出经 `stringifyUntrustedEnvelope` 投影为 untrusted，Auto Steering 用严格 JSON Schema `auto_steering_decision` 且续跑指令来自固定 `AUTO_STEERING_CONTINUATIONS[reasonCode]`（`workflow.test.ts` 证明恶意 Judge evidence 不会成为注入的用户消息） | 在 canonical message projector 中表达来源、信任和 ephemeral 控制；Judge 结构化输出只映射到运行时固定续跑动作 | 源码账本 `auto-steering` 区块已 mapped；`workflow.test.ts`、`context.test.ts`、`tool-output.test.ts`；仍待双运行时行为 Oracle | implemented-awaiting-oracle |
+| 0.29.1 Prompt Envelope 与 Auto Steering 安全边界 | 上游已改为统一 `__wa_message` control/context/data envelope，并禁止 Judge 自由文本成为主 Agent 指令；扩展已审阅对齐：`prompt-envelope.ts` 与上游 `makePromptEnvelope` 1:1（version/kind/trust/保留字段/`{__wa_message,payload}` 形状），工具输出经 `stringifyUntrustedEnvelope` 投影为 untrusted，Auto Steering 用严格 JSON Schema `auto_steering_decision` 且续跑指令来自固定 `AUTO_STEERING_CONTINUATIONS[reasonCode]`；Run 持久化 10 分钟续跑窗口，Judge 上下文加入附件元数据和已保存图片描述但不读取 Blob，解析容忍 JSON 围栏与前后说明 | 在 canonical message projector 中表达来源、信任和 ephemeral 控制；Judge 结构化输出只映射到运行时固定续跑动作 | 源码账本 `auto-steering` 区块为 `mapped`；`workflow.test.ts`、`auto-steering-context.test.ts`、`context.test.ts`、`tool-output.test.ts`；仍待双运行时行为 Oracle | implemented-awaiting-oracle |
 | 0.29.0 Cookie、系统通知与剪贴板 | 已有 Chrome 原生候选实现：Cookie 默认打码并按参数动态审批；通知使用稳定 ID；剪贴板使用串行 Offscreen Document 并在每次事务后关闭 | `chrome.cookies` 可处理 HttpOnly/会话属性；`chrome.notifications` 不依赖页面可见性；`chrome.offscreen` 不依赖页面焦点 | `native-tools.test.ts`、`offscreen.test.ts`、`grants.test.ts`、`complete-tools.test.ts`；待真实扩展行为 Oracle | implemented-awaiting-oracle |
 | 0.26.1 设置、空会话与 Remote 恢复 | 已存在设置密度、密码显隐、连接/保存结果、空会话快捷入口，以及 Remote outbox/刷新恢复候选实现 | 密度进入 canonical Settings；Remote 任务由浏览器后台持久恢复并防止重复交付 | 现有扩展测试；待双运行时 Oracle | implemented-awaiting-oracle |
 | 0.26.3 LLM 流传输与协议诊断 | 跨源 LLM 请求避开页面 CSP/Service Worker；无 choices 的伪 SSE 成功必须拒绝并报告响应元数据 | Provider 在扩展后台发起；诊断包含 HTTP 状态、content-type、脱敏响应预览 | `packages/agent-core/src/providers/providers.test.ts`；待完整运行时 Oracle | implemented-awaiting-oracle |

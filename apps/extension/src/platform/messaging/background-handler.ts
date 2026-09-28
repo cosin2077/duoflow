@@ -25,11 +25,16 @@ export interface BackgroundMessageHandlerDependencies {
     message: unknown,
     sender: { tabId?: number; frameId?: number },
   ): Promise<unknown> | undefined;
-  openSettings(tabId: number | undefined): Promise<void>;
+  openSettings(tabId: number | undefined, focus?: "custom-tools"): Promise<void>;
   openUrl(url: string): Promise<{ id?: number | undefined }>;
   captureVisible(windowId: number): Promise<string>;
   isTrusted(sender: BackgroundMessageSender, extensionId: string): boolean;
   publicSettings?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
+  conversationVisibility?: (
+    conversationIds: string[],
+    sender: BackgroundMessageSender,
+    targetTabId?: number,
+  ) => Promise<void>;
   readiness?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   trustedRoutes: {
     settings: Route;
@@ -50,9 +55,17 @@ export interface BackgroundMessageHandlerDependencies {
   fallback(message: unknown): Promise<unknown>;
 }
 
-const OpenSettingsSchema = z.object({ view: z.literal("settings") }).strict();
+const OpenSettingsSchema = z
+  .object({ view: z.literal("settings"), focus: z.enum(["custom-tools"]).optional() })
+  .strict();
 const OpenUrlSchema = z.object({ url: z.string().url() }).strict();
 const EmptySchema = z.object({}).strict();
+const ConversationVisibilitySchema = z
+  .object({
+    conversationIds: z.array(z.string().min(1).max(200)).max(4),
+    targetTabId: z.number().int().nonnegative().optional(),
+  })
+  .strict();
 
 function success(request: RpcRequest, value: unknown): RpcResponse {
   return { version: 1, id: request.id, ok: true, value };
@@ -101,11 +114,12 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
     const request = parsed.data;
 
     if (request.method === "extension.open") {
-      if (!OpenSettingsSchema.safeParse(request.params).success) {
+      const parsed = OpenSettingsSchema.safeParse(request.params);
+      if (!parsed.success) {
         return failure(request, "INVALID_MESSAGE", "Invalid extension surface request");
       }
       return dependencies
-        .openSettings(sender.tab?.id)
+        .openSettings(sender.tab?.id, parsed.data.focus)
         .then(() => success(request, { opened: true }));
     }
 
@@ -130,6 +144,25 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
         .catch(() =>
           failure(request, "PERMISSION_DENIED", "The visible page could not be captured"),
         );
+    }
+
+    if (request.method === "agent.ui.visibility") {
+      const params = ConversationVisibilitySchema.safeParse(request.params);
+      if (
+        !params.success ||
+        sender.id !== dependencies.extensionId ||
+        sender.documentId === undefined ||
+        (sender.tab?.id !== undefined &&
+          params.data.targetTabId !== undefined &&
+          params.data.targetTabId !== sender.tab.id) ||
+        (sender.frameId !== undefined && sender.frameId !== 0) ||
+        dependencies.conversationVisibility === undefined
+      ) {
+        return failure(request, "PERMISSION_DENIED", "Invalid conversation visibility report");
+      }
+      return dependencies
+        .conversationVisibility(params.data.conversationIds, sender, params.data.targetTabId)
+        .then(() => success(request, { accepted: true }));
     }
 
     if (request.method.startsWith("settings.public.")) {

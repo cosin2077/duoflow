@@ -3,7 +3,7 @@ import type {
   ConversationDraft,
   ConversationId,
 } from "@web-assist/contracts";
-import { Search } from "lucide-react";
+import { Search, Square } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent,
@@ -94,14 +94,6 @@ function ComposerSession({
     setShowCommandHelp(false);
   });
   const submit = () => {
-    if (autoSteering && !hasText && attachments.length === 0) {
-      if (!stopping && !disabled) onStop?.();
-      return;
-    }
-    if (running && !hasText && attachments.length === 0) {
-      if (!stopping && !disabled) onStop?.();
-      return;
-    }
     const message = draft.text.trim() || (attachments.length > 0 ? "请分析这些附件" : "");
     if (!message || disabled || pendingAttachments > 0) return;
     if (running && attachments.length > 0) {
@@ -319,50 +311,63 @@ function ComposerSession({
           <Search aria-hidden="true" size={13} />
           <span>深度调研</span>
         </button>
+        {onStop && (running || autoSteering) ? (
+          <button
+            type="button"
+            className="wa-icon-button wa-stop-button"
+            aria-label={stopping ? "停止中" : autoSteering ? "停止 Auto Steering" : "停止当前任务"}
+            title={stopping ? "正在停止" : autoSteering ? "停止 Auto Steering" : "停止当前任务"}
+            disabled={stopping || disabled}
+            onClick={onStop}
+          >
+            <Square aria-hidden="true" size={14} />
+          </button>
+        ) : null}
         <button
-          className={`wa-send-button${autoSteering || (running && !hasText) ? " is-stop" : ""}`}
+          className="wa-send-button"
           type="submit"
           disabled={
             stopping ||
             disabled ||
             (!running && pendingAttachments > 0) ||
-            (running && !hasText && attachments.length === 0 && onStop === undefined)
+            (running && (!hasText || attachments.length > 0)) ||
+            (autoSteering && !hasText && attachments.length === 0)
           }
           aria-label={
             stopping
-              ? "停止中"
+              ? "任务正在停止"
               : autoSteering
                 ? hasText || attachments.length > 0
                   ? "Auto Steering 运行中，发送新指令"
-                  : "停止 Auto Steering"
-                : running && !hasText && attachments.length === 0
-                  ? "停止运行"
+                  : "自动续跑判断中"
+                : running && (!hasText || attachments.length > 0)
+                  ? "任务运行中"
                   : running
                     ? "加入待运行队列"
                     : "发送指令"
           }
           title={
             stopping
-              ? "停止中"
+              ? "任务正在停止"
               : autoSteering
                 ? hasText || attachments.length > 0
                   ? "Auto Steering 运行中，发送新指令"
-                  : "停止 Auto Steering"
-                : running && !hasText && attachments.length === 0
-                  ? "停止运行"
+                  : "自动续跑判断中"
+                : running && (!hasText || attachments.length > 0)
+                  ? "任务运行中"
                   : running
                     ? "加入待运行队列"
                     : "发送指令"
           }
         >
           {stopping
-            ? "停止中…"
+            ? "正在停止"
             : autoSteering
               ? hasText || attachments.length > 0
-                ? "AT… 发送"
-                : "AT…"
-              : running && !hasText && attachments.length === 0
-                ? "停止"
+                ? "调整 ↵"
+                : "判断中"
+              : running && (!hasText || attachments.length > 0)
+                ? "任务运行中"
                 : running && hasText
                   ? "排队 ↵"
                   : "发送"}

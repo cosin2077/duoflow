@@ -1,3 +1,4 @@
+import { conversationActivityLabels, deriveRunConversationActivity } from "@web-assist/agent-core";
 import { type AgentRun, type RunEventType, type RunId, RunIdSchema } from "@web-assist/contracts";
 
 interface ActionApi {
@@ -27,7 +28,7 @@ export interface RunNotificationDependencies {
   notifications: NotificationsApi;
   runtime: { getURL(path: string): string };
   settings(): Promise<RunNotificationSettings>;
-  isTargetFocused(run: AgentRun): Promise<boolean>;
+  isTargetConversationVisible(run: AgentRun): Promise<boolean>;
   shouldDisplayRun?(run: AgentRun): Promise<boolean>;
 }
 
@@ -43,6 +44,18 @@ const activeStatuses = new Set<AgentRun["status"]>([
   "waiting_document",
 ]);
 const notificationPrefix = "web-assist.run:";
+const activePhasePriority = [
+  "approval",
+  "retrying",
+  "waiting",
+  "requesting",
+  "tool",
+  "streaming",
+  "preparing",
+  "compacting",
+  "steering",
+  "stopping",
+] as const;
 
 function safeTargetLabel(run: AgentRun): string {
   if (!run.target?.url) return "浏览器任务";
@@ -139,7 +152,9 @@ export class RunNotificationService {
   ): Promise<void> {
     const title = notificationTitle(run.status, previousStatus, eventType);
     if (!title || !(await this.dependencies.settings()).desktopNotifications) return;
-    if (run.status === "completed" && (await this.dependencies.isTargetFocused(run))) return;
+    if (run.status === "completed" && (await this.dependencies.isTargetConversationVisible(run))) {
+      return;
+    }
 
     const notificationId = RunNotificationService.notificationId(run);
     if (this.notified.has(notificationId)) return;
@@ -163,14 +178,22 @@ export class RunNotificationService {
     const uncertain = runs.some((run) => run.status === "uncertain");
     const failed = runs.some((run) => run.status === "failed");
     const needsAttention = uncertain || failed;
-    const active = runs.filter((run) => activeStatuses.has(run.status)).length;
+    const activeRuns = runs.filter((run) => activeStatuses.has(run.status));
+    const active = activeRuns.length;
+    const activePhase = activeRuns
+      .map((run) => deriveRunConversationActivity(run).phase)
+      .sort(
+        (left, right) =>
+          activePhasePriority.indexOf(left as (typeof activePhasePriority)[number]) -
+          activePhasePriority.indexOf(right as (typeof activePhasePriority)[number]),
+      )[0];
     const text = needsAttention ? "!" : active > 0 ? String(Math.min(active, 99)) : "";
     const title = uncertain
       ? "Web Assist：有任务需要确认"
       : failed
         ? "Web Assist：有任务失败"
         : active > 0
-          ? `Web Assist：${active} 个任务运行中`
+          ? `Web Assist：${active} 个任务运行中 · ${conversationActivityLabels[activePhase ?? "idle"]}`
           : "Web Assist";
     await Promise.all([
       this.dependencies.action.setBadgeText({ text }),

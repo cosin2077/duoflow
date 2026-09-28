@@ -9,6 +9,7 @@ function request(method: string, params: unknown = {}) {
 
 function dependencies() {
   const publicSettings = vi.fn(async () => ({ public: true }));
+  const conversationVisibility = vi.fn(async () => undefined);
   return {
     extensionId: "extension-id",
     pagePluginRoute: vi.fn(() => undefined),
@@ -17,6 +18,7 @@ function dependencies() {
     captureVisible: vi.fn(async () => "data:image/png;base64,AA=="),
     isTrusted: vi.fn(() => true),
     publicSettings,
+    conversationVisibility,
     trustedRoutes: {
       settings: vi.fn(async (input: unknown) => ({ routed: "settings", input })),
       drive: vi.fn(async (input: unknown) => ({ routed: "drive", input })),
@@ -34,6 +36,44 @@ function dependencies() {
 }
 
 describe("background runtime message handler", () => {
+  it("accepts visibility reports only from top-level extension documents", async () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+    const report = request("agent.ui.visibility", {
+      conversationIds: ["conversation-1"],
+      targetTabId: 9,
+    });
+    const sender = {
+      id: "extension-id",
+      url: "chrome-extension://extension-id/content.js",
+      documentId: "document-1",
+      frameId: 0,
+      tab: { id: 9 },
+    };
+
+    await expect(handle(report, sender)).resolves.toMatchObject({
+      ok: true,
+      value: { accepted: true },
+    });
+    expect(deps.conversationVisibility).toHaveBeenCalledWith(["conversation-1"], sender, 9);
+    await expect(handle(report, { ...sender, frameId: 2 })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+    await expect(
+      handle(report, {
+        id: "extension-id",
+        url: "chrome-extension://extension-id/sidepanel.html",
+        documentId: "sidepanel-document",
+        frameId: 0,
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { accepted: true } });
+    await expect(handle(report, { ...sender, id: "website-origin" })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+  });
+
   it("does not consume messages addressed to the offscreen clipboard document", () => {
     const deps = dependencies();
     const handle = createBackgroundMessageHandler(deps);
@@ -67,9 +107,27 @@ describe("background runtime message handler", () => {
       ok: true,
       value: "data:image/png;base64,AA==",
     });
-    expect(deps.openSettings).toHaveBeenCalledWith(3);
+    expect(deps.openSettings).toHaveBeenCalledWith(3, undefined);
     expect(deps.openUrl).toHaveBeenCalledWith("https://example.test/source");
     expect(deps.captureVisible).toHaveBeenCalledWith(9);
+  });
+
+  it("opens the custom tools editor without accepting arbitrary page destinations", async () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+
+    await expect(
+      handle(request("extension.open", { view: "settings", focus: "custom-tools" }), {
+        tab: { id: 8 },
+      }),
+    ).resolves.toMatchObject({ ok: true, value: { opened: true } });
+    await expect(
+      handle(request("extension.open", { view: "settings", focus: "https://evil.test" }), {
+        tab: { id: 8 },
+      }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    expect(deps.openSettings).toHaveBeenCalledWith(8, "custom-tools");
+    expect(deps.openSettings).toHaveBeenCalledTimes(1);
   });
 
   it("rejects privileged routes from an untrusted sender before dispatch", async () => {

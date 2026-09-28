@@ -11,6 +11,7 @@ interface TraceProps {
   reasoning?: string | undefined;
   toolCalls?: CanonicalToolCall[] | undefined;
   toolResults?: CanonicalMessage[] | undefined;
+  runOutcome?: CanonicalMessage["runOutcome"] | undefined;
   streaming?: boolean | undefined;
   activity?: ConversationActivityState | undefined;
 }
@@ -19,6 +20,7 @@ export function Trace({
   reasoning,
   toolCalls = [],
   toolResults = [],
+  runOutcome,
   streaming = false,
   activity,
 }: TraceProps) {
@@ -26,11 +28,19 @@ export function Trace({
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
   const bodyId = useId();
   const normalizedReasoning = reasoning?.trim() ?? "";
+  const terminalLabel =
+    runOutcome === "error"
+      ? "执行失败"
+      : runOutcome === "aborted"
+        ? "已停止"
+        : runOutcome === "limit"
+          ? "达到执行上限"
+          : undefined;
   useEffect(() => setCollapsed(!streaming), [streaming]);
-  if (!streaming && !normalizedReasoning && toolCalls.length === 0) return null;
+  if (!streaming && !terminalLabel && !normalizedReasoning && toolCalls.length === 0) return null;
   const resultByCallId = new Map(
     toolResults.flatMap((message) =>
-      message.toolResult ? [[message.toolResult.toolCallId, message.toolResult] as const] : [],
+      message.toolResult ? [[message.toolResult.toolCallId, message] as const] : [],
     ),
   );
   const toggleStep = (id: string) => {
@@ -47,8 +57,17 @@ export function Trace({
     <div className={`wa-execution-trace${collapsed ? " is-collapsed" : ""}`}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the nested button owns keyboard access while the header remains pointer-clickable. */}
       <div className="wa-execution-trace-head" onClick={toggleTrace}>
-        <span className="wa-execution-trace-status">
-          {streaming ? (activity?.phase === "streaming" ? "◉ 生成中…" : "◉ 正在处理") : "✓ 完成"}
+        <span className={`wa-execution-trace-status${streaming ? " is-active" : ""}`}>
+          {terminalLabel ??
+            (streaming
+              ? activity?.phase === "streaming"
+                ? "◉ 生成中…"
+                : activity?.phase === "approval"
+                  ? "◉ 等待授权"
+                  : activity?.phase === "tool"
+                    ? "◉ 执行工具"
+                    : "◉ 正在处理"
+              : "✓ 完成")}
         </span>
         <span className="wa-execution-trace-meta">
           {streaming ? "" : `${toolCalls.length} tools`}
@@ -91,11 +110,52 @@ export function Trace({
           </div>
         ) : null}
         {toolCalls.map((call) => {
-          const result = resultByCallId.get(call.id);
+          const resultMessage = resultByCallId.get(call.id);
+          const result = resultMessage?.toolResult;
           const open = openSteps.has(call.id);
           const source = result ? toolOutputSourceLabel(result.outputTrust) : "";
+          const callStatus =
+            result?.status === "failed" ||
+            resultMessage?.status === "error" ||
+            call.status === "failed"
+              ? "failed"
+              : result !== undefined || call.status === "committed"
+                ? "completed"
+                : call.status === "uncertain"
+                  ? "uncertain"
+                  : call.status === "dispatched" || call.status === "acknowledged"
+                    ? "running"
+                    : call.status === "planned" || call.status === "approved"
+                      ? "pending"
+                      : streaming
+                        ? activity?.phase === "approval"
+                          ? "approval"
+                          : activity?.phase === "tool"
+                            ? "running"
+                            : "planning"
+                        : "unknown";
+          const callStatusLabel =
+            callStatus === "failed"
+              ? "失败"
+              : callStatus === "completed"
+                ? "完成"
+                : callStatus === "uncertain"
+                  ? "结果待确认"
+                  : callStatus === "running"
+                    ? "执行中"
+                    : callStatus === "approval"
+                      ? "等待授权"
+                      : callStatus === "planning"
+                        ? "正在规划"
+                        : callStatus === "pending"
+                          ? "待执行"
+                          : "";
           return (
-            <div className={`wa-execution-trace-step${open ? " is-open" : ""}`} key={call.id}>
+            <div
+              className={`wa-execution-trace-step${open ? " is-open" : ""}`}
+              data-status={callStatus}
+              key={call.id}
+            >
               <button
                 type="button"
                 className="wa-execution-trace-step-toggle"
@@ -108,7 +168,7 @@ export function Trace({
                 </span>
                 <span className="wa-execution-trace-name">{call.name}</span>
                 <span className="wa-execution-trace-summary">{toolSummary(call)}</span>
-                <span className="wa-execution-trace-time" />
+                <span className="wa-execution-trace-time">{callStatusLabel}</span>
               </button>
               <div className="wa-execution-trace-detail" hidden={!open}>
                 <div className="wa-execution-trace-label">Input</div>

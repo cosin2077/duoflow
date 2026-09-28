@@ -25,6 +25,7 @@ import {
   ResearchAnchorRenderer,
 } from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
+import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import {
   checkElement,
   clickElement,
@@ -620,7 +621,10 @@ export class ContentPageExecutor {
                 ...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]"),
               ].find((candidate) => candidate.dataset.webAssistAnnotationV3 === record.id)
             : undefined;
-          mark?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+          mark?.scrollIntoView?.({
+            block: "center",
+            behavior: preferredScrollBehavior(this.document.defaultView),
+          });
           return {
             ok: true,
             revealed: Boolean(mark),

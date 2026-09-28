@@ -40,6 +40,11 @@ interface AgentRouteWorkflow {
   ): Promise<AgentSessionSnapshot>;
   listForTab(tabId: number): Promise<AgentSessionSnapshot[]>;
   renameConversation(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  setMessageCollapsed(
+    runId: AgentRun["id"],
+    messageId: string,
+    collapsed: boolean,
+  ): Promise<AgentSessionSnapshot>;
   setAutoSteeringPrompt(
     runId: AgentRun["id"],
     prompt: string | undefined,
@@ -169,6 +174,7 @@ const AutoSteeringPromptSchema = z
   .object({ runId: RunIdSchema, prompt: z.string().trim().max(4_000).optional() })
   .strict();
 const MessageActionSchema = z.object({ runId: RunIdSchema, messageId: MessageIdSchema }).strict();
+const MessageCollapsedSchema = MessageActionSchema.extend({ collapsed: z.boolean() }).strict();
 const RestartSchema = z.discriminatedUnion("action", [
   z
     .object({
@@ -570,6 +576,7 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(request, { resolved: true });
         }
         case "agent.rename":
+        case "agent.message.collapse":
         case "agent.auto-steering-prompt.get":
         case "agent.auto-steering-prompt.set":
         case "agent.delete":
@@ -578,14 +585,16 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           const parsedRun =
             request.method === "agent.rename"
               ? RenameSchema.parse(request.params)
-              : request.method === "agent.auto-steering-prompt.get" ||
-                  request.method === "agent.auto-steering-prompt.set"
-                ? AutoSteeringPromptSchema.parse(request.params)
-                : request.method === "agent.restart"
-                  ? RestartSchema.parse(request.params)
-                  : request.method === "agent.fork"
-                    ? MessageActionSchema.parse(request.params)
-                    : RunSchema.parse(request.params);
+              : request.method === "agent.message.collapse"
+                ? MessageCollapsedSchema.parse(request.params)
+                : request.method === "agent.auto-steering-prompt.get" ||
+                    request.method === "agent.auto-steering-prompt.set"
+                  ? AutoSteeringPromptSchema.parse(request.params)
+                  : request.method === "agent.restart"
+                    ? RestartSchema.parse(request.params)
+                    : request.method === "agent.fork"
+                      ? MessageActionSchema.parse(request.params)
+                      : RunSchema.parse(request.params);
           const snapshot = await workflow.getSnapshot(parsedRun.runId);
           if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
           const target = await targetForSender(sender, options.documents, options.recoverDocument);
@@ -595,6 +604,13 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (request.method === "agent.rename") {
             const { title } = RenameSchema.parse(request.params);
             return success(request, await workflow.renameConversation(parsedRun.runId, title));
+          }
+          if (request.method === "agent.message.collapse") {
+            const { messageId, collapsed } = MessageCollapsedSchema.parse(request.params);
+            return success(
+              request,
+              await workflow.setMessageCollapsed(parsedRun.runId, messageId, collapsed),
+            );
           }
           if (request.method === "agent.auto-steering-prompt.get") {
             return success(request, await workflow.getAutoSteeringPrompt(parsedRun.runId));

@@ -1,0 +1,226 @@
+- generic [ref=f1e1]:
+  - banner [ref=f1e2]:
+    - link "跳到主要内容" [ref=f1e3] [cursor=pointer]
+    - generic [ref=f1e4]:
+      - generic [ref=f1e5]:
+        - link "Chrome 应用商店的徽标 Chrome 应用商店" [ref=f1e7] [cursor=pointer]:
+          - /url: ./
+          - img "Chrome 应用商店的徽标" [ref=f1e8]
+          - generic [ref=f1e9]: Chrome 应用商店
+        - search "网站级" [ref=f1e10]:
+          - combobox "搜索 Chrome 应用商店" [active] [ref=f1e15]
+        - generic [ref=f1e16]:
+          - button "一个包含更多选项的菜单" [ref=f1e20] [cursor=pointer]
+          - generic [ref=f1e30]:
+            - button "Google 应用" [ref=f1e34] [cursor=pointer]
+            - link "登录" [ref=f1e38] [cursor=pointer]:
+              - /url: https://accounts.google.com/ServiceLogin?passive=1209600&osid=1&continue=https://chromewebstore.google.com/detail/kimi/fldmhceldgbpfpkbgopacenieobmligc&followup=https://chromewebstore.google.com/detail/kimi/fldmhceldgbpfpkbgopacenieobmligc&ec=GAZApQM
+      - tablist [ref=f1e42]:
+        - generic [ref=f1e45]:
+          - tab "探索" [ref=f1e46] [cursor=pointer]
+          - tab "扩展程序" [selected] [ref=f1e47] [cursor=pointer]
+          - tab "主题" [ref=f1e48] [cursor=pointer]
+  - main [ref=f1e52]:
+    - generic [ref=f1e53]:
+      - generic [ref=f1e56]:
+        - generic [ref=f1e57]:
+          - img "“Kimi”的产品徽标图片" [ref=f1e58]
+          - heading "Kimi" [level=1] [ref=f1e59]
+        - generic [ref=f1e60]:
+          - generic [ref=f1e61]:
+            - link "由所列网站的所有者创建。这个发布者无不良记录，未曾有过任何违规行为。了解详情。" [ref=f1e70] [cursor=pointer]:
+              - /url: https://support.google.com/chrome_webstore/?hl=zh-CN&p=cws_badges
+            - link "https://kimi.com/" [ref=f1e71] [cursor=pointer]:
+              - /url: https://kimi.com/
+          - generic [ref=f1e72]:
+            - generic [ref=f1e73]:
+              - generic [ref=f1e74]: "4.1"
+              - generic [ref=f1e77]:
+                - text: (
+                - link [ref=f1e78] [cursor=pointer]:
+                  - /url: ./detail/kimi/fldmhceldgbpfpkbgopacenieobmligc/reviews
+                  - paragraph [ref=f1e79]: 59 个评分
+                - text: )
+            - button "评分每天更新一次，未必反映最新评价。" [ref=f1e81] [cursor=pointer]
+          - button "分享" [ref=f1e90] [cursor=pointer]
+        - generic [ref=f1e96]:
+          - link "扩展程序" [ref=f1e97] [cursor=pointer]:
+            - /url: ./category/extensions
+          - link "工具" [ref=f1e98] [cursor=pointer]:
+            - /url: ./category/extensions/productivity/tools
+          - text: 100,000 用户
+        - button "添加至 Chrome" [ref=f1e102] [cursor=pointer]
+      - generic [ref=f1e105]:
+        - region "媒体轮播界面" [ref=f1e106]:
+          - button "上一张幻灯片" [ref=f1e108] [cursor=pointer]
+          - generic [ref=f1e115]:
+            - button "Kimi的项目媒体 3（屏幕截图）" [ref=f1e117] [cursor=pointer]:
+              - img "Kimi的项目媒体 3（屏幕截图）" [ref=f1e118]
+            - button "Kimi的项目媒体 1（屏幕截图）" [ref=f1e120] [cursor=pointer]:
+              - img "Kimi的项目媒体 1（屏幕截图）" [ref=f1e121]
+            - button "Kimi的项目媒体 2（屏幕截图）" [ref=f1e123] [cursor=pointer]:
+              - img "Kimi的项目媒体 2（屏幕截图）" [ref=f1e124]
+            - button "Kimi的项目媒体 3（屏幕截图）" [ref=f1e126] [cursor=pointer]:
+              - img "Kimi的项目媒体 3（屏幕截图）" [ref=f1e127]
+            - button "Kimi的项目媒体 1（屏幕截图）" [ref=f1e129] [cursor=pointer]:
+              - img "Kimi的项目媒体 1（屏幕截图）" [ref=f1e130]
+          - button "下一张幻灯片" [ref=f1e132] [cursor=pointer]
+        - generic [ref=f1e138]:
+          - button "Kimi的预览幻灯片 1" [ref=f1e139] [cursor=pointer]:
+            - img "Kimi的项目媒体 1（屏幕截图）" [ref=f1e141]
+          - button "Kimi的预览幻灯片 2" [ref=f1e143] [cursor=pointer]:
+            - img "Kimi的项目媒体 2（屏幕截图）" [ref=f1e145]
+          - button "Kimi的预览幻灯片 3" [ref=f1e147] [cursor=pointer]:
+            - img "Kimi的项目媒体 3（屏幕截图）" [ref=f1e149]
+      - generic [ref=f1e151]:
+        - heading "概述" [level=2] [ref=f1e153]
+        - generic [ref=f1e155]:
+          - generic [ref=f1e156]:
+            - paragraph [ref=f1e157]: Kimi 浏览器扩展 — 专为 AI Agent 设计的浏览器插件，让 AI 帮你打开网页、点击按钮、填写表单、提取信息，自动化各种繁琐的网页操作。
+            - paragraph [ref=f1e158]: Kimi 浏览器扩展（Kimi Browser Extension，原 Kimi WebBridge）是 Kimi 官方推出的 AI 浏览器插件，让 AI Agent 在 Chrome 或 Edge 中打开网页、点击按钮、填写表单和提取信息，帮助你完成重复的网页操作。 连接本地 Agent 使用浏览器自动化功能，无需登录 Kimi 账号。你也可以登录 Kimi 账号，在浏览器侧边栏直接对话，并将网页、操作或会话中的操作保存为可复用的技能。 主要功能 • 网页浏览与操作：让 AI Agent 打开页面、点击按钮、填写表单，按任务执行网页操作。 • 网页信息提取：获取页面中的信息，用于资料收集、内容整理和后续任务。 • 浏览器侧边栏对话：在浏览网页时打开 Kimi 侧边栏，直接与 Kimi 对话。 • 把网页变成技能：Kimi 自主分析网页的工作原理，封装成可直接调用的技能。 • 把操作录成技能：你演示一遍网页操作，Kimi 记住，以后复用。 • 把会话存成技能：将本次会话做过的操作保存为技能，方便后续调用。 适合这些任务 • 浏览多个页面，收集和整理所需信息。 • 在网页中填写表单，执行重复的点击和页面操作。 • 将经常使用的网页操作流程录制为技能，供后续任务调用。 连接与登录 • 本地 Agent 模式：支持本地 Agent 调用浏览器。原有的浏览器远程调用功能继续免费使用，无需登录 Kimi 账号。 • 侧边栏模式：登录 Kimi 账号后，即可在浏览器侧边栏直接与 Kimi 对话。 官方网站与安装指南： https://www.kimi.com/products/kimi-webbridge
+          - button "查看更多" [ref=f1e159] [cursor=pointer]
+      - generic [ref=f1e162]:
+        - heading [level=2] [ref=f1e164]:
+          - generic [ref=f1e165]:
+            - text: 4.1 星（5 星制）
+            - img "4.1 星（最高为 5 星）" [ref=f1e166]
+          - text: 59 个评分•
+          - paragraph [ref=f1e195]:
+            - link "详细了解结果和评价。" [ref=f1e196] [cursor=pointer]:
+              - /url: https://support.google.com/chrome_webstore/answer/12225786?p=cws_reviews_results
+        - generic [ref=f1e198] [cursor=pointer]:
+          - generic [aria-hidden] [ref=f1e199]: 查看所有评价
+          - link "查看所有评价" [ref=f1e200]:
+            - /url: ./detail/kimi/fldmhceldgbpfpkbgopacenieobmligc/reviews
+      - generic [ref=f1e201]:
+        - heading "详情" [level=2] [ref=f1e203]
+        - list [ref=f1e205]:
+          - listitem [ref=f1e206]:
+            - generic [ref=f1e207]: 版本
+            - generic [ref=f1e208]: 2.0.22
+          - listitem [ref=f1e209]:
+            - generic [ref=f1e210]: 上次更新日期
+            - generic [ref=f1e211]: 2026年9月25日
+          - listitem [ref=f1e212]:
+            - link "举报问题" [ref=f1e214] [cursor=pointer]:
+              - /url: ./detail/fldmhceldgbpfpkbgopacenieobmligc/report
+          - listitem [ref=f1e215]:
+            - generic [ref=f1e216]: 大小
+            - generic [ref=f1e217]: 2.39MiB
+          - listitem [ref=f1e218]:
+            - generic [ref=f1e219]: 语言
+            - generic [ref=f1e221]:
+              - text: 2 种语言
+              - button "显示更多语言" [ref=f1e223] [cursor=pointer]
+          - listitem [ref=f1e229]:
+            - generic [ref=f1e230]: 开发者
+            - generic [ref=f1e232]:
+              - link "网站" [ref=f1e233] [cursor=pointer]:
+                - /url: https://kimi.com/
+              - group [ref=f1e236]:
+                - generic "邮箱" [ref=f1e237]
+          - listitem [ref=f1e242]:
+            - generic [ref=f1e243]: 非交易者
+            - generic [ref=f1e244]: 该开发者尚未将自己标识为交易者。欧盟地区消费者须知：消费者权利可能不适用于您与该开发者达成的合约。
+      - generic [ref=f1e245]:
+        - heading "隐私权" [level=2] [ref=f1e247]
+        - generic [ref=f1e249]:
+          - generic [ref=f1e250]:
+            - paragraph [ref=f1e251]:
+              - text: “Kimi”已就收集和使用用户数据披露了以下信息。 如需了解详情，请查看开发者的
+              - link "privacy policy" [ref=f1e252] [cursor=pointer]:
+                - /url: https://www.kimi.com/user/agreement/userPrivacy?version=v2
+              - text: 。
+            - heading "Kimi会处理以下数据：" [level=3] [ref=f1e253]
+            - generic [ref=f1e254]:
+              - generic [ref=f1e255]: 网络记录
+              - generic [ref=f1e261]: 用户活动
+              - generic [ref=f1e267]: 网站内容
+            - generic [ref=f1e274] [cursor=pointer]:
+              - generic [aria-hidden] [ref=f1e275]: 查看详情
+              - link "查看详情" [ref=f1e276]:
+                - /url: ./detail/fldmhceldgbpfpkbgopacenieobmligc/privacy
+          - generic [ref=f1e278]:
+            - heading "该开发者已声明，您的数据：" [level=2] [ref=f1e279]
+            - list [ref=f1e280]:
+              - listitem [ref=f1e281]:
+                - text: 不会因未获
+                - link "批准的用途" [ref=f1e282] [cursor=pointer]:
+                  - /url: https://developer.chrome.com/docs/webstore/program-policies/limited-use/
+                - text: 出售给第三方
+              - listitem [ref=f1e283]: 不会为实现与产品核心功能无关的目的而使用或转移
+              - listitem [ref=f1e284]: 不会为确定信用度或放贷目的而使用或转移
+      - generic [ref=f1e286]:
+        - heading "支持" [level=2] [ref=f1e287]
+        - generic [ref=f1e289] [cursor=pointer]:
+          - generic [aria-hidden] [ref=f1e290]: 访问支持中心
+          - link "访问支持中心" [ref=f1e291]:
+            - /url: ./detail/fldmhceldgbpfpkbgopacenieobmligc/support
+    - generic [ref=f1e292]:
+      - heading "您可能还喜欢…" [level=2] [ref=f1e293]
+      - generic [ref=f1e294]:
+        - generic [ref=f1e296]:
+          - 'link "dassi: Claude、GPT、Gemini AI 浏览器智能体" [ref=f1e297] [cursor=pointer]':
+            - /url: ./detail/dassi-claude%E3%80%81gpt%E3%80%81gemini-a/bjcngahpcjeililljmfegmlanlpgibdi
+          - generic [ref=f1e298]:
+            - 'heading "dassi: Claude、GPT、Gemini AI 浏览器智能体" [level=3] [ref=f1e299]'
+            - generic [ref=f1e300]:
+              - img "平均评分为 4.9 星（最高为 5 星）。" [ref=f1e301]:
+                - generic [ref=f1e302]: "4.9"
+              - 'link "详细了解“dassi: Claude、GPT、Gemini AI 浏览器智能体”的结果和评价。" [ref=f1e311] [cursor=pointer]':
+                - /url: https://support.google.com/chrome_webstore/answer/12225786?p=cws_reviews_results&hl=zh-CN
+            - paragraph [ref=f1e312]: 自动化工作的 AI 浏览器智能体。连接 Claude、GPT、Gemini 等模型。隐私优先。
+        - generic [ref=f1e314]:
+          - link "WebDex.dev - AI 浏览器代理与自动化" [ref=f1e315] [cursor=pointer]:
+            - /url: ./detail/webdexdev-ai-%E6%B5%8F%E8%A7%88%E5%99%A8%E4%BB%A3%E7%90%86%E4%B8%8E%E8%87%AA%E5%8A%A8%E5%8C%96/celalggclffbgnloepbfadhjhmchikoh
+          - generic [ref=f1e316]:
+            - heading "WebDex.dev - AI 浏览器代理与自动化" [level=3] [ref=f1e317]
+            - generic [ref=f1e318]:
+              - img "平均评分为 4.8 星（最高为 5 星）。" [ref=f1e319]:
+                - generic [ref=f1e320]: "4.8"
+              - link "详细了解“WebDex.dev - AI 浏览器代理与自动化”的结果和评价。" [ref=f1e329] [cursor=pointer]:
+                - /url: https://support.google.com/chrome_webstore/answer/12225786?p=cws_reviews_results&hl=zh-CN
+            - paragraph [ref=f1e330]: AI 浏览器代理，可读取页面、填写表单、自动执行任务，并从浏览器侧边栏创建报告。
+        - generic [ref=f1e332]:
+          - link "Sidekick Pro" [ref=f1e333] [cursor=pointer]:
+            - /url: ./detail/sidekick-pro/idahijhccencfhigphpmlnjbppldolgk
+          - generic [ref=f1e334]:
+            - heading "Sidekick Pro" [level=3] [ref=f1e335]
+            - generic [ref=f1e336]:
+              - img "平均评分为 4.5 星（最高为 5 星）。" [ref=f1e337]:
+                - generic [ref=f1e338]: "4.5"
+              - link "详细了解“Sidekick Pro”的结果和评价。" [ref=f1e347] [cursor=pointer]:
+                - /url: https://support.google.com/chrome_webstore/answer/12225786?p=cws_reviews_results&hl=zh-CN
+            - paragraph [ref=f1e348]: Your AI Sidekick for Chrome — Web browser AI agent that automates workflows, explains pages, and extracts data.
+        - generic [ref=f1e350]:
+          - link "SabApplier AI – Autofill Startup, Exam & Online Forms" [ref=f1e351] [cursor=pointer]:
+            - /url: ./detail/sabapplier-ai-%E2%80%93-autofill/pbokcepmfdenanohfjfgkilcpgceohhl
+          - generic [ref=f1e352]:
+            - heading "SabApplier AI – Autofill Startup, Exam & Online Forms" [level=3] [ref=f1e353]
+            - generic [ref=f1e354]:
+              - img "平均评分为 4.7 星（最高为 5 星）。" [ref=f1e355]:
+                - generic [ref=f1e356]: "4.7"
+              - link "详细了解“SabApplier AI – Autofill Startup, Exam & Online Forms”的结果和评价。" [ref=f1e365] [cursor=pointer]:
+                - /url: https://support.google.com/chrome_webstore/answer/12225786?p=cws_reviews_results&hl=zh-CN
+            - paragraph [ref=f1e366]: AI-powered extension to fill complex forms, manage documents, and auto-edit photos for exam and official applications
+  - contentinfo [ref=f1e367]:
+    - list [ref=f1e368]:
+      - listitem [ref=f1e369]:
+        - link "关于 Chrome 应用商店" [ref=f1e370] [cursor=pointer]:
+          - /url: https://support.google.com/chrome_webstore/answer/1047776?hl=zh-CN
+        - text: •
+      - listitem [ref=f1e371]:
+        - link "开发者信息中心" [ref=f1e372] [cursor=pointer]:
+          - /url: https://chrome.google.com/webstore/devconsole/
+        - text: •
+      - listitem [ref=f1e373]:
+        - link "隐私权政策" [ref=f1e374] [cursor=pointer]:
+          - /url: https://myaccount.google.com/privacypolicy?hl=zh-CN
+        - text: •
+      - listitem [ref=f1e375]:
+        - link "服务条款" [ref=f1e376] [cursor=pointer]:
+          - /url: https://ssl.gstatic.com/chrome/webstore/intl/zh-CN/gallery_tos.html
+        - text: •
+      - listitem [ref=f1e377]:
+        - link "帮助" [ref=f1e378] [cursor=pointer]:
+          - /url: https://support.google.com/chrome_webstore?hl=zh-CN

@@ -159,7 +159,11 @@ describe("runAgent", () => {
       messages: [first, latest],
       tools: [],
       provider,
-      dispatcher: { async dispatch() { return { ok: true }; } },
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
       getContextCalibrationFactor: () => calibrationFactor,
       onContextOverflow,
       async checkpoint() {},

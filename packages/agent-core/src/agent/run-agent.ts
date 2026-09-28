@@ -611,6 +611,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             id,
             name,
             arguments: callArguments,
+            status: "planned" as const,
           }))
         : undefined,
       undefined,
@@ -659,6 +660,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           name: call.name,
           result: resultContent,
           outputTrust: definition.runtime.outputTrust,
+          status: result.ok ? "completed" : "failed",
         },
         (result.modelArtifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
       );

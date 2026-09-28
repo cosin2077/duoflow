@@ -440,6 +440,26 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url === "/bootstrap-service-worker.js") {
+        response.setHeader("content-type", "text/javascript; charset=utf-8");
+        response.end(
+          'self.addEventListener("install", event => event.waitUntil(self.skipWaiting())); self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));',
+        );
+        return;
+      }
+      if (request.url === "/trusted-types") {
+        response.setHeader(
+          "content-security-policy",
+          "require-trusted-types-for 'script'; trusted-types default",
+        );
+        response.end(
+          html(
+            "Trusted Types Fixture",
+            '<main><h1>Trusted Types Fixture</h1><div id="trusted-types-sink"></div><script>window.__trustedTypesEnforced = false; try { document.querySelector("#trusted-types-sink").innerHTML = "<span>blocked</span>"; } catch (error) { window.__trustedTypesEnforced = error instanceof TypeError; }</script></main>',
+          ),
+        );
+        return;
+      }
       if (request.url === "/coordinate") {
         response.end(
           html(

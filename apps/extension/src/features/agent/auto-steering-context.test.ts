@@ -6,6 +6,7 @@ import {
   compactAutoSteeringPromptText,
   escapedJsonLength,
   foldAutoSteeringField,
+  formatMessageForAutoSteering,
 } from "./auto-steering-context";
 
 describe("Auto Steering context projection", () => {
@@ -45,6 +46,19 @@ describe("Auto Steering context projection", () => {
     expect(recent[0]?.toolCalls?.length ?? 0).toBeLessThanOrEqual(8);
     expect(recent.some((message) => (message.omittedContentChars ?? 0) > 0)).toBe(true);
     expect(recent.at(-1)?.content).toContain("消息-8-");
+  });
+
+  it("adds bounded attachment metadata and image descriptions without file contents", () => {
+    const content = formatMessageForAutoSteering({
+      role: "user",
+      content: "分析文件",
+      attachments: [{ name: "report.csv", type: "text/csv", size: 1_024 }],
+      imgDescs: ["图表显示销售额逐季增加"],
+    });
+
+    expect(content).toContain("附件：report.csv（text/csv，1024 字符/字节）");
+    expect(content).toContain("图片解读：图表显示销售额逐季增加");
+    expect(content).not.toContain("base64");
   });
 
   it("builds the judge user message as natural language plus a safe JSON block", () => {

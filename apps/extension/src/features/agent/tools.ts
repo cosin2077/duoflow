@@ -39,6 +39,7 @@ export type { BrowserNavigationExecutor, PageCommandSender } from "./page-tools"
 
 export interface BrowserToolDependencies {
   database: WebAssistDatabase;
+  memories?: MemoryService;
   search: SearchProvider;
   fetch: typeof fetch;
   safeFetchText?: ResearchToolDependencies["safeFetchText"];
@@ -165,7 +166,7 @@ export function createBrowserToolRegistry(
   const pageAnnotations = new PageAnnotationService(
     new PageAnnotationRepository(dependencies.database),
   );
-  const memories = new MemoryService(dependencies.database);
+  const memories = dependencies.memories ?? new MemoryService(dependencies.database);
   const state = new ToolStateService(dependencies.database);
   const registry = createPageToolRegistry(
     send,

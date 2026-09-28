@@ -57,12 +57,13 @@ export function registerResearchRoutes<T extends RpcRouter>(
   database: WebAssistDatabase,
   now: () => number = Date.now,
   complete?: (input: ResearchCompletionInput) => Promise<{ text: string; model: string }>,
+  memoryService?: MemoryService,
 ): T {
   const pageAnnotations = new PageAnnotationService(
     new PageAnnotationRepository(database, now),
     now,
   );
-  const memories = new MemoryService(database, now);
+  const memories = memoryService ?? new MemoryService(database, now);
   const researchAnchors = new ResearchAnchorService(database, now);
   const registered = router
     .register(

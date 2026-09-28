@@ -11,6 +11,7 @@ import {
   chromeBrowserRunSource,
   mergeRunSnapshot,
 } from "../features/runs/source";
+import { chromeExtensionSource } from "../features/shell/source";
 import {
   chromeSidePanelBrowserActions,
   type SidePanelBrowserActions,
@@ -71,6 +72,25 @@ export function RunsView({
     };
   }, [initialRuns.length, runSource]);
   const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
+  useEffect(() => {
+    if (selected?.target?.tabId === undefined) return;
+    const report = () => {
+      const conversationIds = document.hidden ? [] : [selected.conversationId];
+      void chromeExtensionSource
+        .reportVisibleConversations?.(conversationIds, selected.target?.tabId)
+        ?.catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", report);
+    report();
+    const heartbeat = window.setInterval(report, 20_000);
+    return () => {
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", report);
+      void chromeExtensionSource
+        .reportVisibleConversations?.([], selected.target?.tabId)
+        ?.catch(() => undefined);
+    };
+  }, [selected?.conversationId, selected?.target?.tabId]);
   const conversationSource =
     agentSource ?? (typeof chrome === "undefined" ? undefined : chromeAgentSource);
   useEffect(() => {

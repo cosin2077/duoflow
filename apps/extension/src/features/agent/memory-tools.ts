@@ -31,7 +31,7 @@ const memoryWrite = {
   executor: "background",
   replay: "reconcile",
   permissions: ["storage"],
-  runtime: { outputTrust: "local-file", timeoutMs: 30_000, surfaces: ["agent"] },
+  runtime: { outputTrust: "local-file", timeoutMs: 60_000, surfaces: ["agent"] },
 } as const;
 
 export function registerMemoryTools(registry: ToolRegistry, memories: MemoryService): ToolRegistry {
@@ -56,6 +56,10 @@ export function registerMemoryTools(registry: ToolRegistry, memories: MemoryServ
           input.scope === "site"
             ? { ...input, scope: "site", site: new URL(context.site).hostname }
             : { ...input, scope: "global" },
+          {
+            pageUrl: context.site,
+            ...(context.signal === undefined ? {} : { signal: context.signal }),
+          },
         );
         return { observation: JSON.stringify(memory) };
       },

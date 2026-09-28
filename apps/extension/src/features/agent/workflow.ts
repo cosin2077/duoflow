@@ -7,8 +7,8 @@ import {
   type ModelProvider,
   ProviderStreamError,
   projectModelContext,
-  resolveConversationContextCalibrationFactor,
   type RunAgentResult,
+  resolveConversationContextCalibrationFactor,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
   runAgent,
@@ -27,14 +27,15 @@ import {
   type AgentStopRequest,
   AgentStopRequestSchema,
   ArtifactIdSchema,
-  ContextCalibrationMapSchema,
   type AutoSteeringContinueReason,
   type CanonicalMessage,
   CanonicalMessageSchema,
+  ContextCalibrationMapSchema,
   type Conversation,
   type ConversationId,
   ConversationIdSchema,
   ConversationSchema,
+  contextCalibrationModelKey,
   createId,
   domainError,
   type MessageId,
@@ -44,17 +45,17 @@ import {
   type PromptEnvelopeProjection,
   type ProviderProfile,
   ProviderProfileSchema,
-  contextCalibrationModelKey,
-  recordContextCalibration,
-  recordContextOverflowCalibration,
   type QueuedInstruction,
   type QueuedInstructionId,
   RunIdSchema,
   type RunMode,
   RunModeSchema,
+  recordContextCalibration,
+  recordContextOverflowCalibration,
   SessionIdSchema,
   type ToolApprovalContext,
   ToolApprovalContextSchema,
+  type ToolCallStatus,
   type ToolCall,
   ToolCallSchema,
   type ToolDefinition,
@@ -63,7 +64,7 @@ import {
 import { z } from "zod";
 
 import { safeErrorMessage } from "../../platform/logging/safe-error";
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { StoredArtifact, WebAssistDatabase } from "../../platform/storage/database";
 import {
   ConversationAutomationRepository,
   ConversationLeaseRepository,
@@ -83,9 +84,11 @@ import {
   AUTO_STEERING_RECENT_CHAR_BUDGET,
   AUTO_STEERING_STOP_REASON_CHAR_BUDGET,
   AUTO_STEERING_TASK_GOAL_CHAR_BUDGET,
+  type AutoSteeringSourceMessage,
   buildAutoSteeringJudgeUserMessage,
   buildAutoSteeringRecent,
   compactAutoSteeringPromptText,
+  formatMessageForAutoSteering,
 } from "./auto-steering-context";
 import {
   DEEP_RESEARCH_SYSTEM_PROMPT,
@@ -293,6 +296,28 @@ function isStructuredOutputUnsupportedError(error: unknown): boolean {
   );
 }
 
+function parseAutoSteeringJudgeResult(content: string): unknown {
+  const source = content.trim();
+  if (!source) return null;
+  const fence = /```(?:json)?\s*([\s\S]*?)```/iu.exec(source);
+  const candidate = fence?.[1]?.trim() ?? source;
+  const parse = (value: string): unknown => {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const parsed = parse(candidate);
+  if (parsed !== null) return parsed;
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  return start >= 0 && end > start ? parse(candidate.slice(start, end + 1)) : null;
+}
+
 function isAutoSteeringRetryableError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   const status = Number(/\bHTTP\s+(\d{3})\b/iu.exec(message)?.[1] ?? 0);
@@ -325,8 +350,14 @@ const defaultAgentSettings = AgentBehaviorSettingsSchema.parse({});
 const RUNTIME_TURN_SAFETY_LIMIT = 300;
 const AUTO_STEERING_JUDGE_TIMEOUT_MS = 180_000;
 const AUTO_STEERING_JUDGE_ATTEMPTS = 3;
+const AUTO_STEERING_WINDOW_MS = 10 * 60 * 1000;
 const MODEL_RETRY_MAX_RETRIES = 6;
 const MODEL_RETRY_BUDGET_MS = 10 * 60 * 1000;
+
+function autoSteeringWindowExpired(run: AgentRun, now: number): boolean {
+  const lastActivityAt = run.lastAutoSteeringAt || (run.autoSteeringCount > 0 ? run.updatedAt : 0);
+  return lastActivityAt > 0 && now - lastActivityAt > AUTO_STEERING_WINDOW_MS;
+}
 
 export interface AutoSteeringDiagnostic {
   runId: AgentRun["id"];
@@ -622,6 +653,7 @@ function recoveredToolMessage(
       name: call.name,
       result: resultContent,
       outputTrust: result.ok ? result.outputTrust : "trusted-status",
+      status: result.ok ? "completed" : "failed",
     },
     artifactIds: result.ok ? (result.artifactIds ?? []) : [],
     modelArtifactIds: result.ok ? (result.modelArtifactIds ?? []) : [],
@@ -1520,6 +1552,19 @@ export class AgentWorkflow {
     return { run, ...aggregate };
   }
 
+  async setMessageCollapsed(
+    runId: AgentRun["id"],
+    messageId: CanonicalMessage["id"],
+    collapsed: boolean,
+  ): Promise<AgentSessionSnapshot> {
+    const snapshot = await this.requireSnapshot(runId);
+    if (snapshot.messages.every((message) => message.id !== messageId)) {
+      throw domainError("NOT_FOUND", "Message not found in this conversation");
+    }
+    await this.conversations.setMessageCollapsed(messageId, collapsed);
+    return this.requireSnapshot(runId);
+  }
+
   async findLatestForTab(tabId: number): Promise<AgentSessionSnapshot | undefined> {
     // The public conversation list hides ephemeral background-tab transcripts,
     // but the owning tab still needs to reopen its live child run after a
@@ -1652,10 +1697,15 @@ export class AgentWorkflow {
         updatedAt: this.now(),
       });
       const requestMessages = [...input, instruction];
-      const estimatedPromptTokens = estimateModelRequestTokens({ messages: requestMessages, tools: [] });
+      const estimatedPromptTokens = estimateModelRequestTokens({
+        messages: requestMessages,
+        tools: [],
+      });
       let summary = "";
       let finished = false;
-      let summaryUsage: { inputTokens: number; outputTokens: number; totalTokens: number } | undefined;
+      let summaryUsage:
+        | { inputTokens: number; outputTokens: number; totalTokens: number }
+        | undefined;
       const startedAt = this.now();
       for await (const event of provider.stream(
         {
@@ -2295,6 +2345,9 @@ export class AgentWorkflow {
     let run = initial.run;
     let conversation = initial.conversation;
     const messages = [...initial.messages];
+    const initialAssistantMessageIds = new Set(
+      initial.messages.filter(({ role }) => role === "assistant").map(({ id }) => id),
+    );
     const researchMode = initial.run.researchMode === true;
     const maxTurns = researchMode ? 60 : RUNTIME_TURN_SAFETY_LIMIT;
     const saveMessage = async (message: CanonicalMessage) => {
@@ -2320,6 +2373,46 @@ export class AgentWorkflow {
         });
         messages.splice(0, messages.length, ...nextMessages);
         await this.conversations.save(conversation, nextMessages, { lease: authority });
+      });
+    };
+    const updateAssistantToolCallStatus = async (toolCallId: string, status: ToolCallStatus) => {
+      const aggregate = await this.conversations.get(conversationId);
+      const assistant = aggregate?.messages.findLast(
+        (message) =>
+          message.role === "assistant" &&
+          message.toolCalls?.some(({ id }) => id === toolCallId),
+      );
+      if (!assistant?.toolCalls) return;
+      const toolCalls = assistant.toolCalls.map((call) =>
+        call.id === toolCallId ? { ...call, status } : call,
+      );
+      if (assistant.toolCalls.every((call) => call.status === status)) return;
+      await saveMessage(CanonicalMessageSchema.parse({ ...assistant, toolCalls, updatedAt: this.now() }));
+    };
+    const finalizeLatestAssistant = async (runOutcome: NonNullable<CanonicalMessage["runOutcome"]>) => {
+      const assistant = [...messages].reverse().find(
+        (message) =>
+          message.role === "assistant" &&
+          (!initialAssistantMessageIds.has(message.id) || message.status === "streaming"),
+      );
+      if (!assistant) return;
+      const persistedCalls = await this.options.database.toolCalls
+        .where("runId")
+        .equals(initial.run.id)
+        .toArray();
+      const statusesById = new Map(
+        persistedCalls.map(({ idempotencyKey, status }) => [idempotencyKey, status]),
+      );
+      const toolCalls = assistant.toolCalls?.map((call) => {
+        const status = statusesById.get(call.id);
+        return status === undefined ? call : { ...call, status };
+      });
+      await saveMessage({
+        ...assistant,
+        ...(toolCalls === undefined ? {} : { toolCalls }),
+        runOutcome,
+        status: "complete",
+        updatedAt: this.now(),
       });
     };
     let contextCalibrationByModel = ContextCalibrationMapSchema.parse(
@@ -2390,9 +2483,8 @@ export class AgentWorkflow {
         const currentMap = current.conversation.stats?.contextCalibrationByModel ?? {};
         const previousFactor = getContextCalibrationFactor();
         const message = error instanceof Error ? error.message : String(error ?? "");
-        const providerUsage = /requested\s+[\d,]+\s+tokens\s*\(\s*([\d,]+)\s+in\s+the\s+messages\s*,/iu.exec(
-          message,
-        );
+        const providerUsage =
+          /requested\s+[\d,]+\s+tokens\s*\(\s*([\d,]+)\s+in\s+the\s+messages\s*,/iu.exec(message);
         const providerPromptTokens = Number(providerUsage?.[1]?.replaceAll(",", ""));
         const nextMap =
           Number.isFinite(providerPromptTokens) && providerPromptTokens > 0
@@ -2411,7 +2503,8 @@ export class AgentWorkflow {
                 resolveProviderMaxOutputTokens(resolveProviderContextWindow(provider.profile)),
                 timestamp,
               );
-        const nextFactor = nextMap[contextCalibrationModelKey(provider.profile)]?.factor ?? previousFactor;
+        const nextFactor =
+          nextMap[contextCalibrationModelKey(provider.profile)]?.factor ?? previousFactor;
         if (nextFactor <= previousFactor) return previousFactor;
         conversation = ConversationSchema.parse({
           ...current.conversation,
@@ -2502,6 +2595,7 @@ export class AgentWorkflow {
         await this.toolCalls.save(
           ToolCallSchema.parse({ ...call, status: "dispatched", updatedAt: this.now() }),
         );
+        await updateAssistantToolCallStatus(call.idempotencyKey, "dispatched");
         const result = await this.options.dispatchTool(call, context);
         const serverShellApproval =
           !result.ok && result.error.code === "APPROVAL_REQUIRED"
@@ -2646,6 +2740,7 @@ export class AgentWorkflow {
               checkpoint,
               saveMessage,
               updateConversationUsage,
+              updateAssistantToolCallStatus,
             ),
           verifyAuthority: () => this.verifyOrRecoverConversationLease(conversationId),
         });
@@ -2674,6 +2769,7 @@ export class AgentWorkflow {
       }
       run = await currentRun();
       if (result.status === "completed" || result.status === "empty-response") {
+        if (result.status === "completed") await finalizeLatestAssistant("success");
         if (mode === "start" && this.options.autoNameConversations) {
           await this.nameInitialConversation(initial, provider, active.controller.signal).catch(
             () => undefined,
@@ -2682,21 +2778,27 @@ export class AgentWorkflow {
         await this.options.supervisor.transition(run.id, "completed");
       } else {
         failureMessage = result.status;
+        await finalizeLatestAssistant("limit");
         await this.options.supervisor.transition(run.id, "failed", { limit: result.status });
       }
     } catch (cause) {
       const current = await this.options.supervisor.getRun(initial.run.id);
-      if (!current || terminalStatuses.has(current.status)) return;
+      if (!current) return;
       if (cause instanceof ApprovalPause) return;
       if (
         active.controller.signal.aborted ||
         (cause instanceof DOMException && cause.name === "AbortError") ||
         (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "ABORTED")
       ) {
-        await this.options.supervisor.transition(current.id, "aborted", { source: "user" });
+        await finalizeLatestAssistant("aborted").catch(() => undefined);
+        if (!terminalStatuses.has(current.status)) {
+          await this.options.supervisor.transition(current.id, "aborted", { source: "user" });
+        }
         return;
       }
+      if (terminalStatuses.has(current.status)) return;
       failureMessage = sanitizeTaskErrorMessage(cause, "Agent workflow failed");
+      await finalizeLatestAssistant("error").catch(() => undefined);
       await saveMessage(failureNotice(initial.conversation.id, failureMessage, this.now())).catch(
         () => undefined,
       );
@@ -3001,11 +3103,14 @@ export class AgentWorkflow {
     const settings = AgentBehaviorSettingsSchema.parse(
       (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings,
     );
+    const autoSteeringCount = autoSteeringWindowExpired(run, this.now())
+      ? 0
+      : run.autoSteeringCount;
     if (
       !settings.autoSteering ||
       (stopReason === "completed" && !settings.autoSteerOnComplete) ||
       settings.autoSteeringMax === 0 ||
-      run.autoSteeringCount >= settings.autoSteeringMax
+      autoSteeringCount >= settings.autoSteeringMax
     ) {
       return undefined;
     }
@@ -3040,7 +3145,8 @@ export class AgentWorkflow {
       if (frozen) return "user_stop_frozen";
       if (
         currentRun?.status !== "running" ||
-        currentRun?.autoSteeringCount !== run.autoSteeringCount
+        currentRun?.autoSteeringCount !== run.autoSteeringCount ||
+        currentRun?.lastAutoSteeringAt !== run.lastAutoSteeringAt
       ) {
         return "run_changed";
       }
@@ -3078,14 +3184,54 @@ export class AgentWorkflow {
       createdAt: this.now(),
       updatedAt: this.now(),
     });
-    const taskGoal = [...messages]
+    const taskGoalMessage = [...messages]
       .reverse()
       .find(
         (message) =>
           message.role === "user" &&
           message.promptEnvelope?.source !== "user-steer" &&
-          message.content,
-      )?.content;
+          (message.content || message.artifactIds.length > 0),
+      );
+    const recentMessages = messages.slice(-10);
+    const contextMessages = taskGoalMessage
+      ? [...new Set([...recentMessages, taskGoalMessage])]
+      : recentMessages;
+    const artifactIds = [
+      ...new Set(
+        contextMessages.flatMap((message) => (message.role === "user" ? message.artifactIds : [])),
+      ),
+    ];
+    const artifactRecords = await this.options.database.artifacts.bulkGet(artifactIds);
+    const artifactsById = new Map(
+      artifactRecords
+        .filter((artifact): artifact is StoredArtifact => artifact !== undefined)
+        .map((artifact) => [artifact.id, artifact] as const),
+    );
+    const toAutoSteeringMessage = (message: CanonicalMessage): AutoSteeringSourceMessage => ({
+      role: message.role,
+      content: message.content,
+      ...(message.toolCalls === undefined
+        ? {}
+        : {
+            toolCalls: message.toolCalls.map(({ name, arguments: toolArguments }) => ({
+              name,
+              arguments: toolArguments,
+            })),
+          }),
+      ...(message.toolResult === undefined
+        ? {}
+        : { toolResult: { name: message.toolResult.name, result: message.toolResult.result } }),
+      attachments: (message.role === "user" ? message.artifactIds : []).map((id) => {
+        const artifact = artifactsById.get(id);
+        return artifact === undefined
+          ? { name: "附件元数据不可用", type: "unknown", status: "unavailable" }
+          : { name: artifact.name, type: artifact.mimeType, size: artifact.size };
+      }),
+      imgDescs: Object.values(message.artifactDescriptions),
+    });
+    const taskGoal = taskGoalMessage
+      ? formatMessageForAutoSteering(toAutoSteeringMessage(taskGoalMessage))
+      : "";
     const compactTaskGoal = compactAutoSteeringPromptText(
       (taskGoal ?? "").replace(/\s+/gu, " ").trim(),
       400,
@@ -3114,7 +3260,7 @@ export class AgentWorkflow {
       content: buildAutoSteeringJudgeUserMessage(
         compactTaskGoal,
         compactStopReason,
-        buildAutoSteeringRecent(messages, recentBudget),
+        buildAutoSteeringRecent(recentMessages.map(toAutoSteeringMessage), recentBudget),
       ),
       createdAt: this.now(),
       updatedAt: this.now(),
@@ -3191,7 +3337,9 @@ export class AgentWorkflow {
     }
     if (!content) return undefined;
     try {
-      const decision = AutoSteeringDecisionSchema.parse(JSON.parse(content));
+      const judgeResult = parseAutoSteeringJudgeResult(content);
+      if (judgeResult === null) throw new Error("Auto Steering judge returned no JSON object");
+      const decision = AutoSteeringDecisionSchema.parse(judgeResult);
       if (decision.decision !== "continue") return undefined;
       const reasonCode = AutoSteeringContinueReasonSchema.parse(decision.reason_code);
       if (await reportContextInvalidation()) return undefined;
@@ -3230,6 +3378,7 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     continuation: AutoSteeringContinuation,
   ): Promise<AgentRun> {
+    const now = this.now();
     return this.options.supervisor.transitionWith(
       runId,
       "auto_steered",
@@ -3241,7 +3390,8 @@ export class AgentWorkflow {
       (next) =>
         AgentRunSchema.parse({
           ...next,
-          autoSteeringCount: next.autoSteeringCount + 1,
+          autoSteeringCount: autoSteeringWindowExpired(next, now) ? 1 : next.autoSteeringCount + 1,
+          lastAutoSteeringAt: now,
           pendingAutoSteering: continuation.instruction,
           pendingAutoSteeringReasonCode: continuation.reasonCode,
           pendingAutoSteeringStopReason: continuation.stopReason,
@@ -3277,6 +3427,7 @@ export class AgentWorkflow {
     checkpoint: AgentCheckpoint,
     saveMessage: (message: CanonicalMessage) => Promise<void>,
     updateConversationUsage: (update: ConversationUsageUpdate) => Promise<void>,
+    updateAssistantToolCallStatus: (toolCallId: string, status: ToolCallStatus) => Promise<void>,
   ): Promise<void> {
     switch (checkpoint.type) {
       case "steering":
@@ -3374,6 +3525,10 @@ export class AgentWorkflow {
           }),
         );
         await saveMessage(checkpoint.message);
+        await updateAssistantToolCallStatus(
+          checkpoint.call.idempotencyKey,
+          result.ok ? "committed" : "failed",
+        );
         await this.options.supervisor.transitionWith(
           runId,
           "tool_committed",

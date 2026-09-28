@@ -248,7 +248,7 @@ describe("Composer", () => {
     );
   });
 
-  it("queues running input and restores the composer stop control", async () => {
+  it("queues running input and keeps the empty send control disabled", async () => {
     const onSend = vi.fn();
     const onQueue = vi.fn();
     const user = userEvent.setup();
@@ -262,14 +262,14 @@ describe("Composer", () => {
 
     expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).toHaveBeenCalledWith("先看第二段");
-    expect(screen.getByRole("button", { name: "停止运行" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "任务运行中" })).toBeDisabled();
   });
 
   it("shows an immediate disabled stopping state", async () => {
-    render(<DraftComposer running stopping onSend={vi.fn()} />);
+    render(<DraftComposer running stopping onSend={vi.fn()} onStop={vi.fn()} />);
 
     expect(await screen.findByRole("button", { name: "停止中" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "停止中" })).toHaveTextContent("停止中…");
+    expect(screen.getByRole("button", { name: "任务正在停止" })).toBeDisabled();
   });
 
   it("keeps running submission disabled while an attachment is still processing", async () => {
@@ -323,7 +323,7 @@ describe("Composer", () => {
       await screen.findByLabelText("添加附件"),
       new File(["evidence"], "pending.txt", { type: "text/plain" }),
     );
-    const stop = screen.getByRole("button", { name: "停止运行" });
+    const stop = screen.getByRole("button", { name: "停止当前任务" });
     expect(stop).toBeEnabled();
     await user.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
@@ -380,7 +380,8 @@ describe("Composer", () => {
     await screen.findByText("running.png");
     const textbox = screen.getByRole("textbox", { name: "给 Agent 的补充指令" });
     await user.type(textbox, "结合截图继续检查");
-    await user.click(screen.getByRole("button", { name: "加入待运行队列" }));
+    expect(screen.getByRole("button", { name: "任务运行中" })).toBeDisabled();
+    await user.keyboard("{Enter}");
 
     expect(onSend).not.toHaveBeenCalled();
     expect(onQueue).not.toHaveBeenCalled();
@@ -391,6 +392,48 @@ describe("Composer", () => {
 });
 
 describe("MessageList", () => {
+  it("keeps long assistant messages expanded by default and persists toggle choices", async () => {
+    const user = userEvent.setup();
+    const assistant = CanonicalMessageSchema.parse(message("assistant", "长回复内容"));
+    const scrollHeightDescriptor = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollHeight",
+    );
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get() {
+        return this.classList.contains("wa-message-content-inner") ? 240 : 0;
+      },
+    });
+    const onToggleMessageCollapsed = vi.fn(async () => true);
+    try {
+      render(
+        <MessageList
+          messages={[assistant]}
+          onToggleMessageCollapsed={onToggleMessageCollapsed}
+        />,
+      );
+
+      const content = screen.getByText("长回复内容").closest(".wa-message-content-inner");
+      expect(content).not.toHaveClass("is-collapsed");
+      const collapse = await screen.findByRole("button", { name: "收起长消息" });
+      expect(collapse).toHaveAttribute("aria-expanded", "true");
+      await user.click(collapse);
+      expect(await screen.findByRole("button", { name: "展开长消息" })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+      expect(content).toHaveClass("is-collapsed");
+      expect(onToggleMessageCollapsed).toHaveBeenCalledWith(assistant, true);
+    } finally {
+      if (scrollHeightDescriptor) {
+        Object.defineProperty(HTMLElement.prototype, "scrollHeight", scrollHeightDescriptor);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+      }
+    }
+  });
+
   it("reveals and highlights a search target outside the latest message batch", async () => {
     const messages = Array.from({ length: 205 }, (_, index) =>
       message("assistant", index === 4 ? "很早以前的 Cloudflare Tunnel 证据" : `历史消息 ${index}`),
@@ -453,7 +496,9 @@ describe("MessageList", () => {
     const toolAssistant = CanonicalMessageSchema.parse({
       ...message("assistant", ""),
       conversationId,
-      toolCalls: [{ id: "provider-read-title", name: "page_snapshot", arguments: {} }],
+      toolCalls: [
+        { id: "provider-read-title", name: "page_snapshot", arguments: {}, status: "committed" },
+      ],
     });
     const toolResult = CanonicalMessageSchema.parse({
       ...message("tool", '{"title":"E2E Basic"}'),
@@ -463,6 +508,7 @@ describe("MessageList", () => {
         name: "page_snapshot",
         result: '{"title":"E2E Basic"}',
         outputTrust: "page",
+        status: "completed",
       },
     });
     const finalAssistant = CanonicalMessageSchema.parse({
@@ -490,6 +536,23 @@ describe("MessageList", () => {
     expect(screen.getByText('{"title":"E2E Basic"}')).toBeVisible();
     expect(screen.getByText("页面")).toBeVisible();
     expect(screen.getByText("标题为 E2E Basic")).toBeVisible();
+  });
+
+  it("shows failed tool and run outcomes in the assistant trace", async () => {
+    const user = userEvent.setup();
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "部分结果"),
+      runOutcome: "error",
+      toolCalls: [
+        { id: "provider-failed", name: "click_element", arguments: {}, status: "failed" },
+      ],
+    });
+    const { container } = render(<MessageList messages={[assistant]} />);
+
+    expect(screen.getByText("执行失败")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "展开执行过程" }));
+    expect(screen.getByText("失败")).toBeVisible();
+    expect(container.querySelector('[data-status="failed"]')).toBeInTheDocument();
   });
 
   it("labels a background-tab outcome as untrusted task context and does not offer editing", () => {
@@ -697,6 +760,23 @@ describe("MessageList", () => {
     await user.click(screen.getByRole("button", { name: "回到底部" }));
     expect(boundary.scrollTop).toBe(1_000);
     expect(screen.queryByRole("button", { name: "回到底部" })).not.toBeInTheDocument();
+  });
+
+  it("animates newly appended messages without replaying animation for history", () => {
+    const older = message("assistant", "已有回复");
+    const newer = message("user", "刚刚发送");
+    const loadedEarlier = message("assistant", "更早的历史");
+    const view = render(<MessageList conversationKey="arrival-test" messages={[older]} />);
+
+    view.rerender(<MessageList conversationKey="arrival-test" messages={[older, newer]} />);
+    expect(document.querySelector(`[data-message-id="${newer.id}"]`)).toHaveClass("wa-message-new");
+
+    view.rerender(
+      <MessageList conversationKey="arrival-test" messages={[loadedEarlier, older, newer]} />,
+    );
+    expect(document.querySelector(`[data-message-id="${loadedEarlier.id}"]`)).not.toHaveClass(
+      "wa-message-new",
+    );
   });
 });
 
@@ -987,7 +1067,7 @@ describe("ChatShell", () => {
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("单轮 368ms");
   });
 
-  it("shows durable activity with an independent stop control", async () => {
+  it("shows durable activity and a separate composer stop control", async () => {
     const onStop = vi.fn();
     const user = userEvent.setup();
     render(
@@ -1004,7 +1084,10 @@ describe("ChatShell", () => {
     expect(activity).toHaveTextContent("执行工具");
     expect(activity).toHaveTextContent("click_at");
     expect(activity).toHaveTextContent(/^[\s\S]*[23]s[\s\S]*$/);
-    await user.click(screen.getByRole("button", { name: "停止当前任务" }));
+    const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
+    const composer = textbox.closest(".wa-composer");
+    if (!(composer instanceof HTMLElement)) throw new Error("composer fixture is missing");
+    await user.click(within(composer).getByRole("button", { name: "停止当前任务" }));
     expect(onStop).toHaveBeenCalledOnce();
   });
 
@@ -1021,7 +1104,9 @@ describe("ChatShell", () => {
 
     const assistant = screen.getByText("第一段").closest(".wa-message-assistant");
     expect(assistant).toHaveTextContent("◉ 生成中…");
-    expect(assistant?.querySelector(".wa-execution-trace")).toBeInTheDocument();
+    const trace = assistant?.querySelector(".wa-execution-trace");
+    expect(trace).toBeInTheDocument();
+    expect(trace?.querySelector(".wa-execution-trace-status")).toHaveClass("is-active");
     const head = assistant?.querySelector(".wa-execution-trace-head");
     const toggle = assistant?.querySelector(".wa-execution-trace-toggle");
     expect(head?.tagName).toBe("DIV");
@@ -1029,7 +1114,7 @@ describe("ChatShell", () => {
     expect(head).toContainElement(toggle as HTMLElement);
   });
 
-  it("turns the empty running composer submit button into the stop control", async () => {
+  it("keeps stop separate from the empty running composer send control", async () => {
     const onStop = vi.fn();
     const user = userEvent.setup();
     render(
@@ -1045,8 +1130,8 @@ describe("ChatShell", () => {
     const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
     const composer = textbox.closest(".wa-composer");
     if (!(composer instanceof HTMLElement)) throw new Error("composer fixture is missing");
-    const stop = within(composer).getByRole("button", { name: "停止运行" });
-    expect(stop).toHaveTextContent("停止");
+    const stop = within(composer).getByRole("button", { name: "停止当前任务" });
+    expect(within(composer).getByRole("button", { name: "任务运行中" })).toBeDisabled();
     await user.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
   });

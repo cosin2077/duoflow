@@ -160,6 +160,7 @@ export const AgentRunSchema = z
     activeToolCallId: ToolCallIdSchema.optional(),
     providerProfileId: z.string().min(1).optional(),
     autoSteeringCount: z.number().int().nonnegative().max(20).default(0),
+    lastAutoSteeringAt: TimestampSchema.default(0),
     pendingAutoSteering: z.string().trim().min(1).max(100_000).optional(),
     pendingAutoSteeringReasonCode: AutoSteeringContinueReasonSchema.optional(),
     pendingAutoSteeringStopReason: z.string().trim().min(1).max(100).optional(),

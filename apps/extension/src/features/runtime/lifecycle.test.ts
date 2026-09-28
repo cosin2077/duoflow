@@ -17,6 +17,7 @@ function run(status: AgentRun["status"]): AgentRun {
     status,
     target: { tabId: 4, frameId: 0, documentId: "document-1" },
     autoSteeringCount: 0,
+    lastAutoSteeringAt: 0,
     usage: { turns: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, lastTurnMs: 0 },
     revision: 1,
     eventSequence: 1,

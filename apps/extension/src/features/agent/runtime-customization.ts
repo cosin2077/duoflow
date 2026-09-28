@@ -13,7 +13,7 @@ import { parseExpressionAt } from "acorn";
 
 import type { PrivilegedCustomToolFetchGrantIssuer } from "./privileged-custom-tool-fetch";
 
-const MEMORY_LIMIT = 50_000;
+export const RUNTIME_MEMORY_SCOPE_MAX_CHARS = 4_000;
 
 const BASE_SYSTEM_PROMPT = `你是 Web Assist，一个嵌入网页的通用浏览器 Agent。始终使用中文，保持简洁、准确，并如实说明操作结果。
 
@@ -96,8 +96,9 @@ function siteKey(site: string): string | undefined {
 
 function boundedMemory(value: string): string {
   const text = value.trim();
-  if (text.length <= MEMORY_LIMIT) return text;
-  return `[较早记忆已缩略]\n${text.slice(-MEMORY_LIMIT)}`;
+  if (text.length <= RUNTIME_MEMORY_SCOPE_MAX_CHARS) return text;
+  const marker = "[较早记忆已缩略]\n";
+  return `${marker}${text.slice(-(RUNTIME_MEMORY_SCOPE_MAX_CHARS - marker.length))}`;
 }
 
 function parseTools(raw: string): CustomTool[] {
@@ -143,21 +144,34 @@ export function buildAgentRuntimeCustomization(
   knowledge: AgentRuntimeKnowledge = { memories: [], skills: [] },
 ): AgentRuntimeCustomization {
   const key = siteKey(site);
-  const globalMemory = [
-    boundedMemory(settings.extensions.globalMemory),
-    ...knowledge.memories
-      .filter(({ scope }) => scope === "global")
-      .map(({ content }) => boundedMemory(content)),
-  ].filter(Boolean);
-  const siteMemory = [
-    key ? boundedMemory(settings.extensions.siteMemory[key] ?? "") : "",
-    ...knowledge.memories
-      .filter(
-        ({ scope, site: memorySite }) =>
-          scope === "site" && key !== undefined && memorySite === key,
-      )
-      .map(({ content }) => boundedMemory(content)),
-  ].filter(Boolean);
+  const orderedMemories = [...knowledge.memories].sort(
+    (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+  );
+  const globalMemoryText = boundedMemory(
+    [
+      settings.extensions.globalMemory,
+      ...orderedMemories.filter(({ scope }) => scope === "global").map(({ content }) => content),
+    ]
+      .map((content) => content.trim())
+      .filter(Boolean)
+      .join("\n"),
+  );
+  const siteMemoryText = boundedMemory(
+    [
+      key ? (settings.extensions.siteMemory[key] ?? "") : "",
+      ...orderedMemories
+        .filter(
+          ({ scope, site: memorySite }) =>
+            scope === "site" && key !== undefined && memorySite === key,
+        )
+        .map(({ content }) => content),
+    ]
+      .map((content) => content.trim())
+      .filter(Boolean)
+      .join("\n"),
+  );
+  const globalMemory = globalMemoryText ? [globalMemoryText] : [];
+  const siteMemory = siteMemoryText ? [siteMemoryText] : [];
   const globalPrompt =
     key !== undefined && Object.hasOwn(settings.extensions.systemPromptOverrides, key)
       ? (settings.extensions.systemPromptOverrides[key] ?? "")

@@ -13,9 +13,15 @@ export function OptionsApp({
   surface?: "options" | "sidepanel";
   onClose?: () => void;
 }) {
+  const focusCustomTools =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("focus") === "custom-tools";
   return (
     <SettingsView
       surface={surface}
+      {...(focusCustomTools
+        ? { initialCategory: "extensions" as const, initialExtensionSection: "tools" as const }
+        : {})}
       {...(onClose === undefined ? {} : { onClose })}
       {...(settingsSource === undefined ? {} : { settingsSource })}
       {...(serverSource === undefined ? {} : { serverSource })}

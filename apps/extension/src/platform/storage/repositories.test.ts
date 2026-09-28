@@ -507,6 +507,41 @@ describe("storage repositories", () => {
     });
   });
 
+  it("preserves an assistant collapse preference across stale aggregate saves", async () => {
+    const database = createDatabase();
+    const repository = new ConversationRepository(database, () => 20);
+    const conversationId = createId("conversation");
+    const message = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "assistant",
+      content: "A long answer",
+      collapsed: false,
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const conversation = ConversationSchema.parse({
+      id: conversationId,
+      title: "Long answer",
+      messageIds: [message.id],
+      createdAt: 10,
+      updatedAt: 10,
+      revision: 1,
+    });
+
+    await repository.save(conversation, [message]);
+    await repository.setMessageCollapsed(message.id, true);
+    await repository.save(conversation, [message]);
+
+    await expect(repository.get(conversationId)).resolves.toMatchObject({
+      messages: [{ id: message.id, collapsed: true }],
+    });
+    await repository.setMessageCollapsed(message.id, false);
+    await expect(repository.get(conversationId)).resolves.toMatchObject({
+      messages: [{ id: message.id, collapsed: false }],
+    });
+  });
+
   it("rejects an aggregate write after its matching conversation lease expires", async () => {
     const database = createDatabase();
     const repository = new ConversationRepository(database, () => 100);

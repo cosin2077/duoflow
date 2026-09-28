@@ -6,7 +6,11 @@ import {
 } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
-import { buildAgentRuntimeCustomization, executeCustomTool } from "./runtime-customization";
+import {
+  buildAgentRuntimeCustomization,
+  executeCustomTool,
+  RUNTIME_MEMORY_SCOPE_MAX_CHARS,
+} from "./runtime-customization";
 
 describe("Agent runtime customization", () => {
   it("injects global and site prompts and memory while exposing scoped custom tools", () => {
@@ -122,6 +126,36 @@ describe("Agent runtime customization", () => {
     );
     expect(globalRuntime.systemPrompt).toContain("全局要求：使用简洁格式。");
     expect(globalRuntime.systemPrompt).not.toContain("本站覆盖：回答必须附带引用。");
+  });
+
+  it("keeps combined configured and structured memory under the per-scope injection budget", () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      extensions: {
+        globalMemory: "configured memory".repeat(1_000),
+      },
+    });
+    const runtime = buildAgentRuntimeCustomization(
+      settings,
+      "https://docs.example.test/guide",
+      new Set(),
+      {
+        memories: [
+          MemoryEntrySchema.parse({
+            id: createId("memory"),
+            scope: "global",
+            content: "latest structured memory".repeat(400),
+            provenance: "test",
+            createdAt: 1,
+            updatedAt: 1,
+          }),
+        ],
+        skills: [],
+      },
+    );
+    const payload = JSON.parse(runtime.contextMessages[0] ?? "null").payload;
+    expect(payload.global[0].length).toBeLessThanOrEqual(RUNTIME_MEMORY_SCOPE_MAX_CHARS + 12);
+    expect(payload.global[0]).toContain("latest structured memory");
   });
 
   it("injects Agent-created memory and exposes persisted executable skills for the current site", () => {

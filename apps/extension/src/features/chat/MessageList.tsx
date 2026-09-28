@@ -1,5 +1,14 @@
 import type { CanonicalMessage, ConversationActivityState } from "@web-assist/contracts";
-import { ArrowDown, Download, Eye, Paperclip, Pencil, Volume2 } from "lucide-react";
+import {
+  ArrowDown,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Eye,
+  Paperclip,
+  Pencil,
+  Volume2,
+} from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import { SafeMarkdown } from "./SafeMarkdown";
@@ -9,6 +18,17 @@ import { WebAssistIcon } from "./WebAssistIcon";
 const MESSAGE_RENDER_BATCH = 100;
 
 export type MessageActionResult = Promise<boolean | undefined> | boolean | undefined;
+
+function scrollMessageListToBottom(boundary: HTMLElement, smooth: boolean): void {
+  const reducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (smooth && !reducedMotion && typeof boundary.scrollTo === "function") {
+    boundary.scrollTo({ top: boundary.scrollHeight, behavior: "smooth" });
+  } else {
+    boundary.scrollTop = boundary.scrollHeight;
+  }
+}
 
 import { toolOutputSourceLabel } from "./tool-presentation";
 
@@ -49,10 +69,93 @@ function MessageContentParagraph({ children }: { children?: ReactNode }) {
   return <p className="wa-message-content">{children}</p>;
 }
 
+function CollapsibleAssistantContent({
+  message,
+  streaming,
+  onToggle,
+}: {
+  message: CanonicalMessage;
+  streaming: boolean;
+  onToggle?: ((message: CanonicalMessage, collapsed: boolean) => MessageActionResult) | undefined;
+}) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  const [collapsed, setCollapsed] = useState(message.collapsed ?? false);
+  const [maxHeight, setMaxHeight] = useState(112);
+  const [saving, setSaving] = useState(false);
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const measure = () => {
+      const lineHeight = Number.parseFloat(getComputedStyle(content).lineHeight) || 22;
+      const nextMaxHeight = lineHeight * 5 + 2;
+      setMaxHeight((current) => (current === nextMaxHeight ? current : nextMaxHeight));
+      setLong(!streaming && content.scrollHeight > nextMaxHeight);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [streaming]);
+
+  useEffect(() => {
+    setCollapsed(message.collapsed ?? false);
+  }, [message.collapsed]);
+
+  const changeCollapsed = async () => {
+    if (saving) return;
+    const next = !collapsed;
+    setCollapsed(next);
+    if (!onToggle) return;
+    setSaving(true);
+    try {
+      if ((await onToggle(message, next)) === false) setCollapsed(!next);
+    } catch {
+      setCollapsed(!next);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <div
+        ref={contentRef}
+        className={`wa-message-content-inner${collapsed && long ? " is-collapsed" : ""}`}
+        style={collapsed && long ? { maxHeight } : undefined}
+      >
+        <SafeMarkdown components={{ p: MessageContentParagraph }}>{message.content}</SafeMarkdown>
+      </div>
+      {long ? (
+        <button
+          className="wa-message-content-toggle"
+          type="button"
+          aria-label={collapsed ? "展开长消息" : "收起长消息"}
+          title={collapsed ? "展开长消息" : "收起长消息"}
+          aria-expanded={!collapsed}
+          disabled={saving}
+          onClick={() => void changeCollapsed()}
+        >
+          {collapsed ? (
+            <ChevronDown aria-hidden="true" size={14} />
+          ) : (
+            <ChevronUp aria-hidden="true" size={14} />
+          )}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 export interface MessageListProps {
   messages: CanonicalMessage[];
   conversationKey?: string | undefined;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
+  onToggleMessageCollapsed?:
+    | ((message: CanonicalMessage, collapsed: boolean) => MessageActionResult)
+    | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
@@ -70,6 +173,7 @@ export function MessageList({
   messages,
   conversationKey = "default",
   onRegenerate,
+  onToggleMessageCollapsed,
   onEdit,
   onFork,
   onSpeak,
@@ -87,11 +191,19 @@ export function MessageList({
   const [editingPending, setEditingPending] = useState(false);
   const [, setScrollRevision] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<CanonicalMessage["id"]>();
+  const [animatedMessageIds, setAnimatedMessageIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const scrollBoundaryRef = useRef<HTMLDivElement>(null);
   const conversationScrollStates = useRef(
     new Map<string, { scrollTop: number; following: boolean }>(),
   );
   const pendingScrollAnchor = useRef<{ height: number; top: number } | undefined>(undefined);
+  const arrivalTracker = useRef({
+    conversationKey,
+    ids: new Set(messages.map(({ id }) => id)),
+  });
+  const arrivalTimer = useRef<number | undefined>(undefined);
   const latestMessage = messages.at(-1);
   const streamingAssistantId = streaming
     ? messages.findLast((message) => message.role === "assistant")?.id
@@ -101,6 +213,35 @@ export function MessageList({
     key: transcriptKey,
     count: MESSAGE_RENDER_BATCH,
   });
+  useEffect(() => {
+    const tracker = arrivalTracker.current;
+    if (tracker.conversationKey !== conversationKey) {
+      tracker.conversationKey = conversationKey;
+      tracker.ids = new Set(messages.map(({ id }) => id));
+      setAnimatedMessageIds(new Set());
+      return;
+    }
+
+    const nextIds = new Set(messages.map(({ id }) => id));
+    const lastKnownIndex = messages.reduce(
+      (last, message, index) => (tracker.ids.has(message.id) ? index : last),
+      -1,
+    );
+    const arrivedIds = messages
+      .filter((message, index) => !tracker.ids.has(message.id) && index > lastKnownIndex)
+      .map(({ id }) => id);
+    tracker.ids = nextIds;
+    if (arrivedIds.length === 0 || lastKnownIndex < 0) return;
+
+    setAnimatedMessageIds((current) => new Set([...current, ...arrivedIds]));
+    window.clearTimeout(arrivalTimer.current);
+    arrivalTimer.current = window.setTimeout(() => {
+      setAnimatedMessageIds(new Set());
+      arrivalTimer.current = undefined;
+    }, 280);
+  }, [conversationKey, messages]);
+
+  useEffect(() => () => window.clearTimeout(arrivalTimer.current), []);
   const configuredVisibleCount =
     renderWindow.key === transcriptKey ? renderWindow.count : MESSAGE_RENDER_BATCH;
   const leadingSummary = messages[0]?.contextSummary ? messages[0] : undefined;
@@ -118,6 +259,7 @@ export function MessageList({
     ...transcript.slice(visibleStart),
   ];
   const renderedMessages = projectMessagesForDisplay(visibleMessages);
+
   let activeScrollState = conversationScrollStates.current.get(conversationKey);
   if (!activeScrollState) {
     activeScrollState = { scrollTop: 0, following: true };
@@ -149,11 +291,11 @@ export function MessageList({
     activeScrollState.following = true;
     const boundary = scrollBoundaryRef.current;
     if (boundary) {
-      boundary.scrollTop = boundary.scrollHeight;
+      scrollMessageListToBottom(boundary, !streaming);
       activeScrollState.scrollTop = boundary.scrollTop;
     }
     setScrollRevision((current) => current + 1);
-  }, [activeScrollState, followRequest]);
+  }, [activeScrollState, followRequest, streaming]);
 
   useLayoutEffect(() => {
     const anchor = pendingScrollAnchor.current;
@@ -257,7 +399,9 @@ export function MessageList({
                   data-message-id={message.id}
                   className={`wa-message wa-message-${message.role}${
                     message.kind === "background-tab-outcome" ? " wa-message-background-task" : ""
-                  }${message.id === highlightedMessageId ? " wa-search-hit" : ""}`}
+                  }${message.id === highlightedMessageId ? " wa-search-hit" : ""}${
+                    animatedMessageIds.has(message.id) ? " wa-message-new" : ""
+                  }`}
                   key={message.id}
                 >
                   <div className="wa-message-bubble">
@@ -318,19 +462,16 @@ export function MessageList({
                           reasoning={message.reasoning}
                           toolCalls={message.toolCalls}
                           toolResults={toolResults}
+                          runOutcome={message.runOutcome}
                           streaming={message.id === streamingAssistantId}
                           activity={message.id === streamingAssistantId ? activity : undefined}
                         />
                         {message.content ? (
-                          <div className="wa-message-content-inner">
-                            <SafeMarkdown
-                              components={{
-                                p: MessageContentParagraph,
-                              }}
-                            >
-                              {message.content}
-                            </SafeMarkdown>
-                          </div>
+                          <CollapsibleAssistantContent
+                            message={message}
+                            streaming={message.id === streamingAssistantId}
+                            onToggle={onToggleMessageCollapsed}
+                          />
                         ) : null}
                       </>
                     )}
@@ -431,7 +572,7 @@ export function MessageList({
                 activeScrollState.following = true;
                 const boundary = scrollBoundaryRef.current;
                 if (boundary) {
-                  boundary.scrollTop = boundary.scrollHeight;
+                  scrollMessageListToBottom(boundary, !streaming);
                   activeScrollState.scrollTop = boundary.scrollTop;
                 }
                 setScrollRevision((current) => current + 1);

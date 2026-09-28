@@ -4,6 +4,7 @@ import {
   ExtensionSettingsSchema,
 } from "@web-assist/contracts";
 import { useRef, useState } from "react";
+import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { LifecycleHooksView } from "./LifecycleHooksView";
@@ -63,12 +64,14 @@ function CustomToolsEditor({
 export function ExtensionsView({
   settings,
   siteKey,
+  initialSection,
   onSave,
   resetSignal,
   onPendingSiteDraftChange,
 }: {
   settings: ExtensionSettings;
   siteKey?: string;
+  initialSection?: "tools";
   onSave(settings: ExtensionSettings): void;
   resetSignal?: number;
   onPendingSiteDraftChange?(pending: boolean): void;
@@ -130,7 +133,7 @@ export function ExtensionsView({
     isValid: (candidate) => ExtensionSettingsSchema.safeParse(candidate).success,
     resetSignal: (resetSignal ?? 0) * 1_000_000 + approvalResetRevision,
   });
-  const [activeSection, setActiveSection] = useState<ExtensionSection>("prompt");
+  const [activeSection, setActiveSection] = useState<ExtensionSection>(initialSection ?? "prompt");
   const promptRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   const scriptsRef = useRef<HTMLDivElement>(null);
@@ -145,7 +148,10 @@ export function ExtensionsView({
     setActiveSection(section);
     const target = sectionRefs[section].current;
     if (typeof target?.scrollIntoView === "function") {
-      target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      target.scrollIntoView({
+        behavior: preferredScrollBehavior(window),
+        block: "nearest",
+      });
     }
   };
   const saveSite = (domain: "sitePrompts" | "siteToolsRaw" | "siteMemory", value: string) => {

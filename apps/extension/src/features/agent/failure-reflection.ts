@@ -99,7 +99,12 @@ export function createFailureReflector({
     inFlight.add(provenance);
     try {
       const pageUrl = run.target?.url ?? "https://unknown.invalid/";
-      if ((await memories.relevantTo(pageUrl)).some((memory) => memory.provenance === provenance)) {
+      if (
+        (await memories.relevantTo(pageUrl)).some(
+          (memory) =>
+            memory.provenance === provenance || memory.compactedProvenance?.includes(provenance),
+        )
+      ) {
         return;
       }
       const judgeProfile = ProviderProfileSchema.parse({
