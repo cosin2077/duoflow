@@ -570,6 +570,44 @@ describe("research persistence", () => {
     expect(summarize.mock.calls[0]?.[0].content.length).toBeLessThanOrEqual(4_000);
   });
 
+  it("keeps recently edited memory intact when compacting older entries", async () => {
+    const database = createDatabase();
+    let timestamp = 1;
+    const service = new MemoryService(database, () => timestamp++);
+    const edited = await service.remember({
+      scope: "global",
+      content: "first ".repeat(300),
+      provenance: "edited-source",
+    });
+    await service.remember({
+      scope: "global",
+      content: "second ".repeat(140),
+      provenance: "older-source",
+    });
+    const updated = await service.update(edited.id, "edited old ".repeat(200));
+    const latest = await service.remember({
+      scope: "global",
+      content: "latest ".repeat(140),
+      provenance: "latest-source",
+    });
+
+    const entries = await database.memories.where("scope").equals("global").toArray();
+    expect(entries).toContainEqual(expect.objectContaining({ id: updated.id, content: updated.content }));
+    expect(entries).toContainEqual(expect.objectContaining({ id: latest.id, content: latest.content }));
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        provenance: "automatic-memory-compaction",
+        compactedProvenance: ["older-source"],
+      }),
+    );
+    await expect(service.relevantTo("https://example.test/article")).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: updated.id }),
+        expect.objectContaining({ id: latest.id }),
+      ]),
+    );
+  });
+
   it("falls back to a bounded summary and leaves memory untouched when the caller aborts", async () => {
     const database = createDatabase();
     let timestamp = 1;

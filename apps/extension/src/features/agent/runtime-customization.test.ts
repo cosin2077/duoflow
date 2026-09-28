@@ -158,6 +158,52 @@ describe("Agent runtime customization", () => {
     expect(payload.global[0]).toContain("latest structured memory");
   });
 
+  it("orders compacted history first and then orders memories by last update", () => {
+    const settings = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+    const runtime = buildAgentRuntimeCustomization(
+      settings,
+      "https://docs.example.test/guide",
+      new Set(),
+      {
+        memories: [
+          MemoryEntrySchema.parse({
+            id: createId("memory"),
+            scope: "global",
+            content: "edited older entry",
+            provenance: "user edit",
+            createdAt: 1,
+            updatedAt: 30,
+          }),
+          MemoryEntrySchema.parse({
+            id: createId("memory"),
+            scope: "global",
+            content: "compacted history",
+            provenance: "automatic-memory-compaction",
+            createdAt: 0,
+            updatedAt: 40,
+          }),
+          MemoryEntrySchema.parse({
+            id: createId("memory"),
+            scope: "global",
+            content: "newer created entry",
+            provenance: "user entry",
+            createdAt: 20,
+            updatedAt: 20,
+          }),
+        ],
+        skills: [],
+      },
+    );
+    const globalMemory = JSON.parse(runtime.contextMessages[0] ?? "null").payload.global[0] as string;
+
+    expect(globalMemory.indexOf("compacted history")).toBeLessThan(
+      globalMemory.indexOf("newer created entry"),
+    );
+    expect(globalMemory.indexOf("newer created entry")).toBeLessThan(
+      globalMemory.indexOf("edited older entry"),
+    );
+  });
+
   it("injects Agent-created memory and exposes persisted executable skills for the current site", () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },

@@ -12,6 +12,7 @@ import {
 import { parseExpressionAt } from "acorn";
 
 import type { PrivilegedCustomToolFetchGrantIssuer } from "./privileged-custom-tool-fetch";
+import { compareMemoryOrder } from "../research/memory";
 
 export const RUNTIME_MEMORY_SCOPE_MAX_CHARS = 4_000;
 
@@ -144,9 +145,7 @@ export function buildAgentRuntimeCustomization(
   knowledge: AgentRuntimeKnowledge = { memories: [], skills: [] },
 ): AgentRuntimeCustomization {
   const key = siteKey(site);
-  const orderedMemories = [...knowledge.memories].sort(
-    (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id),
-  );
+  const orderedMemories = [...knowledge.memories].sort(compareMemoryOrder);
   const globalMemoryText = boundedMemory(
     [
       settings.extensions.globalMemory,
