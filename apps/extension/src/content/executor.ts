@@ -44,6 +44,7 @@ import { type AgentOperationPointer, createAgentOperationPointer } from "./opera
 import { PageContentService } from "./page-content";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
 import { isSensitiveField } from "./redaction";
+import { createSkillRecordingController, type SkillRecordingController } from "./skill-recording";
 import { closeSandboxVerification, verifyInSandbox } from "./sandbox-verifier";
 
 interface ClickOutcome {
@@ -70,6 +71,51 @@ function clickEffectSignature(element: Element): string {
     pressed: element.getAttribute("aria-pressed"),
     text: (element.textContent ?? "").slice(0, 500),
   });
+}
+
+const MAX_UPLOAD_FILE_BYTES = 30 * 1024 * 1024;
+
+function uploadInputName(input: HTMLInputElement): string {
+  const labels = input.labels ? [...input.labels] : [];
+  const enclosingLabel = input.closest("label");
+  if (enclosingLabel && !labels.includes(enclosingLabel)) labels.push(enclosingLabel);
+  return [
+    input.getAttribute("aria-label"),
+    input.getAttribute("title"),
+    input.getAttribute("name"),
+    ...labels.map((label) => label.innerText || label.textContent || ""),
+  ]
+    .map((value) => String(value ?? "").replace(/\s+/gu, " ").trim())
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 240);
+}
+
+function asUploadInput(element: Element | null): HTMLInputElement | null {
+  if (!element) return null;
+  if (element.tagName === "LABEL") {
+    const label = element as HTMLLabelElement;
+    element = label.control ?? label.querySelector('input[type="file"]');
+  }
+  return element?.tagName === "INPUT" && element.getAttribute("type")?.toLowerCase() === "file"
+    ? (element as HTMLInputElement)
+    : null;
+}
+
+function uploadAccepts(input: HTMLInputElement, file: { name: string; mimeType: string }): boolean {
+  const accept = (input.getAttribute("accept") ?? "").trim();
+  if (!accept) return true;
+  const name = file.name.toLowerCase();
+  const mimeType = file.mimeType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  return accept
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean)
+    .some((token) => {
+      if (token.startsWith(".")) return name.endsWith(token);
+      if (token.endsWith("/*")) return mimeType.startsWith(token.slice(0, -1));
+      return token === mimeType;
+    });
 }
 
 function isExtensionMutationTarget(node: Node): boolean {
@@ -249,6 +295,7 @@ export class ContentPageExecutor {
   private operationPointer: AgentOperationPointer | undefined;
   private operationPointerEnabled = true;
   private operationPointerPace: "normal" | "demo" = "normal";
+  private skillRecording: SkillRecordingController | undefined;
 
   constructor(
     private readonly document: Document,
@@ -304,6 +351,8 @@ export class ContentPageExecutor {
     this.pageContent.dispose();
     this.operationPointer?.dispose();
     this.operationPointer = undefined;
+    this.skillRecording?.dispose();
+    this.skillRecording = undefined;
   }
 
   setOperationPointerEnabled(enabled: boolean): void {
@@ -445,11 +494,39 @@ export class ContentPageExecutor {
           this.hideOperationPointer();
         }
       case "uploadFiles": {
-        const target = this.resolve(command.index, command.revision);
-        this.showOperationPointer(target, "上传");
+        const target = this.resolveUploadInput(command);
+        if (!target.multiple && command.files.length > 1) {
+          throw new PageControlError("PERMISSION_DENIED", "该上传控件不支持多文件");
+        }
+        const files = command.files.map((file) => {
+          const size = Math.floor((file.base64.length * 3) / 4) - (file.base64.endsWith("==") ? 2 : file.base64.endsWith("=") ? 1 : 0);
+          if (size > MAX_UPLOAD_FILE_BYTES) {
+            throw new PageControlError("PERMISSION_DENIED", `文件 ${file.name} 超过 30 MiB 上限`);
+          }
+          if (!uploadAccepts(target, file)) {
+            throw new PageControlError(
+              "PERMISSION_DENIED",
+              `文件 ${file.name} 不符合上传控件 accept=${target.accept || "(未指定)"}`,
+            );
+          }
+          return { ...file, size };
+        });
+        this.showOperationPointer(target, "上传", true);
         try {
           uploadElementFiles(target, command.files);
-          return { uploaded: command.files.map(({ name }) => name) };
+          const names = files.map(({ name }) => name);
+          return {
+            status: "control_filled",
+            serverConfirmed: false,
+            fileCount: files.length,
+            files: files.map(({ name, size, fileRef, revision }) => ({
+              name,
+              bytes: size,
+              ...(fileRef === undefined ? {} : { fileRef }),
+              ...(revision === undefined ? {} : { revision }),
+            })),
+            message: `已将 ${files.length} 个文件填入上传控件：${names.join(", ")}。网站是否已完成上传尚未确认；结果不明确时不要自动重复上传。`,
+          };
         } finally {
           this.hideOperationPointer();
         }
@@ -857,6 +934,8 @@ export class ContentPageExecutor {
               : { confirmed: command.command.confirmed }),
           }) ?? { ok: false, code: "unavailable", error: "生命周期 Hook 未在当前文档启用" }
         );
+      case "manageSkillRecording":
+        return this.manageSkillRecording(command);
     }
   }
 
@@ -1016,6 +1095,80 @@ export class ContentPageExecutor {
               "点击事件已派发，但未观察到页面变化；请调用 page_snapshot 或 wait_for 验证结果后再继续。",
           }),
     };
+  }
+
+  private resolveUploadInput(
+    command: Extract<PageCommand, { type: "uploadFiles" }>,
+  ): HTMLInputElement {
+    let candidate: Element | null = null;
+    if (command.target?.selector) {
+      let matches: Element[];
+      try {
+        matches = [...this.document.querySelectorAll(command.target.selector)];
+      } catch {
+        throw new PageControlError("NOT_FOUND", "上传控件 selector 无效");
+      }
+      if (matches.length !== 1) {
+        throw new PageControlError("NOT_FOUND", "上传控件 selector 必须唯一匹配一个元素");
+      }
+      candidate = matches[0] ?? null;
+    } else if (command.index !== undefined) {
+      candidate = this.resolve(command.index, command.revision);
+    } else if (command.target) {
+      const label = command.target.label?.replace(/\s+/gu, " ").trim().toLowerCase();
+      const name = command.target.name?.trim().toLowerCase();
+      const accept = command.target.accept?.replace(/\s+/gu, "").toLowerCase();
+      const matches = [...this.document.querySelectorAll('input[type="file"]')].filter((element) => {
+        const input = element as HTMLInputElement;
+        const accessibleName = uploadInputName(input).toLowerCase();
+        const inputName = (input.getAttribute("name") ?? "").trim().toLowerCase();
+        const inputAccept = (input.getAttribute("accept") ?? "").replace(/\s+/gu, "").toLowerCase();
+        return (
+          (!label || accessibleName.includes(label)) &&
+          (!name || inputName === name) &&
+          (!accept || inputAccept === accept)
+        );
+      });
+      if (matches.length > 1) {
+        throw new PageControlError("NOT_FOUND", "匹配到多个上传控件，请提供更精确的 target.selector 或 target.name");
+      }
+      candidate = matches[0] ?? null;
+    }
+    const input = asUploadInput(candidate);
+    if (!input || !this.document.contains(input)) {
+      throw new PageControlError("NOT_FOUND", "找不到当前文档中的 input[type=file]");
+    }
+    return input;
+  }
+
+  private manageSkillRecording(
+    command: Extract<PageCommand, { type: "manageSkillRecording" }>,
+  ) {
+    if (!this.skillRecording) {
+      const view = this.document.defaultView;
+      if (!view) throw new PageControlError("PERMISSION_DENIED", "当前文档不支持演示录制");
+      try {
+        this.skillRecording = createSkillRecordingController({
+          document: this.document,
+          window: view,
+          storage: view.sessionStorage,
+        });
+      } catch {
+        throw new PageControlError("PERMISSION_DENIED", "当前文档无法访问录制状态存储");
+      }
+    }
+    const current = this.skillRecording.state();
+    if (current && current.conversationId !== command.conversationId) {
+      throw new PageControlError("PERMISSION_DENIED", "录制状态绑定到另一个会话");
+    }
+    if (command.action === "start") {
+      return this.skillRecording.start({
+        goal: command.goal ?? "",
+        conversationId: command.conversationId,
+      });
+    }
+    if (command.action === "status") return { ok: true, state: current };
+    return this.skillRecording[command.action]();
   }
 
   private resolve(index: number, revision?: number): Element {

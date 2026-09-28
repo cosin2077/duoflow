@@ -1,0 +1,274 @@
+import { z } from "zod";
+
+const SkillNameSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
+const SkillScopeSchema = z.enum(["global", "site"]);
+const SkillStepActionSchema = z.enum([
+  "click",
+  "input",
+  "select",
+  "check",
+  "upload",
+  "navigate",
+  "wait",
+  "verify",
+  "note",
+]);
+const SkillStepTargetSchema = z
+  .object({
+    role: z.string().max(80).optional(),
+    name: z.string().max(160).optional(),
+    label: z.string().max(160).optional(),
+    region: z.string().max(160).optional(),
+    selector: z.string().max(240).optional(),
+    tag: z.string().max(32).optional(),
+    placeholder: z.string().max(100).optional(),
+    type: z.string().max(32).optional(),
+  })
+  .strict();
+export const SkillGuideStepSchema = z
+  .object({
+    action: SkillStepActionSchema,
+    instruction: z.string().max(500).optional(),
+    target: SkillStepTargetSchema.optional(),
+    parameter: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/).optional(),
+    state: z.boolean().optional(),
+    needsReview: z.boolean().optional(),
+    edits: z.number().int().min(0).max(999).optional(),
+    at: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+export const SkillGuideSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    name: SkillNameSchema,
+    description: z.string().trim().min(1).max(2_000),
+    scope: SkillScopeSchema,
+    site: z.string().min(1).max(500).optional(),
+    status: z.enum(["draft", "published"]),
+    version: z.number().int().positive(),
+    parameters: z.record(z.string(), z.unknown()),
+    preconditions: z.array(z.string().max(500)).max(20),
+    successCriteria: z.array(z.string().max(500)).max(20),
+    steps: z.array(SkillGuideStepSchema).min(1).max(80),
+    sourceKind: z.enum(["session", "page", "demo", "manual"]),
+    sourceConvId: z.string().max(200).optional(),
+    validation: z
+      .object({
+        status: z.enum(["not_run", "valid", "invalid"]),
+        level: z.enum(["none", "structure_only"]),
+        checkedAt: z.number().int().nonnegative().optional(),
+        errors: z.array(z.string().max(500)).max(40),
+        warnings: z.array(z.string().max(500)).max(40),
+      })
+      .strict(),
+    lastRun: z
+      .object({
+        result: z.enum(["success", "failed", "partial"]),
+        notes: z.string().max(500),
+        at: z.number().int().nonnegative(),
+        version: z.number().int().positive(),
+      })
+      .strict()
+      .optional(),
+    createdAt: z.number().int().nonnegative(),
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict()
+  .superRefine((guide, context) => {
+    if (guide.scope === "site" && guide.site === undefined) {
+      context.addIssue({ code: "custom", path: ["site"], message: "Site guide requires a site" });
+    }
+    if (guide.scope === "global" && guide.site !== undefined) {
+      context.addIssue({ code: "custom", path: ["site"], message: "Global guide cannot have a site" });
+    }
+  });
+
+export type SkillGuide = z.infer<typeof SkillGuideSchema>;
+export type SkillGuideStep = z.infer<typeof SkillGuideStepSchema>;
+
+const transientKeys = new Set([
+  "idx",
+  "elementRef",
+  "textRef",
+  "fileRef",
+  "sourceRef",
+  "cursor",
+  "pageKey",
+  "documentId",
+  "snapshotRef",
+]);
+const aliases: Record<string, SkillGuideStep["action"]> = {
+  click_element: "click",
+  click_at: "click",
+  input_text: "input",
+  select_option: "select",
+  check_element: "check",
+  upload_files: "upload",
+  wait_for: "wait",
+  go_back: "navigate",
+};
+
+export function skillGuideStorageKey(scope: "global" | "site", site: string | undefined, name: string) {
+  return `skill-guide:${scope}:${encodeURIComponent(scope === "site" ? (site ?? "") : "")}:${encodeURIComponent(name)}`;
+}
+
+export function sanitizeSkillGuideText(value: unknown, max = 500): string {
+  return String(value ?? "")
+    .replace(/(password|passwd|token|secret|api[_-]?key|验证码|密码)\s*[:=：]\s*[^\s,;，；]+/giu, "$1=[敏感值已省略]")
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, "[邮箱参数]")
+    .replace(/(?:\+?86[- ]?)?1[3-9]\d{9}/gu, "[手机号参数]")
+    .replace(/([?&](?:token|key|password|code|secret)=)[^&#\s]+/giu, "$1[已省略]")
+    .replace(/\b[A-Za-z0-9_-]{40,}\b/gu, "[高熵值已省略]")
+    .replace(/\b(?:idx|elementRef|textRef|fileRef|sourceRef|cursor)\s*[:=]\s*[^\s,;，；]+/giu, "[页面临时引用已移除]")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, max);
+}
+
+function sanitizeChecklist(value: unknown, label: string): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error(`${label} 必须是字符串数组`);
+  if (value.length > 20) throw new Error(`${label} 最多 20 项`);
+  return value.map((item) => sanitizeSkillGuideText(item)).filter(Boolean);
+}
+
+export function sanitizeSkillGuideDraft(input: {
+  name: string;
+  description: string;
+  steps: unknown[];
+  preconditions?: unknown;
+  successCriteria?: unknown;
+}): {
+  steps: SkillGuideStep[];
+  parameters: Record<string, unknown>;
+  preconditions: string[];
+  successCriteria: string[];
+  warnings: string[];
+} {
+  if (!Array.isArray(input.steps)) throw new Error("steps 必须是数组");
+  if (!input.steps.length || input.steps.length > 80) throw new Error("指南需包含 1-80 步");
+  const warnings: string[] = [];
+  const steps: SkillGuideStep[] = [];
+  const properties: Record<string, unknown> = {};
+  let parameterIndex = 0;
+
+  for (const rawValue of input.steps) {
+    const raw = typeof rawValue === "string" ? { action: "note", instruction: rawValue } : rawValue;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("每个技能步骤必须是对象或字符串");
+    }
+    const source = raw as Record<string, unknown>;
+    const rawAction = String(source.action ?? source.type ?? "note").trim().toLowerCase();
+    const action = aliases[rawAction] ?? rawAction;
+    const parsedAction = SkillStepActionSchema.safeParse(action);
+    if (!parsedAction.success) throw new Error(`不支持的技能步骤 action: ${rawAction}`);
+
+    const sourceTarget =
+      source.target && typeof source.target === "object" && !Array.isArray(source.target)
+        ? (source.target as Record<string, unknown>)
+        : {};
+    const target: Record<string, string> = {};
+    for (const key of ["role", "name", "label", "region", "selector", "tag", "placeholder", "type"]) {
+      if (sourceTarget[key] === undefined || sourceTarget[key] === null) continue;
+      const value = sanitizeSkillGuideText(sourceTarget[key], key === "selector" ? 240 : 160);
+      if (!value) continue;
+      if (key === "selector" && /:nth-(?:child|of-type)|:eq\(|#webassist/iu.test(value)) {
+        warnings.push("已移除不稳定 selector，发布前需要补充语义定位");
+        continue;
+      }
+      target[key] = value;
+    }
+    if (Object.keys(sourceTarget).some((key) => transientKeys.has(key))) {
+      warnings.push("已移除页面临时引用，相关步骤需要重新定位");
+    }
+
+    const instruction = sanitizeSkillGuideText(
+      source.instruction ?? source.description ?? source.text ?? source.title,
+    );
+    const step: SkillGuideStep = {
+      action: parsedAction.data,
+      ...(instruction ? { instruction } : {}),
+      ...(Object.keys(target).length ? { target } : {}),
+    };
+    if (parsedAction.data === "input" || parsedAction.data === "select") {
+      parameterIndex += 1;
+      const candidate = String(source.parameter ?? `param${parameterIndex}`).replace(/[^A-Za-z0-9_]/gu, "_");
+      const parameter = /^[A-Za-z][A-Za-z0-9_]{0,39}$/u.test(candidate) ? candidate : `param${parameterIndex}`;
+      const fieldName = sanitizeSkillGuideText(target.label ?? target.name ?? target.placeholder ?? "文本输入", 100);
+      properties[parameter] = {
+        type: "string",
+        description: `${fieldName}的运行时${parsedAction.data === "select" ? "选项" : "输入值"}`,
+      };
+      step.parameter = parameter;
+      warnings.push(`${parsedAction.data === "select" ? "选项" : "输入样例值"}未保存，已替换为运行时参数`);
+    } else if (parsedAction.data === "upload") {
+      const parameter = String(source.parameter ?? "attachment").replace(/[^A-Za-z0-9_]/gu, "_");
+      properties[parameter] = { type: "string", description: "本次会话中要上传的附件 fileRef" };
+      step.parameter = parameter;
+      warnings.push("附件引用未写入技能，运行时需要重新选择当前会话附件");
+    }
+    if (parsedAction.data === "check" && typeof source.state === "boolean") step.state = source.state;
+    if (!instruction && !Object.keys(target).length && parsedAction.data !== "note") {
+      step.needsReview = true;
+      warnings.push("步骤缺少稳定目标，需要发布前补充");
+    }
+    steps.push(step);
+  }
+
+  return {
+    steps,
+    parameters: { type: "object", properties, required: [], additionalProperties: false },
+    preconditions: sanitizeChecklist(input.preconditions, "preconditions"),
+    successCriteria: sanitizeChecklist(input.successCriteria, "successCriteria"),
+    warnings: [...new Set(warnings)],
+  };
+}
+
+export function validateSkillGuide(value: unknown): {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+} {
+  const parsed = SkillGuideSchema.safeParse(value);
+  if (!parsed.success) {
+    return { ok: false, errors: parsed.error.issues.map(({ message }) => message), warnings: [] };
+  }
+  const guide = parsed.data;
+  const properties =
+    guide.parameters.properties && typeof guide.parameters.properties === "object"
+      ? (guide.parameters.properties as Record<string, unknown>)
+      : {};
+  const errors: string[] = [];
+  const warnings = [...guide.validation.warnings];
+  for (const [index, step] of guide.steps.entries()) {
+    if (["input", "select", "upload"].includes(step.action)) {
+      if (!step.parameter || !Object.hasOwn(properties, step.parameter)) {
+        errors.push(`第 ${index + 1} 步缺少有效的运行时参数`);
+      }
+    }
+    if (step.needsReview) warnings.push(`第 ${index + 1} 步需要人工补充稳定定位`);
+    if (!step.instruction && !step.target) warnings.push(`第 ${index + 1} 步只有动作，无法可靠定位`);
+  }
+  return { ok: errors.length === 0, errors, warnings: [...new Set(warnings)] };
+}
+
+export function renderSkillGuide(guide: SkillGuide, input: Record<string, unknown>): string {
+  const steps = guide.steps.map((step, index) => {
+    const parameterValue = step.parameter === undefined ? undefined : input[step.parameter];
+    return {
+      index: index + 1,
+      ...step,
+      ...(parameterValue === undefined ? {} : { runtimeValue: parameterValue }),
+    };
+  });
+  return JSON.stringify({
+    type: "user-guide",
+    name: guide.name,
+    version: guide.version,
+    description: guide.description,
+    preconditions: guide.preconditions,
+    steps,
+    successCriteria: guide.successCriteria,
+    instruction: "逐步使用当前会话可用工具执行；每次页面变化后重新读取快照。遇到提交、删除、付款等外部写入时仍需单独确认。",
+  });
+}

@@ -8,7 +8,7 @@ import type {
 } from "../../platform/storage/database";
 
 const CHUNK_BYTES = 256 * 1024;
-const MAX_FILE_BYTES = 30 * 1024 * 1024;
+export const MAX_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_WORKSPACE_BYTES = 64 * 1024 * 1024;
 const MAX_ORIGIN_BYTES = 128 * 1024 * 1024;
 const MAX_PATH = 1_024;

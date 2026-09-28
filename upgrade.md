@@ -1,5 +1,12 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-28 Client `0.64.3` 结构化记忆压缩与排序
+
+- 结构化全局/站点记忆分别限制为 4,000 字符；超限时保留最近内容，将较早内容交给当前站点 Provider 摘要（输入最多 4,000 字符、输出最多 2,000 tokens/500 字），保留来源链。Provider 缺失或失败时使用本地有界摘要，调用方取消时不写入。
+- 记忆注入与再次压缩统一按 `updatedAt` 排序；自动压缩摘要代表较早历史，固定排在普通记录之前，避免摘要生成时间让它错误挤占近期记忆预算。
+- 记忆存储、压缩和 Agent 上下文排序新增回归；详细验证结果及外部验收边界见 [`qa.md`](qa.md)。
+- 基线 Client `0.64.3` / Server `0.21.0`：Client 64,423 行，SHA-256 `8c6e9faf021daf9c326da3c8a38df3f28d669b0a8a47622a117cbcd850fc8fca`；当前 source ledger 为 12 个 Client `mapped`、1 个 `native-upgrade-verified`、40 个 `unreviewed`。完整逐项行为等价尚未验收。
+
 ## 2026-09-28 Client `0.63.14` 终态标记与运行反馈
 
 - 扩展版本、运行时版本、MV3 manifest、上游 Oracle、surface index 与 upstream audit 同步到 Client `0.63.14` / Server `0.21.0`。当前 Client 源码 SHA-256 为 `eb247f88a2abb9ad1533d58a333ed7f6d5116bd62338172701aed8a3ba61abd0`，共 64,398 行；上游行为测试 62 个文件，清单 SHA-256 为 `33dcb91226c130f674c05469008c2999f2eabfcb6cae9a3901034594bebd6598`。

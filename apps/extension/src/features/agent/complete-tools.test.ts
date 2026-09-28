@@ -59,12 +59,13 @@ function createRegistry(
     safeFetchText?: BrowserToolDependencies["safeFetchText"];
     legacyAnnotationTools?: boolean;
     modelProcessing?: BrowserToolDependencies["modelProcessing"];
+    artifacts?: BrowserToolDependencies["artifacts"];
     fileSystem?: BrowserToolDependencies["fileSystem"];
     resolveAnnotationTarget?: BrowserToolDependencies["resolveAnnotationTarget"];
     renderAnnotations?: BrowserToolDependencies["renderAnnotations"];
   } = {},
 ) {
-  const artifacts = new ArtifactService(database, () => 10);
+  const artifacts = overrides.artifacts ?? new ArtifactService(database, () => 10);
   return createBrowserToolRegistry(
     overrides.send ?? vi.fn(async () => ({})),
     {
@@ -232,6 +233,7 @@ describe("complete browser Agent tools", () => {
       "manage_cookies",
       "manage_memory",
       "manage_lifecycle_hooks",
+      "manage_skill_recording",
       "manage_skills",
       "memo",
       "memorize",
@@ -246,6 +248,7 @@ describe("complete browser Agent tools", () => {
       "resolve_text",
       "run_js",
       "save_skill",
+      "save_skill_draft",
       "scroll",
       "search_magnet",
       "select_option",
@@ -266,7 +269,7 @@ describe("complete browser Agent tools", () => {
       "web_search",
     ];
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstreamTools).toHaveLength(59);
+    expect(upstreamTools).toHaveLength(61);
     expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);
@@ -540,6 +543,133 @@ describe("complete browser Agent tools", () => {
         ],
       },
     ]);
+  });
+
+  it("uploads original bytes only from a user attachment in the current conversation", async () => {
+    const database = new WebAssistDatabase(`complete-tools-upload-${crypto.randomUUID()}`);
+    databases.push(database);
+    const artifacts = new ArtifactService(database, () => 10);
+    const bytes = new Uint8Array([0, 255, 16, 128]);
+    const artifact = await artifacts.create({
+      kind: "file",
+      name: "report.bin",
+      mimeType: "application/octet-stream",
+      blob: new Blob([bytes], { type: "application/octet-stream" }),
+    });
+    const conversationId = createId("conversation");
+    await database.messages.add(
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "Upload report.bin",
+        artifactIds: [artifact.id],
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const send = vi.fn(async (_target, command) => ({ type: command.type }));
+    const registry = createRegistry(database, { send, artifacts });
+    const tool = registry.get("upload_files");
+
+    expect(tool?.definition.capability).toMatchObject({
+      effect: "external-write",
+      risk: "high",
+      replay: "never",
+    });
+    await execute(
+      registry,
+      "upload_files",
+      { target: { name: "documents" }, files: [{ fileRef: artifact.id }] },
+      createId("run"),
+      undefined,
+      "https://example.test/article",
+      false,
+      conversationId,
+    );
+
+    expect(send.mock.calls[0]?.[1]).toMatchObject({
+      type: "uploadFiles",
+      target: { name: "documents" },
+      files: [
+        {
+          name: "report.bin",
+          mimeType: "application/octet-stream",
+          base64: "AP8QgA==",
+          fileRef: artifact.id,
+          revision: artifact.sha256,
+        },
+      ],
+    });
+
+    await expect(
+      execute(
+        registry,
+        "upload_files",
+        { idx: 1, files: [{ fileRef: artifact.id }] },
+        createId("run"),
+        undefined,
+        "https://example.test/article",
+        false,
+        createId("conversation"),
+      ),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("saves stopped demo recordings into the current conversation FileSystem", async () => {
+    const database = new WebAssistDatabase(`complete-tools-recording-${crypto.randomUUID()}`);
+    databases.push(database);
+    const conversationId = createId("conversation");
+    const fileSystem = new FileSystemService(database, {
+      makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
+    });
+    const send = vi.fn(async (_target, command) => {
+      expect(command).toMatchObject({ type: "manageSkillRecording", action: "stop", conversationId });
+      return {
+        ok: true,
+        state: {
+          id: "skill_demo_test",
+          goal: "导出报表",
+          origin: "https://example.test",
+          pageUrl: "https://example.test/reports",
+          status: "stopped",
+          startedAt: 1,
+          stoppedAt: 2,
+          steps: [{ action: "click", instruction: "点击导出" }],
+          incomplete: false,
+          droppedSteps: 0,
+          warnings: [],
+        },
+      };
+    });
+    const registry = createRegistry(database, { send, fileSystem });
+
+    const result = await execute(
+      registry,
+      "manage_skill_recording",
+      { action: "stop" },
+      createId("run"),
+      undefined,
+      "https://example.test/reports",
+      false,
+      conversationId,
+    );
+    const workspaceId = `origin:https://example.test:conversation:${conversationId}`;
+    const stored = (await fileSystem.execute(
+      { action: "read", path: "skills/recordings/skill_demo_test.json" },
+      { workspaceId, ownerConvId: conversationId },
+    )) as { content: string | null; file: { sourceRef?: unknown } };
+
+    expect(JSON.parse(result.observation)).toMatchObject({
+      ok: true,
+      artifact: { path: "skills/recordings/skill_demo_test.json" },
+    });
+    expect(JSON.parse(stored.content ?? "null")).toMatchObject({
+      id: "skill_demo_test",
+      goal: "导出报表",
+      steps: [{ action: "click", instruction: "点击导出" }],
+    });
   });
 
   it("accepts the upstream wait duration field", async () => {
@@ -1033,6 +1163,7 @@ describe("complete browser Agent tools", () => {
         implementation: "async ({ text }) => text.slice(0, 20)",
         scope: "site",
         connect_origins: ["https://api.example.test"],
+        confirmed: true,
       },
       runId,
     );
@@ -1170,6 +1301,7 @@ describe("complete browser Agent tools", () => {
       name: "summarize",
       description: "old",
       implementation: "async () => 'old'",
+      confirmed: true,
     });
     await execute(registry, "manage_skills", {
       action: "update",
@@ -1178,11 +1310,111 @@ describe("complete browser Agent tools", () => {
       newDescription: "new",
       newImplementation: "async () => 'new'",
       newConnectOrigins: ["https://api.example.test"],
+      confirmed: true,
     });
     const skills = await execute(registry, "manage_skills", { action: "list" });
     expect(skills.observation).toContain('"scope":"site"');
     expect(skills.observation).toContain('"description":"new"');
     expect(skills.observation).toContain('"connectOrigins":["https://api.example.test"]');
+  });
+
+  it("keeps skill guides inert until confirmed and published, then returns sanitized steps", async () => {
+    const database = new WebAssistDatabase(`complete-tools-guide-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = createRegistry(database);
+    const conversationId = createId("conversation");
+    const draftInput = {
+      name: "export_report",
+      description: "导出当前报表",
+      sourceKind: "page",
+      steps: [
+        {
+          action: "input",
+          target: { label: "邮箱", idx: 12 },
+          value: "private@example.com",
+          instruction: "输入收件地址",
+        },
+        { action: "click", target: { role: "button", name: "导出" } },
+      ],
+      successCriteria: ["页面显示导出完成"],
+    };
+
+    const preview = await execute(
+      registry,
+      "save_skill_draft",
+      draftInput,
+      createId("run"),
+      undefined,
+      "https://example.test/reports",
+      false,
+      conversationId,
+    );
+    expect(JSON.parse(preview.observation)).toMatchObject({ need_confirmation: true });
+    expect((await execute(registry, "manage_skills", { action: "list" })).observation).not.toContain(
+      "export_report",
+    );
+
+    const saved = await execute(
+      registry,
+      "save_skill_draft",
+      { ...draftInput, confirmed: true },
+      createId("run"),
+      undefined,
+      "https://example.test/reports",
+      true,
+      conversationId,
+    );
+    expect(JSON.parse(saved.observation)).toMatchObject({ status: "draft", version: 1 });
+    const listed = JSON.parse(
+      (await execute(registry, "manage_skills", { action: "list" })).observation,
+    ) as Array<{ name: string; status: string; validation: { level: string }; parameters: { properties: object } }>;
+    const guide = listed.find((item) => item.name === "export_report");
+    expect(guide).toMatchObject({ status: "draft", validation: { level: "none" } });
+    expect(guide?.parameters.properties).toHaveProperty("param1");
+    expect(JSON.stringify(guide)).not.toContain("private@example.com");
+    expect(JSON.stringify(guide)).not.toContain('"idx":12');
+
+    const verified = JSON.parse(
+      (
+        await execute(registry, "manage_skills", {
+          action: "verify",
+          name: "export_report",
+          scope: "site",
+        })
+      ).observation,
+    ) as Record<string, unknown>;
+    expect(verified).toMatchObject({ valid: true, executed: false, validationLevel: "structure_only" });
+    await execute(registry, "manage_skills", {
+      action: "publish",
+      name: "export_report",
+      scope: "site",
+      confirmed: true,
+    });
+    const guideRun = await execute(registry, "run_skill_guide", {
+      name: "export_report",
+      parameters: { param1: "ops@example.test" },
+    });
+    expect(JSON.parse(guideRun.observation)).toEqual(
+      expect.objectContaining({
+      type: "user-guide",
+      steps: expect.arrayContaining([
+          expect.objectContaining({ index: 1, parameter: "param1", runtimeValue: "ops@example.test" }),
+      ]),
+      }),
+    );
+
+    const updated = await execute(registry, "manage_skills", {
+      action: "update",
+      name: "export_report",
+      scope: "site",
+      expectedVersion: 1,
+      newSteps: [{ action: "click", target: { role: "button", name: "导出" }, instruction: "开始导出" }],
+      confirmed: true,
+    });
+    expect(JSON.parse(updated.observation)).toMatchObject({ version: 2, status: "draft" });
+    await expect(
+      execute(registry, "run_skill_guide", { name: "export_report" }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
 
   it("refuses to update or delete an annotation from another page", async () => {

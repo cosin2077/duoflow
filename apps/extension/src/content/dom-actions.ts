@@ -464,6 +464,6 @@ export function uploadElementFiles(
     );
   }
   element.files = transfer.files;
-  element.dispatchEvent(new Event("input", { bubbles: true }));
   element.dispatchEvent(new Event("change", { bubbles: true }));
+  element.dispatchEvent(new Event("input", { bubbles: true }));
 }

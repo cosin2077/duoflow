@@ -6,7 +6,7 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 
-import type { PageCommand } from "../page-control/types";
+import { UploadTargetSchema, type PageCommand } from "../page-control/types";
 import type { ToolRegistry } from "../tools/registry";
 import type { FileSystemService } from "./file-system";
 import {
@@ -22,6 +22,18 @@ import {
 import { defineTool, emptyParameters, objectParameters } from "./tool-definition";
 
 export type PageCommandSender = (target: PageTarget, command: PageCommand) => Promise<unknown>;
+
+export type UploadAttachmentResolver = (
+  input: { fileRef: string; name?: string },
+  context: { conversationId?: string; signal?: AbortSignal },
+) => Promise<{
+  name: string;
+  mimeType: string;
+  base64: string;
+  size: number;
+  fileRef: string;
+  revision: string;
+}>;
 
 export interface BrowserNavigationExecutor {
   navigateRun(runId: RunId, url: string): Promise<unknown>;
@@ -164,15 +176,38 @@ const BinaryUploadFileSchema = z
   .object({
     name: z.string().min(1).max(255),
     mimeType: z.string().min(1).max(255),
-    base64: z.string().max(20_000_000),
+    base64: z.string().max(42_000_000),
   })
   .strict();
-const UploadSchema = IndexedSchema.extend({
-  files: z
-    .array(z.union([TextUploadFileSchema, BinaryUploadFileSchema]))
-    .min(1)
-    .max(20),
-}).strict();
+const AttachedUploadFileSchema = z
+  .object({
+    fileRef: z.string().trim().min(1).max(4_096),
+    name: z.string().trim().min(1).max(255).optional(),
+  })
+  .strict();
+const UploadSchema = z
+  .object({
+    idx: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+    target: UploadTargetSchema.optional(),
+    files: z
+      .array(z.union([TextUploadFileSchema, BinaryUploadFileSchema, AttachedUploadFileSchema]))
+      .min(1)
+      .max(20),
+  })
+  .strict()
+  .refine((input) => input.idx !== undefined || input.target !== undefined, {
+    message: "A file upload target is required",
+  });
+const ManageSkillRecordingSchema = z
+  .object({
+    action: z.enum(["start", "pause", "resume", "status", "stop", "cancel"]),
+    goal: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict()
+  .refine((input) => input.action !== "start" || input.goal !== undefined, {
+    message: "start 需要 goal",
+  });
 const ScrollSchema = z
   .object({
     index: z.number().int().positive().optional(),
@@ -392,6 +427,7 @@ export function registerPageTools(
   send: PageCommandSender,
   navigation: BrowserNavigationExecutor,
   fileSystem?: FileSystemService,
+  resolveUploadAttachment?: UploadAttachmentResolver,
 ): ToolRegistry {
   const execute = async (
     context: { target?: PageTarget; readOnly?: boolean; subagentResourceRefs?: readonly string[] },
@@ -402,6 +438,84 @@ export function registerPageTools(
   };
 
   registry
+    .register(
+      defineTool(
+        "manage_skill_recording",
+        "控制当前页面的演示录制：start 开始，pause/resume 暂停或继续，status 查看脱敏步骤，stop 保存到当前会话 FileSystem，cancel 丢弃。只记录可信交互目标和参数占位，不保存输入值；页面刷新后自动暂停并标记不完整。",
+        objectParameters(
+          {
+            action: { type: "string", enum: ["start", "pause", "resume", "status", "stop", "cancel"] },
+            goal: { type: "string", maxLength: 500 },
+          },
+          ["action"],
+        ),
+        {
+          scope: "page",
+          effect: "external-write",
+          risk: "high",
+          executor: "content",
+          replay: "never",
+          permissions: [],
+          runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
+        },
+      ),
+      async (call, context) => {
+        const input = ManageSkillRecordingSchema.parse(call.arguments);
+        if (context.readOnly || context.surface === "subagent") {
+          throw domainError("PERMISSION_DENIED", "只读子代理不能控制页面演示录制");
+        }
+        const conversationId = context.conversationId?.trim();
+        if (!conversationId) throw domainError("PERMISSION_DENIED", "演示录制必须绑定当前会话");
+        const command = {
+          type: "manageSkillRecording" as const,
+          action: input.action,
+          conversationId,
+          ...(input.goal === undefined ? {} : { goal: input.goal }),
+        };
+        let result = await send(requireTarget(context.target), command);
+        if (input.action !== "stop") return { observation: observation(result) };
+        if (!fileSystem) {
+          throw domainError("PERMISSION_DENIED", "当前扩展未初始化本地 FileSystem，录制不能安全保存");
+        }
+        if (!result || typeof result !== "object" || !("state" in result)) {
+          return { observation: observation(result) };
+        }
+        const state = (result as { state?: Record<string, unknown> }).state;
+        if (!state || state.status !== "stopped" || typeof state.id !== "string") {
+          return { observation: observation(result) };
+        }
+        const saved = await fileSystem.execute(
+          {
+            action: "write",
+            path: `skills/recordings/${state.id.replace(/[^A-Za-z0-9_-]/gu, "_")}.json`,
+            content: JSON.stringify({
+              schemaVersion: 1,
+              id: state.id,
+              goal: state.goal,
+              origin: state.origin,
+              sourceUrl: state.pageUrl,
+              startedAt: state.startedAt,
+              stoppedAt: state.stoppedAt,
+              steps: state.steps,
+              incomplete: state.incomplete === true,
+              droppedSteps: state.droppedSteps,
+              warnings: state.warnings,
+            }),
+            contentType: "application/json",
+            mode: "create",
+          },
+          {
+            workspaceId: pageFileSystemWorkspaceId(context),
+            ownerConvId: conversationId,
+            operationId: `skill-recording:${state.id}`,
+            ...(context.signal === undefined ? {} : { signal: context.signal }),
+            ...(context.target === undefined ? {} : { target: context.target }),
+          },
+        );
+        result = { ...(result as Record<string, unknown>), artifact: (saved as { file?: unknown }).file };
+        return { observation: observation(result) };
+      },
+    )
     .register(
       defineTool(
         "manage_page_automations",
@@ -744,30 +858,99 @@ export function registerPageTools(
     .register(
       defineTool(
         "upload_files",
-        "把已提供的文件内容写入页面文件控件",
+        "将当前会话附件原件或文本文件填入页面文件控件；可按快照编号或 label/name/accept/selector 定位隐藏控件。结果只确认控件已填入，不代表网站上传成功；状态不明确时不要自动重试。",
         objectParameters(
           {
-            ...(indexedParameters.properties as Record<string, unknown>),
-            files: { type: "array", items: { type: "object" }, minItems: 1, maxItems: 20 },
+            idx: { type: "integer", minimum: 1, description: "可选：快照中的文件控件或其 label 编号" },
+            revision: { type: "integer", minimum: 1 },
+            target: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                label: { type: "string", maxLength: 240 },
+                name: { type: "string", maxLength: 255 },
+                accept: { type: "string", maxLength: 500 },
+                selector: { type: "string", maxLength: 500 },
+              },
+            },
+            files: {
+              type: "array",
+              minItems: 1,
+              maxItems: 20,
+              items: {
+                oneOf: [
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["fileRef"],
+                    properties: {
+                      fileRef: { type: "string", minLength: 1 },
+                      name: { type: "string" },
+                    },
+                  },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["name"],
+                    properties: { name: { type: "string" }, content: { type: "string" } },
+                  },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["name", "mimeType", "base64"],
+                    properties: {
+                      name: { type: "string" },
+                      mimeType: { type: "string" },
+                      base64: { type: "string" },
+                    },
+                  },
+                ],
+              },
+            },
           },
-          ["idx", "files"],
+          ["files"],
         ),
-        { ...contentWrite, risk: "high" },
+        sensitivePageWrite,
       ),
       async (call, context) => {
         const input = UploadSchema.parse(call.arguments);
+        const files = await Promise.all(
+          input.files.map(async (file) => {
+            if ("fileRef" in file) {
+              if (!resolveUploadAttachment) {
+                throw domainError("PERMISSION_DENIED", "当前运行环境不能读取会话附件原件");
+              }
+              const resolved = await resolveUploadAttachment(
+                { fileRef: file.fileRef, ...(file.name === undefined ? {} : { name: file.name }) },
+                {
+                  ...(context.conversationId === undefined
+                    ? {}
+                    : { conversationId: context.conversationId }),
+                  ...(context.signal === undefined ? {} : { signal: context.signal }),
+                },
+              );
+              return {
+                name: resolved.name,
+                mimeType: resolved.mimeType,
+                base64: resolved.base64,
+                fileRef: resolved.fileRef,
+                revision: resolved.revision,
+              };
+            }
+            if ("base64" in file) return file;
+            return {
+              name: file.name,
+              mimeType: textMimeType(file.name),
+              base64: utf8Base64(file.content),
+            };
+          }),
+        );
         return execute(context, {
           type: "uploadFiles",
-          ...indexed(input),
-          files: input.files.map((file) =>
-            "base64" in file
-              ? file
-              : {
-                  name: file.name,
-                  mimeType: textMimeType(file.name),
-                  base64: utf8Base64(file.content),
-                },
-          ),
+          ...(input.idx === undefined ? {} : { index: input.idx }),
+          ...(input.revision === undefined ? {} : { revision: input.revision }),
+          ...(input.target === undefined ? {} : { target: input.target }),
+          files,
         });
       },
     )

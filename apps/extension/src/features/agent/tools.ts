@@ -1,8 +1,14 @@
-import type { PageTarget, ToolDefinition } from "@web-assist/contracts";
+import {
+  ArtifactIdSchema,
+  domainError,
+  type PageTarget,
+  type ToolDefinition,
+} from "@web-assist/contracts";
 
 import { createRpcClient } from "../../platform/messaging/client";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
+import { bytesToBase64 } from "../backup/types";
 import { registerBrowserControlTools } from "../browser-control/tools";
 import type { PageSourceWorkspaceApi } from "../page-source/source";
 import { registerPageSourceTools } from "../page-source/tools";
@@ -18,7 +24,7 @@ import {
   registerBrowserRuntimeTools,
 } from "./browser-runtime-tools";
 import { registerConversationTools } from "./conversation-tools";
-import type { FileSystemService } from "./file-system";
+import { MAX_FILE_BYTES, type FileSystemService } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 import { registerFileTools } from "./file-tools";
 import { registerMemoryTools } from "./memory-tools";
@@ -29,6 +35,7 @@ import { registerPageModificationTools } from "./page-modification-tools";
 import {
   type BrowserNavigationExecutor,
   type PageCommandSender,
+  type UploadAttachmentResolver,
   registerPageTools,
 } from "./page-tools";
 import { registerReadingAidTools } from "./reading-aid-tools";
@@ -36,6 +43,50 @@ import { type ResearchToolDependencies, registerResearchTools } from "./research
 import { registerStateTools, ToolStateService } from "./state-tools";
 
 export type { BrowserNavigationExecutor, PageCommandSender } from "./page-tools";
+
+function createUploadAttachmentResolver(
+  database: WebAssistDatabase,
+  artifacts: BrowserToolDependencies["artifacts"],
+): UploadAttachmentResolver {
+  return async ({ fileRef, name }, context) => {
+    context.signal?.throwIfAborted();
+    if (!context.conversationId) {
+      throw domainError("PERMISSION_DENIED", "附件上传必须绑定当前会话");
+    }
+    const artifactId = ArtifactIdSchema.parse(fileRef);
+    const messages = await database.messages
+      .where("conversationId")
+      .equals(context.conversationId)
+      .toArray();
+    const allowedIds = new Set(
+      messages.filter(({ role }) => role === "user").flatMap(({ artifactIds }) => artifactIds),
+    );
+    if (!allowedIds.has(artifactId)) {
+      throw domainError("PERMISSION_DENIED", "fileRef 不属于当前会话的用户附件");
+    }
+    const artifact = await artifacts.get(artifactId);
+    if (!artifact || artifact.kind !== "file") {
+      throw domainError("NOT_FOUND", "当前会话附件原件不可用");
+    }
+    if (artifact.size > MAX_FILE_BYTES || artifact.blob.size !== artifact.size) {
+      throw domainError("INVALID_MESSAGE", "附件超过 30 MiB 上限或原件大小不匹配");
+    }
+    context.signal?.throwIfAborted();
+    const bytes = new Uint8Array(await artifact.blob.arrayBuffer());
+    context.signal?.throwIfAborted();
+    if (bytes.byteLength !== artifact.size) {
+      throw domainError("INVALID_MESSAGE", "附件原件读取长度不匹配");
+    }
+    return {
+      name: name ?? artifact.name ?? "attachment",
+      mimeType: artifact.mimeType,
+      base64: bytesToBase64(bytes),
+      size: artifact.size,
+      fileRef: artifact.id,
+      revision: artifact.sha256,
+    };
+  };
+}
 
 export interface BrowserToolDependencies {
   database: WebAssistDatabase;
@@ -147,8 +198,15 @@ export function createPageToolRegistry(
   isPageModificationEnabled: () => Promise<boolean>,
   resolveUiToolDefinition?: BrowserToolDependencies["resolveUiToolDefinition"],
   fileSystem?: FileSystemService,
+  resolveUploadAttachment?: UploadAttachmentResolver,
 ): ToolRegistry {
-  const registry = registerPageTools(new ToolRegistry(), send, navigation, fileSystem);
+  const registry = registerPageTools(
+    new ToolRegistry(),
+    send,
+    navigation,
+    fileSystem,
+    resolveUploadAttachment,
+  );
   return registerPageModificationTools(
     registry,
     send,
@@ -174,6 +232,7 @@ export function createBrowserToolRegistry(
     dependencies.isPageModificationEnabled,
     dependencies.resolveUiToolDefinition,
     dependencies.fileSystem,
+    createUploadAttachmentResolver(dependencies.database, dependencies.artifacts),
   );
   registerResearchTools(registry, send, {
     search: dependencies.search,
