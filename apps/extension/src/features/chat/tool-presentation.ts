@@ -1,4 +1,10 @@
-import type { CanonicalToolCall, ToolOutputTrust } from "@web-assist/contracts";
+import type { CanonicalMessage, CanonicalToolCall, ToolCall, ToolOutputTrust } from "@web-assist/contracts";
+import {
+  base64ByteLength,
+  MAX_UPLOAD_FILES,
+  MAX_UPLOAD_TOTAL_BYTES,
+} from "../page-control/upload-policy";
+import { sanitizeSkillGuideText, sanitizeSkillParameterSchema } from "../agent/skill-guides";
 
 const TOOL_SOURCE_LABELS: Record<ToolOutputTrust, string> = {
   "trusted-status": "",
@@ -103,4 +109,221 @@ export function toolSummary(call: CanonicalToolCall): string {
     default:
       return call.name;
   }
+}
+
+function formatUploadBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${bytes} B`;
+}
+
+function safeUploadLabel(value: unknown, fallback: string): string {
+  const label = String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  return (label || fallback).slice(0, 160);
+}
+
+export interface ApprovalAttachmentMetadata {
+  id: string;
+  name?: string | undefined;
+  size: number;
+}
+
+function uploadApprovalSummary(
+  arguments_: Record<string, unknown>,
+  attachmentMetadata: ReadonlyMap<string, ApprovalAttachmentMetadata>,
+): string {
+  const target =
+    arguments_.target && typeof arguments_.target === "object" && !Array.isArray(arguments_.target)
+      ? (arguments_.target as Record<string, unknown>)
+      : {};
+  const rawFiles = Array.isArray(arguments_.files) ? arguments_.files : [];
+  let totalBytes = 0;
+  let unknownSizeCount = 0;
+  const previews = rawFiles.slice(0, MAX_UPLOAD_FILES).map((rawFile, index) => {
+    const file =
+      rawFile && typeof rawFile === "object" && !Array.isArray(rawFile)
+        ? (rawFile as Record<string, unknown>)
+        : {};
+    const attachment = typeof file.fileRef === "string" ? attachmentMetadata.get(file.fileRef) : undefined;
+    const name = safeUploadLabel(
+      file.name ?? attachment?.name,
+      typeof file.fileRef === "string" ? `会话附件 ${index + 1}` : `文件 ${index + 1}`,
+    );
+    const fileInfo =
+      file.fileInfo && typeof file.fileInfo === "object" && !Array.isArray(file.fileInfo)
+        ? (file.fileInfo as Record<string, unknown>)
+        : {};
+    const blob =
+      file.blob && typeof file.blob === "object" && !Array.isArray(file.blob)
+        ? (file.blob as Record<string, unknown>)
+        : {};
+    let size: number | undefined;
+    if (typeof file.content === "string") size = new TextEncoder().encode(file.content).byteLength;
+    else if (typeof file.base64 === "string") size = base64ByteLength(file.base64);
+    else {
+      const candidate = file.size ?? file.bytes ?? fileInfo.bytes ?? blob.size ?? attachment?.size;
+      if (typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0) {
+        size = candidate;
+      }
+    }
+    if (size === undefined) {
+      unknownSizeCount += 1;
+      return `${name}（大小待读取校验）`;
+    }
+    totalBytes += size;
+    return `${name}（${formatUploadBytes(size)}）`;
+  });
+  const targetLabel = safeUploadLabel(
+    target.label ?? target.name ?? target.selector ?? arguments_.idx,
+    "按页面中的唯一上传控件定位",
+  );
+  const sizeSummary = unknownSizeCount
+    ? `已知合计 ${formatUploadBytes(totalBytes)}；${unknownSizeCount} 项附件大小待读取校验`
+    : `合计 ${formatUploadBytes(totalBytes)}`;
+  const omittedCount = Math.max(0, rawFiles.length - previews.length);
+  return [
+    `上传控件：${targetLabel}`,
+    `文件（${rawFiles.length} 项）：${previews.join("；") || "（无）"}${omittedCount ? `；另有 ${omittedCount} 项` : ""}`,
+    `大小：${sizeSummary}（单文件上限 30 MiB，总量上限 ${formatUploadBytes(MAX_UPLOAD_TOTAL_BYTES)}）`,
+    "目标网站可能在文件填入时立即开始上传；批准后只能确认控件已填入，不代表服务端已完成接收。",
+  ].join("\n");
+}
+
+export function toolApprovalAttachmentReferences(call: Pick<ToolCall, "name" | "arguments">): string[] {
+  if (call.name !== "upload_files" || !Array.isArray(call.arguments.files)) return [];
+  return [
+    ...new Set(
+      call.arguments.files.flatMap((file) =>
+        file && typeof file === "object" && !Array.isArray(file) && typeof file.fileRef === "string"
+          ? [file.fileRef]
+          : [],
+      ),
+    ),
+  ];
+}
+
+function skillStepSummary(value: unknown, index: number): string {
+  const step = value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+  const target = step.target && typeof step.target === "object" && !Array.isArray(step.target)
+    ? (step.target as Record<string, unknown>)
+    : {};
+  const instruction = sanitizeSkillGuideText(step.instruction ?? target.label ?? target.name ?? "待补充", 160);
+  const parameter = typeof step.parameter === "string" ? ` · 参数 ${safeUploadLabel(step.parameter, "")}` : "";
+  return `${index + 1}. ${safeUploadLabel(step.action, "步骤")} · ${instruction || "待补充"}${parameter}`;
+}
+
+function checklistSummary(value: unknown, fallback: string): string {
+  if (!Array.isArray(value)) return fallback;
+  const items = value
+    .filter((item): item is string => typeof item === "string")
+    .slice(0, 20)
+    .map((item) => sanitizeSkillGuideText(item, 200))
+    .filter(Boolean);
+  return items.join("；") || fallback;
+}
+
+function skillApprovalSummary(name: string, arguments_: Record<string, unknown>): string {
+  const action = typeof arguments_.action === "string" ? arguments_.action : "保存";
+  const scope = arguments_.scope === "global" ? "所有站点" : "当前站点";
+  const skillName = safeUploadLabel(arguments_.name, "未命名技能");
+  const description = sanitizeSkillGuideText(arguments_.newDescription ?? arguments_.description ?? "", 400);
+  const rawParameters = arguments_.newParameters ?? arguments_.parameters;
+  const rawSteps = arguments_.newSteps ?? arguments_.steps;
+  const stepList = Array.isArray(rawSteps) ? rawSteps.slice(0, 80) : [];
+  const implementation = arguments_.newImplementation ?? arguments_.implementation;
+  const lines = [
+    `操作：${action}`,
+    `技能：${skillName}`,
+    `持久化范围：${scope}`,
+    ...(description ? [`用途：${description}`] : []),
+  ];
+  if (rawParameters !== undefined) {
+    try {
+      lines.push(`运行参数：${JSON.stringify(sanitizeSkillParameterSchema(rawParameters)).slice(0, 1200)}`);
+    } catch (error) {
+      lines.push(`运行参数：无法安全预览（${sanitizeSkillGuideText(error, 160)}）`);
+    }
+  }
+  lines.push(`前置条件：${checklistSummary(arguments_.newPreconditions ?? arguments_.preconditions, "无")}`);
+  lines.push(`成功判据：${checklistSummary(arguments_.newSuccessCriteria ?? arguments_.successCriteria, "未设置")}`);
+  if (stepList.length > 0) {
+    lines.push("步骤：", ...stepList.slice(0, 12).map(skillStepSummary));
+    if (stepList.length > 12) lines.push(`另有 ${stepList.length - 12} 步`);
+  }
+  if (typeof implementation === "string") {
+    lines.push(`实现源码：${name === "save_skill_draft" ? "不执行的技能指南" : `已提供，${implementation.length} 字符；正文不在摘要中展示`}`);
+  }
+  const origins = arguments_.newConnectOrigins ?? arguments_.connect_origins;
+  if (Array.isArray(origins)) {
+    lines.push(`声明连接 Origin：${origins.filter((origin): origin is string => typeof origin === "string").slice(0, 32).join(", ") || "无"}`);
+  }
+  return lines.join("\n");
+}
+
+function headerNames(arguments_: Record<string, unknown>): string[] {
+  if (Array.isArray(arguments_.headerNames)) {
+    return arguments_.headerNames.filter((name): name is string => typeof name === "string").slice(0, 32);
+  }
+  const headers = arguments_.headers;
+  return headers && typeof headers === "object" && !Array.isArray(headers)
+    ? Object.keys(headers).filter((name) => name.trim()).slice(0, 32)
+    : [];
+}
+
+export function toolApprovalDetails(
+  call: Pick<ToolCall, "name" | "arguments" | "approvalContext">,
+  attachmentMetadata: ReadonlyMap<string, ApprovalAttachmentMetadata> = new Map(),
+): string {
+  const details: string[] = [];
+  if (call.approvalContext?.kind === "server_shell") {
+    details.push(
+      `命令：${sanitizeSkillGuideText(call.approvalContext.commandPreview, 1_000) || "（服务端未提供预览）"}`,
+      `工作目录：${safeUploadLabel(call.approvalContext.cwdPreview, "Agent Home")}`,
+      `审查意见：${sanitizeSkillGuideText(call.approvalContext.reason, 400) || "服务端要求人工确认"}`,
+      `审批有效期：${new Date(call.approvalContext.expiresAt).toLocaleString("zh-CN")}`,
+    );
+  } else if (call.approvalContext?.kind === "click_at_target") {
+    details.push(`命中目标：${sanitizeSkillGuideText(call.approvalContext.hit, 240)}`);
+  }
+
+  if (call.name === "upload_files") {
+    details.push(uploadApprovalSummary(call.arguments, attachmentMetadata));
+  } else if (call.name === "download_file") {
+    let target = String(call.arguments.url ?? "");
+    try {
+      target = new URL(target).host || target;
+    } catch {
+      target = safeUploadLabel(target, "未提供");
+    }
+    details.push(
+      `下载目标：${safeUploadLabel(target, "未提供")}`,
+      `请求头：${headerNames(call.arguments).join(", ") || "无"}`,
+    );
+  } else if (["save_skill", "save_skill_draft", "manage_skills"].includes(call.name)) {
+    details.push(skillApprovalSummary(call.name, call.arguments));
+  } else {
+    details.push(JSON.stringify(call.arguments, null, 2));
+  }
+  return details.join("\n\n");
+}
+
+export function conversationAttachmentIds(messages: readonly CanonicalMessage[]): string[] {
+  return [
+    ...new Set(messages.filter(({ role }) => role === "user").flatMap(({ artifactIds }) => artifactIds ?? [])),
+  ];
+}
+
+export function conversationAttachmentMetadata(
+  conversationArtifactIds: readonly string[],
+  artifacts: readonly ApprovalAttachmentMetadata[],
+  requestedIds: readonly string[],
+): ReadonlyMap<string, ApprovalAttachmentMetadata> {
+  const conversationIds = new Set(conversationArtifactIds);
+  const requested = new Set(requestedIds.filter((id) => conversationIds.has(id)));
+  return new Map(artifacts.filter(({ id }) => requested.has(id)).map((artifact) => [artifact.id, artifact]));
 }

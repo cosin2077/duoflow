@@ -99,20 +99,20 @@ describe("skill demo recording", () => {
     expect(harness.values.has(SKILL_RECORDING_STORAGE_KEY)).toBe(true);
   });
 
-  it("redacts verification-code values from recorded target text", () => {
+  it("redacts Chinese and English credentials from recorded target text", () => {
     const harness = createHarness("https://example.test/form");
     const controller = harness.makeController();
     expect(
       controller.start({ goal: "提交表单", conversationId: "conversation-3" }).ok,
     ).toBe(true);
     const button = document.createElement("button");
-    button.textContent = "验证码 123456";
+    button.textContent = "验证码 123456 · one-time code is 731942 · password is hunter2";
     document.body.append(button);
     harness.emit("click", button);
 
     const serialized = JSON.stringify(controller.state());
     expect(serialized).toContain("验证码 [敏感值已省略]");
-    expect(serialized).not.toContain("123456");
+    expect(serialized).not.toMatch(/123456|731942|hunter2/u);
   });
 
   it("pauses and isolates a recording when its active conversation changes", () => {

@@ -107,6 +107,51 @@ const aliases: Record<string, SkillGuideStep["action"]> = {
   wait_for: "wait",
   go_back: "navigate",
 };
+const skillSchemaSampleKeys = new Set(["default", "const", "examples", "example", "enum"]);
+const skillSchemaAllowedKeys = new Set([
+  "$ref",
+  "$defs",
+  "definitions",
+  "type",
+  "title",
+  "description",
+  "format",
+  "pattern",
+  "properties",
+  "required",
+  "items",
+  "prefixItems",
+  "additionalItems",
+  "additionalProperties",
+  "allOf",
+  "anyOf",
+  "oneOf",
+  "not",
+  "if",
+  "then",
+  "else",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "minLength",
+  "maxLength",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+  "minProperties",
+  "maxProperties",
+  "propertyNames",
+  "contains",
+  "dependentRequired",
+  "dependentSchemas",
+  "contentEncoding",
+  "contentMediaType",
+  "readOnly",
+  "writeOnly",
+  "deprecated",
+]);
 
 export function skillGuideStorageKey(scope: "global" | "site", site: string | undefined, name: string) {
   return `skill-guide:${scope}:${encodeURIComponent(scope === "site" ? (site ?? "") : "")}:${encodeURIComponent(name)}`;
@@ -114,7 +159,9 @@ export function skillGuideStorageKey(scope: "global" | "site", site: string | un
 
 export function sanitizeSkillGuideText(value: unknown, max = 500): string {
   return String(value ?? "")
-    .replace(/(password|passwd|token|secret|api[_-]?key|验证码|密码)\s*[:=：]\s*[^\s,;，；]+/giu, "$1=[敏感值已省略]")
+    .replace(/(password|passwd|passcode|token|secret|api[ _-]?key|otp|one[- ]time(?:\s+(?:password|code))?|verification(?:\s+code)?|验证码|密码)\s*[:=：]\s*[^\s,;，；、。]+/giu, "$1=[敏感值已省略]")
+    .replace(/\b((?:password|passwd|passcode|token|secret|api[ _-]?key))\s+(?:is|was|were|are|equals?)\s+["'`]?[^\s,;，；、。.!?]+/giu, "$1=[敏感值已省略]")
+    .replace(/\b((?:otp|one[- ]time\s+(?:password|code)|verification\s+code)\s*(?:(?:is|was|were|are|equals?|[:=])\s*)?)\d{4,10}\b/giu, "$1[敏感值已省略]")
     .replace(/((?:验证码|动态码|校验码|短信码|一次性密码)\s*(?:(?:是|为|[:=：])\s*)?)\d{4,8}\b/giu, "$1[敏感值已省略]")
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, "[邮箱参数]")
     .replace(/(?:\+?86[- ]?)?1[3-9]\d{9}/gu, "[手机号参数]")
@@ -124,6 +171,102 @@ export function sanitizeSkillGuideText(value: unknown, max = 500): string {
     .replace(/\s+/gu, " ")
     .trim()
     .slice(0, max);
+}
+
+export function sanitizeSkillParameterSchema(
+  schema: unknown,
+  depth = 0,
+  state: { fields: number } = { fields: 0 },
+): Record<string, unknown> {
+  if (depth > 8) throw new Error("参数 schema 嵌套不能超过 8 层");
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) return { type: "string" };
+
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (skillSchemaSampleKeys.has(key) || !skillSchemaAllowedKeys.has(key)) continue;
+    state.fields += 1;
+    if (state.fields > 160) throw new Error("参数 schema 最多包含 160 个字段");
+
+    if (["properties", "$defs", "definitions"].includes(key)) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+      const entries = Object.entries(value);
+      if (entries.length > 80) throw new Error("参数 schema 单层最多包含 80 个属性");
+      result[key] = Object.fromEntries(
+        entries
+          .map(([name, child]) => [
+            sanitizeSkillGuideText(name, 80),
+            sanitizeSkillParameterSchema(child, depth + 1, state),
+          ])
+          .filter(([name]) => Boolean(name)),
+      );
+    } else if (
+      [
+        "items",
+        "additionalItems",
+        "contains",
+        "not",
+        "if",
+        "then",
+        "else",
+        "propertyNames",
+        "additionalProperties",
+        "dependentSchemas",
+      ].includes(key)
+    ) {
+      result[key] = typeof value === "boolean" ? value : sanitizeSkillParameterSchema(value, depth + 1, state);
+    } else if (["allOf", "anyOf", "oneOf", "prefixItems"].includes(key)) {
+      if (Array.isArray(value)) {
+        result[key] = value
+          .slice(0, 20)
+          .map((child) => sanitizeSkillParameterSchema(child, depth + 1, state));
+      }
+    } else if (key === "required" || key === "dependentRequired") {
+      if (Array.isArray(value)) {
+        result[key] = value
+          .filter((item): item is string => typeof item === "string")
+          .slice(0, 80)
+          .map((item) => sanitizeSkillGuideText(item, 80));
+      }
+    } else if (key === "type") {
+      const allowedTypes = new Set(["object", "array", "string", "number", "integer", "boolean", "null"]);
+      const types = (Array.isArray(value) ? value : [value]).filter(
+        (item): item is string => typeof item === "string" && allowedTypes.has(item),
+      );
+      if (types.length > 0) result.type = Array.isArray(value) ? types : types[0];
+    } else if (["title", "description"].includes(key) && typeof value === "string") {
+      result[key] = sanitizeSkillGuideText(value, key === "description" ? 240 : 120);
+    } else if (
+      ["format", "pattern", "$ref", "contentEncoding", "contentMediaType"].includes(key) &&
+      typeof value === "string"
+    ) {
+      result[key] = sanitizeSkillGuideText(value, 240);
+    } else if (["uniqueItems", "readOnly", "writeOnly", "deprecated"].includes(key)) {
+      if (typeof value === "boolean") result[key] = value;
+    } else if (
+      [
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "multipleOf",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "minProperties",
+        "maxProperties",
+      ].includes(key) &&
+      typeof value === "number" &&
+      Number.isFinite(value)
+    ) {
+      result[key] = value;
+    }
+  }
+
+  if (!result.type && !result.$ref && !result.allOf && !result.anyOf && !result.oneOf && !result.not) {
+    result.type = "string";
+  }
+  return result;
 }
 
 function sanitizeChecklist(value: unknown, label: string): string[] {
@@ -152,6 +295,7 @@ export function sanitizeSkillGuideDraft(input: {
   const steps: SkillGuideStep[] = [];
   const properties: Record<string, unknown> = {};
   let parameterIndex = 0;
+  let uploadParameterIndex = 0;
 
   for (const rawValue of input.steps) {
     const raw = typeof rawValue === "string" ? { action: "note", instruction: rawValue } : rawValue;
@@ -203,8 +347,18 @@ export function sanitizeSkillGuideDraft(input: {
       step.parameter = parameter;
       warnings.push(`${parsedAction.data === "select" ? "选项" : "输入样例值"}未保存，已替换为运行时参数`);
     } else if (parsedAction.data === "upload") {
-      const parameter = String(source.parameter ?? "attachment").replace(/[^A-Za-z0-9_]/gu, "_");
-      properties[parameter] = { type: "string", description: "本次会话中要上传的附件 fileRef" };
+      uploadParameterIndex += 1;
+      const candidate = String(source.parameter ?? `attachment${uploadParameterIndex}`).replace(
+        /[^A-Za-z0-9_]/gu,
+        "_",
+      );
+      const parameter = /^[A-Za-z][A-Za-z0-9_]{0,39}$/u.test(candidate)
+        ? candidate
+        : `attachment${uploadParameterIndex}`;
+      properties[parameter] = {
+        type: "string",
+        description: "本次会话中要上传的附件 fileRef",
+      };
       step.parameter = parameter;
       warnings.push("附件引用未写入技能，运行时需要重新选择当前会话附件");
     }

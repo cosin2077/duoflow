@@ -1384,7 +1384,19 @@ describe("complete browser Agent tools", () => {
       sourceKind: "page",
       parameters: {
         type: "object",
-        properties: { report_id: { type: "string", description: "Optional report identifier" } },
+        properties: {
+          report_id: {
+            type: "string",
+            description: "Optional report identifier",
+            minLength: 3,
+            default: "private@example.com",
+            enum: ["private@example.com"],
+          },
+          filters: {
+            type: "array",
+            items: { type: "object", properties: { enabled: { type: "boolean" } } },
+          },
+        },
       },
       steps: [
         {
@@ -1393,6 +1405,7 @@ describe("complete browser Agent tools", () => {
           value: "private@example.com",
           instruction: "输入验证码 314159",
         },
+        { action: "note", instruction: "One-time code is 731942; password is hunter2" },
         { action: "click", target: { role: "button", name: "导出" } },
       ],
       preconditions: ["已登录"],
@@ -1418,7 +1431,7 @@ describe("complete browser Agent tools", () => {
         successCriteria: ["页面显示导出完成"],
       },
     });
-    expect(preview.observation).not.toMatch(/314159|private@example\.com/u);
+    expect(preview.observation).not.toMatch(/314159|731942|hunter2|private@example\.com/u);
     expect((await execute(registry, "manage_skills", { action: "list" })).observation).not.toContain(
       "export_report",
     );
@@ -1440,15 +1453,22 @@ describe("complete browser Agent tools", () => {
       name: string;
       status: string;
       validation: { level: string };
-      parameters: { properties: object };
+      parameters: { properties: Record<string, Record<string, unknown>>; required?: string[] };
       steps: Array<{ instruction?: string }>;
     }>;
     const guide = listed.find((item) => item.name === "export_report");
     expect(guide).toMatchObject({ status: "draft", validation: { level: "none" } });
     expect(guide?.parameters.properties).toHaveProperty("param1");
+    expect(guide?.parameters.required ?? []).toContain("param1");
+    expect(guide?.parameters.properties).toMatchObject({
+      report_id: { type: "string", minLength: 3 },
+      filters: { type: "array", items: { type: "object", properties: { enabled: { type: "boolean" } } } },
+    });
+    expect(guide?.parameters.properties.report_id).not.toHaveProperty("default");
+    expect(guide?.parameters.properties.report_id).not.toHaveProperty("enum");
     expect(guide?.steps[0]?.instruction).toContain("[敏感值已省略]");
     expect(JSON.stringify(guide)).not.toContain("private@example.com");
-    expect(JSON.stringify(guide)).not.toContain("314159");
+    expect(JSON.stringify(guide)).not.toMatch(/314159|731942|hunter2/u);
     expect(JSON.stringify(guide)).not.toContain('"idx":12');
 
     const verified = JSON.parse(

@@ -365,6 +365,7 @@ export function InlineAgentCard({
       {pendingApproval && onResolveApproval ? (
         <ApprovalPrompt
           call={pendingApproval}
+          messages={messages}
           error={approvalError}
           onResolve={onResolveApproval}
         />

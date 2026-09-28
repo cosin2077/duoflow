@@ -16,6 +16,7 @@ import { validateCustomToolImplementation } from "./runtime-customization";
 import {
   renderSkillGuide,
   sanitizeSkillGuideDraft,
+  sanitizeSkillParameterSchema,
   sanitizeSkillGuideText,
   type SkillGuide,
   SkillGuideSchema,
@@ -134,33 +135,23 @@ function mergeSkillParameters(
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("parameters 必须是对象 schema");
   }
+  const sanitized = sanitizeSkillParameterSchema(raw);
   const rawProperties =
-    raw.properties && typeof raw.properties === "object" && !Array.isArray(raw.properties)
-      ? (raw.properties as Record<string, unknown>)
+    sanitized.properties && typeof sanitized.properties === "object" && !Array.isArray(sanitized.properties)
+      ? (sanitized.properties as Record<string, unknown>)
       : {};
-  const properties: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(rawProperties)) {
-    if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/u.test(name)) continue;
-    if (!value || typeof value !== "object" || Array.isArray(value)) continue;
-    const property = value as Record<string, unknown>;
-    const type = ["string", "number", "integer", "boolean"].includes(String(property.type))
-      ? String(property.type)
-      : "string";
-    properties[name] = {
-      type,
-      ...(property.description === undefined
-        ? {}
-        : { description: sanitizeSkillGuideText(property.description, 300) }),
-    };
-  }
+  const properties = Object.fromEntries(
+    Object.entries(rawProperties).filter(([name]) => /^[A-Za-z][A-Za-z0-9_]{0,39}$/u.test(name)),
+  );
   const generatedProperties =
     generated.properties && typeof generated.properties === "object"
       ? (generated.properties as Record<string, unknown>)
       : {};
   Object.assign(properties, generatedProperties);
-  const requestedRequired = Array.isArray(raw.required)
-    ? raw.required.filter((key): key is string => typeof key === "string" && Object.hasOwn(properties, key))
+  const requestedRequired = Array.isArray(sanitized.required)
+    ? sanitized.required.filter((key): key is string => typeof key === "string" && Object.hasOwn(properties, key))
     : [];
+  for (const key of Object.keys(generatedProperties)) requestedRequired.push(key);
   return {
     type: "object",
     properties,

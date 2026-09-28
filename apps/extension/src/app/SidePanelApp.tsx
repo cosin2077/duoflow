@@ -237,6 +237,7 @@ export function RunsView({
               {pendingApproval ? (
                 <ApprovalPrompt
                   call={pendingApproval}
+                  messages={messages}
                   error={approvalError}
                   onResolve={resolveApproval}
                 />
