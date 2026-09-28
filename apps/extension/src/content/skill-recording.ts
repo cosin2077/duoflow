@@ -24,6 +24,13 @@ export interface SkillRecordingState {
   droppedSteps: number;
   warnings: string[];
   steps: RecordedSkillStep[];
+  artifact?: SkillRecordingArtifact;
+}
+
+export interface SkillRecordingArtifact {
+  fileRef: string;
+  path: string;
+  revision: string;
 }
 
 interface RecorderDocument {
@@ -42,13 +49,22 @@ interface RecorderStorage {
 }
 
 export interface SkillRecordingController {
-  start(input: { goal: string; conversationId: string }): { ok: boolean; state?: SkillRecordingState; error?: string };
-  pause(): { ok: boolean; state?: SkillRecordingState; error?: string };
-  resume(): { ok: boolean; state?: SkillRecordingState; error?: string };
-  stop(): { ok: boolean; state?: SkillRecordingState; error?: string };
-  cancel(): { ok: boolean; error?: string };
+  start(input: { goal: string; conversationId: string }): RecordingResult;
+  pause(): RecordingResult;
+  resume(): RecordingResult;
+  stop(): RecordingResult;
+  setArtifact(artifact: SkillRecordingArtifact): RecordingResult;
+  conversationChanged(conversationId: string): boolean;
+  cancel(): RecordingResult;
   state(): SkillRecordingState | null;
   dispose(): void;
+}
+
+interface RecordingResult {
+  ok: boolean;
+  code?: string | undefined;
+  state?: SkillRecordingState | undefined;
+  error?: string | undefined;
 }
 
 export const SKILL_RECORDING_STORAGE_KEY = "web-assist.skill-recording.v1";
@@ -58,6 +74,7 @@ const MAX_STORAGE_BYTES = 64 * 1024;
 function sanitizedText(value: unknown, max = 160): string {
   return String(value ?? "")
     .replace(/(password|passwd|token|secret|api[_-]?key|验证码|密码)\s*[:=：]\s*[^\s,;，；]+/giu, "$1=[已省略]")
+    .replace(/((?:验证码|动态码|校验码|短信码|一次性密码)\s*(?:(?:是|为|[:=：])\s*)?)\d{4,8}\b/giu, "$1[敏感值已省略]")
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, "[输入参数]")
     .replace(/(?:\+?86[- ]?)?1[3-9]\d{9}/gu, "[输入参数]")
     .replace(/([?&](?:token|key|password|code|secret)=)[^&#\s]+/giu, "$1[已省略]")
@@ -158,11 +175,15 @@ export function createSkillRecordingController(options: {
   document: RecorderDocument;
   window: RecorderWindow;
   storage: RecorderStorage;
+  storageKey?: string;
+  getActiveConversationId?: () => string | null | undefined;
   now?: () => number;
   makeId?: () => string;
   onChange?: (state: SkillRecordingState | null) => void;
 }): SkillRecordingController {
   const { document, window, storage } = options;
+  const storageKey = options.storageKey ?? SKILL_RECORDING_STORAGE_KEY;
+  const getActiveConversationId = options.getActiveConversationId;
   const now = options.now ?? Date.now;
   const makeId = options.makeId ?? (() => `skill_demo_${crypto.randomUUID()}`);
   const onChange = options.onChange ?? (() => undefined);
@@ -186,7 +207,7 @@ export function createSkillRecordingController(options: {
     }
     if (new TextEncoder().encode(serialized).byteLength > MAX_STORAGE_BYTES) return false;
     try {
-      storage.setItem(SKILL_RECORDING_STORAGE_KEY, serialized);
+      storage.setItem(storageKey, serialized);
       emit();
       return true;
     } catch {
@@ -197,7 +218,7 @@ export function createSkillRecordingController(options: {
   const load = (): SkillRecordingState | null => {
     if (current) return current;
     try {
-      const raw = storage.getItem(SKILL_RECORDING_STORAGE_KEY);
+      const raw = storage.getItem(storageKey);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as SkillRecordingState;
       if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.steps)) return null;
@@ -229,6 +250,35 @@ export function createSkillRecordingController(options: {
     document.addEventListener("input", onInput, true);
     document.addEventListener("change", onChangeEvent, true);
     attached = true;
+  };
+
+  const belongsToActiveConversation = (state = current) => {
+    const activeConversationId = getActiveConversationId?.();
+    return (
+      !getActiveConversationId ||
+      !activeConversationId ||
+      String(activeConversationId) === String(state?.conversationId ?? "")
+    );
+  };
+  const sessionMismatch = (): RecordingResult => ({
+    ok: false,
+    code: "recording_session_mismatch",
+    error: "演示录制属于另一个会话；请切回原会话后继续管理",
+  });
+  const pauseForConversationChange = () => {
+    if (!current || current.status !== "recording") return false;
+    current.status = "paused";
+    current.incomplete = true;
+    current.updatedAt = now();
+    current.warnings = [...new Set([...current.warnings, "切换会话后录制已暂停；请检查是否遗漏步骤"])];
+    detach();
+    persist();
+    return true;
+  };
+  const ensureActiveConversation = () => {
+    if (belongsToActiveConversation()) return true;
+    pauseForConversationChange();
+    return false;
   };
 
   const addStep = (step: Omit<RecordedSkillStep, "at">, coalesceKey = "") => {
@@ -274,6 +324,7 @@ export function createSkillRecordingController(options: {
 
   const onClick = (event: Event) => {
     if (!event.isTrusted || !current || current.status !== "recording") return;
+    if (!ensureActiveConversation()) return;
     const target = meaningfulTarget(event.target);
     if (!target || isSensitiveTarget(target)) return;
     const described = describeTarget(target);
@@ -288,6 +339,7 @@ export function createSkillRecordingController(options: {
 
   const onInput = (event: Event) => {
     if (!event.isTrusted || !current || current.status !== "recording") return;
+    if (!ensureActiveConversation()) return;
     const target = meaningfulTarget(event.target);
     if (!target || isSensitiveTarget(target)) return;
     const control = target as HTMLInputElement;
@@ -312,6 +364,7 @@ export function createSkillRecordingController(options: {
 
   const onChangeEvent = (event: Event) => {
     if (!event.isTrusted || !current || current.status !== "recording") return;
+    if (!ensureActiveConversation()) return;
     const target = meaningfulTarget(event.target);
     if (!target || isSensitiveTarget(target)) return;
     const control = target as HTMLInputElement;
@@ -332,12 +385,19 @@ export function createSkillRecordingController(options: {
 
   return {
     start(input) {
-      if (current && ["recording", "paused"].includes(current.status)) {
-        return { ok: false, error: "当前已有进行中的录制" };
-      }
+      const existing = load();
       const goal = sanitizedText(input.goal, 500);
       const conversationId = input.conversationId.trim();
       if (!goal || !conversationId) return { ok: false, error: "录制目标和当前会话不能为空" };
+      const activeConversationId = getActiveConversationId?.();
+      if (activeConversationId && String(activeConversationId) !== conversationId) {
+        return sessionMismatch();
+      }
+      if (existing && ["recording", "paused"].includes(existing.status)) {
+        return existing.conversationId === conversationId
+          ? { ok: false, code: "recording_exists", error: "当前已有进行中的录制" }
+          : sessionMismatch();
+      }
       const pageUrl = sanitizeSkillRecordingUrl(window.location?.href);
       const startedAt = now();
       current = {
@@ -368,6 +428,7 @@ export function createSkillRecordingController(options: {
     },
     pause() {
       const state = load();
+      if (state && !belongsToActiveConversation(state)) return sessionMismatch();
       if (!state || state.status !== "recording") return { ok: false, error: "当前没有进行中的录制" };
       state.status = "paused";
       state.updatedAt = now();
@@ -378,6 +439,7 @@ export function createSkillRecordingController(options: {
     },
     resume() {
       const state = load();
+      if (state && !belongsToActiveConversation(state)) return sessionMismatch();
       if (!state || state.status !== "paused") return { ok: false, error: "当前没有可恢复的录制" };
       state.status = "recording";
       state.pageUrl = sanitizeSkillRecordingUrl(window.location?.href);
@@ -389,6 +451,8 @@ export function createSkillRecordingController(options: {
     },
     stop() {
       const state = load();
+      if (state && !belongsToActiveConversation(state)) return sessionMismatch();
+      if (state?.status === "stopped") return { ok: true, state: clone() ?? undefined };
       if (!state || !["recording", "paused"].includes(state.status)) {
         return { ok: false, error: "当前没有进行中的录制" };
       }
@@ -400,22 +464,47 @@ export function createSkillRecordingController(options: {
       const next = clone();
       return { ok: true, ...(next === null ? {} : { state: next }) };
     },
+    setArtifact(artifact) {
+      const state = load();
+      if (state && !belongsToActiveConversation(state)) return sessionMismatch();
+      if (!state || state.status !== "stopped") {
+        return { ok: false, error: "只有已停止的录制可以绑定 FileSystem 文件" };
+      }
+      state.artifact = {
+        fileRef: artifact.fileRef,
+        path: artifact.path,
+        revision: artifact.revision,
+      };
+      state.updatedAt = now();
+      if (!persist()) return { ok: false, error: "保存录制文件引用失败" };
+      return { ok: true, state: clone() ?? undefined };
+    },
+    conversationChanged(conversationId) {
+      if (current?.status === "recording" && current.conversationId !== conversationId) {
+        return pauseForConversationChange();
+      }
+      return false;
+    },
     cancel() {
+      const state = load();
+      if (state && !belongsToActiveConversation(state)) return sessionMismatch();
+      try {
+        storage.removeItem(storageKey);
+      } catch {
+        return { ok: false, error: "清理录制草稿失败" };
+      }
       detach();
       current = null;
       lastInputKey = "";
       inputParameterCount = 0;
       inputParameters.clear();
-      try {
-        storage.removeItem(SKILL_RECORDING_STORAGE_KEY);
-      } catch {
-        return { ok: false, error: "清理录制草稿失败" };
-      }
       onChange(null);
       return { ok: true };
     },
     state() {
-      return clone() ?? cloneFromLoad();
+      const state = clone() ?? cloneFromLoad();
+      if (state && !belongsToActiveConversation(state)) pauseForConversationChange();
+      return clone();
     },
     dispose() {
       detach();

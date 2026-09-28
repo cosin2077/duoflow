@@ -16,6 +16,7 @@ function createHarness(url = "https://example.test/profile/12345678?token=privat
   };
   const location = { href: url };
   const window = { location };
+  const activeConversation = { value: undefined as string | undefined };
   const values = new Map<string, string>();
   const storage = {
     getItem: (key: string) => values.get(key) ?? null,
@@ -31,10 +32,11 @@ function createHarness(url = "https://example.test/profile/12345678?token=privat
       document,
       window,
       storage,
+      getActiveConversationId: () => activeConversation.value,
       now: () => 100,
       makeId: () => "skill_demo_test",
     });
-  return { document, emit, location, makeController, listeners, storage, values };
+  return { activeConversation, document, emit, location, makeController, listeners, storage, values };
 }
 
 describe("skill demo recording", () => {
@@ -95,5 +97,51 @@ describe("skill demo recording", () => {
     expect(second.state()?.interrupted).toBe(true);
     expect(second.stop().state?.status).toBe("stopped");
     expect(harness.values.has(SKILL_RECORDING_STORAGE_KEY)).toBe(true);
+  });
+
+  it("redacts verification-code values from recorded target text", () => {
+    const harness = createHarness("https://example.test/form");
+    const controller = harness.makeController();
+    expect(
+      controller.start({ goal: "提交表单", conversationId: "conversation-3" }).ok,
+    ).toBe(true);
+    const button = document.createElement("button");
+    button.textContent = "验证码 123456";
+    document.body.append(button);
+    harness.emit("click", button);
+
+    const serialized = JSON.stringify(controller.state());
+    expect(serialized).toContain("验证码 [敏感值已省略]");
+    expect(serialized).not.toContain("123456");
+  });
+
+  it("pauses and isolates a recording when its active conversation changes", () => {
+    const harness = createHarness("https://example.test/form");
+    harness.activeConversation.value = "conversation-4";
+    const controller = harness.makeController();
+    expect(
+      controller.start({ goal: "更新资料", conversationId: "conversation-4" }).ok,
+    ).toBe(true);
+
+    harness.activeConversation.value = "conversation-5";
+    expect(controller.conversationChanged("conversation-5")).toBe(true);
+    const button = document.createElement("button");
+    button.textContent = "保存";
+    document.body.append(button);
+    harness.emit("click", button);
+    expect(controller.state()).toMatchObject({
+      status: "paused",
+      incomplete: true,
+      steps: [],
+      warnings: expect.arrayContaining([expect.stringContaining("切换会话")]),
+    });
+    expect(controller.resume()).toMatchObject({ ok: false, code: "recording_session_mismatch" });
+    expect(
+      controller.start({ goal: "开始另一项任务", conversationId: "conversation-5" }),
+    ).toMatchObject({ ok: false, code: "recording_session_mismatch" });
+
+    harness.activeConversation.value = "conversation-4";
+    expect(controller.resume().ok).toBe(true);
+    expect(controller.cancel().ok).toBe(true);
   });
 });

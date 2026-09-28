@@ -169,6 +169,88 @@ function mergeSkillParameters(
   };
 }
 
+function mergeSkillStepParameters(input: {
+  previousSteps: readonly { action: string; parameter?: string | undefined }[];
+  normalizedSteps: {
+    steps: readonly { action: string; parameter?: string | undefined }[];
+    parameters: Record<string, unknown>;
+  };
+  baseParameters: Record<string, unknown>;
+  replaceParameters: boolean;
+}): Record<string, unknown> {
+  const previousStepParameters = new Set(
+    input.previousSteps
+      .filter((step) => ["input", "select", "upload"].includes(step.action))
+      .map((step) => String(step.parameter ?? ""))
+      .filter(Boolean),
+  );
+  const base = mergeSkillParameters(input.baseParameters, {});
+  const baseProperties =
+    base.properties && typeof base.properties === "object" && !Array.isArray(base.properties)
+      ? (base.properties as Record<string, unknown>)
+      : {};
+  const properties = { ...baseProperties };
+  if (!input.replaceParameters) {
+    for (const parameter of previousStepParameters) delete properties[parameter];
+  }
+  const generatedProperties =
+    input.normalizedSteps.parameters.properties &&
+    typeof input.normalizedSteps.parameters.properties === "object" &&
+    !Array.isArray(input.normalizedSteps.parameters.properties)
+      ? (input.normalizedSteps.parameters.properties as Record<string, unknown>)
+      : {};
+  Object.assign(properties, generatedProperties);
+  const required = new Set(
+    (Array.isArray(base.required) ? base.required : []).filter(
+      (parameter): parameter is string =>
+        typeof parameter === "string" &&
+        Object.hasOwn(properties, parameter) &&
+        (input.replaceParameters || !previousStepParameters.has(parameter)),
+    ),
+  );
+  for (const parameter of Object.keys(generatedProperties)) required.add(parameter);
+  return {
+    type: "object",
+    properties,
+    ...(required.size > 0 ? { required: [...required] } : {}),
+    additionalProperties: false,
+  };
+}
+
+function normalizeSkillGuideUpdate(
+  guide: SkillGuide,
+  input: z.infer<typeof ManageSkillsSchema>,
+) {
+  const sanitized = sanitizeSkillGuideDraft({
+    name: guide.name,
+    description: input.newDescription ?? guide.description,
+    steps: input.newSteps ?? guide.steps,
+    preconditions: input.newPreconditions ?? guide.preconditions,
+    successCriteria: input.newSuccessCriteria ?? guide.successCriteria,
+  });
+  return {
+    description:
+      input.newDescription === undefined
+        ? guide.description
+        : sanitizeSkillGuideText(input.newDescription, 2_000),
+    parameters:
+      input.newParameters === undefined && input.newSteps === undefined
+        ? guide.parameters
+        : mergeSkillStepParameters({
+            previousSteps: guide.steps,
+            normalizedSteps: sanitized,
+            baseParameters: input.newParameters ?? guide.parameters,
+            replaceParameters: input.newParameters !== undefined,
+          }),
+    steps: input.newSteps === undefined ? guide.steps : sanitized.steps,
+    preconditions:
+      input.newPreconditions === undefined ? guide.preconditions : sanitized.preconditions,
+    successCriteria:
+      input.newSuccessCriteria === undefined ? guide.successCriteria : sanitized.successCriteria,
+    warnings: input.newSteps === undefined ? [] : sanitized.warnings,
+  };
+}
+
 function toolWritesSkill(call: ToolCall): boolean {
   if (call.name === "save_skill" || call.name === "save_skill_draft") return true;
   if (call.name !== "manage_skills") return false;
@@ -374,7 +456,9 @@ export class ToolStateService {
           name: draft.name,
           description: draft.description,
           scope: draft.scope,
-          stepCount: draft.steps.length,
+          parameters: draft.parameters,
+          preconditions: draft.preconditions,
+          successCriteria: draft.successCriteria,
           steps: draft.steps,
           warnings: draft.validation.warnings,
         },
@@ -464,7 +548,22 @@ export class ToolStateService {
 
     if (input.action === "publish") {
       if (!guide) throw domainError("NOT_FOUND", "Skill guide not found");
-      if (!input.confirmed) return { need_confirmation: true, name, scope: input.scope, version: guide.version };
+      if (!input.confirmed) {
+        return {
+          need_confirmation: true,
+          preview: {
+            name,
+            scope: input.scope,
+            type: "guide",
+            version: guide.version,
+            description: guide.description,
+            parameters: guide.parameters,
+            preconditions: guide.preconditions,
+            successCriteria: guide.successCriteria,
+            steps: guide.steps,
+          },
+        };
+      }
       const validation = validateSkillGuide(guide);
       if (!validation.ok) {
         throw domainError("INVALID_CONFIGURATION", `技能指南未通过结构检查：${validation.errors.join("；")}`);
@@ -502,55 +601,68 @@ export class ToolStateService {
     }
 
     if (input.action === "delete") {
-      if (!input.confirmed) return { need_confirmation: true, name, scope: input.scope };
       if (!guide && !skill) throw domainError("NOT_FOUND", "Skill not found");
+      if (!input.confirmed) {
+        return {
+          need_confirmation: true,
+          preview: guide
+            ? {
+                name,
+                scope: input.scope,
+                type: "guide",
+                version: guide.version,
+                description: guide.description,
+                steps: guide.steps,
+              }
+            : { name, scope: input.scope, type: "script", description: skill?.description },
+        };
+      }
       if (guide) await this.database.globalState.delete(guideKey);
       if (skill) await this.database.skills.delete(id);
       return { deleted: true, name, scope: input.scope };
     }
 
     if (input.action !== "update") throw domainError("INVALID_MESSAGE", "不支持的技能操作");
-    if (!input.confirmed) return { need_confirmation: true, name, scope: input.scope };
     if (guide) {
+      const normalized = normalizeSkillGuideUpdate(guide, input);
+      if (!input.confirmed) {
+        return {
+          need_confirmation: true,
+          preview: {
+            name,
+            scope: input.scope,
+            type: "guide",
+            version: guide.version,
+            description: normalized.description,
+            parameters: normalized.parameters,
+            preconditions: normalized.preconditions,
+            successCriteria: normalized.successCriteria,
+            steps: normalized.steps,
+            warnings: normalized.warnings,
+          },
+        };
+      }
       if (input.expectedVersion !== guide.version) {
         throw domainError("STALE_TARGET", "技能版本已变化，请重新读取并审查后再更新");
       }
-      const sanitized = input.newSteps === undefined
-        ? undefined
-        : sanitizeSkillGuideDraft({
-            name,
-            description: input.newDescription ?? guide.description,
-            steps: input.newSteps,
-            preconditions: input.newPreconditions ?? guide.preconditions,
-            successCriteria: input.newSuccessCriteria ?? guide.successCriteria,
-          });
       const updated = SkillGuideSchema.parse({
         ...guide,
-        ...(input.newDescription === undefined
+        description: normalized.description,
+        parameters: normalized.parameters,
+        ...(input.newSteps === undefined ? {} : { steps: normalized.steps }),
+        ...(input.newPreconditions === undefined
           ? {}
-          : { description: sanitizeSkillGuideText(input.newDescription, 2_000) }),
-        ...(input.newParameters === undefined && sanitized === undefined
+          : { preconditions: normalized.preconditions }),
+        ...(input.newSuccessCriteria === undefined
           ? {}
-          : {
-              parameters:
-                input.newParameters === undefined
-                  ? (sanitized?.parameters ?? guide.parameters)
-                  : mergeSkillParameters(input.newParameters, sanitized?.parameters ?? guide.parameters),
-            }),
-        ...(sanitized === undefined
-          ? {}
-          : {
-              steps: sanitized.steps,
-              preconditions: sanitized.preconditions,
-              successCriteria: sanitized.successCriteria,
-            }),
+          : { successCriteria: normalized.successCriteria }),
         status: "draft",
         version: guide.version + 1,
         validation: {
           status: "not_run",
           level: "none",
           errors: [],
-          warnings: sanitized?.warnings ?? [],
+          warnings: normalized.warnings,
         },
         updatedAt: this.now(),
       });
@@ -558,6 +670,20 @@ export class ToolStateService {
       return { ok: true, name, scope: input.scope, type: "guide", status: "draft", version: updated.version };
     }
     if (!skill) throw domainError("NOT_FOUND", "Skill not found");
+    if (!input.confirmed) {
+      return {
+        need_confirmation: true,
+        preview: {
+          name,
+          scope: input.scope,
+          type: "script",
+          description: input.newDescription ?? skill.description,
+          parameters: input.newParameters ?? skill.parameters,
+          connectOrigins: input.newConnectOrigins ?? skill.connectOrigins,
+          implementationChanged: input.newImplementation !== undefined,
+        },
+      };
+    }
     if (input.newImplementation !== undefined) validateCustomToolImplementation(input.newImplementation);
     const updated = StoredSkillSchema.parse({
       ...skill,

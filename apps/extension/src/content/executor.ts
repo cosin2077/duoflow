@@ -25,6 +25,7 @@ import {
   ResearchAnchorRenderer,
 } from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
+import { base64ByteLength, uploadFileSizeViolation } from "../features/page-control/upload-policy";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import {
   checkElement,
@@ -72,8 +73,6 @@ function clickEffectSignature(element: Element): string {
     text: (element.textContent ?? "").slice(0, 500),
   });
 }
-
-const MAX_UPLOAD_FILE_BYTES = 30 * 1024 * 1024;
 
 function uploadInputName(input: HTMLInputElement): string {
   const labels = input.labels ? [...input.labels] : [];
@@ -296,6 +295,7 @@ export class ContentPageExecutor {
   private operationPointerEnabled = true;
   private operationPointerPace: "normal" | "demo" = "normal";
   private skillRecording: SkillRecordingController | undefined;
+  private skillRecordingConversationId: string | undefined;
 
   constructor(
     private readonly document: Document,
@@ -499,10 +499,7 @@ export class ContentPageExecutor {
           throw new PageControlError("PERMISSION_DENIED", "该上传控件不支持多文件");
         }
         const files = command.files.map((file) => {
-          const size = Math.floor((file.base64.length * 3) / 4) - (file.base64.endsWith("==") ? 2 : file.base64.endsWith("=") ? 1 : 0);
-          if (size > MAX_UPLOAD_FILE_BYTES) {
-            throw new PageControlError("PERMISSION_DENIED", `文件 ${file.name} 超过 30 MiB 上限`);
-          }
+          const size = base64ByteLength(file.base64);
           if (!uploadAccepts(target, file)) {
             throw new PageControlError(
               "PERMISSION_DENIED",
@@ -511,6 +508,10 @@ export class ContentPageExecutor {
           }
           return { ...file, size };
         });
+        const sizeViolation = uploadFileSizeViolation(
+          files.map(({ name, size }) => ({ name, bytes: size })),
+        );
+        if (sizeViolation) throw new PageControlError("PERMISSION_DENIED", sizeViolation);
         this.showOperationPointer(target, "上传", true);
         try {
           uploadElementFiles(target, command.files);
@@ -1144,6 +1145,7 @@ export class ContentPageExecutor {
   private manageSkillRecording(
     command: Extract<PageCommand, { type: "manageSkillRecording" }>,
   ) {
+    this.skillRecordingConversationId = command.conversationId;
     if (!this.skillRecording) {
       const view = this.document.defaultView;
       if (!view) throw new PageControlError("PERMISSION_DENIED", "当前文档不支持演示录制");
@@ -1152,14 +1154,24 @@ export class ContentPageExecutor {
           document: this.document,
           window: view,
           storage: view.sessionStorage,
+          getActiveConversationId: () => this.skillRecordingConversationId,
         });
       } catch {
         throw new PageControlError("PERMISSION_DENIED", "当前文档无法访问录制状态存储");
       }
     }
+    this.skillRecording.conversationChanged(command.conversationId);
     const current = this.skillRecording.state();
     if (current && current.conversationId !== command.conversationId) {
-      throw new PageControlError("PERMISSION_DENIED", "录制状态绑定到另一个会话");
+      return {
+        ok: false,
+        code: "recording_session_mismatch",
+        error: "演示录制属于另一个会话；请切回原会话后继续管理",
+      };
+    }
+    if (command.action === "setArtifact") {
+      if (!command.artifact) throw new PageControlError("PERMISSION_DENIED", "缺少录制文件信息");
+      return this.skillRecording.setArtifact(command.artifact);
     }
     if (command.action === "start") {
       return this.skillRecording.start({

@@ -614,6 +614,25 @@ describe("complete browser Agent tools", () => {
         createId("conversation"),
       ),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+
+    await expect(
+      execute(
+        registry,
+        "upload_files",
+        {
+          idx: 1,
+          files: Array.from({ length: 11 }, (_, index) => ({ name: `file-${index}.txt`, content: "" })),
+        },
+        createId("run"),
+        undefined,
+        "https://example.test/article",
+        false,
+        conversationId,
+      ),
+    ).rejects.toMatchObject({
+      code: "INVALID_MESSAGE",
+      message: expect.stringContaining("最多上传 10 个文件"),
+    });
     expect(send).toHaveBeenCalledOnce();
   });
 
@@ -624,24 +643,32 @@ describe("complete browser Agent tools", () => {
     const fileSystem = new FileSystemService(database, {
       makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
     });
+    const recordingState: Record<string, unknown> = {
+      id: "skill_demo_test",
+      goal: "导出报表",
+      conversationId,
+      origin: "https://example.test",
+      pageUrl: "https://example.test/reports",
+      status: "stopped",
+      startedAt: 1,
+      stoppedAt: 2,
+      steps: [{ action: "click", instruction: "点击导出" }],
+      incomplete: false,
+      droppedSteps: 0,
+      warnings: [],
+    };
     const send = vi.fn(async (_target, command) => {
-      expect(command).toMatchObject({ type: "manageSkillRecording", action: "stop", conversationId });
-      return {
-        ok: true,
-        state: {
-          id: "skill_demo_test",
-          goal: "导出报表",
-          origin: "https://example.test",
-          pageUrl: "https://example.test/reports",
-          status: "stopped",
-          startedAt: 1,
-          stoppedAt: 2,
-          steps: [{ action: "click", instruction: "点击导出" }],
-          incomplete: false,
-          droppedSteps: 0,
-          warnings: [],
-        },
-      };
+      expect(command).toMatchObject({ type: "manageSkillRecording", conversationId });
+      if (command.type !== "manageSkillRecording") throw new Error("unexpected page command");
+      if (command.action === "setArtifact") {
+        recordingState.artifact = command.artifact;
+        return { ok: true, state: structuredClone(recordingState) };
+      }
+      if (command.action === "status" || command.action === "stop") {
+        return { ok: true, state: structuredClone(recordingState) };
+      }
+      if (command.action === "cancel") return { ok: true };
+      throw new Error(`unexpected recording action: ${command.action}`);
     });
     const registry = createRegistry(database, { send, fileSystem });
 
@@ -670,6 +697,34 @@ describe("complete browser Agent tools", () => {
       goal: "导出报表",
       steps: [{ action: "click", instruction: "点击导出" }],
     });
+
+    const savedArtifact = structuredClone(recordingState.artifact);
+    recordingState.artifact = {
+      ...(savedArtifact as Record<string, unknown>),
+      revision: "stale-revision",
+    };
+    const cancel = () =>
+      execute(
+        registry,
+        "manage_skill_recording",
+        { action: "cancel" },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+        false,
+        conversationId,
+      );
+    await expect(cancel()).rejects.toMatchObject({ code: "file_conflict" });
+    expect(send.mock.calls.some(([, command]) => command.type === "manageSkillRecording" && command.action === "cancel")).toBe(false);
+
+    recordingState.artifact = savedArtifact;
+    await expect(cancel()).resolves.toMatchObject({ observation: expect.stringContaining('"ok":true') });
+    await expect(
+      fileSystem.execute(
+        { action: "read", path: "skills/recordings/skill_demo_test.json" },
+        { workspaceId, ownerConvId: conversationId },
+      ),
+    ).rejects.toMatchObject({ code: "file_not_found" });
   });
 
   it("accepts the upstream wait duration field", async () => {
@@ -1327,15 +1382,20 @@ describe("complete browser Agent tools", () => {
       name: "export_report",
       description: "导出当前报表",
       sourceKind: "page",
+      parameters: {
+        type: "object",
+        properties: { report_id: { type: "string", description: "Optional report identifier" } },
+      },
       steps: [
         {
           action: "input",
           target: { label: "邮箱", idx: 12 },
           value: "private@example.com",
-          instruction: "输入收件地址",
+          instruction: "输入验证码 314159",
         },
         { action: "click", target: { role: "button", name: "导出" } },
       ],
+      preconditions: ["已登录"],
       successCriteria: ["页面显示导出完成"],
     };
 
@@ -1349,7 +1409,16 @@ describe("complete browser Agent tools", () => {
       false,
       conversationId,
     );
-    expect(JSON.parse(preview.observation)).toMatchObject({ need_confirmation: true });
+    const savePreview = JSON.parse(preview.observation);
+    expect(savePreview).toMatchObject({
+      need_confirmation: true,
+      preview: {
+        parameters: { properties: expect.objectContaining({ param1: expect.any(Object) }) },
+        preconditions: ["已登录"],
+        successCriteria: ["页面显示导出完成"],
+      },
+    });
+    expect(preview.observation).not.toMatch(/314159|private@example\.com/u);
     expect((await execute(registry, "manage_skills", { action: "list" })).observation).not.toContain(
       "export_report",
     );
@@ -1367,11 +1436,19 @@ describe("complete browser Agent tools", () => {
     expect(JSON.parse(saved.observation)).toMatchObject({ status: "draft", version: 1 });
     const listed = JSON.parse(
       (await execute(registry, "manage_skills", { action: "list" })).observation,
-    ) as Array<{ name: string; status: string; validation: { level: string }; parameters: { properties: object } }>;
+    ) as Array<{
+      name: string;
+      status: string;
+      validation: { level: string };
+      parameters: { properties: object };
+      steps: Array<{ instruction?: string }>;
+    }>;
     const guide = listed.find((item) => item.name === "export_report");
     expect(guide).toMatchObject({ status: "draft", validation: { level: "none" } });
     expect(guide?.parameters.properties).toHaveProperty("param1");
+    expect(guide?.steps[0]?.instruction).toContain("[敏感值已省略]");
     expect(JSON.stringify(guide)).not.toContain("private@example.com");
+    expect(JSON.stringify(guide)).not.toContain("314159");
     expect(JSON.stringify(guide)).not.toContain('"idx":12');
 
     const verified = JSON.parse(
@@ -1403,15 +1480,59 @@ describe("complete browser Agent tools", () => {
       }),
     );
 
-    const updated = await execute(registry, "manage_skills", {
+    const updateInput = {
       action: "update",
       name: "export_report",
       scope: "site",
       expectedVersion: 1,
-      newSteps: [{ action: "click", target: { role: "button", name: "导出" }, instruction: "开始导出" }],
+      newSteps: [
+        { action: "input", parameter: "query", target: { label: "查询词" }, instruction: "输入查询词" },
+      ],
+      newParameters: {
+        type: "object",
+        properties: {
+          month: { type: "string", description: "月份" },
+          report_id: { type: "string", description: "Optional report identifier" },
+        },
+      },
+      newPreconditions: ["已登录"],
+      newSuccessCriteria: ["页面显示导出完成"],
+    };
+    const updatePreview = JSON.parse(
+      (
+        await execute(registry, "manage_skills", updateInput)
+      ).observation,
+    );
+    expect(updatePreview).toMatchObject({
+      need_confirmation: true,
+      preview: {
+        parameters: {
+          properties: expect.objectContaining({ month: expect.any(Object), query: expect.any(Object) }),
+          required: expect.arrayContaining(["query"]),
+        },
+        preconditions: ["已登录"],
+        successCriteria: ["页面显示导出完成"],
+      },
+    });
+    expect(updatePreview.preview.parameters.properties).not.toHaveProperty("param1");
+
+    const updated = await execute(registry, "manage_skills", {
+      ...updateInput,
       confirmed: true,
     });
     expect(JSON.parse(updated.observation)).toMatchObject({ version: 2, status: "draft" });
+    const afterUpdate = JSON.parse(
+      (await execute(registry, "manage_skills", { action: "list" })).observation,
+    ) as Array<{
+      name: string;
+      parameters: { properties: Record<string, unknown>; required?: string[] };
+    }>;
+    const updatedGuide = afterUpdate.find(({ name }) => name === "export_report");
+    expect(updatedGuide?.parameters.properties).toHaveProperty("report_id");
+    expect(updatedGuide?.parameters.properties).toHaveProperty("month");
+    expect(updatedGuide?.parameters.properties).toHaveProperty("query");
+    expect(updatedGuide?.parameters.properties).not.toHaveProperty("param1");
+    expect(updatedGuide?.parameters.required ?? []).not.toContain("param1");
     await expect(
       execute(registry, "run_skill_guide", { name: "export_report" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
