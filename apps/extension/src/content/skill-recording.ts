@@ -73,7 +73,9 @@ const MAX_STORAGE_BYTES = 64 * 1024;
 
 function sanitizedText(value: unknown, max = 160): string {
   return String(value ?? "")
-    .replace(/(password|passwd|token|secret|api[_-]?key|验证码|密码)\s*[:=：]\s*[^\s,;，；]+/giu, "$1=[已省略]")
+    .replace(/(password|passwd|passcode|token|secret|api[ _-]?key|otp|one[- ]time(?:\s+(?:password|code))?|verification(?:\s+code)?|验证码|密码)\s*[:=：]\s*[^\s,;，；]+/giu, "$1=[已省略]")
+    .replace(/\b((?:password|passwd|passcode|token|secret|api[ _-]?key))\s+(?:is|was|were|are|equals?)\s+["'`]?[^\s,;，；。.!?]+/giu, "$1=[已省略]")
+    .replace(/\b((?:otp|one[- ]time\s+(?:password|code)|verification\s+code)\s*(?:(?:is|was|were|are|equals?|[:=])\s*)?)\d{4,10}\b/giu, "$1[已省略]")
     .replace(/((?:验证码|动态码|校验码|短信码|一次性密码)\s*(?:(?:是|为|[:=：])\s*)?)\d{4,8}\b/giu, "$1[敏感值已省略]")
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, "[输入参数]")
     .replace(/(?:\+?86[- ]?)?1[3-9]\d{9}/gu, "[输入参数]")
