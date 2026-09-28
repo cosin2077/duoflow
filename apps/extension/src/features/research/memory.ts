@@ -31,8 +31,15 @@ export type MemorySummarizer = (
   signal: AbortSignal,
 ) => Promise<string | null>;
 
-function memoryOrder(left: MemoryEntry, right: MemoryEntry): number {
-  return left.createdAt - right.createdAt || left.id.localeCompare(right.id);
+export function compareMemoryOrder(left: MemoryEntry, right: MemoryEntry): number {
+  const leftCompacted = left.provenance === MEMORY_COMPACTION_PROVENANCE;
+  const rightCompacted = right.provenance === MEMORY_COMPACTION_PROVENANCE;
+  if (leftCompacted !== rightCompacted) return leftCompacted ? -1 : 1;
+  return (
+    left.updatedAt - right.updatedAt ||
+    left.createdAt - right.createdAt ||
+    left.id.localeCompare(right.id)
+  );
 }
 
 function dedupeProvenance(entries: readonly MemoryEntry[]): string[] {
@@ -67,7 +74,7 @@ function scopedEntries(
     .filter((entry) =>
       scope === "global" ? entry.scope === "global" : entry.scope === "site" && entry.site === site,
     )
-    .sort(memoryOrder);
+    .sort(compareMemoryOrder);
 }
 
 function contentSize(entries: readonly MemoryEntry[]): number {
@@ -175,7 +182,7 @@ export class MemoryService {
       (candidate) => candidate.content.trim() === memory.content.trim(),
     );
     if (duplicate) return duplicate;
-    const next = [...existing, memory].sort(memoryOrder);
+    const next = [...existing, memory].sort(compareMemoryOrder);
     const persisted = await this.compactIfNeeded(
       next,
       memory.scope,
@@ -193,7 +200,9 @@ export class MemoryService {
       this.database.memories.where("scope").equals("global").toArray(),
       this.database.memories.where("site").equals(site).toArray(),
     ]);
-    return [...global, ...local].map((memory) => MemoryEntrySchema.parse(memory));
+    return [...global, ...local]
+      .map((memory) => MemoryEntrySchema.parse(memory))
+      .sort(compareMemoryOrder);
   }
 
   async update(
@@ -315,7 +324,7 @@ export class MemoryService {
       createdAt: Math.max(0, (kept[0]?.createdAt ?? this.now()) - 1),
       updatedAt: this.now(),
     });
-    return [...kept, compactedEntry].sort(memoryOrder);
+    return [...kept, compactedEntry].sort(compareMemoryOrder);
   }
 
   private async persistScope(
