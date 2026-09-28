@@ -6,6 +6,12 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContentPageExecutor } from "./executor";
+import {
+  base64ByteLength,
+  MAX_UPLOAD_FILE_BYTES,
+  MAX_UPLOAD_TOTAL_BYTES,
+  uploadFileSizeViolation,
+} from "../features/page-control/upload-policy";
 
 describe("ContentPageExecutor", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -626,6 +632,79 @@ describe("ContentPageExecutor", () => {
         ],
       }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    executor.dispose();
+  });
+
+  it("enforces upload count, per-file, and aggregate byte limits", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    const files = Array.from({ length: 11 }, (_, index) => ({
+      name: `file-${index}.txt`,
+      mimeType: "text/plain",
+      base64: "",
+    }));
+    await expect(
+      executor.execute({ type: "uploadFiles", index: 1, files }),
+    ).rejects.toThrow();
+    executor.dispose();
+
+    expect(base64ByteLength("w6k=")).toBe(2);
+
+    expect(
+      uploadFileSizeViolation([
+        { name: "one.bin", bytes: MAX_UPLOAD_FILE_BYTES },
+        { name: "two.bin", bytes: MAX_UPLOAD_FILE_BYTES },
+        { name: "tail.bin", bytes: MAX_UPLOAD_TOTAL_BYTES - 2 * MAX_UPLOAD_FILE_BYTES },
+      ]),
+    ).toBeNull();
+    expect(
+      uploadFileSizeViolation([
+        { name: "one.bin", bytes: MAX_UPLOAD_FILE_BYTES },
+        { name: "two.bin", bytes: MAX_UPLOAD_FILE_BYTES },
+        { name: "tail.bin", bytes: MAX_UPLOAD_TOTAL_BYTES - 2 * MAX_UPLOAD_FILE_BYTES + 1 },
+      ]),
+    ).toContain("64 MiB");
+    expect(
+      uploadFileSizeViolation([{ name: "large.bin", bytes: MAX_UPLOAD_FILE_BYTES + 1 }]),
+    ).toContain("30 MiB");
+  });
+
+  it("binds the stopped recording to its revision and rejects another conversation", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    await executor.execute({
+      type: "manageSkillRecording",
+      action: "start",
+      conversationId: "conversation-a",
+      goal: "保存报表",
+    });
+    await executor.execute({
+      type: "manageSkillRecording",
+      action: "stop",
+      conversationId: "conversation-a",
+    });
+    await executor.execute({
+      type: "manageSkillRecording",
+      action: "setArtifact",
+      conversationId: "conversation-a",
+      artifact: {
+        fileRef: "file_ref_1",
+        path: "skills/recordings/skill_demo_test.json",
+        revision: "revision_1",
+      },
+    });
+    await expect(
+      executor.execute({
+        type: "manageSkillRecording",
+        action: "status",
+        conversationId: "conversation-a",
+      }),
+    ).resolves.toMatchObject({ state: { artifact: { revision: "revision_1" } } });
+    await expect(
+      executor.execute({
+        type: "manageSkillRecording",
+        action: "status",
+        conversationId: "conversation-b",
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "recording_session_mismatch" });
     executor.dispose();
   });
 

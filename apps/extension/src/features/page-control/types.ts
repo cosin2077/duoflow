@@ -154,7 +154,7 @@ export const UploadFilesCommandSchema = z
     index: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
     target: UploadTargetSchema.optional(),
-    files: z.array(UploadFileSchema).min(1).max(20),
+    files: z.array(UploadFileSchema).min(1).max(10),
   })
   .strict()
   .refine(({ index, target }) => index !== undefined || target !== undefined, {
@@ -602,14 +602,27 @@ export const CloseVerificationCommandSchema = z
 export const ManageSkillRecordingCommandSchema = z
   .object({
     type: z.literal("manageSkillRecording"),
-    action: z.enum(["start", "pause", "resume", "status", "stop", "cancel"]),
+    action: z.enum(["start", "pause", "resume", "status", "stop", "cancel", "setArtifact"]),
     conversationId: z.string().min(1).max(200),
     goal: z.string().trim().min(1).max(500).optional(),
+    artifact: z
+      .object({
+        fileRef: z.string().min(1).max(4_096),
+        path: z.string().min(1).max(1_024),
+        revision: z.string().min(1).max(128),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
-  .refine((command) => command.action !== "start" || command.goal !== undefined, {
-    message: "Starting a skill recording requires a goal",
-  });
+  .refine(
+    (command) => command.action !== "start" || command.goal !== undefined,
+    "Starting a skill recording requires a goal",
+  )
+  .refine(
+    (command) => command.action !== "setArtifact" || command.artifact !== undefined,
+    "Binding a recording artifact requires file metadata",
+  );
 export const PageCommandSchema = z.discriminatedUnion("type", [
   SnapshotCommandSchema,
   ClickCommandSchema,

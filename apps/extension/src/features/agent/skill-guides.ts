@@ -115,6 +115,7 @@ export function skillGuideStorageKey(scope: "global" | "site", site: string | un
 export function sanitizeSkillGuideText(value: unknown, max = 500): string {
   return String(value ?? "")
     .replace(/(password|passwd|token|secret|api[_-]?key|验证码|密码)\s*[:=：]\s*[^\s,;，；]+/giu, "$1=[敏感值已省略]")
+    .replace(/((?:验证码|动态码|校验码|短信码|一次性密码)\s*(?:(?:是|为|[:=：])\s*)?)\d{4,8}\b/giu, "$1[敏感值已省略]")
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, "[邮箱参数]")
     .replace(/(?:\+?86[- ]?)?1[3-9]\d{9}/gu, "[手机号参数]")
     .replace(/([?&](?:token|key|password|code|secret)=)[^&#\s]+/giu, "$1[已省略]")

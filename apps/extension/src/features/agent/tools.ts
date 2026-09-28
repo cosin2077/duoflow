@@ -9,6 +9,7 @@ import { createRpcClient } from "../../platform/messaging/client";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import { bytesToBase64 } from "../backup/types";
+import { MAX_UPLOAD_FILE_BYTES } from "../page-control/upload-policy";
 import { registerBrowserControlTools } from "../browser-control/tools";
 import type { PageSourceWorkspaceApi } from "../page-source/source";
 import { registerPageSourceTools } from "../page-source/tools";
@@ -48,7 +49,7 @@ function createUploadAttachmentResolver(
   database: WebAssistDatabase,
   artifacts: BrowserToolDependencies["artifacts"],
 ): UploadAttachmentResolver {
-  return async ({ fileRef, name }, context) => {
+  return async ({ fileRef, name, maxBytes }, context) => {
     context.signal?.throwIfAborted();
     if (!context.conversationId) {
       throw domainError("PERMISSION_DENIED", "附件上传必须绑定当前会话");
@@ -68,8 +69,13 @@ function createUploadAttachmentResolver(
     if (!artifact || artifact.kind !== "file") {
       throw domainError("NOT_FOUND", "当前会话附件原件不可用");
     }
-    if (artifact.size > MAX_FILE_BYTES || artifact.blob.size !== artifact.size) {
-      throw domainError("INVALID_MESSAGE", "附件超过 30 MiB 上限或原件大小不匹配");
+    if (
+      artifact.size > MAX_FILE_BYTES ||
+      artifact.size > MAX_UPLOAD_FILE_BYTES ||
+      (maxBytes !== undefined && artifact.size > maxBytes) ||
+      artifact.blob.size !== artifact.size
+    ) {
+      throw domainError("INVALID_MESSAGE", "附件超过单文件或当前上传总量上限，或原件大小不匹配");
     }
     context.signal?.throwIfAborted();
     const bytes = new Uint8Array(await artifact.blob.arrayBuffer());

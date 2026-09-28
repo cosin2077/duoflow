@@ -7,6 +7,13 @@ import {
 import { z } from "zod";
 
 import { UploadTargetSchema, type PageCommand } from "../page-control/types";
+import {
+  base64ByteLength,
+  MAX_UPLOAD_FILE_BYTES,
+  MAX_UPLOAD_FILES,
+  MAX_UPLOAD_TOTAL_BYTES,
+  uploadFileSizeViolation,
+} from "../page-control/upload-policy";
 import type { ToolRegistry } from "../tools/registry";
 import type { FileSystemService } from "./file-system";
 import {
@@ -24,7 +31,7 @@ import { defineTool, emptyParameters, objectParameters } from "./tool-definition
 export type PageCommandSender = (target: PageTarget, command: PageCommand) => Promise<unknown>;
 
 export type UploadAttachmentResolver = (
-  input: { fileRef: string; name?: string },
+  input: { fileRef: string; name?: string; maxBytes?: number },
   context: { conversationId?: string; signal?: AbortSignal },
 ) => Promise<{
   name: string;
@@ -193,7 +200,7 @@ const UploadSchema = z
     files: z
       .array(z.union([TextUploadFileSchema, BinaryUploadFileSchema, AttachedUploadFileSchema]))
       .min(1)
-      .max(20),
+      .max(MAX_UPLOAD_FILES),
   })
   .strict()
   .refine((input) => input.idx !== undefined || input.target !== undefined, {
@@ -466,12 +473,55 @@ export function registerPageTools(
         }
         const conversationId = context.conversationId?.trim();
         if (!conversationId) throw domainError("PERMISSION_DENIED", "演示录制必须绑定当前会话");
+        if (input.action === "stop" && !fileSystem) {
+          throw domainError("PERMISSION_DENIED", "当前扩展未初始化本地 FileSystem，录制不能安全保存");
+        }
         const command = {
           type: "manageSkillRecording" as const,
           action: input.action,
           conversationId,
           ...(input.goal === undefined ? {} : { goal: input.goal }),
         };
+        if (input.action === "cancel") {
+          const status = await send(requireTarget(context.target), {
+            type: "manageSkillRecording",
+            action: "status",
+            conversationId,
+          });
+          const state =
+            status && typeof status === "object" && "state" in status
+              ? (status as { state?: Record<string, unknown> }).state
+              : undefined;
+          const artifact =
+            state?.artifact && typeof state.artifact === "object"
+              ? (state.artifact as Record<string, unknown>)
+              : undefined;
+          if (artifact) {
+            if (!fileSystem) {
+              throw domainError("PERMISSION_DENIED", "无法访问 FileSystem，不能删除已保存的录制文件");
+            }
+            const recordingId = typeof state?.id === "string" ? state.id : "";
+            const expectedPath = `skills/recordings/${recordingId.replace(/[^A-Za-z0-9_-]/gu, "_")}.json`;
+            if (
+              !recordingId ||
+              artifact.path !== expectedPath ||
+              typeof artifact.revision !== "string" ||
+              typeof artifact.fileRef !== "string"
+            ) {
+              throw domainError("PERMISSION_DENIED", "录制文件引用无效，已保留录制状态供检查");
+            }
+            await fileSystem.execute(
+              { action: "remove", path: expectedPath, expectedRevision: artifact.revision },
+              {
+                workspaceId: pageFileSystemWorkspaceId(context),
+                ownerConvId: conversationId,
+                operationId: `skill-recording-cancel:${recordingId}`,
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+                ...(context.target === undefined ? {} : { target: context.target }),
+              },
+            );
+          }
+        }
         let result = await send(requireTarget(context.target), command);
         if (input.action !== "stop") return { observation: observation(result) };
         if (!fileSystem) {
@@ -482,6 +532,9 @@ export function registerPageTools(
         }
         const state = (result as { state?: Record<string, unknown> }).state;
         if (!state || state.status !== "stopped" || typeof state.id !== "string") {
+          return { observation: observation(result) };
+        }
+        if (state.artifact && typeof state.artifact === "object") {
           return { observation: observation(result) };
         }
         const saved = await fileSystem.execute(
@@ -512,7 +565,38 @@ export function registerPageTools(
             ...(context.target === undefined ? {} : { target: context.target }),
           },
         );
-        result = { ...(result as Record<string, unknown>), artifact: (saved as { file?: unknown }).file };
+        const savedFile = (saved as { file?: Record<string, unknown> }).file;
+        if (
+          !savedFile ||
+          typeof savedFile.path !== "string" ||
+          typeof savedFile.fileRef !== "string" ||
+          typeof savedFile.revision !== "string"
+        ) {
+          throw domainError("INVALID_MESSAGE", "FileSystem 未返回可追踪的录制文件 revision");
+        }
+        const artifact = {
+          path: savedFile.path,
+          fileRef: savedFile.fileRef,
+          revision: savedFile.revision,
+        };
+        const binding = await send(requireTarget(context.target), {
+          type: "manageSkillRecording",
+          action: "setArtifact",
+          conversationId,
+          artifact,
+        });
+        if (
+          !binding ||
+          typeof binding !== "object" ||
+          ("ok" in binding && (binding as { ok?: unknown }).ok === false)
+        ) {
+          throw domainError("INVALID_MESSAGE", `录制文件已保存但无法关联 revision：${savedFile.path}`);
+        }
+        const boundState =
+          "state" in binding && binding.state && typeof binding.state === "object"
+            ? (binding as { state: unknown }).state
+            : state;
+        result = { ...(result as Record<string, unknown>), state: boundState, artifact: savedFile };
         return { observation: observation(result) };
       },
     )
@@ -858,7 +942,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "upload_files",
-        "将当前会话附件原件或文本文件填入页面文件控件；可按快照编号或 label/name/accept/selector 定位隐藏控件。结果只确认控件已填入，不代表网站上传成功；状态不明确时不要自动重试。",
+        "最多 10 项、单文件 30 MiB、总量 64 MiB。将当前会话附件原件或文本文件填入页面文件控件；结果只确认控件已填入，不代表网站上传成功；状态不明确时不要自动重试。",
         objectParameters(
           {
             idx: { type: "integer", minimum: 1, description: "可选：快照中的文件控件或其 label 编号" },
@@ -876,7 +960,7 @@ export function registerPageTools(
             files: {
               type: "array",
               minItems: 1,
-              maxItems: 20,
+              maxItems: MAX_UPLOAD_FILES,
               items: {
                 oneOf: [
                   {
@@ -913,38 +997,65 @@ export function registerPageTools(
         sensitivePageWrite,
       ),
       async (call, context) => {
+        const rawFiles =
+          call.arguments && typeof call.arguments === "object"
+            ? (call.arguments as Record<string, unknown>).files
+            : undefined;
+        if (Array.isArray(rawFiles) && rawFiles.length > MAX_UPLOAD_FILES) {
+          throw domainError("INVALID_MESSAGE", `最多上传 ${MAX_UPLOAD_FILES} 个文件`);
+        }
         const input = UploadSchema.parse(call.arguments);
-        const files = await Promise.all(
-          input.files.map(async (file) => {
-            if ("fileRef" in file) {
-              if (!resolveUploadAttachment) {
-                throw domainError("PERMISSION_DENIED", "当前运行环境不能读取会话附件原件");
-              }
-              const resolved = await resolveUploadAttachment(
-                { fileRef: file.fileRef, ...(file.name === undefined ? {} : { name: file.name }) },
-                {
-                  ...(context.conversationId === undefined
-                    ? {}
-                    : { conversationId: context.conversationId }),
-                  ...(context.signal === undefined ? {} : { signal: context.signal }),
-                },
-              );
-              return {
-                name: resolved.name,
-                mimeType: resolved.mimeType,
-                base64: resolved.base64,
-                fileRef: resolved.fileRef,
-                revision: resolved.revision,
-              };
+        const files: Array<{
+          name: string;
+          mimeType: string;
+          base64: string;
+          fileRef?: string;
+          revision?: string;
+        }> = [];
+        const sizes: Array<{ name: string; bytes: number }> = [];
+        let totalBytes = 0;
+        for (const file of input.files) {
+          let resolvedFile: (typeof files)[number];
+          if ("fileRef" in file) {
+            if (!resolveUploadAttachment) {
+              throw domainError("PERMISSION_DENIED", "当前运行环境不能读取会话附件原件");
             }
-            if ("base64" in file) return file;
-            return {
+            const resolved = await resolveUploadAttachment(
+              {
+                fileRef: file.fileRef,
+                maxBytes: Math.min(MAX_UPLOAD_FILE_BYTES, MAX_UPLOAD_TOTAL_BYTES - totalBytes),
+                ...(file.name === undefined ? {} : { name: file.name }),
+              },
+              {
+                ...(context.conversationId === undefined
+                  ? {}
+                  : { conversationId: context.conversationId }),
+                ...(context.signal === undefined ? {} : { signal: context.signal }),
+              },
+            );
+            resolvedFile = {
+              name: resolved.name,
+              mimeType: resolved.mimeType,
+              base64: resolved.base64,
+              fileRef: resolved.fileRef,
+              revision: resolved.revision,
+            };
+          } else if ("base64" in file) {
+            resolvedFile = file;
+          } else {
+            resolvedFile = {
               name: file.name,
               mimeType: textMimeType(file.name),
               base64: utf8Base64(file.content),
             };
-          }),
-        );
+          }
+          const bytes = base64ByteLength(resolvedFile.base64);
+          const violation = uploadFileSizeViolation([...sizes, { name: resolvedFile.name, bytes }]);
+          if (violation) throw domainError("INVALID_MESSAGE", violation);
+          sizes.push({ name: resolvedFile.name, bytes });
+          totalBytes += bytes;
+          files.push(resolvedFile);
+        }
         return execute(context, {
           type: "uploadFiles",
           ...(input.idx === undefined ? {} : { index: input.idx }),
