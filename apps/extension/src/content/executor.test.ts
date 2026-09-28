@@ -3,11 +3,13 @@ import {
   PageAnnotationRecordSchema,
   ResearchAnchorRecordSchema,
 } from "@web-assist/contracts";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContentPageExecutor } from "./executor";
 
 describe("ContentPageExecutor", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   beforeEach(() => {
     Reflect.deleteProperty(document, "elementFromPoint");
     document.documentElement.innerHTML = "<head><title>Fixture</title></head><body></body>";
@@ -544,6 +546,87 @@ describe("ContentPageExecutor", () => {
       hit: "button#page-target",
     });
     expect(clicked).toHaveBeenCalledOnce();
+  });
+
+  it("fills a hidden file input by its associated label and reports the confirmed boundary", async () => {
+    class TestDataTransfer {
+      readonly files: File[] = [];
+      readonly items = { add: (file: File) => this.files.push(file) };
+    }
+    vi.stubGlobal("DataTransfer", TestDataTransfer);
+    document.body.innerHTML = `
+      <label for="report-input">Quarterly report</label>
+      <input id="report-input" name="reports" type="file" accept=".csv" multiple hidden>
+    `;
+    const input = document.querySelector<HTMLInputElement>("input[type=file]");
+    if (!input) throw new Error("file input fixture is missing");
+    Object.defineProperty(input, "files", { configurable: true, writable: true, value: null });
+    const events: string[] = [];
+    input.addEventListener("change", () => events.push("change"));
+    input.addEventListener("input", () => events.push("input"));
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    const result = await executor.execute({
+      type: "uploadFiles",
+      target: { label: "Quarterly report" },
+      files: [
+        { name: "q1.csv", mimeType: "text/csv", base64: "YQ==" },
+        { name: "q2.csv", mimeType: "text/csv", base64: "Yg==" },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      status: "control_filled",
+      serverConfirmed: false,
+      fileCount: 2,
+      files: [
+        { name: "q1.csv", bytes: 1 },
+        { name: "q2.csv", bytes: 1 },
+      ],
+    });
+    expect((input.files as unknown as File[]).map(({ name }) => name)).toEqual([
+      "q1.csv",
+      "q2.csv",
+    ]);
+    expect(events).toEqual(["change", "input"]);
+    executor.dispose();
+  });
+
+  it("rejects ambiguous controls, accept mismatches, and multiple files on a single-file input", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    document.body.innerHTML = `
+      <input type="file" name="documents" accept=".csv">
+      <input type="file" name="documents" accept=".csv">
+    `;
+    await expect(
+      executor.execute({
+        type: "uploadFiles",
+        target: { name: "documents" },
+        files: [{ name: "report.csv", mimeType: "text/csv", base64: "YQ==" }],
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    document.body.innerHTML = '<input type="file" name="documents" accept=".pdf">';
+    await expect(
+      executor.execute({
+        type: "uploadFiles",
+        target: { name: "documents" },
+        files: [{ name: "report.csv", mimeType: "text/csv", base64: "YQ==" }],
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+
+    document.body.innerHTML = '<input type="file" name="documents">';
+    await expect(
+      executor.execute({
+        type: "uploadFiles",
+        target: { name: "documents" },
+        files: [
+          { name: "one.txt", mimeType: "text/plain", base64: "YQ==" },
+          { name: "two.txt", mimeType: "text/plain", base64: "Yg==" },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    executor.dispose();
   });
 
   it("sets ordinary input values and refuses sensitive fields", async () => {

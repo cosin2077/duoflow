@@ -123,20 +123,43 @@ export const DragCommandSchema = z
     ({ targetIndex, deltaX, deltaY }) => targetIndex !== undefined || deltaX !== 0 || deltaY !== 0,
     "A drag target or non-zero offset is required",
   );
+export const UploadTargetSchema = z
+  .object({
+    label: z.string().trim().min(1).max(240).optional(),
+    name: z.string().trim().min(1).max(255).optional(),
+    accept: z.string().trim().min(1).max(500).optional(),
+    selector: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict()
+  .refine(
+    (target) =>
+      target.label !== undefined ||
+      target.name !== undefined ||
+      target.accept !== undefined ||
+      target.selector !== undefined,
+    "A file upload target is required",
+  );
 const UploadFileSchema = z
   .object({
     name: z.string().min(1).max(255),
     mimeType: z.string().min(1).max(255),
-    base64: z.string().max(20_000_000),
+    base64: z.string().max(42_000_000),
+    fileRef: z.string().min(1).max(4_096).optional(),
+    revision: z.string().min(1).max(128).optional(),
   })
   .strict();
 export const UploadFilesCommandSchema = z
   .object({
     type: z.literal("uploadFiles"),
-    ...IndexedCommandFields,
+    index: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+    target: UploadTargetSchema.optional(),
     files: z.array(UploadFileSchema).min(1).max(20),
   })
-  .strict();
+  .strict()
+  .refine(({ index, target }) => index !== undefined || target !== undefined, {
+    message: "A file upload target is required",
+  });
 export const ScrollCommandSchema = z
   .object({
     type: z.literal("scroll"),
@@ -576,6 +599,17 @@ export const VerifyCodeCommandSchema = z
 export const CloseVerificationCommandSchema = z
   .object({ type: z.literal("closeVerification"), id: z.string().min(1) })
   .strict();
+export const ManageSkillRecordingCommandSchema = z
+  .object({
+    type: z.literal("manageSkillRecording"),
+    action: z.enum(["start", "pause", "resume", "status", "stop", "cancel"]),
+    conversationId: z.string().min(1).max(200),
+    goal: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict()
+  .refine((command) => command.action !== "start" || command.goal !== undefined, {
+    message: "Starting a skill recording requires a goal",
+  });
 export const PageCommandSchema = z.discriminatedUnion("type", [
   SnapshotCommandSchema,
   ClickCommandSchema,
@@ -618,6 +652,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   CloseVerificationCommandSchema,
   ManagePageAutomationsCommandSchema,
   ManageLifecycleHooksCommandSchema,
+  ManageSkillRecordingCommandSchema,
 ]);
 
 export type ClickCommand = Omit<z.input<typeof ClickCommandSchema>, "type">;

@@ -194,7 +194,8 @@ describe("Agent runtime customization", () => {
         skills: [],
       },
     );
-    const globalMemory = JSON.parse(runtime.contextMessages[0] ?? "null").payload.global[0] as string;
+    const globalMemory = JSON.parse(runtime.contextMessages[0] ?? "null").payload
+      .global[0] as string;
 
     expect(globalMemory.indexOf("compacted history")).toBeLessThan(
       globalMemory.indexOf("newer created entry"),

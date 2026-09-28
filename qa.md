@@ -1,5 +1,15 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-28 Client `0.64.3` 记忆压缩排序与交付复验
+
+- 记忆更新按 `updatedAt` 排序；自动压缩摘要作为旧历史优先进入下一轮压缩。新增回归确认较早创建但刚编辑的记录会完整保留，跨作用域同时间戳仍保持全局记忆先于站点记忆。
+- Extension 全量 Vitest：180 个文件、1512/1512；Contracts 56/56、Agent Core 86/86、Companion 26/26；Server 本地回环集成测试 222/222；仓库脚本测试 35/35。
+- Extension、Contracts、Agent Core、Companion、Server TypeScript 检查通过；Server TypeScript build、Companion esbuild、WXT prepare 和 MV3 production build 通过。生成产物 `apps/extension/.output/chrome-mv3/manifest.json` 的版本与 Extension 包版本均为 `0.64.3`。构建保留现有大 chunk warning。
+- 改动文件 Biome、`git diff --check`、仓库 credential audit、upstream alignment audit、surface index check、source-ledger progress audit 和 Server AST parity audit 通过。Server parity 为 36 个 `source-verified`、2 个 `native-upgrade-verified` 模块。
+- Source ledger 覆盖 Client/Server 共 71,198 行、39 个文件、91 个区域；Client 为 12 `mapped`、1 `native-upgrade-verified`、40 `unreviewed`，严格检查仍有 52 个区域未达到行为级验证标准。源码分区覆盖和本地测试不证明双运行时完整等价。
+- 默认沙箱禁止 Server 测试绑定 `127.0.0.1`，所以初次运行有 32 项 `listen EPERM`；在仅允许本机回环监听的提升运行中，完整 222 项通过。当前 `pnpm@9.15.9` 因 registry 签名无法验证而拒绝启动；本轮使用仓库已安装的本地二进制完成验证，没有重新安装依赖。
+- 未执行真实 Google OAuth/Drive、生产 Server、真实浏览器 Worker 终止/唤醒、OOPIF/目标设备表现和 62 项逐案双运行时差分；这些仍需相应环境证据。
+
 ## 2026-09-28 Client `0.63.11` 上游变更续接
 
 - 当前 sibling 上游 HEAD `2855b5c`，工作树保留 3 个未提交文件；本地以稳定读取的 dirty Client 源码和行为测试建立基线，不修改 sibling。Client SHA-256 `47383a7f98144de56bbd6939bbc7ccb3fcaf6449e97bda1e8bf5bc692d34cbe5`，64,240 行；工具合同 SHA-256 不变；62 个行为测试文件清单 SHA-256 `e108bca8d63f283bf0cc49f43e89256db986151579d48dc64c07494861841a0e`。

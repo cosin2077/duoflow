@@ -592,8 +592,12 @@ describe("research persistence", () => {
     });
 
     const entries = await database.memories.where("scope").equals("global").toArray();
-    expect(entries).toContainEqual(expect.objectContaining({ id: updated.id, content: updated.content }));
-    expect(entries).toContainEqual(expect.objectContaining({ id: latest.id, content: latest.content }));
+    expect(entries).toContainEqual(
+      expect.objectContaining({ id: updated.id, content: updated.content }),
+    );
+    expect(entries).toContainEqual(
+      expect.objectContaining({ id: latest.id, content: latest.content }),
+    );
     expect(entries).toContainEqual(
       expect.objectContaining({
         provenance: "automatic-memory-compaction",

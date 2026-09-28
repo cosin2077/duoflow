@@ -32,6 +32,7 @@ export type MemorySummarizer = (
 ) => Promise<string | null>;
 
 export function compareMemoryOrder(left: MemoryEntry, right: MemoryEntry): number {
+  if (left.scope !== right.scope) return left.scope === "global" ? -1 : 1;
   const leftCompacted = left.provenance === MEMORY_COMPACTION_PROVENANCE;
   const rightCompacted = right.provenance === MEMORY_COMPACTION_PROVENANCE;
   if (leftCompacted !== rightCompacted) return leftCompacted ? -1 : 1;

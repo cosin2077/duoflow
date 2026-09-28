@@ -11,8 +11,8 @@ import {
 } from "@web-assist/contracts";
 import { parseExpressionAt } from "acorn";
 
-import type { PrivilegedCustomToolFetchGrantIssuer } from "./privileged-custom-tool-fetch";
 import { compareMemoryOrder } from "../research/memory";
+import type { PrivilegedCustomToolFetchGrantIssuer } from "./privileged-custom-tool-fetch";
 
 export const RUNTIME_MEMORY_SCOPE_MAX_CHARS = 4_000;
 
@@ -32,6 +32,8 @@ const BASE_SYSTEM_PROMPT = `你是 Web Assist，一个嵌入网页的通用浏�
 
 持久知识：
 - save_skill 默认使用 site，依赖本站 DOM、路径、接口或选择器的流程不得保存为全局技能。
+- save_skill_draft 保存的是未执行指南；先展示脱敏后的步骤并取得确认，再显式发布。调用 run_skill_guide 后按当前页面工具和审批逐步执行。
+- manage_skill_recording 只在用户要求录制演示后启动；暂停/结束前保持输入值、密码、验证码和附件内容不进入录制记录。
 - memorize 默认使用 site；站点操作经验和失败反思只写入当前站点记忆。
 - 仅当技能、偏好或经验明确跨站点可复用时才使用 global，写入前检查已有内容以避免重复和污染。
 
