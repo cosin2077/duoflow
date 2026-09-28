@@ -1,5 +1,43 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-28 Client `0.63.14` 终态标记与运行反馈
+
+- 扩展版本、运行时版本、MV3 manifest、上游 Oracle、surface index 与 upstream audit 同步到 Client `0.63.14` / Server `0.21.0`。当前 Client 源码 SHA-256 为 `eb247f88a2abb9ad1533d58a333ed7f6d5116bd62338172701aed8a3ba61abd0`，共 64,398 行；上游行为测试 62 个文件，清单 SHA-256 为 `33dcb91226c130f674c05469008c2999f2eabfcb6cae9a3901034594bebd6598`。
+- canonical 助手消息持久化成功、失败、中止和上限终态；聊天轨迹展示工具执行状态和终态结果，页面浮动入口显示 Auto Steering 状态与 SVG 环形反馈。手动回到底部遵循 reduced-motion。
+- 修复用户停止竞态：Supervisor 先提交 `aborted` 后，流中 AbortError 原先会被“已终态”保护提前返回，助手消息因此残留 `streaming`。现在 AbortError 优先完成助手消息写回；仅非终态 Run 执行额外状态转换。
+- Annotation V3 分组详情卡、失败项逐条重试及同组顺序批量重试已有实现和 `annotation-v3.test.ts` 回归，本轮确认不是待补功能。
+- 行为回归与交付检查数据见 [`qa.md`](qa.md)。当前 source ledger 为 13 个 Client `mapped`、1 个 `native-upgrade-verified`、39 个 `unreviewed`；`mapped` 和本地回归仍不证明逐项双运行时等价。
+
+## 2026-09-28 Client `0.63.12` FAB 几何与自定义工具直达
+
+- 扩展、运行时、MV3 manifest、Oracle 和 upstream audit 同步至 Client `0.63.12` / Server `0.21.0`。当前 Client SHA-256 为 `ed5c4697d972605c953aa0b8edcd8f8253b6420d54db742714f767b57d396348`，行为测试清单为 62 个文件、SHA-256 `fa3f2834ec3add53c2b55f47968900c71d24b46ecbcba6c7dea2d21c8ca84e0f`。
+- FAB 边缘改为上游 `-3px` 外扩与对应圆角，机器人容器裁切溢出，Logo 放大至 `1.16`；扩展自定义工具徽标同步为右上角 `-6px` 偏移。
+- 原生扩展 FAB 增加固定的拼图入口，点击在 `options.html` 直达“自定义扩展 → 工具”。写入仍经既有 JSON 校验、权限差异审批和设置持久化。
+- 扩展 Annotation V3 分组详情卡、逐项重试和同组顺序重试已存在并有回归覆盖；不是待补功能。本轮不以此缩减账本未审阅范围。
+- Source ledger 覆盖 Client/Server 共 71,016 行、39 个文件、91 个区域；52 个 Client 区域仍未达到完整行为级验证。实现、回归与逐项双运行时等价是不同证据层级，验收边界见 [`qa.md`](qa.md)。
+
+## 2026-09-28 Client `0.63.11` FAB 环形状态反馈
+
+- 扩展版本、WXT manifest 与上游 Oracle 同步至 Client `0.63.11`。基线取 sibling `../web-assist-server` 当前工作树快照：HEAD `2855b5c`，工作树有未提交修改；源码双读 SHA-256 为 `47383a7f98144de56bbd6939bbc7ccb3fcaf6449e97bda1e8bf5bc692d34cbe5`。
+- 页面 FAB 使用独立环形流光表达运行状态，阶段映射到动画速度；审批和停止状态使用静态边缘色，重试使用警示色，reduced-motion 下保留静态状态信息。
+- 页面会话可见性、未读结果保留/清除、成功通知抑制、阶段标签优先级和 Annotation V3 分组重试维持已有实现。分组详情、逐条重试、同组顺序批量重试由 `annotation-v3.test.ts` 覆盖，不是本轮遗漏项。
+- 修正失败结果徽标的错误图标默认隐藏状态；Chromium 通知/FAB 用例覆盖失败图标可见。
+- 源码账本按 dirty Client 快照重生成，覆盖 Client/Server 共 71,015 行、39 个文件、91 个区域；Client 目前有 14 个 `mapped`、1 个 `native-upgrade-verified` 和 38 个 `unreviewed` 区域。严格账本仍有 51 个 Client 区域未达到完整验证状态。最终验证与外部验收边界见 [`qa.md`](qa.md)。
+
+## 2026-09-28 Client `0.63.10` FAB 与未读结果对齐
+
+- FAB 现在按会话汇总 Agent 阶段和结果，阶段映射、优先级、提示文案和图标状态对齐上游；停止、授权等待、模型等待、工具执行、回复生成和上下文整理都有独立状态。
+- 页面 Shell 按可见会话上报阅读状态。完成结果在用户查看前保留，失败优先于成功；主动中止不留下成功结果。目标会话正在可见时抑制成功桌面通知。
+- 补齐执行轨迹活动态样式，并保留新消息入场和 reduced-motion 行为。相关实现位于 `PageAgentApp`、`page-agent-launcher`、通知注册表、`MessageList`、`Trace` 和主题 CSS。
+- Annotation V3 分组详情、逐项重试及同组顺序批量重试早已实现；`annotation-v3.test.ts` 覆盖同组成功写回与单项失败状态保留，不属于当前缺口。
+- 扩展版本、Oracle、surface index 和 upstream audit 已对齐 Client `0.63.10` / Server `0.21.0`。源码账本 progress 覆盖 71,023 行、39 个文件、91 个区域；严格账本仍有 52 个 Client 区域未达到完整验证状态。详见 [`qa.md`](qa.md)。
+
+## 2026-09-28 Auto Steering 上游语义补齐
+
+- Judge 续跑次数现在按上游 10 分钟无活动窗口衰减，并将最近续跑时间持久化到 Run；旧记录缺少时间戳时使用 Run `updatedAt` 兼容回退。新的用户 Run 仍从零开始，Service Worker 恢复继续使用同一 Run 的计数。
+- Judge JSON 解析支持 Markdown JSON 围栏及前后说明。Judge 的任务目标和最近消息会包含用户附件名称、MIME 类型、大小与已保存图片描述；只查询附件记录元数据，不读取或投影 Blob 正文。
+- 新增窗口过期、JSON 围栏、附件摘要和文件正文不泄露回归。source ledger 的 `auto-steering` 区段更新为 `mapped`；本地测试通过不代表 62 项双运行时 Oracle 或真实 Chrome Worker 生命周期已验收。沿用 `0.63.9`，没有改动上游。
+
 ## 2026-09-27 Agent 用量展示对齐
 
 - Agent 用量条的大 token 数按上游显示为一位小数 `k/M`，不足 1 秒的耗时显示毫秒；会话级轮次、累计 token、最近 prompt token 和耗时进入 Conversation stats，Run usage 继续保留单次 Run 明细。
@@ -7,18 +45,18 @@
 - Portable Backup 升至 schema v5，保留用量/校准 stats；v4 直接迁移，v2/v3 继续迁移变量与 Hook 状态。
 - provider 报上下文超限且未产生流式输出时，扩展会提高并持久化估算系数，再用更小投影重试一次；可解析 provider 给出的 prompt 数量时优先按实测量校准。
 - 回归覆盖校准 key 的凭据/查询剥离、模型隔离、请求估算、投影预算、overflow 缩小重试、workflow 跨 Run 使用和 v4 备份恢复。估算仍是粗略字符/图片权重，不是 tokenizer 精确值。
-- 本轮仍沿用扩展 `0.63.9`，未修改上游；Client source ledger 为 15 `mapped`、1 `native-upgrade-verified`、38 `unreviewed`。
+- 本轮仍沿用扩展 `0.63.9`，未修改上游；最新 Client source ledger 为 17 `mapped`、1 `native-upgrade-verified`、36 `unreviewed`。映射状态仅代表源码路径与本地测试已审阅，不代表双运行时等价。
 
 ## 2026-09-27 Lifecycle Hook 持久化与运行时状态续接
 
 - FileSystem 暂存从 Service Worker 内存迁移到 IndexedDB：grant、stage 元数据和每个 256 KiB 分块分别落库。重建 broker 后会按 sender 的 tab/frame/Document、origin、Hook revision 与 TTL 复核 grant，再恢复未完成 stage；相同序号、相同字节的重试幂等，不同内容或缺序号 fail-closed。完成阶段仍逐块复读并校验总长度、块数和 SHA-256，只有审批通过后才调用现有 FileSystem 事务发布文件。
 - `var_save/load/clear` 与 `runtime.state` 统一使用 conversation 键控 IndexedDB，共享状态 key space；跨 Run 读取与上游按对话隔离语义一致。保留 7 天 TTL、256 Ki 字符单值上限、1 Mi 字符会话预算和最旧项淘汰，单项/全量读取和清理返回上游结果合同。删除会话会原子清理状态。
 - `var_save` 名称校验同步上游：去除首尾空格，要求 ASCII 字母/下划线开头且后续仅含字母、数字或下划线；`runtime.state` 保持独立名称语义，二者仍可共享超过 256 字符的状态 key。
-- Portable Backup 升至 schema v4，只导出统一会话状态；v2/v3 的 Run 变量会按 Run→Conversation 关系迁移，旧 Lifecycle Hook 状态按更新时间合并。原有加密封套保持不变，恢复旧备份后仍可由 `var_*` 与 `runtime.state` 共同读取。
+- Portable Backup 当前为 schema v5，只导出统一会话状态并持久化用量校准；v4 导入时升级 schema，v2/v3 的 Run 变量按 Run→Conversation 关系迁移，旧 Lifecycle Hook 状态按更新时间合并。原有加密封套保持不变，恢复旧备份后仍可由 `var_*` 与 `runtime.state` 共同读取。
 - `runtime.gm.storage.watch/unwatch` 和 GM value-change listener 别名已经开放，通过有界间隔 snapshot polling 报告变化和写入来源。它可能合并轮询间隔内的多次写入，仍需与 Tampermonkey listener 逐案比较。
 - 定向回归覆盖 runtime、MAIN-world、backup、workflow、跨 Run 变量、名称合同、旧 v2/v3 备份迁移与 Dexie v23→v24 实库迁移；最终测试数字见 [`qa.md`](qa.md)。模拟新 broker 不等于实测 Chrome Service Worker 被终止后的唤醒时序。
 - `GM_getResourceText("html2canvasPro")` 仍未实现：上游 resource 指向 `html2canvas-pro@2.3.9`，当前扩展没有可打包资源副本；Oracle 中的确定性 fixture 不作为产品资源。
-- 本轮保持扩展 `0.63.9`，未修改上游。source ledger 仍有 38 个 Client `unreviewed` 区域；真实 Chrome worker、Google OAuth/Drive、生产 Server、OOPIF/设备与 62 项逐案双运行时差分继续作为交付验收边界。
+- 本轮保持扩展 `0.63.9`，未修改上游。source ledger 尚有 37 个 Client `unreviewed` 区域；真实 Chrome worker、Google OAuth/Drive、生产 Server、OOPIF/设备与 62 项逐案双运行时差分继续作为交付验收边界。
 
 ## 2026-09-27 Lifecycle Hook FileSystem 分块写入
 

@@ -5,7 +5,23 @@ test("surfaces active, recovered, and failed runs through the action badge and C
   providerServer,
 }, testInfo) => {
   await extension.configureProvider(providerServer.primaryUrl);
+  const toolsPagePromise = extension.page.context().waitForEvent("page");
+  await extension.page.getByRole("button", { name: "打开自定义工具设置" }).click();
+  const toolsPage = await toolsPagePromise;
+  await expect(toolsPage).toHaveURL(/options\.html\?focus=custom-tools$/u);
+  await expect(
+    toolsPage
+      .getByRole("navigation", { name: "设置分类" })
+      .getByRole("button", { name: "自定义扩展" }),
+  ).toHaveAttribute("aria-current", "true");
+  await expect(
+    toolsPage
+      .getByRole("navigation", { name: "扩展配置导航" })
+      .getByRole("button", { name: "工具" }),
+  ).toHaveAttribute("aria-current", "location");
+  await toolsPage.close();
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const launcher = extension.page.locator(".wa-fab");
   await extension.page
     .getByRole("textbox", { name: "给 Agent 的指令" })
     .fill("NOTIFICATION_ACTIVE");
@@ -13,6 +29,46 @@ test("surfaces active, recovered, and failed runs through the action badge and C
 
   const worker = await extension.worker();
   await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({}))).toBe("1");
+  await expect.poll(() => launcher.getAttribute("data-phase")).not.toBe("idle");
+  await expect
+    .poll(() => launcher.locator(".wa-fab-edge").evaluate((edge) => getComputedStyle(edge).display))
+    .toBe("block");
+  await expect
+    .poll(() =>
+      launcher.evaluate((button) => {
+        const edge = button.querySelector<HTMLElement>(".wa-fab-edge");
+        const figure = button.querySelector<HTMLElement>(".wa-fab-figure");
+        const logo = button.querySelector<HTMLElement>(".wa-fab-logo");
+        if (!edge || !figure || !logo) return null;
+        return {
+          edgeInset: getComputedStyle(edge).top,
+          edgeRadius: getComputedStyle(edge).borderRadius,
+          innerRadius: getComputedStyle(edge, "::after").borderRadius,
+          figureOverflow: getComputedStyle(figure).overflow,
+          logoScale: getComputedStyle(logo).transform,
+        };
+      }),
+    )
+    .toEqual({
+      edgeInset: "-3px",
+      edgeRadius: "17px",
+      innerRadius: "14px",
+      figureOverflow: "hidden",
+      logoScale: "matrix(1.16, 0, 0, 1.16, 0, 0)",
+    });
+  await expect
+    .poll(() =>
+      launcher
+        .locator(".wa-fab-edge")
+        .evaluate((edge) => getComputedStyle(edge, "::before").animationName),
+    )
+    .toBe("wa-fab-orbit");
+  await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
+  await expect
+    .poll(() => launcher.getAttribute("aria-label"))
+    .toMatch(
+      /打开 Web Assist，(?:等待授权|停止中|自动重试|等待响应|执行工具|压缩上下文|生成回复|准备任务|正在思考)/u,
+    );
 
   const sidepanel = await extension.openExtensionPage("sidepanel.html");
   try {
@@ -57,6 +113,8 @@ test("surfaces active, recovered, and failed runs through the action badge and C
     }, runId);
 
     await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({}))).toBe("!");
+    await expect(launcher).toHaveAttribute("data-outcome", "error");
+    await expect(launcher.locator(".wa-fab-result-error")).toBeVisible();
     await expect(
       extension.page.getByRole("status").filter({ hasText: "Agent 任务失败" }),
     ).toBeVisible();

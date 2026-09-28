@@ -1,4 +1,5 @@
 import { PageControlError, type UiAction, type UiNodeSpec } from "../features/page-control/types";
+import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { inputElement } from "./dom-actions";
 
 type Undo = () => void;
@@ -347,7 +348,10 @@ export class PageModificationRegistry {
       const selector = String(this.resolveValue(action.selector, idMap) ?? "");
       const target = this.document.querySelector(selector);
       if (!target) throw new PageControlError("NOT_FOUND", `UI target not found: ${selector}`);
-      target.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      target.scrollIntoView?.({
+        block: "center",
+        behavior: preferredScrollBehavior(this.document.defaultView),
+      });
       return;
     }
     if (action.type === "notify") {

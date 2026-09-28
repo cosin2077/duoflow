@@ -6,6 +6,7 @@ import {
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { useEffect, useRef, useState } from "react";
+import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { deepActiveElement } from "../../platform/ui/ui-root";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import {
@@ -132,12 +133,16 @@ export function SettingsView({
   serverSource,
   runtimeTaskSource = chromeRuntimeTaskSource,
   surface = "options",
+  initialCategory,
+  initialExtensionSection,
   onClose,
 }: {
   settingsSource?: SettingsSource;
   serverSource?: ServerSource;
   runtimeTaskSource?: RuntimeTaskSource;
   surface?: "options" | "sidepanel";
+  initialCategory?: string;
+  initialExtensionSection?: "tools";
   onClose?: () => void;
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
@@ -153,7 +158,7 @@ export function SettingsView({
   const [companionOpen, setCompanionOpen] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [activeCategory, setActiveCategory] = useState("overview");
+  const [activeCategory, setActiveCategory] = useState(initialCategory ?? "overview");
   const [runtimeTaskSummary, setRuntimeTaskSummary] = useState<RuntimeTaskSummary>({
     count: 0,
     enabledCount: 0,
@@ -268,6 +273,16 @@ export function SettingsView({
       settingsSearchEmpty.current.hidden = !query || visibleSections > 0;
     }
   }, [settingsQuery, showAdvanced]);
+  useEffect(() => {
+    const flow = settingsFlow.current;
+    if (!flow || (!initialCategory && !initialExtensionSection)) return;
+    const target = initialExtensionSection
+      ? flow.querySelector<HTMLElement>("#wa-extension-tools")
+      : flow.querySelector<HTMLElement>(`[data-settings-section="${initialCategory}"]`);
+    if (typeof target?.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "start", behavior: preferredScrollBehavior(window) });
+    }
+  }, [initialCategory, initialExtensionSection]);
 
   const save = (
     optimistic: SettingsSnapshot,
@@ -504,7 +519,10 @@ export function SettingsView({
                         `[data-settings-category="${key}"]`,
                       );
                       if (typeof section?.scrollIntoView === "function") {
-                        section.scrollIntoView({ block: "start", behavior: "smooth" });
+                        section.scrollIntoView({
+                          block: "start",
+                          behavior: preferredScrollBehavior(window),
+                        });
                       }
                     });
                   }}
@@ -605,6 +623,9 @@ export function SettingsView({
             />
             <ExtensionsView
               settings={settings.extensions}
+              {...(initialExtensionSection === undefined
+                ? {}
+                : { initialSection: initialExtensionSection })}
               resetSignal={formResetRevision}
               {...(siteKey === undefined ? {} : { siteKey })}
               onSave={(extensions) =>

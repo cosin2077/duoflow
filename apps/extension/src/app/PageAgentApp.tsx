@@ -20,6 +20,7 @@ import {
   type TextQuoteAnchor,
   type ToolCall,
 } from "@web-assist/contracts";
+import { Check, Puzzle, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
@@ -61,6 +62,11 @@ import {
 } from "../features/chat/panel-geometry";
 import { CompanionClient } from "../features/companion/client";
 import {
+  derivePageAgentLauncherState,
+  type PageAgentLauncherOutcome,
+  updateUnseenLauncherOutcomes,
+} from "../features/notifications/page-agent-launcher";
+import {
   type PageToast,
   PageToastViewport,
   pageToastForTransition,
@@ -98,6 +104,7 @@ import { chromeServerSource } from "../features/server/source";
 import { chromePublicSettingsSource, type PublicSettingsSource } from "../features/settings/public";
 import { SettingsShell } from "../features/settings/SettingsShell";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
+import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { deepActiveElement } from "../platform/ui/ui-root";
 import styles from "../styles/tokens.css?inline";
 
@@ -549,6 +556,10 @@ export function PageAgentApp({
     runtimeTaskSource ?? (typeof chrome === "undefined" ? undefined : chromeRuntimeTaskSource);
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
+  const [unseenLauncherOutcomes, setUnseenLauncherOutcomes] = useState<
+    ReadonlyMap<string, Exclude<PageAgentLauncherOutcome, undefined>>
+  >(() => new Map());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTrigger = useRef<HTMLElement | null>(null);
   const [pageUrl, setPageUrl] = useState(() => location.href);
@@ -1809,6 +1820,14 @@ export function PageAgentApp({
     }
     void operation.catch(() => pushPageToast("error", "无法打开设置，请重新加载扩展后重试"));
   }, [browserExtensionSource, publicSettingsSource, pushPageToast]);
+  const openCustomTools = useCallback(() => {
+    const operation = browserExtensionSource?.openCustomTools?.();
+    if (operation === undefined) {
+      openSettings();
+      return;
+    }
+    void operation.catch(() => pushPageToast("error", "无法打开自定义工具设置"));
+  }, [browserExtensionSource, openSettings, pushPageToast]);
   const visibleAgentError =
     agentError ??
     (session?.run.status === "failed" ? "Agent 运行失败，请检查模型配置和网络后重试" : undefined);
@@ -2539,6 +2558,112 @@ export function PageAgentApp({
     () => (inlineAgent && open ? avoidMainPanelOverlap(inlineAgent, panel) : inlineAgent),
     [inlineAgent, open, panel],
   );
+  const activeConversationId = session?.conversation.id;
+  const inlineConversationId = visibleInlineAgent?.session?.conversation.id;
+  const visibleConversationIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (open && activeConversationId) ids.add(activeConversationId);
+    if (inlineConversationId) ids.add(inlineConversationId);
+    return [...ids];
+  }, [open, activeConversationId, inlineConversationId]);
+  const viewedConversationIds = useMemo(
+    () => new Set(pageVisible ? visibleConversationIds : []),
+    [pageVisible, visibleConversationIds],
+  );
+  const activeRun = session?.run;
+  const inlineRun = visibleInlineAgent?.session?.run;
+  const launcherRuns = useMemo(() => {
+    const byId = new Map(conversations.map(({ run }) => [run.id, run]));
+    if (activeRun) byId.set(activeRun.id, activeRun);
+    if (inlineRun) byId.set(inlineRun.id, inlineRun);
+    return [...byId.values()];
+  }, [conversations, activeRun, inlineRun]);
+  const persistentOutcome = [...unseenLauncherOutcomes.values()].includes("error")
+    ? "error"
+    : unseenLauncherOutcomes.size > 0
+      ? "success"
+      : undefined;
+  const launcherStatus = derivePageAgentLauncherState(launcherRuns, persistentOutcome);
+  const previousLauncherRuns = useRef(new Map<string, AgentSessionSnapshot["run"]["status"]>());
+  const unseenLauncherOutcomesRef = useRef(unseenLauncherOutcomes);
+  const [launcherStatusPeek, setLauncherStatusPeek] = useState(false);
+  const launcherStatusPeekTimer = useRef<number | undefined>(undefined);
+  const previousLauncherStatus = useRef({
+    phase: "idle",
+    outcome: undefined as PageAgentLauncherOutcome,
+  });
+
+  useEffect(() => {
+    const previous = previousLauncherStatus.current;
+    previousLauncherStatus.current = {
+      phase: launcherStatus.phase,
+      outcome: launcherStatus.outcome,
+    };
+    const changed =
+      previous.phase !== launcherStatus.phase || previous.outcome !== launcherStatus.outcome;
+    if (!changed || (!launcherStatus.label && launcherStatus.phase === "idle")) {
+      if (!launcherStatus.label && launcherStatus.phase === "idle") {
+        window.clearTimeout(launcherStatusPeekTimer.current);
+        launcherStatusPeekTimer.current = undefined;
+        setLauncherStatusPeek(false);
+      }
+      return;
+    }
+    window.clearTimeout(launcherStatusPeekTimer.current);
+    setLauncherStatusPeek(true);
+    const duration =
+      launcherStatus.phase === "approval"
+        ? 5_000
+        : launcherStatus.outcome !== undefined
+          ? 3_200
+          : 1_800;
+    launcherStatusPeekTimer.current = window.setTimeout(() => {
+      setLauncherStatusPeek(false);
+      launcherStatusPeekTimer.current = undefined;
+    }, duration);
+  }, [launcherStatus.phase, launcherStatus.outcome, launcherStatus.label]);
+
+  useEffect(() => () => window.clearTimeout(launcherStatusPeekTimer.current), []);
+
+  useEffect(() => {
+    const transitions = launcherRuns.map((run) => {
+      const previousStatus = previousLauncherRuns.current.get(run.id);
+      return { run, ...(previousStatus === undefined ? {} : { previousStatus }) };
+    });
+    const nextUnseen = updateUnseenLauncherOutcomes(
+      unseenLauncherOutcomesRef.current,
+      transitions,
+      viewedConversationIds,
+    );
+    const previousUnseen = unseenLauncherOutcomesRef.current;
+    const unseenChanged =
+      nextUnseen.size !== previousUnseen.size ||
+      [...nextUnseen].some(([id, value]) => previousUnseen.get(id) !== value);
+    if (unseenChanged) {
+      unseenLauncherOutcomesRef.current = nextUnseen;
+      setUnseenLauncherOutcomes(nextUnseen);
+    }
+    previousLauncherRuns.current = new Map(launcherRuns.map((run) => [run.id, run.status]));
+  }, [launcherRuns, viewedConversationIds]);
+
+  useEffect(() => {
+    const report = () => {
+      const visible = !document.hidden;
+      setPageVisible(visible);
+      const currentConversationIds = visible ? visibleConversationIds : [];
+      void browserExtensionSource
+        ?.reportVisibleConversations?.(currentConversationIds)
+        .catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", report);
+    report();
+    const heartbeat = window.setInterval(report, 20_000);
+    return () => {
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", report);
+      void browserExtensionSource?.reportVisibleConversations?.([]).catch(() => undefined);
+    };
+  }, [browserExtensionSource, visibleConversationIds]);
 
   useEffect(() => {
     const onResearchMarkClick = (event: MouseEvent) => {
@@ -2851,7 +2976,11 @@ export function PageAgentApp({
                 node?.closest<HTMLElement>(
                   "mark[data-web-assist-highlight], mark[data-web-assist-research]",
                 ) ?? (node instanceof HTMLElement ? node : undefined);
-              target?.scrollIntoView?.({ behavior: "smooth", block: "center", inline: "nearest" });
+              target?.scrollIntoView?.({
+                behavior: preferredScrollBehavior(window),
+                block: "center",
+                inline: "nearest",
+              });
               target?.classList.add("wa-clip-focus");
               if (target) window.setTimeout(() => target.classList.remove("wa-clip-focus"), 1_800);
             }}
@@ -3044,6 +3173,27 @@ export function PageAgentApp({
             }
             onStop={session && browserAgentSource ? () => stopRun(session.run.id) : undefined}
             stopping={session ? stoppingRunIds.has(session.run.id) : false}
+            onToggleMessageCollapsed={(message, collapsed) => {
+              if (!session || !browserAgentSource) return false;
+              const runId = session.run.id;
+              const conversationId = session.conversation.id;
+              return browserAgentSource
+                .setMessageCollapsed(runId, message.id, collapsed)
+                .then((updated) => {
+                  upsertSnapshot(updated);
+                  if (selectedRunId.current === runId) selectSnapshot(updated);
+                  setInlineAgent((current) =>
+                    current?.session?.conversation.id === conversationId
+                      ? inlineStateFromSnapshot(current, updated)
+                      : current,
+                  );
+                  return true;
+                })
+                .catch((error: unknown) => {
+                  setAgentError(visibleError(error, "无法保存消息展开状态"));
+                  return false;
+                });
+            }}
             onEdit={(message, content) => {
               if (!session || !browserAgentSource) return false;
               return browserAgentSource
@@ -3308,6 +3458,38 @@ export function PageAgentApp({
               },
               visibleInlineAgent,
             )
+          }
+          onToggleMessageCollapsed={
+            visibleInlineAgent.session && browserAgentSource
+              ? (message, collapsed) => {
+                  const runId = visibleInlineAgent.session?.run.id;
+                  const conversationId = visibleInlineAgent.session?.conversation.id;
+                  if (!runId || !conversationId) return false;
+                  return browserAgentSource
+                    .setMessageCollapsed(runId, message.id, collapsed)
+                    .then((updated) => {
+                      upsertSnapshot(updated);
+                      if (selectedRunId.current === runId) selectSnapshot(updated);
+                      setInlineAgent((current) =>
+                        current?.session?.conversation.id === conversationId
+                          ? inlineStateFromSnapshot(current, updated)
+                          : current,
+                      );
+                      return true;
+                    })
+                    .catch((error: unknown) => {
+                      setInlineAgent((current) =>
+                        current?.session?.conversation.id === conversationId
+                          ? {
+                              ...current,
+                              queueError: visibleError(error, "无法保存消息展开状态"),
+                            }
+                          : current,
+                      );
+                      return false;
+                    });
+                }
+              : undefined
           }
           onSteer={
             visibleInlineAgent.session && browserAgentSource
@@ -3633,38 +3815,91 @@ export function PageAgentApp({
         />
       ) : null}
       <PageToastViewport toasts={pageToasts} onDismiss={dismissPageToast} />
-      <button
-        className="wa-fab"
-        type="button"
-        style={{ left: launcher.x, top: launcher.y, right: "auto", bottom: "auto" }}
-        aria-label={open ? "隐藏 Web Assist" : "打开 Web Assist"}
-        aria-expanded={open}
-        onPointerDown={(event) => {
-          event.preventDefault();
-          setLauncherInteraction({
-            pointerX: event.clientX,
-            pointerY: event.clientY,
-            launcher,
-          });
-        }}
-        onClick={() => {
-          if (Date.now() - launcherDraggedAt.current < 250) return;
-          setOpen((current) => !current);
-        }}
-      >
-        <img
-          className="wa-fab-logo"
-          src={
-            typeof chrome !== "undefined" && chrome.runtime?.getURL
-              ? chrome.runtime.getURL("icons/web-assist-logo.png")
-              : "/icons/web-assist-logo.png"
+      <div className="wa-fab-anchor" style={{ left: launcher.x, top: launcher.y }}>
+        <button
+          className="wa-fab"
+          data-phase={launcherStatus.phase}
+          data-outcome={launcherStatus.outcome ?? ""}
+          aria-busy={launcherStatus.phase !== "idle"}
+          data-status-peek={launcherStatusPeek}
+          data-status-side={launcher.x < window.innerWidth / 2 ? "right" : "left"}
+          type="button"
+          style={{ left: 0, top: 0, right: "auto", bottom: "auto" }}
+          aria-label={
+            open
+              ? "隐藏 Web Assist"
+              : `打开 Web Assist${launcherStatus.label ? `，${launcherStatus.label}` : ""}`
           }
-          alt=""
-          draggable={false}
-          width={54}
-          height={54}
-        />
-      </button>
+          aria-expanded={open}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            setLauncherInteraction({
+              pointerX: event.clientX,
+              pointerY: event.clientY,
+              launcher,
+            });
+          }}
+          onClick={() => {
+            if (Date.now() - launcherDraggedAt.current < 250) return;
+            setOpen((current) => !current);
+          }}
+        >
+          <span className="wa-fab-art" aria-hidden="true">
+            <svg className="wa-fab-edge" viewBox="0 0 62 62" focusable="false">
+              <rect
+                className="wa-fab-edge__track"
+                x="4"
+                y="4"
+                width="54"
+                height="54"
+                rx="15"
+                pathLength="100"
+              />
+              <rect
+                className="wa-fab-edge__trail"
+                x="4"
+                y="4"
+                width="54"
+                height="54"
+                rx="15"
+                pathLength="100"
+              />
+            </svg>
+            <span className="wa-fab-figure">
+              <img
+                className="wa-fab-logo"
+                src={
+                  typeof chrome !== "undefined" && chrome.runtime?.getURL
+                    ? chrome.runtime.getURL("icons/web-assist-logo.png")
+                    : "/icons/web-assist-logo.png"
+                }
+                alt=""
+                draggable={false}
+                width={54}
+                height={54}
+              />
+            </span>
+          </span>
+          {launcherStatus.label ? (
+            <span className="wa-fab-status" aria-hidden="true">
+              {launcherStatus.label}
+            </span>
+          ) : null}
+          <span className="wa-fab-result" aria-hidden="true">
+            <Check className="wa-fab-result-success" aria-hidden="true" />
+            <X className="wa-fab-result-error" aria-hidden="true" />
+          </span>
+        </button>
+        <button
+          className="wa-tools-badge"
+          type="button"
+          aria-label="打开自定义工具设置"
+          title="自定义工具"
+          onClick={openCustomTools}
+        >
+          <Puzzle aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }

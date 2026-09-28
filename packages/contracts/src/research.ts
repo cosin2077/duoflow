@@ -193,6 +193,7 @@ export const MemoryEntrySchema = z
     site: z.string().min(1).optional(),
     content: z.string().min(1).max(50_000),
     provenance: z.string().min(1).max(500),
+    compactedProvenance: z.array(z.string().min(1).max(500)).max(4_096).optional(),
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,
   })

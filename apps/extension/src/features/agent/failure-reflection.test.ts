@@ -130,6 +130,46 @@ describe("failure reflection", () => {
     ]);
   });
 
+  it("keeps failure reflection deduplication after its source entry is compacted", async () => {
+    const { database, run, messages } = fixture();
+    const provenance = `reasoning-bank:${run.id}`;
+    const memories = new MemoryService(database, () => 10);
+    await memories.remember({
+      scope: "site",
+      site: "docs.example.test",
+      content: "较早的失败经验。".repeat(200),
+      provenance,
+    });
+    await memories.remember({
+      scope: "site",
+      site: "docs.example.test",
+      content: "中期站点经验。".repeat(260),
+      provenance: "middle experience",
+    });
+    await memories.remember({
+      scope: "site",
+      site: "docs.example.test",
+      content: "近期站点经验。".repeat(280),
+      provenance: "recent experience",
+    });
+    const createProvider = vi.fn(() => providerReturning("{}"));
+    const reflector = createFailureReflector({
+      memories,
+      loadSettings: async () => AgentBehaviorSettingsSchema.parse({ reasoningBankEnabled: true }),
+      createProvider,
+    });
+
+    await reflector(run, messages, "失败仍然存在", profile);
+
+    expect(createProvider).not.toHaveBeenCalled();
+    await expect(memories.relevantTo("https://docs.example.test/")).resolves.toContainEqual(
+      expect.objectContaining({
+        provenance: "automatic-memory-compaction",
+        compactedProvenance: expect.arrayContaining([provenance]),
+      }),
+    );
+  });
+
   it("defaults an omitted reflection scope to the current site", async () => {
     const { database, run, messages } = fixture();
     const reflector = createFailureReflector({

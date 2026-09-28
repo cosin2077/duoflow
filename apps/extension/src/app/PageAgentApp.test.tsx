@@ -99,6 +99,7 @@ function agentSource(overrides: Partial<AgentSource>): AgentSource {
     create: vi.fn(async () => session("created", [])),
     start: vi.fn(async () => session("running", [])),
     rename: vi.fn(async () => session("created", [])),
+    setMessageCollapsed: vi.fn(async () => session("completed", [])),
     getAutoSteeringPrompt: vi.fn(async () => ({ text: "", source: "builtin" as const })),
     setAutoSteeringPrompt: vi.fn(async () => session("created", [])),
     delete: vi.fn(async () => undefined),
@@ -537,8 +538,10 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(extensionSource.readiness).toHaveBeenCalledOnce());
 
     const launcher = screen.getByRole("button", { name: "打开 Web Assist" });
+    const launcherAnchor = document.querySelector(".wa-fab-anchor");
+    if (!(launcherAnchor instanceof HTMLElement)) throw new Error("launcher anchor is missing");
     await waitFor(() => {
-      expect(launcher).toHaveStyle({ left: "24px", top: "32px" });
+      expect(launcherAnchor).toHaveStyle({ left: "24px", top: "32px" });
     });
     fireEvent.click(launcher);
     const panel = screen.getByRole("region", { name: "Web Assist 对话" }).parentElement;
@@ -638,7 +641,9 @@ describe("PageAgentApp agent workflow", () => {
 
     render(<PageAgentApp extensionSource={extensionSource} />);
     const launcher = await screen.findByRole("button", { name: "打开 Web Assist" });
-    await waitFor(() => expect(launcher).toHaveStyle({ left: "24px", top: "32px" }));
+    const launcherAnchor = launcher.parentElement;
+    expect(launcherAnchor).toHaveClass("wa-fab-anchor");
+    await waitFor(() => expect(launcherAnchor).toHaveStyle({ left: "24px", top: "32px" }));
 
     fireEvent(launcher, new MouseEvent("pointerdown", { bubbles: true, clientX: 30, clientY: 40 }));
     fireEvent(window, new MouseEvent("pointermove", { bubbles: true, clientX: 70, clientY: 90 }));
@@ -2326,7 +2331,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.queryByText("目标原文")).not.toBeInTheDocument();
   });
 
-  it("starts a background run and refreshes its transcript from live run snapshots", async () => {
+  it("tracks run phases and keeps an unseen completion on the launcher", async () => {
     const running = session("running", ["读取标题"]);
     const assistant = CanonicalMessageSchema.parse({
       id: createId("message"),
@@ -2354,7 +2359,7 @@ describe("PageAgentApp agent workflow", () => {
     const source = agentSource({
       current: vi.fn(async () => undefined),
       start: vi.fn(async () => running),
-      get: vi.fn(async () => completed),
+      get: vi.fn<AgentSource["get"]>().mockResolvedValueOnce(running).mockResolvedValue(completed),
       steer: vi.fn(async () => undefined),
       stop: vi.fn(async () => undefined),
       subscribe(listener) {
@@ -2362,7 +2367,15 @@ describe("PageAgentApp agent workflow", () => {
         return () => undefined;
       },
     });
-    render(<PageAgentApp agentSource={source} />);
+    const extensionSource = {
+      readiness: vi.fn(async () => extensionReadiness()),
+      openSettings: vi.fn(async () => undefined),
+      openCustomTools: vi.fn(async () => undefined),
+      reportVisibleConversations: vi.fn(async () => undefined),
+    };
+    render(<PageAgentApp agentSource={source} extensionSource={extensionSource} />);
+    fireEvent.click(screen.getByRole("button", { name: "打开自定义工具设置" }));
+    expect(extensionSource.openCustomTools).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
     fireEvent.change(await screen.findByRole("textbox", { name: "给 Agent 的指令" }), {
       target: { value: "读取标题" },
@@ -2378,9 +2391,24 @@ describe("PageAgentApp agent workflow", () => {
         expect.any(String),
       ),
     );
+    const launcher = document.querySelector(".wa-fab");
+    if (!(launcher instanceof HTMLButtonElement)) throw new Error("launcher fixture is missing");
+    expect(launcher.querySelector(".wa-fab-edge")).toBeInTheDocument();
+    expect(launcher.querySelector(".wa-fab-logo")?.parentElement).toHaveClass("wa-fab-figure");
+    await waitFor(() => expect(launcher).toHaveAttribute("data-phase", "responding"));
+    await waitFor(() =>
+      expect(extensionSource.reportVisibleConversations).toHaveBeenLastCalledWith([
+        running.conversation.id,
+      ]),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
+    await waitFor(() =>
+      expect(extensionSource.reportVisibleConversations).toHaveBeenLastCalledWith([]),
+    );
     act(() => publish(completed.run));
-    await waitFor(() => expect(screen.getByText("页面标题是 Example")).toBeInTheDocument());
     await waitFor(() => expect(source.get).toHaveBeenCalledWith(running.run.id));
+    await waitFor(() => expect(launcher).toHaveAttribute("data-outcome", "success"));
+    expect(launcher.querySelector(".wa-fab-result-success")).toBeInTheDocument();
   });
 
   it("shows stopping immediately while the main stop request is settling", async () => {
@@ -2398,7 +2426,7 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(await screen.findByRole("button", { name: "停止当前任务" }));
 
     expect(stop).toHaveBeenCalledWith(running.run.id);
-    expect(screen.getByRole("button", { name: "停止当前任务" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "停止中" })).toBeDisabled();
     expect(screen.getByRole("status", { name: "Agent 活动" })).toHaveTextContent("停止中");
   });
 

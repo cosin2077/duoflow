@@ -2,13 +2,12 @@ import type { CanonicalMessage } from "@web-assist/contracts";
 import {
   type Conversation,
   type ProviderProfile,
-  resolveContextCalibrationFactor as resolveStoredContextCalibrationFactor,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
+  resolveContextCalibrationFactor as resolveStoredContextCalibrationFactor,
 } from "@web-assist/contracts";
-
-import { stringifyPromptEnvelope } from "./prompt-envelope";
 import type { ModelRequest } from "../providers/types";
+import { stringifyPromptEnvelope } from "./prompt-envelope";
 
 export interface ContextProjectionOptions {
   contextWindow: number;
@@ -46,8 +45,7 @@ function estimateProviderTextTokens(value: string): number {
 function estimateModelContentTokens(content: ModelRequest["messages"][number]["content"]): number {
   if (typeof content === "string") return estimateProviderTextTokens(content);
   return content.reduce(
-    (total, part) =>
-      total + (part.type === "image" ? 400 : estimateProviderTextTokens(part.text)),
+    (total, part) => total + (part.type === "image" ? 400 : estimateProviderTextTokens(part.text)),
     0,
   );
 }
@@ -125,8 +123,7 @@ export function projectModelContext(
   const budget = Math.max(
     1,
     Math.floor(
-      (options.contextWindow * (options.budgetRatio ?? 0.8) -
-        (options.outputReserveTokens ?? 0)) /
+      (options.contextWindow * (options.budgetRatio ?? 0.8) - (options.outputReserveTokens ?? 0)) /
         calibrationFactor,
     ),
   );

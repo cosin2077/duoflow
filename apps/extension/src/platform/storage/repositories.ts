@@ -295,10 +295,27 @@ export class ConversationRepository {
         await this.database.messages.bulkDelete(
           obsoleteMessageIds.filter((id) => !retainedMessageIds.has(id)),
         );
-        await this.database.messages.bulkPut(messages);
+        const storedMessages = await this.database.messages.bulkGet(messages.map(({ id }) => id));
+        const messagesWithUiState = messages.map((message, index) => {
+          const stored = storedMessages[index];
+          return stored?.collapsed === undefined
+            ? message
+            : CanonicalMessageSchema.parse({ ...message, collapsed: stored.collapsed });
+        });
+        await this.database.messages.bulkPut(messagesWithUiState);
         await this.database.conversations.put(persistedConversation);
       },
     );
+  }
+
+  async setMessageCollapsed(messageId: CanonicalMessage["id"], collapsed: boolean): Promise<void> {
+    await this.database.transaction("rw", this.database.messages, async () => {
+      const stored = await this.database.messages.get(messageId);
+      if (stored === undefined) throw new Error("Conversation message is missing");
+      const message = CanonicalMessageSchema.parse(stored);
+      if (message.role !== "assistant") throw new Error("Only assistant messages can be collapsed");
+      await this.database.messages.put({ ...message, collapsed });
+    });
   }
 
   async get(id: ConversationId): Promise<ConversationAggregate | undefined> {

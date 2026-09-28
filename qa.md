@@ -1,19 +1,55 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-28 Client `0.63.11` 上游变更续接
+
+- 当前 sibling 上游 HEAD `2855b5c`，工作树保留 3 个未提交文件；本地以稳定读取的 dirty Client 源码和行为测试建立基线，不修改 sibling。Client SHA-256 `47383a7f98144de56bbd6939bbc7ccb3fcaf6449e97bda1e8bf5bc692d34cbe5`，64,240 行；工具合同 SHA-256 不变；62 个行为测试文件清单 SHA-256 `e108bca8d63f283bf0cc49f43e89256db986151579d48dc64c07494861841a0e`。
+- 本地 FAB DOM/CSS 已同步环形流光、working/waiting/responding 的速度差异、attention/retrying/stopping 色态和 reduced-motion 静态状态；版本、upstream audit、surface index 与 source ledger 已同步 `0.63.11`。
+- 完整 Extension Vitest：179 个文件、1497/1497 通过；此前唯一失败为测试仍期待旧内部 `approval` phase，该断言已改为面向用户的 `attention`。
+- WXT `prepare`、Extension/Agent Core/Contracts TypeScript 检查与 WXT 生产构建通过。生产构建保留既有 500 kB chunk warning。
+- Chromium 通知/FAB 用例：1/1 通过，覆盖运行阶段环形流光、关闭面板后的状态标签、失败徽标/图标、Toast 和 Chrome 通知。首轮使用了旧 `.output` 构建产物；重新构建后复验通过。
+- Chromium host bootstrap：2/2 通过，验证本机 Service Worker 控制下的 document-start 注入和 Trusted Types 强制策略下的页面挂载。
+- 仓库脚本测试 35/35，strict upstream audit、surface index check、source-ledger progress audit、Server parity audit、改动文件 Biome 与 `git diff --check` 均通过。
+- Source-ledger progress audit 覆盖 Client/Server 共 71,015 行、39 个文件、91 个区域；Client 为 14 `mapped`、2 `native-upgrade-verified`、37 `unreviewed`。严格 source-ledger audit 仍失败：51 个 Client 区域没有完整行为级证据（14 个 `mapped`、37 个 `unreviewed`）。这不表示上述功能均未实现，但账本不足以证明完整行为等价。
+- 真实 OAuth/Drive 账号、生产 Server、Chrome Worker 终止/唤醒、OOPIF/目标设备行为及 62 项逐案双运行时差分仍未验收；本机 fixture、单项 Chromium E2E、静态审计和本地测试均不覆盖这些边界。
+
+## 2026-09-28 Client `0.63.10` 对齐续接
+
+- 扩展已与上游 HEAD `2855b5c`、Client `0.63.10` / Server `0.21.0` 对齐；上游工作树只读且干净。Client 源码 SHA-256 `99c3e257702f54d18f36eca4c4c00606d2f1e82265dff1f6d8878bcb3bf4dba7`，行为测试目录 62 个文件。
+- FAB 阶段优先级与状态标签改为用户状态映射；补充停止优先、整理优先于生成、模型等待映射回归。此前复核也确认 Annotation V3 分组详情卡、逐项重试、同组批量顺序重试已有代码和回归。
+- Extension 全量 Vitest：179 个文件、1496/1496；WXT `prepare` 与 `tsc --noEmit` 通过；WXT production build 通过，保留现有大 chunk 提示。仓库脚本测试 35/35、strict upstream audit、surface index check、Server parity audit 通过。
+- Source-ledger progress audit 通过并覆盖 Client/Server 共 71,023 行、39 个文件、91 个区域；严格 source-ledger audit 因 37 个 `unreviewed` 与 15 个 `mapped` Client 区域未达到完整验证状态而失败。`mapped` 和本地 Vitest 不代表完整行为等价。
+- 首次改动文件 Biome 检查发现 TS/TSX 导入/格式及两个 React hook 依赖问题；已修复并加入稳定依赖。本记录最终 Biome 和 `git diff --check` 状态以本轮复验输出为准。
+- 未执行真实 OAuth/Drive、生产 Server、目标设备 OOPIF 和 62 项逐案双运行时差分；本地测试不覆盖这些边界。
+
+## 2026-09-28 Auto Steering 对齐回归
+
+- 对比上游 `maybeAutoSteer` 区段后，扩展新增 10 分钟续跑计数窗口、持久 `lastAutoSteeringAt`、旧 Run `updatedAt` 回退；Judge 接受 JSON 围栏/外围说明，并将附件名称、MIME、大小及已保存图片描述纳入摘要，不读 Blob。
+- 首次新增窗口用例在旧实现下失败（长任务达到 `autoSteeringMax` 后只执行 2 次 Agent）；修正后该用例通过。`workflow.test.ts` 与 `auto-steering-context.test.ts` 定向共 104/104。
+- 上游 `0.63.9` 与 `356d761` 保持只读。Source ledger Client 状态为 17 `mapped`、1 `native-upgrade-verified`、36 `unreviewed`。本地回归不替代真实 Worker 终止/唤醒及 62 项逐案双运行时差分。
+
+## 2026-09-28 Client `0.63.9` 对齐续接与交付复验
+
+- Annotation V3 分组详情卡、失败项单独重试和同组顺序重试已在扩展代码及 `annotation-v3.test.ts` 实现；不是待实现项。
+- 会话用量现跨 Run 汇总，校准按脱敏 API origin/path 与模型存储 provider prompt token 对请求估算值的最大观测比率，并影响后续 history projection 和摘要压缩预算。Portable Backup v5 往返保留校准，v4 导入迁移覆盖；本地字符/图像估算不是 provider tokenizer 的精确值。
+- 本轮 Extension 全量 Vitest 176 文件、1,481/1,481；Contracts 55/55、Agent Core 86/86、Companion 26/26、Server 222/222、仓库脚本 35/35。五个 workspace TypeScript 检查、Server TypeScript build、Companion bundle build 和 WXT production build 通过。
+- Chromium E2E 使用隔离临时 profile 和确定性本机 fixtures。完整 76 项首轮 75/76；唯一失败为 `tool-runtime` fixture 等待 Service Worker `runningStatus=stopped` 超时，未进入该用例产品断言；隔离重跑 1/1、完整复跑 76/76。首次无提升权限执行因 `listen EPERM 127.0.0.1` 未启动。
+- 仓库脚本测试、upstream audit、surface index check、source-ledger progress、Server parity audit 通过。Client source ledger 为 16 `mapped`、1 `native-upgrade-verified`、37 `unreviewed`；Server 为 36 `source-verified`、2 `native-upgrade-verified`。源码覆盖率不等于行为等价。
+- 全仓 Biome 退出码 0，保留 18 条既有 CSS warning；本轮改动的 21 个 TS/TSX 文件格式检查通过。WXT 构建保留既有大 chunk warning。真实 OAuth/Drive、生产 Server、OOPIF/目标设备和 62 项逐案双运行时差分仍未验收。
+
 ## 2026-09-27 Agent 用量显示格式
 
 - 对齐 `fmtTokens` 与 `fmtLatency`：token 按 1,000/1,000,000 缩写为一位小数 k/M，1 秒以内耗时按毫秒显示；会话统计跨 Run 持久化，单轮 usage 仍保存在 Run。
 - 校准按脱敏 API origin/path 与模型存储 provider prompt token 对请求估算值的最大观测比率，并影响后续 history projection 与手动压缩预算；Portable Backup v5 round-trip 保留，v4 导入迁移覆盖。
-- 本轮定向验证和最新全量检查结果见本节顶部新增的「上下文校准」记录；本地字符/图像估算不是 provider tokenizer 的精确值。
+- 定向回归与当前交付复验记录见本节上方；本地字符/图像估算不是 provider tokenizer 的精确值。
 
 ## 2026-09-27 `var_*` 与 Lifecycle Hook 状态统一
 
 - `var_save/load/clear` 与 Hook `runtime.state` 共享 conversation 键控 IndexedDB；覆盖无参快照、同名冲突、TTL/容量淘汰、删除清理和跨 Run/Hook 读写。`var_save` 名称 trim/字符集合同与上游一致，Hook state 允许超过 256 字符的 key。
-- Dexie v24 将旧 Run 变量按 Run→Conversation 归并，并按更新时间合并 Hook 状态；Portable Backup v4 导出统一格式，分别覆盖 v2/v3 旧备份迁移与恢复。
+- Dexie v24 将旧 Run 变量按 Run→Conversation 归并，并按更新时间合并 Hook 状态；Portable Backup v5 导出统一格式，覆盖 v2/v3 旧备份迁移与 v4 格式升级。
 - 定向 Vitest：6 个文件、185/185；Extension 全量 Vitest：176 个文件、1477/1477；Extension TypeScript 检查和 WXT production build 通过。
 - 完整 Chromium Playwright：76/76；Lifecycle Hook 定向用例 5/5，验证 MAIN-world Hook、broker、权限撤销、可信逐次审批和 300 KiB FileSystem 写入/回读。使用本机确定性 fixture，不访问真实账号或生产服务；默认沙箱首次因 `listen EPERM 127.0.0.1` 未启动，获准使用本机回环 fixture 后通过。
 - 仓库脚本测试 35/35、upstream audit、surface index、source-ledger progress、Server parity、改动文件 Biome 和 `git diff --check` 通过。pnpm 启动器因 registry 签名验证不可用，验证使用仓库已安装的本地二进制；WXT 构建保留既有大 chunk warning。
-- Client source ledger 为 15 `mapped`、1 `native-upgrade-verified`、38 `unreviewed`；`usage` 区域的按模型上下文校准尚未实现。外部 OAuth/Drive、生产 Server、真实 Service Worker 终止/唤醒、OOPIF/设备行为和 62 项逐案双运行时差分仍未验收。
+- 当时 Client source ledger 为 15 `mapped`、1 `native-upgrade-verified`、38 `unreviewed`；后续已将 `usage` 纳入映射并实现按模型上下文校准。外部 OAuth/Drive、生产 Server、真实 Service Worker 终止/唤醒、OOPIF/设备行为和 62 项逐案双运行时差分仍未验收。
 
 ## 2026-09-27 Lifecycle Hook 持久化交付复验
 

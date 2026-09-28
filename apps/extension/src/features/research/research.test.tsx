@@ -31,7 +31,7 @@ import { AnnotationService } from "./annotations";
 import { completeResearchRequest } from "./completion";
 import { avoidFloatingOverlap, positionResearchPopover } from "./floating-position";
 import { createInlineAgentSession, InlineAgentCard, TranslationCard } from "./inline-agent";
-import { MemoryService } from "./memory";
+import { MemoryService, type MemorySummarizer, type MemorySummaryInput } from "./memory";
 import { ResearchAnchorService } from "./research-anchors";
 import { registerResearchRoutes } from "./routes";
 import { SelectionToolbar } from "./selection-toolbar";
@@ -520,6 +520,105 @@ describe("research persistence", () => {
       global,
       local,
     ]);
+  });
+
+  it("compacts memory per scope, keeps recent entries intact, and retains source provenance", async () => {
+    const database = createDatabase();
+    let timestamp = 1;
+    const summarize = vi.fn<MemorySummarizer>(
+      async (_input: MemorySummaryInput) => "- older global preference",
+    );
+    const service = new MemoryService(database, () => timestamp++, summarize);
+    await service.remember({
+      scope: "global",
+      content: "旧记忆。".repeat(500),
+      provenance: "old-global-source",
+    });
+    await service.remember({
+      scope: "site",
+      site: "other.test",
+      content: "本站记忆".repeat(400),
+      provenance: "other-site-source",
+    });
+    const recent = await service.remember(
+      { scope: "global", content: "recent memory".repeat(170), provenance: "recent-source" },
+      { pageUrl: "https://example.test/article" },
+    );
+
+    const globalEntries = await database.memories.where("scope").equals("global").toArray();
+    const otherSiteEntries = await database.memories.where("site").equals("other.test").toArray();
+    expect(
+      globalEntries.reduce((length, entry) => length + entry.content.length, 0),
+    ).toBeLessThanOrEqual(4_000);
+    expect(globalEntries).toContainEqual(
+      expect.objectContaining({ id: recent.id, content: recent.content }),
+    );
+    expect(globalEntries).toContainEqual(
+      expect.objectContaining({
+        provenance: "automatic-memory-compaction",
+        compactedProvenance: ["old-global-source"],
+        content: expect.stringContaining("older global preference"),
+      }),
+    );
+    expect(otherSiteEntries).toHaveLength(1);
+    expect(otherSiteEntries[0]?.content).toBe("本站记忆".repeat(400));
+    expect(summarize).toHaveBeenCalledOnce();
+    expect(summarize.mock.calls[0]?.[0]).toMatchObject({
+      scope: "global",
+      pageUrl: "https://example.test/article",
+    });
+    expect(summarize.mock.calls[0]?.[0].content.length).toBeLessThanOrEqual(4_000);
+  });
+
+  it("falls back to a bounded summary and leaves memory untouched when the caller aborts", async () => {
+    const database = createDatabase();
+    let timestamp = 1;
+    const service = new MemoryService(
+      database,
+      () => timestamp++,
+      async () => {
+        throw new Error("provider unavailable");
+      },
+    );
+    await service.remember({
+      scope: "site",
+      site: "example.test",
+      content: "旧流程第一句。".repeat(400),
+      provenance: "old-site-source",
+    });
+    await service.remember({
+      scope: "site",
+      site: "example.test",
+      content: "近期流程".repeat(300),
+      provenance: "recent-site-source",
+    });
+    const current = await service.relevantTo("https://example.test/article");
+    expect(
+      current.some(
+        (entry) =>
+          entry.provenance === "automatic-memory-compaction" &&
+          entry.content.includes("旧流程第一句。"),
+      ),
+    ).toBe(true);
+    expect(current.reduce((length, entry) => length + entry.content.length, 0)).toBeLessThanOrEqual(
+      4_000,
+    );
+
+    const before = await database.memories.toArray();
+    const controller = new AbortController();
+    controller.abort(new DOMException("Stopped", "AbortError"));
+    await expect(
+      service.remember(
+        {
+          scope: "site",
+          site: "example.test",
+          content: "不会保存".repeat(500),
+          provenance: "test",
+        },
+        { signal: controller.signal },
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    await expect(database.memories.toArray()).resolves.toEqual(before);
   });
 
   it("deletes matching global and current-site memories in one operation", async () => {

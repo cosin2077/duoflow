@@ -20,10 +20,11 @@ export class ProviderStreamError extends Error {
 
 export function isContextWindowExceededError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
-  return /(?:context[_ -]?length|maximum[_ -]?context|too[_ -]?many[_ -]?tokens)/iu.test(
-    message,
-  ) || /maximum\s+context\s+length|context\s+length[^.]{0,180}(?:requested|exceed|maximum)|requested\s+\d[\d,]*\s+tokens[^.]{0,180}(?:messages|completion)|\b(?:prompt|input)\s+(?:is\s+)?too\s+long|\b(?:prompt|input)\s+length\s+(?:exceeds?|exceeded|is\s+too\s+long)|too\s+many\s+tokens/iu.test(
-    message,
+  return (
+    /(?:context[_ -]?length|maximum[_ -]?context|too[_ -]?many[_ -]?tokens)/iu.test(message) ||
+    /maximum\s+context\s+length|context\s+length[^.]{0,180}(?:requested|exceed|maximum)|requested\s+\d[\d,]*\s+tokens[^.]{0,180}(?:messages|completion)|\b(?:prompt|input)\s+(?:is\s+)?too\s+long|\b(?:prompt|input)\s+length\s+(?:exceeds?|exceeded|is\s+too\s+long)|too\s+many\s+tokens/iu.test(
+      message,
+    )
   );
 }
 

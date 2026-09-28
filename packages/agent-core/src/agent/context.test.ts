@@ -46,9 +46,9 @@ describe("projectModelContext", () => {
       message("user", "latest"),
     ];
 
-    expect(projectModelContext(messages, { contextWindow: 120 }).map(({ content }) => content)).toContain(
-      "older answer",
-    );
+    expect(
+      projectModelContext(messages, { contextWindow: 120 }).map(({ content }) => content),
+    ).toContain("older answer");
     expect(
       projectModelContext(messages, { contextWindow: 120, calibrationFactor: 2 }).map(
         ({ content }) => content,

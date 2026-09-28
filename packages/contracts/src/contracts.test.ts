@@ -8,11 +8,11 @@ import {
   BrowserTabSummarySchema,
   BrowserTargetClassSchema,
   CanonicalMessageSchema,
+  ContextCalibrationMapSchema,
   ConversationAutomationStateSchema,
   ConversationSchema,
-  contextCalibrationModelKey,
-  ContextCalibrationMapSchema,
   CustomToolSchema,
+  contextCalibrationModelKey,
   createId,
   DomainErrorCodeSchema,
   MemoryEntrySchema,
@@ -20,8 +20,6 @@ import {
   nativeCapabilityForMethod,
   PageProvidedToolSchema,
   ProviderProfileSchema,
-  recordContextCalibration,
-  resolveContextCalibrationFactor,
   ProviderSettingsSchema,
   QueuedInstructionSchema,
   RpcRequestSchema,
@@ -32,6 +30,8 @@ import {
   RunSnapshotEnvelopeSchema,
   RuntimePluginSchema,
   RuntimeTaskSchema,
+  recordContextCalibration,
+  resolveContextCalibrationFactor,
   SettingsSnapshotSchema,
   ShortcutSettingsSchema,
   ToolCallSchema,
@@ -291,6 +291,29 @@ describe("shared contracts", () => {
     expect(JSON.stringify(message)).not.toContain("data:");
   });
 
+  it("stores a collapsed preference only on assistant messages", () => {
+    const assistant = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: createId("conversation"),
+      role: "assistant",
+      content: "A long answer",
+      collapsed: true,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const user = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: assistant.conversationId,
+      role: "user",
+      content: "Question",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(assistant.collapsed).toBe(true);
+    expect(CanonicalMessageSchema.safeParse({ ...user, collapsed: false }).success).toBe(false);
+  });
+
   it("stores a structured context summary boundary on a system message", () => {
     const throughMessageId = createId("message");
     const message = CanonicalMessageSchema.parse({
@@ -365,11 +388,13 @@ describe("shared contracts", () => {
       id: createId("message"),
       role: "assistant",
       content: "",
+      runOutcome: "error",
       toolCalls: [
         {
           id: "provider-call-1",
           name: "page_snapshot",
           arguments: { depth: 2 },
+          status: "planned",
         },
       ],
     });
@@ -383,6 +408,7 @@ describe("shared contracts", () => {
         name: "page_snapshot",
         result: '{"title":"Fixture"}',
         outputTrust: "page",
+        status: "failed",
       },
     });
 
@@ -391,6 +417,7 @@ describe("shared contracts", () => {
         id: "provider-call-1",
         name: "page_snapshot",
         arguments: { depth: 2 },
+        status: "planned",
       },
     ]);
     expect(tool.toolResult).toEqual({
@@ -398,7 +425,9 @@ describe("shared contracts", () => {
       name: "page_snapshot",
       result: '{"title":"Fixture"}',
       outputTrust: "page",
+      status: "failed",
     });
+    expect(assistant.runOutcome).toBe("error");
   });
 
   it("rejects RPC responses that contain both a value and an error", () => {

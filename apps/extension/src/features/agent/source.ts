@@ -28,6 +28,11 @@ export interface AgentSource {
     conversationId?: import("@web-assist/contracts").ConversationId,
   ): Promise<AgentSessionSnapshot>;
   rename(runId: AgentRun["id"], title: string): Promise<AgentSessionSnapshot>;
+  setMessageCollapsed(
+    runId: AgentRun["id"],
+    messageId: CanonicalMessage["id"],
+    collapsed: boolean,
+  ): Promise<AgentSessionSnapshot>;
   getAutoSteeringPrompt(
     runId: AgentRun["id"],
   ): Promise<{ text: string; source: "session" | "global" | "builtin" }>;
@@ -109,6 +114,15 @@ export const chromeAgentSource: AgentSource = {
   async rename(runId, title) {
     return AgentSessionSnapshotSchema.parse(
       await createChromeRpcClient().call("agent.rename", { runId, title }),
+    );
+  },
+  async setMessageCollapsed(runId, messageId, collapsed) {
+    return AgentSessionSnapshotSchema.parse(
+      await createChromeRpcClient().call("agent.message.collapse", {
+        runId,
+        messageId,
+        collapsed,
+      }),
     );
   },
   async getAutoSteeringPrompt(runId) {

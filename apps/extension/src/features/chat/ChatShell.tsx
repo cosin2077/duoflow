@@ -78,6 +78,9 @@ export interface ChatShellProps {
   onStop?: (() => void) | undefined;
   stopping?: boolean;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
+  onToggleMessageCollapsed?:
+    | ((message: CanonicalMessage, collapsed: boolean) => MessageActionResult)
+    | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onFork?: ((message: CanonicalMessage) => void) | undefined;
   onSpeak?: ((message: CanonicalMessage) => void) | undefined;
@@ -162,6 +165,7 @@ export function ChatShell({
   onStop,
   stopping = false,
   onRegenerate,
+  onToggleMessageCollapsed,
   onEdit,
   onFork,
   onSpeak,
@@ -324,6 +328,7 @@ export function ChatShell({
         conversationKey={conversationId}
         messages={messages}
         onRegenerate={handleRegenerate}
+        onToggleMessageCollapsed={onToggleMessageCollapsed}
         onEdit={handleEdit}
         onFork={onFork}
         onSpeak={onSpeak}
@@ -406,7 +411,6 @@ export function ChatShell({
           {...(activity === undefined ? {} : { activity })}
           status={status}
           stopping={stopping}
-          onStop={onStop}
         />
       )}
       {filesOpen && activeRunId ? (

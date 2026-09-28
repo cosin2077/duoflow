@@ -30,17 +30,18 @@ function run(status: AgentRun["status"], overrides: Partial<AgentRun> = {}): Age
   });
 }
 
-function harness(input: { focused?: boolean; desktop?: boolean } = {}) {
-  const setBadgeText = vi.fn(async () => undefined);
-  const setBadgeBackgroundColor = vi.fn(async () => undefined);
-  const setTitle = vi.fn(async () => undefined);
+function harness(input: { viewedConversations?: readonly string[]; desktop?: boolean } = {}) {
+  const setBadgeText = vi.fn(async (_details: { text: string }) => undefined);
+  const setBadgeBackgroundColor = vi.fn(async (_details: { color: string }) => undefined);
+  const setTitle = vi.fn(async (_details: { title: string }) => undefined);
   const create = vi.fn(async (_notificationId: string, _options: unknown) => "created");
   const service = new RunNotificationService({
     action: { setBadgeText, setBadgeBackgroundColor, setTitle },
     notifications: { create },
     runtime: { getURL: (path) => `chrome-extension://test/${path}` },
     settings: async () => ({ desktopNotifications: input.desktop ?? true }),
-    isTargetFocused: async () => input.focused ?? false,
+    isTargetConversationVisible: async (run) =>
+      input.viewedConversations?.includes(run.conversationId) ?? false,
   });
   return { service, setBadgeText, setBadgeBackgroundColor, setTitle, create };
 }
@@ -140,6 +141,23 @@ describe("RunNotificationService", () => {
     expect(setTitle).toHaveBeenLastCalledWith({ title: "Web Assist：有任务需要确认" });
   });
 
+  it("shows the highest-priority active phase in the Chrome action title", async () => {
+    const { service, setTitle } = harness();
+    await service.hydrate([
+      run("running", {
+        activity: { phase: "streaming", detail: "生成回复", startedAt: 1 },
+      }),
+      run("waiting_tool", {
+        activity: { phase: "approval", detail: "private tool arguments", startedAt: 1 },
+      }),
+    ]);
+
+    expect(setTitle).toHaveBeenLastCalledWith({
+      title: "Web Assist：2 个任务运行中 · 等待授权",
+    });
+    expect(setTitle.mock.calls.at(-1)?.[0]?.title).not.toContain("private tool arguments");
+  });
+
   it("keeps failed work visible on the action badge", async () => {
     const { service, setBadgeText, setBadgeBackgroundColor, setTitle } = harness();
     const active = run("waiting_model");
@@ -152,19 +170,24 @@ describe("RunNotificationService", () => {
     expect(setTitle).toHaveBeenLastCalledWith({ title: "Web Assist：有任务失败" });
   });
 
-  it("suppresses completion on the focused target but never suppresses failures", async () => {
-    const { service, create } = harness({ focused: true });
+  it("suppresses completion only when its conversation is visibly open", async () => {
     const active = run("waiting_model");
+    const { service, create } = harness({ viewedConversations: [active.conversationId] });
     await service.hydrate([active]);
 
     await service.handleSnapshot({ ...active, status: "completed", revision: 2 });
     expect(create).not.toHaveBeenCalled();
 
+    const hidden = run("waiting_model");
+    await service.hydrate([hidden]);
+    await service.handleSnapshot({ ...hidden, status: "completed", revision: 2 });
+    expect(create).toHaveBeenCalledTimes(1);
+
     const failed = run("waiting_tool");
     await service.hydrate([failed]);
     await service.handleSnapshot({ ...failed, status: "failed", revision: 2 });
-    expect(create).toHaveBeenCalledTimes(1);
-    expect(create.mock.calls[0]?.[1]).toMatchObject({
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1]?.[1]).toMatchObject({
       type: "basic",
       title: "Web Assist 任务失败",
       message: "example.test",

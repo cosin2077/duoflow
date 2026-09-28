@@ -44,6 +44,7 @@ function unusedConversationMethods() {
     continueDraft: vi.fn(unused),
     listForTab: vi.fn(async () => []),
     renameConversation: vi.fn(unused),
+    setMessageCollapsed: vi.fn(unused),
     getAutoSteeringPrompt: vi.fn(async () => ({ text: "", source: "builtin" as const })),
     setAutoSteeringPrompt: vi.fn(unused),
     forkConversation: vi.fn(unused),
@@ -319,6 +320,7 @@ describe("agent message routes", () => {
       createDraft: vi.fn(async () => snapshot),
       listForTab: vi.fn(async () => [snapshot]),
       renameConversation: vi.fn(async () => snapshot),
+      setMessageCollapsed: vi.fn(async () => snapshot),
       forkConversation: vi.fn(async () => snapshot),
       restartConversation: vi.fn(async () => snapshot),
       compact: vi.fn(async () => snapshot),
@@ -356,6 +358,10 @@ describe("agent message routes", () => {
     await handler(request("agent.new", {}), sender);
     await handler(request("agent.start", { prompt: "继续", runId: draftRun.id }), sender);
     await handler(request("agent.rename", { runId: draftRun.id, title: "研究" }), sender);
+    await handler(
+      request("agent.message.collapse", { runId: draftRun.id, messageId, collapsed: true }),
+      sender,
+    );
     await handler(request("agent.fork", { runId: draftRun.id, messageId }), sender);
     await handler(
       request("agent.restart", {
@@ -388,6 +394,7 @@ describe("agent message routes", () => {
     expect(workflow.createDraft).toHaveBeenCalledWith(target);
     expect(workflow.continueDraft).toHaveBeenCalledWith(draftRun.id, "继续", target, []);
     expect(workflow.renameConversation).toHaveBeenCalledWith(draftRun.id, "研究");
+    expect(workflow.setMessageCollapsed).toHaveBeenCalledWith(draftRun.id, messageId, true);
     expect(workflow.forkConversation).toHaveBeenCalledWith(draftRun.id, messageId, target);
     expect(workflow.restartConversation).toHaveBeenCalledWith(
       draftRun.id,

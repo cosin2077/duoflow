@@ -131,6 +131,7 @@ import {
   UserScriptExecutor,
 } from "../src/features/enhanced-control/user-scripts";
 import { DynamicExtensionGateway } from "../src/features/extensions/gateway";
+import { ConversationVisibilityRegistry } from "../src/features/notifications/conversation-visibility";
 import {
   connectRunNotifications,
   RunNotificationService,
@@ -148,6 +149,7 @@ import { createChromePageSourceWorkspace } from "../src/features/page-source/sou
 import { RemoteControlCoordinator } from "../src/features/remote-control/coordinator";
 import { completeResearchRequest } from "../src/features/research/completion";
 import { MemoryService } from "../src/features/research/memory";
+import { createMemorySummarizer } from "../src/features/research/memory-summarizer";
 import { registerResearchRoutes } from "../src/features/research/routes";
 import { AgentTaskExecutor } from "../src/features/runtime/agent-task-executor";
 import {
@@ -392,6 +394,7 @@ export default defineBackground(() => {
     await userScriptsApi.getScripts();
   });
   const server = new ServerClient();
+  const conversationVisibility = new ConversationVisibilityRegistry(chrome.storage.session);
   const appsConnections = new AppsConnectionStore({
     local: createChromeStorageArea(chrome.storage.local),
     session: createChromeStorageArea(chrome.storage.session),
@@ -861,7 +864,14 @@ export default defineBackground(() => {
     .then((snapshot) => archiveAutoBackup?.reconcile(snapshot.services.archive.autoBackup))
     .catch(() => undefined);
   const companionBackup = createChromeCompanionBackupService(database, settings, companion);
-  const runtimeMemories = new MemoryService(database);
+  const runtimeMemories = new MemoryService(
+    database,
+    Date.now,
+    createMemorySummarizer({
+      loadProfile: (pageUrl) => loadProviderProfile(undefined, pageUrl),
+      createProvider: createModelProvider,
+    }),
+  );
   const runtimeState = new ToolStateService(database);
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
   const pageCommandSender = createTrustedPageCommandSender(cdp);
@@ -1059,15 +1069,11 @@ export default defineBackground(() => {
     settings: async () => ({
       desktopNotifications: (await settings.getSnapshot()).agent.desktopNotifications,
     }),
-    isTargetFocused: async (run) => {
-      if (run.target?.tabId === undefined) return false;
-      try {
-        const tab = await chrome.tabs.get(run.target.tabId);
-        if (!tab.active || tab.windowId === undefined) return false;
-        return (await chrome.windows.get(tab.windowId)).focused;
-      } catch {
-        return false;
-      }
+    isTargetConversationVisible: (run) => {
+      const tabId = run.target?.tabId;
+      return tabId === undefined
+        ? Promise.resolve(false)
+        : conversationVisibility.isVisible(run.conversationId, tabId);
     },
     shouldDisplayRun: async (run) => {
       const conversation = await database.conversations.get(run.conversationId);
@@ -1380,6 +1386,7 @@ export default defineBackground(() => {
       },
       {
         database,
+        memories: runtimeMemories,
         search: new DynamicAnySearchProvider({
           loadApiKey: async () =>
             (await settings.getSnapshot()).services.search.apiKey || undefined,
@@ -2202,6 +2209,7 @@ export default defineBackground(() => {
               loadProfile: (pageUrl) => loadProviderProfile(undefined, pageUrl),
               createProvider: createModelProvider,
             }),
+          runtimeMemories,
         ),
         artifacts,
       ),
@@ -2465,12 +2473,29 @@ export default defineBackground(() => {
   const handleBackgroundMessage = createBackgroundMessageHandler({
     extensionId: chrome.runtime.id,
     pagePluginRoute,
-    openSettings: (tabId) => openExtensionSurface(chrome.sidePanel, chrome.runtime, tabId),
+    openSettings: (tabId, focus) =>
+      focus === "custom-tools"
+        ? chrome.tabs
+            .create({
+              url: `${chrome.runtime.getURL("options.html")}?focus=custom-tools`,
+              active: true,
+            })
+            .then(() => undefined)
+        : openExtensionSurface(chrome.sidePanel, chrome.runtime, tabId),
     openUrl: (url) => chrome.tabs.create({ url, active: true }),
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
     isTrusted: isTrustedExtensionPage,
     captureConsole,
     publicSettings: publicSettingsRoute,
+    conversationVisibility: (conversationIds, sender, targetTabId) => {
+      if (sender.documentId === undefined) throw new Error("Missing sender document identity");
+      const tabId = targetTabId ?? sender.tab?.id;
+      return conversationVisibility.report({
+        documentId: sender.documentId,
+        conversationIds,
+        ...(tabId === undefined ? {} : { tabId }),
+      });
+    },
     readiness: async (_request, sender) => {
       const [status, snapshot] = await Promise.all([
         settings.getPublicStatus(),

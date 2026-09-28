@@ -81,6 +81,7 @@ export function InlineAgentCard({
   onSteer,
   onEdit,
   onRegenerate,
+  onToggleMessageCollapsed,
   onSteerQueued,
   onUpdateQueued,
   onRemoveQueued,
@@ -112,6 +113,9 @@ export function InlineAgentCard({
   onSteer?: ((message: string) => Promise<boolean | undefined> | boolean | undefined) | undefined;
   onEdit?: ((message: CanonicalMessage, content: string) => MessageActionResult) | undefined;
   onRegenerate?: ((message: CanonicalMessage) => MessageActionResult) | undefined;
+  onToggleMessageCollapsed?:
+    | ((message: CanonicalMessage, collapsed: boolean) => MessageActionResult)
+    | undefined;
   onSteerQueued?: ((id: QueuedInstructionId) => void) | undefined;
   onUpdateQueued?:
     | ((id: QueuedInstructionId, content: string, researchMode?: boolean) => void)
@@ -330,6 +334,8 @@ export function InlineAgentCard({
           <MessageList
             messages={messages}
             followRequest={followRequest}
+            conversationKey={conversationId}
+            onToggleMessageCollapsed={onToggleMessageCollapsed}
             onEdit={
               onEdit
                 ? async (message, content) => {

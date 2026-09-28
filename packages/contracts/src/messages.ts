@@ -3,12 +3,13 @@ import { AgentStatusNotebookSchema } from "./agent-status";
 import { ArtifactIdSchema, ConversationIdSchema, MessageIdSchema, ToolCallIdSchema } from "./ids";
 import { ContextCalibrationMapSchema } from "./providers";
 import { AgentRunSchema } from "./runs";
-import { ToolOutputTrustSchema } from "./tools";
+import { ToolCallStatusSchema, ToolOutputTrustSchema } from "./tools";
 
 const TimestampSchema = z.number().int().nonnegative();
 
 export const MessageRoleSchema = z.enum(["system", "user", "assistant", "tool"]);
 export const MessageStatusSchema = z.enum(["streaming", "complete", "aborted", "error"]);
+export const AssistantRunOutcomeSchema = z.enum(["success", "error", "aborted", "limit"]);
 export const PromptMessageKindSchema = z.enum(["control", "context", "data"]);
 export const PromptMessageTrustSchema = z.enum(["runtime", "user", "persistent", "untrusted"]);
 export const PromptEnvelopeProjectionSchema = z
@@ -82,6 +83,7 @@ export const CanonicalToolCallSchema = z
     id: z.string().min(1),
     name: z.string().min(1),
     arguments: z.record(z.string(), z.unknown()),
+    status: ToolCallStatusSchema.optional(),
   })
   .strict();
 export const CanonicalToolResultSchema = z
@@ -90,6 +92,7 @@ export const CanonicalToolResultSchema = z
     name: z.string().min(1),
     result: z.string(),
     outputTrust: ToolOutputTrustSchema,
+    status: z.enum(["completed", "failed"]).optional(),
   })
   .strict();
 
@@ -98,9 +101,11 @@ export const CanonicalMessageSchema = z
     id: MessageIdSchema,
     conversationId: ConversationIdSchema,
     role: MessageRoleSchema,
+    runOutcome: AssistantRunOutcomeSchema.optional(),
     kind: z.enum(["background-tab-outcome", "notice"]).optional(),
     noticeLevel: z.enum(["info", "warn", "error"]).optional(),
     content: z.string(),
+    collapsed: z.boolean().optional(),
     promptEnvelope: PromptEnvelopeProjectionSchema.optional(),
     reasoning: z.string().optional(),
     contextSummary: ContextSummaryBoundarySchema.optional(),
@@ -116,6 +121,20 @@ export const CanonicalMessageSchema = z
   })
   .strict()
   .superRefine((message, context) => {
+    if (message.collapsed !== undefined && message.role !== "assistant") {
+      context.addIssue({
+        code: "custom",
+        path: ["collapsed"],
+        message: "Only assistant messages can store a collapsed state",
+      });
+    }
+    if (message.runOutcome !== undefined && message.role !== "assistant") {
+      context.addIssue({
+        code: "custom",
+        path: ["runOutcome"],
+        message: "Run outcomes must use the assistant role",
+      });
+    }
     if (message.contextSummary !== undefined && message.role !== "system") {
       context.addIssue({
         code: "custom",

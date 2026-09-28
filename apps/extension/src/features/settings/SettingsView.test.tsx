@@ -1292,6 +1292,29 @@ describe("SettingsView", () => {
     );
   });
 
+  it("opens the custom tools deep link on the extension category and tools section", async () => {
+    const previousUrl = window.location.href;
+    window.history.replaceState({}, "", "/?focus=custom-tools");
+    try {
+      render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
+      const categories = await screen.findByRole("navigation", { name: "设置分类" });
+      expect(within(categories).getByRole("button", { name: "自定义扩展" })).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+      const extensions = await screen.findByRole("region", { name: "自定义扩展" });
+      const extensionNavigation = within(extensions).getByRole("navigation", {
+        name: "扩展配置导航",
+      });
+      expect(within(extensionNavigation).getByRole("button", { name: "工具" })).toHaveAttribute(
+        "aria-current",
+        "location",
+      );
+    } finally {
+      window.history.replaceState({}, "", previousUrl);
+    }
+  });
+
   it("groups Agent projection limits with the model configuration", async () => {
     render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 

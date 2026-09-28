@@ -7,22 +7,184 @@ import {
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 
+export const MEMORY_SCOPE_MAX_CHARS = 4_000;
+export const MEMORY_SUMMARY_INPUT_MAX_CHARS = 4_000;
+export const MEMORY_SUMMARY_MAX_CHARS = 500;
+export const MEMORY_SUMMARY_MAX_OUTPUT_TOKENS = 2_000;
+export const MEMORY_SUMMARY_RESPONSE_START_TIMEOUT_MS = 30_000;
+export const MEMORY_SUMMARY_STREAM_IDLE_TIMEOUT_MS = 15_000;
+
+const MEMORY_SUMMARY_PREFIX = "[旧记忆总结] ";
+const MEMORY_KEEP_BUDGET =
+  MEMORY_SCOPE_MAX_CHARS - MEMORY_SUMMARY_PREFIX.length - MEMORY_SUMMARY_MAX_CHARS - 1;
+const MEMORY_COMPACTION_PROVENANCE = "automatic-memory-compaction";
+
+export interface MemorySummaryInput {
+  scope: MemoryEntry["scope"];
+  site?: string;
+  pageUrl?: string;
+  content: string;
+}
+
+export type MemorySummarizer = (
+  input: MemorySummaryInput,
+  signal: AbortSignal,
+) => Promise<string | null>;
+
+function memoryOrder(left: MemoryEntry, right: MemoryEntry): number {
+  return left.createdAt - right.createdAt || left.id.localeCompare(right.id);
+}
+
+function dedupeProvenance(entries: readonly MemoryEntry[]): string[] {
+  return [
+    ...new Set(
+      entries.flatMap((entry) => [...(entry.compactedProvenance ?? []), entry.provenance]),
+    ),
+  ].slice(-4_096);
+}
+
+function fallbackSummary(entries: readonly MemoryEntry[]): string {
+  const candidates = entries.flatMap((entry) =>
+    entry.content
+      .split("\n")
+      .map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return "";
+        const sentenceEnd = trimmed.search(/[。！？.!?]/u);
+        return (sentenceEnd < 0 ? trimmed : trimmed.slice(0, sentenceEnd + 1)).slice(0, 100);
+      })
+      .filter(Boolean),
+  );
+  return candidates.join(" · ").slice(0, MEMORY_SUMMARY_MAX_CHARS);
+}
+
+function scopedEntries(
+  entries: readonly MemoryEntry[],
+  scope: MemoryEntry["scope"],
+  site?: string,
+): MemoryEntry[] {
+  return entries
+    .filter((entry) =>
+      scope === "global" ? entry.scope === "global" : entry.scope === "site" && entry.site === site,
+    )
+    .sort(memoryOrder);
+}
+
+function contentSize(entries: readonly MemoryEntry[]): number {
+  return entries.reduce(
+    (total, entry) => total + entry.content.length,
+    Math.max(0, entries.length - 1),
+  );
+}
+
+function withAbort<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted)
+    return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener("abort", abort);
+    const abort = () => {
+      cleanup();
+      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    operation.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (error: unknown) => {
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}
+
+function keepNewest(entries: readonly MemoryEntry[]): {
+  kept: MemoryEntry[];
+  overflow: MemoryEntry[];
+} {
+  let remaining = MEMORY_KEEP_BUDGET;
+  const kept: MemoryEntry[] = [];
+  const overflow: MemoryEntry[] = [];
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index];
+    if (!entry) continue;
+    const separator = kept.length > 0 ? 1 : 0;
+    if (entry.content.length + separator <= remaining) {
+      kept.push(entry);
+      remaining -= entry.content.length + separator;
+      continue;
+    }
+    if (remaining > separator + 1) {
+      const take = remaining - separator;
+      const splitAt = Math.max(0, entry.content.length - take);
+      overflow.unshift(
+        MemoryEntrySchema.parse({
+          ...entry,
+          id: createId("memory"),
+          content: entry.content.slice(0, splitAt),
+        }),
+      );
+      kept.push(MemoryEntrySchema.parse({ ...entry, content: entry.content.slice(splitAt) }));
+      remaining = 0;
+    } else {
+      overflow.unshift(entry);
+    }
+    overflow.unshift(...entries.slice(0, index));
+    break;
+  }
+  return { kept: kept.reverse(), overflow };
+}
+
 export class MemoryService {
+  private writeQueue: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly database: WebAssistDatabase,
     private readonly now: () => number = Date.now,
+    private readonly summarize?: MemorySummarizer,
   ) {}
 
-  async remember(input: NewMemoryInput): Promise<MemoryEntry> {
-    const timestamp = this.now();
+  async remember(
+    input: NewMemoryInput,
+    options: { pageUrl?: string; signal?: AbortSignal } = {},
+  ): Promise<MemoryEntry> {
+    return this.enqueue(() => this.rememberQueued(input, options));
+  }
+
+  private async rememberQueued(
+    input: NewMemoryInput,
+    options: { pageUrl?: string; signal?: AbortSignal },
+  ): Promise<MemoryEntry> {
+    const existing = await this.readScope(
+      input.scope,
+      input.scope === "site" ? input.site : undefined,
+    );
+    const timestamp = Math.max(
+      this.now(),
+      existing.reduce((latest, entry) => Math.max(latest, entry.updatedAt + 1), 0),
+    );
     const memory = MemoryEntrySchema.parse({
       id: createId("memory"),
       ...input,
       createdAt: timestamp,
       updatedAt: timestamp,
     });
-    await this.database.memories.put(memory);
-    return memory;
+    const duplicate = existing.find(
+      (candidate) => candidate.content.trim() === memory.content.trim(),
+    );
+    if (duplicate) return duplicate;
+    const next = [...existing, memory].sort(memoryOrder);
+    const persisted = await this.compactIfNeeded(
+      next,
+      memory.scope,
+      memory.site,
+      options.signal,
+      options.pageUrl,
+    );
+    await this.persistScope(memory.scope, memory.site, existing, persisted);
+    return persisted.find(({ id }) => id === memory.id) ?? memory;
   }
 
   async relevantTo(pageUrl: string): Promise<MemoryEntry[]> {
@@ -34,12 +196,25 @@ export class MemoryService {
     return [...global, ...local].map((memory) => MemoryEntrySchema.parse(memory));
   }
 
-  async update(id: MemoryEntry["id"], content: string): Promise<MemoryEntry> {
-    const current = await this.database.memories.get(id);
-    if (!current) throw new Error("Memory not found");
-    const memory = MemoryEntrySchema.parse({ ...current, content, updatedAt: this.now() });
-    await this.database.memories.put(memory);
-    return memory;
+  async update(
+    id: MemoryEntry["id"],
+    content: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<MemoryEntry> {
+    return this.enqueue(async () => {
+      const current = await this.database.memories.get(id);
+      if (!current) throw new Error("Memory not found");
+      const existing = await this.readScope(current.scope, current.site);
+      const timestamp = Math.max(
+        this.now(),
+        existing.reduce((latest, entry) => Math.max(latest, entry.updatedAt + 1), 0),
+      );
+      const parsed = MemoryEntrySchema.parse({ ...current, content, updatedAt: timestamp });
+      const next = existing.map((entry) => (entry.id === id ? parsed : entry));
+      const persisted = await this.compactIfNeeded(next, parsed.scope, parsed.site, options.signal);
+      await this.persistScope(parsed.scope, parsed.site, existing, persisted);
+      return persisted.find(({ id: entryId }) => entryId === id) ?? parsed;
+    });
   }
 
   async removeMatching(
@@ -47,20 +222,115 @@ export class MemoryService {
     scopes: readonly MemoryEntry["scope"][],
     contains: string,
   ): Promise<Array<{ scope: MemoryEntry["scope"]; removed: number }>> {
-    const selectedScopes = new Set(scopes);
-    return this.database.transaction("rw", this.database.memories, async () => {
-      const matches = (await this.relevantTo(pageUrl)).filter(
-        (memory) => selectedScopes.has(memory.scope) && memory.content.includes(contains),
-      );
-      await this.database.memories.bulkDelete(matches.map(({ id }) => id));
-      return scopes.flatMap((scope) => {
-        const removed = matches.filter((memory) => memory.scope === scope).length;
-        return removed === 0 ? [] : [{ scope, removed }];
+    return this.enqueue(async () => {
+      const selectedScopes = new Set(scopes);
+      return this.database.transaction("rw", this.database.memories, async () => {
+        const matches = (await this.relevantTo(pageUrl)).filter(
+          (memory) => selectedScopes.has(memory.scope) && memory.content.includes(contains),
+        );
+        await this.database.memories.bulkDelete(matches.map(({ id }) => id));
+        return scopes.flatMap((scope) => {
+          const removed = matches.filter((memory) => memory.scope === scope).length;
+          return removed === 0 ? [] : [{ scope, removed }];
+        });
       });
     });
   }
 
   async remove(id: MemoryEntry["id"]): Promise<void> {
-    await this.database.memories.delete(id);
+    return this.enqueue(() => this.database.memories.delete(id));
+  }
+
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.writeQueue.catch(() => undefined).then(operation);
+    this.writeQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  private async readScope(scope: MemoryEntry["scope"], site?: string): Promise<MemoryEntry[]> {
+    const rows =
+      scope === "global"
+        ? await this.database.memories.where("scope").equals("global").toArray()
+        : await this.database.memories
+            .where("site")
+            .equals(site ?? "")
+            .toArray();
+    return scopedEntries(
+      rows.map((entry) => MemoryEntrySchema.parse(entry)),
+      scope,
+      site,
+    );
+  }
+
+  private async compactIfNeeded(
+    entries: MemoryEntry[],
+    scope: MemoryEntry["scope"],
+    site: string | undefined,
+    parentSignal?: AbortSignal,
+    pageUrl?: string,
+  ): Promise<MemoryEntry[]> {
+    if (contentSize(entries) <= MEMORY_SCOPE_MAX_CHARS) return entries;
+    const { kept, overflow } = keepNewest(entries);
+    const summarizedInput = overflow
+      .map((entry) => entry.content)
+      .join("\n")
+      .slice(-MEMORY_SUMMARY_INPUT_MAX_CHARS);
+    const timeoutSignal = AbortSignal.timeout(
+      MEMORY_SUMMARY_RESPONSE_START_TIMEOUT_MS + MEMORY_SUMMARY_STREAM_IDLE_TIMEOUT_MS,
+    );
+    const signal = parentSignal ? AbortSignal.any([parentSignal, timeoutSignal]) : timeoutSignal;
+    let summary: string | null = null;
+    try {
+      parentSignal?.throwIfAborted();
+      summary = this.summarize
+        ? await withAbort(
+            this.summarize(
+              {
+                scope,
+                ...(site === undefined ? {} : { site }),
+                ...(pageUrl === undefined ? {} : { pageUrl }),
+                content: summarizedInput,
+              },
+              signal,
+            ),
+            signal,
+          )
+        : null;
+      parentSignal?.throwIfAborted();
+    } catch (error) {
+      if (parentSignal?.aborted) throw error;
+      summary = null;
+    }
+    const compacted = (summary?.trim() || fallbackSummary(overflow)).slice(
+      0,
+      MEMORY_SUMMARY_MAX_CHARS,
+    );
+    const compactedEntry = MemoryEntrySchema.parse({
+      id: createId("memory"),
+      scope,
+      ...(site === undefined ? {} : { site }),
+      content: `${MEMORY_SUMMARY_PREFIX}${compacted}`,
+      provenance: MEMORY_COMPACTION_PROVENANCE,
+      compactedProvenance: dedupeProvenance(overflow),
+      createdAt: Math.max(0, (kept[0]?.createdAt ?? this.now()) - 1),
+      updatedAt: this.now(),
+    });
+    return [...kept, compactedEntry].sort(memoryOrder);
+  }
+
+  private async persistScope(
+    scope: MemoryEntry["scope"],
+    site: string | undefined,
+    previous: readonly MemoryEntry[],
+    next: readonly MemoryEntry[],
+  ): Promise<void> {
+    const nextIds = new Set(next.map(({ id }) => id));
+    await this.database.transaction("rw", this.database.memories, async () => {
+      const removed = previous.filter(({ id }) => !nextIds.has(id)).map(({ id }) => id);
+      if (removed.length > 0) await this.database.memories.bulkDelete(removed);
+      await this.database.memories.bulkPut(next.map((entry) => MemoryEntrySchema.parse(entry)));
+    });
+    const total = contentSize(await this.readScope(scope, site));
+    if (total > MEMORY_SCOPE_MAX_CHARS) throw new Error("Memory scope exceeded its storage budget");
   }
 }
