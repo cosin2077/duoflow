@@ -49,7 +49,10 @@ export const AgentBehaviorSettingsSchema = z
     // the extension background fetch; `gm` is accepted for imported settings
     // but is normalized to the same native transport at runtime.
     llmRequestMode: z.enum(["auto", "fetch", "gm"]).default("auto"),
-    compactTimeoutSec: z.number().int().min(1).max(3_600).default(300),
+    compactTimeoutSec: z
+      .number()
+      .default(600)
+      .transform((value) => Math.max(10, Math.min(3_600, Math.floor(value)))),
     crossTabAutoRun: z.boolean().default(false),
     autoSteering: z.boolean().default(false),
     autoSteerOnComplete: z.boolean().default(false),
@@ -288,7 +291,7 @@ export const SettingsSnapshotSchema = z
       resumeInterruptedRuns: false,
       holdToExplainEnabled: true,
       llmRequestMode: "auto",
-      compactTimeoutSec: 300,
+      compactTimeoutSec: 600,
       crossTabAutoRun: false,
       autoSteering: false,
       autoSteerOnComplete: false,

@@ -498,7 +498,7 @@ export function ProviderForm({
               }
             }}
           />
-          <small>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</small>
+          <small>秒，范围 10–3600，默认 600；单次历史压缩的总时限。大历史/慢模型可调大。</small>
         </label>
         <label className="wa-field" data-settings-level="advanced">
           <span>最大轮次</span>

@@ -639,7 +639,7 @@ describe("shared contracts", () => {
       executionMode: "guarded",
       fullAccessEnabled: false,
       resumeInterruptedRuns: false,
-      compactTimeoutSec: 300,
+      compactTimeoutSec: 600,
       crossTabAutoRun: false,
       autoSteering: false,
       autoSteerOnComplete: false,
@@ -655,6 +655,24 @@ describe("shared contracts", () => {
       reasoningBankEnabled: false,
       desktopNotifications: true,
     });
+  });
+
+  it("normalizes compact deadlines to the upstream range and 600 second default", () => {
+    expect(SettingsSnapshotSchema.parse({ providers: { profiles: [] } }).agent.compactTimeoutSec).toBe(
+      600,
+    );
+    expect(
+      SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        agent: { compactTimeoutSec: 5 },
+      }).agent.compactTimeoutSec,
+    ).toBe(10);
+    expect(
+      SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        agent: { compactTimeoutSec: 3_601 },
+      }).agent.compactTimeoutSec,
+    ).toBe(3_600);
   });
 
   it("accepts only the provider fields that can be overridden for one site", () => {
