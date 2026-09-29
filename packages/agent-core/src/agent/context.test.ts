@@ -140,6 +140,112 @@ describe("projectModelContext", () => {
     expect(content).not.toContain("compressed answer");
   });
 
+  it("never clips the protected summary anchor when it is also the latest user message", () => {
+    const through = message("assistant", "compacted answer");
+    const latestAnchor = message("user", "latest anchor ".repeat(500));
+    const summary = message("system", "summary", {
+      contextSummary: {
+        throughMessageId: through.id,
+        anchorUserId: latestAnchor.id,
+        sourceLastMessageId: latestAnchor.id,
+        historyProjectionBudget: 240,
+        originalMessageCount: 2,
+        estimatedTokens: 40,
+      },
+    });
+
+    const projected = projectModelContext([through, latestAnchor, summary], {
+      contextWindow: 100,
+    });
+
+    expect(projected.map(({ id }) => id)).toContain(latestAnchor.id);
+    expect(projected.find(({ id }) => id === latestAnchor.id)?.content).toBe(latestAnchor.content);
+  });
+
+  it("keeps the compacted request prefix stable while projecting later turns under the current budget", () => {
+    const through = message("assistant", "Earlier answer");
+    const anchor = message("user", "Follow-up");
+    const stableTail = message("assistant", "Stable tail answer");
+    const summary = message("system", "Context summary", {
+      contextSummary: {
+        throughMessageId: through.id,
+        anchorUserId: anchor.id,
+        sourceLastMessageId: stableTail.id,
+        historyProjectionBudget: 240,
+        originalMessageCount: 2,
+        estimatedTokens: 40,
+      },
+    });
+    const base = [message("user", "Earlier request"), through, anchor, stableTail, summary];
+    const initial = projectModelContext(base, { contextWindow: 300 });
+    const laterRounds = [
+      message("user", "A later request ".repeat(30)),
+      message("assistant", "A later answer ".repeat(30)),
+      message("user", "The newest request ".repeat(30)),
+      message("assistant", "The newest answer ".repeat(30)),
+    ];
+    const later = projectModelContext([...base, ...laterRounds], { contextWindow: 300 });
+
+    expect(initial.map(({ id }) => id)).toContain(stableTail.id);
+    expect(later.map(({ id }) => id).slice(0, initial.length)).toEqual(initial.map(({ id }) => id));
+    expect(later.map(({ id }) => id)).toContain(laterRounds.at(-1)?.id);
+  });
+
+  it("preserves all active history for legacy summaries without a valid source boundary", () => {
+    const through = message("assistant", "compacted answer");
+    const activeHistory = [
+      message("user", "older request ".repeat(1_000)),
+      message("assistant", "older answer ".repeat(1_000)),
+      message("user", "latest request"),
+    ];
+    const summaryBase = {
+      throughMessageId: through.id,
+      originalMessageCount: 2,
+      estimatedTokens: 40,
+    };
+    const legacySummaries = [
+      summaryBase,
+      { ...summaryBase, sourceLastMessageId: MessageIdSchema.parse(createId("message")) },
+    ];
+
+    for (const contextSummary of legacySummaries) {
+      const summary = message("system", "summary", { contextSummary });
+      const projected = projectModelContext([through, ...activeHistory, summary], {
+        contextWindow: 120,
+      });
+
+      expect(projected.map(({ id }) => id)).toEqual([
+        summary.id,
+        ...activeHistory.map(({ id }) => id),
+      ]);
+    }
+  });
+
+  it("uses the recent-history fallback to keep a legacy summary prefix stable", () => {
+    const through = message("assistant", "compacted answer");
+    const anchor = message("user", "protected anchor");
+    const tail = Array.from({ length: 8 }, (_, index) => [
+      message("user", `batch ${index} request ${"x".repeat(6_000)}`),
+      message("assistant", `batch ${index} answer ${"y".repeat(6_000)}`),
+    ]).flat();
+    const summary = message("system", "summary", {
+      contextSummary: {
+        throughMessageId: through.id,
+        anchorUserId: anchor.id,
+        sourceLastMessageId: tail.at(-1)?.id,
+        originalMessageCount: 2,
+        estimatedTokens: 40,
+      },
+    });
+    const base = [through, anchor, ...tail, summary];
+    const initial = projectModelContext(base, { contextWindow: 40_000 });
+    const appended = [message("user", "next batch"), message("assistant", "next result")];
+    const later = projectModelContext([...base, ...appended], { contextWindow: 40_000 });
+
+    expect(later.map(({ id }) => id).slice(0, initial.length)).toEqual(initial.map(({ id }) => id));
+    expect(later.map(({ id }) => id)).toContain(appended[0]?.id);
+  });
+
   it("counts assistant reasoning toward the context budget", () => {
     const messages = [
       message("system", "system"),

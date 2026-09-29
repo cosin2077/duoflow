@@ -2888,6 +2888,8 @@ describe("AgentWorkflow", () => {
       contextSummary: {
         throughMessageId: before.messages.at(-1)?.id,
         anchorUserId: null,
+        sourceLastMessageId: before.messages.at(-1)?.id,
+        historyProjectionBudget: expect.any(Number),
         originalMessageCount: before.messages.length,
         userHistoryVersion: 1,
       },

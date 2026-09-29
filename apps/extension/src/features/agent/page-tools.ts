@@ -544,10 +544,7 @@ export function registerPageTools(
               : undefined;
           if (artifact || state?.status === "stopped") {
             if (!fileSystem) {
-              throw domainError(
-                "PERMISSION_DENIED",
-                "无法访问 FileSystem，不能清理演示录制文件",
-              );
+              throw domainError("PERMISSION_DENIED", "无法访问 FileSystem，不能清理演示录制文件");
             }
             const recordingId = typeof state?.id === "string" ? state.id : "";
             const expectedPath = `skills/recordings/${recordingId.replace(/[^A-Za-z0-9_-]/gu, "_")}.json`;
@@ -640,7 +637,7 @@ export function registerPageTools(
           return { observation: observation(result) };
         }
         const state = (result as { state?: Record<string, unknown> }).state;
-        if (!state || state.status !== "stopped" || typeof state.id !== "string") {
+        if (state?.status !== "stopped" || typeof state.id !== "string") {
           return { observation: observation(result) };
         }
         if (state.artifact && typeof state.artifact === "object") {
@@ -650,19 +647,7 @@ export function registerPageTools(
           {
             action: "write",
             path: `skills/recordings/${state.id.replace(/[^A-Za-z0-9_-]/gu, "_")}.json`,
-            content: JSON.stringify({
-              schemaVersion: 1,
-              id: state.id,
-              goal: state.goal,
-              origin: state.origin,
-              sourceUrl: state.pageUrl,
-              startedAt: state.startedAt,
-              stoppedAt: state.stoppedAt,
-              steps: state.steps,
-              incomplete: state.incomplete === true,
-              droppedSteps: state.droppedSteps,
-              warnings: state.warnings,
-            }),
+            content: skillRecordingArtifactContent(state),
             contentType: "application/json",
             mode: "create",
           },

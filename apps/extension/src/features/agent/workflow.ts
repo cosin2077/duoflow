@@ -8,9 +8,11 @@ import {
   ProviderStreamError,
   projectModelContext,
   type RunAgentResult,
+  resolveContextProjectionBudget,
   resolveConversationContextCalibrationFactor,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
+  resolveRecentHistoryProjectionBudget,
   runAgent,
   SteeringQueue,
   stringifyUntrustedEnvelope,
@@ -1738,6 +1740,19 @@ export class AgentWorkflow {
         snapshot.run.target?.url,
       );
       const provider = this.options.createProvider(profile);
+      const contextWindow = resolveProviderContextWindow(profile);
+      const contextCalibrationFactor = resolveConversationContextCalibrationFactor(
+        snapshot.conversation,
+        profile,
+      );
+      const historyProjectionBudget = Math.min(
+        resolveRecentHistoryProjectionBudget(contextWindow),
+        resolveContextProjectionBudget({
+          contextWindow,
+          calibrationFactor: contextCalibrationFactor,
+          outputReserveTokens: resolveProviderMaxOutputTokens(contextWindow),
+        }),
+      );
       const boundedMessages = snapshot.messages.slice(0, throughIndex + 1);
       const userMessages = boundedMessages.filter(
         (message) =>
@@ -1809,22 +1824,19 @@ export class AgentWorkflow {
               return id !== undefined && previousUserIds.has(id);
             })
           : [];
-      const summarySource = JSON.stringify(
-        {
-          messages: summarySourceMessages.map((message) => ({
-            role: message.role,
-            content: message.content,
-            ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
-            ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
-            ...(message.toolResult === undefined ? {} : { toolResult: message.toolResult }),
-            ...(message.promptEnvelope === undefined
-              ? {}
-              : { promptEnvelope: message.promptEnvelope }),
-          })),
-          ...(legacyUserHistory.length ? { canonicalUserHistory: legacyUserHistory } : {}),
-        },
-      );
-      const contextWindow = resolveProviderContextWindow(profile);
+      const summarySource = JSON.stringify({
+        messages: summarySourceMessages.map((message) => ({
+          role: message.role,
+          content: message.content,
+          ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
+          ...(message.toolCalls === undefined ? {} : { toolCalls: message.toolCalls }),
+          ...(message.toolResult === undefined ? {} : { toolResult: message.toolResult }),
+          ...(message.promptEnvelope === undefined
+            ? {}
+            : { promptEnvelope: message.promptEnvelope }),
+        })),
+        ...(legacyUserHistory.length ? { canonicalUserHistory: legacyUserHistory } : {}),
+      });
       const summaryRequestBudget = Math.floor(contextWindow * 0.8);
       const maxOutputTokens = Math.max(
         1,
@@ -1856,7 +1868,11 @@ export class AgentWorkflow {
         let attemptsRemaining = 8;
         while (attemptsRemaining-- > 0) {
           const requestBudget = Math.max(1, Math.floor(summaryRequestBudget / calibrationFactor));
-          const instruction = contextSummaryInstruction(mode, retryInstruction, userHistory.overflow);
+          const instruction = contextSummaryInstruction(
+            mode,
+            retryInstruction,
+            userHistory.overflow,
+          );
           const estimateRequest = (fragment: string) => {
             const historyEnvelope = stringifyUntrustedEnvelope(
               "conversation-history-compaction",
@@ -2012,7 +2028,11 @@ export class AgentWorkflow {
       ) {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
       }
-      const composedSummary = composeContextSummary(summary, userHistory, estimateSummaryTextTokens);
+      const composedSummary = composeContextSummary(
+        summary,
+        userHistory,
+        estimateSummaryTextTokens,
+      );
       if (composedSummary === undefined) {
         throw domainError("INVALID_MESSAGE", "The model did not return a valid context summary");
       }
@@ -2038,6 +2058,8 @@ export class AgentWorkflow {
                 .slice(throughIndex + 1)
                 .find((message) => message.role === "user" && message.status === "complete")?.id ??
               null,
+            sourceLastMessageId: current.messages.findLast(isCompactionContent)?.id ?? through.id,
+            historyProjectionBudget,
             originalMessageCount: boundedMessages.filter(isCompactionContent).length,
             estimatedTokens: totalEstimatedPromptTokens,
             userHistoryVersion: 1,

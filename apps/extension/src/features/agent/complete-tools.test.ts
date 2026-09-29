@@ -743,7 +743,7 @@ describe("complete browser Agent tools", () => {
         false,
         conversationId,
       );
-    await expect(cancel()).rejects.toMatchObject({ code: "file_conflict" });
+    await expect(cancel()).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(
       send.mock.calls.some(
         ([, command]) => command.type === "manageSkillRecording" && command.action === "cancel",
@@ -841,6 +841,108 @@ describe("complete browser Agent tools", () => {
     expect(write).toHaveBeenCalledTimes(2);
     expect(recordingState.artifact).toMatchObject({
       path: "skills/recordings/skill_demo_retry.json",
+    });
+  });
+
+  it("cleans only a matching orphan recording artifact when cancelling a pending save", async () => {
+    const database = new WebAssistDatabase(
+      `complete-tools-recording-cancel-${crypto.randomUUID()}`,
+    );
+    databases.push(database);
+    const conversationId = createId("conversation");
+    const workspaceId = `origin:https://example.test:conversation:${conversationId}`;
+    const fileSystem = new FileSystemService(database);
+    const recordingState: Record<string, unknown> = {
+      id: "skill_demo_orphan",
+      goal: "检查孤儿文件",
+      conversationId,
+      origin: "https://example.test",
+      pageUrl: "https://example.test/reports",
+      status: "stopped",
+      startedAt: 1,
+      stoppedAt: 2,
+      steps: [{ action: "click", instruction: "点击导出", at: 2 }],
+      incomplete: false,
+      droppedSteps: 0,
+      warnings: [],
+    };
+    let cancelled = false;
+    const send = vi.fn(async (_target, command) => {
+      if (command.type !== "manageSkillRecording") throw new Error("unexpected page command");
+      if (command.action === "status") return { ok: true, state: structuredClone(recordingState) };
+      if (command.action === "cancel") {
+        cancelled = true;
+        return { ok: true };
+      }
+      throw new Error(`unexpected recording action: ${command.action}`);
+    });
+    const registry = createRegistry(database, { send, fileSystem });
+    const path = "skills/recordings/skill_demo_orphan.json";
+    const fileContext = { workspaceId, ownerConvId: conversationId };
+    const payload = JSON.stringify({
+      schemaVersion: 1,
+      id: recordingState.id,
+      goal: recordingState.goal,
+      origin: recordingState.origin,
+      sourceUrl: recordingState.pageUrl,
+      startedAt: recordingState.startedAt,
+      stoppedAt: recordingState.stoppedAt,
+      steps: recordingState.steps,
+      incomplete: false,
+      droppedSteps: 0,
+      warnings: [],
+    });
+
+    await fileSystem.execute(
+      { action: "write", path, content: "another file", mode: "create" },
+      fileContext,
+    );
+    await expect(
+      execute(
+        registry,
+        "manage_skill_recording",
+        { action: "cancel" },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+        false,
+        conversationId,
+      ),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(cancelled).toBe(false);
+    await expect(fileSystem.execute({ action: "read", path }, fileContext)).resolves.toMatchObject({
+      content: "another file",
+    });
+
+    const occupiedFile = (await fileSystem.execute(
+      { action: "stat", path },
+      fileContext,
+    )) as { file?: { revision?: unknown } };
+    const occupiedRevision = occupiedFile.file?.revision;
+    if (typeof occupiedRevision !== "string") throw new Error("FileSystem revision is missing");
+    await fileSystem.execute(
+      { action: "remove", path, expectedRevision: occupiedRevision },
+      fileContext,
+    );
+    await fileSystem.execute(
+      { action: "write", path, content: payload, mode: "create" },
+      fileContext,
+    );
+    await expect(
+      execute(
+        registry,
+        "manage_skill_recording",
+        { action: "cancel" },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+        false,
+        conversationId,
+      ),
+    ).resolves.toMatchObject({ observation: expect.stringContaining('"ok":true') });
+    expect(cancelled).toBe(true);
+    await expect(fileSystem.execute({ action: "stat", path }, fileContext)).rejects.toMatchObject({
+      code: "file_not_found",
     });
   });
 
