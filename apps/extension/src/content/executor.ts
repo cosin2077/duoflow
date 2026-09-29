@@ -291,6 +291,10 @@ export class ContentPageExecutor {
   private readonly coordinateTargetTokens = new WeakMap<Element, string>();
   private readonly pageContent: PageContentService;
   private readonly pageResourceLeases = new Map<string, () => void>();
+  private readonly pendingUploadTargets = new Map<
+    string,
+    { element: HTMLInputElement; expiresAt: number }
+  >();
   private operationPointer: AgentOperationPointer | undefined;
   private operationPointerEnabled = true;
   private operationPointerPace: "normal" | "demo" = "normal";
@@ -348,6 +352,7 @@ export class ContentPageExecutor {
     this.researchAnchors.clear();
     for (const release of this.pageResourceLeases.values()) release();
     this.pageResourceLeases.clear();
+    this.pendingUploadTargets.clear();
     this.pageContent.dispose();
     this.operationPointer?.dispose();
     this.operationPointer = undefined;
@@ -493,17 +498,53 @@ export class ContentPageExecutor {
         } finally {
           this.hideOperationPointer();
         }
+      case "prepareUploadTarget": {
+        this.prunePendingUploadTargets();
+        if (this.pendingUploadTargets.size >= 10) {
+          throw new PageControlError("PERMISSION_DENIED", "待处理的文件上传过多，请稍后重试");
+        }
+        const element = this.resolveUploadInput(command);
+        if (element.matches(":disabled")) {
+          throw new PageControlError("PERMISSION_DENIED", "上传控件当前处于禁用状态");
+        }
+        const uploadTargetToken = crypto.randomUUID();
+        this.pendingUploadTargets.set(uploadTargetToken, {
+          element,
+          expiresAt: Date.now() + 120_000,
+        });
+        return { uploadTargetToken };
+      }
+      case "releaseUploadTarget": {
+        this.pendingUploadTargets.delete(command.uploadTargetToken);
+        return { released: true };
+      }
       case "uploadFiles": {
-        const target = this.resolveUploadInput(command);
+        this.prunePendingUploadTargets();
+        const pending = command.uploadTargetToken
+          ? this.pendingUploadTargets.get(command.uploadTargetToken)
+          : undefined;
+        if (command.uploadTargetToken) this.pendingUploadTargets.delete(command.uploadTargetToken);
+        const target = command.uploadTargetToken
+          ? pending?.element
+          : this.resolveUploadInput(command);
+        if (!target) {
+          throw new PageControlError("NOT_FOUND", "上传控件状态已过期，请刷新页面快照后重试");
+        }
+        if (!this.document.contains(target) || target.type.toLowerCase() !== "file") {
+          throw new PageControlError("NOT_FOUND", "上传控件已被移除或失效，请刷新页面快照后重试");
+        }
+        if (target.matches(":disabled")) {
+          throw new PageControlError("PERMISSION_DENIED", "上传控件已禁用，请刷新页面快照后重试");
+        }
         if (!target.multiple && command.files.length > 1) {
-          throw new PageControlError("PERMISSION_DENIED", "该上传控件不支持多文件");
+          throw new PageControlError("PERMISSION_DENIED", "上传控件不支持多个文件，或控件状态已变化");
         }
         const files = command.files.map((file) => {
           const size = base64ByteLength(file.base64);
           if (!uploadAccepts(target, file)) {
             throw new PageControlError(
               "PERMISSION_DENIED",
-              `文件 ${file.name} 不符合上传控件 accept=${target.accept || "(未指定)"}`,
+              `文件 ${file.name} 不符合当前上传控件 accept=${target.accept || "(未指定)"}`,
             );
           }
           return { ...file, size };
@@ -1099,7 +1140,9 @@ export class ContentPageExecutor {
   }
 
   private resolveUploadInput(
-    command: Extract<PageCommand, { type: "uploadFiles" }>,
+    command:
+      | Extract<PageCommand, { type: "uploadFiles" }>
+      | Extract<PageCommand, { type: "prepareUploadTarget" }>,
   ): HTMLInputElement {
     let candidate: Element | null = null;
     if (command.target?.selector) {
@@ -1140,6 +1183,15 @@ export class ContentPageExecutor {
       throw new PageControlError("NOT_FOUND", "找不到当前文档中的 input[type=file]");
     }
     return input;
+  }
+
+  private prunePendingUploadTargets(): void {
+    const now = Date.now();
+    for (const [token, pending] of this.pendingUploadTargets) {
+      if (pending.expiresAt <= now || !this.document.contains(pending.element)) {
+        this.pendingUploadTargets.delete(token);
+      }
+    }
   }
 
   private manageSkillRecording(

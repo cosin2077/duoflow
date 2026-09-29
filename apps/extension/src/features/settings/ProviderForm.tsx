@@ -7,9 +7,9 @@ import {
 } from "@web-assist/contracts";
 import { type FocusEvent, type FormEvent, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
-
 import type { ProviderConnectionResult } from "./contracts";
 import { SecretInput } from "./SecretInput";
+import { SecretTextarea } from "./SecretTextarea";
 import { SiteOverrideButton } from "./SiteOverrideButton";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
@@ -23,6 +23,7 @@ interface ProviderFormValues {
   contextWindow: number;
   maxTurns: number;
   apiKey: string;
+  customHeaders: string;
 }
 
 type ProviderSiteOverrideKey = keyof ProviderSiteOverride;
@@ -33,6 +34,7 @@ const providerSiteOverrideKeys: ProviderSiteOverrideKey[] = [
   "model",
   "translationModel",
   "visionModel",
+  "customHeaders",
 ];
 
 function providerSiteOverrideKey(value: string | undefined): ProviderSiteOverrideKey | undefined {
@@ -51,8 +53,13 @@ function sameProviderProfile(left: ProviderProfile, right: ProviderProfile): boo
     "visionModel",
     "contextWindow",
     "maxTurns",
+    "customHeaders",
   ];
-  return keys.every((key) => Object.is(left[key], right[key]));
+  return keys.every((key) =>
+    key === "customHeaders"
+      ? JSON.stringify(left.customHeaders ?? {}) === JSON.stringify(right.customHeaders ?? {})
+      : Object.is(left[key], right[key]),
+  );
 }
 
 export function ProviderForm({
@@ -113,6 +120,7 @@ export function ProviderForm({
     getValues,
     reset,
     setValue,
+    clearErrors,
     setError,
     formState: { errors },
   } = useForm<ProviderFormValues>({
@@ -126,6 +134,7 @@ export function ProviderForm({
       contextWindow: profile?.contextWindow ?? 1_000_000,
       maxTurns: profile?.maxTurns ?? 2_000,
       apiKey: "",
+      customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
     },
   });
   useEffect(() => {
@@ -144,6 +153,7 @@ export function ProviderForm({
       contextWindow: profile?.contextWindow ?? 1_000_000,
       maxTurns: profile?.maxTurns ?? 2_000,
       apiKey: apiKeyDraft,
+      customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
     });
     if (!sameProfile || !sameResetSignal || (clearApiKeyRef.current && profile?.apiKey === "")) {
       clearApiKeyRef.current = false;
@@ -188,18 +198,31 @@ export function ProviderForm({
   };
 
   const parse = (values: ProviderFormValues, silent = false): ProviderProfile | undefined => {
+    let customHeaders: unknown;
+    try {
+      customHeaders = values.customHeaders.trim() ? JSON.parse(values.customHeaders) : {};
+    } catch {
+      if (!silent) {
+        setError("customHeaders", { message: "LLM Headers 必须是有效的 JSON 字符串对象" });
+      }
+      return undefined;
+    }
     const parsed = ProviderProfileSchema.safeParse({
       id: profile?.id ?? "primary",
       ...values,
+      customHeaders,
       apiKey: clearApiKeyRef.current ? undefined : values.apiKey || profile?.apiKey,
     });
     if (!parsed.success) {
       if (silent) return undefined;
       const baseUrlIssue = parsed.error.issues.find((issue) => issue.path[0] === "baseUrl");
       if (baseUrlIssue) setError("baseUrl", { message: "API Base 需要是完整的 URL" });
-      else setError("root", { message: "模型配置不完整，请检查各字段" });
+      else if (parsed.error.issues.some((issue) => issue.path[0] === "customHeaders")) {
+        setError("customHeaders", { message: "LLM Headers 配置无效，请检查名称、内容和数量" });
+      } else setError("root", { message: "模型配置不完整，请检查各字段" });
       return undefined;
     }
+    clearErrors("customHeaders");
     return parsed.data;
   };
   const projectPendingSiteDrafts = (candidate: ProviderProfile): ProviderProfile => {
@@ -304,7 +327,12 @@ export function ProviderForm({
     if (!effectiveProfile) return;
     const nextOverride: ProviderSiteOverride = { ...siteOverride };
     if (Object.hasOwn(nextOverride, key)) delete nextOverride[key];
-    else nextOverride[key] = effectiveProfile[key] ?? "";
+    else if (key === "customHeaders") {
+      nextOverride.customHeaders = effectiveProfile.customHeaders ?? {};
+    } else {
+      const value = effectiveProfile[key];
+      if (typeof value === "string") nextOverride[key] = value;
+    }
     onSiteOverrideChange(
       Object.keys(nextOverride).length === 0 ? undefined : nextOverride,
       effectiveProfile,
@@ -353,6 +381,32 @@ export function ProviderForm({
             {siteToggle("baseUrl", "API Base")}
           </span>
           {errors.baseUrl ? <small role="alert">{errors.baseUrl.message}</small> : null}
+        </div>
+        <div className="wa-field wa-span-two">
+          <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
+            LLM 自定义 Headers
+          </label>
+          <span className="wa-field-control">
+            <SecretTextarea
+              id="wa-provider-custom-headers"
+              label="LLM 自定义 Headers"
+              rows={4}
+              spellCheck={false}
+              data-provider-field="true"
+              data-provider-site-key="customHeaders"
+              data-site-draft-pending={
+                pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
+              }
+              placeholder={'{"x-api-version":"2024-01-01"}'}
+              {...register("customHeaders")}
+            />
+            {siteToggle("customHeaders", "LLM 自定义 Headers")}
+          </span>
+          {errors.customHeaders ? <small role="alert">{errors.customHeaders.message}</small> : null}
+          <small>
+            JSON 对象，最多 32 项；禁止鉴权、Content-Type、Cookie、Host、Origin、Sec-* 和 Proxy-*
+            字段。敏感值保存在本地设置，不会写入对话或便携备份。
+          </small>
         </div>
         <div className="wa-field wa-span-two">
           <label className="wa-field-label" htmlFor="wa-provider-api-key">
@@ -498,7 +552,57 @@ export function ProviderForm({
               }
             }}
           />
-          <small>秒，范围 10–3600，默认 600；单次历史压缩的总时限。大历史/慢模型可调大。</small>
+          <small>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced">
+          <span>对话导出格式</span>
+          <select
+            aria-label="对话导出格式"
+            value={agent.conversationExportFormat}
+            onChange={(event) =>
+              onAgentChange({
+                ...agent,
+                conversationExportFormat: event.currentTarget
+                  .value as AgentBehaviorSettings["conversationExportFormat"],
+              })
+            }
+          >
+            <option value="json">JSON</option>
+            <option value="markdown">Markdown</option>
+            <option value="html">HTML</option>
+          </select>
+        </label>
+        <label className="wa-check-line" data-settings-level="advanced">
+          <input
+            type="checkbox"
+            checked={agent.conversationExportIncludeExecution}
+            onChange={(event) =>
+              onAgentChange({
+                ...agent,
+                conversationExportIncludeExecution: event.currentTarget.checked,
+              })
+            }
+          />
+          <span>
+            包含对话导出中的工具执行过程
+            <small>包含工具参数、结果和状态；推理内容不会导出。</small>
+          </span>
+        </label>
+        <label className="wa-check-line" data-settings-level="advanced">
+          <input
+            type="checkbox"
+            checked={agent.conversationExportIncludeAttachments}
+            onChange={(event) =>
+              onAgentChange({
+                ...agent,
+                conversationExportIncludeAttachments: event.currentTarget.checked,
+              })
+            }
+          />
+          <span>
+            包含对话导出中的附件原文件
+            <small>关闭时仅导出元数据；启用后单次最多读取 64 MiB。</small>
+          </span>
         </label>
         <label className="wa-field" data-settings-level="advanced">
           <span>最大轮次</span>

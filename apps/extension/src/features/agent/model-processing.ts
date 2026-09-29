@@ -6,6 +6,8 @@ import {
   ModelOutputSchemaSchema,
   type ModelProcessingInput,
   ModelProcessingInputSchema,
+  mergeLlmHeaders,
+  ProviderProfileSchema,
   ReadModelResultInputSchema,
 } from "@web-assist/contracts";
 
@@ -618,6 +620,11 @@ export class ModelProcessingService {
       model: profile.model,
       contextWindow: profile.contextWindow,
       translationModel: profile.translationModel,
+      customHeaders: profile.customHeaders ?? {},
+    });
+    const requestProfile = ProviderProfileSchema.parse({
+      ...profile,
+      customHeaders: mergeLlmHeaders(profile.customHeaders, input.headers),
     });
     const configurationChanged = async (): Promise<boolean> => {
       try {
@@ -628,6 +635,7 @@ export class ModelProcessingService {
             model: current.model,
             contextWindow: current.contextWindow,
             translationModel: current.translationModel,
+            customHeaders: current.customHeaders ?? {},
           }) !== profileIdentity
         );
       } catch {
@@ -714,7 +722,7 @@ export class ModelProcessingService {
           return;
         }
         try {
-          const provider = this.deps.createProvider(profile);
+          const provider = this.deps.createProvider(requestProfile);
           const request: ModelRequest = {
             messages,
             tools: [],
@@ -770,7 +778,7 @@ export class ModelProcessingService {
         },
       ];
       try {
-        const provider = this.deps.createProvider(profile);
+        const provider = this.deps.createProvider(requestProfile);
         const result = await withModelRequestSlot(processingSignal, () =>
           readStream(
             provider,

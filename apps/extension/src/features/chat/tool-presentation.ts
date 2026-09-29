@@ -12,6 +12,7 @@ const TOOL_SOURCE_LABELS: Record<ToolOutputTrust, string> = {
   web: "网络",
   server: "服务端",
   "cross-tab": "跨标签页",
+  attachment: "附件",
   "local-file": "本地文件",
   "generated-data": "模型生成",
 };

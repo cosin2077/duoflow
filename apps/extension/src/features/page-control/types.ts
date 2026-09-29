@@ -151,15 +151,34 @@ const UploadFileSchema = z
 export const UploadFilesCommandSchema = z
   .object({
     type: z.literal("uploadFiles"),
+    uploadTargetToken: z.string().min(1).max(128).optional(),
     index: z.number().int().positive().optional(),
     revision: z.number().int().positive().optional(),
     target: UploadTargetSchema.optional(),
     files: z.array(UploadFileSchema).min(1).max(10),
   })
   .strict()
+  .refine(
+    ({ uploadTargetToken, index, target }) =>
+      uploadTargetToken !== undefined || index !== undefined || target !== undefined,
+    {
+    message: "A file upload target is required",
+    },
+  );
+export const PrepareUploadTargetCommandSchema = z
+  .object({
+    type: z.literal("prepareUploadTarget"),
+    index: z.number().int().positive().optional(),
+    revision: z.number().int().positive().optional(),
+    target: UploadTargetSchema.optional(),
+  })
+  .strict()
   .refine(({ index, target }) => index !== undefined || target !== undefined, {
     message: "A file upload target is required",
   });
+export const ReleaseUploadTargetCommandSchema = z
+  .object({ type: z.literal("releaseUploadTarget"), uploadTargetToken: z.string().min(1).max(128) })
+  .strict();
 export const ScrollCommandSchema = z
   .object({
     type: z.literal("scroll"),
@@ -634,6 +653,8 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   HoverCommandSchema,
   CheckCommandSchema,
   DragCommandSchema,
+  PrepareUploadTargetCommandSchema,
+  ReleaseUploadTargetCommandSchema,
   UploadFilesCommandSchema,
   ScrollCommandSchema,
   GetElementTextCommandSchema,

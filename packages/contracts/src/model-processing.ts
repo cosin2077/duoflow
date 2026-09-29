@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LlmHeadersSchema } from "./providers";
 
 const RefOrTextBaseSchema = z.object({
   ref: z.string().trim().min(1).max(512).optional(),
@@ -172,6 +173,7 @@ export const ModelProcessingInputSchema = z
     execution: z.enum(["joint", "independent"]).default("joint"),
     outputSchema: ModelOutputSchemaSchema,
     model: z.enum(["default", "helper"]).default("default"),
+    headers: LlmHeadersSchema.optional(),
     requestKey: z.string().trim().max(256).optional(),
     timeoutSec: z.number().positive().max(600).default(180),
     maxOutputTokens: z.number().int().min(1).max(8192).default(2048),

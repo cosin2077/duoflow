@@ -14,32 +14,41 @@ function storageKey(toolCallId: ToolCall["id"]): string {
   return `${STORAGE_PREFIX}${toolCallId}`;
 }
 
-function downloadableHeaders(
-  arguments_: Record<string, unknown>,
-): Record<string, unknown> | undefined {
+function protectedHeaders(
+  call: Pick<ToolCall, "name" | "arguments">,
+): unknown {
+  if (call.name !== "download_file" && call.name !== "llm_process") return undefined;
+  const arguments_ = call.arguments;
+  if (call.name === "llm_process") {
+    return Object.hasOwn(arguments_, "headers") ? arguments_.headers : undefined;
+  }
   const headers = arguments_.headers;
   if (headers === null || typeof headers !== "object" || Array.isArray(headers)) return undefined;
   const filtered = Object.fromEntries(
     Object.entries(headers).filter(
-      ([name, value]) => name.trim() && value != null && String(value).trim(),
+      ([name, value]) =>
+        name.trim() &&
+        (call.name === "llm_process" || (value != null && String(value).trim())),
     ),
   );
   return Object.keys(filtered).length === 0 ? undefined : filtered;
 }
 
 function redactArguments(call: Pick<ToolCall, "name" | "arguments">): Record<string, unknown> {
-  if (call.name !== "download_file") return call.arguments;
-  const headers = downloadableHeaders(call.arguments);
+  const headers = protectedHeaders(call);
   if (headers === undefined) return call.arguments;
   const { headers: _, ...visible } = call.arguments;
-  return { ...visible, headerNames: Object.keys(headers) };
+  const headerNames =
+    headers !== null && typeof headers === "object" && !Array.isArray(headers)
+      ? Object.keys(headers as Record<string, unknown>)
+      : [];
+  return { ...visible, headerNames };
 }
 
 export function createSessionToolCallProtection(storage: SessionStorageArea) {
   return {
     async protect(call: ToolCall): Promise<ToolCall> {
-      const headers =
-        call.name === "download_file" ? downloadableHeaders(call.arguments) : undefined;
+      const headers = protectedHeaders(call);
       if (headers === undefined) return call;
       await storage.set({ [storageKey(call.id)]: headers });
       return ToolCallSchema.parse({ ...call, arguments: redactArguments(call) });
@@ -47,7 +56,7 @@ export function createSessionToolCallProtection(storage: SessionStorageArea) {
 
     async restore(call: ToolCall): Promise<ToolCall> {
       if (
-        call.name !== "download_file" ||
+        (call.name !== "download_file" && call.name !== "llm_process") ||
         !Array.isArray(call.arguments.headerNames) ||
         call.arguments.headers !== undefined
       ) {
@@ -55,6 +64,13 @@ export function createSessionToolCallProtection(storage: SessionStorageArea) {
       }
       const key = storageKey(call.id);
       const stored = (await storage.get(key))[key];
+      if (call.name === "llm_process") {
+        if (stored === undefined) {
+          throw domainError("INVALID_CONFIGURATION", "受保护的 LLM headers 已过期，请重新发起调用");
+        }
+        const { headerNames: _, ...arguments_ } = call.arguments;
+        return ToolCallSchema.parse({ ...call, arguments: { ...arguments_, headers: stored } });
+      }
       if (stored === null || typeof stored !== "object" || Array.isArray(stored)) {
         throw domainError("INVALID_CONFIGURATION", "受保护的下载请求参数已过期，请重新发起下载");
       }

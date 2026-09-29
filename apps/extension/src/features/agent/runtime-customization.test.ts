@@ -10,9 +10,33 @@ import {
   buildAgentRuntimeCustomization,
   executeCustomTool,
   RUNTIME_MEMORY_SCOPE_MAX_CHARS,
+  validateCustomToolImplementation,
 } from "./runtime-customization";
 
 describe("Agent runtime customization", () => {
+  it("validates skill code as one function expression without misreading regex literals or comments", () => {
+    expect(() =>
+      validateCustomToolImplementation(
+        "async (args) => { if (true) /}/.test(args.value); return /[,)]/.test(args.value); }",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validateCustomToolImplementation("async () => {} // trailing note\u2028"),
+    ).not.toThrow();
+
+    for (const implementation of [
+      "(async () => {}, (() => {})())",
+      "async () => {}; (() => {})()",
+      ...["\r", "\u2028", "\u2029"].map(
+        (separator) => `async () => {} // trailing${separator}, (() => {})()`,
+      ),
+    ]) {
+      expect(() => validateCustomToolImplementation(implementation)).toThrow(
+        "Custom tool implementation must be one function expression",
+      );
+    }
+  });
+
   it("injects global and site prompts and memory while exposing scoped custom tools", () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },

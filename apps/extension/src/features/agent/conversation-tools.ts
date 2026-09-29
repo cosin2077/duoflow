@@ -1,4 +1,5 @@
 import {
+  AgentBehaviorSettingsSchema,
   CanonicalMessageSchema,
   type Conversation,
   ConversationIdSchema,
@@ -10,6 +11,11 @@ import { z } from "zod";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
+import { registerConversationExportTool } from "./conversation-export";
+import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import type { ArtifactService } from "../artifacts/service";
+import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
+import type { BrowserRuntimeToolDependencies } from "./browser-runtime-tools";
 
 const SearchConversationsSchema = z
   .object({
@@ -63,7 +69,26 @@ function conversationMetadata(conversation: Conversation) {
 export function registerConversationTools(
   registry: ToolRegistry,
   database: WebAssistDatabase,
+  exportDependencies?: {
+    artifacts: Pick<ArtifactService, "get">;
+    downloads: BrowserRuntimeToolDependencies["downloads"];
+    agentConfig?: AgentConfigSettingsAdapter;
+  },
 ): ToolRegistry {
+  if (exportDependencies) {
+    registerConversationExportTool(
+      registry,
+      database,
+      exportDependencies.artifacts,
+      exportDependencies.downloads,
+      async () =>
+        (await exportDependencies.agentConfig?.load()) ??
+        SettingsSnapshotSchema.parse({
+          providers: { profiles: [] },
+          agent: AgentBehaviorSettingsSchema.parse({}),
+        }),
+    );
+  }
   return registry
     .register(
       defineTool(

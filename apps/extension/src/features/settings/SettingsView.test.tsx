@@ -393,11 +393,14 @@ describe("SettingsView", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText("API Key")).toHaveAttribute("name", "apiKey");
     expect(screen.getByLabelText("主模型")).toHaveAttribute("name", "model");
+    expect(screen.getByLabelText("LLM 自定义 Headers")).toHaveAttribute("name", "customHeaders");
 
     await user.type(screen.getByLabelText("API Base"), "https://provider.example/v1");
     await user.type(screen.getByLabelText("API Key"), "secret-value");
     await user.type(screen.getByLabelText("主模型"), "agent-model");
     await user.type(screen.getByLabelText("视觉模型（可选）"), "vision-model");
+    const headers = screen.getByLabelText("LLM 自定义 Headers");
+    fireEvent.change(headers, { target: { value: '{"x-api-version":"2024-01-01"}' } });
     await user.tab();
 
     await waitFor(() =>
@@ -407,6 +410,7 @@ describe("SettingsView", () => {
           model: "agent-model",
           translationModel: "",
           visionModel: "vision-model",
+          customHeaders: { "x-api-version": "2024-01-01" },
           contextWindow: 1_000_000,
           maxTurns: 2_000,
         }),
@@ -501,7 +505,7 @@ describe("SettingsView", () => {
       ),
     );
     expect(pin).toHaveAttribute("aria-pressed", "true");
-    expect(await screen.findByText("本站配置已保存")).toBeVisible();
+    expect(await screen.findByText("全局与本站配置已保存")).toBeVisible();
     expect(screen.queryByText("待确认保存范围")).not.toBeInTheDocument();
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
     expect(source.saveProvider).toHaveBeenCalledOnce();

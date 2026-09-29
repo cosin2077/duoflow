@@ -36,16 +36,23 @@ function createHarness(url = "https://example.test/profile/12345678?token=privat
       now: () => 100,
       makeId: () => "skill_demo_test",
     });
-  return { activeConversation, document, emit, location, makeController, listeners, storage, values };
+  return {
+    activeConversation,
+    document,
+    emit,
+    location,
+    makeController,
+    listeners,
+    storage,
+    values,
+  };
 }
 
 describe("skill demo recording", () => {
   it("records only trusted semantic steps and parameter placeholders", () => {
     const harness = createHarness();
     const controller = harness.makeController();
-    expect(
-      controller.start({ goal: "导出报表", conversationId: "conversation-1" }).ok,
-    ).toBe(true);
+    expect(controller.start({ goal: "导出报表", conversationId: "conversation-1" }).ok).toBe(true);
 
     const email = document.createElement("input");
     email.type = "text";
@@ -79,7 +86,9 @@ describe("skill demo recording", () => {
     expect(serialized).toContain("https://example.test/profile/:id");
 
     expect(controller.pause().ok).toBe(true);
-    expect([...harness.listeners.values()].reduce((count, values) => count + values.size, 0)).toBe(0);
+    expect([...harness.listeners.values()].reduce((count, values) => count + values.size, 0)).toBe(
+      0,
+    );
     expect(controller.resume().ok).toBe(true);
     expect(controller.cancel().ok).toBe(true);
     expect(harness.values.size).toBe(0);
@@ -102,9 +111,7 @@ describe("skill demo recording", () => {
   it("redacts Chinese and English credentials from recorded target text", () => {
     const harness = createHarness("https://example.test/form");
     const controller = harness.makeController();
-    expect(
-      controller.start({ goal: "提交表单", conversationId: "conversation-3" }).ok,
-    ).toBe(true);
+    expect(controller.start({ goal: "提交表单", conversationId: "conversation-3" }).ok).toBe(true);
     const button = document.createElement("button");
     button.textContent = "验证码 123456 · one-time code is 731942 · password is hunter2";
     document.body.append(button);
@@ -115,13 +122,86 @@ describe("skill demo recording", () => {
     expect(serialized).not.toMatch(/123456|731942|hunter2/u);
   });
 
+  it("records editable hosts without persisting editor contents and ignores explicit contenteditable=false", () => {
+    const harness = createHarness("https://example.test/editor");
+    const controller = harness.makeController();
+    expect(controller.start({ goal: "编辑备注", conversationId: "conversation-editor" }).ok).toBe(
+      true,
+    );
+
+    const editor = document.createElement("div");
+    editor.setAttribute("contenteditable", "plaintext-only");
+    editor.setAttribute("aria-label", "备注内容");
+    const editorChild = document.createElement("span");
+    editorChild.textContent = "Quarterly forecast for Project Apollo";
+    editor.append(editorChild);
+    document.body.append(editor);
+    harness.emit("input", editorChild);
+    harness.emit("click", editorChild);
+
+    const notEditable = document.createElement("div");
+    notEditable.setAttribute("contenteditable", "false");
+    notEditable.setAttribute("aria-label", "只读说明");
+    const readOnlyChild = document.createElement("span");
+    readOnlyChild.textContent = "Do not record this read-only text";
+    notEditable.append(readOnlyChild);
+    document.body.append(notEditable);
+    harness.emit("input", readOnlyChild);
+    harness.emit("click", readOnlyChild);
+
+    const serialized = JSON.stringify(controller.state());
+    expect(controller.state()?.steps.map(({ action }) => action)).toEqual(["input", "click"]);
+    expect(serialized).toContain("备注内容");
+    expect(serialized).not.toContain("Quarterly forecast for Project Apollo");
+    expect(serialized).not.toContain("Do not record this read-only text");
+    expect([...harness.values.values()].join("\n")).not.toContain(
+      "Quarterly forecast for Project Apollo",
+    );
+  });
+
+  it("filters nested sensitive controls before resolving the editable host", () => {
+    const harness = createHarness("https://example.test/editor");
+    const controller = harness.makeController();
+    expect(controller.start({ goal: "编辑备注", conversationId: "conversation-editor" }).ok).toBe(
+      true,
+    );
+
+    const editor = document.createElement("div");
+    editor.setAttribute("contenteditable", "true");
+    editor.setAttribute("aria-label", "备注内容");
+
+    const ordinaryInput = document.createElement("input");
+    ordinaryInput.name = "search-note";
+    editor.append(ordinaryInput);
+
+    const password = document.createElement("input");
+    password.type = "password";
+    editor.append(password);
+
+    const oneTimeCode = document.createElement("input");
+    oneTimeCode.autocomplete = "one-time-code";
+    editor.append(oneTimeCode);
+    document.body.append(editor);
+
+    harness.emit("input", ordinaryInput);
+    harness.emit("click", ordinaryInput);
+    for (const field of [password, oneTimeCode]) {
+      harness.emit("input", field);
+      harness.emit("change", field);
+      harness.emit("click", field);
+    }
+
+    expect(controller.state()?.steps.map(({ action }) => action)).toEqual(["input", "click"]);
+    expect(controller.state()?.steps.every(({ target }) => target?.tag === "input")).toBe(true);
+    expect(JSON.stringify(controller.state())).not.toMatch(/password|one-time-code/u);
+    expect([...harness.values.values()].join("\n")).not.toMatch(/password|one-time-code/u);
+  });
+
   it("pauses and isolates a recording when its active conversation changes", () => {
     const harness = createHarness("https://example.test/form");
     harness.activeConversation.value = "conversation-4";
     const controller = harness.makeController();
-    expect(
-      controller.start({ goal: "更新资料", conversationId: "conversation-4" }).ok,
-    ).toBe(true);
+    expect(controller.start({ goal: "更新资料", conversationId: "conversation-4" }).ok).toBe(true);
 
     harness.activeConversation.value = "conversation-5";
     expect(controller.conversationChanged("conversation-5")).toBe(true);
@@ -143,5 +223,59 @@ describe("skill demo recording", () => {
     harness.activeConversation.value = "conversation-4";
     expect(controller.resume().ok).toBe(true);
     expect(controller.cancel().ok).toBe(true);
+  });
+
+  it("blocks a new recording until a stopped recording is saved or cancelled", () => {
+    const harness = createHarness("https://example.test/recording");
+    const controller = harness.makeController();
+    expect(controller.start({ goal: "保存这次演示", conversationId: "conversation-1" }).ok).toBe(
+      true,
+    );
+    expect(controller.stop().ok).toBe(true);
+    expect(controller.start({ goal: "新演示", conversationId: "conversation-1" })).toMatchObject({
+      ok: false,
+      code: "recording_save_pending",
+    });
+
+    expect(
+      controller.setArtifact({
+        fileRef: "file_ref_1",
+        path: "skills/recordings/skill_demo_test.json",
+        revision: "rev_1",
+      }).ok,
+    ).toBe(true);
+    expect(controller.start({ goal: "新演示", conversationId: "conversation-1" }).ok).toBe(true);
+  });
+
+  it("rolls back the artifact binding when session storage cannot persist it", () => {
+    const harness = createHarness("https://example.test/recording");
+    const controller = harness.makeController();
+    expect(controller.start({ goal: "保存这次演示", conversationId: "conversation-1" }).ok).toBe(
+      true,
+    );
+    expect(controller.stop().ok).toBe(true);
+    const setItem = harness.storage.setItem;
+    let shouldFail = true;
+    harness.storage.setItem = (key, value) => {
+      if (shouldFail) {
+        shouldFail = false;
+        throw new Error("session storage full");
+      }
+      setItem(key, value);
+    };
+
+    expect(
+      controller.setArtifact({
+        fileRef: "file_ref_1",
+        path: "skills/recordings/skill_demo_test.json",
+        revision: "rev_1",
+      }),
+    ).toMatchObject({ ok: false });
+    expect(controller.state()).toMatchObject({ status: "stopped" });
+    expect(controller.state()).not.toHaveProperty("artifact");
+    expect(controller.start({ goal: "新演示", conversationId: "conversation-1" })).toMatchObject({
+      ok: false,
+      code: "recording_save_pending",
+    });
   });
 });

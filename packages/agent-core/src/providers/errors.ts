@@ -48,11 +48,17 @@ export function isUnsupportedVisionCapabilityError(error: unknown): boolean {
   );
 }
 
-export function redactProviderErrorText(text: string, secret?: string): string {
+export function redactProviderErrorText(
+  text: string,
+  secret?: string | readonly string[],
+): string {
   let redacted = text
     .replace(/authorization\s*[:=]\s*[^\s,;]+/gi, "authorization: [redacted]")
     .replace(/(?:api[-_ ]?key|token|secret)\s*[:=]\s*[^\s,;]+/gi, "$1: [redacted]");
-  if (secret) redacted = redacted.replaceAll(secret, "[redacted]");
+  const secrets = typeof secret === "string" ? [secret] : (secret ?? []);
+  for (const value of secrets) {
+    if (value) redacted = redacted.replaceAll(value, "[redacted]");
+  }
   return redacted;
 }
 
@@ -85,7 +91,7 @@ async function readCappedBody(response: Response): Promise<string> {
 
 export async function providerHttpError(
   response: Response,
-  secret?: string,
+  secret?: string | readonly string[],
 ): Promise<ProviderStreamError> {
   const rawBody = await readCappedBody(response);
   let detail = "";

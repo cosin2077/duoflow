@@ -76,6 +76,7 @@ export const ContextSummaryBoundarySchema = z
     anchorUserId: MessageIdSchema.nullable().optional(),
     originalMessageCount: z.number().int().positive(),
     estimatedTokens: z.number().int().nonnegative(),
+    userHistoryVersion: z.literal(1).optional(),
   })
   .strict();
 export const CanonicalToolCallSchema = z

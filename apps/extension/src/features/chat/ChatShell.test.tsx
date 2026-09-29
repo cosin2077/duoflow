@@ -466,6 +466,7 @@ describe("MessageList", () => {
       ["web", "网络"],
       ["server", "服务端"],
       ["cross-tab", "跨标签页"],
+      ["attachment", "附件"],
       ["local-file", "本地文件"],
     ] as const;
     const messages = labels.map(([outputTrust], index) =>

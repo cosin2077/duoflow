@@ -635,6 +635,54 @@ describe("ContentPageExecutor", () => {
     executor.dispose();
   });
 
+  it("rejects disabled, replaced, and changed upload targets held by a lease", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    document.body.innerHTML = '<input id="upload" type="file" accept=".txt" multiple>';
+    const original = document.querySelector<HTMLInputElement>("#upload");
+    if (!original) throw new Error("file input fixture is missing");
+
+    const prepare = () => executor.execute({ type: "prepareUploadTarget", target: { selector: "#upload" } });
+    const upload = (uploadTargetToken: string) =>
+      executor.execute({
+        type: "uploadFiles",
+        uploadTargetToken,
+        files: [{ name: "notes.txt", mimeType: "text/plain", base64: "YQ==" }],
+      });
+
+    original.disabled = true;
+    await expect(prepare()).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    original.disabled = false;
+
+    const detachedLease = await prepare() as { uploadTargetToken: string };
+    const replacement = original.cloneNode() as HTMLInputElement;
+    original.replaceWith(replacement);
+    await expect(upload(detachedLease.uploadTargetToken)).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const acceptLease = await prepare() as { uploadTargetToken: string };
+    replacement.accept = ".pdf";
+    await expect(upload(acceptLease.uploadTargetToken)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+
+    replacement.accept = ".txt";
+    const multipleLease = await prepare() as { uploadTargetToken: string };
+    replacement.multiple = false;
+    await expect(
+      executor.execute({
+        type: "uploadFiles",
+        uploadTargetToken: multipleLease.uploadTargetToken,
+        files: [
+          { name: "one.txt", mimeType: "text/plain", base64: "YQ==" },
+          { name: "two.txt", mimeType: "text/plain", base64: "Yg==" },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+
+    const disabledLease = await prepare() as { uploadTargetToken: string };
+    replacement.disabled = true;
+    await expect(upload(disabledLease.uploadTargetToken)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(replacement.files).toHaveLength(0);
+    executor.dispose();
+  });
+
   it("enforces upload count, per-file, and aggregate byte limits", async () => {
     const executor = new ContentPageExecutor(document, "document-1");
     const files = Array.from({ length: 11 }, (_, index) => ({

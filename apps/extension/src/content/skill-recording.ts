@@ -73,10 +73,22 @@ const MAX_STORAGE_BYTES = 64 * 1024;
 
 function sanitizedText(value: unknown, max = 160): string {
   return String(value ?? "")
-    .replace(/(password|passwd|passcode|token|secret|api[ _-]?key|otp|one[- ]time(?:\s+(?:password|code))?|verification(?:\s+code)?|验证码|密码)\s*[:=：]\s*[^\s,;，；]+/giu, "$1=[已省略]")
-    .replace(/\b((?:password|passwd|passcode|token|secret|api[ _-]?key))\s+(?:is|was|were|are|equals?)\s+["'`]?[^\s,;，；。.!?]+/giu, "$1=[已省略]")
-    .replace(/\b((?:otp|one[- ]time\s+(?:password|code)|verification\s+code)\s*(?:(?:is|was|were|are|equals?|[:=])\s*)?)\d{4,10}\b/giu, "$1[已省略]")
-    .replace(/((?:验证码|动态码|校验码|短信码|一次性密码)\s*(?:(?:是|为|[:=：])\s*)?)\d{4,8}\b/giu, "$1[敏感值已省略]")
+    .replace(
+      /(password|passwd|passcode|token|secret|api[ _-]?key|otp|one[- ]time(?:\s+(?:password|code))?|verification(?:\s+code)?|验证码|密码)\s*[:=：]\s*[^\s,;，；]+/giu,
+      "$1=[已省略]",
+    )
+    .replace(
+      /\b((?:password|passwd|passcode|token|secret|api[ _-]?key))\s+(?:is|was|were|are|equals?)\s+["'`]?[^\s,;，；。.!?]+/giu,
+      "$1=[已省略]",
+    )
+    .replace(
+      /\b((?:otp|one[- ]time\s+(?:password|code)|verification\s+code)\s*(?:(?:is|was|were|are|equals?|[:=])\s*)?)\d{4,10}\b/giu,
+      "$1[已省略]",
+    )
+    .replace(
+      /((?:验证码|动态码|校验码|短信码|一次性密码)\s*(?:(?:是|为|[:=：])\s*)?)\d{4,8}\b/giu,
+      "$1[敏感值已省略]",
+    )
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, "[输入参数]")
     .replace(/(?:\+?86[- ]?)?1[3-9]\d{9}/gu, "[输入参数]")
     .replace(/([?&](?:token|key|password|code|secret)=)[^&#\s]+/giu, "$1[已省略]")
@@ -115,38 +127,55 @@ export function sanitizeSkillRecordingUrl(value: unknown): string {
   }
 }
 
+function skillRecordingEditableHost(element: Element): Element | null {
+  const host = element.closest("[contenteditable]");
+  if (host) {
+    return (host.getAttribute("contenteditable") ?? "").toLowerCase() === "false" ? null : host;
+  }
+  return (element as HTMLElement).isContentEditable === true ? element : null;
+}
+
 function isSensitiveTarget(target: Element): boolean {
-  const field = target.closest("input,textarea,select,[contenteditable=true]") ?? target;
-  const values = [
-    field.getAttribute("type"),
-    field.getAttribute("name"),
-    field.getAttribute("id"),
-    field.getAttribute("autocomplete"),
-    field.getAttribute("aria-label"),
-    field.getAttribute("placeholder"),
-  ]
-    .join(" ")
-    .toLowerCase();
-  return /password|passwd|secret|token|api[_-]?key|otp|one[-_ ]?time|verification|captcha|验证码|密码|口令/u.test(
-    values,
-  );
+  const field = target.matches("input,textarea,select")
+    ? target
+    : (skillRecordingEditableHost(target) ?? target.closest("input,textarea,select") ?? target);
+  return [...new Set([target, field])].some((element) => {
+    const type = (element.getAttribute("type") ?? "").toLowerCase();
+    const autocomplete = (element.getAttribute("autocomplete") ?? "").toLowerCase();
+    const identity = ["name", "id", "placeholder", "aria-label", "autocomplete"]
+      .map((key) => element.getAttribute(key) ?? "")
+      .join(" ");
+    return (
+      ["password", "hidden"].includes(type) ||
+      /one-time-code|current-password|new-password|cc-|webauthn/u.test(autocomplete) ||
+      /password|passwd|secret|token|api[_-]?key|otp|one[-_ ]?time|verification|captcha|cvv|card.?number|ssn|验证码|密码|口令|令牌/iu.test(
+        identity,
+      )
+    );
+  });
 }
 
 function describeTarget(element: Element): Record<string, string> {
+  const editableHost = skillRecordingEditableHost(element);
+  const editable = editableHost !== null || (element as HTMLElement).isContentEditable === true;
+  const interactive = element.matches(
+    'a,button,input,textarea,select,[role="button"],[role="link"]',
+  );
+  if (editableHost && element !== editableHost && !interactive) element = editableHost;
   const tag = element.tagName.toLowerCase();
   const control = element as HTMLInputElement;
   const role =
     element.getAttribute("role") ||
     (tag === "button" ? "button" : tag === "a" ? "link" : tag === "select" ? "combobox" : "");
-  const labels = control.labels ? [...control.labels] : [];
-  const enclosingLabel = element.closest("label");
+  const labels = !editable && control.labels ? [...control.labels] : [];
+  const enclosingLabel = !editable ? element.closest("label") : null;
   if (enclosingLabel && !labels.includes(enclosingLabel)) labels.push(enclosingLabel);
   const name = sanitizedText(
     [
       element.getAttribute("aria-label"),
       element.getAttribute("title"),
       ...labels.map((label) => label.innerText || label.textContent || ""),
-      (element as HTMLElement).innerText || element.textContent,
+      ...(!editable ? [(element as HTMLElement).innerText || element.textContent] : []),
     ]
       .filter(Boolean)
       .join(" "),
@@ -200,11 +229,16 @@ export function createSkillRecordingController(options: {
   const persist = (): boolean => {
     if (!current) return true;
     let serialized = JSON.stringify(current);
-    while (new TextEncoder().encode(serialized).byteLength > MAX_STORAGE_BYTES && current.steps.length) {
+    while (
+      new TextEncoder().encode(serialized).byteLength > MAX_STORAGE_BYTES &&
+      current.steps.length
+    ) {
       current.steps.pop();
       current.incomplete = true;
       current.droppedSteps += 1;
-      current.warnings = [...new Set([...current.warnings, "录制记录达到 64 KiB 上限，部分步骤未保留"])];
+      current.warnings = [
+        ...new Set([...current.warnings, "录制记录达到 64 KiB 上限，部分步骤未保留"]),
+      ];
       serialized = JSON.stringify(current);
     }
     if (new TextEncoder().encode(serialized).byteLength > MAX_STORAGE_BYTES) return false;
@@ -225,12 +259,16 @@ export function createSkillRecordingController(options: {
       const parsed = JSON.parse(raw) as SkillRecordingState;
       if (parsed.schemaVersion !== 1 || !Array.isArray(parsed.steps)) return null;
       current = parsed;
-      inputParameterCount = parsed.steps.filter((step) => ["input", "select"].includes(step.action)).length;
+      inputParameterCount = parsed.steps.filter((step) =>
+        ["input", "select"].includes(step.action),
+      ).length;
       if (current.status === "recording") {
         current.status = "paused";
         current.interrupted = true;
         current.incomplete = true;
-        current.warnings = [...new Set([...current.warnings, "页面重新加载后录制已暂停，请检查跨页步骤是否完整"])];
+        current.warnings = [
+          ...new Set([...current.warnings, "页面重新加载后录制已暂停，请检查跨页步骤是否完整"]),
+        ];
         persist();
       }
       return current;
@@ -272,7 +310,9 @@ export function createSkillRecordingController(options: {
     current.status = "paused";
     current.incomplete = true;
     current.updatedAt = now();
-    current.warnings = [...new Set([...current.warnings, "切换会话后录制已暂停；请检查是否遗漏步骤"])];
+    current.warnings = [
+      ...new Set([...current.warnings, "切换会话后录制已暂停；请检查是否遗漏步骤"]),
+    ];
     detach();
     persist();
     return true;
@@ -311,7 +351,11 @@ export function createSkillRecordingController(options: {
   const meaningfulTarget = (value: EventTarget | null): Element | null => {
     if (!(value instanceof Element)) return null;
     if (value.closest('[data-web-assist-root], [data-wa-owned="web-assist"]')) return null;
-    return value.closest('a,button,input,textarea,select,[role="button"],[role="link"],[contenteditable="true"]');
+    return (
+      value.closest(
+        'a,button,input,textarea,select,[role="button"],[role="link"],[contenteditable]:not([contenteditable="false"])',
+      ) ?? skillRecordingEditableHost(value)
+    );
   };
 
   const parameterFor = (key: string, prefix: "input" | "choice"): string => {
@@ -327,10 +371,13 @@ export function createSkillRecordingController(options: {
   const onClick = (event: Event) => {
     if (!event.isTrusted || !current || current.status !== "recording") return;
     if (!ensureActiveConversation()) return;
-    const target = meaningfulTarget(event.target);
+    const rawTarget = event.target instanceof Element ? event.target : null;
+    if (!rawTarget || isSensitiveTarget(rawTarget)) return;
+    const target = meaningfulTarget(rawTarget);
     if (!target || isSensitiveTarget(target)) return;
     const described = describeTarget(target);
-    const label = described.name || described.label || described.role || described.tag || "页面元素";
+    const label =
+      described.name || described.label || described.role || described.tag || "页面元素";
     addStep({ action: "click", target: described, instruction: `点击“${label}”` });
     const pageUrl = sanitizeSkillRecordingUrl(window.location?.href);
     if (pageUrl && pageUrl !== current.pageUrl) {
@@ -342,14 +389,19 @@ export function createSkillRecordingController(options: {
   const onInput = (event: Event) => {
     if (!event.isTrusted || !current || current.status !== "recording") return;
     if (!ensureActiveConversation()) return;
-    const target = meaningfulTarget(event.target);
+    const rawTarget = event.target instanceof Element ? event.target : null;
+    if (!rawTarget || isSensitiveTarget(rawTarget)) return;
+    const target = meaningfulTarget(rawTarget);
     if (!target || isSensitiveTarget(target)) return;
     const control = target as HTMLInputElement;
     const type = (control.type ?? "").toLowerCase();
     const textControl =
       /^(INPUT|TEXTAREA)$/u.test(target.tagName) &&
       !["checkbox", "radio", "file", "button", "submit"].includes(type);
-    if (!textControl && !(target as HTMLElement).isContentEditable) return;
+    const editable =
+      skillRecordingEditableHost(target) !== null ||
+      (target as HTMLElement).isContentEditable === true;
+    if (!textControl && !editable) return;
     const described = describeTarget(target);
     const key = JSON.stringify(described);
     const parameter = parameterFor(key, "input");
@@ -367,19 +419,39 @@ export function createSkillRecordingController(options: {
   const onChangeEvent = (event: Event) => {
     if (!event.isTrusted || !current || current.status !== "recording") return;
     if (!ensureActiveConversation()) return;
-    const target = meaningfulTarget(event.target);
+    const rawTarget = event.target instanceof Element ? event.target : null;
+    if (!rawTarget || isSensitiveTarget(rawTarget)) return;
+    const target = meaningfulTarget(rawTarget);
     if (!target || isSensitiveTarget(target)) return;
     const control = target as HTMLInputElement;
     const type = (control.type ?? "").toLowerCase();
     const described = describeTarget(target);
     if (type === "file") {
-      addStep({ action: "upload", target: described, parameter: "attachment", instruction: "选择本次运行要上传的会话附件" });
+      addStep({
+        action: "upload",
+        target: described,
+        parameter: "attachment",
+        instruction: "选择本次运行要上传的会话附件",
+      });
     } else if (["checkbox", "radio"].includes(type)) {
-      addStep({ action: "check", target: described, state: control.checked, instruction: `${control.checked ? "选中" : "取消选中"}“${described.name || described.label || "选项"}”` });
+      addStep({
+        action: "check",
+        target: described,
+        state: control.checked,
+        instruction: `${control.checked ? "选中" : "取消选中"}“${described.name || described.label || "选项"}”`,
+      });
     } else if (target.tagName === "SELECT") {
       const key = JSON.stringify(described);
       const parameter = parameterFor(key, "choice");
-      addStep({ action: "select", target: described, parameter, instruction: `在“${described.name || described.label || "下拉框"}”选择运行时参数` }, `select:${key}`);
+      addStep(
+        {
+          action: "select",
+          target: described,
+          parameter,
+          instruction: `在“${described.name || described.label || "下拉框"}”选择运行时参数`,
+        },
+        `select:${key}`,
+      );
     } else {
       onInput(event);
     }
@@ -394,6 +466,14 @@ export function createSkillRecordingController(options: {
       const activeConversationId = getActiveConversationId?.();
       if (activeConversationId && String(activeConversationId) !== conversationId) {
         return sessionMismatch();
+      }
+      if (existing?.status === "stopped" && !existing.artifact?.fileRef) {
+        return {
+          ok: false,
+          code: "recording_save_pending",
+          error: "上一条演示尚未保存；请重试保存或取消后再开始新录制",
+          state: clone(),
+        };
       }
       if (existing && ["recording", "paused"].includes(existing.status)) {
         return existing.conversationId === conversationId
@@ -431,7 +511,8 @@ export function createSkillRecordingController(options: {
     pause() {
       const state = load();
       if (state && !belongsToActiveConversation(state)) return sessionMismatch();
-      if (!state || state.status !== "recording") return { ok: false, error: "当前没有进行中的录制" };
+      if (!state || state.status !== "recording")
+        return { ok: false, error: "当前没有进行中的录制" };
       state.status = "paused";
       state.updatedAt = now();
       detach();
@@ -472,13 +553,21 @@ export function createSkillRecordingController(options: {
       if (!state || state.status !== "stopped") {
         return { ok: false, error: "只有已停止的录制可以绑定 FileSystem 文件" };
       }
+      const previousArtifact = state.artifact;
+      const previousUpdatedAt = state.updatedAt;
       state.artifact = {
         fileRef: artifact.fileRef,
         path: artifact.path,
         revision: artifact.revision,
       };
       state.updatedAt = now();
-      if (!persist()) return { ok: false, error: "保存录制文件引用失败" };
+      if (!persist()) {
+        if (previousArtifact === undefined) delete state.artifact;
+        else state.artifact = previousArtifact;
+        state.updatedAt = previousUpdatedAt;
+        emit();
+        return { ok: false, error: "保存录制文件引用失败" };
+      }
       return { ok: true, state: clone() ?? undefined };
     },
     conversationChanged(conversationId) {

@@ -39,6 +39,9 @@ const SAFE_KEYS = new Set([
   "visionModel",
   "contextWindow",
   "compactTimeoutSec",
+  "conversationExportFormat",
+  "conversationExportIncludeExecution",
+  "conversationExportIncludeAttachments",
   "maxTurns",
   "maxConversations",
   "historyDisplayMode",
@@ -201,6 +204,7 @@ function validateChanges(scope: "site" | "global", changes: unknown): Record<str
     } else if (
       [
         "historyDisplayMode",
+        "conversationExportFormat",
         "settingsDensity",
         "executionMode",
         "llmRequestMode",
@@ -214,6 +218,7 @@ function validateChanges(scope: "site" | "global", changes: unknown): Record<str
     ) {
       const allowed: Record<string, readonly string[]> = {
         historyDisplayMode: ["context", "full"],
+        conversationExportFormat: ["json", "markdown", "html"],
         settingsDensity: ["compact", "medium", "spacious"],
         executionMode: ["guarded", "read_only", "autonomous"],
         llmRequestMode: ["auto", "fetch", "gm"],

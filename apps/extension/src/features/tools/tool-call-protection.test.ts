@@ -104,4 +104,40 @@ describe("session tool call protection", () => {
       code: "INVALID_CONFIGURATION",
     });
   });
+
+  it("keeps one-time LLM header values in session storage and restores them only for execution", async () => {
+    const protection = createSessionToolCallProtection(memoryStorage());
+    const call = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "llm_process",
+      arguments: {
+        instruction: "process",
+        headers: { "x-request-token": "private-request-secret" },
+      },
+      capability: definition.capability,
+      definitionDigest: await toolDefinitionDigest(definition),
+      status: "planned",
+      idempotencyKey: "provider-llm-process-1",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const protectedCall = await protection.protect(call);
+    expect(protectedCall.arguments).toEqual({
+      instruction: "process",
+      headerNames: ["x-request-token"],
+    });
+    expect(JSON.stringify(protectedCall)).not.toContain("private-request-secret");
+    await expect(protection.restore(protectedCall)).resolves.toMatchObject({
+      arguments: {
+        instruction: "process",
+        headers: { "x-request-token": "private-request-secret" },
+      },
+    });
+    await protection.clear(call.id);
+    await expect(protection.restore(protectedCall)).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+    });
+  });
 });

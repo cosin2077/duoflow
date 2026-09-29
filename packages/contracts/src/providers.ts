@@ -29,6 +29,112 @@ export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
 export const UNKNOWN_MODEL_CONTEXT_WINDOW = 128_000;
 export const DEFAULT_MAX_OUTPUT_TOKENS = 8_192;
 
+const FORBIDDEN_LLM_HEADER_NAMES = new Set([
+  "authorization",
+  "content-type",
+  "cookie",
+  "cookie2",
+  "host",
+  "origin",
+  "referer",
+  "user-agent",
+  "accept-encoding",
+  "connection",
+  "content-length",
+  "dnt",
+  "expect",
+  "keep-alive",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+  "via",
+]);
+
+export const LlmHeadersSchema = z.preprocess(
+  (value, context) => {
+    if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+      const prototype = Object.getPrototypeOf(value);
+      if (prototype === null || Object.getPrototypeOf(prototype) === null) return value;
+      context.addIssue({ code: "custom", message: "LLM headers 必须是普通对象" });
+      return z.NEVER;
+    }
+    return value;
+  },
+  z
+    .record(z.string(), z.string())
+    .superRefine((headers, context) => {
+      const entries = Object.entries(headers);
+      if (entries.length > 32) {
+        context.addIssue({ code: "custom", message: "最多配置 32 项 LLM headers" });
+      }
+      const seen = new Set<string>();
+      let totalLength = 0;
+      for (const [name, value] of entries) {
+        const normalized = name.toLowerCase();
+        if (
+          name.length > 128 ||
+          !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u.test(name) ||
+          name === "__proto__" ||
+          name === "constructor" ||
+          name === "prototype" ||
+          FORBIDDEN_LLM_HEADER_NAMES.has(normalized) ||
+          normalized.startsWith("sec-") ||
+          normalized.startsWith("proxy-")
+        ) {
+          context.addIssue({
+            code: "custom",
+            path: [name],
+            message: `LLM header ${name} 无效或由浏览器/协议管理`,
+          });
+        }
+        if (seen.has(normalized)) {
+          context.addIssue({
+            code: "custom",
+            path: [name],
+            message: "LLM header 名称不能大小写重复",
+          });
+        }
+        seen.add(normalized);
+        const containsControlCharacter = Array.from(value).some((character) => {
+          const codePoint = character.codePointAt(0) ?? 0;
+          return codePoint <= 0x1f || codePoint === 0x7f;
+        });
+        if (value.length > 4_096 || containsControlCharacter) {
+          context.addIssue({
+            code: "custom",
+            path: [name],
+            message: "LLM header 值长度不能超过 4096 且不能包含控制字符",
+          });
+        }
+        totalLength += name.length + value.length;
+      }
+      if (totalLength > 16_384) {
+        context.addIssue({ code: "custom", message: "LLM headers 总长度不能超过 16384 字符" });
+      }
+    })
+    .transform((headers) =>
+      Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, value.trim()])),
+    ),
+);
+
+export function mergeLlmHeaders(
+  ...sources: Array<Record<string, string> | undefined>
+): Record<string, string> {
+  const result: Record<string, string> = {};
+  const names = new Map<string, string>();
+  for (const source of sources) {
+    for (const [name, value] of Object.entries(LlmHeadersSchema.parse(source ?? {}))) {
+      const normalized = name.toLowerCase();
+      const previous = names.get(normalized);
+      if (previous) delete result[previous];
+      result[name] = value;
+      names.set(normalized, name);
+    }
+  }
+  return result;
+}
+
 export function contextWindowModelKey(profile: Pick<ProviderProfile, "baseUrl" | "model">): string {
   return `${profile.baseUrl.replace(/\/+$/u, "")}\n${profile.model.trim()}`;
 }
@@ -160,7 +266,7 @@ export const ProviderProfileSchema = z
     contextWindowModelKey: z.string().trim().max(2_000).optional(),
     maxTurns: z.number().int().min(1).max(10_000).default(2_000),
     apiKey: z.string().min(1).optional(),
-    customHeaders: z.record(z.string(), z.string()).optional(),
+    customHeaders: LlmHeadersSchema.optional(),
   })
   .strict();
 

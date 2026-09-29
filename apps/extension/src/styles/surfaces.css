@@ -1112,6 +1112,34 @@ select:focus-visible {
   position: relative;
   display: block;
 }
+.wa-secret-textarea {
+  position: relative;
+  display: block;
+}
+.wa-secret-textarea textarea {
+  padding-right: 44px;
+}
+.wa-secret-textarea-masked {
+  -webkit-text-security: disc;
+}
+.wa-secret-textarea button {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  color: var(--wa-settings-muted);
+  background: transparent;
+}
+.wa-secret-textarea svg {
+  width: 15px;
+  height: 15px;
+}
 .wa-field-control {
   position: relative;
   display: block;
@@ -1677,6 +1705,20 @@ select:focus-visible {
 .wa-provider-form .wa-field-control:has(.wa-site-toggle) > input,
 .wa-provider-form .wa-secret-input:has(.wa-site-toggle) > input {
   width: calc(100% - 40px);
+}
+.wa-provider-form .wa-field-control:has(.wa-secret-textarea) > .wa-site-toggle {
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+}
+.wa-provider-form .wa-secret-textarea:has(+ .wa-site-toggle) textarea {
+  padding-right: 84px;
+}
+.wa-provider-form .wa-secret-textarea:has(+ .wa-site-toggle) button {
+  right: 44px;
+  width: 32px;
+  height: 32px;
 }
 .wa-provider-form .wa-secret-input:has(.wa-site-toggle) {
   width: 100%;
@@ -3074,6 +3116,14 @@ select:focus-visible {
     width: 44px;
     height: 44px;
   }
+  .wa-secret-textarea textarea {
+    padding-right: 48px;
+  }
+  .wa-secret-textarea button {
+    right: 0;
+    width: 44px;
+    height: 44px;
+  }
   .wa-site-toggle,
   .wa-secret-input .wa-site-toggle,
   .wa-provider-form .wa-site-toggle,
@@ -3096,6 +3146,22 @@ select:focus-visible {
   }
   .wa-site-toggle:not(:disabled) {
     opacity: 1;
+  }
+  .wa-provider-form .wa-field-control:has(.wa-secret-textarea) > .wa-site-toggle {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    transform: none;
+  }
+  .wa-provider-form .wa-secret-textarea:has(+ .wa-site-toggle) textarea {
+    padding-right: 92px;
+  }
+  .wa-provider-form .wa-secret-textarea:has(+ .wa-site-toggle) button {
+    top: 0;
+    right: 44px;
+    width: 44px;
+    height: 44px;
   }
 }
 

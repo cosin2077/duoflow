@@ -301,7 +301,11 @@ export function createBrowserToolRegistry(
   );
   registerAgentStatusTools(registry, dependencies.database);
   registerMemoryTools(registry, memories);
-  registerConversationTools(registry, dependencies.database);
+  registerConversationTools(registry, dependencies.database, {
+    artifacts: dependencies.artifacts,
+    downloads: dependencies.downloads,
+    ...(dependencies.agentConfig === undefined ? {} : { agentConfig: dependencies.agentConfig }),
+  });
   registerFileTools(registry, dependencies.artifacts, send, {
     cdp: dependencies.cdp,
     ...(dependencies.fileSystem === undefined ? {} : { fileSystem: dependencies.fileSystem }),

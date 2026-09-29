@@ -30,7 +30,10 @@ export const SkillGuideStepSchema = z
     action: SkillStepActionSchema,
     instruction: z.string().max(500).optional(),
     target: SkillStepTargetSchema.optional(),
-    parameter: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/).optional(),
+    parameter: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_]{0,39}$/)
+      .optional(),
     state: z.boolean().optional(),
     needsReview: z.boolean().optional(),
     edits: z.number().int().min(0).max(999).optional(),
@@ -79,7 +82,11 @@ export const SkillGuideSchema = z
       context.addIssue({ code: "custom", path: ["site"], message: "Site guide requires a site" });
     }
     if (guide.scope === "global" && guide.site !== undefined) {
-      context.addIssue({ code: "custom", path: ["site"], message: "Global guide cannot have a site" });
+      context.addIssue({
+        code: "custom",
+        path: ["site"],
+        message: "Global guide cannot have a site",
+      });
     }
   });
 
@@ -107,7 +114,7 @@ const aliases: Record<string, SkillGuideStep["action"]> = {
   wait_for: "wait",
   go_back: "navigate",
 };
-const skillSchemaSampleKeys = new Set(["default", "const", "examples", "example", "enum"]);
+const skillSchemaSampleKeys = new Set(["default", "const", "examples", "example"]);
 const skillSchemaAllowedKeys = new Set([
   "$ref",
   "$defs",
@@ -119,6 +126,7 @@ const skillSchemaAllowedKeys = new Set([
   "pattern",
   "properties",
   "required",
+  "enum",
   "items",
   "prefixItems",
   "additionalItems",
@@ -153,21 +161,40 @@ const skillSchemaAllowedKeys = new Set([
   "deprecated",
 ]);
 
-export function skillGuideStorageKey(scope: "global" | "site", site: string | undefined, name: string) {
+export function skillGuideStorageKey(
+  scope: "global" | "site",
+  site: string | undefined,
+  name: string,
+) {
   return `skill-guide:${scope}:${encodeURIComponent(scope === "site" ? (site ?? "") : "")}:${encodeURIComponent(name)}`;
 }
 
 export function sanitizeSkillGuideText(value: unknown, max = 500): string {
   return String(value ?? "")
-    .replace(/(password|passwd|passcode|token|secret|api[ _-]?key|otp|one[- ]time(?:\s+(?:password|code))?|verification(?:\s+code)?|验证码|密码)\s*[:=：]\s*[^\s,;，；、。]+/giu, "$1=[敏感值已省略]")
-    .replace(/\b((?:password|passwd|passcode|token|secret|api[ _-]?key))\s+(?:is|was|were|are|equals?)\s+["'`]?[^\s,;，；、。.!?]+/giu, "$1=[敏感值已省略]")
-    .replace(/\b((?:otp|one[- ]time\s+(?:password|code)|verification\s+code)\s*(?:(?:is|was|were|are|equals?|[:=])\s*)?)\d{4,10}\b/giu, "$1[敏感值已省略]")
-    .replace(/((?:验证码|动态码|校验码|短信码|一次性密码)\s*(?:(?:是|为|[:=：])\s*)?)\d{4,8}\b/giu, "$1[敏感值已省略]")
+    .replace(
+      /(password|passwd|passcode|token|secret|api[ _-]?key|otp|one[- ]time(?:\s+(?:password|code))?|verification(?:\s+code)?|验证码|密码)\s*[:=：]\s*[^\s,;，；、。]+/giu,
+      "$1=[敏感值已省略]",
+    )
+    .replace(
+      /\b((?:password|passwd|passcode|token|secret|api[ _-]?key))\s+(?:is|was|were|are|equals?)\s+["'`]?[^\s,;，；、。.!?]+/giu,
+      "$1=[敏感值已省略]",
+    )
+    .replace(
+      /\b((?:otp|one[- ]time\s+(?:password|code)|verification\s+code)\s*(?:(?:is|was|were|are|equals?|[:=])\s*)?)\d{4,10}\b/giu,
+      "$1[敏感值已省略]",
+    )
+    .replace(
+      /((?:验证码|动态码|校验码|短信码|一次性密码)\s*(?:(?:是|为|[:=：])\s*)?)\d{4,8}\b/giu,
+      "$1[敏感值已省略]",
+    )
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/giu, "[邮箱参数]")
     .replace(/(?:\+?86[- ]?)?1[3-9]\d{9}/gu, "[手机号参数]")
     .replace(/([?&](?:token|key|password|code|secret)=)[^&#\s]+/giu, "$1[已省略]")
     .replace(/\b[A-Za-z0-9_-]{40,}\b/gu, "[高熵值已省略]")
-    .replace(/\b(?:idx|elementRef|textRef|fileRef|sourceRef|cursor)\s*[:=]\s*[^\s,;，；]+/giu, "[页面临时引用已移除]")
+    .replace(
+      /\b(?:idx|elementRef|textRef|fileRef|sourceRef|cursor)\s*[:=]\s*[^\s,;，；]+/giu,
+      "[页面临时引用已移除]",
+    )
     .replace(/\s+/gu, " ")
     .trim()
     .slice(0, max);
@@ -213,12 +240,40 @@ export function sanitizeSkillParameterSchema(
         "dependentSchemas",
       ].includes(key)
     ) {
-      result[key] = typeof value === "boolean" ? value : sanitizeSkillParameterSchema(value, depth + 1, state);
+      result[key] =
+        typeof value === "boolean" ? value : sanitizeSkillParameterSchema(value, depth + 1, state);
     } else if (["allOf", "anyOf", "oneOf", "prefixItems"].includes(key)) {
       if (Array.isArray(value)) {
         result[key] = value
           .slice(0, 20)
           .map((child) => sanitizeSkillParameterSchema(child, depth + 1, state));
+      }
+    } else if (key === "enum") {
+      if (Array.isArray(value)) {
+        if (value.length > 100) throw new Error("参数 enum 最多包含 100 个候选选项");
+        const options = value.filter((option) => {
+          if (typeof option === "string") {
+            const sanitized = sanitizeSkillGuideText(option, 240);
+            const normalized = option.trim();
+            const isIsoDate = /^\d{4}-\d{2}(?:-\d{2})?$/u.test(normalized);
+            const digits = normalized.replace(/\D/gu, "");
+            const looksNumeric = /^[+\d\s-]+$/u.test(normalized) && digits.length >= 4;
+            const looksLongIdentifier = digits.length >= 13;
+            const looksScientific = /^\d+(?:\.\d+)?e[+-]?\d+$/iu.test(normalized);
+            return (
+              sanitized === option &&
+              (isIsoDate || !(looksNumeric || looksLongIdentifier || looksScientific))
+            );
+          }
+          if (typeof option === "number") {
+            const magnitude = Math.abs(option);
+            const isCommonYear = Number.isInteger(option) && magnitude >= 1900 && magnitude <= 2100;
+            return Number.isFinite(option) && (magnitude < 1000 || isCommonYear);
+          }
+          return option === null || typeof option === "boolean";
+        });
+        if (options.length > 20) throw new Error("参数 enum 最多保留 20 个安全选项");
+        result.enum = options;
       }
     } else if (key === "required" || key === "dependentRequired") {
       if (Array.isArray(value)) {
@@ -228,7 +283,15 @@ export function sanitizeSkillParameterSchema(
           .map((item) => sanitizeSkillGuideText(item, 80));
       }
     } else if (key === "type") {
-      const allowedTypes = new Set(["object", "array", "string", "number", "integer", "boolean", "null"]);
+      const allowedTypes = new Set([
+        "object",
+        "array",
+        "string",
+        "number",
+        "integer",
+        "boolean",
+        "null",
+      ]);
       const types = (Array.isArray(value) ? value : [value]).filter(
         (item): item is string => typeof item === "string" && allowedTypes.has(item),
       );
@@ -263,10 +326,68 @@ export function sanitizeSkillParameterSchema(
     }
   }
 
-  if (!result.type && !result.$ref && !result.allOf && !result.anyOf && !result.oneOf && !result.not) {
+  if (
+    !result.type &&
+    !result.$ref &&
+    !result.allOf &&
+    !result.anyOf &&
+    !result.oneOf &&
+    !result.not
+  ) {
     result.type = "string";
   }
   return result;
+}
+
+export function skillSchemaContainsEmptyEnum(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (Array.isArray(value)) return value.some(skillSchemaContainsEmptyEnum);
+  return Object.entries(value).some(
+    ([key, child]) =>
+      (key === "enum" && Array.isArray(child) && child.length === 0) ||
+      skillSchemaContainsEmptyEnum(child),
+  );
+}
+
+export function validateSkillGuideParameters(
+  schema: Record<string, unknown>,
+  parameters: Record<string, unknown>,
+): string[] {
+  const errors: string[] = [];
+  const properties =
+    schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties)
+      ? (schema.properties as Record<string, unknown>)
+      : {};
+
+  const validateValue = (value: unknown, node: unknown, path: string): void => {
+    if (!node || typeof node !== "object" || Array.isArray(node)) return;
+    const current = node as Record<string, unknown>;
+    if (Array.isArray(current.enum) && !current.enum.some((option) => option === value)) {
+      errors.push(`${path} 不在 enum 允许的范围内`);
+    }
+    if (current.type === "object" && value && typeof value === "object" && !Array.isArray(value)) {
+      const nestedProperties =
+        current.properties &&
+        typeof current.properties === "object" &&
+        !Array.isArray(current.properties)
+          ? (current.properties as Record<string, unknown>)
+          : {};
+      for (const [name, nestedValue] of Object.entries(value)) {
+        if (Object.hasOwn(nestedProperties, name)) {
+          validateValue(nestedValue, nestedProperties[name], `${path}.${name}`);
+        }
+      }
+    } else if (current.type === "array" && Array.isArray(value) && current.items !== undefined) {
+      value.forEach((item, index) => {
+        validateValue(item, current.items, `${path}[${index}]`);
+      });
+    }
+  };
+
+  for (const [name, value] of Object.entries(parameters)) {
+    if (Object.hasOwn(properties, name)) validateValue(value, properties[name], name);
+  }
+  return errors;
 }
 
 function sanitizeChecklist(value: unknown, label: string): string[] {
@@ -303,7 +424,9 @@ export function sanitizeSkillGuideDraft(input: {
       throw new Error("每个技能步骤必须是对象或字符串");
     }
     const source = raw as Record<string, unknown>;
-    const rawAction = String(source.action ?? source.type ?? "note").trim().toLowerCase();
+    const rawAction = String(source.action ?? source.type ?? "note")
+      .trim()
+      .toLowerCase();
     const action = aliases[rawAction] ?? rawAction;
     const parsedAction = SkillStepActionSchema.safeParse(action);
     if (!parsedAction.success) throw new Error(`不支持的技能步骤 action: ${rawAction}`);
@@ -313,7 +436,16 @@ export function sanitizeSkillGuideDraft(input: {
         ? (source.target as Record<string, unknown>)
         : {};
     const target: Record<string, string> = {};
-    for (const key of ["role", "name", "label", "region", "selector", "tag", "placeholder", "type"]) {
+    for (const key of [
+      "role",
+      "name",
+      "label",
+      "region",
+      "selector",
+      "tag",
+      "placeholder",
+      "type",
+    ]) {
       if (sourceTarget[key] === undefined || sourceTarget[key] === null) continue;
       const value = sanitizeSkillGuideText(sourceTarget[key], key === "selector" ? 240 : 160);
       if (!value) continue;
@@ -337,15 +469,25 @@ export function sanitizeSkillGuideDraft(input: {
     };
     if (parsedAction.data === "input" || parsedAction.data === "select") {
       parameterIndex += 1;
-      const candidate = String(source.parameter ?? `param${parameterIndex}`).replace(/[^A-Za-z0-9_]/gu, "_");
-      const parameter = /^[A-Za-z][A-Za-z0-9_]{0,39}$/u.test(candidate) ? candidate : `param${parameterIndex}`;
-      const fieldName = sanitizeSkillGuideText(target.label ?? target.name ?? target.placeholder ?? "文本输入", 100);
+      const candidate = String(source.parameter ?? `param${parameterIndex}`).replace(
+        /[^A-Za-z0-9_]/gu,
+        "_",
+      );
+      const parameter = /^[A-Za-z][A-Za-z0-9_]{0,39}$/u.test(candidate)
+        ? candidate
+        : `param${parameterIndex}`;
+      const fieldName = sanitizeSkillGuideText(
+        target.label ?? target.name ?? target.placeholder ?? "文本输入",
+        100,
+      );
       properties[parameter] = {
         type: "string",
         description: `${fieldName}的运行时${parsedAction.data === "select" ? "选项" : "输入值"}`,
       };
       step.parameter = parameter;
-      warnings.push(`${parsedAction.data === "select" ? "选项" : "输入样例值"}未保存，已替换为运行时参数`);
+      warnings.push(
+        `${parsedAction.data === "select" ? "选项" : "输入样例值"}未保存，已替换为运行时参数`,
+      );
     } else if (parsedAction.data === "upload") {
       uploadParameterIndex += 1;
       const candidate = String(source.parameter ?? `attachment${uploadParameterIndex}`).replace(
@@ -362,7 +504,8 @@ export function sanitizeSkillGuideDraft(input: {
       step.parameter = parameter;
       warnings.push("附件引用未写入技能，运行时需要重新选择当前会话附件");
     }
-    if (parsedAction.data === "check" && typeof source.state === "boolean") step.state = source.state;
+    if (parsedAction.data === "check" && typeof source.state === "boolean")
+      step.state = source.state;
     if (!instruction && !Object.keys(target).length && parsedAction.data !== "note") {
       step.needsReview = true;
       warnings.push("步骤缺少稳定目标，需要发布前补充");
@@ -395,6 +538,9 @@ export function validateSkillGuide(value: unknown): {
       : {};
   const errors: string[] = [];
   const warnings = [...guide.validation.warnings];
+  if (skillSchemaContainsEmptyEnum(guide.parameters)) {
+    errors.push("参数 schema 的 enum 至少保留一个可安全使用的选项");
+  }
   for (const [index, step] of guide.steps.entries()) {
     if (["input", "select", "upload"].includes(step.action)) {
       if (!step.parameter || !Object.hasOwn(properties, step.parameter)) {
@@ -402,7 +548,8 @@ export function validateSkillGuide(value: unknown): {
       }
     }
     if (step.needsReview) warnings.push(`第 ${index + 1} 步需要人工补充稳定定位`);
-    if (!step.instruction && !step.target) warnings.push(`第 ${index + 1} 步只有动作，无法可靠定位`);
+    if (!step.instruction && !step.target)
+      warnings.push(`第 ${index + 1} 步只有动作，无法可靠定位`);
   }
   return { ok: errors.length === 0, errors, warnings: [...new Set(warnings)] };
 }
@@ -424,6 +571,7 @@ export function renderSkillGuide(guide: SkillGuide, input: Record<string, unknow
     preconditions: guide.preconditions,
     steps,
     successCriteria: guide.successCriteria,
-    instruction: "逐步使用当前会话可用工具执行；每次页面变化后重新读取快照。遇到提交、删除、付款等外部写入时仍需单独确认。",
+    instruction:
+      "逐步使用当前会话可用工具执行；每次页面变化后重新读取快照。遇到提交、删除、付款等外部写入时仍需单独确认。",
   });
 }

@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LIFECYCLE_HOOK_EXECUTION_REGISTRY,
@@ -5,6 +7,7 @@ import {
   type LifecycleHookMainWorldDescriptor,
   lifecycleHookMainWorldCode,
 } from "./lifecycle-hook-main-world";
+import { loadLifecycleHookStaticResources } from "./lifecycle-hook-resources";
 
 const event: LifecycleHookExecutionEvent = {
   type: "document_start",
@@ -74,6 +77,94 @@ afterEach(() => {
 });
 
 describe("lifecycle Hook execution adapter", () => {
+  it("exposes the bundled upstream resource synchronously without adding a page global", async () => {
+    const packagedAsset = await readFile(
+      resolve(process.cwd(), "public/vendor/html2canvas-pro-2.3.9.min.js"),
+    );
+    const resourceText = await loadLifecycleHookStaticResources({
+      getURL: (path) => path,
+      fetchResource: async () => new Response(new Uint8Array(packagedAsset)),
+    });
+    const source = resourceText.html2canvasPro;
+    expect(source).toBeDefined();
+    await expect(
+      loadLifecycleHookStaticResources({
+        getURL: (path) => path,
+        fetchResource: async () =>
+          new Response(`${source?.slice(0, 1) === "x" ? "y" : "x"}${source?.slice(1)}`),
+      }),
+    ).rejects.toThrow("SHA-256 校验失败");
+    const execute = new Function(
+      `return ${lifecycleHookMainWorldCode(
+        `async ({ gm, runtime }) => {
+          const legacy = GM_getResourceText("html2canvasPro");
+          return {
+            length: legacy.length,
+            sameRuntimeResource: runtime.gm.getResourceText("html2canvasPro") === legacy,
+            sameDirectResource: gm.getResourceText("html2canvasPro") === legacy,
+            unavailableAsPageGlobal: typeof globalThis.GM_getResourceText === "undefined",
+            available: runtime.capabilities.includes("resources"),
+          };
+        }`,
+        event,
+        "doc-resource",
+        "execution-resource",
+        hook,
+        undefined,
+        source,
+      )}`,
+    ) as () => Promise<{
+      ok: boolean;
+      value: {
+        length: number;
+        sameRuntimeResource: boolean;
+        sameDirectResource: boolean;
+        unavailableAsPageGlobal: boolean;
+        available: boolean;
+      };
+    }>;
+
+    await expect(execute()).resolves.toMatchObject({
+      ok: true,
+      value: {
+        length: source?.length,
+        sameRuntimeResource: true,
+        sameDirectResource: true,
+        unavailableAsPageGlobal: true,
+        available: true,
+      },
+    });
+    expect(
+      new TextEncoder().encode(
+        lifecycleHookMainWorldCode(
+          `async () => undefined`,
+          event,
+          "doc-resource-size",
+          "execution-resource-size",
+          hook,
+          undefined,
+          source,
+        ),
+      ).byteLength,
+    ).toBeLessThan(300 * 1024);
+
+    const unknownResource = new Function(
+      `return ${lifecycleHookMainWorldCode(
+        `async () => GM_getResourceText("unknown")`,
+        event,
+        "doc-resource-unknown",
+        "execution-resource-unknown",
+        hook,
+        undefined,
+        source,
+      )}`,
+    ) as () => Promise<{ ok: boolean; error: { message: string } }>;
+    await expect(unknownResource()).resolves.toMatchObject({
+      ok: false,
+      error: { message: "Unsupported GM_getResourceText resource: unknown" },
+    });
+  });
+
   it("keeps MAIN world storage unavailable", async () => {
     const execute = new Function(
       `return ${lifecycleHookMainWorldCode(

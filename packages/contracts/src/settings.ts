@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ProviderProfileSchema } from "./providers";
+import { LlmHeadersSchema, ProviderProfileSchema } from "./providers";
 import { RunModeSchema } from "./runs";
 import { CustomToolSchema } from "./tools";
 
@@ -51,8 +51,11 @@ export const AgentBehaviorSettingsSchema = z
     llmRequestMode: z.enum(["auto", "fetch", "gm"]).default("auto"),
     compactTimeoutSec: z
       .number()
-      .default(600)
+      .default(300)
       .transform((value) => Math.max(10, Math.min(3_600, Math.floor(value)))),
+    conversationExportFormat: z.enum(["json", "markdown", "html"]).default("json"),
+    conversationExportIncludeExecution: z.boolean().default(false),
+    conversationExportIncludeAttachments: z.boolean().default(false),
     crossTabAutoRun: z.boolean().default(false),
     autoSteering: z.boolean().default(false),
     autoSteerOnComplete: z.boolean().default(false),
@@ -203,6 +206,7 @@ export const ProviderSiteOverrideSchema = z
     model: z.string().min(1).max(200).optional(),
     translationModel: z.string().max(200).optional(),
     visionModel: z.string().max(200).optional(),
+    customHeaders: LlmHeadersSchema.optional(),
   })
   .strict();
 
@@ -291,7 +295,10 @@ export const SettingsSnapshotSchema = z
       resumeInterruptedRuns: false,
       holdToExplainEnabled: true,
       llmRequestMode: "auto",
-      compactTimeoutSec: 600,
+      compactTimeoutSec: 300,
+      conversationExportFormat: "json",
+      conversationExportIncludeExecution: false,
+      conversationExportIncludeAttachments: false,
       crossTabAutoRun: false,
       autoSteering: false,
       autoSteerOnComplete: false,

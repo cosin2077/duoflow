@@ -27,6 +27,7 @@ import {
   lifecycleHookMainWorldCode as buildLifecycleHookMainWorldCode,
   lifecycleHookCancelMainWorldCode,
 } from "../src/features/agent/lifecycle-hook-main-world";
+import { loadLifecycleHookStaticResources } from "../src/features/agent/lifecycle-hook-resources";
 import {
   LIFECYCLE_HOOK_RUNTIME_MESSAGE,
   LifecycleHookRuntimeBroker,
@@ -1176,6 +1177,21 @@ export default defineBackground(() => {
     },
     callTool: (input) => executeLifecycleHookToolCall(input),
   });
+  let lifecycleHookResources: ReturnType<typeof loadLifecycleHookStaticResources> | undefined;
+  const readLifecycleHookResources = async (source: string): Promise<string | undefined> => {
+    if (!/\b(?:GM_getResourceText|getResourceText)\b/u.test(source)) return undefined;
+    lifecycleHookResources ??= loadLifecycleHookStaticResources({
+      getURL: (path) => chrome.runtime.getURL(path),
+    });
+    try {
+      const resources = await lifecycleHookResources;
+      if (!resources.html2canvasPro) throw new Error("扩展内置 html2canvasPro 资源缺失");
+      return resources.html2canvasPro;
+    } catch (error) {
+      lifecycleHookResources = undefined;
+      throw error;
+    }
+  };
   const activeLifecycleExecutions = new Map<
     string,
     {
@@ -2705,6 +2721,7 @@ export default defineBackground(() => {
             error: domainError("PERMISSION_DENIED", "生命周期 Hook 作用域或触发器不匹配"),
           };
         }
+        const hookResourceText = await readLifecycleHookResources(hook.source);
         const world = hook.executionWorld;
         let worldId: string | undefined;
         let runtimeGrant: ReturnType<typeof lifecycleHookRuntime.issue> | undefined;
@@ -2780,6 +2797,7 @@ export default defineBackground(() => {
           runtimeGrant === undefined || fetchGrant === undefined
             ? undefined
             : { token: runtimeGrant.token, fetchToken: fetchGrant.token },
+          hookResourceText,
         );
         activeLifecycleExecutions.set(execute.executionId, {
           tabId: sender.tab.id,
