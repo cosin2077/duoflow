@@ -261,7 +261,7 @@ describe("skill demo recording", () => {
         shouldFail = false;
         throw new Error("session storage full");
       }
-      setItem(key, value);
+      return setItem(key, value);
     };
 
     expect(

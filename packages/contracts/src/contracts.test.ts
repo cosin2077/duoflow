@@ -319,6 +319,7 @@ describe("shared contracts", () => {
 
   it("stores a structured context summary boundary on a system message", () => {
     const throughMessageId = createId("message");
+    const sourceLastMessageId = createId("message");
     const message = CanonicalMessageSchema.parse({
       id: createId("message"),
       conversationId: createId("conversation"),
@@ -328,6 +329,8 @@ describe("shared contracts", () => {
         throughMessageId,
         originalMessageCount: 24,
         estimatedTokens: 6400,
+        sourceLastMessageId,
+        historyProjectionBudget: 32_000,
         userHistoryVersion: 1,
       },
       createdAt: 1,
@@ -338,8 +341,16 @@ describe("shared contracts", () => {
       throughMessageId,
       originalMessageCount: 24,
       estimatedTokens: 6400,
+      sourceLastMessageId,
+      historyProjectionBudget: 32_000,
       userHistoryVersion: 1,
     });
+    expect(
+      CanonicalMessageSchema.safeParse({
+        ...message,
+        contextSummary: { ...message.contextSummary, historyProjectionBudget: -1 },
+      }).success,
+    ).toBe(false);
   });
 
   it("keeps a typed prompt projection beside the human-readable transcript", () => {

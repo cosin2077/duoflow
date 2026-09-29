@@ -74,6 +74,24 @@ export function resolveConversationContextCalibrationFactor(
   );
 }
 
+export function resolveContextProjectionBudget(options: ContextProjectionOptions): number {
+  const calibrationFactor = Number.isFinite(options.calibrationFactor)
+    ? Math.max(1, Math.min(32, options.calibrationFactor ?? 1))
+    : 1;
+  return Math.max(
+    1,
+    Math.floor(
+      (options.contextWindow * (options.budgetRatio ?? 0.8) - (options.outputReserveTokens ?? 0)) /
+        calibrationFactor,
+    ),
+  );
+}
+
+export function resolveRecentHistoryProjectionBudget(contextWindow: number): number {
+  const windowSize = Math.max(1, Math.floor(contextWindow));
+  return Math.min(windowSize, 40_000, Math.max(8_000, Math.floor(windowSize * 0.25)));
+}
+
 function messageGroups(messages: readonly CanonicalMessage[]): CanonicalMessage[][] {
   const groups: CanonicalMessage[][] = [];
   for (const message of messages) {
@@ -81,6 +99,25 @@ function messageGroups(messages: readonly CanonicalMessage[]): CanonicalMessage[
     groups.at(-1)?.push(message);
   }
   return groups;
+}
+
+function selectHistoryGroups(
+  messages: readonly CanonicalMessage[],
+  initialTokens: number,
+  budget: number,
+): { messages: CanonicalMessage[]; tokens: number } {
+  const groups = messageGroups(messages);
+  const selected: CanonicalMessage[][] = [];
+  let tokens = initialTokens;
+  for (let index = groups.length - 1; index >= 0; index -= 1) {
+    const group = groups[index] ?? [];
+    const groupTokens = group.reduce((total, message) => total + estimateMessageTokens(message), 0);
+    if (selected.length === 0 || tokens + groupTokens <= budget) {
+      selected.unshift(group);
+      tokens += groupTokens;
+    }
+  }
+  return { messages: selected.flat(), tokens };
 }
 
 export function projectModelContext(
@@ -117,30 +154,44 @@ export function projectModelContext(
     ...(latestSummary === undefined ? [] : [latestSummary]),
     ...(summaryAnchor === undefined ? [] : [summaryAnchor]),
   ];
-  const calibrationFactor = Number.isFinite(options.calibrationFactor)
-    ? Math.max(1, Math.min(32, options.calibrationFactor ?? 1))
-    : 1;
-  const budget = Math.max(
-    1,
-    Math.floor(
-      (options.contextWindow * (options.budgetRatio ?? 0.8) - (options.outputReserveTokens ?? 0)) /
-        calibrationFactor,
-    ),
+  const budget = resolveContextProjectionBudget(options);
+  const requiredTokens = required.reduce(
+    (total, message) => total + estimateMessageTokens(message),
+    0,
   );
-  let used = required.reduce((total, message) => total + estimateMessageTokens(message), 0);
-  const groups = messageGroups(conversation);
-  const selected: CanonicalMessage[][] = [];
-
-  for (let index = groups.length - 1; index >= 0; index -= 1) {
-    const group = groups[index] ?? [];
-    const groupTokens = group.reduce((total, message) => total + estimateMessageTokens(message), 0);
-    if (selected.length === 0 || used + groupTokens <= budget) {
-      selected.unshift(group);
-      used += groupTokens;
-    }
+  const summaryBoundaryId = latestSummary?.contextSummary?.sourceLastMessageId;
+  const summaryBoundaryIndex = summaryBoundaryId
+    ? conversation.findIndex((message) => message.id === summaryBoundaryId)
+    : -1;
+  const savedProjectionBudget = latestSummary?.contextSummary?.historyProjectionBudget;
+  const summaryHasBoundary = latestSummary?.contextSummary !== undefined;
+  const prefixBudget =
+    typeof savedProjectionBudget === "number" &&
+    Number.isInteger(savedProjectionBudget) &&
+    savedProjectionBudget >= 0
+      ? savedProjectionBudget
+      : resolveRecentHistoryProjectionBudget(options.contextWindow);
+  let selectedMessages: CanonicalMessage[];
+  if (summaryHasBoundary && summaryBoundaryIndex < 0) {
+    selectedMessages = [...conversation];
+  } else if (summaryBoundaryIndex >= 0) {
+    const stableBudget = Math.min(budget, Math.max(requiredTokens, prefixBudget));
+    const stablePrefix = selectHistoryGroups(
+      conversation.slice(0, summaryBoundaryIndex + 1),
+      requiredTokens,
+      stableBudget,
+    );
+    const appendedTail = selectHistoryGroups(
+      conversation.slice(summaryBoundaryIndex + 1),
+      stablePrefix.tokens,
+      budget,
+    );
+    selectedMessages = [...stablePrefix.messages, ...appendedTail.messages];
+  } else {
+    selectedMessages = selectHistoryGroups(conversation, requiredTokens, budget).messages;
   }
 
-  return [...required, ...selected.flat()].map((message) => {
+  return [...required, ...selectedMessages].map((message) => {
     if (message.contextSummary !== undefined) {
       return {
         ...message,

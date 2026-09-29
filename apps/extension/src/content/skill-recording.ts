@@ -306,7 +306,7 @@ export function createSkillRecordingController(options: {
     error: "演示录制属于另一个会话；请切回原会话后继续管理",
   });
   const pauseForConversationChange = () => {
-    if (!current || current.status !== "recording") return false;
+    if (current?.status !== "recording") return false;
     current.status = "paused";
     current.incomplete = true;
     current.updatedAt = now();
@@ -324,7 +324,7 @@ export function createSkillRecordingController(options: {
   };
 
   const addStep = (step: Omit<RecordedSkillStep, "at">, coalesceKey = "") => {
-    if (!current || current.status !== "recording") return false;
+    if (current?.status !== "recording") return false;
     const previous = current.steps.at(-1);
     if (
       coalesceKey &&
@@ -472,7 +472,7 @@ export function createSkillRecordingController(options: {
           ok: false,
           code: "recording_save_pending",
           error: "上一条演示尚未保存；请重试保存或取消后再开始新录制",
-          state: clone(),
+          state: structuredClone(existing),
         };
       }
       if (existing && ["recording", "paused"].includes(existing.status)) {
@@ -511,8 +511,7 @@ export function createSkillRecordingController(options: {
     pause() {
       const state = load();
       if (state && !belongsToActiveConversation(state)) return sessionMismatch();
-      if (!state || state.status !== "recording")
-        return { ok: false, error: "当前没有进行中的录制" };
+      if (state?.status !== "recording") return { ok: false, error: "当前没有进行中的录制" };
       state.status = "paused";
       state.updatedAt = now();
       detach();
@@ -523,7 +522,7 @@ export function createSkillRecordingController(options: {
     resume() {
       const state = load();
       if (state && !belongsToActiveConversation(state)) return sessionMismatch();
-      if (!state || state.status !== "paused") return { ok: false, error: "当前没有可恢复的录制" };
+      if (state?.status !== "paused") return { ok: false, error: "当前没有可恢复的录制" };
       state.status = "recording";
       state.pageUrl = sanitizeSkillRecordingUrl(window.location?.href);
       state.updatedAt = now();
@@ -550,7 +549,7 @@ export function createSkillRecordingController(options: {
     setArtifact(artifact) {
       const state = load();
       if (state && !belongsToActiveConversation(state)) return sessionMismatch();
-      if (!state || state.status !== "stopped") {
+      if (state?.status !== "stopped") {
         return { ok: false, error: "只有已停止的录制可以绑定 FileSystem 文件" };
       }
       const previousArtifact = state.artifact;

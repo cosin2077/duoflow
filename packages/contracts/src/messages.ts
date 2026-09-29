@@ -74,6 +74,8 @@ export const ContextSummaryBoundarySchema = z
   .object({
     throughMessageId: MessageIdSchema,
     anchorUserId: MessageIdSchema.nullable().optional(),
+    sourceLastMessageId: MessageIdSchema.nullable().optional(),
+    historyProjectionBudget: z.number().int().nonnegative().optional(),
     originalMessageCount: z.number().int().positive(),
     estimatedTokens: z.number().int().nonnegative(),
     userHistoryVersion: z.literal(1).optional(),
