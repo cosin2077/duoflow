@@ -9,7 +9,7 @@ import {
   type ToolDefinition,
   ToolDefinitionSchema,
 } from "@web-assist/contracts";
-import { parseExpressionAt } from "acorn";
+import { parse } from "acorn";
 
 import { compareMemoryOrder } from "../research/memory";
 import type { PrivilegedCustomToolFetchGrantIssuer } from "./privileged-custom-tool-fetch";
@@ -133,9 +133,12 @@ function runtimeTool(tool: RuntimeToolSource): RuntimeCustomTool {
 }
 
 export function validateCustomToolImplementation(implementation: string): void {
-  const expression = parseExpressionAt(implementation, 0, { ecmaVersion: "latest" });
-  const trailing = implementation.slice(expression.end).trim();
-  if (trailing || !["ArrowFunctionExpression", "FunctionExpression"].includes(expression.type)) {
+  const program = parse(implementation, { ecmaVersion: "latest", sourceType: "script" });
+  const expression = program.body.length === 1 ? program.body[0] : undefined;
+  if (
+    expression?.type !== "ExpressionStatement" ||
+    !["ArrowFunctionExpression", "FunctionExpression"].includes(expression.expression.type)
+  ) {
     throw new Error("Custom tool implementation must be one function expression");
   }
 }

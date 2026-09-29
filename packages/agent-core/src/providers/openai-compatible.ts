@@ -166,7 +166,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             : { response_format: request.responseFormat }),
         }),
       },
-      apiKey,
+      [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
     );
 
     const tools = new Map<number, PartialToolCall>();
@@ -240,7 +240,10 @@ export class OpenAiCompatibleProvider implements ModelProvider {
       const contentType = response.headers.get("content-type")?.trim() ?? "";
       const statusText = response.statusText.trim();
       const preview =
-        redactProviderErrorText(diagnostics.rawPreview, apiKey)
+        redactProviderErrorText(diagnostics.rawPreview, [
+          apiKey,
+          ...Object.values(this.profile.customHeaders ?? {}),
+        ])
           .replace(/\s+/gu, " ")
           .trim()
           .slice(0, 240) || "<empty>";

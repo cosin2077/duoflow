@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import * as promptMessages from "./tool-output";
 import { projectToolOutput } from "./tool-output";
 
-const externalSources: ToolOutputTrust[] = ["page", "web", "server", "cross-tab", "local-file"];
+const externalSources: ToolOutputTrust[] = ["page", "web", "server", "cross-tab", "attachment", "local-file"];
 
 describe("prompt message envelopes", () => {
   it("does not let metadata replace provenance fields", () => {

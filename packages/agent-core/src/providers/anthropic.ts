@@ -149,7 +149,7 @@ export class AnthropicProvider implements ModelProvider {
           })),
         }),
       },
-      apiKey,
+      [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
     );
 
     const tools = new Map<number, ToolBlock>();

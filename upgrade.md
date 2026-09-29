@@ -1,5 +1,31 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-29 Client `0.64.9` 对齐续接
+
+- 冻结只读上游快照：HEAD `58516f9a3ba14f9f65400767325fe7db9d647677`，Client 源码 66,023 行，dirty-worktree SHA-256 `24fed8e4106f74640304ec98bc1f7ec0645d7d51637f98a49d4910700cbbde9f`；62 个行为测试文件清单 SHA-256 `b8a794ab9fe8a3ae3b7f97afeaddad802e1f9bfca4f76d0cc2b694851d7afe3a`。工具合同、Server `0.21.0`、UI 参考未变。上游仍有未提交源码和测试、未跟踪 dataset；本项目只读读取，没有改动。
+- 对话压缩改为九段摘要，九个标题与每段内容均须齐全；normal/super 均限制 8,192 输出 tokens。Provider 对上下文超限时逐步缩小输入预算，最多校准五次；一般可重试失败和摘要校验最多重试两次。新安装默认压缩期限从 600 秒调整到 300 秒，已有显式设置继续保留。
+- 技能指南再次发布前重新净化 enum；旧版已发布指南会清除敏感候选，规范化后重复发布不再重复写入。Chrome 扩展同步这一持久化行为并补充回归。
+- 演示录制先检查原始事件目标的密码/验证码属性，再将普通 contenteditable 子节点归一到宿主；编辑器内的普通交互控件仍作为独立目标记录，正文不进入录制数据。生命周期 Hook 现支持受限名称 `html2canvasPro` 的 `GM_getResourceText`，资源从扩展包内加载并校验 SHA-256。
+- 扩展版本、运行时版本、E2E Oracle 和严格 upstream audit 同步 `0.64.9`；surface index 与 source ledger 重建为 72,798 行、39 个文件、91 个区域。严格 source ledger 尚有 52 个 Client 区域未达到行为级完整证据，完整双运行时与外部 OAuth/Drive 等验收仍未完成。
+- 定向回归、全量测试、构建和脚本审计结果见 [`qa.md`](qa.md)。
+
+## 2026-09-29 Client `0.64.8` 技能参数和演示录制对齐
+
+- 冻结上游 dirty-worktree 快照：HEAD `c2e820af4929e3ccc554332116a73bac30e1c5a1`，Client `0.64.8`，源码 SHA-256 `70823fecab991aa5492aa7a61ea30dfce74866268e251a35c7cd6ea12761a6c3`（65,975 行）；62 个行为测试文件清单 SHA-256 `4b47b83dddcb0d22076a564efda1ecf62e3264777500786c95ed928616be618c`。上游 userscript 和两份测试文件处于未提交修改，另有未跟踪 `userscript/dataset/`；只读保留。工具合同、Server `0.21.0`、Server 快照与 UI 参考指纹未变。
+- 扩展技能参数 schema 现保留 enum 并过滤邮箱、手机号、验证码、4 位以上数字串、长数字 ID 和科学计数法字符串；保留 ISO 日期、常用年份数字和普通小数。候选超过 100 或安全项超过 20 时拒绝；敏感值全部被移除或 enum 为空时拒绝保存/发布。
+- 已存技能指南在列出、发布和执行时重新脱敏与校验；`run_skill_guide` 对枚举外实参返回参数错误，避免旧持久化指南绕过敏感项过滤。
+- 演示录制把编辑器内后代事件归一到最近 `contenteditable` 宿主，显式 `contenteditable=false` 不视为可编辑；描述只取编辑器元数据，不读取正文。正文不进入步骤状态或扩展本地录制存储。
+- 扩展包版本、运行时版本、MV3 manifest、E2E upstream Oracle 和严格 upstream audit 已同步 `0.64.8`；surface index 与 source ledger 更新至 72,750 行、39 个文件、91 个区域。完整双运行时和真实 OAuth/Drive 等验收仍未完成。
+- 细项本地检查见 [`qa.md`](qa.md)。
+
+## 2026-09-29 Client `0.64.7` 对齐续接
+
+- 冻结上游 Client `0.64.7` / Server `0.21.0`：Client HEAD `c2e820af4929e3ccc554332116a73bac30e1c5a1`，源码 SHA-256 `5e3a59ba3a7c3d212f774807ef4ae1dafd44da76d632296cd6f037ee7752958d`，65,924 行；62 个行为测试文件清单 SHA-256 `a09921c393cb77045606321242292879c6c546a6ce5df23453e26b19238cd280`。Client 工具合同 62 项。Server 的 38 个 TypeScript 源文件快照保持 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3`。
+- 对话压缩使用校准后的请求预算分块处理长历史，将此前摘要和历史片段以不可信 envelope 输入；对摘要做结构校验，格式失败时重试一次，Provider 报上下文超限时校准并缩小请求，主动压缩的等待和流读取均受同一超时/取消信号约束。此工作沿用已同步的扩展版本 `0.64.7`。
+- 技能实现校验改为用 Acorn 解析完整脚本，只接受单个箭头函数或函数表达式语句，拒绝分号后或逗号表达式中的额外顶层执行；回归覆盖控制语句括号后的正则字面量与 CR、U+2028、U+2029 行注释边界，不执行被校验代码。
+- 已刷新 upstream audit 基线、E2E Oracle 版本、surface index、source ledger 和本文/对齐/QA 快照。当前 ledger 为 91 区域、72,699 行；Client 有 11 `mapped`、1 `native-upgrade-verified`、41 `unreviewed`。完整逐项双运行时行为仍未验收。
+- 细项验证及外部环境边界见 [`qa.md`](qa.md)。
+
 ## 2026-09-28 Client `0.64.3` 结构化记忆压缩与排序
 
 - 结构化全局/站点记忆分别限制为 4,000 字符；超限时保留最近内容，将较早内容交给当前站点 Provider 摘要（输入最多 4,000 字符、输出最多 2,000 tokens/500 字），保留来源链。Provider 缺失或失败时使用本地有界摘要，调用方取消时不写入。

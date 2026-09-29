@@ -549,6 +549,6 @@ test("extension product metadata follows the pinned client baseline", async () =
     readFile(path.join(root, "apps/extension/wxt.config.ts"), "utf8"),
   ]);
 
-  assert.equal(JSON.parse(packageSource).version, module.UPSTREAM_BASELINE.clientVersion);
+  assert.equal(JSON.parse(packageSource).version, module.UPSTREAM_BASELINE.extensionVersion);
   assert.match(configSource, /\bversion:\s*WEB_ASSIST_VERSION/u);
 });

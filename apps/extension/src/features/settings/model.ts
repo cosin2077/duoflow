@@ -50,7 +50,8 @@ export function splitProviderForSite(
     const globalValue = globalProfile[key];
     if (globalValue === undefined) delete profile[key];
     else profile[key] = globalValue;
-    nextOverride[key] = effectiveProfile[key] ?? "";
+    nextOverride[key] =
+      effectiveProfile[key] ?? (key === "customHeaders" ? {} : "");
   }
   return {
     profile: ProviderProfileSchema.parse(profile),

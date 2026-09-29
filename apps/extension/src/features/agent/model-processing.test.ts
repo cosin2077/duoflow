@@ -59,6 +59,40 @@ describe("ModelProcessingService", () => {
     expect(JSON.stringify(page)).toContain("完成");
   });
 
+  it("merges one-time LLM headers over provider headers without returning their values", async () => {
+    const configured = ProviderProfileSchema.parse({
+      ...profile,
+      customHeaders: { "X-Provider": "provider-secret", "X-Version": "old" },
+    });
+    const createProvider = vi.fn(() =>
+      providerFor(() => ({ items: [{ id: "a", value: "ok" }] })),
+    );
+    const runner = service(() => ({}), {
+      loadProfile: async () => configured,
+      createProvider,
+    });
+
+    const result = await runner.process({
+      instruction: "process",
+      headers: { "x-version": "request-secret", "X-Request": "temporary-secret" },
+      items: [{ id: "a", input: [{ text: "input" }] }],
+      outputSchema: stringSchema,
+    });
+
+    expect(createProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customHeaders: {
+          "X-Provider": "provider-secret",
+          "x-version": "request-secret",
+          "X-Request": "temporary-secret",
+        },
+      }),
+    );
+    expect(JSON.stringify(result)).not.toContain("provider-secret");
+    expect(JSON.stringify(result)).not.toContain("request-secret");
+    expect(JSON.stringify(result)).not.toContain("temporary-secret");
+  });
+
   it("independent 最多并发两个且保留部分成功", async () => {
     let active = 0;
     let peak = 0;

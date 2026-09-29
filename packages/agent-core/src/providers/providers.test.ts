@@ -589,6 +589,27 @@ describe("model provider adapters", () => {
     expect((error as Error).message.length).toBeLessThan(2300);
   });
 
+  it("sends custom provider headers and removes their values from HTTP errors", async () => {
+    const secret = "fixture-custom-header-secret";
+    const configured = ProviderProfileSchema.parse({
+      ...profile("openai-compatible"),
+      customHeaders: { "x-provider-key": secret },
+    });
+    let receivedHeaders: Headers | undefined;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      receivedHeaders = new Headers(init?.headers);
+      return new Response(`request failed: ${secret}`, { status: 401 });
+    });
+
+    const error = await collect(new OpenAiCompatibleProvider(configured, fetch)).catch(
+      (cause: unknown) => cause,
+    );
+
+    expect(receivedHeaders?.get("x-provider-key")).toBe(secret);
+    expect(error).toBeInstanceOf(ProviderStreamError);
+    expect((error as Error).message).not.toContain(secret);
+  });
+
   it("extracts structured provider error details without exposing the full JSON body", async () => {
     const fetch: ProviderFetch = vi.fn(
       async () =>

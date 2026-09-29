@@ -18,7 +18,7 @@ export async function fetchProviderStream(
   fetchImplementation: ProviderFetch,
   input: string,
   init: RequestInit,
-  secret: string,
+  secret: string | readonly string[],
 ): Promise<Response> {
   try {
     const response = await fetchImplementation(input, init);

@@ -11,6 +11,7 @@ export const ToolOutputTrustSchema = z.enum([
   "web",
   "server",
   "cross-tab",
+  "attachment",
   "local-file",
   "generated-data",
 ]);

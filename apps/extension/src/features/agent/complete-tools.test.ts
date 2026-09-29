@@ -22,6 +22,7 @@ import type { SearchProvider } from "../search/provider";
 import type { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import type { PageCommandSender } from "./page-tools";
+import { skillGuideStorageKey } from "./skill-guides";
 import type { BrowserToolDependencies } from "./tools";
 import { createBrowserToolRegistry } from "./tools";
 
@@ -67,7 +68,10 @@ function createRegistry(
 ) {
   const artifacts = overrides.artifacts ?? new ArtifactService(database, () => 10);
   return createBrowserToolRegistry(
-    overrides.send ?? vi.fn(async () => ({})),
+    overrides.send ??
+      vi.fn(async (_target: unknown, command: { type?: string }) =>
+        command.type === "prepareUploadTarget" ? { uploadTargetToken: "test-upload-target" } : {},
+      ),
     {
       navigateRun: vi.fn(async () => undefined),
       openRunTab: vi.fn(async () => undefined),
@@ -217,6 +221,7 @@ describe("complete browser Agent tools", () => {
       "create_ui",
       "cross_page",
       "download_file",
+      "export_conversation",
       "drag_element",
       "fetch_url",
       "get_element_text",
@@ -269,7 +274,7 @@ describe("complete browser Agent tools", () => {
       "web_search",
     ];
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstreamTools).toHaveLength(61);
+    expect(upstreamTools).toHaveLength(62);
     expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);
@@ -475,7 +480,11 @@ describe("complete browser Agent tools", () => {
   it("maps upstream indexed page arguments to native content commands", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
-    const send = vi.fn(async (_target, command) => ({ type: command.type }));
+    const send = vi.fn(async (_target, command) =>
+      command.type === "prepareUploadTarget"
+        ? { uploadTargetToken: "test-upload-target" }
+        : { type: command.type },
+    );
     const registry = createRegistry(database, { send });
 
     await execute(registry, "click_element", { idx: 2 });
@@ -535,8 +544,12 @@ describe("complete browser Agent tools", () => {
         mode: "mouse",
       },
       {
-        type: "uploadFiles",
+        type: "prepareUploadTarget",
         index: 7,
+      },
+      {
+        type: "uploadFiles",
+        uploadTargetToken: "test-upload-target",
         files: [
           { name: "notes.txt", mimeType: "text/plain;charset=utf-8", base64: "aGVsbG8=" },
           { name: "empty.csv", mimeType: "text/csv;charset=utf-8", base64: "" },
@@ -568,7 +581,11 @@ describe("complete browser Agent tools", () => {
         updatedAt: 1,
       }),
     );
-    const send = vi.fn(async (_target, command) => ({ type: command.type }));
+    const send = vi.fn(async (_target, command) =>
+      command.type === "prepareUploadTarget"
+        ? { uploadTargetToken: "test-upload-target" }
+        : { type: command.type },
+    );
     const registry = createRegistry(database, { send, artifacts });
     const tool = registry.get("upload_files");
 
@@ -588,9 +605,13 @@ describe("complete browser Agent tools", () => {
       conversationId,
     );
 
-    expect(send.mock.calls[0]?.[1]).toMatchObject({
-      type: "uploadFiles",
+    expect(send.mock.calls[0]?.[1]).toEqual({
+      type: "prepareUploadTarget",
       target: { name: "documents" },
+    });
+    expect(send.mock.calls[1]?.[1]).toMatchObject({
+      type: "uploadFiles",
+      uploadTargetToken: "test-upload-target",
       files: [
         {
           name: "report.bin",
@@ -621,7 +642,10 @@ describe("complete browser Agent tools", () => {
         "upload_files",
         {
           idx: 1,
-          files: Array.from({ length: 11 }, (_, index) => ({ name: `file-${index}.txt`, content: "" })),
+          files: Array.from({ length: 11 }, (_, index) => ({
+            name: `file-${index}.txt`,
+            content: "",
+          })),
         },
         createId("run"),
         undefined,
@@ -633,7 +657,12 @@ describe("complete browser Agent tools", () => {
       code: "INVALID_MESSAGE",
       message: expect.stringContaining("最多上传 10 个文件"),
     });
-    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls.map(([, command]) => command.type)).toEqual([
+      "prepareUploadTarget",
+      "uploadFiles",
+      "prepareUploadTarget",
+      "releaseUploadTarget",
+    ]);
   });
 
   it("saves stopped demo recordings into the current conversation FileSystem", async () => {
@@ -715,16 +744,104 @@ describe("complete browser Agent tools", () => {
         conversationId,
       );
     await expect(cancel()).rejects.toMatchObject({ code: "file_conflict" });
-    expect(send.mock.calls.some(([, command]) => command.type === "manageSkillRecording" && command.action === "cancel")).toBe(false);
+    expect(
+      send.mock.calls.some(
+        ([, command]) => command.type === "manageSkillRecording" && command.action === "cancel",
+      ),
+    ).toBe(false);
 
     recordingState.artifact = savedArtifact;
-    await expect(cancel()).resolves.toMatchObject({ observation: expect.stringContaining('"ok":true') });
+    await expect(cancel()).resolves.toMatchObject({
+      observation: expect.stringContaining('"ok":true'),
+    });
     await expect(
       fileSystem.execute(
         { action: "read", path: "skills/recordings/skill_demo_test.json" },
         { workspaceId, ownerConvId: conversationId },
       ),
     ).rejects.toMatchObject({ code: "file_not_found" });
+  });
+
+  it("retries a stopped recording idempotently after FileSystem save succeeds but binding fails", async () => {
+    const database = new WebAssistDatabase(`complete-tools-recording-retry-${crypto.randomUUID()}`);
+    databases.push(database);
+    const conversationId = createId("conversation");
+    const fileSystem = new FileSystemService(database, {
+      makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
+    });
+    const recordingState: Record<string, unknown> = {
+      id: "skill_demo_retry",
+      goal: "恢复保存",
+      conversationId,
+      origin: "https://example.test",
+      pageUrl: "https://example.test/reports",
+      status: "stopped",
+      startedAt: 1,
+      stoppedAt: 2,
+      steps: [{ action: "click", instruction: "点击导出" }],
+      incomplete: false,
+      droppedSteps: 0,
+      warnings: [],
+    };
+    let failBinding = true;
+    const send = vi.fn(async (_target, command) => {
+      if (command.type !== "manageSkillRecording") throw new Error("unexpected page command");
+      if (command.action === "setArtifact") {
+        if (failBinding) {
+          failBinding = false;
+          return { ok: false, error: "session storage full" };
+        }
+        recordingState.artifact = command.artifact;
+        return { ok: true, state: structuredClone(recordingState) };
+      }
+      if (command.action === "status" || command.action === "stop") {
+        return { ok: true, state: structuredClone(recordingState) };
+      }
+      throw new Error(`unexpected recording action: ${command.action}`);
+    });
+    const executeFileSystem = fileSystem.execute.bind(fileSystem);
+    const write = vi
+      .spyOn(fileSystem, "execute")
+      .mockImplementation(async (...args) => executeFileSystem(...args));
+    const registry = createRegistry(database, { send, fileSystem });
+
+    await expect(
+      execute(
+        registry,
+        "manage_skill_recording",
+        { action: "stop" },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+        false,
+        conversationId,
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
+    expect(recordingState).not.toHaveProperty("artifact");
+
+    await expect(
+      execute(
+        registry,
+        "manage_skill_recording",
+        { action: "retry_save" },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+        false,
+        conversationId,
+      ),
+    ).resolves.toMatchObject({ observation: expect.stringContaining('"ok":true') });
+
+    const workspaceId = `origin:https://example.test:conversation:${conversationId}`;
+    expect(
+      (await database.fileSystemVersions.toArray()).filter(
+        ({ workspaceId: recordWorkspaceId }) => recordWorkspaceId === workspaceId,
+      ),
+    ).toHaveLength(1);
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(recordingState.artifact).toMatchObject({
+      path: "skills/recordings/skill_demo_retry.json",
+    });
   });
 
   it("accepts the upstream wait duration field", async () => {
@@ -1390,7 +1507,18 @@ describe("complete browser Agent tools", () => {
             description: "Optional report identifier",
             minLength: 3,
             default: "private@example.com",
-            enum: ["private@example.com"],
+            enum: [
+              "csv",
+              "json",
+              "2026-09-29",
+              "private@example.com",
+              "OTP 314159",
+              "+8613812345678",
+              "123456",
+              "4111111111111111",
+              "1e21",
+              "A".repeat(40),
+            ],
           },
           filters: {
             type: "array",
@@ -1432,9 +1560,9 @@ describe("complete browser Agent tools", () => {
       },
     });
     expect(preview.observation).not.toMatch(/314159|731942|hunter2|private@example\.com/u);
-    expect((await execute(registry, "manage_skills", { action: "list" })).observation).not.toContain(
-      "export_report",
-    );
+    expect(
+      (await execute(registry, "manage_skills", { action: "list" })).observation,
+    ).not.toContain("export_report");
 
     const saved = await execute(
       registry,
@@ -1461,15 +1589,109 @@ describe("complete browser Agent tools", () => {
     expect(guide?.parameters.properties).toHaveProperty("param1");
     expect(guide?.parameters.required ?? []).toContain("param1");
     expect(guide?.parameters.properties).toMatchObject({
-      report_id: { type: "string", minLength: 3 },
-      filters: { type: "array", items: { type: "object", properties: { enabled: { type: "boolean" } } } },
+      report_id: {
+        type: "string",
+        minLength: 3,
+        enum: ["csv", "json", "2026-09-29"],
+      },
+      filters: {
+        type: "array",
+        items: { type: "object", properties: { enabled: { type: "boolean" } } },
+      },
     });
     expect(guide?.parameters.properties.report_id).not.toHaveProperty("default");
-    expect(guide?.parameters.properties.report_id).not.toHaveProperty("enum");
+    expect(guide?.parameters.properties.report_id?.enum).toEqual(["csv", "json", "2026-09-29"]);
     expect(guide?.steps[0]?.instruction).toContain("[敏感值已省略]");
     expect(JSON.stringify(guide)).not.toContain("private@example.com");
     expect(JSON.stringify(guide)).not.toMatch(/314159|731942|hunter2/u);
     expect(JSON.stringify(guide)).not.toContain('"idx":12');
+
+    await expect(
+      execute(
+        registry,
+        "save_skill_draft",
+        {
+          name: "unsafe_enum_only",
+          description: "拒绝只含敏感值的枚举",
+          sourceKind: "manual",
+          parameters: {
+            type: "object",
+            properties: { code: { type: "string", enum: ["OTP 314159"] } },
+          },
+          steps: [{ action: "note", instruction: "待人工检查" }],
+        },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+      ),
+    ).rejects.toThrow("参数 schema 的 enum 至少保留一个可安全使用的选项");
+
+    await expect(
+      execute(
+        registry,
+        "save_skill_draft",
+        {
+          name: "empty_enum",
+          description: "拒绝空枚举",
+          sourceKind: "manual",
+          parameters: { type: "object", properties: { code: { type: "string", enum: [] } } },
+          steps: [{ action: "note", instruction: "待人工检查" }],
+        },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+      ),
+    ).rejects.toThrow("参数 schema 的 enum 至少保留一个可安全使用的选项");
+
+    await expect(
+      execute(
+        registry,
+        "save_skill_draft",
+        {
+          name: "too_many_enum_options",
+          description: "拒绝过多安全枚举项",
+          sourceKind: "manual",
+          parameters: {
+            type: "object",
+            properties: {
+              format: {
+                type: "string",
+                enum: Array.from({ length: 21 }, (_, index) => `format-${index}`),
+              },
+            },
+          },
+          steps: [{ action: "note", instruction: "待人工检查" }],
+        },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+      ),
+    ).rejects.toThrow("参数 enum 最多保留 20 个安全选项");
+
+    await expect(
+      execute(
+        registry,
+        "save_skill_draft",
+        {
+          name: "too_many_candidates",
+          description: "拒绝过多枚举候选",
+          sourceKind: "manual",
+          parameters: {
+            type: "object",
+            properties: {
+              format: {
+                type: "string",
+                enum: Array.from({ length: 101 }, (_, index) => `format-${index}`),
+              },
+            },
+          },
+          steps: [{ action: "note", instruction: "待人工检查" }],
+        },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+      ),
+    ).rejects.toThrow("参数 enum 最多包含 100 个候选选项");
 
     const verified = JSON.parse(
       (
@@ -1480,25 +1702,84 @@ describe("complete browser Agent tools", () => {
         })
       ).observation,
     ) as Record<string, unknown>;
-    expect(verified).toMatchObject({ valid: true, executed: false, validationLevel: "structure_only" });
+    expect(verified).toMatchObject({
+      valid: true,
+      executed: false,
+      validationLevel: "structure_only",
+    });
     await execute(registry, "manage_skills", {
       action: "publish",
       name: "export_report",
       scope: "site",
       confirmed: true,
     });
+    const publishedGuideKey = skillGuideStorageKey("site", "example.test", "export_report");
+    const publishedGuide = await database.globalState.get(publishedGuideKey);
+    if (!publishedGuide) throw new Error("published guide fixture is missing");
+    const publishedGuideValue = publishedGuide.value as Record<string, unknown>;
+    const parameters = publishedGuideValue.parameters as {
+      properties: Record<string, { enum?: unknown[] }>;
+    };
+    await database.globalState.put({
+      ...publishedGuide,
+      value: {
+        ...publishedGuideValue,
+        parameters: {
+          ...parameters,
+          properties: {
+            ...parameters.properties,
+            report_id: { ...parameters.properties.report_id, enum: ["OTP 271828", "csv"] },
+          },
+        },
+      },
+    });
+    const republished = await execute(registry, "manage_skills", {
+      action: "publish",
+      name: "export_report",
+      scope: "site",
+      confirmed: true,
+    });
+    expect(JSON.parse(republished.observation)).toMatchObject({
+      status: "published",
+      message: "技能已发布",
+    });
+    const sanitizedPublishedGuide = await database.globalState.get(publishedGuideKey);
+    expect(sanitizedPublishedGuide?.value).toMatchObject({
+      status: "published",
+      parameters: { properties: { report_id: { enum: ["csv"] } } },
+    });
+    expect(JSON.stringify(sanitizedPublishedGuide)).not.toContain("271828");
+    const republishSnapshot = structuredClone(sanitizedPublishedGuide);
+    await execute(registry, "manage_skills", {
+      action: "publish",
+      name: "export_report",
+      scope: "site",
+      confirmed: true,
+    });
+    expect(await database.globalState.get(publishedGuideKey)).toEqual(republishSnapshot);
+
     const guideRun = await execute(registry, "run_skill_guide", {
       name: "export_report",
-      parameters: { param1: "ops@example.test" },
+      parameters: { param1: "ops@example.test", report_id: "csv" },
     });
     expect(JSON.parse(guideRun.observation)).toEqual(
       expect.objectContaining({
-      type: "user-guide",
-      steps: expect.arrayContaining([
-          expect.objectContaining({ index: 1, parameter: "param1", runtimeValue: "ops@example.test" }),
-      ]),
+        type: "user-guide",
+        steps: expect.arrayContaining([
+          expect.objectContaining({
+            index: 1,
+            parameter: "param1",
+            runtimeValue: "ops@example.test",
+          }),
+        ]),
       }),
     );
+    await expect(
+      execute(registry, "run_skill_guide", {
+        name: "export_report",
+        parameters: { report_id: "private@example.com" },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
 
     const updateInput = {
       action: "update",
@@ -1506,7 +1787,12 @@ describe("complete browser Agent tools", () => {
       scope: "site",
       expectedVersion: 1,
       newSteps: [
-        { action: "input", parameter: "query", target: { label: "查询词" }, instruction: "输入查询词" },
+        {
+          action: "input",
+          parameter: "query",
+          target: { label: "查询词" },
+          instruction: "输入查询词",
+        },
       ],
       newParameters: {
         type: "object",
@@ -1519,15 +1805,16 @@ describe("complete browser Agent tools", () => {
       newSuccessCriteria: ["页面显示导出完成"],
     };
     const updatePreview = JSON.parse(
-      (
-        await execute(registry, "manage_skills", updateInput)
-      ).observation,
+      (await execute(registry, "manage_skills", updateInput)).observation,
     );
     expect(updatePreview).toMatchObject({
       need_confirmation: true,
       preview: {
         parameters: {
-          properties: expect.objectContaining({ month: expect.any(Object), query: expect.any(Object) }),
+          properties: expect.objectContaining({
+            month: expect.any(Object),
+            query: expect.any(Object),
+          }),
           required: expect.arrayContaining(["query"]),
         },
         preconditions: ["已登录"],
@@ -1556,6 +1843,46 @@ describe("complete browser Agent tools", () => {
     await expect(
       execute(registry, "run_skill_guide", { name: "export_report" }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+
+    const guideKey = skillGuideStorageKey("site", "example.test", "export_report");
+    const storedGuide = await database.globalState.get(guideKey);
+    expect(storedGuide).toBeDefined();
+    await database.globalState.put({
+      ...(storedGuide as NonNullable<typeof storedGuide>),
+      value: {
+        ...(storedGuide?.value as Record<string, unknown>),
+        status: "published",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", enum: ["OTP 314159", "private@example.com"] },
+          },
+          required: ["query"],
+        },
+      },
+    });
+    const invalidStoredGuide = JSON.parse(
+      (
+        await execute(registry, "manage_skills", {
+          action: "verify",
+          name: "export_report",
+          scope: "site",
+        })
+      ).observation,
+    ) as Record<string, unknown>;
+    expect(invalidStoredGuide).toMatchObject({
+      valid: false,
+      errors: expect.arrayContaining(["参数 schema 的 enum 至少保留一个可安全使用的选项"]),
+    });
+    await expect(execute(registry, "manage_skills", { action: "list" })).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+    });
+    await expect(
+      execute(registry, "run_skill_guide", {
+        name: "export_report",
+        parameters: { query: "private" },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
   });
 
   it("refuses to update or delete an annotation from another page", async () => {

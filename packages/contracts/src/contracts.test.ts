@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -15,7 +16,9 @@ import {
   contextCalibrationModelKey,
   createId,
   DomainErrorCodeSchema,
+  LlmHeadersSchema,
   MemoryEntrySchema,
+  mergeLlmHeaders,
   NativeRequestSchema,
   nativeCapabilityForMethod,
   PageProvidedToolSchema,
@@ -325,6 +328,7 @@ describe("shared contracts", () => {
         throughMessageId,
         originalMessageCount: 24,
         estimatedTokens: 6400,
+        userHistoryVersion: 1,
       },
       createdAt: 1,
       updatedAt: 1,
@@ -334,6 +338,7 @@ describe("shared contracts", () => {
       throughMessageId,
       originalMessageCount: 24,
       estimatedTokens: 6400,
+      userHistoryVersion: 1,
     });
   });
 
@@ -607,6 +612,34 @@ describe("shared contracts", () => {
     expect(profile.visionModel).toBe("vision-model");
   });
 
+  it("validates and merges optional LLM request headers without reserved fields", () => {
+    expect(LlmHeadersSchema.parse({ "x-api-version": " 2024-01-01 " })).toEqual({
+      "x-api-version": "2024-01-01",
+    });
+    expect(() => LlmHeadersSchema.parse({ Authorization: "Bearer secret" })).toThrow();
+    expect(() => LlmHeadersSchema.parse({ "X-Token": "one", "x-token": "two" })).toThrow();
+    expect(LlmHeadersSchema.parse(runInNewContext('({ "X-Trace": "trace-1" })'))).toEqual({
+      "X-Trace": "trace-1",
+    });
+    expect(() =>
+      LlmHeadersSchema.parse(
+        Object.assign(Object.create({ inherited: true }), { "X-Trace": "trace-1" }),
+      ),
+    ).toThrow();
+    expect(() => LlmHeadersSchema.parse({ "x-token": "bad\nvalue" })).toThrow();
+    expect(() =>
+      LlmHeadersSchema.parse(
+        Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`x-${i}`, "v"])),
+      ),
+    ).toThrow();
+    expect(
+      mergeLlmHeaders(
+        { "X-Provider": "one", "X-Version": "old" },
+        { "x-version": "new", "X-Request": "single" },
+      ),
+    ).toEqual({ "X-Provider": "one", "x-version": "new", "X-Request": "single" });
+  });
+
   it("materializes the complete product settings without inventing a provider", () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },
@@ -639,7 +672,10 @@ describe("shared contracts", () => {
       executionMode: "guarded",
       fullAccessEnabled: false,
       resumeInterruptedRuns: false,
-      compactTimeoutSec: 600,
+      compactTimeoutSec: 300,
+      conversationExportFormat: "json",
+      conversationExportIncludeExecution: false,
+      conversationExportIncludeAttachments: false,
       crossTabAutoRun: false,
       autoSteering: false,
       autoSteerOnComplete: false,
@@ -657,10 +693,10 @@ describe("shared contracts", () => {
     });
   });
 
-  it("normalizes compact deadlines to the upstream range and 600 second default", () => {
-    expect(SettingsSnapshotSchema.parse({ providers: { profiles: [] } }).agent.compactTimeoutSec).toBe(
-      600,
-    );
+  it("normalizes compact deadlines to the upstream range and 300 second default", () => {
+    expect(
+      SettingsSnapshotSchema.parse({ providers: { profiles: [] } }).agent.compactTimeoutSec,
+    ).toBe(300);
     expect(
       SettingsSnapshotSchema.parse({
         providers: { profiles: [] },

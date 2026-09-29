@@ -1,5 +1,30 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-29 Client `0.64.9` 压缩协议、技能发布和录制对齐
+
+- 上游冻结快照：HEAD `58516f9a3ba14f9f65400767325fe7db9d647677`，Client 66,023 行，SHA-256 `24fed8e4106f74640304ec98bc1f7ec0645d7d51637f98a49d4910700cbbde9f`；行为测试清单 62 个文件，SHA-256 `b8a794ab9fe8a3ae3b7f97afeaddad802e1f9bfca4f76d0cc2b694851d7afe3a`。工具合同 62 项；Server `0.21.0` 快照和 UI 指纹未变。上游工作树仍有未提交源码、测试与未跟踪 dataset，本项目未改动上游。
+- 对齐九段上下文摘要，要求九个标题与正文齐全；normal/super 输出上限均为 8,192 tokens。上下文超限回归覆盖连续三次收缩预算，校验/可重试错误最多重试两次；默认压缩超时同步为 300 秒。技能发布回归验证旧已发布 schema 中敏感 enum 会被清除，清理后重复发布不再写入。敏感录制事件先检查原始目标，再将普通编辑器后代归一到宿主。
+- Extension 全量 Vitest：184 个测试文件、1,543/1,543 通过。对齐增量定向回归 5 个文件、173/173 通过；Contracts 完整 Vitest 5 个文件、57/57 通过。
+- Extension TypeScript 检查、Contracts TypeScript 检查、改动文件 Biome、仓库脚本测试 35/35、仓库 credential audit、upstream alignment audit、surface-index check、source-ledger progress audit、Server AST parity audit 与 `git diff --check` 通过。Server AST parity 报告 36 个 `source-verified`、2 个 `native-upgrade-verified` 文件及 2 个已记录差异（`server/auth/auth-tenant`、`server/version`）。
+- MV3 production build 成功；生成 manifest 为 `0.64.9` / Manifest V3。产物包含 `html2canvas-pro` 和许可证，资源 SHA-256 `4a66f576c0f7da700f7d31f10cb7f7a75bf3513ada7f1b6dfbad017950ec0819`。构建保留既有大 chunk 警告。
+- Source ledger 覆盖 72,798 行、39 个文件、91 个区域；Client 11 `mapped`、1 `native-upgrade-verified`、41 `unreviewed`，Server 36 `source-verified`、2 `native-upgrade-verified`。严格账本仍有 52 个 Client 区域不具备完整行为证据；行覆盖率不能证明逐项双运行时等价。
+- 未执行 Chrome 安装后完整交互、真实 Google OAuth/Drive、生产 Server、Service Worker 终止/唤醒、OOPIF/设备行为和 62 项逐案双运行时差分；这些仍需各自环境证据。
+
+## 2026-09-29 Client `0.64.8` 技能参数和演示录制对齐
+
+- 上游 Client dirty-worktree 快照与行为测试清单各连续双读稳定（实际连续四次）；HEAD `c2e820af4929e3ccc554332116a73bac30e1c5a1`，Client SHA-256 `70823fecab991aa5492aa7a61ea30dfce74866268e251a35c7cd6ea12761a6c3`，65,975 行；62 个行为测试文件，清单 SHA-256 `4b47b83dddcb0d22076a564efda1ecf62e3264777500786c95ed928616be618c`；62 个工具合同。Server `0.21.0` 的 38 个 TypeScript 文件摘要不变。
+- 定向 Extension Vitest：`skill-guides.test.ts`、`skill-recording.test.ts`、`complete-tools.test.ts`，64/64 通过；覆盖 enum 敏感值剔除与日期/年份豁免、100/20 项限制、空 enum 和旧持久化 schema 校验、枚举外运行参数拒绝、contenteditable 正文在步骤和本地存储中不落盘。
+- Extension TypeScript 检查通过；Biome 针对本轮变更文件发现并修正一个回调返回值规则。全量 Extension Vitest、workspace 类型检查、MV3 production build、仓库脚本测试及对齐审计的最终结果仍待本轮结束前补录。
+- source ledger：39 个文件、91 个区域、72,750 行；Client 11 `mapped`、1 `native-upgrade-verified`、41 `unreviewed`，Server 36 `source-verified`、2 `native-upgrade-verified`。严格账本仍有 52 个 Client 区域缺少完整行为级证据。
+- 未验收真实 Google OAuth/Drive、生产 Server、Chrome Service Worker 终止/唤醒、OOPIF/目标设备行为及 62 项逐案双运行时差分；不以静态索引和本地回归替代这些证据。
+
+## 2026-09-29 Client `0.64.7` 对齐续接
+
+- 上游 Client 源码与 HEAD 双读稳定；严格 upstream audit 固定 Client `0.64.7`、Server `0.21.0`、62 个工具合同、62 个行为测试文件。surface index 与 source ledger 由当前稳定快照重新生成。
+- 定向 Extension Vitest：context-summary、workflow、runtime-customization 三个文件，117/117 通过；覆盖摘要分块、五段校验、格式重试、超限后缩小预算、停止/超时和 Acorn 技能脚本语法边界。
+- 完整 Extension Vitest、各 workspace 类型检查、生产构建、Chromium E2E、仓库脚本、格式检查及 Server parity 检查将在本轮最终验收后补录。
+- source ledger 当前 39 个文件、91 个区域、72,699 行，Client 有 41 个 `unreviewed` 和 11 个 `mapped` 区域；严格完整审计仍不能证明 Client 全部行为级等价。真实 OAuth/Drive、生产 Server、Service Worker 终止/唤醒、OOPIF/目标设备行为和 62 项双运行时差分未在本地验证。
+
 ## 2026-09-28 Client `0.64.3` 记忆压缩排序与交付复验
 
 - 记忆更新按 `updatedAt` 排序；自动压缩摘要作为旧历史优先进入下一轮压缩。新增回归确认较早创建但刚编辑的记录会完整保留，跨作用域同时间戳仍保持全局记忆先于站点记忆。

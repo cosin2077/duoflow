@@ -43,6 +43,39 @@ function createDatabase() {
   return database;
 }
 
+function validHandoffSummary(
+  overrides: Partial<
+    Record<
+      "goal" | "technology" | "page" | "errors" | "debugging" | "users" | "todo" | "work" | "next",
+      string
+    >
+  > = {},
+): string {
+  const sections = {
+    goal: "完成用户请求。",
+    technology: "TypeScript 与 Vitest。",
+    page: "打开页面并读取内容。",
+    errors: "无。",
+    debugging: "实现已完成。",
+    users: "用户要求完成该功能。",
+    todo: "无。",
+    work: "实现并验证。",
+    next: "无。",
+    ...overrides,
+  };
+  return [
+    `1. 用户的最终目标与偏好：${sections.goal}`,
+    `2. 关键技术概念与使用的工具：${sections.technology}`,
+    `3. 涉及的页面与操作：${sections.page}`,
+    `4. 错误与修复：${sections.errors}`,
+    `5. 已解决的问题与进行中的排查：${sections.debugging}`,
+    `6. 所有用户消息：${sections.users}`,
+    `7. 待办任务：${sections.todo}`,
+    `8. 当前工作：${sections.work}`,
+    `9. 可选的下一步：${sections.next}`,
+  ].join("\n");
+}
+
 afterEach(async () => {
   vi.restoreAllMocks();
   await Promise.all(databases.splice(0).map((database) => database.delete()));
@@ -2806,15 +2839,14 @@ describe("AgentWorkflow", () => {
   it("appends a structured context summary without deleting canonical history", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
+    const timeout = vi.spyOn(AbortSignal, "timeout");
     const outputs = [
       "页面标题是 Example",
-      [
-        "目标与约束：读取当前页面标题。",
-        "已完成事项：执行页面快照。",
-        "当前状态：页面标题是 Example。",
-        "必要资料：页面 URL https://example.test/article。",
-        "后续动作：无。",
-      ].join("\n"),
+      validHandoffSummary({
+        goal: "读取当前页面标题。",
+        page: "读取 https://example.test/article 的页面标题。",
+        debugging: "页面标题是 Example。",
+      }),
     ];
     const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
     const workflow = new AgentWorkflow({
@@ -2852,20 +2884,199 @@ describe("AgentWorkflow", () => {
     );
     expect(compacted.messages.at(-1)).toMatchObject({
       role: "system",
-      content: expect.stringContaining("当前状态：页面标题是 Example。"),
+      content: expect.stringContaining("5. 已解决的问题与进行中的排查：页面标题是 Example。"),
       contextSummary: {
         throughMessageId: before.messages.at(-1)?.id,
         anchorUserId: null,
         originalMessageCount: before.messages.length,
+        userHistoryVersion: 1,
       },
     });
-    expect(requests.at(-1)?.maxOutputTokens).toBe(8_192);
-    expect(requests.at(-1)?.messages.at(-1)?.content).toContain("五项输出");
+    expect(compacted.messages.at(-1)?.content).toContain('"text":"读取页面标题"');
+    expect(requests.at(-1)?.maxOutputTokens).toBe(10_000);
+    expect(requests.at(-1)?.messages.at(-1)?.content).toContain("九段输出");
+    expect(requests.at(-1)?.messages.at(-1)?.content).toContain("跳过第 6 段");
+    expect(timeout).toHaveBeenCalledWith(300_000);
 
     await expect(workflow.compact(started.run.id)).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
       message: "The conversation is already compacted through its latest complete message",
     });
+  });
+
+  it("summarizes overflowing user history and keeps the recent canonical text", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let modelCall = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          modelCall += 1;
+          yield {
+            type: "text" as const,
+            delta:
+              modelCall === 1
+                ? "已完成页面检查"
+                : validHandoffSummary({
+                    goal: "完成用户提出的页面检查要求。",
+                    users: "用户要求检查页面，之后补充了最新约束。",
+                    debugging: "页面检查完成并已核对结果。",
+                  }),
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const prompt = `HEAD_REQUIREMENT ${"检查此页面".repeat(2_600)} TAIL_CORRECTION`;
+    const started = await workflow.start({ prompt, target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    const compacted = await workflow.compact(started.run.id);
+    const request = requests.at(-1);
+    const savedSummary = compacted.messages.at(-1);
+
+    expect(request?.maxOutputTokens).toBe(10_000);
+    expect(request?.messages.at(-1)?.content).toContain("不超过 2000 tokens");
+    expect(savedSummary?.content).toContain("用户要求简述（模型生成）");
+    expect(savedSummary?.content).toContain("HEAD_REQUIREMENT");
+    expect(savedSummary?.content).toContain("TAIL_CORRECTION");
+    expect(savedSummary?.contextSummary?.userHistoryVersion).toBe(1);
+    expect(savedSummary?.content?.match(/6\. 所有用户消息/g)).toHaveLength(1);
+  });
+
+  it("retries one invalid handoff summary and records only the valid result", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const summaryRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let modelCall = 0;
+    let summaryCall = 0;
+    const validSummary = validHandoffSummary({
+      goal: "检查页面。",
+      debugging: "页面读取完成，结果已核对。",
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          modelCall += 1;
+          const lastContent = request.messages.at(-1)?.content;
+          const isCompaction = typeof lastContent === "string" && lastContent.includes("九段输出");
+          if (!isCompaction) {
+            yield { type: "text" as const, delta: "页面读取完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          summaryRequests.push(request);
+          summaryCall += 1;
+          yield {
+            type: "text" as const,
+            delta: summaryCall === 1 ? "无法解析的自由文本" : validSummary,
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const compacted = await workflow.compact(started.run.id);
+
+    expect(summaryRequests).toHaveLength(2);
+    expect(summaryRequests[1]?.messages.at(-1)?.content).toContain("上一次未返回有效摘要");
+    expect(compacted.messages.at(-1)?.content).toContain("6. 所有用户消息");
+    expect(compacted.messages.at(-1)?.content).toContain('"text":"检查页面"');
+    expect(modelCall).toBe(3);
+  });
+
+  it("retries summary chunks at progressively smaller calibrated budgets after repeated context overflow", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const limitedProfile = ProviderProfileSchema.parse({ ...profile, contextWindow: 16_384 });
+    const summaryRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let compactionRequests = 0;
+    const validSummary = validHandoffSummary({
+      goal: "完成多轮页面检查。",
+      debugging: "摘要已滚动合并。",
+      work: "已读取历史轮次。",
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => limitedProfile,
+      createProvider: () => ({
+        profile: limitedProfile,
+        async *stream(request) {
+          const lastContent = request.messages.at(-1)?.content;
+          const isCompaction = typeof lastContent === "string" && lastContent.includes("九段输出");
+          if (!isCompaction) {
+            yield { type: "text" as const, delta: "阶段完成" };
+            yield { type: "finish" as const, reason: "stop" };
+            return;
+          }
+          summaryRequests.push(request);
+          compactionRequests += 1;
+          if (compactionRequests <= 3) {
+            throw new ProviderStreamError(
+              "PROVIDER_ERROR",
+              "Model provider returned HTTP 400: maximum context length exceeded",
+            );
+          }
+          yield { type: "text" as const, delta: validSummary };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    let started = await workflow.start({
+      prompt: `history-0 ${"x".repeat(8_000)}`,
+      target: target(),
+    });
+    await workflow.waitForIdle(started.run.id);
+    for (let index = 1; index < 4; index += 1) {
+      started = await workflow.continueDraftFromUser(
+        started.run.id,
+        `history-${index} ${"x".repeat(8_000)}`,
+        target(),
+      );
+      await workflow.waitForIdle(started.run.id);
+    }
+
+    const compacted = await workflow.compact(started.run.id);
+
+    expect(summaryRequests.length).toBeGreaterThanOrEqual(5);
+    expect(JSON.stringify(summaryRequests[1]?.messages).length).toBeLessThan(
+      JSON.stringify(summaryRequests[0]?.messages).length,
+    );
+    expect(JSON.stringify(summaryRequests[2]?.messages).length).toBeLessThan(
+      JSON.stringify(summaryRequests[1]?.messages).length,
+    );
+    expect(JSON.stringify(summaryRequests[3]?.messages).length).toBeLessThan(
+      JSON.stringify(summaryRequests[2]?.messages).length,
+    );
+    expect(summaryRequests[1]?.messages.at(-1)?.content).toContain("上一次未返回有效摘要");
+    expect(summaryRequests[4]?.messages.at(-1)?.content).not.toContain("上一次未返回有效摘要");
+    expect(
+      compacted.conversation.stats?.contextCalibrationByModel?.[
+        contextCalibrationModelKey(limitedProfile)
+      ]?.factor,
+    ).toBeGreaterThan(1);
+    expect(compacted.messages.at(-1)?.content).toContain("6. 所有用户消息");
+    expect(compacted.messages.at(-1)?.content).toContain('"text":"history-0 ');
   });
 
   it("excludes persistent notices from the compaction boundary, count, and model input", async () => {
@@ -2887,13 +3098,11 @@ describe("AgentWorkflow", () => {
             delta:
               modelCall === 1
                 ? "页面读取完成"
-                : [
-                    "目标与约束：读取页面内容。",
-                    "已完成事项：页面读取完成。",
-                    "当前状态：摘要仅使用真实对话。",
-                    "必要资料：无。",
-                    "后续动作：无。",
-                  ].join("\n"),
+                : validHandoffSummary({
+                    goal: "读取页面内容。",
+                    debugging: "摘要仅使用真实对话。",
+                    work: "页面读取完成。",
+                  }),
           };
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -3004,13 +3213,10 @@ describe("AgentWorkflow", () => {
             });
             yield {
               type: "text" as const,
-              delta: [
-                "目标与约束：读取页面标题。",
-                "已完成事项：页面标题读取完成。",
-                "当前状态：标题为 Example。",
-                "必要资料：无。",
-                "后续动作：无。",
-              ].join("\n"),
+              delta: validHandoffSummary({
+                goal: "读取页面标题。",
+                debugging: "页面标题读取完成，标题为 Example。",
+              }),
             };
           }
           yield { type: "finish" as const, reason: "stop" };
@@ -3071,13 +3277,10 @@ describe("AgentWorkflow", () => {
           } else {
             yield {
               type: "text" as const,
-              delta: [
-                "目标与约束：完成当前页面任务。",
-                "已完成事项：页面任务完成。",
-                "当前状态：任务已结束。",
-                "必要资料：无。",
-                "后续动作：无。",
-              ].join("\n"),
+              delta: validHandoffSummary({
+                goal: "完成当前页面任务。",
+                debugging: "页面任务完成，已无阻塞。",
+              }),
             };
           }
           yield { type: "finish" as const, reason: "stop" };
@@ -3104,7 +3307,7 @@ describe("AgentWorkflow", () => {
         { role: "assistant", content: "任务完成" },
         {
           role: "system",
-          content: expect.stringContaining("目标与约束：完成当前页面任务。"),
+          content: expect.stringContaining("用户的最终目标与偏好：完成当前页面任务。"),
           contextSummary: { throughMessageId: request.throughMessageId },
         },
       ],
@@ -3146,13 +3349,10 @@ describe("AgentWorkflow", () => {
           } else {
             yield {
               type: "text" as const,
-              delta: [
-                "目标与约束：完成任务。",
-                "已完成事项：任务已完成。",
-                "当前状态：无阻塞。",
-                "必要资料：无。",
-                "后续动作：无。",
-              ].join("\n"),
+              delta: validHandoffSummary({
+                goal: "完成任务。",
+                debugging: "任务已完成，无阻塞。",
+              }),
             };
           }
           yield { type: "finish" as const, reason: "stop" };

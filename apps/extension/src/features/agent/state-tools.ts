@@ -2,10 +2,10 @@ import {
   domainError,
   HttpOriginSchema,
   type PageTarget,
-  type ToolCapability,
-  type ToolCall,
   type StoredSkill,
   StoredSkillSchema,
+  type ToolCall,
+  type ToolCapability,
 } from "@web-assist/contracts";
 import { z } from "zod";
 
@@ -15,13 +15,15 @@ import { ConversationStateStore } from "./conversation-state";
 import { validateCustomToolImplementation } from "./runtime-customization";
 import {
   renderSkillGuide,
-  sanitizeSkillGuideDraft,
-  sanitizeSkillParameterSchema,
-  sanitizeSkillGuideText,
   type SkillGuide,
   SkillGuideSchema,
+  sanitizeSkillGuideDraft,
+  sanitizeSkillGuideText,
+  sanitizeSkillParameterSchema,
   skillGuideStorageKey,
+  skillSchemaContainsEmptyEnum,
   validateSkillGuide,
+  validateSkillGuideParameters,
 } from "./skill-guides";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -101,7 +103,10 @@ const SaveSkillDraftSchema = z
   })
   .strict();
 const SkillTargetShape = {
-  name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).optional(),
+  name: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
+    .optional(),
   scope: z.enum(["global", "site"]).default("global"),
 };
 const ManageSkillsSchema = z
@@ -136,8 +141,13 @@ function mergeSkillParameters(
     throw new Error("parameters 必须是对象 schema");
   }
   const sanitized = sanitizeSkillParameterSchema(raw);
+  if (skillSchemaContainsEmptyEnum(sanitized)) {
+    throw new Error("参数 schema 的 enum 至少保留一个可安全使用的选项");
+  }
   const rawProperties =
-    sanitized.properties && typeof sanitized.properties === "object" && !Array.isArray(sanitized.properties)
+    sanitized.properties &&
+    typeof sanitized.properties === "object" &&
+    !Array.isArray(sanitized.properties)
       ? (sanitized.properties as Record<string, unknown>)
       : {};
   const properties = Object.fromEntries(
@@ -149,7 +159,9 @@ function mergeSkillParameters(
       : {};
   Object.assign(properties, generatedProperties);
   const requestedRequired = Array.isArray(sanitized.required)
-    ? sanitized.required.filter((key): key is string => typeof key === "string" && Object.hasOwn(properties, key))
+    ? sanitized.required.filter(
+        (key): key is string => typeof key === "string" && Object.hasOwn(properties, key),
+      )
     : [];
   for (const key of Object.keys(generatedProperties)) requestedRequired.push(key);
   return {
@@ -208,10 +220,7 @@ function mergeSkillStepParameters(input: {
   };
 }
 
-function normalizeSkillGuideUpdate(
-  guide: SkillGuide,
-  input: z.infer<typeof ManageSkillsSchema>,
-) {
+function normalizeSkillGuideUpdate(guide: SkillGuide, input: z.infer<typeof ManageSkillsSchema>) {
   const sanitized = sanitizeSkillGuideDraft({
     name: guide.name,
     description: input.newDescription ?? guide.description,
@@ -438,7 +447,10 @@ export class ToolStateService {
     const existingScript = await this.database.skills.get(id);
     const existingGuide = await this.database.globalState.get(key);
     if (existingScript || existingGuide) {
-      throw domainError("INVALID_CONFIGURATION", `技能 ${input.name} 已存在，请使用 manage_skills update`);
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        `技能 ${input.name} 已存在，请使用 manage_skills update`,
+      );
     }
     if (!input.confirmed) {
       return {
@@ -496,7 +508,8 @@ export class ToolStateService {
 
     if (input.action === "verify" || input.action === "test") {
       if (guide) {
-        const validation = validateSkillGuide(guide);
+        const parameters = sanitizeSkillParameterSchema(guide.parameters);
+        const validation = validateSkillGuide({ ...guide, parameters });
         return {
           ok: true,
           name,
@@ -555,24 +568,58 @@ export class ToolStateService {
           },
         };
       }
-      const validation = validateSkillGuide(guide);
+      const parameters = sanitizeSkillParameterSchema(guide.parameters);
+      const validation = validateSkillGuide({ ...guide, parameters });
       if (!validation.ok) {
-        throw domainError("INVALID_CONFIGURATION", `技能指南未通过结构检查：${validation.errors.join("；")}`);
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          `技能指南未通过结构检查：${validation.errors.join("；")}`,
+        );
+      }
+      const alreadyPublished = guide.status === "published";
+      const schemaChanged = JSON.stringify(parameters) !== JSON.stringify(guide.parameters);
+      if (alreadyPublished && !schemaChanged) {
+        return {
+          ok: true,
+          name,
+          scope: input.scope,
+          type: "guide",
+          status: "published",
+          version: guide.version,
+          message: "技能已发布",
+        };
       }
       const published = SkillGuideSchema.parse({
         ...guide,
-        status: "published",
-        validation: {
-          status: "valid",
-          level: "structure_only",
-          checkedAt: this.now(),
-          errors: [],
-          warnings: validation.warnings,
-        },
+        parameters,
+        ...(alreadyPublished
+          ? {}
+          : {
+              status: "published" as const,
+              validation: {
+                status: "valid" as const,
+                level: "structure_only" as const,
+                checkedAt: this.now(),
+                errors: [],
+                warnings: validation.warnings,
+              },
+            }),
         updatedAt: this.now(),
       });
-      await this.database.globalState.put({ key: guideKey, value: published, updatedAt: published.updatedAt });
-      return { ok: true, name, scope: input.scope, type: "guide", status: "published", version: published.version };
+      await this.database.globalState.put({
+        key: guideKey,
+        value: published,
+        updatedAt: published.updatedAt,
+      });
+      return {
+        ok: true,
+        name,
+        scope: input.scope,
+        type: "guide",
+        status: "published",
+        version: published.version,
+        ...(alreadyPublished ? { message: "技能已发布" } : {}),
+      };
     }
 
     if (input.action === "record_result") {
@@ -587,7 +634,11 @@ export class ToolStateService {
         },
         updatedAt: this.now(),
       });
-      await this.database.globalState.put({ key: guideKey, value: updated, updatedAt: updated.updatedAt });
+      await this.database.globalState.put({
+        key: guideKey,
+        value: updated,
+        updatedAt: updated.updatedAt,
+      });
       return { ok: true, name, result: updated.lastRun?.result, lastRun: updated.lastRun };
     }
 
@@ -657,8 +708,19 @@ export class ToolStateService {
         },
         updatedAt: this.now(),
       });
-      await this.database.globalState.put({ key: guideKey, value: updated, updatedAt: updated.updatedAt });
-      return { ok: true, name, scope: input.scope, type: "guide", status: "draft", version: updated.version };
+      await this.database.globalState.put({
+        key: guideKey,
+        value: updated,
+        updatedAt: updated.updatedAt,
+      });
+      return {
+        ok: true,
+        name,
+        scope: input.scope,
+        type: "guide",
+        status: "draft",
+        version: updated.version,
+      };
     }
     if (!skill) throw domainError("NOT_FOUND", "Skill not found");
     if (!input.confirmed) {
@@ -675,7 +737,8 @@ export class ToolStateService {
         },
       };
     }
-    if (input.newImplementation !== undefined) validateCustomToolImplementation(input.newImplementation);
+    if (input.newImplementation !== undefined)
+      validateCustomToolImplementation(input.newImplementation);
     const updated = StoredSkillSchema.parse({
       ...skill,
       ...(input.newDescription === undefined ? {} : { description: input.newDescription }),
@@ -696,9 +759,19 @@ export class ToolStateService {
     return records
       .flatMap(({ value }) => {
         const parsed = SkillGuideSchema.safeParse(value);
-        return parsed.success ? [parsed.data] : [];
+        if (!parsed.success) return [];
+        if (parsed.data.scope !== "global" && parsed.data.site !== site) return [];
+        if (parsed.data.status !== "published") return [parsed.data];
+        const parameters = sanitizeSkillParameterSchema(parsed.data.parameters);
+        const validation = validateSkillGuide({ ...parsed.data, parameters });
+        if (!validation.ok) {
+          throw domainError(
+            "INVALID_CONFIGURATION",
+            `技能指南 ${parsed.data.name} 校验失败：${validation.errors.join("；")}`,
+          );
+        }
+        return [{ ...parsed.data, parameters }];
       })
-      .filter((guide) => guide.scope === "global" || guide.site === site)
       .sort((left, right) => right.updatedAt - left.updatedAt);
   }
 
@@ -712,17 +785,34 @@ export class ToolStateService {
     if (!row) throw domainError("NOT_FOUND", `Skill guide ${input.name} not found`);
     const guide = SkillGuideSchema.parse(row.value);
     if (guide.status !== "published") throw domainError("PERMISSION_DENIED", "草稿指南尚未发布");
-    const schema = guide.parameters;
+    const parameters = sanitizeSkillParameterSchema(guide.parameters);
+    const validation = validateSkillGuide({ ...guide, parameters });
+    if (!validation.ok) {
+      throw domainError(
+        "INVALID_CONFIGURATION",
+        `技能指南 ${guide.name} 校验失败：${validation.errors.join("；")}`,
+      );
+    }
+    const schema = parameters;
     const properties =
       schema.properties && typeof schema.properties === "object"
         ? (schema.properties as Record<string, unknown>)
         : {};
-    const extraKeys = Object.keys(input.parameters).filter((key) => !Object.hasOwn(properties, key));
-    if (extraKeys.length) throw domainError("INVALID_MESSAGE", `未知的技能参数：${extraKeys.join(", ")}`);
-    const required = Array.isArray(schema.required) ? schema.required.filter((key): key is string => typeof key === "string") : [];
+    const extraKeys = Object.keys(input.parameters).filter(
+      (key) => !Object.hasOwn(properties, key),
+    );
+    if (extraKeys.length)
+      throw domainError("INVALID_MESSAGE", `未知的技能参数：${extraKeys.join(", ")}`);
+    const required = Array.isArray(schema.required)
+      ? schema.required.filter((key): key is string => typeof key === "string")
+      : [];
     const missing = required.filter((key) => input.parameters[key] === undefined);
     if (missing.length) throw domainError("INVALID_MESSAGE", `缺少技能参数：${missing.join(", ")}`);
-    return renderSkillGuide(guide, input.parameters);
+    const parameterErrors = validateSkillGuideParameters(schema, input.parameters);
+    if (parameterErrors.length) {
+      throw domainError("INVALID_MESSAGE", parameterErrors.join("；"));
+    }
+    return renderSkillGuide({ ...guide, parameters }, input.parameters);
   }
 }
 

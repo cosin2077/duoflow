@@ -102,6 +102,12 @@ export function registerModelProcessingTools(
           outputSchema,
           model: { type: "string", enum: ["default", "helper"], default: "default" },
           requestKey: { type: "string", maxLength: 256 },
+          headers: {
+            type: "object",
+            description:
+              "仅覆盖本次 llm_process 请求的额外 HTTP headers；设置页 headers 仍会保留。不能覆盖鉴权、Content-Type、Cookie、Host、Origin、Sec-*、Proxy-* 等协议字段；值不会保存到会话记录。",
+            additionalProperties: { type: "string" },
+          },
           timeoutSec: { type: "number", minimum: 0, maximum: 600, default: 180 },
           maxOutputTokens: { type: "integer", minimum: 1, maximum: 8192, default: 2048 },
           output: {

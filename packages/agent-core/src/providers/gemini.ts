@@ -190,7 +190,7 @@ export class GeminiProvider implements ModelProvider {
               }),
         }),
       },
-      apiKey,
+      [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
     );
 
     let toolIndex = 0;
