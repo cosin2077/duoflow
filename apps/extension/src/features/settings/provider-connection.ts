@@ -39,7 +39,13 @@ export async function testProviderConnection(
   try {
     let finished = false;
     for await (const event of provider.stream(
-      { messages: [message], tools: [], maxOutputTokens: 1, temperature: 0 },
+      {
+        sessionId: conversationId,
+        messages: [message],
+        tools: [],
+        maxOutputTokens: 1,
+        temperature: 0,
+      },
       controller.signal,
     )) {
       if (event.type === "finish") {

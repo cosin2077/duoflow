@@ -1,4 +1,4 @@
-import type { ProviderProfile } from "@web-assist/contracts";
+import { createId, mergeLlmHeaders, type ProviderProfile } from "@web-assist/contracts";
 
 import { normalizeProviderError, ProviderStreamError, providerHttpError } from "./errors";
 import type { ProviderFetch } from "./types";
@@ -29,6 +29,14 @@ export async function fetchProviderStream(
   }
 }
 
-export function commonHeaders(profile: ProviderProfile): Record<string, string> {
-  return { "content-type": "application/json", ...profile.customHeaders };
+export function commonHeaders(
+  profile: ProviderProfile,
+  sessionId: string = createId("session"),
+): Record<string, string> {
+  const customHeaders = mergeLlmHeaders({ "x-session-id": sessionId }, profile.customHeaders);
+  const disabledSessionHeader = Object.entries(customHeaders).find(
+    ([name, value]) => name.toLowerCase() === "x-session-id" && value === "",
+  )?.[0];
+  if (disabledSessionHeader) delete customHeaders[disabledSessionHeader];
+  return { "content-type": "application/json", ...customHeaders };
 }

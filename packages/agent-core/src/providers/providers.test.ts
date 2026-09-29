@@ -118,10 +118,45 @@ function toolRoundMessages() {
   ];
 }
 
-async function collect(provider: ModelProvider, signal = new AbortController().signal) {
+async function collect(
+  provider: ModelProvider,
+  signal = new AbortController().signal,
+  input: ModelRequest = request(),
+) {
   const events: ModelEvent[] = [];
-  for await (const event of provider.stream(request(), signal)) events.push(event);
+  for await (const event of provider.stream(input, signal)) events.push(event);
   return events;
+}
+
+async function captureSessionHeader(
+  kind: "openai-compatible" | "anthropic" | "gemini",
+  options: {
+    sessionId?: string;
+    customHeaders?: Record<string, string>;
+  } = {},
+) {
+  let headers: Headers | undefined;
+  const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+    headers = new Headers(init?.headers);
+    throw new Error("stop after capturing request headers");
+  });
+  const configured = ProviderProfileSchema.parse({
+    ...profile(kind),
+    ...(options.customHeaders === undefined ? {} : { customHeaders: options.customHeaders }),
+  });
+  const provider =
+    kind === "anthropic"
+      ? new AnthropicProvider(configured, fetch)
+      : kind === "gemini"
+        ? new GeminiProvider(configured, fetch)
+        : new OpenAiCompatibleProvider(configured, fetch);
+  const input = {
+    ...request(),
+    ...(options.sessionId === undefined ? {} : { sessionId: options.sessionId }),
+  };
+  await collect(provider, new AbortController().signal, input).catch(() => undefined);
+  if (!headers) throw new Error("provider did not send a request");
+  return headers;
 }
 
 describe("model provider adapters", () => {
@@ -609,6 +644,29 @@ describe("model provider adapters", () => {
     expect(error).toBeInstanceOf(ProviderStreamError);
     expect((error as Error).message).not.toContain(secret);
   });
+
+  it.each(["openai-compatible", "anthropic", "gemini"] as const)(
+    "%s propagates stable session IDs and supports custom override or disabling",
+    async (kind) => {
+      const generated = await captureSessionHeader(kind);
+      expect(generated.get("x-session-id")).toMatch(/^session_/u);
+
+      const supplied = await captureSessionHeader(kind, { sessionId: "conversation-stable" });
+      expect(supplied.get("x-session-id")).toBe("conversation-stable");
+
+      const overridden = await captureSessionHeader(kind, {
+        sessionId: "conversation-stable",
+        customHeaders: { "X-Session-Id": "provider-override" },
+      });
+      expect(overridden.get("x-session-id")).toBe("provider-override");
+
+      const disabled = await captureSessionHeader(kind, {
+        sessionId: "conversation-stable",
+        customHeaders: { "X-SESSION-ID": "" },
+      });
+      expect(disabled.has("x-session-id")).toBe(false);
+    },
+  );
 
   it("extracts structured provider error details without exposing the full JSON body", async () => {
     const fetch: ProviderFetch = vi.fn(

@@ -27,7 +27,7 @@ import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { isDeepResearchRequest } from "../agent/research-mode";
 import { ApprovalPrompt } from "../chat/ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "../chat/AttachmentDropZone";
-import { AttachmentTray, clipboardImageFiles } from "../chat/AttachmentTray";
+import { AttachmentTray, clipboardFiles, pastedTextAttachment } from "../chat/AttachmentTray";
 import type { ComposerProps } from "../chat/Composer";
 import type { ConversationDraftController } from "../chat/draft-controller";
 import { type MessageActionResult, MessageList } from "../chat/MessageList";
@@ -545,10 +545,13 @@ export function InlineAgentCard({
               )
           }
           onPaste={(event) => {
-            const selected = clipboardImageFiles(event.clipboardData);
-            if (selected.length === 0) return;
+            const selected = clipboardFiles(event.clipboardData);
+            const pastedText =
+              selected.length > 0 ? undefined : pastedTextAttachment(event.clipboardData);
+            const files = selected.length > 0 ? selected : pastedText ? [pastedText] : [];
+            if (files.length === 0) return;
             event.preventDefault();
-            void addFiles(selected).catch((error: unknown) =>
+            void addFiles(files).catch((error: unknown) =>
               setAttachmentError(error instanceof Error ? error.message : "无法添加附件"),
             );
           }}

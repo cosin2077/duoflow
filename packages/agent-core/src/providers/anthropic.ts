@@ -1,4 +1,4 @@
-import { ProviderProfileSchema } from "@web-assist/contracts";
+import { createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
 import { ProviderStreamError } from "./errors";
@@ -118,6 +118,7 @@ export class AnthropicProvider implements ModelProvider {
       );
     }
     const apiKey = requireApiKey(this.profile);
+    const sessionId = request.sessionId?.trim() || createId("session");
     const response = await fetchProviderStream(
       this.fetchImplementation,
       endpoint(this.profile.baseUrl, "messages"),
@@ -125,7 +126,7 @@ export class AnthropicProvider implements ModelProvider {
         method: "POST",
         signal,
         headers: {
-          ...commonHeaders(this.profile),
+          ...commonHeaders(this.profile, sessionId),
           "anthropic-version": "2023-06-01",
           "x-api-key": apiKey,
         },

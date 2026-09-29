@@ -104,6 +104,7 @@ export function createVisionInterpreter({
     question,
     signal,
     site,
+    sessionId,
     profile: providedProfile,
   }: VisionInterpretationInput): Promise<string | undefined> => {
     const profile = providedProfile ?? (await loadProfile(site));
@@ -118,6 +119,7 @@ export function createVisionInterpreter({
     let text = "";
     for await (const event of provider.stream(
       {
+        ...(sessionId ? { sessionId } : {}),
         messages: [
           {
             role: "user",
@@ -148,6 +150,7 @@ export interface VisionInterpretationInput {
   question: string;
   signal: AbortSignal;
   site?: string;
+  sessionId?: string;
   profile?: ProviderProfile;
 }
 

@@ -408,10 +408,7 @@ describe("MessageList", () => {
     const onToggleMessageCollapsed = vi.fn(async () => true);
     try {
       render(
-        <MessageList
-          messages={[assistant]}
-          onToggleMessageCollapsed={onToggleMessageCollapsed}
-        />,
+        <MessageList messages={[assistant]} onToggleMessageCollapsed={onToggleMessageCollapsed} />,
       );
 
       const content = screen.getByText("长回复内容").closest(".wa-message-content-inner");
@@ -838,6 +835,22 @@ describe("ChatShell", () => {
     expect(JSON.stringify(sent)).not.toContain("evidence");
   });
 
+  it("stores long pasted plain text as a removable attachment", async () => {
+    render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
+    const composer = await screen.findByRole("textbox", { name: "给 Agent 的指令" });
+
+    fireEvent.paste(composer, {
+      clipboardData: {
+        items: [],
+        getData: (type: string) => (type === "text/plain" ? "材料".repeat(2_001) : ""),
+      },
+    });
+
+    expect(await screen.findByText("粘贴的文本.txt")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "移除附件 粘贴的文本.txt" }));
+    await waitFor(() => expect(screen.queryByText("粘贴的文本.txt")).not.toBeInTheDocument());
+  });
+
   it("stores arbitrary dropped files in the Draft without flickering over nested content", async () => {
     render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
     const shell = screen.getByRole("region", { name: "Web Assist 对话" });
@@ -862,13 +875,13 @@ describe("ChatShell", () => {
   it("reports the shared attachment limits for whole-panel drops", async () => {
     render(<DraftChatShell messages={[]} status="paused" onSend={() => undefined} />);
     const oversized = new File(["large"], "large.bin");
-    Object.defineProperty(oversized, "size", { value: 10 * 1024 * 1024 + 1 });
+    Object.defineProperty(oversized, "size", { value: 30 * 1024 * 1024 + 1 });
 
     fireEvent.drop(screen.getByRole("region", { name: "Web Assist 对话" }), {
       dataTransfer: { files: [oversized], types: ["Files"] },
     });
 
-    expect(await screen.findByText(/单个附件不能超过 10 MB/)).toBeVisible();
+    expect(await screen.findByText(/单个附件不能超过 30 MiB/)).toBeVisible();
   });
 
   it("restores message following after the user sends an accepted instruction", async () => {

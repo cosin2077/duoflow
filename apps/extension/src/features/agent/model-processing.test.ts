@@ -39,7 +39,11 @@ function service(
 
 describe("ModelProcessingService", () => {
   it("在无工具模式下执行 joint，并保存不可信结果引用", async () => {
-    const runner = service(() => ({ items: [{ id: "a", value: "完成" }] }));
+    const requests: ModelRequest[] = [];
+    const runner = service((request) => {
+      requests.push(request);
+      return { items: [{ id: "a", value: "完成" }] };
+    });
     const result = await runner.process(
       {
         instruction: "处理",
@@ -48,6 +52,7 @@ describe("ModelProcessingService", () => {
       },
       { ownerConvId: "conv", documentId: "doc", pageKey: "https://example.test/" },
     );
+    expect(requests[0]?.sessionId).toBe("conv");
     expect(result).toMatchObject({ ok: true, status: "completed", counts: { completed: 1 } });
     if (!result.ok) throw new Error("expected success");
     expect(result.resultRef).toMatch(/^model_result_/u);
@@ -64,9 +69,7 @@ describe("ModelProcessingService", () => {
       ...profile,
       customHeaders: { "X-Provider": "provider-secret", "X-Version": "old" },
     });
-    const createProvider = vi.fn(() =>
-      providerFor(() => ({ items: [{ id: "a", value: "ok" }] })),
-    );
+    const createProvider = vi.fn(() => providerFor(() => ({ items: [{ id: "a", value: "ok" }] })));
     const runner = service(() => ({}), {
       loadProfile: async () => configured,
       createProvider,

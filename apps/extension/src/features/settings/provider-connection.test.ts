@@ -26,7 +26,7 @@ describe("testProviderConnection", () => {
     ).resolves.toEqual({ latencyMs: 42 });
     expect(createProvider).toHaveBeenCalledWith(profile);
     expect(stream).toHaveBeenCalledWith(
-      expect.objectContaining({ maxOutputTokens: 1, tools: [] }),
+      expect.objectContaining({ sessionId: expect.any(String), maxOutputTokens: 1, tools: [] }),
       expect.any(AbortSignal),
     );
   });

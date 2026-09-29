@@ -9,7 +9,7 @@ import {
 import type { WebAssistDatabase } from "../../platform/storage/database";
 
 export const maximumDraftAttachmentCount = 20;
-export const maximumDraftAttachmentBytes = 10 * 1024 * 1024;
+export const maximumDraftAttachmentBytes = 30 * 1024 * 1024;
 export const maximumDraftBytes = 50 * 1024 * 1024;
 
 export interface ConversationDraftPatch {
@@ -150,7 +150,7 @@ export class ConversationDraftRepository {
     }
     const present = artifacts.filter((artifact) => artifact !== undefined);
     if (present.some(({ size }) => size > maximumDraftAttachmentBytes)) {
-      throw domainError("INVALID_MESSAGE", "A draft attachment exceeds 10 MB");
+      throw domainError("INVALID_MESSAGE", "A draft attachment exceeds 30 MiB");
     }
     const total = present.reduce((sum, { size }) => sum + size, 0);
     if (total > maximumDraftBytes) {

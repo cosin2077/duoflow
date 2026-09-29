@@ -496,6 +496,7 @@ export interface AgentWorkflowOptions {
     messages: CanonicalMessage[],
     context: {
       profile: ProviderProfile;
+      sessionId: string;
       signal: AbortSignal;
       currentMessageId?: CanonicalMessage["id"];
     },
@@ -505,6 +506,7 @@ export interface AgentWorkflowOptions {
     messages: CanonicalMessage[],
     context: {
       profile: ProviderProfile;
+      sessionId: string;
       signal: AbortSignal;
       currentMessageId?: CanonicalMessage["id"];
     },
@@ -1925,7 +1927,15 @@ export class AgentWorkflow {
           let finished = false;
           let failure: unknown;
           const stream = provider
-            .stream({ messages: requestMessages, tools: [], maxOutputTokens }, signal)
+            .stream(
+              {
+                sessionId: snapshot.conversation.id,
+                messages: requestMessages,
+                tools: [],
+                maxOutputTokens,
+              },
+              signal,
+            )
             [Symbol.asyncIterator]();
           try {
             while (true) {
@@ -2885,6 +2895,7 @@ export class AgentWorkflow {
           source: initial.run.source ?? "user",
           surface: "agent",
           conversationId: run.conversationId,
+          sessionId: run.conversationId,
           researchMode: run.researchMode === true,
           ...(run.target === undefined ? {} : { target: run.target }),
           signal: active.controller.signal,
@@ -2985,6 +2996,7 @@ export class AgentWorkflow {
         });
         result = await runAgent({
           runId: initial.run.id,
+          sessionId: initial.conversation.id,
           messages: runtimeMessages,
           tools: [...this.options.tools, ...runtimeTools],
           provider: wrappedProvider,
@@ -2995,6 +3007,7 @@ export class AgentWorkflow {
                   this.options.prepareModelMessages?.(input, {
                     ...context,
                     profile: provider.profile,
+                    sessionId: conversationId,
                   }) ?? Promise.resolve(input),
               }),
           ...(this.options.recoverModelInput === undefined
@@ -3004,6 +3017,7 @@ export class AgentWorkflow {
                   this.options.recoverModelInput?.(error, input, {
                     ...context,
                     profile: provider.profile,
+                    sessionId: conversationId,
                   }) ?? Promise.resolve(undefined),
               }),
           getAgentStatus: async ({ iteration, toolCalls }) => {
@@ -3233,6 +3247,7 @@ export class AgentWorkflow {
       try {
         for await (const event of provider.stream(
           {
+            sessionId: initial.conversation.id,
             messages: [
               { role: "system", content: CONVERSATION_TITLE_PROMPT },
               { role: "user", content: excerpt },
@@ -3599,6 +3614,7 @@ export class AgentWorkflow {
       let finished = false;
       for await (const event of provider.stream(
         {
+          sessionId: run.conversationId,
           messages: [systemMessage, dataMessage],
           tools: [],
           maxOutputTokens: 512,

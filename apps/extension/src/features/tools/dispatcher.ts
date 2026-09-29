@@ -26,6 +26,7 @@ export interface DispatchContext {
   fullAccessEnabled?: boolean;
   surface?: "agent" | "subagent" | "translation" | "page-ui";
   conversationId?: string;
+  sessionId?: string;
   researchMode?: boolean;
   target?: PageTarget;
   signal?: AbortSignal;
@@ -253,6 +254,7 @@ export class ToolDispatcher {
           : { approvalContext: context.approvalContext }),
         site: context.site,
         ...(context.conversationId === undefined ? {} : { conversationId: context.conversationId }),
+        ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
         ...(context.researchMode === undefined ? {} : { researchMode: context.researchMode }),
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,

@@ -13,6 +13,7 @@ import {
 
 type ProcessingContext = {
   ownerConvId?: string;
+  sessionId?: string;
   documentId?: string;
   pageKey?: string;
   site?: string;
@@ -724,6 +725,9 @@ export class ModelProcessingService {
         try {
           const provider = this.deps.createProvider(requestProfile);
           const request: ModelRequest = {
+            ...(context.sessionId || context.ownerConvId
+              ? { sessionId: context.sessionId || context.ownerConvId }
+              : {}),
             messages,
             tools: [],
             maxOutputTokens: input.maxOutputTokens,
@@ -783,6 +787,9 @@ export class ModelProcessingService {
           readStream(
             provider,
             {
+              ...(context.sessionId || context.ownerConvId
+                ? { sessionId: context.sessionId || context.ownerConvId }
+                : {}),
               messages,
               tools: [],
               maxOutputTokens: input.maxOutputTokens * resolvedItems.length,

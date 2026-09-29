@@ -55,7 +55,10 @@ export async function completeResearchRequest(
   });
   let text = "";
   let finished = false;
-  for await (const event of provider.stream({ messages: [message], tools: [] }, signal)) {
+  for await (const event of provider.stream(
+    { sessionId: conversationId, messages: [message], tools: [] },
+    signal,
+  )) {
     if (event.type === "text") text += event.delta;
     if (event.type === "finish") finished = true;
   }

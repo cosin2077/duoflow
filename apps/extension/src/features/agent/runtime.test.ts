@@ -161,6 +161,7 @@ describe("agent provider selection", () => {
       blob: Blob;
       question: string;
       signal: AbortSignal;
+      sessionId?: string;
       site?: string;
     }) => Promise<string | undefined>;
 
@@ -169,6 +170,7 @@ describe("agent provider selection", () => {
         blob: new Blob([new TextEncoder().encode("image")], { type: "image/png" }),
         question: "页面顶部有什么？",
         signal: new AbortController().signal,
+        sessionId: "direct-vision-session",
         site: "https://docs.example.test/guide",
       }),
     ).resolves.toBe("顶部有导航栏");
@@ -177,6 +179,7 @@ describe("agent provider selection", () => {
       expect.objectContaining({ model: "vision-model", visionModel: "vision-model" }),
     );
     expect(request).toMatchObject({
+      sessionId: "direct-vision-session",
       messages: [
         {
           role: "user",
@@ -869,6 +872,45 @@ describe("page tool registry", () => {
     expect(release).toHaveBeenCalledOnce();
   });
 
+  it("rejects full-page captures above the upstream height limit without creating an artifact", async () => {
+    const release = vi.fn();
+    const send = vi.fn(async () => ({
+      cssContentSize: { x: 0, y: 0, width: 1_280, height: 20_001 },
+    }));
+    const createArtifact = vi.fn();
+    const registry = createBrowserToolRegistry(
+      async () => ({}),
+      navigation(),
+      browserDependencies({
+        cdp: { acquire: vi.fn(async () => ({ send, release })) },
+        artifacts: { create: createArtifact, get: vi.fn() },
+      }),
+    );
+    const registered = registry.get("take_screenshot");
+    if (!registered) throw new Error("missing take_screenshot definition");
+    const call = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "take_screenshot",
+      arguments: { area: "fullpage" },
+      capability: registered.definition.capability,
+      definitionDigest: "0".repeat(64),
+      status: "planned",
+      idempotencyKey: "provider-call-too-tall",
+      createdAt: 10,
+      updatedAt: 10,
+    });
+
+    await expect(registered.execute(call, { site: target.url, target })).rejects.toMatchObject({
+      code: "INVALID_MESSAGE",
+      message: expect.stringContaining("20000px"),
+    });
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(createArtifact).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it("keeps a high-definition screenshot artifact while sending only a bounded image to the model", async () => {
     const release = vi.fn();
     const send = vi
@@ -991,12 +1033,17 @@ describe("page tool registry", () => {
       updatedAt: 10,
     });
 
-    const result = await registered.execute(call, { site: target.url, target });
+    const result = await registered.execute(call, {
+      site: target.url,
+      target,
+      sessionId: "screenshot-session-stable",
+    });
 
     expect(interpretScreenshot).toHaveBeenCalledWith({
       blob: expect.any(Blob),
       question: "页面顶部有什么？",
       signal: expect.any(AbortSignal),
+      sessionId: "screenshot-session-stable",
       site: target.url,
     });
     expect(result).toMatchObject({

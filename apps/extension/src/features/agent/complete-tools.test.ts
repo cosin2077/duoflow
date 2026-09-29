@@ -914,10 +914,9 @@ describe("complete browser Agent tools", () => {
       content: "another file",
     });
 
-    const occupiedFile = (await fileSystem.execute(
-      { action: "stat", path },
-      fileContext,
-    )) as { file?: { revision?: unknown } };
+    const occupiedFile = (await fileSystem.execute({ action: "stat", path }, fileContext)) as {
+      file?: { revision?: unknown };
+    };
     const occupiedRevision = occupiedFile.file?.revision;
     if (typeof occupiedRevision !== "string") throw new Error("FileSystem revision is missing");
     await fileSystem.execute(
@@ -943,6 +942,218 @@ describe("complete browser Agent tools", () => {
     expect(cancelled).toBe(true);
     await expect(fileSystem.execute({ action: "stat", path }, fileContext)).rejects.toMatchObject({
       code: "file_not_found",
+    });
+  });
+
+  it("restores recordings when cancellation fails and uses a fresh remove operation per retry", async () => {
+    const database = new WebAssistDatabase(
+      `complete-tools-recording-cancel-recovery-${crypto.randomUUID()}`,
+    );
+    databases.push(database);
+    const conversationId = createId("conversation");
+    const workspaceId = `origin:https://example.test:conversation:${conversationId}`;
+    const fileSystem = new FileSystemService(database, {
+      makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
+    });
+    const recordingState: Record<string, unknown> = {
+      id: "skill_demo_cancel_recovery",
+      goal: "恢复取消失败的录制",
+      conversationId,
+      origin: "https://example.test",
+      pageUrl: "https://example.test/reports",
+      status: "stopped",
+      startedAt: 1,
+      stoppedAt: 2,
+      steps: [{ action: "click", instruction: "点击导出" }],
+      incomplete: false,
+      droppedSteps: 0,
+      warnings: [],
+    };
+    let cancelAttempts = 0;
+    let startAttempts = 0;
+    const send = vi.fn(async (_target, command) => {
+      if (command.type !== "manageSkillRecording") throw new Error("unexpected page command");
+      if (command.action === "status") return { ok: true, state: structuredClone(recordingState) };
+      if (command.action === "setArtifact") {
+        recordingState.artifact = command.artifact;
+        return { ok: true, state: structuredClone(recordingState) };
+      }
+      if (command.action === "cancel") {
+        cancelAttempts += 1;
+        return cancelAttempts < 3
+          ? { ok: false, code: "storage_failed", error: "session storage full" }
+          : { ok: true };
+      }
+      if (command.action === "start") {
+        startAttempts += 1;
+        return { ok: true };
+      }
+      throw new Error(`unexpected recording action: ${command.action}`);
+    });
+    const registry = createRegistry(database, { send, fileSystem });
+    const path = "skills/recordings/skill_demo_cancel_recovery.json";
+    const fileContext = { workspaceId, ownerConvId: conversationId };
+    const payload = JSON.stringify({
+      schemaVersion: 1,
+      id: recordingState.id,
+      goal: recordingState.goal,
+      origin: recordingState.origin,
+      sourceUrl: recordingState.pageUrl,
+      startedAt: recordingState.startedAt,
+      stoppedAt: recordingState.stoppedAt,
+      steps: recordingState.steps,
+      incomplete: false,
+      droppedSteps: 0,
+      warnings: [],
+    });
+    await fileSystem.execute(
+      { action: "write", path, content: payload, mode: "create" },
+      fileContext,
+    );
+
+    let releaseRemove = () => {};
+    let markRemoveStarted = () => {};
+    const removeStarted = new Promise<void>((resolve) => {
+      markRemoveStarted = resolve;
+    });
+    const removeGate = new Promise<void>((resolve) => {
+      releaseRemove = resolve;
+    });
+    let holdFirstRemove = true;
+    const executeFileSystem = fileSystem.execute.bind(fileSystem);
+    const executeSpy = vi.spyOn(fileSystem, "execute").mockImplementation(async (...args) => {
+      if (args[0].action === "remove" && holdFirstRemove) {
+        holdFirstRemove = false;
+        markRemoveStarted();
+        await removeGate;
+      }
+      return executeFileSystem(...args);
+    });
+    const run = (action: "cancel" | "start") =>
+      execute(
+        registry,
+        "manage_skill_recording",
+        action === "start" ? { action, goal: "不应启动" } : { action },
+        createId("run"),
+        undefined,
+        "https://example.test/reports",
+        false,
+        conversationId,
+      );
+
+    const firstCancel = run("cancel");
+    await removeStarted;
+    await expect(run("start")).resolves.toMatchObject({
+      observation: expect.stringContaining('"code":"recording_cancel_pending"'),
+    });
+    expect(startAttempts).toBe(0);
+    releaseRemove();
+
+    const firstResult = await firstCancel;
+    expect(JSON.parse(firstResult.observation)).toMatchObject({
+      ok: false,
+      code: "storage_failed",
+      artifactRestored: true,
+      artifactBound: true,
+    });
+    await expect(fileSystem.execute({ action: "read", path }, fileContext)).resolves.toMatchObject({
+      content: payload,
+    });
+
+    await expect(run("cancel")).resolves.toMatchObject({
+      observation: expect.stringContaining('"artifactRestored":true'),
+    });
+    await expect(run("cancel")).resolves.toMatchObject({
+      observation: expect.stringContaining('"ok":true'),
+    });
+    const removeOperationIds = executeSpy.mock.calls
+      .filter(([operation]) => operation.action === "remove")
+      .map(([, context]) => context?.operationId);
+    expect(removeOperationIds).toHaveLength(3);
+    expect(new Set(removeOperationIds).size).toBe(3);
+    await expect(fileSystem.execute({ action: "stat", path }, fileContext)).rejects.toMatchObject({
+      code: "file_not_found",
+    });
+  });
+
+  it("restores the artifact and skips cancellation when recording state changes after removal", async () => {
+    const database = new WebAssistDatabase(
+      `complete-tools-recording-cancel-state-${crypto.randomUUID()}`,
+    );
+    databases.push(database);
+    const conversationId = createId("conversation");
+    const workspaceId = `origin:https://example.test:conversation:${conversationId}`;
+    const fileSystem = new FileSystemService(database);
+    const recordingState: Record<string, unknown> = {
+      id: "skill_demo_cancel_state",
+      goal: "保留变化中的录制",
+      conversationId,
+      origin: "https://example.test",
+      pageUrl: "https://example.test/reports",
+      status: "stopped",
+      startedAt: 1,
+      stoppedAt: 2,
+      steps: [{ action: "click", instruction: "点击导出" }],
+      incomplete: false,
+      droppedSteps: 0,
+      warnings: [],
+    };
+    let cancelAttempts = 0;
+    const send = vi.fn(async (_target, command) => {
+      if (command.type !== "manageSkillRecording") throw new Error("unexpected page command");
+      if (command.action === "status") return { ok: true, state: structuredClone(recordingState) };
+      if (command.action === "cancel") {
+        cancelAttempts += 1;
+        return { ok: true };
+      }
+      throw new Error(`unexpected recording action: ${command.action}`);
+    });
+    const registry = createRegistry(database, { send, fileSystem });
+    const path = "skills/recordings/skill_demo_cancel_state.json";
+    const fileContext = { workspaceId, ownerConvId: conversationId };
+    const payload = JSON.stringify({
+      schemaVersion: 1,
+      id: recordingState.id,
+      goal: recordingState.goal,
+      origin: recordingState.origin,
+      sourceUrl: recordingState.pageUrl,
+      startedAt: recordingState.startedAt,
+      stoppedAt: recordingState.stoppedAt,
+      steps: recordingState.steps,
+      incomplete: false,
+      droppedSteps: 0,
+      warnings: [],
+    });
+    await fileSystem.execute(
+      { action: "write", path, content: payload, mode: "create" },
+      fileContext,
+    );
+    const executeFileSystem = fileSystem.execute.bind(fileSystem);
+    vi.spyOn(fileSystem, "execute").mockImplementation(async (...args) => {
+      const result = await executeFileSystem(...args);
+      if (args[0].action === "remove") recordingState.status = "recording";
+      return result;
+    });
+
+    const result = await execute(
+      registry,
+      "manage_skill_recording",
+      { action: "cancel" },
+      createId("run"),
+      undefined,
+      "https://example.test/reports",
+      false,
+      conversationId,
+    );
+    expect(JSON.parse(result.observation)).toMatchObject({
+      ok: false,
+      code: "recording_changed",
+      artifactRestored: true,
+      artifactBound: false,
+    });
+    expect(cancelAttempts).toBe(0);
+    await expect(fileSystem.execute({ action: "read", path }, fileContext)).resolves.toMatchObject({
+      content: payload,
     });
   });
 

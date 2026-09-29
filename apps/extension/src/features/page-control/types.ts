@@ -162,7 +162,7 @@ export const UploadFilesCommandSchema = z
     ({ uploadTargetToken, index, target }) =>
       uploadTargetToken !== undefined || index !== undefined || target !== undefined,
     {
-    message: "A file upload target is required",
+      message: "A file upload target is required",
     },
   );
 export const PrepareUploadTargetCommandSchema = z
@@ -632,6 +632,13 @@ export const ManageSkillRecordingCommandSchema = z
       })
       .strict()
       .optional(),
+    expectedState: z
+      .object({
+        recordingId: z.string().nullable(),
+        updatedAt: z.number().nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .refine(
@@ -641,6 +648,10 @@ export const ManageSkillRecordingCommandSchema = z
   .refine(
     (command) => command.action !== "setArtifact" || command.artifact !== undefined,
     "Binding a recording artifact requires file metadata",
+  )
+  .refine(
+    (command) => command.action !== "cancel" || command.expectedState !== undefined,
+    "Cancelling a skill recording requires its expected state",
   );
 export const PageCommandSchema = z.discriminatedUnion("type", [
   SnapshotCommandSchema,

@@ -1,5 +1,28 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-29 Client `0.66.1` 会话头与上游基线续验
+
+- 当前只读上游为干净 `main` / `origin/main` HEAD `18a2921c36f691ed9d7fbb974ad3b3da958dbc95`；Client 67,155 行，SHA-256 `e16a40edaafb81e9d63a3b2031e98f57a7674e248fd0c3e13582584940a7d915`；工具合同 63 项；64 个上游行为测试文件清单 SHA-256 `f38f921149ec483acc8c5fc638b7738f3aa0168a33ca162dbac0bb6753da6195`。Server `0.21.0` 的 38 个源码文件 SHA-256 保持 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3`。上游只读，未修改。
+- 相比上一条 Client 哈希，上游仅把 `uid` 参数缺省值设为空字符串。实际无参 `uid()` 调用没有出现（唯一文本匹配位于注释）；强类型扩展 ID 创建都要求显式业务前缀，因此没有需要改动的运行路径。
+- Provider `x-session-id` 已贯通三类 adapter、主/子 Agent、一般与上下文溢出重试、图片恢复重试、视觉解释、截图、Auto Steering、标题、失败反思、模型处理和记忆摘要。图片恢复后的重试沿用会话 ID。
+- 扩展全量 Vitest：189 个测试文件、1,572/1,572 通过。Agent Core 95/95、Contracts 58/58、Companion 26/26、仓库脚本 35/35 通过。Server 完整测试在受限沙箱内 190/222 通过，另外 32 项因绑定本机 loopback 返回 `listen EPERM`；没有绕过沙箱监听策略。
+- Extension、Agent Core、Contracts、Companion、Server TypeScript 检查通过；WXT、Server 和 Companion production build 通过。WXT 生成 Manifest V3 版本 `0.66.1`，保留既有 500 kB chunk warning。
+- Upstream audit、surface-index check、source-ledger progress audit、Server AST parity、`git diff --check` 通过。账本覆盖 Client/Server 共 73,930 行、39 个文件、91 个区域；Client 为 11 `mapped`、42 `unreviewed`，Server 为 36 `source-verified`、2 `native-upgrade-verified`。53 个 Client 区域仍不具备完整行为级证据。
+- Annotation V3 分组详情卡、失败项单独重试及同组顺序批量重试已有实现和 `annotation-v3.test.ts` 回归，不是当前缺失项。
+- 尚未完成真实 Google OAuth/Drive、生产 Server、目标浏览器 Service Worker 终止/唤醒、OOPIF/设备差分及 64 个上游行为测试逐案双运行时验证。页面工具桥也仍拒绝 `runtime:"privileged"` 与 `persist:true`；这两项是明确的本地兼容差异。
+
+## 2026-09-29 Client `0.66.0` 录制取消恢复与基线续接
+
+- 上游稳定快照：干净 `main` / `origin/main` HEAD `18cdeca088db850d32e8911c45ac1fd1a79eb900`；Client 67,135 行，SHA-256 `0b33791af25c196951f21937e98f5910f452afab73dfa18ef5dd0e6e98760a55`，63 项工具合同，64 个行为测试文件的清单 SHA-256 `ffe830b1ed49ad765c2338a65aa857bb7d1db52cd831e73a798ae0090c414dd1`。Server `0.21.0` 38 个文件，SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3`。
+- 录制取消定向回归：`complete-tools.test.ts` 与 `executor.test.ts` 共 103/103 通过；覆盖文件恢复、取消期间写操作拒绝、不同尝试使用唯一删除 operation ID、状态变化后跳过取消，以及内容执行器对预期录制 ID/更新时间的同步校验。Extension TypeScript 检查通过，5 个改动 TypeScript 文件 Biome 检查通过。
+- 全量测试通过：Extension 186 个文件 / 1,561 项，Agent Core 92 项，Contracts 58 项，Companion 26 项，Server 222 项，仓库脚本 35 项。
+- Extension、Agent Core、Contracts、Companion、Server TypeScript 检查通过；WXT、Server TypeScript 和 Companion production build 通过。生成的 Manifest V3 版本为 `0.66.0`。WXT 保留既有 500 kB chunk 警告。
+- 改动文件 Biome、`git diff --check`、repository credential audit、upstream alignment audit、surface-index check、source-ledger progress audit 和 Server AST parity audit 均通过。Server AST parity 为 36 个 `source-verified`、2 个 `native-upgrade-verified` 文件。
+- Source ledger 覆盖 73,910 行、39 个文件、91 个区域；Client 11 `mapped`、1 `native-upgrade-verified`、41 `unreviewed`，Server 36 `source-verified`、2 `native-upgrade-verified`。严格账本仍有 52 个 Client 区域未达到行为级完整证据；100% 行覆盖不代表 100% 功能等价。
+- Annotation V3 分组详情卡、单项重试和同组顺序批量重试在扩展中已有实现与回归；本轮没有重复添加。
+- Contracts 新增 `@types/node@24.10.1` 开发依赖并把 Node 加入 `tsconfig` 的 `types` 列表，使 `node:vm` 测试可正常类型检查。离线 `pnpm install` 本轮未完成；验证使用工作区已安装的工具，依赖与锁文件已同步。
+- 未执行 Chrome 安装后完整 UI、真实 OAuth/Drive、生产 Server、Service Worker 终止/唤醒、OOPIF/设备或 64 个上游行为测试文件对应功能的逐案双运行时差分；这些仍需各自环境证据。
+
 ## 2026-09-29 Client `0.64.9` 压缩协议、技能发布和录制对齐
 
 - 上游冻结快照：HEAD `58516f9a3ba14f9f65400767325fe7db9d647677`，Client 66,023 行，SHA-256 `24fed8e4106f74640304ec98bc1f7ec0645d7d51637f98a49d4910700cbbde9f`；行为测试清单 62 个文件，SHA-256 `b8a794ab9fe8a3ae3b7f97afeaddad802e1f9bfca4f76d0cc2b694851d7afe3a`。工具合同 62 项；Server `0.21.0` 快照和 UI 指纹未变。上游工作树仍有未提交源码、测试与未跟踪 dataset，本项目未改动上游。

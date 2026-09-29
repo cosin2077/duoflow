@@ -1,4 +1,4 @@
-import { ProviderProfileSchema } from "@web-assist/contracts";
+import { createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
 import { ProviderStreamError, redactProviderErrorText } from "./errors";
@@ -134,6 +134,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
 
   async *stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
     const apiKey = requireApiKey(this.profile);
+    const sessionId = request.sessionId?.trim() || createId("session");
     const response = await fetchProviderStream(
       this.fetchImplementation,
       endpoint(this.profile.baseUrl, "chat/completions"),
@@ -141,7 +142,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
         method: "POST",
         signal,
         headers: {
-          ...commonHeaders(this.profile),
+          ...commonHeaders(this.profile, sessionId),
           authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({

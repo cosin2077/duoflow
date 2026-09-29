@@ -23,6 +23,7 @@ export interface MemorySummaryInput {
   scope: MemoryEntry["scope"];
   site?: string;
   pageUrl?: string;
+  sessionId?: string;
   content: string;
 }
 
@@ -156,14 +157,14 @@ export class MemoryService {
 
   async remember(
     input: NewMemoryInput,
-    options: { pageUrl?: string; signal?: AbortSignal } = {},
+    options: { pageUrl?: string; sessionId?: string; signal?: AbortSignal } = {},
   ): Promise<MemoryEntry> {
     return this.enqueue(() => this.rememberQueued(input, options));
   }
 
   private async rememberQueued(
     input: NewMemoryInput,
-    options: { pageUrl?: string; signal?: AbortSignal },
+    options: { pageUrl?: string; sessionId?: string; signal?: AbortSignal },
   ): Promise<MemoryEntry> {
     const existing = await this.readScope(
       input.scope,
@@ -190,6 +191,7 @@ export class MemoryService {
       memory.site,
       options.signal,
       options.pageUrl,
+      options.sessionId ?? createId("session"),
     );
     await this.persistScope(memory.scope, memory.site, existing, persisted);
     return persisted.find(({ id }) => id === memory.id) ?? memory;
@@ -209,7 +211,7 @@ export class MemoryService {
   async update(
     id: MemoryEntry["id"],
     content: string,
-    options: { signal?: AbortSignal } = {},
+    options: { sessionId?: string; signal?: AbortSignal } = {},
   ): Promise<MemoryEntry> {
     return this.enqueue(async () => {
       const current = await this.database.memories.get(id);
@@ -221,7 +223,14 @@ export class MemoryService {
       );
       const parsed = MemoryEntrySchema.parse({ ...current, content, updatedAt: timestamp });
       const next = existing.map((entry) => (entry.id === id ? parsed : entry));
-      const persisted = await this.compactIfNeeded(next, parsed.scope, parsed.site, options.signal);
+      const persisted = await this.compactIfNeeded(
+        next,
+        parsed.scope,
+        parsed.site,
+        options.signal,
+        undefined,
+        options.sessionId ?? createId("session"),
+      );
       await this.persistScope(parsed.scope, parsed.site, existing, persisted);
       return persisted.find(({ id: entryId }) => entryId === id) ?? parsed;
     });
@@ -278,6 +287,7 @@ export class MemoryService {
     site: string | undefined,
     parentSignal?: AbortSignal,
     pageUrl?: string,
+    sessionId?: string,
   ): Promise<MemoryEntry[]> {
     if (contentSize(entries) <= MEMORY_SCOPE_MAX_CHARS) return entries;
     const { kept, overflow } = keepNewest(entries);
@@ -299,6 +309,7 @@ export class MemoryService {
                 scope,
                 ...(site === undefined ? {} : { site }),
                 ...(pageUrl === undefined ? {} : { pageUrl }),
+                ...(sessionId === undefined ? {} : { sessionId }),
                 content: summarizedInput,
               },
               signal,

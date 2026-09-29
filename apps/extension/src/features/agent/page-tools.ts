@@ -232,6 +232,39 @@ function skillRecordingArtifactContent(state: Record<string, unknown>): string {
   });
 }
 
+let skillRecordingOperationSequence = 0;
+
+function skillRecordingOperationId(action: string, recordingId: string): string {
+  const nonce =
+    globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${++skillRecordingOperationSequence}`;
+  return `skill-recording-${action}:${recordingId}:${nonce}`;
+}
+
+function sameSkillRecordingState(
+  left: Record<string, unknown> | undefined,
+  right: Record<string, unknown> | undefined,
+): boolean {
+  if (!left || !right) return left === right;
+  const leftArtifact =
+    left.artifact && typeof left.artifact === "object"
+      ? (left.artifact as Record<string, unknown>)
+      : undefined;
+  const rightArtifact =
+    right.artifact && typeof right.artifact === "object"
+      ? (right.artifact as Record<string, unknown>)
+      : undefined;
+  return (
+    left.id === right.id &&
+    left.conversationId === right.conversationId &&
+    left.status === right.status &&
+    left.updatedAt === right.updatedAt &&
+    skillRecordingArtifactContent(left) === skillRecordingArtifactContent(right) &&
+    leftArtifact?.path === rightArtifact?.path &&
+    leftArtifact?.fileRef === rightArtifact?.fileRef &&
+    leftArtifact?.revision === rightArtifact?.revision
+  );
+}
+
 const ScrollSchema = z
   .object({
     index: z.number().int().positive().optional(),
@@ -460,6 +493,8 @@ export function registerPageTools(
     const value = await send(requireTarget(context.target), command);
     return { observation: observation(hideUndelegatedResourceRefs(value, context)) };
   };
+  let skillRecordingCancelPromise: Promise<{ observation: string }> | undefined;
+  let skillRecordingCancelConversationId = "";
 
   registry
     .register(
@@ -493,6 +528,21 @@ export function registerPageTools(
         }
         const conversationId = context.conversationId?.trim();
         if (!conversationId) throw domainError("PERMISSION_DENIED", "演示录制必须绑定当前会话");
+        if (skillRecordingCancelPromise && input.action === "cancel") {
+          if (skillRecordingCancelConversationId !== conversationId) {
+            throw domainError("PERMISSION_DENIED", "另一个会话的演示录制正在取消");
+          }
+          return skillRecordingCancelPromise;
+        }
+        if (skillRecordingCancelPromise && input.action !== "status") {
+          return {
+            observation: observation({
+              ok: false,
+              code: "recording_cancel_pending",
+              error: "演示录制正在取消，请稍后重试",
+            }),
+          };
+        }
         if (["stop", "retry_save"].includes(input.action) && !fileSystem) {
           throw domainError(
             "PERMISSION_DENIED",
@@ -529,97 +579,276 @@ export function registerPageTools(
           ...(input.goal === undefined ? {} : { goal: input.goal }),
         };
         if (input.action === "cancel") {
-          const status = await send(requireTarget(context.target), {
-            type: "manageSkillRecording",
-            action: "status",
-            conversationId,
-          });
-          const state =
-            status && typeof status === "object" && "state" in status
-              ? (status as { state?: Record<string, unknown> }).state
-              : undefined;
-          const artifact =
-            state?.artifact && typeof state.artifact === "object"
-              ? (state.artifact as Record<string, unknown>)
-              : undefined;
-          if (artifact || state?.status === "stopped") {
-            if (!fileSystem) {
-              throw domainError("PERMISSION_DENIED", "无法访问 FileSystem，不能清理演示录制文件");
-            }
-            const recordingId = typeof state?.id === "string" ? state.id : "";
-            const expectedPath = `skills/recordings/${recordingId.replace(/[^A-Za-z0-9_-]/gu, "_")}.json`;
-            if (
-              !recordingId ||
-              (artifact &&
-                (artifact.path !== expectedPath ||
-                  typeof artifact.revision !== "string" ||
-                  typeof artifact.fileRef !== "string"))
-            ) {
-              throw domainError("PERMISSION_DENIED", "录制文件引用无效，已保留录制状态供检查");
-            }
-            const fileContext = {
-              workspaceId: pageFileSystemWorkspaceId(context),
-              ownerConvId: conversationId,
-              ...(context.signal === undefined ? {} : { signal: context.signal }),
-              ...(context.target === undefined ? {} : { target: context.target }),
+          const cancellation = (async (): Promise<{ observation: string }> => {
+            const pageTarget = requireTarget(context.target);
+            const statusCommand = {
+              type: "manageSkillRecording" as const,
+              action: "status" as const,
+              conversationId,
             };
-            let file: { fileRef: string; path: string; revision: string } | undefined;
-            try {
-              const result = (await fileSystem.execute(
-                { action: "stat", path: expectedPath },
-                fileContext,
-              )) as { file?: { fileRef?: unknown; path?: unknown; revision?: unknown } };
+            const readState = async () => {
+              const status = await send(pageTarget, statusCommand);
+              return status && typeof status === "object" && "state" in status
+                ? (status as { state?: Record<string, unknown> }).state
+                : undefined;
+            };
+            const state = await readState();
+            const artifact =
+              state?.artifact && typeof state.artifact === "object"
+                ? (state.artifact as Record<string, unknown>)
+                : undefined;
+            let removed:
+              | {
+                  state: Record<string, unknown>;
+                  path: string;
+                  content: string;
+                  fileContext: Record<string, unknown>;
+                }
+              | undefined;
+
+            const restoreRemovedArtifact = async () => {
+              if (!removed || !fileSystem) return undefined;
+              const { signal: _signal, ...recoveryFileContext } = removed.fileContext;
+              const restoreContext = {
+                ...recoveryFileContext,
+                operationId: skillRecordingOperationId("restore", String(removed.state.id)),
+              };
+              let saved: { file?: Record<string, unknown> };
+              try {
+                saved = (await fileSystem.execute(
+                  {
+                    action: "write",
+                    path: removed.path,
+                    content: removed.content,
+                    contentType: "application/json",
+                    mode: "create",
+                  },
+                  restoreContext,
+                )) as { file?: Record<string, unknown> };
+              } catch (writeError) {
+                const existing = (await fileSystem.execute(
+                  { action: "stat", path: removed.path },
+                  removed.fileContext,
+                )) as { file?: Record<string, unknown> };
+                const existingContent = (await fileSystem.execute(
+                  { action: "read", path: removed.path, maxBytes: 128 * 1024 },
+                  removed.fileContext,
+                )) as { content?: unknown };
+                if (
+                  existingContent.content !== removed.content ||
+                  !existing.file ||
+                  typeof existing.file.fileRef !== "string" ||
+                  typeof existing.file.revision !== "string"
+                ) {
+                  throw writeError;
+                }
+                saved = existing;
+              }
+              const restoredFile = saved.file;
               if (
-                typeof result.file?.fileRef === "string" &&
-                typeof result.file.path === "string" &&
-                typeof result.file.revision === "string"
+                !restoredFile ||
+                typeof restoredFile.path !== "string" ||
+                typeof restoredFile.fileRef !== "string" ||
+                typeof restoredFile.revision !== "string"
               ) {
-                file = {
-                  fileRef: result.file.fileRef,
-                  path: result.file.path,
-                  revision: result.file.revision,
+                throw domainError("INVALID_MESSAGE", "录制文件已恢复但缺少可追踪 revision");
+              }
+              let bound = false;
+              try {
+                const latest = await readState();
+                if (sameSkillRecordingState(latest, removed.state)) {
+                  const binding = await send(pageTarget, {
+                    type: "manageSkillRecording",
+                    action: "setArtifact",
+                    conversationId,
+                    artifact: {
+                      path: restoredFile.path,
+                      fileRef: restoredFile.fileRef,
+                      revision: restoredFile.revision,
+                    },
+                  });
+                  bound =
+                    !!binding &&
+                    typeof binding === "object" &&
+                    !("ok" in binding && (binding as { ok?: unknown }).ok === false);
+                }
+              } catch {
+                bound = false;
+              }
+              return { file: restoredFile, bound };
+            };
+
+            try {
+              if (artifact || state?.status === "stopped") {
+                if (!fileSystem) {
+                  throw domainError(
+                    "PERMISSION_DENIED",
+                    "无法访问 FileSystem，不能清理演示录制文件",
+                  );
+                }
+                const recordingId = typeof state?.id === "string" ? state.id : "";
+                const expectedPath = `skills/recordings/${recordingId.replace(/[^A-Za-z0-9_-]/gu, "_")}.json`;
+                if (
+                  !recordingId ||
+                  (artifact &&
+                    (artifact.path !== expectedPath ||
+                      typeof artifact.revision !== "string" ||
+                      typeof artifact.fileRef !== "string"))
+                ) {
+                  throw domainError("PERMISSION_DENIED", "录制文件引用无效，已保留录制状态供检查");
+                }
+                const fileContext = {
+                  workspaceId: pageFileSystemWorkspaceId(context),
+                  ownerConvId: conversationId,
+                  ...(context.signal === undefined ? {} : { signal: context.signal }),
+                  ...(context.target === undefined ? {} : { target: context.target }),
+                };
+                let file: { fileRef: string; path: string; revision: string } | undefined;
+                try {
+                  const result = (await fileSystem.execute(
+                    { action: "stat", path: expectedPath },
+                    fileContext,
+                  )) as { file?: { fileRef?: unknown; path?: unknown; revision?: unknown } };
+                  if (
+                    typeof result.file?.fileRef === "string" &&
+                    typeof result.file.path === "string" &&
+                    typeof result.file.revision === "string"
+                  ) {
+                    file = {
+                      fileRef: result.file.fileRef,
+                      path: result.file.path,
+                      revision: result.file.revision,
+                    };
+                  }
+                } catch (error) {
+                  if (
+                    artifact ||
+                    !error ||
+                    typeof error !== "object" ||
+                    !("code" in error) ||
+                    error.code !== "file_not_found"
+                  ) {
+                    throw error;
+                  }
+                }
+                if (file) {
+                  if (
+                    file.path !== expectedPath ||
+                    (artifact &&
+                      (file.fileRef !== artifact.fileRef || file.revision !== artifact.revision))
+                  ) {
+                    throw domainError(
+                      "PERMISSION_DENIED",
+                      "录制文件引用已变化，已保留录制状态供检查",
+                    );
+                  }
+                  const read = (await fileSystem.execute(
+                    { action: "read", path: expectedPath, maxBytes: 128 * 1024 },
+                    fileContext,
+                  )) as { content?: unknown };
+                  const content = skillRecordingArtifactContent(state ?? {});
+                  if (typeof read.content !== "string" || read.content !== content) {
+                    throw domainError(
+                      "PERMISSION_DENIED",
+                      "录制路径内容不匹配，已保留文件和录制状态",
+                    );
+                  }
+                  removed = { state: state ?? {}, path: expectedPath, content, fileContext };
+                  await fileSystem.execute(
+                    {
+                      action: "remove",
+                      path: expectedPath,
+                      expectedRevision: file.revision,
+                    },
+                    {
+                      ...fileContext,
+                      operationId: skillRecordingOperationId("cancel", recordingId),
+                    },
+                  );
+                }
+              }
+
+              const latest = await readState();
+              if (!sameSkillRecordingState(latest, state)) {
+                const restored = await restoreRemovedArtifact();
+                return {
+                  observation: observation({
+                    ok: false,
+                    code: "recording_changed",
+                    error: "演示录制状态在取消期间发生变化，已保留录制文件，请刷新状态后重试",
+                    ...(restored ? { artifactRestored: true, artifactBound: restored.bound } : {}),
+                  }),
                 };
               }
-            } catch (error) {
+              const result = await send(pageTarget, {
+                type: "manageSkillRecording",
+                action: "cancel",
+                conversationId,
+                expectedState: {
+                  recordingId: typeof state?.id === "string" ? state.id : null,
+                  updatedAt: typeof state?.updatedAt === "number" ? state.updatedAt : null,
+                },
+              });
               if (
-                artifact ||
-                !error ||
-                typeof error !== "object" ||
-                !("code" in error) ||
-                error.code !== "file_not_found"
+                result &&
+                typeof result === "object" &&
+                "ok" in result &&
+                (result as { ok?: unknown }).ok === false
               ) {
-                throw error;
+                const restored = await restoreRemovedArtifact();
+                return {
+                  observation: observation({
+                    ...(result as Record<string, unknown>),
+                    ...(restored
+                      ? {
+                          artifactRestored: true,
+                          artifactBound: restored.bound,
+                          ...(restored.bound
+                            ? {}
+                            : { recoveryNote: "录制文件已恢复；状态引用未能重绑，请重试取消" }),
+                        }
+                      : {}),
+                  }),
+                };
+              }
+              return { observation: observation(result) };
+            } catch (error) {
+              if (!removed) throw error;
+              try {
+                const restored = await restoreRemovedArtifact();
+                return {
+                  observation: observation({
+                    ok: false,
+                    code: "recording_cancel_failed",
+                    error: error instanceof Error ? error.message : String(error),
+                    artifactRestored: true,
+                    artifactBound: restored?.bound ?? false,
+                    ...(restored?.bound
+                      ? {}
+                      : { recoveryNote: "录制文件已恢复；状态引用未能重绑，请检查 FileSystem" }),
+                  }),
+                };
+              } catch (restoreError) {
+                return {
+                  observation: observation({
+                    ok: false,
+                    code: "recording_cancel_recovery_failed",
+                    error: error instanceof Error ? error.message : String(error),
+                    recoveryError:
+                      restoreError instanceof Error ? restoreError.message : String(restoreError),
+                  }),
+                };
               }
             }
-            if (file) {
-              if (
-                file.path !== expectedPath ||
-                (artifact &&
-                  (file.fileRef !== artifact.fileRef || file.revision !== artifact.revision))
-              ) {
-                throw domainError("PERMISSION_DENIED", "录制文件引用已变化，已保留录制状态供检查");
-              }
-              const read = (await fileSystem.execute(
-                { action: "read", path: expectedPath, maxBytes: 128 * 1024 },
-                fileContext,
-              )) as { content?: unknown };
-              if (
-                typeof read.content !== "string" ||
-                read.content !== skillRecordingArtifactContent(state ?? {})
-              ) {
-                throw domainError("PERMISSION_DENIED", "录制路径内容不匹配，已保留文件和录制状态");
-              }
-              await fileSystem.execute(
-                {
-                  action: "remove",
-                  path: expectedPath,
-                  expectedRevision: file.revision,
-                },
-                {
-                  ...fileContext,
-                  operationId: `skill-recording-cancel:${recordingId}`,
-                },
-              );
+          })();
+          skillRecordingCancelPromise = cancellation;
+          skillRecordingCancelConversationId = conversationId;
+          try {
+            return await cancellation;
+          } finally {
+            if (skillRecordingCancelPromise === cancellation) {
+              skillRecordingCancelPromise = undefined;
+              skillRecordingCancelConversationId = "";
             }
           }
         }

@@ -1862,6 +1862,7 @@ export default defineBackground(() => {
           prepareModelMessages(
             await multimodalFallback.prepare(messages, {
               profile: context.profile,
+              sessionId: context.sessionId,
               signal: context.signal,
               ...(context.currentMessageId === undefined
                 ? {}
@@ -1872,6 +1873,7 @@ export default defineBackground(() => {
           (
             await multimodalFallback.recover(error, messages, {
               profile: context.profile,
+              sessionId: context.sessionId,
               signal: context.signal,
               ...(context.currentMessageId === undefined
                 ? {}

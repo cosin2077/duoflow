@@ -4,14 +4,13 @@ import {
   ResearchAnchorRecordSchema,
 } from "@web-assist/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { ContentPageExecutor } from "./executor";
 import {
   base64ByteLength,
   MAX_UPLOAD_FILE_BYTES,
   MAX_UPLOAD_TOTAL_BYTES,
   uploadFileSizeViolation,
 } from "../features/page-control/upload-policy";
+import { ContentPageExecutor } from "./executor";
 
 describe("ContentPageExecutor", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -641,7 +640,8 @@ describe("ContentPageExecutor", () => {
     const original = document.querySelector<HTMLInputElement>("#upload");
     if (!original) throw new Error("file input fixture is missing");
 
-    const prepare = () => executor.execute({ type: "prepareUploadTarget", target: { selector: "#upload" } });
+    const prepare = () =>
+      executor.execute({ type: "prepareUploadTarget", target: { selector: "#upload" } });
     const upload = (uploadTargetToken: string) =>
       executor.execute({
         type: "uploadFiles",
@@ -653,17 +653,21 @@ describe("ContentPageExecutor", () => {
     await expect(prepare()).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     original.disabled = false;
 
-    const detachedLease = await prepare() as { uploadTargetToken: string };
+    const detachedLease = (await prepare()) as { uploadTargetToken: string };
     const replacement = original.cloneNode() as HTMLInputElement;
     original.replaceWith(replacement);
-    await expect(upload(detachedLease.uploadTargetToken)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(upload(detachedLease.uploadTargetToken)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
 
-    const acceptLease = await prepare() as { uploadTargetToken: string };
+    const acceptLease = (await prepare()) as { uploadTargetToken: string };
     replacement.accept = ".pdf";
-    await expect(upload(acceptLease.uploadTargetToken)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(upload(acceptLease.uploadTargetToken)).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
 
     replacement.accept = ".txt";
-    const multipleLease = await prepare() as { uploadTargetToken: string };
+    const multipleLease = (await prepare()) as { uploadTargetToken: string };
     replacement.multiple = false;
     await expect(
       executor.execute({
@@ -676,9 +680,11 @@ describe("ContentPageExecutor", () => {
       }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
 
-    const disabledLease = await prepare() as { uploadTargetToken: string };
+    const disabledLease = (await prepare()) as { uploadTargetToken: string };
     replacement.disabled = true;
-    await expect(upload(disabledLease.uploadTargetToken)).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(upload(disabledLease.uploadTargetToken)).rejects.toMatchObject({
+      code: "PERMISSION_DENIED",
+    });
     expect(replacement.files).toHaveLength(0);
     executor.dispose();
   });
@@ -690,9 +696,7 @@ describe("ContentPageExecutor", () => {
       mimeType: "text/plain",
       base64: "",
     }));
-    await expect(
-      executor.execute({ type: "uploadFiles", index: 1, files }),
-    ).rejects.toThrow();
+    await expect(executor.execute({ type: "uploadFiles", index: 1, files })).rejects.toThrow();
     executor.dispose();
 
     expect(base64ByteLength("w6k=")).toBe(2);
@@ -753,6 +757,50 @@ describe("ContentPageExecutor", () => {
         conversationId: "conversation-b",
       }),
     ).resolves.toMatchObject({ ok: false, code: "recording_session_mismatch" });
+    executor.dispose();
+  });
+
+  it("rejects cancellation when the recording no longer matches the observed state", async () => {
+    const executor = new ContentPageExecutor(document, "document-1");
+    await executor.execute({
+      type: "manageSkillRecording",
+      action: "start",
+      conversationId: "conversation-a",
+      goal: "保存报表",
+    });
+    const status = (await executor.execute({
+      type: "manageSkillRecording",
+      action: "status",
+      conversationId: "conversation-a",
+    })) as { state?: { id?: string; updatedAt?: number } };
+    const expectedState = {
+      recordingId: status.state?.id ?? null,
+      updatedAt: status.state?.updatedAt ?? null,
+    };
+
+    await expect(
+      executor.execute({
+        type: "manageSkillRecording",
+        action: "cancel",
+        conversationId: "conversation-a",
+        expectedState: { ...expectedState, updatedAt: (expectedState.updatedAt ?? 0) + 1 },
+      }),
+    ).resolves.toMatchObject({ ok: false, code: "recording_changed" });
+    await expect(
+      executor.execute({
+        type: "manageSkillRecording",
+        action: "status",
+        conversationId: "conversation-a",
+      }),
+    ).resolves.toMatchObject({ state: { id: status.state?.id, status: "recording" } });
+    await expect(
+      executor.execute({
+        type: "manageSkillRecording",
+        action: "cancel",
+        conversationId: "conversation-a",
+        expectedState,
+      }),
+    ).resolves.toMatchObject({ ok: true });
     executor.dispose();
   });
 

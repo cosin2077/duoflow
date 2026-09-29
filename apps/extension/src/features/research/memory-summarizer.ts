@@ -70,6 +70,7 @@ export function createMemorySummarizer({
     const iterator = provider
       .stream(
         {
+          ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
           messages: [
             { role: "system", content: SUMMARY_SYSTEM_PROMPT },
             { role: "user", content: input.content.slice(-4_000) },

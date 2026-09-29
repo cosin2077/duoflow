@@ -88,7 +88,7 @@ export class ConversationDraftController {
       const warnings: string[] = [];
       for (const file of files) {
         if (file.size > maximumDraftAttachmentBytes) {
-          warnings.push(`${file.name}：单个附件不能超过 10 MB`);
+          warnings.push(`${file.name}：单个附件不能超过 30 MiB`);
         } else if (count >= maximumDraftAttachmentCount) {
           warnings.push(`${file.name}：草稿最多只能添加 20 个附件`);
         } else if (total + file.size > maximumDraftBytes) {
