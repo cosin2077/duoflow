@@ -188,7 +188,7 @@ function validateChanges(scope: "site" | "global", changes: unknown): Record<str
     ) {
       const limits: Record<string, [number, number]> = {
         contextWindow: [16_384, 8_000_000],
-        compactTimeoutSec: [1, 3_600],
+        compactTimeoutSec: [10, 3_600],
         maxTurns: [1, 10_000],
         maxConversations: [1, 100_000],
         autoSteeringMax: [0, 20],

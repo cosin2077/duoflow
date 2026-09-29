@@ -2806,14 +2806,25 @@ describe("AgentWorkflow", () => {
   it("appends a structured context summary without deleting canonical history", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
-    const outputs = ["页面标题是 Example", "用户要求读取页面，页面标题为 Example。"];
+    const outputs = [
+      "页面标题是 Example",
+      [
+        "目标与约束：读取当前页面标题。",
+        "已完成事项：执行页面快照。",
+        "当前状态：页面标题是 Example。",
+        "必要资料：页面 URL https://example.test/article。",
+        "后续动作：无。",
+      ].join("\n"),
+    ];
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
     const workflow = new AgentWorkflow({
       database,
       supervisor,
       loadProviderProfile: async () => profile,
       createProvider: () => ({
         profile,
-        async *stream() {
+        async *stream(request) {
+          requests.push(request);
           yield { type: "text" as const, delta: outputs.shift() ?? "" };
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -2841,13 +2852,15 @@ describe("AgentWorkflow", () => {
     );
     expect(compacted.messages.at(-1)).toMatchObject({
       role: "system",
-      content: "用户要求读取页面，页面标题为 Example。",
+      content: expect.stringContaining("当前状态：页面标题是 Example。"),
       contextSummary: {
         throughMessageId: before.messages.at(-1)?.id,
         anchorUserId: null,
         originalMessageCount: before.messages.length,
       },
     });
+    expect(requests.at(-1)?.maxOutputTokens).toBe(8_192);
+    expect(requests.at(-1)?.messages.at(-1)?.content).toContain("五项输出");
 
     await expect(workflow.compact(started.run.id)).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
@@ -2871,7 +2884,16 @@ describe("AgentWorkflow", () => {
           modelCall += 1;
           yield {
             type: "text" as const,
-            delta: modelCall === 1 ? "页面读取完成" : "仅包含真实对话的摘要",
+            delta:
+              modelCall === 1
+                ? "页面读取完成"
+                : [
+                    "目标与约束：读取页面内容。",
+                    "已完成事项：页面读取完成。",
+                    "当前状态：摘要仅使用真实对话。",
+                    "必要资料：无。",
+                    "后续动作：无。",
+                  ].join("\n"),
           };
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -2980,7 +3002,16 @@ describe("AgentWorkflow", () => {
             await new Promise<void>((resolve) => {
               releaseCompaction = resolve;
             });
-            yield { type: "text" as const, delta: "持久摘要" };
+            yield {
+              type: "text" as const,
+              delta: [
+                "目标与约束：读取页面标题。",
+                "已完成事项：页面标题读取完成。",
+                "当前状态：标题为 Example。",
+                "必要资料：无。",
+                "后续动作：无。",
+              ].join("\n"),
+            };
           }
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -3038,7 +3069,16 @@ describe("AgentWorkflow", () => {
             });
             yield { type: "text" as const, delta: "任务完成" };
           } else {
-            yield { type: "text" as const, delta: "用户要求完成当前页面任务。" };
+            yield {
+              type: "text" as const,
+              delta: [
+                "目标与约束：完成当前页面任务。",
+                "已完成事项：页面任务完成。",
+                "当前状态：任务已结束。",
+                "必要资料：无。",
+                "后续动作：无。",
+              ].join("\n"),
+            };
           }
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -3064,7 +3104,7 @@ describe("AgentWorkflow", () => {
         { role: "assistant", content: "任务完成" },
         {
           role: "system",
-          content: "用户要求完成当前页面任务。",
+          content: expect.stringContaining("目标与约束：完成当前页面任务。"),
           contextSummary: { throughMessageId: request.throughMessageId },
         },
       ],
@@ -3104,7 +3144,16 @@ describe("AgentWorkflow", () => {
             });
             yield { type: "text" as const, delta: "任务完成" };
           } else {
-            yield { type: "text" as const, delta: "压缩摘要" };
+            yield {
+              type: "text" as const,
+              delta: [
+                "目标与约束：完成任务。",
+                "已完成事项：任务已完成。",
+                "当前状态：无阻塞。",
+                "必要资料：无。",
+                "后续动作：无。",
+              ].join("\n"),
+            };
           }
           yield { type: "finish" as const, reason: "stop" };
         },
