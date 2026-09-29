@@ -542,7 +542,7 @@ describe("research persistence", () => {
     });
     const recent = await service.remember(
       { scope: "global", content: "recent memory".repeat(170), provenance: "recent-source" },
-      { pageUrl: "https://example.test/article" },
+      { pageUrl: "https://example.test/article", sessionId: "memory-append-session" },
     );
 
     const globalEntries = await database.memories.where("scope").equals("global").toArray();
@@ -566,6 +566,7 @@ describe("research persistence", () => {
     expect(summarize.mock.calls[0]?.[0]).toMatchObject({
       scope: "global",
       pageUrl: "https://example.test/article",
+      sessionId: "memory-append-session",
     });
     expect(summarize.mock.calls[0]?.[0].content.length).toBeLessThanOrEqual(4_000);
   });
@@ -943,11 +944,13 @@ describe("translation and inline agent", () => {
 
   it("uses the dedicated translation model and falls back to the main model", async () => {
     const requestedModels: string[] = [];
+    const requestSessionIds: string[] = [];
     const loadProfile = vi.fn(async () => base);
     const createProvider = vi.fn((profile: ProviderProfile) => ({
       profile,
-      async *stream() {
+      async *stream(request: { sessionId?: string }) {
         requestedModels.push(profile.model);
+        requestSessionIds.push(request.sessionId ?? "");
         yield { type: "text" as const, delta: "译文" };
         yield { type: "finish" as const, reason: "stop" };
       },
@@ -993,6 +996,8 @@ describe("translation and inline agent", () => {
     );
 
     expect(requestedModels).toEqual(["translation-model", "main-model", "translation-model"]);
+    expect(requestSessionIds).toHaveLength(3);
+    expect(requestSessionIds.every((sessionId) => sessionId.length > 0)).toBe(true);
     expect(loadProfile).toHaveBeenCalledWith("https://example.test");
   });
 

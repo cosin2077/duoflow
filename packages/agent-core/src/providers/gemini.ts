@@ -1,4 +1,4 @@
-import { ProviderProfileSchema } from "@web-assist/contracts";
+import { createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
 import { ProviderStreamError } from "./errors";
@@ -139,6 +139,7 @@ export class GeminiProvider implements ModelProvider {
 
   async *stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
     const apiKey = requireApiKey(this.profile);
+    const sessionId = request.sessionId?.trim() || createId("session");
     const url = new URL(
       endpoint(
         this.profile.baseUrl,
@@ -152,7 +153,7 @@ export class GeminiProvider implements ModelProvider {
       {
         method: "POST",
         signal,
-        headers: { ...commonHeaders(this.profile), "x-goog-api-key": apiKey },
+        headers: { ...commonHeaders(this.profile, sessionId), "x-goog-api-key": apiKey },
         body: JSON.stringify({
           ...(request.messages.some(({ role }) => role === "system")
             ? {

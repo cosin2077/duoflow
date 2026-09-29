@@ -32,6 +32,7 @@ interface MultimodalFallbackOptions {
     question: string;
     signal: AbortSignal;
     profile: ProviderProfile;
+    sessionId?: string;
   }): Promise<DescriptionResult | DescriptionFailure>;
   saveDescriptions(
     messageId: CanonicalMessage["id"],
@@ -42,6 +43,7 @@ interface MultimodalFallbackOptions {
 
 interface PrepareContext {
   profile: ProviderProfile;
+  sessionId?: string;
   signal: AbortSignal;
   currentMessageId?: CanonicalMessage["id"];
 }
@@ -142,6 +144,7 @@ export class MultimodalFallback {
           question: "请用两三句中文概括图片的主体、场景和可见关键文字，只描述真实可见内容。",
           signal: context.signal,
           profile: context.profile,
+          ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
         });
         if (context.signal.aborted) throw abortError();
         if (!result.ok) return;

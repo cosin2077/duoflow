@@ -63,7 +63,7 @@ export function AttachmentDropOverlay() {
   return (
     <div className="wa-attachment-drop-overlay" role="status" aria-label="拖放附件">
       <strong>松开以添加附件</strong>
-      <span>任意文件 · 最多 20 个 · 单个不超过 10 MB · 总计不超过 50 MB</span>
+      <span>任意文件 · 最多 20 个 · 单个不超过 30 MiB · 总计不超过 50 MiB</span>
     </div>
   );
 }

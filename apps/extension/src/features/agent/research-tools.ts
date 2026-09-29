@@ -27,6 +27,7 @@ import { toolAbortSignal } from "../tools/registry";
 import type { ModelProcessingService } from "./model-processing";
 import type { PageCommandSender } from "./page-tools";
 import type { VisionInterpretationInput } from "./providers";
+import { boundedScreenshotRenderScale, MAX_SCREENSHOT_HEIGHT } from "./screenshot-limits";
 import { defineTool, objectParameters } from "./tool-definition";
 import { assertPublicUrl, fetchBrowserPublicUrl } from "./url-policy";
 
@@ -349,25 +350,27 @@ const SubAgentSchema = z
     }
   });
 const ScreenshotResultSchema = z.object({ data: z.string().min(1) }).passthrough();
+const ScreenshotPageSizeSchema = z
+  .object({
+    x: z.number().finite(),
+    y: z.number().finite(),
+    width: z.number().positive(),
+    height: z.number().positive(),
+  })
+  .passthrough();
 const LayoutMetricsSchema = z
   .object({
     cssVisualViewport: z
       .object({
-        pageX: z.number(),
-        pageY: z.number(),
-        clientWidth: z.number(),
-        clientHeight: z.number(),
+        pageX: z.number().finite(),
+        pageY: z.number().finite(),
+        clientWidth: z.number().positive(),
+        clientHeight: z.number().positive(),
       })
       .passthrough()
       .optional(),
-    cssContentSize: z
-      .object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })
-      .passthrough()
-      .optional(),
-    contentSize: z
-      .object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() })
-      .passthrough()
-      .optional(),
+    cssContentSize: ScreenshotPageSizeSchema.optional(),
+    contentSize: ScreenshotPageSizeSchema.optional(),
   })
   .passthrough();
 
@@ -1093,8 +1096,8 @@ export function registerResearchTools(
           } else if (area === "element") {
             const rect = z
               .object({
-                x: z.number(),
-                y: z.number(),
+                x: z.number().finite(),
+                y: z.number().finite(),
                 width: z.number().positive(),
                 height: z.number().positive(),
               })
@@ -1120,8 +1123,17 @@ export function registerResearchTools(
               };
             }
           }
-          const modelScale = bounds === undefined ? 1 : Math.min(1, maxWidth / bounds.width);
-          const hdScale = bounds === undefined ? 1 : Math.min(1, 2_048 / bounds.width);
+          if (bounds && area !== "viewport" && bounds.height > MAX_SCREENSHOT_HEIGHT) {
+            throw domainError(
+              "INVALID_MESSAGE",
+              `截图高度 ${Math.ceil(bounds.height)} CSS px 超过安全上限（${MAX_SCREENSHOT_HEIGHT}px），请改用 area=viewport 或截取更小的元素`,
+            );
+          }
+          const canvasScale = bounds
+            ? boundedScreenshotRenderScale(bounds.width, bounds.height, 1)
+            : 1;
+          const modelScale = bounds ? Math.min(canvasScale, maxWidth / bounds.width) : 1;
+          const hdScale = bounds ? Math.min(canvasScale, 2_048 / bounds.width) : 1;
           const capture = async (scale: number) => {
             const clip = bounds === undefined ? undefined : { ...bounds, scale };
             return ScreenshotResultSchema.parse(
@@ -1166,10 +1178,12 @@ export function registerResearchTools(
                 signal,
               );
           signal.throwIfAborted();
+          const sessionId = context.sessionId ?? context.conversationId;
           const interpretation = await dependencies.interpretScreenshot?.({
             blob: modelBlob,
             question,
             signal,
+            ...(sessionId === undefined ? {} : { sessionId }),
             site: context.target?.url ?? context.site,
           });
           const coordScale = Number((1 / modelScale).toFixed(3));

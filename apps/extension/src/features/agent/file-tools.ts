@@ -339,11 +339,13 @@ export function registerFileTools(
               name: "html-verification.png",
               blob,
             });
+            const sessionId = context.sessionId ?? context.conversationId;
             interpretation = await dependencies.interpretScreenshot?.({
               blob,
               question:
                 "检查待交付 HTML 的渲染结果：是否空白、错乱、遮挡或布局断裂，并概括主要可见区块。",
               signal: toolAbortSignal(context, 60_000),
+              ...(sessionId === undefined ? {} : { sessionId }),
               ...(target.url === undefined ? {} : { site: target.url }),
             });
           } finally {

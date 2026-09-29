@@ -263,7 +263,9 @@ describe("AgentWorkflow", () => {
     const started = await workflow.start({ prompt: "VISUAL_HISTORY", target: target() });
     await workflow.waitForIdle(started.run.id);
 
+    expect(requests[0]?.sessionId).toBe(started.conversation.id);
     expect(requests[1]).toEqual({
+      sessionId: started.conversation.id,
       maxOutputTokens: 96,
       messages: [
         {
@@ -846,10 +848,14 @@ describe("AgentWorkflow", () => {
       blob: new Blob(["image"], { type: "image/png" }),
     });
     const conversations = new ConversationRepository(database);
+    const describeImage = vi.fn(async () => ({
+      ok: true as const,
+      text: "页面显示一张数据仪表盘",
+    }));
     const fallback = new MultimodalFallback({
       capabilities: new ModelCapabilityRepository(database, () => 20),
       getArtifact: (id) => artifacts.get(id),
-      describeImage: async () => ({ ok: true, text: "页面显示一张数据仪表盘" }),
+      describeImage,
       saveDescriptions: (messageId, descriptions, signal) =>
         conversations.saveArtifactDescriptions(messageId, descriptions, 20, signal).then(() => {}),
     });
@@ -914,6 +920,13 @@ describe("AgentWorkflow", () => {
 
     const snapshot = await workflow.getSnapshot(started.run.id);
     expect(requests).toHaveLength(2);
+    expect(requests.map(({ sessionId }) => sessionId)).toEqual([
+      started.conversation.id,
+      started.conversation.id,
+    ]);
+    expect(describeImage).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: started.conversation.id }),
+    );
     expect(snapshot?.run.status).toBe("completed");
     expect(requests[1]?.messages[0]?.content).toContain("页面显示一张数据仪表盘");
     expect(snapshot?.messages[0]).toMatchObject({
@@ -2896,6 +2909,7 @@ describe("AgentWorkflow", () => {
     });
     expect(compacted.messages.at(-1)?.content).toContain('"text":"读取页面标题"');
     expect(requests.at(-1)?.maxOutputTokens).toBe(10_000);
+    expect(requests.at(-1)?.sessionId).toBe(started.conversation.id);
     expect(requests.at(-1)?.messages.at(-1)?.content).toContain("九段输出");
     expect(requests.at(-1)?.messages.at(-1)?.content).toContain("跳过第 6 段");
     expect(timeout).toHaveBeenCalledWith(300_000);

@@ -14,7 +14,7 @@ import {
 } from "react";
 import type { StoredArtifact } from "../../platform/storage/database";
 import { isDeepResearchRequest } from "../agent/research-mode";
-import { AttachmentTray, clipboardImageFiles } from "./AttachmentTray";
+import { AttachmentTray, clipboardFiles, pastedTextAttachment } from "./AttachmentTray";
 import type { ConversationDraftController } from "./draft-controller";
 import { resizeComposerTextarea } from "./resize-composer-textarea";
 import { expandComposerSlashPrompt, parseComposerSlashCommand } from "./slash-commands";
@@ -288,10 +288,16 @@ function ComposerSession({
         }
         onKeyDown={handleKeyDown}
         onPaste={(event) => {
-          const selected = clipboardImageFiles(event.clipboardData);
-          if (selected.length === 0) return;
+          const selected = clipboardFiles(event.clipboardData);
+          if (selected.length > 0) {
+            event.preventDefault();
+            addFiles(selected);
+            return;
+          }
+          const pastedText = pastedTextAttachment(event.clipboardData);
+          if (!pastedText) return;
           event.preventDefault();
-          addFiles(selected);
+          addFiles([pastedText]);
         }}
       />
       <fieldset className="wa-composer-actions">

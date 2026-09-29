@@ -179,6 +179,7 @@ export function registerModelProcessingTools(
 function modelContext(context: ToolExecutionContext) {
   return {
     ownerConvId: context.conversationId ?? "",
+    sessionId: context.sessionId ?? context.conversationId ?? "",
     ...(context.target?.documentId ? { documentId: context.target.documentId } : {}),
     ...(context.target?.url ? { pageKey: context.target.url } : {}),
     site: context.site,

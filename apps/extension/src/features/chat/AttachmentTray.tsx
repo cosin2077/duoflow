@@ -1,14 +1,22 @@
 import { FileText, X } from "lucide-react";
 import type { StoredArtifact } from "../../platform/storage/database";
 
-export function clipboardImageFiles(clipboardData: DataTransfer | null): File[] {
+export const pastedTextAttachmentThreshold = 4_000;
+
+export function clipboardFiles(clipboardData: DataTransfer | null): File[] {
   if (!clipboardData) return [];
   return Array.from(clipboardData.items)
-    .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+    .filter((item) => item.kind === "file")
     .flatMap((item) => {
       const file = item.getAsFile();
       return file ? [file] : [];
     });
+}
+
+export function pastedTextAttachment(clipboardData: DataTransfer | null): File | undefined {
+  const text = clipboardData?.getData("text/plain") ?? "";
+  if (text.length <= pastedTextAttachmentThreshold) return undefined;
+  return new File([text], "粘贴的文本.txt", { type: "text/plain" });
 }
 
 export function AttachmentTray({

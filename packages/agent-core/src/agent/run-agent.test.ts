@@ -156,6 +156,7 @@ describe("runAgent", () => {
 
     const result = await runAgent({
       runId: createId("run"),
+      sessionId: "conversation-context-retry",
       messages: [first, latest],
       tools: [],
       provider,
@@ -171,6 +172,10 @@ describe("runAgent", () => {
 
     expect(result.status).toBe("completed");
     expect(requests).toHaveLength(2);
+    expect(requests.map(({ sessionId }) => sessionId)).toEqual([
+      "conversation-context-retry",
+      "conversation-context-retry",
+    ]);
     expect(JSON.stringify(requests[0]?.messages)).toContain("x".repeat(500));
     expect(JSON.stringify(requests[1]?.messages)).not.toContain("x".repeat(500));
     expect(JSON.stringify(requests[1]?.messages)).toContain("latest request");
@@ -231,6 +236,7 @@ describe("runAgent", () => {
 
     const result = await runAgent({
       runId: createId("run"),
+      sessionId: "stable-image-recovery-session",
       messages: [userMessage()],
       tools: [],
       provider,
@@ -245,8 +251,16 @@ describe("runAgent", () => {
 
     expect(result).toMatchObject({ status: "completed", turns: 1 });
     expect(requests).toHaveLength(2);
+    expect(requests.map(({ sessionId }) => sessionId)).toEqual([
+      "stable-image-recovery-session",
+      "stable-image-recovery-session",
+    ]);
     expect(requests[1]?.messages).toEqual([recoveredMessage]);
-    expect(recoverModelInput).toHaveBeenCalledOnce();
+    expect(recoverModelInput).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.any(Array),
+      expect.objectContaining({ sessionId: "stable-image-recovery-session" }),
+    );
   });
 
   it("does not loop when multimodal recovery retry also fails", async () => {
@@ -775,9 +789,11 @@ describe("runAgent", () => {
 
   it("retries a retryable provider failure before any model output", async () => {
     let attempts = 0;
+    const sessionIds: Array<string | undefined> = [];
     const provider: ModelProvider = {
       profile: new FixtureProvider([]).profile,
-      async *stream() {
+      async *stream(request) {
+        sessionIds.push(request.sessionId);
         attempts += 1;
         if (attempts === 1) {
           throw new ProviderStreamError("PROVIDER_ERROR", "temporary upstream failure", true);
@@ -798,11 +814,13 @@ describe("runAgent", () => {
         },
       },
       retry: { retryDelayMs: 0, onRetry: vi.fn() },
+      sessionId: "conversation-stable",
       async checkpoint() {},
     });
 
     expect(result.status).toBe("completed");
     expect(attempts).toBe(2);
+    expect(sessionIds).toEqual(["conversation-stable", "conversation-stable"]);
   });
 
   it("never replays a partially streamed turn", async () => {

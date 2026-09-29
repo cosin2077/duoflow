@@ -17,6 +17,7 @@ import {
   type PageSnapshot,
   type ResolveClickAtCommand,
 } from "../features/page-control/types";
+import { base64ByteLength, uploadFileSizeViolation } from "../features/page-control/upload-policy";
 import {
   type PageAnnotationMutationHandler,
   type PageAnnotationRefreshHandler,
@@ -25,7 +26,6 @@ import {
   ResearchAnchorRenderer,
 } from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
-import { base64ByteLength, uploadFileSizeViolation } from "../features/page-control/upload-policy";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import {
   checkElement,
@@ -45,8 +45,8 @@ import { type AgentOperationPointer, createAgentOperationPointer } from "./opera
 import { PageContentService } from "./page-content";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
 import { isSensitiveField } from "./redaction";
-import { createSkillRecordingController, type SkillRecordingController } from "./skill-recording";
 import { closeSandboxVerification, verifyInSandbox } from "./sandbox-verifier";
+import { createSkillRecordingController, type SkillRecordingController } from "./skill-recording";
 
 interface ClickOutcome {
   clicked: true;
@@ -84,7 +84,11 @@ function uploadInputName(input: HTMLInputElement): string {
     input.getAttribute("name"),
     ...labels.map((label) => label.innerText || label.textContent || ""),
   ]
-    .map((value) => String(value ?? "").replace(/\s+/gu, " ").trim())
+    .map((value) =>
+      String(value ?? "")
+        .replace(/\s+/gu, " ")
+        .trim(),
+    )
     .filter(Boolean)
     .join(" ")
     .slice(0, 240);
@@ -537,7 +541,10 @@ export class ContentPageExecutor {
           throw new PageControlError("PERMISSION_DENIED", "上传控件已禁用，请刷新页面快照后重试");
         }
         if (!target.multiple && command.files.length > 1) {
-          throw new PageControlError("PERMISSION_DENIED", "上传控件不支持多个文件，或控件状态已变化");
+          throw new PageControlError(
+            "PERMISSION_DENIED",
+            "上传控件不支持多个文件，或控件状态已变化",
+          );
         }
         const files = command.files.map((file) => {
           const size = base64ByteLength(file.base64);
@@ -1162,19 +1169,26 @@ export class ContentPageExecutor {
       const label = command.target.label?.replace(/\s+/gu, " ").trim().toLowerCase();
       const name = command.target.name?.trim().toLowerCase();
       const accept = command.target.accept?.replace(/\s+/gu, "").toLowerCase();
-      const matches = [...this.document.querySelectorAll('input[type="file"]')].filter((element) => {
-        const input = element as HTMLInputElement;
-        const accessibleName = uploadInputName(input).toLowerCase();
-        const inputName = (input.getAttribute("name") ?? "").trim().toLowerCase();
-        const inputAccept = (input.getAttribute("accept") ?? "").replace(/\s+/gu, "").toLowerCase();
-        return (
-          (!label || accessibleName.includes(label)) &&
-          (!name || inputName === name) &&
-          (!accept || inputAccept === accept)
-        );
-      });
+      const matches = [...this.document.querySelectorAll('input[type="file"]')].filter(
+        (element) => {
+          const input = element as HTMLInputElement;
+          const accessibleName = uploadInputName(input).toLowerCase();
+          const inputName = (input.getAttribute("name") ?? "").trim().toLowerCase();
+          const inputAccept = (input.getAttribute("accept") ?? "")
+            .replace(/\s+/gu, "")
+            .toLowerCase();
+          return (
+            (!label || accessibleName.includes(label)) &&
+            (!name || inputName === name) &&
+            (!accept || inputAccept === accept)
+          );
+        },
+      );
       if (matches.length > 1) {
-        throw new PageControlError("NOT_FOUND", "匹配到多个上传控件，请提供更精确的 target.selector 或 target.name");
+        throw new PageControlError(
+          "NOT_FOUND",
+          "匹配到多个上传控件，请提供更精确的 target.selector 或 target.name",
+        );
       }
       candidate = matches[0] ?? null;
     }
@@ -1194,9 +1208,7 @@ export class ContentPageExecutor {
     }
   }
 
-  private manageSkillRecording(
-    command: Extract<PageCommand, { type: "manageSkillRecording" }>,
-  ) {
+  private manageSkillRecording(command: Extract<PageCommand, { type: "manageSkillRecording" }>) {
     this.skillRecordingConversationId = command.conversationId;
     if (!this.skillRecording) {
       const view = this.document.defaultView;
@@ -1224,6 +1236,22 @@ export class ContentPageExecutor {
     if (command.action === "setArtifact") {
       if (!command.artifact) throw new PageControlError("PERMISSION_DENIED", "缺少录制文件信息");
       return this.skillRecording.setArtifact(command.artifact);
+    }
+    if (command.action === "cancel") {
+      const expectedState = command.expectedState;
+      if (
+        !expectedState ||
+        expectedState.recordingId !== (typeof current?.id === "string" ? current.id : null) ||
+        expectedState.updatedAt !==
+          (typeof current?.updatedAt === "number" ? current.updatedAt : null)
+      ) {
+        return {
+          ok: false,
+          code: "recording_changed",
+          error: "演示录制状态在取消期间发生变化，请刷新状态后重试",
+        };
+      }
+      return this.skillRecording.cancel();
     }
     if (command.action === "start") {
       return this.skillRecording.start({

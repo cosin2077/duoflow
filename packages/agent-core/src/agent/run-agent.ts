@@ -66,13 +66,18 @@ interface Usage {
 
 export interface RunAgentOptions {
   runId: string;
+  sessionId?: string;
   messages: CanonicalMessage[];
   tools: ToolDefinition[];
   provider: ModelProvider;
   dispatcher: AgentToolDispatcher;
   prepareMessages?(
     messages: CanonicalMessage[],
-    context: { signal: AbortSignal; currentMessageId?: CanonicalMessage["id"] },
+    context: {
+      signal: AbortSignal;
+      sessionId: string;
+      currentMessageId?: CanonicalMessage["id"];
+    },
   ): Promise<ModelMessage[]>;
   getAgentStatus?(context: {
     iteration: number;
@@ -82,7 +87,11 @@ export interface RunAgentOptions {
   recoverModelInput?(
     error: unknown,
     messages: CanonicalMessage[],
-    context: { signal: AbortSignal; currentMessageId?: CanonicalMessage["id"] },
+    context: {
+      signal: AbortSignal;
+      sessionId: string;
+      currentMessageId?: CanonicalMessage["id"];
+    },
   ): Promise<CanonicalMessage[] | undefined>;
   onContextOverflow?(estimatedPromptTokens: number, error: unknown): number | Promise<number>;
   checkpoint(checkpoint: AgentCheckpoint): Promise<void>;
@@ -395,6 +404,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const transcript = [...options.messages];
   const conversationId = transcript[0]?.conversationId;
   if (!conversationId) throw new Error("Agent run requires a conversation");
+  const sessionId = options.sessionId?.trim() || conversationId;
   const signal = options.signal ?? new AbortController().signal;
   const maxTurns = options.maxTurns ?? 20;
   const maxToolCalls = options.maxToolCalls ?? 50;
@@ -433,6 +443,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       .find((message) => message.role === "user")?.id;
     const context = {
       signal,
+      sessionId,
       ...(currentMessageId === undefined ? {} : { currentMessageId }),
     };
     const prepareRequest = async (messages: CanonicalMessage[]) => {
@@ -500,6 +511,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       round = await collectRoundWithRetry(
         options.provider,
         {
+          sessionId,
           messages: requestMessages,
           tools: options.tools,
           maxOutputTokens: resolveProviderMaxOutputTokens(
@@ -529,6 +541,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         round = await collectRoundWithRetry(
           options.provider,
           {
+            sessionId,
             messages: requestMessages,
             tools: options.tools,
             maxOutputTokens: resolveProviderMaxOutputTokens(
@@ -558,6 +571,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         round = await collectRoundWithRetry(
           options.provider,
           {
+            sessionId,
             messages: requestMessages,
             tools: options.tools,
             maxOutputTokens: resolveProviderMaxOutputTokens(

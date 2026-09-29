@@ -115,6 +115,7 @@ export function createFailureReflector({
       let finished = false;
       for await (const event of createProvider(judgeProfile).stream(
         {
+          sessionId: run.conversationId,
           messages: [
             { role: "system", content: reflectionPrompt },
             {
@@ -146,6 +147,7 @@ export function createFailureReflector({
               provenance,
             }
           : { scope: "global", content: reflection.content, provenance },
+        { pageUrl, sessionId: run.conversationId },
       );
     } catch {
       // Reflection is best-effort and must never replace the original run failure.

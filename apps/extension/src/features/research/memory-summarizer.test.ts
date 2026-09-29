@@ -39,6 +39,7 @@ describe("memory summarizer", () => {
           scope: "site",
           site: "docs.example.test",
           pageUrl: "https://docs.example.test/article",
+          sessionId: "summary-session-stable",
           content: "记忆".repeat(5_000),
         },
         new AbortController().signal,
@@ -50,6 +51,7 @@ describe("memory summarizer", () => {
     expect(request?.messages[1]?.content).toHaveLength(4_000);
     expect(request?.maxOutputTokens).toBe(2_000);
     expect(request?.tools).toEqual([]);
+    expect(request?.sessionId).toBe("summary-session-stable");
   });
 
   it("enforces an initial response timeout", async () => {

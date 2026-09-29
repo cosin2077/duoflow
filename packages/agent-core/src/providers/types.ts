@@ -12,6 +12,7 @@ export type ModelMessage = Pick<
 };
 
 export interface ModelRequest {
+  sessionId?: string;
   messages: ModelMessage[];
   tools: ToolDefinition[];
   maxOutputTokens?: number;

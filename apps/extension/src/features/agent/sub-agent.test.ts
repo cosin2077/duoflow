@@ -16,6 +16,52 @@ const profile = ProviderProfileSchema.parse({
 });
 
 describe("createSubAgentRunner", () => {
+  it("keeps one private model session ID across child-agent turns", async () => {
+    const requests: string[] = [];
+    const provider: ModelProvider = {
+      profile,
+      async *stream(request) {
+        requests.push(request.sessionId ?? "");
+        if (requests.length === 1) {
+          yield { type: "tool-call", id: "call-1", name: "get_page_text", arguments: {} };
+          yield { type: "finish", reason: "tool_calls" };
+          return;
+        }
+        yield { type: "text", delta: "完成" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const readTool: RegisteredTool = {
+      definition: defineTool("get_page_text", "读取页面正文", objectParameters({}), {
+        scope: "page",
+        effect: "read",
+        risk: "low",
+        executor: "content",
+        replay: "safe",
+        permissions: [],
+        runtime: { outputTrust: "page", timeoutMs: 30_000, surfaces: ["agent"] },
+      }),
+      execute: vi.fn(async () => ({ observation: "页面内容" })),
+    };
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: () => provider,
+      resolveTool: (name) => (name === "get_page_text" ? readTool : undefined),
+    });
+
+    await expect(
+      runner({ task: "读取页面", maxRounds: 2, timeoutSeconds: 30 }, new AbortController().signal, {
+        site: "https://example.test",
+        conversationId: "parent-conversation",
+      }),
+    ).resolves.toBe("完成");
+
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatch(/^session_/u);
+    expect(requests[1]).toBe(requests[0]);
+    expect(requests[0]).not.toBe("parent-conversation");
+  });
+
   it("holds delegated page resource leases until the child agent finishes", async () => {
     const release = vi.fn();
     const provider: ModelProvider = {
@@ -110,6 +156,7 @@ describe("createSubAgentRunner", () => {
     expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: "get_page_text" }), {
       readOnly: true,
       site: target.url,
+      sessionId: expect.stringMatching(/^session_/u),
       target,
     });
   });

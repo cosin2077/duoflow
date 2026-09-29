@@ -20,6 +20,8 @@ export interface NormalizedCaptureRegion {
 export type ScreenshotFrame = z.infer<typeof ScreenshotFrameSchema>;
 export type ScreenshotCaptureMode = "page" | "screen";
 
+const SCREEN_CAPTURE_METADATA_TIMEOUT_MS = 2_000;
+
 export interface ScreenshotCaptureSource {
   capture(mode: ScreenshotCaptureMode): Promise<ScreenshotFrame>;
   crop(frame: ScreenshotFrame, region: NormalizedCaptureRegion): Promise<File>;
@@ -45,17 +47,40 @@ function canvasBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   );
 }
 
+function waitForVideoMetadata(video: HTMLVideoElement, timeoutMs: number): Promise<void> {
+  if (video.readyState >= 1) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timer);
+      video.removeEventListener("loadedmetadata", onReady);
+      video.removeEventListener("error", onError);
+    };
+    const onReady = () => {
+      cleanup();
+      resolve();
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error("屏幕画面无法读取"));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("等待屏幕画面超时，请重新选择共享来源"));
+    }, timeoutMs);
+    video.addEventListener("loadedmetadata", onReady, { once: true });
+    video.addEventListener("error", onError, { once: true });
+  });
+}
+
 async function captureDisplay(): Promise<ScreenshotFrame> {
   if (!navigator.mediaDevices?.getDisplayMedia) throw new Error("当前页面不支持屏幕共享");
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  const video = document.createElement("video");
   try {
-    const video = document.createElement("video");
     video.muted = true;
+    const metadata = waitForVideoMetadata(video, SCREEN_CAPTURE_METADATA_TIMEOUT_MS);
     video.srcObject = stream;
-    await new Promise<void>((resolve, reject) => {
-      video.onloadedmetadata = () => resolve();
-      video.onerror = () => reject(new Error("屏幕画面无法读取"));
-    });
+    await metadata;
     await video.play();
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     if (!video.videoWidth || !video.videoHeight) throw new Error("屏幕画面尚未就绪");
@@ -71,6 +96,8 @@ async function captureDisplay(): Promise<ScreenshotFrame> {
       height: canvas.height,
     });
   } finally {
+    video.pause();
+    video.srcObject = null;
     for (const track of stream.getTracks()) track.stop();
   }
 }

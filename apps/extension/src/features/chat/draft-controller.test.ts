@@ -102,14 +102,28 @@ describe("ConversationDraftController", () => {
   it("keeps valid files when another selected attachment exceeds the per-file limit", async () => {
     const { controller } = setup();
     const conversationId = createId("conversation");
-    const oversized = new File([new Uint8Array(maximumDraftAttachmentBytes + 1)], "large.txt");
+    const oversized = new File(["x"], "large.txt");
+    Object.defineProperty(oversized, "size", { value: maximumDraftAttachmentBytes + 1 });
     const valid = new File(["keep"], "kept.txt");
 
     const view = await controller.addFiles(conversationId, [oversized, valid]);
 
     expect(view.draft.artifactIds).toHaveLength(1);
     expect(view.attachments.map(({ name }) => name)).toEqual(["kept.txt"]);
-    expect(view.attachmentWarnings).toEqual(["large.txt：单个附件不能超过 10 MB"]);
+    expect(view.attachmentWarnings).toEqual(["large.txt：单个附件不能超过 30 MiB"]);
+  });
+
+  it("accepts a file larger than the previous 10 MiB attachment cap", async () => {
+    const { controller } = setup();
+    const conversationId = createId("conversation");
+    const file = new File(["x"], "large.txt", { type: "text/plain" });
+    Object.defineProperty(file, "size", { value: 20 * 1024 * 1024 });
+
+    const view = await controller.addFiles(conversationId, [file]);
+
+    expect(view.attachments).toEqual([
+      expect.objectContaining({ name: "large.txt", size: 20 * 1024 * 1024 }),
+    ]);
   });
 
   it("binds asynchronous conversion to the originating conversation", async () => {

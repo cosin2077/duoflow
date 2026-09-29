@@ -56,6 +56,7 @@ function fixture(
   options: {
     describeImage?: (input: {
       signal: AbortSignal;
+      sessionId?: string;
     }) => Promise<{ ok: true; text: string } | { ok: false; error: string }>;
     saveDescriptions?: (messageId: string, descriptions: Record<string, string>) => Promise<void>;
   } = {},
@@ -125,13 +126,19 @@ describe("MultimodalFallback", () => {
       [tool, current],
       {
         profile,
+        sessionId: "conversation-image-fallback",
         signal: new AbortController().signal,
         currentMessageId: current.id,
       },
     );
 
     expect(describeImage).toHaveBeenCalledOnce();
-    expect(describeImage).toHaveBeenCalledWith(expect.objectContaining({ profile }));
+    expect(describeImage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        profile,
+        sessionId: "conversation-image-fallback",
+      }),
+    );
     expect(saveDescriptions).toHaveBeenCalledWith(
       current.id,
       { [currentId]: "visible dashboard" },

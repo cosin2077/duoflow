@@ -78,6 +78,7 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
     ]);
     const now = Date.now();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const sessionId = createId("session");
     const messages = [
       CanonicalMessageSchema.parse({
         id: createId("message"),
@@ -117,6 +118,7 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
     try {
       const result = await runAgent({
         runId: RunIdSchema.parse(createId("run")),
+        sessionId,
         messages,
         tools: tools.map(({ definition }) => definition),
         provider,
@@ -157,11 +159,12 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
               const executionContext = dependencies.listTools
                 ? {
                     ...context,
+                    sessionId,
                     readOnly: true as const,
                     surface: "subagent" as const,
                     source: "subagent" as const,
                   }
-                : { ...context, readOnly: true as const };
+                : { ...context, sessionId, readOnly: true as const };
               if (validatedResourceRefs.length > 0) {
                 executionContext.subagentResourceRefs = validatedResourceRefs;
               }

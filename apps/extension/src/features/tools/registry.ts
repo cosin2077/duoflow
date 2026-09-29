@@ -12,6 +12,7 @@ export interface ToolExecutionContext {
   site: string;
   target?: PageTarget;
   conversationId?: string;
+  sessionId?: string;
   approvalGranted?: boolean;
   signal?: AbortSignal;
   researchMode?: boolean;

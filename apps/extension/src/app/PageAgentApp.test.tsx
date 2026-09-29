@@ -1799,6 +1799,32 @@ describe("PageAgentApp agent workflow", () => {
     await waitFor(() => expect(screen.queryByText("clipboard.png")).not.toBeInTheDocument());
   });
 
+  it("turns long pasted text into a removable Inline attachment", async () => {
+    render(<PageAgentApp />);
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent("web-assist:shell-command", {
+          detail: {
+            type: "web-assist.shell.ask-selection",
+            selectionText: "需要结合粘贴资料判断的文本",
+          },
+        }),
+      );
+    });
+    const composer = screen.getByRole("textbox", { name: "围绕选区提问" });
+
+    fireEvent.paste(composer, {
+      clipboardData: {
+        items: [],
+        getData: (type: string) => (type === "text/plain" ? "材料".repeat(2_001) : ""),
+      },
+    });
+
+    expect(await screen.findByText("粘贴的文本.txt")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "移除附件 粘贴的文本.txt" }));
+    await waitFor(() => expect(screen.queryByText("粘贴的文本.txt")).not.toBeInTheDocument());
+  });
+
   it("keeps Inline queue items and exposes every queue action failure", async () => {
     const started = session("running", ["正在核对选区"]);
     const first = QueuedInstructionSchema.parse({
