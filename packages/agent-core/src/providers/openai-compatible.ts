@@ -51,6 +51,14 @@ const OpenAiChunkSchema = z
         prompt_tokens: z.number().int().nonnegative(),
         completion_tokens: z.number().int().nonnegative(),
         total_tokens: z.number().int().nonnegative(),
+        prompt_tokens_details: z
+          .object({ cached_tokens: z.number().int().nonnegative().optional() })
+          .passthrough()
+          .optional(),
+        completion_tokens_details: z
+          .object({ reasoning_tokens: z.number().int().nonnegative().optional() })
+          .passthrough()
+          .optional(),
       })
       .passthrough()
       .optional(),
@@ -173,9 +181,13 @@ export class OpenAiCompatibleProvider implements ModelProvider {
     const tools = new Map<number, PartialToolCall>();
     let finishReason: string | undefined;
     let sawChoiceEvent = false;
+    let sawDone = false;
     const diagnostics = { rawPreview: "" };
     for await (const event of parseEventStream(response, diagnostics)) {
-      if (event.data === "[DONE]") break;
+      if (event.data === "[DONE]") {
+        sawDone = true;
+        break;
+      }
       const parsed = OpenAiChunkSchema.safeParse(parseProviderJson(event.data));
       if (!parsed.success) {
         throw new ProviderStreamError("PROVIDER_ERROR", "The OpenAI-compatible stream is invalid");
@@ -183,11 +195,19 @@ export class OpenAiCompatibleProvider implements ModelProvider {
       const chunk = parsed.data;
       if (chunk.choices.length > 0) sawChoiceEvent = true;
       if (chunk.usage) {
+        const cacheRead = chunk.usage.prompt_tokens_details?.cached_tokens;
+        const reasoning = chunk.usage.completion_tokens_details?.reasoning_tokens;
         yield {
           type: "usage",
           inputTokens: chunk.usage.prompt_tokens,
           outputTokens: chunk.usage.completion_tokens,
           totalTokens: chunk.usage.total_tokens,
+          ...(cacheRead === undefined
+            ? {}
+            : {
+                cacheReadTokens: cacheRead <= chunk.usage.prompt_tokens ? cacheRead : null,
+              }),
+          ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }),
         };
       }
       for (const choice of chunk.choices) {
@@ -212,28 +232,45 @@ export class OpenAiCompatibleProvider implements ModelProvider {
               true,
             );
           }
-          for (const tool of tools.values()) {
-            const argumentsValue = parseProviderJson(tool.arguments || "{}");
-            if (
-              !tool.id ||
-              !tool.name ||
-              typeof argumentsValue !== "object" ||
-              argumentsValue === null
-            ) {
-              throw new ProviderStreamError(
-                "PROVIDER_ERROR",
-                "The provider returned an invalid tool call",
-              );
+          const toolCallsPresent = tools.size > 0;
+          const allowsTools = new Set(["tool_calls", "function_call"]).has(
+            choice.finish_reason.toLowerCase(),
+          );
+          if (allowsTools && tools.size > 128) {
+            throw new ProviderStreamError(
+              "PROVIDER_ERROR",
+              "The provider returned too many tool calls",
+            );
+          }
+          if (allowsTools) {
+            for (const tool of tools.values()) {
+              const argumentsValue = parseProviderJson(tool.arguments || "{}");
+              if (
+                !tool.id ||
+                !tool.name ||
+                typeof argumentsValue !== "object" ||
+                argumentsValue === null
+              ) {
+                throw new ProviderStreamError(
+                  "PROVIDER_ERROR",
+                  "The provider returned an invalid tool call",
+                );
+              }
+              yield {
+                type: "tool-call",
+                id: tool.id,
+                name: tool.name,
+                arguments: argumentsValue as Record<string, unknown>,
+              };
             }
-            yield {
-              type: "tool-call",
-              id: tool.id,
-              name: tool.name,
-              arguments: argumentsValue as Record<string, unknown>,
-            };
           }
           tools.clear();
           finishReason = choice.finish_reason;
+          yield {
+            type: "finish",
+            reason: finishReason,
+            ...(toolCallsPresent ? { toolCallsPresent: true } : {}),
+          };
         }
       }
     }
@@ -253,11 +290,48 @@ export class OpenAiCompatibleProvider implements ModelProvider {
         `Invalid OpenAI-compatible stream: HTTP ${response.status || "unknown"}${statusText ? ` ${statusText}` : ""}${contentType ? `, content-type ${contentType}` : ""}; no SSE choices events; response: ${preview}`,
       );
     }
+    if (!finishReason && sawDone) {
+      const toolCallsPresent = tools.size > 0;
+      if (toolCallsPresent) {
+        if (tools.size > 128) {
+          throw new ProviderStreamError(
+            "PROVIDER_ERROR",
+            "The provider returned too many tool calls",
+          );
+        }
+        for (const tool of tools.values()) {
+          const argumentsValue = parseProviderJson(tool.arguments || "{}");
+          if (
+            !tool.id ||
+            !tool.name ||
+            typeof argumentsValue !== "object" ||
+            argumentsValue === null
+          ) {
+            throw new ProviderStreamError(
+              "PROVIDER_ERROR",
+              "The provider returned an invalid tool call",
+            );
+          }
+          yield {
+            type: "tool-call",
+            id: tool.id,
+            name: tool.name,
+            arguments: argumentsValue as Record<string, unknown>,
+          };
+        }
+      }
+      yield {
+        type: "finish",
+        reason: toolCallsPresent ? "tool_calls" : "unknown",
+        ...(toolCallsPresent ? { toolCallsPresent: true } : {}),
+      };
+      return;
+    }
     if (!finishReason)
       throw new ProviderStreamError(
         "PROVIDER_ERROR",
         "The provider stream ended without a finish event",
       );
-    yield { type: "finish", reason: finishReason };
+    // finish is emitted with the corresponding choice above.
   }
 }

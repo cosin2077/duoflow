@@ -1,6 +1,7 @@
 import {
   AnthropicProvider,
   GeminiProvider,
+  isNormalModelCompletion,
   type ModelMessage,
   type ModelProvider,
   OpenAiCompatibleProvider,
@@ -117,6 +118,7 @@ export function createVisionInterpreter({
       ProviderProfileSchema.parse({ ...profile, model: visionModel }),
     );
     let text = "";
+    let finished = false;
     for await (const event of provider.stream(
       {
         ...(sessionId ? { sessionId } : {}),
@@ -138,9 +140,12 @@ export function createVisionInterpreter({
       signal,
     )) {
       if (event.type === "text") text += event.delta;
+      if (event.type === "finish") finished = isNormalModelCompletion(event.reason);
     }
     const result = text.trim();
-    if (!result) throw domainError("PROVIDER_ERROR", "Vision model returned no description", true);
+    if (!finished || !result) {
+      throw domainError("PROVIDER_ERROR", "Vision model returned no complete description", true);
+    }
     return result;
   };
 }

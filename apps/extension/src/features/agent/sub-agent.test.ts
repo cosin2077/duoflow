@@ -196,13 +196,14 @@ describe("createSubAgentRunner", () => {
       resolveTool: (name) => (name === "get_page_text" ? readTool : undefined),
     });
 
-    await runner(
+    const output = await runner(
       { task: "持续分析", maxRounds: 3, timeoutSeconds: 300 },
       new AbortController().signal,
       { site: "https://example.test" },
     );
 
     expect(rounds).toBe(3);
+    expect(output).toContain("[子任务未完整结束：turn-limit]");
   });
 
   it("validates delegated refs before starting and forwards the validated scope", async () => {

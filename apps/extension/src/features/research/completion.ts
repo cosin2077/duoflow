@@ -1,4 +1,4 @@
-import type { ModelProvider } from "@web-assist/agent-core";
+import { isNormalModelCompletion, type ModelProvider } from "@web-assist/agent-core";
 import {
   CanonicalMessageSchema,
   createId,
@@ -60,7 +60,7 @@ export async function completeResearchRequest(
     signal,
   )) {
     if (event.type === "text") text += event.delta;
-    if (event.type === "finish") finished = true;
+    if (event.type === "finish") finished = isNormalModelCompletion(event.reason);
   }
   if (!finished || !text.trim()) {
     throw domainError("PROVIDER_ERROR", "Research model returned no answer", true);

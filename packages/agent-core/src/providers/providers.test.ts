@@ -180,7 +180,50 @@ describe("model provider adapters", () => {
       outputTokens: 5,
       totalTokens: 13,
     });
-    expect(events.at(-1)).toEqual({ type: "finish", reason: "tool_calls" });
+    expect(events.at(-1)).toEqual({
+      type: "finish",
+      reason: "tool_calls",
+      toolCallsPresent: true,
+    });
+  });
+
+  it("keeps cached input separate from total input usage", async () => {
+    const stream = [
+      'data: {"choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}]}',
+      'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":10,"total_tokens":110,"prompt_tokens_details":{"cached_tokens":80},"completion_tokens_details":{"reasoning_tokens":3}}}',
+      "data: [DONE]",
+      "",
+    ].join("\n\n");
+    const provider = new OpenAiCompatibleProvider(
+      profile("openai-compatible"),
+      vi.fn(async () => fragmentedResponse(stream)),
+    );
+
+    await expect(collect(provider)).resolves.toContainEqual({
+      type: "usage",
+      inputTokens: 100,
+      outputTokens: 10,
+      totalTokens: 110,
+      cacheReadTokens: 80,
+      reasoningTokens: 3,
+    });
+  });
+
+  it("uses protocol completion as a fallback when a gateway omits finish_reason", async () => {
+    const stream = [
+      'data: {"choices":[{"delta":{"content":"Done"},"finish_reason":null}]}',
+      "data: [DONE]",
+      "",
+    ].join("\n\n");
+    const provider = new OpenAiCompatibleProvider(
+      profile("openai-compatible"),
+      vi.fn(async () => fragmentedResponse(stream)),
+    );
+
+    await expect(collect(provider)).resolves.toContainEqual({
+      type: "finish",
+      reason: "unknown",
+    });
   });
 
   it("normalizes all OpenAI-compatible reasoning delta shapes without duplicating details", async () => {

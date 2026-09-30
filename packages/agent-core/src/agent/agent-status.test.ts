@@ -79,6 +79,39 @@ describe("agent status model projection", () => {
     expect(snapshot.tools).toBeUndefined();
   });
 
+  it("projects task details only into the matching user task and marks them untrusted", () => {
+    const notebook = {
+      taskCycleId: "message-current",
+      goal: "Finish current task",
+      completionCriteria: "Focused checks pass",
+      taskPhase: "verification",
+      taskStatus: "blocked" as const,
+      evidenceRefs: ["vitest:42/42"],
+      verification: "inconclusive" as const,
+      stopReason: "Waiting for user input",
+    };
+    const current = buildAgentStatusSnapshot({
+      notebook,
+      currentTaskCycleId: "message-current",
+    });
+    expect(current).toMatchObject({
+      goal: "Finish current task",
+      completionCriteria: "Focused checks pass",
+      taskPhase: "verification",
+      taskStatus: "blocked",
+      evidenceRefs: ["vitest:42/42"],
+      verification: "inconclusive",
+      stopReason: "Waiting for user input",
+    });
+    const message = createAgentStatusMessage(createId("conversation"), current, 1);
+    expect(JSON.parse(message.content).payload).toMatchObject({ goal: "Finish current task" });
+    expect(message.promptEnvelope).toMatchObject({ trust: "untrusted", meta: { ephemeral: true } });
+
+    const nextTask = buildAgentStatusSnapshot({ notebook, currentTaskCycleId: "message-next" });
+    expect(nextTask).not.toHaveProperty("goal");
+    expect(nextTask).not.toHaveProperty("evidenceRefs");
+  });
+
   it("formats an ephemeral untrusted envelope within the 3200 character budget", () => {
     const snapshot = buildAgentStatusSnapshot({
       notebook: {

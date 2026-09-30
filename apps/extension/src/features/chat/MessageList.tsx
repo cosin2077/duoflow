@@ -463,6 +463,7 @@ export function MessageList({
                           toolCalls={message.toolCalls}
                           toolResults={toolResults}
                           runOutcome={message.runOutcome}
+                          incompleteReason={message.incompleteReason}
                           streaming={message.id === streamingAssistantId}
                           activity={message.id === streamingAssistantId ? activity : undefined}
                         />

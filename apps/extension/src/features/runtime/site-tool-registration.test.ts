@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  normalizeSiteToolRegistration,
+  pageRegistrationCustomTools,
   SITE_TOOL_REGISTRATION_APPROVAL_STORAGE_KEY,
   SITE_TOOL_REGISTRATION_SESSION_STORAGE_KEY,
   SiteToolRegistrationStore,
-  normalizeSiteToolRegistration,
-  pageRegistrationCustomTools,
   siteToolCapabilityDigests,
   siteToolManifestText,
   stableSiteToolHash,
@@ -27,10 +27,17 @@ function createStorage() {
   return { area, values };
 }
 
-function input(options: { name?: string; implementation?: string; runtime?: "page" | "privileged" } = {}) {
+function input(
+  options: {
+    context?: Record<string, unknown>;
+    name?: string;
+    implementation?: string;
+    runtime?: "page" | "privileged";
+  } = {},
+) {
   return {
     persist: true,
-    context: { site: "example" },
+    context: options.context ?? { site: "example" },
     tools: [
       {
         name: options.name ?? "site_lookup",
@@ -53,18 +60,23 @@ function input(options: { name?: string; implementation?: string; runtime?: "pag
 }
 
 function approvalRecord(
-  manifestText: string,
-  options: { name?: string; implementation?: string; approvedAt?: number } = {},
+  options: {
+    context?: Record<string, unknown>;
+    name?: string;
+    implementation?: string;
+    approvedAt?: number;
+  } = {},
 ) {
   const manifest = normalizeSiteToolRegistration("https://example.test", {
     ...input({
-      name: options.name,
-      implementation: options.implementation,
+      ...(options.context === undefined ? {} : { context: options.context }),
+      ...(options.name === undefined ? {} : { name: options.name }),
+      ...(options.implementation === undefined ? {} : { implementation: options.implementation }),
     }),
   });
   return {
     capabilityHash: stableSiteToolHash(manifest),
-    manifestText,
+    manifestText: siteToolManifestText(manifest),
     origin: manifest.origin,
     approvedAt: options.approvedAt ?? 1,
     replacedNames: manifest.tools.map(({ name }) => name),
@@ -75,6 +87,7 @@ function approvalRecord(
 describe("site tool registration store", () => {
   it("normalizes full capability manifests and hashes their code and permissions", async () => {
     const baseTool = input().tools[0];
+    if (!baseTool) throw new Error("expected registration fixture tool");
     const first = normalizeSiteToolRegistration("https://example.test", {
       ...input(),
       tools: [
@@ -88,22 +101,19 @@ describe("site tool registration store", () => {
         },
       ],
     });
-    const sameWithReorderedOrigins = normalizeSiteToolRegistration(
-      "https://example.test",
-      {
-        ...input(),
-        tools: [
-          {
-            ...baseTool,
+    const sameWithReorderedOrigins = normalizeSiteToolRegistration("https://example.test", {
+      ...input(),
+      tools: [
+        {
+          ...baseTool,
+          connectOrigins: ["https://docs.example.test", "https://api.example.test"],
+          manifest: {
+            ...baseTool.manifest,
             connectOrigins: ["https://docs.example.test", "https://api.example.test"],
-            manifest: {
-              ...baseTool.manifest,
-              connectOrigins: ["https://docs.example.test", "https://api.example.test"],
-            },
           },
-        ],
-      },
-    );
+        },
+      ],
+    });
     const changedCode = normalizeSiteToolRegistration(
       "https://example.test",
       input({ implementation: "async () => 'changed'" }),
@@ -135,12 +145,9 @@ describe("site tool registration store", () => {
     const session = createStorage();
     const store = new SiteToolRegistrationStore(local.area, session.area);
     const revision = store.getAuthorizationRevision();
-    const oldManifestText = "old-manifest";
-    const newManifestText = "new-manifest";
-
     await Promise.all([
-      store.approve(approvalRecord(oldManifestText, { implementation: "async () => 'old'" }), revision),
-      store.approve(approvalRecord(newManifestText, { implementation: "async () => 'new'" }), revision),
+      store.approve(approvalRecord({ implementation: "async () => 'old'" }), revision),
+      store.approve(approvalRecord({ implementation: "async () => 'new'" }), revision),
     ]);
 
     expect(await store.listPersistent("https://example.test")).toMatchObject([
@@ -154,7 +161,7 @@ describe("site tool registration store", () => {
     const session = createStorage();
     const store = new SiteToolRegistrationStore(local.area, session.area);
     const revision = store.getAuthorizationRevision();
-    await store.approve(approvalRecord("old", { implementation: "async () => 'old'" }), revision);
+    await store.approve(approvalRecord({ implementation: "async () => 'old'" }), revision);
     await store.approve(
       {
         capabilityHash: "replacement",
@@ -177,7 +184,7 @@ describe("site tool registration store", () => {
     const store = new SiteToolRegistrationStore(local.area, session.area);
     const revision = store.getAuthorizationRevision();
     const pendingApproval = store.approve(
-      approvalRecord("late", { implementation: "async () => 'late'" }),
+      approvalRecord({ implementation: "async () => 'late'" }),
       revision,
     );
     const pendingSession = store.saveSessionTools(
@@ -215,13 +222,29 @@ describe("site tool registration store", () => {
         input({ runtime: "privileged", implementation: "async () => 'replacement'" }),
       ),
     );
+    const additionalTool = pageRegistrationCustomTools(
+      normalizeSiteToolRegistration("https://example.test", {
+        ...input(),
+        tools: [{ ...input().tools[0], name: "site_lookup_two", runtime: "privileged" }],
+      }),
+    );
     await store.saveSessionTools({
       documentId: "document-1",
       origin: "https://example.test",
       tabId: 7,
       frameId: 0,
+      toolContexts: { site_lookup: { marker: "session-site" } },
       tools: first,
       updatedAt: 1,
+    });
+    await store.saveSessionTools({
+      documentId: "document-1",
+      origin: "https://example.test",
+      tabId: 7,
+      frameId: 0,
+      toolContexts: { site_lookup_two: { marker: "additional-site" } },
+      tools: additionalTool,
+      updatedAt: 2,
     });
     await store.saveSessionTools({
       documentId: "document-2",
@@ -237,20 +260,51 @@ describe("site tool registration store", () => {
         origin: "https://example.test",
         tabId: 7,
         frameId: 0,
+        toolContexts: { site_lookup: { marker: "replacement-site" } },
         tools: replacement,
         updatedAt: 2,
       },
       { replaceNames: ["site_lookup"] },
     );
 
-    expect(await store.listSessionTools("https://example.test", "document-1")).toMatchObject([
-      { implementation: "async () => 'replacement'" },
-    ]);
+    expect(await store.listSessionTools("https://example.test", "document-1")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ implementation: "async () => 'replacement'" }),
+        expect.objectContaining({ name: "site_lookup_two" }),
+      ]),
+    );
     expect(await store.listSessionTools("https://example.test", "document-2")).toMatchObject([
       { implementation: "async () => 'ok'" },
     ]);
+    expect(await store.listSessionToolsWithContext("https://example.test", "document-1")).toEqual(
+      expect.arrayContaining([
+        {
+          tool: expect.objectContaining({ name: "site_lookup" }),
+          registrationContext: { marker: "replacement-site" },
+        },
+        {
+          tool: expect.objectContaining({ name: "site_lookup_two" }),
+          registrationContext: { marker: "additional-site" },
+        },
+      ]),
+    );
     await store.clearDocument("document-1");
     expect(await store.listSessionTools("https://example.test", "document-1")).toEqual([]);
     expect(await store.listSessionTools("https://example.test", "document-2")).toHaveLength(1);
+  });
+
+  it("restores the approved registration context with persistent string tools", async () => {
+    const local = createStorage();
+    const session = createStorage();
+    const store = new SiteToolRegistrationStore(local.area, session.area);
+    const revision = store.getAuthorizationRevision();
+    await store.approve(approvalRecord({ context: { marker: "approved-context" } }), revision);
+
+    await expect(store.listPersistentWithContext("https://example.test")).resolves.toEqual([
+      {
+        tool: expect.objectContaining({ name: "site_lookup", implementation: "async () => 'ok'" }),
+        registrationContext: { marker: "approved-context" },
+      },
+    ]);
   });
 });

@@ -163,12 +163,12 @@ import { CrossTabAgentService } from "../src/features/runtime/cross-tab-agent";
 import { RuntimeEventBus } from "../src/features/runtime/event-bus";
 import { connectRunLifecycle } from "../src/features/runtime/lifecycle";
 import { pageCapabilityRevocation } from "../src/features/runtime/page-capability-revocation";
-import { createPageSiteToolRoute } from "../src/features/runtime/page-site-tool-route";
-import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
 import { createPagePluginRoute } from "../src/features/runtime/page-plugin-route";
+import { createPageSiteToolRoute } from "../src/features/runtime/page-site-tool-route";
 import { RuntimePluginManager } from "../src/features/runtime/plugins";
 import { RuntimeStartupGate } from "../src/features/runtime/runtime-startup";
 import { RUNTIME_TASK_ALARM, RuntimeScheduler } from "../src/features/runtime/scheduler";
+import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
 import { DynamicAnySearchProvider } from "../src/features/search/anysearch";
 import { requireServerCapabilities, ServerClient } from "../src/features/server/client";
 import { registerServerRoutes } from "../src/features/server/routes";
@@ -1556,8 +1556,8 @@ export default defineBackground(() => {
     loadMemories: (site) => runtimeMemories.relevantTo(site),
     loadSkills: (site) => runtimeState.relevantSkills(site),
     loadPageSiteTools: async (origin, target) => [
-      ...(await siteToolRegistrations.listPersistent(origin)),
-      ...(await siteToolRegistrations.listSessionTools(origin, target.documentId)),
+      ...(await siteToolRegistrations.listPersistentWithContext(origin)),
+      ...(await siteToolRegistrations.listSessionToolsWithContext(origin, target.documentId)),
     ],
     setCompanionHostName: (hostName) => companion.setHostName(hostName),
     hasNativeMessagingPermission: () =>
@@ -2995,7 +2995,10 @@ export default defineBackground(() => {
         };
       }
       const previousBinding = documents.get(sender.tab.id, sender.frameId ?? 0);
-      if (previousBinding !== undefined && previousBinding.documentId !== registration.data.documentId) {
+      if (
+        previousBinding !== undefined &&
+        previousBinding.documentId !== registration.data.documentId
+      ) {
         void siteToolRegistrations.clearDocument(previousBinding.documentId).catch(() => undefined);
       }
       const binding = registerContentDocument(

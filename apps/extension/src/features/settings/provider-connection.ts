@@ -1,4 +1,4 @@
-import type { ModelProvider } from "@web-assist/agent-core";
+import { isNormalModelCompletion, type ModelProvider } from "@web-assist/agent-core";
 import {
   CanonicalMessageSchema,
   ConversationIdSchema,
@@ -49,7 +49,7 @@ export async function testProviderConnection(
       controller.signal,
     )) {
       if (event.type === "finish") {
-        finished = true;
+        finished = isNormalModelCompletion(event.reason);
         break;
       }
     }

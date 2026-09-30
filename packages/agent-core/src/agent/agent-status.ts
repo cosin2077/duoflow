@@ -24,7 +24,8 @@ export interface AgentStatusRuntimeFacts {
 }
 
 export interface AgentStatusProjectionInput extends AgentStatusRuntimeFacts {
-  notebook?: AgentStatusNotebook;
+  notebook?: Partial<AgentStatusNotebook>;
+  currentTaskCycleId?: string;
 }
 
 export interface AgentStatusSnapshot {
@@ -41,6 +42,13 @@ export interface AgentStatusSnapshot {
   todo?: AgentStatusTodo[];
   recent?: string[];
   counters?: Record<string, number>;
+  goal?: string;
+  completionCriteria?: string;
+  taskPhase?: string;
+  taskStatus?: AgentStatusNotebook["taskStatus"];
+  evidenceRefs?: string[];
+  verification?: AgentStatusNotebook["verification"];
+  stopReason?: string;
 }
 
 function statusText(value: unknown, max: number): string {
@@ -107,6 +115,17 @@ export function buildAgentStatusSnapshot(
   if (activeTodo.length > 0) snapshot.todo = activeTodo;
   if (notebook.recent.length > 0) snapshot.recent = notebook.recent;
   if (Object.keys(notebook.counters).length > 0) snapshot.counters = notebook.counters;
+  const taskMatches =
+    Boolean(input.currentTaskCycleId) && notebook.taskCycleId === input.currentTaskCycleId;
+  if (taskMatches && notebook.goal) snapshot.goal = statusText(notebook.goal, 180);
+  if (taskMatches && notebook.completionCriteria)
+    snapshot.completionCriteria = statusText(notebook.completionCriteria, 180);
+  if (taskMatches && notebook.taskPhase) snapshot.taskPhase = notebook.taskPhase;
+  if (taskMatches && notebook.goal) snapshot.taskStatus = notebook.taskStatus;
+  if (taskMatches && notebook.evidenceRefs.length > 0)
+    snapshot.evidenceRefs = notebook.evidenceRefs.slice(0, 4).map((ref) => statusText(ref, 100));
+  if (taskMatches && notebook.goal) snapshot.verification = notebook.verification;
+  if (taskMatches && notebook.stopReason) snapshot.stopReason = notebook.stopReason;
 
   while (snapshotLength(snapshot) > AGENT_STATUS_MAX_CHARS) {
     if (snapshot.recent !== undefined && snapshot.recent.length > 0) {
@@ -132,6 +151,21 @@ export function buildAgentStatusSnapshot(
       delete snapshot.iteration;
     } else if (snapshot.detail !== undefined) {
       delete snapshot.detail;
+    } else if (snapshot.evidenceRefs !== undefined && snapshot.evidenceRefs.length > 0) {
+      snapshot.evidenceRefs = snapshot.evidenceRefs.slice(0, -1);
+      if (snapshot.evidenceRefs.length === 0) delete snapshot.evidenceRefs;
+    } else if (snapshot.stopReason !== undefined) {
+      delete snapshot.stopReason;
+    } else if (snapshot.verification !== undefined) {
+      delete snapshot.verification;
+    } else if (snapshot.taskStatus !== undefined) {
+      delete snapshot.taskStatus;
+    } else if (snapshot.taskPhase !== undefined) {
+      delete snapshot.taskPhase;
+    } else if (snapshot.completionCriteria !== undefined) {
+      delete snapshot.completionCriteria;
+    } else if (snapshot.goal !== undefined) {
+      delete snapshot.goal;
     } else if (snapshot.revision !== undefined) {
       delete snapshot.revision;
     } else if (snapshot.todo !== undefined && snapshot.todo.length > 1) {
@@ -191,6 +225,12 @@ export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string
   addField("最近工具状态", snapshot.lastToolStatus);
   addField("状态版本", snapshot.revision);
   addField("当前关注点", snapshot.focus);
+  addField("任务目标", snapshot.goal);
+  addField("完成条件", snapshot.completionCriteria);
+  addField("任务阶段", snapshot.taskPhase);
+  addField("任务状态", snapshot.taskStatus);
+  addField("验证状态", snapshot.verification);
+  addField("停止原因", snapshot.stopReason);
   addSection(
     "工具统计",
     Object.entries(snapshot.tools ?? {}),
@@ -202,6 +242,7 @@ export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string
     (item) => `[${escapeAgentStatusXml(item.status)}] ${escapeAgentStatusXml(item.text)}`,
   );
   addSection("近期事项", snapshot.recent, (item) => escapeAgentStatusXml(item));
+  addSection("证据引用", snapshot.evidenceRefs, (item) => escapeAgentStatusXml(item));
   addSection(
     "计数器",
     Object.entries(snapshot.counters ?? {}),

@@ -202,11 +202,13 @@ export class GeminiProvider implements ModelProvider {
         throw new ProviderStreamError("PROVIDER_ERROR", "The Gemini stream is invalid");
       }
       for (const candidate of parsed.data.candidates) {
+        let candidateHasToolCalls = false;
         for (const part of candidate.content?.parts ?? []) {
           if (part.text) {
             yield { type: part.thought ? "reasoning" : "text", delta: part.text };
           }
           if (part.functionCall) {
+            candidateHasToolCalls = true;
             toolIndex += 1;
             yield {
               type: "tool-call",
@@ -225,7 +227,11 @@ export class GeminiProvider implements ModelProvider {
           };
         }
         if (candidate.finishReason) {
-          yield { type: "finish", reason: candidate.finishReason.toLowerCase() };
+          yield {
+            type: "finish",
+            reason: candidateHasToolCalls ? "tool_calls" : candidate.finishReason.toLowerCase(),
+            ...(candidateHasToolCalls ? { toolCallsPresent: true } : {}),
+          };
           finished = true;
         }
       }

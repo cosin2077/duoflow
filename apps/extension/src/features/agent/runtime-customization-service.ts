@@ -1,5 +1,4 @@
 import {
-  type CustomTool,
   type MemoryEntry,
   PageProvidedToolSchema,
   type PageTarget,
@@ -10,6 +9,7 @@ import {
 } from "@web-assist/contracts";
 
 import type { DynamicExtensionGateway } from "../extensions/gateway";
+import type { PersistentSiteTool } from "../runtime/site-tool-registration";
 import type { RegisteredTool } from "../tools/registry";
 import { createPageRuntimeTools } from "./page-runtime-tools";
 import {
@@ -36,10 +36,7 @@ interface RuntimeCustomizationServiceOptions {
   loadSettings(): Promise<SettingsSnapshot>;
   loadMemories(site: string): Promise<MemoryEntry[]>;
   loadSkills(site: string): Promise<StoredSkill[]>;
-  loadPageSiteTools(
-    origin: string,
-    target: { documentId: string },
-  ): Promise<CustomTool[]>;
+  loadPageSiteTools(origin: string, target: { documentId: string }): Promise<PersistentSiteTool[]>;
   setCompanionHostName(hostName: string): void;
   hasNativeMessagingPermission(): Promise<boolean>;
   loadCompanionTools(reservedNames: ReadonlySet<string>): Promise<RegisteredTool[]>;
@@ -96,7 +93,7 @@ export class RuntimeCustomizationService {
       this.options.loadMemories(site),
       this.options.loadSkills(site),
       runtimePageTarget === undefined
-        ? Promise.resolve([] as CustomTool[])
+        ? Promise.resolve([] as PersistentSiteTool[])
         : this.options.loadPageSiteTools(new URL(runtimePageTarget.url).origin, {
             documentId: runtimePageTarget.documentId,
           }),

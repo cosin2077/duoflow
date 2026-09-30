@@ -96,7 +96,7 @@ describe("runAgent", () => {
     expect(result.messages).toEqual([original, assistantCheckpoints.at(-1)?.message]);
   });
 
-  it("returns an empty-response stop without checkpointing a blank assistant message", async () => {
+  it("records an empty response as an incomplete model result", async () => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];
 
@@ -115,11 +115,113 @@ describe("runAgent", () => {
       },
     });
 
-    expect(result).toMatchObject({ status: "empty-response", turns: 1, toolCalls: 0 });
+    expect(result).toMatchObject({
+      status: "incomplete-response",
+      incompleteReason: "empty_response",
+      turns: 1,
+      toolCalls: 0,
+    });
     expect(result.messages).toEqual([original]);
-    expect(checkpoints).toEqual([
-      expect.objectContaining({ type: "empty-response", durationMs: expect.any(Number) }),
-    ]);
+    expect(checkpoints.map(({ type }) => type)).toEqual(["empty-response"]);
+  });
+
+  it.each([
+    ["length", "truncated"],
+    ["content_filter", "filtered"],
+    ["vendor_stop", "unknown_finish"],
+    ["stop", "invalid_tool_batch"],
+  ])("preserves partial output and never dispatches tools for %s", async (reason, code) => {
+    const original = userMessage();
+    const checkpoints: AgentCheckpoint[] = [];
+    const dispatch = vi.fn(async () => ({ ok: true }));
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [original],
+      tools: [snapshotTool],
+      provider: new FixtureProvider([
+        [
+          { type: "text", delta: "部分答复" },
+          {
+            type: "tool-call",
+            id: "call-1",
+            name: "page_snapshot",
+            arguments: { depth: 1 },
+          },
+          {
+            type: "usage",
+            inputTokens: 100,
+            outputTokens: 10,
+            totalTokens: 110,
+            cacheReadTokens: 80,
+            reasoningTokens: 3,
+          },
+          { type: "finish", reason },
+        ],
+      ]),
+      dispatcher: { dispatch },
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+
+    expect(result).toMatchObject({ status: "incomplete-response", incompleteReason: code });
+    expect(dispatch).not.toHaveBeenCalled();
+    const assistant = result.messages.at(-1);
+    expect(assistant).toMatchObject({
+      role: "assistant",
+      content: "部分答复",
+      runOutcome: "error",
+      incompleteReason: code,
+      unexecutedToolCalls: [
+        { id: "call-1", name: "page_snapshot", arguments: { depth: 1 }, executed: false },
+      ],
+      usage: {
+        inputTotal: 100,
+        inputUncached: 20,
+        cacheRead: 80,
+        outputTotal: 10,
+        reasoning: 3,
+        source: "provider",
+      },
+    });
+    expect(assistant?.toolCalls).toBeUndefined();
+    expect(checkpoints.at(-1)).toMatchObject({
+      type: "notice",
+      message: { kind: "notice", noticeLevel: "warn" },
+    });
+  });
+
+  it("treats reasoning-only and unknown text completions as incomplete", async () => {
+    for (const [events, code] of [
+      [
+        [
+          { type: "reasoning", delta: "hidden reasoning" },
+          { type: "finish", reason: "stop" },
+        ],
+        "reasoning_only",
+      ],
+      [
+        [
+          { type: "text", delta: "Maybe complete" },
+          { type: "finish", reason: "unknown" },
+        ],
+        "unknown_finish",
+      ],
+    ] as const) {
+      const result = await runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider: new FixtureProvider([events as unknown as ModelEvent[]]),
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        async checkpoint() {},
+      });
+      expect(result).toMatchObject({ status: "incomplete-response", incompleteReason: code });
+    }
   });
 
   it("rebuilds an output-free request after a provider context-window rejection", async () => {
@@ -182,7 +284,7 @@ describe("runAgent", () => {
     expect(onContextOverflow).toHaveBeenCalledTimes(1);
   });
 
-  it("treats whitespace-only content and reasoning as an empty response", async () => {
+  it("treats whitespace-only content with reasoning as incomplete", async () => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];
 
@@ -207,11 +309,14 @@ describe("runAgent", () => {
       },
     });
 
-    expect(result).toMatchObject({ status: "empty-response", turns: 1, toolCalls: 0 });
+    expect(result).toMatchObject({
+      status: "incomplete-response",
+      incompleteReason: "empty_response",
+      turns: 1,
+      toolCalls: 0,
+    });
     expect(result.messages).toEqual([original]);
-    expect(checkpoints).toEqual([
-      expect.objectContaining({ type: "empty-response", durationMs: expect.any(Number) }),
-    ]);
+    expect(checkpoints.map(({ type }) => type)).toEqual(["empty-response"]);
   });
 
   it("recovers rejected multimodal input within the same turn", async () => {

@@ -1,5 +1,15 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-30 页面工具授权与持久/会话注册闭环
+
+- 将上游 `webAssistBridge.registerTools()` 的 `page`/`privileged`、函数/字符串实现、`replace` 和 `persist` 接入扩展兼容桥；函数闭包留在当前页面，只有获批的字符串工具进入扩展 runtime。
+- 页面不能仅凭自身声明获取扩展能力。后台用可信审批界面展示工具代码与权限摘要，摘要绑定精确 Origin、context、参数、运行域、connectOrigins 和 capability manifest；实现或能力变化后重新审批。
+- `runtime:privileged` 只接受字符串实现，经扩展 USER_SCRIPT executor 和有界跨域 fetch broker 执行。非持久工具绑定当前 Document 并存入 session storage；`persist:true` 仅持久化字符串实现，按 Origin 存入 local storage。
+- 审批前后重新核对扩展 Document ID、内部 Document registry、sender Origin、功能开关和授权 revision。撤权中止 pending approval 并删除授权；Document 导航、frame 和 Tab 生命周期清理会话工具；替换失败、代码变化和同名冲突有 fail-closed 处理。
+- 运行时装配按当前目标 URL 的 Origin 和 Document ID 加载获批工具，不把本站权限带到其他 Origin/文档。服务层新增对应回归；定向验证与全量交付结果见 [`qa.md`](qa.md)。
+
+这是 Chrome 原生升级：将上游依赖的 GM 注册持久化和 privileged 执行改由扩展可信审批、原生 USER_SCRIPT 与隔离存储提供，未复制 GM 授权接口。真实 Chrome USER_SCRIPT 生命周期和上游逐项差分仍按 [`docs/alignment.md`](docs/alignment.md) 留作外部验收。
+
 ## 2026-09-29 Annotation V3 同组重试语义
 
 - 对齐上游阅读辅助的组操作：点击任一翻译/解释记录的重试按钮，会按详情卡顺序重试同组可重试记录；单项失败会显示在对应记录上，后续记录继续执行。

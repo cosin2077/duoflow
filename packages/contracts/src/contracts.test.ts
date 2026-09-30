@@ -294,6 +294,21 @@ describe("shared contracts", () => {
     expect(JSON.stringify(message)).not.toContain("data:");
   });
 
+  it("persists task cycle identity only on user messages", () => {
+    const taskCycleId = createId("message");
+    const user = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      taskCycleId,
+      conversationId: createId("conversation"),
+      role: "user",
+      content: "继续",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    expect(user.taskCycleId).toBe(taskCycleId);
+    expect(CanonicalMessageSchema.safeParse({ ...user, role: "assistant" }).success).toBe(false);
+  });
+
   it("stores a collapsed preference only on assistant messages", () => {
     const assistant = CanonicalMessageSchema.parse({
       id: createId("message"),

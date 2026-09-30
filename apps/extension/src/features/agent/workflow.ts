@@ -3,6 +3,7 @@ import {
   type AgentToolDispatcher,
   estimateModelRequestTokens,
   isContextWindowExceededError,
+  isNormalModelCompletion,
   type ModelMessage,
   type ModelProvider,
   ProviderStreamError,
@@ -134,6 +135,7 @@ const AutoSteeringStopReasonSchema = z.enum([
 const AutoSteeringRunStopReasonSchema = z.enum([
   "completed",
   "empty-response",
+  "incomplete-response",
   "turn-limit",
   "tool-limit",
 ]);
@@ -573,17 +575,34 @@ function userMessage(
   content: string,
   now: number,
   artifactIds: CanonicalMessage["artifactIds"] = [],
+  taskCycleId?: CanonicalMessage["taskCycleId"],
 ): CanonicalMessage {
   return CanonicalMessageSchema.parse({
     id: MessageIdSchema.parse(createId("message")),
     conversationId,
     role: "user",
+    ...(taskCycleId === undefined ? {} : { taskCycleId }),
     content,
     artifactIds,
     modelArtifactIds: artifactIds,
     createdAt: now,
     updatedAt: now,
   });
+}
+
+function currentTaskCycleId(
+  messages: readonly CanonicalMessage[],
+): CanonicalMessage["taskCycleId"] {
+  const latestUser = messages.findLast((message) => message.role === "user");
+  return latestUser?.taskCycleId ?? latestUser?.id;
+}
+
+function isContinuationOnlyUserText(value: string): boolean {
+  const compact = value
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/[\s,.!?，。！？、；;:：~～]+/gu, "");
+  return /^(?:继续|请继续|继续吧|接着|接着做|下一步|continue|goon|proceed|next)$/u.test(compact);
 }
 
 function truncateConversationTitleExcerpt(value: string, limit: number): string {
@@ -1018,7 +1037,15 @@ export class AgentWorkflow {
     if (!target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
     const profile = await this.options.loadProviderProfile(undefined, target.url);
-    const enableResearchMode = researchMode === true || isDeepResearchRequest(prompt);
+    const taskCycleId = currentTaskCycleId(snapshot.messages);
+    const continuesTaskCycle = isContinuationOnlyUserText(stripDeepResearchCommand(prompt));
+    const messageTaskCycleId = continuesTaskCycle ? taskCycleId : undefined;
+    const enableResearchMode =
+      researchMode === true ||
+      isDeepResearchRequest(prompt) ||
+      (researchMode === undefined &&
+        messageTaskCycleId !== undefined &&
+        snapshot.run.researchMode === true);
     const userPrompt = stripDeepResearchCommand(prompt);
     const now = this.now();
     const message = userMessage(
@@ -1026,6 +1053,7 @@ export class AgentWorkflow {
       userPrompt || "请先询问我本次研究的主题，不要猜测。",
       now,
       artifactIds,
+      messageTaskCycleId,
     );
     const conversation = ConversationSchema.parse({
       ...snapshot.conversation,
@@ -1944,7 +1972,7 @@ export class AgentWorkflow {
               const event = next.value;
               if (event.type === "text") summary += event.delta;
               if (event.type === "usage") summaryUsage = event;
-              if (event.type === "finish" && event.reason === "stop") finished = true;
+              if (event.type === "finish") finished = isNormalModelCompletion(event.reason);
             }
           } catch (error) {
             failure = error;
@@ -2221,6 +2249,13 @@ export class AgentWorkflow {
         source: snapshot.run.source ?? "user",
         surface: "agent",
         conversationId: snapshot.run.conversationId,
+        ...(snapshot.run.researchMode === undefined
+          ? {}
+          : { researchMode: snapshot.run.researchMode }),
+        ...(() => {
+          const taskCycleId = currentTaskCycleId(snapshot.messages);
+          return taskCycleId === undefined ? {} : { taskCycleId };
+        })(),
         ...(snapshot.run.target === undefined ? {} : { target: snapshot.run.target }),
         ...(pending.approvalContext === undefined
           ? {}
@@ -2888,6 +2923,7 @@ export class AgentWorkflow {
     };
     const dispatcher: AgentToolDispatcher = {
       dispatch: async (call) => {
+        const taskCycleId = currentTaskCycleId(messages);
         const context: DispatchContext = {
           mode: run.mode,
           site: run.target?.url ?? "about:blank",
@@ -2897,6 +2933,7 @@ export class AgentWorkflow {
           conversationId: run.conversationId,
           sessionId: run.conversationId,
           researchMode: run.researchMode === true,
+          ...(taskCycleId === undefined ? {} : { taskCycleId }),
           ...(run.target === undefined ? {} : { target: run.target }),
           signal: active.controller.signal,
         };
@@ -3033,10 +3070,15 @@ export class AgentWorkflow {
             const toolFacts = agentStatusToolFacts(persistedToolCalls);
             const phase = currentRun?.activity?.phase ?? currentRun?.status;
             const detail = currentRun?.activity?.detail;
+            const currentTaskCycleId = currentConversation?.messages.findLast(
+              (message) => message.role === "user",
+            );
+            const notebook = currentConversation?.conversation.agentStatus;
             return {
-              ...(currentConversation?.conversation.agentStatus === undefined
+              ...(notebook === undefined ? {} : { notebook }),
+              ...(currentTaskCycleId === undefined
                 ? {}
-                : { notebook: currentConversation.conversation.agentStatus }),
+                : { currentTaskCycleId: currentTaskCycleId.taskCycleId ?? currentTaskCycleId.id }),
               ...(phase === undefined ? {} : { phase }),
               ...(detail === undefined ? {} : { detail }),
               iteration,
@@ -3114,9 +3156,15 @@ export class AgentWorkflow {
         }
         await this.options.supervisor.transition(run.id, "completed");
       } else {
-        failureMessage = result.status;
-        await finalizeLatestAssistant("limit");
-        await this.options.supervisor.transition(run.id, "failed", { limit: result.status });
+        failureMessage = result.incompleteReason ?? result.status;
+        await finalizeLatestAssistant(result.status === "incomplete-response" ? "error" : "limit");
+        await this.options.supervisor.transition(
+          run.id,
+          "failed",
+          result.status === "incomplete-response"
+            ? { message: failureMessage }
+            : { limit: result.status },
+        );
       }
     } catch (cause) {
       const current = await this.options.supervisor.getRun(initial.run.id);
@@ -3242,6 +3290,7 @@ export class AgentWorkflow {
     for (let attempt = 0; attempt <= 1; attempt += 1) {
       if (signal.aborted) return;
       generated = "";
+      let completed = false;
       const timeoutSignal = AbortSignal.timeout(CONVERSATION_TITLE_TIMEOUT_MS);
       const requestSignal = AbortSignal.any([signal, timeoutSignal]);
       try {
@@ -3258,7 +3307,9 @@ export class AgentWorkflow {
           requestSignal,
         )) {
           if (event.type === "text") generated += event.delta;
+          if (event.type === "finish") completed = isNormalModelCompletion(event.reason);
         }
+        if (!completed) throw new Error("Conversation title response was incomplete");
         titleRequestError = undefined;
         break;
       } catch (error) {
@@ -3446,6 +3497,7 @@ export class AgentWorkflow {
       : run.autoSteeringCount;
     if (
       !settings.autoSteering ||
+      stopReason === "incomplete-response" ||
       (stopReason === "completed" && !settings.autoSteerOnComplete) ||
       settings.autoSteeringMax === 0 ||
       autoSteeringCount >= settings.autoSteeringMax
@@ -3624,7 +3676,7 @@ export class AgentWorkflow {
         judgeSignal,
       )) {
         if (event.type === "text") content += event.delta;
-        if (event.type === "finish") finished = true;
+        if (event.type === "finish") finished = isNormalModelCompletion(event.reason);
       }
       return finished ? content : undefined;
     };
@@ -3838,6 +3890,9 @@ export class AgentWorkflow {
             }),
         );
         return;
+      case "notice":
+        await saveMessage(checkpoint.message);
+        return;
       case "tool-planned":
         await this.toolCalls.save(
           (await this.options.toolCallProtection?.protect(checkpoint.call)) ?? checkpoint.call,
@@ -3917,6 +3972,7 @@ export class AgentWorkflow {
       { toolCallId: call.id, replay: true },
     );
     const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
+    const taskCycleId = currentTaskCycleId(snapshot.messages);
     const result = await this.options.dispatchTool(executionCall, {
       mode: dispatchedRun.mode,
       site: dispatchedRun.target?.url ?? "about:blank",
@@ -3924,6 +3980,10 @@ export class AgentWorkflow {
       fullAccessEnabled: false,
       surface: "agent",
       source: "system",
+      ...(snapshot.run.researchMode === undefined
+        ? {}
+        : { researchMode: snapshot.run.researchMode }),
+      ...(taskCycleId === undefined ? {} : { taskCycleId }),
       ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
     });
     await this.commitRecoveredTool(snapshot, provider, executionCall, result);

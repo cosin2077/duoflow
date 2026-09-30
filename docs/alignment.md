@@ -29,6 +29,8 @@
 
 当前 `0.66.1` 复核以本文顶部冻结快照为准。扩展已对齐 Provider 默认 `x-session-id`、自定义覆盖与显式空值禁用；主会话、子 Agent、Provider 重试、上下文溢出和图片回退沿用各自稳定会话 ID，视觉识图、截图、摘要和失败反思请求均接收所属会话标识。其他已对齐项包括阅读辅助 pending 与结果回写、专用模型选择、Light DOM 锚点图标、共享选区操作标记 registry、FileSystem/Archive 合同、Composer 几何、`open_tab` 终态关闭、`console_logs` 生命周期和最近上下文摘要的历史投影锚点保护。Annotation V3 分组详情卡、失败项重试和同组顺序批量重试已有实现及本地回归，不是待补功能。页面工具兼容桥现会在撤权后拒绝新注册，并阻止重新启用时复活撤权期间登记的工具。演示录制会在取消前复核状态；扩展跨 FileSystem 删除和内容脚本状态更新期间会恢复匹配文件、以新幂等 ID 重试，并在内容执行器校验预期录制 ID/更新时间。其他已实现项包括 FAB 阶段与结果、未读状态、九段式压缩、上下文超限校准、技能指南参数脱敏和完整脚本语法校验。真实 OAuth/Drive、生产 Server、Worker 终止/唤醒、OOPIF/设备行为和逐项双运行时差分仍待验收。
 
+页面工具桥在 2026-09-29 已扩展为可信审批后的 privileged 与持久工具闭环，详细作用域见 `1.2.1`；此前“page-only/fail-closed”描述均为历史状态。
+
 上游初始化中的 Service Worker 注销/reload 和 Trusted Types 默认策略补丁已用 MV3 原生 document-start 注入替代。Chromium fixture 验证受控页面刷新后扩展继续运行且保留站点 Service Worker，也验证严格 Trusted Types 页面保持策略不变并正常挂载；Chrome `file://` 页面仍需用户在扩展设置中单独允许访问。
 
 #### 0.63.4 Composer/页面布局与搜索差异修复
@@ -88,12 +90,14 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 
 - 上游 `webAssistBridge.registerTools` 已在扩展页面桥接提供，函数实现会在目标页面 realm 编译，页面自有的 `webAssistAgent`/`webAssistBridge` 全局被占用时 fail-closed。
 - 页面桥接不伪装支持上游的特权运行域和持久化注册：`runtime:"privileged"`、`persist:true` 明确拒绝，并引导使用扩展设置中的受审批自定义工具。持久化请求会在编译或注册任何条目前整体拒绝，避免错误结果伴随临时工具副作用。`runtime.fetch.gm`/`runtime.gmFetch` 只使用目标页面 `fetch`，并受 `connectOrigins` 与页面 CORS 限制。
-- 这些是安全边界修复，不代表 `privileged` 页面注册和 `persist` 跨文档持久化已经完成；当前兼容差异仍在，状态见第 8 节工作包 7。
+- 以上是 `0.62.0` 时点的历史状态。2026-09-29 已完成扩展可信 UI 审批后的特权工具和字符串实现持久化；当前合同见下方 `1.2.1` 与功能矩阵。
 
 ## 1.2.1 页面工具桥撤权生命周期
 
-- 2026-09-29 复核发现兼容入口 `webAssistBridge.registerTools()` 与 `webAssistAgent.registerTools()` 生命周期门禁不一致：桥关闭后前者仍能将工具写入内存，后续重新启用可能使其生效。
-- 现已在兼容入口增加 inactive 拒绝，并覆盖“撤权期间注册被拒绝、重新启用后列表仍为空”的回归。该修复只闭合文档内存注册的撤权竞态，不扩展 privileged 或持久化能力。
+- `webAssistBridge.registerTools()` 在扩展可信 UI 批准后支持 `page`/`privileged`、函数/字符串实现、替换和持久化。授权摘要覆盖精确 Origin、完整实现、context、参数、connectOrigins 与 capability manifest；代码或权限变化会重新请求审批。
+- 页面函数闭包和非持久 page 工具只保留在当前 Document；privileged 工具必须使用字符串实现，非持久授权写入 `chrome.storage.session` 并绑定扩展 Document ID。`persist:true` 只保存字符串实现，按 Origin 存入 `chrome.storage.local`，由当前 Origin 的 Agent runtime 装配。
+- 每次审批前后都会复核 Chrome sender Document ID、扩展 Document registry 身份、Origin、页面扩展开关和授权 revision。撤权会中止待审批、清除持久与会话授权；文档/Tab 生命周期会清理会话工具。桥关闭期间拒绝登记，后续重新启用不会恢复撤权期间提交的代码。
+- 定向页面桥、授权路由、存储及运行时装配回归覆盖变更重授权、名称替换、撤权竞态、Document 清理和当前 Origin/Document 选择。真实 Chrome USER_SCRIPT 生命周期和双运行时逐案差分仍待外部验收。
 
 ## 1.3 0.62.1 Apps OAuth 取消流程
 
@@ -133,7 +137,7 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 | 浏览器控制 | tabs/open/update/group/close、下载、截图、cookie、通知、剪贴板、console/network log、语义鼠标活动采样；`open_tab` 终态自动关闭 | Chrome tabs/downloads/capture/cookies 与 content observer；`open_tab` 不公开关闭开关、所有终态统一关闭并保持手动关闭状态可辨；鼠标轨迹使用 10,000 条有界样本、敏感值排除及扩展 Shadow UI 排除 | 全量本地 E2E 和单测通过；完整逐案双运行时轨迹差分待验证 |
 | 记忆/技能/状态 | memorize、manage_memory、save/manage_skills、memo、var/global store、agent status、compact | IndexedDB repositories、custom tools、state tools | 已实施待恢复、跨会话和安全边界差分 |
 | Shell/UI | 主 Agent、Inline Agent、设置、内部弹窗、toast、标注和锚点；页面操作指针可配置、启动可见、按 Tab 恢复位置、目标矩形高亮且默认保留最后落点 | content shell 已使用 Shadow DOM；Light DOM 保留页面高亮/锚点；操作工具统一通过 `operation-pointer.ts` 渲染可关闭、不可命中的指针和扩展所有权高亮矩形，位置写入 sessionStorage 并在启动/重新开启时恢复，通过 `settings.public` 与跨 Tab 消息同步 | 已实施待完整视觉 Oracle/真实 Chromium |
-| 页面工具桥 | `webAssistBridge.registerTools` 支持页面函数/字符串实现、context、replace、page/privileged 运行域、connectOrigins、persist；按 origin 和 capability hash 审批，代码/权限变化后重新确认 | MAIN-world 页面 API 支持函数/字符串实现、context、replace 和 `runtime:page`，动态工具/插件按 Document 身份校验；`runtime:privileged`、`persist:true` 仍 fail-closed | 部分兼容；特权运行域与跨文档持久化待实现 |
+| 页面工具桥 | `webAssistBridge.registerTools` 支持页面函数/字符串实现、context、replace、page/privileged 运行域、connectOrigins、persist；按 origin 和 capability hash 审批，代码/权限变化后重新确认 | MAIN-world 兼容桥和 `webAssistAgent` 共用精确 Origin/代码/权限摘要审批；page 函数按 Document 存活，privileged 字符串实现经扩展 USER_SCRIPT executor；持久字符串工具按 Origin 保存；撤权、导航、关闭 Tab 清理会话授权 | 本地回归已覆盖授权和生命周期；真实 Chrome USER_SCRIPT 与上游逐案差分待验收 |
 | Agent 配置 | `manage_agent_config` 支持 site/global 的非敏感配置读取和审批写入；拒绝凭据、源码和权限自提升，子 Agent 只读 | `agent-config-tools.ts` 注册到原生 Agent surface；Provider、Agent、capability、站点提示词和默认 Agent Home provider 使用 SettingsStore 原子写入；set 强制 approval，get 不暴露凭据 | 已实施并有本地回归；待双运行时逐案差分 |
 | 页面生命周期自动化 | `manage_page_automations`：规则持久化、document_start/dom_ready/异步元素/SPA/BFCache、remove/hide、revision/confirmation | manager、PageCommand、content 生命周期和 background storage RPC；storage.onChanged reload、revision merge、deletedIds tombstone、Archive v4 往返和 webNavigation SPA bridge | 本地闭环；待真实 Chromium 生命周期差分 |
 | 持久化生命周期 Hook | `manage_lifecycle_hooks`：确认后保存任意函数表达式；global/精确 origin；document_start/dom_ready/elements_available/spa_navigation/pageshow；test 只编译和风险分析；run_now/写操作确认；debounce、timeout、每文档运行上限、revision、BFCache 中止；结构化观测事件、非法 lifecycle URL fail-closed、SPA 导航中止旧执行 | `lifecycle-hooks-schema.ts`、`lifecycle-hooks.ts`、PageCommand、content runtime、`chrome.storage.local` RPC；生产执行通过后台 `chrome.userScripts.execute({world:"MAIN"})`；Archive v4 保存/恢复 Hook、storage.onChanged reload、revision merge、deletedIds tombstone、webNavigation SPA bridge；权限撤销向已启动页面发送中止通知；隔离运行时桥提供 Hook 私有存储/通知/受限 GM 请求、GM storage watch/unwatch 轮询适配、按 Agent 会话持久化 runtime.state、逐 Hook 工具 allowlist 和逐次审批、可跨 broker 重启恢复的 IndexedDB FileSystem 分块暂存、Cookie/标签/下载/文本剪贴板适配、随包 `html2canvasPro` 资源 | 本地测试覆盖状态隔离、过期/淘汰、备份、随包资源加载与模拟 broker 重启恢复；watch 事件时序、真实 Chrome worker 生命周期和逐案双运行时差分仍待验收 |
@@ -256,7 +260,7 @@ upstream audit / surface index / source-ledger progress / Server parity 通过
 4. Archive/FileSystem 的本地单测和确定性 Chromium fixture 已覆盖当前合同；仍需在隔离的真实 Server/Drive 账号环境做 Client↔extension↔Server 双向恢复，覆盖超限、缺块、哈希、来源、配额、取消和恢复回滚。
 5. 审阅 source ledger 当前 39 个 Client `unreviewed` 区域并建立对应双运行时差分契约。`mapped` 仅记录源码/扩展路径和本地测试，不代表 Oracle 验收；另有 14 个 Client 区域已映射但仍未达到完整行为证据状态。
 6. Lifecycle Hook 已接入显式逐 Hook 工具 allowlist、文档绑定的单次审批、执行前授权复核和隐去参数/结果的审计；FileSystem 使用 IndexedDB document-bound 分块暂存并支持模拟 broker 重启续传，`var_*` 与 runtime.state 共用状态并进入 Portable Backup v5，GM storage watch/unwatch 以轮询方式接入。Auto Steering 现映射上游计数窗口和附件摘要合同，`GM_getResourceText("html2canvasPro")` 也已提供真实随包资源。仍需验证真实 Chrome Service Worker 生命周期和 watch 事件差分；其余完成标准见本节第 2、3、5 项及真实 OAuth/Drive 边界。
-7. 页面工具桥目前继续拒绝 `runtime:privileged` 和 `persist:true`：页面发起的注册不能自行获得扩展特权，也不能静默写入跨文档设置。若后续实现，须先提供绑定准确 origin/工具代码摘要的扩展可信 UI 授权，再复核撤权、变更重授权、备份与卸载生命周期；当前这两项仍是明确兼容差异。`webAssistAgent.unregisterRuntimePlugin()` 在桥未连接或已关闭时现已立即拒绝；`webAssistBridge.registerTools()` 在桥关闭期间也会拒绝，且不会在重新启用后复活撤权期间的注册。两项都是调用边界修复，不改变页面桥权限模型。
+7. 页面工具桥已实现经扩展可信 UI 审批的 `runtime:privileged` 和 `persist:true`：工具代码与 capability manifest 变化时重新审批；privileged 工具只接受字符串实现并走扩展 USER_SCRIPT executor；持久实现按精确 Origin 保存，临时授权按 Document 保存在 session storage。当前本地回归覆盖审批、撤权、替换和生命周期；真实 Chrome USER_SCRIPT 与上游逐案双运行时差分仍需验收。
 
 在这些工作完成前，当前项目是“核心功能已实施、上游 `0.66.1`/`0.21.0` 快照已冻结、部分能力待真实差分”，还不能标记为“UI 和功能 100% 对齐”。
 

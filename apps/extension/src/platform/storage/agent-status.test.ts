@@ -1,6 +1,11 @@
 import "fake-indexeddb/auto";
 
-import { AgentRunSchema, ConversationSchema, createId } from "@web-assist/contracts";
+import {
+  AgentRunSchema,
+  CanonicalMessageSchema,
+  ConversationSchema,
+  createId,
+} from "@web-assist/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { WebAssistDatabase } from "./database";
@@ -48,6 +53,19 @@ describe("ConversationRepository agent status", () => {
   it("updates the run's conversation without accepting a model supplied conversation id", async () => {
     const database = createDatabase();
     const { run, conversation } = await seed(database);
+    const userMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: conversation.id,
+      role: "user",
+      content: "完成当前任务",
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    await database.messages.put(userMessage);
+    await database.conversations.put({
+      ...conversation,
+      messageIds: [userMessage.id],
+    });
     const repository = new ConversationRepository(database, () => 20);
 
     const result = await repository.updateAgentStatus(run.id, {
@@ -59,7 +77,12 @@ describe("ConversationRepository agent status", () => {
     await expect(database.conversations.get(conversation.id)).resolves.toMatchObject({
       id: conversation.id,
       revision: 1,
-      agentStatus: { revision: 1, focus: "current task", updatedAt: 20 },
+      agentStatus: {
+        revision: 1,
+        focus: "current task",
+        taskCycleId: userMessage.id,
+        updatedAt: 20,
+      },
     });
   });
 
@@ -74,6 +97,14 @@ describe("ConversationRepository agent status", () => {
         todo: [],
         recent: [],
         counters: {},
+        taskCycleId: "",
+        goal: "",
+        completionCriteria: "",
+        taskPhase: "",
+        taskStatus: "running",
+        evidenceRefs: [],
+        verification: "not_checked",
+        stopReason: "",
         updatedAt: 10,
       },
     });

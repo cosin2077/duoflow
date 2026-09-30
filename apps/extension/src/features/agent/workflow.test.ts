@@ -379,7 +379,7 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(started.run.id);
 
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
-      run: { status: "completed" },
+      run: { status: "failed" },
       messages: [
         expect.objectContaining({ role: "user", content: "读取页面" }),
         expect.objectContaining({
@@ -1367,6 +1367,9 @@ describe("AgentWorkflow", () => {
 
     const continued = await workflow.continueDraft(started.run.id, "继续", target());
     expect(continued.conversation.agentStatus).toMatchObject({ focus: "继续时保留" });
+    expect(continued.messages.findLast((message) => message.role === "user")).toMatchObject({
+      taskCycleId: started.messages[0]?.id,
+    });
     await workflow.waitForIdle(continued.run.id);
 
     const forked = await workflow.forkConversation(continued.run.id, assistant.id, target());
@@ -1982,7 +1985,7 @@ describe("AgentWorkflow", () => {
     });
   });
 
-  it("judges an empty response when normal completion checks are disabled", async () => {
+  it("does not auto-steer after an empty model response", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const judgeRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
@@ -2017,12 +2020,9 @@ describe("AgentWorkflow", () => {
     const started = await workflow.start({ prompt: "检查页面", target: target() });
     await workflow.waitForIdle(started.run.id);
 
-    expect(judgeRequests).toHaveLength(1);
-    expect(
-      parseAutoSteeringJudgeUserMessage(String(judgeRequests[0]?.messages.at(-1)?.content)),
-    ).toMatchObject({ stopReason: "empty-response" });
+    expect(judgeRequests).toHaveLength(0);
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
-      run: { status: "completed", autoSteeringCount: 0 },
+      run: { status: "failed", autoSteeringCount: 0 },
       messages: [
         expect.objectContaining({ role: "user", content: "检查页面" }),
         expect.objectContaining({ kind: "notice", noticeLevel: "warn" }),
@@ -2062,7 +2062,10 @@ describe("AgentWorkflow", () => {
               arguments: {},
             };
           }
-          yield { type: "finish" as const, reason: "stop" };
+          yield {
+            type: "finish" as const,
+            reason: selected.model === "judge-model" ? "stop" : "tool_calls",
+          };
         },
       }),
       tools: [pageSnapshot],
@@ -3623,6 +3626,36 @@ describe("AgentWorkflow", () => {
     await expect(workflow.getSnapshot(started.run.id)).resolves.toBeUndefined();
     await expect(workflow.getSnapshot(continued.run.id)).resolves.toBeUndefined();
     await expect(database.conversations.get(started.conversation.id)).resolves.toBeUndefined();
+  });
+
+  it("keeps deep research mode and its task-local artifact cycle for a continuation-only prompt", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "已核验" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "/research 比较两个方案", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const taskCycleId = started.messages.find((message) => message.role === "user")?.id;
+    const continued = await workflow.continueDraft(started.run.id, "继续", target());
+
+    expect(continued.run.researchMode).toBe(true);
+    expect(continued.messages.findLast((message) => message.role === "user")).toMatchObject({
+      taskCycleId,
+    });
+    await workflow.waitForIdle(continued.run.id);
   });
 
   it("rejects a stale terminal run while the same conversation has a newer active run", async () => {

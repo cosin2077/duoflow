@@ -28,6 +28,7 @@ export interface DispatchContext {
   conversationId?: string;
   sessionId?: string;
   researchMode?: boolean;
+  taskCycleId?: string;
   target?: PageTarget;
   signal?: AbortSignal;
   approvalContext?: ToolApprovalContext;
@@ -256,6 +257,7 @@ export class ToolDispatcher {
         ...(context.conversationId === undefined ? {} : { conversationId: context.conversationId }),
         ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
         ...(context.researchMode === undefined ? {} : { researchMode: context.researchMode }),
+        ...(context.taskCycleId === undefined ? {} : { taskCycleId: context.taskCycleId }),
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,
         ...(context.source === undefined ? {} : { source: context.source }),

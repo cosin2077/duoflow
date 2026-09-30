@@ -3,6 +3,7 @@ import {
   type CanonicalMessage,
   CanonicalMessageSchema,
   createId,
+  type ModelUsage,
   MessageIdSchema,
   type ToolCall,
   ToolCallIdSchema,
@@ -11,7 +12,12 @@ import {
   toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { isContextWindowExceededError, ProviderStreamError } from "../providers/errors";
-import type { ModelMessage, ModelProvider } from "../providers/types";
+import {
+  isNormalModelCompletion,
+  isToolCallModelCompletion,
+  type ModelMessage,
+  type ModelProvider,
+} from "../providers/types";
 import {
   type AgentStatusProjectionInput,
   buildAgentStatusSnapshot,
@@ -55,6 +61,7 @@ export type AgentCheckpoint =
       durationMs: number;
     }
   | { type: "empty-response"; usage?: Usage; estimatedPromptTokens: number; durationMs: number }
+  | { type: "notice"; message: CanonicalMessage }
   | { type: "tool-planned"; call: ToolCall }
   | { type: "tool-result"; call: ToolCall; message: CanonicalMessage; result: AgentToolResult };
 
@@ -62,6 +69,9 @@ interface Usage {
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  cacheReadTokens?: number | null;
+  cacheWriteTokens?: number | null;
+  reasoningTokens?: number | null;
 }
 
 export interface RunAgentOptions {
@@ -131,10 +141,11 @@ export interface ModelRetryOptions {
 }
 
 export interface RunAgentResult {
-  status: "completed" | "empty-response" | "turn-limit" | "tool-limit";
+  status: "completed" | "empty-response" | "incomplete-response" | "turn-limit" | "tool-limit";
   messages: CanonicalMessage[];
   turns: number;
   toolCalls: number;
+  incompleteReason?: string;
 }
 
 interface CollectedRound {
@@ -143,7 +154,64 @@ interface CollectedRound {
   calls: Array<{ id: string; name: string; arguments: Record<string, unknown> }>;
   usage?: Usage;
   finishReason: string;
+  toolCallsPresent: boolean;
   durationMs: number;
+}
+
+function completionKind(reason: string): "completed" | "tool_calls" | "incomplete" {
+  if (isNormalModelCompletion(reason)) return "completed";
+  if (isToolCallModelCompletion(reason)) return "tool_calls";
+  return "incomplete";
+}
+
+function normalizeModelUsage(usage: Usage | undefined): ModelUsage | undefined {
+  if (usage === undefined) return undefined;
+  const cacheRead =
+    usage.cacheReadTokens !== null &&
+    usage.cacheReadTokens !== undefined &&
+    usage.cacheReadTokens <= usage.inputTokens
+      ? usage.cacheReadTokens
+      : null;
+  const reasoning =
+    usage.reasoningTokens !== null &&
+    usage.reasoningTokens !== undefined &&
+    usage.reasoningTokens <= usage.outputTokens
+      ? usage.reasoningTokens
+      : null;
+  return {
+    inputTotal: usage.inputTokens,
+    inputUncached: cacheRead === null ? null : usage.inputTokens - cacheRead,
+    cacheRead,
+    cacheWrite: usage.cacheWriteTokens ?? null,
+    outputTotal: usage.outputTokens,
+    reasoning,
+    source: "provider",
+  };
+}
+
+function incompleteNotice(
+  conversationId: CanonicalMessage["conversationId"],
+  reason: string,
+): CanonicalMessage {
+  const messages: Record<string, string> = {
+    truncated: "模型输出达到长度上限，已保留部分答复；工具调用未执行。",
+    filtered: "模型输出受到内容策略限制，已保留部分答复；工具调用未执行。",
+    reasoning_only: "模型只返回了思考内容，未产生最终答复。",
+    invalid_tool_batch: "模型返回了不完整或与结束原因冲突的工具调用；工具未执行。",
+    unknown_finish: "模型没有提供可确认的正常结束原因，已保留部分答复；工具调用未执行。",
+    empty_response: "模型未返回正文或可执行工具调用。请重试或检查当前模型配置。",
+  };
+  const now = Date.now();
+  return CanonicalMessageSchema.parse({
+    id: MessageIdSchema.parse(createId("message")),
+    conversationId,
+    role: "system",
+    kind: "notice",
+    noticeLevel: "warn",
+    content: messages[reason] ?? "模型本轮未完整结束，已保留部分答复；工具调用未执行。",
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 
 function projectToolMessages(messages: readonly CanonicalMessage[]): CanonicalMessage[] {
@@ -208,6 +276,7 @@ async function collectRound(
   let reasoning = "";
   let usage: Usage | undefined;
   let finishReason: string | undefined;
+  let toolCallsPresent = false;
   const calls: CollectedRound["calls"] = [];
   for await (const event of provider.stream(request, signal)) {
     let changed = false;
@@ -221,6 +290,9 @@ async function collectRound(
         changed = true;
         break;
       case "tool-call":
+        if (calls.length >= 128) {
+          throw new Error("The model returned too many tool calls in one turn");
+        }
         calls.push(event);
         changed = true;
         break;
@@ -229,6 +301,7 @@ async function collectRound(
         break;
       case "finish":
         finishReason = event.reason;
+        toolCallsPresent ||= event.toolCallsPresent === true;
         break;
     }
     if (changed) await onProgress?.({ content, reasoning, calls: [...calls] });
@@ -240,6 +313,7 @@ async function collectRound(
     calls,
     ...(usage ? { usage } : {}),
     finishReason,
+    toolCallsPresent: toolCallsPresent || calls.length > 0,
     durationMs: Math.max(0, Date.now() - startedAt),
   };
 }
@@ -585,8 +659,39 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       }
     }
     await verifyAuthority();
+    const finishKind = completionKind(round.finishReason);
+    const invalidToolBatch =
+      (round.toolCallsPresent && finishKind !== "tool_calls") ||
+      (finishKind === "tool_calls" && (!round.toolCallsPresent || round.calls.length === 0)) ||
+      (round.calls.length > 0 && !round.toolCallsPresent);
+    const reasoningOnly =
+      !round.content.trim() && round.reasoning.trim() && !round.toolCallsPresent;
+    const blankResponse =
+      !round.content.trim() && !round.reasoning.trim() && !round.toolCallsPresent;
+    const incompleteReason =
+      finishKind === "incomplete" || invalidToolBatch || reasoningOnly || blankResponse
+        ? reasoningOnly
+          ? "reasoning_only"
+          : blankResponse
+            ? "empty_response"
+            : finishKind === "incomplete"
+              ? ["length", "max_tokens", "max_output_tokens"].includes(
+                  round.finishReason.trim().toLowerCase(),
+                )
+                ? "truncated"
+                : [
+                      "content_filter",
+                      "safety",
+                      "recitation",
+                      "blocklist",
+                      "prohibited_content",
+                    ].includes(round.finishReason.trim().toLowerCase())
+                  ? "filtered"
+                  : "unknown_finish"
+              : "invalid_tool_batch"
+        : undefined;
     const plannedCalls = await Promise.all(
-      round.calls.map(async (proposed) => {
+      (incompleteReason === undefined ? round.calls : []).map(async (proposed) => {
         const definition = options.tools.find((tool) => tool.name === proposed.name);
         if (!definition) throw new Error(`Model requested an unknown tool: ${proposed.name}`);
         const now = Date.now();
@@ -604,23 +709,87 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         });
       }),
     );
-    if (!round.content.trim() && !round.reasoning.trim() && plannedCalls.length === 0) {
+    if (!round.content.trim() && !round.reasoning.trim() && round.calls.length === 0) {
+      if (incompleteReason !== undefined && incompleteReason !== "empty_response") {
+        const message = CanonicalMessageSchema.parse({
+          ...createMessage(
+            conversationId,
+            "assistant",
+            "",
+            [],
+            undefined,
+            [],
+            undefined,
+            undefined,
+            [],
+            { ...assistantIdentity, status: "complete" },
+          ),
+          runOutcome: "error",
+          incompleteReason,
+          ...(round.calls.length === 0
+            ? {}
+            : {
+                unexecutedToolCalls: round.calls
+                  .slice(0, 128)
+                  .map(({ id, name, arguments: args }) => ({
+                    id,
+                    name,
+                    arguments: args,
+                    executed: false as const,
+                  })),
+              }),
+          ...(normalizeModelUsage(round.usage) === undefined
+            ? {}
+            : { usage: normalizeModelUsage(round.usage) }),
+        });
+        transcript.push(message);
+        await options.checkpoint({
+          type: "assistant",
+          message,
+          ...(round.usage ? { usage: round.usage } : {}),
+          estimatedPromptTokens,
+          durationMs: round.durationMs,
+        });
+        await options.checkpoint({
+          type: "notice",
+          message: incompleteNotice(conversationId, incompleteReason),
+        });
+        return {
+          status: "incomplete-response",
+          messages: transcript,
+          turns,
+          toolCalls,
+          incompleteReason,
+        };
+      }
       await options.checkpoint({
         type: "empty-response",
         ...(round.usage ? { usage: round.usage } : {}),
         estimatedPromptTokens,
         durationMs: round.durationMs,
       });
-      return { status: "empty-response", messages: transcript, turns, toolCalls };
+      if (incompleteReason !== undefined && incompleteReason !== "empty_response") {
+        await options.checkpoint({
+          type: "notice",
+          message: incompleteNotice(conversationId, incompleteReason),
+        });
+      }
+      return {
+        status: incompleteReason === undefined ? "empty-response" : "incomplete-response",
+        messages: transcript,
+        turns,
+        toolCalls,
+        ...(incompleteReason === undefined ? {} : { incompleteReason }),
+      };
     }
     const assistant = createMessage(
       conversationId,
       "assistant",
       round.content,
-      plannedCalls.map((call) => call.id),
+      incompleteReason === undefined ? plannedCalls.map((call) => call.id) : [],
       round.reasoning,
       [],
-      round.calls.length
+      incompleteReason === undefined && round.calls.length
         ? round.calls.map(({ id, name, arguments: callArguments }) => ({
             id,
             name,
@@ -632,14 +801,51 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       [],
       { ...assistantIdentity, status: "complete" },
     );
-    transcript.push(assistant);
+    const normalizedUsage = normalizeModelUsage(round.usage);
+    const finalAssistant = CanonicalMessageSchema.parse({
+      ...assistant,
+      ...(incompleteReason === undefined
+        ? {}
+        : {
+            runOutcome: "error",
+            incompleteReason,
+            ...(round.calls.length === 0
+              ? {}
+              : {
+                  unexecutedToolCalls: round.calls
+                    .slice(0, 128)
+                    .map(({ id, name, arguments: args }) => ({
+                      id,
+                      name,
+                      arguments: args,
+                      executed: false as const,
+                    })),
+                }),
+          }),
+      ...(normalizedUsage === undefined ? {} : { usage: normalizedUsage }),
+    });
+    transcript.push(finalAssistant);
     await options.checkpoint({
       type: "assistant",
-      message: assistant,
+      message: finalAssistant,
       ...(round.usage ? { usage: round.usage } : {}),
       estimatedPromptTokens,
       durationMs: round.durationMs,
     });
+
+    if (incompleteReason !== undefined) {
+      await options.checkpoint({
+        type: "notice",
+        message: incompleteNotice(conversationId, incompleteReason),
+      });
+      return {
+        status: "incomplete-response",
+        messages: transcript,
+        turns,
+        toolCalls,
+        incompleteReason,
+      };
+    }
 
     if (plannedCalls.length === 0) {
       if (options.steering?.hasPending()) continue;

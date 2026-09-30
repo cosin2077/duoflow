@@ -12,6 +12,7 @@ interface TraceProps {
   toolCalls?: CanonicalToolCall[] | undefined;
   toolResults?: CanonicalMessage[] | undefined;
   runOutcome?: CanonicalMessage["runOutcome"] | undefined;
+  incompleteReason?: string | undefined;
   streaming?: boolean | undefined;
   activity?: ConversationActivityState | undefined;
 }
@@ -21,6 +22,7 @@ export function Trace({
   toolCalls = [],
   toolResults = [],
   runOutcome,
+  incompleteReason,
   streaming = false,
   activity,
 }: TraceProps) {
@@ -29,13 +31,15 @@ export function Trace({
   const bodyId = useId();
   const normalizedReasoning = reasoning?.trim() ?? "";
   const terminalLabel =
-    runOutcome === "error"
-      ? "执行失败"
-      : runOutcome === "aborted"
-        ? "已停止"
-        : runOutcome === "limit"
-          ? "达到执行上限"
-          : undefined;
+    incompleteReason !== undefined
+      ? `未完整结束 · ${incompleteReason}`
+      : runOutcome === "error"
+        ? "执行失败"
+        : runOutcome === "aborted"
+          ? "已停止"
+          : runOutcome === "limit"
+            ? "达到执行上限"
+            : undefined;
   useEffect(() => setCollapsed(!streaming), [streaming]);
   if (!streaming && !terminalLabel && !normalizedReasoning && toolCalls.length === 0) return null;
   const resultByCallId = new Map(

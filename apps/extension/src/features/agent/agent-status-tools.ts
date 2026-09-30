@@ -38,6 +38,23 @@ const updateAgentStatusDefinition: ToolDefinition = defineTool(
       maxProperties: 8,
       additionalProperties: { type: "number", minimum: 0, maximum: 1_000_000 },
     },
+    goal: { type: "string", maxLength: 500, description: "当前任务目标" },
+    completionCriteria: { type: "string", maxLength: 500, description: "可核验的完成条件" },
+    taskPhase: { type: "string", maxLength: 120, description: "当前阶段" },
+    taskStatus: {
+      type: "string",
+      enum: ["running", "awaiting_user", "paused", "blocked", "completed"],
+    },
+    evidenceRefs: {
+      type: "array",
+      maxItems: 12,
+      items: { type: "string", maxLength: 300 },
+    },
+    verification: {
+      type: "string",
+      enum: ["not_checked", "verified", "inconclusive"],
+    },
+    stopReason: { type: "string", maxLength: 160 },
     expected_revision: {
       type: "integer",
       minimum: 0,
@@ -62,6 +79,15 @@ export function registerAgentStatusTools(
   const conversations = new ConversationRepository(database);
   return registry.register(updateAgentStatusDefinition, async (call, context) => {
     const patch = AgentStatusPatchSchema.parse(call.arguments);
+    if (patch.verification === "verified") {
+      return {
+        observation: JSON.stringify({
+          ok: false,
+          code: "verification_requires_runtime_evidence",
+          error: "verified 需要运行时独立核验证据；请使用 not_checked 或 inconclusive",
+        }),
+      };
+    }
     const result = await conversations.updateAgentStatus(call.runId, patch, context.signal);
     const observation = result.ok
       ? {
