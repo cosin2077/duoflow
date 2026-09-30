@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -924,14 +925,15 @@ export async function auditUpstreamFiles({
 
 async function main() {
   const root = process.cwd();
+  const siblingUpstream = path.resolve(root, "../web-assist-server");
+  const upstreamRoot = existsSync(siblingUpstream)
+    ? siblingUpstream
+    : path.resolve(root, "../../web-assist-server");
   const result = await auditUpstreamFiles({
-    clientPath: path.resolve(root, "../web-assist-server/userscript/tampermonkey.web-assist.js"),
-    serverDir: path.resolve(root, "../web-assist-server"),
-    uiReferencePath: path.resolve(
-      root,
-      "../web-assist-server/userscript/assets/tampermonkey.web-assist-ui.png",
-    ),
-    behaviorTestsDirectory: path.resolve(root, "../web-assist-server/userscript/test"),
+    clientPath: path.resolve(upstreamRoot, "userscript/tampermonkey.web-assist.js"),
+    serverDir: upstreamRoot,
+    uiReferencePath: path.resolve(upstreamRoot, "userscript/assets/tampermonkey.web-assist-ui.png"),
+    behaviorTestsDirectory: path.resolve(upstreamRoot, "userscript/test"),
     expected: UPSTREAM_BASELINE,
   });
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);

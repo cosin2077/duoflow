@@ -1,5 +1,12 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-30 Kimi 启发功能首批基础能力
+
+- Agent Core 8 个文件、109/109 测试通过；重复失败回归涵盖第 3 次提示、第 4 次停止、成功后复位，以及已派发批次所有结果先落盘。共享 Offscreen 宿主与剪贴板最终定向 2 个文件、10/10 测试通过，覆盖并发租约、创建失败、Worker 继承文档、保留状态探测失败和释放行为。
+- 工作区 TypeScript、改动文件 Biome、`git diff --check` 和 MV3 production build 通过；Extension 完整 Vitest 194 个文件、1618/1618 通过。首次完整运行的两项失败来自 worktree 布局下上游相对路径不存在；在 worktree 内修正测试/审计路径后两项定向 84/84 和完整回归均通过。
+- 开始时上游为干净 Client `0.68.1` / Server `0.21.0`；本轮期间上游提交新的执行轨迹能力并升至 `0.69.0`。严格 `audit:upstream` 因本项目冻结版本仍为 `0.68.1` 报版本漂移，未在缺少行为对齐时直接提升扩展版本。
+- 此批不等于 M0–M9 全部交付，也不宣称 Agent 成功率提升。尚未验收真实 Chrome offscreen/Worker 生命周期、录制、rrweb、视频或跨产品成功率。
+
 ## 2026-09-30 Client `0.68.1` 摘要和 Agent 并发工具恢复
 
 - 上游基线冻结为 Client `0.68.1`、HEAD `b871330ef000190efb246593b6ce2b6e2548753d`；Client SHA-256 `48e3e6b5545663296744dd7eafc28b349079c3eee3e7e42f106299e2a02c2b0b`，工具合同 63 项，行为测试文件 65 个。Server `0.21.0` 保持 38 个源码文件和 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3`。

@@ -204,6 +204,7 @@ function incompleteNotice(
     invalid_tool_batch: "模型返回了不完整或与结束原因冲突的工具调用；工具未执行。",
     unknown_finish: "模型没有提供可确认的正常结束原因，已保留部分答复；工具调用未执行。",
     empty_response: "模型未返回正文或可执行工具调用。请重试或检查当前模型配置。",
+    no_progress: "相同工具调用持续失败，本次运行已停止。请检查目标状态后再继续。",
   };
   const now = Date.now();
   return CanonicalMessageSchema.parse({
@@ -487,6 +488,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const maxTurns = options.maxTurns ?? 20;
   const maxToolCalls = options.maxToolCalls ?? 50;
   let toolCalls = 0;
+  let repeatedFailureKey = "";
+  let repeatedFailureCount = 0;
   const verifyAuthority = async () => {
     if (options.verifyAuthority && !(await options.verifyAuthority())) {
       throw new Error("Agent run authority is no longer valid");
@@ -896,6 +899,8 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         throw new Error("Tool dispatcher returned an invalid batch result count");
       }
 
+      let noProgressWarning = false;
+      let noProgressStop = false;
       for (const [index, call] of batch.entries()) {
         const result = results[index];
         if (result === undefined) throw new Error("Tool dispatcher omitted a batch result");
@@ -926,6 +931,46 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         );
         transcript.push(message);
         await options.checkpoint({ type: "tool-result", call, message, result });
+        if (!result.ok && !/^(wait|wait_for)$/.test(call.name)) {
+          const fingerprint = JSON.stringify({
+            name: call.name,
+            arguments: call.arguments,
+            errorCode: result.error?.code ?? "",
+            errorMessage: result.error?.message ?? "",
+          }).slice(0, 8192);
+          repeatedFailureCount = fingerprint === repeatedFailureKey ? repeatedFailureCount + 1 : 1;
+          repeatedFailureKey = fingerprint;
+          if (repeatedFailureCount === 3) {
+            noProgressWarning = true;
+          } else if (repeatedFailureCount > 3) {
+            noProgressStop = true;
+          }
+        } else if (result.ok) {
+          repeatedFailureKey = "";
+          repeatedFailureCount = 0;
+        }
+      }
+      if (noProgressStop) {
+        await options.checkpoint({
+          type: "notice",
+          message: incompleteNotice(conversationId, "no_progress"),
+        });
+        return {
+          status: "incomplete-response",
+          messages: transcript,
+          turns,
+          toolCalls,
+          incompleteReason: "no_progress",
+        };
+      }
+      if (noProgressWarning && repeatedFailureCount >= 3) {
+        const notice = createMessage(
+          conversationId,
+          "system",
+          "相同工具调用连续失败三次。先检查错误和目标状态，下一步必须换方法。",
+        );
+        transcript.push(notice);
+        await options.checkpoint({ type: "notice", message: notice });
       }
       callIndex += batch.length;
     }
