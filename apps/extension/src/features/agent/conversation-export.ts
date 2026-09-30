@@ -158,6 +158,7 @@ function exportMessage(message: CanonicalMessage, includeExecution: boolean) {
     id: message.id,
     role: message.role,
     content: message.content,
+    ...(message.taskCycleId === undefined ? {} : { taskCycleId: message.taskCycleId }),
     createdAt: message.createdAt,
     status: message.status,
     ...(message.runOutcome === undefined ? {} : { runOutcome: message.runOutcome }),

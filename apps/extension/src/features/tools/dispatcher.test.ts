@@ -72,6 +72,28 @@ describe("tool timeout contracts", () => {
     });
     expect(resolveToolTimeoutMs(definition, call)).toBe(602_000);
   });
+
+  it("passes host-owned research task cycle identity to tool execution", async () => {
+    const tool = definition("task_cycle_reader", "read");
+    const registry = new ToolRegistry();
+    let observedTaskCycleId: string | undefined;
+    registry.register(tool, async (_call, context) => {
+      observedTaskCycleId = context.taskCycleId;
+      return { observation: "ok" };
+    });
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+
+    await expect(
+      dispatcher.dispatch(await callFor(tool), {
+        mode: "autonomous",
+        site: "https://example.test",
+        surface: "agent",
+        researchMode: true,
+        taskCycleId: createId("message"),
+      }),
+    ).resolves.toMatchObject({ ok: true });
+    expect(observedTaskCycleId).toMatch(/^message_/u);
+  });
 });
 
 describe("full access policy", () => {
