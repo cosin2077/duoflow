@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { OffscreenHost } from "../../platform/offscreen/host";
 import { OffscreenClipboardService } from "./offscreen";
 
 function deferred<T>() {
@@ -10,12 +11,19 @@ function deferred<T>() {
 }
 
 function dependencies() {
+  let exists = false;
+  const offscreen = {
+    hasDocument: vi.fn(async () => exists),
+    createDocument: vi.fn(async () => {
+      exists = true;
+    }),
+    closeDocument: vi.fn(async () => {
+      exists = false;
+    }),
+  };
   return {
-    offscreen: {
-      hasDocument: vi.fn(async () => false),
-      createDocument: vi.fn(async () => undefined),
-      closeDocument: vi.fn(async () => undefined),
-    },
+    offscreen,
+    offscreenHost: new OffscreenHost(offscreen),
     permissions: { contains: vi.fn(async () => true) },
     runtime: {
       getURL: (path: string) => `chrome-extension://test/${path}`,
@@ -32,11 +40,12 @@ describe("OffscreenClipboardService", () => {
     await service.writeText("完整文本");
 
     expect(native.permissions.contains).toHaveBeenCalledWith({ permissions: ["clipboardWrite"] });
-    expect(native.offscreen.createDocument).toHaveBeenCalledWith({
-      url: "offscreen.html",
-      reasons: ["CLIPBOARD"],
-      justification: "Write Agent output to the system clipboard without page focus",
-    });
+    expect(native.offscreen.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "offscreen.html",
+        reasons: ["CLIPBOARD", "USER_MEDIA"],
+      }),
+    );
     expect(native.runtime.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "web-assist.offscreen.clipboard.write",

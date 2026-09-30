@@ -201,6 +201,7 @@ import {
   registerRunSnapshotPort,
 } from "../src/platform/messaging/ports";
 import { RpcRouter } from "../src/platform/messaging/router";
+import { OffscreenHost } from "../src/platform/offscreen/host";
 import { configureSidePanel, openExtensionSurface } from "../src/platform/side-panel";
 import { chromeSidePanelIntentSource } from "../src/platform/side-panel-intent";
 import { WebAssistDatabase } from "../src/platform/storage/database";
@@ -748,17 +749,18 @@ export default defineBackground(() => {
   artifacts = new ArtifactService(database);
   const conversationDrafts = new ConversationDraftRepository(database);
   const browserControl = createChromeBrowserController();
+  const offscreenHost = new OffscreenHost({
+    hasDocument: () => chrome.offscreen.hasDocument(),
+    createDocument: (input) =>
+      chrome.offscreen.createDocument({
+        url: input.url,
+        reasons: input.reasons as `${chrome.offscreen.Reason}`[],
+        justification: input.justification,
+      }),
+    closeDocument: () => chrome.offscreen.closeDocument(),
+  });
   const clipboard = new OffscreenClipboardService({
-    offscreen: {
-      hasDocument: () => chrome.offscreen.hasDocument(),
-      createDocument: (input) =>
-        chrome.offscreen.createDocument({
-          url: input.url,
-          reasons: input.reasons as `${chrome.offscreen.Reason}`[],
-          justification: input.justification,
-        }),
-      closeDocument: () => chrome.offscreen.closeDocument(),
-    },
+    offscreenHost,
     permissions: {
       contains: (input) =>
         chrome.permissions.contains({
