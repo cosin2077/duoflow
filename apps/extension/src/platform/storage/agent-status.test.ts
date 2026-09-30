@@ -53,8 +53,10 @@ describe("ConversationRepository agent status", () => {
   it("updates the run's conversation without accepting a model supplied conversation id", async () => {
     const database = createDatabase();
     const { run, conversation } = await seed(database);
+    const taskCycleId = createId("message");
     const userMessage = CanonicalMessageSchema.parse({
       id: createId("message"),
+      taskCycleId,
       conversationId: conversation.id,
       role: "user",
       content: "完成当前任务",
@@ -80,7 +82,7 @@ describe("ConversationRepository agent status", () => {
       agentStatus: {
         revision: 1,
         focus: "current task",
-        taskCycleId: userMessage.id,
+        taskCycleId,
         updatedAt: 20,
       },
     });

@@ -133,10 +133,11 @@ describe("export_conversation", () => {
   it("exports only visible conversation messages and omits reasoning and execution by default", async () => {
     const { database, download, tool } = setup();
     if (!tool) throw new Error("export tool is not registered");
+    const taskCycleId = createId("message");
     const conversationId = await addConversation(database, {
       messages: [
         { id: createId("message"), role: "system", content: "private system prompt" },
-        { id: createId("message"), role: "user", content: "question" },
+        { id: createId("message"), role: "user", content: "question", taskCycleId },
         {
           id: createId("message"),
           role: "assistant",
@@ -164,6 +165,7 @@ describe("export_conversation", () => {
       conversation: { messages: Array<Record<string, unknown>> };
     };
     expect(json.conversation.messages.map(({ role }) => role)).toEqual(["user", "assistant"]);
+    expect(json.conversation.messages[0]?.taskCycleId).toBe(taskCycleId);
     expect(JSON.stringify(json)).not.toContain("private system prompt");
     expect(JSON.stringify(json)).not.toContain("private chain of thought");
     expect(json.conversation.messages[1]).not.toHaveProperty("toolCalls");
