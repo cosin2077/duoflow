@@ -1,7 +1,11 @@
-import type { ModelProvider } from "@web-assist/agent-core";
-import { ProviderProfileSchema } from "@web-assist/contracts";
-import { describe, expect, it, vi } from "vitest";
+import "fake-indexeddb/auto";
 
+import type { ModelProvider } from "@web-assist/agent-core";
+import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@web-assist/contracts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { WebAssistDatabase } from "../../platform/storage/database";
+import { SubAgentRunRepository } from "../../platform/storage/repositories";
 import type { RegisteredTool } from "../tools/registry";
 import { createSubAgentRunner } from "./sub-agent";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -13,6 +17,12 @@ const profile = ProviderProfileSchema.parse({
   baseUrl: "https://api.example.test/v1",
   model: "research-model",
   apiKey: "test-key",
+});
+
+const databases: WebAssistDatabase[] = [];
+
+afterEach(async () => {
+  await Promise.all(databases.splice(0).map((database) => database.delete()));
 });
 
 describe("createSubAgentRunner", () => {
@@ -304,5 +314,139 @@ describe("createSubAgentRunner", () => {
       ),
     ).rejects.toThrow("resource_scope_denied");
     expect(providerFactory).not.toHaveBeenCalled();
+  });
+
+  it("reuses a completed result for the same call and rejects changed request arguments", async () => {
+    const database = new WebAssistDatabase(`sub-agent-${crypto.randomUUID()}`);
+    databases.push(database);
+    const archive = new SubAgentRunRepository(database);
+    const stream = vi.fn(async function* () {
+      yield { type: "text" as const, delta: "完成" };
+      yield { type: "finish" as const, reason: "stop" as const };
+    });
+    const provider: ModelProvider = { profile, stream };
+    const createProvider = vi.fn(() => provider);
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider,
+      resolveTool: () => undefined,
+      archive,
+    });
+    const context = {
+      site: "https://example.test",
+      conversationId: createId("conversation"),
+      parentRunId: createId("run"),
+      toolCallId: createId("tool"),
+    };
+    const input = { task: "研究当前页面", maxRounds: 2, timeoutSeconds: 30 };
+
+    await expect(runner(input, new AbortController().signal, context)).resolves.toBe("完成");
+    await expect(runner(input, new AbortController().signal, context)).resolves.toBe("完成");
+    await expect(
+      runner({ ...input, task: "研究另一个页面" }, new AbortController().signal, context),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+
+    expect(stream).toHaveBeenCalledTimes(1);
+    expect(createProvider).toHaveBeenCalledTimes(1);
+    await expect(archive.get(context.conversationId, context.toolCallId)).resolves.toMatchObject({
+      status: "completed",
+      summary: "完成",
+      requestFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/u),
+    });
+  });
+
+  it("recovers an interrupted tool call before resuming a persisted transcript", async () => {
+    const database = new WebAssistDatabase(`sub-agent-${crypto.randomUUID()}`);
+    databases.push(database);
+    const archive = new SubAgentRunRepository(database);
+    const ownerConversationId = createId("conversation");
+    const transcriptConversationId = createId("conversation");
+    const toolCallId = createId("tool");
+    const parentRunId = createId("run");
+    const task = "研究当前页面";
+    const interruptedCallId = createId("tool");
+    const messages = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId: transcriptConversationId,
+        role: "system",
+        content: "private prompt",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId: transcriptConversationId,
+        role: "user",
+        content: task,
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId: transcriptConversationId,
+        role: "assistant",
+        content: "正在读取页面",
+        toolCalls: [{ id: interruptedCallId, name: "get_page_text", arguments: {} }],
+        status: "streaming",
+        createdAt: 3,
+        updatedAt: 3,
+      }),
+    ];
+    await archive.save({
+      ownerConversationId,
+      parentRunId,
+      toolCallId,
+      runId: createId("run"),
+      sessionId: createId("session"),
+      task,
+      status: "running",
+      stopReason: "",
+      summary: "",
+      artifactRefs: [],
+      messages,
+      startedAt: 1,
+    });
+    let calls = 0;
+    const provider: ModelProvider = {
+      profile,
+      async *stream(request) {
+        calls += 1;
+        expect(request.messages).toContainEqual(
+          expect.objectContaining({
+            role: "tool",
+            toolResult: expect.objectContaining({
+              toolCallId: interruptedCallId,
+              status: "failed",
+            }),
+          }),
+        );
+        expect(request.messages).toContainEqual(
+          expect.objectContaining({ role: "assistant", status: "aborted" }),
+        );
+        yield { type: "text", delta: "恢复完成" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const runner = createSubAgentRunner({
+      loadProvider: async () => profile,
+      createProvider: () => provider,
+      resolveTool: () => undefined,
+      archive,
+    });
+
+    await expect(
+      runner({ task, maxRounds: 2, timeoutSeconds: 30 }, new AbortController().signal, {
+        site: "https://example.test",
+        conversationId: ownerConversationId,
+        parentRunId,
+        toolCallId,
+      }),
+    ).resolves.toBe("恢复完成");
+    expect(calls).toBe(1);
+    await expect(archive.get(ownerConversationId, toolCallId)).resolves.toMatchObject({
+      status: "completed",
+      summary: "恢复完成",
+    });
   });
 });

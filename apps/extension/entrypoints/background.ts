@@ -208,6 +208,7 @@ import {
   ConversationRepository,
   RemoteControlTaskRepository,
   RuntimeTaskRepository,
+  SubAgentRunRepository,
 } from "../src/platform/storage/repositories";
 import {
   remoteControlConnectionFingerprint,
@@ -1253,6 +1254,7 @@ export default defineBackground(() => {
     BrowserToolDependencies["resolveUiToolDefinition"]
   > = async (name) => pageTools?.get(name)?.definition;
   const runSubAgent = createSubAgentRunner({
+    archive: new SubAgentRunRepository(database),
     loadProvider: (site) => loadProviderProfile(undefined, site),
     createProvider: createModelProvider,
     resolveTool: (name) => pageTools.get(name),

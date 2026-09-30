@@ -9,7 +9,7 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type { SubAgentRunRecord, WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
@@ -179,6 +179,39 @@ function exportMessage(message: CanonicalMessage, includeExecution: boolean) {
   return output;
 }
 
+function exportSubAgentMessage(message: CanonicalMessage, includeExecution: boolean) {
+  const output = exportMessage(message, includeExecution);
+  if (message.artifactIds.length > 0) output.artifactIds = message.artifactIds;
+  if (message.modelArtifactIds.length > 0) output.modelArtifactIds = message.modelArtifactIds;
+  if (includeExecution && message.toolResult !== undefined) {
+    output.toolResult = message.toolResult;
+  }
+  return output;
+}
+
+function exportSubAgentRun(run: SubAgentRunRecord, includeExecution: boolean) {
+  return {
+    runId: run.runId,
+    parentRunId: run.parentRunId,
+    taskCycleId: run.taskCycleId,
+    task: run.task,
+    status: run.status,
+    stopReason: run.stopReason,
+    summary: run.summary,
+    artifactRefs: run.artifactRefs,
+    usage: run.usage,
+    startedAt: run.startedAt,
+    updatedAt: run.updatedAt,
+    ...(includeExecution
+      ? {
+          messages: run.messages
+            .filter(isExportableMessage)
+            .map((message) => exportSubAgentMessage(message, true)),
+        }
+      : {}),
+  };
+}
+
 function messageLabel(message: CanonicalMessage): string {
   if (message.role === "user") return "用户";
   if (message.role === "assistant") return "Agent";
@@ -197,6 +230,7 @@ function exportMarkdown(
   messages: CanonicalMessage[],
   execution: boolean,
   attachments: Array<Record<string, unknown>>,
+  subAgentRuns: SubAgentRunRecord[],
 ) {
   const rows = messages.map((message) => {
     const date = new Date(message.createdAt).toISOString();
@@ -207,7 +241,20 @@ function exportMarkdown(
   const attachmentRows = attachments.length
     ? `\n## 附件\n\n${attachments.map((file) => `- ${String(file.name)}（${String(file.type)}，${String(file.size)} 字节）${file.included ? ` [下载](attachments/${encodeURIComponent(String(file.name))})` : "（原文件未附带）"}`).join("\n")}`
     : "";
-  return `# ${title}\n\n- 对话 ID：${id}\n- 快照时间：${new Date(snapshotAt).toISOString()}\n- 执行过程：${execution ? "包含" : "未包含"}\n\n${rows.join("\n\n")}\n${attachmentRows}\n`;
+  const childRows = subAgentRuns.length
+    ? `\n## 子任务\n\n${subAgentRuns
+        .map((run) => {
+          const transcript = execution
+            ? run.messages
+                .filter(isExportableMessage)
+                .map((message) => `### ${messageLabel(message)} · ${new Date(message.createdAt).toISOString()}\n\n${message.content}`)
+                .join("\n\n")
+            : "";
+          return `### ${run.task || run.runId}\n\n- 状态：${run.status}${run.stopReason ? `（${run.stopReason}）` : ""}\n- 开始时间：${new Date(run.startedAt).toISOString()}\n\n${run.summary || "暂无摘要"}${run.artifactRefs.length ? `\n\n附件引用：${run.artifactRefs.join(", ")}` : ""}${transcript ? `\n\n<details><summary>子任务 transcript</summary>\n\n${transcript}\n\n</details>` : ""}`;
+        })
+        .join("\n\n")}`
+    : "";
+  return `# ${title}\n\n- 对话 ID：${id}\n- 快照时间：${new Date(snapshotAt).toISOString()}\n- 执行过程：${execution ? "包含" : "未包含"}\n\n${rows.join("\n\n")}${childRows}\n${attachmentRows}\n`;
 }
 
 function exportHtml(
@@ -217,6 +264,7 @@ function exportHtml(
   messages: CanonicalMessage[],
   execution: boolean,
   attachments: Array<Record<string, unknown>>,
+  subAgentRuns: SubAgentRunRecord[],
 ) {
   const rows = messages
     .map((message) => {
@@ -228,10 +276,21 @@ function exportHtml(
       return `${body}${trace}</article>`;
     })
     .join("\n");
+  const childRows = subAgentRuns
+    .map((run) => {
+      const transcript = execution
+        ? run.messages
+            .filter(isExportableMessage)
+            .map((message) => `<article><h3>${escapeHtml(messageLabel(message))} <time>${new Date(message.createdAt).toISOString()}</time></h3><pre>${escapeHtml(message.content)}</pre></article>`)
+            .join("")
+        : "";
+      return `<article><h2>${escapeHtml(run.task || run.runId)}</h2><p>状态：${escapeHtml(run.status)}${run.stopReason ? `（${escapeHtml(run.stopReason)}）` : ""} · 开始时间：${new Date(run.startedAt).toISOString()}</p><pre>${escapeHtml(run.summary || "暂无摘要")}</pre>${run.artifactRefs.length ? `<p>附件引用：${escapeHtml(run.artifactRefs.join(", "))}</p>` : ""}${transcript ? `<details><summary>子任务 transcript</summary>${transcript}</details>` : ""}</article>`;
+    })
+    .join("\n");
   const files = attachments.length
     ? `<section><h2>附件</h2><ul>${attachments.map((file) => `<li>${file.included ? `<a href="attachments/${encodeURIComponent(String(file.name))}">` : ""}${escapeHtml(String(file.name))}${file.included ? "</a>" : "（原文件未附带）"}（${escapeHtml(String(file.type))}，${Number(file.size)} 字节）</li>`).join("")}</ul></section>`
     : "";
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:"><title>${escapeHtml(title)}</title><style>body{max-width:900px;margin:32px auto;padding:0 20px;font:16px/1.6 system-ui,sans-serif}article,section{border-bottom:1px solid #8885;padding:16px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}time{color:#888;font-size:.85em}</style></head><body><header><h1>${escapeHtml(title)}</h1><p>对话 ID：${escapeHtml(id)} · 快照时间：${new Date(snapshotAt).toISOString()}</p></header>${rows}${files}</body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:"><title>${escapeHtml(title)}</title><style>body{max-width:900px;margin:32px auto;padding:0 20px;font:16px/1.6 system-ui,sans-serif}article,section{border-bottom:1px solid #8885;padding:16px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}time{color:#888;font-size:.85em}</style></head><body><header><h1>${escapeHtml(title)}</h1><p>对话 ID：${escapeHtml(id)} · 快照时间：${new Date(snapshotAt).toISOString()}</p></header>${rows}${childRows ? `<section><h2>子任务</h2>${childRows}</section>` : ""}${files}</body></html>`;
 }
 
 export function registerConversationExportTool(
@@ -279,9 +338,9 @@ export function registerConversationExportTool(
       args.include_attachments === undefined
         ? settings.conversationExportIncludeAttachments
         : args.include_attachments === true;
-    const { conversation, messages, running } = await database.transaction(
+    const { conversation, messages, running, subAgentRuns } = await database.transaction(
       "r",
-      [database.conversations, database.messages, database.runs],
+      [database.conversations, database.messages, database.runs, database.subAgentRuns],
       async () => {
         const stored = await database.conversations.get(conversationId);
         if (!stored) throw domainError("NOT_FOUND", "找不到该对话");
@@ -297,12 +356,31 @@ export function registerConversationExportTool(
         const running = runs.some(
           (run) => !["completed", "failed", "aborted"].includes(run.status),
         );
-        return { conversation: parsed, messages: currentMessages, running };
+        const subAgentRuns = await database.subAgentRuns
+          .where("ownerConversationId")
+          .equals(conversationId)
+          .sortBy("startedAt");
+        return {
+          conversation: parsed,
+          messages: currentMessages,
+          running,
+          subAgentRuns: subAgentRuns.map((run) =>
+            run.status === "running" ? { ...run, status: "interrupted" as const } : run,
+          ),
+        };
       },
     );
     context.signal?.throwIfAborted();
     const snapshotAt = Date.now();
-    const references = [...new Set(messages.flatMap((message) => message.artifactIds))];
+    const exportedSubAgentRuns = subAgentRuns.map((run) => exportSubAgentRun(run, includeExecution));
+    const references = [
+      ...new Set([
+        ...messages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
+        ...subAgentRuns.flatMap((run) => [
+          ...run.messages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
+        ]),
+      ]),
+    ];
     const files: Array<Record<string, unknown>> = [];
     const entries: Array<{ path: string; bytes: Uint8Array }> = [];
     const warnings: string[] = [];
@@ -392,6 +470,7 @@ export function registerConversationExportTool(
       },
       files,
       warnings,
+      agentRuns: exportedSubAgentRuns,
     };
     let bytes: Uint8Array;
     let filename: string;
@@ -416,6 +495,7 @@ export function registerConversationExportTool(
         visibleMessages.filter((message) => includeExecution || message.role !== "tool"),
         includeExecution,
         files,
+        subAgentRuns,
       );
       const textBytes = new TextEncoder().encode(text);
       if (entries.length) {
@@ -436,6 +516,7 @@ export function registerConversationExportTool(
         visibleMessages.filter((message) => includeExecution || message.role !== "tool"),
         includeExecution,
         files,
+        subAgentRuns,
       );
       const htmlBytes = new TextEncoder().encode(html);
       if (entries.length) {

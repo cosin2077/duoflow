@@ -12,6 +12,8 @@ export interface ToolExecutionContext {
   site: string;
   target?: PageTarget;
   conversationId?: string;
+  parentRunId?: string;
+  toolCallId?: string;
   sessionId?: string;
   approvalGranted?: boolean;
   signal?: AbortSignal;

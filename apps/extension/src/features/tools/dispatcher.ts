@@ -256,6 +256,8 @@ export class ToolDispatcher {
         site: context.site,
         ...(context.conversationId === undefined ? {} : { conversationId: context.conversationId }),
         ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
+        parentRunId: call.runId,
+        toolCallId: call.idempotencyKey,
         ...(context.researchMode === undefined ? {} : { researchMode: context.researchMode }),
         ...(context.taskCycleId === undefined ? {} : { taskCycleId: context.taskCycleId }),
         ...(context.target === undefined ? {} : { target: context.target }),

@@ -1503,6 +1503,7 @@ export class AgentWorkflow {
         this.options.database.runs,
         this.options.database.runEvents,
         this.options.database.toolCalls,
+        this.options.database.subAgentRuns,
         this.options.database.approvalGrants,
         this.options.database.toolVariables,
         this.options.database.crossPageMailbox,
@@ -1531,6 +1532,10 @@ export class AgentWorkflow {
           .where("conversationId")
           .equals(snapshot.conversation.id)
           .toArray();
+        const subAgentRuns = await this.options.database.subAgentRuns
+          .where("ownerConversationId")
+          .equals(snapshot.conversation.id)
+          .toArray();
         const mailboxEntries =
           runIds.length === 0
             ? []
@@ -1541,11 +1546,15 @@ export class AgentWorkflow {
         const artifactIds = new Set([
           ...snapshot.messages.flatMap((message) => message.artifactIds),
           ...snapshot.messages.flatMap((message) => message.modelArtifactIds),
+          ...subAgentRuns.flatMap((run) =>
+            run.messages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
+          ),
           ...toolCalls.flatMap((call) => call.artifactIds),
         ]);
 
         await this.options.database.runEvents.bulkDelete(runEvents.map(({ id }) => id));
         await this.options.database.toolCalls.bulkDelete(toolCalls.map(({ id }) => id));
+        await this.options.database.subAgentRuns.bulkDelete(subAgentRuns.map(({ id }) => id));
         await this.options.database.approvalGrants.bulkDelete(grants.map(({ id }) => id));
         await this.options.database.toolVariables.bulkDelete(toolVariables.map(({ id }) => id));
         await this.options.database.crossPageMailbox.bulkDelete(mailboxEntries.map(({ id }) => id));
