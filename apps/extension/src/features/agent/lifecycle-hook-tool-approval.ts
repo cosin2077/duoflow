@@ -13,6 +13,7 @@ export const LIFECYCLE_HOOK_TOOL_APPROVAL_DECISION_RESULT =
 
 const APPROVAL_TIMEOUT_MS = 45_000;
 const MAX_APPROVAL_ARGS_BYTES = 16 * 1024;
+const MAX_SITE_TOOL_REGISTRATION_BYTES = 256 * 1024;
 const MAX_BINARY_FILE_BYTES = 30 * 1024 * 1024;
 const MAX_PENDING_APPROVALS = 50;
 const MAX_PENDING_APPROVALS_PER_DOCUMENT = 10;
@@ -262,7 +263,11 @@ export class LifecycleHookToolApproval {
     } catch {
       return Promise.reject(new Error("工具参数无法序列化，已拒绝 Hook 调用"));
     }
-    if (new TextEncoder().encode(serialized).byteLength > MAX_APPROVAL_ARGS_BYTES) {
+    const maxBytes =
+      input.toolName === "register_site_tools"
+        ? MAX_SITE_TOOL_REGISTRATION_BYTES
+        : MAX_APPROVAL_ARGS_BYTES;
+    if (new TextEncoder().encode(serialized).byteLength > maxBytes) {
       return Promise.reject(new Error("工具参数超过用户确认窗口上限，已拒绝 Hook 调用"));
     }
 

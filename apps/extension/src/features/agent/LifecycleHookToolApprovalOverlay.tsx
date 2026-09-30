@@ -20,6 +20,7 @@ export function LifecycleHookToolApprovalOverlay({
   useEffect(() => source?.subscribe(setRequests), [source]);
 
   const request = requests[0];
+  const isSiteToolRegistration = request?.toolName === "register_site_tools";
   useEffect(() => {
     onVisibilityChange?.(request !== undefined);
     if (request) requestAnimationFrame(() => denyRef.current?.focus());
@@ -75,9 +76,13 @@ export function LifecycleHookToolApprovalOverlay({
           role="alertdialog"
           onKeyDown={handleKeyDown}
         >
-          <h2 id="wa-hook-approval-title">页面脚本请求调用工具</h2>
+          <h2 id="wa-hook-approval-title">
+            {isSiteToolRegistration ? "网页脚本请求注册工具" : "页面脚本请求调用工具"}
+          </h2>
           <p className="wa-hook-approval-warning">
-            只允许你信任的脚本和参数。此次决定仅适用于这一回调用。
+            {isSiteToolRegistration
+              ? "批准后，工具代码和权限摘要会绑定到此 Origin。函数闭包仅在当前文档有效；检查下面的代码与运行域。"
+              : "只允许你信任的脚本和参数。此次决定仅适用于这一回调用。"}
           </p>
           <dl>
             <dt>脚本</dt>
@@ -89,7 +94,7 @@ export function LifecycleHookToolApprovalOverlay({
               <code>{request.toolName}</code> · {request.toolDescription}
             </dd>
           </dl>
-          <h3>调用参数</h3>
+          <h3>{isSiteToolRegistration ? "工具清单与实现代码" : "调用参数"}</h3>
           {"binaryContent" in request.arguments ? (
             <p className="wa-hook-approval-warning">
               大文件正文不会展开显示；摘要包含字节数和 Base64 内容的 SHA-256，请核对保存路径与摘要。
@@ -117,7 +122,7 @@ export function LifecycleHookToolApprovalOverlay({
                 void decide(event.nativeEvent.isTrusted, true)
               }
             >
-              允许这一次
+              {isSiteToolRegistration ? "批准工具注册" : "允许这一次"}
             </button>
           </div>
         </section>

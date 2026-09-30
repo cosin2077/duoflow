@@ -23,6 +23,7 @@ import { createDocumentIdentity, type DocumentIdentity } from "./document-identi
 import { ContentPageExecutor } from "./executor";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import { PageToolBridgeClient } from "./page-tool-bridge";
+import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 
 const PageExecuteParamsSchema = z
   .object({ documentId: z.string().min(1), command: PageCommandSchema })
@@ -219,7 +220,20 @@ export function installContentExecutor(): InstalledContentExecutor {
     return true;
   };
   chrome.runtime.onMessage.addListener(onConsoleFlushRequest);
-  const pageTools = new PageToolBridgeClient();
+  const authorizedPageToolDigests = new Map<string, Set<string>>();
+  const pageTools = new PageToolBridgeClient(window, 5_000, (name, digest) =>
+    authorizedPageToolDigests.get(name)?.has(digest) ?? false,
+  );
+  const pageSiteToolRegistration = new PageSiteToolRegistrationBridge({
+    target: window,
+    documentId: identity.documentId,
+    authorize(name, digest) {
+      const current = authorizedPageToolDigests.get(name) ?? new Set<string>();
+      current.add(digest);
+      authorizedPageToolDigests.set(name, current);
+    },
+    call: (method, params) => background.call(method, params),
+  });
   const topDocument = window === window.top;
   const pageAutomation = topDocument
     ? createPageAutomationManager({
@@ -654,6 +668,10 @@ export function installContentExecutor(): InstalledContentExecutor {
   });
   const onPermissionMessage = createContentPermissionMessageHandler((permission) => {
     if (permission === "enhancedControl") lifecycleHooks?.dispose("permission_revoked");
+    if (permission === "enhancedControl" || permission === "pageExtensions") {
+      authorizedPageToolDigests.clear();
+      pageTools.revoke();
+    }
   });
   chrome.runtime.onMessage.addListener(onMessage);
   chrome.runtime.onMessage.addListener(onLifecycleMessage);
@@ -769,6 +787,8 @@ export function installContentExecutor(): InstalledContentExecutor {
       chrome.runtime.onMessage.removeListener(onLifecycleMessage);
       chrome.runtime.onMessage.removeListener(onPermissionMessage);
       chrome.runtime.onMessage.removeListener(onConsoleFlushRequest);
+      pageSiteToolRegistration.dispose();
+      authorizedPageToolDigests.clear();
       if (onAutomationStorageChanged !== undefined) {
         chrome.storage.onChanged.removeListener(onAutomationStorageChanged);
       }

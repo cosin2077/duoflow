@@ -392,6 +392,64 @@ describe("PageAnnotationService", () => {
     expect(document.body.textContent).toContain("First target and second target");
   });
 
+  it("retries every eligible member when an individual grouped reading aid is retried", async () => {
+    document.body.innerHTML = "<article>First target, second target, third target</article>";
+    const first = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/article",
+      target: { kind: "text", anchor: { exact: "First target" } },
+      presentation: { style: "underline", color: "auto" },
+      content: { sections: [{ title: "译文", markdown: "旧译文一" }] },
+      purpose: "translation",
+      groupId: "selection-group",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "translation", sourceConvId: "page-ui" },
+      tombstone: false,
+    });
+    const second = PageAnnotationRecordSchema.parse({
+      ...first,
+      id: createId("annotation"),
+      target: { kind: "text", anchor: { exact: "second target" } },
+    });
+    const third = PageAnnotationRecordSchema.parse({
+      ...first,
+      id: createId("annotation"),
+      target: { kind: "text", anchor: { exact: "third target" } },
+    });
+    const note = PageAnnotationRecordSchema.parse({
+      ...first,
+      id: createId("annotation"),
+      target: { kind: "text", anchor: { exact: "First target" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "research",
+    });
+    const retry = vi.fn(async (record: PageAnnotationRecord) => {
+      if (record.id === second.id) throw new Error("temporary provider failure");
+      return { ...record, revision: record.revision + 1 };
+    });
+    const renderer = new PageAnnotationRenderer(retry, document, false);
+
+    renderer.render([first, second, third, note], document.body);
+    document
+      .querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${first.id}"]`)
+      ?.click();
+
+    const host = document.querySelector<HTMLElement>("[data-web-assist-annotation-card]");
+    host?.shadowRoot
+      ?.querySelector<HTMLButtonElement>(`[data-retry-annotation="${first.id}"]`)
+      ?.click();
+
+    await vi.waitFor(() => expect(retry).toHaveBeenCalledTimes(3));
+    expect(retry.mock.calls.map(([record]) => record.id)).toEqual([first.id, second.id, third.id]);
+    expect(host?.shadowRoot?.textContent).toContain("temporary provider failure");
+    expect(host?.shadowRoot?.textContent).toContain("已更新");
+
+    renderer.clear();
+  });
+
   it("applies a chosen color to an annotation group from the detail card", async () => {
     document.body.innerHTML = "<article>Color this text</article>";
     const record = PageAnnotationRecordSchema.parse({

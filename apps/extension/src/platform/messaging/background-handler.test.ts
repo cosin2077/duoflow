@@ -13,6 +13,7 @@ function dependencies() {
   return {
     extensionId: "extension-id",
     pagePluginRoute: vi.fn(() => undefined),
+    pageSiteToolRoute: vi.fn(() => undefined),
     openSettings: vi.fn(async () => undefined),
     openUrl: vi.fn(async () => ({ id: 7 })),
     captureVisible: vi.fn(async () => "data:image/png;base64,AA=="),
@@ -174,6 +175,7 @@ describe("background runtime message handler", () => {
     await handle(request("agent.list"), sender);
     await handle(request("unknown.route"), sender);
 
+    expect(deps.pageSiteToolRoute).toHaveBeenCalledTimes(3);
     expect(deps.registerDocument).toHaveBeenCalledOnce();
     expect(deps.routeAgent).toHaveBeenCalledOnce();
     expect(deps.fallback).toHaveBeenCalledOnce();

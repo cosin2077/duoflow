@@ -148,6 +148,7 @@ export function buildAgentRuntimeCustomization(
   site: string,
   reservedNames: ReadonlySet<string>,
   knowledge: AgentRuntimeKnowledge = { memories: [], skills: [] },
+  pageSiteTools: CustomTool[] = [],
 ): AgentRuntimeCustomization {
   const key = siteKey(site);
   const orderedMemories = [...knowledge.memories].sort(compareMemoryOrder);
@@ -221,6 +222,7 @@ export function buildAgentRuntimeCustomization(
             ...CustomToolSchema.parse({ name, description, parameters, implementation, runtime }),
             connectOrigins,
           })),
+        ...(settings.permissions.pageExtensions.enabled ? pageSiteTools : []),
       ]
     : [];
   const seen = new Set(reservedNames);

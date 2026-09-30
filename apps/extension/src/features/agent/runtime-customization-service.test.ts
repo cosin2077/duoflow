@@ -34,6 +34,7 @@ describe("RuntimeCustomizationService", () => {
       loadSettings: async () => settings,
       loadMemories: async () => [],
       loadSkills: async () => [],
+      loadPageSiteTools: async () => [],
       setCompanionHostName,
       hasNativeMessagingPermission: async () => true,
       loadCompanionTools,

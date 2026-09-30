@@ -484,14 +484,24 @@
       "endLine": 30185,
       "sourceSha256": "6e2768ab3d2593b2e88666a154e5e2ce4d52dd1bb9e115882fa617e39ecf7098",
       "domain": "verification",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "verify_html",
+        "verify_js"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/file-tools.ts",
+        "apps/extension/src/content/sandbox-verifier.ts",
+        "apps/extension/src/content/runtime.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/content/sandbox-verifier.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped static HTML checks and isolated runtime verification; added empty-body warning and external image/script dependency information. Exact browser/runtime parity still requires differential evidence."
     },
     {
       "file": "client",
@@ -500,14 +510,31 @@
       "endLine": 30380,
       "sourceSha256": "297d3b03afd08b09b9e1008a4748f593e68799bb65dc6b471ecf1a73b78827a3",
       "domain": "tool-runtime",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "serializeResult/normalizeToolResult",
+        "projectFileToolResult/toolResultForApi/serializeToolResultForApi",
+        "TOOL_TIMEOUT_MS/normalizeServerToolMetadata"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/agent/tool-output.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/file-tools.ts",
+        "apps/extension/src/features/agent/server-tools.ts",
+        "apps/extension/src/features/tools/dispatcher.ts",
+        "apps/extension/src/features/chat/tool-presentation.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/agent/tool-output.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/server-tools.test.ts",
+        "apps/extension/src/features/tools/grants.test.ts",
+        "apps/extension/src/features/chat/tool-presentation.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped result trust projection, file and screenshot artifact handling, per-definition execution deadlines, and pinned Server metadata validation. The extension uses typed observations and canonical Artifact references instead of the userscript's embedded resultType projections; source mapping does not establish paired runtime equivalence."
     },
     {
       "file": "client",
@@ -1217,14 +1244,31 @@
       "endLine": 67155,
       "sourceSha256": "b1ae8def544a216f531d96ad1960613bedf135a0ab05d14056b33a49a9e1d066",
       "domain": "startup",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "bootChat",
+        "onSoftNavigation",
+        "installNavWatcher",
+        "startBootChat",
+        "loadNavigationHandoff",
+        "sweepStaleTabTasks",
+        "probeServerHealth"
+      ],
+      "extensionPaths": [
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/src/content/runtime.ts",
+        "apps/extension/src/features/runtime/runtime-startup.ts",
+        "apps/extension/src/features/shell/browser-entrypoints.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/runtime.test.ts",
+        "apps/extension/src/features/runtime/runtime-startup.test.ts",
+        "apps/extension/src/features/shell/browser-entrypoints.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Reviewed the full 243-line startup region. Upstream bootChat restores storage/archive and pending tasks, starts runtime/cross-tab/remote transports, compiles tools and mounts UI; soft-navigation polling repairs UI and invalidates page capabilities. The extension splits this lifecycle across the MV3 document_start content entrypoint, content runtime, RuntimeStartupGate and Chrome browser event routes. The linked tests cover startup gating and browser-entrypoint routing, but do not establish full startup-order, resume-timing or soft-navigation differential parity; this is source/path mapping only."
     },
     {
       "file": "server/app",

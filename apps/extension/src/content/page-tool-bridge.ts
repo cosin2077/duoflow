@@ -4,6 +4,18 @@ import { z } from "zod";
 import { PAGE_TOOL_CHANNEL } from "./page-tool-api";
 
 const PageToolExecutionResultSchema = z.object({ observation: z.string() }).strict();
+const PageToolListEnvelopeSchema = z
+  .object({
+    tools: PageProvidedToolSchema.array().max(64),
+    toolDigests: z
+      .object({
+        name: z.string().min(1),
+        digest: z.string().regex(/^[a-f0-9]{64}$/u),
+      })
+      .array()
+      .max(64),
+  })
+  .strict();
 
 interface PendingRequest {
   resolve(value: unknown): void;
@@ -15,19 +27,27 @@ interface PendingRequest {
 
 export class PageToolBridgeClient {
   private readonly pending = new Map<string, PendingRequest>();
+  private readonly authorizedDigests = new Map<string, string>();
   readonly channel = `${PAGE_TOOL_CHANNEL}:${crypto.randomUUID()}`;
 
   constructor(
     private readonly target: Window = window,
     private readonly timeoutMs = 5_000,
+    private readonly isDigestAuthorized: (name: string, digest: string) => boolean = () => true,
   ) {
     this.target.addEventListener("message", this.onMessage);
   }
 
   async list(): Promise<PageProvidedTool[]> {
-    return PageProvidedToolSchema.array()
-      .max(64)
-      .parse(await this.call("list", {}));
+    const list = PageToolListEnvelopeSchema.parse(await this.call("list", {}));
+    const digests = new Map(list.toolDigests.map(({ name, digest }) => [name, digest]));
+    this.authorizedDigests.clear();
+    return list.tools.filter((tool) => {
+      const digest = digests.get(tool.name);
+      if (!digest || !this.isDigestAuthorized(tool.name, digest)) return false;
+      this.authorizedDigests.set(tool.name, digest);
+      return true;
+    });
   }
 
   async execute(
@@ -36,9 +56,22 @@ export class PageToolBridgeClient {
     signal?: AbortSignal,
     executionId: string = crypto.randomUUID(),
   ): Promise<{ observation: string }> {
+    const authorizationDigest = this.authorizedDigests.get(name);
+    if (!authorizationDigest || !this.isDigestAuthorized(name, authorizationDigest)) {
+      return Promise.reject(new Error(`页面工具尚未通过本扩展的注册授权：${name}`));
+    }
     return PageToolExecutionResultSchema.parse(
-      await this.call("execute", { name, arguments: arguments_ }, signal, executionId),
+      await this.call(
+        "execute",
+        { name, arguments: arguments_, authorizationDigest },
+        signal,
+        executionId,
+      ),
     );
+  }
+
+  revoke(): void {
+    this.authorizedDigests.clear();
   }
 
   cancel(
@@ -70,6 +103,7 @@ export class PageToolBridgeClient {
       pending.reject(new Error("页面工具桥接已关闭"));
     }
     this.pending.clear();
+    this.authorizedDigests.clear();
   }
 
   private call(

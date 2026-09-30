@@ -705,7 +705,12 @@ class PageAnnotationCard {
         button.disabled = this.retryBatchActive || this.busy.has(record.id);
         button.addEventListener("click", (event) => {
           if (this.requireTrustedActions && !event.isTrusted) return;
-          void this.retryRecords([record]);
+          const group = record.groupId
+            ? this.records.filter(
+                (candidate) => candidate.groupId === record.groupId && isReadingAid(candidate),
+              )
+            : [record];
+          void this.retryRecords(group);
         });
         section.append(button);
       }
@@ -727,8 +732,10 @@ class PageAnnotationCard {
       this.panel.append(section);
     }
 
-    const retryable = this.records.filter((record) => isReadingAid(record));
     const firstGroupId = this.records[0]?.groupId;
+    const retryable = this.records.filter(
+      (record) => isReadingAid(record) && (!firstGroupId || record.groupId === firstGroupId),
+    );
     if (this.retry && firstGroupId && retryable.length > 1) {
       const footer = this.document.createElement("footer");
       const button = this.document.createElement("button");
@@ -1006,38 +1013,41 @@ class PageAnnotationCard {
   private async retryRecords(records: readonly PageAnnotationRecord[]): Promise<void> {
     if (!this.retry || this.retryBatchActive) return;
     this.retryBatchActive = true;
-    this.render();
-    for (const original of records) {
-      const current = this.records.find((record) => record.id === original.id) ?? original;
-      this.busy.add(current.id);
-      this.statuses.set(current.id, "处理中…");
+    try {
       this.render();
-      try {
-        const updated = await this.retry(current);
-        if (
-          updated.id !== current.id ||
-          updated.pageKey !== current.pageKey ||
-          updated.revision <= current.revision
-        ) {
-          throw new Error("重试返回了过期或不匹配的标注记录");
-        }
-        const index = this.records.findIndex((record) => record.id === updated.id);
-        if (index >= 0) this.records[index] = updated;
-        this.statuses.set(updated.id, "已更新");
-      } catch (error) {
-        this.statuses.set(
-          current.id,
-          (await this.refreshAfterConflict([current], error))
-            ? "记录已更新，请重新操作"
-            : `失败：${error instanceof Error ? error.message : String(error || "重试失败")}`,
-        );
-      } finally {
-        this.busy.delete(current.id);
+      for (const original of records) {
+        const current = this.records.find((record) => record.id === original.id) ?? original;
+        this.busy.add(current.id);
+        this.statuses.set(current.id, "处理中…");
         this.render();
+        try {
+          const updated = await this.retry(current);
+          if (
+            updated.id !== current.id ||
+            updated.pageKey !== current.pageKey ||
+            updated.revision <= current.revision
+          ) {
+            throw new Error("重试返回了过期或不匹配的标注记录");
+          }
+          const index = this.records.findIndex((record) => record.id === updated.id);
+          if (index >= 0) this.records[index] = updated;
+          this.statuses.set(updated.id, "已更新");
+        } catch (error) {
+          this.statuses.set(
+            current.id,
+            (await this.refreshAfterConflict([current], error))
+              ? "记录已更新，请重新操作"
+              : `失败：${error instanceof Error ? error.message : String(error || "重试失败")}`,
+          );
+        } finally {
+          this.busy.delete(current.id);
+          this.render();
+        }
       }
+    } finally {
+      this.retryBatchActive = false;
+      this.render();
     }
-    this.retryBatchActive = false;
-    this.render();
   }
 
   private position(): void {

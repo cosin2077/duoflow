@@ -2477,6 +2477,26 @@ describe("complete browser Agent tools", () => {
     });
   });
 
+  it("reports empty HTML bodies and external image or script dependencies", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = createRegistry(database, {
+      send: vi.fn(async () => ({ errors: [], timedOut: false })),
+    });
+
+    const empty = await execute(registry, "verify_html", { html: "<html><body> </body></html>" });
+    const dependent = await execute(registry, "verify_html", {
+      html: '<body><img src="https://cdn.example.test/image.png"><script src="/app.js"></script></body>',
+    });
+
+    expect(JSON.parse(empty.observation).warnings).toContain(
+      "Empty body: no visible text or media elements were found",
+    );
+    expect(JSON.parse(dependent.observation).information).toEqual([
+      "External dependencies: 1 image(s), 1 script(s); rendering may be incomplete when unavailable",
+    ]);
+  });
+
   it("requires high-risk approval for HTML and JavaScript sandbox execution", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
