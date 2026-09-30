@@ -25,6 +25,10 @@ export interface BackgroundMessageHandlerDependencies {
     message: unknown,
     sender: { tabId?: number; frameId?: number },
   ): Promise<unknown> | undefined;
+  pageSiteToolRoute(
+    message: unknown,
+    sender: BackgroundMessageSender,
+  ): Promise<unknown> | undefined;
   openSettings(tabId: number | undefined, focus?: "custom-tools"): Promise<void>;
   openUrl(url: string): Promise<{ id?: number | undefined }>;
   captureVisible(windowId: number): Promise<string>;
@@ -103,6 +107,8 @@ function trustedRoute(
 export function createBackgroundMessageHandler(dependencies: BackgroundMessageHandlerDependencies) {
   return (message: unknown, sender: BackgroundMessageSender): Promise<unknown> | undefined => {
     if (isOffscreenClipboardMessage(message)) return undefined;
+    const pageSiteToolResponse = dependencies.pageSiteToolRoute(message, sender);
+    if (pageSiteToolResponse !== undefined) return pageSiteToolResponse;
     const pagePluginResponse = dependencies.pagePluginRoute(message, {
       ...(sender.tab?.id === undefined ? {} : { tabId: sender.tab.id }),
       ...(sender.frameId === undefined ? {} : { frameId: sender.frameId }),

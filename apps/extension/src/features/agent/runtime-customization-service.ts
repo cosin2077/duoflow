@@ -1,4 +1,5 @@
 import {
+  type CustomTool,
   type MemoryEntry,
   PageProvidedToolSchema,
   type PageTarget,
@@ -35,6 +36,10 @@ interface RuntimeCustomizationServiceOptions {
   loadSettings(): Promise<SettingsSnapshot>;
   loadMemories(site: string): Promise<MemoryEntry[]>;
   loadSkills(site: string): Promise<StoredSkill[]>;
+  loadPageSiteTools(
+    origin: string,
+    target: { documentId: string },
+  ): Promise<CustomTool[]>;
   setCompanionHostName(hostName: string): void;
   hasNativeMessagingPermission(): Promise<boolean>;
   loadCompanionTools(reservedNames: ReadonlySet<string>): Promise<RegisteredTool[]>;
@@ -86,16 +91,24 @@ export class RuntimeCustomizationService {
       runtimePageIdentity === undefined
         ? undefined
         : this.options.pageExtensions.captureRegistrationLease(runtimePageIdentity);
-    const [snapshot, memories, skills] = await Promise.all([
+    const [snapshot, memories, skills, pageSiteTools] = await Promise.all([
       this.options.loadSettings(),
       this.options.loadMemories(site),
       this.options.loadSkills(site),
+      runtimePageTarget === undefined
+        ? Promise.resolve([] as CustomTool[])
+        : this.options.loadPageSiteTools(new URL(runtimePageTarget.url).origin, {
+            documentId: runtimePageTarget.documentId,
+          }),
     ]);
     this.options.setCompanionHostName(snapshot.services.companion.hostName);
-    const customization = buildAgentRuntimeCustomization(snapshot, site, this.builtInToolNames, {
-      memories,
-      skills,
-    });
+    const customization = buildAgentRuntimeCustomization(
+      snapshot,
+      site,
+      this.builtInToolNames,
+      { memories, skills },
+      pageSiteTools,
+    );
     const conditionalBuiltInTools = splitBrowserToolDefinitions(
       this.options.allBuiltInToolDefinitions,
       {

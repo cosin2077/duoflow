@@ -1,5 +1,33 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-29 Annotation V3 同组重试语义
+
+- 上游点击任一阅读辅助记录会通过同组回调顺序重试记录；扩展条目按钮之前只重试当前记录。本轮改为与上游一致，条目级和组级入口都顺序处理该组翻译/解释记录，单条失败不会中止后续项。
+- 新增回归覆盖三条同组记录、排除非阅读辅助项、第二条失败后继续重试第三条；Annotation V3 定向 Vitest 17/17，Extension 全量 Vitest 189 个文件、1,577/1,577；Extension TypeScript、改动文件 Biome 与 WXT production build 通过。
+- Production build 成功，保留既有 500 kB chunk warning；本轮未运行完整 Chromium E2E。
+
+## 2026-09-29 页面工具撤权后登记回归
+
+- `webAssistBridge.registerTools()` 现在在页面扩展桥关闭时立即拒绝，与 `webAssistAgent.registerTools()` 的生命周期门禁一致。
+- 新增回归覆盖关闭期间尝试登记、随后重新启用；登记结果明确失败，重新启用后的工具列表仍为空，防止撤权期间写入的代码在后续启用时复活。
+- 页面桥定向 Vitest 21/21；Extension 全量 Vitest 189 个文件、1,576/1,576；`wxt prepare`、Extension TypeScript 检查、改动 TypeScript 文件 Biome 检查和 WXT production build 通过。构建保留既有 500 kB chunk warning。
+- 仓库脚本 35/35；upstream audit、surface-index check、source-ledger progress、Server AST parity、repository credential audit 和 `git diff --check` 通过。source ledger 覆盖 Client/Server 共 73,930 行、39 个文件、91 个区域；Client 为 14 `mapped`、39 `unreviewed`，另有 53 个 Client 区域未达到完整行为证据状态。
+- 未重跑完整 Chromium E2E；此前 76/76 是确定性 fixture 结果。真实 OAuth/Drive、生产 Server、目标浏览器 OOPIF/Service Worker 生命周期及逐项双运行时差分仍未验收。
+- 该修复不启用 `runtime:"privileged"` 或跨文档 `persist:true`。这两项仍需要扩展可信 UI 按 origin、工具代码摘要和权限摘要审批，并补齐撤权、代码变更及备份生命周期。
+
+## 2026-09-29 HTML 交付验证静态提示
+
+- 对齐上游 `verify_html` 的静态检查，新增空 body 警告和图片/脚本资源依赖信息；隔离渲染、运行时错误捕获和按需截图仍走扩展 sandbox。
+- `complete-tools.test.ts` 定向测试 60/60；Extension 全量 Vitest 189 个文件、1,576/1,576；Extension TypeScript 检查、改动文件 Biome 和 WXT production build 通过。构建保留既有 500 kB chunk warning。
+- source ledger 将 `verification-tools` 映射到 `file-tools.ts`、隔离 sandbox 和对应回归；当前 Client 为 14 `mapped`、39 `unreviewed`，严格账本仍有 53 个区域未达到完整行为证据。仓库脚本 35/35、upstream audit、surface-index、ledger progress、Server parity、credential audit 与 `git diff --check` 通过。
+
+## 2026-09-29 Runtime Plugin 注销边界与交付复验
+
+- `webAssistAgent.unregisterRuntimePlugin()` 在页面桥未建立扩展连接或已 dispose 时会立即拒绝，分别返回“桥尚未连接”和“桥未启用”；不再发送无法路由的 RPC 并等待 5 秒超时。
+- 新增两条回归；页面桥定向 Vitest 20/20。Extension 全量 Vitest 189 个文件、1,574/1,574；Extension TypeScript 检查、改动文件 Biome、WXT production build 通过，MV3 构建保留既有大 chunk 提示。
+- 仓库脚本 35/35；upstream audit、surface-index check、source-ledger progress、Server AST parity、repository credential audit 与 `git diff --check` 通过。source ledger 将上游 `startup` 区完成源码路径审阅并记为 `mapped`；当前 Client 为 12 `mapped`、41 `unreviewed`，严格行为证据状态仍不完整。
+- 未重跑完整 Chromium E2E；上一份 76/76 为确定性 fixture 历史记录。`runtime:"privileged"` 与 `persist:true` 仍是页面桥显式拒绝的兼容差异，真实 OAuth/Drive、生产 Server、OOPIF/Worker 生命周期及逐项双运行时差分仍待相应环境验证。
+
 ## 2026-09-29 Client `0.66.1` 会话头与上游基线续验
 
 - 当前只读上游为干净 `main` / `origin/main` HEAD `18a2921c36f691ed9d7fbb974ad3b3da958dbc95`；Client 67,155 行，SHA-256 `e16a40edaafb81e9d63a3b2031e98f57a7674e248fd0c3e13582584940a7d915`；工具合同 63 项；64 个上游行为测试文件清单 SHA-256 `f38f921149ec483acc8c5fc638b7738f3aa0168a33ca162dbac0bb6753da6195`。Server `0.21.0` 的 38 个源码文件 SHA-256 保持 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3`。上游只读，未修改。

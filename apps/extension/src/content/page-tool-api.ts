@@ -1,4 +1,5 @@
 export const PAGE_TOOL_CHANNEL = "web-assist-page-tools.v1";
+export const PAGE_TOOL_REGISTRATION_COMPLETED_EVENT = "web-assist-page-tools-registered";
 
 import {
   PageToolCapabilityManifestSchema,
@@ -6,6 +7,12 @@ import {
   RuntimePluginRegistrationSchema,
 } from "@web-assist/contracts";
 import { WEB_ASSIST_VERSION } from "../version";
+import {
+  type SiteToolRegistrationInput,
+  normalizeSiteToolRegistration,
+  siteToolManifestText,
+  stableSiteToolHash,
+} from "../features/runtime/site-tool-registration";
 import { installPageNetworkObserver } from "./network-observer";
 
 export interface PageToolRegistration {
@@ -87,6 +94,7 @@ interface InstalledPageTool {
   definition: Omit<PageToolRegistration, "implementation">;
   implementation: PageToolRegistration["implementation"];
   context: Record<string, unknown>;
+  authorizationDigest: string;
 }
 
 interface PageApiWindow extends Window {
@@ -99,6 +107,21 @@ type PendingPluginRequest = {
   reject(error: Error): void;
   timer: ReturnType<typeof setTimeout>;
 };
+
+interface PendingSiteToolRegistration {
+  capabilityHash: string;
+  manifestText: string;
+  apply(result: SiteToolRegistrationAuthorization): PageToolRegistrationResult;
+}
+
+interface SiteToolRegistrationAuthorization {
+  approved: boolean;
+  capabilityHash: string;
+  toolDigests: Record<string, string>;
+  persistedNames: string[];
+  delegatedNames: string[];
+  error?: string;
+}
 
 function isRequest(value: unknown): value is {
   channel: string;
@@ -370,7 +393,101 @@ export function installPageToolApi(target: PageApiWindow = window): {
   const tools = new Map<string, InstalledPageTool>();
   const activeExecutions = new Map<string, AbortController>();
   const pendingPlugins = new Map<string, PendingPluginRequest>();
+  const pendingSiteRegistrations = new Map<string, PendingSiteToolRegistration>();
+  const approvedSiteRegistrations = new Map<string, SiteToolRegistrationAuthorization>();
   let bridgeChannel: string | undefined;
+  const installAuthorizedTools = (
+    input: PageToolRegistration[],
+    context: Record<string, unknown>,
+    replace: boolean,
+    authorization: SiteToolRegistrationAuthorization,
+  ): PageToolRegistrationResult => {
+    if (!authorization.approved) {
+      return {
+        ok: false,
+        registered: [],
+        errors: authorization.error ? [authorization.error] : [],
+        approvalRequired: true,
+        pending: false,
+      };
+    }
+    const registered: string[] = [];
+    const errors: string[] = [];
+    const delegated = new Set(authorization.delegatedNames);
+    for (const tool of input) {
+      if (delegated.has(tool.name)) {
+        registered.push(tool.name);
+        continue;
+      }
+      const authorizationDigest = authorization.toolDigests[tool.name];
+      if (!authorizationDigest) {
+        errors.push(`工具 ${tool.name} 缺少扩展审批摘要`);
+        continue;
+      }
+      if (tools.has(tool.name) && !replace) {
+        errors.push(`工具 ${tool.name} 已存在`);
+        continue;
+      }
+      const manifest = PageToolCapabilityManifestSchema.parse(tool.manifest);
+      tools.set(tool.name, {
+        definition: {
+          name: tool.name,
+          description: tool.description,
+          parameters: structuredClone(tool.parameters),
+          manifest,
+        },
+        implementation: tool.implementation,
+        context: structuredClone(context),
+        authorizationDigest,
+      });
+      registered.push(tool.name);
+    }
+    return {
+      ok: errors.length === 0,
+      registered,
+      errors,
+    };
+  };
+  const requestSiteToolRegistration = (
+    registration: SiteToolRegistrationInput,
+    apply: (authorization: SiteToolRegistrationAuthorization) => PageToolRegistrationResult,
+  ): PageToolRegistrationResult => {
+    let capabilityHash: string;
+    let manifestText: string;
+    try {
+      const manifest = normalizeSiteToolRegistration(target.location.origin, registration);
+      capabilityHash = stableSiteToolHash(manifest);
+      manifestText = siteToolManifestText(manifest);
+    } catch (error) {
+      return {
+        ok: false,
+        registered: [],
+        errors: [error instanceof Error ? error.message : "页面工具注册清单无效"],
+      };
+    }
+    const approved = approvedSiteRegistrations.get(manifestText);
+    if (approved !== undefined) return apply(approved);
+    const id = crypto.randomUUID();
+    pendingSiteRegistrations.set(id, { capabilityHash, manifestText, apply });
+    target.postMessage(
+      {
+        channel: PAGE_TOOL_CHANNEL,
+        direction: "registration",
+        id,
+        capabilityHash,
+        registration,
+      },
+      target.location.origin,
+    );
+    return {
+      ok: false,
+      registered: [],
+      errors: [],
+      approvalRequired: true,
+      pending: true,
+      capabilityHash,
+    };
+  };
   const api: WebAssistAgentPageApi = Object.freeze<WebAssistAgentPageApi>({
     version: 1 as const,
     registerTools(input: RegisterPageToolsInput) {
@@ -378,8 +495,19 @@ export function installPageToolApi(target: PageApiWindow = window): {
       if (!input || !Array.isArray(input.tools)) {
         return { ok: false, registered: [], errors: ["tools 必须是数组"] };
       }
-      const registered: string[] = [];
       const errors: string[] = [];
+      let registrationContext: Record<string, unknown>;
+      try {
+        registrationContext = clonePageJson(target, input.context ?? {});
+      } catch (error) {
+        return {
+          ok: false,
+          registered: [],
+          errors: [error instanceof Error ? error.message : "工具 context 无效"],
+        };
+      }
+      const prepared: PageToolRegistration[] = [];
+      const sourceByName = new Map<string, string>();
       for (const tool of input.tools) {
         if (!/^[a-z][a-z0-9_]*$/u.test(tool.name)) {
           errors.push(`工具 name 非法：${String(tool.name)}`);
@@ -398,23 +526,51 @@ export function installPageToolApi(target: PageApiWindow = window): {
           errors.push(`工具 ${tool.name} 的 capability manifest 无效`);
           continue;
         }
-        if (tools.has(tool.name) && input.replace !== true) {
-          errors.push(`工具 ${tool.name} 已存在`);
+        let source: string;
+        try {
+          source = Function.prototype.toString.call(tool.implementation);
+          clonePageJson(target, tool.parameters, "parameters", { type: "object", properties: {} });
+        } catch (error) {
+          errors.push(`工具 ${tool.name} 无法生成授权摘要：${error instanceof Error ? error.message : ""}`);
           continue;
         }
-        tools.set(tool.name, {
-          definition: {
-            name: tool.name,
-            description: tool.description,
-            parameters: tool.parameters,
-            manifest: manifest.data,
-          },
-          implementation: tool.implementation,
-          context: input.context ?? {},
+        sourceByName.set(tool.name, source);
+        prepared.push({
+          ...tool,
+          parameters: clonePageJson(target, tool.parameters, "parameters", {
+            type: "object",
+            properties: {},
+          }),
+          manifest: manifest.data,
+          implementation: (args, invocationContext) =>
+            tool.implementation(args, clonePageJson(target, registrationContext), invocationContext),
         });
-        registered.push(tool.name);
       }
-      return { ok: errors.length === 0, registered, errors };
+      if (prepared.length === 0) return { ok: false, registered: [], errors };
+      const registration: SiteToolRegistrationInput = {
+        persist: false,
+        replace: input.replace === true,
+        context: registrationContext,
+        tools: prepared.map((tool) => ({
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+          implementation: sourceByName.get(tool.name) ?? "",
+          implementationKind: "function",
+          runtime: "page",
+          connectOrigins: tool.manifest.connectOrigins,
+          manifest: tool.manifest,
+        })),
+      };
+      return requestSiteToolRegistration(registration, (authorization) => {
+        const result = installAuthorizedTools(
+          prepared,
+          registrationContext,
+          input.replace === true,
+          authorization,
+        );
+        return { ...result, ok: result.ok && errors.length === 0, errors: [...errors, ...result.errors] };
+      });
     },
     unregisterTools(names?: string[]) {
       const removed = names ?? [...tools.keys()];
@@ -433,6 +589,10 @@ export function installPageToolApi(target: PageApiWindow = window): {
       return requestPlugin("page.runtime.plugin.register", { plugin: parsed });
     },
     unregisterRuntimePlugin(id) {
+      if (!active) return Promise.reject(new Error("页面工具桥接未启用"));
+      if (bridgeChannel === undefined) {
+        return Promise.reject(new Error("页面工具桥接尚未与扩展建立连接"));
+      }
       return requestPlugin("page.runtime.plugin.unregister", { id });
     },
   });
@@ -451,24 +611,12 @@ export function installPageToolApi(target: PageApiWindow = window): {
     const bridge: WebAssistBridgePageApi = Object.freeze({
       version: WEB_ASSIST_VERSION,
       registerTools(input: WebAssistBridgeRegistrationInput) {
+        if (!active) {
+          return { ok: false, registered: [], errors: ["页面工具桥接未启用"] };
+        }
         if (!input || !Array.isArray(input.tools)) {
           return { ok: false, registered: [], errors: ["tools 必须是数组"] };
         }
-        if (input.persist === true) {
-          const privilegedErrors = input.tools.flatMap((item) =>
-            item && typeof item === "object" && (item.runtime ?? "page") === "privileged"
-              ? [
-                  `工具 ${String(item.name)} 的 privileged 运行域不能通过页面桥接注册，请改用扩展设置中的自定义工具`,
-                ]
-              : [],
-          );
-          return {
-            ok: false,
-            registered: [],
-            errors: [...privilegedErrors, "扩展页面桥接只支持当前文档注册，不支持 persist:true"],
-          };
-        }
-        const tools: PageToolRegistration[] = [];
         const errors: string[] = [];
         let registrationContext: Record<string, unknown>;
         try {
@@ -482,16 +630,20 @@ export function installPageToolApi(target: PageApiWindow = window): {
             errors: [error instanceof Error ? error.message : String(error)],
           };
         }
+        const tools: PageToolRegistration[] = [];
+        const registrationTools: SiteToolRegistrationInput["tools"] = [];
         for (const item of input.tools) {
           if (!item || typeof item !== "object") {
             errors.push("工具条目需为对象");
             continue;
           }
           const runtime = item.runtime ?? "page";
-          if (runtime === "privileged") {
-            errors.push(
-              `工具 ${String(item.name)} 的 privileged 运行域不能通过页面桥接注册，请改用扩展设置中的自定义工具`,
-            );
+          if (runtime !== "page" && runtime !== "privileged") {
+            errors.push(`工具 ${String(item.name)} 的 runtime 无效`);
+            continue;
+          }
+          if (runtime === "privileged" && typeof item.implementation !== "string") {
+            errors.push(`工具 ${String(item.name)} 的 privileged 运行域必须使用字符串 implementation`);
             continue;
           }
           const rawManifest =
@@ -509,13 +661,36 @@ export function installPageToolApi(target: PageApiWindow = window): {
             continue;
           }
           const pageImplementation = item.implementation;
+          if (typeof pageImplementation !== "function" && typeof pageImplementation !== "string") {
+            errors.push(`工具 ${String(item.name)} 缺少 implementation（函数或函数体字符串）`);
+            continue;
+          }
+          const source =
+            typeof pageImplementation === "string"
+              ? pageImplementation
+              : Function.prototype.toString.call(pageImplementation);
+          let parameters: Record<string, unknown>;
+          try {
+            parameters = clonePageJson(
+              target,
+              item.parameters ?? { type: "object", properties: {} },
+              "parameters",
+              { type: "object", properties: {} },
+            );
+          } catch (error) {
+            errors.push(error instanceof Error ? error.message : `工具 ${String(item.name)} 参数无效`);
+            continue;
+          }
           let implementation: PageToolRegistration["implementation"];
           if (typeof pageImplementation === "function") {
             implementation = (args, invocationContext) =>
               pageImplementation(args, registrationContext, invocationContext);
-          } else if (typeof pageImplementation === "string") {
-            const source = pageImplementation;
-            let factory: (runtime: Record<string, unknown>, pageWindow: Window) => unknown;
+          } else if (runtime === "privileged") {
+            implementation = () => {
+              throw new Error("privileged 工具由扩展执行器运行，不能在页面世界直接调用");
+            };
+          } else {
+            let factory: ((runtime: Record<string, unknown>, pageWindow: Window) => unknown) | undefined;
             let idle: Array<{
               runtimeBinding: ReturnType<typeof bridgeRuntime>;
               implementation: (
@@ -524,34 +699,27 @@ export function installPageToolApi(target: PageApiWindow = window): {
                 registrationContext: Record<string, unknown>,
               ) => unknown | Promise<unknown>;
             }>;
-            let createInstance: () => (typeof idle)[number];
-            try {
-              factory = compilePageImplementation(target, source);
-              createInstance = () => {
-                const runtimeBinding = bridgeRuntime(target, manifest.data.connectOrigins);
-                const value = factory(runtimeBinding.runtime, target);
-                if (typeof value !== "function") {
-                  throw new Error("工具 implementation 必须返回函数");
-                }
-                return {
-                  runtimeBinding,
-                  implementation: value as (
-                    args: Record<string, unknown>,
-                    runtimeContext: Record<string, unknown>,
-                    registrationContext: Record<string, unknown>,
-                  ) => unknown | Promise<unknown>,
-                };
-              };
-              idle = [];
-            } catch (error) {
-              errors.push(
-                `工具 ${String(item.name)} 编译失败：${
-                  error instanceof Error ? error.message : "implementation 无效"
-                }`,
-              );
-              continue;
-            }
+            let createInstance: (() => (typeof idle)[number]) | undefined;
+            idle = [];
             implementation = async (args, runtimeContext) => {
+              if (createInstance === undefined) {
+                factory = compilePageImplementation(target, source);
+                createInstance = () => {
+                  const runtimeBinding = bridgeRuntime(target, manifest.data.connectOrigins);
+                  const value = factory?.(runtimeBinding.runtime, target);
+                  if (typeof value !== "function") {
+                    throw new Error("工具 implementation 必须返回函数");
+                  }
+                  return {
+                    runtimeBinding,
+                    implementation: value as (
+                      args: Record<string, unknown>,
+                      runtimeContext: Record<string, unknown>,
+                      registrationContext: Record<string, unknown>,
+                    ) => unknown | Promise<unknown>,
+                  };
+                };
+              }
               const instance = idle.pop() ?? createInstance();
               instance.runtimeBinding.bindSignal(runtimeContext.signal as AbortSignal | undefined);
               try {
@@ -565,25 +733,39 @@ export function installPageToolApi(target: PageApiWindow = window): {
                 idle.push(instance);
               }
             };
-          } else {
-            errors.push(`工具 ${String(item.name)} 缺少 implementation（函数或函数体字符串）`);
-            continue;
           }
-          tools.push({
+          const pageTool: PageToolRegistration = {
             name: item.name,
             description: item.description,
-            parameters: item.parameters ?? { type: "object", properties: {} },
+            parameters,
             manifest: manifest.data,
             implementation,
+          };
+          tools.push(pageTool);
+          registrationTools.push({
+            name: item.name,
+            description: item.description,
+            parameters,
+            implementation: source,
+            implementationKind: typeof pageImplementation === "function" ? "function" : "string",
+            runtime,
+            connectOrigins: item.connectOrigins ?? manifest.data.connectOrigins,
+            manifest: manifest.data,
           });
         }
-        const result = api.registerTools({
-          tools,
-          ...(input.replace === undefined ? {} : { replace: input.replace }),
-        });
+        if (registrationTools.length === 0) return { ok: false, registered: [], errors };
+        const registration: SiteToolRegistrationInput = {
+          persist: input.persist === true,
+          replace: input.replace === true,
+          context: registrationContext,
+          tools: registrationTools,
+        };
+        const result = requestSiteToolRegistration(registration, (authorization) =>
+          installAuthorizedTools(tools, registrationContext, input.replace === true, authorization),
+        );
         return {
+          ...result,
           ok: result.ok && errors.length === 0,
-          registered: result.registered,
           errors: [...errors, ...result.errors],
         };
       },
@@ -601,11 +783,64 @@ export function installPageToolApi(target: PageApiWindow = window): {
       error === undefined
         ? { channel, direction: "response", id, ok: true, value }
         : { channel, direction: "response", id, ok: false, error },
-      "*",
+      target.location.origin,
     );
   };
   const onMessage = (event: MessageEvent<unknown>) => {
     const message = event.data;
+    if (
+      event.source !== target ||
+      event.origin !== target.location.origin ||
+      typeof message !== "object" ||
+      message === null
+    ) {
+      return;
+    }
+    const siteRegistrationResponse = message as Record<string, unknown>;
+    if (
+      siteRegistrationResponse.channel === PAGE_TOOL_CHANNEL &&
+      siteRegistrationResponse.direction === "registration-response" &&
+      typeof siteRegistrationResponse.id === "string"
+    ) {
+      const pending = pendingSiteRegistrations.get(siteRegistrationResponse.id);
+      if (!pending) return;
+      pendingSiteRegistrations.delete(siteRegistrationResponse.id);
+      const authorization: SiteToolRegistrationAuthorization = {
+        approved: siteRegistrationResponse.approved === true,
+        capabilityHash:
+          typeof siteRegistrationResponse.capabilityHash === "string"
+            ? siteRegistrationResponse.capabilityHash
+            : "",
+        toolDigests:
+          typeof siteRegistrationResponse.toolDigests === "object" &&
+          siteRegistrationResponse.toolDigests !== null
+            ? (siteRegistrationResponse.toolDigests as Record<string, string>)
+            : {},
+        persistedNames: Array.isArray(siteRegistrationResponse.persistedNames)
+          ? siteRegistrationResponse.persistedNames.filter((name): name is string => typeof name === "string")
+          : [],
+        delegatedNames: Array.isArray(siteRegistrationResponse.delegatedNames)
+          ? siteRegistrationResponse.delegatedNames.filter((name): name is string => typeof name === "string")
+          : [],
+        ...(typeof siteRegistrationResponse.error === "string"
+          ? { error: siteRegistrationResponse.error }
+          : {}),
+      };
+      if (authorization.capabilityHash !== pending.capabilityHash) {
+        authorization.approved = false;
+        authorization.error = "页面工具审批摘要不匹配";
+      }
+      if (authorization.approved) {
+        approvedSiteRegistrations.set(pending.manifestText, authorization);
+      }
+      const result = pending.apply(authorization);
+      target.dispatchEvent(
+        new CustomEvent(PAGE_TOOL_REGISTRATION_COMPLETED_EVENT, {
+          detail: { registrationHash: pending.capabilityHash, result },
+        }),
+      );
+      return;
+    }
     if (typeof message === "object" && message !== null) {
       const response = message as Record<string, unknown>;
       if (
@@ -625,10 +860,16 @@ export function installPageToolApi(target: PageApiWindow = window): {
         return;
       }
     }
-    if ((event.source !== null && event.source !== target) || !isRequest(message)) return;
+    if (!isRequest(message)) return;
     if (message.method === "list") {
       bridgeChannel = message.channel;
-      respond(message.channel, message.id, api.listTools());
+      respond(message.channel, message.id, {
+        tools: api.listTools(),
+        toolDigests: [...tools.values()].map(({ definition, authorizationDigest }) => ({
+          name: definition.name,
+          digest: authorizationDigest,
+        })),
+      });
       return;
     }
     if (message.channel !== bridgeChannel) return;
@@ -644,13 +885,23 @@ export function installPageToolApi(target: PageApiWindow = window): {
     }
     const name = message.params.name;
     const args = message.params.arguments;
-    if (typeof name !== "string" || typeof args !== "object" || args === null) {
+    const expectedDigest = message.params.authorizationDigest;
+    if (
+      typeof name !== "string" ||
+      typeof args !== "object" ||
+      args === null ||
+      typeof expectedDigest !== "string"
+    ) {
       respond(message.channel, message.id, undefined, "页面工具调用参数无效");
       return;
     }
     const tool = tools.get(name);
     if (!tool) {
       respond(message.channel, message.id, undefined, `页面工具不存在：${name}`);
+      return;
+    }
+    if (tool.authorizationDigest !== expectedDigest) {
+      respond(message.channel, message.id, undefined, `页面工具授权摘要已变化：${name}`);
       return;
     }
     let pageArguments: Record<string, unknown>;
@@ -715,6 +966,8 @@ export function installPageToolApi(target: PageApiWindow = window): {
       pending.reject(new Error("页面插件桥接已关闭"));
     }
     pendingPlugins.clear();
+    pendingSiteRegistrations.clear();
+    approvedSiteRegistrations.clear();
     pageObserver?.dispose();
     pageObserver = undefined;
   };

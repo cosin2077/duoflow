@@ -80,15 +80,32 @@ function htmlVerification(source: string): {
   valid: boolean;
   errors: string[];
   warnings: string[];
+  information: string[];
 } {
   const errors: string[] = [];
   const warnings: string[] = [];
+  const information: string[] = [];
   const document = parseHtml(source, {
     onParseError(error: ParserError) {
       warnings.push(`${error.code} at ${error.startLine}:${error.startCol}`);
     },
   });
-  const walk = (node: DefaultTreeAdapterMap["node"]): void => {
+  const visibleTags = new Set(["img", "canvas", "svg", "video", "iframe", "embed", "object"]);
+  let hasBody = false;
+  let hasBodyText = false;
+  let hasBodyVisualContent = false;
+  let externalImages = 0;
+  let externalScripts = 0;
+  const walk = (node: DefaultTreeAdapterMap["node"], inBody = false): void => {
+    const tagName = "tagName" in node ? node.tagName : undefined;
+    const insideBody = inBody || tagName === "body";
+    if (tagName === "body") hasBody = true;
+    if (insideBody && node.nodeName === "#text" && "value" in node && node.value.trim()) {
+      hasBodyText = true;
+    }
+    if (insideBody && tagName !== undefined && visibleTags.has(tagName)) {
+      hasBodyVisualContent = true;
+    }
     if ("attrs" in node) {
       for (const attribute of node.attrs) {
         const name = attribute.name.toLowerCase();
@@ -97,12 +114,24 @@ function htmlVerification(source: string): {
         if (["href", "src", "action"].includes(name) && /^javascript:/i.test(value)) {
           errors.push(`Unsafe JavaScript URL in ${name}`);
         }
+        if (insideBody && tagName === "img" && name === "src") externalImages += 1;
+        if (insideBody && tagName === "script" && name === "src") externalScripts += 1;
       }
     }
-    if ("childNodes" in node) for (const child of node.childNodes) walk(child);
+    if ("childNodes" in node) {
+      for (const child of node.childNodes) walk(child, insideBody);
+    }
   };
   walk(document);
-  return { valid: errors.length === 0, errors, warnings };
+  if (hasBody && !hasBodyText && !hasBodyVisualContent) {
+    warnings.push("Empty body: no visible text or media elements were found");
+  }
+  if (externalImages > 0 || externalScripts > 0) {
+    information.push(
+      `External dependencies: ${externalImages} image(s), ${externalScripts} script(s); rendering may be incomplete when unavailable`,
+    );
+  }
+  return { valid: errors.length === 0, errors, warnings, information };
 }
 
 function jsVerification(source: string): { valid: boolean; errors: string[] } {
@@ -358,6 +387,9 @@ export function registerFileTools(
             valid: errors.length === 0,
             errors,
             warnings: [...staticResult.warnings, ...runtimeWarnings],
+            ...(staticResult.information.length === 0
+              ? {}
+              : { information: staticResult.information }),
             ...(runtimeResult === undefined ? {} : { runtime: runtimeResult }),
             ...(visualArtifact === undefined ? {} : { visualArtifactId: visualArtifact.id }),
             ...(interpretation === undefined ? {} : { interpretation }),

@@ -163,6 +163,8 @@ import { CrossTabAgentService } from "../src/features/runtime/cross-tab-agent";
 import { RuntimeEventBus } from "../src/features/runtime/event-bus";
 import { connectRunLifecycle } from "../src/features/runtime/lifecycle";
 import { pageCapabilityRevocation } from "../src/features/runtime/page-capability-revocation";
+import { createPageSiteToolRoute } from "../src/features/runtime/page-site-tool-route";
+import { SiteToolRegistrationStore } from "../src/features/runtime/site-tool-registration";
 import { createPagePluginRoute } from "../src/features/runtime/page-plugin-route";
 import { RuntimePluginManager } from "../src/features/runtime/plugins";
 import { RuntimeStartupGate } from "../src/features/runtime/runtime-startup";
@@ -394,6 +396,10 @@ export default defineBackground(() => {
   const settings = new SettingsStore(chrome.storage.local, async () => {
     await userScriptsApi.getScripts();
   });
+  const siteToolRegistrations = new SiteToolRegistrationStore(
+    chrome.storage.local,
+    chrome.storage.session,
+  );
   const server = new ServerClient();
   const conversationVisibility = new ConversationVisibilityRegistry(chrome.storage.session);
   const appsConnections = new AppsConnectionStore({
@@ -1549,6 +1555,10 @@ export default defineBackground(() => {
     loadSettings: () => settings.getSnapshot(),
     loadMemories: (site) => runtimeMemories.relevantTo(site),
     loadSkills: (site) => runtimeState.relevantSkills(site),
+    loadPageSiteTools: async (origin, target) => [
+      ...(await siteToolRegistrations.listPersistent(origin)),
+      ...(await siteToolRegistrations.listSessionTools(origin, target.documentId)),
+    ],
     setCompanionHostName: (hostName) => companion.setHostName(hostName),
     hasNativeMessagingPermission: () =>
       chrome.permissions.contains({ permissions: ["nativeMessaging"] }),
@@ -2374,7 +2384,29 @@ export default defineBackground(() => {
         .catch(() => undefined);
     }
     if (revocation.pageSource) void pageSource.revoke().catch(() => undefined);
-    if (revocation.pageExtensions) pageExtensions.unregisterAll();
+    if (revocation.pageExtensions) {
+      void siteToolRegistrations.clearAll().catch(() => undefined);
+      pageExtensions.unregisterAll();
+      void chrome.tabs
+        .query({})
+        .then((tabs) =>
+          Promise.all(
+            tabs.flatMap((tab) =>
+              tab.id === undefined
+                ? []
+                : [
+                    chrome.tabs
+                      .sendMessage(tab.id, {
+                        type: "web-assist.permission.revoked",
+                        permission: "pageExtensions",
+                      })
+                      .catch(() => undefined),
+                  ],
+            ),
+          ),
+        )
+        .catch(() => undefined);
+    }
     if (revocation.runtimePlugins) {
       void runtimePlugins.unregisterPageOwners({}).catch(() => undefined);
     }
@@ -2457,6 +2489,14 @@ export default defineBackground(() => {
     },
     plugins: runtimePlugins,
   });
+  const pageSiteToolRoute = createPageSiteToolRoute({
+    extensionId: chrome.runtime.id,
+    documents,
+    settings,
+    registrations: siteToolRegistrations,
+    approvals: lifecycleHookToolApproval,
+    builtInNames: new Set(allBuiltInToolDefinitions.map(({ name }) => name)),
+  });
   const captureConsoleRoute = createPageConsoleCaptureRoute({
     extensionId: chrome.runtime.id,
     getDocument: (tabId, frameId) => documents.get(tabId, frameId),
@@ -2491,6 +2531,7 @@ export default defineBackground(() => {
   const handleBackgroundMessage = createBackgroundMessageHandler({
     extensionId: chrome.runtime.id,
     pagePluginRoute,
+    pageSiteToolRoute,
     openSettings: (tabId, focus) =>
       focus === "custom-tools"
         ? chrome.tabs
@@ -2954,6 +2995,9 @@ export default defineBackground(() => {
         };
       }
       const previousBinding = documents.get(sender.tab.id, sender.frameId ?? 0);
+      if (previousBinding !== undefined && previousBinding.documentId !== registration.data.documentId) {
+        void siteToolRegistrations.clearDocument(previousBinding.documentId).catch(() => undefined);
+      }
       const binding = registerContentDocument(
         documents,
         {
@@ -3070,6 +3114,7 @@ export default defineBackground(() => {
   chrome.webNavigation.onReferenceFragmentUpdated.addListener(handleHistoryDocument);
   chrome.tabs.onRemoved.addListener((tabId) => {
     documents.removeTab(tabId);
+    void siteToolRegistrations.clearTab(tabId).catch(() => undefined);
     pageExtensions.unregisterTab(tabId);
     void pageSource.releaseOverlayTab(tabId).catch(() => undefined);
     void runtimePlugins.unregisterPageOwners({ tabId }).catch(() => undefined);

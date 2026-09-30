@@ -2,11 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WEB_ASSIST_VERSION } from "../version";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import {
+  PAGE_TOOL_REGISTRATION_COMPLETED_EVENT,
   installPageToolApi,
+  type PageToolRegistrationResult,
   type WebAssistAgentPageApi,
   type WebAssistBridgePageApi,
 } from "./page-tool-api";
 import { PageToolBridgeClient } from "./page-tool-bridge";
+import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
+import {
+  normalizeSiteToolRegistration,
+  pageRegistrationCustomTools,
+  siteToolCapabilityDigests,
+  stableSiteToolHash,
+} from "../features/runtime/site-tool-registration";
 
 declare global {
   interface Window {
@@ -17,6 +26,7 @@ declare global {
 
 describe("page-provided tool bridge", () => {
   let dispose: (() => void) | undefined;
+  let registrationBridge: PageSiteToolRegistrationBridge | undefined;
   let frame: HTMLIFrameElement;
   let target: Window;
   const manifest = {
@@ -29,20 +39,81 @@ describe("page-provided tool bridge", () => {
 
   beforeEach(() => {
     frame = document.createElement("iframe");
+    frame.src = "https://example.test/page";
     document.body.append(frame);
     if (!frame.contentWindow) throw new Error("iframe window is unavailable");
     target = frame.contentWindow;
+    target.document.open();
+    target.document.write("<!doctype html><html><body></body></html>");
+    target.document.close();
+    vi.spyOn(target, "postMessage").mockImplementation((message) => {
+      queueMicrotask(() => {
+        target.dispatchEvent(
+          new MessageEvent("message", {
+            data: message,
+            origin: target.location.origin,
+            source: target,
+          }),
+        );
+      });
+    });
+    registrationBridge = new PageSiteToolRegistrationBridge({
+      target,
+      documentId: "chrome-document-test",
+      authorize: () => undefined,
+      call: async (_method, params) => {
+        const registration = normalizeSiteToolRegistration(
+          target.location.origin,
+          params.registration,
+        );
+        const strings = pageRegistrationCustomTools(registration);
+        return {
+          approved: true,
+          capabilityHash: stableSiteToolHash(registration),
+          toolDigests: await siteToolCapabilityDigests(registration),
+          persistedNames: registration.persist ? strings.map(({ name }) => name) : [],
+          delegatedNames: registration.tools
+            .filter(
+              (tool) =>
+                tool.runtime === "privileged" ||
+                (registration.persist && strings.some(({ name }) => name === tool.name)),
+            )
+            .map(({ name }) => name),
+        };
+      },
+    });
   });
 
   afterEach(() => {
     dispose?.();
     dispose = undefined;
+    registrationBridge?.dispose();
+    registrationBridge = undefined;
     frame.remove();
   });
 
+  async function registerWithApproval(
+    register: () => PageToolRegistrationResult,
+  ): Promise<PageToolRegistrationResult> {
+    const result = register();
+    if (!result.pending || !result.capabilityHash) return result;
+    return new Promise<PageToolRegistrationResult>((resolve) => {
+      const onComplete = (event: Event) => {
+        const detail = (event as CustomEvent<{
+          registrationHash: string;
+          result: PageToolRegistrationResult;
+        }>).detail;
+        if (detail.registrationHash !== result.capabilityHash) return;
+        target.removeEventListener(PAGE_TOOL_REGISTRATION_COMPLETED_EVENT, onComplete);
+        resolve(detail.result);
+      };
+      target.addEventListener(PAGE_TOOL_REGISTRATION_COMPLETED_EVENT, onComplete);
+    });
+  }
+
   it("lists and executes a page function while retaining its closure context", async () => {
     dispose = installPageToolApi(target).dispose;
-    const registered = target.webAssistAgent?.registerTools({
+    const registered = await registerWithApproval(() => target.webAssistAgent!.registerTools({
       context: { prefix: "doc" },
       tools: [
         {
@@ -58,7 +129,7 @@ describe("page-provided tool bridge", () => {
           implementation: (args, context) => `${context.prefix}:${args.suffix}`,
         },
       ],
-    });
+    }));
     expect(registered).toEqual({ ok: true, registered: ["read_page_context"], errors: [] });
 
     const client = new PageToolBridgeClient(target, 1_000);
@@ -85,7 +156,7 @@ describe("page-provided tool bridge", () => {
     dispose = installPageToolApi(target).dispose;
     const bridge = target.webAssistBridge;
     expect(bridge?.version).toBe(WEB_ASSIST_VERSION);
-    const result = bridge?.registerTools({
+    const result = await registerWithApproval(() => bridge!.registerTools({
       tools: [
         {
           name: "upstream_compat_tool",
@@ -95,7 +166,7 @@ describe("page-provided tool bridge", () => {
             "async (args, context) => ({ ok: true, title: document.title, hasSignal: Boolean(context.signal), args })",
         },
       ],
-    });
+    }));
     expect(result).toEqual({ ok: true, registered: ["upstream_compat_tool"], errors: [] });
     const client = new PageToolBridgeClient(target, 1_000);
     await expect(client.list()).resolves.toEqual([
@@ -107,10 +178,53 @@ describe("page-provided tool bridge", () => {
     client.dispose();
   });
 
+  it("rejects runtime plugin removal before the page bridge is connected", async () => {
+    dispose = installPageToolApi(target).dispose;
+    const postMessage = vi.spyOn(target, "postMessage");
+
+    await expect(target.webAssistAgent?.unregisterRuntimePlugin("missing-plugin")).rejects.toThrow(
+      "页面工具桥接尚未与扩展建立连接",
+    );
+    expect(postMessage).not.toHaveBeenCalled();
+  });
+
+  it("rejects runtime plugin removal after the page bridge is closed", async () => {
+    const installed = installPageToolApi(target);
+    installed.dispose();
+    dispose = undefined;
+
+    await expect(installed.api.unregisterRuntimePlugin("missing-plugin")).rejects.toThrow(
+      "页面工具桥接未启用",
+    );
+  });
+
+  it("does not restore compatibility tools registered after disposal", async () => {
+    const installed = installPageToolApi(target);
+    installed.dispose();
+
+    expect(
+      target.webAssistBridge?.registerTools({
+        tools: [
+          {
+            name: "revoked_page_tool",
+            description: "撤权后登记的工具不得恢复",
+            implementation: "async () => true",
+          },
+        ],
+      }),
+    ).toEqual({ ok: false, registered: [], errors: ["页面工具桥接未启用"] });
+
+    installed.activate();
+    const client = new PageToolBridgeClient(target, 1_000);
+    await expect(client.list()).resolves.toEqual([]);
+    client.dispose();
+    dispose = installed.dispose;
+  });
+
   it("executes string implementations in the target page realm", async () => {
     dispose = installPageToolApi(target).dispose;
     target.document.title = "target-document";
-    const result = target.webAssistBridge?.registerTools({
+    const result = await registerWithApproval(() => target.webAssistBridge!.registerTools({
       tools: [
         {
           name: "target_realm_title",
@@ -119,7 +233,7 @@ describe("page-provided tool bridge", () => {
             "(args) => ({ title: document.title, sameWindow: window === runtime.window, args })",
         },
       ],
-    });
+    }));
     expect(result).toEqual({ ok: true, registered: ["target_realm_title"], errors: [] });
     const client = new PageToolBridgeClient(target, 1_000);
     await client.list();
@@ -136,7 +250,7 @@ describe("page-provided tool bridge", () => {
 
   it("defers string implementation factories until the first tool execution", async () => {
     dispose = installPageToolApi(target).dispose;
-    const result = target.webAssistBridge?.registerTools({
+    const result = await registerWithApproval(() => target.webAssistBridge!.registerTools({
       tools: [
         {
           name: "deferred_page_tool_factory",
@@ -145,7 +259,7 @@ describe("page-provided tool bridge", () => {
             "(() => { document.body.dataset.factoryRuns = String(Number(document.body.dataset.factoryRuns ?? 0) + 1); let calls = 0; return async () => ({ factoryRuns: document.body.dataset.factoryRuns, calls: ++calls }); })()",
         },
       ],
-    });
+    }));
     expect(result).toEqual({
       ok: true,
       registered: ["deferred_page_tool_factory"],
@@ -179,7 +293,7 @@ describe("page-provided tool bridge", () => {
     const pageFetch = vi
       .spyOn(target, "fetch")
       .mockResolvedValue(new Response(JSON.stringify({ source: "allowed" })));
-    target.webAssistBridge?.registerTools({
+    await registerWithApproval(() => target.webAssistBridge!.registerTools({
       tools: [
         {
           name: "use_page_helpers",
@@ -211,7 +325,7 @@ describe("page-provided tool bridge", () => {
           }`,
         },
       ],
-    });
+    }));
 
     const client = new PageToolBridgeClient(target, 1_000);
     await client.list();
@@ -264,7 +378,7 @@ describe("page-provided tool bridge", () => {
 
   it("passes registration and invocation contexts to string implementations", async () => {
     dispose = installPageToolApi(target).dispose;
-    const result = target.webAssistBridge?.registerTools({
+    const result = await registerWithApproval(() => target.webAssistBridge!.registerTools({
       context: { prefix: "site-context" },
       tools: [
         {
@@ -274,7 +388,7 @@ describe("page-provided tool bridge", () => {
             "async (_args, registrationContext, invocationContext) => ({ prefix: registrationContext.prefix, hasSignal: Boolean(invocationContext.signal), pageRealmSignal: invocationContext.signal instanceof window.AbortSignal, runtimePageRealmSignal: runtime.signal instanceof window.AbortSignal, pageRealmContext: Object.getPrototypeOf(invocationContext) === window.Object.prototype, frozenContext: Object.isFrozen(invocationContext), toolName: invocationContext.toolName, hasInvocationId: typeof invocationContext.invocationId === 'string' })",
         },
       ],
-    });
+    }));
     expect(result).toEqual({ ok: true, registered: ["read_registration_context"], errors: [] });
 
     const client = new PageToolBridgeClient(target, 1_000);
@@ -289,7 +403,7 @@ describe("page-provided tool bridge", () => {
   it("passes registration and per-call contexts to function implementations", async () => {
     dispose = installPageToolApi(target).dispose;
     const registrationContext = { prefix: "site-context" };
-    const result = target.webAssistBridge?.registerTools({
+    const result = await registerWithApproval(() => target.webAssistBridge!.registerTools({
       context: registrationContext,
       tools: [
         {
@@ -315,7 +429,7 @@ describe("page-provided tool bridge", () => {
           },
         },
       ],
-    });
+    }));
     expect(result).toEqual({ ok: true, registered: ["read_function_contexts"], errors: [] });
     registrationContext.prefix = "changed-after-registration";
 
@@ -334,7 +448,7 @@ describe("page-provided tool bridge", () => {
 
   it("reuses idle string implementations and isolates concurrent closure state", async () => {
     dispose = installPageToolApi(target).dispose;
-    const result = target.webAssistBridge?.registerTools({
+    const result = await registerWithApproval(() => target.webAssistBridge!.registerTools({
       tools: [
         {
           name: "count_page_tool_calls",
@@ -344,7 +458,7 @@ describe("page-provided tool bridge", () => {
         },
       ],
       context: { site: "example" },
-    });
+    }));
     expect(result).toMatchObject({ ok: true, registered: ["count_page_tool_calls"] });
 
     const client = new PageToolBridgeClient(target, 1_000);
@@ -383,10 +497,9 @@ describe("page-provided tool bridge", () => {
     });
   });
 
-  it("rejects privileged and persistent registrations instead of silently weakening them", () => {
+  it("executes privileged and persistent registrations only after extension approval", async () => {
     dispose = installPageToolApi(target).dispose;
-    expect(
-      target.webAssistBridge?.registerTools({
+    const result = await registerWithApproval(() => target.webAssistBridge!.registerTools({
         persist: true,
         tools: [
           {
@@ -401,14 +514,11 @@ describe("page-provided tool bridge", () => {
             implementation: "async () => ({ secret: true })",
           },
         ],
-      }),
-    ).toMatchObject({
-      ok: false,
-      registered: [],
-      errors: [
-        "工具 privileged_tool 的 privileged 运行域不能通过页面桥接注册，请改用扩展设置中的自定义工具",
-        "扩展页面桥接只支持当前文档注册，不支持 persist:true",
-      ],
+      }));
+    expect(result).toEqual({
+      ok: true,
+      registered: ["persistent_page_tool", "privileged_tool"],
+      errors: [],
     });
     expect(target.webAssistAgent?.listTools()).toEqual([]);
   });
@@ -416,23 +526,21 @@ describe("page-provided tool bridge", () => {
   it("propagates cancellation to the active MAIN-world page tool", async () => {
     dispose = installPageToolApi(target).dispose;
     let executionSignal: AbortSignal | undefined;
-    target.webAssistAgent?.registerTools({
+    await registerWithApproval(() => target.webAssistBridge!.registerTools({
       tools: [
         {
           name: "wait_for_page",
           description: "等待页面状态",
-          parameters: { type: "object", properties: {} },
-          manifest,
-          implementation: (_args, context) =>
+          implementation: (_args, _registrationContext, invocationContext) =>
             new Promise((_resolve, reject) => {
-              executionSignal = context.signal as AbortSignal;
+              executionSignal = invocationContext.signal as AbortSignal;
               executionSignal.addEventListener("abort", () => reject(executionSignal?.reason), {
                 once: true,
               });
             }),
         },
       ],
-    });
+    }));
     const client = new PageToolBridgeClient(target, 1_000);
     await client.list();
     const controller = new AbortController();
@@ -456,7 +564,7 @@ describe("page-provided tool bridge", () => {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
     });
-    target.webAssistBridge?.registerTools({
+    await registerWithApproval(() => target.webAssistBridge!.registerTools({
       tools: [
         {
           name: "fetch_until_cancelled",
@@ -464,7 +572,7 @@ describe("page-provided tool bridge", () => {
           implementation: "async () => await runtime.fetch.page('/pending')",
         },
       ],
-    });
+    }));
 
     const client = new PageToolBridgeClient(target, 1_000);
     await client.list();
@@ -479,10 +587,10 @@ describe("page-provided tool bridge", () => {
     client.dispose();
   });
 
-  it("does not allow a page registration to silently replace another tool", () => {
+  it("does not allow a page registration to silently replace another tool", async () => {
     dispose = installPageToolApi(target).dispose;
     const api = target.webAssistAgent;
-    api?.registerTools({
+    await registerWithApproval(() => api!.registerTools({
       tools: [
         {
           name: "site_action",
@@ -492,10 +600,10 @@ describe("page-provided tool bridge", () => {
           implementation: () => 1,
         },
       ],
-    });
+    }));
 
     expect(
-      api?.registerTools({
+      await registerWithApproval(() => api!.registerTools({
         tools: [
           {
             name: "site_action",
@@ -505,7 +613,7 @@ describe("page-provided tool bridge", () => {
             implementation: () => 2,
           },
         ],
-      }),
+      })),
     ).toEqual({
       ok: false,
       registered: [],

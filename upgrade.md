@@ -1,5 +1,34 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-29 Annotation V3 同组重试语义
+
+- 对齐上游阅读辅助的组操作：点击任一翻译/解释记录的重试按钮，会按详情卡顺序重试同组可重试记录；单项失败会显示在对应记录上，后续记录继续执行。
+- 保留组级批量入口，并确保批次结束或异常中断后都会释放重试忙碌状态。
+- 定向回归、类型检查、Biome 与 MV3 production build 结果见 [`qa.md`](qa.md)。
+
+## 2026-09-29 页面工具撤权 fail-closed
+
+- 修复兼容上游的 `webAssistBridge.registerTools()` 在 bridge dispose 后仍能写入当前文档内存的问题；若同一文档随后重新启用页面扩展，撤权期间写入的工具不再被恢复。
+- 回归覆盖 dispose、拒绝登记、重新启用和空工具列表；本地验证状态见 [`qa.md`](qa.md)。
+- 这强化了 Chrome 扩展按文档撤权的生命周期边界。上游 `runtime:"privileged"` 和 `persist:true` 仍未开放，需先完成扩展可信 UI 的代码/权限摘要审批与撤权生命周期。
+
+## 2026-09-29 HTML 交付校验提示
+
+- `verify_html` 现在在静态解析阶段报告空白 body，并单独列出图片/脚本外部依赖，便于区分内容缺失与离线资源加载问题。
+- 静态校验后仍在扩展隔离 sandbox 中执行渲染、捕获运行时错误；需要视觉确认时继续通过 CDP 截图，扩展版不把待交付代码运行在宿主页面。
+- 对齐路径与回归见 [`docs/upstream-source-ledger.json`](docs/upstream-source-ledger.json) 的 `verification-tools` 区域及 [`qa.md`](qa.md)。
+
+## 2026-09-29 工具结果与 deadline 映射
+
+- 对照上游工具结果投影、结果信任标记、资产/文件输出、工具超时和 Server 工具元数据校验，将源码路径映射到 Agent Core 与扩展的 dispatcher、Artifact/FileSystem、Server tool 和对话展示模块。
+- 扩展使用类型化 observation、canonical Artifact 引用和逐工具 deadline；与 userscript 的内嵌 `resultType` 投影及统一默认超时存在架构差异。该 ledger 状态仅表示路径映射，完整行为差分仍未完成。
+
+## 2026-09-29 Runtime Plugin 注销边界
+
+- `webAssistAgent.unregisterRuntimePlugin()` 现在与注册方法保持相同生命周期门禁：content bridge 未连接或已关闭时立即返回明确拒绝，不再发送无效消息并等待超时。
+- 增加未连接、dispose 后两条回归；Extension 全量 1,574/1,574、页面桥定向 20/20、TypeScript、改动文件 Biome 与 WXT production build 通过。详细交付边界见 [`qa.md`](qa.md)。
+- 审阅 Client 启动区的 `bootChat`、导航自愈和任务恢复入口，映射到 MV3 content runtime、RuntimeStartupGate 与 Chrome event routes；source ledger 当前 12 `mapped`、41 `unreviewed`。该状态是源码/路径映射，不作为行为双运行时验收。
+
 ## 2026-09-29 Client `0.66.1` Provider 会话 ID 对齐
 
 - 冻结只读上游：干净 HEAD `18a2921c36f691ed9d7fbb974ad3b3da958dbc95`，Client 源码 67,155 行，SHA-256 `e16a40edaafb81e9d63a3b2031e98f57a7674e248fd0c3e13582584940a7d915`；63 项工具合同及 64 个行为测试文件。Server `0.21.0` 源码快照不变；未修改上游工作树。相对先前快照的唯一源码改动是 `uid(prefix = '')` 的默认值；无参调用仅出现在注释中，因此扩展的强类型 ID API 无对应运行时行为差异。
