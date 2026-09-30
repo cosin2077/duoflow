@@ -119,6 +119,7 @@ export async function restorePortableBackupUnlocked(
     database.conversationDrafts,
     database.messages,
     database.toolCalls,
+    database.subAgentRuns,
     database.approvalGrants,
     database.artifacts,
     database.artifactBlobs,
@@ -154,6 +155,12 @@ export async function restorePortableBackupUnlocked(
     await database.conversationDrafts.bulkPut(backup.records.conversationDrafts);
     await database.messages.bulkPut(backup.records.messages);
     await database.toolCalls.bulkPut(backup.records.toolCalls);
+    await database.subAgentRuns.bulkPut(
+      backup.records.subAgentRuns.map((run) => ({
+        ...run,
+        status: run.status === "running" ? "interrupted" : run.status,
+      })),
+    );
     await database.approvalGrants.bulkPut(backup.records.approvalGrants);
     await database.artifacts.bulkPut(backup.records.artifacts);
     await database.artifactBlobs.bulkPut(

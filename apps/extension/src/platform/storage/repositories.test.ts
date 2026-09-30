@@ -20,6 +20,7 @@ import {
   RemoteControlTaskRepository,
   RunRepository,
   RuntimeTaskRepository,
+  SubAgentRunRepository,
 } from "./repositories";
 import { SettingsStore, type TrustedStorageArea } from "./settings";
 
@@ -468,6 +469,52 @@ describe("storage repositories", () => {
     await repository.save(newer);
 
     expect((await repository.list()).map((run) => run.id)).toEqual([newer.id, older.id]);
+  });
+
+  it("persists sub-agent transcripts under a stable parent tool-call identity", async () => {
+    let now = 20;
+    const database = createDatabase();
+    const repository = new SubAgentRunRepository(database, () => now);
+    const ownerConversationId = createId("conversation");
+    const transcriptConversationId = createId("conversation");
+    const input = {
+      ownerConversationId,
+      parentRunId: createId("run"),
+      toolCallId: createId("tool"),
+      runId: createId("run"),
+      sessionId: createId("session"),
+      task: "Research the page",
+      status: "running" as const,
+      stopReason: "",
+      summary: "",
+      artifactRefs: [],
+      messages: [
+        CanonicalMessageSchema.parse({
+          id: createId("message"),
+          conversationId: transcriptConversationId,
+          role: "user",
+          content: "Research the page",
+          createdAt: 10,
+          updatedAt: 10,
+        }),
+      ],
+      startedAt: 10,
+    };
+
+    const created = await repository.save(input);
+    now = 15;
+    const completed = await repository.save({ ...input, status: "completed", summary: "Done" });
+
+    expect(completed).toMatchObject({
+      id: created.id,
+      ownerConversationId,
+      toolCallId: input.toolCallId,
+      startedAt: 10,
+      updatedAt: 21,
+      summary: "Done",
+    });
+    await expect(repository.get(ownerConversationId, input.toolCallId)).resolves.toEqual(completed);
+    await expect(repository.list(ownerConversationId)).resolves.toEqual([completed]);
   });
 
   it("rejects invalid run snapshots before they reach IndexedDB", async () => {

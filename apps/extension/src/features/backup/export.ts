@@ -45,6 +45,7 @@ export async function createPortableBackup(
     conversationDrafts,
     messages,
     toolCalls,
+    subAgentRuns,
     approvalGrants,
     artifacts,
     blobs,
@@ -76,6 +77,7 @@ export async function createPortableBackup(
       database.conversationDrafts.toArray(),
       database.messages.toArray(),
       database.toolCalls.toArray(),
+      database.subAgentRuns.toArray(),
       database.approvalGrants.toArray(),
       database.artifacts.toArray(),
       database.artifactBlobs.toArray(),
@@ -122,8 +124,14 @@ export async function createPortableBackup(
     (message) => !ephemeralConversationIds.has(message.conversationId),
   );
   const visibleToolCalls = toolCalls.filter((call) => visibleRunIds.has(call.runId));
+  const visibleSubAgentRuns = subAgentRuns
+    .filter(({ ownerConversationId }) => !ephemeralConversationIds.has(ownerConversationId))
+    .map((run) => ({ ...run, status: run.status === "running" ? ("interrupted" as const) : run.status }));
   const visibleArtifactIds = new Set([
     ...visibleMessages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
+    ...visibleSubAgentRuns.flatMap((run) =>
+      run.messages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
+    ),
     ...visibleToolCalls.flatMap((call) => call.artifactIds),
   ]);
   const visibleArtifacts = artifacts.filter((artifact) => visibleArtifactIds.has(artifact.id));
@@ -144,7 +152,7 @@ export async function createPortableBackup(
     })),
   );
   return PortableBackupSchema.parse({
-    schemaVersion: 5,
+    schemaVersion: 6,
     createdAt,
     settings: portableSettings(settings),
     records: {
@@ -159,6 +167,7 @@ export async function createPortableBackup(
       ),
       messages: visibleMessages,
       toolCalls: visibleToolCalls,
+      subAgentRuns: visibleSubAgentRuns,
       approvalGrants: approvalGrants.filter(({ runId }) => visibleRunIds.has(runId)),
       artifacts: visibleArtifacts,
       artifactBlobs,

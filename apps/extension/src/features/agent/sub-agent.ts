@@ -2,12 +2,15 @@ import { type ModelProvider, runAgent } from "@web-assist/agent-core";
 import {
   CanonicalMessageSchema,
   ConversationIdSchema,
+  MessageIdSchema,
   createId,
   domainError,
   type ProviderProfile,
   RunIdSchema,
 } from "@web-assist/contracts";
 
+import type { SubAgentRunRecord } from "../../platform/storage/database";
+import type { SubAgentRunRepository } from "../../platform/storage/repositories";
 import type { RegisteredTool, ToolExecutionContext } from "../tools/registry";
 
 const SUB_AGENT_TOOL_NAMES = [
@@ -45,6 +48,78 @@ export interface SubAgentRunnerDependencies {
     refs: readonly string[],
     context: ToolExecutionContext,
   ) => Promise<(() => void) | undefined> | (() => void) | undefined;
+  archive?: SubAgentRunRepository;
+}
+
+function upsertMessage(messages: ReturnType<typeof CanonicalMessageSchema.parse>[], message: unknown) {
+  const parsed = CanonicalMessageSchema.parse(message);
+  const index = messages.findIndex(({ id }) => id === parsed.id);
+  if (index < 0) messages.push(parsed);
+  else messages[index] = parsed;
+}
+
+async function subAgentRequestFingerprint(
+  input: {
+    task: string;
+    context?: string;
+    resourceRefs?: readonly string[];
+    allowedFileRefs?: readonly string[];
+    maxRounds: number;
+    timeoutSeconds: number;
+    researchMode?: boolean;
+  },
+): Promise<string> {
+  const request = JSON.stringify({
+    task: input.task,
+    context: input.context ?? "",
+    resourceRefs: input.resourceRefs ?? [],
+    allowedFileRefs: input.allowedFileRefs ?? [],
+    maxRounds: input.maxRounds,
+    timeoutSeconds: input.timeoutSeconds,
+    researchMode: input.researchMode === true,
+  });
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(request)),
+  );
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function addInterruptedToolResults(
+  messages: ReturnType<typeof CanonicalMessageSchema.parse>[],
+  conversationId: string,
+): void {
+  const completed = new Set(
+    messages.flatMap((message) =>
+      message.role === "tool" && message.toolResult ? [message.toolResult.toolCallId] : [],
+    ),
+  );
+  const pending = messages.flatMap((message) =>
+    message.role === "assistant" ? (message.toolCalls ?? []) : [],
+  );
+  for (const call of pending) {
+    if (completed.has(call.id)) continue;
+    const now = Date.now();
+    const notice = "子任务在工具执行期间中断；恢复后请重新观察页面或来源。";
+    messages.push(
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "tool",
+        content: notice,
+        toolCallIds: [call.id],
+        toolResult: {
+          toolCallId: call.id,
+          name: call.name,
+          result: notice,
+          outputTrust: "trusted-status",
+          status: "failed",
+        },
+        createdAt: now,
+        updatedAt: now,
+      }),
+    );
+    completed.add(call.id);
+  }
 }
 
 export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
@@ -63,6 +138,35 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
   ): Promise<string> => {
     const resourceRefs = input.resourceRefs ?? [];
     const allowedFileRefs = input.allowedFileRefs ?? [];
+    const ownerConversationId = context.conversationId
+      ? ConversationIdSchema.parse(context.conversationId)
+      : undefined;
+    const toolCallId = context.toolCallId;
+    const parentRunId = context.parentRunId ? RunIdSchema.parse(context.parentRunId) : undefined;
+    const requestFingerprint = dependencies.archive
+      ? await subAgentRequestFingerprint(input)
+      : undefined;
+    let archived =
+      dependencies.archive && ownerConversationId && toolCallId
+        ? await dependencies.archive.get(ownerConversationId, toolCallId)
+        : null;
+    const taskText = input.context ? `${input.task}\n\n上下文：\n${input.context}` : input.task;
+    if (archived) {
+      if (parentRunId !== archived.parentRunId) {
+        throw domainError("CONFLICT", "子任务调用标识不能跨父 Run 复用");
+      }
+      const archivedTask = archived.messages.find((message) => message.role === "user")?.content;
+      const requestChanged = archived.requestFingerprint
+        ? archived.requestFingerprint !== requestFingerprint
+        : archived.task !== input.task || (archivedTask !== undefined && archivedTask !== taskText);
+      if (requestChanged) {
+        throw domainError("CONFLICT", "同一子任务调用标识对应了不同任务内容或授权范围");
+      }
+    }
+    if (archived?.status === "completed") return archived.summary;
+    if (dependencies.archive && (!ownerConversationId || !toolCallId || !parentRunId)) {
+      throw domainError("INVALID_CONFIGURATION", "子任务持久化缺少父会话或工具调用标识");
+    }
     const validatedResourceRefs = dependencies.validateResourceRefs
       ? await dependencies.validateResourceRefs(resourceRefs, context)
       : resourceRefs;
@@ -77,9 +181,11 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
       AbortSignal.timeout(input.timeoutSeconds * 1_000),
     ]);
     const now = Date.now();
-    const conversationId = ConversationIdSchema.parse(createId("conversation"));
-    const sessionId = createId("session");
-    const messages = [
+    const conversationId =
+      archived?.messages[0]?.conversationId ?? ConversationIdSchema.parse(createId("conversation"));
+    const sessionId = archived?.sessionId ?? createId("session");
+    const runId = archived?.runId ?? RunIdSchema.parse(createId("run"));
+    const messages = archived?.messages.map((message) => CanonicalMessageSchema.parse(message)) ?? [
       CanonicalMessageSchema.parse({
         id: createId("message"),
         conversationId,
@@ -92,11 +198,77 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
         id: createId("message"),
         conversationId,
         role: "user",
-        content: input.context ? `${input.task}\n\n上下文：\n${input.context}` : input.task,
+        content: taskText,
         createdAt: now + 1,
         updatedAt: now + 1,
       }),
     ];
+    const runStatus: SubAgentRunRecord["status"] = "running";
+    let stopReason = "";
+    let summary = archived?.summary ?? "";
+    const artifactRefs = new Set(archived?.artifactRefs ?? []);
+    const usage = archived?.usage ?? {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: null,
+      cacheWriteTokens: null,
+      reasoningTokens: null,
+    };
+    const persistedUsageMessages = new Set(
+      messages.filter(({ usage: value }) => value !== undefined).map(({ id }) => id),
+    );
+    let archiveSave: Promise<void> = Promise.resolve();
+    let checkpointTimer: ReturnType<typeof setTimeout> | undefined;
+    let latestUsage = usage;
+    let hasUsage = archived?.usage !== undefined;
+    const saveCheckpoint = async (status: SubAgentRunRecord["status"] = runStatus) => {
+      if (!dependencies.archive || !ownerConversationId || !toolCallId || !parentRunId) return;
+      for (const message of messages) {
+        for (const id of [...message.artifactIds, ...message.modelArtifactIds]) artifactRefs.add(id);
+      }
+      archiveSave = archiveSave.catch(() => undefined).then(async () => {
+        archived = await dependencies.archive?.save({
+          ...(archived?.id ? { id: archived.id } : { id: createId("subagent") }),
+          ownerConversationId,
+          parentRunId,
+          toolCallId,
+          runId,
+          sessionId,
+          ...(context.taskCycleId === undefined
+            ? archived?.taskCycleId === undefined
+              ? {}
+              : { taskCycleId: archived.taskCycleId }
+            : { taskCycleId: MessageIdSchema.parse(context.taskCycleId) }),
+          task: input.task,
+          ...(requestFingerprint === undefined ? {} : { requestFingerprint }),
+          status,
+          stopReason,
+          summary,
+          artifactRefs: [...artifactRefs].slice(0, 100),
+          usage: latestUsage,
+          messages: structuredClone(messages),
+          startedAt: archived?.startedAt ?? now,
+        });
+      });
+      await archiveSave;
+    };
+    const scheduleCheckpoint = () => {
+      if (!dependencies.archive || checkpointTimer !== undefined) return;
+      checkpointTimer = setTimeout(() => {
+        checkpointTimer = undefined;
+        void saveCheckpoint().catch(() => undefined);
+      }, 1_500);
+    };
+    if (archived) {
+      for (const message of messages) {
+        if (message.role === "assistant" && message.status === "streaming") {
+          upsertMessage(messages, { ...message, status: "aborted", updatedAt: now });
+          break;
+        }
+      }
+      addInterruptedToolResults(messages, conversationId);
+      stopReason = "service-worker-interrupted";
+    }
     const staticTools = SUB_AGENT_TOOL_NAMES.flatMap((name) => {
       const registered = dependencies.resolveTool(name);
       return registered ? [registered] : [];
@@ -116,8 +288,9 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
       ),
     ];
     try {
+      await saveCheckpoint("running");
       const result = await runAgent({
-        runId: RunIdSchema.parse(createId("run")),
+        runId,
         sessionId,
         messages,
         tools: tools.map(({ definition }) => definition),
@@ -184,7 +357,52 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
             }
           },
         },
-        checkpoint: async () => undefined,
+        checkpoint: async (checkpoint) => {
+          if (checkpoint.type === "assistant-stream") {
+            upsertMessage(messages, checkpoint.message);
+            scheduleCheckpoint();
+            return;
+          }
+          if (
+            checkpoint.type === "steering" ||
+            checkpoint.type === "assistant" ||
+            checkpoint.type === "notice" ||
+            checkpoint.type === "tool-result"
+          ) {
+            upsertMessage(messages, checkpoint.message);
+            if (checkpoint.type === "assistant" && checkpoint.usage) {
+              if (!persistedUsageMessages.has(checkpoint.message.id)) {
+                persistedUsageMessages.add(checkpoint.message.id);
+                const addUsage = (previous: number | null, next: number | null | undefined) => {
+                  if (next == null) return null;
+                  return hasUsage && previous !== null ? previous + next : next;
+                };
+                latestUsage = {
+                  inputTokens: latestUsage.inputTokens + checkpoint.usage.inputTokens,
+                  outputTokens: latestUsage.outputTokens + checkpoint.usage.outputTokens,
+                  cacheReadTokens: addUsage(
+                    latestUsage.cacheReadTokens,
+                    checkpoint.usage.cacheReadTokens,
+                  ),
+                  cacheWriteTokens: addUsage(
+                    latestUsage.cacheWriteTokens,
+                    checkpoint.usage.cacheWriteTokens,
+                  ),
+                  reasoningTokens: addUsage(
+                    latestUsage.reasoningTokens,
+                    checkpoint.usage.reasoningTokens,
+                  ),
+                };
+                hasUsage = true;
+              }
+            }
+          }
+          if (checkpointTimer !== undefined) {
+            clearTimeout(checkpointTimer);
+            checkpointTimer = undefined;
+          }
+          await saveCheckpoint();
+        },
         signal: executionSignal,
         maxTurns: input.maxRounds,
         maxToolCalls: 50,
@@ -202,15 +420,31 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
           true,
         );
       }
-      const output = result.messages
-        .filter((message) => message.role === "assistant" && message.content.trim())
-        .map(({ content }) => content)
-        .join("\n\n");
+      messages.splice(0, messages.length, ...result.messages);
+      stopReason = result.incompleteReason ?? result.status;
+      const output = [...result.messages]
+        .reverse()
+        .find((message) => message.role === "assistant" && message.content.trim())?.content ?? "";
       if (!output.trim()) throw domainError("PROVIDER_ERROR", "子任务没有返回文本结果", true);
       const partialNotice =
         result.status === "completed" ? "" : `\n\n[子任务未完整结束：${result.status}]`;
-      return `${output}${partialNotice}`.slice(0, 200_000);
+      summary = `${output}${partialNotice}`.slice(0, 200_000);
+      stopReason = result.status === "completed" ? "" : stopReason;
+      await saveCheckpoint(result.status === "completed" ? "completed" : "partial");
+      return summary;
+    } catch (error) {
+      const aborted = executionSignal.aborted;
+      const reason = executionSignal.reason;
+      stopReason = aborted
+        ? reason instanceof Error
+          ? reason.name
+          : "aborted"
+        : "execution-error";
+      await saveCheckpoint(aborted ? "cancelled" : "failed").catch(() => undefined);
+      throw error;
     } finally {
+      if (checkpointTimer !== undefined) clearTimeout(checkpointTimer);
+      await archiveSave.catch(() => undefined);
       releaseResources?.();
     }
   };

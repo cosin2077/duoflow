@@ -12,7 +12,7 @@ import {
 } from "@web-assist/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { WebAssistDatabase } from "../../platform/storage/database";
+import { SubAgentRunRecordSchema, WebAssistDatabase } from "../../platform/storage/database";
 import { ArtifactService } from "../artifacts/service";
 import { ToolRegistry } from "../tools/registry";
 import { registerConversationExportTool } from "./conversation-export";
@@ -201,6 +201,66 @@ describe("export_conversation", () => {
     expect(html).toContain("visible trace");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).not.toContain("hidden reasoning");
+  });
+
+  it("exports child-agent summaries and conditionally includes sanitized transcripts", async () => {
+    const { database, download, tool } = setup();
+    if (!tool) throw new Error("export tool is not registered");
+    const conversationId = await addConversation(database, {
+      messages: [{ id: createId("message"), role: "user", content: "Parent task" }],
+    });
+    const transcriptConversationId = createId("conversation");
+    const childMessage = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: transcriptConversationId,
+      role: "assistant",
+      content: "Child transcript <conclusion>",
+      reasoning: "private child reasoning",
+      artifactIds: [ArtifactIdSchema.parse(createId("artifact"))],
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const run = SubAgentRunRecordSchema.parse({
+      id: createId("subagent"),
+      ownerConversationId: conversationId,
+      parentRunId: createId("run"),
+      toolCallId: createId("tool"),
+      runId: createId("run"),
+      sessionId: createId("session"),
+      task: "Child research",
+      status: "completed",
+      stopReason: "",
+      summary: "Child summary",
+      artifactRefs: [],
+      messages: [childMessage],
+      startedAt: 1,
+      updatedAt: 3,
+    });
+    await database.subAgentRuns.add(run);
+
+    await exportConversation(tool, conversationId);
+    const json = JSON.parse(
+      new TextDecoder().decode(decodeDataUrl(download.mock.calls[0]?.[0]?.url ?? "")),
+    ) as { agentRuns: Array<Record<string, unknown>>; files: Array<{ id: string }> };
+    expect(json.agentRuns[0]).toMatchObject({ task: "Child research", summary: "Child summary" });
+    expect(json.agentRuns[0]).not.toHaveProperty("messages");
+    expect(json.files.map(({ id }) => id)).toContain(childMessage.artifactIds[0]);
+
+    await exportConversation(tool, conversationId, { format: "markdown", include_execution: true });
+    const markdown = new TextDecoder().decode(
+      decodeDataUrl(download.mock.calls[1]?.[0]?.url ?? ""),
+    );
+    expect(markdown).toContain("子任务 transcript");
+    expect(markdown).toContain("Child transcript <conclusion>");
+    expect(markdown).not.toContain("private child reasoning");
+
+    await exportConversation(tool, conversationId, { format: "html", include_execution: true });
+    const html = new TextDecoder().decode(
+      decodeDataUrl(download.mock.calls[2]?.[0]?.url ?? ""),
+    );
+    expect(html).toContain("&lt;conclusion&gt;");
+    expect(html).not.toContain("<conclusion>");
+    expect(html).not.toContain("private child reasoning");
   });
 
   it("packages attachment originals beside Markdown and enforces the 64 MiB cap", async () => {

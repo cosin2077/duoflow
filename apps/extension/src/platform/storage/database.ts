@@ -24,11 +24,13 @@ import type {
 } from "@web-assist/contracts";
 import {
   ArtifactIdSchema,
+  CanonicalMessageSchema,
   ConversationIdSchema,
   convertLegacyAnnotationRecord,
   MessageIdSchema,
   QueuedInstructionIdSchema,
   RunIdSchema,
+  SessionIdSchema,
 } from "@web-assist/contracts";
 import Dexie, { type EntityTable, type Table } from "dexie";
 import { z } from "zod";
@@ -101,6 +103,38 @@ export const CrossPageEnvelopeSchema = z
 export type ToolVariableRecord = z.infer<typeof ToolVariableRecordSchema>;
 export type GlobalStateRecord = z.infer<typeof GlobalStateRecordSchema>;
 export type CrossPageEnvelope = z.infer<typeof CrossPageEnvelopeSchema>;
+
+export const SubAgentRunRecordSchema = z
+  .object({
+    id: z.string().min(1).max(256),
+    ownerConversationId: ConversationIdSchema,
+    parentRunId: RunIdSchema,
+    toolCallId: z.string().trim().min(1).max(256),
+    runId: RunIdSchema,
+    sessionId: SessionIdSchema,
+    taskCycleId: MessageIdSchema.optional(),
+    task: z.string().max(100_000),
+    requestFingerprint: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+    status: z.enum(["running", "interrupted", "completed", "partial", "failed", "cancelled"]),
+    stopReason: z.string().max(160).default(""),
+    summary: z.string().max(200_000).default(""),
+    artifactRefs: z.array(z.string().max(4_096)).max(100).default([]),
+    usage: z
+      .object({
+        inputTokens: z.number().int().nonnegative().default(0),
+        outputTokens: z.number().int().nonnegative().default(0),
+        cacheReadTokens: z.number().int().nonnegative().nullable().default(null),
+        cacheWriteTokens: z.number().int().nonnegative().nullable().default(null),
+        reasoningTokens: z.number().int().nonnegative().nullable().default(null),
+      })
+      .strict()
+      .optional(),
+    messages: z.array(CanonicalMessageSchema).max(10_000),
+    startedAt: StorageTimestampSchema,
+    updatedAt: StorageTimestampSchema,
+  })
+  .strict();
+export type SubAgentRunRecord = z.infer<typeof SubAgentRunRecordSchema>;
 
 export function toolVariableRecordId(conversationId: string, key: string): string {
   return `state:${JSON.stringify([conversationId, key])}`;
@@ -313,6 +347,7 @@ export type RestoreSnapshotRecord = z.infer<typeof RestoreSnapshotRecordSchema>;
 
 export class WebAssistDatabase extends Dexie {
   runs!: EntityTable<AgentRun, "id">;
+  subAgentRuns!: EntityTable<SubAgentRunRecord, "id">;
   runEvents!: EntityTable<RunEvent, "id">;
   conversations!: EntityTable<Conversation, "id">;
   conversationAutomationStates!: EntityTable<ConversationAutomationState, "conversationId">;
@@ -514,5 +549,8 @@ export class WebAssistDatabase extends Dexie {
         await variableTable.clear();
         if (merged.size > 0) await variableTable.bulkPut([...merged.values()]);
       });
+    this.version(25).stores({
+      subAgentRuns: "id,&[ownerConversationId+toolCallId],ownerConversationId,runId,status,updatedAt",
+    });
   }
 }

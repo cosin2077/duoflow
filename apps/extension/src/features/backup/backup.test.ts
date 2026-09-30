@@ -16,7 +16,11 @@ import {
 import Dexie from "dexie";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { toolVariableRecordId, WebAssistDatabase } from "../../platform/storage/database";
+import {
+  SubAgentRunRecordSchema,
+  toolVariableRecordId,
+  WebAssistDatabase,
+} from "../../platform/storage/database";
 import { SettingsStore } from "../../platform/storage/settings";
 import { createPortableBackup, exportEncryptedBackup } from "./export";
 import {
@@ -267,10 +271,73 @@ describe("encrypted backup", () => {
     const current = await createPortableBackup(source, settings, 100);
     const migrated = PortableBackupSchema.parse({ ...current, schemaVersion: 4 });
 
-    expect(migrated.schemaVersion).toBe(5);
+    expect(migrated.schemaVersion).toBe(6);
     expect(migrated.records.conversations).toContainEqual(conversation);
     await restorePortableBackup(destination, migrated);
     await expect(destination.conversations.get(conversation.id)).resolves.toEqual(conversation);
+  });
+
+  it("migrates portable backup v5 to v6 with an empty sub-agent archive", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    databases.push(source);
+    const current = await createPortableBackup(source, settings, 100);
+    const migrated = PortableBackupSchema.parse({ ...current, schemaVersion: 5 });
+
+    expect(migrated.schemaVersion).toBe(6);
+    expect(migrated.records.subAgentRuns).toEqual([]);
+  });
+
+  it("backs up and restores sub-agent transcripts and marks active work interrupted", async () => {
+    const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`backup-destination-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    const ownerConversationId = createId("conversation");
+    const transcriptConversationId = createId("conversation");
+    await source.conversations.add(
+      ConversationSchema.parse({
+        id: ownerConversationId,
+        title: "Parent task",
+        messageIds: [],
+        revision: 0,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    const run = SubAgentRunRecordSchema.parse({
+      id: createId("subagent"),
+      ownerConversationId,
+      parentRunId: createId("run"),
+      toolCallId: createId("tool"),
+      runId: createId("run"),
+      sessionId: createId("session"),
+      task: "Research a source",
+      status: "running",
+      stopReason: "",
+      summary: "Partial evidence",
+      artifactRefs: [],
+      messages: [
+        CanonicalMessageSchema.parse({
+          id: createId("message"),
+          conversationId: transcriptConversationId,
+          role: "assistant",
+          content: "Transcript checkpoint",
+          createdAt: 2,
+          updatedAt: 2,
+        }),
+      ],
+      startedAt: 2,
+      updatedAt: 3,
+    });
+    await source.subAgentRuns.add(run);
+
+    const payload = await createPortableBackup(source, settings, 100);
+    expect(payload.schemaVersion).toBe(6);
+    expect(payload.records.subAgentRuns).toEqual([{ ...run, status: "interrupted" }]);
+    await restorePortableBackup(destination, payload);
+    await expect(destination.subAgentRuns.get(run.id)).resolves.toEqual({
+      ...run,
+      status: "interrupted",
+    });
   });
 
   it.each([2, 3] as const)(
@@ -337,7 +404,7 @@ describe("encrypted backup", () => {
       };
 
       const migrated = PortableBackupSchema.parse(legacy);
-      expect(migrated.schemaVersion).toBe(5);
+      expect(migrated.schemaVersion).toBe(6);
       expect(migrated.records.toolVariables).toEqual([
         {
           id: toolVariableRecordId(conversationId, "cursor"),
@@ -582,7 +649,7 @@ describe("encrypted backup", () => {
       text: "stale",
     });
     const payload = await createPortableBackup(source, settings, 100);
-    expect(payload.schemaVersion).toBe(5);
+    expect(payload.schemaVersion).toBe(6);
     expect(payload.records.toolVariables).toHaveLength(2);
     expect(payload.records).not.toHaveProperty("lifecycleHookStates");
 
