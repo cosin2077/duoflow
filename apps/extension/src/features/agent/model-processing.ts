@@ -1,4 +1,9 @@
-import type { ModelMessage, ModelProvider, ModelRequest } from "@web-assist/agent-core";
+import {
+  isNormalModelCompletion,
+  type ModelMessage,
+  type ModelProvider,
+  type ModelRequest,
+} from "@web-assist/agent-core";
 import type { PageTarget, ProviderProfile } from "@web-assist/contracts";
 import {
   type ModelItem,
@@ -435,6 +440,7 @@ async function readStream(
 ): Promise<{ content: string; usage: Usage }> {
   let content = "";
   let usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, estimated: true };
+  let finished = false;
   for await (const event of provider.stream(request, signal)) {
     if (event.type === "text") content += event.delta;
     if (event.type === "usage")
@@ -444,8 +450,10 @@ async function readStream(
         totalTokens: event.totalTokens,
         estimated: false,
       };
+    if (event.type === "finish") finished = isNormalModelCompletion(event.reason);
     signal.throwIfAborted();
   }
+  if (!finished) throw new Error("Model processing received an incomplete response");
   return { content, usage };
 }
 

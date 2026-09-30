@@ -177,6 +177,9 @@ export class MemoryService {
     const memory = MemoryEntrySchema.parse({
       id: createId("memory"),
       ...input,
+      title: input.content.split("\n", 1)[0]?.trim().slice(0, 100) || "",
+      active: true,
+      revision: 1,
       createdAt: timestamp,
       updatedAt: timestamp,
     });
@@ -205,7 +208,115 @@ export class MemoryService {
     ]);
     return [...global, ...local]
       .map((memory) => MemoryEntrySchema.parse(memory))
+      .filter((memory) => memory.active !== false)
       .sort(compareMemoryOrder);
+  }
+
+  async search(
+    pageUrl: string,
+    query: string,
+    limit = 8,
+  ): Promise<
+    Array<
+      Pick<
+        MemoryEntry,
+        "id" | "scope" | "site" | "title" | "verifiedAt" | "sourceConversationId"
+      > & { preview: string }
+    >
+  > {
+    const normalized = query.trim().toLocaleLowerCase().slice(0, 160);
+    if (!normalized) return [];
+    const characters = Array.from(normalized.slice(0, 128));
+    const grams =
+      characters.length <= 2
+        ? [normalized]
+        : characters.slice(0, -1).map((character, index) => character + characters[index + 1]);
+    return (await this.relevantTo(pageUrl))
+      .map((record) => {
+        const haystack = `${record.title ?? ""} ${record.content}`.toLocaleLowerCase();
+        const score = haystack.includes(normalized)
+          ? 20
+          : grams.reduce((total, gram) => total + Number(haystack.includes(gram)), 0);
+        return { record, score };
+      })
+      .filter(({ score }) => score > 0)
+      .sort(
+        (left, right) => right.score - left.score || compareMemoryOrder(left.record, right.record),
+      )
+      .slice(0, Math.min(20, Math.max(1, Math.floor(limit) || 8)))
+      .map(({ record }) => ({
+        id: record.id,
+        scope: record.scope,
+        ...(record.site === undefined ? {} : { site: record.site }),
+        title: record.title ?? record.content.split("\n", 1)[0]?.slice(0, 100) ?? "",
+        preview: record.content.slice(0, 180),
+        ...(record.verifiedAt === undefined ? {} : { verifiedAt: record.verifiedAt }),
+        ...(record.sourceConversationId === undefined
+          ? {}
+          : { sourceConversationId: record.sourceConversationId }),
+      }));
+  }
+
+  async get(
+    id: MemoryEntry["id"],
+    pageUrl: string,
+    includeInactive = false,
+  ): Promise<MemoryEntry | undefined> {
+    const entry = await this.database.memories.get(id);
+    if (entry === undefined) return undefined;
+    const parsed = MemoryEntrySchema.parse(entry);
+    const site = new URL(pageUrl).hostname;
+    if ((!includeInactive && parsed.active === false) || (parsed.scope === "site" && parsed.site !== site))
+      return undefined;
+    return parsed;
+  }
+
+  async updateMetadata(
+    id: MemoryEntry["id"],
+    pageUrl: string,
+    patch: {
+      title?: string;
+      active?: boolean;
+      expectedRevision?: number;
+      scope?: "global" | "site" | "all" | "both";
+    },
+  ): Promise<
+    | { ok: true; record: MemoryEntry }
+    | { ok: false; code: "memory_not_found" | "memory_conflict"; revision?: number }
+  > {
+    return this.enqueue(() =>
+      this.database.transaction("rw", this.database.memories, async () => {
+        const currentRow = await this.database.memories.get(id);
+        if (currentRow === undefined) return { ok: false, code: "memory_not_found" };
+        const current = MemoryEntrySchema.parse(currentRow);
+        const site = new URL(pageUrl).hostname;
+        if (current.scope === "site" && current.site !== site) {
+          return { ok: false, code: "memory_not_found" };
+        }
+        if (
+          patch.scope !== undefined &&
+          patch.scope !== "all" &&
+          patch.scope !== "both" &&
+          patch.scope !== current.scope
+        ) {
+          return { ok: false, code: "memory_not_found" };
+        }
+        const revision = current.revision ?? 1;
+        if (patch.expectedRevision !== undefined && patch.expectedRevision !== revision) {
+          return { ok: false, code: "memory_conflict", revision };
+        }
+        const timestamp = Math.max(this.now(), current.updatedAt + 1);
+        const next = MemoryEntrySchema.parse({
+          ...current,
+          ...(patch.title === undefined ? {} : { title: patch.title.trim().slice(0, 100) }),
+          ...(patch.active === undefined ? {} : { active: patch.active }),
+          revision: revision + 1,
+          updatedAt: timestamp,
+        });
+        await this.database.memories.put(next);
+        return { ok: true, record: next };
+      }),
+    );
   }
 
   async update(
@@ -221,7 +332,12 @@ export class MemoryService {
         this.now(),
         existing.reduce((latest, entry) => Math.max(latest, entry.updatedAt + 1), 0),
       );
-      const parsed = MemoryEntrySchema.parse({ ...current, content, updatedAt: timestamp });
+      const parsed = MemoryEntrySchema.parse({
+        ...current,
+        content,
+        revision: (current.revision ?? 1) + 1,
+        updatedAt: timestamp,
+      });
       const next = existing.map((entry) => (entry.id === id ? parsed : entry));
       const persisted = await this.compactIfNeeded(
         next,
@@ -244,9 +360,16 @@ export class MemoryService {
     return this.enqueue(async () => {
       const selectedScopes = new Set(scopes);
       return this.database.transaction("rw", this.database.memories, async () => {
-        const matches = (await this.relevantTo(pageUrl)).filter(
-          (memory) => selectedScopes.has(memory.scope) && memory.content.includes(contains),
-        );
+        const site = new URL(pageUrl).hostname;
+        const [global, local] = await Promise.all([
+          this.database.memories.where("scope").equals("global").toArray(),
+          this.database.memories.where("site").equals(site).toArray(),
+        ]);
+        const matches = [...global, ...local]
+          .map((memory) => MemoryEntrySchema.parse(memory))
+          .filter(
+            (memory) => selectedScopes.has(memory.scope) && memory.content.includes(contains),
+          );
         await this.database.memories.bulkDelete(matches.map(({ id }) => id));
         return scopes.flatMap((scope) => {
           const removed = matches.filter((memory) => memory.scope === scope).length;

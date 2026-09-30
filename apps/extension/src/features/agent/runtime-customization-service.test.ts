@@ -1,4 +1,4 @@
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { CustomToolSchema, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { DynamicExtensionGateway } from "../extensions/gateway";
@@ -50,7 +50,7 @@ describe("RuntimeCustomizationService", () => {
     const contextMessages = Reflect.get(customization, "contextMessages");
     expect(JSON.parse(String(contextMessages?.[0]))).toMatchObject({
       __wa_message: { kind: "context", source: "memory", trust: "persistent" },
-      payload: { global: ["使用中文。"] },
+      payload: { global: { overview: ["使用中文。"] } },
     });
     expect(customization.tools.map(({ definition }) => definition.name)).toEqual([
       "collect_titles",
@@ -60,6 +60,83 @@ describe("RuntimeCustomizationService", () => {
     expect(loadServerTools).toHaveBeenCalledWith(
       settings.services.server,
       new Set(["collect_titles"]),
+    );
+  });
+
+  it("loads approved site tools only for the active origin, document and enabled permission", async () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: {
+        enhancedControl: { enabled: true, acknowledgedAt: 1 },
+        pageExtensions: { enabled: true, acknowledgedAt: 1 },
+      },
+    });
+    let currentSettings = settings;
+    const registeredTool = CustomToolSchema.parse({
+      name: "approved_site_data",
+      description: "读取本站获批数据",
+      parameters: { type: "object", properties: {} },
+      implementation: "async () => 'approved'",
+      runtime: "privileged",
+    });
+    const loadPageSiteTools = vi.fn(async (origin: string, target: { documentId: string }) =>
+      origin === "https://example.test" && target.documentId === "document-1"
+        ? [{ tool: registeredTool, registrationContext: { marker: "approved-site" } }]
+        : [],
+    );
+    const service = new RuntimeCustomizationService({
+      allBuiltInToolDefinitions: [],
+      pageExtensions: new DynamicExtensionGateway(),
+      loadSettings: async () => currentSettings,
+      loadMemories: async () => [],
+      loadSkills: async () => [],
+      loadPageSiteTools,
+      setCompanionHostName: vi.fn(),
+      hasNativeMessagingPermission: async () => false,
+      loadCompanionTools: async () => [],
+      loadServerTools: async () => [],
+      listPageTools: async () => [],
+      executePageTool: async () => ({ observation: "" }),
+    });
+    const target = {
+      tabId: 7,
+      frameId: 0,
+      documentId: "document-1",
+      url: "https://example.test/article",
+    };
+
+    const active = await service.load(target.url, target);
+    const otherDocument = await service.load(target.url, {
+      ...target,
+      documentId: "document-2",
+    });
+    currentSettings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: {
+        enhancedControl: { enabled: true, acknowledgedAt: 1 },
+        pageExtensions: { enabled: false },
+      },
+    });
+    const revoked = await service.load(target.url, target);
+
+    expect(loadPageSiteTools).toHaveBeenNthCalledWith(1, "https://example.test", {
+      documentId: "document-1",
+    });
+    expect(loadPageSiteTools).toHaveBeenNthCalledWith(2, "https://example.test", {
+      documentId: "document-2",
+    });
+    expect(loadPageSiteTools).toHaveBeenNthCalledWith(3, "https://example.test", {
+      documentId: "document-1",
+    });
+    expect(active.tools.map(({ definition }) => definition.name)).toContain("approved_site_data");
+    expect(
+      active.tools.find(({ definition }) => definition.name === "approved_site_data"),
+    ).toMatchObject({ registrationContext: { marker: "approved-site" } });
+    expect(otherDocument.tools.map(({ definition }) => definition.name)).not.toContain(
+      "approved_site_data",
+    );
+    expect(revoked.tools.map(({ definition }) => definition.name)).not.toContain(
+      "approved_site_data",
     );
   });
 });

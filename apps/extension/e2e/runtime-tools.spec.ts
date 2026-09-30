@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures/extension";
+import { registerPageSiteToolsWithApproval } from "./fixtures/page-site-tools";
 
 test("clicks a visual target by viewport coordinates and verifies the page effect", async ({
   extension,
@@ -43,46 +44,38 @@ test("executes an explicitly approved page-provided runtime tool", async ({
   await expect
     .poll(() =>
       extension.page.evaluate(() =>
-        Boolean((window as Window & { webAssistAgent?: { version: number } }).webAssistAgent),
+        Boolean((window as Window & { webAssistBridge?: { version: string } }).webAssistBridge),
       ),
     )
     .toBe(true);
-  await extension.page.evaluate(() => {
-    const target = window as Window & {
-      webAssistAgent?: {
-        registerTools(input: unknown): { ok: boolean };
-      };
-    };
-    const result = target.webAssistAgent?.registerTools({
-      context: { marker: "page-closure" },
-      tools: [
-        {
-          name: "site_runtime_marker",
-          description: "写入页面运行时标记",
-          manifest: {
-            dom: "write",
-            connectOrigins: [],
-            storage: "none",
-            surfaces: ["agent"],
-            timeoutMs: 10_000,
-          },
-          parameters: {
-            type: "object",
-            properties: { value: { type: "string" } },
-            required: ["value"],
-            additionalProperties: false,
-          },
-          implementation: (args: { value: string }, context: { marker: string }) => {
-            document.body.dataset.pageRuntimeTool = `${context.marker}:${args.value}`;
-            return document.body.dataset.pageRuntimeTool;
-          },
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await registerPageSiteToolsWithApproval(extension.page, {
+    context: { marker: "page-bridge" },
+    tools: [
+      {
+        name: "site_runtime_marker",
+        description: "写入页面运行时标记",
+        runtime: "page",
+        connectOrigins: [],
+        manifest: {
+          dom: "write",
+          connectOrigins: [],
+          storage: "none",
+          surfaces: ["agent"],
+          timeoutMs: 10_000,
         },
-      ],
-    });
-    if (!result?.ok) throw new Error("Page runtime tool registration failed");
+        parameters: {
+          type: "object",
+          properties: { value: { type: "string" } },
+          required: ["value"],
+          additionalProperties: false,
+        },
+        implementation:
+          "async (args, context) => { document.body.dataset.pageRuntimeTool = context.marker + ':' + args.value; return document.body.dataset.pageRuntimeTool; }",
+      },
+    ],
   });
 
-  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
   await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("PAGE_RUNTIME_TOOL");
   await extension.page.getByRole("button", { name: "发送指令" }).click();
   await expect.poll(() => extension.runStatuses()).toContain("paused");
@@ -105,7 +98,91 @@ test("executes an explicitly approved page-provided runtime tool", async ({
 
   await expect(extension.page.locator("body")).toHaveAttribute(
     "data-page-runtime-tool",
-    "page-closure:registered",
+    "page-bridge:registered",
+  );
+  await expect(extension.page.getByText("页面动态工具已完成")).toBeVisible();
+});
+
+test("restores an approved persistent site tool in a new document on the same origin", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await expect
+    .poll(() =>
+      extension.page.evaluate(() =>
+        Boolean((window as Window & { webAssistBridge?: { version: string } }).webAssistBridge),
+      ),
+    )
+    .toBe(true);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+
+  await registerPageSiteToolsWithApproval(extension.page, {
+    persist: true,
+    context: { marker: "persisted" },
+    tools: [
+      {
+        name: "site_runtime_marker",
+        description: "跨文档写入页面运行时标记",
+        runtime: "page",
+        connectOrigins: [],
+        manifest: {
+          dom: "write",
+          connectOrigins: [],
+          storage: "none",
+          surfaces: ["agent"],
+          timeoutMs: 10_000,
+        },
+        parameters: {
+          type: "object",
+          properties: { value: { type: "string" } },
+          required: ["value"],
+          additionalProperties: false,
+        },
+        implementation:
+          "async (args, context) => { document.body.dataset.pageRuntimeTool = context.marker + ':' + args.value; return document.body.dataset.pageRuntimeTool; }",
+      },
+    ],
+  });
+
+  await extension.page.reload();
+  await expect
+    .poll(() =>
+      extension.page.evaluate(() =>
+        Boolean((window as Window & { webAssistBridge?: { version: string } }).webAssistBridge),
+      ),
+    )
+    .toBe(true);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("PAGE_RUNTIME_TOOL");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("paused");
+
+  const sidepanel = await extension.openExtensionPage("sidepanel.html");
+  try {
+    await sidepanel
+      .getByRole("navigation", { name: "Web Assist 导航" })
+      .getByRole("button", { name: "任务" })
+      .click();
+    await sidepanel.getByRole("button", { name: "批准并继续" }).click();
+  } finally {
+    await sidepanel.close();
+  }
+
+  await expect
+    .poll(() => extension.toolCalls("site_runtime_marker"))
+    .toContainEqual(
+      expect.objectContaining({
+        status: "committed",
+        observation: expect.stringContaining('"persisted:registered"'),
+      }),
+    );
+  await expect(extension.page.locator("body")).toHaveAttribute(
+    "data-page-runtime-tool",
+    "persisted:registered",
   );
   await expect(extension.page.getByText("页面动态工具已完成")).toBeVisible();
 });

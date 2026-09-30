@@ -352,7 +352,7 @@ export class ConversationRepository {
     try {
       return await this.database.transaction(
         "rw",
-        [this.database.runs, this.database.conversations],
+        [this.database.runs, this.database.conversations, this.database.messages],
         async (transaction) => {
           activeTransaction = transaction;
           signal?.throwIfAborted();
@@ -367,7 +367,23 @@ export class ConversationRepository {
           }
           const conversation = ConversationSchema.parse(storedConversation);
           const timestamp = this.now();
-          const result = applyAgentStatusNotebook(conversation.agentStatus, patchInput, timestamp);
+          const storedMessages = await this.database.messages.bulkGet(conversation.messageIds);
+          const currentTaskCycleId = storedMessages
+            .filter((message): message is CanonicalMessage => message !== undefined)
+            .filter((message) => message.role === "user")
+            .at(-1);
+          const runtimePatch =
+            typeof patchInput === "object" && patchInput !== null && !Array.isArray(patchInput)
+              ? {
+                  ...patchInput,
+                  taskCycleId: currentTaskCycleId?.taskCycleId ?? currentTaskCycleId?.id ?? "",
+                }
+              : patchInput;
+          const result = applyAgentStatusNotebook(
+            conversation.agentStatus,
+            runtimePatch,
+            timestamp,
+          );
           if (!result.ok) return result;
           const nextConversation = ConversationSchema.parse({
             ...conversation,

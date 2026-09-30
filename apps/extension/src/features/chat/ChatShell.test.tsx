@@ -1043,6 +1043,7 @@ describe("ChatShell", () => {
           inputTokens: 1_200,
           outputTokens: 300,
           totalTokens: 1_500,
+          lastCacheReadTokens: 800,
           lastTurnMs: 2_400,
         }}
         usageLimits={{ maxTurns: 2_000, contextWindow: 1_000_000 }}
@@ -1055,6 +1056,7 @@ describe("ChatShell", () => {
       "Context 1.2k/1.0M",
     );
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("累计 1.5k");
+    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("缓存读入 800");
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("单轮 2.4s");
   });
 

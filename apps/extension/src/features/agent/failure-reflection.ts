@@ -1,4 +1,4 @@
-import type { ModelProvider } from "@web-assist/agent-core";
+import { isNormalModelCompletion, type ModelProvider } from "@web-assist/agent-core";
 import {
   type AgentBehaviorSettings,
   type AgentRun,
@@ -130,7 +130,7 @@ export function createFailureReflector({
         AbortSignal.timeout(60_000),
       )) {
         if (event.type === "text") content += event.delta;
-        if (event.type === "finish") finished = true;
+        if (event.type === "finish") finished = isNormalModelCompletion(event.reason);
       }
       if (!finished) return;
       const reflection = parseReflection(content, [

@@ -189,12 +189,27 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
         maxTurns: input.maxRounds,
         maxToolCalls: 50,
       });
+      if (
+        result.status !== "completed" &&
+        result.status !== "turn-limit" &&
+        result.status !== "tool-limit"
+      ) {
+        throw domainError(
+          "PROVIDER_ERROR",
+          result.incompleteReason
+            ? `子任务未完整结束：${result.incompleteReason}`
+            : `子任务未完整结束：${result.status}`,
+          true,
+        );
+      }
       const output = result.messages
         .filter((message) => message.role === "assistant" && message.content.trim())
         .map(({ content }) => content)
         .join("\n\n");
       if (!output.trim()) throw domainError("PROVIDER_ERROR", "子任务没有返回文本结果", true);
-      return output.slice(0, 200_000);
+      const partialNotice =
+        result.status === "completed" ? "" : `\n\n[子任务未完整结束：${result.status}]`;
+      return `${output}${partialNotice}`.slice(0, 200_000);
     } finally {
       releaseResources?.();
     }

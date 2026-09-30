@@ -191,7 +191,13 @@ export const MemoryEntrySchema = z
     id: MemoryIdSchema,
     scope: z.enum(["site", "global"]),
     site: z.string().min(1).optional(),
+    title: z.string().max(100).optional(),
     content: z.string().min(1).max(50_000),
+    active: z.boolean().optional(),
+    revision: z.number().int().positive().optional(),
+    verifiedAt: TimestampSchema.optional(),
+    sourceConversationId: ConversationIdSchema.optional(),
+    sourceRefs: z.array(z.string().max(300)).max(12).optional(),
     provenance: z.string().min(1).max(500),
     compactedProvenance: z.array(z.string().min(1).max(500)).max(4_096).optional(),
     createdAt: TimestampSchema,
@@ -214,6 +220,8 @@ export const MemoryEntrySchema = z
 const MemoryContentShape = {
   content: z.string().min(1).max(50_000),
   provenance: z.string().min(1).max(500),
+  sourceConversationId: ConversationIdSchema.optional(),
+  sourceRefs: z.array(z.string().max(300)).max(12).optional(),
 };
 
 export const NewMemoryInputSchema = z.discriminatedUnion("scope", [

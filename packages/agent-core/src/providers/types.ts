@@ -1,5 +1,13 @@
 import type { CanonicalMessage, ProviderProfile, ToolDefinition } from "@web-assist/contracts";
 
+export function isNormalModelCompletion(reason: string): boolean {
+  return ["stop", "end_turn", "stop_sequence", "completed"].includes(reason.trim().toLowerCase());
+}
+
+export function isToolCallModelCompletion(reason: string): boolean {
+  return ["tool_calls", "tool_use", "function_call"].includes(reason.trim().toLowerCase());
+}
+
 export type ModelContentPart =
   | { type: "text"; text: string }
   | { type: "image"; mediaType: string; data: string };
@@ -31,8 +39,16 @@ export type ModelEvent =
   | { type: "text"; delta: string }
   | { type: "reasoning"; delta: string }
   | { type: "tool-call"; id: string; name: string; arguments: Record<string, unknown> }
-  | { type: "usage"; inputTokens: number; outputTokens: number; totalTokens: number }
-  | { type: "finish"; reason: string };
+  | {
+      type: "usage";
+      inputTokens: number;
+      outputTokens: number;
+      totalTokens: number;
+      cacheReadTokens?: number | null;
+      cacheWriteTokens?: number | null;
+      reasoningTokens?: number | null;
+    }
+  | { type: "finish"; reason: string; toolCallsPresent?: boolean };
 
 export interface ModelProvider {
   readonly profile: ProviderProfile;

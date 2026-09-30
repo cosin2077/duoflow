@@ -16,6 +16,7 @@ export interface ToolExecutionContext {
   approvalGranted?: boolean;
   signal?: AbortSignal;
   researchMode?: boolean;
+  taskCycleId?: string;
   approvalContext?: ToolApprovalContext;
   readOnly?: boolean;
   surface?: "agent" | "page-ui" | "subagent" | "translation";

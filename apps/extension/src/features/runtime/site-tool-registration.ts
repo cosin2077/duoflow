@@ -1,9 +1,9 @@
 import {
+  type CustomTool,
   CustomToolSchema,
+  canonicalSha256Digest,
   HttpOriginSchema,
   PageToolCapabilityManifestSchema,
-  canonicalSha256Digest,
-  type CustomTool,
 } from "@web-assist/contracts";
 import { z } from "zod";
 
@@ -12,7 +12,10 @@ export const SITE_TOOL_REGISTRATION_SESSION_STORAGE_KEY = "site-tool-registratio
 
 const RegistrationToolSchema = z
   .object({
-    name: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/u).max(64),
+    name: z
+      .string()
+      .regex(/^[a-zA-Z_][a-zA-Z0-9_]*$/u)
+      .max(64),
     description: z.string().trim().min(1).max(2_000),
     parameters: z.record(z.string(), z.unknown()).default({ type: "object", properties: {} }),
     implementation: z.string().min(1).max(200_000),
@@ -56,6 +59,10 @@ export const SiteToolRegistrationInputSchema = z
 
 export type SiteToolRegistrationInput = z.infer<typeof SiteToolRegistrationInputSchema>;
 
+const StoredSiteToolManifestSchema = SiteToolRegistrationInputSchema.extend({
+  origin: HttpOriginSchema,
+}).strict();
+
 export interface SiteToolRegistrationManifest extends SiteToolRegistrationInput {
   origin: string;
 }
@@ -74,8 +81,14 @@ export interface SiteToolSessionRegistration {
   origin: string;
   tabId: number;
   frameId: number;
+  toolContexts?: Record<string, Record<string, unknown>>;
   tools: CustomTool[];
   updatedAt: number;
+}
+
+export interface PersistentSiteTool {
+  registrationContext: Record<string, unknown>;
+  tool: CustomTool;
 }
 
 interface StorageArea {
@@ -101,6 +114,7 @@ const SessionRegistrationSchema = z
     origin: HttpOriginSchema,
     tabId: z.number().int().nonnegative(),
     frameId: z.number().int().nonnegative(),
+    toolContexts: z.record(z.string(), z.record(z.string(), z.unknown())).default({}),
     tools: CustomToolSchema.array().max(64),
     updatedAt: z.number().int().nonnegative(),
   })
@@ -184,12 +198,15 @@ export async function siteToolCapabilityDigests(
 ): Promise<Record<string, string>> {
   return Object.fromEntries(
     await Promise.all(
-      manifest.tools.map(async (tool) => [
-        tool.name,
-        await canonicalSha256Digest(
-          stableSiteToolText({ origin: manifest.origin, context: manifest.context, tool }),
-        ),
-      ] as const),
+      manifest.tools.map(
+        async (tool) =>
+          [
+            tool.name,
+            await canonicalSha256Digest(
+              stableSiteToolText({ origin: manifest.origin, context: manifest.context, tool }),
+            ),
+          ] as const,
+      ),
     ),
   );
 }
@@ -198,9 +215,7 @@ export function siteToolManifestText(manifest: SiteToolRegistrationManifest): st
   return stableSiteToolText(manifest);
 }
 
-export function pageRegistrationCustomTools(
-  manifest: SiteToolRegistrationManifest,
-): CustomTool[] {
+export function pageRegistrationCustomTools(manifest: SiteToolRegistrationManifest): CustomTool[] {
   return manifest.tools
     .filter((tool) => tool.implementationKind === "string")
     .map((tool) =>
@@ -227,7 +242,10 @@ export class SiteToolRegistrationStore {
     private readonly session: StorageArea,
   ) {}
 
-  async findApproval(origin: string, manifestText: string): Promise<SiteToolApprovalRecord | undefined> {
+  async findApproval(
+    origin: string,
+    manifestText: string,
+  ): Promise<SiteToolApprovalRecord | undefined> {
     const records = await this.loadApprovals();
     return records.find(
       (record) => record.origin === origin && record.manifestText === manifestText,
@@ -297,12 +315,44 @@ export class SiteToolRegistrationStore {
   }
 
   async listPersistent(origin: string): Promise<CustomTool[]> {
+    return (await this.listPersistentWithContext(origin)).map(({ tool }) => tool);
+  }
+
+  async listPersistentWithContext(origin: string): Promise<PersistentSiteTool[]> {
     const records = await this.loadApprovals();
-    const tools = new Map<string, CustomTool>();
+    const tools = new Map<string, PersistentSiteTool>();
     for (const record of records) {
       if (record.origin !== origin) continue;
+      let manifest: z.infer<typeof StoredSiteToolManifestSchema>;
+      try {
+        manifest = StoredSiteToolManifestSchema.parse(JSON.parse(record.manifestText));
+      } catch {
+        continue;
+      }
+      if (
+        manifest.origin !== origin ||
+        !manifest.persist ||
+        stableSiteToolText(manifest) !== record.manifestText ||
+        stableSiteToolHash(manifest) !== record.capabilityHash
+      ) {
+        continue;
+      }
+      const approvedTools = new Map(
+        pageRegistrationCustomTools(manifest).map((tool) => [tool.name, tool]),
+      );
       for (const tool of record.persistedTools) {
-        if (!tools.has(tool.name)) tools.set(tool.name, tool);
+        const approved = approvedTools.get(tool.name);
+        if (
+          approved === undefined ||
+          stableSiteToolText(approved) !== stableSiteToolText(tool) ||
+          tools.has(tool.name)
+        ) {
+          continue;
+        }
+        tools.set(tool.name, {
+          tool,
+          registrationContext: manifest.context,
+        });
       }
     }
     return [...tools.values()];
@@ -338,14 +388,26 @@ export class SiteToolRegistrationStore {
           .filter((tool) => !replacedNames.has(tool.name))
           .map((tool) => [tool.name, tool]),
       );
+      const mergedToolContexts = new Map(
+        Object.entries(previous?.toolContexts ?? {}).filter(([name]) => !replacedNames.has(name)),
+      );
       for (const tool of parsed.tools) mergedTools.set(tool.name, tool);
+      for (const tool of parsed.tools) {
+        mergedToolContexts.set(tool.name, parsed.toolContexts[tool.name] ?? {});
+      }
       if (options.expectedRevision !== undefined) {
         this.assertAuthorizationRevision(options.expectedRevision);
       }
       if (retained.length >= 200 && mergedTools.size > 0) {
         throw new Error("页面会话工具登记数量已达上限");
       }
-      if (mergedTools.size > 0) retained.push({ ...parsed, tools: [...mergedTools.values()] });
+      if (mergedTools.size > 0) {
+        retained.push({
+          ...parsed,
+          tools: [...mergedTools.values()],
+          toolContexts: Object.fromEntries(mergedToolContexts),
+        });
+      }
       if (new TextEncoder().encode(JSON.stringify(retained)).byteLength > 4 * 1024 * 1024) {
         throw new Error("页面会话工具登记超过扩展会话存储预算");
       }
@@ -357,6 +419,20 @@ export class SiteToolRegistrationStore {
     return (await this.loadSessions())
       .filter((entry) => entry.origin === origin && entry.documentId === documentId)
       .flatMap((entry) => entry.tools);
+  }
+
+  async listSessionToolsWithContext(
+    origin: string,
+    documentId: string,
+  ): Promise<PersistentSiteTool[]> {
+    return (await this.loadSessions())
+      .filter((entry) => entry.origin === origin && entry.documentId === documentId)
+      .flatMap((entry) =>
+        entry.tools.map((tool) => ({
+          tool,
+          registrationContext: entry.toolContexts?.[tool.name] ?? {},
+        })),
+      );
   }
 
   async clearDocument(documentId: string): Promise<void> {
@@ -394,7 +470,9 @@ export class SiteToolRegistrationStore {
 
   async clearAll(): Promise<void> {
     this.authorizationRevision += 1;
-    this.authorizationController.abort(new DOMException("Page tool permission revoked", "AbortError"));
+    this.authorizationController.abort(
+      new DOMException("Page tool permission revoked", "AbortError"),
+    );
     this.authorizationController = new AbortController();
     await Promise.all([
       this.serializeLocal(() => this.local.remove(SITE_TOOL_REGISTRATION_APPROVAL_STORAGE_KEY)),

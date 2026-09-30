@@ -55,13 +55,22 @@ const ExportArgumentsSchema = z
   .strict();
 
 function safeFilename(value: string): string {
-  const cleaned = value.replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_").trim().replace(/[. ]+$/u, "");
-  return Array.from(cleaned || "conversation").slice(0, 80).join("");
+  const cleaned = value
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_")
+    .trim()
+    .replace(/[. ]+$/u, "");
+  return Array.from(cleaned || "conversation")
+    .slice(0, 80)
+    .join("");
 }
 
 function escapeHtml(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -76,7 +85,8 @@ const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let n = 0; n < 256; n += 1) {
     let value = n;
-    for (let bit = 0; bit < 8; bit += 1) value = (value & 1) ? (0xedb88320 ^ (value >>> 1)) : (value >>> 1);
+    for (let bit = 0; bit < 8; bit += 1)
+      value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
     table[n] = value >>> 0;
   }
   return table;
@@ -151,11 +161,18 @@ function exportMessage(message: CanonicalMessage, includeExecution: boolean) {
     createdAt: message.createdAt,
     status: message.status,
     ...(message.runOutcome === undefined ? {} : { runOutcome: message.runOutcome }),
+    ...(message.incompleteReason === undefined
+      ? {}
+      : { incompleteReason: message.incompleteReason }),
+    ...(message.usage === undefined ? {} : { usage: message.usage }),
     ...(message.kind === "notice" ? { kind: message.kind, noticeLevel: message.noticeLevel } : {}),
     ...(message.artifactIds.length === 0 ? {} : { artifactIds: message.artifactIds }),
   };
   if (includeExecution) {
     if (message.toolCalls?.length) output.toolCalls = message.toolCalls;
+    if (message.unexecutedToolCalls?.length) {
+      output.unexecutedToolCalls = message.unexecutedToolCalls;
+    }
     if (message.toolResult !== undefined) output.toolResult = message.toolResult;
   }
   return output;
@@ -172,7 +189,14 @@ function isExportableMessage(message: CanonicalMessage): boolean {
   return message.role !== "system" || message.kind === "notice";
 }
 
-function exportMarkdown(title: string, id: string, snapshotAt: number, messages: CanonicalMessage[], execution: boolean, attachments: Array<Record<string, unknown>>) {
+function exportMarkdown(
+  title: string,
+  id: string,
+  snapshotAt: number,
+  messages: CanonicalMessage[],
+  execution: boolean,
+  attachments: Array<Record<string, unknown>>,
+) {
   const rows = messages.map((message) => {
     const date = new Date(message.createdAt).toISOString();
     const text = `## ${messageLabel(message)} · ${date}\n\n${message.content}`;
@@ -185,14 +209,24 @@ function exportMarkdown(title: string, id: string, snapshotAt: number, messages:
   return `# ${title}\n\n- 对话 ID：${id}\n- 快照时间：${new Date(snapshotAt).toISOString()}\n- 执行过程：${execution ? "包含" : "未包含"}\n\n${rows.join("\n\n")}\n${attachmentRows}\n`;
 }
 
-function exportHtml(title: string, id: string, snapshotAt: number, messages: CanonicalMessage[], execution: boolean, attachments: Array<Record<string, unknown>>) {
-  const rows = messages.map((message) => {
-    const body = `<article><h2>${escapeHtml(messageLabel(message))} <time>${new Date(message.createdAt).toISOString()}</time></h2><pre>${escapeHtml(message.content)}</pre>`;
-    const trace = execution && message.toolCalls?.length
-      ? `<details><summary>执行过程（${message.toolCalls.length}）</summary><pre>${escapeHtml(JSON.stringify(message.toolCalls, null, 2))}</pre></details>`
-      : "";
-    return `${body}${trace}</article>`;
-  }).join("\n");
+function exportHtml(
+  title: string,
+  id: string,
+  snapshotAt: number,
+  messages: CanonicalMessage[],
+  execution: boolean,
+  attachments: Array<Record<string, unknown>>,
+) {
+  const rows = messages
+    .map((message) => {
+      const body = `<article><h2>${escapeHtml(messageLabel(message))} <time>${new Date(message.createdAt).toISOString()}</time></h2><pre>${escapeHtml(message.content)}</pre>`;
+      const trace =
+        execution && message.toolCalls?.length
+          ? `<details><summary>执行过程（${message.toolCalls.length}）</summary><pre>${escapeHtml(JSON.stringify(message.toolCalls, null, 2))}</pre></details>`
+          : "";
+      return `${body}${trace}</article>`;
+    })
+    .join("\n");
   const files = attachments.length
     ? `<section><h2>附件</h2><ul>${attachments.map((file) => `<li>${file.included ? `<a href="attachments/${encodeURIComponent(String(file.name))}">` : ""}${escapeHtml(String(file.name))}${file.included ? "</a>" : "（原文件未附带）"}（${escapeHtml(String(file.type))}，${Number(file.size)} 字节）</li>`).join("")}</ul></section>`
     : "";
@@ -206,17 +240,27 @@ export function registerConversationExportTool(
   downloads: ConversationDownloadApi,
   loadSettings: () => Promise<SettingsSnapshot>,
 ): ToolRegistry {
-  const definition = defineTool("export_conversation", "导出当前 Agent 对话调用时的完整本地历史快照，支持 JSON、Markdown 和 HTML。工具执行过程及附件原文件默认按设置关闭；不会导出推理内容。", objectParameters(ExportInputSchema.properties, []), EXPORT_POLICY);
+  const definition = defineTool(
+    "export_conversation",
+    "导出当前 Agent 对话调用时的完整本地历史快照，支持 JSON、Markdown 和 HTML。工具执行过程及附件原文件默认按设置关闭；不会导出推理内容。",
+    objectParameters(ExportInputSchema.properties, []),
+    EXPORT_POLICY,
+  );
   return registry.register(definition, async (call, context) => {
     if (context.surface !== "agent" || !["user", "server-remote"].includes(context.source ?? "")) {
       throw domainError("PERMISSION_DENIED", "仅主 Agent 用户会话可导出对话");
     }
     const settingsSnapshot = await loadSettings();
-    if (context.source === "server-remote" && settingsSnapshot.permissions.remoteControl.enabled !== true) {
+    if (
+      context.source === "server-remote" &&
+      settingsSnapshot.permissions.remoteControl.enabled !== true
+    ) {
       throw domainError("PERMISSION_DENIED", "远程会话导出需要已启用 Remote Control 权限");
     }
     const args = ExportArgumentsSchema.parse(call.arguments);
-    const conversationId = ConversationIdSchema.parse(args.conversation_id ?? context.conversationId);
+    const conversationId = ConversationIdSchema.parse(
+      args.conversation_id ?? context.conversationId,
+    );
     if (conversationId !== context.conversationId) {
       throw domainError("PERMISSION_DENIED", "只能导出当前 Agent 所属的用户会话");
     }
@@ -226,12 +270,14 @@ export function registerConversationExportTool(
     if (format !== "json" && format !== "markdown" && format !== "html") {
       throw domainError("INVALID_MESSAGE", "format 仅支持 json、markdown 或 html");
     }
-    const includeExecution = args.include_execution === undefined
-      ? settings.conversationExportIncludeExecution
-      : args.include_execution === true;
-    const includeAttachments = args.include_attachments === undefined
-      ? settings.conversationExportIncludeAttachments
-      : args.include_attachments === true;
+    const includeExecution =
+      args.include_execution === undefined
+        ? settings.conversationExportIncludeExecution
+        : args.include_execution === true;
+    const includeAttachments =
+      args.include_attachments === undefined
+        ? settings.conversationExportIncludeAttachments
+        : args.include_attachments === true;
     const { conversation, messages, running } = await database.transaction(
       "r",
       [database.conversations, database.messages, database.runs],
@@ -241,9 +287,15 @@ export function registerConversationExportTool(
         const parsed = ConversationSchema.parse(stored);
         if (parsed.ephemeralTask === true) throw domainError("NOT_FOUND", "找不到该对话");
         const rows = await database.messages.bulkGet(parsed.messageIds);
-        const currentMessages = rows.filter((row) => row !== undefined).map((row) => CanonicalMessageSchema.parse(row));
-        const runs = (await database.runs.toArray()).filter((run) => run.conversationId === conversationId);
-        const running = runs.some((run) => !["completed", "failed", "aborted"].includes(run.status));
+        const currentMessages = rows
+          .filter((row) => row !== undefined)
+          .map((row) => CanonicalMessageSchema.parse(row));
+        const runs = (await database.runs.toArray()).filter(
+          (run) => run.conversationId === conversationId,
+        );
+        const running = runs.some(
+          (run) => !["completed", "failed", "aborted"].includes(run.status),
+        );
         return { conversation: parsed, messages: currentMessages, running };
       },
     );
@@ -262,7 +314,14 @@ export function registerConversationExportTool(
         artifact = await artifacts.get(id);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        files.push({ id, name: id, type: "application/octet-stream", size: 0, missing: true, error: message });
+        files.push({
+          id,
+          name: id,
+          type: "application/octet-stream",
+          size: 0,
+          missing: true,
+          error: message,
+        });
         warnings.push(`${id}：${message}`);
         continue;
       }
@@ -271,20 +330,32 @@ export function registerConversationExportTool(
         continue;
       }
       const name = safeFilename(artifact.name ?? "attachment");
-      const metadata: Record<string, unknown> = { id, name, type: artifact.mimeType, size: artifact.size, sha256: artifact.sha256 };
+      const metadata: Record<string, unknown> = {
+        id,
+        name,
+        type: artifact.mimeType,
+        size: artifact.size,
+        sha256: artifact.sha256,
+      };
       if (includeAttachments) {
         try {
-          if (artifact.size > MAX_ATTACHMENT_BYTES - totalBytes) throw new Error("超出附件导出总量 64 MiB 限制");
+          if (artifact.size > MAX_ATTACHMENT_BYTES - totalBytes)
+            throw new Error("超出附件导出总量 64 MiB 限制");
           const bytes = new Uint8Array(await artifact.blob.arrayBuffer());
           context.signal?.throwIfAborted();
           if (bytes.byteLength !== artifact.size) throw new Error("附件原件大小与元数据不一致");
-          const currentHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+          const currentHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+            .map((byte) => byte.toString(16).padStart(2, "0"))
+            .join("");
           if (currentHash !== artifact.sha256) throw new Error("附件原件校验失败");
           let unique = name;
           let suffix = 2;
           while (usedNames.has(unique.toLowerCase())) {
             const dot = name.lastIndexOf(".");
-            unique = dot > 0 ? `${name.slice(0, dot)}-${suffix++}${name.slice(dot)}` : `${name}-${suffix++}`;
+            unique =
+              dot > 0
+                ? `${name.slice(0, dot)}-${suffix++}${name.slice(dot)}`
+                : `${name}-${suffix++}`;
           }
           usedNames.add(unique.toLowerCase());
           metadata.name = unique;
@@ -337,7 +408,14 @@ export function registerConversationExportTool(
       filename = `${base}.json`;
       mimeType = "application/json;charset=utf-8";
     } else if (format === "markdown") {
-      const text = exportMarkdown(conversation.title, conversation.id, snapshotAt, visibleMessages.filter((message) => includeExecution || message.role !== "tool"), includeExecution, files);
+      const text = exportMarkdown(
+        conversation.title,
+        conversation.id,
+        snapshotAt,
+        visibleMessages.filter((message) => includeExecution || message.role !== "tool"),
+        includeExecution,
+        files,
+      );
       const textBytes = new TextEncoder().encode(text);
       if (entries.length) {
         entries.unshift({ path: "conversation.md", bytes: textBytes });
@@ -350,7 +428,14 @@ export function registerConversationExportTool(
         mimeType = "text/markdown;charset=utf-8";
       }
     } else {
-      const html = exportHtml(conversation.title, conversation.id, snapshotAt, visibleMessages.filter((message) => includeExecution || message.role !== "tool"), includeExecution, files);
+      const html = exportHtml(
+        conversation.title,
+        conversation.id,
+        snapshotAt,
+        visibleMessages.filter((message) => includeExecution || message.role !== "tool"),
+        includeExecution,
+        files,
+      );
       const htmlBytes = new TextEncoder().encode(html);
       if (entries.length) {
         entries.unshift({ path: "index.html", bytes: htmlBytes });

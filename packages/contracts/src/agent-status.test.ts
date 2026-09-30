@@ -32,6 +32,14 @@ describe("agent status notebook", () => {
       ],
       recent: ["old", "new item", "last"],
       counters: { first: 2 },
+      taskCycleId: "",
+      goal: "",
+      completionCriteria: "",
+      taskPhase: "",
+      taskStatus: "running",
+      evidenceRefs: [],
+      verification: "not_checked",
+      stopReason: "",
       updatedAt: 0,
     });
     expect(Object.hasOwn(notebook.counters, "__proto__")).toBe(false);
@@ -108,6 +116,78 @@ describe("agent status notebook", () => {
       code: "status_conflict",
       error: "状态记事本版本已变化（当前 5）",
       currentRevision: 5,
+    });
+  });
+
+  it("stores bounded task completion details and clears them with the notebook", () => {
+    const updated = applyAgentStatusNotebook(
+      undefined,
+      {
+        taskCycleId: "message-1",
+        goal: "Complete the task",
+        completionCriteria: "Build passes",
+        taskPhase: "verification",
+        taskStatus: "completed",
+        evidenceRefs: ["build:passed"],
+        verification: "inconclusive",
+        stopReason: "",
+      },
+      10,
+    );
+    expect(updated).toMatchObject({
+      ok: true,
+      status: {
+        taskCycleId: "message-1",
+        goal: "Complete the task",
+        completionCriteria: "Build passes",
+        taskPhase: "verification",
+        taskStatus: "completed",
+        evidenceRefs: ["build:passed"],
+        verification: "inconclusive",
+      },
+    });
+    expect(
+      applyAgentStatusNotebook(updated.ok ? updated.status : undefined, { action: "clear" }, 20),
+    ).toMatchObject({ ok: true, status: { goal: "", taskStatus: "running", evidenceRefs: [] } });
+    expect(applyAgentStatusNotebook(undefined, { taskStatus: "invalid" }, 10)).toMatchObject({
+      ok: false,
+      code: "invalid_status",
+    });
+  });
+
+  it("does not carry task-specific completion claims into a new user task", () => {
+    const previous = applyAgentStatusNotebook(
+      undefined,
+      {
+        taskCycleId: "message-old",
+        goal: "Old goal",
+        completionCriteria: "Old criteria",
+        taskPhase: "old phase",
+        taskStatus: "completed",
+        evidenceRefs: ["old evidence"],
+        verification: "inconclusive",
+        stopReason: "old stop",
+      },
+      10,
+    );
+    const next = applyAgentStatusNotebook(
+      previous.ok ? previous.status : undefined,
+      { taskCycleId: "message-new", focus: "new focus" },
+      20,
+    );
+    expect(next).toMatchObject({
+      ok: true,
+      status: {
+        taskCycleId: "message-new",
+        focus: "new focus",
+        goal: "",
+        completionCriteria: "",
+        taskPhase: "",
+        taskStatus: "running",
+        evidenceRefs: [],
+        verification: "not_checked",
+        stopReason: "",
+      },
     });
   });
 });

@@ -6,13 +6,13 @@ import {
   type RuntimePluginRegistrationInput,
   RuntimePluginRegistrationSchema,
 } from "@web-assist/contracts";
-import { WEB_ASSIST_VERSION } from "../version";
 import {
-  type SiteToolRegistrationInput,
   normalizeSiteToolRegistration,
+  type SiteToolRegistrationInput,
   siteToolManifestText,
   stableSiteToolHash,
 } from "../features/runtime/site-tool-registration";
+import { WEB_ASSIST_VERSION } from "../version";
 import { installPageNetworkObserver } from "./network-observer";
 
 export interface PageToolRegistration {
@@ -531,7 +531,9 @@ export function installPageToolApi(target: PageApiWindow = window): {
           source = Function.prototype.toString.call(tool.implementation);
           clonePageJson(target, tool.parameters, "parameters", { type: "object", properties: {} });
         } catch (error) {
-          errors.push(`工具 ${tool.name} 无法生成授权摘要：${error instanceof Error ? error.message : ""}`);
+          errors.push(
+            `工具 ${tool.name} 无法生成授权摘要：${error instanceof Error ? error.message : ""}`,
+          );
           continue;
         }
         sourceByName.set(tool.name, source);
@@ -542,8 +544,8 @@ export function installPageToolApi(target: PageApiWindow = window): {
             properties: {},
           }),
           manifest: manifest.data,
-          implementation: (args, invocationContext) =>
-            tool.implementation(args, clonePageJson(target, registrationContext), invocationContext),
+          implementation: (args, _invocationContext) =>
+            tool.implementation(args, clonePageJson(target, registrationContext)),
         });
       }
       if (prepared.length === 0) return { ok: false, registered: [], errors };
@@ -569,7 +571,11 @@ export function installPageToolApi(target: PageApiWindow = window): {
           input.replace === true,
           authorization,
         );
-        return { ...result, ok: result.ok && errors.length === 0, errors: [...errors, ...result.errors] };
+        return {
+          ...result,
+          ok: result.ok && errors.length === 0,
+          errors: [...errors, ...result.errors],
+        };
       });
     },
     unregisterTools(names?: string[]) {
@@ -643,7 +649,9 @@ export function installPageToolApi(target: PageApiWindow = window): {
             continue;
           }
           if (runtime === "privileged" && typeof item.implementation !== "string") {
-            errors.push(`工具 ${String(item.name)} 的 privileged 运行域必须使用字符串 implementation`);
+            errors.push(
+              `工具 ${String(item.name)} 的 privileged 运行域必须使用字符串 implementation`,
+            );
             continue;
           }
           const rawManifest =
@@ -678,7 +686,9 @@ export function installPageToolApi(target: PageApiWindow = window): {
               { type: "object", properties: {} },
             );
           } catch (error) {
-            errors.push(error instanceof Error ? error.message : `工具 ${String(item.name)} 参数无效`);
+            errors.push(
+              error instanceof Error ? error.message : `工具 ${String(item.name)} 参数无效`,
+            );
             continue;
           }
           let implementation: PageToolRegistration["implementation"];
@@ -690,7 +700,9 @@ export function installPageToolApi(target: PageApiWindow = window): {
               throw new Error("privileged 工具由扩展执行器运行，不能在页面世界直接调用");
             };
           } else {
-            let factory: ((runtime: Record<string, unknown>, pageWindow: Window) => unknown) | undefined;
+            let factory:
+              | ((runtime: Record<string, unknown>, pageWindow: Window) => unknown)
+              | undefined;
             let idle: Array<{
               runtimeBinding: ReturnType<typeof bridgeRuntime>;
               implementation: (
@@ -817,10 +829,14 @@ export function installPageToolApi(target: PageApiWindow = window): {
             ? (siteRegistrationResponse.toolDigests as Record<string, string>)
             : {},
         persistedNames: Array.isArray(siteRegistrationResponse.persistedNames)
-          ? siteRegistrationResponse.persistedNames.filter((name): name is string => typeof name === "string")
+          ? siteRegistrationResponse.persistedNames.filter(
+              (name): name is string => typeof name === "string",
+            )
           : [],
         delegatedNames: Array.isArray(siteRegistrationResponse.delegatedNames)
-          ? siteRegistrationResponse.delegatedNames.filter((name): name is string => typeof name === "string")
+          ? siteRegistrationResponse.delegatedNames.filter(
+              (name): name is string => typeof name === "string",
+            )
           : [],
         ...(typeof siteRegistrationResponse.error === "string"
           ? { error: siteRegistrationResponse.error }

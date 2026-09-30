@@ -2,6 +2,7 @@ import { domainError, type ToolCapability } from "@web-assist/contracts";
 import { z } from "zod";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { FileAction, FileRange, FileSystemService } from "./file-system";
+import { verifyResearchArtifacts } from "./research-verification";
 import { defineTool, objectParameters } from "./tool-definition";
 
 const fileRangeSchema = z
@@ -39,6 +40,7 @@ const fileSourceRefSchema = z
   .strict();
 
 const fileSystemInputSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("verify_research") }).strict(),
   z.object({ action: z.literal("info") }).strict(),
   z
     .object({
@@ -178,7 +180,7 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
 type FileSystemToolInput = z.output<typeof fileSystemInputSchema>;
 type FileSystemActionInput =
   | Omit<Extract<FileSystemToolInput, { action: "write" }>, "operationId">
-  | Exclude<FileSystemToolInput, { action: "write" }>;
+  | Exclude<FileSystemToolInput, { action: "write" | "verify_research" }>;
 
 const fileSystemRead = {
   scope: "local",
@@ -201,7 +203,18 @@ const fileSystemParameters = objectParameters(
   {
     action: {
       type: "string",
-      enum: ["info", "list", "stat", "read", "search", "write", "append", "edit", "remove"],
+      enum: [
+        "info",
+        "list",
+        "stat",
+        "read",
+        "search",
+        "write",
+        "append",
+        "edit",
+        "remove",
+        "verify_research",
+      ],
     },
     path: { type: "string", maxLength: 1_024 },
     fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
@@ -306,11 +319,14 @@ function fileContext(context: ToolExecutionContext, callId: string, operationIdO
   };
 }
 
-function isWrite(action: FileAction["action"]): boolean {
+function isWrite(action: FileAction["action"] | "verify_research"): boolean {
   return ["write", "append", "edit", "remove"].includes(action);
 }
 
 function withoutOperationId(input: FileSystemToolInput): FileSystemActionInput {
+  if (input.action === "verify_research") {
+    throw new Error("verify_research must be handled before FileSystem execution");
+  }
   if (input.action !== "write") return input;
   const { operationId: _ignored, ...write } = input;
   return write;
@@ -330,6 +346,33 @@ export function registerFileSystemTool(
     async (call, context) => {
       if (!service) throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem");
       const parsedInput = fileSystemInputSchema.parse(call.arguments);
+      if (parsedInput.action === "verify_research") {
+        if (context.surface === "subagent" || context.researchMode !== true) {
+          return {
+            observation: JSON.stringify({
+              ok: false,
+              code: "research_scope_denied",
+              error: "仅当前深度调研任务可核验研究产物",
+            }),
+          };
+        }
+        if (!context.taskCycleId) {
+          return {
+            observation: JSON.stringify({
+              ok: false,
+              code: "research_task_missing",
+              error: "缺少当前研究任务周期标识",
+            }),
+          };
+        }
+        const file = fileContext(context, call.id);
+        const result = await verifyResearchArtifacts(service, {
+          workspaceId: file.workspaceId,
+          taskCycleId: context.taskCycleId,
+          ...(file.signal === undefined ? {} : { signal: file.signal }),
+        });
+        return { observation: JSON.stringify(result) };
+      }
       const explicitOperationId =
         parsedInput.action === "write" ? parsedInput.operationId : undefined;
       let input: FileAction;

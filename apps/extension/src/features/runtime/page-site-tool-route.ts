@@ -1,23 +1,22 @@
 import {
   CustomToolSchema,
   DomainErrorSchema,
+  domainError,
   RpcRequestSchema,
   type RpcResponse,
-  domainError,
   type SettingsSnapshot,
 } from "@web-assist/contracts";
 import { z } from "zod";
-
-import { validateCustomToolImplementation } from "../agent/runtime-customization";
 import type { LifecycleHookToolApproval } from "../agent/lifecycle-hook-tool-approval";
+import { validateCustomToolImplementation } from "../agent/runtime-customization";
 import type { DocumentRegistry } from "../supervisor/document-registry";
 import { authorizePageRuntimePlugin } from "./page-plugin-access";
 import {
-  type SiteToolRegistrationInput,
-  SiteToolRegistrationInputSchema,
-  SiteToolRegistrationStore,
   normalizeSiteToolRegistration,
   pageRegistrationCustomTools,
+  type SiteToolRegistrationInput,
+  SiteToolRegistrationInputSchema,
+  type SiteToolRegistrationStore,
   siteToolCapabilityDigests,
   siteToolManifestText,
   stableSiteToolHash,
@@ -64,7 +63,12 @@ function response(request: z.infer<typeof RpcRequestSchema>, value: unknown): Rp
 
 function failure(
   request: z.infer<typeof RpcRequestSchema>,
-  code: "INVALID_MESSAGE" | "INVALID_CONFIGURATION" | "PERMISSION_DENIED" | "STALE_TARGET" | "INTERNAL",
+  code:
+    | "INVALID_MESSAGE"
+    | "INVALID_CONFIGURATION"
+    | "PERMISSION_DENIED"
+    | "STALE_TARGET"
+    | "INTERNAL",
   message: string,
 ): RpcResponse {
   return { version: 1, id: request.id, ok: false, error: domainError(code, message) };
@@ -129,7 +133,11 @@ export function createPageSiteToolRoute(dependencies: PageSiteToolRouteDependenc
       const authorizationRevision = authorizationContext.revision;
       try {
         const params = RequestParamsSchema.parse(request.data.params);
-        const identity = await revalidatePageRegistration(dependencies, trustedSender, params.documentId);
+        const identity = await revalidatePageRegistration(
+          dependencies,
+          trustedSender,
+          params.documentId,
+        );
         const manifest = normalizeSiteToolRegistration(identity.origin, params.registration);
         for (const tool of manifest.tools) validateCustomToolImplementation(tool.implementation);
         const manifestText = siteToolManifestText(manifest);
@@ -138,8 +146,9 @@ export function createPageSiteToolRoute(dependencies: PageSiteToolRouteDependenc
         const stringTools = pageRegistrationCustomTools(manifest);
         const persistedNames = new Set(stringTools.map(({ name }) => name));
         const delegatedNames = manifest.tools
-          .filter((tool) =>
-            tool.runtime === "privileged" || (manifest.persist && persistedNames.has(tool.name)),
+          .filter(
+            (tool) =>
+              tool.runtime === "privileged" || (manifest.persist && persistedNames.has(tool.name)),
           )
           .map(({ name }) => name);
 
@@ -259,6 +268,9 @@ export function createPageSiteToolRoute(dependencies: PageSiteToolRouteDependenc
               origin: identity.origin,
               tabId: trustedSender.tab.id,
               frameId: trustedSender.frameId,
+              toolContexts: Object.fromEntries(
+                sessionTools.map(({ name }) => [name, manifest.context]),
+              ),
               tools: manifest.persist ? [] : sessionTools,
               updatedAt: Date.now(),
             },

@@ -95,7 +95,7 @@ export interface ChatShellProps {
   onRetranslateClip?: ((entry: ClipEntry) => void) | undefined;
   onOpenClipConversation?: ((entry: ClipEntry) => void) | undefined;
   onDeleteClip?: ((entry: ClipEntry) => void) | undefined;
-  usage?: AgentRun["usage"] | undefined;
+  usage?: (AgentRun["usage"] & { lastCacheReadTokens?: number | null }) | undefined;
   usageLimits?: { maxTurns: number; contextWindow: number } | undefined;
 }
 
@@ -404,6 +404,14 @@ export function ChatShell({
             {formatUsageTokens(usageLimits.contextWindow)}
           </span>
           <span>累计 {formatUsageTokens(usage.totalTokens)}</span>
+          {usage.lastCacheReadTokens === undefined ? null : (
+            <span>
+              缓存读入{" "}
+              {usage.lastCacheReadTokens === null
+                ? "未知"
+                : formatUsageTokens(usage.lastCacheReadTokens)}
+            </span>
+          )}
           <span>单轮 {formatUsageLatency(usage.lastTurnMs)}</span>
         </div>
       ) : null}

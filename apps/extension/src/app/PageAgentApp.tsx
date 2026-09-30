@@ -2756,6 +2756,17 @@ export function PageAgentApp({
                       session.conversation.stats?.totalTokens ?? session.run.usage.totalTokens,
                     lastTurnMs:
                       session.conversation.stats?.lastLatencyMs ?? session.run.usage.lastTurnMs,
+                    ...(session.messages.findLast(
+                      (message) => message.role === "assistant" && message.usage !== undefined,
+                    )?.usage === undefined
+                      ? {}
+                      : {
+                          lastCacheReadTokens:
+                            session.messages.findLast(
+                              (message) =>
+                                message.role === "assistant" && message.usage !== undefined,
+                            )?.usage?.cacheRead ?? null,
+                        }),
                   }
                 : undefined
             }

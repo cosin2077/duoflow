@@ -10,6 +10,25 @@ const TimestampSchema = z.number().int().nonnegative();
 export const MessageRoleSchema = z.enum(["system", "user", "assistant", "tool"]);
 export const MessageStatusSchema = z.enum(["streaming", "complete", "aborted", "error"]);
 export const AssistantRunOutcomeSchema = z.enum(["success", "error", "aborted", "limit"]);
+export const ModelUsageSchema = z
+  .object({
+    inputTotal: z.number().int().nonnegative().nullable(),
+    inputUncached: z.number().int().nonnegative().nullable(),
+    cacheRead: z.number().int().nonnegative().nullable(),
+    cacheWrite: z.number().int().nonnegative().nullable(),
+    outputTotal: z.number().int().nonnegative().nullable(),
+    reasoning: z.number().int().nonnegative().nullable(),
+    source: z.enum(["provider", "estimated"]),
+  })
+  .strict();
+export const UnexecutedToolCallSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    arguments: z.record(z.string(), z.unknown()),
+    executed: z.literal(false),
+  })
+  .strict();
 export const PromptMessageKindSchema = z.enum(["control", "context", "data"]);
 export const PromptMessageTrustSchema = z.enum(["runtime", "user", "persistent", "untrusted"]);
 export const PromptEnvelopeProjectionSchema = z
@@ -104,9 +123,13 @@ export const CanonicalMessageSchema = z
     id: MessageIdSchema,
     conversationId: ConversationIdSchema,
     role: MessageRoleSchema,
+    taskCycleId: MessageIdSchema.optional(),
     runOutcome: AssistantRunOutcomeSchema.optional(),
     kind: z.enum(["background-tab-outcome", "notice"]).optional(),
     noticeLevel: z.enum(["info", "warn", "error"]).optional(),
+    incompleteReason: z.string().trim().min(1).max(120).optional(),
+    unexecutedToolCalls: z.array(UnexecutedToolCallSchema).max(128).optional(),
+    usage: ModelUsageSchema.optional(),
     content: z.string(),
     collapsed: z.boolean().optional(),
     promptEnvelope: PromptEnvelopeProjectionSchema.optional(),
@@ -124,6 +147,13 @@ export const CanonicalMessageSchema = z
   })
   .strict()
   .superRefine((message, context) => {
+    if (message.taskCycleId !== undefined && message.role !== "user") {
+      context.addIssue({
+        code: "custom",
+        path: ["taskCycleId"],
+        message: "Task cycle IDs must be stored on user messages",
+      });
+    }
     if (message.collapsed !== undefined && message.role !== "assistant") {
       context.addIssue({
         code: "custom",
@@ -242,6 +272,7 @@ export const AgentSessionSnapshotSchema = z
   });
 
 export type CanonicalMessage = z.infer<typeof CanonicalMessageSchema>;
+export type ModelUsage = z.infer<typeof ModelUsageSchema>;
 export type PromptMessageKind = z.infer<typeof PromptMessageKindSchema>;
 export type PromptMessageTrust = z.infer<typeof PromptMessageTrustSchema>;
 export type PromptEnvelopeProjection = z.infer<typeof PromptEnvelopeProjectionSchema>;
