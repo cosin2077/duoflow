@@ -560,6 +560,98 @@ describe("runAgent", () => {
     expect(result.status).toBe("completed");
   });
 
+  it("runs explicitly parallel tool calls in bounded groups and commits results in call order", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "search-1", name: "web_search", arguments: { query: "one" } },
+        { type: "tool-call", id: "search-2", name: "web_search", arguments: { query: "two" } },
+        { type: "tool-call", id: "page-1", name: "page_snapshot", arguments: {} },
+        { type: "tool-call", id: "search-3", name: "web_search", arguments: { query: "three" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "Done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const searchTool = ToolDefinitionSchema.parse({ ...snapshotTool, name: "web_search" });
+    const batches: string[][] = [];
+    const serialCalls: string[] = [];
+    const checkpoints: AgentCheckpoint[] = [];
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [searchTool, snapshotTool],
+      provider,
+      dispatcher: {
+        async canDispatchBatch() {
+          return true;
+        },
+        async dispatchBatch(calls) {
+          batches.push(calls.map(({ name }) => name));
+          return calls.map((call) => ({ ok: true, observation: call.idempotencyKey }));
+        },
+        async dispatch(call) {
+          serialCalls.push(call.name);
+          return { ok: true, observation: call.name };
+        },
+      },
+      parallelToolNames: new Set(["web_search"]),
+      maxParallelTools: 3,
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+
+    expect(result.status).toBe("completed");
+    expect(batches).toEqual([["web_search", "web_search"]]);
+    expect(serialCalls).toEqual(["page_snapshot", "web_search"]);
+    expect(
+      checkpoints
+        .filter((checkpoint) => checkpoint.type === "tool-result")
+        .map((checkpoint) => checkpoint.call.idempotencyKey),
+    ).toEqual(["search-1", "search-2", "page-1", "search-3"]);
+  });
+
+  it("falls back to serial dispatch when batch preflight rejects concurrency", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "search-1", name: "web_search", arguments: { query: "one" } },
+        { type: "tool-call", id: "search-2", name: "web_search", arguments: { query: "two" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "Done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const searchTool = ToolDefinitionSchema.parse({ ...snapshotTool, name: "web_search" });
+    const order: string[] = [];
+
+    await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [searchTool],
+      provider,
+      dispatcher: {
+        async canDispatchBatch() {
+          return false;
+        },
+        async dispatch() {
+          order.push("dispatch");
+          return { ok: true, observation: "result" };
+        },
+      },
+      parallelToolNames: new Set(["web_search"]),
+      async checkpoint(checkpoint) {
+        if (checkpoint.type === "tool-planned") order.push("planned");
+      },
+    });
+
+    expect(order).toEqual(["planned", "dispatch", "planned", "dispatch"]);
+  });
+
   it("preserves provider tool protocol data in the second model request", async () => {
     const provider = new FixtureProvider([
       [

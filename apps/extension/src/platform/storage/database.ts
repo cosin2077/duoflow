@@ -114,7 +114,10 @@ export const SubAgentRunRecordSchema = z
     sessionId: SessionIdSchema,
     taskCycleId: MessageIdSchema.optional(),
     task: z.string().max(100_000),
-    requestFingerprint: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
+    requestFingerprint: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/u)
+      .optional(),
     status: z.enum(["running", "interrupted", "completed", "partial", "failed", "cancelled"]),
     stopReason: z.string().max(160).default(""),
     summary: z.string().max(200_000).default(""),
@@ -550,7 +553,8 @@ export class WebAssistDatabase extends Dexie {
         if (merged.size > 0) await variableTable.bulkPut([...merged.values()]);
       });
     this.version(25).stores({
-      subAgentRuns: "id,&[ownerConversationId+toolCallId],ownerConversationId,runId,status,updatedAt",
+      subAgentRuns:
+        "id,&[ownerConversationId+toolCallId],ownerConversationId,runId,status,updatedAt",
     });
   }
 }

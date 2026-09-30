@@ -344,7 +344,7 @@ describe("createSubAgentRunner", () => {
     await expect(runner(input, new AbortController().signal, context)).resolves.toBe("完成");
     await expect(
       runner({ ...input, task: "研究另一个页面" }, new AbortController().signal, context),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
 
     expect(stream).toHaveBeenCalledTimes(1);
     expect(createProvider).toHaveBeenCalledTimes(1);
@@ -421,9 +421,6 @@ describe("createSubAgentRunner", () => {
             }),
           }),
         );
-        expect(request.messages).toContainEqual(
-          expect.objectContaining({ role: "assistant", status: "aborted" }),
-        );
         yield { type: "text", delta: "恢复完成" };
         yield { type: "finish", reason: "stop" };
       },
@@ -447,6 +444,9 @@ describe("createSubAgentRunner", () => {
     await expect(archive.get(ownerConversationId, toolCallId)).resolves.toMatchObject({
       status: "completed",
       summary: "恢复完成",
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: "assistant", status: "aborted" }),
+      ]),
     });
   });
 });

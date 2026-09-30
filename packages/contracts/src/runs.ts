@@ -158,6 +158,7 @@ export const AgentRunSchema = z
     taskError: AgentTaskErrorSchema.optional(),
     target: PageTargetSchema.optional(),
     activeToolCallId: ToolCallIdSchema.optional(),
+    activeToolCallIds: z.array(ToolCallIdSchema).max(50).optional(),
     providerProfileId: z.string().min(1).optional(),
     autoSteeringCount: z.number().int().nonnegative().max(20).default(0),
     lastAutoSteeringAt: TimestampSchema.default(0),
@@ -179,6 +180,16 @@ export const AgentRunSchema = z
   })
   .strict()
   .superRefine((run, context) => {
+    if (
+      run.activeToolCallIds !== undefined &&
+      new Set(run.activeToolCallIds).size !== run.activeToolCallIds.length
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["activeToolCallIds"],
+        message: "Active tool call IDs must be unique",
+      });
+    }
     const pendingAutoSteeringFields = [
       run.pendingAutoSteering,
       run.pendingAutoSteeringReasonCode,

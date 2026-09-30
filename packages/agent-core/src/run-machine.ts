@@ -25,6 +25,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
     "compaction_requested",
     "steering_applied",
     "tool_planned",
+    "tool_dispatched",
     "tool_committed",
     "document_waiting",
     "document_rebound",
@@ -49,6 +50,7 @@ const allowedEvents: Record<RunStatus, ReadonlySet<RunEventType>> = {
   ]),
   waiting_tool: new Set([
     "activity_changed",
+    "tool_planned",
     "tool_dispatched",
     "compaction_requested",
     "tool_committed",
@@ -133,6 +135,13 @@ function statusForEvent(currentStatus: RunStatus, type: RunEventType): RunStatus
   }
 }
 
+function hasActiveToolAfterCommit(run: AgentRun, event: RunEvent): boolean {
+  if (event.type !== "tool_committed") return false;
+  const committedId = event.payload.toolCallId;
+  const activeIds = run.activeToolCallIds ?? (run.activeToolCallId ? [run.activeToolCallId] : []);
+  return activeIds.some((id) => id !== committedId);
+}
+
 export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRun {
   const run = AgentRunSchema.parse(runInput);
   const event = RunEventSchema.parse(eventInput);
@@ -176,6 +185,8 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
   const {
     activity: _previousActivity,
     taskError: _previousTaskError,
+    activeToolCallId: _activeToolCallId,
+    activeToolCallIds: _activeToolCallIds,
     ...withoutTransientState
   } = run;
 
@@ -183,9 +194,17 @@ export function transitionRun(runInput: AgentRun, eventInput: RunEvent): AgentRu
     ...withoutTransientState,
     ...(activity !== undefined && !terminal ? { activity } : {}),
     ...(taskError === undefined ? {} : { taskError }),
+    ...(!terminal && run.activeToolCallId !== undefined
+      ? { activeToolCallId: run.activeToolCallId }
+      : {}),
+    ...(!terminal && run.activeToolCallIds !== undefined
+      ? { activeToolCallIds: run.activeToolCallIds }
+      : {}),
     ...(target ? { target } : {}),
     status:
-      event.type === "document_rebound" || event.type === "compaction_requested"
+      event.type === "document_rebound" ||
+      event.type === "compaction_requested" ||
+      hasActiveToolAfterCommit(run, event)
         ? run.status
         : statusForEvent(run.status, event.type),
     revision: run.revision + 1,

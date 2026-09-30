@@ -3,8 +3,8 @@ import {
   type CanonicalMessage,
   CanonicalMessageSchema,
   createId,
-  type ModelUsage,
   MessageIdSchema,
+  type ModelUsage,
   type ToolCall,
   ToolCallIdSchema,
   ToolCallSchema,
@@ -48,6 +48,8 @@ export interface AgentToolResult {
 
 export interface AgentToolDispatcher {
   dispatch(call: ToolCall): Promise<AgentToolResult>;
+  canDispatchBatch?(calls: readonly ToolCall[]): Promise<boolean>;
+  dispatchBatch?(calls: readonly ToolCall[]): Promise<AgentToolResult[]>;
 }
 
 export type AgentCheckpoint =
@@ -110,6 +112,8 @@ export interface RunAgentOptions {
   signal?: AbortSignal;
   maxTurns?: number;
   maxToolCalls?: number;
+  parallelToolNames?: ReadonlySet<string>;
+  maxParallelTools?: number;
   transientMessages?: CanonicalMessage[];
   /**
    * Retries are only attempted before the model has produced visible progress.
@@ -855,37 +859,75 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       return { status: "tool-limit", messages: transcript, turns, toolCalls };
     }
 
-    for (const call of plannedCalls) {
-      await verifyAuthority();
-      await options.checkpoint({ type: "tool-planned", call });
-      const result = await options.dispatcher.dispatch(call);
-      signal.throwIfAborted();
-      await verifyAuthority();
-      toolCalls += 1;
-      const definition = options.tools.find((tool) => tool.name === call.name);
-      if (!definition) throw new Error(`Planned tool definition disappeared: ${call.name}`);
-      const resultContent = result.ok
-        ? (result.observation ?? "Tool completed")
-        : (result.error?.message ?? "Tool failed");
-      const message = createMessage(
-        conversationId,
-        "tool",
-        resultContent,
-        [call.id],
-        undefined,
-        (result.artifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
-        undefined,
-        {
-          toolCallId: call.idempotencyKey,
-          name: call.name,
-          result: resultContent,
-          outputTrust: definition.runtime.outputTrust,
-          status: result.ok ? "completed" : "failed",
-        },
-        (result.modelArtifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
-      );
-      transcript.push(message);
-      await options.checkpoint({ type: "tool-result", call, message, result });
+    let callIndex = 0;
+    while (callIndex < plannedCalls.length) {
+      const firstCall = plannedCalls[callIndex];
+      if (!firstCall) break;
+      const maxParallelTools = Math.min(8, Math.max(1, options.maxParallelTools ?? 3));
+      const candidateBatch: ToolCall[] = [firstCall];
+      if (
+        options.parallelToolNames?.has(firstCall.name) &&
+        options.dispatcher.dispatchBatch !== undefined
+      ) {
+        for (
+          let next = callIndex + 1;
+          next < plannedCalls.length && candidateBatch.length < maxParallelTools;
+          next += 1
+        ) {
+          const call = plannedCalls[next];
+          if (!call || !options.parallelToolNames.has(call.name)) break;
+          candidateBatch.push(call);
+        }
+      }
+      const useBatch =
+        candidateBatch.length > 1 &&
+        (await options.dispatcher.canDispatchBatch?.(candidateBatch)) !== false;
+      const batch = useBatch ? candidateBatch : [firstCall];
+
+      for (const call of batch) {
+        await verifyAuthority();
+        await options.checkpoint({ type: "tool-planned", call });
+      }
+
+      const results = useBatch
+        ? await options.dispatcher.dispatchBatch?.(batch)
+        : [await options.dispatcher.dispatch(firstCall)];
+      if (results === undefined || results.length !== batch.length) {
+        throw new Error("Tool dispatcher returned an invalid batch result count");
+      }
+
+      for (const [index, call] of batch.entries()) {
+        const result = results[index];
+        if (result === undefined) throw new Error("Tool dispatcher omitted a batch result");
+        signal.throwIfAborted();
+        await verifyAuthority();
+        toolCalls += 1;
+        const definition = options.tools.find((tool) => tool.name === call.name);
+        if (!definition) throw new Error(`Planned tool definition disappeared: ${call.name}`);
+        const resultContent = result.ok
+          ? (result.observation ?? "Tool completed")
+          : (result.error?.message ?? "Tool failed");
+        const message = createMessage(
+          conversationId,
+          "tool",
+          resultContent,
+          [call.id],
+          undefined,
+          (result.artifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
+          undefined,
+          {
+            toolCallId: call.idempotencyKey,
+            name: call.name,
+            result: resultContent,
+            outputTrust: definition.runtime.outputTrust,
+            status: result.ok ? "completed" : "failed",
+          },
+          (result.modelArtifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
+        );
+        transcript.push(message);
+        await options.checkpoint({ type: "tool-result", call, message, result });
+      }
+      callIndex += batch.length;
     }
   }
 

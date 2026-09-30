@@ -1,5 +1,15 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-09-30 Client `0.68.1` 摘要与并发只读工具
+
+- 对齐上游摘要校验：接受包含历史信息的非空自由文本；九段标题缺失只产生不含摘要正文的诊断，不因缺标题重试。用户消息原文仍由程序独立保留，模型生成的超限简述只在预算内附加。
+- 对齐上游工具并发元数据：连续的 `web_search`、`web_extract`、`fetch_url`、`spawn_sub_agent` 最多并发 3 项；有审批要求时预检后回退串行，其余工具保持串行。工具结果按模型调用顺序写入 transcript。
+- Chrome MV3 Run 持久化当前活动工具 ID 集合；Run 状态机允许批次计划/提交期间保持 `waiting_tool`。Worker 重启后仅在工具合同仍匹配且 replay 为 safe 时恢复该批次，并按原调用顺序提交。
+- Portable Backup 升为 v6，导出子 Agent 运行记录并迁移 v5、v4 和 legacy v2/v3；conversation export 同时收集子 Agent transcript 引用的 Artifact。
+- 本地 Vitest 覆盖并发上限、结果顺序、预检回退、活动 ID 清理和 Worker 重启后的批量安全读恢复；完整回归证据见 [`qa.md`](qa.md)。
+
+这一并发恢复能力利用扩展持久 Run 与 IndexedDB checkpoint，提供页面卸载后的恢复路径；本地回归不代替真实 Chrome Service Worker 终止/唤醒验收，也不等于逐项双运行时等价。
+
 ## 2026-09-30 页面工具授权与持久/会话注册闭环
 
 - 将上游 `webAssistBridge.registerTools()` 的 `page`/`privileged`、函数/字符串实现、`replace` 和 `persist` 接入扩展兼容桥；函数闭包留在当前页面，只有获批的字符串工具进入扩展 runtime。

@@ -1,17 +1,16 @@
 import {
+  type CanonicalMessage,
   CanonicalMessageSchema,
   ConversationIdSchema,
   ConversationSchema,
   domainError,
-  type AgentBehaviorSettings,
-  type CanonicalMessage,
   type SettingsSnapshot,
 } from "@web-assist/contracts";
 import { z } from "zod";
 
 import type { SubAgentRunRecord, WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
-import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
+import type { ToolRegistry } from "../tools/registry";
 import { defineTool, objectParameters } from "./tool-definition";
 
 const MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024;
@@ -55,8 +54,12 @@ const ExportArgumentsSchema = z
   .strict();
 
 function safeFilename(value: string): string {
-  const cleaned = value
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_")
+  const sanitized = Array.from(value, (character) => {
+    const code = character.charCodeAt(0);
+    return code < 0x20 || (code >= 0x7f && code <= 0x9f) ? "_" : character;
+  }).join("");
+  const cleaned = sanitized
+    .replace(/[\\/:*?"<>|]/gu, "_")
     .trim()
     .replace(/[. ]+$/u, "");
   return Array.from(cleaned || "conversation")
@@ -247,7 +250,10 @@ function exportMarkdown(
           const transcript = execution
             ? run.messages
                 .filter(isExportableMessage)
-                .map((message) => `### ${messageLabel(message)} · ${new Date(message.createdAt).toISOString()}\n\n${message.content}`)
+                .map(
+                  (message) =>
+                    `### ${messageLabel(message)} · ${new Date(message.createdAt).toISOString()}\n\n${message.content}`,
+                )
                 .join("\n\n")
             : "";
           return `### ${run.task || run.runId}\n\n- 状态：${run.status}${run.stopReason ? `（${run.stopReason}）` : ""}\n- 开始时间：${new Date(run.startedAt).toISOString()}\n\n${run.summary || "暂无摘要"}${run.artifactRefs.length ? `\n\n附件引用：${run.artifactRefs.join(", ")}` : ""}${transcript ? `\n\n<details><summary>子任务 transcript</summary>\n\n${transcript}\n\n</details>` : ""}`;
@@ -281,7 +287,10 @@ function exportHtml(
       const transcript = execution
         ? run.messages
             .filter(isExportableMessage)
-            .map((message) => `<article><h3>${escapeHtml(messageLabel(message))} <time>${new Date(message.createdAt).toISOString()}</time></h3><pre>${escapeHtml(message.content)}</pre></article>`)
+            .map(
+              (message) =>
+                `<article><h3>${escapeHtml(messageLabel(message))} <time>${new Date(message.createdAt).toISOString()}</time></h3><pre>${escapeHtml(message.content)}</pre></article>`,
+            )
             .join("")
         : "";
       return `<article><h2>${escapeHtml(run.task || run.runId)}</h2><p>状态：${escapeHtml(run.status)}${run.stopReason ? `（${escapeHtml(run.stopReason)}）` : ""} · 开始时间：${new Date(run.startedAt).toISOString()}</p><pre>${escapeHtml(run.summary || "暂无摘要")}</pre>${run.artifactRefs.length ? `<p>附件引用：${escapeHtml(run.artifactRefs.join(", "))}</p>` : ""}${transcript ? `<details><summary>子任务 transcript</summary>${transcript}</details>` : ""}</article>`;
@@ -372,12 +381,17 @@ export function registerConversationExportTool(
     );
     context.signal?.throwIfAborted();
     const snapshotAt = Date.now();
-    const exportedSubAgentRuns = subAgentRuns.map((run) => exportSubAgentRun(run, includeExecution));
+    const exportedSubAgentRuns = subAgentRuns.map((run) =>
+      exportSubAgentRun(run, includeExecution),
+    );
     const references = [
       ...new Set([
         ...messages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
         ...subAgentRuns.flatMap((run) => [
-          ...run.messages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
+          ...run.messages.flatMap((message) => [
+            ...message.artifactIds,
+            ...message.modelArtifactIds,
+          ]),
         ]),
       ]),
     ];
