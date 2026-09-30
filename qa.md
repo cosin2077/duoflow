@@ -1,5 +1,15 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-09-30 Client `0.68.1` 摘要和 Agent 并发工具恢复
+
+- 上游基线冻结为 Client `0.68.1`、HEAD `b871330ef000190efb246593b6ce2b6e2548753d`；Client SHA-256 `48e3e6b5545663296744dd7eafc28b349079c3eee3e7e42f106299e2a02c2b0b`，工具合同 63 项，行为测试文件 65 个。Server `0.21.0` 保持 38 个源码文件和 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3`。
+- 修复 Agent Core 批量计划事件被 `waiting_tool` 状态机拒绝的问题；新增受限并发调度，审批预检拒绝时串行回退；Run 持久活动调用 ID，并仅恢复仍匹配合同的 safe 工具。成功路径验证并发数为 3、transcript 按模型顺序写入；恢复用例验证两个搜索工具在 Worker 重启后按序提交。
+- 摘要校验接受非空自由文本，缺失九段标题时只记录章节诊断，不重试；诊断不包含摘要正文，超限用户原文继续由程序保留。
+- Extension 全量 Vitest 193 个文件、1,614/1,614；Agent Core 8 个文件、106/106；Contracts 5 个文件、61/61；Companion 8 个文件、26/26；仓库脚本 35/35。各 workspace TypeScript 检查通过。
+- WXT Manifest V3 production build、Server TypeScript build、Companion bundle build 通过；改动文件 Biome、upstream audit、surface-index check 和 Server parity audit 通过。WXT 保留既有 500 kB chunk warning；Server parity 为 36 个 `source-verified`、2 个已记录差异。
+- Source ledger 覆盖 73,930 行、39 个文件、91 个区域，源码分区覆盖率 100%；Client 13 `mapped`、40 `unreviewed`，Server 36 `source-verified`、2 `native-upgrade-verified`。严格行为证据审计仍列出 53 个 Client 区域未完成，不能据此宣称全量等价。
+- 未验收真实 Google OAuth/Drive、生产 Server、目标 Chrome Service Worker 终止/唤醒、OOPIF/设备行为和 65 个上游行为文件逐项双运行时差分。
+
 ## 2026-09-29 Annotation V3 同组重试语义
 
 - 上游点击任一阅读辅助记录会通过同组回调顺序重试记录；扩展条目按钮之前只重试当前记录。本轮改为与上游一致，条目级和组级入口都顺序处理该组翻译/解释记录，单条失败不会中止后续项。

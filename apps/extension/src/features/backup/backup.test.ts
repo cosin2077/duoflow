@@ -269,7 +269,12 @@ describe("encrypted backup", () => {
     await source.conversations.add(conversation);
 
     const current = await createPortableBackup(source, settings, 100);
-    const migrated = PortableBackupSchema.parse({ ...current, schemaVersion: 4 });
+    const { subAgentRuns: _subAgentRuns, ...legacyRecords } = current.records;
+    const migrated = PortableBackupSchema.parse({
+      ...current,
+      schemaVersion: 4,
+      records: legacyRecords,
+    });
 
     expect(migrated.schemaVersion).toBe(6);
     expect(migrated.records.conversations).toContainEqual(conversation);
@@ -281,7 +286,12 @@ describe("encrypted backup", () => {
     const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
     databases.push(source);
     const current = await createPortableBackup(source, settings, 100);
-    const migrated = PortableBackupSchema.parse({ ...current, schemaVersion: 5 });
+    const { subAgentRuns: _subAgentRuns, ...legacyRecords } = current.records;
+    const migrated = PortableBackupSchema.parse({
+      ...current,
+      schemaVersion: 5,
+      records: legacyRecords,
+    });
 
     expect(migrated.schemaVersion).toBe(6);
     expect(migrated.records.subAgentRuns).toEqual([]);
@@ -304,7 +314,7 @@ describe("encrypted backup", () => {
       }),
     );
     const run = SubAgentRunRecordSchema.parse({
-      id: createId("subagent"),
+      id: `subagent_${crypto.randomUUID()}`,
       ownerConversationId,
       parentRunId: createId("run"),
       toolCallId: createId("tool"),
@@ -379,11 +389,12 @@ describe("encrypted backup", () => {
         updatedAt: 4,
       });
       const current = await createPortableBackup(source, settings, 100);
+      const { subAgentRuns: _subAgentRuns, ...legacyRecords } = current.records;
       const legacy = {
         ...current,
         schemaVersion,
         records: {
-          ...current.records,
+          ...legacyRecords,
           toolVariables: current.records.toolVariables.map(({ key, value, updatedAt }) => ({
             id: `${runId}:${key}`,
             runId,

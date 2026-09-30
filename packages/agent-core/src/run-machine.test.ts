@@ -113,6 +113,33 @@ describe("transitionRun", () => {
     expect(requested).toMatchObject({ status: "waiting_tool", revision: 2, eventSequence: 1 });
   });
 
+  it("keeps a parallel tool batch in waiting_tool while more calls remain", () => {
+    const firstToolCallId = createId("tool");
+    const secondToolCallId = createId("tool");
+    const thirdToolCallId = createId("tool");
+    const waiting = AgentRunSchema.parse({
+      ...createRun("waiting_tool"),
+      activeToolCallId: firstToolCallId,
+      activeToolCallIds: [firstToolCallId, secondToolCallId],
+    });
+    const planned = transitionRun(
+      waiting,
+      createEvent(waiting, "tool_planned", 1, { toolCallId: thirdToolCallId, name: "web_search" }),
+    );
+    const committed = transitionRun(
+      planned,
+      createEvent(planned, "tool_committed", 2, { toolCallId: firstToolCallId, ok: true }),
+    );
+    const finalCommit = transitionRun(
+      AgentRunSchema.parse({ ...committed, activeToolCallIds: [secondToolCallId] }),
+      createEvent(committed, "tool_committed", 3, { toolCallId: secondToolCallId, ok: true }),
+    );
+
+    expect(planned.status).toBe("waiting_tool");
+    expect(committed.status).toBe("waiting_tool");
+    expect(finalCommit.status).toBe("running");
+  });
+
   it("does not allow a completed run to resume", () => {
     const running = createRun("running");
     const completed = transitionRun(running, createEvent(running, "completed"));

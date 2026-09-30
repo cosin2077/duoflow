@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  composeContextSummary,
   contextSummaryInstruction,
   contextSummaryOutputLimit,
-  composeContextSummary,
   findContextSummaryChunkEnd,
   prepareContextSummaryUserHistory,
-  CONTEXT_SUMMARY_USER_BRIEF_MAX_TOKENS,
   validateContextSummary,
 } from "./context-summary";
 
@@ -46,7 +45,7 @@ describe("context summary protocol", () => {
     expect(validateContextSummary(summary)).toMatchObject({ ok: true, missing: [] });
   });
 
-  it("accepts heading aliases while requiring core recovery sections", () => {
+  it("accepts heading aliases and reports absent recovery sections", () => {
     const aliases = [
       "1. 用户最终目标和偏好：完成用户请求。",
       "2. 技术概念与工具：TypeScript 与 Vitest。",
@@ -59,19 +58,39 @@ describe("context summary protocol", () => {
       "9. 下一步建议：无。",
     ].join("\n");
     expect(validateContextSummary(aliases)).toMatchObject({ ok: true, missing: [] });
-    expect(validateContextSummary("乱码摘要")).toMatchObject({
-      ok: false,
-      reason: "摘要缺少核心信息：用户目标、当前状态或后续动作",
-    });
+    expect(validateContextSummary("乱码摘要")).toMatchObject({ ok: true });
   });
 
-  it("accepts concise summaries that preserve the goal, state, and next action", () => {
+  it("accepts concise summaries with a subset of the recovery sections", () => {
     const partial = [
       "用户的最终目标与偏好：继续修复。",
       "当前工作：测试失败。",
       "可选的下一步：重新运行测试。",
     ].join("\n");
     expect(validateContextSummary(partial)).toMatchObject({ ok: true });
+  });
+
+  it("accepts non-empty free text and missing sections while reporting them for diagnostics", () => {
+    const freeText = "导出修复已经完成，下载测试还没执行。下一步运行下载测试。";
+    expect(validateContextSummary(freeText)).toMatchObject({
+      ok: true,
+      missing: expect.arrayContaining(["用户的最终目标与偏好", "当前工作", "可选的下一步"]),
+    });
+    expect(
+      validateContextSummary("## Current progress\nExport fix implemented; download test pending."),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("rejects output with only headings, markup wrappers, or punctuation", () => {
+    for (const empty of [
+      "1. 用户的最终目标与偏好\n2. 当前工作",
+      "...",
+      "---\n***",
+      "```markdown\n...\n```",
+      "<summary>\n…\n</summary>",
+    ]) {
+      expect(validateContextSummary(empty).ok, empty).toBe(false);
+    }
   });
 
   it("keeps recent canonical user text and attachment metadata within its own budget", () => {
@@ -81,7 +100,9 @@ describe("context summary protocol", () => {
         {
           id: "u2",
           text: "HEAD 最新纠正 TAIL",
-          attachments: [{ id: "artifact-1", name: "report.pdf", mimeType: "application/pdf", size: 5 }],
+          attachments: [
+            { id: "artifact-1", name: "report.pdf", mimeType: "application/pdf", size: 5 },
+          ],
         },
       ],
       (value) => value.length,
@@ -93,9 +114,12 @@ describe("context summary protocol", () => {
     expect(history.text.length).toBeLessThan(10_000);
   });
 
-  it("composes user history once and requires a bounded brief only on overflow", () => {
+  it("composes user history once and excludes optional model generated user history on overflow", () => {
     const generated = summary.replace("6. 所有用户消息：用户要求完成该功能。\n", "");
-    const history = prepareContextSummaryUserHistory([{ id: "u1", text: "完成该功能" }], (v) => v.length);
+    const history = prepareContextSummaryUserHistory(
+      [{ id: "u1", text: "完成该功能" }],
+      (v) => v.length,
+    );
     const composed = composeContextSummary(generated, history, (v) => v.length);
     expect(composed?.match(/6\. 所有用户消息/g)).toHaveLength(1);
     expect(composed).toContain('"text":"完成该功能"');
@@ -105,12 +129,36 @@ describe("context summary protocol", () => {
       text: "最近用户原文：HEAD TAIL",
       entries: [],
     };
-    expect(composeContextSummary(generated, overflowHistory, (v) => v.length)).toBeUndefined();
-    const withBrief = generated.replace(
-      "5. 已解决的问题与进行中的排查：实现已完成。\n",
-      `5. 已解决的问题与进行中的排查：实现已完成。\n6. 所有用户消息：${"要求".repeat(CONTEXT_SUMMARY_USER_BRIEF_MAX_TOKENS + 1)}\n`,
+    expect(composeContextSummary(generated, overflowHistory, (v) => v.length)).toContain(
+      "最近用户原文：HEAD TAIL",
     );
-    expect(composeContextSummary(withBrief, overflowHistory, (v) => v.length)).toBeUndefined();
+    const withOversizedBrief = generated.replace(
+      "5. 已解决的问题与进行中的排查：实现已完成。\n",
+      `5. 已解决的问题与进行中的排查：实现已完成。\n6. 所有用户消息：${"要求".repeat(3_000)}\n`,
+    );
+    const withCanonicalOnly = composeContextSummary(
+      withOversizedBrief,
+      overflowHistory,
+      (v) => v.length,
+    );
+    expect(withCanonicalOnly).toContain("最近用户原文：HEAD TAIL");
+    expect(withCanonicalOnly).not.toContain("要求".repeat(100));
+  });
+
+  it("composes overflowing canonical user history when the summary omits its optional section", () => {
+    const history = {
+      overflow: true,
+      text: "最近用户原文：HEAD TAIL",
+      entries: [],
+    };
+    const composed = composeContextSummary(
+      "导出修复已经完成。下一步运行下载测试。",
+      history,
+      (value) => value.length,
+    );
+    expect(composed).toContain("6. 所有用户消息");
+    expect(composed).toContain("HEAD TAIL");
+    expect(composed).not.toContain("用户要求简述（模型生成）");
   });
 
   it("fits consecutive source fragments to a request token budget", () => {

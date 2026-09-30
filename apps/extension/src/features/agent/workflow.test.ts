@@ -166,6 +166,65 @@ function parseAutoSteeringJudgeUserMessage(content: string): Record<string, unkn
 }
 
 describe("AgentWorkflow", () => {
+  it("runs eligible search calls concurrently and persists their results in model order", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const searchTool = ToolDefinitionSchema.parse({ ...pageSnapshot, name: "web_search" });
+    const rounds: ModelEvent[][] = [
+      [
+        { type: "tool-call", id: "search-1", name: "web_search", arguments: { query: "one" } },
+        { type: "tool-call", id: "search-2", name: "web_search", arguments: { query: "two" } },
+        { type: "tool-call", id: "search-3", name: "web_search", arguments: { query: "three" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "完成" },
+        { type: "finish", reason: "stop" },
+      ],
+    ];
+    let running = 0;
+    let maxRunning = 0;
+    const activeCounts: number[] = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider(rounds),
+      tools: [searchTool],
+      async dispatchTool(call) {
+        running += 1;
+        maxRunning = Math.max(maxRunning, running);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        const currentRun = await supervisor.getRun(call.runId);
+        activeCounts.push(currentRun?.activeToolCallIds?.length ?? 0);
+        const query = String((call.arguments as { query?: unknown }).query ?? "");
+        await new Promise((resolve) =>
+          setTimeout(resolve, query === "one" ? 20 : query === "two" ? 10 : 0),
+        );
+        running -= 1;
+        return { ok: true, observation: query, outputTrust: "web" };
+      },
+    });
+
+    const started = await workflow.start({ prompt: "搜索三个问题", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const aggregate = await new ConversationRepository(database).get(started.conversation.id);
+    const finalRun = await supervisor.getRun(started.run.id);
+
+    expect(finalRun?.status, JSON.stringify({ finalRun, messages: aggregate?.messages })).toBe(
+      "completed",
+    );
+    expect(maxRunning).toBe(3);
+    expect(activeCounts).toContain(3);
+    expect(
+      aggregate?.messages
+        .filter((message) => message.role === "tool")
+        .map(({ content }) => content),
+    ).toEqual(["one", "two", "three"]);
+    expect(finalRun).not.toHaveProperty("activeToolCallId");
+    expect(finalRun).not.toHaveProperty("activeToolCallIds");
+  });
+
   it("persists deep research mode and restores its instructions into model requests", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -3000,7 +3059,7 @@ describe("AgentWorkflow", () => {
           summaryCall += 1;
           yield {
             type: "text" as const,
-            delta: summaryCall === 1 ? "无法解析的自由文本" : validSummary,
+            delta: summaryCall === 1 ? "..." : validSummary,
           };
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -3018,6 +3077,51 @@ describe("AgentWorkflow", () => {
     expect(compacted.messages.at(-1)?.content).toContain("6. 所有用户消息");
     expect(compacted.messages.at(-1)?.content).toContain('"text":"检查页面"');
     expect(modelCall).toBe(3);
+  });
+
+  it("accepts a non-empty free-form summary without retry and logs missing sections only", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const summary = "导出修复已经完成，下载测试还没执行。下一步运行下载测试。";
+    const summaryRequests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const modelOutput = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    let modelCall = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          modelCall += 1;
+          const lastContent = request.messages.at(-1)?.content;
+          const isCompaction = typeof lastContent === "string" && lastContent.includes("九段输出");
+          if (isCompaction) summaryRequests.push(request);
+          yield {
+            type: "text" as const,
+            delta: isCompaction ? summary : "页面读取完成",
+          };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const compacted = await workflow.compact(started.run.id);
+
+    expect(summaryRequests).toHaveLength(1);
+    expect(modelCall).toBe(2);
+    expect(compacted.messages.at(-1)?.content).toContain(summary);
+    expect(compacted.messages.at(-1)?.content).toContain('"text":"检查页面"');
+    const diagnostics = modelOutput.mock.calls.filter(([message]) =>
+      String(message).includes("上下文摘要章节提示"),
+    );
+    expect(diagnostics).toHaveLength(1);
+    expect(JSON.stringify(diagnostics)).toContain("missingSections");
+    expect(JSON.stringify(diagnostics)).not.toContain(summary);
   });
 
   it("retries summary chunks at progressively smaller calibrated budgets after repeated context overflow", async () => {
@@ -4723,6 +4827,111 @@ describe("AgentWorkflow", () => {
         { role: "assistant" },
         { role: "tool", content: '{"title":"Recovered"}' },
         { role: "assistant", content: "恢复后标题是 Recovered" },
+      ],
+    });
+  });
+
+  it("replays a dispatched parallel search batch in order after worker restart", async () => {
+    const database = createDatabase();
+    const conversationId = createId("conversation");
+    const searchTool = ToolDefinitionSchema.parse({ ...pageSnapshot, name: "web_search" });
+    const searchDigest = await toolDefinitionDigest(searchTool);
+    const runId = createId("run");
+    const calls = ["one", "two"].map((query) =>
+      ToolCallSchema.parse({
+        id: createId("tool"),
+        runId,
+        name: "web_search",
+        arguments: { query },
+        capability: searchTool.capability,
+        definitionDigest: searchDigest,
+        status: "dispatched",
+        idempotencyKey: `safe-search-${query}`,
+        createdAt: 1,
+        updatedAt: 2,
+      }),
+    );
+    const runCalls = calls;
+    const messages = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "搜索两个问题",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "",
+        toolCallIds: runCalls.map(({ id }) => id),
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+    ];
+    await new ConversationRepository(database).save(
+      ConversationSchema.parse({
+        id: conversationId,
+        title: "搜索两个问题",
+        messageIds: messages.map(({ id }) => id),
+        createdAt: 1,
+        updatedAt: 2,
+        revision: 2,
+      }),
+      messages,
+    );
+    const interrupted = AgentRunSchema.parse({
+      id: runId,
+      sessionId: createId("session"),
+      conversationId,
+      mode: "guarded",
+      status: "waiting_tool",
+      target: target(),
+      activeToolCallId: runCalls[0]?.id,
+      activeToolCallIds: runCalls.map(({ id }) => id),
+      providerProfileId: profile.id,
+      revision: 3,
+      eventSequence: 3,
+      createdAt: 1,
+      updatedAt: 3,
+    });
+    await database.runs.put(interrupted);
+    await database.toolCalls.bulkPut(runCalls);
+    const supervisor = await AgentSupervisor.open(database);
+    const dispatchTool = vi.fn(async (call: ToolCall) => ({
+      ok: true as const,
+      observation: String((call.arguments as { query: string }).query),
+      outputTrust: "web" as const,
+    }));
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "两项搜索已完成" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [searchTool],
+      dispatchTool,
+    });
+
+    await workflow.recover();
+    await workflow.waitForIdle(interrupted.id);
+
+    expect(dispatchTool).toHaveBeenCalledTimes(2);
+    await expect(workflow.getSnapshot(interrupted.id)).resolves.toMatchObject({
+      run: { status: "completed" },
+      messages: [
+        { role: "user" },
+        { role: "assistant" },
+        { role: "tool", content: "one" },
+        { role: "tool", content: "two" },
+        { role: "assistant", content: "两项搜索已完成" },
       ],
     });
   });

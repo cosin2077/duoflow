@@ -561,6 +561,38 @@ class ApprovalPause extends Error {
 }
 
 const terminalStatuses = new Set(["completed", "failed", "aborted"]);
+const PARALLEL_TOOL_NAMES = new Set(["web_search", "web_extract", "fetch_url", "spawn_sub_agent"]);
+
+function activeToolCallIds(run: AgentRun): ToolCall["id"][] {
+  return run.activeToolCallIds?.length
+    ? [...run.activeToolCallIds]
+    : run.activeToolCallId === undefined
+      ? []
+      : [run.activeToolCallId];
+}
+
+function addActiveToolCall(run: AgentRun, toolCallId: ToolCall["id"]): AgentRun {
+  const ids = activeToolCallIds(run);
+  if (!ids.includes(toolCallId)) ids.push(toolCallId);
+  return AgentRunSchema.parse({
+    ...run,
+    activeToolCallId: toolCallId,
+    activeToolCallIds: ids,
+  });
+}
+
+function removeActiveToolCall(run: AgentRun, toolCallId: ToolCall["id"]): AgentRun {
+  const ids = activeToolCallIds(run).filter((id) => id !== toolCallId);
+  const {
+    activeToolCallId: _activeToolCallId,
+    activeToolCallIds: _activeToolCallIds,
+    ...withoutActiveTools
+  } = run;
+  return AgentRunSchema.parse({
+    ...withoutActiveTools,
+    ...(ids.length === 0 ? {} : { activeToolCallId: ids.at(-1), activeToolCallIds: ids }),
+  });
+}
 
 type RestartConversationInput = { action: "edit"; prompt: string } | { action: "regenerate" };
 
@@ -1547,7 +1579,10 @@ export class AgentWorkflow {
           ...snapshot.messages.flatMap((message) => message.artifactIds),
           ...snapshot.messages.flatMap((message) => message.modelArtifactIds),
           ...subAgentRuns.flatMap((run) =>
-            run.messages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
+            run.messages.flatMap((message) => [
+              ...message.artifactIds,
+              ...message.modelArtifactIds,
+            ]),
           ),
           ...toolCalls.flatMap((call) => call.artifactIds),
         ]);
@@ -2035,9 +2070,14 @@ export class AgentWorkflow {
           summary = summary.trim();
           const validation = validateContextSummary(summary, {
             enforceBudget: true,
-            userHistoryOverflow: userHistory.overflow,
             estimateTokens: estimateSummaryTextTokens,
           });
+          if (validation.ok && validation.missing.length > 0) {
+            console.info("[web-assist] 上下文摘要章节提示", {
+              conversationId: snapshot.conversation.id,
+              missingSections: validation.missing,
+            });
+          }
           if (!validation.ok) {
             if (contentRetries < 2) {
               contentRetries += 1;
@@ -2069,7 +2109,6 @@ export class AgentWorkflow {
       if (
         !validateContextSummary(summary, {
           enforceBudget: true,
-          userHistoryOverflow: userHistory.overflow,
           estimateTokens: estimateSummaryTextTokens,
         }).ok
       ) {
@@ -2289,7 +2328,7 @@ export class AgentWorkflow {
         runId,
         "tool_planned",
         { toolCallId: call.id, approval: decision },
-        (next) => AgentRunSchema.parse({ ...next, activeToolCallId: call.id }),
+        (next) => addActiveToolCall(next, call.id),
       );
       let result: DispatchResult;
       let executionCall = call;
@@ -2746,19 +2785,41 @@ export class AgentWorkflow {
       });
     };
     const updateAssistantToolCallStatus = async (toolCallId: string, status: ToolCallStatus) => {
-      const aggregate = await this.conversations.get(conversationId);
-      const assistant = aggregate?.messages.findLast(
-        (message) =>
-          message.role === "assistant" && message.toolCalls?.some(({ id }) => id === toolCallId),
-      );
-      if (!assistant?.toolCalls) return;
-      const toolCalls = assistant.toolCalls.map((call) =>
-        call.id === toolCallId ? { ...call, status } : call,
-      );
-      if (assistant.toolCalls.every((call) => call.status === status)) return;
-      await saveMessage(
-        CanonicalMessageSchema.parse({ ...assistant, toolCalls, updatedAt: this.now() }),
-      );
+      await this.conversationLease.run(conversationId, async () => {
+        if (!(await this.verifyOrRecoverConversationLease(conversationId))) {
+          throw domainError("INTERNAL", "Conversation lease authority is invalid");
+        }
+        const authority = this.durableConversationLease.authority(conversationId);
+        if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
+        const aggregate = await this.conversations.get(conversationId);
+        if (!aggregate) throw domainError("INTERNAL", "Run conversation is missing");
+        const assistant = aggregate.messages.findLast(
+          (message) =>
+            message.role === "assistant" && message.toolCalls?.some(({ id }) => id === toolCallId),
+        );
+        if (!assistant?.toolCalls || assistant.toolCalls.every((call) => call.status === status)) {
+          return;
+        }
+        const updatedAssistant = CanonicalMessageSchema.parse({
+          ...assistant,
+          toolCalls: assistant.toolCalls.map((call) =>
+            call.id === toolCallId ? { ...call, status } : call,
+          ),
+          updatedAt: this.now(),
+        });
+        const nextMessages = aggregate.messages.map((message) =>
+          message.id === assistant.id ? updatedAssistant : message,
+        );
+        const updatedAt = this.now();
+        conversation = ConversationSchema.parse({
+          ...aggregate.conversation,
+          messageIds: nextMessages.map(({ id }) => id),
+          updatedAt,
+          revision: aggregate.conversation.revision + 1,
+        });
+        messages.splice(0, messages.length, ...nextMessages);
+        await this.conversations.save(conversation, nextMessages, { lease: authority });
+      });
     };
     const finalizeLatestAssistant = async (
       runOutcome: NonNullable<CanonicalMessage["runOutcome"]>,
@@ -2930,76 +2991,105 @@ export class AgentWorkflow {
         }
       },
     };
-    const dispatcher: AgentToolDispatcher = {
-      dispatch: async (call) => {
-        const taskCycleId = currentTaskCycleId(messages);
-        const context: DispatchContext = {
-          mode: run.mode,
-          site: run.target?.url ?? "about:blank",
-          fullAccessEnabled,
-          source: initial.run.source ?? "user",
-          surface: "agent",
-          conversationId: run.conversationId,
-          sessionId: run.conversationId,
-          researchMode: run.researchMode === true,
-          ...(taskCycleId === undefined ? {} : { taskCycleId }),
-          ...(run.target === undefined ? {} : { target: run.target }),
-          signal: active.controller.signal,
-        };
-        const approvalRequirement = await this.options.requiresToolApproval?.(call, context);
-        if (approvalRequirement) {
-          await this.options.supervisor.setActivity(run.id, "approval", call.name);
-          if (typeof approvalRequirement === "object") {
-            const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
-            await this.toolCalls.save(
-              ToolCallSchema.parse({
-                ...storedCall,
-                approvalContext: approvalRequirement.context,
-                updatedAt: this.now(),
-              }),
-            );
-          }
-          await this.options.supervisor.transition(run.id, "paused", {
-            reason: "approval-required",
-            toolCallId: call.id,
-          });
-          throw new ApprovalPause();
-        }
-        run = await this.options.supervisor.transitionWith(
-          initial.run.id,
-          "tool_dispatched",
-          { toolCallId: call.id },
-          (next) => AgentRunSchema.parse({ ...next, activeToolCallId: call.id }),
-        );
-        const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
-        await this.toolCalls.save(
-          ToolCallSchema.parse({ ...storedCall, status: "dispatched", updatedAt: this.now() }),
-        );
-        await updateAssistantToolCallStatus(call.idempotencyKey, "dispatched");
-        const result = await this.options.dispatchTool(call, context);
-        const serverShellApproval =
-          !result.ok && result.error.code === "APPROVAL_REQUIRED"
-            ? result.error.details?.serverShellApproval
-            : undefined;
-        const parsedServerShellApproval = ToolApprovalContextSchema.safeParse(serverShellApproval);
-        if (
-          parsedServerShellApproval.success &&
-          parsedServerShellApproval.data.kind === "server_shell"
-        ) {
+    const dispatchContext = (): DispatchContext => {
+      const taskCycleId = currentTaskCycleId(messages);
+      return {
+        mode: run.mode,
+        site: run.target?.url ?? "about:blank",
+        fullAccessEnabled,
+        source: initial.run.source ?? "user",
+        surface: "agent",
+        conversationId: run.conversationId,
+        sessionId: run.conversationId,
+        researchMode: run.researchMode === true,
+        ...(taskCycleId === undefined ? {} : { taskCycleId }),
+        ...(run.target === undefined ? {} : { target: run.target }),
+        signal: active.controller.signal,
+      };
+    };
+    const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
+      const context = dispatchContext();
+      const approvalRequirement = await this.options.requiresToolApproval?.(call, context);
+      if (approvalRequirement) {
+        await this.options.supervisor.setActivity(run.id, "approval", call.name);
+        if (typeof approvalRequirement === "object") {
+          const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
           await this.toolCalls.save(
             ToolCallSchema.parse({
-              ...((await this.options.toolCallProtection?.protect(call)) ?? call),
-              approvalContext: parsedServerShellApproval.data,
+              ...storedCall,
+              approvalContext: approvalRequirement.context,
               updatedAt: this.now(),
             }),
           );
-          await this.options.supervisor.transition(run.id, "paused", {
-            reason: "server-approval-required",
-            toolCallId: call.id,
-          });
-          throw new ApprovalPause();
         }
-        return result;
+        await this.options.supervisor.transition(run.id, "paused", {
+          reason: "approval-required",
+          toolCallId: call.id,
+        });
+        throw new ApprovalPause();
+      }
+      await this.options.supervisor.transitionWith(
+        initial.run.id,
+        "tool_dispatched",
+        { toolCallId: call.id },
+        (next) => addActiveToolCall(next, call.id),
+      );
+      run = await currentRun();
+      const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
+      await this.toolCalls.save(
+        ToolCallSchema.parse({ ...storedCall, status: "dispatched", updatedAt: this.now() }),
+      );
+      await updateAssistantToolCallStatus(call.idempotencyKey, "dispatched");
+      const result = await this.options.dispatchTool(call, context);
+      const serverShellApproval =
+        !result.ok && result.error.code === "APPROVAL_REQUIRED"
+          ? result.error.details?.serverShellApproval
+          : undefined;
+      const parsedServerShellApproval = ToolApprovalContextSchema.safeParse(serverShellApproval);
+      if (
+        parsedServerShellApproval.success &&
+        parsedServerShellApproval.data.kind === "server_shell"
+      ) {
+        await this.toolCalls.save(
+          ToolCallSchema.parse({
+            ...((await this.options.toolCallProtection?.protect(call)) ?? call),
+            approvalContext: parsedServerShellApproval.data,
+            updatedAt: this.now(),
+          }),
+        );
+        await this.options.supervisor.transition(run.id, "paused", {
+          reason: "server-approval-required",
+          toolCallId: call.id,
+        });
+        throw new ApprovalPause();
+      }
+      return result;
+    };
+    const requiresToolApproval = this.options.requiresToolApproval;
+    const dispatcher: AgentToolDispatcher = {
+      dispatch: dispatchToolCall,
+      async canDispatchBatch(calls) {
+        if (!requiresToolApproval) return true;
+        const context = dispatchContext();
+        for (const call of calls) {
+          if (await requiresToolApproval(call, context)) return false;
+        }
+        return true;
+      },
+      async dispatchBatch(calls) {
+        const outcomes = await Promise.allSettled(calls.map(dispatchToolCall));
+        const approvalFailure = outcomes.find(
+          (outcome) => outcome.status === "rejected" && outcome.reason instanceof ApprovalPause,
+        );
+        if (approvalFailure?.status === "rejected") throw approvalFailure.reason;
+        return outcomes.map((outcome) =>
+          outcome.status === "fulfilled"
+            ? outcome.value
+            : {
+                ok: false as const,
+                error: domainError("INTERNAL", "Tool execution failed", true),
+              },
+        );
       },
     };
 
@@ -3116,6 +3206,8 @@ export class AgentWorkflow {
           },
           maxTurns,
           maxToolCalls: researchMode ? maxTurns : 50,
+          parallelToolNames: PARALLEL_TOOL_NAMES,
+          maxParallelTools: 3,
           transientMessages: [
             ...active.transientMessages,
             ...(runtime?.contextMessages ?? []).map((content) =>
@@ -3910,7 +4002,7 @@ export class AgentWorkflow {
           runId,
           "tool_planned",
           { toolCallId: checkpoint.call.id, name: checkpoint.call.name },
-          (next) => AgentRunSchema.parse({ ...next, activeToolCallId: checkpoint.call.id }),
+          (next) => addActiveToolCall(next, checkpoint.call.id),
         );
         await this.options.supervisor.setActivity(runId, "tool", checkpoint.call.name);
         return;
@@ -3936,10 +4028,7 @@ export class AgentWorkflow {
           runId,
           "tool_committed",
           { toolCallId: checkpoint.call.id, ok: result.ok },
-          (next) => {
-            const { activeToolCallId: _, ...withoutActiveTool } = next;
-            return AgentRunSchema.parse(withoutActiveTool);
-          },
+          (next) => removeActiveToolCall(next, checkpoint.call.id),
         );
         await this.options.toolCallProtection?.clear(checkpoint.call.id);
         return;
@@ -3951,6 +4040,11 @@ export class AgentWorkflow {
     snapshot: AgentSessionSnapshot,
     provider: ModelProvider,
   ): Promise<void> {
+    const activeIds = activeToolCallIds(snapshot.run);
+    if (activeIds.length > 1) {
+      await this.recoverToolBatch(snapshot, provider, activeIds);
+      return;
+    }
     const callId = snapshot.run.activeToolCallId;
     const call = callId === undefined ? undefined : await this.toolCalls.get(callId);
     if (call?.capability.replay !== "safe" || !(await this.currentToolDefinitionMatches(call))) {
@@ -3969,7 +4063,7 @@ export class AgentWorkflow {
       snapshot.run.id,
       "tool_planned",
       { toolCallId: call.id, replay: true },
-      (next) => AgentRunSchema.parse({ ...next, activeToolCallId: call.id }),
+      (next) => addActiveToolCall(next, call.id),
     );
     const dispatchedAt = this.now();
     await this.toolCalls.save(
@@ -3998,6 +4092,91 @@ export class AgentWorkflow {
     await this.commitRecoveredTool(snapshot, provider, executionCall, result);
   }
 
+  private async recoverToolBatch(
+    snapshot: AgentSessionSnapshot,
+    provider: ModelProvider,
+    callIds: readonly ToolCall["id"][],
+  ): Promise<void> {
+    const calls = await Promise.all(callIds.map((id) => this.toolCalls.get(id)));
+    if (
+      calls.some(
+        (call) =>
+          call === undefined ||
+          call.capability.replay !== "safe" ||
+          !PARALLEL_TOOL_NAMES.has(call.name),
+      ) ||
+      !(
+        await Promise.all(calls.map((call) => call && this.currentToolDefinitionMatches(call)))
+      ).every(Boolean)
+    ) {
+      await this.options.supervisor.transition(snapshot.run.id, "uncertain", {
+        recovery: true,
+        toolCallIds: callIds,
+        definitionMatched: false,
+      });
+      return;
+    }
+    const validCalls = calls.filter((call): call is ToolCall => call !== undefined);
+    await this.options.supervisor.transition(snapshot.run.id, "runtime_recovered", {
+      source: "service-worker",
+      toolCallIds: callIds,
+      replay: true,
+    });
+    for (const call of validCalls) {
+      await this.options.supervisor.transitionWith(
+        snapshot.run.id,
+        "tool_planned",
+        { toolCallId: call.id, replay: true },
+        (next) => addActiveToolCall(next, call.id),
+      );
+      await this.toolCalls.save(
+        ToolCallSchema.parse({ ...call, status: "dispatched", updatedAt: this.now() }),
+      );
+      await this.options.supervisor.transitionWith(
+        snapshot.run.id,
+        "tool_dispatched",
+        { toolCallId: call.id, replay: true },
+        (next) => addActiveToolCall(next, call.id),
+      );
+    }
+    const dispatchedRun = await this.options.supervisor.getRun(snapshot.run.id);
+    if (!dispatchedRun) throw domainError("NOT_FOUND", "Run disappeared during recovery");
+    const taskCycleId = currentTaskCycleId(snapshot.messages);
+    const results = await Promise.all(
+      validCalls.map(async (call) => {
+        const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
+        try {
+          return await this.options.dispatchTool(executionCall, {
+            mode: dispatchedRun.mode,
+            site: dispatchedRun.target?.url ?? "about:blank",
+            conversationId: snapshot.run.conversationId,
+            fullAccessEnabled: false,
+            surface: "agent",
+            source: "system",
+            ...(snapshot.run.researchMode === undefined
+              ? {}
+              : { researchMode: snapshot.run.researchMode }),
+            ...(taskCycleId === undefined ? {} : { taskCycleId }),
+            ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
+          });
+        } catch {
+          return {
+            ok: false as const,
+            error: domainError("INTERNAL", "Recovered read tool failed", true),
+          };
+        }
+      }),
+    );
+    for (const [index, call] of validCalls.entries()) {
+      const result = results[index];
+      if (result === undefined) throw domainError("INTERNAL", "Recovered tool result is missing");
+      const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
+      await this.commitRecoveredTool(snapshot, provider, executionCall, result, false);
+    }
+    const recovered = await this.requireSnapshot(snapshot.run.id);
+    this.launch(recovered, provider, "continue");
+  }
+
   private async currentToolDefinitionMatches(call: ToolCall): Promise<boolean> {
     const definition = this.options.tools.find(({ name }) => name === call.name);
     return (
@@ -4010,6 +4189,7 @@ export class AgentWorkflow {
     provider: ModelProvider,
     call: ToolCall,
     result: DispatchResult,
+    resume = true,
   ): Promise<void> {
     const completedAt = this.now();
     const storedCall = (await this.options.toolCallProtection?.protect(call)) ?? call;
@@ -4065,12 +4245,9 @@ export class AgentWorkflow {
         snapshot.run.id,
         "tool_committed",
         { toolCallId: call.id, ok: result.ok, replay: true },
-        (next) => {
-          const { activeToolCallId: _, ...withoutActiveTool } = next;
-          return AgentRunSchema.parse(withoutActiveTool);
-        },
+        (next) => removeActiveToolCall(next, call.id),
       );
-      this.launch({ run, conversation, messages }, provider, "continue");
+      if (resume) this.launch({ run, conversation, messages }, provider, "continue");
     });
     await this.options.toolCallProtection?.clear(call.id);
   }

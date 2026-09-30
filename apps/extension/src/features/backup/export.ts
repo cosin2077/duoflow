@@ -126,7 +126,10 @@ export async function createPortableBackup(
   const visibleToolCalls = toolCalls.filter((call) => visibleRunIds.has(call.runId));
   const visibleSubAgentRuns = subAgentRuns
     .filter(({ ownerConversationId }) => !ephemeralConversationIds.has(ownerConversationId))
-    .map((run) => ({ ...run, status: run.status === "running" ? ("interrupted" as const) : run.status }));
+    .map((run) => ({
+      ...run,
+      status: run.status === "running" ? ("interrupted" as const) : run.status,
+    }));
   const visibleArtifactIds = new Set([
     ...visibleMessages.flatMap((message) => [...message.artifactIds, ...message.modelArtifactIds]),
     ...visibleSubAgentRuns.flatMap((run) =>

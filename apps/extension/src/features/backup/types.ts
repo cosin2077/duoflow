@@ -32,8 +32,8 @@ import {
   RemoteOutboxRecordSchema,
   StoredArtifactSchema,
   StoredRemoteTaskSchema,
-  ToolVariableRecordSchema,
   SubAgentRunRecordSchema as StoredSubAgentRunRecordSchema,
+  ToolVariableRecordSchema,
   toolVariableRecordId,
 } from "../../platform/storage/database";
 
@@ -106,15 +106,29 @@ const PortableBackupCurrentSchema = z
     const taskKeys = new Set<string>();
     for (const run of backup.records.subAgentRuns) {
       if (!conversations.has(run.ownerConversationId)) {
-        context.addIssue({ code: "custom", path: ["records", "subAgentRuns"], message: "Sub-agent run has no owning conversation" });
+        context.addIssue({
+          code: "custom",
+          path: ["records", "subAgentRuns"],
+          message: "Sub-agent run has no owning conversation",
+        });
       }
       const key = `${run.ownerConversationId}\0${run.toolCallId}`;
       if (taskKeys.has(key)) {
-        context.addIssue({ code: "custom", path: ["records", "subAgentRuns"], message: "Sub-agent call identity is duplicated" });
+        context.addIssue({
+          code: "custom",
+          path: ["records", "subAgentRuns"],
+          message: "Sub-agent call identity is duplicated",
+        });
       }
       taskKeys.add(key);
-      if (run.messages.some((message) => message.conversationId !== run.messages[0]?.conversationId)) {
-        context.addIssue({ code: "custom", path: ["records", "subAgentRuns"], message: "Sub-agent transcript spans multiple conversations" });
+      if (
+        run.messages.some((message) => message.conversationId !== run.messages[0]?.conversationId)
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["records", "subAgentRuns"],
+          message: "Sub-agent transcript spans multiple conversations",
+        });
       }
     }
   });
@@ -217,7 +231,11 @@ function migratePortableBackupV5(
 export const PortableBackupSchema = z.union([
   PortableBackupCurrentSchema,
   PortableBackupV5Schema.transform(migratePortableBackupV5),
-  PortableBackupV4Schema.transform((backup) => ({ ...backup, schemaVersion: 6 as const, records: { ...backup.records, subAgentRuns: [] } })),
+  PortableBackupV4Schema.transform((backup) => ({
+    ...backup,
+    schemaVersion: 6 as const,
+    records: { ...backup.records, subAgentRuns: [] },
+  })),
   PortableBackupLegacySchema.transform(migrateLegacyPortableBackup),
 ]);
 

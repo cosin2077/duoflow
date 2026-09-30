@@ -29,9 +29,9 @@ import {
   ConversationLeaseRecordSchema,
   type StoredArtifact,
   StoredArtifactSchema,
+  type StoredRemoteTask,
   type SubAgentRunRecord,
   SubAgentRunRecordSchema,
-  type StoredRemoteTask,
   type WebAssistDatabase,
 } from "./database";
 
@@ -532,7 +532,10 @@ export class SubAgentRunRepository {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async get(ownerConversationId: ConversationId, toolCallId: string): Promise<SubAgentRunRecord | null> {
+  async get(
+    ownerConversationId: ConversationId,
+    toolCallId: string,
+  ): Promise<SubAgentRunRecord | null> {
     const row = await this.database.subAgentRuns
       .where("[ownerConversationId+toolCallId]")
       .equals([ownerConversationId, toolCallId])
@@ -548,12 +551,14 @@ export class SubAgentRunRepository {
     return rows.map((row) => SubAgentRunRecordSchema.parse(row));
   }
 
-  async save(input: Omit<SubAgentRunRecord, "id" | "updatedAt"> & { id?: string }): Promise<SubAgentRunRecord> {
+  async save(
+    input: Omit<SubAgentRunRecord, "id" | "updatedAt"> & { id?: string },
+  ): Promise<SubAgentRunRecord> {
     return this.database.transaction("rw", this.database.subAgentRuns, async () => {
       const current = await this.get(input.ownerConversationId, input.toolCallId);
       const row = SubAgentRunRecordSchema.parse({
         ...input,
-        id: current?.id ?? input.id,
+        id: current?.id ?? input.id ?? `subagent_${crypto.randomUUID()}`,
         updatedAt: Math.max(this.now(), (current?.updatedAt ?? 0) + 1),
         startedAt: current?.startedAt ?? input.startedAt,
       });

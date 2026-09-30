@@ -2,9 +2,9 @@ import { type ModelProvider, runAgent } from "@web-assist/agent-core";
 import {
   CanonicalMessageSchema,
   ConversationIdSchema,
-  MessageIdSchema,
   createId,
   domainError,
+  MessageIdSchema,
   type ProviderProfile,
   RunIdSchema,
 } from "@web-assist/contracts";
@@ -51,24 +51,25 @@ export interface SubAgentRunnerDependencies {
   archive?: SubAgentRunRepository;
 }
 
-function upsertMessage(messages: ReturnType<typeof CanonicalMessageSchema.parse>[], message: unknown) {
+function upsertMessage(
+  messages: ReturnType<typeof CanonicalMessageSchema.parse>[],
+  message: unknown,
+) {
   const parsed = CanonicalMessageSchema.parse(message);
   const index = messages.findIndex(({ id }) => id === parsed.id);
   if (index < 0) messages.push(parsed);
   else messages[index] = parsed;
 }
 
-async function subAgentRequestFingerprint(
-  input: {
-    task: string;
-    context?: string;
-    resourceRefs?: readonly string[];
-    allowedFileRefs?: readonly string[];
-    maxRounds: number;
-    timeoutSeconds: number;
-    researchMode?: boolean;
-  },
-): Promise<string> {
+async function subAgentRequestFingerprint(input: {
+  task: string;
+  context?: string;
+  resourceRefs?: readonly string[];
+  allowedFileRefs?: readonly string[];
+  maxRounds: number;
+  timeoutSeconds: number;
+  researchMode?: boolean;
+}): Promise<string> {
   const request = JSON.stringify({
     task: input.task,
     context: input.context ?? "",
@@ -138,11 +139,15 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
   ): Promise<string> => {
     const resourceRefs = input.resourceRefs ?? [];
     const allowedFileRefs = input.allowedFileRefs ?? [];
-    const ownerConversationId = context.conversationId
-      ? ConversationIdSchema.parse(context.conversationId)
-      : undefined;
-    const toolCallId = context.toolCallId;
-    const parentRunId = context.parentRunId ? RunIdSchema.parse(context.parentRunId) : undefined;
+    const ownerConversationId =
+      dependencies.archive && context.conversationId
+        ? ConversationIdSchema.parse(context.conversationId)
+        : undefined;
+    const toolCallId = dependencies.archive ? context.toolCallId : undefined;
+    const parentRunId =
+      dependencies.archive && context.parentRunId
+        ? RunIdSchema.parse(context.parentRunId)
+        : undefined;
     const requestFingerprint = dependencies.archive
       ? await subAgentRequestFingerprint(input)
       : undefined;
@@ -153,14 +158,14 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
     const taskText = input.context ? `${input.task}\n\n上下文：\n${input.context}` : input.task;
     if (archived) {
       if (parentRunId !== archived.parentRunId) {
-        throw domainError("CONFLICT", "子任务调用标识不能跨父 Run 复用");
+        throw domainError("REVISION_CONFLICT", "子任务调用标识不能跨父 Run 复用");
       }
       const archivedTask = archived.messages.find((message) => message.role === "user")?.content;
       const requestChanged = archived.requestFingerprint
         ? archived.requestFingerprint !== requestFingerprint
         : archived.task !== input.task || (archivedTask !== undefined && archivedTask !== taskText);
       if (requestChanged) {
-        throw domainError("CONFLICT", "同一子任务调用标识对应了不同任务内容或授权范围");
+        throw domainError("REVISION_CONFLICT", "同一子任务调用标识对应了不同任务内容或授权范围");
       }
     }
     if (archived?.status === "completed") return archived.summary;
@@ -223,33 +228,37 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
     let hasUsage = archived?.usage !== undefined;
     const saveCheckpoint = async (status: SubAgentRunRecord["status"] = runStatus) => {
       if (!dependencies.archive || !ownerConversationId || !toolCallId || !parentRunId) return;
+      const archive = dependencies.archive;
       for (const message of messages) {
-        for (const id of [...message.artifactIds, ...message.modelArtifactIds]) artifactRefs.add(id);
+        for (const id of [...message.artifactIds, ...message.modelArtifactIds])
+          artifactRefs.add(id);
       }
-      archiveSave = archiveSave.catch(() => undefined).then(async () => {
-        archived = await dependencies.archive?.save({
-          ...(archived?.id ? { id: archived.id } : { id: createId("subagent") }),
-          ownerConversationId,
-          parentRunId,
-          toolCallId,
-          runId,
-          sessionId,
-          ...(context.taskCycleId === undefined
-            ? archived?.taskCycleId === undefined
-              ? {}
-              : { taskCycleId: archived.taskCycleId }
-            : { taskCycleId: MessageIdSchema.parse(context.taskCycleId) }),
-          task: input.task,
-          ...(requestFingerprint === undefined ? {} : { requestFingerprint }),
-          status,
-          stopReason,
-          summary,
-          artifactRefs: [...artifactRefs].slice(0, 100),
-          usage: latestUsage,
-          messages: structuredClone(messages),
-          startedAt: archived?.startedAt ?? now,
+      archiveSave = archiveSave
+        .catch(() => undefined)
+        .then(async () => {
+          archived = await archive.save({
+            ...(archived?.id ? { id: archived.id } : { id: `subagent_${crypto.randomUUID()}` }),
+            ownerConversationId,
+            parentRunId,
+            toolCallId,
+            runId,
+            sessionId,
+            ...(context.taskCycleId === undefined
+              ? archived?.taskCycleId === undefined
+                ? {}
+                : { taskCycleId: archived.taskCycleId }
+              : { taskCycleId: MessageIdSchema.parse(context.taskCycleId) }),
+            task: input.task,
+            ...(requestFingerprint === undefined ? {} : { requestFingerprint }),
+            status,
+            stopReason,
+            summary,
+            artifactRefs: [...artifactRefs].slice(0, 100),
+            usage: latestUsage,
+            messages: structuredClone(messages),
+            startedAt: archived?.startedAt ?? now,
+          });
         });
-      });
       await archiveSave;
     };
     const scheduleCheckpoint = () => {
@@ -422,9 +431,10 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
       }
       messages.splice(0, messages.length, ...result.messages);
       stopReason = result.incompleteReason ?? result.status;
-      const output = [...result.messages]
-        .reverse()
-        .find((message) => message.role === "assistant" && message.content.trim())?.content ?? "";
+      const output =
+        [...result.messages]
+          .reverse()
+          .find((message) => message.role === "assistant" && message.content.trim())?.content ?? "";
       if (!output.trim()) throw domainError("PROVIDER_ERROR", "子任务没有返回文本结果", true);
       const partialNotice =
         result.status === "completed" ? "" : `\n\n[子任务未完整结束：${result.status}]`;

@@ -3,12 +3,12 @@ import "fake-indexeddb/auto";
 import { Blob as NodeBlob } from "node:buffer";
 import {
   ArtifactIdSchema,
+  type CanonicalMessage,
   CanonicalMessageSchema,
   createId,
+  type SettingsSnapshot,
   SettingsSnapshotSchema,
   ToolCallSchema,
-  type CanonicalMessage,
-  type SettingsSnapshot,
 } from "@web-assist/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -143,7 +143,9 @@ describe("export_conversation", () => {
           role: "assistant",
           content: "answer",
           reasoning: "private chain of thought",
-          toolCalls: [{ id: "tool-call-1", name: "fetch_url", arguments: { url: "https://example.test" } }],
+          toolCalls: [
+            { id: "tool-call-1", name: "fetch_url", arguments: { url: "https://example.test" } },
+          ],
         },
         {
           id: createId("message"),
@@ -161,7 +163,9 @@ describe("export_conversation", () => {
 
     await exportConversation(tool, conversationId);
 
-    const json = JSON.parse(new TextDecoder().decode(decodeDataUrl(download.mock.calls[0]?.[0]?.url ?? ""))) as {
+    const json = JSON.parse(
+      new TextDecoder().decode(decodeDataUrl(download.mock.calls[0]?.[0]?.url ?? "")),
+    ) as {
       conversation: { messages: Array<Record<string, unknown>> };
     };
     expect(json.conversation.messages.map(({ role }) => role)).toEqual(["user", "assistant"]);
@@ -187,7 +191,9 @@ describe("export_conversation", () => {
           role: "assistant",
           content: "<script>alert(1)</script>",
           reasoning: "hidden reasoning",
-          toolCalls: [{ id: "tool-call-2", name: "fetch_url", arguments: { note: "visible trace" } }],
+          toolCalls: [
+            { id: "tool-call-2", name: "fetch_url", arguments: { note: "visible trace" } },
+          ],
         },
       ],
     });
@@ -221,7 +227,7 @@ describe("export_conversation", () => {
       updatedAt: 2,
     });
     const run = SubAgentRunRecordSchema.parse({
-      id: createId("subagent"),
+      id: `subagent_${crypto.randomUUID()}`,
       ownerConversationId: conversationId,
       parentRunId: createId("run"),
       toolCallId: createId("tool"),
@@ -255,9 +261,7 @@ describe("export_conversation", () => {
     expect(markdown).not.toContain("private child reasoning");
 
     await exportConversation(tool, conversationId, { format: "html", include_execution: true });
-    const html = new TextDecoder().decode(
-      decodeDataUrl(download.mock.calls[2]?.[0]?.url ?? ""),
-    );
+    const html = new TextDecoder().decode(decodeDataUrl(download.mock.calls[2]?.[0]?.url ?? ""));
     expect(html).toContain("&lt;conclusion&gt;");
     expect(html).not.toContain("<conclusion>");
     expect(html).not.toContain("private child reasoning");
@@ -279,17 +283,28 @@ describe("export_conversation", () => {
       blob: new Blob(["original bytes"], { type: "text/plain" }),
     });
     const conversationId = await addConversation(database, {
-      messages: [{ id: createId("message"), role: "user", content: "review attachment", artifactIds: [artifact.id] }],
+      messages: [
+        {
+          id: createId("message"),
+          role: "user",
+          content: "review attachment",
+          artifactIds: [artifact.id],
+        },
+      ],
     });
 
     await exportConversation(tool, conversationId, { format: "markdown" });
 
     expect(download.mock.calls[0]?.[0]?.url).toMatch(/^data:application\/zip;base64,/u);
     const entries = readStoredZipEntries(decodeDataUrl(download.mock.calls[0]?.[0]?.url ?? ""));
-    expect(new TextDecoder().decode(entries.get("attachments/.._report.txt"))).toBe("original bytes");
+    expect(new TextDecoder().decode(entries.get("attachments/.._report.txt"))).toBe(
+      "original bytes",
+    );
     expect(new TextDecoder().decode(entries.get("conversation.md"))).toContain("下载");
 
-    const overLimitArtifactId = ArtifactIdSchema.parse("artifact_00000000-0000-4000-8000-000000000001");
+    const overLimitArtifactId = ArtifactIdSchema.parse(
+      "artifact_00000000-0000-4000-8000-000000000001",
+    );
     const overLimitReader: Pick<ArtifactService, "get"> = {
       get: vi.fn(async () => ({
         id: overLimitArtifactId,
@@ -305,10 +320,19 @@ describe("export_conversation", () => {
     const limited = setup(settings, overLimitReader);
     if (!limited.tool) throw new Error("export tool is not registered");
     const limitedConversationId = await addConversation(limited.database, {
-      messages: [{ id: createId("message"), role: "user", content: "too large", artifactIds: [overLimitArtifactId] }],
+      messages: [
+        {
+          id: createId("message"),
+          role: "user",
+          content: "too large",
+          artifactIds: [overLimitArtifactId],
+        },
+      ],
     });
     await exportConversation(limited.tool, limitedConversationId, { format: "json" });
-    const limitedJson = JSON.parse(new TextDecoder().decode(decodeDataUrl(limited.download.mock.calls[0]?.[0]?.url ?? ""))) as {
+    const limitedJson = JSON.parse(
+      new TextDecoder().decode(decodeDataUrl(limited.download.mock.calls[0]?.[0]?.url ?? "")),
+    ) as {
       files: Array<{ included?: boolean; missing?: boolean; error?: string }>;
     };
     expect(limitedJson.files[0]).toMatchObject({ included: false });
@@ -336,10 +360,20 @@ describe("export_conversation", () => {
       updatedAt: 1,
     });
     await expect(
-      tool.execute(call, { surface: "agent", source: "user", site: "https://example.test", conversationId }),
+      tool.execute(call, {
+        surface: "agent",
+        source: "user",
+        site: "https://example.test",
+        conversationId,
+      }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     await expect(
-      tool.execute(call, { surface: "subagent", source: "subagent", site: "https://example.test", conversationId }),
+      tool.execute(call, {
+        surface: "subagent",
+        source: "subagent",
+        site: "https://example.test",
+        conversationId,
+      }),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(download).not.toHaveBeenCalled();
   });
