@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type FileSystemVersionRecord, WebAssistDatabase } from "../../platform/storage/database";
 import { FileSystemService } from "./file-system";
 
@@ -70,7 +70,9 @@ describe("FileSystemService", () => {
       { workspaceId: workspace },
     );
     expect(await source.archiveOrigins()).toEqual(["https://archive.example"]);
+    const exportTransaction = vi.spyOn(sourceDatabase, "transaction");
     const archive = await source.exportArchive({ origins: ["https://archive.example"] });
+    expect(exportTransaction).toHaveBeenCalledTimes(1);
     expect(archive.catalog.workspaceId).toBe("*");
     expect(archive.catalog.entries).toHaveLength(2);
     expect(archive.contents).toHaveLength(2);

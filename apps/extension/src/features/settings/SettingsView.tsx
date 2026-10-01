@@ -31,6 +31,7 @@ import { ConversationExportView } from "./ConversationExportView";
 import { DataSettingsView } from "./DataSettingsView";
 import { DriveView } from "./DriveView";
 import { ExtensionsView } from "./ExtensionsView";
+import { GlobalJsonManagerView } from "./GlobalJsonManagerView";
 import {
   extensionVersion,
   findActiveProvider,
@@ -703,6 +704,7 @@ export function SettingsView({
                     setError(undefined);
                   }}
                 />
+                <GlobalJsonManagerView />
               </div>
             </section>
             <NativeProviderSettings

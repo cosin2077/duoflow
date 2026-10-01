@@ -1,8 +1,9 @@
-import { createId } from "@web-assist/contracts";
+import { CanonicalMessageSchema, createId } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
   buildAgentStatusSnapshot,
+  collectAgentWorkingSet,
   createAgentStatusMessage,
   formatAgentStatusForModel,
 } from "./agent-status";
@@ -149,6 +150,150 @@ describe("agent status model projection", () => {
       },
       payload: { focus: "<script>alert('x')</script> & \"quoted\"" },
     });
+  });
+
+  it("projects shared JSON directory changes as bounded untrusted status", () => {
+    const snapshot = buildAgentStatusSnapshot({
+      globalJsonUpdates: ["global/config 新增：<script> & notes", "task:batch_1/checkpoint 已更新"],
+    });
+    const formatted = formatAgentStatusForModel(snapshot);
+
+    expect(snapshot.globalJsonUpdates).toEqual([
+      "global/config 新增：<script> & notes",
+      "task:batch_1/checkpoint 已更新",
+    ]);
+    expect(formatted).toContain("共享 JSON 目录变化");
+    expect(formatted).toContain("&lt;script&gt; &amp; notes");
+    expect(formatted).not.toContain("<script>");
+    expect(formatted).toContain('trust="untrusted"');
+  });
+
+  it("bounds shared JSON changes and formats them before active todo", () => {
+    const snapshot = buildAgentStatusSnapshot({
+      globalJsonUpdates: Array.from({ length: 20 }, (_, index) => `${index} ${"变化".repeat(180)}`),
+      notebook: {
+        todo: [{ id: "todo-1", text: "continue task", status: "in_progress" }],
+      },
+    });
+    const formatted = formatAgentStatusForModel(snapshot);
+
+    expect(JSON.stringify(snapshot.globalJsonUpdates).length).toBeLessThanOrEqual(700);
+    expect(formatted.indexOf("共享 JSON 目录变化")).toBeLessThan(formatted.indexOf("待办："));
+  });
+
+  it("collects only successful FileSystem results and keeps the latest read range", () => {
+    const conversationId = createId("conversation");
+    const callIds = [createId("tool"), createId("tool")];
+    const messages = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          { id: callIds[0], name: "file_system", arguments: { action: "read", fileRef: "file_a" } },
+          { id: callIds[1], name: "file_system", arguments: { action: "read", fileRef: "file_a" } },
+        ],
+        toolCallIds: callIds,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "tool",
+        content: "",
+        toolResult: {
+          toolCallId: callIds[0],
+          name: "file_system",
+          result: JSON.stringify({
+            ok: true,
+            file: { fileRef: "file_a", path: "notes/plan.md", revision: "1" },
+            range: { offset: 0, end: 100 },
+            complete: false,
+            nextCursor: "opaque-cursor",
+          }),
+          outputTrust: "generated-data",
+          status: "completed",
+        },
+        toolCallIds: [],
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "tool",
+        content: "",
+        toolResult: {
+          toolCallId: callIds[1],
+          name: "file_system",
+          result: JSON.stringify({
+            ok: true,
+            file: { fileRef: "file_a", path: "notes/plan.md", revision: "1" },
+            range: { offset: 100, end: 200 },
+            complete: true,
+          }),
+          outputTrust: "generated-data",
+          status: "completed",
+        },
+        toolCallIds: [],
+        createdAt: 3,
+        updatedAt: 3,
+      }),
+    ];
+
+    expect(collectAgentWorkingSet(messages)).toEqual([
+      {
+        fileRef: "file_a",
+        path: "notes/plan.md",
+        revision: "1",
+        range: { offset: 100, end: 200 },
+        complete: true,
+      },
+    ]);
+    expect(
+      collectAgentWorkingSet([
+        messages[0]!,
+        CanonicalMessageSchema.parse({
+          id: createId("message"),
+          conversationId,
+          role: "tool",
+          content: "",
+          toolResult: {
+            toolCallId: callIds[0],
+            name: "file_system",
+            result: JSON.stringify({ ok: false, fileRef: "file_uncommitted" }),
+            outputTrust: "generated-data",
+            status: "failed",
+          },
+          toolCallIds: [],
+          createdAt: 4,
+          updatedAt: 4,
+        }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("projects a bounded working set as untrusted file navigation context", () => {
+    const snapshot = buildAgentStatusSnapshot({
+      workingSet: [
+        {
+          fileRef: "file_a",
+          path: "notes/plan.md",
+          revision: "2",
+          range: { offset: 400, end: 600 },
+          complete: false,
+        },
+      ],
+    });
+    const formatted = formatAgentStatusForModel(snapshot);
+
+    expect(snapshot.workingSet).toHaveLength(1);
+    expect(formatted).toContain("工作文件：");
+    expect(formatted).toContain("notes/plan.md");
+    expect(formatted).toContain("待续读");
+    expect(formatted).toContain('trust="untrusted"');
   });
 
   it("creates a transient message without putting status into a transcript", () => {

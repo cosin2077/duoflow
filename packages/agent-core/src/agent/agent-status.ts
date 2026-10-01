@@ -1,6 +1,7 @@
 import {
   type AgentStatusNotebook,
   type AgentStatusTodo,
+  type CanonicalMessage,
   CanonicalMessageSchema,
   type ConversationId,
   createId,
@@ -10,6 +11,20 @@ import {
 import { stringifyUntrustedEnvelope } from "./prompt-envelope";
 
 export const AGENT_STATUS_MAX_CHARS = 3_200;
+const AGENT_STATUS_GLOBAL_JSON_MAX_CHARS = 700;
+const AGENT_STATUS_WORKING_SET_MAX_FILES = 8;
+const AGENT_STATUS_WORKING_SET_MAX_TOKENS = 512;
+
+export interface AgentStatusWorkingFile {
+  fileRef: string;
+  path?: string;
+  revision?: string;
+  version?: string;
+  contentType?: string;
+  range?: Record<string, number>;
+  complete?: boolean;
+  cursorInvalidated?: boolean;
+}
 
 export interface AgentStatusRuntimeFacts {
   phase?: string;
@@ -21,6 +36,8 @@ export interface AgentStatusRuntimeFacts {
   tools?: Record<string, number>;
   lastTool?: string;
   lastToolStatus?: string;
+  globalJsonUpdates?: string[];
+  workingSet?: AgentStatusWorkingFile[];
 }
 
 export interface AgentStatusProjectionInput extends AgentStatusRuntimeFacts {
@@ -49,6 +66,8 @@ export interface AgentStatusSnapshot {
   evidenceRefs?: string[];
   verification?: AgentStatusNotebook["verification"];
   stopReason?: string;
+  globalJsonUpdates?: string[];
+  workingSet?: AgentStatusWorkingFile[];
 }
 
 function statusText(value: unknown, max: number): string {
@@ -74,6 +93,161 @@ function boundedEntries(value: unknown): Record<string, number> {
     .sort((left, right) => right[1] - left[1])
     .slice(0, 8);
   return Object.fromEntries(entries);
+}
+
+function boundedRange(value: unknown): Record<string, number> | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const range: Record<string, number> = {};
+  for (const key of ["offset", "limit", "start", "end", "startLine", "endLine"]) {
+    const number = Number((value as Record<string, unknown>)[key]);
+    if (Number.isSafeInteger(number) && number >= 0) range[key] = number;
+  }
+  return Object.keys(range).length > 0 ? range : undefined;
+}
+
+function statusTokenEstimate(value: string): number {
+  const parts = value.match(/[\p{Script=Han}\p{P}\p{S}]|[\p{L}\p{N}]+/gu) ?? [];
+  return parts.reduce((total, part) => {
+    const isSingleCodePoint = Array.from(part).length === 1;
+    return total + (isSingleCodePoint ? 1 : Math.ceil(Array.from(part).length / 4));
+  }, 0);
+}
+
+function workingSetLine(file: AgentStatusWorkingFile): string {
+  const parts = [file.path || file.fileRef];
+  if (file.path && file.path !== file.fileRef) parts.push(`fileRef ${file.fileRef}`);
+  if (file.revision || file.version) parts.push(`版本 ${file.revision || file.version}`);
+  if (file.range) parts.push(`范围 ${JSON.stringify(file.range)}`);
+  if (file.cursorInvalidated) parts.push("需从范围末尾重读");
+  else if (file.complete === false) parts.push("待续读");
+  else if (file.complete === true) parts.push("已读完");
+  return parts.join(" · ");
+}
+
+function workingSetFromInput(value: unknown): AgentStatusWorkingFile[] {
+  if (!Array.isArray(value)) return [];
+  const recent = value.slice(-AGENT_STATUS_WORKING_SET_MAX_FILES);
+  const files: AgentStatusWorkingFile[] = [];
+  let usedTokens = statusTokenEstimate("工作文件：\n");
+  for (const raw of recent.reverse()) {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
+    const entry = raw as Record<string, unknown>;
+    const fileRef = statusText(entry.fileRef, 4_096);
+    if (!fileRef) continue;
+    const file: AgentStatusWorkingFile = { fileRef };
+    for (const key of ["path", "revision", "version", "contentType"] as const) {
+      const text = statusText(entry[key], key === "path" ? 180 : 80);
+      if (text) file[key] = text;
+    }
+    const range = boundedRange(entry.range);
+    if (range) file.range = range;
+    if (entry.complete === true || entry.complete === false) file.complete = entry.complete;
+    if (entry.cursorInvalidated === true) file.cursorInvalidated = true;
+    const cost = statusTokenEstimate(`- ${workingSetLine(file)}\n`);
+    if (usedTokens + cost > AGENT_STATUS_WORKING_SET_MAX_TOKENS) continue;
+    usedTokens += cost;
+    files.push(file);
+  }
+  return files;
+}
+
+function parseToolResult(value: string): unknown {
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Rebuilds file references from successful FileSystem tool results in the live transcript. */
+export function collectAgentWorkingSet(messages: readonly CanonicalMessage[]): AgentStatusWorkingFile[] {
+  const calls = new Map<string, { name: string; arguments: unknown }>();
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      calls.set(call.id, { name: call.name, arguments: call.arguments });
+    }
+  }
+
+  const references = new Map<string, AgentStatusWorkingFile>();
+  const visit = (
+    value: unknown,
+    inherited: Partial<AgentStatusWorkingFile> = {},
+    seen = new WeakSet<object>(),
+    depth = 0,
+  ) => {
+    if (depth > 12 || typeof value !== "object" || value === null || seen.has(value)) return;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, inherited, seen, depth + 1);
+      return;
+    }
+    const row = value as Record<string, unknown>;
+    const descriptor =
+      (typeof row.fileInfo === "object" && row.fileInfo !== null ? row.fileInfo : undefined) ??
+      (typeof row.file === "object" && row.file !== null ? row.file : undefined) ??
+      inherited;
+    const fileDescriptor = descriptor as Record<string, unknown>;
+    const path = statusText(fileDescriptor.path ?? row.path ?? inherited.path, 180);
+    const revision = statusText(fileDescriptor.revision ?? row.revision ?? inherited.revision, 80);
+    const version = statusText(fileDescriptor.version ?? row.version ?? inherited.version, 80);
+    const contentType = statusText(
+      fileDescriptor.contentType ?? row.contentType ?? inherited.contentType,
+      80,
+    );
+    const range = boundedRange(row.range) ?? boundedRange(inherited.range);
+    const complete =
+      typeof row.complete === "boolean"
+        ? row.complete
+        : typeof inherited.complete === "boolean"
+          ? inherited.complete
+          : undefined;
+    const cursorInvalidated = row.cursorInvalidated === true || inherited.cursorInvalidated === true;
+    const next: Partial<AgentStatusWorkingFile> = {
+      ...(path ? { path } : {}),
+      ...(revision ? { revision } : {}),
+      ...(version ? { version } : {}),
+      ...(contentType ? { contentType } : {}),
+      ...(range === undefined ? {} : { range }),
+      ...(complete === undefined ? {} : { complete }),
+      ...(cursorInvalidated ? { cursorInvalidated: true } : {}),
+    };
+    const rawRef = row.fileRef ?? row.file_ref;
+    if (typeof rawRef === "string" && rawRef.trim()) {
+      const fileRef = rawRef.trim();
+      const previous = references.get(fileRef);
+      references.delete(fileRef);
+      const merged: AgentStatusWorkingFile = { fileRef };
+      for (const key of ["path", "revision", "version", "contentType"] as const) {
+        const text = next[key] ?? previous?.[key];
+        if (text) merged[key] = text;
+      }
+      const mergedRange = next.range ?? previous?.range;
+      if (mergedRange) merged.range = mergedRange;
+      const mergedComplete = next.complete ?? previous?.complete;
+      if (mergedComplete !== undefined) merged.complete = mergedComplete;
+      if (next.cursorInvalidated || previous?.cursorInvalidated) merged.cursorInvalidated = true;
+      references.set(fileRef, merged);
+    }
+    for (const child of Object.values(row)) visit(child, next, seen, depth + 1);
+  };
+
+  for (const message of messages) {
+    if (message.role !== "tool" || !message.toolResult) continue;
+    const call = calls.get(message.toolResult.toolCallId);
+    if (call?.name !== "file_system" || message.toolResult.status === "failed") continue;
+    const result = parseToolResult(message.toolResult.result);
+    if (typeof result !== "object" || result === null || Array.isArray(result)) continue;
+    const row = result as Record<string, unknown>;
+    if (row.ok === false || row.error || row.status === "failed" || row.status === "error") continue;
+    const args = call.arguments;
+    const action =
+      typeof args === "object" && args !== null
+        ? String((args as Record<string, unknown>).action ?? "").toLowerCase()
+        : "";
+    visit(result);
+    if (action === "read") visit(args);
+  }
+  return [...references.values()];
 }
 
 function snapshotLength(snapshot: AgentStatusSnapshot): number {
@@ -126,6 +300,18 @@ export function buildAgentStatusSnapshot(
     snapshot.evidenceRefs = notebook.evidenceRefs.slice(0, 4).map((ref) => statusText(ref, 100));
   if (taskMatches && notebook.goal) snapshot.verification = notebook.verification;
   if (taskMatches && notebook.stopReason) snapshot.stopReason = notebook.stopReason;
+  const globalJsonUpdates: string[] = [];
+  for (const item of input.globalJsonUpdates ?? []) {
+    if (globalJsonUpdates.length >= 5) break;
+    const value = statusText(item, 180);
+    if (!value) continue;
+    const candidate = [...globalJsonUpdates, value];
+    if (JSON.stringify(candidate).length > AGENT_STATUS_GLOBAL_JSON_MAX_CHARS) break;
+    globalJsonUpdates.push(value);
+  }
+  if (globalJsonUpdates.length > 0) snapshot.globalJsonUpdates = globalJsonUpdates;
+  const workingSet = workingSetFromInput(input.workingSet);
+  if (workingSet.length > 0) snapshot.workingSet = workingSet;
 
   while (snapshotLength(snapshot) > AGENT_STATUS_MAX_CHARS) {
     if (snapshot.recent !== undefined && snapshot.recent.length > 0) {
@@ -139,6 +325,13 @@ export function buildAgentStatusSnapshot(
       const keys = Object.keys(snapshot.tools);
       delete snapshot.tools[keys.at(-1) as string];
       if (Object.keys(snapshot.tools).length === 0) delete snapshot.tools;
+    } else if (snapshot.globalJsonUpdates !== undefined && snapshot.globalJsonUpdates.length > 1) {
+      snapshot.globalJsonUpdates = snapshot.globalJsonUpdates.slice(0, -1);
+    } else if (snapshot.globalJsonUpdates !== undefined) {
+      delete snapshot.globalJsonUpdates;
+    } else if (snapshot.workingSet !== undefined && snapshot.workingSet.length > 0) {
+      snapshot.workingSet = snapshot.workingSet.slice(0, -1);
+      if (snapshot.workingSet.length === 0) delete snapshot.workingSet;
     } else if (snapshot.lastToolStatus !== undefined) {
       delete snapshot.lastToolStatus;
     } else if (snapshot.lastTool !== undefined) {
@@ -231,6 +424,9 @@ export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string
   addField("任务状态", snapshot.taskStatus);
   addField("验证状态", snapshot.verification);
   addField("停止原因", snapshot.stopReason);
+  addSection("共享 JSON 目录变化", snapshot.globalJsonUpdates, (item) =>
+    escapeAgentStatusXml(item),
+  );
   addSection(
     "工具统计",
     Object.entries(snapshot.tools ?? {}),
@@ -240,6 +436,9 @@ export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string
     "待办",
     snapshot.todo,
     (item) => `[${escapeAgentStatusXml(item.status)}] ${escapeAgentStatusXml(item.text)}`,
+  );
+  addSection("工作文件", snapshot.workingSet, (item) =>
+    escapeAgentStatusXml(workingSetLine(item)),
   );
   addSection("近期事项", snapshot.recent, (item) => escapeAgentStatusXml(item));
   addSection("证据引用", snapshot.evidenceRefs, (item) => escapeAgentStatusXml(item));

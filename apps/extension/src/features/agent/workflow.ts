@@ -1,6 +1,7 @@
 import {
   type AgentCheckpoint,
   type AgentToolDispatcher,
+  collectAgentWorkingSet,
   estimateModelRequestTokens,
   isContextWindowExceededError,
   isNormalModelCompletion,
@@ -50,6 +51,7 @@ import {
   ProviderProfileSchema,
   type QueuedInstruction,
   type QueuedInstructionId,
+  ResearchAnchorIdSchema,
   RunIdSchema,
   type RunMode,
   RunModeSchema,
@@ -101,6 +103,7 @@ import {
   prepareContextSummaryUserHistory,
   validateContextSummary,
 } from "./context-summary";
+import { GlobalJsonFileSystem, globalJsonDirectoryPrompt } from "./global-json";
 import {
   DEEP_RESEARCH_SYSTEM_PROMPT,
   isDeepResearchRequest,
@@ -1346,10 +1349,15 @@ export class AgentWorkflow {
     const now = this.now();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const messages = this.cloneMessages(snapshot.messages.slice(0, index + 1), conversationId, now);
+    const siteOrigin = conversationSiteOrigin(target.url);
     const conversation = ConversationSchema.parse({
       id: conversationId,
       title: `${snapshot.conversation.title.slice(0, 193)} · 分支`,
       titleSource: "system",
+      ...(siteOrigin === undefined ? {} : { siteOrigin }),
+      ...(snapshot.conversation.globalJsonTaskId === undefined
+        ? {}
+        : { globalJsonTaskId: snapshot.conversation.globalJsonTaskId }),
       messageIds: messages.map(({ id }) => id),
       createdAt: now,
       updatedAt: now,
@@ -1588,6 +1596,44 @@ export class AgentWorkflow {
     });
   }
 
+  async deleteAnchoredConversationById(
+    anchorId: string,
+    conversationId: Conversation["id"],
+    expectedRevision: number,
+  ): Promise<void> {
+    await this.conversationLease.run(conversationId, async () => {
+      const snapshot = await this.conversations.get(conversationId);
+      if (!snapshot) throw domainError("NOT_FOUND", "Conversation not found");
+      if (snapshot.conversation.revision !== expectedRevision) {
+        throw domainError("REVISION_CONFLICT", "revision conflict", false, {
+          actualRevision: snapshot.conversation.revision,
+        });
+      }
+      const anchor = await this.options.database.researchAnchors.get(
+        ResearchAnchorIdSchema.parse(anchorId),
+      );
+      if (anchor?.kind !== "agent" || anchor.conversationId !== conversationId) {
+        throw domainError("NOT_FOUND", "Conversation anchor not found");
+      }
+      const relatedRuns = (await this.options.supervisor.listRuns()).filter(
+        (run) => run.conversationId === conversationId,
+      );
+      if (
+        relatedRuns.some(
+          (run) =>
+            this.active.has(run.id) ||
+            (!terminalStatuses.has(run.status) && run.status !== "created"),
+        )
+      ) {
+        throw domainError("CONVERSATION_BUSY", "The active conversation cannot be deleted");
+      }
+      await this.removeConversationAggregate(snapshot, relatedRuns, {
+        anchorId,
+        expectedRevision,
+      });
+    });
+  }
+
   async discardDraft(runId: AgentRun["id"]): Promise<void> {
     const snapshot = await this.requireEditableSnapshot(runId);
     await this.conversationLease.run(snapshot.conversation.id, async () => {
@@ -1602,6 +1648,7 @@ export class AgentWorkflow {
   private async removeConversationAggregate(
     snapshot: Pick<AgentSessionSnapshot, "conversation" | "messages">,
     relatedRuns: readonly AgentRun[],
+    guard?: { anchorId: string; expectedRevision: number },
   ): Promise<void> {
     const runIds = relatedRuns.map(({ id }) => id);
     const queuedInstructionIds = await this.options.database.queuedInstructions
@@ -1627,6 +1674,23 @@ export class AgentWorkflow {
         this.options.database.researchAnchors,
       ],
       async () => {
+        if (guard) {
+          const [current, anchor] = await Promise.all([
+            this.options.database.conversations.get(snapshot.conversation.id),
+            this.options.database.researchAnchors.get(ResearchAnchorIdSchema.parse(guard.anchorId)),
+          ]);
+          const revision = current ? ConversationSchema.parse(current).revision : 0;
+          if (revision !== guard.expectedRevision) {
+            throw domainError("REVISION_CONFLICT", "revision conflict", false, {
+              actualRevision: revision,
+            });
+          }
+          if (anchor?.kind !== "agent" || anchor.conversationId !== snapshot.conversation.id) {
+            throw domainError("REVISION_CONFLICT", "Conversation anchor changed", false, {
+              actualRevision: revision,
+            });
+          }
+        }
         const runEvents =
           runIds.length === 0
             ? []
@@ -2905,8 +2969,36 @@ export class AgentWorkflow {
     let run = initial.run;
     let conversation = initial.conversation;
     const messages = [...initial.messages];
+    const globalJson = new GlobalJsonFileSystem(this.options.database, this.now);
+    await this.conversationLease.run(conversationId, async () => {
+      const current = await this.conversations.get(conversationId);
+      if (!current) throw domainError("NOT_FOUND", "Run conversation is missing");
+      conversation = current.conversation;
+      messages.splice(0, messages.length, ...current.messages);
+      if (conversation.globalJsonDirectoryBaseline !== undefined) return;
+      const siteOrigin =
+        conversation.siteOrigin ?? conversationSiteOrigin(initial.run.target?.url);
+      const scopedConversation = {
+        ...conversation,
+        ...(siteOrigin === undefined ? {} : { siteOrigin }),
+      };
+      const baseline = await globalJson.captureDirectoryBaseline(scopedConversation);
+      const next = ConversationSchema.parse({
+        ...scopedConversation,
+        globalJsonDirectoryBaseline: baseline,
+      });
+      if (conversation.ephemeralTask !== true) {
+        if (!(await this.verifyOrRecoverConversationLease(conversationId))) {
+          throw domainError("INTERNAL", "Conversation lease authority is invalid");
+        }
+        const authority = this.durableConversationLease.authority(conversationId);
+        if (!authority) throw domainError("INTERNAL", "Conversation lease authority is missing");
+        await this.conversations.save(next, messages, { lease: authority });
+      }
+      conversation = next;
+    });
     const initialAssistantMessageIds = new Set(
-      initial.messages.filter(({ role }) => role === "assistant").map(({ id }) => id),
+      messages.filter(({ role }) => role === "assistant").map(({ id }) => id),
     );
     const researchMode = initial.run.researchMode === true;
     const maxTurns = researchMode ? 60 : RUNTIME_TURN_SAFETY_LIMIT;
@@ -3304,6 +3396,7 @@ export class AgentWorkflow {
           run.target?.url ?? "about:blank",
           run.target,
         );
+        const directoryPrompt = globalJsonDirectoryPrompt(conversation.globalJsonDirectoryBaseline);
         const runtimeMessages = [
           ...(researchMode
             ? [
@@ -3316,6 +3409,9 @@ export class AgentWorkflow {
             : []),
           ...(runtime?.systemPrompt
             ? [runtimeSystemMessage(initial.conversation.id, runtime.systemPrompt, this.now())]
+            : []),
+          ...(directoryPrompt
+            ? [runtimeSystemMessage(initial.conversation.id, directoryPrompt, this.now())]
             : []),
           ...messages,
         ];
@@ -3368,6 +3464,9 @@ export class AgentWorkflow {
               (message) => message.role === "user",
             );
             const notebook = currentConversation?.conversation.agentStatus;
+            const globalJsonUpdates = currentConversation
+              ? await globalJson.projectDirectoryUpdates(currentConversation.conversation)
+              : [];
             return {
               ...(notebook === undefined ? {} : { notebook }),
               ...(currentTaskCycleId === undefined
@@ -3379,6 +3478,10 @@ export class AgentWorkflow {
               maxIterations: maxTurns,
               queue: queued.length,
               toolCalls: Math.max(toolCalls, persistedToolCalls.length),
+              ...(globalJsonUpdates.length === 0 ? {} : { globalJsonUpdates }),
+              ...(currentConversation === undefined
+                ? {}
+                : { workingSet: collectAgentWorkingSet(currentConversation.messages) }),
               ...toolFacts,
             };
           },

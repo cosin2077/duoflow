@@ -1,6 +1,6 @@
 {
   "name": "@web-assist/extension",
-  "version": "0.69.0",
+  "version": "0.69.9",
   "private": true,
   "type": "module",
   "scripts": {

@@ -5,6 +5,7 @@ import { WebAssistDatabase } from "../../platform/storage/database";
 import { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
+import { GlobalJsonFileSystem } from "./global-json";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -89,5 +90,46 @@ describe("registerFileSystemTool", () => {
       { workspaceId: "origin:https://files.example:conversation:conversation-stream" },
     );
     expect(result).toMatchObject({ file: { encoding: "binary", bytes: 4 } });
+  });
+
+  it("routes global JSON actions through IndexedDB and marks writes as state changes", async () => {
+    const database = new WebAssistDatabase(`global-json-tool-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const globalJson = new GlobalJsonFileSystem(database);
+    const tool = registerFileSystemTool(new ToolRegistry(), service, globalJson).get("file_system");
+    if (!tool) throw new Error("FileSystem tool was not registered");
+    const call = {
+      id: "tool_global_write",
+      arguments: {
+        scope: "global",
+        action: "write",
+        namespace: "global",
+        key: "project.settings",
+        value: '{"name":"extension"}',
+      },
+    } as unknown as ToolCall;
+
+    await expect(
+      tool.execute(call, {
+        site: "https://files.example/article",
+        conversationId: "conversation-global-json",
+        surface: "agent",
+      }),
+    ).resolves.toMatchObject({ observation: expect.stringContaining('"created":true') });
+    expect(tool.classifyCapability?.(call)).toMatchObject({
+      effect: "reversible-write",
+      risk: "medium",
+    });
+    await expect(
+      globalJson.execute(
+        { action: "read", namespace: "global", key: "project.settings" },
+        {
+          site: "https://files.example/article",
+          conversationId: "conversation-global-json",
+          surface: "agent",
+        },
+      ),
+    ).resolves.toMatchObject({ content: '{"name":"extension"}' });
   });
 });

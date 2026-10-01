@@ -1,7 +1,7 @@
 import {
   ArtifactIdSchema,
-  domainError,
   type Conversation,
+  domainError,
   type PageTarget,
   type ToolDefinition,
 } from "@web-assist/contracts";
@@ -10,8 +10,8 @@ import { createRpcClient } from "../../platform/messaging/client";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
 import { bytesToBase64 } from "../backup/types";
-import { MAX_UPLOAD_FILE_BYTES } from "../page-control/upload-policy";
 import { registerBrowserControlTools } from "../browser-control/tools";
+import { MAX_UPLOAD_FILE_BYTES } from "../page-control/upload-policy";
 import type { PageSourceWorkspaceApi } from "../page-source/source";
 import { registerPageSourceTools } from "../page-source/tools";
 import { PageAnnotationRepository, PageAnnotationService } from "../research/annotation-v3";
@@ -26,10 +26,11 @@ import {
   registerBrowserRuntimeTools,
 } from "./browser-runtime-tools";
 import { registerConversationTools } from "./conversation-tools";
-import { registerAgentLibraryTool } from "./library-tools";
-import { MAX_FILE_BYTES, type FileSystemService } from "./file-system";
+import { type FileSystemService, MAX_FILE_BYTES } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 import { registerFileTools } from "./file-tools";
+import { GlobalJsonFileSystem } from "./global-json";
+import { registerAgentLibraryTool } from "./library-tools";
 import { registerMemoryTools } from "./memory-tools";
 import type { ModelProcessingService } from "./model-processing";
 import { registerModelProcessingTools } from "./model-tools";
@@ -38,8 +39,8 @@ import { registerPageModificationTools } from "./page-modification-tools";
 import {
   type BrowserNavigationExecutor,
   type PageCommandSender,
-  type UploadAttachmentResolver,
   registerPageTools,
+  type UploadAttachmentResolver,
 } from "./page-tools";
 import { registerReadingAidTools } from "./reading-aid-tools";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
@@ -68,7 +69,7 @@ function createUploadAttachmentResolver(
       throw domainError("PERMISSION_DENIED", "fileRef 不属于当前会话的用户附件");
     }
     const artifact = await artifacts.get(artifactId);
-    if (!artifact || artifact.kind !== "file") {
+    if (artifact?.kind !== "file") {
       throw domainError("NOT_FOUND", "当前会话附件原件不可用");
     }
     if (
@@ -131,11 +132,17 @@ export interface BrowserToolDependencies {
     expectedRevision: number,
   ) => Promise<Conversation>;
   deleteConversation?: (id: Conversation["id"], expectedRevision: number) => Promise<void>;
+  deleteAnchoredConversation?: (
+    anchorId: string,
+    id: Conversation["id"],
+    expectedRevision: number,
+  ) => Promise<void>;
   revealConversation?: (
     id: Conversation["id"],
     origin: string,
   ) => Promise<"revealed" | "source_page_opened" | "not_found">;
   openSourcePage?: (url: string) => Promise<void>;
+  listPageTargets?: () => PageTarget[];
   isPageModificationEnabled(): Promise<boolean>;
   resolveUiToolDefinition?: (
     name: string,
@@ -245,6 +252,7 @@ export function createBrowserToolRegistry(
   );
   const memories = dependencies.memories ?? new MemoryService(dependencies.database);
   const state = new ToolStateService(dependencies.database);
+  const globalJson = new GlobalJsonFileSystem(dependencies.database);
   const registry = createPageToolRegistry(
     send,
     navigation,
@@ -291,6 +299,9 @@ export function createBrowserToolRegistry(
     ...(dependencies.deleteConversation === undefined
       ? {}
       : { deleteConversation: dependencies.deleteConversation }),
+    ...(dependencies.deleteAnchoredConversation === undefined
+      ? {}
+      : { deleteAnchoredConversation: dependencies.deleteAnchoredConversation }),
     ...(dependencies.revealConversation === undefined
       ? {}
       : { revealConversation: dependencies.revealConversation }),
@@ -301,9 +312,12 @@ export function createBrowserToolRegistry(
       ? {}
       : { renderAnnotations: dependencies.renderAnnotations }),
     sendPageCommand: async (target, command) => send(target, command),
+    ...(dependencies.listPageTargets === undefined
+      ? {}
+      : { listPageTargets: dependencies.listPageTargets }),
   });
   registerModelProcessingTools(registry, dependencies.modelProcessing);
-  registerFileSystemTool(registry, dependencies.fileSystem);
+  registerFileSystemTool(registry, dependencies.fileSystem, globalJson);
   registerAgentConfigTool(registry, dependencies.agentConfig);
   if (dependencies.legacyAnnotationTools === true)
     registerReadingAidTools(registry, send, dependencies.database);

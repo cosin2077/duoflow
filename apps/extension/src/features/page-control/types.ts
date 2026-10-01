@@ -379,6 +379,9 @@ export const ClearReadingAidCommandSchema = z
     ids: z.array(z.string().min(1).max(200)).min(1).max(30),
   })
   .strict();
+export const RevealResearchAnchorCommandSchema = z
+  .object({ type: z.literal("revealResearchAnchor"), id: z.string().min(1).max(200) })
+  .strict();
 export const StorageCommandSchema = z
   .object({
     type: z.literal("storage"),
@@ -682,6 +685,7 @@ export const PageCommandSchema = z.discriminatedUnion("type", [
   RenderPageAnnotationsCommandSchema,
   RenderReadingAidCommandSchema,
   ClearReadingAidCommandSchema,
+  RevealResearchAnchorCommandSchema,
   WaitCommandSchema,
   WaitForCommandSchema,
   StorageCommandSchema,

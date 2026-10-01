@@ -400,7 +400,12 @@ describe("PageAnnotationService", () => {
     );
     document.body.innerHTML = "<article><p>Stable target text.</p></article>";
     await service.applyBatch({
-      changes: [createChange("Stable target")],
+      changes: [
+        {
+          ...createChange("automatic-render-recovery"),
+          target: { kind: "text", anchor: { exact: "Stable target" } },
+        },
+      ],
       requestKey: "automatic-render-recovery",
       context,
     });
@@ -416,6 +421,37 @@ describe("PageAnnotationService", () => {
     expect(document.querySelector("mark[data-web-assist-annotation-v3]")?.textContent).toBe(
       "Stable target",
     );
+    renderer.clear();
+  });
+
+  it("recovers an unresolved annotation after the page adds its text inside a large text node", async () => {
+    const largeText = document.createTextNode("unrelated page content ".repeat(40_000));
+    document.body.replaceChildren(largeText);
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: context.pageUrl,
+      target: { kind: "text", anchor: { exact: "late-loaded target" } },
+      presentation: { style: "highlight", color: "yellow" },
+      purpose: "research",
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "agent", sourceConvId: context.ownerConvId },
+      tombstone: false,
+    });
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+
+    expect(renderer.render([record], document.body)).toEqual([
+      expect.objectContaining({ status: "unresolved" }),
+    ]);
+    largeText.textContent += " late-loaded target";
+    await new Promise((resolve) => window.setTimeout(resolve, 220));
+
+    expect(
+      document.querySelector<HTMLElement>(`mark[data-web-assist-annotation-v3="${record.id}"]`)
+        ?.textContent,
+    ).toBe("late-loaded target");
     renderer.clear();
   });
 

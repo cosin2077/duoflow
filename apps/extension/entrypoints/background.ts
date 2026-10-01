@@ -25,6 +25,8 @@ import { loadCompanionTools } from "../src/features/agent/companion-tools";
 import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
 import { FileSystemService } from "../src/features/agent/file-system";
+import { GlobalJsonFileSystem } from "../src/features/agent/global-json";
+import { registerGlobalJsonManagerRoutes } from "../src/features/agent/global-json-routes";
 import {
   lifecycleHookMainWorldCode as buildLifecycleHookMainWorldCode,
   lifecycleHookCancelMainWorldCode,
@@ -1494,6 +1496,11 @@ export default defineBackground(() => {
           workflow.then((agent) => agent.renameConversationById(id, title, expectedRevision)),
         deleteConversation: (id, expectedRevision) =>
           workflow.then((agent) => agent.deleteConversationById(id, expectedRevision)),
+        deleteAnchoredConversation: (anchorId, id, expectedRevision) =>
+          workflow.then((agent) =>
+            agent.deleteAnchoredConversationById(anchorId, id, expectedRevision),
+          ),
+        listPageTargets: () => documents.list().map(pageTargetFromDocument),
         revealConversation: async (id, origin) => {
           const runs = (await database.runs.where("conversationId").equals(id).toArray())
             .filter((run) => run.target?.tabId !== undefined && run.target.url !== undefined)
@@ -2414,6 +2421,7 @@ export default defineBackground(() => {
         timeoutMs: 20_000,
       }),
   });
+  registerGlobalJsonManagerRoutes(settingsRouter, new GlobalJsonFileSystem(database));
   settingsRouter
     .register("settings.lifecycle-hooks.load", z.object({}).strict(), async () => {
       const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);

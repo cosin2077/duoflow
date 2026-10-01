@@ -822,6 +822,13 @@ export class ContentPageExecutor {
         notifyReadingAidChange(this.document, { action: "remove", ids: command.ids });
         return { removed };
       }
+      case "revealResearchAnchor": {
+        const detail: { id: string; revealed: boolean } = { id: command.id, revealed: false };
+        this.document.defaultView?.dispatchEvent(
+          new CustomEvent("web-assist:research-anchor-reveal", { detail }),
+        );
+        return { revealed: detail.revealed };
+      }
       case "wait":
         await new Promise((resolve) => setTimeout(resolve, command.milliseconds));
         return { waited: command.milliseconds };
