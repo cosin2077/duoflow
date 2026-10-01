@@ -6,6 +6,7 @@ import type {
   TrajectoryTraceRecord,
   WebAssistDatabase,
 } from "../../platform/storage/database";
+import { WEB_ASSIST_VERSION } from "../../version";
 
 export type TrajectoryContext = {
   traceId: string;
@@ -399,7 +400,7 @@ export class TrajectoryRecorder {
         mode: input.run.mode,
         source: input.run.source,
         status: input.run.status,
-        scriptVersion: "0.69.0",
+        scriptVersion: WEB_ASSIST_VERSION,
         partialStart: context.partialStart,
       },
       messages: input.messages,

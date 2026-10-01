@@ -572,22 +572,43 @@ export class FileSystemService {
 
   async exportArchive(options: FileSystemArchiveExportOptions = {}): Promise<FileSystemArchive> {
     const allowedOrigins = options.origins === undefined ? undefined : new Set(options.origins);
-    const entries = (await this.database.fileSystemEntries.toArray()).filter((entry) => {
-      const origin = archiveOrigin(entry.workspaceId);
-      return origin !== undefined && (allowedOrigins === undefined || allowedOrigins.has(origin));
-    });
-    const workspaceIds = new Set(entries.map((entry) => entry.workspaceId));
-    const versions = (await this.database.fileSystemVersions.toArray()).filter((version) =>
-      workspaceIds.has(version.workspaceId),
+    const snapshot = await this.database.transaction(
+      "r",
+      this.database.fileSystemEntries,
+      this.database.fileSystemVersions,
+      this.database.fileSystemChunks,
+      async () => {
+        const entries = (await this.database.fileSystemEntries.toArray()).filter((entry) => {
+          const origin = archiveOrigin(entry.workspaceId);
+          return (
+            origin !== undefined &&
+            (allowedOrigins === undefined || allowedOrigins.has(origin))
+          );
+        });
+        const workspaceIds = new Set(entries.map((entry) => entry.workspaceId));
+        const versions = (await this.database.fileSystemVersions.toArray()).filter((version) =>
+          workspaceIds.has(version.workspaceId),
+        );
+        const chunksByVersion = new Map(
+          await Promise.all(
+            versions.map(async (version) => [
+              `${version.workspaceId}\0${version.versionId}`,
+              await this.database.fileSystemChunks
+                .where("[workspaceId+versionId]")
+                .equals([version.workspaceId, version.versionId])
+                .sortBy("chunkIndex"),
+            ] as const),
+          ),
+        );
+        return { entries, versions, chunksByVersion };
+      },
     );
     const contents: Array<{ encoding: "base64"; data: string }> = [];
     const contentParts: FileSystemArchiveCatalog["contentParts"] = [];
     let totalBytes = 0;
-    for (const version of versions) {
-      const chunks = await this.database.fileSystemChunks
-        .where("[workspaceId+versionId]")
-        .equals([version.workspaceId, version.versionId])
-        .sortBy("chunkIndex");
+    for (const version of snapshot.versions) {
+      const chunks =
+        snapshot.chunksByVersion.get(`${version.workspaceId}\0${version.versionId}`) ?? [];
       for (const descriptor of version.chunks) {
         const chunk = chunks.find((item) => item.chunkIndex === descriptor.chunkIndex);
         if (!chunk) throw fsError("version_unavailable", "归档读取文件分块失败");
@@ -609,6 +630,7 @@ export class FileSystemService {
         totalBytes += data.byteLength;
       }
     }
+    const workspaceIds = new Set(snapshot.entries.map((entry) => entry.workspaceId));
     const generations = Object.fromEntries([...workspaceIds].map((id) => [id, null]));
     return {
       catalog: {
@@ -618,8 +640,8 @@ export class FileSystemService {
         workspaceId: "*",
         generations,
         bytes: totalBytes,
-        entries: structuredClone(entries),
-        versions: structuredClone(versions),
+        entries: structuredClone(snapshot.entries),
+        versions: structuredClone(snapshot.versions),
         references: [],
         contentParts,
       },

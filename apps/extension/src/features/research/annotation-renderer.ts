@@ -1109,6 +1109,8 @@ export class PageAnnotationRenderer {
     { outline: string; marker: string | null; title: string | null; tabIndex: string | null }
   >();
   private readonly records = new Map<string, PageAnnotationRecord>();
+  private readonly renderedIds = new Set<string>();
+  private readonly unresolvedIds = new Set<string>();
   private readonly listeners: Array<() => void> = [];
   private readonly card: PageAnnotationCard;
   private interactionLocked = false;
@@ -1203,6 +1205,14 @@ export class PageAnnotationRenderer {
     records: readonly PageAnnotationRecord[],
     root: Document | HTMLElement,
   ): PageAnnotationRenderResult[] {
+    this.resetAutoRecovery();
+    return this.renderRecords(records, root);
+  }
+
+  private renderRecords(
+    records: readonly PageAnnotationRecord[],
+    root: Document | HTMLElement,
+  ): PageAnnotationRenderResult[] {
     this.clear();
     const results: PageAnnotationRenderResult[] = [];
     const text: Array<{ record: PageAnnotationRecord; range: Range }> = [];
@@ -1267,6 +1277,12 @@ export class PageAnnotationRenderer {
         results.push({ id: record.id, status: "unresolved", reason: "range_render_failed" });
       }
     }
+    this.renderedIds.clear();
+    this.unresolvedIds.clear();
+    for (const result of results) {
+      if (result.status === "rendered") this.renderedIds.add(result.id);
+      if (result.status === "unresolved") this.unresolvedIds.add(result.id);
+    }
     this.observePageMutations(root);
     return results;
   }
@@ -1294,6 +1310,8 @@ export class PageAnnotationRenderer {
     this.card.clear();
     for (const dispose of this.listeners.splice(0)) dispose();
     this.records.clear();
+    this.renderedIds.clear();
+    this.unresolvedIds.clear();
     for (const mark of this.marks.splice(0)) {
       const parent = mark.parentNode;
       if (!parent) continue;
@@ -1318,33 +1336,73 @@ export class PageAnnotationRenderer {
     if (!Observer || !pageRoot) return;
     this.observer?.disconnect();
     this.observer = new Observer((mutations) => {
-      if (mutations.length === 0) return;
+      if (!this.hasExternalMutation(mutations)) return;
       this.scheduleAutomaticReconcile(pageRoot);
     });
     this.observer.observe(pageRoot, { childList: true, subtree: true, characterData: true });
   }
 
   private renderedTargetsStillPresent(): boolean {
-    for (const record of this.records.values()) {
-      if (record.tombstone) continue;
-      const target = [...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]")]
-        .find((candidate) => candidate.dataset.webAssistAnnotationV3 === record.id);
+    if (this.unresolvedIds.size > 0) return false;
+    for (const id of this.renderedIds) {
+      const record = this.records.get(id);
+      if (!record || record.tombstone) continue;
+      const target = [
+        ...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]"),
+      ].find((candidate) => candidate.dataset.webAssistAnnotationV3 === id);
       if (!target?.isConnected) return false;
-      if (
-        record.target.kind === "text" &&
-        target.textContent !== record.target.anchor.exact
-      ) return false;
+      if (record.target.kind === "text" && target.textContent !== record.target.anchor.exact)
+        return false;
     }
     return true;
   }
 
   private pageTextFingerprint(root: HTMLElement): string {
-    const value = (root.textContent ?? "").slice(0, 250_000);
+    const walker = this.document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) =>
+        node.parentElement?.closest(
+          "[data-web-assist-root],.wa-root,[data-web-assist-annotation-card],.wa-annotation-card",
+        )
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT,
+    });
+    let value = "";
+    for (let node = walker.nextNode(); node && value.length < 250_000; node = walker.nextNode()) {
+      const remaining = 250_000 - value.length;
+      value += (node.textContent ?? "").slice(0, remaining);
+    }
     let hash = 2_166_136_261;
     for (let index = 0; index < value.length; index += 1) {
       hash = Math.imul(hash ^ value.charCodeAt(index), 16_777_619);
     }
     return `${value.length}:${hash >>> 0}`;
+  }
+
+  private hasExternalMutation(mutations: readonly MutationRecord[]): boolean {
+    const isWebAssistUi = (node: Node): boolean => {
+      const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+      return Boolean(
+        element?.closest(
+          "[data-web-assist-root],.wa-root,[data-web-assist-annotation-card],.wa-annotation-card",
+        ),
+      );
+    };
+    return mutations.some((mutation) => {
+      if (isWebAssistUi(mutation.target)) return false;
+      const changedNodes = [...mutation.addedNodes, ...mutation.removedNodes];
+      return changedNodes.length === 0 || changedNodes.some((node) => !isWebAssistUi(node));
+    });
+  }
+
+  private resetAutoRecovery(): void {
+    this.autoRecoveryFingerprint = "";
+    this.autoRecoveryAttempts = 0;
+    this.autoRecoveryWindowStart = 0;
+    this.autoRecoveryWindowAttempts = 0;
+    if (this.reconcileTimer !== undefined) {
+      this.document.defaultView?.clearTimeout(this.reconcileTimer);
+      this.reconcileTimer = undefined;
+    }
   }
 
   private scheduleAutomaticReconcile(root: HTMLElement): void {
@@ -1369,7 +1427,7 @@ export class PageAnnotationRenderer {
       if (this.autoRecoveryAttempts >= 3 || this.autoRecoveryWindowAttempts >= 3) return;
       this.autoRecoveryAttempts += 1;
       this.autoRecoveryWindowAttempts += 1;
-      void Promise.resolve().then(() => this.render([...this.records.values()], root));
+      void Promise.resolve().then(() => this.renderRecords([...this.records.values()], root));
     }, 150);
   }
 

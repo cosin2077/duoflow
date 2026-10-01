@@ -1330,6 +1330,58 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("captures the shared JSON directory on first run and adds only navigation metadata to the prompt", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    await database.globalState.put({
+      key: "web-assist:global-json:v1",
+      value: {
+        global: {
+          "project.settings": {
+            description: "Private project settings",
+            revision: 1,
+            updatedAt: 10,
+            value: { token: "secret body" },
+            size: 22,
+          },
+        },
+      },
+      updatedAt: 10,
+    });
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          yield { type: "text" as const, delta: "完成" };
+          yield { type: "finish" as const, reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+
+    const started = await workflow.start({ prompt: "读取共享资料", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    const baseline = (await workflow.getSnapshot(started.run.id))?.conversation
+      .globalJsonDirectoryBaseline;
+    expect(baseline).toMatchObject({
+      version: 1,
+      namespaces: [{ namespace: "global", count: 1, items: [{ key: "project.settings" }] }],
+    });
+    const directoryMessage = requests[0]?.messages.find(
+      (message) => message.role === "system" && String(message.content).includes("共享 JSON 目录"),
+    );
+    expect(String(directoryMessage?.content)).toContain("project.settings");
+    expect(String(directoryMessage?.content)).not.toContain("Private project settings");
+    expect(String(directoryMessage?.content)).not.toContain("secret body");
+  });
+
   it("projects persisted tool counts and the latest tool status into the next request", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -1431,8 +1483,22 @@ describe("AgentWorkflow", () => {
     });
     await workflow.waitForIdle(continued.run.id);
 
+    const continuedSnapshot = await workflow.getSnapshot(continued.run.id);
+    if (!continuedSnapshot) throw new Error("continued snapshot is missing");
+    await conversations.save(
+      {
+        ...continuedSnapshot.conversation,
+        globalJsonTaskId: "batch_1",
+        revision: continuedSnapshot.conversation.revision + 1,
+      },
+      continuedSnapshot.messages,
+    );
+
     const forked = await workflow.forkConversation(continued.run.id, assistant.id, target());
     expect(forked.conversation).not.toHaveProperty("agentStatus");
+    expect(forked.conversation.globalJsonTaskId).toBe("batch_1");
+    expect(forked.conversation.siteOrigin).toBe("https://example.test");
+    expect(forked.conversation).not.toHaveProperty("globalJsonDirectoryBaseline");
   });
 
   it("persists cumulative model usage on the run snapshot", async () => {
@@ -4253,6 +4319,61 @@ describe("AgentWorkflow", () => {
     await workflow.deleteConversation(removed.run.id);
 
     await expect(database.researchAnchors.get(anchor.id)).resolves.toBeUndefined();
+  });
+
+  it("deletes an Inline Agent anchor and canonical conversation as one revision-checked aggregate", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const linked = await workflow.createDraft(target());
+    const anchor = ResearchAnchorRecordSchema.parse({
+      id: createId("research"),
+      pageKey: "https://example.test/article",
+      anchor: { exact: "Inline source", prefix: "", suffix: "", start: 0, end: 13 },
+      kind: "agent",
+      conversationId: linked.conversation.id,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await database.researchAnchors.put(anchor);
+
+    await workflow.deleteAnchoredConversationById(
+      anchor.id,
+      linked.conversation.id,
+      linked.conversation.revision,
+    );
+
+    await expect(database.researchAnchors.get(anchor.id)).resolves.toBeUndefined();
+    await expect(database.conversations.get(linked.conversation.id)).resolves.toBeUndefined();
+    await expect(
+      supervisor
+        .listRuns()
+        .then((runs) => runs.filter((run) => run.conversationId === linked.conversation.id)),
+    ).resolves.toEqual([]);
+
+    const stale = await workflow.createDraft(target());
+    const staleAnchor = ResearchAnchorRecordSchema.parse({
+      ...anchor,
+      id: createId("research"),
+      conversationId: stale.conversation.id,
+    });
+    await database.researchAnchors.put(staleAnchor);
+    await expect(
+      workflow.deleteAnchoredConversationById(
+        staleAnchor.id,
+        stale.conversation.id,
+        stale.conversation.revision - 1,
+      ),
+    ).rejects.toMatchObject({ code: "REVISION_CONFLICT" });
+    await expect(database.researchAnchors.get(staleAnchor.id)).resolves.toBeDefined();
+    await expect(database.conversations.get(stale.conversation.id)).resolves.toBeDefined();
   });
 
   it("deletes run-scoped state and only artifacts orphaned by the removed conversation", async () => {

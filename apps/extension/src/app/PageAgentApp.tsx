@@ -2465,6 +2465,20 @@ export function PageAgentApp({
     },
     [conversations, pushPageToast],
   );
+  const revealResearchAnchorById = useCallback(
+    (id: string): boolean => {
+      const record = researchAnchors.find((candidate) => candidate.id === id);
+      const mark = [
+        ...document.querySelectorAll<HTMLElement>("mark[data-web-assist-research]"),
+      ].find((candidate) => candidate.dataset.webAssistResearch === id);
+      if (!record || !mark) return false;
+      mark.scrollIntoView?.({ block: "center", behavior: "smooth" });
+      const bounds = mark.getBoundingClientRect();
+      openResearchAnchor(record, bounds.left, bounds.bottom + 8);
+      return true;
+    },
+    [openResearchAnchor, researchAnchors],
+  );
   const openInlineSelection = useCallback(
     (current: InlineSelectionInput) => {
       const pageUrl = window.location.href;
@@ -2736,15 +2750,23 @@ export function PageAgentApp({
           ? event.target.closest<HTMLElement>("mark[data-web-assist-research]")
           : null;
       if (!target) return;
-      const item = researchAnchors.find((record) => record.id === target.dataset.webAssistResearch);
-      if (!item) return;
+      const id = target.dataset.webAssistResearch;
+      if (!id || !revealResearchAnchorById(id)) return;
       event.preventDefault();
-      const bounds = target.getBoundingClientRect();
-      openResearchAnchor(item, bounds.left, bounds.bottom + 8);
+    };
+    const onResearchAnchorReveal = (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== "object" || !event.detail)
+        return;
+      const detail = event.detail as { id?: unknown; revealed?: unknown };
+      if (typeof detail.id === "string") detail.revealed = revealResearchAnchorById(detail.id);
     };
     document.addEventListener("click", onResearchMarkClick);
-    return () => document.removeEventListener("click", onResearchMarkClick);
-  }, [openResearchAnchor, researchAnchors]);
+    window.addEventListener("web-assist:research-anchor-reveal", onResearchAnchorReveal);
+    return () => {
+      document.removeEventListener("click", onResearchMarkClick);
+      window.removeEventListener("web-assist:research-anchor-reveal", onResearchAnchorReveal);
+    };
+  }, [revealResearchAnchorById]);
 
   const runCaptureAction = (
     region: NormalizedCaptureRegion,

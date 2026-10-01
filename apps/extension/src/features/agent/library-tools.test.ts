@@ -296,4 +296,31 @@ describe("manage_agent_library", () => {
     expect(deletedOtherPage.storage).toBe("deleted");
     expect(renderAnnotations).toHaveBeenCalledTimes(1);
   });
+
+  it("reveals an Inline Agent anchor in an already open source document", async () => {
+    const database = createDatabase();
+    const sendPageCommand = vi.fn(async () => ({ revealed: true }));
+    const conversationId = createId("conversation");
+    await database.conversations.put(conversation({ id: conversationId }));
+    const record = anchorRecord(conversationId);
+    await database.researchAnchors.put(record);
+    const { registry } = setup(database, {
+      listPageTargets: () => [
+        { tabId: 2, frameId: 0, url: pageUrl, documentId: "source-document" },
+      ],
+      sendPageCommand,
+    });
+
+    const result = await execute(registry, {
+      action: "reveal",
+      ref: `anchor:${record.id}`,
+      resource: "clip",
+    });
+
+    expect(result).toMatchObject({ status: "revealed" });
+    expect(sendPageCommand).toHaveBeenCalledWith(
+      { tabId: 2, frameId: 0, url: pageUrl, documentId: "source-document" },
+      { type: "revealResearchAnchor", id: record.id },
+    );
+  });
 });

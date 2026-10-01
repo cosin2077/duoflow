@@ -2,6 +2,7 @@ import { domainError, type ToolCapability } from "@web-assist/contracts";
 import { z } from "zod";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { FileAction, FileRange, FileSystemService } from "./file-system";
+import { GlobalJsonActionSchema, type GlobalJsonFileSystem } from "./global-json";
 import { verifyResearchArtifacts } from "./research-verification";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -214,8 +215,15 @@ const fileSystemParameters = objectParameters(
         "edit",
         "remove",
         "verify_research",
+        "link_task",
       ],
     },
+    scope: { type: "string", enum: ["conversation", "global"] },
+    namespace: { type: "string", minLength: 1, maxLength: 256 },
+    key: { type: "string", minLength: 1, maxLength: 120 },
+    value: { type: "string", maxLength: 131_072 },
+    description: { type: "string", maxLength: 160 },
+    offset: { type: "integer", minimum: 0 },
     path: { type: "string", maxLength: 1_024 },
     fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
     range: {
@@ -335,17 +343,40 @@ function withoutOperationId(input: FileSystemToolInput): FileSystemActionInput {
 export function registerFileSystemTool(
   registry: ToolRegistry,
   service: FileSystemService | undefined,
+  globalJson?: GlobalJsonFileSystem,
 ): ToolRegistry {
   registry.register(
     defineTool(
       "file_system",
-      "管理当前 Agent 会话的本地、版本化 FileSystem 工作区；文件正文不会自动发送给模型，使用 read/search 按需读取。",
+      "管理当前会话的版本化文件工作区，以及跨站共享的 global/site/task JSON 工作区；文件与 JSON 正文都需通过 read/search 按需读取。全局写入要求读取后携带 expectedRevision。",
       fileSystemParameters,
       fileSystemRead,
     ),
     async (call, context) => {
+      const rawInput = call.arguments as Record<string, unknown>;
+      if (rawInput.scope === "global") {
+        if (
+          rawInput.path !== undefined ||
+          rawInput.fileRef !== undefined ||
+          rawInput.workspaceId !== undefined
+        ) {
+          throw domainError(
+            "INVALID_MESSAGE",
+            "全局 JSON 使用 namespace/key，不接受 workspaceId/path/fileRef",
+          );
+        }
+        if (!globalJson)
+          throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化全局 JSON 工作区");
+        const { scope: _scope, ...globalArguments } = rawInput;
+        const input = GlobalJsonActionSchema.parse(globalArguments);
+        return { observation: JSON.stringify(await globalJson.execute(input, context)) };
+      }
       if (!service) throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem");
-      const parsedInput = fileSystemInputSchema.parse(call.arguments);
+      const localArguments =
+        rawInput.scope === "conversation"
+          ? Object.fromEntries(Object.entries(rawInput).filter(([key]) => key !== "scope"))
+          : rawInput;
+      const parsedInput = fileSystemInputSchema.parse(localArguments);
       if (parsedInput.action === "verify_research") {
         if (context.surface === "subagent" || context.researchMode !== true) {
           return {
@@ -416,7 +447,20 @@ export function registerFileSystemTool(
       };
     },
     (call) => {
-      const parsed = fileSystemInputSchema.safeParse(call.arguments);
+      const raw = call.arguments as Record<string, unknown>;
+      if (raw.scope === "global") {
+        const { scope: _scope, ...globalArguments } = raw;
+        const parsedGlobal = GlobalJsonActionSchema.safeParse(globalArguments);
+        return (parsedGlobal.success &&
+        ["write", "remove", "link_task"].includes(parsedGlobal.data.action)
+          ? fileSystemWrite
+          : fileSystemRead) as unknown as ToolCapability;
+      }
+      const localArguments =
+        raw.scope === "conversation"
+          ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== "scope"))
+          : raw;
+      const parsed = fileSystemInputSchema.safeParse(localArguments);
       return (parsed.success && isWrite(parsed.data.action)
         ? fileSystemWrite
         : fileSystemRead) as unknown as ToolCapability;
