@@ -7,6 +7,7 @@ import {
   createId,
   type QueuedInstruction,
   type QueuedInstructionId,
+  type ReadingAidResult,
   type TextQuoteAnchor,
   type ToolCall,
 } from "@web-assist/contracts";
@@ -622,6 +623,7 @@ export function TranslationCard({
   kind = "translation",
   selectedText,
   result,
+  readingAid,
   error,
   loading = false,
   position,
@@ -636,6 +638,7 @@ export function TranslationCard({
   kind?: "translation" | "explanation";
   selectedText: string;
   result?: string;
+  readingAid?: ReadingAidResult;
   error?: string;
   loading?: boolean;
   position: ResearchPopoverPosition;
@@ -648,6 +651,17 @@ export function TranslationCard({
   onSizeChange?(size: { width: number; height: number }): void;
 }) {
   const label = kind === "explanation" ? "解释" : "翻译";
+  const sections = readingAid
+    ? [
+        ...(readingAid.translation ? [{ title: "译文", content: readingAid.translation }] : []),
+        ...(readingAid.explanation ? [{ title: "释义", content: readingAid.explanation }] : []),
+      ]
+    : result
+      ? [{ title: kind === "explanation" ? "解释" : "译文", content: result }]
+      : [];
+  const promotedResult = readingAid
+    ? sections.map(({ title, content }) => `${title}：\n${content}`).join("\n\n")
+    : (result ?? "");
   const dragRef = useRef<
     | {
         startX: number;
@@ -840,16 +854,38 @@ export function TranslationCard({
             {error}
           </p>
         ) : null}
-        {result ? (
-          <section className="wa-xlate-sec">
-            <span className="wa-xlate-label">{kind === "explanation" ? "解释" : "译文"}</span>
+        {sections.map(({ title, content }) => (
+          <section className="wa-xlate-sec" key={title}>
+            <span className="wa-xlate-label">{title}</span>
             <div className="wa-xlate-result">
-              <SafeMarkdown>{result}</SafeMarkdown>
+              <SafeMarkdown>{content}</SafeMarkdown>
             </div>
           </section>
+        ))}
+        {readingAid?.sources.length ? (
+          <section className="wa-xlate-sec">
+            <span className="wa-xlate-label">来源</span>
+            <ul aria-label="参考来源">
+              {readingAid.sources.map((source) => {
+                const url = new URL(source.url);
+                if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+                return (
+                  <li key={source.url}>
+                    <a href={url.href} target="_blank" rel="noopener noreferrer">
+                      {source.title || source.url}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         ) : null}
-        {result && onPromote ? (
-          <button type="button" className="wa-xlate-promote" onClick={() => onPromote(result)}>
+        {sections.length > 0 && onPromote ? (
+          <button
+            type="button"
+            className="wa-xlate-promote"
+            onClick={() => onPromote(promotedResult)}
+          >
             <ArrowUpRight aria-hidden="true" size={15} />
             {kind === "explanation" ? "打开主会话讨论解释" : "打开主会话"}
           </button>

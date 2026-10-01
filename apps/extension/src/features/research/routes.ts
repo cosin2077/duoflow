@@ -7,6 +7,7 @@ import {
   ManagePageAnnotationsInputSchema,
   NewMemoryInputSchema,
   NewResearchAnchorSchema,
+  ReadingAidResultSchema,
   ResearchAnchorIdSchema,
   TextQuoteAnchorSchema,
 } from "@web-assist/contracts";
@@ -343,9 +344,15 @@ export function registerResearchRoutes<T extends RpcRouter>(
           id: ResearchAnchorIdSchema,
           content: z.string().trim().min(1).max(100_000),
           model: z.string().trim().min(1).max(500),
+          readingAid: ReadingAidResultSchema.nullable().optional(),
         })
         .strict(),
-      ({ id, content, model }) => researchAnchors.updateTranslation(id, { content, model }),
+      ({ id, content, model, readingAid }) =>
+        researchAnchors.updateTranslation(id, {
+          content,
+          model,
+          ...(readingAid === undefined ? {} : { readingAid }),
+        }),
     )
     .register(
       "research.anchor.list",
@@ -384,6 +391,15 @@ export function registerResearchRoutes<T extends RpcRouter>(
             text: z.string().trim().min(1).max(100_000),
             targetLanguage: z.string().trim().min(1).max(100),
             pageUrl: PageUrlSchema,
+            context: z
+              .object({
+                before: z.string().max(500).optional(),
+                after: z.string().max(500).optional(),
+                paragraph: z.string().max(3_000).optional(),
+                title: z.string().max(500).optional(),
+              })
+              .strict()
+              .optional(),
           })
           .strict(),
         z
@@ -391,6 +407,15 @@ export function registerResearchRoutes<T extends RpcRouter>(
             kind: z.literal("explain"),
             text: z.string().trim().min(1).max(100_000),
             pageUrl: PageUrlSchema,
+            context: z
+              .object({
+                before: z.string().max(500).optional(),
+                after: z.string().max(500).optional(),
+                paragraph: z.string().max(3_000).optional(),
+                title: z.string().max(500).optional(),
+              })
+              .strict()
+              .optional(),
           })
           .strict(),
         z
@@ -399,6 +424,15 @@ export function registerResearchRoutes<T extends RpcRouter>(
             text: z.string().trim().min(1).max(100_000),
             question: z.string().trim().min(1).max(100_000),
             pageUrl: PageUrlSchema,
+            context: z
+              .object({
+                before: z.string().max(500).optional(),
+                after: z.string().max(500).optional(),
+                paragraph: z.string().max(3_000).optional(),
+                title: z.string().max(500).optional(),
+              })
+              .strict()
+              .optional(),
           })
           .strict(),
       ]),

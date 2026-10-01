@@ -65,6 +65,132 @@ describe("ContentPageExecutor", () => {
     );
   });
 
+  it("captures additional actionable controls with accurate roles and state", () => {
+    document.body.innerHTML = `
+      <input type="checkbox" aria-label="Remember me" checked>
+      <input type="radio" aria-label="Monthly" checked>
+      <input type="range" aria-label="Volume">
+      <input type="search" aria-label="Search">
+      <input type="number" aria-label="Quantity">
+      <select aria-label="Plan">
+        <option>Basic</option><option selected>Pro</option><option>Team</option>
+      </select>
+      <button tabindex="0" onclick="">Custom action</button>
+      <div role="menuitemcheckbox" aria-label="Notifications" aria-checked="true"></div>
+      <div role="slider" aria-label="Brightness"></div>
+      <div aria-label="Open menu" aria-haspopup="menu"></div>
+      <input id="named-by" aria-labelledby="named-by-label">
+      <span id="named-by-label">Search by label</span>
+      <details><summary>Advanced options</summary></details>
+      <fieldset disabled><button aria-label="Disabled button"></button></fieldset>
+      <div inert><button>Unavailable subtree</button></div>
+      <button style="opacity: 0">Transparent control</button>
+      <div contenteditable="false" aria-label="Not editable"></div>
+    `;
+
+    const snapshot = new ContentPageExecutor(document, "document-1").snapshot();
+    const nodesByName = new Map(snapshot.nodes.map((node) => [node.name, node]));
+
+    expect(nodesByName.get("Remember me")).toMatchObject({ role: "checkbox", checked: true });
+    expect(nodesByName.get("Monthly")).toMatchObject({ role: "radio", checked: true });
+    expect(nodesByName.get("Volume")).toMatchObject({ role: "slider" });
+    expect(nodesByName.get("Search")).toMatchObject({ role: "searchbox" });
+    expect(nodesByName.get("Quantity")).toMatchObject({ role: "spinbutton" });
+    expect(nodesByName.get("Plan")).toMatchObject({
+      role: "combobox",
+      current: "Pro",
+      options: ["Basic", "Pro", "Team"],
+    });
+    expect(nodesByName.get("Notifications")).toMatchObject({
+      role: "menuitemcheckbox",
+      checked: true,
+    });
+    expect(nodesByName.get("Brightness")).toMatchObject({ role: "slider" });
+    expect(nodesByName.get("Open menu")).toBeDefined();
+    expect(nodesByName.get("Search by label")).toMatchObject({ role: "textbox" });
+    expect(nodesByName.get("Advanced options")).toMatchObject({ role: "button" });
+    expect(nodesByName.get("Disabled button")).toMatchObject({ disabled: true });
+    expect(nodesByName.has("Unavailable subtree")).toBe(false);
+    expect(nodesByName.has("Transparent control")).toBe(false);
+    expect(nodesByName.has("Not editable")).toBe(false);
+  });
+
+  it("does not expose sensitive select choices in the page snapshot", () => {
+    document.body.innerHTML = `
+      <select name="api_key">
+        <option selected>secret-value</option><option>another-secret</option>
+      </select>
+    `;
+
+    const snapshot = new ContentPageExecutor(document, "document-1").snapshot();
+
+    expect(snapshot.nodes[0]).toMatchObject({ name: "api_key", value: "[redacted]" });
+    expect(snapshot.nodes[0]).not.toHaveProperty("current");
+    expect(snapshot.nodes[0]).not.toHaveProperty("options");
+    expect(JSON.stringify(snapshot)).not.toContain("secret-value");
+    expect(JSON.stringify(snapshot)).not.toContain("another-secret");
+  });
+
+  it("bounds control values and avoids sensitive placeholders", () => {
+    document.body.innerHTML = `
+      <input name="password" placeholder="private-placeholder" value="${"x".repeat(1_000)}">
+      <input name="query" value="${"q".repeat(1_000)}">
+      <textarea name="auth_token" placeholder="private-token-placeholder">safe body</textarea>
+    `;
+
+    const snapshot = new ContentPageExecutor(document, "document-1").snapshot();
+
+    expect(snapshot.nodes[0]?.value).toBe("[redacted]");
+    expect(snapshot.nodes[1]?.value).toBe(`${"q".repeat(512)}…`);
+    expect(snapshot.nodes[0]?.name).toBe("password");
+    expect(snapshot.nodes[2]?.name).toBe("auth_token");
+    expect(JSON.stringify(snapshot)).not.toContain("private-placeholder");
+    expect(JSON.stringify(snapshot)).not.toContain("private-token-placeholder");
+  });
+
+  it("bounds the actionable index and reports truncation", () => {
+    document.body.innerHTML = Array.from(
+      { length: 252 },
+      (_, index) => `<button>Action ${index + 1}</button>`,
+    ).join("");
+
+    const snapshot = new ContentPageExecutor(document, "document-1").snapshot();
+
+    expect(snapshot.nodes).toHaveLength(250);
+    expect(snapshot.nodes.at(-1)?.name).toBe("Action 250");
+    expect(snapshot.truncated).toBe(true);
+  });
+
+  it("bounds the serialized snapshot size and keeps the index map consistent", () => {
+    document.body.innerHTML = Array.from(
+      { length: 160 },
+      (_, index) => `<input aria-label="Field ${index}" value="${"界".repeat(512)}">`,
+    ).join("");
+    const executor = new ContentPageExecutor(document, "document-1");
+
+    const snapshot = executor.snapshot();
+
+    expect(snapshot.truncated).toBe(true);
+    expect(snapshot.nodes.length).toBeLessThan(160);
+    expect(new TextEncoder().encode(JSON.stringify(snapshot)).byteLength).toBeLessThanOrEqual(
+      64 * 1024,
+    );
+  });
+
+  it("omits elements whose rendered bounds are smaller than the interaction threshold", () => {
+    const button = document.createElement("button");
+    button.textContent = "Zero-size action";
+    document.body.append(button);
+    vi.spyOn(button, "getClientRects").mockReturnValue([
+      new DOMRect(0, 0, 1, 1),
+    ] as unknown as DOMRectList);
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1, 1));
+
+    const snapshot = new ContentPageExecutor(document, "document-1").snapshot();
+
+    expect(snapshot.nodes).toEqual([]);
+  });
+
   it("redacts password and credential-like field values", () => {
     document.body.innerHTML = `
       <input type="password" value="hunter2" aria-label="Password">

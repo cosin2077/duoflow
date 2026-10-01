@@ -6,6 +6,7 @@ import {
   QueuedInstructionIdSchema,
   QueuedInstructionSchema,
   type RunId,
+  RuntimeTaskSchema,
 } from "@web-assist/contracts";
 
 import { QueueClaimRecordSchema, type WebAssistDatabase } from "../../platform/storage/database";
@@ -23,6 +24,63 @@ export class RunQueueRepository {
   ) {}
 
   async enqueue(
+    conversationId: ConversationId,
+    contentInput: string,
+    researchMode?: boolean,
+  ): Promise<QueuedInstruction> {
+    return this.enqueueInternal(conversationId, contentInput, researchMode);
+  }
+
+  async enqueueRuntimeOccurrence(
+    conversationId: ConversationId,
+    contentInput: string,
+    runtimeTaskId: string,
+    scheduledAt: number,
+  ): Promise<boolean> {
+    const enableResearchMode = isDeepResearchRequest(contentInput);
+    const content =
+      stripDeepResearchCommand(contentInput) ||
+      (enableResearchMode ? "请先询问我本次研究的主题，不要猜测。" : "");
+    return this.database.transaction(
+      "rw",
+      this.database.queuedInstructions,
+      this.database.runtimeTasks,
+      async () => {
+        const storedTask = await this.database.runtimeTasks.get(runtimeTaskId);
+        if (storedTask === undefined) throw new Error("Runtime task not found");
+        const task = RuntimeTaskSchema.parse(storedTask);
+        if (
+          task.lastQueuedOccurrenceAt !== undefined &&
+          scheduledAt <= task.lastQueuedOccurrenceAt
+        ) {
+          return false;
+        }
+
+        const existing = await this.list(conversationId);
+        const timestamp = this.now();
+        const instruction = QueuedInstructionSchema.parse({
+          id: QueuedInstructionIdSchema.parse(createId("queue")),
+          conversationId,
+          content,
+          ...(enableResearchMode ? { researchMode: true } : {}),
+          position: existing.length,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        });
+        await this.database.queuedInstructions.add(instruction);
+        await this.database.runtimeTasks.put(
+          RuntimeTaskSchema.parse({
+            ...task,
+            lastQueuedOccurrenceAt: scheduledAt,
+            updatedAt: timestamp,
+          }),
+        );
+        return true;
+      },
+    );
+  }
+
+  private async enqueueInternal(
     conversationId: ConversationId,
     contentInput: string,
     researchMode?: boolean,

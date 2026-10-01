@@ -539,6 +539,7 @@ describe("shared contracts", () => {
 
   it("recognizes stable tool-runtime terminal errors", () => {
     expect(DomainErrorCodeSchema.parse("STALE_TOOL_DEFINITION")).toBe("STALE_TOOL_DEFINITION");
+    expect(DomainErrorCodeSchema.parse("STALE_CURSOR")).toBe("STALE_CURSOR");
     expect(DomainErrorCodeSchema.parse("TOOL_TIMEOUT")).toBe("TOOL_TIMEOUT");
     expect(DomainErrorCodeSchema.parse("USER_STOPPED")).toBe("USER_STOPPED");
     expect(DomainErrorCodeSchema.parse("CONVERSATION_BUSY")).toBe("CONVERSATION_BUSY");
@@ -715,6 +716,10 @@ describe("shared contracts", () => {
       holdToExplainEnabled: true,
       llmRequestMode: "auto",
       reasoningBankEnabled: false,
+      trajectoryEnabled: false,
+      trajectoryMaxMiB: 128,
+      trajectoryRetentionDays: 7,
+      trajectoryScope: "site",
       desktopNotifications: true,
     });
   });

@@ -68,6 +68,7 @@ interface AgentRouteWorkflow {
   retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   dismissTaskError(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   getSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
+  startTrajectoryRecording?(runId: AgentRun["id"]): Promise<boolean>;
   recoveryPending(runId: AgentRun["id"]): Promise<boolean>;
   resolveRecovery(
     runId: AgentRun["id"],
@@ -147,6 +148,10 @@ export interface AgentMessageHandlerOptions {
     mimeType: string;
     bytes: Uint8Array;
   }) => Promise<number>;
+  exportTrajectory?: (input: {
+    conversationId: string;
+    title: string;
+  }) => Promise<{ downloadId: number; traceCount: number }>;
   recoverDocument?:
     | ((input: AgentDocumentRecoveryInput) => Promise<DocumentBinding | undefined>)
     | undefined;
@@ -520,6 +525,35 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
               ...(environment === undefined ? {} : { environment }),
               ...(researchMode === undefined ? {} : { researchMode }),
               target,
+            }),
+          );
+        }
+        case "agent.trajectory.start": {
+          const { runId } = RunSchema.parse(request.params);
+          const snapshot = await workflow.getSnapshot(runId);
+          if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+          const target = await targetForSender(sender, options.documents, options.recoverDocument);
+          if (snapshot.run.target?.tabId !== target.tabId) {
+            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          }
+          return success(request, (await workflow.startTrajectoryRecording?.(runId)) ?? false);
+        }
+        case "trajectory.export-conversation": {
+          const { runId } = RunSchema.parse(request.params);
+          const snapshot = await workflow.getSnapshot(runId);
+          if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+          const target = await targetForSender(sender, options.documents, options.recoverDocument);
+          if (snapshot.run.target?.tabId !== target.tabId) {
+            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          }
+          if (!options.exportTrajectory) {
+            throw domainError("INTERNAL", "Trajectory export is unavailable");
+          }
+          return success(
+            request,
+            await options.exportTrajectory({
+              conversationId: snapshot.conversation.id,
+              title: snapshot.conversation.title,
             }),
           );
         }

@@ -7,7 +7,19 @@ import type {
   RunStatus,
   RuntimeTask,
 } from "@web-assist/contracts";
-import { Check, Eye, FileText, Pencil, Play, RotateCcw, Square, Trash2, X } from "lucide-react";
+import {
+  Activity,
+  Check,
+  Download,
+  Eye,
+  FileText,
+  Pencil,
+  Play,
+  RotateCcw,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { deepActiveElement } from "../../platform/ui/ui-root";
@@ -35,6 +47,8 @@ export interface ConversationMenuProps {
   closeRequest?: number;
   conversations: ConversationListItem[];
   activeRunId?: string | undefined;
+  onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
+  onExportTrajectory?: ((runId: AgentRun["id"]) => Promise<{ traceCount: number }>) | undefined;
   onSelect?: ((runId: AgentRun["id"], messageId?: CanonicalMessage["id"]) => void) | undefined;
   onRename?: ((runId: AgentRun["id"], title: string) => void) | undefined;
   onDelete?: ((runId: AgentRun["id"]) => void) | undefined;
@@ -80,6 +94,8 @@ export function ConversationMenu({
   closeRequest = 0,
   conversations,
   activeRunId,
+  onStartTrajectoryRecording,
+  onExportTrajectory,
   onSelect,
   onRename,
   onDelete,
@@ -114,6 +130,9 @@ export function ConversationMenu({
   const [renamingId, setRenamingId] = useState<string>();
   const [renameDraft, setRenameDraft] = useState("");
   const [deletingId, setDeletingId] = useState<string>();
+  const [trajectoryBusy, setTrajectoryBusy] = useState<"start" | "export">();
+  const [trajectoryRecordingRunId, setTrajectoryRecordingRunId] = useState<string>();
+  const [trajectoryMessage, setTrajectoryMessage] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useManagedDialog<HTMLDivElement>(
@@ -246,6 +265,44 @@ export function ConversationMenu({
     }
     return [];
   });
+  const selectedConversation = conversations.find(
+    (conversation) => conversation.runId === activeRunId,
+  );
+  const selectedRunActive =
+    selectedConversation !== undefined && activeStatuses.includes(selectedConversation.status);
+
+  const startSelectedTrajectory = async () => {
+    if (!selectedConversation || !onStartTrajectoryRecording || trajectoryBusy) return;
+    setTrajectoryBusy("start");
+    setTrajectoryMessage("");
+    try {
+      const started = await onStartTrajectoryRecording(selectedConversation.runId);
+      if (started) {
+        setTrajectoryRecordingRunId(selectedConversation.runId);
+        setTrajectoryMessage("已开始记录当前运行");
+      } else {
+        setTrajectoryMessage("未开始记录，请确认轨迹已启用且会话仍在运行");
+      }
+    } catch (error) {
+      setTrajectoryMessage(error instanceof Error ? error.message : "开始记录失败");
+    } finally {
+      setTrajectoryBusy(undefined);
+    }
+  };
+
+  const exportSelectedTrajectory = async () => {
+    if (!selectedConversation || !onExportTrajectory || trajectoryBusy) return;
+    setTrajectoryBusy("export");
+    setTrajectoryMessage("");
+    try {
+      const result = await onExportTrajectory(selectedConversation.runId);
+      setTrajectoryMessage(`已导出 ${result.traceCount} 条轨迹`);
+    } catch (error) {
+      setTrajectoryMessage(error instanceof Error ? error.message : "会话轨迹导出失败");
+    } finally {
+      setTrajectoryBusy(undefined);
+    }
+  };
   const visibleRuntimeTasks = runtimeTasks.filter((task) => task.enabled);
 
   const closeAndRestoreFocus = () => {
@@ -423,6 +480,41 @@ export function ConversationMenu({
                   </button>
                 ))}
               </fieldset>
+              <div className="wa-conversation-trajectory-actions">
+                <button
+                  type="button"
+                  disabled={
+                    !selectedConversation || !onExportTrajectory || trajectoryBusy !== undefined
+                  }
+                  onClick={() => void exportSelectedTrajectory()}
+                >
+                  <Download aria-hidden="true" size={14} />
+                  {trajectoryBusy === "export" ? "正在导出" : "导出本会话轨迹"}
+                </button>
+                {selectedRunActive ? (
+                  <button
+                    type="button"
+                    disabled={
+                      !onStartTrajectoryRecording ||
+                      trajectoryBusy !== undefined ||
+                      trajectoryRecordingRunId === selectedConversation?.runId
+                    }
+                    onClick={() => void startSelectedTrajectory()}
+                  >
+                    <Activity aria-hidden="true" size={14} />
+                    {trajectoryRecordingRunId === selectedConversation?.runId
+                      ? "正在记录"
+                      : trajectoryBusy === "start"
+                        ? "正在启动"
+                        : "从现在开始记录"}
+                  </button>
+                ) : null}
+              </div>
+              {trajectoryMessage ? (
+                <p className="wa-trajectory-menu-status" role="status">
+                  {trajectoryMessage}
+                </p>
+              ) : null}
             </div>
             <div className="wa-conversation-list">
               {visibleConversations.length === 0 ? (

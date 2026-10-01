@@ -59,6 +59,19 @@ export const ArtifactBlobRecordSchema = z
 
 export type ArtifactBlobRecord = z.infer<typeof ArtifactBlobRecordSchema>;
 
+export const PendingDownloadRecordSchema = z
+  .object({
+    id: z.string().min(1),
+    filename: z.string().min(1).max(255),
+    blob: z.custom<Blob>((value) => value instanceof Blob, "Expected Blob"),
+    createdAt: z.number().int().nonnegative(),
+    objectUrl: z.string().startsWith("blob:").optional(),
+    downloadId: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+export type PendingDownloadRecord = z.infer<typeof PendingDownloadRecordSchema>;
+
 const StorageTimestampSchema = z.number().int().nonnegative();
 
 export const ToolVariableRecordSchema = z
@@ -216,6 +229,66 @@ export interface LifecycleHookFileChunkRecord {
   bytes: ArrayBuffer;
 }
 
+export interface TrajectoryTraceRecord {
+  id: string;
+  traceId: string;
+  scope: "site" | "global";
+  storageOrigin: string;
+  rootOrigin: string;
+  origins: string[];
+  conversationId: string;
+  title: string;
+  status: "running" | "complete" | "incomplete";
+  complete: boolean;
+  startedAt: number;
+  updatedAt: number;
+  runCount: number;
+  eventCount: number;
+  bytes: number;
+  activeRuns: Array<{
+    runId: string;
+    leaseUntil: number;
+    startedAt: number;
+    parentRunId: string;
+    sessionId: string;
+    conversationId: string;
+    taskCycleId: string;
+    origin: string;
+    partialStart: boolean;
+  }>;
+  failureReasons: string[];
+  partialStartRunIds: string[];
+}
+
+export interface TrajectoryEventRecord {
+  id: string;
+  traceRecordId: string;
+  traceId: string;
+  scope: "site" | "global";
+  storageOrigin: string;
+  origin: string;
+  runId: string;
+  parentRunId: string;
+  sessionId: string;
+  conversationId: string;
+  taskCycleId: string;
+  writerId: string;
+  sequence: number;
+  timestamp: number;
+  type: string;
+  data: unknown;
+  missing: boolean;
+  redacted: boolean;
+}
+
+export interface TrajectoryPayloadRecord {
+  id: string;
+  traceRecordId: string;
+  hash: string;
+  text: string;
+  bytes: number;
+}
+
 interface LegacyToolVariableRecord {
   id: string;
   runId: AgentRun["id"];
@@ -360,6 +433,7 @@ export class WebAssistDatabase extends Dexie {
   approvalGrants!: EntityTable<ApprovalGrant, "id">;
   artifacts!: EntityTable<StoredArtifact, "id">;
   artifactBlobs!: EntityTable<ArtifactBlobRecord, "sha256">;
+  pendingDownloads!: EntityTable<PendingDownloadRecord, "id">;
   annotations!: EntityTable<AnnotationRecord, "id">;
   pageAnnotations!: EntityTable<PageAnnotationRecord, "id">;
   annotationOperations!: EntityTable<PageAnnotationOperation, "operationId">;
@@ -390,6 +464,9 @@ export class WebAssistDatabase extends Dexie {
   lifecycleHookRuntimeGrants!: EntityTable<LifecycleHookRuntimeGrantRecord, "token">;
   lifecycleHookFileStages!: EntityTable<LifecycleHookFileStageRecord, "id">;
   lifecycleHookFileChunks!: Table<LifecycleHookFileChunkRecord, [string, number]>;
+  trajectoryTraces!: EntityTable<TrajectoryTraceRecord, "id">;
+  trajectoryEvents!: EntityTable<TrajectoryEventRecord, "id">;
+  trajectoryPayloads!: EntityTable<TrajectoryPayloadRecord, "id">;
 
   constructor(name = "web-assist") {
     super(name);
@@ -555,6 +632,16 @@ export class WebAssistDatabase extends Dexie {
     this.version(25).stores({
       subAgentRuns:
         "id,&[ownerConversationId+toolCallId],ownerConversationId,runId,status,updatedAt",
+    });
+    this.version(26).stores({
+      trajectoryTraces:
+        "id,traceId,scope,storageOrigin,rootOrigin,conversationId,status,startedAt,updatedAt,[scope+storageOrigin+updatedAt]",
+      trajectoryEvents:
+        "id,traceRecordId,traceId,scope,storageOrigin,origin,runId,[traceRecordId+sequence],[scope+storageOrigin+timestamp]",
+      trajectoryPayloads: "id,traceRecordId,hash",
+    });
+    this.version(27).stores({
+      pendingDownloads: "id,createdAt,downloadId",
     });
   }
 }

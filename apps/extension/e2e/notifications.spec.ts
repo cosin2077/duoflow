@@ -42,8 +42,8 @@ test("surfaces active, recovered, and failed runs through the action badge and C
         if (!edge || !figure || !logo) return null;
         return {
           edgeInset: getComputedStyle(edge).top,
-          edgeRadius: getComputedStyle(edge).borderRadius,
-          innerRadius: getComputedStyle(edge, "::after").borderRadius,
+          edgeRadius: edge.querySelector("rect")?.getAttribute("rx"),
+          innerRadius: getComputedStyle(figure).borderRadius,
           figureOverflow: getComputedStyle(figure).overflow,
           logoScale: getComputedStyle(logo).transform,
         };
@@ -51,16 +51,17 @@ test("surfaces active, recovered, and failed runs through the action badge and C
     )
     .toEqual({
       edgeInset: "-3px",
-      edgeRadius: "17px",
+      edgeRadius: "15",
       innerRadius: "14px",
       figureOverflow: "hidden",
-      logoScale: "matrix(1.16, 0, 0, 1.16, 0, 0)",
+      logoScale: "none",
     });
   await expect
     .poll(() =>
       launcher
         .locator(".wa-fab-edge")
-        .evaluate((edge) => getComputedStyle(edge, "::before").animationName),
+        .locator(".wa-fab-edge__trail")
+        .evaluate((trail) => getComputedStyle(trail).animationName),
     )
     .toBe("wa-fab-orbit");
   await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();

@@ -301,6 +301,114 @@ describe("lifecycle Hook execution adapter", () => {
     });
   });
 
+  it("delivers native storage change events without waiting for the snapshot fallback interval", async () => {
+    const values: Record<string, unknown> = { cursor: { page: 1 } };
+    const sources: Record<string, string> = { cursor: "watch-token" };
+    const messageListeners = new Set<(message: unknown) => void>();
+    const disconnectListeners = new Set<() => void>();
+    let subscribed = false;
+    const emit = (message: unknown) => {
+      for (const listener of messageListeners) listener(message);
+    };
+    const port = {
+      onMessage: {
+        addListener: (listener: (message: unknown) => void) => messageListeners.add(listener),
+        removeListener: (listener: (message: unknown) => void) => messageListeners.delete(listener),
+      },
+      onDisconnect: {
+        addListener: (listener: () => void) => disconnectListeners.add(listener),
+        removeListener: (listener: () => void) => disconnectListeners.delete(listener),
+      },
+      postMessage(message: Record<string, unknown>) {
+        if (message.type === "watch") {
+          subscribed = true;
+          queueMicrotask(() =>
+            emit({
+              type: "snapshot",
+              watcherId: message.watcherId,
+              exists: true,
+              value: values.cursor,
+              sourceToken: sources.cursor,
+            }),
+          );
+        }
+      },
+      disconnect() {
+        for (const listener of disconnectListeners) listener();
+      },
+    };
+    const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
+      const input = message.input as Record<string, unknown>;
+      if (message.operation === "storage.set") {
+        const previous = values[String(input.key)];
+        values[String(input.key)] = input.value;
+        sources[String(input.key)] = String(message.token);
+        if (subscribed) {
+          queueMicrotask(() =>
+            emit({
+              type: "change",
+              watcherId: "1",
+              oldExists: true,
+              oldValue: previous,
+              newExists: true,
+              newValue: input.value,
+              sourceToken: sources[String(input.key)],
+            }),
+          );
+        }
+        return { ok: true, value: true };
+      }
+      if (message.operation === "storage.snapshot") {
+        return {
+          ok: true,
+          value: { exists: true, value: values.cursor, sourceToken: sources.cursor },
+        };
+      }
+      return { ok: true, value: true };
+    });
+    const connect = vi.fn(() => port);
+    vi.stubGlobal("chrome", { runtime: { sendMessage, connect } });
+    const code = lifecycleHookMainWorldCode(
+      `async ({ gm }) => {
+        const change = await new Promise((resolve) => {
+          const listenerId = gm.storage.watch("cursor", (key, oldValue, newValue, remote) => {
+            gm.storage.unwatch(listenerId);
+            resolve({ key, oldValue, newValue, remote });
+          }, { intervalMs: 1000 });
+          setTimeout(() => gm.setValue("cursor", { page: 2 }), 20);
+        });
+        return change;
+      }`,
+      event,
+      "doc-storage-watch-events",
+      "execution-storage-watch-events",
+      hook,
+      { token: "watch-token", fetchToken: "fetch-token" },
+    );
+    const execute = new Function(`return ${code}`) as () => Promise<{
+      ok: boolean;
+      value: {
+        key: string;
+        oldValue: { page: number };
+        newValue: { page: number };
+        remote: boolean;
+      };
+    }>;
+
+    await expect(execute()).resolves.toMatchObject({
+      ok: true,
+      value: {
+        key: "cursor",
+        oldValue: { page: 1 },
+        newValue: { page: 2 },
+        remote: false,
+      },
+    });
+    expect(connect).toHaveBeenCalledWith({
+      name: "web-assist.lifecycle-hook-storage-watch",
+    });
+  });
+
   it("exposes only granted Hook tools and routes callTool through the isolated broker", async () => {
     const sendMessage = vi.fn(async (message: Record<string, unknown>) => {
       if (

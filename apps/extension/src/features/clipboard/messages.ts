@@ -4,6 +4,18 @@ export interface OffscreenClipboardMessage {
   text: string;
 }
 
+export interface OffscreenDownloadPrepareMessage {
+  type: "web-assist.offscreen.download.prepare";
+  requestId: string;
+  downloadId: string;
+}
+
+export interface OffscreenDownloadRevokeMessage {
+  type: "web-assist.offscreen.download.revoke";
+  requestId: string;
+  downloadId: string;
+}
+
 export function isOffscreenClipboardMessage(value: unknown): value is OffscreenClipboardMessage {
   return (
     typeof value === "object" &&
@@ -17,4 +29,42 @@ export function isOffscreenClipboardMessage(value: unknown): value is OffscreenC
     typeof value.text === "string" &&
     value.text.length > 0
   );
+}
+
+export function isOffscreenDownloadPrepareMessage(
+  value: unknown,
+): value is OffscreenDownloadPrepareMessage {
+  return (
+    isRecord(value) &&
+    value.type === "web-assist.offscreen.download.prepare" &&
+    isRequestId(value.requestId) &&
+    isRequestId(value.downloadId)
+  );
+}
+
+export function isOffscreenDownloadRevokeMessage(
+  value: unknown,
+): value is OffscreenDownloadRevokeMessage {
+  return (
+    isRecord(value) &&
+    value.type === "web-assist.offscreen.download.revoke" &&
+    isRequestId(value.requestId) &&
+    isRequestId(value.downloadId)
+  );
+}
+
+export function isOffscreenMessage(value: unknown): boolean {
+  return (
+    isOffscreenClipboardMessage(value) ||
+    isOffscreenDownloadPrepareMessage(value) ||
+    isOffscreenDownloadRevokeMessage(value)
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isRequestId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
 }

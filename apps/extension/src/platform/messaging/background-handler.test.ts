@@ -85,6 +85,16 @@ describe("background runtime message handler", () => {
     };
 
     expect(handle(message, { id: "extension-id" })).toBeUndefined();
+    expect(
+      handle(
+        {
+          type: "web-assist.offscreen.download.revoke",
+          requestId: "request-2",
+          downloadId: "download-1",
+        },
+        { id: "extension-id" },
+      ),
+    ).toBeUndefined();
     expect(deps.fallback).not.toHaveBeenCalled();
   });
 

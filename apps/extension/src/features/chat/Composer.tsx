@@ -326,7 +326,7 @@ function ComposerSession({
             disabled={stopping || disabled}
             onClick={onStop}
           >
-            <Square aria-hidden="true" size={14} />
+            <Square aria-hidden="true" size={15} strokeWidth={2.6} />
           </button>
         ) : null}
         <button

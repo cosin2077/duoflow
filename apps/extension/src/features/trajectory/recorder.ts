@@ -1,0 +1,888 @@
+import type { AgentRun, CanonicalMessage, SettingsSnapshot } from "@web-assist/contracts";
+import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import type {
+  TrajectoryEventRecord,
+  TrajectoryPayloadRecord,
+  TrajectoryTraceRecord,
+  WebAssistDatabase,
+} from "../../platform/storage/database";
+
+export type TrajectoryContext = {
+  traceId: string;
+  traceRecordId: string;
+  runId: string;
+  parentRunId: string;
+  sessionId: string;
+  conversationId: string;
+  taskCycleId: string;
+  scope: "site" | "global";
+  storageOrigin: string;
+  origin: string;
+  rootOrigin: string;
+  startedAt: number;
+  partialStart: boolean;
+};
+
+export type TrajectorySnapshot = {
+  manifest: {
+    schemaVersion: 1;
+    traceId: string;
+    scope: "site" | "global";
+    origin: string;
+    origins: string[];
+    conversationId: string;
+    title: string;
+    startedAt: number;
+    updatedAt: number;
+    status: "complete" | "incomplete" | "pending";
+    complete: boolean;
+    integrity: { complete: boolean; failureReasons: string[]; truncated: boolean };
+    coverage: "origin-only" | "trace-global";
+    partial: boolean;
+    taskOutcome: "not_evaluated";
+    runCount: number;
+    bytes: number;
+  };
+  events: TrajectoryEventRecord[];
+  payloads: TrajectoryPayloadRecord[];
+};
+
+export type TrajectoryRunStart = {
+  run: AgentRun;
+  messages: readonly CanonicalMessage[];
+  parentRunId?: string;
+  taskCycleId?: string;
+  partialStart?: boolean;
+};
+
+type EncodedValue = {
+  data: unknown;
+  payloads: Map<string, string>;
+  missing: boolean;
+  redacted: boolean;
+};
+
+const MAX_EVENT_BYTES = 48 * 1024;
+const MAX_PAYLOAD_BYTES = 96 * 1024;
+const MAX_PENDING_PER_TRACE = 4 * 1024 * 1024;
+const MAX_PENDING_TOTAL = 8 * 1024 * 1024;
+const MAX_DEPTH = 64;
+const MAX_NODES = 30_000;
+const LARGE_STRING_BYTES = 512;
+const SENSITIVE_KEY =
+  /^(?:authorization|proxy-authorization|cookie|set-cookie|password|passwd|secret|token|api[_-]?key|client[_-]?secret|credential(?:s)?|access[_-]?token|refresh[_-]?token|id[_-]?token|server[_-]?password|server[_-]?token|search[_-]?api[_-]?key)$/iu;
+
+function utf8Size(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
+
+function splitUtf8(value: string, limit: number): string[] {
+  const output: string[] = [];
+  let chunk = "";
+  let bytes = 0;
+  for (const point of value) {
+    const size = utf8Size(point);
+    if (chunk && bytes + size > limit) {
+      output.push(chunk);
+      chunk = "";
+      bytes = 0;
+    }
+    chunk += point;
+    bytes += size;
+  }
+  if (chunk || output.length === 0) output.push(chunk);
+  return output;
+}
+
+function textSecrets(settings: SettingsSnapshot): string[] {
+  const values = new Set<string>();
+  for (const profile of settings.providers.profiles) {
+    if (profile.apiKey) values.add(profile.apiKey);
+    for (const [name, value] of Object.entries(profile.customHeaders ?? {})) {
+      if (SENSITIVE_KEY.test(name) && value) values.add(value);
+    }
+  }
+  for (const value of [
+    settings.services.search.apiKey,
+    settings.services.server.token,
+    settings.services.server.password,
+  ]) {
+    if (value) values.add(value);
+  }
+  return [...values].sort((left, right) => right.length - left.length);
+}
+
+function redactText(
+  input: string,
+  secrets: readonly string[],
+): { value: string; redacted: boolean } {
+  let value = input;
+  for (const secret of secrets) value = value.split(secret).join("[REDACTED]");
+  value = value
+    .replace(/\b([a-z][a-z\d+.-]{0,31}:\/\/)[^\s/@]{1,512}:[^\s/@]{1,512}@/giu, "$1[REDACTED]@")
+    .replace(
+      /([?&](?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|token|auth(?:orization)?|password|passwd|secret|client_secret|signature|sig)=)[^&#\s]*/giu,
+      "$1[REDACTED]",
+    )
+    .replace(/\b(?:bearer|basic)\s+[a-z\d._~+/-]+=*/giu, "[REDACTED]")
+    .replace(/\beyJ[a-z\d_-]*\.[a-z\d_-]+\.[a-z\d_-]+\b/giu, "[REDACTED]");
+  return { value, redacted: value !== input };
+}
+
+function traceRecordId(scope: "site" | "global", origin: string, traceId: string): string {
+  return JSON.stringify([scope, scope === "global" ? "*" : origin, traceId]);
+}
+
+function originOf(run: AgentRun): string {
+  try {
+    return new URL(run.target?.url ?? "").origin;
+  } catch {
+    return "unknown";
+  }
+}
+
+function safeTitle(messages: readonly CanonicalMessage[], secrets: readonly string[]): string {
+  const first = messages.find((message) => message.role === "user")?.content ?? "未命名任务";
+  return (
+    redactText(first.replace(/\s+/gu, " ").trim(), secrets).value.slice(0, 180) || "未命名任务"
+  );
+}
+
+function encodeValue(input: unknown, secrets: readonly string[]): EncodedValue {
+  const payloads = new Map<string, string>();
+  let nodes = 0;
+  let missing = false;
+  let redacted = false;
+  const visit = (value: unknown, key: string, depth: number): unknown => {
+    nodes += 1;
+    if (SENSITIVE_KEY.test(key)) {
+      if (value === null || value === undefined || value === "") return value;
+      redacted = true;
+      return "[REDACTED]";
+    }
+    if (depth > MAX_DEPTH || nodes > MAX_NODES) {
+      missing = true;
+      return { $missing: true, reason: depth > MAX_DEPTH ? "depth_limit" : "node_limit" };
+    }
+    if (typeof value === "string") {
+      const cleaned = redactText(value, secrets);
+      redacted ||= cleaned.redacted;
+      if (utf8Size(cleaned.value) > 32 * 1024 * 1024) {
+        missing = true;
+        return { $missing: true, reason: "string_limit", originalBytes: utf8Size(cleaned.value) };
+      }
+      if (utf8Size(cleaned.value) <= LARGE_STRING_BYTES) return cleaned.value;
+      const chunks = splitUtf8(cleaned.value, MAX_PAYLOAD_BYTES);
+      for (const chunk of chunks) payloads.set(chunk, chunk);
+      return { $payloadText: chunks };
+    }
+    if (value === null || typeof value === "boolean" || typeof value === "number") return value;
+    if (typeof value === "undefined") return null;
+    if (typeof value === "bigint") return String(value);
+    if (typeof value === "function" || typeof value === "symbol") {
+      missing = true;
+      return { $missing: true, reason: "unsupported_value" };
+    }
+    if (value instanceof Error) {
+      return {
+        name: value.name.slice(0, 120),
+        message: visit(value.message, "message", depth + 1),
+      };
+    }
+    if (Array.isArray(value)) {
+      const length = Math.min(value.length, 10_000);
+      const result = value.slice(0, length).map((child) => visit(child, "", depth + 1));
+      if (value.length > length) {
+        missing = true;
+        result.push({ $missing: true, reason: "array_limit", omitted: value.length - length });
+      }
+      return result;
+    }
+    if (typeof value === "object") {
+      let entries: Array<[string, unknown]>;
+      try {
+        entries = Object.entries(value);
+      } catch {
+        missing = true;
+        return { $missing: true, reason: "unreadable_object" };
+      }
+      const result: Record<string, unknown> = {};
+      for (const [childKey, child] of entries.slice(0, 5_000)) {
+        Object.defineProperty(result, childKey.slice(0, 160), {
+          value: visit(child, childKey, depth + 1),
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
+      }
+      if (entries.length > 5_000) {
+        missing = true;
+        result.$missing = { reason: "object_key_limit", omitted: entries.length - 5_000 };
+      }
+      return result;
+    }
+    return null;
+  };
+  let data = visit(input, "", 0);
+  let encoded: string;
+  try {
+    encoded = JSON.stringify(data);
+  } catch {
+    encoded = "";
+    data = { $missing: true, reason: "serialization_error" };
+    missing = true;
+  }
+  if (utf8Size(encoded) > MAX_EVENT_BYTES) {
+    if (utf8Size(encoded) <= 32 * 1024 * 1024) {
+      const chunks = splitUtf8(encoded, MAX_PAYLOAD_BYTES);
+      for (const chunk of chunks) payloads.set(chunk, chunk);
+      data = { $jsonText: chunks, encoding: "json" };
+    } else {
+      data = { $missing: true, reason: "event_data_limit", originalBytes: utf8Size(encoded) };
+      missing = true;
+    }
+  }
+  return { data, payloads, missing, redacted };
+}
+
+async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export class TrajectoryRecorder {
+  private settings: SettingsSnapshot;
+  private readonly contexts = new Map<string, TrajectoryContext>();
+  private readonly parentByRun = new Map<string, TrajectoryContext>();
+  private readonly chains = new Map<string, Promise<void>>();
+  private readonly pendingByTrace = new Map<string, number>();
+  private readonly leaseTimers = new Map<string, ReturnType<typeof setInterval>>();
+  private pendingTotal = 0;
+  private disposed = false;
+  private readonly writerId = crypto.randomUUID();
+  private readonly sequences = new Map<string, number>();
+  private readonly failedTraceIds = new Set<string>();
+
+  constructor(
+    private readonly database: WebAssistDatabase,
+    settings: unknown,
+    private readonly now: () => number = Date.now,
+    private readonly makeId: (prefix: string) => string = (prefix) =>
+      `${prefix}_${crypto.randomUUID()}`,
+    private readonly onFailure?: (traceId: string, reason: string) => void,
+  ) {
+    this.settings = SettingsSnapshotSchema.parse(settings);
+  }
+
+  updateSettings(input: unknown): void {
+    const next = SettingsSnapshotSchema.parse(input);
+    const disabled = this.settings.agent.trajectoryEnabled && !next.agent.trajectoryEnabled;
+    this.settings = next;
+    if (disabled) this.stopRecording("disabled");
+  }
+
+  startRun(input: TrajectoryRunStart): TrajectoryContext | null {
+    if (this.disposed || !this.settings.agent.trajectoryEnabled) return null;
+    const runId = String(input.run.id);
+    const existing = this.contexts.get(runId);
+    if (existing) return existing;
+    const parentRunId = input.parentRunId ?? "";
+    const parent = parentRunId ? this.parentByRun.get(parentRunId) : undefined;
+    const scope = parent?.scope ?? this.settings.agent.trajectoryScope;
+    const origin = originOf(input.run);
+    const storageOrigin = scope === "global" ? "*" : origin;
+    const currentUserMessage = input.messages.findLast((message) => message.role === "user");
+    const taskCycleId =
+      input.taskCycleId ?? currentUserMessage?.taskCycleId ?? currentUserMessage?.id ?? "";
+    const traceId =
+      parent?.traceId ??
+      (taskCycleId.startsWith("message_")
+        ? `trace_${taskCycleId.slice("message_".length)}`
+        : this.makeId("trace"));
+    const recordId = traceRecordId(scope, storageOrigin, traceId);
+    const context: TrajectoryContext = {
+      traceId,
+      traceRecordId: recordId,
+      runId,
+      parentRunId,
+      sessionId: input.run.sessionId,
+      conversationId: input.run.conversationId,
+      taskCycleId,
+      scope,
+      storageOrigin,
+      origin,
+      rootOrigin: parent?.rootOrigin ?? origin,
+      startedAt: this.now(),
+      partialStart: input.partialStart === true,
+    };
+    this.contexts.set(runId, context);
+    this.parentByRun.set(runId, context);
+    this.sequences.set(recordId, this.sequences.get(recordId) ?? 0);
+    const secrets = textSecrets(this.settings);
+    const title = safeTitle(input.messages, secrets);
+    const leaseUntil = this.now() + 60_000;
+    const row: TrajectoryTraceRecord = {
+      id: recordId,
+      traceId,
+      scope,
+      storageOrigin,
+      rootOrigin: context.rootOrigin,
+      origins: [origin],
+      conversationId: input.run.conversationId,
+      title,
+      status: "running",
+      complete: false,
+      startedAt: context.startedAt,
+      updatedAt: context.startedAt,
+      runCount: 1,
+      eventCount: 0,
+      bytes: 0,
+      activeRuns: [
+        {
+          runId,
+          leaseUntil,
+          startedAt: context.startedAt,
+          parentRunId: context.parentRunId,
+          sessionId: context.sessionId,
+          conversationId: context.conversationId,
+          taskCycleId: context.taskCycleId,
+          origin: context.origin,
+          partialStart: context.partialStart,
+        },
+      ],
+      failureReasons: [],
+      partialStartRunIds: input.partialStart ? [runId] : [],
+    };
+    this.enqueue(context, 512, async () => {
+      await this.database.transaction("rw", this.database.trajectoryTraces, async () => {
+        const current = await this.database.trajectoryTraces.get(recordId);
+        if (!current) {
+          await this.database.trajectoryTraces.add(row);
+          return;
+        }
+        current.activeRuns = [
+          ...current.activeRuns.filter((item) => item.runId !== runId),
+          {
+            runId,
+            leaseUntil,
+            startedAt: context.startedAt,
+            parentRunId: context.parentRunId,
+            sessionId: context.sessionId,
+            conversationId: context.conversationId,
+            taskCycleId: context.taskCycleId,
+            origin: context.origin,
+            partialStart: context.partialStart,
+          },
+        ];
+        current.origins = [...new Set([...current.origins, origin])];
+        current.runCount += 1;
+        current.status = "running";
+        current.complete = false;
+        current.updatedAt = this.now();
+        if (current.title === "未命名任务" && title !== "未命名任务") current.title = title;
+        if (input.partialStart && !current.partialStartRunIds.includes(runId))
+          current.partialStartRunIds.push(runId);
+        await this.database.trajectoryTraces.put(current);
+      });
+    });
+    this.record(context, "run_start", {
+      run: {
+        runId,
+        traceId,
+        parentRunId,
+        sessionId: context.sessionId,
+        conversationId: context.conversationId,
+        taskCycleId,
+        origin,
+        scope,
+        startedAt: context.startedAt,
+        mode: input.run.mode,
+        source: input.run.source,
+        status: input.run.status,
+        scriptVersion: "0.69.0",
+        partialStart: context.partialStart,
+      },
+      messages: input.messages,
+    });
+    if (context.partialStart) {
+      this.record(context, "run.partial_start", { reason: "recording_started_mid_run" });
+    }
+    if (parent && parent.origin !== origin) {
+      this.record(context, "external_origin", {
+        origin: parent.origin,
+        direction: "upstream",
+        runId,
+        parentRunId,
+        coverage: "origin-only",
+      });
+    }
+    const timer = setInterval(() => this.renewLease(context), 20_000);
+    this.leaseTimers.set(runId, timer);
+    return context;
+  }
+
+  contextForRun(runId: string): TrajectoryContext | undefined {
+    return this.contexts.get(runId);
+  }
+
+  runIdForSession(sessionId: string | undefined): AgentRun["id"] | undefined {
+    if (!sessionId) return undefined;
+    return [...this.contexts.values()]
+      .filter((context) => context.sessionId === sessionId || context.conversationId === sessionId)
+      .sort((left, right) => right.startedAt - left.startedAt)[0]?.runId as
+      | AgentRun["id"]
+      | undefined;
+  }
+
+  record(contextOrRunId: TrajectoryContext | string, type: string, data: unknown): boolean {
+    return this.recordEvent(contextOrRunId, type, data, false);
+  }
+
+  private recordEvent(
+    contextOrRunId: TrajectoryContext | string,
+    type: string,
+    data: unknown,
+    internal: boolean,
+  ): boolean {
+    if (this.disposed || (!internal && !this.settings.agent.trajectoryEnabled)) return false;
+    const context =
+      typeof contextOrRunId === "string" ? this.contexts.get(contextOrRunId) : contextOrRunId;
+    if (
+      !context ||
+      this.failedTraceIds.has(context.traceRecordId) ||
+      !this.contexts.has(context.runId)
+    )
+      return false;
+    const sequence = (this.sequences.get(context.traceRecordId) ?? 0) + 1;
+    this.sequences.set(context.traceRecordId, sequence);
+    const approximateBytes =
+      Math.min(estimateSize(data, MAX_EVENT_BYTES + 1), MAX_EVENT_BYTES) + 256;
+    this.enqueue(context, approximateBytes, async () => {
+      const safe = encodeValue(data, textSecrets(this.settings));
+      const payloadRecords = await Promise.all(
+        [...safe.payloads.values()].map(async (text): Promise<TrajectoryPayloadRecord> => {
+          const hash = await sha256(text);
+          return {
+            id: `${context.traceRecordId}:${hash}`,
+            traceRecordId: context.traceRecordId,
+            hash,
+            text,
+            bytes: utf8Size(text),
+          };
+        }),
+      );
+      const payloadByText = new Map(payloadRecords.map((payload) => [payload.text, payload.hash]));
+      const dataWithRefs = replacePayloadText(safe.data, payloadByText);
+      const event: TrajectoryEventRecord = {
+        id: `${context.traceRecordId}:${this.writerId}:${String(sequence).padStart(12, "0")}`,
+        traceRecordId: context.traceRecordId,
+        traceId: context.traceId,
+        scope: context.scope,
+        storageOrigin: context.storageOrigin,
+        origin: context.origin,
+        runId: context.runId,
+        parentRunId: context.parentRunId,
+        sessionId: context.sessionId,
+        conversationId: context.conversationId,
+        taskCycleId: context.taskCycleId,
+        writerId: this.writerId,
+        sequence,
+        timestamp: this.now(),
+        type: type.slice(0, 120),
+        data: dataWithRefs,
+        missing: safe.missing,
+        redacted: safe.redacted,
+      };
+      await this.persistEvent(context, event, payloadRecords);
+    });
+    return true;
+  }
+
+  endRun(runId: string, result: { status?: string; reason?: string; result?: unknown } = {}): void {
+    const context = this.contexts.get(runId);
+    if (!context) return;
+    this.record(context, "run_end", {
+      status: result.status ?? "completed",
+      reason: result.reason ?? result.status ?? "completed",
+      result: result.result,
+      endedAt: this.now(),
+    });
+    this.enqueue(context, 256, async () => {
+      await this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
+        if (!trace) return;
+        trace.activeRuns = trace.activeRuns.filter((active) => active.runId !== runId);
+        trace.updatedAt = this.now();
+        if (trace.activeRuns.length === 0) {
+          trace.status =
+            trace.failureReasons.length || trace.partialStartRunIds.length
+              ? "incomplete"
+              : "complete";
+          trace.complete = trace.status === "complete";
+        }
+      });
+    });
+    this.contexts.delete(runId);
+    const timer = this.leaseTimers.get(runId);
+    if (timer) clearInterval(timer);
+    this.leaseTimers.delete(runId);
+  }
+
+  stopRecording(reason = "stopped"): void {
+    for (const context of [...this.contexts.values()]) {
+      this.recordInternal(context, "recording_stopped", { reason, stoppedAt: this.now() });
+      this.enqueue(context, 256, async () => {
+        await this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
+          if (!trace) return;
+          trace.activeRuns = trace.activeRuns.filter((active) => active.runId !== context.runId);
+          trace.failureReasons = [...new Set([...trace.failureReasons, `recording_${reason}`])];
+          trace.updatedAt = this.now();
+          trace.status = "incomplete";
+          trace.complete = false;
+        });
+      });
+      this.contexts.delete(context.runId);
+      const timer = this.leaseTimers.get(context.runId);
+      if (timer) clearInterval(timer);
+      this.leaseTimers.delete(context.runId);
+    }
+  }
+
+  async list(scope?: "site" | "global"): Promise<TrajectoryTraceRecord[]> {
+    await this.flush();
+    const rows = await this.database.trajectoryTraces.toArray();
+    const selected = rows.filter((row) => scope === undefined || row.scope === scope);
+    const now = this.now();
+    const retentionCutoff = now - this.settings.agent.trajectoryRetentionDays * 24 * 60 * 60 * 1000;
+    for (const row of selected) {
+      const activeRuns = row.activeRuns.filter((active) => active.leaseUntil > now);
+      if (row.updatedAt < retentionCutoff && activeRuns.length === 0) {
+        await this.remove(row.id);
+        continue;
+      }
+      if (activeRuns.length !== row.activeRuns.length) {
+        row.activeRuns = activeRuns;
+        row.updatedAt = now;
+        if (activeRuns.length === 0 && row.status === "running") {
+          row.status = "incomplete";
+          row.complete = false;
+        }
+        await this.database.trajectoryTraces.put(row);
+      }
+    }
+    return selected
+      .filter((row) => row.updatedAt >= retentionCutoff || row.activeRuns.length > 0)
+      .sort((left, right) => right.startedAt - left.startedAt);
+  }
+
+  async restoreActiveRuns(): Promise<void> {
+    const now = this.now();
+    const traces = await this.database.trajectoryTraces.toArray();
+    for (const trace of traces) {
+      this.sequences.set(trace.id, trace.eventCount);
+      for (const active of trace.activeRuns) {
+        if (active.leaseUntil <= now) continue;
+        const context: TrajectoryContext = {
+          traceId: trace.traceId,
+          traceRecordId: trace.id,
+          runId: active.runId,
+          parentRunId: active.parentRunId,
+          sessionId: active.sessionId,
+          conversationId: active.conversationId,
+          taskCycleId: active.taskCycleId,
+          scope: trace.scope,
+          storageOrigin: trace.storageOrigin,
+          origin: active.origin,
+          rootOrigin: trace.rootOrigin,
+          startedAt: active.startedAt,
+          partialStart: active.partialStart,
+        };
+        this.contexts.set(context.runId, context);
+        this.parentByRun.set(context.runId, context);
+        const timer = setInterval(() => this.renewLease(context), 20_000);
+        this.leaseTimers.set(context.runId, timer);
+      }
+    }
+  }
+
+  async snapshot(traceRecordId: string): Promise<TrajectorySnapshot> {
+    await this.flush(traceRecordId);
+    const trace = await this.database.trajectoryTraces.get(traceRecordId);
+    if (!trace) throw new Error("执行轨迹不存在");
+    const [events, payloads] = await Promise.all([
+      this.database.trajectoryEvents
+        .where("traceRecordId")
+        .equals(traceRecordId)
+        .sortBy("sequence"),
+      this.database.trajectoryPayloads.where("traceRecordId").equals(traceRecordId).toArray(),
+    ]);
+    const active = trace.activeRuns.some((run) => run.leaseUntil > this.now());
+    const truncated = events.some((event) => event.missing);
+    const complete = trace.complete && !active && !truncated && trace.failureReasons.length === 0;
+    return {
+      manifest: {
+        schemaVersion: 1,
+        traceId: trace.traceId,
+        scope: trace.scope,
+        origin: trace.rootOrigin || trace.storageOrigin,
+        origins: trace.origins,
+        conversationId: trace.conversationId,
+        title: trace.title,
+        startedAt: trace.startedAt,
+        updatedAt: trace.updatedAt,
+        status: active ? "pending" : complete ? "complete" : "incomplete",
+        complete,
+        integrity: { complete, failureReasons: trace.failureReasons, truncated },
+        coverage: trace.scope === "site" ? "origin-only" : "trace-global",
+        partial:
+          !complete ||
+          (trace.scope === "site" && trace.origins.length > 1) ||
+          trace.partialStartRunIds.length > 0,
+        taskOutcome: "not_evaluated",
+        runCount: trace.runCount,
+        bytes: trace.bytes,
+      },
+      events,
+      payloads,
+    };
+  }
+
+  async remove(traceRecordId: string): Promise<boolean> {
+    await this.flush(traceRecordId);
+    const trace = await this.database.trajectoryTraces.get(traceRecordId);
+    if (!trace) return false;
+    if (trace.activeRuns.some((active) => active.leaseUntil > this.now())) return false;
+    await this.database.transaction(
+      "rw",
+      this.database.trajectoryTraces,
+      this.database.trajectoryEvents,
+      this.database.trajectoryPayloads,
+      async () => {
+        await this.database.trajectoryEvents.where("traceRecordId").equals(traceRecordId).delete();
+        await this.database.trajectoryPayloads
+          .where("traceRecordId")
+          .equals(traceRecordId)
+          .delete();
+        await this.database.trajectoryTraces.delete(traceRecordId);
+      },
+    );
+    return true;
+  }
+
+  async flush(traceRecordId?: string): Promise<void> {
+    const chains = traceRecordId ? [this.chains.get(traceRecordId)] : [...this.chains.values()];
+    await Promise.all(chains.filter((chain): chain is Promise<void> => chain !== undefined));
+  }
+
+  async dispose(): Promise<void> {
+    this.disposed = true;
+    for (const timer of this.leaseTimers.values()) clearInterval(timer);
+    this.leaseTimers.clear();
+    await this.flush();
+  }
+
+  private recordInternal(context: TrajectoryContext, type: string, data: unknown): void {
+    this.recordEvent(context, type, data, true);
+  }
+
+  private enqueue(context: TrajectoryContext, bytes: number, operation: () => Promise<void>): void {
+    const key = context.traceRecordId;
+    const pending = (this.pendingByTrace.get(key) ?? 0) + bytes;
+    if (pending > MAX_PENDING_PER_TRACE || this.pendingTotal + bytes > MAX_PENDING_TOTAL) {
+      this.fail(context, "pending_queue_limit");
+      return;
+    }
+    this.pendingByTrace.set(key, pending);
+    this.pendingTotal += bytes;
+    const chain = (this.chains.get(key) ?? Promise.resolve())
+      .then(operation)
+      .catch(() => this.fail(context, "storage_write_failed"))
+      .finally(() => {
+        this.pendingByTrace.set(key, Math.max(0, (this.pendingByTrace.get(key) ?? 0) - bytes));
+        this.pendingTotal = Math.max(0, this.pendingTotal - bytes);
+      });
+    this.chains.set(key, chain);
+  }
+
+  private async persistEvent(
+    context: TrajectoryContext,
+    event: TrajectoryEventRecord,
+    payloads: TrajectoryPayloadRecord[],
+  ): Promise<void> {
+    const payloadBytes = payloads.reduce((total, payload) => total + payload.bytes, 0);
+    const eventBytes = utf8Size(safeJson(event));
+    const storageBytes = eventBytes + payloadBytes;
+    await this.pruneForWrite(context, storageBytes);
+    await this.database.transaction(
+      "rw",
+      this.database.trajectoryTraces,
+      this.database.trajectoryEvents,
+      this.database.trajectoryPayloads,
+      async () => {
+        const trace = await this.database.trajectoryTraces.get(context.traceRecordId);
+        if (!trace) throw new Error("trajectory trace missing");
+        const existingPayloads = await this.database.trajectoryPayloads.bulkGet(
+          payloads.map((payload) => payload.id),
+        );
+        const newPayloadBytes = payloads.reduce(
+          (sum, payload, index) => sum + (existingPayloads[index] ? 0 : payload.bytes),
+          0,
+        );
+        const maxBytes = this.settings.agent.trajectoryMaxMiB * 1024 * 1024;
+        const bucket = (
+          await this.database.trajectoryTraces.where("scope").equals(context.scope).toArray()
+        ).filter((item) => item.storageOrigin === context.storageOrigin);
+        const bucketBytes = bucket.reduce((sum, item) => sum + item.bytes, 0);
+        if (bucketBytes + eventBytes + newPayloadBytes > maxBytes)
+          throw new Error("trajectory_storage_limit");
+        for (let index = 0; index < payloads.length; index += 1) {
+          const payload = payloads[index];
+          if (payload && !existingPayloads[index])
+            await this.database.trajectoryPayloads.put(payload);
+        }
+        await this.database.trajectoryEvents.put(event);
+        trace.bytes += eventBytes + newPayloadBytes;
+        trace.eventCount += 1;
+        trace.updatedAt = event.timestamp;
+        trace.origins = [...new Set([...trace.origins, event.origin])];
+        trace.activeRuns = trace.activeRuns.map((active) =>
+          active.runId === context.runId ? { ...active, leaseUntil: this.now() + 60_000 } : active,
+        );
+        if (event.missing) {
+          trace.complete = false;
+          trace.failureReasons = [...new Set([...trace.failureReasons, "truncated_data"])];
+        }
+        await this.database.trajectoryTraces.put(trace);
+      },
+    );
+  }
+
+  private async pruneForWrite(context: TrajectoryContext, requiredBytes: number): Promise<void> {
+    const retentionMs = this.settings.agent.trajectoryRetentionDays * 24 * 60 * 60 * 1000;
+    const maxBytes = this.settings.agent.trajectoryMaxMiB * 1024 * 1024;
+    const now = this.now();
+    await this.database.transaction(
+      "rw",
+      this.database.trajectoryTraces,
+      this.database.trajectoryEvents,
+      this.database.trajectoryPayloads,
+      async () => {
+        const rows = (
+          await this.database.trajectoryTraces.where("scope").equals(context.scope).toArray()
+        )
+          .filter((row) => row.storageOrigin === context.storageOrigin)
+          .sort((left, right) => left.updatedAt - right.updatedAt);
+        let total = rows.reduce((sum, row) => sum + row.bytes, 0);
+        for (const row of rows) {
+          const active = row.activeRuns.some((run) => run.leaseUntil > now);
+          if (active) continue;
+          if (row.updatedAt < now - retentionMs || total + requiredBytes > maxBytes) {
+            await this.database.trajectoryEvents.where("traceRecordId").equals(row.id).delete();
+            await this.database.trajectoryPayloads.where("traceRecordId").equals(row.id).delete();
+            await this.database.trajectoryTraces.delete(row.id);
+            total -= row.bytes;
+          }
+          if (total + requiredBytes <= maxBytes) break;
+        }
+      },
+    );
+  }
+
+  private renewLease(context: TrajectoryContext): void {
+    if (!this.contexts.has(context.runId)) return;
+    this.enqueue(context, 128, async () => {
+      await this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
+        if (!trace) return;
+        trace.activeRuns = trace.activeRuns.map((active) =>
+          active.runId === context.runId ? { ...active, leaseUntil: this.now() + 60_000 } : active,
+        );
+        trace.updatedAt = this.now();
+      });
+    });
+  }
+
+  private fail(context: TrajectoryContext, reason: string): void {
+    if (this.failedTraceIds.has(context.traceRecordId)) return;
+    this.failedTraceIds.add(context.traceRecordId);
+    for (const [runId, active] of this.contexts) {
+      if (active.traceRecordId !== context.traceRecordId) continue;
+      this.contexts.delete(runId);
+      const timer = this.leaseTimers.get(runId);
+      if (timer) clearInterval(timer);
+      this.leaseTimers.delete(runId);
+    }
+    this.onFailure?.(context.traceId, reason);
+    void this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
+      if (!trace) return;
+      trace.failureReasons = [...new Set([...trace.failureReasons, reason])];
+      trace.status = "incomplete";
+      trace.complete = false;
+      trace.updatedAt = this.now();
+    });
+  }
+}
+
+function safeJson(value: unknown): string {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return "";
+  }
+}
+
+function estimateSize(input: unknown, limit: number): number {
+  const seen = new WeakSet<object>();
+  let total = 0;
+  let nodes = 0;
+  const visit = (value: unknown): void => {
+    if (total >= limit || ++nodes > MAX_NODES) return;
+    if (typeof value === "string") {
+      total += utf8Size(value);
+      return;
+    }
+    if (value === null || typeof value !== "object") {
+      total += 12;
+      return;
+    }
+    if (seen.has(value)) {
+      total += 16;
+      return;
+    }
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const child of value) visit(child);
+      return;
+    }
+    try {
+      for (const [key, child] of Object.entries(value)) {
+        total += utf8Size(key);
+        visit(child);
+        if (total >= limit) return;
+      }
+    } catch {
+      total += 32;
+    }
+  };
+  visit(input);
+  return Math.min(total, limit);
+}
+
+function replacePayloadText(value: unknown, payloadByText: Map<string, string>): unknown {
+  if (Array.isArray(value)) return value.map((child) => replacePayloadText(child, payloadByText));
+  if (!value || typeof value !== "object") return value;
+  const record = value as Record<string, unknown>;
+  if (Array.isArray(record.$payloadText)) {
+    return {
+      $chunks: record.$payloadText.map((chunk) => payloadByText.get(String(chunk)) ?? ""),
+      encoding: "text",
+    };
+  }
+  if (Array.isArray(record.$jsonText)) {
+    return {
+      $jsonChunks: record.$jsonText.map((chunk) => payloadByText.get(String(chunk)) ?? ""),
+      encoding: "json",
+    };
+  }
+  return Object.fromEntries(
+    Object.entries(record).map(([key, child]) => [key, replacePayloadText(child, payloadByText)]),
+  );
+}

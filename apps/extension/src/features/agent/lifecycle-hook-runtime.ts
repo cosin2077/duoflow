@@ -14,6 +14,9 @@ const HOOK_STATE_MAX_VALUE_CHARS = 256 * 1024;
 const HOOK_STATE_MAX_CONVERSATION_CHARS = 1024 * 1024;
 const HOOK_STATE_RESERVED_NAMES = new Set(["__proto__", "prototype", "constructor"]);
 export const LIFECYCLE_HOOK_RUNTIME_MESSAGE = "web-assist.lifecycle-hook.call";
+export const LIFECYCLE_HOOK_STORAGE_WATCH_PORT = "web-assist.lifecycle-hook-storage-watch";
+const MAX_STORAGE_WATCHES_PER_TOKEN = 128;
+const MAX_BUFFERED_STORAGE_CHANGES = 256;
 
 function containsAsciiControlCharacters(value: string): boolean {
   return Array.from(value).some((character) => {
@@ -56,6 +59,14 @@ const HookCallSchema = z
     input: z.record(z.string(), z.unknown()).default({}),
   })
   .strict();
+const StorageWatchRequestSchema = z
+  .object({
+    type: z.literal("watch"),
+    token: z.string().min(1).max(128),
+    watcherId: z.string().min(1).max(64),
+    key: KeySchema,
+  })
+  .strict();
 
 export interface LifecycleHookRuntimeTarget {
   tabId: number;
@@ -68,6 +79,29 @@ export interface LifecycleHookRuntimeStore {
   get(keys?: string | string[] | null): Promise<Record<string, unknown>>;
   set(items: Record<string, unknown>): Promise<void>;
   remove(keys: string | string[]): Promise<void>;
+}
+
+interface StorageChangeEvent<T> {
+  addListener(listener: T): void;
+  removeListener(listener: T): void;
+}
+
+export interface LifecycleHookRuntimeStorageChanges {
+  addListener(
+    listener: (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void,
+  ): void;
+  removeListener(
+    listener: (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void,
+  ): void;
+}
+
+interface LifecycleHookRuntimeWatchPort {
+  name?: string;
+  sender?: chrome.runtime.MessageSender;
+  postMessage(message: unknown): void;
+  disconnect?(): void;
+  onMessage: StorageChangeEvent<(message: unknown) => void>;
+  onDisconnect: StorageChangeEvent<() => void>;
 }
 
 export interface LifecycleHookRuntimeNotifications {
@@ -122,6 +156,7 @@ interface BrokerOptions {
   now?: () => number;
   notifications: LifecycleHookRuntimeNotifications;
   storage: LifecycleHookRuntimeStore;
+  storageChanges?: LifecycleHookRuntimeStorageChanges;
   persistence?: LifecycleHookRuntimePersistence;
   callTool?(input: {
     hookId: string;
@@ -133,6 +168,27 @@ interface BrokerOptions {
     target: LifecycleHookRuntimeTarget;
     signal: AbortSignal;
   }): Promise<unknown>;
+}
+
+interface StorageWatchChange {
+  watcherId: string;
+  oldExists: boolean;
+  newExists: boolean;
+  oldValue?: unknown;
+  newValue?: unknown;
+  sourceToken?: string;
+}
+
+interface StorageWatchSubscription {
+  token: string;
+  watcherId: string;
+  hookId: string;
+  key: string;
+  sourceToken?: string;
+  initialized: boolean;
+  pending: StorageWatchChange[];
+  port: LifecycleHookRuntimeWatchPort;
+  stop(): void;
 }
 
 type BrokerReply =
@@ -177,6 +233,42 @@ function storageOriginKey(hookId: string, key: string): string {
   return `__wa_lifecycle_hook_storage_origin_v1__:${hookId}:${key}`;
 }
 
+function storageOriginToken(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  return value.split(":", 1)[0];
+}
+
+interface StorageWatchSnapshot {
+  exists: boolean;
+  value?: unknown;
+  sourceToken?: string;
+}
+
+function isStorageWatchSnapshotReply(
+  value: unknown,
+): value is { ok: true; value: StorageWatchSnapshot } {
+  if (typeof value !== "object" || value === null || !("ok" in value) || value.ok !== true) {
+    return false;
+  }
+  if (!("value" in value) || typeof value.value !== "object" || value.value === null) {
+    return false;
+  }
+  return "exists" in value.value && typeof value.value.exists === "boolean";
+}
+
+function storageChangeMatchesSnapshot(
+  change: StorageWatchChange,
+  snapshot: StorageWatchSnapshot,
+): boolean {
+  if (change.newExists !== snapshot.exists) return false;
+  if (!change.newExists) return true;
+  try {
+    return JSON.stringify(change.newValue) === JSON.stringify(snapshot.value);
+  } catch {
+    return false;
+  }
+}
+
 function parseInput<T extends z.ZodType>(schema: T, input: unknown): z.output<T> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
@@ -204,11 +296,181 @@ function failure(error: unknown): BrokerReply {
 
 export class LifecycleHookRuntimeBroker {
   private readonly grants = new Map<string, Grant>();
+  private readonly storageWatchers = new Set<StorageWatchSubscription>();
   private readonly now: () => number;
+  private readonly handleStorageChanges = (
+    changes: Record<string, chrome.storage.StorageChange>,
+    areaName: string,
+  ) => this.onStorageChanges(changes, areaName);
 
   constructor(private readonly options: BrokerOptions) {
     this.now = options.now ?? Date.now;
+    options.storageChanges?.addListener(this.handleStorageChanges);
     void options.persistence?.cleanupExpired(this.now()).catch(() => undefined);
+  }
+
+  connectStorageWatch(port: LifecycleHookRuntimeWatchPort): () => void {
+    if (port.name !== LIFECYCLE_HOOK_STORAGE_WATCH_PORT) {
+      port.disconnect?.();
+      return () => undefined;
+    }
+
+    let connected = true;
+    let subscription: StorageWatchSubscription | undefined;
+    const cleanup = () => {
+      if (!connected) return;
+      connected = false;
+      clearTimeout(initializationTimer);
+      port.onMessage.removeListener(handleMessage);
+      port.onDisconnect.removeListener(cleanup);
+      if (subscription) {
+        this.storageWatchers.delete(subscription);
+        subscription.pending.length = 0;
+      }
+    };
+    const initializationTimer = setTimeout(() => {
+      cleanup();
+      port.disconnect?.();
+    }, 5_000);
+    const handleMessage = (message: unknown) => {
+      const parsed = StorageWatchRequestSchema.safeParse(message);
+      if (!connected || subscription || !parsed.success || !port.sender) {
+        cleanup();
+        port.disconnect?.();
+        return;
+      }
+      const { token, watcherId, key } = parsed.data;
+      const activeCount = [...this.storageWatchers].filter((item) => item.token === token).length;
+      if (activeCount >= MAX_STORAGE_WATCHES_PER_TOKEN) {
+        cleanup();
+        port.postMessage({
+          type: "error",
+          watcherId,
+          message: "Lifecycle Hook storage watch limit exceeded",
+        });
+        port.disconnect?.();
+        return;
+      }
+
+      const grant = this.grants.get(token);
+      const hookId = grant?.hookId ?? "";
+      const watch: StorageWatchSubscription = {
+        token,
+        watcherId,
+        hookId,
+        key,
+        initialized: false,
+        pending: [],
+        port,
+        stop: () => {
+          cleanup();
+          port.disconnect?.();
+        },
+      };
+      subscription = watch;
+      this.storageWatchers.add(watch);
+      clearTimeout(initializationTimer);
+
+      void this.handleMessage(
+        {
+          type: LIFECYCLE_HOOK_RUNTIME_MESSAGE,
+          token,
+          operation: "storage.snapshot",
+          input: { key },
+        },
+        port.sender,
+      )
+        .then((reply) => {
+          if (!connected || subscription !== watch) return;
+          if (!isStorageWatchSnapshotReply(reply)) {
+            port.postMessage({
+              type: "error",
+              watcherId,
+              message:
+                typeof reply === "object" &&
+                reply !== null &&
+                "error" in reply &&
+                typeof reply.error === "object" &&
+                reply.error !== null &&
+                "message" in reply.error
+                  ? String(reply.error.message)
+                  : "Lifecycle Hook storage watch is unavailable",
+            });
+            cleanup();
+            port.disconnect?.();
+            return;
+          }
+          const snapshot = reply.value;
+          port.postMessage({ type: "snapshot", watcherId, ...snapshot });
+          watch.initialized = true;
+          const pending = watch.pending.splice(0);
+          const lastIncluded = pending.reduce(
+            (last, change, index) =>
+              storageChangeMatchesSnapshot(change, snapshot) ? index : last,
+            -1,
+          );
+          for (const change of pending.slice(lastIncluded + 1))
+            this.postStorageChange(watch, change);
+        })
+        .catch(() => {
+          if (!connected) return;
+          port.postMessage({
+            type: "error",
+            watcherId,
+            message: "Lifecycle Hook storage watch failed",
+          });
+          cleanup();
+          port.disconnect?.();
+        });
+    };
+
+    port.onMessage.addListener(handleMessage);
+    port.onDisconnect.addListener(cleanup);
+    return cleanup;
+  }
+
+  private onStorageChanges(
+    changes: Record<string, chrome.storage.StorageChange>,
+    areaName: string,
+  ): void {
+    if (areaName !== "local") return;
+    for (const watch of this.storageWatchers) {
+      const valueKey = storageKey(watch.hookId, watch.key);
+      const originKey = storageOriginKey(watch.hookId, watch.key);
+      const originChange = changes[originKey];
+      if (originChange !== undefined) {
+        const sourceToken = storageOriginToken(originChange.newValue);
+        if (sourceToken === undefined) delete watch.sourceToken;
+        else watch.sourceToken = sourceToken;
+      }
+      const change = changes[valueKey];
+      if (change === undefined) continue;
+      const item: StorageWatchChange = {
+        watcherId: watch.watcherId,
+        oldExists: Object.hasOwn(change, "oldValue"),
+        newExists: Object.hasOwn(change, "newValue"),
+        ...(Object.hasOwn(change, "oldValue") ? { oldValue: change.oldValue } : {}),
+        ...(Object.hasOwn(change, "newValue") ? { newValue: change.newValue } : {}),
+        ...(watch.sourceToken === undefined ? {} : { sourceToken: watch.sourceToken }),
+      };
+      if (!watch.initialized) {
+        if (watch.pending.length >= MAX_BUFFERED_STORAGE_CHANGES) {
+          watch.stop();
+          continue;
+        }
+        watch.pending.push(item);
+      } else {
+        this.postStorageChange(watch, item);
+      }
+    }
+  }
+
+  private postStorageChange(watch: StorageWatchSubscription, change: StorageWatchChange): void {
+    try {
+      watch.port.postMessage({ type: "change", ...change });
+    } catch {
+      watch.stop();
+    }
   }
 
   issue(input: {
@@ -396,7 +658,7 @@ export class LifecycleHookRuntimeBroker {
             value: {
               exists: key in stored,
               value: key in stored ? jsonValue(stored[key]) : undefined,
-              sourceToken: typeof stored[originKey] === "string" ? stored[originKey] : undefined,
+              sourceToken: storageOriginToken(stored[originKey]),
             },
           };
         }
@@ -910,6 +1172,9 @@ export class LifecycleHookRuntimeBroker {
     if (!grant) return false;
     grant.controller.abort(new DOMException("Lifecycle Hook capability revoked", "AbortError"));
     grant.fileStreams.clear();
+    for (const watch of this.storageWatchers) {
+      if (watch.token === token) watch.stop();
+    }
     void grant.ready
       ?.then(() => this.options.persistence?.deleteGrant(token))
       .catch(() => undefined);

@@ -64,6 +64,7 @@ export const RuntimeTaskSchema = z
     lastRunAt: RuntimeTimestampSchema.optional(),
     failureCount: z.number().int().nonnegative().default(0),
     claim: RuntimeTaskClaimSchema.optional(),
+    lastQueuedOccurrenceAt: RuntimeTimestampSchema.optional(),
     lastStatus: z
       .enum([
         "pending",
@@ -87,6 +88,7 @@ export const RuntimeTaskDefinitionSchema = RuntimeTaskSchema.omit({
   lastRunAt: true,
   failureCount: true,
   claim: true,
+  lastQueuedOccurrenceAt: true,
   lastStatus: true,
   lastError: true,
   createdAt: true,

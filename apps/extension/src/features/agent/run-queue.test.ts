@@ -1,6 +1,11 @@
 import "fake-indexeddb/auto";
 
-import { AgentRunSchema, ConversationIdSchema, createId } from "@web-assist/contracts";
+import {
+  AgentRunSchema,
+  ConversationIdSchema,
+  createId,
+  RuntimeTaskSchema,
+} from "@web-assist/contracts";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
@@ -11,7 +16,30 @@ const databases: WebAssistDatabase[] = [];
 function harness() {
   const database = new WebAssistDatabase(`web-assist-queue-${crypto.randomUUID()}`);
   databases.push(database);
-  return new RunQueueRepository(database, () => 100);
+  return { database, queue: new RunQueueRepository(database, () => 100) };
+}
+
+async function seedRuntimeTask(
+  database: WebAssistDatabase,
+  id: string,
+  conversationId: ReturnType<typeof createId<"conversation">>,
+  nextRunAt: number,
+) {
+  await database.runtimeTasks.put(
+    RuntimeTaskSchema.parse({
+      id,
+      pluginId: "system",
+      conversationId,
+      schedule: { type: "interval", intervalMs: 1_000 },
+      action: { type: "agent", instruction: "周期检查", trigger: "queue", allowSteer: false },
+      misfire: "coalesce",
+      enabled: true,
+      nextRunAt,
+      failureCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+    }),
+  );
 }
 
 afterEach(async () => {
@@ -20,7 +48,7 @@ afterEach(async () => {
 
 describe("RunQueueRepository", () => {
   it("persists concurrent instructions in a stable order", async () => {
-    const queue = harness();
+    const { queue } = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
 
     await Promise.all([
@@ -34,8 +62,43 @@ describe("RunQueueRepository", () => {
     expect(listed.map(({ position }) => position)).toEqual([0, 1, 2]);
   });
 
+  it("reuses a runtime queue admission for the same scheduled occurrence", async () => {
+    const { queue, database } = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const taskId = "task-stable";
+    await seedRuntimeTask(database, taskId, conversationId, 10_000);
+    const results = await Promise.all([
+      queue.enqueueRuntimeOccurrence(conversationId, "检查页面", taskId, 10_000),
+      queue.enqueueRuntimeOccurrence(conversationId, "重复检查页面", taskId, 10_000),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    await queue.takeNext(conversationId);
+    await expect(
+      queue.enqueueRuntimeOccurrence(conversationId, "重复检查页面", taskId, 10_000),
+    ).resolves.toBe(false);
+    await expect(queue.list(conversationId)).resolves.toEqual([]);
+  });
+
+  it("keeps separate scheduled occurrences of one interval task", async () => {
+    const { queue, database } = harness();
+    const conversationId = ConversationIdSchema.parse(createId("conversation"));
+    const taskId = "task-periodic";
+    await seedRuntimeTask(database, taskId, conversationId, 10_000);
+
+    const first = await queue.enqueueRuntimeOccurrence(conversationId, "周期检查", taskId, 10_000);
+    const second = await queue.enqueueRuntimeOccurrence(conversationId, "周期检查", taskId, 20_000);
+
+    expect(first).toBe(true);
+    expect(second).toBe(true);
+    await expect(queue.list(conversationId)).resolves.toMatchObject([
+      { content: "周期检查", position: 0 },
+      { content: "周期检查", position: 1 },
+    ]);
+  });
+
   it("updates, removes, and reorders only the selected conversation", async () => {
-    const queue = harness();
+    const { queue } = harness();
     const firstConversation = ConversationIdSchema.parse(createId("conversation"));
     const secondConversation = ConversationIdSchema.parse(createId("conversation"));
     const first = await queue.enqueue(firstConversation, "A");
@@ -55,7 +118,7 @@ describe("RunQueueRepository", () => {
   });
 
   it("strips and persists research mode when a queued prompt is edited", async () => {
-    const queue = harness();
+    const { queue } = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const instruction = await queue.enqueue(conversationId, "/research 比较浏览器 Agent 架构");
 
@@ -81,7 +144,7 @@ describe("RunQueueRepository", () => {
   });
 
   it("takes one instruction atomically and compacts the remaining positions", async () => {
-    const queue = harness();
+    const { queue } = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const first = await queue.enqueue(conversationId, "A");
     await queue.enqueue(conversationId, "B");
@@ -96,7 +159,7 @@ describe("RunQueueRepository", () => {
   });
 
   it("keeps a claimed instruction until the continuation confirms completion", async () => {
-    const queue = harness();
+    const { queue } = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const instruction = await queue.enqueue(conversationId, "恢复这条");
 
@@ -115,7 +178,7 @@ describe("RunQueueRepository", () => {
   });
 
   it("reorders pending instructions while preserving a claimed instruction", async () => {
-    const queue = harness();
+    const { queue } = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const first = await queue.enqueue(conversationId, "first");
     const second = await queue.enqueue(conversationId, "second");
@@ -127,7 +190,7 @@ describe("RunQueueRepository", () => {
   });
 
   it("clears abandoned claims so a recovered worker can retry the queued item", async () => {
-    const queue = harness();
+    const { queue } = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const instruction = await queue.enqueue(conversationId, "重试这条");
     await queue.claimNext(conversationId, "abandoned");
@@ -176,7 +239,7 @@ describe("RunQueueRepository", () => {
   });
 
   it("rejects duplicate identifiers without changing the queue collection", async () => {
-    const queue = harness();
+    const { queue } = harness();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
     const first = await queue.enqueue(conversationId, "A");
     const second = await queue.enqueue(conversationId, "B");

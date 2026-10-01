@@ -997,12 +997,15 @@ describe("PageAgentApp agent workflow", () => {
     fireEvent.keyDown(document, { key: "g", altKey: true });
 
     expect(await screen.findByText("快捷键译文")).toBeInTheDocument();
-    expect(research.complete).toHaveBeenCalledWith({
-      kind: "translate",
-      text: "translate with shortcut",
-      targetLanguage: "zh-CN",
-      pageUrl: location.href,
-    });
+    expect(research.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "translate",
+        text: "translate with shortcut",
+        targetLanguage: "zh-CN",
+        pageUrl: location.href,
+        context: expect.objectContaining({ paragraph: "translate with shortcut" }),
+      }),
+    );
     expect(research.createResearchAnchor).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "translation",
@@ -1014,6 +1017,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(research.updateResearchTranslation).toHaveBeenCalledWith(expect.any(String), {
       content: "快捷键译文",
       model: "translation-model",
+      readingAid: null,
     });
     article.remove();
     document.getSelection()?.removeAllRanges();
@@ -1292,13 +1296,29 @@ describe("PageAgentApp agent workflow", () => {
       });
       fireEvent(target, event);
     };
-    render(<PageAgentApp />);
+    const research = researchSource({
+      complete: vi.fn(async () => ({ text: "解释结果", model: "translation-model" })),
+    });
+    render(<PageAgentApp researchSource={research} />);
     fireEvent.keyDown(document, { key: "Alt", repeat: false });
     pointer(article, "pointerdown", 10, 10);
     setSelection();
     pointer(article, "pointerup", 40, 40);
 
     expect(await screen.findByRole("dialog", { name: "解释" })).toBeInTheDocument();
+    expect(await screen.findByText("解释结果")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(research.complete).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "explain",
+          text: "Alt 拖选后询问 Agent",
+          context: expect.objectContaining({
+            paragraph: "Alt 拖选后询问 Agent",
+            title: document.title,
+          }),
+        }),
+      ),
+    );
     article.remove();
     document.getSelection()?.removeAllRanges();
   });
@@ -2137,7 +2157,14 @@ describe("PageAgentApp agent workflow", () => {
     document.getSelection()?.removeAllRanges();
     document.getSelection()?.addRange(range);
     const research = researchSource({
-      complete: vi.fn(async () => ({ text: "Translated answer", model: "translation-model" })),
+      complete: vi.fn(async () => ({
+        kind: "translation" as const,
+        translation: "Translated answer",
+        explanation: "这是该选区的简短解释。",
+        sources: [{ title: "Reference", url: "https://docs.example.test/reference" }],
+        text: "译文：Translated answer\n\n释义：这是该选区的简短解释。",
+        model: "translation-model",
+      })),
     });
     const source = agentSource({
       start: vi.fn(async () => session("running", ["继续讨论译文"])),
@@ -2149,12 +2176,31 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(await screen.findByRole("button", { name: "翻译选中文本" }));
 
     expect(await screen.findByText("Translated answer")).toBeInTheDocument();
-    expect(research.complete).toHaveBeenCalledWith({
-      kind: "translate",
-      text: "需要翻译的文本",
-      targetLanguage: "zh-CN",
-      pageUrl: location.href,
-    });
+    expect(await screen.findByText("这是该选区的简短解释。")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Reference" })).toHaveAttribute(
+      "href",
+      "https://docs.example.test/reference",
+    );
+    expect(research.complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "translate",
+        text: "需要翻译的文本",
+        targetLanguage: "zh-CN",
+        pageUrl: location.href,
+        context: expect.objectContaining({ paragraph: "需要翻译的文本" }),
+      }),
+    );
+    expect(research.updateResearchTranslation).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        readingAid: {
+          kind: "translation",
+          translation: "Translated answer",
+          explanation: "这是该选区的简短解释。",
+          sources: [{ title: "Reference", url: "https://docs.example.test/reference" }],
+        },
+      }),
+    );
     await user.click(screen.getByRole("button", { name: "打开主会话" }));
     await waitFor(() =>
       expect(source.start).toHaveBeenCalledWith(
@@ -2208,6 +2254,7 @@ describe("PageAgentApp agent workflow", () => {
       expect(research.updateResearchTranslation).toHaveBeenCalledWith(pending.id, {
         content: "关闭后得到的译文",
         model: "translation-model",
+        readingAid: null,
       }),
     );
     expect(document.querySelector("mark.wa-research-text.is-translation")).toHaveTextContent(
@@ -2264,6 +2311,7 @@ describe("PageAgentApp agent workflow", () => {
     expect(research.updateResearchTranslation).toHaveBeenCalledWith(persisted.id, {
       content: "第二次译文",
       model: "translation-model-2",
+      readingAid: null,
     });
     expect(research.createResearchAnchor).toHaveBeenCalledOnce();
   });

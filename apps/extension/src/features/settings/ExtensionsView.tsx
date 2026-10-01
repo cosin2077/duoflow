@@ -359,7 +359,7 @@ export function ExtensionsView({
         <WebAssistIcon name="messageSquare" aria-hidden="true" />
         <span>
           Agent 可在流程层及后用 memorize 自动追加，也可直接在此编辑。设置页 implementation 默认使用
-          Web Assist 全权限，可操作页面、使用 GM API 与 __wa 辅助函数；仅保存可信代码。
+          Web Assist 全权限，可操作页面、使用 GM API 与 runtime 辅助函数；仅保存可信代码。
         </span>
       </div>
     </section>

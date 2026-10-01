@@ -714,6 +714,11 @@ export interface SnapshotNode {
   role: string;
   name: string;
   value?: string;
+  type?: string;
+  placeholder?: string;
+  checked?: boolean | "mixed";
+  current?: string;
+  options?: string[];
   disabled?: boolean;
   frameBoundary?: boolean;
 }
@@ -723,6 +728,7 @@ export interface PageSnapshot {
   revision: number;
   url: string;
   title: string;
+  truncated: boolean;
   nodes: SnapshotNode[];
 }
 

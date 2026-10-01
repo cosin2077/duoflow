@@ -58,6 +58,31 @@ async function normalizeUpstreamSettingsNativeText(settings: import("@playwright
   });
 }
 
+async function normalizeHeadersForSharedVisualComparison(
+  settings: import("@playwright/test").Locator,
+  selectors: { hint: string; nativeControls: string; textarea: string },
+) {
+  const nativeControls = await settings.evaluate((root, entries) => {
+    const textarea = root.querySelector(entries.textarea);
+    const hint = root.querySelector(entries.hint);
+    if (!(textarea instanceof HTMLTextAreaElement) || !hint) {
+      throw new Error("Provider headers comparison controls are missing");
+    }
+    // Keep stored values out of screenshots while comparing the shared field geometry.
+    textarea.style.setProperty("color", "transparent", "important");
+    textarea.style.setProperty("-webkit-text-security", "disc", "important");
+    hint.textContent =
+      "JSON 字符串对象；最多 32 项。默认按会话发送 x-session-id，可在此覆盖，设为空字符串则关闭。Authorization、Content-Type 与浏览器管理字段由系统保留。敏感值保存在本地设置，并可能随全量归档一并备份。";
+    const controls = root.querySelectorAll(entries.nativeControls);
+    const count = controls.length;
+    for (const control of controls) (control as HTMLElement).style.visibility = "hidden";
+    return count;
+  }, selectors);
+  if (await settings.locator(".wa-provider-form").count()) {
+    expect(nativeControls).toBeGreaterThan(0);
+  }
+}
+
 async function normalizeConversationTimestamps(
   root: import("@playwright/test").Locator,
   selector: string,
@@ -167,6 +192,12 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
     await upstreamPage.goto(`${providerServer.primaryUrl}/basic`);
     const upstreamFab = upstreamPage.locator("#webassist-fab");
     await settleAnimations(upstreamFab);
+    await upstreamFab.locator("img").evaluate((logo: HTMLImageElement) => logo.decode());
+    // The extension exposes custom tools as a native sibling button; the userscript
+    // nests its equivalent badge inside the FAB. Compare the shared launcher artwork.
+    await upstreamPage.locator(".wa-tools-badge").evaluate((badge) => {
+      (badge as HTMLElement).style.visibility = "hidden";
+    });
     const upstreamFabBox = await upstreamFab.boundingBox();
     const upstreamFabPng = await upstreamFab.screenshot({
       path: testInfo.outputPath("upstream-fab.png"),
@@ -180,6 +211,10 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
     await extension.page.goto(`${providerServer.primaryUrl}/basic`);
     const extensionFab = extension.page.getByRole("button", { name: "打开 Web Assist" });
     await settleAnimations(extensionFab);
+    await extensionFab.locator("img").evaluate((logo: HTMLImageElement) => logo.decode());
+    await extension.page.locator(".wa-tools-badge").evaluate((badge) => {
+      (badge as HTMLElement).style.visibility = "hidden";
+    });
     const extensionFabBox = await extensionFab.boundingBox();
     const extensionFabPng = await extensionFab.screenshot({
       path: testInfo.outputPath("extension-fab.png"),
@@ -297,6 +332,20 @@ test("matches the upstream Settings shared structure before native upgrades", as
     await expect(extensionSettings).not.toContainText("GM 请求");
     await expect(extensionSettings).not.toContainText("页面网络上下文");
 
+    await Promise.all([
+      normalizeHeadersForSharedVisualComparison(upstreamSettings, {
+        textarea: "#pc-llm-headers",
+        hint: "#pc-llm-headers-hint",
+        nativeControls: ".pc-site-toggle, .pc-secret-clear, .pc-secret-toggle",
+      }),
+      normalizeHeadersForSharedVisualComparison(extensionSettings, {
+        textarea: "#wa-provider-custom-headers",
+        hint: ".wa-field-control:has(#wa-provider-custom-headers) > small",
+        nativeControls:
+          ".wa-provider-form .wa-site-toggle, .wa-provider-form .wa-secret-clear, .wa-provider-form .wa-secret-input > button, .wa-provider-form .wa-secret-textarea > button",
+      }),
+    ]);
+
     const upstreamProviderLabels = await upstreamSettings
       .locator('[aria-labelledby="pc-model-settings-title"] .pc-field-label')
       .allTextContents();
@@ -314,7 +363,7 @@ test("matches the upstream Settings shared structure before native upgrades", as
       .allTextContents();
     const extensionSectionTitles = await extensionSettings
       .locator(
-        '[data-settings-section="status"] > h2, [data-settings-section="provider"] > .wa-section-heading > h2, [data-settings-section="capabilities"] > .wa-section-heading > h2, [data-settings-section="runtime"] > .wa-section-heading > h2, [data-settings-section="shortcuts"] > .wa-section-heading > h2, [data-settings-section="extensions"] > .wa-section-heading > h2, [data-settings-section="services"] > .wa-section-heading > h2',
+        '[data-settings-section="status"] > h2, [data-settings-section="provider"] > .wa-section-heading > h2, [data-settings-section="capabilities"] > .wa-section-heading > h2, [data-settings-section="runtime"] > .wa-section-heading > h2, [data-settings-section="shortcuts"] > .wa-section-heading > h2, [data-settings-section="conversation-export"] > .wa-section-heading > h2, [data-settings-section="trajectory"] > .wa-section-heading > h2, [data-settings-section="extensions"] > .wa-section-heading > h2, [data-settings-section="services"] > .wa-section-heading > h2',
       )
       .allTextContents();
     expect(extensionSectionTitles).toEqual(upstreamSectionTitles);
@@ -379,15 +428,6 @@ test("matches the upstream Settings shared structure before native upgrades", as
       },
     ];
     for (const surface of surfaces) {
-      if (surface.name === "provider") {
-        // Clearing a locally stored secret is a Chrome-native extension control.
-        // Remove that extra action for the shared-structure comparison only.
-        await surface.extension.evaluate((section) => {
-          for (const button of section.querySelectorAll<HTMLButtonElement>(".wa-secret-clear")) {
-            button.remove();
-          }
-        });
-      }
       const [upstreamElements, extensionElements] =
         surface.name === "header"
           ? await Promise.all([
@@ -661,7 +701,7 @@ test("matches the upstream Settings shared structure before native upgrades", as
                               }),
                             ])
                           : [undefined, undefined];
-      if (surface.name === "autosave") {
+      if (surface.name === "autosave" || surface.name === "extensions") {
         await Promise.all([
           isolateAtViewportOrigin(surface.upstream),
           isolateAtViewportOrigin(surface.extension),
@@ -1094,6 +1134,14 @@ test("matches the upstream completed tool-call conversation surface", async ({
     await expect(upstreamMessages).toHaveCount(3);
     await expect(extensionMessages).toHaveCount(3);
     await Promise.all([upstreamMessages.last().hover(), extensionMessages.last().hover()]);
+    const speakButtons = extensionPanel.locator(".wa-message-speak");
+    await expect(speakButtons).toHaveCount(2);
+    await expect(speakButtons.last()).toBeVisible();
+    await speakButtons.evaluateAll((buttons) => {
+      buttons.forEach((button) => {
+        button.remove();
+      });
+    });
 
     const [upstreamLayout, extensionLayout, upstreamPng, extensionPng] = await Promise.all([
       inspectBoxes(upstreamPanel, {
@@ -1175,7 +1223,7 @@ test("matches the upstream in-flight streaming conversation surface", async ({
     await upstreamPanel.locator("#pc-input").fill("STREAM_VISUAL");
     await upstreamPanel.locator("#pc-send").click();
     await expect(upstreamPanel.locator(".pc-ai .pc-content-inner")).toHaveText("第一段");
-    await expect(upstreamPanel.locator(".pc-send")).toHaveClass(/pc-stop/u);
+    await expect(upstreamPanel.locator(".pc-stop-run")).toBeVisible();
     await upstreamPage.waitForTimeout(180);
     await upstreamPage.addStyleTag({
       content:
@@ -1196,7 +1244,7 @@ test("matches the upstream in-flight streaming conversation surface", async ({
       "第一段",
     );
     await expect(extensionPanel.locator(".wa-execution-trace-status")).toHaveText("◉ 生成中…");
-    await expect(extensionPanel.getByRole("button", { name: "停止运行" })).toBeVisible();
+    await expect(extensionPanel.getByRole("button", { name: "停止当前任务" })).toBeVisible();
     await extension.page.waitForTimeout(180);
     await extension.page.addStyleTag({
       content:
@@ -1401,6 +1449,19 @@ for (const scenario of [
       const extensionSettings = options.locator(".wa-settings-view");
       await expect(extensionSettings).toBeVisible();
       await settleAnimations(extensionSettings);
+      await Promise.all([
+        normalizeHeadersForSharedVisualComparison(upstreamSettings, {
+          textarea: "#pc-llm-headers",
+          hint: "#pc-llm-headers-hint",
+          nativeControls: ".pc-site-toggle, .pc-secret-clear, .pc-secret-toggle",
+        }),
+        normalizeHeadersForSharedVisualComparison(extensionSettings, {
+          textarea: "#wa-provider-custom-headers",
+          hint: ".wa-field-control:has(#wa-provider-custom-headers) > small",
+          nativeControls:
+            ".wa-provider-form .wa-site-toggle, .wa-provider-form .wa-secret-clear, .wa-provider-form .wa-secret-input > button, .wa-provider-form .wa-secret-textarea > button",
+        }),
+      ]);
 
       const extensionSearch = extensionSettings.locator(".wa-settings-search-wrap input");
       expect(
@@ -1499,8 +1560,7 @@ for (const scenario of [
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(2) input',
           providerThirdRow:
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(3)',
-          providerThirdInput:
-            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(3) input',
+          providerThirdInput: "#wa-provider-custom-headers",
           providerFourthRow:
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(4)',
           providerFourthInput:

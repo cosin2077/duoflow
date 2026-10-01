@@ -524,6 +524,13 @@ export interface AgentWorkflowOptions {
     | Promise<boolean | { context: ToolApprovalContext }>;
   authorizeTool?(call: ToolCall, context: DispatchContext): Promise<ToolCall>;
   onToolApprovalRejected?(call: ToolCall): Promise<void>;
+  onRunStarted?(
+    snapshot: AgentSessionSnapshot,
+    mode: "start" | "recover" | "continue",
+    partialStart?: boolean,
+  ): boolean | undefined;
+  isTrajectoryRecording?(runId: AgentRun["id"]): boolean;
+  onTrajectoryEvent?(runId: AgentRun["id"], type: string, data: unknown): void;
   toolCallProtection?: {
     protect(call: ToolCall): Promise<ToolCall>;
     restore(call: ToolCall): Promise<ToolCall>;
@@ -1687,6 +1694,24 @@ export class AgentWorkflow {
     return { run, ...aggregate };
   }
 
+  async startTrajectoryRecording(runId: AgentRun["id"]): Promise<boolean> {
+    if (!this.active.has(runId) || this.options.isTrajectoryRecording?.(runId)) return false;
+    if (!this.options.onRunStarted) return false;
+    const snapshot = await this.getSnapshot(runId);
+    if (
+      !snapshot ||
+      terminalStatuses.has(snapshot.run.status) ||
+      snapshot.run.status === "created"
+    ) {
+      return false;
+    }
+    try {
+      return this.options.onRunStarted(snapshot, "continue", true) !== false;
+    } catch {
+      return false;
+    }
+  }
+
   async setMessageCollapsed(
     runId: AgentRun["id"],
     messageId: CanonicalMessage["id"],
@@ -1722,6 +1747,7 @@ export class AgentWorkflow {
     signal?: AbortSignal,
   ): Promise<AgentSessionSnapshot> {
     const mode = typeof modeOrSignal === "string" ? modeOrSignal : "normal";
+    this.recordTrajectory(runId, "context.compaction_requested", { mode, requestedAt: this.now() });
     const settings = AgentBehaviorSettingsSchema.parse(
       (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings,
     );
@@ -1737,7 +1763,13 @@ export class AgentWorkflow {
     }
     const through = snapshot.messages.findLast(isCompactionContent);
     if (!through) throw domainError("INVALID_CONFIGURATION", "No complete context is available");
-    return this.compactThrough(snapshot, through.id, abortSignal, mode);
+    const compacted = await this.compactThrough(snapshot, through.id, abortSignal, mode);
+    this.recordTrajectory(runId, "context.compaction_completed", {
+      mode,
+      throughMessageId: through.id,
+      completedAt: this.now(),
+    });
+    return compacted;
   }
 
   async requestCompaction(runId: AgentRun["id"]): Promise<{ throughMessageId: MessageId }> {
@@ -1750,6 +1782,11 @@ export class AgentWorkflow {
     const snapshot = await this.requireSnapshot(runId);
     const through = snapshot.messages.findLast(isCompactionContent);
     if (!through) throw domainError("INVALID_CONFIGURATION", "No complete context is available");
+    this.recordTrajectory(runId, "context.compaction_requested", {
+      mode: "normal",
+      throughMessageId: through.id,
+      requestedAt: this.now(),
+    });
     if (this.isCompactedThrough(snapshot, through.id)) {
       throw domainError(
         "INVALID_CONFIGURATION",
@@ -2232,6 +2269,24 @@ export class AgentWorkflow {
     return this.queue.enqueue(snapshot.conversation.id, content, researchMode);
   }
 
+  async enqueueRuntimeInstruction(
+    runId: AgentRun["id"],
+    content: string,
+    runtimeTaskId: string,
+    scheduledAt: number,
+  ): Promise<boolean> {
+    const snapshot = await this.requireSnapshot(runId);
+    if (!this.active.has(runId)) {
+      throw domainError("INVALID_CONFIGURATION", "Instructions can only queue for an active run");
+    }
+    return this.queue.enqueueRuntimeOccurrence(
+      snapshot.conversation.id,
+      content,
+      runtimeTaskId,
+      scheduledAt,
+    );
+  }
+
   async updateQueuedInstruction(
     runId: AgentRun["id"],
     instructionId: QueuedInstructionId,
@@ -2265,6 +2320,11 @@ export class AgentWorkflow {
     const active = this.active.get(runId);
     if (!active) throw domainError("NOT_FOUND", "The run is not active");
     const instruction = await this.requireQueuedInstruction(runId, instructionId);
+    this.recordTrajectory(runId, "user.steer_received", {
+      instructionId,
+      text: instruction.content,
+      queued: true,
+    });
     active.steering.push(instruction.content);
     active.autoSteeringJudge?.abort(
       new DOMException("User steering interrupted Auto Steering", "AbortError"),
@@ -2544,6 +2604,7 @@ export class AgentWorkflow {
   steer(runId: AgentRun["id"], message: string): void {
     const active = this.active.get(runId);
     if (!active) throw domainError("NOT_FOUND", "The run is not active");
+    this.recordTrajectory(runId, "user.steer_received", { text: message, queued: false });
     active.steering.push(message);
     active.autoSteeringJudge?.abort(
       new DOMException("User steering interrupted Auto Steering", "AbortError"),
@@ -2556,6 +2617,11 @@ export class AgentWorkflow {
     if (!active) throw domainError("NOT_FOUND", "The run is not active");
     const run = await this.options.supervisor.getRun(runId);
     if (!run) throw domainError("NOT_FOUND", "The run is not available");
+    this.recordTrajectory(runId, "user.stop_requested", {
+      kind: request.kind,
+      code: request.code,
+      requestedAt: this.now(),
+    });
     await this.options.database.transaction(
       "rw",
       [
@@ -2611,6 +2677,11 @@ export class AgentWorkflow {
     conversationLeaseAcquired = false,
   ): void {
     if (this.active.has(snapshot.run.id)) return;
+    try {
+      this.options.onRunStarted?.(snapshot, mode);
+    } catch {
+      // Trajectory setup is best-effort and cannot prevent an Agent run.
+    }
     const controller = new AbortController();
     const steering = new SteeringQueue();
     if (initialSteering) {
@@ -2641,6 +2712,14 @@ export class AgentWorkflow {
         }
       });
     this.settling.set(snapshot.run.id, active.promise);
+  }
+
+  private recordTrajectory(runId: AgentRun["id"], type: string, data: unknown): void {
+    try {
+      this.options.onTrajectoryEvent?.(runId, type, data);
+    } catch {
+      // Trajectory recording must not change Agent behavior.
+    }
   }
 
   private async createDraftRun(
@@ -3010,6 +3089,16 @@ export class AgentWorkflow {
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
       const context = dispatchContext();
       const approvalRequirement = await this.options.requiresToolApproval?.(call, context);
+      try {
+        this.options.onTrajectoryEvent?.(run.id, "tool.policy", {
+          callId: call.id,
+          name: call.name,
+          approvalRequired: Boolean(approvalRequirement),
+          approved: call.status === "approved",
+        });
+      } catch {
+        // Trajectory recording must not change tool policy.
+      }
       if (approvalRequirement) {
         await this.options.supervisor.setActivity(run.id, "approval", call.name);
         if (typeof approvalRequirement === "object") {
@@ -3040,7 +3129,32 @@ export class AgentWorkflow {
         ToolCallSchema.parse({ ...storedCall, status: "dispatched", updatedAt: this.now() }),
       );
       await updateAssistantToolCallStatus(call.idempotencyKey, "dispatched");
-      const result = await this.options.dispatchTool(call, context);
+      try {
+        this.options.onTrajectoryEvent?.(run.id, "tool.call", {
+          callId: call.id,
+          name: call.name,
+          arguments: call.arguments,
+          status: call.status,
+        });
+      } catch {
+        // Trajectory recording must not change tool execution.
+      }
+      let result: DispatchResult;
+      try {
+        result = await this.options.dispatchTool(call, context);
+      } catch (error) {
+        try {
+          this.options.onTrajectoryEvent?.(run.id, "tool.failure", {
+            callId: call.id,
+            name: call.name,
+            error:
+              error instanceof Error ? { name: error.name, message: error.message } : String(error),
+          });
+        } catch {
+          // Preserve the original tool error.
+        }
+        throw error;
+      }
       const serverShellApproval =
         !result.ok && result.error.code === "APPROVAL_REQUIRED"
           ? result.error.details?.serverShellApproval
@@ -3062,6 +3176,15 @@ export class AgentWorkflow {
           toolCallId: call.id,
         });
         throw new ApprovalPause();
+      }
+      try {
+        this.options.onTrajectoryEvent?.(run.id, "tool.result", {
+          callId: call.id,
+          name: call.name,
+          result,
+        });
+      } catch {
+        // Trajectory recording is best-effort.
       }
       return result;
     };

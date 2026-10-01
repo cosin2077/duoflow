@@ -109,6 +109,8 @@ async function listen(server: Server, host = "127.0.0.1"): Promise<number> {
 
 export class ProviderFixtureServer {
   readonly requests = new Map<string, number>();
+  readonly taskPrompts: string[] = [];
+  readonly capturedPageSnapshots: unknown[] = [];
   readonly customToolFetchRequests: Array<{ cookie?: string; marker?: string }> = [];
   sandboxPingRequests = 0;
   private primary?: Server;
@@ -440,6 +442,15 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url === "/annotation-retry") {
+        response.end(
+          html(
+            "Annotation Retry E2E",
+            "<main><article><p>RETRY_PASSAGE_ONE</p><p>RETRY_FAIL_SECOND</p><p>RETRY_PASSAGE_THREE</p></article></main>",
+          ),
+        );
+        return;
+      }
       if (request.url === "/bootstrap-service-worker.js") {
         response.setHeader("content-type", "text/javascript; charset=utf-8");
         response.end(
@@ -573,23 +584,45 @@ export class ProviderFixtureServer {
         response.end("not found");
         return;
       }
+      const parsed = (await readJson(request)) as ProviderRequest;
+      const messages = parsed.messages ?? [];
+      const prompt = latestTaskPrompt(messages);
+      this.taskPrompts.push(prompt);
+      if (prompt === "DOM_SNAPSHOT_STATE") {
+        this.capturedPageSnapshots.push(
+          ...messages.filter((message) => message.role === "tool").map(({ content }) => content),
+        );
+      }
+      const count = (this.requests.get(prompt) ?? 0) + 1;
+      this.requests.set(prompt, count);
+      if (prompt.includes("RETRY_FAIL_SECOND")) {
+        response.writeHead(400, {
+          "content-type": "application/json",
+          "access-control-allow-origin": "*",
+        });
+        response.end(JSON.stringify({ error: { message: "deterministic provider failure" } }));
+        return;
+      }
       response.writeHead(200, {
         "content-type": "text/event-stream",
         "cache-control": "no-cache",
         connection: "keep-alive",
         "access-control-allow-origin": "*",
       });
-      const parsed = (await readJson(request)) as ProviderRequest;
-      const messages = parsed.messages ?? [];
-      const prompt = latestTaskPrompt(messages);
-      const count = (this.requests.get(prompt) ?? 0) + 1;
-      this.requests.set(prompt, count);
       const latestUserIndex = messages.findLastIndex(isPromptUserMessage);
       const hasToolResult =
         messages.findLastIndex((message) => message.role === "tool") > latestUserIndex;
       const toolResultCount = messages
         .slice(latestUserIndex + 1)
         .filter((message) => message.role === "tool").length;
+      if (prompt === "DOM_SNAPSHOT_STATE" && toolResultCount === 0) {
+        sendTool(response, "provider-dom-snapshot", "page_snapshot", {});
+        return;
+      }
+      if (prompt === "DOM_SNAPSHOT_STATE" && toolResultCount === 1) {
+        sendText(response, "快照语义已采集");
+        return;
+      }
       if (
         prompt === "NOTIFICATION_ACTIVE" ||
         prompt === "STOP_FREEZE_ACTIVE" ||
@@ -797,7 +830,7 @@ export class ProviderFixtureServer {
         default:
           sendText(
             response,
-            prompt.startsWith("把以下网页选中文本翻译为")
+            prompt.startsWith("请将选区内容翻译成") || prompt.startsWith("把以下网页选中文本翻译为")
               ? "网页助手端到端"
               : prompt.startsWith("基于网页选中文本回答问题")
                 ? "这是选区回答"

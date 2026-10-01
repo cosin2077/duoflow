@@ -1,12 +1,14 @@
 import type { SVGProps } from "react";
 
 export type WebAssistIconName =
+  | "activity"
   | "archive"
   | "chat"
   | "clock"
   | "copy"
   | "cloud"
   | "cube"
+  | "download"
   | "eye"
   | "eyeOff"
   | "folder"
@@ -23,6 +25,7 @@ export type WebAssistIconName =
   | "sparkles"
   | "settings"
   | "server"
+  | "trash"
   | "x";
 
 export interface WebAssistIconProps extends Omit<SVGProps<SVGSVGElement>, "children"> {
@@ -30,12 +33,14 @@ export interface WebAssistIconProps extends Omit<SVGProps<SVGSVGElement>, "child
 }
 
 const iconTitles: Record<WebAssistIconName, string> = {
+  activity: "活动记录",
   archive: "归档",
   chat: "对话",
   clock: "时间",
   copy: "复制",
   cloud: "云端",
   cube: "模型",
+  download: "导出",
   eye: "显示",
   eyeOff: "隐藏",
   folder: "文件工作区",
@@ -52,6 +57,7 @@ const iconTitles: Record<WebAssistIconName, string> = {
   sparkles: "Agent",
   settings: "设置",
   server: "服务器",
+  trash: "删除",
   x: "关闭",
 };
 
@@ -116,6 +122,19 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
           <line x1="10" y1="12" x2="14" y2="12" />
         </>
       ) : null}
+      {name === "activity" ? (
+        <>
+          <circle cx="12" cy="12" r="10" />
+          <path d="M3 12h4l2.2-7 4.6 14 2.2-7H21" />
+        </>
+      ) : null}
+      {name === "download" ? (
+        <>
+          <path d="M12 3v12m0 0 4-4m-4 4-4-4" />
+          <path d="M5 17v3h14v-3" />
+        </>
+      ) : null}
+      {name === "trash" ? <path d="M3 6h18M8 6V4h8v2m-11 0 1 15h12l1-15M10 11v6m4-6v6" /> : null}
       {name === "menu" ? (
         <>
           <line x1="4" y1="6" x2="20" y2="6" />

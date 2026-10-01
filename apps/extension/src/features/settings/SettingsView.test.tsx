@@ -236,6 +236,8 @@ describe("SettingsView", () => {
       "capabilities",
       "runtime",
       "shortcuts",
+      "conversation-export",
+      "trajectory",
       "extensions",
       "services",
       "native-services",
@@ -394,6 +396,9 @@ describe("SettingsView", () => {
     expect(screen.getByLabelText("API Key")).toHaveAttribute("name", "apiKey");
     expect(screen.getByLabelText("主模型")).toHaveAttribute("name", "model");
     expect(screen.getByLabelText("LLM 自定义 Headers")).toHaveAttribute("name", "customHeaders");
+    expect(
+      screen.getByText(/默认按会话发送 x-session-id，可在此覆盖，设为空字符串则关闭/u),
+    ).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("API Base"), "https://provider.example/v1");
     await user.type(screen.getByLabelText("API Key"), "secret-value");
