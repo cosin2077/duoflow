@@ -1,4 +1,9 @@
-import { CanonicalMessageSchema, createId, ToolDefinitionSchema } from "@web-assist/contracts";
+import {
+  CanonicalMessageSchema,
+  createId,
+  domainError,
+  ToolDefinitionSchema,
+} from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { ProviderStreamError } from "../providers/errors";
 import type { ModelEvent, ModelProvider, ModelRequest } from "../providers/types";
@@ -56,6 +61,107 @@ class FixtureProvider implements ModelProvider {
 }
 
 describe("runAgent", () => {
+  it("warns after three identical failures and stops before a fifth dispatch", async () => {
+    const original = userMessage();
+    const checkpoints: AgentCheckpoint[] = [];
+    const provider = new FixtureProvider(
+      Array.from({ length: 5 }, (_, index): ModelEvent[] => [
+        { type: "tool-call", id: `call-${index}`, name: "page_snapshot", arguments: { depth: 1 } },
+        { type: "finish", reason: "tool_calls" },
+      ]),
+    );
+    const dispatch = vi.fn(async () => ({
+      ok: false as const,
+      error: domainError("INTERNAL", "same page error"),
+    }));
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [original],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: { dispatch },
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+    expect(result).toMatchObject({
+      status: "incomplete-response",
+      incompleteReason: "no_progress",
+      turns: 4,
+      toolCalls: 4,
+    });
+    expect(dispatch).toHaveBeenCalledTimes(4);
+    expect(provider.requests).toHaveLength(4);
+    expect(checkpoints.filter(({ type }) => type === "notice")).toHaveLength(2);
+  });
+
+  it("resets repeated failure tracking after a successful observation", async () => {
+    const provider = new FixtureProvider([
+      ...Array.from({ length: 5 }, (_, index): ModelEvent[] => [
+        { type: "tool-call", id: `call-${index}`, name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ]),
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    let calls = 0;
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          calls += 1;
+          return calls === 3
+            ? { ok: true, observation: "page changed" }
+            : { ok: false, error: domainError("INTERNAL", "same page error") };
+        },
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(result.toolCalls).toBe(5);
+  });
+
+  it("commits every result in an already dispatched batch before stopping", async () => {
+    const rounds: ModelEvent[][] = [
+      ...Array.from({ length: 3 }, (_, index): ModelEvent[] => [
+        { type: "tool-call", id: `single-${index}`, name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ]),
+      [
+        { type: "tool-call", id: "batch-1", name: "page_snapshot", arguments: {} },
+        { type: "tool-call", id: "batch-2", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+    ];
+    const checkpoints: AgentCheckpoint[] = [];
+    const failure = { ok: false as const, error: domainError("INTERNAL", "same page error") };
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider: new FixtureProvider(rounds),
+      parallelToolNames: new Set(["page_snapshot"]),
+      dispatcher: {
+        async dispatch() {
+          return failure;
+        },
+        async dispatchBatch(calls) {
+          return calls.map(() => failure);
+        },
+      },
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+    expect(result).toMatchObject({ incompleteReason: "no_progress", toolCalls: 5 });
+    expect(checkpoints.filter(({ type }) => type === "tool-result")).toHaveLength(5);
+  });
+
   it("checkpoints one stable streaming assistant message before the model finishes", async () => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];
