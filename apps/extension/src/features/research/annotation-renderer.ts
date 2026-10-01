@@ -5,7 +5,7 @@ import type {
   ResearchAnchorRecord,
 } from "@web-assist/contracts";
 import { appendSafeMarkdown } from "./safe-markdown";
-import { resolveTextQuote } from "./text-quote";
+import { normalizeQuoteText, resolveTextQuote } from "./text-quote";
 
 interface HighlightRegistry {
   set(name: string, highlight: unknown): void;
@@ -1351,7 +1351,11 @@ export class PageAnnotationRenderer {
         ...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]"),
       ].find((candidate) => candidate.dataset.webAssistAnnotationV3 === id);
       if (!target?.isConnected) return false;
-      if (record.target.kind === "text" && target.textContent !== record.target.anchor.exact)
+      if (
+        record.target.kind === "text" &&
+        normalizeQuoteText(target.textContent ?? "") !==
+          normalizeQuoteText(record.target.anchor.exact)
+      )
         return false;
     }
     return true;

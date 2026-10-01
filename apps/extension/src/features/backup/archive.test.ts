@@ -76,7 +76,14 @@ describe("archive v1 integrity", () => {
     );
     const start = source.indexOf("  function normalizePageAnnotationArchive(");
     const end = source.indexOf("  function createArchiveTransfer(", start);
-    if (start < 0 || end < start) throw new Error("Upstream archive entrypoints changed");
+    const helperStart = source.indexOf("  function globalJsonRecordMap(");
+    const helperEnd = source.indexOf(
+      "  function createGMGlobalJsonFileSystemAdapter(",
+      helperStart,
+    );
+    if (start < 0 || end < start || helperStart < 0 || helperEnd < helperStart) {
+      throw new Error("Upstream archive entrypoints changed");
+    }
     const context = vm.createContext({
       TextEncoder,
       TextDecoder,
@@ -90,8 +97,12 @@ describe("archive v1 integrity", () => {
       ARCHIVE_HISTORY_MAX_CHUNKS: 10_000,
       ARCHIVE_HISTORY_MAX_BYTES: 256 * 1024 * 1024,
       ARCHIVE_GLOBAL_MAX_BYTES: 256 * 1024 * 1024,
+      GLOBAL_JSON_ROOT: "__wa:global-json:v1",
     });
-    vm.runInContext(source.slice(start, end), context);
+    vm.runInContext(
+      `${source.slice(start, end)}\n${source.slice(helperStart, helperEnd)}`,
+      context,
+    );
     const verified: unknown = await vm.runInContext(
       `
       const archive = createAgentArchive({ get: (key, fallback) => fallback, crypto });

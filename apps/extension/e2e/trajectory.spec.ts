@@ -16,12 +16,18 @@ async function trajectoryState(page: import("@playwright/test").Page) {
       });
     try {
       const [traces, events] = await Promise.all([
-        readAll<{ complete: boolean; eventCount: number; status: string }>("trajectoryTraces"),
+        readAll<{
+          complete: boolean;
+          conversationId: string;
+          eventCount: number;
+          status: string;
+        }>("trajectoryTraces"),
         readAll<{ type: string; data: unknown }>("trajectoryEvents"),
       ]);
       return {
-        traces: traces.map(({ complete, eventCount, status }) => ({
+        traces: traces.map(({ complete, conversationId, eventCount, status }) => ({
           complete,
+          conversationId,
           eventCount,
           status,
         })),
@@ -54,8 +60,20 @@ test("records an Agent run in extension storage and exports a ZIP trace", async 
   await expect(extension.page.getByText("标题为 E2E Basic")).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 
-  const options = await extension.openExtensionPage("options.html");
+  await extension.page.getByRole("button", { name: "工作台" }).click();
+  const optionsOpened = extension.context.waitForEvent("page");
+  await extension.page.getByRole("button", { name: "管理执行轨迹" }).click();
+  const options = await optionsOpened;
   try {
+    const optionsUrl = new URL(options.url());
+    const conversationId = (await trajectoryState(options)).traces[0]?.conversationId;
+    if (!conversationId) throw new Error("轨迹记录缺少会话 ID");
+    expect(optionsUrl.searchParams.get("focus")).toBe("trajectory");
+    expect(optionsUrl.searchParams.get("conversationId")).toBe(conversationId);
+    const manager = options.getByRole("dialog", { name: "执行轨迹管理" });
+    await expect(manager.getByRole("searchbox", { name: "筛选执行轨迹" })).toHaveValue(
+      conversationId,
+    );
     await expect
       .poll(() => trajectoryState(options))
       .toMatchObject({
@@ -73,9 +91,9 @@ test("records an Agent run in extension storage and exports a ZIP trace", async 
 
     const trajectorySettings = options.locator('[data-settings-section="trajectory"]');
     await trajectorySettings.scrollIntoViewIfNeeded();
-    await expect(trajectorySettings.locator(".wa-trajectory-row")).toHaveCount(1);
+    await expect(manager.locator(".wa-trajectory-row")).toHaveCount(1);
     const downloadPromise = options.waitForEvent("download");
-    await trajectorySettings.getByRole("button", { name: "导出 ZIP" }).click();
+    await manager.getByRole("button", { name: "导出 ZIP" }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/-trajectory\.zip$/u);
     const archivePath = await download.path();

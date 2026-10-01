@@ -31,6 +31,7 @@ export interface DispatchContext {
   taskCycleId?: string;
   target?: PageTarget;
   signal?: AbortSignal;
+  verifyLease?: () => Promise<boolean>;
   approvalContext?: ToolApprovalContext;
   source?: "user" | "apps-ui" | "subagent" | "server-remote" | "page-ui" | "runtime" | "system";
   allowedConnectionIds?: readonly string[];
@@ -262,6 +263,7 @@ export class ToolDispatcher {
         ...(context.taskCycleId === undefined ? {} : { taskCycleId: context.taskCycleId }),
         ...(context.target === undefined ? {} : { target: context.target }),
         signal,
+        ...(context.verifyLease === undefined ? {} : { verifyLease: context.verifyLease }),
         ...(context.source === undefined ? {} : { source: context.source }),
         ...(context.allowedConnectionIds === undefined
           ? {}

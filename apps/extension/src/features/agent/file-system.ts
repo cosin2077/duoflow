@@ -507,6 +507,121 @@ export class FileSystemService {
     };
   }
 
+  async listWorkspacesForOrigin(
+    originInput: string,
+    options: { workspaceId?: string; limit?: number; cursor?: string } = {},
+  ) {
+    let origin: string;
+    try {
+      const url = new URL(originInput);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+        throw new Error("invalid origin");
+      }
+      origin = url.origin;
+    } catch {
+      throw fsError("file_scope_denied", "工作区目录必须绑定 HTTP(S) origin");
+    }
+
+    const prefix = `origin:${origin}:conversation:`;
+    const exactWorkspaceId = options.workspaceId?.trim() ?? "";
+    if (
+      exactWorkspaceId &&
+      (exactWorkspaceId.length > 512 || !exactWorkspaceId.startsWith(prefix))
+    ) {
+      throw fsError("file_scope_denied", "工作区不存在或不在当前站点目录中");
+    }
+    const limit = options.limit ?? 50;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw fsError("list_invalid", "workspace limit 必须为 1..100");
+    }
+    if (exactWorkspaceId && options.cursor) {
+      throw fsError("list_invalid", "精确工作区查询不接受 cursor");
+    }
+    let after = "";
+    if (options.cursor) {
+      const cursor = decodeCursor(options.cursor);
+      if (cursor.kind !== "workspaces" || cursor.origin !== origin) {
+        throw fsError("cursor_invalid", "workspace cursor 与当前站点不匹配");
+      }
+      after = typeof cursor.after === "string" ? cursor.after : "";
+    }
+
+    const snapshot = await this.database.transaction(
+      "r",
+      this.database.fileSystemEntries,
+      this.database.fileSystemVersions,
+      async () => {
+        const entriesQuery = this.database.fileSystemEntries.where("workspaceId");
+        const versionsQuery = this.database.fileSystemVersions.where("workspaceId");
+        const [entries, versions] = await Promise.all([
+          exactWorkspaceId
+            ? entriesQuery.equals(exactWorkspaceId).toArray()
+            : entriesQuery.startsWith(prefix).toArray(),
+          exactWorkspaceId
+            ? versionsQuery.equals(exactWorkspaceId).toArray()
+            : versionsQuery.startsWith(prefix).toArray(),
+        ]);
+        return { entries, versions };
+      },
+    );
+
+    const byWorkspace = new Map<
+      string,
+      { entries: FileSystemEntryRecord[]; versions: FileSystemVersionRecord[]; updatedAt: number }
+    >();
+    const ensure = (workspaceId: string) => {
+      let row = byWorkspace.get(workspaceId);
+      if (!row) {
+        row = { entries: [], versions: [], updatedAt: 0 };
+        byWorkspace.set(workspaceId, row);
+      }
+      return row;
+    };
+    for (const version of snapshot.versions) {
+      const row = ensure(version.workspaceId);
+      row.versions.push(version);
+      row.updatedAt = Math.max(row.updatedAt, version.createdAt);
+    }
+    for (const entry of snapshot.entries) {
+      if (entry.deletedAt && !entry.currentVersionId) continue;
+      const row = ensure(entry.workspaceId);
+      row.entries.push(entry);
+      row.updatedAt = Math.max(row.updatedAt, entry.updatedAt);
+    }
+
+    const records = [...byWorkspace.entries()]
+      .map(([workspaceId, row]) => {
+        const versionsById = new Map(row.versions.map((version) => [version.versionId, version]));
+        const current = row.entries.filter(
+          (entry) => !entry.deletedAt && versionsById.has(entry.currentVersionId),
+        );
+        return {
+          workspaceId,
+          updatedAt: row.updatedAt,
+          usage: {
+            workspaceBytes: row.versions.reduce((sum, version) => sum + version.bytes, 0),
+            versionCount: row.versions.length,
+            currentFileCount: current.length,
+          },
+        };
+      })
+      .filter((row) => row.usage.versionCount > 0)
+      .sort((left, right) => left.workspaceId.localeCompare(right.workspaceId));
+    const available = records.filter((row) => row.workspaceId.localeCompare(after) > 0);
+    const selected = available.slice(0, limit);
+    const last = selected.at(-1);
+    return {
+      ok: true,
+      scope: "local-origin",
+      storageKind: "browser-indexeddb",
+      workspaces: selected,
+      nextCursor:
+        selected.length < available.length && last
+          ? encodeCursor({ kind: "workspaces", origin, after: last.workspaceId })
+          : null,
+    };
+  }
+
   /**
    * Remove the complete local workspace, including historical versions and
    * chunk rows. The UI uses this as an explicit, irreversible action after a
@@ -581,8 +696,7 @@ export class FileSystemService {
         const entries = (await this.database.fileSystemEntries.toArray()).filter((entry) => {
           const origin = archiveOrigin(entry.workspaceId);
           return (
-            origin !== undefined &&
-            (allowedOrigins === undefined || allowedOrigins.has(origin))
+            origin !== undefined && (allowedOrigins === undefined || allowedOrigins.has(origin))
           );
         });
         const workspaceIds = new Set(entries.map((entry) => entry.workspaceId));
@@ -591,13 +705,16 @@ export class FileSystemService {
         );
         const chunksByVersion = new Map(
           await Promise.all(
-            versions.map(async (version) => [
-              `${version.workspaceId}\0${version.versionId}`,
-              await this.database.fileSystemChunks
-                .where("[workspaceId+versionId]")
-                .equals([version.workspaceId, version.versionId])
-                .sortBy("chunkIndex"),
-            ] as const),
+            versions.map(
+              async (version) =>
+                [
+                  `${version.workspaceId}\0${version.versionId}`,
+                  await this.database.fileSystemChunks
+                    .where("[workspaceId+versionId]")
+                    .equals([version.workspaceId, version.versionId])
+                    .sortBy("chunkIndex"),
+                ] as const,
+            ),
           ),
         );
         return { entries, versions, chunksByVersion };

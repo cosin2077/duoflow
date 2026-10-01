@@ -266,6 +266,29 @@ describe("Server config sync", () => {
     expect(restored.agent.settingsDensity).toBe("spacious");
   });
 
+  it("round-trips the global advanced settings preference in portable config", () => {
+    const current = snapshot();
+    const exported = SettingsSnapshotSchema.parse({
+      ...current,
+      agent: { ...current.agent, showAdvancedSettings: true },
+    });
+
+    const payload = buildServerConfigPayload(exported);
+    const restored = applyServerConfigPayload(current, payload);
+
+    expect(payload.chatSettings.showAdvancedSettings).toBe(true);
+    expect(restored.agent.showAdvancedSettings).toBe(true);
+    expect(
+      applyServerConfigPayload(exported, {
+        app: "web-assist",
+        version: 3,
+        ts: Date.now(),
+        chatSettings: {},
+        siteData: {},
+      }).agent.showAdvancedSettings,
+    ).toBe(true);
+  });
+
   it("round-trips request transport, archive target, and site agent overrides", () => {
     const current = snapshot();
     const exported = SettingsSnapshotSchema.parse({

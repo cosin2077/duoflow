@@ -149,6 +149,59 @@ describe("TrajectoryRecorder", () => {
     await recorder.dispose();
   });
 
+  it("discovers event credentials before encoding earlier fields and suppresses incomplete scans", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("event-secrets");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    expect(context).not.toBeNull();
+    if (!context) throw new Error("recording context missing");
+
+    const earlierEcho = "event-secret-before-key";
+    const nestedSecret = "event-secret-in-json";
+    const oversizedSecret = "event-secret-after-scan-limit";
+    let deeplyNested: unknown = { token: nestedSecret };
+    for (let depth = 0; depth < 70; depth += 1) deeplyNested = { child: deeplyNested };
+    recorder.record(context, "privacy.echo", {
+      echo: earlierEcho,
+      padding: Array(5_100).fill(0),
+      token: earlierEcho,
+    });
+    recorder.record(context, "privacy.embedded-json", {
+      echo: nestedSecret,
+      details: `provider response: ${JSON.stringify({ claimToken: nestedSecret })}`,
+    });
+    recorder.record(context, "privacy.scan-limit", {
+      echo: oversizedSecret,
+      nested: deeplyNested,
+      token: oversizedSecret,
+    });
+    recorder.endRun(context.runId);
+    await recorder.flush(context.traceRecordId);
+
+    const snapshot = await recorder.snapshot(context.traceRecordId);
+    const stored = JSON.stringify({ snapshot, traces: await database.trajectoryTraces.toArray() });
+    expect(stored).not.toContain(earlierEcho);
+    expect(stored).not.toContain(nestedSecret);
+    expect(stored).not.toContain(oversizedSecret);
+    expect(snapshot.events.find((event) => event.type === "privacy.echo")?.data).toMatchObject({
+      echo: "[REDACTED]",
+    });
+    expect(
+      snapshot.events.find((event) => event.type === "privacy.embedded-json")?.data,
+    ).toMatchObject({
+      echo: "[REDACTED]",
+    });
+    expect(snapshot.events.find((event) => event.type === "privacy.scan-limit")).toMatchObject({
+      missing: true,
+      data: { $missing: true, reason: "redaction_scan_limit" },
+    });
+    await recorder.dispose();
+  });
+
   it("inherits parent scope and trace identity while keeping site data partitioned by origin", async () => {
     const database = createDatabase();
     const recorder = new TrajectoryRecorder(database, settings(true, "site"));

@@ -41,6 +41,13 @@ const fileSourceRefSchema = z
   .strict();
 
 const fileSystemInputSchema = z.discriminatedUnion("action", [
+  z
+    .object({
+      action: z.literal("workspaces"),
+      limit: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().max(65_536).optional(),
+    })
+    .strict(),
   z.object({ action: z.literal("verify_research") }).strict(),
   z.object({ action: z.literal("info") }).strict(),
   z
@@ -181,7 +188,7 @@ const fileSystemInputSchema = z.discriminatedUnion("action", [
 type FileSystemToolInput = z.output<typeof fileSystemInputSchema>;
 type FileSystemActionInput =
   | Omit<Extract<FileSystemToolInput, { action: "write" }>, "operationId">
-  | Exclude<FileSystemToolInput, { action: "write" | "verify_research" }>;
+  | Exclude<FileSystemToolInput, { action: "write" | "verify_research" | "workspaces" }>;
 
 const fileSystemRead = {
   scope: "local",
@@ -206,6 +213,7 @@ const fileSystemParameters = objectParameters(
       type: "string",
       enum: [
         "info",
+        "workspaces",
         "list",
         "stat",
         "read",
@@ -216,11 +224,22 @@ const fileSystemParameters = objectParameters(
         "remove",
         "verify_research",
         "link_task",
+        "legacy_status",
+        "resolve_legacy",
+        "finalize_legacy",
       ],
     },
     scope: { type: "string", enum: ["conversation", "global"] },
+    workspaceId: {
+      type: "string",
+      minLength: 1,
+      maxLength: 512,
+      description: "conversation 只读操作可指定 workspaces 返回的同源工作区",
+    },
     namespace: { type: "string", minLength: 1, maxLength: 256 },
     key: { type: "string", minLength: 1, maxLength: 120 },
+    source: { type: "string", enum: ["current", "legacy"] },
+    confirmed: { type: "boolean" },
     value: { type: "string", maxLength: 131_072 },
     description: { type: "string", maxLength: 160 },
     offset: { type: "integer", minimum: 0 },
@@ -301,13 +320,32 @@ const fileSystemParameters = objectParameters(
 function workspaceId(context: ToolExecutionContext): string {
   const conversationId = context.conversationId?.trim();
   if (!conversationId) throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定当前会话");
-  let origin = context.site;
-  try {
-    origin = new URL(context.site).origin;
-  } catch {
-    origin = context.site;
-  }
+  const origin = siteOrigin(context);
   return `origin:${origin}:conversation:${conversationId}`;
+}
+
+function siteOrigin(context: ToolExecutionContext): string {
+  try {
+    const url = new URL(context.site);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+      throw new Error("invalid origin");
+    }
+    return url.origin;
+  } catch {
+    throw domainError("PERMISSION_DENIED", "FileSystem 必须绑定 HTTP(S) 站点");
+  }
+}
+
+function selectedWorkspaceId(value: unknown, context: ToolExecutionContext): string {
+  if (typeof value !== "string" || value.length > 512) {
+    throw domainError("PERMISSION_DENIED", "workspaceId 无效");
+  }
+  const candidate = value.trim();
+  const prefix = `origin:${siteOrigin(context)}:conversation:`;
+  if (!candidate.startsWith(prefix) || !candidate.slice(prefix.length)) {
+    throw domainError("PERMISSION_DENIED", "工作区不存在或不在当前站点目录中");
+  }
+  return candidate;
 }
 
 function operationId(callId: string): string {
@@ -327,12 +365,12 @@ function fileContext(context: ToolExecutionContext, callId: string, operationIdO
   };
 }
 
-function isWrite(action: FileAction["action"] | "verify_research"): boolean {
+function isWrite(action: FileSystemToolInput["action"]): boolean {
   return ["write", "append", "edit", "remove"].includes(action);
 }
 
 function withoutOperationId(input: FileSystemToolInput): FileSystemActionInput {
-  if (input.action === "verify_research") {
+  if (input.action === "verify_research" || input.action === "workspaces") {
     throw new Error("verify_research must be handled before FileSystem execution");
   }
   if (input.action !== "write") return input;
@@ -348,7 +386,7 @@ export function registerFileSystemTool(
   registry.register(
     defineTool(
       "file_system",
-      "管理当前会话的版本化文件工作区，以及跨站共享的 global/site/task JSON 工作区；文件与 JSON 正文都需通过 read/search 按需读取。全局写入要求读取后携带 expectedRevision。",
+      "管理当前会话的版本化文件工作区；workspaces 可列出同源其他会话工作区，指定 workspaceId 后仅可读取。global JSON 跨站共享，先 list/search 再按需 read，写入要求 expectedRevision。Tampermonkey GM legacy 操作在 Chrome 扩展中不可访问。",
       fileSystemParameters,
       fileSystemRead,
     ),
@@ -367,16 +405,61 @@ export function registerFileSystemTool(
         }
         if (!globalJson)
           throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化全局 JSON 工作区");
-        const { scope: _scope, ...globalArguments } = rawInput;
+        const action = String(rawInput.action ?? "");
+        if (["legacy_status", "resolve_legacy", "finalize_legacy"].includes(action)) {
+          return {
+            observation: JSON.stringify({
+              ok: false,
+              code: "platform_limited",
+              error: "Chrome 扩展运行时无法访问 Tampermonkey GM 存储。",
+            }),
+          };
+        }
+        if (rawInput.source !== undefined) {
+          if (action !== "read" || !["current", "legacy"].includes(String(rawInput.source))) {
+            throw domainError("INVALID_MESSAGE", "source 仅支持 global read 的 current 或 legacy");
+          }
+          if (rawInput.source === "legacy") {
+            return {
+              observation: JSON.stringify({
+                ok: false,
+                code: "platform_limited",
+                error: "Chrome 扩展运行时无法访问 Tampermonkey GM 存储。",
+              }),
+            };
+          }
+        }
+        const { scope: _scope, source: _source, ...globalArguments } = rawInput;
         const input = GlobalJsonActionSchema.parse(globalArguments);
         return { observation: JSON.stringify(await globalJson.execute(input, context)) };
       }
       if (!service) throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem");
-      const localArguments =
-        rawInput.scope === "conversation"
-          ? Object.fromEntries(Object.entries(rawInput).filter(([key]) => key !== "scope"))
-          : rawInput;
+      if (rawInput.action === "verify_research" && rawInput.workspaceId !== undefined) {
+        throw domainError("INVALID_MESSAGE", "verify_research 只能核验当前会话文件");
+      }
+      const localArguments = Object.fromEntries(
+        Object.entries(rawInput).filter(([key]) => key !== "scope" && key !== "workspaceId"),
+      );
       const parsedInput = fileSystemInputSchema.parse(localArguments);
+      if (parsedInput.action === "workspaces") {
+        if (context.surface === "subagent") {
+          return {
+            observation: JSON.stringify({
+              ok: false,
+              code: "policy_denied",
+              error: "子代理只能读取主 Agent 授权的 fileRef",
+            }),
+          };
+        }
+        return {
+          observation: JSON.stringify(
+            await service.listWorkspacesForOrigin(siteOrigin(context), {
+              ...(parsedInput.limit === undefined ? {} : { limit: parsedInput.limit }),
+              ...(parsedInput.cursor === undefined ? {} : { cursor: parsedInput.cursor }),
+            }),
+          ),
+        };
+      }
       if (parsedInput.action === "verify_research") {
         if (context.surface === "subagent" || context.researchMode !== true) {
           return {
@@ -406,6 +489,31 @@ export function registerFileSystemTool(
       }
       const explicitOperationId =
         parsedInput.action === "write" ? parsedInput.operationId : undefined;
+      const currentWorkspaceId = workspaceId(context);
+      const selectedId =
+        rawInput.workspaceId === undefined
+          ? currentWorkspaceId
+          : selectedWorkspaceId(rawInput.workspaceId, context);
+      if (selectedId !== currentWorkspaceId) {
+        if (context.surface === "subagent") {
+          throw domainError("PERMISSION_DENIED", "子代理不能选择其他 FileSystem 工作区");
+        }
+        if (
+          !(
+            "read" === parsedInput.action ||
+            ["info", "list", "stat", "search"].includes(parsedInput.action)
+          )
+        ) {
+          throw domainError("PERMISSION_DENIED", "其他会话工作区为只读");
+        }
+        const available = await service.listWorkspacesForOrigin(siteOrigin(context), {
+          workspaceId: selectedId,
+          limit: 1,
+        });
+        if (!available.workspaces.some((entry) => entry.workspaceId === selectedId)) {
+          throw domainError("PERMISSION_DENIED", "工作区不存在或不在当前站点目录中");
+        }
+      }
       let input: FileAction;
       if (parsedInput.action === "write" && parsedInput.contentBytes !== undefined) {
         const { contentBytes, ...rest } = parsedInput;
@@ -442,7 +550,10 @@ export function registerFileSystemTool(
       }
       return {
         observation: JSON.stringify(
-          await service.execute(input, fileContext(context, call.id, explicitOperationId)),
+          await service.execute(input, {
+            ...fileContext(context, call.id, explicitOperationId),
+            workspaceId: selectedId,
+          }),
         ),
       };
     },
@@ -452,14 +563,15 @@ export function registerFileSystemTool(
         const { scope: _scope, ...globalArguments } = raw;
         const parsedGlobal = GlobalJsonActionSchema.safeParse(globalArguments);
         return (parsedGlobal.success &&
-        ["write", "remove", "link_task"].includes(parsedGlobal.data.action)
+        ["write", "remove", "link_task", "resolve_legacy", "finalize_legacy"].includes(
+          parsedGlobal.data.action,
+        )
           ? fileSystemWrite
           : fileSystemRead) as unknown as ToolCapability;
       }
-      const localArguments =
-        raw.scope === "conversation"
-          ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== "scope"))
-          : raw;
+      const localArguments = Object.fromEntries(
+        Object.entries(raw).filter(([key]) => key !== "scope" && key !== "workspaceId"),
+      );
       const parsed = fileSystemInputSchema.safeParse(localArguments);
       return (parsed.success && isWrite(parsed.data.action)
         ? fileSystemWrite

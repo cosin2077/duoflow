@@ -132,4 +132,101 @@ describe("registerFileSystemTool", () => {
       ),
     ).resolves.toMatchObject({ content: '{"name":"extension"}' });
   });
+
+  it("lists same-origin workspaces and limits selected workspaces to reads", async () => {
+    const database = new WebAssistDatabase(`file-system-workspaces-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database);
+    const tool = registerFileSystemTool(new ToolRegistry(), service).get("file_system");
+    if (!tool) throw new Error("FileSystem tool was not registered");
+
+    const currentWorkspace = "origin:https://files.example:conversation:conversation-current";
+    const siblingWorkspace = "origin:https://files.example:conversation:conversation-sibling";
+    const otherOriginWorkspace = "origin:https://other.example:conversation:conversation-private";
+    await service.execute(
+      { action: "write", path: "shared.txt", content: "same-origin content", mode: "create" },
+      { workspaceId: siblingWorkspace, operationId: "seed-sibling" },
+    );
+    await service.execute(
+      { action: "write", path: "private.txt", content: "other-origin content", mode: "create" },
+      { workspaceId: otherOriginWorkspace, operationId: "seed-other-origin" },
+    );
+
+    const list = await tool.execute(
+      {
+        id: "tool_list_workspaces",
+        arguments: { action: "workspaces", limit: 10 },
+      } as unknown as ToolCall,
+      { site: "https://files.example/article", conversationId: "conversation-current" },
+    );
+    expect(list.observation).not.toContain(currentWorkspace);
+    expect(list.observation).toContain(siblingWorkspace);
+    expect(list.observation).not.toContain(otherOriginWorkspace);
+
+    const read = await tool.execute(
+      {
+        id: "tool_read_sibling_workspace",
+        arguments: { action: "read", workspaceId: siblingWorkspace, path: "shared.txt" },
+      } as unknown as ToolCall,
+      { site: "https://files.example/article", conversationId: "conversation-current" },
+    );
+    expect(read.observation).toContain("same-origin content");
+
+    await expect(
+      tool.execute(
+        {
+          id: "tool_write_sibling_workspace",
+          arguments: {
+            action: "write",
+            workspaceId: siblingWorkspace,
+            path: "changed.txt",
+            content: "denied",
+          },
+        } as unknown as ToolCall,
+        { site: "https://files.example/article", conversationId: "conversation-current" },
+      ),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    await expect(
+      tool.execute(
+        {
+          id: "tool_read_other_origin_workspace",
+          arguments: { action: "read", workspaceId: otherOriginWorkspace, path: "private.txt" },
+        } as unknown as ToolCall,
+        { site: "https://files.example/article", conversationId: "conversation-current" },
+      ),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+
+  it("reports Tampermonkey GM legacy migration actions as platform-limited", async () => {
+    const database = new WebAssistDatabase(`global-json-legacy-${crypto.randomUUID()}`);
+    databases.push(database);
+    const tool = registerFileSystemTool(
+      new ToolRegistry(),
+      new FileSystemService(database),
+      new GlobalJsonFileSystem(database),
+    ).get("file_system");
+    if (!tool) throw new Error("FileSystem tool was not registered");
+
+    for (const action of ["legacy_status", "resolve_legacy", "finalize_legacy"]) {
+      const result = await tool.execute(
+        { id: `tool_${action}`, arguments: { scope: "global", action } } as unknown as ToolCall,
+        { site: "https://files.example/article", conversationId: "conversation-global-json" },
+      );
+      expect(result.observation).toContain('"code":"platform_limited"');
+    }
+    const legacyRead = await tool.execute(
+      {
+        id: "tool_legacy_read",
+        arguments: {
+          scope: "global",
+          action: "read",
+          namespace: "global",
+          key: "old",
+          source: "legacy",
+        },
+      } as unknown as ToolCall,
+      { site: "https://files.example/article", conversationId: "conversation-global-json" },
+    );
+    expect(legacyRead.observation).toContain('"code":"platform_limited"');
+  });
 });

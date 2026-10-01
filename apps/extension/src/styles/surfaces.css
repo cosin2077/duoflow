@@ -890,11 +890,89 @@ select:focus-visible {
   padding-block: 0.75rem;
   border-top: 1px solid var(--wa-settings-line);
 }
+.wa-trajectory-limits {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.wa-trajectory-input {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+}
+.wa-trajectory-input input {
+  flex: 1 1 0;
+  width: 0;
+}
+.wa-trajectory-unit {
+  flex: none;
+  color: var(--wa-settings-muted);
+  font-size: 0.75rem;
+}
+.wa-trajectory-scope {
+  grid-template-columns: minmax(120px, var(--wa-settings-label-column)) minmax(0, 1fr);
+  align-items: start;
+  padding-block: 0.65rem;
+  border-top: 1px solid var(--wa-settings-line);
+}
+.wa-trajectory-manager-overlay {
+  position: fixed;
+  z-index: 2147483000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: var(--wa-settings-backdrop, rgb(0 0 0 / 0.4));
+}
+.wa-trajectory-manager-dialog {
+  display: grid;
+  width: min(48rem, 100%);
+  max-height: min(44rem, calc(100dvh - 2rem));
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--wa-settings-card-border, var(--wa-line));
+  border-radius: 12px;
+  color: var(--wa-settings-text, var(--wa-ink));
+  background: var(--wa-settings-bg, var(--wa-paper-raised));
+  box-shadow: var(--wa-settings-shadow, var(--wa-shadow));
+}
+.wa-trajectory-manager-dialog-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--wa-settings-line, var(--wa-line));
+}
+.wa-trajectory-manager-dialog-head > div:first-child {
+  display: grid;
+  min-width: 0;
+}
+.wa-trajectory-manager-dialog-head > div:first-child > span {
+  color: var(--wa-settings-muted, var(--wa-ink-soft));
+  font-size: 0.75rem;
+}
+.wa-trajectory-dialog-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+}
+.wa-trajectory-settings .wa-trajectory-dialog-close {
+  width: 2rem;
+  padding-inline: 0;
+}
 .wa-trajectory-manager {
   display: grid;
   gap: 0.65rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--wa-settings-line);
+}
+.wa-trajectory-manager-dialog .wa-trajectory-manager {
+  min-height: 0;
+  overflow: auto;
+  border-top: 0;
+  padding: 0.85rem 1rem 1rem;
 }
 .wa-trajectory-manager-head,
 .wa-trajectory-manager-filters,
@@ -920,9 +998,6 @@ select:focus-visible {
   color: var(--wa-ink-soft);
   font-size: 0.75rem;
 }
-.wa-trajectory-manager-filters > .wa-field {
-  flex: 0 0 min(220px, 36%);
-}
 .wa-trajectory-manager-filters > .wa-trajectory-search {
   flex: 1 1 auto;
 }
@@ -939,9 +1014,13 @@ select:focus-visible {
   padding-block: 0.65rem;
   border-top: 1px solid var(--wa-settings-line);
 }
-.wa-trajectory-record > strong,
-.wa-trajectory-record > span {
+.wa-trajectory-manager .wa-trajectory-record > strong,
+.wa-trajectory-manager .wa-trajectory-record > span {
   overflow-wrap: anywhere;
+}
+:where(.wa-trajectory-manager-dialog) .wa-trajectory-list {
+  max-height: none;
+  overflow: visible;
 }
 .wa-trajectory-actions {
   flex: 0 0 auto;
@@ -1166,6 +1245,9 @@ select:focus-visible {
   gap: 4px;
   color: var(--wa-settings-label);
   font-size: 12px;
+}
+.wa-trajectory-manager-filters > .wa-field {
+  flex: 0 0 min(220px, 36%);
 }
 .wa-field input,
 .wa-field select,
@@ -3084,7 +3166,11 @@ select:focus-visible {
   overflow: auto;
   margin: 0;
   color: var(--wa-ink);
-  font: 0.72rem / 1.55 ui-monospace, SFMono-Regular, Consolas, monospace;
+  font:
+    0.72rem / 1.55 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -3266,6 +3352,9 @@ select:focus-visible {
   .wa-trajectory-settings-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .wa-trajectory-scope {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .wa-trajectory-manager-head,
   .wa-trajectory-manager-filters,
   .wa-trajectory-row {
@@ -3274,6 +3363,17 @@ select:focus-visible {
   }
   .wa-trajectory-manager-filters > .wa-field {
     flex-basis: auto;
+  }
+  .wa-trajectory-manager-overlay {
+    padding: 0.5rem;
+  }
+  .wa-trajectory-manager-dialog {
+    max-height: calc(100dvh - 1rem);
+  }
+  .wa-trajectory-manager-dialog-head,
+  .wa-trajectory-dialog-actions {
+    align-items: stretch;
+    flex-direction: column;
   }
   .wa-trajectory-actions {
     justify-content: flex-start;

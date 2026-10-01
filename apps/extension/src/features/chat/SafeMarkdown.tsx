@@ -11,9 +11,16 @@ import { lockDocumentScroll, useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
 const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);/iu;
+const SAFE_REMOTE_IMAGE_URL = /^https?:\/\//iu;
 
 const safeMarkdownUrlTransform: UrlTransform = (url, key, node) => {
-  if (node.tagName === "img" && key === "src" && SAFE_IMAGE_DATA_URL.test(url)) return url;
+  if (node.tagName === "img" && key === "src") {
+    return SAFE_REMOTE_IMAGE_URL.test(url) || SAFE_IMAGE_DATA_URL.test(url) ? url : "";
+  }
+  if (node.tagName === "a" && key === "href") {
+    const href = url.trim();
+    return /^(?:https?:|mailto:|magnet:)/iu.test(href) || href.startsWith("/") ? href : "#";
+  }
   return defaultUrlTransform(url);
 };
 

@@ -392,6 +392,32 @@ describe("PageAnnotationService", () => {
     expect(document.querySelector<HTMLElement>("#target")?.style.outline).toBe("");
   });
 
+  it("restores normalized quote anchors across host whitespace changes", () => {
+    document.body.innerHTML = "<article><p>Hello\n  world</p></article>";
+    const record = PageAnnotationRecordSchema.parse({
+      schemaVersion: 3,
+      id: createId("annotation"),
+      pageKey: "https://example.test/article",
+      target: { kind: "text", anchor: { exact: "Hello world" } },
+      presentation: { style: "highlight", color: "yellow" },
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      provenance: { source: "user" },
+      tombstone: false,
+    });
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+
+    expect(renderer.render([record], document.body)).toEqual([
+      expect.objectContaining({ id: record.id, status: "rendered" }),
+    ]);
+    expect(document.querySelector("mark[data-web-assist-annotation-v3]")?.textContent).toBe(
+      "Hello\n  world",
+    );
+
+    renderer.clear();
+  });
+
   it("reconciles rendered annotations after a host replaces their DOM nodes", async () => {
     const database = createDatabase();
     const service = new PageAnnotationService(

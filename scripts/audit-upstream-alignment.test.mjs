@@ -128,7 +128,7 @@ async function withFixture(run) {
       "controller.signal",
       "mainComposerSteerHeld",
       "inlineComposerSteerHeld",
-      'const DEFAULT_CHAT_SETTINGS = { apiBase: "", model: "", maxTurns: 300, settingsDensity: "medium" };',
+      'const DEFAULT_CHAT_SETTINGS = { apiBase: "", model: "", maxTurns: 300, settingsDensity: "medium" };\nDEFAULT_CHAT_SETTINGS.showAdvancedSettings = false;',
       'const TOOL_DEFS_BASE = [{ function: { name: "page_snapshot", parameters: { type: "object", properties: {}, required: [] } } }];',
       'const RUN_JS_DEF = { function: { name: "run_js", parameters: { type: "object", properties: { world: { type: "string", enum: ["MAIN", "ISOLATED"] }, code: { type: "string" } }, required: ["code"] } } };',
       "// ---- D3.2 内置操作工具",
@@ -292,6 +292,7 @@ test("upstream audit extracts the current capability groups without legacy UI he
       "maxTurns",
       "model",
       "settingsDensity",
+      "showAdvancedSettings",
     ]);
     assert.deepEqual(result.warnings, []);
     assert.equal(result.server.version, "0.8.2");
@@ -379,7 +380,13 @@ test("upstream audit names missing tools, settings, routes, and remote actions",
   const module = await loadAuditModule();
   const expected = {
     clientTools: ["memorize", "page_snapshot", "run_js", "var_save"],
-    clientSettingsFields: ["apiBase", "maxTurns", "model", "settingsDensity"],
+    clientSettingsFields: [
+      "apiBase",
+      "maxTurns",
+      "model",
+      "settingsDensity",
+      "showAdvancedSettings",
+    ],
     serverTools: ["server_info", "tts"],
     serverRoutes: [
       "GET /health",

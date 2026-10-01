@@ -2976,8 +2976,7 @@ export class AgentWorkflow {
       conversation = current.conversation;
       messages.splice(0, messages.length, ...current.messages);
       if (conversation.globalJsonDirectoryBaseline !== undefined) return;
-      const siteOrigin =
-        conversation.siteOrigin ?? conversationSiteOrigin(initial.run.target?.url);
+      const siteOrigin = conversation.siteOrigin ?? conversationSiteOrigin(initial.run.target?.url);
       const scopedConversation = {
         ...conversation,
         ...(siteOrigin === undefined ? {} : { siteOrigin }),
@@ -3248,6 +3247,7 @@ export class AgentWorkflow {
         ...(taskCycleId === undefined ? {} : { taskCycleId }),
         ...(run.target === undefined ? {} : { target: run.target }),
         signal: active.controller.signal,
+        verifyLease: () => this.verifyOrRecoverConversationLease(run.conversationId),
       };
     };
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {

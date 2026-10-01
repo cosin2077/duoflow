@@ -2685,15 +2685,21 @@ export default defineBackground(() => {
     extensionId: chrome.runtime.id,
     pagePluginRoute,
     pageSiteToolRoute,
-    openSettings: (tabId, focus) =>
-      focus === "custom-tools"
-        ? chrome.tabs
-            .create({
-              url: `${chrome.runtime.getURL("options.html")}?focus=custom-tools`,
-              active: true,
-            })
-            .then(() => undefined)
-        : openExtensionSurface(chrome.sidePanel, chrome.runtime, tabId),
+    openSettings: (tabId, focus, conversationId) => {
+      if (focus === "custom-tools" || focus === "trajectory") {
+        const query = new URLSearchParams({ focus });
+        if (focus === "trajectory" && conversationId !== undefined) {
+          query.set("conversationId", conversationId);
+        }
+        return chrome.tabs
+          .create({
+            url: `${chrome.runtime.getURL("options.html")}?${query.toString()}`,
+            active: true,
+          })
+          .then(() => undefined);
+      }
+      return openExtensionSurface(chrome.sidePanel, chrome.runtime, tabId);
+    },
     openUrl: (url) => chrome.tabs.create({ url, active: true }),
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
     isTrusted: isTrustedExtensionPage,

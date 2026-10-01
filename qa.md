@@ -1,5 +1,24 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-10-01 Client `0.70.5` 对齐与交付复验
+
+- 基线复核：上游 Client/Server `0.70.5`/`0.21.0`，HEAD `22f4a5cfab74be77b7b3741b2e445b20285d8dd3`，上游工作树干净且未修改；更正旧基线提交号与行为测试清单 SHA 拼写。
+- FileSystem 新增同源会话工作区分页浏览和其他会话只读访问；跨源、写入及子代理枚举被拒绝。上游依赖 Tampermonkey GM 的 legacy 存储迁移在 MV3 中返回 `platform_limited`。
+- `showAdvancedSettings` 保存在设置、Server 配置和 Portable Archive，跨标签同步并在保存失败时回滚；会话菜单新增带会话筛选的轨迹管理器入口。标注引用支持空白规范化恢复，并保留原文呈现。
+- 上游设置自动保存状态文案已同步为“更改将自动保存”；更新两张设置区 1 px 布局快照。扩展与当前上游 Settings shared structure/site-save Oracle 通过。
+- Extension 全量 Vitest：203 文件、1,695/1,695；定向设置、FileSystem、全局 JSON、归档、轨迹、标注和 DOM 快照回归：8 文件、167/167。完整隔离 Chromium E2E：83/83。
+- Agent Core 113/113、Contracts 61/61、Companion 26/26；Server 0.21.0 全量集成测试 222/222；仓库脚本 42/42。Extension、Server、Agent Core、Contracts、Companion TypeScript 检查通过；Extension MV3、Server、Companion production build 通过。生成 manifest 与包/运行时版本均为 `0.70.5`。
+- Upstream audit、surface index、source ledger progress、Server AST parity、repository credential audit、改动文件 Biome 和 `git diff --check` 通过；Biome 报 21 条 CSS 样式警告、无错误，主要来自样式隔离/层叠特异性。WXT build 保留既有大 chunk warning。
+- Source ledger 覆盖 80,476 行、39 文件、92 区域，Client 21 `mapped`、32 `unreviewed`、1 `native-upgrade-verified`。严格行为证据仍缺 53 个 Client 区域；`mapped` 表示源码路径映射与本地证据，不代表逐项双运行时等价。
+- 沙箱内仓库脚本测试最初因 `listen EPERM 127.0.0.1` 失败；仅对本机确定性 fixture 使用获准 loopback 执行后全绿。没有访问真实 Google OAuth/Drive、生产 Server 或真实 Provider。
+- 真实 OAuth/Drive、多进程生产互操作、日常 Chrome Service Worker 崩溃窗口、OOPIF/设备差异，以及上游 68 个行为测试文件的逐项双运行时差分仍未验收。
+
+## 2026-10-01 Client Markdown 链接协议续验
+
+- 对照当前 Client `0.70.5` 的 `sanitizeHref`，修复扩展 Markdown 将 `magnet:` URL 交给 `react-markdown` 默认白名单后失效的问题；现在放行上游支持的 HTTP(S)、mailto、magnet 和站内绝对路径，其余链接退回 `#`。图片仍只允许 HTTP(S) 和既有 `data:image` 白名单。
+- `ChatShell.test.tsx` 定向测试 74/74，通过磁力链接、站内路径、可执行协议拦截及既有图片/灯箱行为；本地 Chromium 全量差分未重跑。
+- `markdown` source ledger 区域已完成源码路径映射，但实现使用不同 Markdown 引擎，仍计入 53 个严格行为证据缺口，不能据此宣称逐项等价。
+
 ## 2026-10-01 DOM 快照语义与资源上限
 
 - 补齐更多可交互控件和隐式角色、ARIA/关联 label 名称、复选状态、select 当前项与前 8 个选项；遍历扩展到 open Shadow Root 并标记 iframe 边界。敏感表单值、敏感 placeholder 和敏感 select 选项不进入模型快照。

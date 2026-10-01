@@ -79,6 +79,44 @@ function serverSourceWithDiagnostics(restored: SettingsSnapshot): ServerSource {
 }
 
 describe("SettingsView", () => {
+  it("opens trajectory settings from a conversation-scoped options URL", async () => {
+    const originalUrl = window.location.href;
+    window.history.replaceState(
+      {},
+      "",
+      "/options.html?focus=trajectory&conversationId=conversation_example",
+    );
+    try {
+      render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
+
+      const dialog = await screen.findByRole("dialog", { name: "执行轨迹管理" });
+      const trajectory = screen.getByRole("searchbox", { name: "筛选执行轨迹" });
+      expect(trajectory).toHaveValue("conversation_example");
+      expect(trajectory.closest('[data-settings-section="trajectory"]')).toBeVisible();
+      expect(screen.getByRole("button", { name: "交互" })).toHaveAttribute("aria-current", "true");
+      expect(dialog).toBeInTheDocument();
+      await waitFor(() => expect(trajectory).toHaveFocus());
+
+      const user = userEvent.setup();
+      await user.keyboard("{Escape}");
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "执行轨迹管理" })).not.toBeInTheDocument(),
+      );
+      const manage = screen.getByRole("button", { name: "管理记录" });
+      await user.click(manage);
+      const reopened = screen.getByRole("searchbox", { name: "筛选执行轨迹" });
+      await waitFor(() => expect(reopened).toHaveFocus());
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(manage).toHaveFocus());
+    } finally {
+      window.history.replaceState(
+        {},
+        "",
+        new URL(originalUrl).pathname + new URL(originalUrl).search,
+      );
+    }
+  });
+
   it("persists the three upstream settings densities and projects the selected width", async () => {
     const initial = snapshot();
     const source = sourceFor(initial);
@@ -1384,6 +1422,74 @@ describe("SettingsView", () => {
     ).toBeVisible();
     expect(within(capabilities).getByRole("switch", { name: "正常完成也判断" })).toBeVisible();
     expect(within(capabilities).getByRole("switch", { name: "失败后自动总结经验" })).toBeVisible();
+  });
+
+  it("persists the advanced settings preference and restores it when Options reopens", async () => {
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    const user = userEvent.setup();
+    const view = render(<OptionsApp settingsSource={source} />);
+
+    await user.click(await screen.findByRole("checkbox", { name: "显示高级选项" }));
+    await waitFor(() =>
+      expect(source.saveAgent).toHaveBeenLastCalledWith(
+        expect.objectContaining({ showAdvancedSettings: true }),
+      ),
+    );
+    expect(screen.getByLabelText("Context 窗口")).toBeVisible();
+
+    view.unmount();
+    render(
+      <OptionsApp
+        settingsSource={sourceFor(
+          snapshot({ agent: { ...initial.agent, showAdvancedSettings: true } }),
+        )}
+      />,
+    );
+    expect(await screen.findByRole("checkbox", { name: "显示高级选项" })).toBeChecked();
+    expect(screen.getByLabelText("Context 窗口")).toBeVisible();
+  });
+
+  it("applies cross-tab advanced preference changes without writing settings", async () => {
+    const initial = snapshot();
+    const source = sourceFor(initial);
+    let notifySettings: ((next: SettingsSnapshot) => void) | undefined;
+    source.subscribe = (listener) => {
+      notifySettings = listener;
+      return () => {
+        notifySettings = undefined;
+      };
+    };
+    render(<OptionsApp settingsSource={source} />);
+
+    const toggle = await screen.findByRole("checkbox", { name: "显示高级选项" });
+    expect(toggle).not.toBeChecked();
+    act(() => {
+      notifySettings?.(snapshot({ agent: { ...initial.agent, showAdvancedSettings: true } }));
+    });
+
+    expect(toggle).toBeChecked();
+    expect(screen.getByLabelText("Context 窗口")).toBeVisible();
+    expect(source.saveAgent).not.toHaveBeenCalled();
+  });
+
+  it("reverts the advanced preference when its save fails", async () => {
+    const initial = snapshot();
+    const source: SettingsSource = {
+      ...sourceFor(initial),
+      saveAgent: vi.fn(async () => {
+        throw new Error("storage unavailable");
+      }),
+    };
+    const user = userEvent.setup();
+    render(<OptionsApp settingsSource={source} />);
+
+    const toggle = await screen.findByRole("checkbox", { name: "显示高级选项" });
+    await user.click(toggle);
+
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(screen.getByLabelText("Context 窗口")).not.toBeVisible();
+    expect(await screen.findByText("全局配置保存失败，请重试")).toBeVisible();
   });
 
   it("keeps service configuration expanded like the reference settings layout", async () => {

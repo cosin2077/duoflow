@@ -139,6 +139,9 @@ export function SettingsView({
   runtimeTaskSource = chromeRuntimeTaskSource,
   surface = "options",
   initialCategory,
+  initialSection,
+  initialTrajectoryConversationId,
+  initialTrajectoryManagerOpen = false,
   initialExtensionSection,
   onClose,
 }: {
@@ -147,6 +150,9 @@ export function SettingsView({
   runtimeTaskSource?: RuntimeTaskSource;
   surface?: "options" | "sidepanel";
   initialCategory?: string;
+  initialSection?: string;
+  initialTrajectoryConversationId?: string;
+  initialTrajectoryManagerOpen?: boolean;
   initialExtensionSection?: "tools";
   onClose?: () => void;
 }) {
@@ -280,14 +286,16 @@ export function SettingsView({
   }, [settingsQuery, showAdvanced]);
   useEffect(() => {
     const flow = settingsFlow.current;
-    if (!flow || (!initialCategory && !initialExtensionSection)) return;
+    if (!flow || (!initialCategory && !initialSection && !initialExtensionSection)) return;
     const target = initialExtensionSection
       ? flow.querySelector<HTMLElement>("#wa-extension-tools")
-      : flow.querySelector<HTMLElement>(`[data-settings-section="${initialCategory}"]`);
+      : flow.querySelector<HTMLElement>(
+          `[data-settings-section="${initialSection ?? initialCategory}"]`,
+        );
     if (typeof target?.scrollIntoView === "function") {
       target.scrollIntoView({ block: "start", behavior: preferredScrollBehavior(window) });
     }
-  }, [initialCategory, initialExtensionSection]);
+  }, [initialCategory, initialExtensionSection, initialSection]);
 
   const save = (
     optimistic: SettingsSnapshot,
@@ -634,6 +642,10 @@ export function SettingsView({
             />
             <TrajectoryView
               settings={settings}
+              {...(initialTrajectoryConversationId === undefined
+                ? {}
+                : { initialConversationId: initialTrajectoryConversationId })}
+              initialManagerOpen={initialTrajectoryManagerOpen}
               onAgentChange={(agent) =>
                 save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent))
               }
@@ -798,7 +810,7 @@ export function SettingsView({
                     ? "正在保存更改"
                     : saveState === "saved"
                       ? "所有更改已保存"
-                      : "所有更改都会实时保存"}
+                      : "更改将自动保存"}
             </span>
             {error ? <strong role="alert">{error}</strong> : null}
           </footer>

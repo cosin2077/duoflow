@@ -943,7 +943,7 @@ test("matches the upstream pending site-save scope before pinning a provider dra
       await upstreamSettings.locator('.pc-site-toggle[data-site-key="model"]').click();
       await options.locator('.wa-site-toggle[data-site-key="model"]').click();
       await Promise.all([
-        expect(upstreamSettings.locator(".pc-autosave-copy")).toHaveText("所有更改都会实时保存"),
+        expect(upstreamSettings.locator(".pc-autosave-copy")).toHaveText("更改将自动保存"),
         expect(options.locator(".wa-save-copy")).not.toHaveText("编辑中，失焦后保存"),
       ]);
       const [upstreamAfterPin, extensionAfterPin] = await Promise.all([

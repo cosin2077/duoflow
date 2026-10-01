@@ -2,15 +2,20 @@ import type { AgentBehaviorSettings, SettingsSnapshot } from "@web-assist/contra
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TrajectoryTraceRecord } from "../../platform/storage/database";
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildTrajectoryZip, trajectoryFilename } from "../trajectory/export";
 import { TrajectoryRecorder } from "../trajectory/recorder";
 
 export function TrajectoryView({
   settings,
+  initialConversationId,
+  initialManagerOpen = false,
   onAgentChange,
 }: {
   settings: SettingsSnapshot;
+  initialConversationId?: string;
+  initialManagerOpen?: boolean;
   onAgentChange(next: AgentBehaviorSettings): void;
 }) {
   // The recorder is mounted once; settings are refreshed through updateSettings below.
@@ -20,7 +25,8 @@ export function TrajectoryView({
     return { database, recorder: new TrajectoryRecorder(database, settings) };
   }, []);
   const [scope, setScope] = useState<"site" | "global">(settings.agent.trajectoryScope);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialConversationId ?? "");
+  const [managerOpen, setManagerOpen] = useState(initialManagerOpen);
   const [records, setRecords] = useState<TrajectoryTraceRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string>();
@@ -28,6 +34,7 @@ export function TrajectoryView({
   const [error, setError] = useState<string>();
   const [status, setStatus] = useState("");
   const exportController = useRef<AbortController | undefined>(undefined);
+  const listRequest = useRef(0);
 
   useEffect(() => {
     storage.recorder.updateSettings(settings);
@@ -42,24 +49,31 @@ export function TrajectoryView({
   );
 
   const refresh = useCallback(async () => {
+    const request = ++listRequest.current;
     setLoading(true);
     setError(undefined);
     try {
-      setRecords(await storage.recorder.list(scope));
+      const next = await storage.recorder.list(scope);
+      if (request === listRequest.current) setRecords(next);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "执行轨迹读取失败");
+      if (request === listRequest.current) {
+        setError(cause instanceof Error ? cause.message : "执行轨迹读取失败");
+      }
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   }, [scope, storage.recorder]);
 
   useEffect(() => {
     void refresh();
+    return () => {
+      listRequest.current += 1;
+    };
   }, [refresh]);
 
   const visible = records.filter((record) =>
-    [record.title, record.traceId, record.conversationId, record.storageOrigin].some((value) =>
-      value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+    [record.title, record.traceId, record.conversationId, record.storageOrigin, record.status].some(
+      (value) => value.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
     ),
   );
   const totalBytes = records.reduce((sum, record) => sum + record.bytes, 0);
@@ -117,6 +131,12 @@ export function TrajectoryView({
     }
   };
 
+  const closeManager = () => {
+    exportController.current?.abort();
+    setConfirmId(undefined);
+    setManagerOpen(false);
+  };
+
   return (
     <section
       className="wa-settings-section wa-trajectory-settings"
@@ -134,72 +154,97 @@ export function TrajectoryView({
           {settings.agent.trajectoryEnabled ? "记录已启用" : "默认关闭"}
         </span>
       </header>
-      <label className="wa-switch-line">
-        <input
-          type="checkbox"
-          checked={settings.agent.trajectoryEnabled}
-          onChange={(event) => updateAgent({ trajectoryEnabled: event.currentTarget.checked })}
-        />
-        <span>
-          记录 Agent 执行轨迹
-          <small>
-            记录模型请求、工具调用和运行状态。内容保存在扩展 IndexedDB，与会话备份分离。
-          </small>
-        </span>
-      </label>
-      <div className="wa-trajectory-settings-grid">
-        <label className="wa-field">
-          <span className="wa-field-label">存储范围</span>
+      <div className="wa-capability-row wa-trajectory-toggle">
+        <label className="wa-capability-copy" htmlFor="wa-trajectory-enabled">
+          <strong id="wa-trajectory-enabled-label" className="wa-capability-title">
+            记录执行过程
+          </strong>
+          <span id="wa-trajectory-enabled-description" className="wa-capability-description">
+            保存 Agent 的执行过程，便于复盘与排查。
+          </span>
+        </label>
+        <label className="wa-switch" htmlFor="wa-trajectory-enabled">
+          <input
+            id="wa-trajectory-enabled"
+            type="checkbox"
+            aria-labelledby="wa-trajectory-enabled-label"
+            aria-describedby="wa-trajectory-enabled-description"
+            checked={settings.agent.trajectoryEnabled}
+            onChange={(event) => updateAgent({ trajectoryEnabled: event.currentTarget.checked })}
+          />
+          <span className="wa-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+      <div className="wa-field wa-trajectory-scope">
+        <label className="wa-field-label" htmlFor="wa-trajectory-scope">
+          存储范围
+        </label>
+        <div className="wa-field-control">
           <select
+            id="wa-trajectory-scope"
             value={settings.agent.trajectoryScope}
             onChange={(event) =>
               updateAgent({ trajectoryScope: event.currentTarget.value as "site" | "global" })
             }
           >
-            <option value="site">按来源站点分区</option>
-            <option value="global">全站集中管理</option>
+            <option value="site">按站点保存</option>
+            <option value="global">全站集中保存</option>
           </select>
-          <small>范围固定在新运行开始时；切换不会迁移已有轨迹。</small>
+          <small>切换范围仅影响新运行。</small>
+        </div>
+      </div>
+      <div className="wa-trajectory-settings-grid wa-trajectory-limits">
+        <label className="wa-field">
+          <span className="wa-field-label">保留时间</span>
+          <span className="wa-trajectory-input">
+            <input
+              type="number"
+              min={1}
+              max={365}
+              step={1}
+              aria-label="保留时间"
+              aria-describedby="wa-trajectory-retention-unit"
+              value={settings.agent.trajectoryRetentionDays}
+              onChange={(event) =>
+                updateAgent({
+                  trajectoryRetentionDays: boundedInteger(event.currentTarget.value, 1, 365, 7),
+                })
+              }
+            />
+            <span id="wa-trajectory-retention-unit" className="wa-trajectory-unit">
+              天
+            </span>
+          </span>
         </label>
         <label className="wa-field">
-          <span className="wa-field-label">保留天数</span>
-          <input
-            type="number"
-            min={1}
-            max={365}
-            step={1}
-            value={settings.agent.trajectoryRetentionDays}
-            onChange={(event) =>
-              updateAgent({
-                trajectoryRetentionDays: boundedInteger(event.currentTarget.value, 1, 365, 7),
-              })
-            }
-          />
-        </label>
-        <label className="wa-field">
-          <span className="wa-field-label">存储上限（MiB）</span>
-          <input
-            type="number"
-            min={8}
-            max={128}
-            step={1}
-            value={settings.agent.trajectoryMaxMiB}
-            onChange={(event) =>
-              updateAgent({
-                trajectoryMaxMiB: boundedInteger(event.currentTarget.value, 8, 128, 128),
-              })
-            }
-          />
+          <span className="wa-field-label">存储上限</span>
+          <span className="wa-trajectory-input">
+            <input
+              type="number"
+              min={8}
+              max={128}
+              step={1}
+              aria-label="存储上限"
+              aria-describedby="wa-trajectory-capacity-unit"
+              value={settings.agent.trajectoryMaxMiB}
+              onChange={(event) =>
+                updateAgent({
+                  trajectoryMaxMiB: boundedInteger(event.currentTarget.value, 8, 128, 128),
+                })
+              }
+            />
+            <span id="wa-trajectory-capacity-unit" className="wa-trajectory-unit">
+              MiB
+            </span>
+          </span>
         </label>
       </div>
-      <div className="wa-trajectory-manager">
-        <div className="wa-trajectory-manager-head">
-          <div>
-            <strong>轨迹记录</strong>
-            <span>
-              {formatBytes(totalBytes)} · {records.length} 条
-            </span>
-          </div>
+      <div className="wa-form-row wa-trajectory-footer">
+        <span className="wa-field-label">当前占用</span>
+        <div className="wa-field-control wa-trajectory-storage">
+          <span role="status" aria-live="polite">
+            {formatBytes(totalBytes)} · {records.length} 条记录
+          </span>
           <button
             type="button"
             className="wa-button"
@@ -209,94 +254,211 @@ export function TrajectoryView({
             <WebAssistIcon name="refresh" aria-hidden="true" />
             刷新
           </button>
+          <button
+            type="button"
+            className="wa-button wa-trajectory-manage-button"
+            onClick={() => setManagerOpen(true)}
+          >
+            管理记录
+            <span aria-hidden="true">→</span>
+          </button>
         </div>
-        <div className="wa-trajectory-manager-filters">
-          <label className="wa-field">
-            <span className="wa-sr-only">查看范围</span>
-            <select
-              value={scope}
-              onChange={(event) => setScope(event.currentTarget.value as "site" | "global")}
-            >
-              <option value="site">按来源站点分区</option>
-              <option value="global">全站集中管理</option>
-            </select>
-          </label>
-          <label className="wa-field wa-trajectory-search">
-            <span className="wa-sr-only">筛选执行轨迹</span>
-            <input
-              type="search"
-              value={query}
-              placeholder="筛选标题、来源或会话"
-              onChange={(event) => setQuery(event.currentTarget.value)}
-            />
-          </label>
-        </div>
-        {loading ? <p role="status">正在读取执行轨迹</p> : null}
-        {!loading && visible.length === 0 ? (
-          <p className="wa-trajectory-empty">暂无执行轨迹</p>
-        ) : null}
-        {visible.length > 0 ? (
-          <ul className="wa-trajectory-list">
-            {visible.map((record) => {
-              const active = record.activeRuns.some((run) => run.leaseUntil > Date.now());
-              return (
-                <li key={record.id} className="wa-trajectory-row">
-                  <div className="wa-trajectory-record">
-                    <strong>{record.title || "未命名任务"}</strong>
-                    <span>
-                      {new Date(record.startedAt).toLocaleString()} ·{" "}
-                      {record.status === "running"
-                        ? "记录中"
-                        : record.complete
-                          ? "已结束"
-                          : "记录不完整"}{" "}
-                      · {record.runCount} 次运行 · {formatBytes(record.bytes)}
-                    </span>
-                    <span>
-                      {record.storageOrigin === "*" ? "全站范围" : record.storageOrigin} · 会话{" "}
-                      {record.conversationId}
-                    </span>
-                  </div>
-                  <div className="wa-trajectory-actions">
-                    <button
-                      type="button"
-                      className="wa-button"
-                      disabled={busyId !== undefined && busyId !== record.id}
-                      onClick={() => void exportRecord(record)}
-                    >
-                      <WebAssistIcon name="download" aria-hidden="true" />
-                      {busyId === record.id ? "取消导出" : "导出 ZIP"}
-                    </button>
-                    <button
-                      type="button"
-                      className="wa-button is-danger"
-                      disabled={active || busyId !== undefined}
-                      onClick={() => void deleteRecord(record)}
-                    >
-                      <WebAssistIcon name="trash" aria-hidden="true" />
-                      {confirmId === record.id ? "再次确认删除" : "删除"}
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-        {error ? (
-          <p role="alert" className="wa-trajectory-error">
-            {error}
-          </p>
-        ) : null}
-        {status ? (
-          <p role="status" className="wa-trajectory-status">
-            {status}
-          </p>
-        ) : null}
-        <p className="wa-trajectory-privacy">
-          轨迹可能包含用户输入、网页内容和工具数据。常见凭据会在落盘前脱敏，但导出前仍应审阅；完整记录不代表任务成功。
-        </p>
       </div>
+      <details className="wa-service-disclosure wa-trajectory-notes">
+        <summary>存储与备份说明</summary>
+        <p>
+          按站点保存时，各网站的记录彼此独立，跨站任务的详细轨迹留在目标网站。全站集中保存便于统一查看，实际容量受浏览器配额限制。
+        </p>
+        <p>保留时间和存储上限用于当前范围。执行轨迹单独保存，不包含在 Google Drive 备份中。</p>
+      </details>
+      {managerOpen ? (
+        <TrajectoryManagerDialog
+          scope={scope}
+          onScopeChange={setScope}
+          query={query}
+          onQueryChange={setQuery}
+          records={visible}
+          recordCount={records.length}
+          totalBytes={totalBytes}
+          loading={loading}
+          busyId={busyId}
+          confirmId={confirmId}
+          error={error}
+          status={status}
+          onRefresh={() => void refresh()}
+          onExport={exportRecord}
+          onDelete={deleteRecord}
+          onClose={closeManager}
+        />
+      ) : null}
     </section>
+  );
+}
+
+function TrajectoryManagerDialog({
+  scope,
+  onScopeChange,
+  query,
+  onQueryChange,
+  records,
+  recordCount,
+  totalBytes,
+  loading,
+  busyId,
+  confirmId,
+  error,
+  status,
+  onRefresh,
+  onExport,
+  onDelete,
+  onClose,
+}: {
+  scope: "site" | "global";
+  onScopeChange(scope: "site" | "global"): void;
+  query: string;
+  onQueryChange(query: string): void;
+  records: TrajectoryTraceRecord[];
+  recordCount: number;
+  totalBytes: number;
+  loading: boolean;
+  busyId?: string | undefined;
+  confirmId?: string | undefined;
+  error?: string | undefined;
+  status: string;
+  onRefresh(): void;
+  onExport(record: TrajectoryTraceRecord): Promise<void>;
+  onDelete(record: TrajectoryTraceRecord): Promise<void>;
+  onClose(): void;
+}) {
+  const dialogRef = useManagedDialog<HTMLElement>(onClose, 'input[type="search"]');
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop closes on pointer input; Escape is handled by the managed dialog.
+    <div
+      className="wa-trajectory-manager-overlay"
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        ref={dialogRef}
+        className="wa-trajectory-manager-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="执行轨迹管理"
+      >
+        <header className="wa-trajectory-manager-dialog-head">
+          <div>
+            <strong>执行轨迹管理</strong>
+            <span>
+              {records.length}/{recordCount} 条 · {formatBytes(totalBytes)}
+            </span>
+          </div>
+          <div className="wa-trajectory-dialog-actions">
+            <button type="button" className="wa-button" onClick={onRefresh} disabled={loading}>
+              <WebAssistIcon name="refresh" aria-hidden="true" />
+              刷新
+            </button>
+            <button
+              type="button"
+              className="wa-button wa-trajectory-dialog-close"
+              aria-label="关闭执行轨迹管理"
+              onClick={onClose}
+            >
+              <WebAssistIcon name="x" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+        <div className="wa-trajectory-manager">
+          <div className="wa-trajectory-manager-filters">
+            <label className="wa-field">
+              <span className="wa-sr-only">查看范围</span>
+              <select
+                aria-label="查看范围"
+                value={scope}
+                onChange={(event) => onScopeChange(event.currentTarget.value as "site" | "global")}
+              >
+                <option value="site">按站点保存</option>
+                <option value="global">全站集中保存</option>
+              </select>
+            </label>
+            <label className="wa-field wa-trajectory-search">
+              <span className="wa-sr-only">筛选执行轨迹</span>
+              <input
+                type="search"
+                value={query}
+                placeholder="筛选标题、来源、会话或状态"
+                onChange={(event) => onQueryChange(event.currentTarget.value)}
+              />
+            </label>
+          </div>
+          {loading ? <p role="status">正在读取执行轨迹</p> : null}
+          {!loading && records.length === 0 ? (
+            <p className="wa-trajectory-empty">暂无执行轨迹</p>
+          ) : null}
+          {records.length > 0 ? (
+            <ul className="wa-trajectory-list">
+              {records.map((record) => {
+                const active = record.activeRuns.some((run) => run.leaseUntil > Date.now());
+                return (
+                  <li key={record.id} className="wa-trajectory-row">
+                    <div className="wa-trajectory-record">
+                      <strong>{record.title || "未命名任务"}</strong>
+                      <span>
+                        {new Date(record.startedAt).toLocaleString()} ·{" "}
+                        {record.status === "running"
+                          ? "记录中"
+                          : record.complete
+                            ? "已结束"
+                            : "记录不完整"}{" "}
+                        · {record.runCount} 次运行 · {formatBytes(record.bytes)}
+                      </span>
+                      <span>
+                        {record.storageOrigin === "*" ? "全站范围" : record.storageOrigin} · 会话{" "}
+                        {record.conversationId}
+                      </span>
+                    </div>
+                    <div className="wa-trajectory-actions">
+                      <button
+                        type="button"
+                        className="wa-button"
+                        disabled={busyId !== undefined && busyId !== record.id}
+                        onClick={() => void onExport(record)}
+                      >
+                        <WebAssistIcon name="download" aria-hidden="true" />
+                        {busyId === record.id ? "取消导出" : "导出 ZIP"}
+                      </button>
+                      <button
+                        type="button"
+                        className="wa-button is-danger"
+                        disabled={active || busyId !== undefined}
+                        onClick={() => void onDelete(record)}
+                      >
+                        <WebAssistIcon name="trash" aria-hidden="true" />
+                        {confirmId === record.id ? "再次确认删除" : "删除"}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {error ? (
+            <p role="alert" className="wa-trajectory-error">
+              {error}
+            </p>
+          ) : null}
+          {status ? (
+            <p role="status" className="wa-trajectory-status">
+              {status}
+            </p>
+          ) : null}
+          <p className="wa-trajectory-privacy">
+            轨迹可能包含用户输入、网页内容和工具数据。常见凭据会在落盘前脱敏，但导出前仍应审阅；完整记录不代表任务成功。
+          </p>
+        </div>
+      </section>
+    </div>
   );
 }
 

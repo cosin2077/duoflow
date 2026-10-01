@@ -1,4 +1,6 @@
 import {
+  ConversationIdSchema,
+  ConversationSchema,
   domainError,
   HttpOriginSchema,
   type PageTarget,
@@ -11,7 +13,13 @@ import { z } from "zod";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ToolRegistry } from "../tools/registry";
+import type { ToolExecutionContext } from "../tools/registry";
 import { ConversationStateStore } from "./conversation-state";
+import {
+  assertGlobalMutationNotAborted,
+  withAbortableGlobalStateTransaction,
+  withGlobalStateMutationLock,
+} from "./global-state-mutation-lock";
 import { validateCustomToolImplementation } from "./runtime-customization";
 import {
   renderSkillGuide,
@@ -38,41 +46,240 @@ const JsonValueSchema = z.unknown();
 const VarSaveSchema = z.object({ name: StateNameSchema, value: JsonValueSchema }).strict();
 const VarLoadSchema = z.object({ name: z.string().optional() }).strict();
 const VarClearSchema = z.object({ name: z.string().optional() }).strict();
+const SharedKeySchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_][A-Za-z0-9._-]{0,119}$/u);
+const SharedRevisionSchema = z.string().regex(/^shared_[A-Za-z0-9_-]{1,100}$/u);
+const SharedNamespaceSchema = z
+  .string()
+  .max(256)
+  .refine((value) => {
+    const name = value.trim();
+    if (name === "global" || /^task:[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u.test(name)) return true;
+    if (!name.startsWith("site:")) return false;
+    try {
+      const url = new URL(name.slice(5));
+      return ["http:", "https:"].includes(url.protocol) && url.origin === name.slice(5);
+    } catch {
+      return false;
+    }
+  });
+const SharedNamespaceField = SharedNamespaceSchema.optional();
 const GlobalStoreSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("get"), key: KeySchema }).strict(),
-  z.object({ action: z.literal("set"), key: KeySchema, value: JsonValueSchema }).strict(),
-  z.object({ action: z.literal("delete"), key: KeySchema }).strict(),
-  z.object({ action: z.literal("list") }).strict(),
+  z.object({ action: z.literal("info"), namespace: SharedNamespaceField }).strict(),
+  z
+    .object({
+      action: z.literal("list"),
+      namespace: SharedNamespaceField,
+      offset: z.number().int().nonnegative().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("search"),
+      namespace: SharedNamespaceField,
+      query: z.string().trim().min(1).max(160),
+      offset: z.number().int().nonnegative().optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("get"),
+      key: SharedKeySchema,
+      namespace: SharedNamespaceField,
+      pointer: z.string().max(4_096).optional(),
+      offset: z.number().int().nonnegative().optional(),
+      limit: z.number().int().min(1).max(20_000).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("set"),
+      key: SharedKeySchema,
+      value: JsonValueSchema,
+      namespace: SharedNamespaceField,
+      expectedRevision: SharedRevisionSchema.nullable().optional(),
+      description: z.string().max(500).optional(),
+      confirmed: z.boolean().optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("delete"),
+      key: SharedKeySchema,
+      namespace: SharedNamespaceField,
+      expectedRevision: SharedRevisionSchema.optional(),
+      confirmed: z.boolean().optional(),
+    })
+    .strict(),
+  z.object({ action: z.literal("link_task"), namespace: SharedNamespaceSchema }).strict(),
 ]);
 const MemoTitleSchema = z.string().trim().min(1).max(200);
 const MemoSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("list") }).strict(),
-  z.object({ action: z.literal("get"), title: MemoTitleSchema }).strict(),
+  z
+    .object({
+      action: z.literal("list"),
+      namespace: SharedNamespaceField,
+      offset: z.number().int().nonnegative().optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("search"),
+      query: z.string().trim().min(1).max(160),
+      namespace: SharedNamespaceField,
+      offset: z.number().int().nonnegative().optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      action: z.literal("get"),
+      title: MemoTitleSchema,
+      namespace: SharedNamespaceField,
+      offset: z.number().int().nonnegative().optional(),
+      limit: z.number().int().min(1).max(20_000).optional(),
+    })
+    .strict(),
   z
     .object({
       action: z.literal("save"),
       title: MemoTitleSchema,
       description: z.string().max(500).default(""),
       content: z.string().max(20_000).default(""),
+      namespace: SharedNamespaceField,
+      expectedRevision: SharedRevisionSchema.nullable().optional(),
+      confirmed: z.boolean().optional(),
     })
     .strict(),
   z
     .object({
       action: z.literal("delete"),
       title: MemoTitleSchema,
+      namespace: SharedNamespaceField,
+      expectedRevision: SharedRevisionSchema.optional(),
+      confirmed: z.boolean().optional(),
     })
     .strict(),
 ]);
 const MemoRecordSchema = z
   .object({
+    namespace: SharedNamespaceSchema.default("global"),
     title: MemoTitleSchema,
     description: z.string().max(500),
     content: z.string().max(20_000),
+    revision: SharedRevisionSchema.optional(),
     updatedAt: z.number().int().nonnegative(),
   })
   .strict();
 const memoKeyPrefix = "memo:";
+const globalStoreKeyPrefix = "web-assist:shared-store:data:";
+const globalStoreMemoKeyPrefix = "web-assist:shared-store:memo:";
 const memoLimit = 50;
+const MAX_SHARED_STORE_BYTES = 3 * 1024 * 1024;
+const SharedStoreRevisionRecordSchema = z
+  .object({
+    kind: z.literal("shared_store_revision"),
+    namespace: SharedNamespaceSchema.default("global"),
+    key: SharedKeySchema,
+    description: z.string().max(500),
+    revision: SharedRevisionSchema,
+    size: z.number().int().nonnegative(),
+    value: JsonValueSchema,
+    updatedAt: z.number().int().nonnegative(),
+  })
+  .strict();
+
+function sharedRevision(): string {
+  return `shared_${crypto.randomUUID()}`;
+}
+
+function legacySharedRevision(key: string, updatedAt: number): string {
+  let hash = 2_166_136_261;
+  for (const character of `${key}:${updatedAt}`) {
+    hash = Math.imul(hash ^ character.charCodeAt(0), 16_777_619);
+  }
+  return `shared_legacy_${Math.max(0, updatedAt).toString(36)}_${(hash >>> 0).toString(36)}`;
+}
+
+function serializeSharedJson(value: unknown): string {
+  const seen = new Set<object>();
+  const visit = (current: unknown, depth: number): void => {
+    if (current === null || typeof current === "string" || typeof current === "boolean") return;
+    if (typeof current === "number" && Number.isFinite(current)) return;
+    if (typeof current !== "object" || depth > 64 || seen.has(current)) {
+      throw domainError("INVALID_MESSAGE", "全局值必须是有限、无循环的 JSON 数据");
+    }
+    const prototype = Object.getPrototypeOf(current);
+    if (!Array.isArray(current) && prototype !== Object.prototype && prototype !== null) {
+      throw domainError("INVALID_MESSAGE", "全局值只能包含普通 JSON 对象和数组");
+    }
+    seen.add(current);
+    const keys = Reflect.ownKeys(current).filter((key) => !(Array.isArray(current) && key === "length"));
+    if (Array.isArray(current) && keys.length !== current.length) {
+      throw domainError("INVALID_MESSAGE", "全局 JSON 数组不能有空位或额外属性");
+    }
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(current, key);
+      if (
+        typeof key !== "string" ||
+        !descriptor?.enumerable ||
+        !Object.hasOwn(descriptor, "value") ||
+        (Array.isArray(current) && !/^(?:0|[1-9][0-9]*)$/u.test(key))
+      ) {
+        throw domainError("INVALID_MESSAGE", "全局 JSON 不能包含隐藏属性、访问器或无效数组属性");
+      }
+      visit(descriptor.value, depth + 1);
+    }
+    seen.delete(current);
+  };
+  visit(value, 0);
+  const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw domainError("INVALID_MESSAGE", "全局值不是 JSON 数据");
+  if (new TextEncoder().encode(serialized).byteLength > 512 * 1024) {
+    throw domainError("QUOTA_EXCEEDED", "全局条目超过 512 KiB");
+  }
+  return serialized;
+}
+
+function globalStoreRowKey(key: string, namespace = "global"): string {
+  return `${globalStoreKeyPrefix}${encodeURIComponent(namespace)}:${key}`;
+}
+
+function memoStoreRowKey(title: string, namespace = "global"): string {
+  return `${globalStoreMemoKeyPrefix}${encodeURIComponent(namespace)}:${encodeURIComponent(title)}`;
+}
+
+function hasSensitiveJsonKey(value: unknown, depth = 0): boolean {
+  if (!value || typeof value !== "object" || depth > 64) return false;
+  return Object.entries(value).some(
+    ([key, child]) =>
+      /(?:^|[._-])(?:pat|token|secret|password|api[_-]?key|credentials?)$/iu.test(key) ||
+      hasSensitiveJsonKey(child, depth + 1),
+  );
+}
+
+function isOtherGlobalStateKey(key: string): boolean {
+  return (
+    key.startsWith(memoKeyPrefix) ||
+    key.startsWith("skill-guide:") ||
+    key.startsWith("agent-home:") ||
+    key.startsWith("web-assist:global-json:")
+  );
+}
+
+function confirmationRequired(action: string, details: Record<string, unknown>) {
+  return {
+    ok: false,
+    code: "confirmation_required",
+    needsConfirmation: true,
+    action,
+    ...details,
+  };
+}
 const SaveSkillSchema = z
   .object({
     name: KeySchema,
@@ -291,21 +498,329 @@ export class ToolStateService {
     return this.conversationState.clear(conversationId, key);
   }
 
-  async global(input: z.infer<typeof GlobalStoreSchema>): Promise<unknown> {
-    if (input.action === "get") return (await this.database.globalState.get(input.key))?.value;
+  private async sharedDataRecords(): Promise<Array<{ namespace: string; key: string; record: z.infer<typeof SharedStoreRevisionRecordSchema> }>> {
+    const rows = await this.database.globalState.toArray();
+    return rows.flatMap((row) => {
+      if (row.key.startsWith(globalStoreKeyPrefix)) {
+        const suffix = row.key.slice(globalStoreKeyPrefix.length);
+        const separator = suffix.indexOf(":");
+        if (separator < 0) return [];
+        let namespace: string;
+        try {
+          namespace = decodeURIComponent(suffix.slice(0, separator));
+        } catch {
+          return [];
+        }
+        const key = suffix.slice(separator + 1);
+        const parsed = SharedStoreRevisionRecordSchema.safeParse(row.value);
+        return parsed.success && parsed.data.namespace === namespace && parsed.data.key === key
+          ? [{ namespace, key, record: parsed.data }]
+          : [];
+      }
+      if (isOtherGlobalStateKey(row.key)) return [];
+      const parsedKey = SharedKeySchema.safeParse(row.key);
+      if (!parsedKey.success) return [];
+      try {
+        const serialized = serializeSharedJson(row.value);
+        return [{
+          namespace: "global",
+          key: row.key,
+          record: {
+            kind: "shared_store_revision" as const,
+            namespace: "global",
+            key: row.key,
+            value: row.value,
+            description: "",
+            revision: legacySharedRevision(row.key, row.updatedAt),
+            size: new TextEncoder().encode(serialized).byteLength,
+            updatedAt: row.updatedAt,
+          },
+        }];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  private async sharedMemoRecords(): Promise<Array<{ storageKey: string; record: z.infer<typeof MemoRecordSchema> }>> {
+    const rows = await this.database.globalState.toArray();
+    return rows.flatMap(({ key: storageKey, value }) => {
+      if (!storageKey.startsWith(globalStoreMemoKeyPrefix) && !storageKey.startsWith(memoKeyPrefix)) {
+        return [];
+      }
+      const parsed = MemoRecordSchema.safeParse(value);
+      return parsed.success ? [{ storageKey, record: parsed.data }] : [];
+    });
+  }
+
+  async global(
+    input: z.infer<typeof GlobalStoreSchema>,
+    context: Partial<ToolExecutionContext> = {},
+  ): Promise<unknown> {
+    const namespace = "namespace" in input ? input.namespace?.trim() || "global" : "global";
+    if (input.action === "link_task") return this.linkSharedTask(input.namespace, context);
+    if (context.surface === "subagent" || context.surface === "translation") {
+      return { ok: false, code: "policy_denied", error: "当前执行域不能访问共享资料" };
+    }
+    const records = await this.sharedDataRecords();
+    if (input.action === "info") {
+      const namespaces = [...new Set(records.map((entry) => entry.namespace))];
+      const selected = input.namespace === undefined
+        ? records
+        : records.filter((entry) => entry.namespace === namespace);
+      return {
+        ok: true,
+        bytes: selected.reduce((total, entry) => total + entry.record.size, 0),
+        maxBytes: MAX_SHARED_STORE_BYTES,
+        maxItemBytes: 512 * 1024,
+        dataCount: selected.length,
+        memoCount: (await this.sharedMemoRecords()).filter(
+          ({ record }) => input.namespace === undefined || record.namespace === namespace,
+        ).length,
+        namespaceCount: namespaces.length,
+      };
+    }
+    if (input.action === "list" || input.action === "search") {
+      const query = input.action === "search" ? input.query.toLocaleLowerCase() : "";
+      const items = records
+        .filter(({ namespace: candidate }) => input.namespace === undefined || candidate === namespace)
+        .filter(({ key, record }) =>
+          !query || `${key}\n${record.description}`.toLocaleLowerCase().includes(query),
+        )
+        .sort((left, right) =>
+          `${left.namespace}\n${left.key}`.localeCompare(`${right.namespace}\n${right.key}`),
+        )
+        .map(({ namespace: itemNamespace, key, record }) => ({
+          namespace: itemNamespace,
+          key,
+          description: record.description,
+          revision: record.revision,
+          updatedAt: record.updatedAt,
+          bytes: record.size,
+        }));
+      const offset = input.offset ?? 0;
+      const limit = input.limit ?? 15;
+      const page = items.slice(offset, offset + limit);
+      return {
+        ok: true,
+        ...(input.action === "search" ? { query: input.query } : {}),
+        total: items.length,
+        items: page,
+        nextOffset: offset + page.length < items.length ? offset + page.length : null,
+      };
+    }
+    if (input.action === "get") {
+      const entry = records.find(
+        (candidate) => candidate.namespace === namespace && candidate.key === input.key,
+      );
+      if (!entry) return { ok: true, found: false, namespace, key: input.key };
+      let value = entry.record.value;
+      if (input.pointer !== undefined) {
+        if (input.pointer !== "" && !input.pointer.startsWith("/")) {
+          return { ok: false, code: "invalid_arguments", error: "pointer 需为 JSON Pointer" };
+        }
+        for (const rawPart of input.pointer === "" ? [] : input.pointer.slice(1).split("/")) {
+          if (/~(?![01])/u.test(rawPart)) {
+            return { ok: false, code: "invalid_arguments", error: "JSON Pointer 转义无效" };
+          }
+          const part = rawPart.replace(/~1/gu, "/").replace(/~0/gu, "~");
+          if (
+            value === null ||
+            typeof value !== "object" ||
+            !Object.hasOwn(value, part) ||
+            (Array.isArray(value) && !/^(?:0|[1-9][0-9]*)$/u.test(part))
+          ) {
+            return { ok: false, code: "not_found", error: "JSON Pointer 字段不存在" };
+          }
+          value = (value as Record<string, unknown>)[part];
+        }
+      }
+      const hasRange = input.offset !== undefined || input.limit !== undefined;
+      let range: Record<string, unknown> = {};
+      if (hasRange) {
+        if (!Array.isArray(value) && typeof value !== "string") {
+          return { ok: false, code: "invalid_arguments", error: "范围读取只支持数组和字符串" };
+        }
+        const offset = input.offset ?? 0;
+        const limit = input.limit ?? (typeof value === "string" ? 20_000 : 1_000);
+        if (limit > (typeof value === "string" ? 20_000 : 1_000)) {
+          return { ok: false, code: "invalid_arguments", error: "范围读取超出上限" };
+        }
+        const total = value.length;
+        let start = Math.min(offset, total);
+        let end = Math.min(start + limit, total);
+        if (typeof value === "string") {
+          if (start > 0 && /[\uDC00-\uDFFF]/u.test(value[start] ?? "") && /[\uD800-\uDBFF]/u.test(value[start - 1] ?? "")) start -= 1;
+          if (end < total && /[\uD800-\uDBFF]/u.test(value[end - 1] ?? "") && /[\uDC00-\uDFFF]/u.test(value[end] ?? "")) end += 1;
+        }
+        value = value.slice(start, end) as typeof value;
+        range = { offset: start, total, nextOffset: end < total ? end : null, partial: start !== 0 || end !== total };
+      }
+      return {
+        ok: true,
+        found: true,
+        namespace,
+        key: entry.key,
+        description: entry.record.description,
+        revision: entry.record.revision,
+        updatedAt: entry.record.updatedAt,
+        bytes: entry.record.size,
+        ...(input.pointer === undefined ? {} : { pointer: input.pointer }),
+        ...range,
+        value,
+      };
+    }
     if (input.action === "set") {
-      await this.database.globalState.put({
-        key: input.key,
-        value: input.value,
-        updatedAt: this.now(),
+      if (context.readOnly) return { ok: false, code: "policy_denied", error: "只读执行不能写入共享资料" };
+      if (input.confirmed !== true) {
+        return confirmationRequired("set", {
+          namespace,
+          key: input.key,
+          value: input.value,
+          expectedRevision: input.expectedRevision,
+        });
+      }
+      if (input.expectedRevision === undefined) {
+        return {
+          ok: false,
+          code: "invalid_arguments",
+          error: "新建需 expectedRevision:null；覆盖需传入当前 revision",
+        };
+      }
+      const serialized = serializeSharedJson(input.value);
+      const value = JSON.parse(serialized) as unknown;
+      if (/(?:^|[._-])(?:pat|token|secret|password|api[_-]?key|credentials?)$/iu.test(input.key)) {
+        return {
+          ok: false,
+          code: "private_credential_required",
+          error: "凭据不能写入共享资料",
+        };
+      }
+      if (hasSensitiveJsonKey(value)) {
+        return {
+          ok: false,
+          code: "private_credential_required",
+          error: "包含凭据字段的数据不能写入共享资料",
+        };
+      }
+      return withGlobalStateMutationLock(this.database, context, async () => {
+        assertGlobalMutationNotAborted(context.signal);
+        return withAbortableGlobalStateTransaction(this.database, context, async () => {
+          assertGlobalMutationNotAborted(context.signal);
+          const storageKey = globalStoreRowKey(input.key, namespace);
+          const currentRow = await this.database.globalState.get(storageKey);
+          const parsedCurrent = SharedStoreRevisionRecordSchema.safeParse(currentRow?.value);
+          const legacyRow = namespace !== "global" || parsedCurrent.success || isOtherGlobalStateKey(input.key)
+            ? undefined
+            : await this.database.globalState.get(input.key);
+          const legacyRevision = legacyRow
+            ? legacySharedRevision(input.key, legacyRow.updatedAt)
+            : undefined;
+          const currentRevision = parsedCurrent.success
+            ? parsedCurrent.data.revision
+            : legacyRevision;
+          if (
+            currentRevision !== undefined
+              ? currentRevision !== input.expectedRevision
+              : input.expectedRevision !== null
+          ) {
+            return {
+              ok: false,
+              code: "revision_conflict",
+              error: "共享条目已变化，请重新读取后再写入",
+              actualRevision: currentRevision ?? null,
+            };
+          }
+          const bytes = new TextEncoder().encode(serialized).byteLength;
+          const rows = await this.sharedDataRecords();
+          const totalBytes = rows.reduce(
+            (total, row) => total + (row.namespace === namespace && row.key !== input.key ? row.record.size : 0),
+            0,
+          );
+          if (bytes + totalBytes > MAX_SHARED_STORE_BYTES) {
+            return {
+              ok: false,
+              code: "storage_quota_exceeded",
+              error: `共享数据超过 ${MAX_SHARED_STORE_BYTES} 字节上限`,
+            };
+          }
+          const updatedAt = this.now();
+          const next = {
+            kind: "shared_store_revision" as const,
+            namespace,
+            key: input.key,
+            description: input.description ?? (parsedCurrent.success ? parsedCurrent.data.description : ""),
+            revision: sharedRevision(),
+            size: bytes,
+            value,
+            updatedAt,
+          };
+          await this.database.globalState.put({ key: storageKey, value: next, updatedAt });
+          if (legacyRow !== undefined) await this.database.globalState.delete(input.key);
+          return {
+            ok: true,
+            key: input.key,
+            value,
+            revision: next.revision,
+            description: next.description,
+            size: bytes,
+            updatedAt,
+            created: currentRevision === undefined,
+            namespace,
+          };
+        });
       });
-      return { saved: true };
     }
     if (input.action === "delete") {
-      await this.database.globalState.delete(input.key);
-      return { deleted: true };
+      if (context.readOnly) return { ok: false, code: "policy_denied", error: "只读执行不能删除共享资料" };
+      if (input.confirmed !== true) {
+        return confirmationRequired("delete", {
+          namespace,
+          key: input.key,
+          expectedRevision: input.expectedRevision,
+        });
+      }
+      if (input.expectedRevision === undefined) {
+        return { ok: false, code: "invalid_arguments", error: "删除需传入当前 revision" };
+      }
+      return withGlobalStateMutationLock(this.database, context, async () => {
+        assertGlobalMutationNotAborted(context.signal);
+        return withAbortableGlobalStateTransaction(this.database, context, async () => {
+          assertGlobalMutationNotAborted(context.signal);
+          const storageKey = globalStoreRowKey(input.key, namespace);
+          const stored = await this.database.globalState.get(storageKey);
+          const current = SharedStoreRevisionRecordSchema.safeParse(stored?.value);
+          const legacy = namespace !== "global" || current.success || isOtherGlobalStateKey(input.key)
+            ? undefined
+            : await this.database.globalState.get(input.key);
+          const revision = current.success
+            ? current.data.revision
+            : legacy
+              ? legacySharedRevision(input.key, legacy.updatedAt)
+              : undefined;
+          if (revision === undefined || revision !== input.expectedRevision) {
+            return {
+              ok: false,
+              code: "revision_conflict",
+              error: "共享条目已变化，请重新读取后再删除",
+              actualRevision: revision ?? null,
+            };
+          }
+          await this.database.globalState.delete(storageKey);
+          if (legacy !== undefined) await this.database.globalState.delete(input.key);
+          return { ok: true, key: input.key, deleted: true };
+        });
+      });
     }
-    return this.database.globalState.orderBy("updatedAt").reverse().toArray();
+    const totalBytes = records.reduce((total, entry) => total + entry.record.size, 0);
+    const memos = await this.sharedMemoRecords();
+    return {
+      ok: true,
+      bytes: totalBytes + memos.reduce((total, entry) => total + entry.record.content.length, 0),
+      maxBytes: MAX_SHARED_STORE_BYTES,
+      dataCount: records.length,
+      memoCount: memos.length,
+    };
   }
 
   async memo(input: z.infer<typeof MemoSchema>): Promise<unknown> {
@@ -916,9 +1431,10 @@ export function registerStateTools(
         ),
         localWrite,
       ),
-      async (call) => ({
+      async (call, context) => ({
         observation:
-          JSON.stringify(await state.global(GlobalStoreSchema.parse(call.arguments))) ?? "null",
+          JSON.stringify(await state.global(GlobalStoreSchema.parse(call.arguments), context)) ??
+          "null",
       }),
     )
     .register(

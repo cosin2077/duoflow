@@ -29,7 +29,11 @@ export interface BackgroundMessageHandlerDependencies {
     message: unknown,
     sender: BackgroundMessageSender,
   ): Promise<unknown> | undefined;
-  openSettings(tabId: number | undefined, focus?: "custom-tools"): Promise<void>;
+  openSettings(
+    tabId: number | undefined,
+    focus?: "custom-tools" | "trajectory",
+    conversationId?: string,
+  ): Promise<void>;
   openUrl(url: string): Promise<{ id?: number | undefined }>;
   captureVisible(windowId: number): Promise<string>;
   isTrusted(sender: BackgroundMessageSender, extensionId: string): boolean;
@@ -60,8 +64,20 @@ export interface BackgroundMessageHandlerDependencies {
 }
 
 const OpenSettingsSchema = z
-  .object({ view: z.literal("settings"), focus: z.enum(["custom-tools"]).optional() })
-  .strict();
+  .object({
+    view: z.literal("settings"),
+    focus: z.enum(["custom-tools", "trajectory"]).optional(),
+    conversationId: z.string().min(1).max(200).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.conversationId !== undefined && value.focus !== "trajectory") {
+      context.addIssue({
+        code: "custom",
+        message: "Conversation filters require trajectory focus",
+      });
+    }
+  });
 const OpenUrlSchema = z.object({ url: z.string().url() }).strict();
 const EmptySchema = z.object({}).strict();
 const ConversationVisibilitySchema = z
@@ -124,9 +140,15 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
       if (!parsed.success) {
         return failure(request, "INVALID_MESSAGE", "Invalid extension surface request");
       }
-      return dependencies
-        .openSettings(sender.tab?.id, parsed.data.focus)
-        .then(() => success(request, { opened: true }));
+      const opening =
+        parsed.data.conversationId === undefined
+          ? dependencies.openSettings(sender.tab?.id, parsed.data.focus)
+          : dependencies.openSettings(
+              sender.tab?.id,
+              parsed.data.focus,
+              parsed.data.conversationId,
+            );
+      return opening.then(() => success(request, { opened: true }));
     }
 
     if (request.method === "extension.url.open") {
