@@ -95,6 +95,46 @@ function requestHash(value: unknown): string {
   return `fnv1a:${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
 
+interface AnnotationListCursor {
+  kind: "annotation_list";
+  signature: string;
+  id: string;
+  revision: number;
+}
+
+function encodeAnnotationListCursor(cursor: AnnotationListCursor): string {
+  return btoa(JSON.stringify(cursor))
+    .replace(/\+/gu, "-")
+    .replace(/\//gu, "_")
+    .replace(/=+$/gu, "");
+}
+
+function decodeAnnotationListCursor(value: string): AnnotationListCursor {
+  try {
+    const base64 = value.replace(/-/gu, "+").replace(/_/gu, "/");
+    const parsed: unknown = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")));
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !("kind" in parsed) ||
+      parsed.kind !== "annotation_list" ||
+      !("signature" in parsed) ||
+      typeof parsed.signature !== "string" ||
+      !("id" in parsed) ||
+      typeof parsed.id !== "string" ||
+      !("revision" in parsed) ||
+      typeof parsed.revision !== "number" ||
+      !Number.isInteger(parsed.revision) ||
+      parsed.revision < 1
+    ) {
+      throw new Error("cursor shape is invalid");
+    }
+    return parsed as AnnotationListCursor;
+  } catch {
+    throw domainError("INVALID_MESSAGE", "Annotation cursor is invalid");
+  }
+}
+
 function bytesOf(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
@@ -231,20 +271,45 @@ export class PageAnnotationRepository {
     const pageKey = normalizePageKey(input.pageUrl);
     await this.importLegacyPage(pageKey);
     const limit = Math.min(100, Math.max(1, input.limit ?? 50));
-    const offset = input.cursor === undefined ? 0 : Number.parseInt(input.cursor, 10);
-    if (!Number.isInteger(offset) || offset < 0) {
-      throw domainError("INVALID_MESSAGE", "Annotation cursor is invalid");
-    }
     const records = (await this.database.pageAnnotations.where("pageKey").equals(pageKey).toArray())
       .map((record) => PageAnnotationRecordSchema.parse(record))
       .filter((record) => input.includeTombstones || !record.tombstone)
       .filter((record) => input.purpose === undefined || record.purpose === input.purpose)
       .filter((record) => input.groupId === undefined || record.groupId === input.groupId)
-      .sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id));
-    const items = records.slice(offset, offset + limit);
+      .sort((left, right) => left.updatedAt - right.updatedAt || left.id.localeCompare(right.id));
+    const rows = records.map((record) => [record.id, record.revision, record.updatedAt]);
+    const signature = requestHash({
+      pageKey,
+      purpose: input.purpose ?? null,
+      groupId: input.groupId ?? null,
+      includeTombstones: input.includeTombstones ?? false,
+      rows,
+    });
+    let start = 0;
+    if (input.cursor !== undefined) {
+      const cursor = decodeAnnotationListCursor(input.cursor);
+      if (cursor.signature !== signature) {
+        throw domainError("STALE_CURSOR", "Annotation cursor is stale");
+      }
+      const index = records.findIndex(
+        (record) => record.id === cursor.id && record.revision === cursor.revision,
+      );
+      if (index < 0) throw domainError("STALE_CURSOR", "Annotation cursor is stale");
+      start = index + 1;
+    }
+    const items = records.slice(start, start + limit);
+    const last = items.at(-1);
     return {
       items,
-      nextCursor: offset + items.length < records.length ? String(offset + items.length) : null,
+      nextCursor:
+        last && start + items.length < records.length
+          ? encodeAnnotationListCursor({
+              kind: "annotation_list",
+              signature,
+              id: last.id,
+              revision: last.revision,
+            })
+          : null,
     };
   }
 

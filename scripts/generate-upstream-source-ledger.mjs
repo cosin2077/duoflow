@@ -28,6 +28,11 @@ const CLIENT_REGIONS = [
     anchor: sourceLineAnchor("// ---------- A. 常量与共享状态 ----------"),
   },
   {
+    id: "trajectory-recorder",
+    domain: "trajectory",
+    anchor: sourceLineAnchor("// ---------- Trajectory: isolated recording and storage ----------"),
+  },
+  {
     id: "multi-session-runtime",
     domain: "runtime",
     anchor: sourceLineAnchor("// ---------- 多会话并行基础设施 ----------"),

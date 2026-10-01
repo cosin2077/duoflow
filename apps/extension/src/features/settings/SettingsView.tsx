@@ -27,6 +27,7 @@ import { BrowserControlView } from "./BrowserControlView";
 import { CompanionHostField } from "./CompanionHostField";
 import { CompanionView } from "./CompanionView";
 import { ConfigurationStatus } from "./ConfigurationStatus";
+import { ConversationExportView } from "./ConversationExportView";
 import { DataSettingsView } from "./DataSettingsView";
 import { DriveView } from "./DriveView";
 import { ExtensionsView } from "./ExtensionsView";
@@ -50,6 +51,7 @@ import { ServerView } from "./ServerView";
 import { SettingsHeader } from "./SettingsHeader";
 import { ShortcutsView } from "./ShortcutsView";
 import { chromeSettingsSource, type SettingsSource } from "./source";
+import { TrajectoryView } from "./TrajectoryView";
 
 const emptySettings = SettingsSnapshotSchema.parse({
   providers: { profiles: [] },
@@ -73,6 +75,8 @@ const categoryBySection: Record<string, (typeof settingsCategories)[number][0]> 
   "native-permissions": "agent",
   "browser-control": "agent",
   shortcuts: "interaction",
+  "conversation-export": "interaction",
+  trajectory: "interaction",
   extensions: "extensions",
   "page-extensions": "extensions",
   "page-source-control": "extensions",
@@ -619,6 +623,18 @@ export function SettingsView({
               }
               onAgentChange={(agent) =>
                 save({ ...settings, agent }, settingsSource.saveAgent(agent))
+              }
+            />
+            <ConversationExportView
+              agent={settings.agent}
+              onAgentChange={(agent) =>
+                save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent))
+              }
+            />
+            <TrajectoryView
+              settings={settings}
+              onAgentChange={(agent) =>
+                save({ ...settingsRef.current, agent }, settingsSource.saveAgent(agent))
               }
             />
             <ExtensionsView

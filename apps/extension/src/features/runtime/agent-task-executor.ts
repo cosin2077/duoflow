@@ -1,8 +1,6 @@
 import type {
   AgentRun,
   ConversationId,
-  QueuedInstruction,
-  QueuedInstructionId,
   RunId,
   RuntimeTask,
 } from "@web-assist/contracts";
@@ -12,8 +10,12 @@ import { ConversationAutomationRepository } from "../../platform/storage/reposit
 import { isAgentRuntimeAction } from "./scheduler";
 
 interface AgentTaskWorkflow {
-  enqueueInstruction(runId: RunId, content: string): Promise<Pick<QueuedInstruction, "id">>;
-  removeQueuedInstruction(runId: RunId, instructionId: QueuedInstructionId): Promise<void>;
+  enqueueRuntimeInstruction(
+    runId: RunId,
+    content: string,
+    runtimeTaskId: string,
+    scheduledAt: number,
+  ): Promise<boolean>;
   continueDraft(
     runId: RunId,
     prompt: string,
@@ -48,6 +50,15 @@ export class AgentTaskExecutor {
     if (!isAgentRuntimeAction(task.action)) throw new Error("Runtime task is not an Agent action");
     if (task.conversationId === undefined)
       throw new Error("Agent runtime task requires a conversation");
+    const scheduledAt = task.claim?.scheduledAt ?? task.nextRunAt;
+    if (
+      task.action.trigger === "queue" &&
+      scheduledAt !== null &&
+      task.lastQueuedOccurrenceAt !== undefined &&
+      scheduledAt <= task.lastQueuedOccurrenceAt
+    ) {
+      return { status: "deferred", mode: "queued" };
+    }
     const [conversation, latestRun] = await Promise.all([
       this.database.conversations.get(task.conversationId),
       this.latestRun(task.conversationId),
@@ -75,14 +86,16 @@ export class AgentTaskExecutor {
       return { status: "handled" };
     }
     if (active) {
-      const instruction = await this.workflow.enqueueInstruction(
+      if (scheduledAt === null) throw new Error("Runtime task scheduled occurrence is unavailable");
+      await this.workflow.enqueueRuntimeInstruction(
         latestRun.id,
         task.action.instruction,
+        task.id,
+        scheduledAt,
       );
       if (signal.aborted) {
-        await this.workflow
-          .removeQueuedInstruction(latestRun.id, instruction.id)
-          .catch(() => undefined);
+        // Keep the durable admission. A later claim reuses its occurrence; removing
+        // here could delete the same instruction already observed by that worker.
         return { status: "deferred", mode: "claim-lost" };
       }
       return { status: "deferred", mode: "queued" };

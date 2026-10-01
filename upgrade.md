@@ -1,5 +1,58 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-10-01 有界 DOM 快照与控件语义
+
+- 页面快照现在传递常见控件的隐式 role、ARIA/关联 label 名称、checkbox/radio 状态、select 当前选择及候选项，并发现 open Shadow DOM 中的交互控件；iframe 明确作为 frame 边界提供给 Agent。
+- 敏感字段值、敏感占位符和敏感下拉选项继续脱敏或省略；控件值、标签、选项、树扫描、节点数量和整个 JSON 响应都有上限。截断会由 `truncated` 显式标记，提示 Agent 转用长文本读取/解析工具。
+- MV3 版本的快照保留最多 250 个稳定索引，超过预算就截断；同一快照索引仍绑定当前 Document revision。 closed Shadow Root 和完整 ARIA 计算树不在网页 DOM API 可读范围内。
+
+## 2026-10-01 多会话运行时重试幂等
+
+- Runtime Event Bus 对重复 correlation 返回已提交事件，不再重复通知监听器。
+- Agent 定时任务将本次 `scheduledAt` 的入队回执与指令写入同一 IndexedDB 事务。租约丢失后的重试不会在原指令已被消费时再次排入；周期任务的不同触发时间保持独立。
+- 该实现依赖 Chrome IndexedDB 持久事务；真实 Service Worker 崩溃窗口及逐项双运行时差分仍待验收。
+
+## 2026-10-01 页面启动安全性
+
+- MV3 `document_start` content script 由扩展隔离世界启动，不照搬上游为 x.com/grok.com 注销页面 Service Worker 和创建宽松 Trusted Types 默认策略的初始化流程。
+- 隔离 Chromium 验证受控 Service Worker 页面仍由原 Worker 控制，严格 Trusted Types 策略保持不变且扩展 UI 正常挂载。`file://` 仍需用户在 Chrome 扩展设置中显式允许；更多真实站点 CSP 场景待验收。
+
+## 2026-10-01 阅读辅助兼容与 Inline Agent 审阅
+
+- 阅读辅助结果改为结构化的译文、释义、类别及来源，安全来源贯穿持久化、重试、卡片展示和主会话提升；兼容旧模型纯文本及其来源段。主会话提升时分行呈现结构，避免重复标题。
+- 复核并登记 Inline Agent 的上游入口、共享会话、草稿恢复、工具审批、窄屏/焦点管理实现与回归路径；source ledger 由 Client 40 个 `unreviewed` 降为 39 个。
+- 交付验证和尚未完成的双运行时/外部环境验收见 [`qa.md`](qa.md) 与 [`docs/alignment.md`](docs/alignment.md)。
+
+## 2026-10-01 Translation 语境与术语核验
+
+- 翻译和解释请求会附带有界选区上下文，按不可信网页数据封装后交给专用模型；敏感字段所在内容块不采集。模型以结构化结果选择 `translation` 或 `explanation`，分别携带译文、释义和来源；无效、重复及非 HTTP(S) 来源会被过滤。
+- 复用扩展 AnySearch Provider，只开放只读 `web_search`；最多三次模型请求、两轮工具调用和五次搜索，并将网页结果作为不可信内容回传。搜索工具参数经现有 SearchQuery schema 二次校验。旧模型返回的纯文本仍可解析，来源段只接受安全 HTTP(S) URL。
+- 结构结果贯通 Research Anchor 持久化、失败重试、阅读卡片、来源链接展示和提升到主会话；单测覆盖结构化/旧格式及来源校验，隔离 Chromium 覆盖卡片流程。真实 Provider/搜索配置、多 PageContent 目标和逐案双运行时差分仍待验收。
+- source ledger 的 Translation 区已映射至扩展完成器、语境采集、AnySearch 路由、卡片和回归；`mapped` 不代表行为完整验收。验证细项见 [`qa.md`](qa.md)。
+
+## 2026-10-01 Annotation V3 同页顺序与分组重试
+
+- 同页标注查询按上游 `updatedAt` 升序、ID 稳定排序，分组详情和重试不再受与上游相反的时间排序影响；跨页面摘录库继续按最近更新优先。
+- 分页 cursor 绑定页面、目的/分组筛选、tombstone 可见性和记录 ID/revision；翻页期间筛选条件或条目集合变化时返回 `STALE_CURSOR`，避免 offset 漂移造成漏读或重复。
+- 隔离 Chromium 验证同组逐条顺序、第二条 Provider 失败后第三条继续，以及 IndexedDB 中成功项更新、失败项保留旧内容。详细验证见 [`qa.md`](qa.md)。
+
+## 2026-10-01 MV3 Blob 下载崩溃恢复
+
+- 大型 Blob 导出先写入 IndexedDB pending record，再由 Offscreen Document 创建并持有 Blob URL，之后交给 `chrome.downloads`，避免跨 Runtime 消息传输文件正文。
+- Service Worker 将 Offscreen lease、文件记录和 Chrome download ID 持久化；重启后按 download ID/Blob URL 对账，避免重复下载，并在 complete/interrupted 时撤销 URL、清理记录和关闭空闲 Offscreen Document。
+- Chromium E2E 主动重启 Service Worker，验证既有下载恢复为 complete，且隔离 profile 中文件正文完整。实现与限制见 [`qa.md`](qa.md)；真实 Chrome 用户配置及操作系统下载目录差异仍待验收。
+
+## 2026-09-30 Client `0.69.0` 执行轨迹
+
+- 在原生后台为主/子 Agent、Provider 请求和工具调用接入可选轨迹记录；默认关闭，支持 site/global 范围、保留天数与容量上限，脱敏后将事件和大 payload 分表存入 IndexedDB。
+- 新增设置页轨迹管理与单条导出；会话菜单支持对运行中任务从当前状态开始部分记录，并把当前会话所有轨迹打包为单个 ZIP。
+- 为 MV3 Service Worker 终止恢复活动轨迹；共享的模型 Provider 装饰器覆盖 Agent、子 Agent、摘要等后台模型调用。本地回归及下载 API 的浏览器验收边界见 [`qa.md`](qa.md)。
+
+## 2026-09-30 Lifecycle Hook 存储监听事件化
+
+- `runtime.gm.storage.watch` 改由 document-bound Port 接收 `chrome.storage.onChanged` 事件，连续写入逐条回调并保留来源 token；订阅按 Hook grant、Chrome Document 和 key 校验，撤权/断连会清理。
+- Port 重连时先同步快照；事件通道失联期间保留快照轮询作恢复，因此 Service Worker 离线窗口中的多次变化仍可能合并。定向回归见 [`qa.md`](qa.md)，真实 Chrome 生命周期和与 Tampermonkey 的逐案差分仍待验收。
+
 ## 2026-09-30 Client `0.68.1` 摘要与并发只读工具
 
 - 对齐上游摘要校验：接受包含历史信息的非空自由文本；九段标题缺失只产生不含摘要正文的诊断，不因缺标题重试。用户消息原文仍由程序独立保留，模型生成的超限简述只在预算内附加。

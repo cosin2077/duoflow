@@ -1,6 +1,7 @@
 import {
   createId,
   type NewResearchAnchor,
+  type ReadingAidResult,
   type ResearchAnchorRecord,
   ResearchAnchorRecordSchema,
 } from "@web-assist/contracts";
@@ -50,19 +51,39 @@ export class ResearchAnchorService {
 
   async updateTranslation(
     id: ResearchAnchorRecord["id"],
-    input: { content: string; model: string },
+    input: {
+      content: string;
+      model: string;
+      readingAid?: ReadingAidResult | null;
+    },
   ): Promise<ResearchAnchorRecord> {
     return this.database.transaction("rw", this.database.researchAnchors, async () => {
       const current = await this.database.researchAnchors.get(id);
       if (current?.kind !== "translation" && current?.kind !== "explanation") {
         throw new Error("阅读辅助记录不存在");
       }
-      const next = ResearchAnchorRecordSchema.parse({
+      const nextRecord: Record<string, unknown> = {
         ...current,
         content: input.content,
         model: input.model,
         updatedAt: this.now(),
-      });
+        ...(input.readingAid === null || input.readingAid === undefined
+          ? {}
+          : { kind: input.readingAid.kind }),
+      };
+      if (input.readingAid !== undefined) {
+        delete nextRecord.translation;
+        delete nextRecord.explanation;
+        delete nextRecord.sources;
+        if (input.readingAid?.translation !== undefined) {
+          nextRecord.translation = input.readingAid.translation;
+        }
+        if (input.readingAid?.explanation !== undefined) {
+          nextRecord.explanation = input.readingAid.explanation;
+        }
+        if (input.readingAid) nextRecord.sources = input.readingAid.sources;
+      }
+      const next = ResearchAnchorRecordSchema.parse(nextRecord);
       await this.database.researchAnchors.put(next);
       return next;
     });

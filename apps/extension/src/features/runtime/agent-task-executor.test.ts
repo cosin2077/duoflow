@@ -58,12 +58,14 @@ async function setup(status: "created" | "running" | "completed", queued = false
   }
   const effects: string[] = [];
   const workflow = {
-    async enqueueInstruction(_runId: RunId, content: string) {
-      effects.push(`queue:${content}`);
-      return { id: queuedInstructionId };
-    },
-    async removeQueuedInstruction(_runId: RunId, instructionId: typeof queuedInstructionId) {
-      effects.push(`remove:${instructionId}`);
+    async enqueueRuntimeInstruction(
+      _runId: RunId,
+      content: string,
+      runtimeTaskId: string,
+      scheduledAt: number,
+    ) {
+      effects.push(`runtime-queue:${runtimeTaskId}:${scheduledAt}:${content}`);
+      return true;
     },
     async continueDraft(_runId: RunId, content: string) {
       effects.push(`run:${content}`);
@@ -100,6 +102,13 @@ function task(
     misfire: "coalesce",
     enabled: true,
     nextRunAt: 10_000,
+    claim: {
+      token: "claim-1",
+      owner: "scheduler-1",
+      scheduledAt: 10_000,
+      claimedAt: 10_001,
+      expiresAt: 40_001,
+    },
     failureCount: 0,
     createdAt: 1,
     updatedAt: 1,
@@ -118,22 +127,21 @@ describe("AgentTaskExecutor", () => {
       status: "deferred",
       mode: "queued",
     });
-    expect(effects).toEqual(["queue:检查页面"]);
+    expect(effects).toEqual(["runtime-queue:task-queue:10000:检查页面"]);
   });
 
-  it("removes a queued instruction when its claim is lost during persistence", async () => {
+  it("preserves queue admission when its claim is lost during persistence", async () => {
     const setupResult = await setup("running");
     let finishQueue: () => void = () => undefined;
     const queueing = new Promise<void>((resolve) => {
       finishQueue = resolve;
     });
     const enqueueInstruction = vi
-      .spyOn(setupResult.workflow, "enqueueInstruction")
+      .spyOn(setupResult.workflow, "enqueueRuntimeInstruction")
       .mockImplementation(async () => {
         await queueing;
-        return { id: setupResult.queuedInstructionId };
+        return true;
       });
-    const removeQueuedInstruction = vi.spyOn(setupResult.workflow, "removeQueuedInstruction");
     const controller = new AbortController();
 
     const execution = setupResult.executor.execute(
@@ -145,10 +153,45 @@ describe("AgentTaskExecutor", () => {
     finishQueue();
 
     await expect(execution).resolves.toEqual({ status: "deferred", mode: "claim-lost" });
-    expect(removeQueuedInstruction).toHaveBeenCalledWith(
+    expect(enqueueInstruction).toHaveBeenCalledWith(
       setupResult.runId,
-      setupResult.queuedInstructionId,
+      "检查页面",
+      "task-queue",
+      10_000,
     );
+  });
+
+  it("does not reinsert a queued runtime instruction when this scheduler claim is lost", async () => {
+    const setupResult = await setup("running");
+    let finishQueue: () => void = () => undefined;
+    const queueing = new Promise<void>((resolve) => {
+      finishQueue = resolve;
+    });
+    const enqueueRuntimeInstruction = vi
+      .spyOn(setupResult.workflow, "enqueueRuntimeInstruction")
+      .mockImplementation(async () => {
+        await queueing;
+        return true;
+      });
+    const controller = new AbortController();
+
+    const execution = setupResult.executor.execute(
+      task(setupResult.conversationId, "queue"),
+      controller.signal,
+    );
+    await vi.waitFor(() =>
+      expect(enqueueRuntimeInstruction).toHaveBeenCalledWith(
+        setupResult.runId,
+        "检查页面",
+        "task-queue",
+        10_000,
+      ),
+    );
+    controller.abort(new DOMException("claim lost", "AbortError"));
+    finishQueue();
+
+    await expect(execution).resolves.toEqual({ status: "deferred", mode: "claim-lost" });
+    expect(enqueueRuntimeInstruction).toHaveBeenCalledOnce();
   });
 
   it("starts an idle conversation immediately", async () => {
@@ -158,6 +201,16 @@ describe("AgentTaskExecutor", () => {
       status: "handled",
     });
     expect(effects).toEqual(["run:检查页面"]);
+  });
+
+  it("acknowledges an admitted occurrence after its queue item has been consumed", async () => {
+    const { executor, conversationId, effects } = await setup("completed");
+    const scheduled = task(conversationId, "queue");
+
+    await expect(
+      executor.execute({ ...scheduled, lastQueuedOccurrenceAt: 10_000 }),
+    ).resolves.toEqual({ status: "deferred", mode: "queued" });
+    expect(effects).toEqual([]);
   });
 
   it("waits for a newly started Agent run to reach its real terminal state", async () => {

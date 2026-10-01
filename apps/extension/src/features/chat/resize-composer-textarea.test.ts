@@ -11,8 +11,20 @@ function createTextarea(scrollHeight: number) {
 }
 
 describe("resizeComposerTextarea", () => {
+  it("keeps an empty placeholder on one line", () => {
+    const textarea = createTextarea(70);
+    textarea.placeholder = "a long placeholder that wraps at narrow widths";
+
+    resizeComposerTextarea(textarea);
+
+    expect(textarea.style.height).toBe("38px");
+    expect(textarea.style.overflowY).toBe("hidden");
+    textarea.remove();
+  });
+
   it("fits short content and hides the vertical scrollbar", () => {
     const textarea = createTextarea(44);
+    textarea.value = "x";
 
     resizeComposerTextarea(textarea);
 
@@ -23,6 +35,7 @@ describe("resizeComposerTextarea", () => {
 
   it("caps content at four computed lines and enables scrolling", () => {
     const textarea = createTextarea(140);
+    textarea.value = "x";
 
     resizeComposerTextarea(textarea);
 
@@ -33,6 +46,7 @@ describe("resizeComposerTextarea", () => {
 
   it("recomputes its cap for responsive font and line-height styles", () => {
     const textarea = createTextarea(140);
+    textarea.value = "x";
     textarea.style.fontSize = "16px";
     textarea.style.lineHeight = "24px";
 

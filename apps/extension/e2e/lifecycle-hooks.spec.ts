@@ -360,6 +360,13 @@ test("requires per-call approval before an isolated Hook can run a browser tool"
     await extension.page.goto(pageUrl, { waitUntil: "commit" });
     await expect(extension.page.locator("html")).toHaveAttribute("data-hook-tool-started", "true");
     await expect(approvalHost).toHaveAttribute("data-state", "pending");
+    await expect
+      .poll(() =>
+        extension.page.evaluate(() =>
+          document.activeElement?.matches("[data-web-assist-hook-approval]"),
+        ),
+      )
+      .toBe(true);
     // Focus starts on the safe default (deny); Tab reaches allow and Enter is a trusted input.
     await extension.page.keyboard.press("Tab");
     await extension.page.keyboard.press("Enter");

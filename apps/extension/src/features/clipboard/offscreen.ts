@@ -1,18 +1,11 @@
 import { domainError } from "@web-assist/contracts";
 
-interface OffscreenApi {
-  hasDocument(): Promise<boolean>;
-  createDocument(input: { url: string; reasons: string[]; justification: string }): Promise<void>;
-  closeDocument(): Promise<void>;
-}
-
 interface ClipboardServiceDependencies {
-  offscreen: OffscreenApi;
+  coordinator: { acquire(): Promise<() => Promise<void>> };
   permissions: {
     contains(input: { permissions: string[] }): Promise<boolean>;
   };
   runtime: {
-    getURL(path: string): string;
     sendMessage(message: {
       type: "web-assist.offscreen.clipboard.write";
       requestId: string;
@@ -39,16 +32,8 @@ export class OffscreenClipboardService {
     }
     throwIfAborted(signal);
 
-    let opened = await this.dependencies.offscreen.hasDocument();
+    const release = await this.dependencies.coordinator.acquire();
     try {
-      if (!opened) {
-        await this.dependencies.offscreen.createDocument({
-          url: "offscreen.html",
-          reasons: ["CLIPBOARD"],
-          justification: "Write Agent output to the system clipboard without page focus",
-        });
-        opened = true;
-      }
       const response = await withAbort(
         this.dependencies.runtime.sendMessage({
           type: "web-assist.offscreen.clipboard.write",
@@ -61,7 +46,7 @@ export class OffscreenClipboardService {
         throw new Error(clipboardFailureMessage(response));
       }
     } finally {
-      if (opened) await this.dependencies.offscreen.closeDocument();
+      await release();
     }
   }
 }

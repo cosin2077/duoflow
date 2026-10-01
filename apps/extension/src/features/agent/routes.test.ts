@@ -95,6 +95,113 @@ describe("agent message routes", () => {
     });
   });
 
+  it("starts trajectory recording only through the run's bound page tab", async () => {
+    const activeRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: activeRun,
+      conversation: {
+        id: activeRun.conversationId,
+        title: "Current task",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const startTrajectoryRecording = vi.fn(async () => true);
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(),
+      startTrajectoryRecording,
+      steer: vi.fn(),
+      stop: vi.fn(),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: {
+        get: () => ({
+          tabId: 7,
+          frameId: 0,
+          documentId: "document-1",
+          url: "https://example.test/",
+          navigationEpoch: 1,
+          registeredAt: 1,
+        }),
+      },
+      extensionId: "extension-id",
+    });
+
+    const response = RpcResponseSchema.parse(
+      await handler(request("agent.trajectory.start", { runId: activeRun.id }), {
+        id: "extension-id",
+        url: "https://example.test/",
+        frameId: 0,
+        tab: { id: 7 },
+      }),
+    );
+
+    expect(response).toMatchObject({ ok: true, value: true });
+    expect(startTrajectoryRecording).toHaveBeenCalledWith(activeRun.id);
+  });
+
+  it("exports the selected conversation's trajectory from the owning page tab", async () => {
+    const activeRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: activeRun,
+      conversation: {
+        id: activeRun.conversationId,
+        title: "Current task",
+        messageIds: [],
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const exportTrajectory = vi.fn(async () => ({ downloadId: 42, traceCount: 2 }));
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn(async () => snapshot),
+      findLatestForTab: vi.fn(),
+      steer: vi.fn(),
+      stop: vi.fn(),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: {
+        get: () => ({
+          tabId: 7,
+          frameId: 0,
+          documentId: "document-1",
+          url: "https://example.test/",
+          navigationEpoch: 1,
+          registeredAt: 1,
+        }),
+      },
+      extensionId: "extension-id",
+      exportTrajectory,
+    });
+
+    const response = RpcResponseSchema.parse(
+      await handler(request("trajectory.export-conversation", { runId: activeRun.id }), {
+        id: "extension-id",
+        url: "https://example.test/",
+        frameId: 0,
+        tab: { id: 7 },
+      }),
+    );
+
+    expect(response).toMatchObject({ ok: true, value: { downloadId: 42, traceCount: 2 } });
+    expect(exportTrajectory).toHaveBeenCalledWith({
+      conversationId: activeRun.conversationId,
+      title: "Current task",
+    });
+  });
+
   it("recovers a missing document binding after the extension worker restarts", async () => {
     const startedRun = run(7);
     const snapshot = AgentSessionSnapshotSchema.parse({

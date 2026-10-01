@@ -1337,6 +1337,33 @@ describe("ChatShell", () => {
     expect(screen.queryByText("已暂停")).not.toBeInTheDocument();
   });
 
+  it("starts partial trajectory recording and exports all traces for the active conversation", async () => {
+    const runId = RunIdSchema.parse(createId("run"));
+    const onStartTrajectoryRecording = vi.fn(async () => true);
+    const onExportTrajectory = vi.fn(async () => ({ traceCount: 2 }));
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="running"
+        conversations={[{ runId, title: "页面研究", status: "running", updatedAt: 2 }]}
+        activeRunId={runId}
+        onStartTrajectoryRecording={onStartTrajectoryRecording}
+        onExportTrajectory={onExportTrajectory}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(screen.getByRole("button", { name: "导出本会话轨迹" }));
+    await waitFor(() => expect(onExportTrajectory).toHaveBeenCalledWith(runId));
+    expect(await screen.findByText("已导出 2 条轨迹")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "从现在开始记录" }));
+    await waitFor(() => expect(onStartTrajectoryRecording).toHaveBeenCalledWith(runId));
+    expect(await screen.findByRole("button", { name: "正在记录" })).toBeDisabled();
+  });
+
   it("closes the library when settings is opened without a pointer event", async () => {
     const onOpenSettings = vi.fn();
     const user = userEvent.setup();

@@ -53,6 +53,82 @@ test("persists annotations across reload and supports editing and deletion", asy
   await expect(extension.page.getByText("当前范围暂无摘录")).toBeVisible();
 });
 
+test("retries grouped reading aids in order and continues after one provider failure", async ({
+  extension,
+  providerServer,
+}) => {
+  const pageUrl = `${providerServer.primaryUrl}/annotation-retry`;
+  await extension.page.goto(pageUrl);
+  const passages = ["RETRY_PASSAGE_ONE", "RETRY_FAIL_SECOND", "RETRY_PASSAGE_THREE"];
+  const seeded = await extension.rpc<{ items: Array<{ id: string }> }>(
+    "research.annotation.v3.manage",
+    {
+      pageUrl,
+      ownerConvId: "page-ui",
+      request: {
+        action: "apply_batch",
+        requestKey: "annotation-retry-e2e-seed",
+        changes: passages.map((exact, index) => ({
+          itemId: `annotation-retry-e2e-${index}`,
+          op: "create",
+          target: { kind: "text", anchor: { exact } },
+          presentation: { style: "underline", color: "blue" },
+          content: {
+            title: `阅读辅助 ${index + 1}`,
+            sections: [{ title: "译文", markdown: `旧译文 ${index + 1}` }],
+          },
+          purpose: "translation",
+          groupId: "annotation-retry-e2e-group",
+        })),
+      },
+    },
+  );
+  expect(seeded.items).toHaveLength(3);
+  const idsByPassage = new Map(
+    passages.map((passage, index) => [passage, seeded.items[index]?.id ?? ""]),
+  );
+  const retryOrderByUpstreamList = [...passages].sort((left, right) =>
+    (idsByPassage.get(left) ?? "").localeCompare(idsByPassage.get(right) ?? ""),
+  );
+
+  await extension.page.reload();
+  const firstMark = extension.page.locator("mark[data-web-assist-annotation-v3]").first();
+  await expect(firstMark).toBeVisible();
+  await firstMark.click();
+
+  const detail = extension.page.getByRole("dialog", { name: "网页标注详情" });
+  await expect(detail).toContainText("阅读辅助 1");
+  await expect(detail).toContainText("阅读辅助 2");
+  await expect(detail).toContainText("阅读辅助 3");
+  await detail.getByRole("button", { name: "重试同组翻译" }).click();
+
+  for (const passage of passages) {
+    const status = detail.locator(`[data-annotation-status="${idsByPassage.get(passage)}"]`);
+    await expect(status).toContainText(passage === "RETRY_FAIL_SECOND" ? "失败：" : "已更新");
+  }
+  const retryOrder = providerServer.taskPrompts
+    .filter((prompt) => passages.some((text) => prompt.includes(text)))
+    .map((prompt) => passages.findIndex((text) => prompt.includes(text)));
+  expect(retryOrder).toEqual(retryOrderByUpstreamList.map((passage) => passages.indexOf(passage)));
+
+  const result = (await extension.rpc("research.annotation.v3.manage", {
+    pageUrl,
+    ownerConvId: "page-ui",
+    request: { action: "list", groupId: "annotation-retry-e2e-group" },
+  })) as {
+    items: Array<{
+      target: { kind: "text"; anchor: { exact: string } };
+      revision: number;
+      content?: { sections?: Array<{ markdown: string }> };
+    }>;
+  };
+  const byPassage = new Map(result.items.map((item) => [item.target.anchor.exact, item]));
+  expect(passages.map((passage) => byPassage.get(passage)?.revision)).toEqual([2, 1, 2]);
+  expect(
+    passages.map((passage) => byPassage.get(passage)?.content?.sections?.[0]?.markdown),
+  ).toEqual(["译文：网页助手端到端", "旧译文 2", "译文：网页助手端到端"]);
+});
+
 test("projects same-site clips across pages and opens the source through a native tab", async ({
   extension,
   providerServer,
@@ -66,7 +142,10 @@ test("projects same-site clips across pages and opens the source through a nativ
   await extension.page.getByRole("button", { name: "工作台" }).click();
   await extension.page.getByRole("tab", { name: "摘录" }).click();
   await expect(extension.page.getByText("当前范围暂无摘录")).toBeVisible();
-  await extension.page.getByRole("button", { name: "当前网站" }).click();
+  await extension.page
+    .getByRole("tabpanel", { name: "摘录" })
+    .getByRole("button", { name: "当前网站" })
+    .click();
   await expect(extension.page.getByText("Web Assist E2E")).toBeVisible();
 
   const opened = extension.context.waitForEvent("page");
@@ -166,7 +245,9 @@ test("translates a selection inline, restores its marker, and promotes the resul
 
   await expect(extension.page.getByRole("region", { name: "Web Assist 对话" })).toBeVisible();
   await expect(
-    extension.page.getByTestId("message-scroll-boundary").getByText("翻译结果：网页助手端到端"),
+    extension.page
+      .getByTestId("message-scroll-boundary")
+      .getByText(/翻译结果：\s*译文：\s*网页助手端到端/u),
   ).toBeVisible();
 
   await extension.page.reload();

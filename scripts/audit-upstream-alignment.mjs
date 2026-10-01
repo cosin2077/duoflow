@@ -101,13 +101,13 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.68.1",
-  extensionVersion: "0.68.1",
-  clientSha256: "48e3e6b5545663296744dd7eafc28b349079c3eee3e7e42f106299e2a02c2b0b",
+  clientVersion: "0.69.0",
+  extensionVersion: "0.69.0",
+  clientSha256: "c8245cdccc5a67408fd5e0e139643054a943edcf24feff85b4709b300c3892c0",
   clientToolContractSha256: "e84fa3eb9438292120dd3e74803f6b24ca1281db4f00b12d05960ac9d35336b9",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 65,
-  behaviorTestsSha256: "046ab588d91139fa6390e96c99d3a2dfebcf1c580c3903a13c06f908dd14f010",
+  behaviorTestsCount: 68,
+  behaviorTestsSha256: "3d649f54f38993b2576fdb711864dcc4613b6a25d3c22bb4a5705664d72d84e1",
   clientTools: [
     "add_element",
     "check_element",
@@ -233,6 +233,10 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "siteMemoryRaw",
     "siteOverrides",
     "siteToolsRaw",
+    "trajectoryEnabled",
+    "trajectoryMaxMiB",
+    "trajectoryRetentionDays",
+    "trajectoryScope",
     "visionModel",
     "xlateModel",
   ],

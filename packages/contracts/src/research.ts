@@ -42,6 +42,18 @@ export const ReadingAidSourceSchema = z
   })
   .strict();
 
+export const ReadingAidResultSchema = z
+  .object({
+    kind: ReadingAidKindSchema,
+    translation: z.string().trim().min(1).max(8_000).optional(),
+    explanation: z.string().trim().min(1).max(12_000).optional(),
+    sources: z.array(ReadingAidSourceSchema).max(5).default([]),
+  })
+  .strict()
+  .refine((result) => Boolean(result.translation || result.explanation), {
+    message: "Reading aid result requires a translation or explanation",
+  });
+
 export const ReadingAidContextSchema = z
   .object({
     before: z.string().max(500).optional(),
@@ -164,6 +176,9 @@ export const NewResearchAnchorSchema = z.discriminatedUnion("kind", [
       anchor: TextQuoteAnchorSchema,
       content: z.string().min(1).max(100_000),
       model: z.string().min(1).max(500),
+      translation: z.string().trim().min(1).max(8_000).optional(),
+      explanation: z.string().trim().min(1).max(12_000).optional(),
+      sources: z.array(ReadingAidSourceSchema).max(5).optional(),
       targetLanguage: z.string().min(1).max(100),
     })
     .strict(),
@@ -174,6 +189,9 @@ export const NewResearchAnchorSchema = z.discriminatedUnion("kind", [
       anchor: TextQuoteAnchorSchema,
       content: z.string().min(1).max(100_000),
       model: z.string().min(1).max(500),
+      translation: z.string().trim().min(1).max(8_000).optional(),
+      explanation: z.string().trim().min(1).max(12_000).optional(),
+      sources: z.array(ReadingAidSourceSchema).max(5).optional(),
     })
     .strict(),
   z
@@ -235,6 +253,7 @@ export type AnnotationRecord = z.infer<typeof AnnotationRecordSchema>;
 export type ResearchAnchorRecord = z.infer<typeof ResearchAnchorRecordSchema>;
 export type NewResearchAnchor = z.infer<typeof NewResearchAnchorSchema>;
 export type ReadingAidKind = z.infer<typeof ReadingAidKindSchema>;
+export type ReadingAidResult = z.infer<typeof ReadingAidResultSchema>;
 export type ReadingAidSource = z.infer<typeof ReadingAidSourceSchema>;
 export type ReadingAidContext = z.infer<typeof ReadingAidContextSchema>;
 export type ReadingAidTriggerSource = z.infer<typeof ReadingAidTriggerSourceSchema>;

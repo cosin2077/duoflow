@@ -383,32 +383,6 @@ export function ProviderForm({
           {errors.baseUrl ? <small role="alert">{errors.baseUrl.message}</small> : null}
         </div>
         <div className="wa-field wa-span-two">
-          <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
-            LLM 自定义 Headers
-          </label>
-          <span className="wa-field-control">
-            <SecretTextarea
-              id="wa-provider-custom-headers"
-              label="LLM 自定义 Headers"
-              rows={4}
-              spellCheck={false}
-              data-provider-field="true"
-              data-provider-site-key="customHeaders"
-              data-site-draft-pending={
-                pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
-              }
-              placeholder={'{"x-api-version":"2024-01-01"}'}
-              {...register("customHeaders")}
-            />
-            {siteToggle("customHeaders", "LLM 自定义 Headers")}
-          </span>
-          {errors.customHeaders ? <small role="alert">{errors.customHeaders.message}</small> : null}
-          <small>
-            JSON 对象，最多 32 项；禁止鉴权、Content-Type、Cookie、Host、Origin、Sec-* 和 Proxy-*
-            字段。敏感值保存在本地设置，不会写入对话或便携备份。
-          </small>
-        </div>
-        <div className="wa-field wa-span-two">
           <label className="wa-field-label" htmlFor="wa-provider-api-key">
             API Key
           </label>
@@ -440,6 +414,36 @@ export function ProviderForm({
           >
             {siteToggle("apiKey", "API Key", true)}
           </SecretInput>
+        </div>
+        <div className="wa-field wa-span-two">
+          <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
+            LLM 自定义 Headers
+          </label>
+          <div className="wa-field-control">
+            <SecretTextarea
+              id="wa-provider-custom-headers"
+              label="LLM 自定义 Headers"
+              rows={4}
+              spellCheck={false}
+              data-provider-field="true"
+              data-provider-site-key="customHeaders"
+              data-site-draft-pending={
+                pendingSiteDraftKeys.includes("customHeaders") ? "1" : undefined
+              }
+              placeholder={'{"x-api-version":"2024-01-01"}'}
+              {...register("customHeaders")}
+            />
+            {siteToggle("customHeaders", "LLM 自定义 Headers")}
+            {errors.customHeaders ? (
+              <small role="alert">{errors.customHeaders.message}</small>
+            ) : null}
+            <small>
+              JSON 字符串对象；最多 32 项。默认按会话发送
+              x-session-id，可在此覆盖，设为空字符串则关闭。禁止
+              Authorization、Content-Type、Cookie、Host、Origin、Sec-* 和 Proxy-*
+              等鉴权及浏览器管理字段。敏感值保存在本地设置，不会写入对话或便携备份。
+            </small>
+          </div>
         </div>
         <div className="wa-field wa-span-two">
           <label className="wa-field-label" htmlFor="wa-provider-model">
@@ -553,56 +557,6 @@ export function ProviderForm({
             }}
           />
           <small>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced">
-          <span>对话导出格式</span>
-          <select
-            aria-label="对话导出格式"
-            value={agent.conversationExportFormat}
-            onChange={(event) =>
-              onAgentChange({
-                ...agent,
-                conversationExportFormat: event.currentTarget
-                  .value as AgentBehaviorSettings["conversationExportFormat"],
-              })
-            }
-          >
-            <option value="json">JSON</option>
-            <option value="markdown">Markdown</option>
-            <option value="html">HTML</option>
-          </select>
-        </label>
-        <label className="wa-check-line" data-settings-level="advanced">
-          <input
-            type="checkbox"
-            checked={agent.conversationExportIncludeExecution}
-            onChange={(event) =>
-              onAgentChange({
-                ...agent,
-                conversationExportIncludeExecution: event.currentTarget.checked,
-              })
-            }
-          />
-          <span>
-            包含对话导出中的工具执行过程
-            <small>包含工具参数、结果和状态；推理内容不会导出。</small>
-          </span>
-        </label>
-        <label className="wa-check-line" data-settings-level="advanced">
-          <input
-            type="checkbox"
-            checked={agent.conversationExportIncludeAttachments}
-            onChange={(event) =>
-              onAgentChange({
-                ...agent,
-                conversationExportIncludeAttachments: event.currentTarget.checked,
-              })
-            }
-          />
-          <span>
-            包含对话导出中的附件原文件
-            <small>关闭时仅导出元数据；启用后单次最多读取 64 MiB。</small>
-          </span>
         </label>
         <label className="wa-field" data-settings-level="advanced">
           <span>最大轮次</span>

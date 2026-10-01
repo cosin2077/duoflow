@@ -11,6 +11,7 @@ export const DomainErrorCodeSchema = z.enum([
   "USER_STOPPED",
   "CONVERSATION_BUSY",
   "STALE_TARGET",
+  "STALE_CURSOR",
   "UNSUPPORTED_PAGE",
   "PROTECTED_TARGET",
   "PROVIDER_ERROR",

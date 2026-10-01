@@ -22,6 +22,41 @@ const sender = {
   origin: target.origin,
 } as chrome.runtime.MessageSender;
 
+class TestEvent<Args extends unknown[]> {
+  private readonly listeners = new Set<(...args: Args) => void>();
+
+  addListener(listener: (...args: Args) => void): void {
+    this.listeners.add(listener);
+  }
+
+  removeListener(listener: (...args: Args) => void): void {
+    this.listeners.delete(listener);
+  }
+
+  emit(...args: Args): void {
+    for (const listener of this.listeners) listener(...args);
+  }
+
+  clear(): void {
+    this.listeners.clear();
+  }
+}
+
+function createStorageWatchPort(portSender: chrome.runtime.MessageSender = sender) {
+  const onMessage = new TestEvent<[unknown]>();
+  const onDisconnect = new TestEvent<[]>();
+  const posted: unknown[] = [];
+  return {
+    name: "web-assist.lifecycle-hook-storage-watch",
+    sender: portSender,
+    onMessage,
+    onDisconnect,
+    posted,
+    postMessage: vi.fn((message: unknown) => posted.push(message)),
+    disconnect: vi.fn(() => onDisconnect.emit()),
+  };
+}
+
 function call(token: string, operation: string, input: Record<string, unknown> = {}) {
   return { type: LIFECYCLE_HOOK_RUNTIME_MESSAGE, token, operation, input };
 }
@@ -29,12 +64,14 @@ function call(token: string, operation: string, input: Record<string, unknown> =
 describe("LifecycleHookRuntimeBroker", () => {
   let values: Record<string, unknown>;
   let broker: LifecycleHookRuntimeBroker;
+  const storageChanges = new TestEvent<[Record<string, chrome.storage.StorageChange>, string]>();
   const notifications = { create: vi.fn(async (id: string) => id) };
   const isHookCurrent = vi.fn(async () => true);
   const callTool = vi.fn(async (input: Record<string, unknown>) => ({ accepted: input.toolName }));
 
   beforeEach(() => {
     values = {};
+    storageChanges.clear();
     notifications.create.mockClear();
     callTool.mockClear();
     isHookCurrent.mockReset().mockResolvedValue(true);
@@ -47,14 +84,38 @@ describe("LifecycleHookRuntimeBroker", () => {
           if (typeof keys === "string") {
             return keys in values ? { [keys]: values[keys] } : {};
           }
+          if (Array.isArray(keys)) {
+            return Object.fromEntries(
+              keys.filter((key) => key in values).map((key) => [key, values[key]]),
+            );
+          }
           return { ...values };
         },
         async set(items) {
+          const changes: Record<string, chrome.storage.StorageChange> = {};
+          for (const [key, newValue] of Object.entries(items)) {
+            if (key in values && JSON.stringify(values[key]) === JSON.stringify(newValue)) continue;
+            changes[key] = {
+              ...(key in values ? { oldValue: values[key] } : {}),
+              newValue,
+            };
+          }
           values = { ...values, ...items };
+          if (Object.keys(changes).length > 0) storageChanges.emit(changes, "local");
         },
         async remove(keys) {
-          for (const key of typeof keys === "string" ? [keys] : keys) delete values[key];
+          const changes: Record<string, chrome.storage.StorageChange> = {};
+          for (const key of typeof keys === "string" ? [keys] : keys) {
+            if (!(key in values)) continue;
+            changes[key] = { oldValue: values[key] };
+            delete values[key];
+          }
+          if (Object.keys(changes).length > 0) storageChanges.emit(changes, "local");
         },
+      },
+      storageChanges: {
+        addListener: (listener) => storageChanges.addListener(listener),
+        removeListener: (listener) => storageChanges.removeListener(listener),
       },
       isHookCurrent,
       callTool,
@@ -110,6 +171,66 @@ describe("LifecycleHookRuntimeBroker", () => {
       ok: true,
       value: { exists: false, sourceToken: observer.token },
     });
+  });
+
+  it("pushes every scoped storage change over the document-bound watch Port", async () => {
+    const watcher = broker.issue({ hookId: "hook_shared", revision: 1, target });
+    const writer = broker.issue({ hookId: "hook_shared", revision: 1, target });
+    const port = createStorageWatchPort();
+    broker.connectStorageWatch(port);
+    port.onMessage.emit({
+      type: "watch",
+      token: watcher.token,
+      watcherId: "watch-1",
+      key: "cursor",
+    });
+
+    await vi.waitFor(() => expect(port.posted).toHaveLength(1));
+    expect(port.posted[0]).toMatchObject({
+      type: "snapshot",
+      watcherId: "watch-1",
+      exists: false,
+    });
+
+    for (const page of [1, 2, 3]) {
+      await broker.handleMessage(
+        call(writer.token, "storage.set", { key: "cursor", value: { page } }),
+        sender,
+      );
+    }
+
+    expect(port.posted.slice(1)).toEqual([
+      expect.objectContaining({
+        type: "change",
+        watcherId: "watch-1",
+        oldExists: false,
+        newExists: true,
+        newValue: { page: 1 },
+        sourceToken: writer.token,
+      }),
+      expect.objectContaining({
+        type: "change",
+        watcherId: "watch-1",
+        oldValue: { page: 1 },
+        newValue: { page: 2 },
+        sourceToken: writer.token,
+      }),
+      expect.objectContaining({
+        type: "change",
+        watcherId: "watch-1",
+        oldValue: { page: 2 },
+        newValue: { page: 3 },
+        sourceToken: writer.token,
+      }),
+    ]);
+
+    watcher.revoke();
+    await broker.handleMessage(
+      call(writer.token, "storage.set", { key: "cursor", value: { page: 4 } }),
+      sender,
+    );
+    expect(port.posted).toHaveLength(4);
+    expect(port.disconnect).toHaveBeenCalledOnce();
   });
 
   it("requires the exact extension document and current Hook revision", async () => {

@@ -1194,6 +1194,11 @@
   font-size: 13px;
   line-height: 19.5px;
 }
+.wa-composer textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .wa-composer .wa-attach-button {
   width: 38px;
   min-width: 38px;
@@ -1371,12 +1376,51 @@
   flex: 1;
   flex-direction: column;
 }
+.wa-conversation-pane[hidden],
+.wa-task-pane[hidden] {
+  display: none;
+}
 .wa-conversation-tools {
   display: flex;
   flex-direction: column;
   gap: 6px;
   border-bottom: 1px solid var(--wa-line);
   padding: 8px;
+}
+.wa-conversation-trajectory-actions {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+}
+.wa-conversation-trajectory-actions button {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 2rem;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid var(--wa-line);
+  border-radius: 6px;
+  padding: 4px 7px;
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper);
+  font: inherit;
+  font-size: 0.68rem;
+  line-height: 1.2;
+}
+.wa-conversation-trajectory-actions button:hover:not(:disabled) {
+  color: var(--wa-accent-strong);
+  border-color: var(--wa-accent);
+}
+.wa-conversation-trajectory-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.wa-trajectory-menu-status {
+  margin: 0;
+  color: var(--wa-ink-soft);
+  font-size: 0.68rem;
 }
 .wa-conversation-filters {
   display: flex;
@@ -1922,21 +1966,25 @@
   background: var(--wa-ink-soft);
 }
 .wa-stop-button {
-  width: 28px;
-  min-width: 28px;
-  min-height: 28px;
+  width: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  align-self: stretch;
   padding: 0;
+  border: 1px solid var(--wa-line);
+  border-radius: 9px;
   place-items: center;
-  color: var(--wa-error);
+  color: #b42318;
   background: var(--wa-paper-muted);
 }
 .wa-stop-button:hover:not(:disabled) {
-  color: var(--wa-error);
-  background: var(--wa-warning);
+  border-color: #c83b35;
+  color: #9f1d18;
+  background: rgb(200 59 53 / 10%);
 }
 .wa-stop-button:disabled {
   cursor: not-allowed;
-  opacity: 0.45;
+  opacity: 0.55;
 }
 .wa-icon-button:disabled {
   cursor: not-allowed;
@@ -2316,7 +2364,6 @@
   height: 100%;
   border-radius: inherit;
   object-fit: contain;
-  transform: scale(1.16);
   pointer-events: none;
 }
 .wa-fab[data-phase]:not([data-phase="idle"]) .wa-fab-edge {
@@ -3005,6 +3052,15 @@ mark.wa-research-text.is-pending {
   overflow-wrap: anywhere;
   font-size: 0.82rem;
 }
+.wa-xlate-sec ul {
+  margin: 0.15rem 0 0;
+  padding-left: 1.15rem;
+  font-size: 0.78rem;
+}
+.wa-xlate-sec a {
+  color: var(--wa-accent-strong);
+  overflow-wrap: anywhere;
+}
 .wa-xlate-status {
   color: var(--wa-ink-soft);
   font-size: 0.78rem;
@@ -3272,6 +3328,11 @@ mark.wa-research-text.is-pending {
     min-height: 44px;
   }
   .wa-composer-actions .wa-deep-research-toggle {
+    min-height: 44px;
+  }
+  .wa-composer-actions .wa-stop-button {
+    width: 44px;
+    min-width: 44px;
     min-height: 44px;
   }
   .wa-composer .wa-attach-button svg {

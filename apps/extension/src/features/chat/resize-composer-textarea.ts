@@ -23,7 +23,8 @@ export function resizeComposerTextarea(input: HTMLTextAreaElement) {
   const maxHeight = Math.max(40, Math.min(contentMaxHeight, declaredMaxHeight));
 
   input.style.height = "auto";
-  const contentHeight = input.scrollHeight + borderHeight;
+  const contentHeight =
+    input.value.length === 0 ? pixels(style.minHeight, 38) : input.scrollHeight + borderHeight;
   input.style.height = `${Math.min(contentHeight, maxHeight)}px`;
   input.style.overflowY = contentHeight > maxHeight ? "auto" : "hidden";
 }

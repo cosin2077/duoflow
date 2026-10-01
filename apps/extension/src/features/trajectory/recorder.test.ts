@@ -1,0 +1,257 @@
+import "fake-indexeddb/auto";
+
+import {
+  AgentRunSchema,
+  CanonicalMessageSchema,
+  createId,
+  SettingsSnapshotSchema,
+} from "@web-assist/contracts";
+import { afterEach, describe, expect, it } from "vitest";
+import { WebAssistDatabase } from "../../platform/storage/database";
+import { TrajectoryRecorder } from "./recorder";
+
+const databases: WebAssistDatabase[] = [];
+
+function createDatabase() {
+  const database = new WebAssistDatabase(`trajectory-test-${crypto.randomUUID()}`);
+  databases.push(database);
+  return database;
+}
+
+function settings(enabled: boolean, scope: "site" | "global" = "site") {
+  return SettingsSnapshotSchema.parse({
+    providers: {
+      activeProfileId: "profile-1",
+      profiles: [
+        {
+          id: "profile-1",
+          name: "Test provider",
+          kind: "openai-compatible",
+          baseUrl: "https://model.example/v1",
+          model: "test-model",
+          apiKey: "trajectory-secret-value",
+        },
+      ],
+    },
+    services: { search: { apiKey: "trajectory-header-secret" } },
+    agent: {
+      trajectoryEnabled: enabled,
+      trajectoryScope: scope,
+    },
+  });
+}
+
+function run(_label: string, url = "https://one.example/path?token=private") {
+  const conversationId = createId("conversation");
+  return AgentRunSchema.parse({
+    id: createId("run"),
+    sessionId: createId("session"),
+    conversationId,
+    mode: "guarded",
+    source: "user",
+    status: "created",
+    target: { tabId: 1, frameId: 0, documentId: `document-${_label}`, url },
+    revision: 0,
+    eventSequence: 0,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+}
+
+function messages(conversationId: string, content = "用户任务") {
+  return [
+    CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId,
+      role: "user",
+      content,
+      createdAt: 1,
+      updatedAt: 1,
+    }),
+  ];
+}
+
+afterEach(async () => {
+  await Promise.all(databases.splice(0).map((database) => database.delete()));
+});
+
+describe("TrajectoryRecorder", () => {
+  it("keeps recording disabled by default and does not create data", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(
+      database,
+      SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+    );
+
+    const agentRun = run("disabled");
+    expect(
+      recorder.startRun({ run: agentRun, messages: messages(agentRun.conversationId) }),
+    ).toBeNull();
+    await recorder.flush();
+    await expect(database.trajectoryTraces.count()).resolves.toBe(0);
+  });
+
+  it("persists a completed run and leaves its task outcome unevaluated", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true), () => 100);
+    const agentRun = run("complete");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    expect(context).not.toBeNull();
+    if (!context) throw new Error("recording context missing");
+
+    recorder.record(context, "tool.call", { name: "page_snapshot", arguments: { limit: 20 } });
+    recorder.endRun(context.runId, { status: "completed", result: "finished" });
+    await recorder.flush(context.traceRecordId);
+
+    const snapshot = await recorder.snapshot(context.traceRecordId);
+    expect(snapshot.manifest.status).toBe("complete");
+    expect(snapshot.manifest.runCount).toBe(1);
+    expect(snapshot.manifest.taskOutcome).toBe("not_evaluated");
+    expect(snapshot.events.map((event) => event.type)).toEqual([
+      "run_start",
+      "tool.call",
+      "run_end",
+    ]);
+    await recorder.dispose();
+  });
+
+  it("redacts configured credentials and de-duplicates large payload chunks", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("redact");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId, "token=trajectory-secret-value"),
+    });
+    expect(context).not.toBeNull();
+    if (!context) throw new Error("recording context missing");
+    const repeated = `page text ${"x".repeat(1_400)}`;
+    recorder.record(context, "model.request", {
+      headers: { Authorization: "Bearer trajectory-header-secret" },
+      prompt: repeated,
+    });
+    recorder.record(context, "model.request.retry", { prompt: repeated });
+    recorder.endRun(context.runId);
+    await recorder.flush(context.traceRecordId);
+
+    const snapshot = await recorder.snapshot(context.traceRecordId);
+    const serialized = JSON.stringify({
+      snapshot,
+      rows: await database.trajectoryTraces.toArray(),
+    });
+    expect(serialized).not.toContain("trajectory-secret-value");
+    expect(serialized).not.toContain("trajectory-header-secret");
+    expect(snapshot.payloads).toHaveLength(1);
+    expect(snapshot.events.some((event) => event.redacted)).toBe(true);
+    await recorder.dispose();
+  });
+
+  it("inherits parent scope and trace identity while keeping site data partitioned by origin", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true, "site"));
+    const parentRun = run("parent");
+    const parent = recorder.startRun({
+      run: parentRun,
+      messages: messages(parentRun.conversationId),
+    });
+    expect(parent).not.toBeNull();
+    if (!parent) throw new Error("parent context missing");
+    const childRun = run("child", "https://two.example/other");
+    const child = recorder.startRun({
+      run: childRun,
+      messages: messages(childRun.conversationId),
+      parentRunId: parent.runId,
+    });
+    expect(child).not.toBeNull();
+    if (!child) throw new Error("child context missing");
+    expect(child.traceId).toBe(parent.traceId);
+    expect(child.scope).toBe("site");
+    expect(child.traceRecordId).not.toBe(parent.traceRecordId);
+
+    recorder.endRun(child.runId);
+    recorder.endRun(parent.runId);
+    await recorder.flush();
+    const childSnapshot = await recorder.snapshot(child.traceRecordId);
+    expect(childSnapshot.manifest.coverage).toBe("origin-only");
+    expect(childSnapshot.manifest.origins).toEqual(["https://two.example"]);
+    expect(childSnapshot.events.some((event) => event.type === "external_origin")).toBe(true);
+    await recorder.dispose();
+  });
+
+  it("restores a live run with its original scope and event sequence after worker restart", async () => {
+    const database = createDatabase();
+    const first = new TrajectoryRecorder(database, settings(true, "site"));
+    const agentRun = run("restore");
+    const original = first.startRun({ run: agentRun, messages: messages(agentRun.conversationId) });
+    expect(original).not.toBeNull();
+    if (!original) throw new Error("recording context missing");
+    first.record(original, "context.before_restart", { value: 1 });
+    await first.flush(original.traceRecordId);
+    await first.dispose();
+
+    const second = new TrajectoryRecorder(database, settings(true, "global"));
+    await second.restoreActiveRuns();
+    const restored = second.contextForRun(agentRun.id);
+    expect(restored?.traceRecordId).toBe(original.traceRecordId);
+    expect(restored?.scope).toBe("site");
+    expect(
+      second.startRun({
+        run: agentRun,
+        messages: messages(agentRun.conversationId),
+        partialStart: true,
+      }),
+    ).toEqual(restored);
+    second.record(agentRun.id, "context.after_restart", { value: 2 });
+    second.endRun(agentRun.id);
+    await second.flush(original.traceRecordId);
+    const snapshot = await second.snapshot(original.traceRecordId);
+    expect(snapshot.events.map((event) => event.sequence)).toEqual([1, 2, 3, 4]);
+    await second.dispose();
+  });
+
+  it("marks an active trace incomplete when recording is disabled and invalidates its context", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("disabled-live");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    expect(context).not.toBeNull();
+    if (!context) throw new Error("recording context missing");
+
+    recorder.updateSettings(settings(false));
+    expect(recorder.record(context, "late.event", { value: true })).toBe(false);
+    recorder.endRun(context.runId, { status: "completed" });
+    await recorder.flush(context.traceRecordId);
+    const snapshot = await recorder.snapshot(context.traceRecordId);
+    expect(snapshot.manifest.status).toBe("incomplete");
+    expect(snapshot.events.some((event) => event.type === "recording_stopped")).toBe(true);
+    expect(snapshot.events.some((event) => event.type === "late.event")).toBe(false);
+    await recorder.dispose();
+  });
+
+  it("refuses deletion while active and deletes all trace data after completion", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("remove");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    expect(context).not.toBeNull();
+    if (!context) throw new Error("recording context missing");
+    await recorder.flush(context.traceRecordId);
+    await expect(recorder.remove(context.traceRecordId)).resolves.toBe(false);
+    recorder.endRun(context.runId);
+    await recorder.flush(context.traceRecordId);
+    await expect(recorder.remove(context.traceRecordId)).resolves.toBe(true);
+    await expect(
+      database.trajectoryEvents.where("traceRecordId").equals(context.traceRecordId).count(),
+    ).resolves.toBe(0);
+    await recorder.dispose();
+  });
+});

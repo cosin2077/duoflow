@@ -1,5 +1,7 @@
 import { type ModelProvider, runAgent } from "@web-assist/agent-core";
 import {
+  type AgentRun,
+  type CanonicalMessage,
   CanonicalMessageSchema,
   ConversationIdSchema,
   createId,
@@ -49,6 +51,16 @@ export interface SubAgentRunnerDependencies {
     context: ToolExecutionContext,
   ) => Promise<(() => void) | undefined> | (() => void) | undefined;
   archive?: SubAgentRunRepository;
+  onRunStarted?(input: {
+    runId: AgentRun["id"];
+    sessionId: string;
+    conversationId: string;
+    parentRunId?: AgentRun["id"];
+    taskCycleId?: string;
+    target?: ToolExecutionContext["target"];
+    messages: readonly CanonicalMessage[];
+  }): void;
+  onRunTerminal?(runId: AgentRun["id"], status: string): void;
 }
 
 function upsertMessage(
@@ -190,6 +202,7 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
       archived?.messages[0]?.conversationId ?? ConversationIdSchema.parse(createId("conversation"));
     const sessionId = archived?.sessionId ?? createId("session");
     const runId = archived?.runId ?? RunIdSchema.parse(createId("run"));
+    let trajectoryStatus = "failed";
     const messages = archived?.messages.map((message) => CanonicalMessageSchema.parse(message)) ?? [
       CanonicalMessageSchema.parse({
         id: createId("message"),
@@ -208,6 +221,19 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
         updatedAt: now + 1,
       }),
     ];
+    try {
+      dependencies.onRunStarted?.({
+        runId,
+        sessionId,
+        conversationId,
+        ...(parentRunId === undefined ? {} : { parentRunId }),
+        ...(context.taskCycleId === undefined ? {} : { taskCycleId: context.taskCycleId }),
+        ...(context.target === undefined ? {} : { target: context.target }),
+        messages,
+      });
+    } catch {
+      // Trajectory setup cannot block a sub-agent run.
+    }
     const runStatus: SubAgentRunRecord["status"] = "running";
     let stopReason = "";
     let summary = archived?.summary ?? "";
@@ -440,10 +466,12 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
         result.status === "completed" ? "" : `\n\n[子任务未完整结束：${result.status}]`;
       summary = `${output}${partialNotice}`.slice(0, 200_000);
       stopReason = result.status === "completed" ? "" : stopReason;
+      trajectoryStatus = result.status === "completed" ? "completed" : "partial";
       await saveCheckpoint(result.status === "completed" ? "completed" : "partial");
       return summary;
     } catch (error) {
       const aborted = executionSignal.aborted;
+      trajectoryStatus = aborted ? "cancelled" : "failed";
       const reason = executionSignal.reason;
       stopReason = aborted
         ? reason instanceof Error
@@ -453,6 +481,11 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
       await saveCheckpoint(aborted ? "cancelled" : "failed").catch(() => undefined);
       throw error;
     } finally {
+      try {
+        dependencies.onRunTerminal?.(runId, trajectoryStatus);
+      } catch {
+        // Trajectory finalization cannot replace the sub-agent result.
+      }
       if (checkpointTimer !== undefined) clearTimeout(checkpointTimer);
       await archiveSave.catch(() => undefined);
       releaseResources?.();

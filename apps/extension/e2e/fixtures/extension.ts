@@ -84,6 +84,7 @@ export interface ExtensionHarness {
   context: BrowserContext;
   page: Page;
   id: string;
+  downloadsPath: string;
   worker(): Promise<Worker>;
   openExtensionPage(path: "options.html" | "sidepanel.html"): Promise<Page>;
   configureProvider(baseUrl: string): Promise<void>;
@@ -171,6 +172,8 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     });
     const profile = await mkdtemp(join(tmpdir(), "web-assist-e2e-"));
     const nativeHome = await mkdtemp(join(tmpdir(), "web-assist-native-e2e-"));
+    const downloadsPath = join(profile, "downloads");
+    await mkdir(downloadsPath);
     const processEnvironment = Object.fromEntries(
       Object.entries(process.env).flatMap(([name, value]) =>
         value === undefined ? [] : [[name, value]],
@@ -195,6 +198,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     const context = await chromium.launchPersistentContext(profile, {
       headless: process.env.WEB_ASSIST_E2E_HEADED !== "1",
       channel: "chromium",
+      downloadsPath,
       viewport: { width: 1280, height: 900 },
       ignoreDefaultArgs: ["--disable-extensions"],
       env: { ...processEnvironment, HOME: nativeHome },
@@ -241,6 +245,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       context,
       page,
       id,
+      downloadsPath,
       worker: () => extensionWorker(context),
       openExtensionPage,
       enablePermissions,

@@ -1,5 +1,16 @@
 import type { PageSnapshot, SnapshotNode } from "../features/page-control/types";
-import { fieldValue } from "./redaction";
+import { fieldValue, isSensitiveField } from "./redaction";
+
+export const MAX_PAGE_SNAPSHOT_NODES = 250;
+export const MAX_PAGE_SNAPSHOT_BYTES = 64 * 1024;
+const MAX_PAGE_SNAPSHOT_SCAN_NODES = 20_000;
+const MAX_OPEN_SHADOW_DEPTH = 64;
+const MAX_SNAPSHOT_VALUE_CHARS = 512;
+const MAX_SNAPSHOT_NAME_CHARS = 240;
+const MAX_SNAPSHOT_ROLE_CHARS = 64;
+const MAX_SNAPSHOT_URL_CHARS = 2_000;
+const MAX_SNAPSHOT_TITLE_CHARS = 240;
+const textEncoder = new TextEncoder();
 
 const ACTIONABLE_SELECTOR = [
   "a[href]",
@@ -7,8 +18,14 @@ const ACTIONABLE_SELECTOR = [
   "input:not([type='hidden'])",
   "textarea",
   "select",
+  "summary",
+  "details",
+  "label",
   "iframe",
-  "[contenteditable='true']",
+  "[contenteditable]:not([contenteditable='false'])",
+  "[onclick]",
+  "[tabindex]",
+  "[aria-haspopup]",
   "[role='button']",
   "[role='link']",
   "[role='textbox']",
@@ -16,19 +33,45 @@ const ACTIONABLE_SELECTOR = [
   "[role='radio']",
   "[role='combobox']",
   "[role='menuitem']",
+  "[role='menuitemcheckbox']",
+  "[role='menuitemradio']",
   "[role='option']",
+  "[role='searchbox']",
+  "[role='slider']",
   "[role='tab']",
   "[role='switch']",
 ].join(",");
 
-const implicitRoles: Record<string, string> = {
-  A: "link",
-  BUTTON: "button",
-  IFRAME: "iframe",
-  INPUT: "textbox",
-  SELECT: "combobox",
-  TEXTAREA: "textbox",
-};
+function implicitRole(element: Element): string {
+  const tag = element.tagName;
+  if (tag === "A") return "link";
+  if (tag === "BUTTON" || tag === "SUMMARY") return "button";
+  if (tag === "IFRAME") return "iframe";
+  if (tag === "TEXTAREA") return "textbox";
+  if (tag === "SELECT") {
+    const select = element as HTMLSelectElement;
+    return select.multiple || select.size > 1 ? "listbox" : "combobox";
+  }
+  if (tag === "DETAILS") return "group";
+  if (tag === "LABEL") return "label";
+  if (tag === "INPUT") {
+    const type = (element.getAttribute("type") || "text").toLowerCase();
+    if (type === "checkbox") return "checkbox";
+    if (type === "radio") return "radio";
+    if (["button", "submit", "reset", "image", "file"].includes(type)) return "button";
+    if (type === "range") return "slider";
+    if (type === "search") return "searchbox";
+    if (type === "number") return "spinbutton";
+    return "textbox";
+  }
+  if (
+    element.hasAttribute("contenteditable") &&
+    element.getAttribute("contenteditable") !== "false"
+  ) {
+    return "textbox";
+  }
+  return "interactive";
+}
 
 function isHidden(element: Element): boolean {
   for (let current: Element | null = element; current; ) {
@@ -37,36 +80,117 @@ function isHidden(element: Element): boolean {
       current.hasAttribute("data-web-assist-root") ||
       current.hasAttribute("hidden") ||
       current.getAttribute("aria-hidden") === "true" ||
+      current.hasAttribute("inert") ||
       style?.display === "none" ||
       style?.visibility === "hidden" ||
-      style?.visibility === "collapse"
+      style?.visibility === "collapse" ||
+      style?.opacity === "0"
     ) {
       return true;
     }
     const root = current.getRootNode();
     current = current.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
   }
+  if (element.getClientRects().length > 0) {
+    const bounds = element.getBoundingClientRect();
+    if (bounds.width < 2 && bounds.height < 2) return true;
+  }
   return false;
 }
 
 function accessibleName(element: Element): string {
+  const sensitive = isSensitiveField(element);
+  const root = element.getRootNode();
+  const getLabelText = (id: string): string => {
+    const target =
+      root instanceof ShadowRoot
+        ? root.getElementById(id)
+        : element.ownerDocument.getElementById(id);
+    return target?.textContent ?? "";
+  };
+  const labelledBy = element
+    .getAttribute("aria-labelledby")
+    ?.split(/\s+/u)
+    .map(getLabelText)
+    .filter(Boolean)
+    .join(" ");
+  const labels =
+    "labels" in element
+      ? [...((element as HTMLInputElement).labels ?? [])]
+          .map((label) => label.innerText || label.textContent || "")
+          .filter(Boolean)
+          .join(" ")
+      : "";
+  const input = element instanceof HTMLInputElement ? element : undefined;
+  const textContent = isSensitiveField(element)
+    ? ""
+    : "innerText" in element
+      ? String(element.innerText ?? "")
+      : (element.textContent ?? "");
   return (
+    labelledBy ||
     element.getAttribute("aria-label") ||
     element.getAttribute("alt") ||
-    element.getAttribute("title") ||
-    (element instanceof HTMLInputElement ? element.placeholder || element.name : "") ||
-    element.textContent ||
+    (sensitive ? "" : element.getAttribute("title")) ||
+    labels ||
+    (input
+      ? (sensitive ? "" : input.placeholder) ||
+        input.name ||
+        (["button", "submit", "reset", "image"].includes(input.type) ? input.value : "")
+      : element instanceof HTMLTextAreaElement
+        ? (sensitive ? "" : element.placeholder) || element.name
+        : element instanceof HTMLSelectElement
+          ? element.name
+          : "") ||
+    textContent ||
     element.tagName.toLowerCase()
   )
     .replace(/\s+/g, " ")
-    .trim();
+    .trim()
+    .slice(0, MAX_SNAPSHOT_NAME_CHARS);
 }
 
-function collectElements(root: Document | ShadowRoot, output: Element[]): void {
-  for (const element of root.querySelectorAll("*")) {
-    if (element.matches(ACTIONABLE_SELECTOR) && !isHidden(element)) output.push(element);
-    if (element.shadowRoot) collectElements(element.shadowRoot, output);
-  }
+function collectBoundedElements(document: Document): { elements: Element[]; truncated: boolean } {
+  const elements: Element[] = [];
+  let scanned = 0;
+  let truncated = false;
+
+  const visit = (root: Document | ShadowRoot, shadowDepth = 0): void => {
+    const ownerDocument: Document =
+      root.nodeType === 9 ? (root as Document) : (root as ShadowRoot).ownerDocument;
+    const walker = ownerDocument.createTreeWalker(
+      root,
+      ownerDocument.defaultView?.NodeFilter.SHOW_ELEMENT ?? 1,
+    );
+    let current = walker.nextNode();
+    while (current) {
+      scanned += 1;
+      if (scanned > MAX_PAGE_SNAPSHOT_SCAN_NODES) {
+        truncated = true;
+        return;
+      }
+      const element = current as Element;
+      if (element.matches(ACTIONABLE_SELECTOR) && !isHidden(element)) {
+        if (elements.length === MAX_PAGE_SNAPSHOT_NODES) {
+          truncated = true;
+          return;
+        }
+        elements.push(element);
+      }
+      if (element.shadowRoot) {
+        if (shadowDepth >= MAX_OPEN_SHADOW_DEPTH) {
+          truncated = true;
+          return;
+        }
+        visit(element.shadowRoot, shadowDepth + 1);
+      }
+      if (truncated) return;
+      current = walker.nextNode();
+    }
+  };
+
+  visit(document);
+  return { elements, truncated };
 }
 
 export function createDomSnapshot(
@@ -74,35 +198,93 @@ export function createDomSnapshot(
   documentId: string,
   revision: number,
 ): { snapshot: PageSnapshot; elements: Map<number, Element> } {
-  const actionable: Element[] = [];
-  collectElements(document, actionable);
+  const { elements: actionable, truncated } = collectBoundedElements(document);
   const elements = new Map<number, Element>();
-  const nodes: SnapshotNode[] = actionable.map((element, offset) => {
-    const index = offset + 1;
-    elements.set(index, element);
+  const nodes: SnapshotNode[] = [];
+  let snapshotBytes = 2;
+  let outputTruncated = truncated;
+  for (const element of actionable) {
+    const index = nodes.length + 1;
     const value = fieldValue(element);
     const disabled =
-      ("disabled" in element && Boolean((element as HTMLButtonElement).disabled)) ||
-      element.getAttribute("aria-disabled") === "true";
-    return {
+      element.matches(":disabled") || element.getAttribute("aria-disabled") === "true";
+    const role = (
+      element.getAttribute("role")?.trim().split(/\s+/u)[0] || implicitRole(element)
+    ).slice(0, MAX_SNAPSHOT_ROLE_CHARS);
+    const ariaChecked = element.getAttribute("aria-checked");
+    const checked =
+      element instanceof HTMLInputElement && ["checkbox", "radio"].includes(element.type)
+        ? element.checked
+        : ["checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio"].includes(role) &&
+            ["true", "false", "mixed"].includes(ariaChecked ?? "")
+          ? ariaChecked === "mixed"
+            ? "mixed"
+            : ariaChecked === "true"
+          : undefined;
+    const select = element instanceof HTMLSelectElement ? element : undefined;
+    const node: SnapshotNode = {
       index,
       tag: element.tagName.toLowerCase(),
-      role: element.getAttribute("role") || implicitRoles[element.tagName] || "interactive",
+      role,
       name: accessibleName(element),
-      ...(value === undefined ? {} : { value }),
+      ...(value === undefined
+        ? {}
+        : {
+            value:
+              value.length > MAX_SNAPSHOT_VALUE_CHARS
+                ? `${value.slice(0, MAX_SNAPSHOT_VALUE_CHARS)}…`
+                : value,
+          }),
+      ...(element instanceof HTMLInputElement && element.type
+        ? { type: element.type }
+        : element instanceof HTMLButtonElement
+          ? { type: element.type }
+          : {}),
+      ...(element instanceof HTMLInputElement && element.placeholder && !isSensitiveField(element)
+        ? { placeholder: element.placeholder.slice(0, 120) }
+        : element instanceof HTMLTextAreaElement &&
+            element.placeholder &&
+            !isSensitiveField(element)
+          ? { placeholder: element.placeholder.slice(0, 120) }
+          : {}),
+      ...(checked === undefined ? {} : { checked }),
+      ...(select && value !== "[redacted]" && !isSensitiveField(select)
+        ? {
+            ...(select.selectedOptions[0]?.text
+              ? { current: select.selectedOptions[0].text.trim().slice(0, 120) }
+              : {}),
+            options: [...select.options]
+              .slice(0, 8)
+              .map((option) => (option.text || option.value).trim().slice(0, 120)),
+          }
+        : {}),
       ...(disabled ? { disabled: true } : {}),
       ...(element instanceof HTMLIFrameElement ? { frameBoundary: true } : {}),
     };
-  });
+    const nodeBytes = textEncoder.encode(JSON.stringify(node)).byteLength;
+    const separatorBytes = nodes.length === 0 ? 0 : 1;
+    if (snapshotBytes + separatorBytes + nodeBytes > MAX_PAGE_SNAPSHOT_BYTES) {
+      outputTruncated = true;
+      break;
+    }
+    elements.set(index, element);
+    nodes.push(node);
+    snapshotBytes += separatorBytes + nodeBytes;
+  }
 
-  return {
-    snapshot: {
-      documentId,
-      revision,
-      url: document.location.href,
-      title: document.title,
-      nodes,
-    },
-    elements,
+  const snapshot: PageSnapshot = {
+    documentId: documentId.slice(0, 128),
+    revision,
+    url: document.location.href.slice(0, MAX_SNAPSHOT_URL_CHARS),
+    title: document.title.slice(0, MAX_SNAPSHOT_TITLE_CHARS),
+    truncated: outputTruncated,
+    nodes,
   };
+  while (textEncoder.encode(JSON.stringify(snapshot)).byteLength > MAX_PAGE_SNAPSHOT_BYTES) {
+    const removed = nodes.pop();
+    if (!removed) break;
+    elements.delete(removed.index);
+    snapshot.truncated = true;
+  }
+  return { snapshot, elements };
 }

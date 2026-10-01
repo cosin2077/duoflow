@@ -66,17 +66,22 @@ describe("RuntimeEventBus", () => {
 
   it("returns the committed event for a duplicate correlation and type", async () => {
     const { bus, database } = setup();
+    const listener = vi.fn();
+    bus.subscribe("server.task.received", listener);
     const options = {
       source: "server",
       scope: { conversationId: "c1" },
       correlationId: "remote-1",
     };
 
-    const first = await bus.emit("server.task.received", { taskId: "remote-1" }, options);
-    const duplicate = await bus.emit("server.task.received", { taskId: "changed" }, options);
+    const [first, duplicate] = await Promise.all([
+      bus.emit("server.task.received", { taskId: "remote-1" }, options),
+      bus.emit("server.task.received", { taskId: "changed" }, options),
+    ]);
 
     expect(duplicate).toEqual(first);
     expect(await database.runtimeEvents.count()).toBe(1);
+    expect(listener).toHaveBeenCalledOnce();
   });
 
   it("rejects unknown lifecycle events and conflicting payload scope", async () => {

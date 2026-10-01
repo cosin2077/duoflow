@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 
 import {
+  AnnotationIdSchema,
   AnnotationRecordSchema,
   createId,
   type PageAnnotationRecord,
@@ -268,6 +269,64 @@ describe("PageAnnotationService", () => {
     });
     expect(second.items).toHaveLength(1);
     expect(await database.pageAnnotations.count()).toBe(1);
+  });
+
+  it("lists annotations by oldest update first with a stable id tie-breaker", async () => {
+    const database = createDatabase();
+    const repository = new PageAnnotationRepository(database);
+    const makeRecord = (id: string, updatedAt: number) =>
+      PageAnnotationRecordSchema.parse({
+        schemaVersion: 3,
+        id,
+        pageKey: "https://example.test/article",
+        target: { kind: "text", anchor: { exact: id } },
+        presentation: { style: "highlight", color: "yellow" },
+        revision: 1,
+        createdAt: 1,
+        updatedAt,
+        provenance: { source: "user" },
+        tombstone: false,
+      });
+    const id1 = AnnotationIdSchema.parse("annotation_00000000-0000-4000-8000-000000000001");
+    const id2 = AnnotationIdSchema.parse("annotation_00000000-0000-4000-8000-000000000002");
+    const id3 = AnnotationIdSchema.parse("annotation_00000000-0000-4000-8000-000000000003");
+    await database.pageAnnotations.bulkPut([
+      makeRecord(id1, 10),
+      makeRecord(id2, 10),
+      makeRecord(id3, 20),
+    ]);
+
+    const firstPage = await repository.list({ pageUrl: context.pageUrl, limit: 2 });
+
+    expect(firstPage.items.map(({ id }) => id)).toEqual([id1, id2]);
+    expect(firstPage.items.map(({ updatedAt }) => updatedAt)).toEqual([10, 10]);
+    const cursor = firstPage.nextCursor;
+    expect(cursor).toBeTruthy();
+    if (!cursor) throw new Error("annotation page should have a continuation cursor");
+    const last = await repository.list({
+      pageUrl: context.pageUrl,
+      limit: 2,
+      cursor,
+    });
+    expect(last.items.map(({ id }) => id)).toEqual([id3]);
+    expect(last.nextCursor).toBeNull();
+
+    await expect(
+      repository.list({ pageUrl: context.pageUrl, limit: 2, cursor, includeTombstones: true }),
+    ).rejects.toMatchObject({ code: "STALE_CURSOR", message: "Annotation cursor is stale" });
+
+    const third = await database.pageAnnotations.get(id3);
+    if (!third) throw new Error("third annotation is missing");
+    await database.pageAnnotations.put({ ...third, revision: 2, updatedAt: 30 });
+    await expect(
+      repository.list({ pageUrl: context.pageUrl, limit: 2, cursor }),
+    ).rejects.toMatchObject({ code: "STALE_CURSOR", message: "Annotation cursor is stale" });
+    await expect(
+      repository.list({ pageUrl: context.pageUrl, cursor: "not-a-cursor" }),
+    ).rejects.toMatchObject({
+      code: "INVALID_MESSAGE",
+      message: "Annotation cursor is invalid",
+    });
   });
 
   it("migrates legacy rows while upgrading the shared database to version 20", async () => {

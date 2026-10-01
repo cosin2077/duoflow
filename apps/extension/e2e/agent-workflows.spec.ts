@@ -38,6 +38,58 @@ test("executes a page tool through the real provider and injected UI", async ({
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
 
+test("sends bounded, accessible, redacted DOM snapshot state to the Provider", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await extension.page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<input type="checkbox" aria-label="Remember browser" checked>
+       <select aria-label="Plan"><option>Starter</option><option selected>Team</option></select>
+       <input type="password" aria-label="Password" value="DOM_SECRET_VALUE">`,
+    );
+    const shadowHost = document.createElement("section");
+    shadowHost.attachShadow({ mode: "open" }).innerHTML =
+      '<button aria-label="Open shadow action">Shadow action</button>';
+    document.body.append(shadowHost);
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      Array.from({ length: 260 }, (_, index) => `<button>Snapshot action ${index}</button>`).join(
+        "",
+      ),
+    );
+  });
+  await openAgent(extension.page);
+  await send(extension.page, "DOM_SNAPSHOT_STATE");
+  await expect(extension.page.getByText("快照语义已采集")).toBeVisible();
+
+  const snapshots = providerServer.capturedPageSnapshots.map((content) => {
+    const envelope =
+      typeof content === "string"
+        ? (JSON.parse(content) as { payload?: unknown })
+        : (content as { payload?: unknown });
+    return (
+      typeof envelope.payload === "string" ? JSON.parse(envelope.payload) : envelope.payload
+    ) as { truncated?: boolean; nodes?: Array<Record<string, unknown>> };
+  });
+  const nodes = snapshots.flatMap((snapshot) => snapshot.nodes ?? []);
+  expect(nodes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ name: "Remember browser", checked: true }),
+      expect.objectContaining({
+        name: "Plan",
+        current: "Team",
+        options: ["Starter", "Team"],
+      }),
+      expect.objectContaining({ name: "Open shadow action" }),
+    ]),
+  );
+  expect(snapshots.some((snapshot) => snapshot.truncated)).toBe(true);
+  expect(JSON.stringify(snapshots)).not.toContain("DOM_SECRET_VALUE");
+});
+
 test("continues streaming into the same Agent after its shadow host is reattached", async ({
   extension,
   providerServer,

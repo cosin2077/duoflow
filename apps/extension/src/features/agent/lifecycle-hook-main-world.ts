@@ -1,3 +1,4 @@
+import { LIFECYCLE_HOOK_STORAGE_WATCH_PORT } from "./lifecycle-hook-runtime";
 import type { LifecycleHookEvent } from "./lifecycle-hooks";
 
 export const LIFECYCLE_HOOK_EXECUTION_REGISTRY = "__webAssistLifecycleHookExecutions";
@@ -51,6 +52,7 @@ export function lifecycleHookMainWorldCode(
   const registryKeyJson = JSON.stringify(LIFECYCLE_HOOK_EXECUTION_REGISTRY);
   const bridgeJson = JSON.stringify(bridge ?? null);
   const resourceTextJson = JSON.stringify(resourceText ?? null);
+  const storageWatchPortNameJson = JSON.stringify(LIFECYCLE_HOOK_STORAGE_WATCH_PORT);
   return `(() => {
     const event = ${eventJson};
     const bundledHtml2canvasResource = ${resourceTextJson};
@@ -65,6 +67,7 @@ export function lifecycleHookMainWorldCode(
     const executionId = ${executionIdJson};
     const registryKey = ${registryKeyJson};
     const bridge = ${bridgeJson};
+    const storageWatchPortName = ${storageWatchPortNameJson};
     const root = globalThis;
     const registry = root[registryKey] instanceof Map ? root[registryKey] : new Map();
     root[registryKey] = registry;
@@ -210,54 +213,148 @@ export function lifecycleHookMainWorldCode(
       if (typeof listener !== "function") throw new TypeError("storage.watch listener 必须是函数");
       const intervalMs = Math.min(5_000, Math.max(100, Number(options.intervalMs) || 250));
       const id = nextStorageWatcherId++;
-      const watcher = { stopped: false, busy: false, timer: null, snapshot: undefined };
+      const watcher = {
+        stopped: false,
+        busy: false,
+        timer: null,
+        reconnectTimer: null,
+        snapshot: undefined,
+        eventRevision: 0,
+        port: null,
+        portMessage: null,
+        portDisconnect: null,
+      };
+      const stateMatches = (left, right) => left && right &&
+        left.exists === right.exists &&
+        (!left.exists || JSON.stringify(left.value) === JSON.stringify(right.value));
+      const publish = (next, sourceToken) => {
+        const previous = watcher.snapshot;
+        watcher.snapshot = next;
+        watcher.eventRevision += 1;
+        if (!previous || stateMatches(previous, next)) return;
+        try {
+          listener(
+            key,
+            previous.exists ? previous.value : undefined,
+            next.exists ? next.value : undefined,
+            sourceToken !== bridge.token,
+          );
+        } catch {}
+      };
+      const disconnectPort = (port) => {
+        if (watcher.port !== port) return;
+        watcher.port = null;
+        if (watcher.portMessage) port.onMessage.removeListener(watcher.portMessage);
+        if (watcher.portDisconnect) port.onDisconnect.removeListener(watcher.portDisconnect);
+        watcher.portMessage = null;
+        watcher.portDisconnect = null;
+        try { port.disconnect(); } catch {}
+      };
+      const scheduleReconnect = () => {
+        if (watcher.stopped || signal.aborted || watcher.reconnectTimer !== null) return;
+        watcher.reconnectTimer = setTimeout(() => {
+          watcher.reconnectTimer = null;
+          connectPort();
+        }, 250);
+      };
+      const scheduleFallback = () => {
+        if (watcher.stopped || signal.aborted || watcher.port || watcher.timer !== null) return;
+        watcher.timer = setTimeout(() => {
+          watcher.timer = null;
+          void tick();
+        }, intervalMs);
+      };
+      const receivePortMessage = (message) => {
+        if (!message || message.watcherId !== String(id)) return;
+        if (message.type === "snapshot" && typeof message.exists === "boolean") {
+          publish(
+            {
+              exists: message.exists,
+              ...(message.exists ? { value: message.value } : {}),
+            },
+            message.sourceToken,
+          );
+          return;
+        }
+        if (message.type === "change" && typeof message.newExists === "boolean") {
+          publish(
+            {
+              exists: message.newExists,
+              ...(message.newExists ? { value: message.newValue } : {}),
+            },
+            message.sourceToken,
+          );
+          return;
+        }
+        if (message.type === "error") stop();
+      };
+      const connectPort = () => {
+        if (watcher.stopped || signal.aborted || watcher.port) return;
+        if (typeof chrome === "undefined" || typeof chrome.runtime?.connect !== "function") {
+          scheduleFallback();
+          return;
+        }
+        let port;
+        try {
+          port = chrome.runtime.connect({ name: storageWatchPortName });
+        } catch {
+          scheduleFallback();
+          scheduleReconnect();
+          return;
+        }
+        watcher.port = port;
+        watcher.portMessage = receivePortMessage;
+        watcher.portDisconnect = () => {
+          if (watcher.port !== port) return;
+          if (watcher.portMessage) port.onMessage.removeListener(watcher.portMessage);
+          if (watcher.portDisconnect) port.onDisconnect.removeListener(watcher.portDisconnect);
+          watcher.port = null;
+          watcher.portMessage = null;
+          watcher.portDisconnect = null;
+          scheduleFallback();
+          scheduleReconnect();
+        };
+        port.onMessage.addListener(watcher.portMessage);
+        port.onDisconnect.addListener(watcher.portDisconnect);
+        try {
+          port.postMessage({ type: "watch", token: bridge.token, watcherId: String(id), key });
+        } catch {
+          watcher.portDisconnect();
+        }
+      };
       const stop = () => {
         if (watcher.stopped) return false;
         watcher.stopped = true;
         if (watcher.timer !== null) clearTimeout(watcher.timer);
+        if (watcher.reconnectTimer !== null) clearTimeout(watcher.reconnectTimer);
+        if (watcher.port) disconnectPort(watcher.port);
         signal.removeEventListener("abort", stop);
         storageWatchers.delete(id);
         return true;
       };
       const tick = async () => {
         if (watcher.stopped || signal.aborted) return stop();
-        if (watcher.busy) return schedule();
+        if (watcher.port) return;
+        if (watcher.busy) return scheduleFallback();
         watcher.busy = true;
+        const eventRevision = watcher.eventRevision;
         try {
           const next = await bridgeCall("storage.snapshot", { key });
           if (watcher.stopped || signal.aborted) return stop();
-          if (watcher.snapshot === undefined) watcher.snapshot = next;
-          else if (
-            watcher.snapshot.exists !== next.exists ||
-            JSON.stringify(watcher.snapshot.value) !== JSON.stringify(next.value)
-          ) {
-            const previous = watcher.snapshot;
-            watcher.snapshot = next;
-            try {
-              listener(
-                key,
-                previous.exists ? previous.value : undefined,
-                next.exists ? next.value : undefined,
-                next.sourceToken !== bridge.token,
-              );
-            } catch {}
-          } else {
-            watcher.snapshot = next;
+          if (!watcher.port && eventRevision === watcher.eventRevision) {
+            publish({ exists: next.exists, ...(next.exists ? { value: next.value } : {}) }, next.sourceToken);
           }
         } catch (error) {
           if (signal.aborted || error && error.code === "PERMISSION_DENIED") return stop();
         } finally {
           watcher.busy = false;
         }
-        schedule();
-      };
-      const schedule = () => {
-        if (watcher.stopped || signal.aborted) return stop();
-        watcher.timer = setTimeout(() => { watcher.timer = null; void tick(); }, intervalMs);
+        scheduleFallback();
       };
       storageWatchers.set(id, stop);
       signal.addEventListener("abort", stop, { once: true });
-      void tick();
+      connectPort();
+      if (!watcher.port) void tick();
       return id;
     };
     const storageUnwatch = (id) => storageWatchers.get(Number(id))?.() === true;

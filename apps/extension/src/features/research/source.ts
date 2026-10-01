@@ -6,6 +6,7 @@ import {
   type PageAnnotationChange,
   type PageAnnotationRecord,
   PageAnnotationRecordSchema,
+  type ReadingAidResult,
   type ResearchAnchorRecord,
   ResearchAnchorRecordSchema,
   type TextQuoteAnchor,
@@ -13,6 +14,7 @@ import {
 import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import type { ResearchCompletionInput, ResearchCompletionResult } from "./completion";
 
 export interface ResearchSource {
   listPageAnnotations(pageUrl: string): Promise<PageAnnotationRecord[]>;
@@ -41,15 +43,14 @@ export interface ResearchSource {
   createResearchAnchor(input: NewResearchAnchor): Promise<ResearchAnchorRecord>;
   updateResearchTranslation(
     id: ResearchAnchorRecord["id"],
-    input: { content: string; model: string },
+    input: {
+      content: string;
+      model: string;
+      readingAid?: ReadingAidResult | null;
+    },
   ): Promise<ResearchAnchorRecord>;
   deleteResearchAnchor(id: ResearchAnchorRecord["id"]): Promise<void>;
-  complete(
-    input:
-      | { kind: "translate"; text: string; targetLanguage: string; pageUrl: string }
-      | { kind: "explain"; text: string; pageUrl: string }
-      | { kind: "ask"; text: string; question: string; pageUrl: string },
-  ): Promise<{ text: string; model: string }>;
+  complete(input: ResearchCompletionInput): Promise<ResearchCompletionResult>;
 }
 
 export const chromeResearchSource: ResearchSource = {

@@ -1,4 +1,5 @@
 import {
+  AgentRunSchema,
   AgentStorageDeleteResultSchema,
   AgentStorageGetResultSchema,
   AgentStorageListResultSchema,
@@ -13,6 +14,7 @@ import {
   RunEventTypeSchema,
   RunIdSchema,
   type SettingsSnapshot,
+  SettingsSnapshotSchema,
   Sha256DigestSchema,
   ToolCallSchema,
   toolDefinitionDigest,
@@ -30,6 +32,7 @@ import {
 import { loadLifecycleHookStaticResources } from "../src/features/agent/lifecycle-hook-resources";
 import {
   LIFECYCLE_HOOK_RUNTIME_MESSAGE,
+  LIFECYCLE_HOOK_STORAGE_WATCH_PORT,
   LifecycleHookRuntimeBroker,
   type LifecycleHookRuntimeTarget,
 } from "../src/features/agent/lifecycle-hook-runtime";
@@ -111,6 +114,7 @@ import { createChromeBrowserController } from "../src/features/browser-control/s
 import { registerConversationDraftRoutes } from "../src/features/chat/draft-routes";
 import { ConversationDraftRepository } from "../src/features/chat/drafts";
 import { OffscreenClipboardService } from "../src/features/clipboard/offscreen";
+import { OffscreenDocumentCoordinator } from "../src/features/clipboard/offscreen-document";
 import { createChromeCompanionBackupService } from "../src/features/companion/backup";
 import { CompanionClient } from "../src/features/companion/client";
 import {
@@ -118,6 +122,7 @@ import {
   revokeCompanionPermission,
 } from "../src/features/companion/permission-revocation";
 import { registerCompanionRoutes } from "../src/features/companion/routes";
+import { PersistentDownloadService } from "../src/features/downloads/service";
 import {
   ARCHIVE_AUTO_BACKUP_ALARM,
   DRIVE_AUTO_BACKUP_ALARM,
@@ -191,6 +196,9 @@ import { ToolDispatcher } from "../src/features/tools/dispatcher";
 import { GrantService } from "../src/features/tools/grants";
 import type { ToolRegistry } from "../src/features/tools/registry";
 import { createSessionToolCallProtection } from "../src/features/tools/tool-call-protection";
+import { buildTrajectoryZip, trajectoryFilename } from "../src/features/trajectory/export";
+import { instrumentModelProvider } from "../src/features/trajectory/provider";
+import { TrajectoryRecorder } from "../src/features/trajectory/recorder";
 import { safeErrorMessage } from "../src/platform/logging/safe-error";
 import { createBackgroundMessageHandler } from "../src/platform/messaging/background-handler";
 import { createRpcClient } from "../src/platform/messaging/client";
@@ -383,6 +391,34 @@ function fileSystemWorkspaceId(ownerConvId?: string, site?: string): string {
 export default defineBackground(() => {
   void configureSidePanel().catch(() => undefined);
   const database = new WebAssistDatabase();
+  const offscreenCoordinator = new OffscreenDocumentCoordinator(
+    {
+      hasDocument: () => chrome.offscreen.hasDocument(),
+      createDocument: (input) =>
+        chrome.offscreen.createDocument({
+          url: input.url,
+          reasons: input.reasons as `${chrome.offscreen.Reason}`[],
+          justification: input.justification,
+        }),
+      closeDocument: () => chrome.offscreen.closeDocument(),
+    },
+    {
+      get: (key) => chrome.storage.local.get(key),
+      set: (value) => chrome.storage.local.set(value),
+    },
+  );
+  const persistentDownloads = new PersistentDownloadService({
+    pendingDownloads: database.pendingDownloads,
+    downloads: chrome.downloads,
+    coordinator: offscreenCoordinator,
+    runtime: { sendMessage: (message) => chrome.runtime.sendMessage(message) },
+    onRecoveryError: (id, error) =>
+      console.warn("[web-assist] Pending download recovery failed", {
+        id,
+        error: safeErrorMessage(error, "Download recovery failed"),
+      }),
+  });
+  void persistentDownloads.start().catch(() => undefined);
   const runtimeEvents = new RuntimeEventBus(database);
   const toolCallProtection = createSessionToolCallProtection(chrome.storage.session);
   const runtimeTasks = new RuntimeTaskRepository(database);
@@ -396,6 +432,41 @@ export default defineBackground(() => {
   const userScriptsApi = getChromeUserScriptsApi();
   const settings = new SettingsStore(chrome.storage.local, async () => {
     await userScriptsApi.getScripts();
+  });
+  const trajectoryRecorder = settings
+    .getSnapshot()
+    .catch(() => SettingsSnapshotSchema.parse({ providers: { profiles: [] } }))
+    .then(async (snapshot) => {
+      const recorder = new TrajectoryRecorder(
+        database,
+        snapshot,
+        Date.now,
+        undefined,
+        (traceId, reason) => {
+          console.warn("[web-assist] Trajectory recording stopped", { traceId, reason });
+        },
+      );
+      await recorder.restoreActiveRuns().catch(() => undefined);
+      return recorder;
+    });
+  let activeTrajectoryRecorder: TrajectoryRecorder | undefined;
+  void trajectoryRecorder.then((recorder) => {
+    activeTrajectoryRecorder = recorder;
+  });
+  const createTrajectoryAwareModelProvider = (profile: Parameters<typeof createModelProvider>[0]) =>
+    instrumentModelProvider(
+      createModelProvider(profile),
+      (sessionId) => activeTrajectoryRecorder?.runIdForSession(sessionId),
+      (runId, type, data) => activeTrajectoryRecorder?.record(runId, type, data),
+    );
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
+    const next = changes[SETTINGS_STORAGE_KEY]?.newValue;
+    const parsed = SettingsSnapshotSchema.safeParse(next);
+    if (!parsed.success) return;
+    void trajectoryRecorder
+      .then((recorder) => recorder.updateSettings(parsed.data))
+      .catch(() => undefined);
   });
   const siteToolRegistrations = new SiteToolRegistrationStore(
     chrome.storage.local,
@@ -527,20 +598,8 @@ export default defineBackground(() => {
         download: async ({ filename, mimeType, bytes }) => {
           const copy = new Uint8Array(bytes.byteLength);
           copy.set(bytes);
-          const url = URL.createObjectURL(new Blob([copy.buffer], { type: mimeType }));
-          try {
-            await chrome.downloads.download({
-              url,
-              filename,
-              saveAs: false,
-              conflictAction: "uniquify",
-            });
-            setTimeout(() => URL.revokeObjectURL(url), 60_000);
-            return true;
-          } catch (error) {
-            URL.revokeObjectURL(url);
-            throw error;
-          }
+          await persistentDownloads.download(new Blob([copy.buffer], { type: mimeType }), filename);
+          return true;
         },
         resolveContentRef: async (ref) => {
           const artifact = await artifacts.get(ref as never);
@@ -749,16 +808,7 @@ export default defineBackground(() => {
   const conversationDrafts = new ConversationDraftRepository(database);
   const browserControl = createChromeBrowserController();
   const clipboard = new OffscreenClipboardService({
-    offscreen: {
-      hasDocument: () => chrome.offscreen.hasDocument(),
-      createDocument: (input) =>
-        chrome.offscreen.createDocument({
-          url: input.url,
-          reasons: input.reasons as `${chrome.offscreen.Reason}`[],
-          justification: input.justification,
-        }),
-      closeDocument: () => chrome.offscreen.closeDocument(),
-    },
+    coordinator: offscreenCoordinator,
     permissions: {
       contains: (input) =>
         chrome.permissions.contains({
@@ -766,7 +816,6 @@ export default defineBackground(() => {
         }),
     },
     runtime: {
-      getURL: (path) => chrome.runtime.getURL(path),
       sendMessage: (message) => chrome.runtime.sendMessage(message),
     },
   });
@@ -877,7 +926,7 @@ export default defineBackground(() => {
     Date.now,
     createMemorySummarizer({
       loadProfile: (pageUrl) => loadProviderProfile(undefined, pageUrl),
-      createProvider: createModelProvider,
+      createProvider: createTrajectoryAwareModelProvider,
     }),
   );
   const runtimeState = new ToolStateService(database);
@@ -950,7 +999,7 @@ export default defineBackground(() => {
         contextWindow: Math.min(profile.contextWindow, 8_192),
       };
     },
-    createProvider: createModelProvider,
+    createProvider: createTrajectoryAwareModelProvider,
     readResource: async (ref, context) => {
       if (!context.target) throw domainError("STALE_TARGET", "页面资源引用已失效");
       const response = await pageCommandSender(context.target, {
@@ -1148,6 +1197,7 @@ export default defineBackground(() => {
     iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
     notifications: chrome.notifications,
     storage: chrome.storage.local,
+    storageChanges: chrome.storage.onChanged,
     persistence: new DexieLifecycleHookRuntimePersistence(database),
     async isHookCurrent(hookId, revision, origin) {
       const snapshot = await settings.getSnapshot();
@@ -1256,7 +1306,34 @@ export default defineBackground(() => {
   const runSubAgent = createSubAgentRunner({
     archive: new SubAgentRunRepository(database),
     loadProvider: (site) => loadProviderProfile(undefined, site),
-    createProvider: createModelProvider,
+    createProvider: createTrajectoryAwareModelProvider,
+    onRunStarted: (input) => {
+      const recorder = activeTrajectoryRecorder;
+      if (!recorder) return;
+      const now = Date.now();
+      const run = AgentRunSchema.parse({
+        id: input.runId,
+        sessionId: input.sessionId,
+        conversationId: input.conversationId,
+        mode: "read_only",
+        source: "runtime",
+        status: "created",
+        ...(input.target === undefined ? {} : { target: input.target }),
+        revision: 0,
+        eventSequence: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+      recorder.startRun({
+        run,
+        messages: input.messages,
+        ...(input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }),
+        ...(input.taskCycleId === undefined ? {} : { taskCycleId: input.taskCycleId }),
+      });
+    },
+    onRunTerminal: (runId, status) => {
+      activeTrajectoryRecorder?.endRun(runId, { status, reason: status });
+    },
     resolveTool: (name) => pageTools.get(name),
     listTools: (context) => listAppsTools(appsRegistry, appsConnections, context),
     validateResourceRefs: async (refs, context) => {
@@ -1333,7 +1410,7 @@ export default defineBackground(() => {
   });
   const interpretScreenshot = createVisionInterpreter({
     loadProfile: (site) => loadProviderProfile(undefined, site),
-    createProvider: createModelProvider,
+    createProvider: createTrajectoryAwareModelProvider,
   });
   const prepareModelMessages = createModelMessagePreparer({
     getArtifact: (id) => artifacts.get(id),
@@ -1369,7 +1446,7 @@ export default defineBackground(() => {
   const reflectOnFailure = createFailureReflector({
     memories: runtimeMemories,
     loadSettings: async () => (await settings.getSnapshot()).agent,
-    createProvider: createModelProvider,
+    createProvider: createTrajectoryAwareModelProvider,
   });
   const crossTabAgent = new CrossTabAgentService({
     database,
@@ -1399,6 +1476,9 @@ export default defineBackground(() => {
       });
     },
   });
+  const researchSearch = new DynamicAnySearchProvider({
+    loadApiKey: async () => (await settings.getSnapshot()).services.search.apiKey || undefined,
+  });
   pageTools = registerEnhancedControlTool(
     createBrowserToolRegistry(
       pageCommandSender,
@@ -1411,10 +1491,7 @@ export default defineBackground(() => {
       {
         database,
         memories: runtimeMemories,
-        search: new DynamicAnySearchProvider({
-          loadApiKey: async () =>
-            (await settings.getSnapshot()).services.search.apiKey || undefined,
-        }),
+        search: researchSearch,
         fetch,
         safeFetchText: async (url, signal) => {
           const serverSettings = (await settings.getSnapshot()).services.server;
@@ -1845,8 +1922,8 @@ export default defineBackground(() => {
     dispatch: (call, context) => toolDispatcher.dispatch(call, context),
     save: (call) => database.toolCalls.put(call),
   });
-  workflow = supervisor.then(
-    (ready) =>
+  workflow = Promise.all([supervisor, trajectoryRecorder]).then(
+    ([ready, recorder]) =>
       new AgentWorkflow({
         database,
         supervisor: ready,
@@ -1869,7 +1946,20 @@ export default defineBackground(() => {
             ],
           };
         },
-        createProvider: createModelProvider,
+        createProvider: createTrajectoryAwareModelProvider,
+        onRunStarted: (snapshot, mode, partialStart) => {
+          return (
+            recorder.startRun({
+              run: snapshot.run,
+              messages: snapshot.messages,
+              partialStart: partialStart ?? mode === "recover",
+            }) !== null
+          );
+        },
+        isTrajectoryRecording: (runId) => recorder.contextForRun(runId) !== undefined,
+        onTrajectoryEvent: (runId, type, data) => {
+          recorder.record(runId, type, data);
+        },
         prepareModelMessages: async (messages, context) =>
           prepareModelMessages(
             await multimodalFallback.prepare(messages, {
@@ -1919,8 +2009,12 @@ export default defineBackground(() => {
           });
         },
         toolCallProtection,
-        onRunTerminal: async (runId) => {
+        onRunTerminal: async (runId, status) => {
           const run = await ready.getRun(runId);
+          recorder.endRun(runId, {
+            status: run?.status ?? status,
+            ...(run?.taskError?.message === undefined ? {} : { reason: run.taskError.message }),
+          });
           const toolCalls = await database.toolCalls.where("runId").equals(runId).toArray();
           const serverSettings = (await settings.getSnapshot()).services.server;
           await Promise.all([
@@ -2130,17 +2224,27 @@ export default defineBackground(() => {
     extensionId: chrome.runtime.id,
     getFileSystem: () => fileSystem,
     downloadFile: async ({ filename, mimeType, bytes }) => {
-      let binary = "";
-      for (const byte of bytes) binary += String.fromCharCode(byte);
-      const url = `data:${mimeType};base64,${btoa(binary)}`;
-      const downloadId = await chrome.downloads.download({
-        url,
-        filename: filename.replace(/^\/+|(?:^|\/)\.\.(?=\/|$)/gu, ""),
-        saveAs: false,
-        conflictAction: "uniquify",
-      });
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      return downloadId;
+      return persistentDownloads.download(
+        new Blob([bytes.slice().buffer as ArrayBuffer], { type: mimeType }),
+        filename,
+      );
+    },
+    exportTrajectory: async ({ conversationId, title }) => {
+      const [recorder, currentSettings] = await Promise.all([
+        trajectoryRecorder,
+        settings.getSnapshot(),
+      ]);
+      const records = (await recorder.list(currentSettings.agent.trajectoryScope)).filter(
+        (record) => record.conversationId === conversationId,
+      );
+      if (records.length === 0) throw domainError("NOT_FOUND", "当前会话没有可导出的执行轨迹");
+      if (records.length > 100) {
+        throw domainError("INVALID_CONFIGURATION", "本会话轨迹超过 100 条，请从管理列表分批导出");
+      }
+      const snapshots = await Promise.all(records.map((record) => recorder.snapshot(record.id)));
+      const blob = await buildTrajectoryZip(snapshots);
+      const downloadId = await persistentDownloads.download(blob, trajectoryFilename(title));
+      return { downloadId, traceCount: records.length };
     },
     recoverDocument: recoverRegisteredDocument,
   });
@@ -2237,7 +2341,8 @@ export default defineBackground(() => {
           (input) =>
             completeResearchRequest(input, {
               loadProfile: (pageUrl) => loadProviderProfile(undefined, pageUrl),
-              createProvider: createModelProvider,
+              createProvider: createTrajectoryAwareModelProvider,
+              search: researchSearch,
             }),
           runtimeMemories,
         ),
@@ -2266,7 +2371,7 @@ export default defineBackground(() => {
     loadContext: () => loadActiveSettingsContext(chrome.tabs),
     testProvider: (profile) =>
       testProviderConnection(profile, {
-        createProvider: createModelProvider,
+        createProvider: createTrajectoryAwareModelProvider,
         now: () => performance.now(),
         timeoutMs: 20_000,
       }),
@@ -3130,6 +3235,10 @@ export default defineBackground(() => {
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name === LIFECYCLE_HOOK_TOOL_APPROVAL_PORT) {
       lifecycleHookToolApproval.connect(port);
+      return;
+    }
+    if (port.name === LIFECYCLE_HOOK_STORAGE_WATCH_PORT) {
+      lifecycleHookRuntime.connectStorageWatch(port);
       return;
     }
     if (port.name !== RUN_SNAPSHOT_PORT) {

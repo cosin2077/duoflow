@@ -74,32 +74,40 @@ export class RuntimeEventBus {
     assertPayloadScope(payload, scope);
     const key = scopeKey(scope);
     const id = eventId(type, optionsInput.correlationId);
-    const result = await this.database.transaction("rw", this.database.runtimeEvents, async () => {
-      const duplicate = await this.database.runtimeEvents.get(id);
-      if (duplicate !== undefined) return RuntimeEventEnvelopeSchema.parse(duplicate);
-      const last = await this.database.runtimeEvents
-        .where("scopeKey")
-        .equals(key)
-        .sortBy("sequence");
-      const event = RuntimeEventEnvelopeSchema.parse({
-        id,
-        type,
-        payload,
-        source: optionsInput.source,
-        scope,
-        scopeKey: key,
-        ...(optionsInput.correlationId === undefined
-          ? {}
-          : { correlationId: optionsInput.correlationId }),
-        sequence: (last.at(-1)?.sequence ?? 0) + 1,
-        createdAt: this.now(),
-      });
-      await this.database.runtimeEvents.add(event);
-      return event;
-    });
-    const listeners = [...(this.listeners.get(type) ?? [])];
-    await Promise.all(listeners.map((listener) => listener(result)));
-    return result;
+    const committed = await this.database.transaction(
+      "rw",
+      this.database.runtimeEvents,
+      async () => {
+        const duplicate = await this.database.runtimeEvents.get(id);
+        if (duplicate !== undefined) {
+          return { event: RuntimeEventEnvelopeSchema.parse(duplicate), duplicate: true };
+        }
+        const last = await this.database.runtimeEvents
+          .where("scopeKey")
+          .equals(key)
+          .sortBy("sequence");
+        const event = RuntimeEventEnvelopeSchema.parse({
+          id,
+          type,
+          payload,
+          source: optionsInput.source,
+          scope,
+          scopeKey: key,
+          ...(optionsInput.correlationId === undefined
+            ? {}
+            : { correlationId: optionsInput.correlationId }),
+          sequence: (last.at(-1)?.sequence ?? 0) + 1,
+          createdAt: this.now(),
+        });
+        await this.database.runtimeEvents.add(event);
+        return { event, duplicate: false };
+      },
+    );
+    if (!committed.duplicate) {
+      const listeners = [...(this.listeners.get(type) ?? [])];
+      await Promise.all(listeners.map((listener) => listener(committed.event)));
+    }
+    return committed.event;
   }
 
   async replay(filterInput: RuntimeEventReplayFilter): Promise<RuntimeEventEnvelope[]> {

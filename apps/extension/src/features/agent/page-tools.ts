@@ -1038,7 +1038,7 @@ export function registerPageTools(
     .register(
       defineTool(
         "page_snapshot",
-        "读取当前页面的可交互结构、标题和地址",
+        "读取当前页面可交互结构、标题和地址，最多返回 250 个控件；结果 truncated=true 时改用 get_page_text / resolve_text 查找未列出的内容",
         pageSnapshotParameters,
         contentRead,
       ),

@@ -11,6 +11,8 @@ import {
   type PageLayoutSettings,
   type QueuedInstruction,
   type QueuedInstructionId,
+  type ReadingAidResult,
+  ReadingAidResultSchema,
   type ResearchAnchorRecord,
   ResearchAnchorRecordSchema,
   type RunEventType,
@@ -88,6 +90,7 @@ import {
 } from "../features/research/floating-position";
 import { type HoldSelection, HoldToExplainController } from "../features/research/hold-to-explain";
 import { InlineAgentCard, TranslationCard } from "../features/research/inline-agent";
+import { readingAidContextFromRange } from "../features/research/reading-aid-context";
 import { ResearchAnchorIcons } from "../features/research/research-anchor-icons";
 import { beginSelectionOperationMarker } from "../features/research/selection-operation-marker";
 import { SelectionToolbar } from "../features/research/selection-toolbar";
@@ -104,6 +107,7 @@ import { chromeServerSource } from "../features/server/source";
 import { chromePublicSettingsSource, type PublicSettingsSource } from "../features/settings/public";
 import { SettingsShell } from "../features/settings/SettingsShell";
 import { chromeExtensionSource, type ExtensionSource } from "../features/shell/source";
+import { chromeTrajectorySource, type TrajectorySource } from "../features/trajectory/source";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import { deepActiveElement } from "../platform/ui/ui-root";
 import styles from "../styles/tokens.css?inline";
@@ -346,6 +350,7 @@ interface TranslationCardState {
   range?: Range;
   researchAnchorId?: ResearchAnchorRecord["id"];
   response?: string;
+  readingAid?: ReadingAidResult;
   error?: string;
 }
 
@@ -358,6 +363,18 @@ interface PageAnnotationEditorState {
 
 function sameResearchAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boolean {
   return left.exact === right.exact && left.prefix === right.prefix && left.suffix === right.suffix;
+}
+
+function readingAidFromRecord(
+  record: Extract<ResearchAnchorRecord, { kind: "translation" | "explanation" }>,
+): ReadingAidResult | undefined {
+  const parsed = ReadingAidResultSchema.safeParse({
+    kind: record.kind,
+    ...(record.translation === undefined ? {} : { translation: record.translation }),
+    ...(record.explanation === undefined ? {} : { explanation: record.explanation }),
+    sources: record.sources,
+  });
+  return parsed.success ? parsed.data : undefined;
 }
 
 function sameSelectionAnchor(left: TextQuoteAnchor, right: TextQuoteAnchor): boolean {
@@ -513,6 +530,7 @@ function shellPopoverPosition(range?: Range): ResearchPopoverPosition {
 export function PageAgentApp({
   researchSource,
   agentSource,
+  trajectorySource,
   artifactSource,
   draftSource,
   extensionSource,
@@ -523,6 +541,7 @@ export function PageAgentApp({
 }: {
   researchSource?: ResearchSource;
   agentSource?: AgentSource;
+  trajectorySource?: TrajectorySource;
   artifactSource?: ArtifactSource;
   draftSource?: ConversationDraftSource;
   extensionSource?: ExtensionSource;
@@ -545,6 +564,8 @@ export function PageAgentApp({
   );
   const browserAgentSource =
     agentSource ?? (typeof chrome === "undefined" ? undefined : chromeAgentSource);
+  const browserTrajectorySource =
+    trajectorySource ?? (typeof chrome === "undefined" ? undefined : chromeTrajectorySource);
   const browserExtensionSource =
     extensionSource ?? (typeof chrome === "undefined" ? undefined : chromeExtensionSource);
   const publicSettingsSource =
@@ -1402,12 +1423,14 @@ export function PageAgentApp({
           )
         : undefined;
       if (existing) {
+        const readingAid = readingAidFromRecord(existing);
         setTranslationCard({
           ...current,
           kind: existing.kind,
           mode: "answer",
           researchAnchorId: existing.id,
           response: existing.content ?? existing.explanation ?? existing.translation ?? "",
+          ...(readingAid === undefined ? {} : { readingAid }),
         });
         return;
       }
@@ -1417,6 +1440,8 @@ export function PageAgentApp({
         current.range,
         input.kind === "explain" ? "explanation" : "translation",
       );
+      const context = current.range ? readingAidContextFromRange(current.range) : undefined;
+      const completionInput = context ? { ...input, context } : input;
       setTranslationCard({ ...current, kind: recordKind, mode: "loading" });
       void (async () => {
         let persisted: ResearchAnchorRecord | undefined;
@@ -1461,34 +1486,44 @@ export function PageAgentApp({
           }
         }
         try {
-          const result =
-            input.kind === "explain"
-              ? await source.complete({ kind: "explain", text: input.text, pageUrl: input.pageUrl })
-              : await source.complete(input);
+          const result = await source.complete(completionInput);
           const { text, model } = result;
+          const parsedReadingAid = ReadingAidResultSchema.safeParse({
+            kind: result.kind ?? recordKind,
+            ...(result.translation === undefined ? {} : { translation: result.translation }),
+            ...(result.explanation === undefined ? {} : { explanation: result.explanation }),
+            ...(result.sources === undefined ? {} : { sources: result.sources }),
+          });
+          const readingAid = parsedReadingAid.success ? parsedReadingAid.data : undefined;
+          const completedKind = readingAid?.kind ?? recordKind;
           try {
             if (persisted) {
               persisted = await source.updateResearchTranslation(persisted.id, {
                 content: text,
                 model,
+                readingAid: readingAid ?? null,
               });
             } else if (current.anchor) {
+              const fields = {
+                pageUrl: input.pageUrl,
+                anchor: current.anchor,
+                content: text,
+                model,
+                ...(readingAid?.translation === undefined
+                  ? {}
+                  : { translation: readingAid.translation }),
+                ...(readingAid?.explanation === undefined
+                  ? {}
+                  : { explanation: readingAid.explanation }),
+                ...(readingAid === undefined ? {} : { sources: readingAid.sources }),
+              };
               persisted = await source.createResearchAnchor(
-                input.kind === "explain"
-                  ? {
-                      kind: "explanation",
-                      pageUrl: input.pageUrl,
-                      anchor: current.anchor,
-                      content: text,
-                      model,
-                    }
+                completedKind === "explanation"
+                  ? { kind: "explanation", ...fields }
                   : {
                       kind: "translation",
-                      pageUrl: input.pageUrl,
-                      anchor: current.anchor,
-                      content: text,
-                      model,
-                      targetLanguage: input.targetLanguage,
+                      ...fields,
+                      targetLanguage: input.kind === "translate" ? input.targetLanguage : "zh-CN",
                     },
               );
             }
@@ -1513,9 +1548,10 @@ export function PageAgentApp({
                 ? active
                 : {
                     ...current,
-                    kind: recordKind,
+                    kind: completedKind,
                     mode: "answer",
                     response: text,
+                    ...(readingAid === undefined ? {} : { readingAid }),
                     ...(persisted === undefined ? {} : { researchAnchorId: persisted.id }),
                   },
             );
@@ -1532,6 +1568,7 @@ export function PageAgentApp({
               persisted = await source.updateResearchTranslation(persisted.id, {
                 content: `${input.kind === "explain" ? "解释" : "翻译"}失败：${message}`,
                 model: "pending",
+                readingAid: null,
               });
               const failedRecord = persisted;
               setResearchAnchors((records) => [
@@ -2121,15 +2158,26 @@ export function PageAgentApp({
               targetLanguage: "zh-CN",
               pageUrl: location.href,
             } as const);
+      const context = current.range ? readingAidContextFromRange(current.range) : undefined;
+      const completionInput = context ? { ...input, context } : input;
       const loading = { ...current, mode: "loading" as const };
       delete loading.error;
       setTranslationCard(loading);
       void source
-        .complete(input)
-        .then(async ({ text, model }) => {
+        .complete(completionInput)
+        .then(async (result) => {
+          const { text, model } = result;
+          const parsedReadingAid = ReadingAidResultSchema.safeParse({
+            kind: result.kind ?? current.kind ?? "translation",
+            ...(result.translation === undefined ? {} : { translation: result.translation }),
+            ...(result.explanation === undefined ? {} : { explanation: result.explanation }),
+            ...(result.sources === undefined ? {} : { sources: result.sources }),
+          });
+          const readingAid = parsedReadingAid.success ? parsedReadingAid.data : undefined;
           const updated = await source.updateResearchTranslation(anchorId, {
             content: text,
             model,
+            readingAid: readingAid ?? null,
           });
           setResearchAnchors((records) =>
             records.map((record) => (record.id === updated.id ? updated : record)),
@@ -2140,7 +2188,14 @@ export function PageAgentApp({
           setTranslationCard((active) => {
             if (translationTaskId.current !== taskId || active?.researchAnchorId !== anchorId)
               return active;
-            const next = { ...active, mode: "answer" as const, response: text };
+            const next = {
+              ...active,
+              kind: readingAid?.kind ?? active.kind ?? current.kind ?? "translation",
+              mode: "answer" as const,
+              response: text,
+              ...(readingAid === undefined ? {} : { readingAid }),
+            };
+            if (readingAid === undefined) delete next.readingAid;
             delete next.error;
             return next;
           });
@@ -2152,6 +2207,7 @@ export function PageAgentApp({
             const failed = await source.updateResearchTranslation(anchorId, {
               content: `${label}失败：${message}`,
               model: "pending",
+              readingAid: null,
             });
             setResearchAnchors((records) =>
               records.map((record) => (record.id === failed.id ? failed : record)),
@@ -2165,7 +2221,11 @@ export function PageAgentApp({
           if (translationTaskId.current !== taskId) return;
           setTranslationCard((active) =>
             active?.researchAnchorId === anchorId
-              ? { ...active, mode: "error", error: message }
+              ? (() => {
+                  const next = { ...active, mode: "error" as const, error: message };
+                  delete next.readingAid;
+                  return next;
+                })()
               : active,
           );
         })
@@ -2353,6 +2413,7 @@ export function PageAgentApp({
       const position = { x, y, placement: "bottom" as const };
       if (record.kind === "translation") {
         const range = resolveTextQuote(record.anchor, document.body);
+        const readingAid = readingAidFromRecord(record);
         setTranslationCard({
           mode: "answer",
           selectedText: record.anchor.exact,
@@ -2361,11 +2422,13 @@ export function PageAgentApp({
           ...(range === undefined ? {} : { range }),
           researchAnchorId: record.id,
           ...(record.content === undefined ? {} : { response: record.content }),
+          ...(readingAid === undefined ? {} : { readingAid }),
         });
         return;
       }
       if (record.kind === "explanation") {
         const range = resolveTextQuote(record.anchor, document.body);
+        const readingAid = readingAidFromRecord(record);
         setTranslationCard({
           kind: "explanation",
           mode: "answer",
@@ -2375,6 +2438,7 @@ export function PageAgentApp({
           ...(range === undefined ? {} : { range }),
           researchAnchorId: record.id,
           response: record.explanation ?? record.content ?? "",
+          ...(readingAid === undefined ? {} : { readingAid }),
         });
         return;
       }
@@ -2741,6 +2805,16 @@ export function PageAgentApp({
               queueCount: queueCounts[conversation.id] ?? 0,
             }))}
             activeRunId={session?.run.id}
+            onStartTrajectoryRecording={
+              browserTrajectorySource === undefined
+                ? undefined
+                : (runId) => browserTrajectorySource.startRecording(runId)
+            }
+            onExportTrajectory={
+              browserTrajectorySource === undefined
+                ? undefined
+                : (runId) => browserTrajectorySource.exportConversation(runId)
+            }
             recoveryPending={session ? recoveryRunIds.has(session.run.id) : false}
             recoveryCanResume={session?.run.status !== "uncertain"}
             pendingApproval={pendingApproval}
@@ -3024,6 +3098,7 @@ export function PageAgentApp({
               if (record?.kind !== "translation" && record?.kind !== "explanation") return;
               const range = resolveTextQuote(record.anchor, document.body);
               const response = record.content ?? record.explanation ?? record.translation;
+              const readingAid = readingAidFromRecord(record);
               setTranslationCard({
                 kind: record.kind,
                 mode: "answer",
@@ -3033,6 +3108,7 @@ export function PageAgentApp({
                 ...(range === undefined ? {} : { range }),
                 researchAnchorId: record.id,
                 ...(response === undefined ? {} : { response }),
+                ...(readingAid === undefined ? {} : { readingAid }),
               });
             }}
             onRetranslateClip={(entry) => {
@@ -3040,6 +3116,7 @@ export function PageAgentApp({
               if (record?.kind !== "translation" && record?.kind !== "explanation") return;
               const range = resolveTextQuote(record.anchor, document.body);
               const response = record.content ?? record.explanation ?? record.translation;
+              const readingAid = readingAidFromRecord(record);
               retryTranslation({
                 kind: record.kind,
                 mode: "answer",
@@ -3049,6 +3126,7 @@ export function PageAgentApp({
                 ...(range === undefined ? {} : { range }),
                 researchAnchorId: record.id,
                 ...(response === undefined ? {} : { response }),
+                ...(readingAid === undefined ? {} : { readingAid }),
               });
             }}
             onOpenClipConversation={(entry) => {
@@ -3418,6 +3496,9 @@ export function PageAgentApp({
           {...(translationCard.range === undefined ? {} : { anchorRange: translationCard.range })}
           loading={translationCard.mode === "loading"}
           {...(translationCard.response === undefined ? {} : { result: translationCard.response })}
+          {...(translationCard.readingAid === undefined
+            ? {}
+            : { readingAid: translationCard.readingAid })}
           {...(translationCard.error === undefined ? {} : { error: translationCard.error })}
           {...(translationCard.researchAnchorId === undefined
             ? {}
@@ -3431,7 +3512,7 @@ export function PageAgentApp({
           onPromote={(response) => {
             setOpen(true);
             sendMessage(
-              `继续讨论以下选中文本和${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n\n选中文本：${translationCard.selectedText}\n\n${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：${response}`,
+              `继续讨论以下选中文本和${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n\n选中文本：${translationCard.selectedText}\n\n${translationCard.kind === "explanation" ? "解释结果" : "翻译结果"}：\n${response}`,
               true,
             );
             setTranslationCard(undefined);
@@ -3856,7 +3937,7 @@ export function PageAgentApp({
           }}
         >
           <span className="wa-fab-art" aria-hidden="true">
-            <svg className="wa-fab-edge" viewBox="0 0 62 62" focusable="false">
+            <svg className="wa-fab-edge" viewBox="0 0 62 62" focusable="false" aria-hidden="true">
               <rect
                 className="wa-fab-edge__track"
                 x="4"
