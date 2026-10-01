@@ -65,12 +65,12 @@ export function Trace({
           {terminalLabel ??
             (streaming
               ? activity?.phase === "streaming"
-                ? "◉ 生成中…"
+                ? "生成中…"
                 : activity?.phase === "approval"
-                  ? "◉ 等待授权"
+                  ? "等待授权"
                   : activity?.phase === "tool"
-                    ? "◉ 执行工具"
-                    : "◉ 正在处理"
+                    ? "执行工具"
+                    : "正在处理"
               : "✓ 完成")}
         </span>
         <span className="wa-execution-trace-meta">

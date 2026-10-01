@@ -156,7 +156,13 @@ describe("encrypted backup", () => {
   it("round-trips authenticated data without placing credentials in the envelope", async () => {
     const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
     databases.push(source);
-    const payload = await createPortableBackup(source, settings, 100);
+    const portable = await createPortableBackup(source, settings, 100);
+    expect(portable.settings.providers.siteOverrides["docs.example.com"]).toEqual({
+      model: "site-model",
+    });
+    const payload = await createPortableBackup(source, settings, 100, {
+      includeSiteApiKeys: true,
+    });
 
     const encoded = await exportEncryptedBackup(payload, "correct horse battery staple", {
       iterations: 1_000,
@@ -178,7 +184,7 @@ describe("encrypted backup", () => {
       expect.not.objectContaining({ apiKey: expect.anything() }),
     ]);
     expect(restored.settings.providers.siteOverrides).toEqual({
-      "docs.example.com": { model: "site-model" },
+      "docs.example.com": { model: "site-model", apiKey: "site-provider-secret" },
     });
     expect(restored.settings.services.search.apiKey).toBe("");
     expect(restored.settings.services.server).toEqual({
@@ -193,7 +199,7 @@ describe("encrypted backup", () => {
       clientName: "Web Assist Browser",
     });
     expect(JSON.stringify(restored)).not.toContain("anysearch-secret");
-    expect(JSON.stringify(restored)).not.toContain("site-provider-secret");
+    expect(serialized).not.toContain("site-provider-secret");
     expect(JSON.stringify(restored)).not.toMatch(
       /Private Browser|private-user|server-password|server-token|server\.example/u,
     );

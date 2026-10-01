@@ -436,6 +436,7 @@ describe("page tool registry", () => {
         "input_text",
         "llm_process",
         "manage_agent_config",
+        "manage_agent_library",
         "manage_annotations",
         "manage_memory",
         "manage_lifecycle_hooks",

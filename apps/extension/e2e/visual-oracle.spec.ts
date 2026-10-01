@@ -864,8 +864,8 @@ test("matches the upstream pending site-save scope before pinning a provider dra
       const extensionModel = options.getByRole("textbox", { name: "主模型" });
       await Promise.all([upstreamModel.fill("site-draft"), extensionModel.fill("site-draft")]);
       await Promise.all([
-        expect(upstreamSettings.locator(".pc-autosave-copy")).toHaveText("待确认保存范围"),
-        expect(options.locator(".wa-save-copy")).toHaveText("待确认保存范围"),
+        expect(upstreamSettings.locator(".pc-autosave-copy")).toHaveText("编辑中，失焦后保存"),
+        expect(options.locator(".wa-save-copy")).toHaveText("编辑中，失焦后保存"),
       ]);
       await upstreamPage.waitForTimeout(600);
       await options.waitForTimeout(600);
@@ -944,7 +944,7 @@ test("matches the upstream pending site-save scope before pinning a provider dra
       await options.locator('.wa-site-toggle[data-site-key="model"]').click();
       await Promise.all([
         expect(upstreamSettings.locator(".pc-autosave-copy")).toHaveText("所有更改都会实时保存"),
-        expect(options.locator(".wa-save-copy")).not.toHaveText("待确认保存范围"),
+        expect(options.locator(".wa-save-copy")).not.toHaveText("编辑中，失焦后保存"),
       ]);
       const [upstreamAfterPin, extensionAfterPin] = await Promise.all([
         upstreamPage.evaluate((host) => {
@@ -1243,7 +1243,7 @@ test("matches the upstream in-flight streaming conversation surface", async ({
     await expect(extensionPanel.locator(".wa-message-assistant .wa-message-content")).toHaveText(
       "第一段",
     );
-    await expect(extensionPanel.locator(".wa-execution-trace-status")).toHaveText("◉ 生成中…");
+    await expect(extensionPanel.locator(".wa-execution-trace-status")).toHaveText("生成中…");
     await expect(extensionPanel.getByRole("button", { name: "停止当前任务" })).toBeVisible();
     await extension.page.waitForTimeout(180);
     await extension.page.addStyleTag({

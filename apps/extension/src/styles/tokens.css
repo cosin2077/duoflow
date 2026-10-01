@@ -758,6 +758,9 @@
   background: var(--wa-accent-soft);
 }
 .wa-execution-trace-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
   color: var(--wa-ink-soft);
   font-size: 12px;
@@ -765,15 +768,25 @@
 }
 .wa-execution-trace-status.is-active {
   color: var(--wa-accent);
-  animation: wa-trace-breathe 2.8s ease-in-out infinite;
 }
-@keyframes wa-trace-breathe {
+.wa-execution-trace-status.is-active::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  animation: wa-trace-dot-pulse 1.5s ease-in-out infinite;
+}
+@keyframes wa-trace-dot-pulse {
   0%,
   100% {
     opacity: 1;
+    transform: scale(1);
   }
   50% {
-    opacity: 0.72;
+    opacity: 0.58;
+    transform: scale(0.82);
   }
 }
 .wa-execution-trace-meta {
@@ -3636,6 +3649,11 @@ mark.wa-research-text.is-pending {
   }
   .wa-message.wa-message-new {
     animation: none;
+  }
+  .wa-execution-trace-status.is-active::before {
+    animation: none;
+    opacity: 1;
+    transform: none;
   }
   .wa-root *,
   .wa-root *::before,

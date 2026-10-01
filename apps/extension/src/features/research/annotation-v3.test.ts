@@ -392,6 +392,33 @@ describe("PageAnnotationService", () => {
     expect(document.querySelector<HTMLElement>("#target")?.style.outline).toBe("");
   });
 
+  it("reconciles rendered annotations after a host replaces their DOM nodes", async () => {
+    const database = createDatabase();
+    const service = new PageAnnotationService(
+      new PageAnnotationRepository(database, () => 60),
+      () => 60,
+    );
+    document.body.innerHTML = "<article><p>Stable target text.</p></article>";
+    await service.applyBatch({
+      changes: [createChange("Stable target")],
+      requestKey: "automatic-render-recovery",
+      context,
+    });
+    const records = (await service.list({ pageUrl: context.pageUrl })).items;
+    const renderer = new PageAnnotationRenderer(undefined, document, false);
+    renderer.render(records, document.body);
+    const mark = document.querySelector<HTMLElement>("mark[data-web-assist-annotation-v3]");
+    expect(mark).not.toBeNull();
+
+    mark?.replaceWith(...mark.childNodes);
+    await new Promise((resolve) => window.setTimeout(resolve, 220));
+
+    expect(document.querySelector("mark[data-web-assist-annotation-v3]")?.textContent).toBe(
+      "Stable target",
+    );
+    renderer.clear();
+  });
+
   it("opens a grouped detail card and retries eligible records one at a time", async () => {
     document.body.innerHTML = "<article>First target and second target</article>";
     const first = PageAnnotationRecordSchema.parse({

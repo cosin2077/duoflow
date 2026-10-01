@@ -26,10 +26,19 @@ export function withoutProviderSecrets(settings: ProviderSettings): ProviderSett
 export function preserveLocalProviderSecrets(
   incoming: ProviderSettings,
   current: ProviderSettings,
+  options: { includeIncomingSiteApiKeys?: boolean } = {},
 ): ProviderSettings {
   const portable = withoutProviderSecrets(incoming);
+  const incomingSiteApiKeys = options.includeIncomingSiteApiKeys
+    ? Object.fromEntries(
+        Object.entries(incoming.siteOverrides).flatMap(([siteKey, override]) =>
+          Object.hasOwn(override, "apiKey") ? [[siteKey, override.apiKey]] : [],
+        ),
+      )
+    : {};
   const siteKeys = new Set([
     ...Object.keys(portable.siteOverrides),
+    ...Object.keys(incomingSiteApiKeys),
     ...Object.entries(current.siteOverrides).flatMap(([siteKey, override]) =>
       override.apiKey === undefined && override.customHeaders === undefined ? [] : [siteKey],
     ),
@@ -37,10 +46,15 @@ export function preserveLocalProviderSecrets(
   const siteOverrides = Object.fromEntries(
     [...siteKeys].flatMap((siteKey) => {
       const localApiKey = current.siteOverrides[siteKey]?.apiKey;
+      const incomingApiKey = options.includeIncomingSiteApiKeys
+        ? incomingSiteApiKeys[siteKey]
+        : undefined;
       const localHeaders = current.siteOverrides[siteKey]?.customHeaders;
       const restored = ProviderSiteOverrideSchema.parse({
         ...portable.siteOverrides[siteKey],
-        ...(localApiKey === undefined ? {} : { apiKey: localApiKey }),
+        ...(incomingApiKey === undefined && localApiKey === undefined
+          ? {}
+          : { apiKey: incomingApiKey ?? localApiKey }),
         ...(localHeaders === undefined ? {} : { customHeaders: localHeaders }),
       });
       return Object.keys(restored).length === 0 ? [] : [[siteKey, restored]];

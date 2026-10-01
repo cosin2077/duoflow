@@ -64,13 +64,17 @@ export function createChromeCompanionBackupService(
     call: (method, params) => client.call(method, params),
     async createEncryptedBackup(passphrase) {
       return exportEncryptedBackup(
-        await createPortableBackup(database, await settings.getSnapshot()),
+        await createPortableBackup(database, await settings.getSnapshot(), Date.now(), {
+          includeSiteApiKeys: true,
+        }),
         passphrase,
       );
     },
     async restoreEncryptedBackup(data, passphrase) {
       const backup = await importEncryptedBackup(data, passphrase);
-      await restorePortableBackupAndSettings(database, settings, backup);
+      await restorePortableBackupAndSettings(database, settings, backup, {
+        includeIncomingSiteApiKeys: true,
+      });
     },
   });
 }
