@@ -24,7 +24,8 @@ test("serves independently verifiable cases over HTTP, including a separate ifra
     const upload = new FormData();
     upload.set("file", new Blob([server.fixture.expectedUploadBytes]), "upload.txt");
     assert.equal(
-      (await fetch(`${server.origin}/cases/upload/submit`, { method: "POST", body: upload })).status,
+      (await fetch(`${server.origin}/cases/upload/submit`, { method: "POST", body: upload }))
+        .status,
       200,
     );
     assert.equal(server.fixture.verify("upload").passed, true);
