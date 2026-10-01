@@ -9,6 +9,8 @@ import {
   GlobalJsonFileSystem,
   globalJsonDirectoryPrompt,
 } from "./global-json";
+import { withGlobalStateMutationLock } from "./global-state-mutation-lock";
+import { ToolStateService } from "./state-tools";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -33,6 +35,88 @@ afterEach(async () => {
 });
 
 describe("GlobalJsonFileSystem", () => {
+  it("aborts a queued JSON mutation before it changes storage", async () => {
+    const { database, service } = setup();
+    let enteredLock!: () => void;
+    let releaseLock!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enteredLock = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const held = withGlobalStateMutationLock(database, {}, async () => {
+      enteredLock();
+      await hold;
+    });
+    await entered;
+
+    const controller = new AbortController();
+    let checks = 0;
+    let reachedQueuedCheck!: () => void;
+    const queuedCheck = new Promise<void>((resolve) => {
+      reachedQueuedCheck = resolve;
+    });
+    const mutation = service.execute(
+      action({
+        action: "write",
+        namespace: "global",
+        key: "cancelled",
+        value: "true",
+      }),
+      {
+        ...context,
+        signal: controller.signal,
+        verifyLease: async () => {
+          checks += 1;
+          if (checks > 1) reachedQueuedCheck();
+          return true;
+        },
+      },
+    );
+    await queuedCheck;
+    controller.abort();
+    await expect(mutation).rejects.toMatchObject({ code: "ABORTED" });
+    releaseLock();
+    await held;
+    await expect(service.execute(action({ action: "info" }), context)).resolves.toMatchObject({
+      itemCount: 0,
+    });
+  });
+
+  it("rejects queued global_store writes after conversation lease loss", async () => {
+    const { database } = setup();
+    let enteredLock!: () => void;
+    let releaseLock!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enteredLock = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const held = withGlobalStateMutationLock(database, {}, async () => {
+      enteredLock();
+      await hold;
+    });
+    await entered;
+
+    let checks = 0;
+    const state = new ToolStateService(database);
+    const mutation = state.global(
+      { action: "set", key: "shared", value: "value" },
+      {
+        verifyLease: async () => {
+          checks += 1;
+          return checks === 1;
+        },
+      },
+    );
+    await expect(mutation).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    releaseLock();
+    await held;
+    await expect(database.globalState.get("shared")).resolves.toBeUndefined();
+  });
+
   it("paginates namespace metadata, searches descriptions, and reads large JSON in bounded chunks", async () => {
     const { service } = setup();
     await service.execute(

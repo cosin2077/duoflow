@@ -70,8 +70,37 @@ const MAX_PENDING_TOTAL = 8 * 1024 * 1024;
 const MAX_DEPTH = 64;
 const MAX_NODES = 30_000;
 const LARGE_STRING_BYTES = 512;
-const SENSITIVE_KEY =
-  /^(?:authorization|proxy-authorization|cookie|set-cookie|password|passwd|secret|token|api[_-]?key|client[_-]?secret|credential(?:s)?|access[_-]?token|refresh[_-]?token|id[_-]?token|server[_-]?password|server[_-]?token|search[_-]?api[_-]?key)$/iu;
+const MAX_INPUT_STRING_BYTES = 32 * 1024 * 1024;
+const SENSITIVE_KEYS = new Set([
+  "authorization",
+  "proxyauthorization",
+  "cookie",
+  "setcookie",
+  "password",
+  "passwd",
+  "secret",
+  "token",
+  "claimtoken",
+  "clientsecret",
+  "apikey",
+  "xapikey",
+  "accesstoken",
+  "refreshtoken",
+  "idtoken",
+  "credentials",
+  "credential",
+  "approval",
+  "approvalid",
+  "commandhash",
+  "remoteexecutiontoken",
+  "servertoken",
+  "serverpassword",
+  "searchapikey",
+]);
+
+function isSensitiveKey(key: string): boolean {
+  return SENSITIVE_KEYS.has(key.replace(/[_-]/gu, "").toLowerCase());
+}
 
 function utf8Size(value: string): number {
   return new TextEncoder().encode(value).byteLength;
@@ -100,7 +129,7 @@ function textSecrets(settings: SettingsSnapshot): string[] {
   for (const profile of settings.providers.profiles) {
     if (profile.apiKey) values.add(profile.apiKey);
     for (const [name, value] of Object.entries(profile.customHeaders ?? {})) {
-      if (SENSITIVE_KEY.test(name) && value) values.add(value);
+      if (isSensitiveKey(name) && value) values.add(value);
     }
   }
   for (const value of [
@@ -154,9 +183,102 @@ function encodeValue(input: unknown, secrets: readonly string[]): EncodedValue {
   let nodes = 0;
   let missing = false;
   let redacted = false;
+  let secretDiscoveryIncomplete = false;
+  const discoveredSecrets = new Set(secrets);
+  const rememberSecret = (value: unknown) => {
+    if (typeof value === "string" && value) discoveredSecrets.add(value);
+  };
+  const findEmbeddedJson = (text: string): unknown => {
+    const start = text.search(/[[{]/u);
+    if (start < 0) return null;
+    const stack: string[] = [];
+    let inString = false;
+    let escaped = false;
+    for (
+      let index = start;
+      index < text.length && index - start <= MAX_INPUT_STRING_BYTES;
+      index += 1
+    ) {
+      const character = text[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === "\\") escaped = true;
+        else if (character === '"') inString = false;
+        continue;
+      }
+      if (character === '"') inString = true;
+      else if (character === "{" || character === "[") stack.push(character === "{" ? "}" : "]");
+      else if (character === "}" || character === "]") {
+        if (stack.pop() !== character) return null;
+        if (stack.length === 0) {
+          try {
+            return JSON.parse(text.slice(start, index + 1)) as unknown;
+          } catch {
+            return null;
+          }
+        }
+      }
+    }
+    return null;
+  };
+  const discoverSecrets = (value: unknown, key = "", depth = 0, budget = { nodes: 0 }): void => {
+    if (secretDiscoveryIncomplete) return;
+    if (depth > MAX_DEPTH || ++budget.nodes > MAX_NODES) {
+      secretDiscoveryIncomplete = true;
+      return;
+    }
+    if (isSensitiveKey(key)) {
+      if (typeof value === "string") rememberSecret(value);
+      else if (Array.isArray(value)) {
+        for (const child of value) if (typeof child === "string") rememberSecret(child);
+      }
+      return;
+    }
+    if (typeof value === "string") {
+      if (utf8Size(value) > MAX_INPUT_STRING_BYTES) {
+        secretDiscoveryIncomplete = true;
+        return;
+      }
+      let parsed: unknown = null;
+      if (/^[[{]/u.test(value.trim())) {
+        try {
+          parsed = JSON.parse(value.trim()) as unknown;
+        } catch {
+          parsed = null;
+        }
+      } else {
+        parsed = findEmbeddedJson(value);
+      }
+      if (parsed !== null) discoverSecrets(parsed, "", depth + 1, budget);
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    if (Array.isArray(value)) {
+      for (const child of value) discoverSecrets(child, "", depth + 1, budget);
+      return;
+    }
+    let entries: Array<[string, unknown]>;
+    try {
+      entries = Object.entries(value);
+    } catch {
+      secretDiscoveryIncomplete = true;
+      return;
+    }
+    for (const [childKey, child] of entries) discoverSecrets(child, childKey, depth + 1, budget);
+  };
+  discoverSecrets(input);
+  if (secretDiscoveryIncomplete) {
+    return {
+      data: { $missing: true, reason: "redaction_scan_limit" },
+      payloads,
+      missing: true,
+      redacted: false,
+    };
+  }
+  const allSecrets = [...discoveredSecrets].sort((left, right) => right.length - left.length);
   const visit = (value: unknown, key: string, depth: number): unknown => {
     nodes += 1;
-    if (SENSITIVE_KEY.test(key)) {
+    if (isSensitiveKey(key)) {
       if (value === null || value === undefined || value === "") return value;
       redacted = true;
       return "[REDACTED]";
@@ -166,7 +288,7 @@ function encodeValue(input: unknown, secrets: readonly string[]): EncodedValue {
       return { $missing: true, reason: depth > MAX_DEPTH ? "depth_limit" : "node_limit" };
     }
     if (typeof value === "string") {
-      const cleaned = redactText(value, secrets);
+      const cleaned = redactText(value, allSecrets);
       redacted ||= cleaned.redacted;
       if (utf8Size(cleaned.value) > 32 * 1024 * 1024) {
         missing = true;

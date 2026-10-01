@@ -149,6 +149,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
         : { contextWindowModelKey: profile.contextWindowModelKey }),
       maxTurns: profile?.maxTurns ?? 2_000,
       memoryRaw: settings.extensions.globalMemory,
+      showAdvancedSettings: settings.agent.showAdvancedSettings,
       showUsageStats: settings.capabilities.showUsageStats,
       maxConversations: settings.agent.maxConversations,
       historyDisplayMode: settings.agent.historyDisplayMode,
@@ -273,6 +274,9 @@ export function applyServerConfigPayload(
         : {}),
       ...(typeof chat.holdToExplainEnabled === "boolean"
         ? { holdToExplainEnabled: chat.holdToExplainEnabled }
+        : {}),
+      ...(typeof chat.showAdvancedSettings === "boolean"
+        ? { showAdvancedSettings: chat.showAdvancedSettings }
         : {}),
       ...(chat.llmRequestMode === "auto" ||
       chat.llmRequestMode === "fetch" ||

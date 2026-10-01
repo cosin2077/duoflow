@@ -42,6 +42,7 @@ export interface ChatShellProps {
   onSelectConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
   onExportTrajectory?: ((runId: AgentRun["id"]) => Promise<{ traceCount: number }>) | undefined;
+  onManageTrajectory?: ((conversationId?: string) => void) | undefined;
   onNewConversation?: (() => void) | undefined;
   onRenameConversation?: ((runId: AgentRun["id"], title: string) => void) | undefined;
   onDeleteConversation?: ((runId: AgentRun["id"]) => void) | undefined;
@@ -139,6 +140,7 @@ export function ChatShell({
   onSelectConversation,
   onStartTrajectoryRecording,
   onExportTrajectory,
+  onManageTrajectory,
   onNewConversation,
   onRenameConversation,
   onDeleteConversation,
@@ -244,6 +246,7 @@ export function ChatShell({
             activeRunId={activeRunId}
             onStartTrajectoryRecording={onStartTrajectoryRecording}
             onExportTrajectory={onExportTrajectory}
+            onManageTrajectory={onManageTrajectory}
             onSelect={(runId, messageId) => {
               if (messageId) {
                 setSearchTarget((current) => ({

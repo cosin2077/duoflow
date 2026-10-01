@@ -9,6 +9,11 @@ import { z } from "zod";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ToolExecutionContext } from "../tools/registry";
+import {
+  assertGlobalMutationNotAborted,
+  withAbortableGlobalStateTransaction,
+  withGlobalStateMutationLock,
+} from "./global-state-mutation-lock";
 
 const STORE_KEY = "web-assist:global-json:v1";
 const MAX_ITEM_CHARS = 128 * 1024;
@@ -86,7 +91,10 @@ export const GlobalJsonActionSchema = z.discriminatedUnion("action", [
 
 export type GlobalJsonAction = z.infer<typeof GlobalJsonActionSchema>;
 
-type GlobalJsonContext = Pick<ToolExecutionContext, "site" | "conversationId" | "surface">;
+type GlobalJsonContext = Pick<
+  ToolExecutionContext,
+  "site" | "conversationId" | "surface" | "signal" | "verifyLease"
+>;
 type GlobalJsonRecord = z.infer<typeof GlobalJsonRecordSchema>;
 type GlobalJsonTree = z.infer<typeof GlobalJsonTreeSchema>;
 type GlobalJsonDirectoryBaseline = z.infer<typeof GlobalJsonDirectoryBaselineSchema>;
@@ -499,7 +507,7 @@ export class GlobalJsonFileSystem {
       };
     }
     if (input.action === "write") return this.write(input, context);
-    return this.remove(input);
+    return this.remove(input, context);
   }
 
   private async readTree(): Promise<GlobalJsonTree> {
@@ -536,46 +544,50 @@ export class GlobalJsonFileSystem {
     }
     const revision = expectedRevision(input.expectedRevision);
     const timestamp = this.now();
-    const result = await this.database.transaction("rw", this.database.globalState, async () => {
-      const stored = await this.database.globalState.get(STORE_KEY);
-      const tree = parseTree(stored?.value);
-      const current = tree[namespace]?.[key];
-      if (
-        (current && (revision === null || revision !== current.revision)) ||
-        (!current && input.expectedRevision !== undefined && revision !== 0)
-      ) {
-        return {
-          ok: false,
-          code: "revision_conflict",
-          error: "写入前先读取当前条目并传入 expectedRevision",
-          actualRevision: String(current?.revision ?? 0),
+    const result = await withGlobalStateMutationLock(this.database, context, async () =>
+      withAbortableGlobalStateTransaction(this.database, context, async () => {
+        assertGlobalMutationNotAborted(context.signal);
+        const stored = await this.database.globalState.get(STORE_KEY);
+        const tree = parseTree(stored?.value);
+        const current = tree[namespace]?.[key];
+        if (
+          (current && (revision === null || revision !== current.revision)) ||
+          (!current && input.expectedRevision !== undefined && revision !== 0)
+        ) {
+          return {
+            ok: false,
+            code: "revision_conflict",
+            error: "写入前先读取当前条目并传入 expectedRevision",
+            actualRevision: String(current?.revision ?? 0),
+          };
+        }
+        const next: GlobalJsonRecord = {
+          description: input.description ?? current?.description ?? "",
+          revision: (current?.revision ?? 0) + 1,
+          updatedAt: timestamp,
+          value: parsedValue,
+          size: serialized.length,
         };
-      }
-      const next: GlobalJsonRecord = {
-        description: input.description ?? current?.description ?? "",
-        revision: (current?.revision ?? 0) + 1,
-        updatedAt: timestamp,
-        value: parsedValue,
-        size: serialized.length,
-      };
-      const nextTree: GlobalJsonTree = {
-        ...tree,
-        [namespace]: { ...(tree[namespace] ?? {}), [key]: next },
-      };
-      if (totalCharacters(nextTree) > MAX_TOTAL_CHARS) {
-        return {
-          ok: false,
-          code: "too_large",
-          error: `全局 JSON 工作区超过 ${MAX_TOTAL_CHARS} 字符上限`,
+        const nextTree: GlobalJsonTree = {
+          ...tree,
+          [namespace]: { ...(tree[namespace] ?? {}), [key]: next },
         };
-      }
-      await this.database.globalState.put({
-        key: STORE_KEY,
-        value: nextTree,
-        updatedAt: timestamp,
-      });
-      return { ok: true, ...metadata(namespace, key, next), created: current === undefined };
-    });
+        if (totalCharacters(nextTree) > MAX_TOTAL_CHARS) {
+          return {
+            ok: false,
+            code: "too_large",
+            error: `全局 JSON 工作区超过 ${MAX_TOTAL_CHARS} 字符上限`,
+          };
+        }
+        assertGlobalMutationNotAborted(context.signal);
+        await this.database.globalState.put({
+          key: STORE_KEY,
+          value: nextTree,
+          updatedAt: timestamp,
+        });
+        return { ok: true, ...metadata(namespace, key, next), created: current === undefined };
+      }),
+    );
     if (result.ok && namespace.startsWith("task:")) {
       try {
         await this.linkTask(namespace, context);
@@ -591,33 +603,38 @@ export class GlobalJsonFileSystem {
 
   private async remove(
     input: Extract<GlobalJsonAction, { action: "remove" }>,
+    context: GlobalJsonContext,
   ): Promise<Record<string, unknown>> {
     const namespace = namespaceValue(input.namespace);
     const key = keyValue(input.key);
     const revision = expectedRevision(input.expectedRevision);
-    const result = await this.database.transaction("rw", this.database.globalState, async () => {
-      const stored = await this.database.globalState.get(STORE_KEY);
-      const tree = parseTree(stored?.value);
-      const current = tree[namespace]?.[key];
-      if (!current) return { ok: false, code: "not_found", error: "全局 JSON 条目不存在" };
-      if (revision === null || current.revision !== revision) {
-        return {
-          ok: false,
-          code: "revision_conflict",
-          error: "删除前先读取当前条目并传入 expectedRevision",
-          actualRevision: String(current.revision),
-        };
-      }
-      const nextTree: GlobalJsonTree = { ...tree, [namespace]: { ...tree[namespace] } };
-      delete nextTree[namespace]?.[key];
-      if (Object.keys(nextTree[namespace] ?? {}).length === 0) delete nextTree[namespace];
-      await this.database.globalState.put({
-        key: STORE_KEY,
-        value: nextTree,
-        updatedAt: this.now(),
-      });
-      return { ok: true, namespace, key, removed: true };
-    });
+    const result = await withGlobalStateMutationLock(this.database, context, async () =>
+      withAbortableGlobalStateTransaction(this.database, context, async () => {
+        assertGlobalMutationNotAborted(context.signal);
+        const stored = await this.database.globalState.get(STORE_KEY);
+        const tree = parseTree(stored?.value);
+        const current = tree[namespace]?.[key];
+        if (!current) return { ok: false, code: "not_found", error: "全局 JSON 条目不存在" };
+        if (revision === null || current.revision !== revision) {
+          return {
+            ok: false,
+            code: "revision_conflict",
+            error: "删除前先读取当前条目并传入 expectedRevision",
+            actualRevision: String(current.revision),
+          };
+        }
+        const nextTree: GlobalJsonTree = { ...tree, [namespace]: { ...tree[namespace] } };
+        delete nextTree[namespace]?.[key];
+        if (Object.keys(nextTree[namespace] ?? {}).length === 0) delete nextTree[namespace];
+        assertGlobalMutationNotAborted(context.signal);
+        await this.database.globalState.put({
+          key: STORE_KEY,
+          value: nextTree,
+          updatedAt: this.now(),
+        });
+        return { ok: true, namespace, key, removed: true };
+      }),
+    );
     return result;
   }
 

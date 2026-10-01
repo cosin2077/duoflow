@@ -2816,6 +2816,7 @@ export function PageAgentApp({
             onLoadArtifact={loadArtifactPreview}
             conversations={conversations.map(({ run, conversation, messages: history }) => ({
               runId: run.id,
+              conversationId: conversation.id,
               title: conversation.title,
               status: run.status,
               updatedAt: conversation.updatedAt,
@@ -2836,6 +2837,20 @@ export function PageAgentApp({
               browserTrajectorySource === undefined
                 ? undefined
                 : (runId) => browserTrajectorySource.exportConversation(runId)
+            }
+            onManageTrajectory={
+              browserExtensionSource === undefined
+                ? undefined
+                : (conversationId) => {
+                    void browserExtensionSource
+                      .openSettings({
+                        focus: "trajectory",
+                        ...(conversationId === undefined ? {} : { conversationId }),
+                      })
+                      .catch((error: unknown) =>
+                        pushPageToast("error", visibleError(error, "无法打开执行轨迹管理")),
+                      );
+                  }
             }
             recoveryPending={session ? recoveryRunIds.has(session.run.id) : false}
             recoveryCanResume={session?.run.status !== "uncertain"}

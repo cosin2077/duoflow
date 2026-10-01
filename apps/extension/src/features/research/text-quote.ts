@@ -78,6 +78,37 @@ function pointAt(nodes: readonly Text[], absoluteOffset: number): [Text, number]
   return undefined;
 }
 
+export function normalizeQuoteText(value: string): string {
+  return value.replace(/\s+/gu, " ").trim();
+}
+
+function normalizeTextWithOffsets(value: string): {
+  text: string;
+  starts: number[];
+  ends: number[];
+} {
+  let text = "";
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (let index = 0; index < value.length; ) {
+    if (/\s/u.test(value[index] ?? "")) {
+      const start = index;
+      while (index < value.length && /\s/u.test(value[index] ?? "")) index += 1;
+      if (text && index < value.length) {
+        text += " ";
+        starts.push(start);
+        ends.push(index);
+      }
+      continue;
+    }
+    text += value[index];
+    starts.push(index);
+    index += 1;
+    ends.push(index);
+  }
+  return { text, starts, ends };
+}
+
 function quoteCandidates(
   exact: string,
   prefix: string,
@@ -173,9 +204,40 @@ export function resolveTextQuote(
       Math.abs(candidate - anchor.start) / Math.max(1, text.length);
     return score(right) - score(left);
   })[0];
-  if (start === undefined) return undefined;
-  const startPoint = pointAt(nodes, start);
-  const endPoint = pointAt(nodes, start + anchor.exact.length);
+  if (start !== undefined) {
+    const startPoint = pointAt(nodes, start);
+    const endPoint = pointAt(nodes, start + anchor.exact.length);
+    if (!startPoint || !endPoint) return undefined;
+    const range = (root.ownerDocument ?? document).createRange();
+    range.setStart(...startPoint);
+    range.setEnd(...endPoint);
+    return range;
+  }
+
+  const normalized = normalizeTextWithOffsets(text);
+  const exact = normalizeQuoteText(anchor.exact);
+  if (!exact) return undefined;
+  const prefix = normalizeQuoteText(anchor.prefix);
+  const suffix = normalizeQuoteText(anchor.suffix);
+  const normalizedCandidates: number[] = [];
+  offset = normalized.text.indexOf(exact);
+  while (offset >= 0) {
+    normalizedCandidates.push(offset);
+    offset = normalized.text.indexOf(exact, offset + 1);
+  }
+  const normalizedStart = normalizedCandidates.sort((left, right) => {
+    const score = (candidate: number) =>
+      commonSuffix(normalized.text.slice(0, candidate), prefix) * 4 +
+      commonPrefix(normalized.text.slice(candidate + exact.length), suffix) * 4 -
+      Math.abs(candidate - anchor.start) / Math.max(1, normalized.text.length);
+    return score(right) - score(left);
+  })[0];
+  if (normalizedStart === undefined) return undefined;
+  const sourceStart = normalized.starts[normalizedStart];
+  const sourceEnd = normalized.ends[normalizedStart + exact.length - 1];
+  if (sourceStart === undefined || sourceEnd === undefined) return undefined;
+  const startPoint = pointAt(nodes, sourceStart);
+  const endPoint = pointAt(nodes, sourceEnd);
   if (!startPoint || !endPoint) return undefined;
   const range = (root.ownerDocument ?? document).createRange();
   range.setStart(...startPoint);

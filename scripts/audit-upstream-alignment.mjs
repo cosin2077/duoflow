@@ -101,13 +101,13 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.69.0",
-  extensionVersion: "0.69.0",
-  clientSha256: "c8245cdccc5a67408fd5e0e139643054a943edcf24feff85b4709b300c3892c0",
-  clientToolContractSha256: "e84fa3eb9438292120dd3e74803f6b24ca1281db4f00b12d05960ac9d35336b9",
+  clientVersion: "0.70.5",
+  extensionVersion: "0.70.5",
+  clientSha256: "b0095108a0ce7fd89e6fa4dfa629595f6487533b9597a7e8dc1a8297c519502a",
+  clientToolContractSha256: "35dff71c333021f6b6961037d4f2fcfd15db3e489f54d2cf7e9193efc8ab93a6",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 68,
-  behaviorTestsSha256: "3d649f54f38993b2576fdb711864dcc4613b6a25d3c22bb4a5705664d72d84e1",
+  behaviorTestsCount: 69,
+  behaviorTestsSha256: "55159b9e1fa3763b9855ae0657548070bb42bc0a8c7fabc115918ba1f3d72542",
   clientTools: [
     "add_element",
     "check_element",
@@ -208,6 +208,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "maxConversations",
     "maxTurns",
     "memoryRaw",
+    "memoryRecordsRaw",
     "model",
     "noteColor",
     "panelPos",
@@ -225,12 +226,14 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "serverUrl",
     "serverUsername",
     "settingsDensity",
+    "showAdvancedSettings",
     "shortcutKey",
     "shotKey",
     "shotMode",
     "showUsageStats",
     "siteCustomSystemPrompt",
     "siteMemoryRaw",
+    "siteMemoryRecordsRaw",
     "siteOverrides",
     "siteToolsRaw",
     "trajectoryEnabled",
@@ -775,9 +778,15 @@ function toolContractsInDefinitions(source, names) {
 
 function extractSettingsFields(source) {
   const literal = extractAssignedLiteral(source, "DEFAULT_CHAT_SETTINGS");
-  return [...literal.slice(1, -1).matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*:/gu)]
-    .map((match) => match[1])
-    .sort();
+  const fields = [
+    ...[...literal.slice(1, -1).matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*:/gu)].map(
+      (match) => match[1],
+    ),
+    ...[...source.matchAll(/\bDEFAULT_CHAT_SETTINGS\.([A-Za-z_$][\w$]*)\s*=/gu)].map(
+      (match) => match[1],
+    ),
+  ];
+  return [...new Set(fields)].sort();
 }
 
 function extractServerRoutes(source) {

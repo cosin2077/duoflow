@@ -31,6 +31,7 @@ import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ConversationListItem {
   runId: AgentRun["id"];
+  conversationId?: string;
   title: string;
   status: RunStatus;
   updatedAt: number;
@@ -49,6 +50,7 @@ export interface ConversationMenuProps {
   activeRunId?: string | undefined;
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
   onExportTrajectory?: ((runId: AgentRun["id"]) => Promise<{ traceCount: number }>) | undefined;
+  onManageTrajectory?: ((conversationId?: string) => void) | undefined;
   onSelect?: ((runId: AgentRun["id"], messageId?: CanonicalMessage["id"]) => void) | undefined;
   onRename?: ((runId: AgentRun["id"], title: string) => void) | undefined;
   onDelete?: ((runId: AgentRun["id"]) => void) | undefined;
@@ -96,6 +98,7 @@ export function ConversationMenu({
   activeRunId,
   onStartTrajectoryRecording,
   onExportTrajectory,
+  onManageTrajectory,
   onSelect,
   onRename,
   onDelete,
@@ -509,6 +512,18 @@ export function ConversationMenu({
                         : "从现在开始记录"}
                   </button>
                 ) : null}
+                <button
+                  type="button"
+                  disabled={!onManageTrajectory}
+                  onClick={() => {
+                    if (!onManageTrajectory) return;
+                    setOpen(false);
+                    onManageTrajectory(selectedConversation?.conversationId);
+                  }}
+                >
+                  <Activity aria-hidden="true" size={14} />
+                  管理执行轨迹
+                </button>
               </div>
               {trajectoryMessage ? (
                 <p className="wa-trajectory-menu-status" role="status">

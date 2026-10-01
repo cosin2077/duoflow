@@ -25,7 +25,7 @@ export type ExtensionReadiness = z.infer<typeof ReadinessSchema>;
 
 export interface ExtensionSource {
   readiness(): Promise<ExtensionReadiness>;
-  openSettings(): Promise<void>;
+  openSettings(options?: { focus?: "trajectory"; conversationId?: string }): Promise<void>;
   openCustomTools?(): Promise<void>;
   openUrl?(url: string): Promise<void>;
   savePageLayout?(settings: PageLayoutSettings): Promise<void>;
@@ -36,8 +36,12 @@ export const chromeExtensionSource: ExtensionSource = {
   async readiness() {
     return ReadinessSchema.parse(await createChromeRpcClient().call("system.readiness", {}));
   },
-  async openSettings() {
-    await createChromeRpcClient().call("extension.open", { view: "settings" });
+  async openSettings(options) {
+    await createChromeRpcClient().call("extension.open", {
+      view: "settings",
+      ...(options?.focus === undefined ? {} : { focus: options.focus }),
+      ...(options?.conversationId === undefined ? {} : { conversationId: options.conversationId }),
+    });
   },
   async openCustomTools() {
     await createChromeRpcClient().call("extension.open", {

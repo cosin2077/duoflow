@@ -17,6 +17,7 @@ export interface ToolExecutionContext {
   sessionId?: string;
   approvalGranted?: boolean;
   signal?: AbortSignal;
+  verifyLease?: () => Promise<boolean>;
   researchMode?: boolean;
   taskCycleId?: string;
   approvalContext?: ToolApprovalContext;

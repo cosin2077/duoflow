@@ -599,6 +599,22 @@ describe("MessageList", () => {
     expect(screen.queryByRole("img", { name: "危险图" })).not.toBeInTheDocument();
   });
 
+  it("preserves upstream-safe Markdown link protocols and blocks executable URLs", () => {
+    const assistant = message(
+      "assistant",
+      "[磁力下载](magnet:?xt=urn:btih:abc&dn=Sample)\n\n[站内路径](/downloads)\n\n[危险链接](javascript:alert%281%29)",
+    );
+
+    render(<MessageList messages={[assistant]} />);
+
+    expect(screen.getByRole("link", { name: "磁力下载" })).toHaveAttribute(
+      "href",
+      "magnet:?xt=urn:btih:abc&dn=Sample",
+    );
+    expect(screen.getByRole("link", { name: "站内路径" })).toHaveAttribute("href", "/downloads");
+    expect(screen.getByRole("link", { name: "危险链接" })).toHaveAttribute("href", "#");
+  });
+
   it("opens Markdown images in a modal lightbox and isolates the chat", async () => {
     const user = userEvent.setup();
     const remote = message("assistant", "![页面截图](https://cdn.example.test/shot.png)");
@@ -1362,6 +1378,38 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "从现在开始记录" }));
     await waitFor(() => expect(onStartTrajectoryRecording).toHaveBeenCalledWith(runId));
     expect(await screen.findByRole("button", { name: "正在记录" })).toBeDisabled();
+  });
+
+  it("opens trajectory management filtered to the selected conversation", async () => {
+    const runId = RunIdSchema.parse(createId("run"));
+    const activeMessage = message("user", "查看当前轨迹");
+    const onManageTrajectory = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="completed"
+        conversations={[
+          {
+            runId,
+            conversationId: activeMessage.conversationId,
+            title: "页面研究",
+            status: "completed",
+            updatedAt: 2,
+            messages: [activeMessage],
+          },
+        ]}
+        activeRunId={runId}
+        onManageTrajectory={onManageTrajectory}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await user.click(screen.getByRole("button", { name: "管理执行轨迹" }));
+
+    expect(onManageTrajectory).toHaveBeenCalledWith(activeMessage.conversationId);
+    expect(screen.queryByRole("dialog", { name: "工作台" })).not.toBeInTheDocument();
   });
 
   it("closes the library when settings is opened without a pointer event", async () => {

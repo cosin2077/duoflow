@@ -141,6 +141,32 @@ describe("background runtime message handler", () => {
     expect(deps.openSettings).toHaveBeenCalledTimes(1);
   });
 
+  it("opens trajectory settings with a bounded conversation filter", async () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+
+    await expect(
+      handle(
+        request("extension.open", {
+          view: "settings",
+          focus: "trajectory",
+          conversationId: "conversation_example",
+        }),
+        { tab: { id: 5 } },
+      ),
+    ).resolves.toMatchObject({ ok: true, value: { opened: true } });
+    expect(deps.openSettings).toHaveBeenCalledWith(5, "trajectory", "conversation_example");
+    await expect(
+      handle(
+        request("extension.open", {
+          view: "settings",
+          conversationId: "conversation_example",
+        }),
+        { tab: { id: 5 } },
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+  });
+
   it("rejects privileged routes from an untrusted sender before dispatch", async () => {
     const deps = dependencies();
     deps.isTrusted.mockReturnValue(false);

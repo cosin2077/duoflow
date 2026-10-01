@@ -135,6 +135,7 @@ describe("runAgent", () => {
       [
         { type: "tool-call", id: "batch-1", name: "page_snapshot", arguments: {} },
         { type: "tool-call", id: "batch-2", name: "page_snapshot", arguments: {} },
+        { type: "tool-call", id: "batch-3", name: "page_snapshot", arguments: {} },
         { type: "finish", reason: "tool_calls" },
       ],
     ];
@@ -151,15 +152,25 @@ describe("runAgent", () => {
           return failure;
         },
         async dispatchBatch(calls) {
-          return calls.map(() => failure);
+          return calls.map((_, index) =>
+            index === 0 ? failure : { ok: true, observation: `settled-${index}` },
+          );
         },
       },
       async checkpoint(checkpoint) {
         checkpoints.push(checkpoint);
       },
     });
-    expect(result).toMatchObject({ incompleteReason: "no_progress", toolCalls: 5 });
-    expect(checkpoints.filter(({ type }) => type === "tool-result")).toHaveLength(5);
+    expect(result).toMatchObject({ incompleteReason: "no_progress", toolCalls: 6 });
+    const results = checkpoints.filter(
+      (checkpoint): checkpoint is Extract<AgentCheckpoint, { type: "tool-result" }> =>
+        checkpoint.type === "tool-result",
+    );
+    expect(results).toHaveLength(6);
+    expect(results.slice(-2).map(({ result }) => result.observation)).toEqual([
+      "settled-1",
+      "settled-2",
+    ]);
   });
 
   it("checkpoints one stable streaming assistant message before the model finishes", async () => {

@@ -27,6 +27,36 @@ afterEach(async () => {
 });
 
 describe("extension archive", () => {
+  it("preserves the global advanced settings preference in its portable settings payload", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const restoredDatabase = new WebAssistDatabase(`archive-restored-${crypto.randomUUID()}`);
+    databases.push(database, restoredDatabase);
+    const exportedSettings = SettingsSnapshotSchema.parse({
+      ...settings,
+      agent: { ...settings.agent, showAdvancedSettings: true },
+    });
+    let restoredSettings = settings;
+
+    const bundle = await createExtensionArchive(database, exportedSettings);
+    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
+      bundle.chunks.get(hash),
+    );
+    expect(validated.globals.settings).toMatchObject({ showAdvancedSettings: true });
+
+    await restoreExtensionArchive(
+      restoredDatabase,
+      {
+        getSnapshot: async () => settings,
+        replaceSnapshot: async (value) => {
+          restoredSettings = value;
+          return value;
+        },
+      },
+      bundle,
+    );
+    expect(restoredSettings.agent.showAdvancedSettings).toBe(true);
+  });
+
   it("derives site attachment and task counts from portable records", async () => {
     const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
     databases.push(database);
