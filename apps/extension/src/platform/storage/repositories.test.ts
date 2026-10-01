@@ -1062,6 +1062,49 @@ describe("SettingsStore", () => {
     });
   });
 
+  it("restores an encrypted site API key while preserving local custom headers", async () => {
+    const settings = new SettingsStore(createStorageArea());
+    const profile = ProviderProfileSchema.parse({
+      id: "primary",
+      name: "Primary",
+      kind: "openai-compatible",
+      baseUrl: "https://provider.example/v1",
+      model: "agent-model",
+    });
+    await settings.saveProviderProfile(profile, {
+      siteKey: "docs.example.com",
+      override: {
+        apiKey: "local-site-secret",
+        customHeaders: { "X-Local-Auth": "local-header-secret" },
+      },
+    });
+
+    await settings.replaceSnapshot(
+      {
+        providers: {
+          profiles: [profile],
+          activeProfileId: "primary",
+          siteOverrides: {
+            "docs.example.com": { apiKey: "encrypted-site-secret", model: "site-model" },
+          },
+        },
+      },
+      { includeIncomingSiteApiKeys: true },
+    );
+
+    await expect(settings.getSnapshot()).resolves.toMatchObject({
+      providers: {
+        siteOverrides: {
+          "docs.example.com": {
+            apiKey: "encrypted-site-secret",
+            model: "site-model",
+            customHeaders: { "X-Local-Auth": "local-header-secret" },
+          },
+        },
+      },
+    });
+  });
+
   it("saves product setting domains atomically and exposes only public status", async () => {
     const settings = new SettingsStore(createStorageArea());
     await settings.saveProviderProfile({

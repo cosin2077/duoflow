@@ -225,13 +225,17 @@ export function restorePortableBackup(
 
 interface BackupSettingsStore {
   getSnapshot(): Promise<SettingsSnapshot>;
-  replaceSnapshot(settings: SettingsSnapshot): Promise<SettingsSnapshot>;
+  replaceSnapshot(
+    settings: SettingsSnapshot,
+    options?: { includeIncomingSiteApiKeys?: boolean },
+  ): Promise<SettingsSnapshot>;
 }
 
 export function restorePortableBackupAndSettings(
   database: WebAssistDatabase,
   settings: BackupSettingsStore,
   input: PortableBackup,
+  options: { includeIncomingSiteApiKeys?: boolean } = {},
 ): Promise<void> {
   return withRestoreLock(database, async () => {
     const backup = PortableBackupSchema.parse(input);
@@ -241,12 +245,14 @@ export function restorePortableBackupAndSettings(
     try {
       await database.restoreSnapshots.update("pending", { phase: "applying" });
       await restorePortableBackupUnlocked(database, backup);
-      await settings.replaceSnapshot(backup.settings);
+      await settings.replaceSnapshot(backup.settings, options);
       await database.restoreSnapshots.delete("pending");
     } catch (error) {
       try {
         await restorePortableBackupUnlocked(database, previousDatabase);
-        await settings.replaceSnapshot(previousSettings);
+        await settings.replaceSnapshot(previousSettings, {
+          includeIncomingSiteApiKeys: true,
+        });
         await runRollbackContinuation(error);
         await database.restoreSnapshots.delete("pending");
       } catch {

@@ -1490,6 +1490,44 @@ export default defineBackground(() => {
       },
       {
         database,
+        renameConversation: (id, title, expectedRevision) =>
+          workflow.then((agent) => agent.renameConversationById(id, title, expectedRevision)),
+        deleteConversation: (id, expectedRevision) =>
+          workflow.then((agent) => agent.deleteConversationById(id, expectedRevision)),
+        revealConversation: async (id, origin) => {
+          const runs = (await database.runs.where("conversationId").equals(id).toArray())
+            .filter((run) => run.target?.tabId !== undefined && run.target.url !== undefined)
+            .sort((left, right) => right.updatedAt - left.updatedAt);
+          const tabIds = runs.flatMap((run) => {
+            const target = run.target;
+            if (!target?.url || target.tabId === undefined) return [];
+            try {
+              return new URL(target.url).origin === origin ? [target.tabId] : [];
+            } catch {
+              return [];
+            }
+          });
+          for (const tabId of tabIds) {
+            const revealed = await (async () => {
+              try {
+                const tab = await chrome.tabs.get(tabId);
+                if (!tab.url || new URL(tab.url).origin !== origin) return false;
+                await chrome.tabs.update(tab.id, { active: true });
+                if (tab.windowId !== undefined) {
+                  await chrome.windows.update(tab.windowId, { focused: true });
+                }
+                return true;
+              } catch {
+                return false;
+              }
+            })();
+            if (revealed) return "revealed" as const;
+          }
+          return "not_found" as const;
+        },
+        openSourcePage: async (url) => {
+          await chrome.tabs.create({ url, active: true });
+        },
         memories: runtimeMemories,
         search: researchSearch,
         fetch,

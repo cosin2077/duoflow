@@ -79,6 +79,8 @@ export function toolSummary(call: CanonicalToolCall): string {
       return `标注「${String(args.text ?? "").slice(0, 20)}」`;
     case "manage_annotations":
       return `管理标注（${String(args.action ?? "")}）`;
+    case "manage_agent_library":
+      return `管理资料库（${String(args.action ?? "")}）`;
     case "web_search":
       return `搜索「${String(args.query ?? "").slice(0, 20)}」`;
     case "web_extract":

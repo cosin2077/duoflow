@@ -1,6 +1,7 @@
 import {
   ArtifactIdSchema,
   domainError,
+  type Conversation,
   type PageTarget,
   type ToolDefinition,
 } from "@web-assist/contracts";
@@ -25,6 +26,7 @@ import {
   registerBrowserRuntimeTools,
 } from "./browser-runtime-tools";
 import { registerConversationTools } from "./conversation-tools";
+import { registerAgentLibraryTool } from "./library-tools";
 import { MAX_FILE_BYTES, type FileSystemService } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 import { registerFileTools } from "./file-tools";
@@ -123,6 +125,17 @@ export interface BrowserToolDependencies {
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
   requestCompaction: BrowserRuntimeToolDependencies["requestCompaction"];
   openBackgroundTask?: BrowserRuntimeToolDependencies["openBackgroundTask"];
+  renameConversation?: (
+    id: Conversation["id"],
+    title: string,
+    expectedRevision: number,
+  ) => Promise<Conversation>;
+  deleteConversation?: (id: Conversation["id"], expectedRevision: number) => Promise<void>;
+  revealConversation?: (
+    id: Conversation["id"],
+    origin: string,
+  ) => Promise<"revealed" | "source_page_opened" | "not_found">;
+  openSourcePage?: (url: string) => Promise<void>;
   isPageModificationEnabled(): Promise<boolean>;
   resolveUiToolDefinition?: (
     name: string,
@@ -268,6 +281,26 @@ export function createBrowserToolRegistry(
     ...(dependencies.legacyAnnotationTools === undefined
       ? {}
       : { legacyAnnotationTools: dependencies.legacyAnnotationTools }),
+  });
+  registerAgentLibraryTool(registry, {
+    database: dependencies.database,
+    pageAnnotations,
+    ...(dependencies.renameConversation === undefined
+      ? {}
+      : { renameConversation: dependencies.renameConversation }),
+    ...(dependencies.deleteConversation === undefined
+      ? {}
+      : { deleteConversation: dependencies.deleteConversation }),
+    ...(dependencies.revealConversation === undefined
+      ? {}
+      : { revealConversation: dependencies.revealConversation }),
+    ...(dependencies.openSourcePage === undefined
+      ? {}
+      : { openSourcePage: dependencies.openSourcePage }),
+    ...(dependencies.renderAnnotations === undefined
+      ? {}
+      : { renderAnnotations: dependencies.renderAnnotations }),
+    sendPageCommand: async (target, command) => send(target, command),
   });
   registerModelProcessingTools(registry, dependencies.modelProcessing);
   registerFileSystemTool(registry, dependencies.fileSystem);

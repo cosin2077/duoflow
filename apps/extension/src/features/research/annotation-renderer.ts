@@ -1113,6 +1113,12 @@ export class PageAnnotationRenderer {
   private readonly card: PageAnnotationCard;
   private interactionLocked = false;
   private readonly isExternalUiLocked: () => boolean;
+  private observer: MutationObserver | undefined;
+  private reconcileTimer: number | undefined;
+  private autoRecoveryFingerprint = "";
+  private autoRecoveryAttempts = 0;
+  private autoRecoveryWindowStart = 0;
+  private autoRecoveryWindowAttempts = 0;
 
   constructor(
     onRetry?: PageAnnotationRetryHandler,
@@ -1261,6 +1267,7 @@ export class PageAnnotationRenderer {
         results.push({ id: record.id, status: "unresolved", reason: "range_render_failed" });
       }
     }
+    this.observePageMutations(root);
     return results;
   }
 
@@ -1274,6 +1281,16 @@ export class PageAnnotationRenderer {
   }
 
   clear(): void {
+    this.observer?.disconnect();
+    this.observer = undefined;
+    if (this.reconcileTimer !== undefined) {
+      this.document.defaultView?.clearTimeout(this.reconcileTimer);
+      this.reconcileTimer = undefined;
+    }
+    this.clearVisuals();
+  }
+
+  private clearVisuals(): void {
     this.card.clear();
     for (const dispose of this.listeners.splice(0)) dispose();
     this.records.clear();
@@ -1293,6 +1310,67 @@ export class PageAnnotationRenderer {
       element.style.outline = previous.outline;
     }
     this.outlined.clear();
+  }
+
+  private observePageMutations(root: Document | HTMLElement): void {
+    const Observer = this.document.defaultView?.MutationObserver;
+    const pageRoot = root instanceof Document ? root.body : root;
+    if (!Observer || !pageRoot) return;
+    this.observer?.disconnect();
+    this.observer = new Observer((mutations) => {
+      if (mutations.length === 0) return;
+      this.scheduleAutomaticReconcile(pageRoot);
+    });
+    this.observer.observe(pageRoot, { childList: true, subtree: true, characterData: true });
+  }
+
+  private renderedTargetsStillPresent(): boolean {
+    for (const record of this.records.values()) {
+      if (record.tombstone) continue;
+      const target = [...this.document.querySelectorAll<HTMLElement>("[data-web-assist-annotation-v3]")]
+        .find((candidate) => candidate.dataset.webAssistAnnotationV3 === record.id);
+      if (!target?.isConnected) return false;
+      if (
+        record.target.kind === "text" &&
+        target.textContent !== record.target.anchor.exact
+      ) return false;
+    }
+    return true;
+  }
+
+  private pageTextFingerprint(root: HTMLElement): string {
+    const value = (root.textContent ?? "").slice(0, 250_000);
+    let hash = 2_166_136_261;
+    for (let index = 0; index < value.length; index += 1) {
+      hash = Math.imul(hash ^ value.charCodeAt(index), 16_777_619);
+    }
+    return `${value.length}:${hash >>> 0}`;
+  }
+
+  private scheduleAutomaticReconcile(root: HTMLElement): void {
+    if (this.reconcileTimer !== undefined) {
+      this.document.defaultView?.clearTimeout(this.reconcileTimer);
+    }
+    const view = this.document.defaultView;
+    if (!view) return;
+    this.reconcileTimer = view.setTimeout(() => {
+      this.reconcileTimer = undefined;
+      if (!root.isConnected || this.renderedTargetsStillPresent()) return;
+      const fingerprint = this.pageTextFingerprint(root);
+      if (fingerprint !== this.autoRecoveryFingerprint) {
+        this.autoRecoveryFingerprint = fingerprint;
+        this.autoRecoveryAttempts = 0;
+      }
+      const now = Date.now();
+      if (now - this.autoRecoveryWindowStart >= 10_000) {
+        this.autoRecoveryWindowStart = now;
+        this.autoRecoveryWindowAttempts = 0;
+      }
+      if (this.autoRecoveryAttempts >= 3 || this.autoRecoveryWindowAttempts >= 3) return;
+      this.autoRecoveryAttempts += 1;
+      this.autoRecoveryWindowAttempts += 1;
+      void Promise.resolve().then(() => this.render([...this.records.values()], root));
+    }, 150);
   }
 
   private selectCandidate(

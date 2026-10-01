@@ -568,6 +568,16 @@ class ApprovalPause extends Error {
 }
 
 const terminalStatuses = new Set(["completed", "failed", "aborted"]);
+
+function conversationSiteOrigin(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.origin : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const PARALLEL_TOOL_NAMES = new Set(["web_search", "web_extract", "fetch_url", "spawn_sub_agent"]);
 
 function activeToolCallIds(run: AgentRun): ToolCall["id"][] {
@@ -836,10 +846,12 @@ export class AgentWorkflow {
       now,
       parsed.artifactIds,
     );
+    const siteOrigin = conversationSiteOrigin(parsed.target.url);
     const conversation = ConversationSchema.parse({
       id: conversationId,
       title: "新对话",
       titleSource: "default",
+      ...(siteOrigin === undefined ? {} : { siteOrigin }),
       messageIds: [firstMessage.id],
       createdAt: now,
       updatedAt: now,
@@ -880,10 +892,12 @@ export class AgentWorkflow {
     if (!target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
     const now = this.now();
+    const siteOrigin = conversationSiteOrigin(target.url);
     const conversation = ConversationSchema.parse({
       id: ConversationIdSchema.parse(createId("conversation")),
       title: "新对话",
       titleSource: "default",
+      ...(siteOrigin === undefined ? {} : { siteOrigin }),
       messageIds: [],
       createdAt: now,
       updatedAt: now,
@@ -900,10 +914,12 @@ export class AgentWorkflow {
     if (!target.documentId)
       throw domainError("STALE_TARGET", "The page document is not registered");
     const now = this.now();
+    const siteOrigin = conversationSiteOrigin(target.url);
     const conversation = ConversationSchema.parse({
       id: ConversationIdSchema.parse(`c_tab_task_${crypto.randomUUID()}`),
       title: "后台任务",
       titleSource: "system",
+      ...(siteOrigin === undefined ? {} : { siteOrigin }),
       messageIds: [],
       createdAt: now,
       updatedAt: now,
@@ -1513,6 +1529,62 @@ export class AgentWorkflow {
         throw domainError("INVALID_CONFIGURATION", "The active conversation cannot be deleted");
       }
       await this.removeConversationAggregate(current, relatedRuns);
+    });
+  }
+
+  async renameConversationById(
+    conversationId: Conversation["id"],
+    title: string,
+    expectedRevision: number,
+  ): Promise<Conversation> {
+    const normalizedTitle = title.trim().slice(0, 200);
+    if (!normalizedTitle)
+      throw domainError("INVALID_MESSAGE", "Conversation title cannot be empty");
+    return this.conversationLease.run(conversationId, async () => {
+      const current = await this.conversations.get(conversationId);
+      if (!current) throw domainError("NOT_FOUND", "Conversation not found");
+      if (current.conversation.revision !== expectedRevision) {
+        throw domainError("REVISION_CONFLICT", "revision conflict", false, {
+          actualRevision: current.conversation.revision,
+        });
+      }
+      const renamed = ConversationSchema.parse({
+        ...current.conversation,
+        title: normalizedTitle,
+        titleSource: "manual",
+        revision: current.conversation.revision + 1,
+        updatedAt: this.now(),
+      });
+      await this.conversations.save(renamed, current.messages);
+      return renamed;
+    });
+  }
+
+  async deleteConversationById(
+    conversationId: Conversation["id"],
+    expectedRevision: number,
+  ): Promise<void> {
+    await this.conversationLease.run(conversationId, async () => {
+      const snapshot = await this.conversations.get(conversationId);
+      if (!snapshot) throw domainError("NOT_FOUND", "Conversation not found");
+      if (snapshot.conversation.revision !== expectedRevision) {
+        throw domainError("REVISION_CONFLICT", "revision conflict", false, {
+          actualRevision: snapshot.conversation.revision,
+        });
+      }
+      const relatedRuns = (await this.options.supervisor.listRuns()).filter(
+        (run) => run.conversationId === conversationId,
+      );
+      if (
+        relatedRuns.some(
+          (run) =>
+            this.active.has(run.id) ||
+            (!terminalStatuses.has(run.status) && run.status !== "created"),
+        )
+      ) {
+        throw domainError("CONVERSATION_BUSY", "The active conversation cannot be deleted");
+      }
+      await this.removeConversationAggregate(snapshot, relatedRuns);
     });
   }
 

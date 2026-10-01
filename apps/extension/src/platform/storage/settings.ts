@@ -236,7 +236,10 @@ export class SettingsStore {
     return projectPublicSettings(next);
   }
 
-  async replaceSnapshot(input: unknown): Promise<SettingsSnapshot> {
+  async replaceSnapshot(
+    input: unknown,
+    options: { includeIncomingSiteApiKeys?: boolean } = {},
+  ): Promise<SettingsSnapshot> {
     const incoming = SettingsSnapshotSchema.parse(input);
     return this.updateSnapshot(async (current) => {
       return SettingsSnapshotSchema.parse({
@@ -247,7 +250,7 @@ export class SettingsStore {
           search: current.services.search,
           server: current.services.server,
         },
-        providers: preserveLocalProviderSecrets(incoming.providers, current.providers),
+        providers: preserveLocalProviderSecrets(incoming.providers, current.providers, options),
       });
     });
   }

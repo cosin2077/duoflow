@@ -494,7 +494,7 @@ describe("SettingsView", () => {
     await user.clear(model);
     await user.type(model, "site-model");
 
-    expect(screen.getByText("待确认保存范围")).toBeInTheDocument();
+    expect(screen.getByText("编辑中，失焦后保存")).toBeInTheDocument();
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
     expect(source.saveProvider).not.toHaveBeenCalled();
 
@@ -511,7 +511,7 @@ describe("SettingsView", () => {
     );
     expect(pin).toHaveAttribute("aria-pressed", "true");
     expect(await screen.findByText("全局与本站配置已保存")).toBeVisible();
-    expect(screen.queryByText("待确认保存范围")).not.toBeInTheDocument();
+    expect(screen.queryByText("编辑中，失焦后保存")).not.toBeInTheDocument();
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
     expect(source.saveProvider).toHaveBeenCalledOnce();
   });
@@ -553,7 +553,7 @@ describe("SettingsView", () => {
         { siteKey: "docs.example.com" },
       ),
     );
-    expect(screen.queryByText("待确认保存范围")).not.toBeInTheDocument();
+    expect(screen.queryByText("编辑中，失焦后保存")).not.toBeInTheDocument();
   });
 
   it("resumes the pending global provider save when pin activation is cancelled", async () => {
@@ -1074,7 +1074,7 @@ describe("SettingsView", () => {
     });
     fireEvent.change(prompt, { target: { value: "本站草稿" } });
 
-    expect(screen.getByText("待确认保存范围")).toBeInTheDocument();
+    expect(screen.getByText("编辑中，失焦后保存")).toBeInTheDocument();
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
     expect(source.saveExtensions).not.toHaveBeenCalled();
 
@@ -1088,7 +1088,7 @@ describe("SettingsView", () => {
         }),
       ),
     );
-    expect(screen.queryByText("待确认保存范围")).not.toBeInTheDocument();
+    expect(screen.queryByText("编辑中，失焦后保存")).not.toBeInTheDocument();
   });
 
   it("refreshes idle settings when another extension context saves a snapshot", async () => {

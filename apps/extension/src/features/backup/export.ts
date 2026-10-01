@@ -12,10 +12,25 @@ import {
 
 const DEFAULT_PBKDF2_ITERATIONS = 310_000;
 
-function portableSettings(settings: SettingsSnapshot): SettingsSnapshot {
+function portableSettings(
+  settings: SettingsSnapshot,
+  options: { includeSiteApiKeys?: boolean } = {},
+): SettingsSnapshot {
+  const providers = withoutProviderSecrets(settings.providers);
+  if (options.includeSiteApiKeys === true) {
+    const siteOverrides = { ...providers.siteOverrides };
+    for (const [siteKey, override] of Object.entries(settings.providers.siteOverrides)) {
+      if (!Object.hasOwn(override, "apiKey")) continue;
+      siteOverrides[siteKey] = {
+        ...siteOverrides[siteKey],
+        apiKey: override.apiKey,
+      };
+    }
+    providers.siteOverrides = siteOverrides;
+  }
   return SettingsSnapshotSchema.parse({
     ...settings,
-    providers: withoutProviderSecrets(settings.providers),
+    providers,
     services: {
       ...settings.services,
       search: { apiKey: "" },
@@ -36,6 +51,7 @@ export async function createPortableBackup(
   database: WebAssistDatabase,
   settings: SettingsSnapshot,
   createdAt = Date.now(),
+  options: { includeSiteApiKeys?: boolean } = {},
 ): Promise<PortableBackup> {
   const [
     runs,
@@ -157,7 +173,7 @@ export async function createPortableBackup(
   return PortableBackupSchema.parse({
     schemaVersion: 6,
     createdAt,
-    settings: portableSettings(settings),
+    settings: portableSettings(settings, options),
     records: {
       runs: visibleRuns,
       runEvents: runEvents.filter((event) => visibleRunIds.has(event.runId)),

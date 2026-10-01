@@ -1119,7 +1119,7 @@ describe("ChatShell", () => {
     );
 
     const assistant = screen.getByText("第一段").closest(".wa-message-assistant");
-    expect(assistant).toHaveTextContent("◉ 生成中…");
+    expect(assistant).toHaveTextContent("生成中…");
     const trace = assistant?.querySelector(".wa-execution-trace");
     expect(trace).toBeInTheDocument();
     expect(trace?.querySelector(".wa-execution-trace-status")).toHaveClass("is-active");

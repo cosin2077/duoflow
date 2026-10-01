@@ -29,7 +29,6 @@ import { createTextQuoteForText } from "../features/research/text-quote";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
 import {
   checkElement,
-  clickElement,
   clickElementAt,
   dragElement,
   hoverElement,
@@ -124,6 +123,24 @@ function uploadAccepts(input: HTMLInputElement, file: { name: string; mimeType: 
 function isExtensionMutationTarget(node: Node): boolean {
   const element = node instanceof Element ? node : node.parentElement;
   return element?.closest("[data-web-assist-root], .wa-root") !== null;
+}
+
+function clickTargetStillMatches(
+  document: Document,
+  element: Element,
+  x: number,
+  y: number,
+  link: HTMLAnchorElement | null,
+  href: string,
+): boolean {
+  if (!element.isConnected || element.ownerDocument !== document) return false;
+  if (element.closest("a[href]") !== link || (link?.href ?? "") !== href) return false;
+  const rect = element.getBoundingClientRect();
+  const latestX = rect.left + rect.width / 2;
+  const latestY = rect.top + rect.height / 2;
+  if (Math.abs(latestX - x) > 2 || Math.abs(latestY - y) > 2) return false;
+  const top = document.elementFromPoint?.(x, y);
+  return !top || top === element || element.contains(top) || isExtensionMutationTarget(top);
 }
 
 function notifyReadingAidChange(
@@ -412,9 +429,28 @@ export class ContentPageExecutor {
   async click(command: ClickCommand): Promise<ClickOutcome> {
     const parsed = ClickCommandSchema.parse({ type: "click", ...command });
     const target = this.resolve(parsed.index, parsed.revision);
+    target.scrollIntoView?.({ block: "center", inline: "center" });
+    const bounds = target.getBoundingClientRect();
+    const x = bounds.left + bounds.width / 2;
+    const y = bounds.top + bounds.height / 2;
+    const link = target.closest("a[href]") as HTMLAnchorElement | null;
+    const href = link?.href ?? "";
     this.showOperationPointer(target, "点击", true);
     try {
-      return await this.observeClickEffect(target, () => clickElement(target, parsed));
+      if (!clickTargetStillMatches(this.document, target, x, y, link, href)) {
+        throw new PageControlError(
+          "STALE_TARGET",
+          "点击前目标位置或链接已变化，请重新获取页面快照后重试",
+        );
+      }
+      (target as Element & { focus?: () => void }).focus?.();
+      if (!clickTargetStillMatches(this.document, target, x, y, link, href)) {
+        throw new PageControlError(
+          "STALE_TARGET",
+          "聚焦后点击目标已变化，请重新获取页面快照后重试",
+        );
+      }
+      return await this.observeClickEffect(target, () => clickElementAt(target, x, y, parsed));
     } finally {
       this.hideOperationPointer();
     }
@@ -1030,7 +1066,43 @@ export class ContentPageExecutor {
     pointer?.moveTo(clientX, clientY);
     pointer?.highlightElement(target, "点击");
     pointer?.pulse();
+    const originalLink = target.closest("a[href]") as HTMLAnchorElement | null;
+    const originalHref = originalLink?.href ?? "";
     try {
+      const latest = this.resolveClickAt({
+        type: "resolveClickAt",
+        x: command.x,
+        y: command.y,
+        space: command.space,
+        ...(command.originX === undefined ? {} : { originX: command.originX }),
+        ...(command.originY === undefined ? {} : { originY: command.originY }),
+      });
+      if (
+        latest.target !== target ||
+        target.closest("a[href]") !== originalLink ||
+        (originalLink?.href ?? "") !== originalHref
+      ) {
+        throw new PageControlError("STALE_TARGET", "点击前坐标命中目标已变化，请重新截图并重试");
+      }
+      const focusTarget =
+        target.closest("a[href],button,input,select,textarea,[contenteditable],[tabindex]") ??
+        target;
+      if (focusTarget instanceof HTMLElement) focusTarget.focus();
+      const focused = this.resolveClickAt({
+        type: "resolveClickAt",
+        x: command.x,
+        y: command.y,
+        space: command.space,
+        ...(command.originX === undefined ? {} : { originX: command.originX }),
+        ...(command.originY === undefined ? {} : { originY: command.originY }),
+      });
+      if (
+        focused.target !== target ||
+        target.closest("a[href]") !== originalLink ||
+        (originalLink?.href ?? "") !== originalHref
+      ) {
+        throw new PageControlError("STALE_TARGET", "聚焦后坐标命中目标已变化，请重新截图并重试");
+      }
       return await this.observeClickEffect(
         target,
         () => clickElementAt(target, clientX, clientY, command),

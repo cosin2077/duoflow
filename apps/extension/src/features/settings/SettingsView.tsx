@@ -791,7 +791,7 @@ export function SettingsView({
               {saveState === "error"
                 ? "部分更改未保存"
                 : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
-                  ? "待确认保存范围"
+                  ? "编辑中，失焦后保存"
                   : saveState === "saving"
                     ? "正在保存更改"
                     : saveState === "saved"
