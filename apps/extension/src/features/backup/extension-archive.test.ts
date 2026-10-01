@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { AgentStorageService } from "../agent/agent-storage";
 import { FileSystemService } from "../agent/file-system";
+import { SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
 import { createArchivePart, validateArchiveBundle } from "./archive";
 import { createExtensionArchive, restoreExtensionArchive } from "./extension-archive";
 
@@ -27,6 +28,30 @@ afterEach(async () => {
 });
 
 describe("extension archive", () => {
+  it("exports sharedStore in the interoperable globals and validates it on restore", async () => {
+    const source = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    await source.globalState.put({
+      key: SHARED_STORE_DATABASE_KEY,
+      value: {
+        data: { global: { progress: { value: { done: ["a"] }, description: "handoff", revision: "shared_fixture", updatedAt: 10 } } },
+        memos: { "task:batch_1": { next: { content: "continue", description: "", revision: "shared_memo", updatedAt: 11 } } },
+      },
+      updatedAt: 11,
+    });
+    const bundle = await createExtensionArchive(source, settings, { id: `device_${"f".repeat(32)}`, name: "Fixture" }, 12);
+    const validated = await validateArchiveBundle(bundle.manifest, async (hash) => bundle.chunks.get(hash));
+    expect(validated.globals.sharedStore).toMatchObject({ data: { global: { progress: { value: { done: ["a"] } } } } });
+    await restoreExtensionArchive(destination, {
+      getSnapshot: async () => settings,
+      replaceSnapshot: async (value) => value,
+    }, bundle);
+    await expect(destination.globalState.get(SHARED_STORE_DATABASE_KEY)).resolves.toMatchObject({
+      value: { memos: { "task:batch_1": { next: { content: "continue" } } } },
+    });
+  });
+
   it("preserves the global advanced settings preference in its portable settings payload", async () => {
     const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
     const restoredDatabase = new WebAssistDatabase(`archive-restored-${crypto.randomUUID()}`);
@@ -562,6 +587,10 @@ describe("extension archive", () => {
           },
         },
         globalStore: { project: { status: "ready" } },
+        sharedStore: {
+          data: { global: { progress: { value: { done: ["a"] }, description: "handoff", revision: "shared_fixture", updatedAt: 10 } } },
+          memos: { "task:batch_1": { next: { content: "continue", description: "", revision: "shared_memo", updatedAt: 11 } } },
+        },
       },
       chunks,
     );
@@ -603,6 +632,9 @@ describe("extension archive", () => {
     });
     expect(await database.globalState.get("memo:handoff")).toMatchObject({
       value: { content: "next step" },
+    });
+    await expect(database.globalState.get(SHARED_STORE_DATABASE_KEY)).resolves.toMatchObject({
+      value: { data: { global: { progress: { value: { done: ["a"] } } } } },
     });
     expect(await database.skills.get("global:global_tool")).toMatchObject({
       name: "global_tool",

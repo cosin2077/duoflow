@@ -1632,7 +1632,7 @@ describe("complete browser Agent tools", () => {
       false,
       conversationId,
     );
-    await execute(first, "global_store", { action: "set", key: "theme", value: "dark" }, runId);
+    await execute(first, "global_store", { action: "set", key: "theme", value: "dark", expectedRevision: null, confirmed: true }, runId, undefined, undefined, true, conversationId);
     await execute(
       first,
       "save_skill",
@@ -1701,7 +1701,7 @@ describe("complete browser Agent tools", () => {
     ).resolves.toEqual({ observation: '{"ok":true,"cleared":0}' });
     await expect(
       execute(restored, "global_store", { action: "get", key: "theme" }, runId),
-    ).resolves.toEqual({ observation: '"dark"' });
+    ).resolves.toMatchObject({ observation: expect.stringContaining('"value":"dark"') });
     const skills = await execute(restored, "manage_skills", { action: "list" }, runId);
     expect(skills.observation).toContain('"name":"summarize"');
     expect(skills.observation).toContain('"scope":"site"');
@@ -2488,20 +2488,25 @@ describe("complete browser Agent tools", () => {
       title: "站点交接",
       description: "下一页继续",
       content: "已经完成登录前检查，接下来核对订单。",
-    });
+      expectedRevision: null,
+      confirmed: true,
+    }, createId("run"), undefined, undefined, true);
     const listed = await execute(registry, "memo", { action: "list" });
     const loaded = await execute(registry, "memo", { action: "get", title: "站点交接" });
+    const loadedResult = JSON.parse(loaded.observation) as { revision: string };
     const deleted = await execute(registry, "memo", {
       action: "delete",
       title: "站点交接",
-    });
+      expectedRevision: loadedResult.revision,
+      confirmed: true,
+    }, createId("run"), undefined, undefined, true);
 
     expect(listed.observation).toContain('"title":"站点交接"');
     expect(listed.observation).not.toContain("已经完成登录前检查");
     expect(loaded.observation).toContain("已经完成登录前检查");
     expect(deleted.observation).toContain('"deleted":true');
     await expect(execute(registry, "memo", { action: "get", title: "站点交接" })).resolves.toEqual({
-      observation: '{"found":false,"title":"站点交接"}',
+      observation: '{"ok":true,"found":false,"title":"站点交接"}',
     });
   });
 

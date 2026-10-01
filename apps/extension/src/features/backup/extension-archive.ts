@@ -17,6 +17,7 @@ import {
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { AgentStorageService } from "../agent/agent-storage";
 import type { FileSystemArchive, FileSystemService } from "../agent/file-system";
+import { parseSharedStoreSnapshot, SHARED_STORE_DATABASE_KEY } from "../agent/shared-store";
 import { LifecycleHookInputSchema } from "../agent/lifecycle-hooks-schema";
 import { PageAutomationRuleInputSchema } from "../agent/page-automation-schema";
 import { applyServerConfigPayload, buildServerConfigPayload } from "../server/config";
@@ -479,7 +480,7 @@ async function importSiteConversations(
       convData: {
         conversations: Record<
           string,
-          { id: string; title?: string; messages: Array<Record<string, unknown>> }
+          { id: string; title?: string; sharedTaskId?: string; messages: Array<Record<string, unknown>> }
         >;
       };
     };
@@ -514,6 +515,10 @@ async function importSiteConversations(
           typeof source.title === "string" && source.title.trim()
             ? source.title.slice(0, 200)
             : "Imported conversation",
+        ...(typeof source.sharedTaskId === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u.test(source.sharedTaskId)
+          ? { sharedTaskId: source.sharedTaskId }
+          : {}),
+        siteOrigin: site.data.origin,
         messageIds: sourceMessages.map((message) => message.id),
         createdAt: now,
         updatedAt: now,
@@ -645,6 +650,9 @@ async function restoreUpstreamArchiveGlobals(
     return { key, value, updatedAt: now };
   });
   const memoEntries = parseUpstreamMemoRecords(globals.memo, now);
+  const sharedStore = globals.sharedStore === undefined
+    ? undefined
+    : parseSharedStoreSnapshot(globals.sharedStore);
   const skills = [
     ...parseUpstreamToolList(chatSettings.globalToolsRaw, "global", undefined, now),
     ...Object.entries(siteData).flatMap(([site, raw]) => {
@@ -666,7 +674,11 @@ async function restoreUpstreamArchiveGlobals(
         .filter(({ key }) => key.startsWith("memo:") || !key.startsWith("agent-home:"))
         .map(({ key }) => key),
     );
-    await database.globalState.bulkPut([...globalEntries, ...memoEntries]);
+    await database.globalState.bulkPut([
+      ...globalEntries,
+      ...memoEntries,
+      ...(sharedStore === undefined ? [] : [{ key: SHARED_STORE_DATABASE_KEY, value: sharedStore, updatedAt: now }]),
+    ]);
     await database.skills.clear();
     await database.skills.bulkPut(skills);
   });
@@ -783,6 +795,8 @@ export async function createExtensionArchive(
       )
     : undefined;
   const upstreamConfig = buildServerConfigPayload(backup.settings);
+  const sharedStoreRow = await database.globalState.get(SHARED_STORE_DATABASE_KEY);
+  const sharedStore = parseSharedStoreSnapshot(sharedStoreRow?.value);
   const privateGlobalStore = {
     portableBackup: backup,
     ...(storageFiles.length > 0
@@ -796,6 +810,7 @@ export async function createExtensionArchive(
       // extension-to-extension restore remains lossless.
       settings: upstreamConfig.chatSettings,
       siteData: upstreamConfig.siteData,
+      sharedStore,
       globalStore: privateGlobalStore,
       ...(pageAutomations === undefined ? {} : { pageAutomations }),
       ...(lifecycleHooks === undefined ? {} : { lifecycleHooks }),

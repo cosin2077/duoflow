@@ -41,6 +41,24 @@ export const GlobalJsonDirectoryBaselineSchema = z
     taskNamespaceCount: z.number().int().nonnegative().max(1_000_000),
   })
   .strict();
+export const SharedStoreDirectoryBaselineSchema = z
+  .object({
+    capturedAt: TimestampSchema,
+    error: z.boolean().optional(),
+    namespaces: z.array(
+      z.object({
+        namespace: z.string().min(1).max(256),
+        count: z.number().int().nonnegative().max(1_000_000),
+        items: z.array(z.object({
+          kind: z.enum(["data", "memo"]),
+          name: z.string().min(1).max(160),
+          description: z.string().max(80),
+          revision: z.string().regex(/^shared_[A-Za-z0-9_-]{1,100}$/u),
+        }).strict()).max(5),
+      }).strict(),
+    ).max(3),
+  })
+  .strict();
 export const ModelUsageSchema = z
   .object({
     inputTotal: z.number().int().nonnegative().nullable(),
@@ -255,7 +273,12 @@ export const ConversationSchema = z
       .string()
       .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u)
       .optional(),
+    sharedTaskId: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u)
+      .optional(),
     globalJsonDirectoryBaseline: GlobalJsonDirectoryBaselineSchema.optional(),
+    sharedStoreDirectoryBaseline: SharedStoreDirectoryBaselineSchema.optional(),
     messageIds: z.array(MessageIdSchema).default([]),
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,

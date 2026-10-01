@@ -103,7 +103,7 @@ describe("GlobalJsonFileSystem", () => {
     let checks = 0;
     const state = new ToolStateService(database);
     const mutation = state.global(
-      { action: "set", key: "shared", value: "value" },
+      { action: "set", key: "shared", value: "value", expectedRevision: null, confirmed: true },
       {
         verifyLease: async () => {
           checks += 1;
