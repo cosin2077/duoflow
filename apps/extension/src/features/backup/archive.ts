@@ -196,6 +196,7 @@ const ArchiveGlobalsSchema = z
     siteData: z.record(z.string(), object),
     memo: object.nullish(),
     globalStore: object.nullish(),
+    sharedStore: object.nullish(),
   })
   .passthrough();
 const conversation = z

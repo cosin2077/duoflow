@@ -5,6 +5,7 @@ export * from "./agent/forks";
 export * from "./agent/run-agent";
 export * from "./agent/steering";
 export * from "./agent/tool-output";
+export * from "./agent/prompt-envelope";
 export * from "./agent/sub-agents";
 export * from "./providers/anthropic";
 export * from "./providers/errors";

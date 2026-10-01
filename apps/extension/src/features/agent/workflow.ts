@@ -104,6 +104,7 @@ import {
   validateContextSummary,
 } from "./context-summary";
 import { GlobalJsonFileSystem, globalJsonDirectoryPrompt } from "./global-json";
+import { SharedStoreService, sharedStoreDirectoryPrompt } from "./shared-store";
 import {
   DEEP_RESEARCH_SYSTEM_PROMPT,
   isDeepResearchRequest,
@@ -741,6 +742,21 @@ function runtimeSystemMessage(
   });
 }
 
+function runtimeContextMessage(
+  conversationId: Conversation["id"],
+  content: string,
+  now: number,
+): CanonicalMessage {
+  return CanonicalMessageSchema.parse({
+    id: MessageIdSchema.parse(createId("message")),
+    conversationId,
+    role: "user",
+    content,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
 function agentStatusToolFacts(toolCalls: readonly ToolCall[]): {
   tools: Record<string, number>;
   lastTool?: string;
@@ -811,9 +827,11 @@ export class AgentWorkflow {
   private readonly durableConversationLease: ConversationLeaseCoordinator;
   private readonly recoveryLease = new KeyedRunLease<AgentRun["id"]>();
   private readonly now: () => number;
+  private readonly sharedStore: SharedStoreService;
 
   constructor(private readonly options: AgentWorkflowOptions) {
     this.now = options.now ?? Date.now;
+    this.sharedStore = new SharedStoreService(options.database, this.now);
     this.conversations = new ConversationRepository(options.database, this.now);
     this.automation = new ConversationAutomationRepository(options.database, this.now);
     this.toolCalls = new ToolCallRepository(options.database);
@@ -1358,6 +1376,9 @@ export class AgentWorkflow {
       ...(snapshot.conversation.globalJsonTaskId === undefined
         ? {}
         : { globalJsonTaskId: snapshot.conversation.globalJsonTaskId }),
+      ...(snapshot.conversation.sharedTaskId === undefined
+        ? {}
+        : { sharedTaskId: snapshot.conversation.sharedTaskId }),
       messageIds: messages.map(({ id }) => id),
       createdAt: now,
       updatedAt: now,
@@ -2975,16 +2996,21 @@ export class AgentWorkflow {
       if (!current) throw domainError("NOT_FOUND", "Run conversation is missing");
       conversation = current.conversation;
       messages.splice(0, messages.length, ...current.messages);
-      if (conversation.globalJsonDirectoryBaseline !== undefined) return;
+      if (conversation.globalJsonDirectoryBaseline !== undefined && conversation.sharedStoreDirectoryBaseline !== undefined) return;
       const siteOrigin = conversation.siteOrigin ?? conversationSiteOrigin(initial.run.target?.url);
       const scopedConversation = {
         ...conversation,
         ...(siteOrigin === undefined ? {} : { siteOrigin }),
       };
-      const baseline = await globalJson.captureDirectoryBaseline(scopedConversation);
+      const baseline = conversation.globalJsonDirectoryBaseline ?? await globalJson.captureDirectoryBaseline(scopedConversation);
+      const sharedBaseline = conversation.sharedStoreDirectoryBaseline ?? await this.sharedStore.captureDirectoryBaseline({
+        ...(siteOrigin === undefined ? {} : { siteOrigin }),
+        ...(conversation.sharedTaskId === undefined ? {} : { sharedTaskId: conversation.sharedTaskId }),
+      });
       const next = ConversationSchema.parse({
         ...scopedConversation,
         globalJsonDirectoryBaseline: baseline,
+        sharedStoreDirectoryBaseline: sharedBaseline,
       });
       if (conversation.ephemeralTask !== true) {
         if (!(await this.verifyOrRecoverConversationLease(conversationId))) {
@@ -3397,6 +3423,7 @@ export class AgentWorkflow {
           run.target,
         );
         const directoryPrompt = globalJsonDirectoryPrompt(conversation.globalJsonDirectoryBaseline);
+        const sharedDirectoryPrompt = sharedStoreDirectoryPrompt(conversation.sharedStoreDirectoryBaseline);
         const runtimeMessages = [
           ...(researchMode
             ? [
@@ -3410,9 +3437,8 @@ export class AgentWorkflow {
           ...(runtime?.systemPrompt
             ? [runtimeSystemMessage(initial.conversation.id, runtime.systemPrompt, this.now())]
             : []),
-          ...(directoryPrompt
-            ? [runtimeSystemMessage(initial.conversation.id, directoryPrompt, this.now())]
-            : []),
+          ...(directoryPrompt ? [runtimeContextMessage(initial.conversation.id, stringifyUntrustedEnvelope("global-json-directory", directoryPrompt), this.now())] : []),
+          ...(sharedDirectoryPrompt ? [runtimeContextMessage(initial.conversation.id, sharedDirectoryPrompt, this.now())] : []),
           ...messages,
         ];
         const knownToolNames = new Set(this.options.tools.map(({ name }) => name));
