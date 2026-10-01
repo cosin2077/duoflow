@@ -70,4 +70,14 @@ test("separates completed runs from independent and assisted success", () => {
   ]);
   assert.equal(skippedVerification.unknownOutcome, 1);
   assert.equal(skippedVerification.falseCompleted, 0);
+  const noTakeover = summarizeAgentEvaluation([
+    {
+      caseId: "takeover",
+      completed: false,
+      assisted: false,
+      verification: { caseId: "takeover", passed: false, assisted: false },
+    },
+  ]);
+  assert.equal(noTakeover.autonomousAttempts, 1);
+  assert.equal(noTakeover.assistedAttempts, 0);
 });

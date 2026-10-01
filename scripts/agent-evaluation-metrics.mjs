@@ -1,9 +1,6 @@
 import { AGENT_EVALUATION_CASES } from "./agent-evaluation-fixture.mjs";
 
 const knownCases = new Set(AGENT_EVALUATION_CASES.map(({ id }) => id));
-const assistedCases = new Set(
-  AGENT_EVALUATION_CASES.filter(({ kind }) => kind === "assisted").map(({ id }) => id),
-);
 
 export function summarizeAgentEvaluation(attempts) {
   const summary = {
@@ -29,10 +26,7 @@ export function summarizeAgentEvaluation(attempts) {
     if (attempt.verification && attempt.verification.caseId !== attempt.caseId) {
       throw new Error(`Evaluation result does not match case: ${attempt.caseId}`);
     }
-    const assisted =
-      assistedCases.has(attempt.caseId) ||
-      attempt.assisted === true ||
-      attempt.verification?.assisted === true;
+    const assisted = attempt.assisted === true || attempt.verification?.assisted === true;
     if (assisted) summary.assistedAttempts++;
     else summary.autonomousAttempts++;
     if (attempt.completed) summary.completed++;
