@@ -7,10 +7,15 @@ import {
   RemoteClientsResponseSchema,
   RemoteDisconnectBodySchema,
   RemoteDisconnectResponseSchema,
+  RemoteEndpointSchema,
   RemoteEventBodySchema,
   RemoteEventResponseSchema,
+  RemoteHandoffResponseSchema,
+  RemoteNavigateBodySchema,
+  RemoteOpenBodySchema,
   RemotePullBodySchema,
   RemotePullResponseSchema,
+  RemoteResumeBodySchema,
   RemoteTaskCreateBodySchema,
   RemoteTaskResponseSchema,
   TaskParamsSchema,
@@ -19,10 +24,7 @@ import type { RouteContext } from "../route-context.js";
 
 const BODY_LIMIT = 128 * 1024;
 
-export async function registerRemoteControlRoutes(
-  app: FastifyInstance,
-  context: RouteContext,
-): Promise<void> {
+export async function registerRemoteControlRoutes(app: FastifyInstance, context: RouteContext): Promise<void> {
   const api = app.withTypeProvider<ZodTypeProvider>();
   const { apiMount } = context;
   api.post(
@@ -45,17 +47,11 @@ export async function registerRemoteControlRoutes(
     `${apiMount}/remote-control/clients`,
     { schema: { response: { 200: RemoteClientsResponseSchema } } },
     async (request) =>
-      RemoteClientsResponseSchema.parse({
-        ok: true,
-        clients: await context.getTenant(request).remote.clients(),
-      }),
+      RemoteClientsResponseSchema.parse({ ok: true, clients: await context.getTenant(request).remote.clients() }),
   );
   api.post(
     `${apiMount}/remote-control/pull`,
-    {
-      bodyLimit: BODY_LIMIT,
-      schema: { body: RemotePullBodySchema, response: { 200: RemotePullResponseSchema } },
-    },
+    { bodyLimit: BODY_LIMIT, schema: { body: RemotePullBodySchema, response: { 200: RemotePullResponseSchema } } },
     async (request, reply) => {
       const controller = new AbortController();
       const abort = () => controller.abort();
@@ -66,7 +62,12 @@ export async function registerRemoteControlRoutes(
           ok: true,
           ...(await context
             .getTenant(request)
-            .remote.claim(request.body.client, request.body.waitMs ?? 0, controller.signal)),
+            .remote.claim(
+              request.body.endpoint,
+              request.body.waitMs ?? 0,
+              controller.signal,
+              request.body.registerOnly,
+            )),
         });
       } finally {
         reply.raw.removeListener("close", abort);
@@ -77,25 +78,19 @@ export async function registerRemoteControlRoutes(
     `${apiMount}/remote-control/clients/disconnect`,
     {
       bodyLimit: BODY_LIMIT,
-      schema: {
-        body: RemoteDisconnectBodySchema,
-        response: { 200: RemoteDisconnectResponseSchema },
-      },
+      schema: { body: RemoteDisconnectBodySchema, response: { 200: RemoteDisconnectResponseSchema } },
     },
     async (request) =>
       RemoteDisconnectResponseSchema.parse({
         ok: true,
-        ...(await context.getTenant(request).remote.disconnect(request.body.clientId)),
+        ...(await context
+          .getTenant(request)
+          .remote.disconnect(request.body.clientId, request.body.tabId, request.body.documentId)),
       }),
   );
   api.get(
     `${apiMount}/remote-control/tasks/:taskId`,
-    {
-      schema: {
-        params: TaskParamsSchema,
-        response: { 200: RemoteTaskResponseSchema, 404: ErrorResponseSchema },
-      },
-    },
+    { schema: { params: TaskParamsSchema, response: { 200: RemoteTaskResponseSchema, 404: ErrorResponseSchema } } },
     async (request, reply) => {
       const task = await context.getTenant(request).remote.get(request.params.taskId);
       return task
@@ -111,10 +106,7 @@ export async function registerRemoteControlRoutes(
   );
   api.post(
     `${apiMount}/remote-control/tasks/:taskId/cancel`,
-    {
-      bodyLimit: BODY_LIMIT,
-      schema: { params: TaskParamsSchema, response: { 200: RemoteTaskResponseSchema } },
-    },
+    { bodyLimit: BODY_LIMIT, schema: { params: TaskParamsSchema, response: { 200: RemoteTaskResponseSchema } } },
     async (request) =>
       RemoteTaskResponseSchema.parse({
         ok: true,
@@ -122,14 +114,36 @@ export async function registerRemoteControlRoutes(
       }),
   );
   api.post(
+    `${apiMount}/remote-control/tasks/:taskId/handoff`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: TaskParamsSchema, body: RemoteEndpointSchema, response: { 200: RemoteHandoffResponseSchema } },
+    },
+    async (request) =>
+      RemoteHandoffResponseSchema.parse({
+        ok: true,
+        ...(await context.getTenant(request).remote.handoff(request.params.taskId, request.body)),
+      }),
+  );
+  api.post(
+    `${apiMount}/remote-control/tasks/:taskId/open`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: TaskParamsSchema, body: RemoteOpenBodySchema, response: { 200: RemoteEventResponseSchema } },
+    },
+    async (request) =>
+      RemoteEventResponseSchema.parse({
+        ok: true,
+        ...(await context
+          .getTenant(request)
+          .remote.open(request.params.taskId, request.body.claimToken, request.body.endpoint)),
+      }),
+  );
+  api.post(
     `${apiMount}/remote-control/tasks/:taskId/accept`,
     {
       bodyLimit: BODY_LIMIT,
-      schema: {
-        params: TaskParamsSchema,
-        body: RemoteAcceptBodySchema,
-        response: { 200: RemoteAcceptResponseSchema },
-      },
+      schema: { params: TaskParamsSchema, body: RemoteAcceptBodySchema, response: { 200: RemoteAcceptResponseSchema } },
     },
     async (request) =>
       RemoteAcceptResponseSchema.parse({
@@ -140,14 +154,43 @@ export async function registerRemoteControlRoutes(
       }),
   );
   api.post(
+    `${apiMount}/remote-control/tasks/:taskId/navigate`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: TaskParamsSchema, body: RemoteNavigateBodySchema, response: { 200: RemoteTaskResponseSchema } },
+    },
+    async (request) =>
+      RemoteTaskResponseSchema.parse({
+        ok: true,
+        task: await context
+          .getTenant(request)
+          .remote.navigate(request.params.taskId, request.body.executionToken, request.body.url),
+      }),
+  );
+  api.post(
+    `${apiMount}/remote-control/tasks/:taskId/resume`,
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: { params: TaskParamsSchema, body: RemoteResumeBodySchema, response: { 200: RemoteTaskResponseSchema } },
+    },
+    async (request) =>
+      RemoteTaskResponseSchema.parse({
+        ok: true,
+        task: await context
+          .getTenant(request)
+          .remote.resume(
+            request.params.taskId,
+            request.body.executionToken,
+            request.body.endpoint,
+            request.body.convId,
+          ),
+      }),
+  );
+  api.post(
     `${apiMount}/remote-control/tasks/:taskId/event`,
     {
       bodyLimit: BODY_LIMIT,
-      schema: {
-        params: TaskParamsSchema,
-        body: RemoteEventBodySchema,
-        response: { 200: RemoteEventResponseSchema },
-      },
+      schema: { params: TaskParamsSchema, body: RemoteEventBodySchema, response: { 200: RemoteEventResponseSchema } },
     },
     async (request) =>
       RemoteEventResponseSchema.parse({

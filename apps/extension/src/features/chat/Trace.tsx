@@ -5,6 +5,7 @@ import type {
 } from "@web-assist/contracts";
 import { Box, Sparkles } from "lucide-react";
 import { useEffect, useId, useState } from "react";
+import { safeErrorMessage } from "../../platform/logging/safe-error";
 import { firstSentence, toolOutputSourceLabel, toolSummary } from "./tool-presentation";
 
 interface TraceProps {
@@ -13,6 +14,9 @@ interface TraceProps {
   toolResults?: CanonicalMessage[] | undefined;
   runOutcome?: CanonicalMessage["runOutcome"] | undefined;
   incompleteReason?: string | undefined;
+  traceError?: string | undefined;
+  traceDurationMs?: number | undefined;
+  runDurationMs?: number | undefined;
   streaming?: boolean | undefined;
   activity?: ConversationActivityState | undefined;
 }
@@ -23,6 +27,9 @@ export function Trace({
   toolResults = [],
   runOutcome,
   incompleteReason,
+  traceError,
+  traceDurationMs,
+  runDurationMs,
   streaming = false,
   activity,
 }: TraceProps) {
@@ -30,23 +37,127 @@ export function Trace({
   const [openSteps, setOpenSteps] = useState<ReadonlySet<string>>(new Set());
   const bodyId = useId();
   const normalizedReasoning = reasoning?.trim() ?? "";
-  const terminalLabel =
-    incompleteReason !== undefined
-      ? `未完整结束 · ${incompleteReason}`
-      : runOutcome === "error"
-        ? "执行失败"
-        : runOutcome === "aborted"
-          ? "已停止"
-          : runOutcome === "limit"
-            ? "达到执行上限"
-            : undefined;
   useEffect(() => setCollapsed(!streaming), [streaming]);
-  if (!streaming && !terminalLabel && !normalizedReasoning && toolCalls.length === 0) return null;
+  if (
+    !streaming &&
+    !runOutcome &&
+    !incompleteReason &&
+    !traceError &&
+    !normalizedReasoning &&
+    toolCalls.length === 0
+  ) {
+    return null;
+  }
   const resultByCallId = new Map(
     toolResults.flatMap((message) =>
       message.toolResult ? [[message.toolResult.toolCallId, message] as const] : [],
     ),
   );
+  const failureForCall = (call: CanonicalToolCall) => {
+    const message = resultByCallId.get(call.id);
+    const result = message?.toolResult;
+    if (result?.status === "completed" && message?.status !== "error") return "";
+    if (
+      result?.status !== "failed" &&
+      message?.status !== "error" &&
+      call.status !== "failed" &&
+      call.status !== "uncertain"
+    ) {
+      return "";
+    }
+    if (call.status === "uncertain" && result === undefined) {
+      return "执行结果未确认，请核验后再操作";
+    }
+    return safeErrorMessage(result?.result || message?.content, "工具执行失败").slice(0, 240);
+  };
+  const failedCalls = toolCalls.filter((call) => {
+    const message = resultByCallId.get(call.id);
+    if (message?.toolResult?.status === "completed" && message.status !== "error") return false;
+    return (
+      message?.toolResult?.status === "failed" ||
+      message?.status === "error" ||
+      call.status === "failed"
+    );
+  });
+  const uncertainCalls = toolCalls.filter((call) => {
+    const message = resultByCallId.get(call.id);
+    const result = message?.toolResult;
+    const terminalWithoutResult = !streaming && runOutcome !== undefined && !result;
+    return (
+      result?.status !== "failed" &&
+      result?.status !== "completed" &&
+      message?.status !== "error" &&
+      (call.status === "uncertain" ||
+        (terminalWithoutResult && (call.status === "dispatched" || call.status === "acknowledged")))
+    );
+  });
+  const incompleteReasonLabel = incompleteReason
+    ? ({
+        empty_response: "模型未返回内容",
+        reasoning_only: "模型只返回了思考内容，未产生最终答复",
+        unknown_finish: "模型没有提供可确认的正常结束原因",
+        truncated: "模型输出达到长度上限",
+        filtered: "模型输出受到内容策略限制",
+        no_progress: "相同工具调用持续失败",
+      }[incompleteReason] ?? `模型响应不完整：${incompleteReason}`)
+    : undefined;
+  const runFailureReason =
+    traceError ||
+    incompleteReasonLabel ||
+    (runOutcome === "aborted"
+      ? "用户已停止"
+      : runOutcome === "limit"
+        ? "达到执行上限"
+        : runOutcome === "error"
+          ? "执行出错，请查看错误消息"
+          : undefined);
+  const lastToolCall = toolCalls.at(-1);
+  const terminalStatus =
+    runOutcome === "aborted"
+      ? "已停止"
+      : runOutcome === "limit"
+        ? "已达上限"
+        : incompleteReason
+          ? "未完整"
+          : traceError || runOutcome === "error"
+            ? "失败"
+            : failedCalls.length > 0
+              ? "部分失败"
+              : uncertainCalls.length > 0
+                ? "待核验"
+                : runOutcome === "success"
+                  ? "成功"
+                  : "已记录";
+  const failed =
+    terminalStatus === "失败" ||
+    terminalStatus === "部分失败" ||
+    terminalStatus === "已达上限" ||
+    terminalStatus === "未完整";
+  const firstFailedCall = failedCalls[0] ?? uncertainCalls[0];
+  const traceFailureReason =
+    runFailureReason || (firstFailedCall ? failureForCall(firstFailedCall) : "");
+  const activeSummary = streaming
+    ? activity?.phase === "tool" && activity.detail
+      ? activity.detail
+      : normalizedReasoning
+        ? `思考：${firstSentence(normalizedReasoning)}`
+        : activity?.detail || "等待模型响应"
+    : undefined;
+  const traceSummary = activeSummary
+    ? activeSummary
+    : traceFailureReason
+      ? `${firstFailedCall ? toolSummary(firstFailedCall).trim() : normalizedReasoning ? "思考过程" : "生成回答"}：${traceFailureReason}`
+      : lastToolCall
+        ? toolSummary(lastToolCall)
+        : normalizedReasoning
+          ? `思考：${firstSentence(normalizedReasoning)}`
+          : "生成回答";
+  const traceMeta = [
+    ...(toolCalls.length ? [`${toolCalls.length} 次调用`] : []),
+    ...(failedCalls.length ? [`${failedCalls.length} 次失败`] : []),
+    ...(runDurationMs === undefined ? [] : [`整次 ${(runDurationMs / 1000).toFixed(1)}s`]),
+    ...(traceDurationMs === undefined ? [] : [`本轮 ${(traceDurationMs / 1000).toFixed(1)}s`]),
+  ].join(" · ");
   const toggleStep = (id: string) => {
     setOpenSteps((current) => {
       const next = new Set(current);
@@ -61,21 +172,23 @@ export function Trace({
     <div className={`wa-execution-trace${collapsed ? " is-collapsed" : ""}`}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: the nested button owns keyboard access while the header remains pointer-clickable. */}
       <div className="wa-execution-trace-head" onClick={toggleTrace}>
-        <span className={`wa-execution-trace-status${streaming ? " is-active" : ""}`}>
-          {terminalLabel ??
-            (streaming
-              ? activity?.phase === "streaming"
-                ? "生成中…"
-                : activity?.phase === "approval"
-                  ? "等待授权"
-                  : activity?.phase === "tool"
-                    ? "执行工具"
-                    : "正在处理"
-              : "✓ 完成")}
+        <span
+          className={`wa-execution-trace-status${streaming ? " is-active" : ""}${failed ? " is-failed" : ""}`}
+        >
+          {streaming
+            ? activity?.phase === "streaming"
+              ? "生成中…"
+              : activity?.phase === "approval"
+                ? "等待授权"
+                : activity?.phase === "tool"
+                  ? "执行工具"
+                  : "正在处理"
+            : terminalStatus}
         </span>
-        <span className="wa-execution-trace-meta">
-          {streaming ? "" : `${toolCalls.length} tools`}
+        <span className="wa-execution-trace-summary" title={traceSummary}>
+          {traceSummary}
         </span>
+        <span className="wa-execution-trace-meta">{streaming ? "" : traceMeta}</span>
         <button
           type="button"
           className="wa-execution-trace-toggle"
@@ -118,26 +231,35 @@ export function Trace({
           const result = resultMessage?.toolResult;
           const open = openSteps.has(call.id);
           const source = result ? toolOutputSourceLabel(result.outputTrust) : "";
+          const terminalWithoutResult = !streaming && runOutcome !== undefined && !resultMessage;
           const callStatus =
-            result?.status === "failed" ||
-            resultMessage?.status === "error" ||
-            call.status === "failed"
-              ? "failed"
-              : result !== undefined || call.status === "committed"
-                ? "completed"
-                : call.status === "uncertain"
-                  ? "uncertain"
-                  : call.status === "dispatched" || call.status === "acknowledged"
-                    ? "running"
-                    : call.status === "planned" || call.status === "approved"
-                      ? "pending"
-                      : streaming
-                        ? activity?.phase === "approval"
-                          ? "approval"
-                          : activity?.phase === "tool"
-                            ? "running"
-                            : "planning"
-                        : "unknown";
+            (result?.status === "completed" && resultMessage?.status !== "error") ||
+            call.status === "committed"
+              ? "completed"
+              : result?.status === "failed" ||
+                  resultMessage?.status === "error" ||
+                  call.status === "failed"
+                ? "failed"
+                : result !== undefined
+                  ? "completed"
+                  : (call.status === "uncertain" && result === undefined) ||
+                      (terminalWithoutResult &&
+                        (call.status === "dispatched" || call.status === "acknowledged"))
+                    ? "uncertain"
+                    : call.status === "dispatched" || call.status === "acknowledged"
+                      ? "running"
+                      : call.status === "planned" || call.status === "approved"
+                        ? "pending"
+                        : streaming
+                          ? activity?.phase === "approval"
+                            ? "approval"
+                            : activity?.phase === "tool"
+                              ? "running"
+                              : "planning"
+                          : "unknown";
+          const failureReason =
+            failureForCall(call) ||
+            (callStatus === "uncertain" ? "执行结果未确认，请核验后再操作" : "");
           const callStatusLabel =
             callStatus === "failed"
               ? "失败"
@@ -154,6 +276,8 @@ export function Trace({
                         : callStatus === "pending"
                           ? "待执行"
                           : "";
+          const durationMs = result?.durationMs ?? call.durationMs;
+          const callStatusText = `${callStatusLabel}${durationMs === undefined ? "" : ` · ${(durationMs / 1000).toFixed(1)}s`}`;
           return (
             <div
               className={`wa-execution-trace-step${open ? " is-open" : ""}`}
@@ -163,22 +287,28 @@ export function Trace({
               <button
                 type="button"
                 className="wa-execution-trace-step-toggle"
-                aria-label={`${open ? "收起" : "展开"}工具 ${call.name} 详情`}
+                aria-label={`${open ? "收起" : "展开"}工具 ${call.targetName ?? call.name} 详情`}
                 aria-expanded={open}
                 onClick={() => toggleStep(call.id)}
               >
                 <span className="wa-execution-trace-icon" aria-hidden="true">
                   <Box />
                 </span>
-                <span className="wa-execution-trace-name">{call.name}</span>
+                <span className="wa-execution-trace-name">{call.targetName ?? call.name}</span>
                 <span className="wa-execution-trace-summary">{toolSummary(call)}</span>
-                <span className="wa-execution-trace-time">{callStatusLabel}</span>
+                <span className="wa-execution-trace-time">{callStatusText}</span>
               </button>
+              {failureReason ? (
+                <div className="wa-execution-trace-error">
+                  {callStatus === "uncertain" ? "结果：" : "原因："}
+                  {failureReason}
+                </div>
+              ) : null}
               <div className="wa-execution-trace-detail" hidden={!open}>
-                <div className="wa-execution-trace-label">Input</div>
+                <div className="wa-execution-trace-label">参数</div>
                 <pre className="wa-execution-trace-code">{JSON.stringify(call.arguments)}</pre>
                 <div className="wa-execution-trace-label">
-                  Output
+                  返回结果
                   {source ? <span className="wa-tool-source">{source}</span> : null}
                 </div>
                 <pre className="wa-execution-trace-code">{result?.result ?? ""}</pre>

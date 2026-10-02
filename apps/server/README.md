@@ -1,6 +1,6 @@
 # Web Assist Server
 
-这是 Web Assist 的独立 Node.js Server runtime，与 `../web-assist-server` 的 Server 0.21.0 合同保持同步。它不是旧的兼容层；运行时由 Fastify 5、Zod、OpenAPI、租户存储和 Remote Control coordinator 组成。
+这是 Web Assist 的独立 Node.js Server runtime，与 `../web-assist-server` 的 Server 0.22.0 合同保持同步。它不是旧的兼容层；运行时由 Fastify 5、Zod、OpenAPI、租户存储和 Remote Control coordinator 组成。
 
 Server 测试不依赖运行时读取 sibling 仓库：FileSystem/Archive 互操作测试使用
 [`test/fixtures/userscript-file-system.js`](./test/fixtures/userscript-file-system.js) 的冻结上游兼容夹具，
@@ -37,7 +37,7 @@ systemd 单元会由脚本按实际目录和远端 `node` 路径生成，避免�
 - FileSystem workspace、配额、磁盘下限、耐久写入
 - Archive v5 分块快照、恢复、保留和垃圾回收
 - SSRF 安全 fetch/fetch-batch
-- Remote Control create/pull/claim/accept/event/cancel/长轮询
+- Remote Control 物理 Tab 登记、create/claim/accept/handoff/open/navigate/resume/event/cancel 与长轮询
 - 可选托管 Google Drive OAuth broker
 - Edge TTS、OpenAPI/Scalar、metrics/readiness
 - 默认关闭、审批和 fail-closed 的 VPS 执行网关

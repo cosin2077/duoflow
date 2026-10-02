@@ -165,14 +165,17 @@ function exportMessage(message: CanonicalMessage, includeExecution: boolean) {
     createdAt: message.createdAt,
     status: message.status,
     ...(message.runOutcome === undefined ? {} : { runOutcome: message.runOutcome }),
-    ...(message.incompleteReason === undefined
-      ? {}
-      : { incompleteReason: message.incompleteReason }),
     ...(message.usage === undefined ? {} : { usage: message.usage }),
     ...(message.kind === "notice" ? { kind: message.kind, noticeLevel: message.noticeLevel } : {}),
     ...(message.artifactIds.length === 0 ? {} : { artifactIds: message.artifactIds }),
   };
   if (includeExecution) {
+    if (message.incompleteReason !== undefined) {
+      output.incompleteReason = message.incompleteReason;
+    }
+    if (message.traceError !== undefined) output.traceError = message.traceError;
+    if (message.traceDurationMs !== undefined) output.traceDurationMs = message.traceDurationMs;
+    if (message.runDurationMs !== undefined) output.runDurationMs = message.runDurationMs;
     if (message.toolCalls?.length) output.toolCalls = message.toolCalls;
     if (message.unexecutedToolCalls?.length) {
       output.unexecutedToolCalls = message.unexecutedToolCalls;
@@ -226,6 +229,34 @@ function isExportableMessage(message: CanonicalMessage): boolean {
   return message.role !== "system" || message.kind === "notice";
 }
 
+function executionTraceSummary(message: CanonicalMessage): string[] {
+  return [
+    ...(message.incompleteReason
+      ? [`不完整原因：${incompleteReasonLabel(message.incompleteReason)}`]
+      : []),
+    ...(message.traceError ? [`失败原因：${message.traceError}`] : []),
+    ...(message.traceDurationMs === undefined
+      ? []
+      : [`本轮耗时：${(message.traceDurationMs / 1000).toFixed(1)}s`]),
+    ...(message.runDurationMs === undefined
+      ? []
+      : [`整次耗时：${(message.runDurationMs / 1000).toFixed(1)}s`]),
+  ];
+}
+
+function incompleteReasonLabel(reason: string): string {
+  return (
+    {
+      empty_response: "模型未返回内容",
+      reasoning_only: "模型只返回了思考内容，未产生最终答复",
+      unknown_finish: "模型没有提供可确认的正常结束原因",
+      truncated: "模型输出达到长度上限",
+      filtered: "模型输出受到内容策略限制",
+      no_progress: "相同工具调用持续失败",
+    }[reason] ?? `模型响应不完整：${reason}`
+  );
+}
+
 function exportMarkdown(
   title: string,
   id: string,
@@ -238,8 +269,12 @@ function exportMarkdown(
   const rows = messages.map((message) => {
     const date = new Date(message.createdAt).toISOString();
     const text = `## ${messageLabel(message)} · ${date}\n\n${message.content}`;
-    if (!execution || !message.toolCalls?.length) return text;
-    return `${text}\n\n<details><summary>执行过程（${message.toolCalls.length}）</summary>\n\n\`\`\`json\n${JSON.stringify(message.toolCalls, null, 2)}\n\`\`\`\n\n</details>`;
+    if (!execution) return text;
+    const summary = executionTraceSummary(message);
+    const trace = message.toolCalls?.length
+      ? `\n\n<details><summary>执行过程（${message.toolCalls.length}）</summary>\n\n\`\`\`json\n${JSON.stringify(message.toolCalls, null, 2)}\n\`\`\`\n\n</details>`
+      : "";
+    return `${text}${summary.length ? `\n\n${summary.join(" · ")}` : ""}${trace}`;
   });
   const attachmentRows = attachments.length
     ? `\n## 附件\n\n${attachments.map((file) => `- ${String(file.name)}（${String(file.type)}，${String(file.size)} 字节）${file.included ? ` [下载](attachments/${encodeURIComponent(String(file.name))})` : "（原文件未附带）"}`).join("\n")}`
@@ -250,10 +285,10 @@ function exportMarkdown(
           const transcript = execution
             ? run.messages
                 .filter(isExportableMessage)
-                .map(
-                  (message) =>
-                    `### ${messageLabel(message)} · ${new Date(message.createdAt).toISOString()}\n\n${message.content}`,
-                )
+                .map((message) => {
+                  const summary = executionTraceSummary(message);
+                  return `### ${messageLabel(message)} · ${new Date(message.createdAt).toISOString()}\n\n${message.content}${summary.length ? `\n\n${summary.join(" · ")}` : ""}`;
+                })
                 .join("\n\n")
             : "";
           return `### ${run.task || run.runId}\n\n- 状态：${run.status}${run.stopReason ? `（${run.stopReason}）` : ""}\n- 开始时间：${new Date(run.startedAt).toISOString()}\n\n${run.summary || "暂无摘要"}${run.artifactRefs.length ? `\n\n附件引用：${run.artifactRefs.join(", ")}` : ""}${transcript ? `\n\n<details><summary>子任务 transcript</summary>\n\n${transcript}\n\n</details>` : ""}`;
@@ -275,11 +310,15 @@ function exportHtml(
   const rows = messages
     .map((message) => {
       const body = `<article><h2>${escapeHtml(messageLabel(message))} <time>${new Date(message.createdAt).toISOString()}</time></h2><pre>${escapeHtml(message.content)}</pre>`;
+      const traceParts = execution ? executionTraceSummary(message) : [];
+      const traceSummary = traceParts.length
+        ? `<p class="trace-summary">${traceParts.map(escapeHtml).join(" · ")}</p>`
+        : "";
       const trace =
         execution && message.toolCalls?.length
           ? `<details><summary>执行过程（${message.toolCalls.length}）</summary><pre>${escapeHtml(JSON.stringify(message.toolCalls, null, 2))}</pre></details>`
           : "";
-      return `${body}${trace}</article>`;
+      return `${body}${traceSummary}${trace}</article>`;
     })
     .join("\n");
   const childRows = subAgentRuns
@@ -287,10 +326,13 @@ function exportHtml(
       const transcript = execution
         ? run.messages
             .filter(isExportableMessage)
-            .map(
-              (message) =>
-                `<article><h3>${escapeHtml(messageLabel(message))} <time>${new Date(message.createdAt).toISOString()}</time></h3><pre>${escapeHtml(message.content)}</pre></article>`,
-            )
+            .map((message) => {
+              const summary = executionTraceSummary(message);
+              const traceSummary = summary.length
+                ? `<p class="trace-summary">${summary.map(escapeHtml).join(" · ")}</p>`
+                : "";
+              return `<article><h3>${escapeHtml(messageLabel(message))} <time>${new Date(message.createdAt).toISOString()}</time></h3><pre>${escapeHtml(message.content)}</pre>${traceSummary}</article>`;
+            })
             .join("")
         : "";
       return `<article><h2>${escapeHtml(run.task || run.runId)}</h2><p>状态：${escapeHtml(run.status)}${run.stopReason ? `（${escapeHtml(run.stopReason)}）` : ""} · 开始时间：${new Date(run.startedAt).toISOString()}</p><pre>${escapeHtml(run.summary || "暂无摘要")}</pre>${run.artifactRefs.length ? `<p>附件引用：${escapeHtml(run.artifactRefs.join(", "))}</p>` : ""}${transcript ? `<details><summary>子任务 transcript</summary>${transcript}</details>` : ""}</article>`;

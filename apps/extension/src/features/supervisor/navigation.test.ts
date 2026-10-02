@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 
 import { type AgentRun, AgentRunSchema, createId } from "@web-assist/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
 import {
@@ -361,6 +361,93 @@ describe("NavigationService", () => {
       status: "running",
       target: { tabId: 5, documentId: "new-document", navigationEpoch: 2 },
     });
+  });
+
+  it("authorizes a Remote navigation before tab update and resumes after document binding", async () => {
+    const database = createDatabase();
+    const run = runningRun();
+    await database.runs.put(run);
+    const registry = new DocumentRegistry();
+    registry.registerNew({
+      tabId: 5,
+      frameId: 0,
+      documentId: "old-document",
+      url: "https://origin.example/start",
+      registeredAt: 10,
+    });
+    const events: string[] = [];
+    const service = new NavigationService(
+      await AgentSupervisor.open(database),
+      registry,
+      {
+        async update() {
+          events.push("tab-update");
+        },
+        async create() {
+          throw new Error("not used");
+        },
+        async goBack() {
+          throw new Error("not used");
+        },
+      },
+      {
+        async prepareNavigation(_runId, url) {
+          expect(url).toBe("https://next.example/path");
+          events.push("server-permit");
+        },
+        async resumeNavigation(_runId, binding) {
+          expect(binding.documentId).toBe("new-document");
+          events.push("server-resume");
+          return true;
+        },
+      },
+    );
+
+    await service.navigateRun(run.id, "https://next.example/path");
+    const binding = registry.registerNew({
+      tabId: 5,
+      frameId: 0,
+      documentId: "new-document",
+      url: "https://next.example/path",
+      registeredAt: 20,
+    });
+    await service.rebindWaitingDocument(binding);
+
+    expect(events).toEqual(["server-permit", "tab-update", "server-resume"]);
+  });
+
+  it("fails a tab navigation closed when the Remote permit cannot be persisted", async () => {
+    const database = createDatabase();
+    const run = runningRun();
+    await database.runs.put(run);
+    const update = vi.fn(async () => undefined);
+    const service = new NavigationService(
+      await AgentSupervisor.open(database),
+      new DocumentRegistry(),
+      {
+        update,
+        async create() {
+          throw new Error("not used");
+        },
+        async goBack() {
+          throw new Error("not used");
+        },
+      },
+      {
+        async prepareNavigation() {
+          throw new Error("Server denied navigation");
+        },
+        async resumeNavigation() {
+          return false;
+        },
+      },
+    );
+
+    await expect(service.navigateRun(run.id, "https://next.example/")).rejects.toThrow(
+      "Server denied navigation",
+    );
+    expect(update).not.toHaveBeenCalled();
+    await expect(database.runs.get(run.id)).resolves.toMatchObject({ status: "running" });
   });
 
   it("keeps a safe diagnostic event when Chrome rejects navigation", async () => {

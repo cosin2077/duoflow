@@ -98,6 +98,18 @@ describe("RemoteTaskExecutor", () => {
     );
   });
 
+  it("runs an already handed-off tab.open_run without opening another Tab", async () => {
+    const deps = dependencies();
+    const executor = new RemoteTaskExecutor(deps);
+    const input = { ...task("tab.open_run"), openTabPrepared: true };
+
+    await executor.execute(input);
+
+    expect(deps.run).toHaveBeenCalledWith(input, expect.any(AbortSignal));
+    expect(deps.openRun).not.toHaveBeenCalled();
+    expect(deps.completeExecution).toHaveBeenCalledWith(input.taskId);
+  });
+
   it.each(["failed", "closed"] as const)("reports a %s child as remote failure", async (status) => {
     const deps = dependencies();
     deps.openRun.mockResolvedValue({ status });

@@ -44,10 +44,11 @@ export type DispatchResult =
       ok: true;
       observation: string;
       outputTrust: ToolDefinition["runtime"]["outputTrust"];
+      durationMs?: number;
       artifactIds?: string[];
       modelArtifactIds?: string[];
     }
-  | { ok: false; error: ReturnType<typeof domainError> };
+  | { ok: false; error: ReturnType<typeof domainError>; durationMs?: number };
 
 export function resolveToolTimeoutMs(definition: ToolDefinition, call: ToolCall): number {
   if (call.name !== "llm_process") return definition.runtime.timeoutMs;

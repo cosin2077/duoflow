@@ -460,6 +460,7 @@ export default defineBackground(() => {
       createModelProvider(profile),
       (sessionId) => activeTrajectoryRecorder?.runIdForSession(sessionId),
       (runId, type, data) => activeTrajectoryRecorder?.record(runId, type, data),
+      () => activeTrajectoryRecorder?.detailedSseEnabled() ?? false,
     );
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
@@ -801,6 +802,24 @@ export default defineBackground(() => {
       get: async (tabId) => ({ title: (await chrome.tabs.get(tabId)).title }),
       queryActive: async () =>
         (await chrome.tabs.query({ active: true, currentWindow: true })).map(({ id }) => ({ id })),
+      clearOpeningTaskId: async (tabId, taskId) => {
+        await chrome.scripting.executeScript({
+          target: { tabId },
+          args: [taskId],
+          func: (openingTaskId) => {
+            const marker = `_wa_remote_task=${encodeURIComponent(openingTaskId)}`;
+            const parts = location.hash
+              .slice(1)
+              .split("&")
+              .filter((part) => part !== marker);
+            history.replaceState(
+              history.state,
+              "",
+              `${location.pathname}${location.search}${parts.length ? `#${parts.join("&")}` : ""}`,
+            );
+          },
+        });
+      },
     },
     createConversationRepository: (source) => new ConversationRepository(source),
   });
@@ -1181,7 +1200,14 @@ export default defineBackground(() => {
       });
     })
     .catch(() => undefined);
-  const navigation = supervisor.then((ready) => new NavigationService(ready, documents));
+  const navigation = supervisor.then(
+    (ready) =>
+      new NavigationService(ready, documents, undefined, {
+        prepareNavigation: (runId, url) => remoteControlCoordinator.prepareNavigation(runId, url),
+        resumeNavigation: (runId, binding) =>
+          remoteControlCoordinator.resumeNavigation(runId, binding),
+      }),
+  );
   const enhancedControl = new UserScriptExecutor(userScriptsApi, async () => {
     const snapshot = await settings.getSnapshot();
     return snapshot.permissions.enhancedControl;
@@ -3170,6 +3196,7 @@ export default defineBackground(() => {
         },
         registration.data,
       );
+      if (binding.frameId === 0) void remoteControlCoordinator.pull().catch(() => undefined);
       const revokeReplacedOwner =
         previousBinding !== undefined && previousBinding.documentId !== binding.documentId
           ? runtimePlugins.unregisterPageOwners({
@@ -3275,6 +3302,8 @@ export default defineBackground(() => {
   chrome.webNavigation.onHistoryStateUpdated.addListener(handleHistoryDocument);
   chrome.webNavigation.onReferenceFragmentUpdated.addListener(handleHistoryDocument);
   chrome.tabs.onRemoved.addListener((tabId) => {
+    const binding = documents.get(tabId, 0);
+    remoteControlCoordinator.removeTab(tabId, binding?.chromeDocumentId ?? binding?.documentId);
     documents.removeTab(tabId);
     void siteToolRegistrations.clearTab(tabId).catch(() => undefined);
     pageExtensions.unregisterTab(tabId);

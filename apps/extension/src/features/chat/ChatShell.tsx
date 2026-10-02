@@ -203,9 +203,10 @@ export function ChatShell({
       if (view.attachmentWarnings?.length) throw new Error(view.attachmentWarnings.join("；"));
     },
   });
-  const hasStreamingAssistant =
-    active.includes(status) &&
-    messages.some((message) => message.role === "assistant" && message.status === "streaming");
+  const hasConversationProgress =
+    active.includes(status) ||
+    stopping ||
+    (activity !== undefined && !["idle", "completed", "failed"].includes(activity.phase));
   const handleSend = async (draft: import("@web-assist/contracts").ConversationDraft) => {
     const accepted = await onSend(draft);
     if (accepted !== false) setFollowRequest((current) => current + 1);
@@ -347,6 +348,7 @@ export function ChatShell({
         followRequest={followRequest}
         searchTarget={searchTarget}
         streaming={active.includes(status)}
+        stopping={stopping}
         activity={activity}
         onEmptyPrompt={(prompt) => {
           setShortcutError(undefined);
@@ -424,7 +426,7 @@ export function ChatShell({
           <span>单轮 {formatUsageLatency(usage.lastTurnMs)}</span>
         </div>
       ) : null}
-      {hasStreamingAssistant ? null : (
+      {hasConversationProgress ? null : (
         <ActivityBar
           {...(activity === undefined ? {} : { activity })}
           status={status}

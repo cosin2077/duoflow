@@ -20,4 +20,3 @@ function readVersion(): string {
 }
 
 export const SERVER_VERSION = readVersion();
-export const REMOTE_CONTROL_PROTOCOL_VERSION = 1;

@@ -14,6 +14,14 @@ export interface TabsAdapter {
   goBack(tabId: number): Promise<void>;
 }
 
+export interface RemoteNavigationRecovery {
+  prepareNavigation(runId: RunId, url?: string): Promise<void>;
+  resumeNavigation(
+    runId: RunId,
+    binding: Pick<DocumentBinding, "tabId" | "documentId" | "chromeDocumentId" | "url">,
+  ): Promise<boolean>;
+}
+
 export class ChromeTabsAdapter implements TabsAdapter {
   async update(tabId: number, properties: { url: string }): Promise<void> {
     await chrome.tabs.update(tabId, properties);
@@ -33,11 +41,17 @@ export class NavigationService {
     private readonly supervisor: AgentSupervisor,
     private readonly documents: DocumentRegistry,
     private readonly tabs: TabsAdapter = new ChromeTabsAdapter(),
+    private readonly remote?: RemoteNavigationRecovery,
   ) {}
 
   async navigateRun(runId: RunId, url: string): Promise<AgentRun> {
     const run = await this.requireRun(runId);
     if (!run.target) throw new Error("Run has no target tab");
+    const destination = new URL(url);
+    if (!["http:", "https:"].includes(destination.protocol)) {
+      throw new Error("Navigation only supports HTTP(S) URLs");
+    }
+    await this.remote?.prepareNavigation(runId, destination.href);
     const epoch = this.documents.currentEpoch(run.target.tabId);
     const waiting = await this.supervisor.transitionWith(
       runId,
@@ -79,6 +93,7 @@ export class NavigationService {
   async goBack(runId: RunId): Promise<AgentRun> {
     const run = await this.requireRun(runId);
     if (!run.target) throw new Error("Run has no target tab");
+    await this.remote?.prepareNavigation(runId);
     const epoch = this.documents.currentEpoch(run.target.tabId);
     const waiting = await this.supervisor.transitionWith(
       runId,
@@ -118,7 +133,7 @@ export class NavigationService {
     return binding;
   }
 
-  rebindRunTarget(runId: RunId, binding: DocumentBinding): Promise<AgentRun> {
+  async rebindRunTarget(runId: RunId, binding: DocumentBinding): Promise<AgentRun> {
     const target = {
       tabId: binding.tabId,
       frameId: binding.frameId,
@@ -129,7 +144,7 @@ export class NavigationService {
       url: binding.url,
       navigationEpoch: binding.navigationEpoch,
     };
-    return this.supervisor.transitionWith(
+    const rebound = await this.supervisor.transitionWith(
       runId,
       "document_bound",
       { documentId: binding.documentId, navigationEpoch: binding.navigationEpoch, target },
@@ -139,6 +154,10 @@ export class NavigationService {
           target,
         }),
     );
+    if (this.remote && !(await this.remote.resumeNavigation(runId, binding))) {
+      throw new Error("Remote Agent execution could not resume in the new document");
+    }
+    return rebound;
   }
 
   async rebindActiveDocument(binding: DocumentBinding): Promise<void> {
@@ -177,6 +196,7 @@ export class NavigationService {
         { target, source: "content-registration" },
         (next) => AgentRunSchema.parse({ ...next, target }),
       );
+      await this.remote?.resumeNavigation(run.id, binding);
     }
   }
 

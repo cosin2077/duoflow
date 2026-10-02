@@ -2,13 +2,17 @@ import { classifyRecovery } from "@web-assist/agent-core";
 import type {
   AgentRun,
   ConversationActivityPhase,
+  ConversationId,
   RunEvent,
   RunEventType,
   RunId,
   ToolCall,
 } from "@web-assist/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type {
+  ConversationLeaseAuthority,
+  WebAssistDatabase,
+} from "../../platform/storage/database";
 import { RunService } from "./run-service";
 
 const terminalStatuses = new Set(["completed", "failed", "aborted"]);
@@ -60,6 +64,26 @@ export class AgentSupervisor {
     mutate: (run: AgentRun) => AgentRun,
   ): Promise<AgentRun> {
     return this.runs.transitionWith(id, type, payload, mutate);
+  }
+
+  transitionWithConversationLease(
+    id: RunId,
+    conversationId: ConversationId,
+    authority: ConversationLeaseAuthority,
+    type: RunEventType,
+    payload: Record<string, unknown> = {},
+    mutate: (run: AgentRun) => AgentRun = (run) => run,
+    now = Date.now(),
+  ): Promise<AgentRun | undefined> {
+    return this.runs.transitionWithConversationLease(
+      id,
+      conversationId,
+      authority,
+      type,
+      payload,
+      mutate,
+      now,
+    );
   }
 
   subscribe(id: RunId, cursor: number, listener: (event: RunEvent) => void): Promise<() => void> {

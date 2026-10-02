@@ -50,9 +50,22 @@ export type ModelEvent =
     }
   | { type: "finish"; reason: string; toolCallsPresent?: boolean };
 
+export interface ModelStreamFrame {
+  data: string;
+  event?: string;
+  id?: string;
+  retry?: number;
+}
+
+export type ModelStreamObserver = (frame: ModelStreamFrame) => void;
+
 export interface ModelProvider {
   readonly profile: ProviderProfile;
-  stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent>;
+  stream(
+    request: ModelRequest,
+    signal: AbortSignal,
+    observeFrame?: ModelStreamObserver,
+  ): AsyncIterable<ModelEvent>;
 }
 
 export type ProviderFetch = typeof fetch;

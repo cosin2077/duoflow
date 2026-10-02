@@ -38,7 +38,6 @@ test("live 无需鉴权，业务 health 仍受鉴权并声明协议版本", asyn
     url: "/web-assist/api/health",
     headers: { authorization: "Bearer secret" },
   });
-  assert.equal(health.json().protocolVersion, 1);
   assert.equal(health.headers["cache-control"], "no-store");
   assert.ok(health.headers["x-request-id"]);
 });

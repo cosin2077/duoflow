@@ -352,6 +352,9 @@ describe("createSubAgentRunner", () => {
       status: "completed",
       summary: "完成",
       requestFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: "assistant", traceDurationMs: expect.any(Number) }),
+      ]),
     });
   });
 

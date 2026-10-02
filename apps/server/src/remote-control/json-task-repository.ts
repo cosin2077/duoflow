@@ -1,58 +1,85 @@
 import fs from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 import { AppError, errorMessage } from "../shared/errors.js";
 import { durableWriteFile } from "../storage/durable-file.js";
 import type { StoragePolicy } from "../storage/storage-policy.js";
-import type { RemoteAction, RemoteTask, RemoteTaskStatus } from "./model.js";
+import type { RemoteTask } from "./model.js";
 import type { RemoteTaskRepository } from "./task-repository.js";
 
-const ACTIONS = new Set<RemoteAction>(["agent.run", "agent.steer", "tab.open_run"]);
-const STATUSES = new Set<RemoteTaskStatus>([
-  "queued",
-  "claimed",
-  "dispatched",
-  "running",
-  "cancel_requested",
-  "uncertain",
-  "completed",
-  "failed",
-  "cancelled",
-]);
-
-type UnknownRecord = Record<string, unknown>;
-
-function record(value: unknown): UnknownRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as UnknownRecord)
-    : {};
-}
-
+const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/);
+const timestamp = z.number().finite().nonnegative();
+const taskSchema = z.object({
+  taskId: id,
+  idempotencyKey: z.string(),
+  action: z.enum(["agent.run", "agent.steer", "tab.open_run"]),
+  target: z.object({
+    clientId: z.string(),
+    tabId: z.string(),
+    host: z.string(),
+    conversation: z.object({ mode: z.enum(["last", "new", "id"]), id: z.string() }),
+  }),
+  input: z.object({ text: z.string(), url: z.string() }),
+  resolvedClientId: z.string(),
+  resolvedTabId: z.string(),
+  resolvedConvId: z.string(),
+  status: z.enum([
+    "queued",
+    "claimed",
+    "opening",
+    "dispatched",
+    "running",
+    "cancel_requested",
+    "uncertain",
+    "completed",
+    "failed",
+    "cancelled",
+  ]),
+  blockedReason: z.string(),
+  result: z.string(),
+  error: z.string(),
+  requestHash: z.string(),
+  claim: z
+    .object({
+      token: z.string().min(1),
+      clientId: z.string().min(1),
+      tabId: z.string().min(1),
+      documentId: z.string().min(1),
+      claimedAt: timestamp,
+      expiresAt: timestamp,
+    })
+    .nullable(),
+  execution: z
+    .object({
+      id: z.string().min(1),
+      token: z.string().min(1),
+      claimToken: z.string().min(1),
+      phase: z.enum(["accepted", "queued", "running"]),
+      origin: z.string(),
+      navigation: z.object({ url: z.string().url(), expiresAt: timestamp }).nullable(),
+      clientId: z.string().min(1),
+      tabId: z.string().min(1),
+      convId: z.string().min(1),
+      acceptedAt: timestamp,
+      lastEventAt: timestamp,
+      lastSequence: z.number().int().nonnegative(),
+      lastEventHash: z.string(),
+    })
+    .nullable(),
+  opening: z
+    .object({ clientId: z.string(), tabId: z.string(), url: z.string().url(), expiresAt: timestamp })
+    .nullable(),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  expiresAt: timestamp,
+  stateDeadlineAt: timestamp.nullable(),
+  finishedAt: timestamp.nullable(),
+});
 function validTaskId(taskId: string): boolean {
-  return /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/.test(taskId);
+  return id.safeParse(taskId).success;
 }
-
 function isStoredTask(value: unknown): value is RemoteTask {
-  const candidate = record(value);
-  return (
-    candidate.v === 1 &&
-    typeof candidate.taskId === "string" &&
-    validTaskId(candidate.taskId) &&
-    typeof candidate.action === "string" &&
-    ACTIONS.has(candidate.action as RemoteAction) &&
-    typeof candidate.status === "string" &&
-    STATUSES.has(candidate.status as RemoteTaskStatus) &&
-    Number.isFinite(candidate.createdAt) &&
-    Number.isFinite(candidate.updatedAt) &&
-    Number.isFinite(candidate.expiresAt) &&
-    (candidate.stateDeadlineAt === undefined ||
-      candidate.stateDeadlineAt === null ||
-      Number.isFinite(candidate.stateDeadlineAt)) &&
-    (candidate.finishedAt === null || Number.isFinite(candidate.finishedAt)) &&
-    candidate.target !== null &&
-    typeof candidate.target === "object" &&
-    candidate.input !== null &&
-    typeof candidate.input === "object"
-  );
+  return taskSchema.safeParse(value).success;
 }
 
 export interface JsonRemoteTaskRepositoryOptions {
@@ -72,8 +99,7 @@ export class JsonRemoteTaskRepository implements RemoteTaskRepository {
   }
 
   #taskFile(taskId: string): string {
-    if (!validTaskId(taskId))
-      throw new AppError(400, "REMOTE_TASK_ID_INVALID", "Remote Control taskId 无效");
+    if (!validTaskId(taskId)) throw new AppError(400, "REMOTE_TASK_ID_INVALID", "Remote Control taskId 无效");
     return path.join(this.#tasksDir, `${taskId}.json`);
   }
 
@@ -88,16 +114,18 @@ export class JsonRemoteTaskRepository implements RemoteTaskRepository {
     for (const entry of await fs.promises.readdir(this.#tasksDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
       try {
-        const parsed: unknown = JSON.parse(
-          await fs.promises.readFile(path.join(this.#tasksDir, entry.name), "utf8"),
-        );
+        const parsed: unknown = JSON.parse(await fs.promises.readFile(path.join(this.#tasksDir, entry.name), "utf8"));
         if (!isStoredTask(parsed) || entry.name !== `${parsed.taskId}.json`) {
-          this.#warn(`忽略无效的 Remote Control task：${entry.name}`);
-          continue;
+          throw new Error("任务结构或文件名不匹配");
         }
         tasks.push(parsed);
       } catch (error) {
-        this.#warn(`忽略损坏的 Remote Control task：${entry.name}（${errorMessage(error)}）`);
+        this.#warn(`无法加载 Remote Control task：${entry.name}`);
+        throw new AppError(
+          500,
+          "REMOTE_TASK_STORAGE_INVALID",
+          `无法加载任务文件 ${entry.name}：${errorMessage(error).slice(0, 200)}`,
+        );
       }
     }
     return tasks;
@@ -105,8 +133,7 @@ export class JsonRemoteTaskRepository implements RemoteTaskRepository {
 
   async save(task: RemoteTask): Promise<void> {
     const target = this.#taskFile(task.taskId);
-    if (!isStoredTask(task))
-      throw new AppError(400, "REMOTE_TASK_INVALID", "Remote Control task 格式无效");
+    if (!isStoredTask(task)) throw new AppError(400, "REMOTE_TASK_INVALID", "Remote Control task 格式无效");
     const serialized = JSON.stringify(task);
     await durableWriteFile(target, serialized, { policy: this.#policy });
   }

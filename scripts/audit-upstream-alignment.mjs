@@ -101,13 +101,13 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.71.0",
-  extensionVersion: "0.71.0",
-  clientSha256: "445f4b0328e4c0e524ebf7307aa815799bb7757a8df70af87d0dbd732af593d9",
+  clientVersion: "0.73.2",
+  extensionVersion: "0.73.2",
+  clientSha256: "faa69e02c1a85bba026abb19602b77eb965fe0e18ee4fcff91a7d9a34e043ebc",
   clientToolContractSha256: "3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 69,
-  behaviorTestsSha256: "e3065ee4de8275a226e5c1d0a08739a3cfad7f455ad7bd9ae6ce8b2dbd3c544b",
+  behaviorTestsCount: 70,
+  behaviorTestsSha256: "c00a22171fdb12f7d6bdacbb3dbd23ca185200461ccc23ad9f00e803e02aa71a",
   clientTools: [
     "add_element",
     "check_element",
@@ -243,8 +243,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "visionModel",
     "xlateModel",
   ],
-  serverVersion: "0.21.0",
-  serverSha256: "d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3",
+  serverVersion: "0.22.0",
+  serverSha256: "23fafb725e91cd9a26da2867d052ad4bbedfde78e579bff590f5b681b75770a2",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -279,6 +279,10 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "POST /remote-control/tasks/:taskId/accept",
     "POST /remote-control/tasks/:taskId/cancel",
     "POST /remote-control/tasks/:taskId/event",
+    "POST /remote-control/tasks/:taskId/handoff",
+    "POST /remote-control/tasks/:taskId/navigate",
+    "POST /remote-control/tasks/:taskId/open",
+    "POST /remote-control/tasks/:taskId/resume",
     "POST /tts/edge",
     "POST /backups/chunks/:hash",
     "POST /backups/chunks/check",

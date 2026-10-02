@@ -1,3 +1,4 @@
+import { deriveConversationActivity } from "@web-assist/agent-core";
 import type { CanonicalMessage, ConversationActivityState } from "@web-assist/contracts";
 import {
   ArrowDown,
@@ -9,8 +10,9 @@ import {
   Pencil,
   Volume2,
 } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
+import { formatActivityElapsed } from "./ActivityBar";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -166,6 +168,7 @@ export interface MessageListProps {
   followRequest?: number | undefined;
   searchTarget?: { messageId: CanonicalMessage["id"]; request: number } | undefined;
   streaming?: boolean | undefined;
+  stopping?: boolean | undefined;
   activity?: ConversationActivityState | undefined;
 }
 
@@ -184,11 +187,13 @@ export function MessageList({
   followRequest,
   searchTarget,
   streaming = false,
+  stopping = false,
   activity,
 }: MessageListProps) {
   const [editingId, setEditingId] = useState<string>();
   const [draft, setDraft] = useState("");
   const [editingPending, setEditingPending] = useState(false);
+  const [activityNow, setActivityNow] = useState(() => Date.now());
   const [, setScrollRevision] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<CanonicalMessage["id"]>();
   const [animatedMessageIds, setAnimatedMessageIds] = useState<ReadonlySet<string>>(
@@ -266,6 +271,42 @@ export function MessageList({
     conversationScrollStates.current.set(conversationKey, activeScrollState);
   }
   const isFollowing = activeScrollState.following;
+  const activityProjection = useMemo(
+    () =>
+      deriveConversationActivity(
+        {
+          ...(activity === undefined ? {} : { activity }),
+          streaming,
+          stopping,
+        },
+        activityNow,
+      ),
+    [activity, streaming, stopping, activityNow],
+  );
+  const showConversationProgress =
+    activityProjection.active &&
+    activityProjection.phase !== "completed" &&
+    activityProjection.phase !== "failed";
+  const progressDetail = useMemo(
+    () =>
+      activityProjection.detail ||
+      (activityProjection.phase === "streaming" ? "模型正在生成回复" : ""),
+    [activityProjection],
+  );
+  const progressKey = showConversationProgress
+    ? `${activityProjection.phase}:${progressDetail}`
+    : "";
+  const progressElapsedLabel = ["requesting", "waiting", "retrying", "approval"].includes(
+    activityProjection.phase,
+  )
+    ? "已等待"
+    : "已用";
+
+  useEffect(() => {
+    if (!showConversationProgress || activityProjection.startedAt === 0) return;
+    const timer = window.setInterval(() => setActivityNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [showConversationProgress, activityProjection.startedAt]);
 
   useLayoutEffect(() => {
     const boundary = scrollBoundaryRef.current;
@@ -285,6 +326,15 @@ export function MessageList({
       activeScrollState.scrollTop = boundary.scrollTop;
     }
   }, [activeScrollState, isFollowing, latestMessage]);
+
+  useEffect(() => {
+    if (!progressKey || !activeScrollState.following) return;
+    const boundary = scrollBoundaryRef.current;
+    if (boundary) {
+      boundary.scrollTop = boundary.scrollHeight;
+      activeScrollState.scrollTop = boundary.scrollTop;
+    }
+  }, [activeScrollState, progressKey]);
 
   useEffect(() => {
     if (followRequest === undefined) return;
@@ -343,7 +393,7 @@ export function MessageList({
         }
       }}
     >
-      {messages.length === 0 ? (
+      {messages.length === 0 && !showConversationProgress ? (
         <div className="wa-conversation-empty-state">
           <strong>从当前页面开始</strong>
           <div>
@@ -464,6 +514,9 @@ export function MessageList({
                           toolResults={toolResults}
                           runOutcome={message.runOutcome}
                           incompleteReason={message.incompleteReason}
+                          traceError={message.traceError}
+                          traceDurationMs={message.traceDurationMs}
+                          runDurationMs={message.runDurationMs}
                           streaming={message.id === streamingAssistantId}
                           activity={message.id === streamingAssistantId ? activity : undefined}
                         />
@@ -562,6 +615,27 @@ export function MessageList({
                 </li>
               );
             })}
+            {showConversationProgress ? (
+              <li
+                className="wa-conversation-progress"
+                data-phase={activityProjection.phase}
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                aria-label="Agent 活动"
+              >
+                <span className="wa-activity-dot" aria-hidden="true" />
+                <strong>{activityProjection.label}</strong>
+                {progressDetail ? (
+                  <span className="wa-conversation-progress-detail">{progressDetail}</span>
+                ) : null}
+                {activityProjection.startedAt > 0 ? (
+                  <time>
+                    {progressElapsedLabel} {formatActivityElapsed(activityProjection.elapsedMs)}
+                  </time>
+                ) : null}
+              </li>
+            ) : null}
           </ol>
           {!isFollowing ? (
             <button

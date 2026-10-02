@@ -3,6 +3,7 @@ import type { RemoteTaskStatus } from "../remote-control/model.js";
 const REMOTE_STATUSES: readonly RemoteTaskStatus[] = [
   "queued",
   "claimed",
+  "opening",
   "dispatched",
   "running",
   "cancel_requested",
@@ -59,18 +60,11 @@ export class MetricsRegistry {
     for (const [key, metric] of entries) {
       const [method = "UNKNOWN", route = "unknown", statusClass = "unknown"] = key.split("\0");
       const labels = `method="${label(method)}",route="${label(route)}",status_class="${label(statusClass)}"`;
-      lines.push(
-        `web_assist_http_request_duration_seconds_sum{${labels}} ${metric.durationSeconds.toFixed(6)}`,
-      );
+      lines.push(`web_assist_http_request_duration_seconds_sum{${labels}} ${metric.durationSeconds.toFixed(6)}`);
     }
-    lines.push(
-      "# HELP web_assist_remote_tasks Remote Control tasks by state.",
-      "# TYPE web_assist_remote_tasks gauge",
-    );
+    lines.push("# HELP web_assist_remote_tasks Remote Control tasks by state.", "# TYPE web_assist_remote_tasks gauge");
     for (const status of REMOTE_STATUSES) {
-      lines.push(
-        `web_assist_remote_tasks{status="${status}"} ${snapshot.remoteTaskCounts[status] ?? 0}`,
-      );
+      lines.push(`web_assist_remote_tasks{status="${status}"} ${snapshot.remoteTaskCounts[status] ?? 0}`);
     }
     lines.push(
       "# TYPE web_assist_remote_clients_online gauge",

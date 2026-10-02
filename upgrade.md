@@ -1,5 +1,20 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-10-02 Server `0.22.0` Remote Control 与运行进度续接
+
+- 扩展远控改用每个 Chrome document 独立登记的 endpoint：携带 `clientId/documentId/documentSequence/tab`，按 endpoint 长轮询，并由 Server 按新文档序号终止旧文档请求。后台用 IndexedDB 保存导航/恢复意图；跨文档恢复必须重新验证物理 Tab、实际 URL 与 Server 一次性许可。`tab.open_run` 采用持久化 opening 标记和单目标 handoff，防止 MV3 Worker 重启后重复开页；取消和结果不确定路径保留原 execution 身份。
+- Server `0.22.0` 新增/调整 endpoint registry、`open`/`handoff`/`navigate`/`resume` 路由与持久任务状态。本地扩展已接入这一合同；Chrome 标签页和 document 生命周期是原生实现依据，测试只证明隔离 fixture 中的互操作，不替代真实用户配置与全部故障窗口验证。
+- 按 dirty 上游 Client `0.73.2` 补齐会话进度卡“已等待/已用”计时语义；终态“已停止”不再使用失败状态样式。扩展原有进度卡、每秒耗时和停止状态保留在原生 Side Panel 结构内。
+- 上游当前 HEAD/dirty 状态、SHA 与旧 source ledger 适用边界见 [`docs/alignment.md`](docs/alignment.md)；交付验证及未完成的双运行时/生产验收见 [`qa.md`](qa.md)。
+
+## 2026-10-02 执行轨迹细节与恢复一致性
+
+- 工具调用与结果现在持久化耗时；终态 assistant 记录整次 Run 耗时和安全化后的错误/不完整原因。聊天轨迹显示工具状态与耗时，并在失败时展示原因；JSON/Markdown/HTML 导出只在启用“包含执行过程”后导出这些字段。
+- Service Worker 恢复时先识别 assistant 消息现存的 `toolCallIds` 和 canonical tool call，避免为同一个持久化工具执行重复合成 assistant 调用记录。
+- 获批工具派发或 Worker 恢复安全工具时若 dispatch 抛错，会将调用标为 `uncertain`，记录耗时、失败原因并结束 Run；不把副作用未知的调用留在等待/执行状态，也不自动重放。
+- 生产工具调用上限仍为 300；Workflow 可注入受界限保护的测试上限，Judge 回归不再需要实际跑满 300 次。
+- 执行轨迹的稳定 `0.71.0` 基线不包含随后 Server `0.22.0` endpoint/document 远控变更；本轮远控适配和 dirty Client `0.73.2` 进度显示续接见本节与 [`docs/alignment.md`](docs/alignment.md)。
+
 ## 2026-10-02 常量、Provider 上限与 Agent 工具预算对齐
 
 - Provider scalar 与按模型 Context 窗口现在按上游规则封顶 8,000,000 tokens；按模型映射只保留最近 100 条，无效旧值会在解析时过滤，避免旧配置令整个 Provider 加载失败。设置页上限也同步为 8M。

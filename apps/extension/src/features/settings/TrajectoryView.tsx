@@ -175,6 +175,27 @@ export function TrajectoryView({
           <span className="wa-switch-track" aria-hidden="true" />
         </label>
       </div>
+      <div className="wa-capability-row wa-trajectory-toggle">
+        <label className="wa-capability-copy" htmlFor="wa-trajectory-detailed-sse">
+          <strong id="wa-trajectory-detailed-sse-label" className="wa-capability-title">
+            详细调试
+          </strong>
+          <span id="wa-trajectory-detailed-sse-description" className="wa-capability-description">
+            记录每一帧模型 SSE 事件，便于定位流式响应问题；会明显增加轨迹占用。
+          </span>
+        </label>
+        <label className="wa-switch" htmlFor="wa-trajectory-detailed-sse">
+          <input
+            id="wa-trajectory-detailed-sse"
+            type="checkbox"
+            aria-labelledby="wa-trajectory-detailed-sse-label"
+            aria-describedby="wa-trajectory-detailed-sse-description"
+            checked={settings.agent.trajectoryDetailedSse}
+            onChange={(event) => updateAgent({ trajectoryDetailedSse: event.currentTarget.checked })}
+          />
+          <span className="wa-switch-track" aria-hidden="true" />
+        </label>
+      </div>
       <div className="wa-field wa-trajectory-scope">
         <label className="wa-field-label" htmlFor="wa-trajectory-scope">
           存储范围
