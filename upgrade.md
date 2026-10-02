@@ -1,5 +1,23 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-10-02 常量、Provider 上限与 Agent 工具预算对齐
+
+- Provider scalar 与按模型 Context 窗口现在按上游规则封顶 8,000,000 tokens；按模型映射只保留最近 100 条，无效旧值会在解析时过滤，避免旧配置令整个 Provider 加载失败。设置页上限也同步为 8M。
+- Agent Core 默认总工具调用上限及 Workflow 常规运行从 50 提升到 300；深度研究仍为 60。扩展依然保留总工具调用硬上限作为原生资源保护，语义上不等于上游 300 轮循环的逐项行为等价。
+- 对照还覆盖共享草稿、AbortSignal 与运行收尾、模型上下文预算/校准、摘要轮次规整、LLM 自定义 Header 和设置默认值；映射证据见 [`docs/upstream-source-ledger.json`](docs/upstream-source-ledger.json) 的 `constants-shared-state`。
+- 新增 Contracts Provider 归一化、Agent Core 51 次调用和 Workflow 51 次调用回归。其余全量测试与构建结果以 [`qa.md`](qa.md) 本节最终记录为准。
+
+## 2026-10-02 Client `0.71.0` 共享资料存储对齐
+
+- 对齐上游 `global_store` 与 `memo` 的独立工具合同，扩展改用统一 IndexedDB shared store 管理 JSON 数据和备忘录；管理器支持切换类别、搜索、预览、下载及按 revision 删除。`file_system` 只负责文件工作区。
+- 仅迁移已知的旧全局 JSON 根记录及 `memo:<编码标题>` 归档行，迁移完成后保留源记录并写入一次性标记；不扫描或导入其他全局设置键。Portable Archive 与会话任务关联采用共享资料合同，旧会话任务 ID 会归一为新字段。
+- 上游当前 memo 合同将标题限制为 160 字；旧归档恢复也在该界限处预检，超限时在替换全局资料前失败并回滚，不放宽活动工具合同。
+- 新增旧会话 schema 归一回归；共享存储、RPC、Workflow、文件工具、归档、设置管理器与 Agent Core 的定向回归及交付检查结果见 [`qa.md`](qa.md)。当前上游快照、账本进度和行为差分边界见 [`docs/alignment.md`](docs/alignment.md)。
+- 续审上游结果序列化与超时区，把 Artifact/FileSystem 引用、输出信任投影、工具取消/超时执行路径登记到源码账本；这记录现有实现证据，不等同于每种截图/资产及超时语义均已双运行时验收。
+- 本轮续审上游网络/DOM 观察和页面 DOM/CSS 修改助手：扩展通过页面观测桥记录请求、资源、点击与 DOM 变化，敏感请求头固定脱敏；页面 HTML 使用白名单树重建并禁用表单控件，CSS 自定义属性可用但 `url(...)`/`@import` 被拒绝，全部修改可按运行归属撤销。相关本地回归和当前差异边界见 [`qa.md`](qa.md) 与 [`docs/upstream-source-ledger.json`](docs/upstream-source-ledger.json)。
+- 续审上游页面操作事件与操作指针，将扩展的页面坐标点击、DOM 事件分发、效果观察、CDP 可信输入和指针生命周期绑定到实现及 Chromium 回归；该账本状态是本地源码/测试映射，不代表与 userscript 合成事件逐项等价。
+- `create_ui` 对齐结构化 UI 树和白名单动作；扩展执行页内动作时由 background dispatcher 重验工具 definition digest，并让 DOM 节点按 Run 归属可回滚，记录与上游动作集合的差异仍需双运行时逐案核对。
+
 ## 2026-10-01 Markdown 链接兼容与协议过滤
 
 - Markdown 消息现保留上游支持的 `magnet:` 链接，并与上游相同地支持 HTTP(S)、mailto 和站内绝对路径；其他链接协议会退回 `#`，避免可执行 URL。
@@ -38,11 +56,13 @@
 - Runtime Event Bus 对重复 correlation 返回已提交事件，不再重复通知监听器。
 - Agent 定时任务将本次 `scheduledAt` 的入队回执与指令写入同一 IndexedDB 事务。租约丢失后的重试不会在原指令已被消费时再次排入；周期任务的不同触发时间保持独立。
 - 该实现依赖 Chrome IndexedDB 持久事务；真实 Service Worker 崩溃窗口及逐项双运行时差分仍待验收。
+- 2026-10-02 审阅上游 multi-session runtime 源码区并将事件总线、调度器、运行队列、会话状态及草稿的扩展实现/回归路径登记为 `mapped`；该账本状态不作为完整行为等价结论。
 
 ## 2026-10-01 页面启动安全性
 
 - MV3 `document_start` content script 由扩展隔离世界启动，不照搬上游为 x.com/grok.com 注销页面 Service Worker 和创建宽松 Trusted Types 默认策略的初始化流程。
 - 隔离 Chromium 验证受控 Service Worker 页面仍由原 Worker 控制，严格 Trusted Types 策略保持不变且扩展 UI 正常挂载。`file://` 仍需用户在 Chrome 扩展设置中显式允许；更多真实站点 CSP 场景待验收。
+- 2026-10-02 复审上游 bootstrap 区并重跑 `host-bootstrap.spec.ts`：2/2 通过。source ledger 将该区登记为 `native-upgrade-verified`；账本其余未审区域不受此状态影响。
 
 ## 2026-10-01 阅读辅助兼容与 Inline Agent 审阅
 

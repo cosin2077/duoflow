@@ -11,7 +11,7 @@ import {
 import { stringifyUntrustedEnvelope } from "./prompt-envelope";
 
 export const AGENT_STATUS_MAX_CHARS = 3_200;
-const AGENT_STATUS_GLOBAL_JSON_MAX_CHARS = 700;
+const AGENT_STATUS_SHARED_STORE_MAX_CHARS = 700;
 const AGENT_STATUS_WORKING_SET_MAX_FILES = 8;
 const AGENT_STATUS_WORKING_SET_MAX_TOKENS = 512;
 
@@ -36,7 +36,7 @@ export interface AgentStatusRuntimeFacts {
   tools?: Record<string, number>;
   lastTool?: string;
   lastToolStatus?: string;
-  globalJsonUpdates?: string[];
+  sharedUpdates?: string[];
   workingSet?: AgentStatusWorkingFile[];
 }
 
@@ -66,7 +66,7 @@ export interface AgentStatusSnapshot {
   evidenceRefs?: string[];
   verification?: AgentStatusNotebook["verification"];
   stopReason?: string;
-  globalJsonUpdates?: string[];
+  sharedUpdates?: string[];
   workingSet?: AgentStatusWorkingFile[];
 }
 
@@ -160,7 +160,9 @@ function parseToolResult(value: string): unknown {
 }
 
 /** Rebuilds file references from successful FileSystem tool results in the live transcript. */
-export function collectAgentWorkingSet(messages: readonly CanonicalMessage[]): AgentStatusWorkingFile[] {
+export function collectAgentWorkingSet(
+  messages: readonly CanonicalMessage[],
+): AgentStatusWorkingFile[] {
   const calls = new Map<string, { name: string; arguments: unknown }>();
   for (const message of messages) {
     for (const call of message.toolCalls ?? []) {
@@ -201,7 +203,8 @@ export function collectAgentWorkingSet(messages: readonly CanonicalMessage[]): A
         : typeof inherited.complete === "boolean"
           ? inherited.complete
           : undefined;
-    const cursorInvalidated = row.cursorInvalidated === true || inherited.cursorInvalidated === true;
+    const cursorInvalidated =
+      row.cursorInvalidated === true || inherited.cursorInvalidated === true;
     const next: Partial<AgentStatusWorkingFile> = {
       ...(path ? { path } : {}),
       ...(revision ? { revision } : {}),
@@ -238,7 +241,8 @@ export function collectAgentWorkingSet(messages: readonly CanonicalMessage[]): A
     const result = parseToolResult(message.toolResult.result);
     if (typeof result !== "object" || result === null || Array.isArray(result)) continue;
     const row = result as Record<string, unknown>;
-    if (row.ok === false || row.error || row.status === "failed" || row.status === "error") continue;
+    if (row.ok === false || row.error || row.status === "failed" || row.status === "error")
+      continue;
     const args = call.arguments;
     const action =
       typeof args === "object" && args !== null
@@ -300,16 +304,16 @@ export function buildAgentStatusSnapshot(
     snapshot.evidenceRefs = notebook.evidenceRefs.slice(0, 4).map((ref) => statusText(ref, 100));
   if (taskMatches && notebook.goal) snapshot.verification = notebook.verification;
   if (taskMatches && notebook.stopReason) snapshot.stopReason = notebook.stopReason;
-  const globalJsonUpdates: string[] = [];
-  for (const item of input.globalJsonUpdates ?? []) {
-    if (globalJsonUpdates.length >= 5) break;
+  const sharedUpdates: string[] = [];
+  for (const item of input.sharedUpdates ?? []) {
+    if (sharedUpdates.length >= 5) break;
     const value = statusText(item, 180);
     if (!value) continue;
-    const candidate = [...globalJsonUpdates, value];
-    if (JSON.stringify(candidate).length > AGENT_STATUS_GLOBAL_JSON_MAX_CHARS) break;
-    globalJsonUpdates.push(value);
+    const candidate = [...sharedUpdates, value];
+    if (JSON.stringify(candidate).length > AGENT_STATUS_SHARED_STORE_MAX_CHARS) break;
+    sharedUpdates.push(value);
   }
-  if (globalJsonUpdates.length > 0) snapshot.globalJsonUpdates = globalJsonUpdates;
+  if (sharedUpdates.length > 0) snapshot.sharedUpdates = sharedUpdates;
   const workingSet = workingSetFromInput(input.workingSet);
   if (workingSet.length > 0) snapshot.workingSet = workingSet;
 
@@ -325,10 +329,10 @@ export function buildAgentStatusSnapshot(
       const keys = Object.keys(snapshot.tools);
       delete snapshot.tools[keys.at(-1) as string];
       if (Object.keys(snapshot.tools).length === 0) delete snapshot.tools;
-    } else if (snapshot.globalJsonUpdates !== undefined && snapshot.globalJsonUpdates.length > 1) {
-      snapshot.globalJsonUpdates = snapshot.globalJsonUpdates.slice(0, -1);
-    } else if (snapshot.globalJsonUpdates !== undefined) {
-      delete snapshot.globalJsonUpdates;
+    } else if (snapshot.sharedUpdates !== undefined && snapshot.sharedUpdates.length > 1) {
+      snapshot.sharedUpdates = snapshot.sharedUpdates.slice(0, -1);
+    } else if (snapshot.sharedUpdates !== undefined) {
+      delete snapshot.sharedUpdates;
     } else if (snapshot.workingSet !== undefined && snapshot.workingSet.length > 0) {
       snapshot.workingSet = snapshot.workingSet.slice(0, -1);
       if (snapshot.workingSet.length === 0) delete snapshot.workingSet;
@@ -424,9 +428,7 @@ export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string
   addField("任务状态", snapshot.taskStatus);
   addField("验证状态", snapshot.verification);
   addField("停止原因", snapshot.stopReason);
-  addSection("共享 JSON 目录变化", snapshot.globalJsonUpdates, (item) =>
-    escapeAgentStatusXml(item),
-  );
+  addSection("共享资料目录变化", snapshot.sharedUpdates, (item) => escapeAgentStatusXml(item));
   addSection(
     "工具统计",
     Object.entries(snapshot.tools ?? {}),
@@ -437,9 +439,7 @@ export function formatAgentStatusForModel(snapshot: AgentStatusSnapshot): string
     snapshot.todo,
     (item) => `[${escapeAgentStatusXml(item.status)}] ${escapeAgentStatusXml(item.text)}`,
   );
-  addSection("工作文件", snapshot.workingSet, (item) =>
-    escapeAgentStatusXml(workingSetLine(item)),
-  );
+  addSection("工作文件", snapshot.workingSet, (item) => escapeAgentStatusXml(workingSetLine(item)));
   addSection("近期事项", snapshot.recent, (item) => escapeAgentStatusXml(item));
   addSection("证据引用", snapshot.evidenceRefs, (item) => escapeAgentStatusXml(item));
   addSection(

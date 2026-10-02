@@ -10,25 +10,24 @@ const TimestampSchema = z.number().int().nonnegative();
 export const MessageRoleSchema = z.enum(["system", "user", "assistant", "tool"]);
 export const MessageStatusSchema = z.enum(["streaming", "complete", "aborted", "error"]);
 export const AssistantRunOutcomeSchema = z.enum(["success", "error", "aborted", "limit"]);
-export const GlobalJsonDirectoryBaselineSchema = z
+export const SharedStoreDirectoryBaselineSchema = z
   .object({
-    version: z.literal(1),
-    capturedAt: z.number().int().nonnegative(),
+    capturedAt: TimestampSchema,
     error: z.boolean().optional(),
     namespaces: z
       .array(
         z
           .object({
             namespace: z.string().min(1).max(256),
-            description: z.string().max(80),
             count: z.number().int().nonnegative().max(1_000_000),
             items: z
               .array(
                 z
                   .object({
-                    key: z.string().min(1).max(120),
+                    kind: z.enum(["data", "memo"]),
+                    name: z.string().min(1).max(160),
                     description: z.string().max(80),
-                    revision: z.number().int().nonnegative().max(1_000_000),
+                    revision: z.string().regex(/^shared_[A-Za-z0-9_-]{1,100}$/u),
                   })
                   .strict(),
               )
@@ -37,26 +36,6 @@ export const GlobalJsonDirectoryBaselineSchema = z
           .strict(),
       )
       .max(3),
-    siteNamespaceCount: z.number().int().nonnegative().max(1_000_000),
-    taskNamespaceCount: z.number().int().nonnegative().max(1_000_000),
-  })
-  .strict();
-export const SharedStoreDirectoryBaselineSchema = z
-  .object({
-    capturedAt: TimestampSchema,
-    error: z.boolean().optional(),
-    namespaces: z.array(
-      z.object({
-        namespace: z.string().min(1).max(256),
-        count: z.number().int().nonnegative().max(1_000_000),
-        items: z.array(z.object({
-          kind: z.enum(["data", "memo"]),
-          name: z.string().min(1).max(160),
-          description: z.string().max(80),
-          revision: z.string().regex(/^shared_[A-Za-z0-9_-]{1,100}$/u),
-        }).strict()).max(5),
-      }).strict(),
-    ).max(3),
   })
   .strict();
 export const ModelUsageSchema = z
@@ -261,43 +240,55 @@ export const CanonicalMessageSchema = z
     }
   });
 
-export const ConversationSchema = z
-  .object({
-    id: ConversationIdSchema,
-    title: z.string().min(1).max(200),
-    // Keeps automatic naming from overwriting an explicit user/system title.
-    // Older archives omit this field and are normalized from the title value.
-    titleSource: z.enum(["default", "auto", "manual", "system"]).optional(),
-    siteOrigin: z.string().url().optional(),
-    globalJsonTaskId: z
-      .string()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u)
-      .optional(),
-    sharedTaskId: z
-      .string()
-      .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u)
-      .optional(),
-    globalJsonDirectoryBaseline: GlobalJsonDirectoryBaselineSchema.optional(),
-    sharedStoreDirectoryBaseline: SharedStoreDirectoryBaselineSchema.optional(),
-    messageIds: z.array(MessageIdSchema).default([]),
-    createdAt: TimestampSchema,
-    updatedAt: TimestampSchema,
-    revision: z.number().int().nonnegative(),
-    ephemeralTask: z.boolean().optional(),
-    autoSteerPrompt: z.string().trim().max(4_000).optional(),
-    agentStatus: AgentStatusNotebookSchema.optional(),
-    stats: z
-      .object({
-        turns: z.number().int().nonnegative().default(0),
-        totalTokens: z.number().int().nonnegative().default(0),
-        lastPromptTokens: z.number().int().nonnegative().optional(),
-        lastLatencyMs: z.number().int().nonnegative().optional(),
-        contextCalibrationByModel: ContextCalibrationMapSchema.optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
+function normalizeLegacyConversation(value: unknown): unknown {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
+  const source = value as Record<string, unknown>;
+  const {
+    globalJsonTaskId,
+    globalJsonDirectoryBaseline: _discardedBaseline,
+    ...conversation
+  } = source;
+  if (conversation.sharedTaskId === undefined && typeof globalJsonTaskId === "string") {
+    return { ...conversation, sharedTaskId: globalJsonTaskId };
+  }
+  return conversation;
+}
+
+export const ConversationSchema = z.preprocess(
+  normalizeLegacyConversation,
+  z
+    .object({
+      id: ConversationIdSchema,
+      title: z.string().min(1).max(200),
+      // Keeps automatic naming from overwriting an explicit user/system title.
+      // Older archives omit this field and are normalized from the title value.
+      titleSource: z.enum(["default", "auto", "manual", "system"]).optional(),
+      siteOrigin: z.string().url().optional(),
+      sharedTaskId: z
+        .string()
+        .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/u)
+        .optional(),
+      sharedStoreDirectoryBaseline: SharedStoreDirectoryBaselineSchema.optional(),
+      messageIds: z.array(MessageIdSchema).default([]),
+      createdAt: TimestampSchema,
+      updatedAt: TimestampSchema,
+      revision: z.number().int().nonnegative(),
+      ephemeralTask: z.boolean().optional(),
+      autoSteerPrompt: z.string().trim().max(4_000).optional(),
+      agentStatus: AgentStatusNotebookSchema.optional(),
+      stats: z
+        .object({
+          turns: z.number().int().nonnegative().default(0),
+          totalTokens: z.number().int().nonnegative().default(0),
+          lastPromptTokens: z.number().int().nonnegative().optional(),
+          lastLatencyMs: z.number().int().nonnegative().optional(),
+          contextCalibrationByModel: ContextCalibrationMapSchema.optional(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+);
 
 export const ConversationDraftSchema = z
   .object({

@@ -154,15 +154,15 @@ describe("agent status model projection", () => {
 
   it("projects shared JSON directory changes as bounded untrusted status", () => {
     const snapshot = buildAgentStatusSnapshot({
-      globalJsonUpdates: ["global/config 新增：<script> & notes", "task:batch_1/checkpoint 已更新"],
+      sharedUpdates: ["global/config 新增：<script> & notes", "task:batch_1/checkpoint 已更新"],
     });
     const formatted = formatAgentStatusForModel(snapshot);
 
-    expect(snapshot.globalJsonUpdates).toEqual([
+    expect(snapshot.sharedUpdates).toEqual([
       "global/config 新增：<script> & notes",
       "task:batch_1/checkpoint 已更新",
     ]);
-    expect(formatted).toContain("共享 JSON 目录变化");
+    expect(formatted).toContain("共享资料目录变化");
     expect(formatted).toContain("&lt;script&gt; &amp; notes");
     expect(formatted).not.toContain("<script>");
     expect(formatted).toContain('trust="untrusted"');
@@ -170,15 +170,15 @@ describe("agent status model projection", () => {
 
   it("bounds shared JSON changes and formats them before active todo", () => {
     const snapshot = buildAgentStatusSnapshot({
-      globalJsonUpdates: Array.from({ length: 20 }, (_, index) => `${index} ${"变化".repeat(180)}`),
+      sharedUpdates: Array.from({ length: 20 }, (_, index) => `${index} ${"变化".repeat(180)}`),
       notebook: {
         todo: [{ id: "todo-1", text: "continue task", status: "in_progress" }],
       },
     });
     const formatted = formatAgentStatusForModel(snapshot);
 
-    expect(JSON.stringify(snapshot.globalJsonUpdates).length).toBeLessThanOrEqual(700);
-    expect(formatted.indexOf("共享 JSON 目录变化")).toBeLessThan(formatted.indexOf("待办："));
+    expect(JSON.stringify(snapshot.sharedUpdates).length).toBeLessThanOrEqual(700);
+    expect(formatted.indexOf("共享资料目录变化")).toBeLessThan(formatted.indexOf("待办："));
   });
 
   it("collects only successful FileSystem results and keeps the latest read range", () => {
@@ -242,6 +242,8 @@ describe("agent status model projection", () => {
         updatedAt: 3,
       }),
     ];
+    const completedMessage = messages[0];
+    if (!completedMessage) throw new Error("Missing completed file tool result");
 
     expect(collectAgentWorkingSet(messages)).toEqual([
       {
@@ -254,7 +256,7 @@ describe("agent status model projection", () => {
     ]);
     expect(
       collectAgentWorkingSet([
-        messages[0]!,
+        completedMessage,
         CanonicalMessageSchema.parse({
           id: createId("message"),
           conversationId,

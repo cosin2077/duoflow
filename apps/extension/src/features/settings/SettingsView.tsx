@@ -31,7 +31,6 @@ import { ConversationExportView } from "./ConversationExportView";
 import { DataSettingsView } from "./DataSettingsView";
 import { DriveView } from "./DriveView";
 import { ExtensionsView } from "./ExtensionsView";
-import { GlobalJsonManagerView } from "./GlobalJsonManagerView";
 import {
   extensionVersion,
   findActiveProvider,
@@ -50,6 +49,7 @@ import {
 } from "./permission-state";
 import { ServerView } from "./ServerView";
 import { SettingsHeader } from "./SettingsHeader";
+import { SharedStoreManagerView } from "./SharedStoreManagerView";
 import { ShortcutsView } from "./ShortcutsView";
 import { chromeSettingsSource, type SettingsSource } from "./source";
 import { TrajectoryView } from "./TrajectoryView";
@@ -716,7 +716,7 @@ export function SettingsView({
                     setError(undefined);
                   }}
                 />
-                <GlobalJsonManagerView />
+                <SharedStoreManagerView />
               </div>
             </section>
             <NativeProviderSettings

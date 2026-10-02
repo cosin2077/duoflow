@@ -15,6 +15,7 @@ interface PageNetworkObservation {
   phase: "request" | "response" | "open" | "message" | "close" | "error";
   method?: string;
   url: string;
+  headers?: Record<string, string>;
   status?: number;
   contentType?: string;
   summary?: string;
@@ -38,6 +39,7 @@ interface ClickObservation {
   text: string;
   id: string;
   className: string;
+  selector: string;
   timestamp: number;
 }
 
@@ -79,7 +81,12 @@ function redactStructured(value: unknown, key = ""): unknown {
   if (typeof value === "string") {
     return value
       .replace(/\b(?:bearer|basic)\s+[a-z\d._~+/-]+=*/giu, "[redacted]")
-      .replace(/\beyJ[a-z\d_-]*\.[a-z\d_-]+\.[a-z\d_-]+\b/giu, "[redacted]");
+      .replace(/\beyJ[a-z\d_-]*\.[a-z\d_-]+\.[a-z\d_-]+\b/giu, "[redacted]")
+      .replace(
+        /(^|[?&;\s,{])([a-z][a-z\d_.-]{0,100})(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^&#;\s,}]+)/giu,
+        (match, prefix: string, name: string, separator: string) =>
+          SENSITIVE_PARAMETER.test(name) ? `${prefix}${name}${separator}[redacted]` : match,
+      );
   }
   return value;
 }
@@ -120,6 +127,7 @@ function pageObservation(input: unknown): PageNetworkObservation | undefined {
   }
   const allowedPhases = new Set(["request", "response", "open", "message", "close", "error"]);
   if (!allowedPhases.has(value.phase)) return undefined;
+  const headers = requestHeaders(value.headers);
   return {
     type: value.type as PageNetworkObservation["type"],
     phase: value.phase as PageNetworkObservation["phase"],
@@ -128,6 +136,7 @@ function pageObservation(input: unknown): PageNetworkObservation | undefined {
     ...(typeof value.method === "string"
       ? { method: value.method.slice(0, 20).toUpperCase() }
       : {}),
+    ...(headers === undefined ? {} : { headers }),
     ...(typeof value.status === "number" ? { status: value.status } : {}),
     ...(typeof value.contentType === "string"
       ? { contentType: value.contentType.slice(0, 100) }
@@ -143,6 +152,39 @@ function pageObservation(input: unknown): PageNetworkObservation | undefined {
 
 function entrySize(entry: NetworkObservation): number {
   return JSON.stringify(entry).length;
+}
+
+function requestHeaders(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const headers: Record<string, string> = {};
+  for (const [name, raw] of Object.entries(value)) {
+    if (typeof raw !== "string") continue;
+    headers[name.slice(0, 100)] = SENSITIVE_PARAMETER.test(name)
+      ? "[redacted]"
+      : redactObservationSummary(raw).slice(0, 500);
+  }
+  return Object.keys(headers).length > 0 ? headers : undefined;
+}
+
+function selectorFor(element: Element): string {
+  const path: string[] = [];
+  let current: Element | null = element;
+  while (current && current !== current.ownerDocument.body && path.length < 8) {
+    if (current.id) {
+      path.unshift(`[id="${current.id.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"]`);
+      break;
+    }
+    const tag = current.tagName.toLowerCase();
+    const currentElement = current;
+    const parent = currentElement.parentElement;
+    const siblings = parent
+      ? [...parent.children].filter((sibling) => sibling.tagName === currentElement.tagName)
+      : [];
+    const index = siblings.indexOf(current) + 1;
+    path.unshift(index > 0 ? `${tag}:nth-of-type(${index})` : tag);
+    current = current.parentElement;
+  }
+  return path.join(" > ").slice(0, 200);
 }
 
 function elementText(element: Element): string {
@@ -174,9 +216,9 @@ export class NetworkObserver {
   ) {
     this.target.addEventListener("message", this.onMessage);
     this.document.addEventListener("click", this.onClick, true);
-    if (this.document.body && typeof MutationObserver !== "undefined") {
+    if (typeof MutationObserver !== "undefined") {
       this.mutationObserver = new MutationObserver(this.onMutations);
-      this.mutationObserver.observe(this.document.body, {
+      this.mutationObserver.observe(this.document, {
         childList: true,
         subtree: true,
         characterData: true,
@@ -210,6 +252,7 @@ export class NetworkObserver {
     this.document.removeEventListener("click", this.onClick, true);
     this.mutationObserver?.disconnect();
     if (this.mutationTimer) clearTimeout(this.mutationTimer);
+    this.pendingMutations.length = 0;
   }
 
   private resourceEntries(): ResourceObservation[] {
@@ -268,13 +311,14 @@ export class NetworkObserver {
       eventTarget.closest(
         "a,button,input,textarea,select,summary,label,[role],[contenteditable]",
       ) ?? eventTarget;
-    if (element.closest("[data-web-assist-root]")) return;
+    if (element.closest("[data-web-assist-root], .wa-root")) return;
     this.push({
       type: "click",
       tag: element.tagName.toLowerCase(),
       text: elementText(element),
       id: element.id.slice(0, 200),
       className: typeof element.className === "string" ? element.className.slice(0, 200) : "",
+      selector: selectorFor(element),
       timestamp: Date.now(),
     });
   };
@@ -286,15 +330,26 @@ export class NetworkObserver {
         mutation.target.nodeType === 1
           ? (mutation.target as Element)
           : mutation.target.parentElement;
-      if (host?.closest("[data-web-assist-root]")) continue;
+      if (!host || !this.document.body?.contains(host)) continue;
+      if (host.closest("[data-web-assist-root], .wa-root")) continue;
       if (mutation.type === "characterData") {
         const text = (mutation.target.nodeValue ?? "").replace(/\s+/g, " ").trim();
-        if (text) this.pendingMutations.push(`文本变化：${text.slice(0, 80)}`);
+        if (text) {
+          this.pendingMutations.push(
+            `文本变化：${redactObservationSummary(text).replace(/\s+/gu, " ").slice(0, 80)}`,
+          );
+        }
       } else {
-        const added = [...mutation.addedNodes].filter((node) => node.nodeType === 1).length;
-        const removed = [...mutation.removedNodes].filter((node) => node.nodeType === 1).length;
-        if (added || removed)
-          this.pendingMutations.push(`节点变化：新增 ${added}，移除 ${removed}`);
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType !== 1 || this.pendingMutations.length >= 5) continue;
+          const element = node as Element;
+          if (element.matches("[data-web-assist-root], .wa-root")) continue;
+          this.pendingMutations.push(`新增 <${element.tagName.toLowerCase()}>`);
+        }
+        for (const node of mutation.removedNodes) {
+          if (node.nodeType !== 1 || this.pendingMutations.length >= 5) continue;
+          this.pendingMutations.push(`移除 <${(node as Element).tagName.toLowerCase()}>`);
+        }
       }
     }
     if (this.pendingMutations.length === 0 || this.mutationTimer) return;
@@ -326,6 +381,22 @@ function requestSummary(body: unknown): string | undefined {
   return "[binary body omitted]";
 }
 
+function safeRequestHeaders(value: HeadersInit | undefined): Record<string, string> | undefined {
+  if (value === undefined) return undefined;
+  try {
+    const headers = new Headers(value);
+    const result: Record<string, string> = {};
+    headers.forEach((headerValue, name) => {
+      result[name] = SENSITIVE_PARAMETER.test(name)
+        ? "[redacted]"
+        : redactObservationSummary(headerValue).slice(0, 500);
+    });
+    return result;
+  } catch {
+    return undefined;
+  }
+}
+
 const installedPageObservers = new WeakMap<Window, { dispose(): void }>();
 
 export function installPageNetworkObserver(target: Window = window): { dispose(): void } {
@@ -343,6 +414,12 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     const method = (
       init?.method ?? (input instanceof Request ? input.method : "GET")
     ).toUpperCase();
+    const headers = safeRequestHeaders(
+      init?.headers ??
+        (typeof input === "object" && input !== null && "headers" in input
+          ? (input as Request).headers
+          : undefined),
+    );
     const summary = requestSummary(init?.body);
     post({
       type: "fetch",
@@ -350,6 +427,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       method,
       url,
       timestamp: Date.now(),
+      ...(headers === undefined ? {} : { headers }),
       ...(summary === undefined ? {} : { summary }),
     });
     try {
@@ -392,13 +470,16 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
             const xhr = Reflect.construct(targetConstructor, argumentsList) as XMLHttpRequest;
             const open = xhr.open;
             const send = xhr.send;
+            const setRequestHeader = xhr.setRequestHeader;
             let method = "GET";
             let url = "";
+            let headers: Record<string, string> = {};
             Object.defineProperty(xhr, "open", {
               configurable: true,
               value(methodValue: string, urlValue: string | URL, ...rest: unknown[]) {
                 method = String(methodValue || "GET").toUpperCase();
                 url = String(urlValue);
+                headers = {};
                 return Reflect.apply(open, xhr, [methodValue, urlValue, ...rest]);
               },
             });
@@ -412,6 +493,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
                   method,
                   url,
                   timestamp: Date.now(),
+                  ...(Object.keys(headers).length === 0 ? {} : { headers }),
                   ...(summary === undefined ? {} : { summary }),
                 });
                 let settled = false;
@@ -443,6 +525,17 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
                 xhr.addEventListener("error", () => finish("error"), { once: true });
                 xhr.addEventListener("abort", () => finish("error"), { once: true });
                 return Reflect.apply(send, xhr, [body]);
+              },
+            });
+            Object.defineProperty(xhr, "setRequestHeader", {
+              configurable: true,
+              value(name: string, value: string) {
+                const result = Reflect.apply(setRequestHeader, xhr, [name, value]);
+                const normalized = String(name).slice(0, 100);
+                headers[normalized] = SENSITIVE_PARAMETER.test(normalized)
+                  ? "[redacted]"
+                  : redactObservationSummary(String(value)).slice(0, 500);
+                return result;
               },
             });
             return xhr;

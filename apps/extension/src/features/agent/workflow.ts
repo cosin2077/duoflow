@@ -103,14 +103,13 @@ import {
   prepareContextSummaryUserHistory,
   validateContextSummary,
 } from "./context-summary";
-import { GlobalJsonFileSystem, globalJsonDirectoryPrompt } from "./global-json";
-import { SharedStoreService, sharedStoreDirectoryPrompt } from "./shared-store";
 import {
   DEEP_RESEARCH_SYSTEM_PROMPT,
   isDeepResearchRequest,
   stripDeepResearchCommand,
 } from "./research-mode";
 import { RunQueueRepository } from "./run-queue";
+import { SharedStoreService, sharedStoreDirectoryPrompt } from "./shared-store";
 
 const StartAgentInputSchema = z
   .object({
@@ -1373,9 +1372,6 @@ export class AgentWorkflow {
       title: `${snapshot.conversation.title.slice(0, 193)} · 分支`,
       titleSource: "system",
       ...(siteOrigin === undefined ? {} : { siteOrigin }),
-      ...(snapshot.conversation.globalJsonTaskId === undefined
-        ? {}
-        : { globalJsonTaskId: snapshot.conversation.globalJsonTaskId }),
       ...(snapshot.conversation.sharedTaskId === undefined
         ? {}
         : { sharedTaskId: snapshot.conversation.sharedTaskId }),
@@ -2990,26 +2986,25 @@ export class AgentWorkflow {
     let run = initial.run;
     let conversation = initial.conversation;
     const messages = [...initial.messages];
-    const globalJson = new GlobalJsonFileSystem(this.options.database, this.now);
     await this.conversationLease.run(conversationId, async () => {
       const current = await this.conversations.get(conversationId);
       if (!current) throw domainError("NOT_FOUND", "Run conversation is missing");
       conversation = current.conversation;
       messages.splice(0, messages.length, ...current.messages);
-      if (conversation.globalJsonDirectoryBaseline !== undefined && conversation.sharedStoreDirectoryBaseline !== undefined) return;
+      if (conversation.sharedStoreDirectoryBaseline !== undefined) return;
       const siteOrigin = conversation.siteOrigin ?? conversationSiteOrigin(initial.run.target?.url);
       const scopedConversation = {
         ...conversation,
         ...(siteOrigin === undefined ? {} : { siteOrigin }),
       };
-      const baseline = conversation.globalJsonDirectoryBaseline ?? await globalJson.captureDirectoryBaseline(scopedConversation);
-      const sharedBaseline = conversation.sharedStoreDirectoryBaseline ?? await this.sharedStore.captureDirectoryBaseline({
+      const sharedBaseline = await this.sharedStore.captureDirectoryBaseline({
         ...(siteOrigin === undefined ? {} : { siteOrigin }),
-        ...(conversation.sharedTaskId === undefined ? {} : { sharedTaskId: conversation.sharedTaskId }),
+        ...(conversation.sharedTaskId === undefined
+          ? {}
+          : { sharedTaskId: conversation.sharedTaskId }),
       });
       const next = ConversationSchema.parse({
         ...scopedConversation,
-        globalJsonDirectoryBaseline: baseline,
         sharedStoreDirectoryBaseline: sharedBaseline,
       });
       if (conversation.ephemeralTask !== true) {
@@ -3422,8 +3417,9 @@ export class AgentWorkflow {
           run.target?.url ?? "about:blank",
           run.target,
         );
-        const directoryPrompt = globalJsonDirectoryPrompt(conversation.globalJsonDirectoryBaseline);
-        const sharedDirectoryPrompt = sharedStoreDirectoryPrompt(conversation.sharedStoreDirectoryBaseline);
+        const sharedDirectoryPrompt = sharedStoreDirectoryPrompt(
+          conversation.sharedStoreDirectoryBaseline,
+        );
         const runtimeMessages = [
           ...(researchMode
             ? [
@@ -3437,8 +3433,9 @@ export class AgentWorkflow {
           ...(runtime?.systemPrompt
             ? [runtimeSystemMessage(initial.conversation.id, runtime.systemPrompt, this.now())]
             : []),
-          ...(directoryPrompt ? [runtimeContextMessage(initial.conversation.id, stringifyUntrustedEnvelope("global-json-directory", directoryPrompt), this.now())] : []),
-          ...(sharedDirectoryPrompt ? [runtimeContextMessage(initial.conversation.id, sharedDirectoryPrompt, this.now())] : []),
+          ...(sharedDirectoryPrompt
+            ? [runtimeContextMessage(initial.conversation.id, sharedDirectoryPrompt, this.now())]
+            : []),
           ...messages,
         ];
         const knownToolNames = new Set(this.options.tools.map(({ name }) => name));
@@ -3490,8 +3487,8 @@ export class AgentWorkflow {
               (message) => message.role === "user",
             );
             const notebook = currentConversation?.conversation.agentStatus;
-            const globalJsonUpdates = currentConversation
-              ? await globalJson.projectDirectoryUpdates(currentConversation.conversation)
+            const sharedUpdates = currentConversation
+              ? await this.sharedStore.projectDirectoryUpdates(currentConversation.conversation)
               : [];
             return {
               ...(notebook === undefined ? {} : { notebook }),
@@ -3504,7 +3501,7 @@ export class AgentWorkflow {
               maxIterations: maxTurns,
               queue: queued.length,
               toolCalls: Math.max(toolCalls, persistedToolCalls.length),
-              ...(globalJsonUpdates.length === 0 ? {} : { globalJsonUpdates }),
+              ...(sharedUpdates.length === 0 ? {} : { sharedUpdates }),
               ...(currentConversation === undefined
                 ? {}
                 : { workingSet: collectAgentWorkingSet(currentConversation.messages) }),
@@ -3529,7 +3526,7 @@ export class AgentWorkflow {
             },
           },
           maxTurns,
-          maxToolCalls: researchMode ? maxTurns : 50,
+          maxToolCalls: researchMode ? maxTurns : RUNTIME_TURN_SAFETY_LIMIT,
           parallelToolNames: PARALLEL_TOOL_NAMES,
           maxParallelTools: 3,
           transientMessages: [

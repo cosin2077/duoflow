@@ -26,8 +26,30 @@ export const ModelCapabilityRecordSchema = z
   .strict();
 
 export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
+export const MAX_CONTEXT_WINDOW = 8_000_000;
 export const UNKNOWN_MODEL_CONTEXT_WINDOW = 128_000;
 export const DEFAULT_MAX_OUTPUT_TOKENS = 8_192;
+
+const ContextWindowByModelSchema = z.preprocess(
+  (value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const normalized: Record<string, number> = {};
+    for (const [key, raw] of Object.entries(value).slice(-100)) {
+      const windowSize = Number(raw);
+      if (
+        !key.trim() ||
+        key.length > 1_000 ||
+        !Number.isFinite(windowSize) ||
+        windowSize < 16_384
+      ) {
+        continue;
+      }
+      normalized[key] = Math.min(MAX_CONTEXT_WINDOW, Math.floor(windowSize));
+    }
+    return normalized;
+  },
+  z.record(z.string().min(1).max(1_000), z.number().int().min(16_384).max(MAX_CONTEXT_WINDOW)),
+);
 
 const FORBIDDEN_LLM_HEADER_NAMES = new Set([
   "authorization",
@@ -259,10 +281,13 @@ export const ProviderProfileSchema = z
     model: z.string().min(1),
     translationModel: z.string().default(""),
     visionModel: z.string().default(""),
-    contextWindow: z.number().int().min(0).max(10_000_000).default(DEFAULT_CONTEXT_WINDOW),
-    contextWindowByModel: z
-      .record(z.string().trim().min(1).max(2_000), z.number().int().min(16_384).max(10_000_000))
-      .optional(),
+    contextWindow: z
+      .number()
+      .int()
+      .min(0)
+      .transform((value) => Math.min(MAX_CONTEXT_WINDOW, value))
+      .default(DEFAULT_CONTEXT_WINDOW),
+    contextWindowByModel: ContextWindowByModelSchema.optional(),
     contextWindowModelKey: z.string().trim().max(2_000).optional(),
     maxTurns: z.number().int().min(1).max(10_000).default(2_000),
     apiKey: z.string().min(1).optional(),

@@ -25,8 +25,6 @@ import { loadCompanionTools } from "../src/features/agent/companion-tools";
 import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
 import { FileSystemService } from "../src/features/agent/file-system";
-import { GlobalJsonFileSystem } from "../src/features/agent/global-json";
-import { registerGlobalJsonManagerRoutes } from "../src/features/agent/global-json-routes";
 import {
   lifecycleHookMainWorldCode as buildLifecycleHookMainWorldCode,
   lifecycleHookCancelMainWorldCode,
@@ -80,6 +78,8 @@ import { executeCustomTool } from "../src/features/agent/runtime-customization";
 import { RuntimeCustomizationService } from "../src/features/agent/runtime-customization-service";
 import { recoverConfiguredRuns, recoverDocumentRuns } from "../src/features/agent/runtime-recovery";
 import { denyServerShellApproval, loadServerTools } from "../src/features/agent/server-tools";
+import { SharedStoreService } from "../src/features/agent/shared-store";
+import { registerSharedStoreManagerRoutes } from "../src/features/agent/shared-store-routes";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
 import {
@@ -2421,7 +2421,7 @@ export default defineBackground(() => {
         timeoutMs: 20_000,
       }),
   });
-  registerGlobalJsonManagerRoutes(settingsRouter, new GlobalJsonFileSystem(database));
+  registerSharedStoreManagerRoutes(settingsRouter, new SharedStoreService(database));
   settingsRouter
     .register("settings.lifecycle-hooks.load", z.object({}).strict(), async () => {
       const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);

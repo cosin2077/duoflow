@@ -1,5 +1,6 @@
 import {
   type AgentBehaviorSettings,
+  MAX_CONTEXT_WINDOW,
   type ProviderProfile,
   ProviderProfileSchema,
   type ProviderSiteOverride,
@@ -536,7 +537,7 @@ export function ProviderForm({
             data-provider-field="true"
             type="number"
             min={0}
-            max={10_000_000}
+            max={MAX_CONTEXT_WINDOW}
             {...register("contextWindow", { valueAsNumber: true })}
           />
           <small>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</small>
