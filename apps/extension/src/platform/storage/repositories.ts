@@ -27,6 +27,7 @@ import {
   type ConversationLeaseAuthority,
   type ConversationLeaseRecord,
   ConversationLeaseRecordSchema,
+  type RemoteNavigationIntent,
   type StoredArtifact,
   StoredArtifactSchema,
   type StoredRemoteTask,
@@ -524,6 +525,37 @@ export class ToolCallRepository {
     const stored = await this.database.toolCalls.get(id);
     return stored === undefined ? undefined : ToolCallSchema.parse(stored);
   }
+
+  async markUncertainWithLease(
+    id: ToolCallId,
+    conversationId: ConversationId,
+    authority: ConversationLeaseAuthority,
+    now = Date.now(),
+  ): Promise<ToolCall | undefined> {
+    return this.database.transaction(
+      "rw",
+      [this.database.toolCalls, this.database.conversationLeases],
+      async () => {
+        const lease = await this.database.conversationLeases.get(conversationId);
+        if (
+          lease?.owner !== authority.owner ||
+          lease.token !== authority.token ||
+          lease.expiresAt <= now
+        ) {
+          throw new Error("Conversation lease authority is stale");
+        }
+        const stored = await this.database.toolCalls.get(id);
+        if (!stored) return undefined;
+        const current = ToolCallSchema.parse(stored);
+        if (!["dispatched", "acknowledged", "uncertain"].includes(current.status)) {
+          return undefined;
+        }
+        const uncertain = ToolCallSchema.parse({ ...current, status: "uncertain", updatedAt: now });
+        await this.database.toolCalls.put(uncertain);
+        return uncertain;
+      },
+    );
+  }
 }
 
 export class SubAgentRunRepository {
@@ -733,8 +765,26 @@ export class RemoteControlTaskRepository {
       if (!current) throw new Error("Remote task claim is missing");
       await this.database.remoteTasks.put({
         ...current,
+        task: RemoteTaskSchema.parse({ ...current.task, resolvedTabId: String(tabId) }),
         tabId,
         createdTab,
+        updatedAt: this.now(),
+      });
+    });
+  }
+
+  async setNavigationIntent(
+    id: string,
+    navigationIntent: RemoteNavigationIntent | undefined,
+  ): Promise<void> {
+    await this.database.transaction("rw", this.database.remoteTasks, async () => {
+      const current = await this.database.remoteTasks.get(id);
+      if (!current) throw new Error("Remote task is missing from local storage");
+      await this.database.remoteTasks.put({
+        ...current,
+        ...(navigationIntent === undefined
+          ? { navigationIntent: undefined }
+          : { navigationIntent }),
         updatedAt: this.now(),
       });
     });

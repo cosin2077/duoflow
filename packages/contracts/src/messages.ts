@@ -132,8 +132,10 @@ export const CanonicalToolCallSchema = z
   .object({
     id: z.string().min(1),
     name: z.string().min(1),
+    targetName: z.string().trim().min(1).max(160).optional(),
     arguments: z.record(z.string(), z.unknown()),
     status: ToolCallStatusSchema.optional(),
+    durationMs: z.number().int().nonnegative().max(86_400_000).optional(),
   })
   .strict();
 export const CanonicalToolResultSchema = z
@@ -143,6 +145,7 @@ export const CanonicalToolResultSchema = z
     result: z.string(),
     outputTrust: ToolOutputTrustSchema,
     status: z.enum(["completed", "failed"]).optional(),
+    durationMs: z.number().int().nonnegative().max(86_400_000).optional(),
   })
   .strict();
 
@@ -156,6 +159,9 @@ export const CanonicalMessageSchema = z
     kind: z.enum(["background-tab-outcome", "notice"]).optional(),
     noticeLevel: z.enum(["info", "warn", "error"]).optional(),
     incompleteReason: z.string().trim().min(1).max(120).optional(),
+    traceError: z.string().trim().min(1).max(240).optional(),
+    traceDurationMs: z.number().int().nonnegative().max(86_400_000).optional(),
+    runDurationMs: z.number().int().nonnegative().max(86_400_000).optional(),
     unexecutedToolCalls: z.array(UnexecutedToolCallSchema).max(128).optional(),
     usage: ModelUsageSchema.optional(),
     content: z.string(),
@@ -194,6 +200,27 @@ export const CanonicalMessageSchema = z
         code: "custom",
         path: ["runOutcome"],
         message: "Run outcomes must use the assistant role",
+      });
+    }
+    if (message.traceError !== undefined && message.role !== "assistant") {
+      context.addIssue({
+        code: "custom",
+        path: ["traceError"],
+        message: "Trace errors must use the assistant role",
+      });
+    }
+    if (message.traceDurationMs !== undefined && message.role !== "assistant") {
+      context.addIssue({
+        code: "custom",
+        path: ["traceDurationMs"],
+        message: "Trace durations must use the assistant role",
+      });
+    }
+    if (message.runDurationMs !== undefined && message.role !== "assistant") {
+      context.addIssue({
+        code: "custom",
+        path: ["runDurationMs"],
+        message: "Run durations must use the assistant role",
       });
     }
     if (message.contextSummary !== undefined && message.role !== "system") {

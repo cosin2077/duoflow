@@ -53,6 +53,41 @@ describe("instrumentModelProvider", () => {
     });
   });
 
+  it("periodically records bounded aggregate checkpoints without changing streamed events", async () => {
+    const runId = createId("run");
+    const provider: ModelProvider = {
+      profile,
+      async *stream() {
+        yield { type: "text", delta: "partial" };
+        await new Promise((resolve) => setTimeout(resolve, 5_200));
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const record = vi.fn();
+    const wrapped = instrumentModelProvider(provider, () => runId, record);
+    const received: ModelEvent[] = [];
+    for await (const event of wrapped.stream(
+      { messages: [], tools: [] },
+      new AbortController().signal,
+    )) {
+      received.push(event);
+    }
+    expect(received).toEqual([
+      { type: "text", delta: "partial" },
+      { type: "finish", reason: "stop" },
+    ]);
+    expect(record).toHaveBeenCalledWith(
+      runId,
+      "model.checkpoint",
+      expect.objectContaining({ text: "partial", truncated: false }),
+    );
+    expect(record).toHaveBeenCalledWith(
+      runId,
+      "model.response",
+      expect.objectContaining({ text: "partial", truncated: false }),
+    );
+  }, 15_000);
+
   it("records a partial failure and rethrows the same provider error", async () => {
     const runId = createId("run");
     const failure = new Error("provider disconnected");

@@ -45,6 +45,10 @@ export class RemoteTaskExecutor {
           await this.dependencies.steer(task);
           break;
         case "tab.open_run": {
+          if (task.openTabPrepared === true) {
+            await this.dependencies.run(task, signal);
+            break;
+          }
           const outcome = await this.dependencies.openRun(
             task.taskId,
             {

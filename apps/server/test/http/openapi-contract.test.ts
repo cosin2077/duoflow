@@ -82,7 +82,6 @@ test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (
       "name",
       "version",
       "serverVersion",
-      "protocolVersion",
       "basePath",
       "capabilities",
       "root",

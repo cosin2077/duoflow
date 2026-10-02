@@ -75,6 +75,7 @@ export type RemoteTaskCreate = z.infer<typeof RemoteTaskCreateSchema>;
 export const RemoteTaskStatusSchema = z.enum([
   "queued",
   "claimed",
+  "opening",
   "dispatched",
   "running",
   "completed",
@@ -88,7 +89,9 @@ export type RemoteTaskStatus = z.infer<typeof RemoteTaskStatusSchema>;
 const RemotePublicClaimSchema = z
   .object({
     clientId: RemoteIdSchema,
-    leaderTabId: RemoteIdSchema,
+    leaderTabId: RemoteIdSchema.optional(),
+    tabId: RemoteIdSchema.optional(),
+    documentId: RemoteIdSchema.optional(),
     claimedAt: TimestampSchema,
     expiresAt: TimestampSchema,
   })
@@ -96,6 +99,14 @@ const RemotePublicClaimSchema = z
 
 const RemotePublicExecutionSchema = z
   .object({
+    id: RemoteIdSchema.optional(),
+    phase: z.enum(["accepted", "queued", "running"]).optional(),
+    origin: z.string().max(512).optional(),
+    navigation: z
+      .object({ url: z.string().url().max(4_096), expiresAt: TimestampSchema })
+      .strict()
+      .nullable()
+      .optional(),
     clientId: RemoteIdSchema,
     tabId: RemoteIdSchema,
     convId: RemoteIdSchema,
@@ -108,7 +119,7 @@ const RemotePublicExecutionSchema = z
 
 export const RemotePublicTaskSchema = z
   .object({
-    v: z.literal(1),
+    v: z.literal(1).optional(),
     taskId: RemoteIdSchema,
     idempotencyKey: z.string().max(200),
     action: RemoteTaskActionSchema,
@@ -121,6 +132,16 @@ export const RemotePublicTaskSchema = z
     blockedReason: z.string(),
     claim: RemotePublicClaimSchema.nullable(),
     execution: RemotePublicExecutionSchema.nullable(),
+    opening: z
+      .object({
+        clientId: RemoteIdSchema,
+        tabId: RemoteIdSchema,
+        url: z.string().url().max(4_096),
+        expiresAt: TimestampSchema,
+      })
+      .strict()
+      .nullable()
+      .optional(),
     result: z.string(),
     error: z.string(),
     createdAt: TimestampSchema,
@@ -135,6 +156,7 @@ export type RemotePublicTask = z.infer<typeof RemotePublicTaskSchema>;
 export const RemoteTaskSchema = RemotePublicTaskSchema.extend({
   claimToken: z.string().min(1).max(512).optional(),
   executionToken: z.string().min(1).max(512).optional(),
+  openTabPrepared: z.boolean().optional(),
 }).strict();
 export type RemoteTask = z.infer<typeof RemoteTaskSchema>;
 
@@ -161,16 +183,27 @@ export const RemoteClientSchema = z
   .object({
     clientId: RemoteIdSchema,
     clientName: z.string().max(200),
-    leaderTabId: RemoteIdSchema,
     tabs: z.array(RemoteClientTabSchema).max(100),
-    updatedAt: TimestampSchema.optional(),
+    updatedAt: TimestampSchema,
   })
   .strict();
 export type RemoteClient = z.infer<typeof RemoteClientSchema>;
 
+export const RemoteEndpointSchema = z
+  .object({
+    clientId: RemoteIdSchema,
+    clientName: z.string().max(200).default(""),
+    documentId: RemoteIdSchema,
+    documentSequence: z.number().int().positive(),
+    tab: RemoteClientTabSchema,
+  })
+  .strict();
+export type RemoteEndpoint = z.infer<typeof RemoteEndpointSchema>;
+
 export const RemotePullRequestSchema = z
   .object({
-    client: RemoteClientSchema.omit({ updatedAt: true }),
+    endpoint: RemoteEndpointSchema,
+    registerOnly: z.boolean().optional(),
     waitMs: z.number().int().min(0).max(25_000).default(0),
   })
   .strict();
@@ -181,6 +214,7 @@ export const RemoteAcceptRequestSchema = z
     claimToken: z.string().min(1).max(512),
     clientId: RemoteIdSchema,
     tabId: RemoteIdSchema,
+    documentId: RemoteIdSchema,
     convId: RemoteIdSchema,
   })
   .strict();
@@ -207,8 +241,44 @@ export const RemoteEventRequestSchema = z
   .strict();
 export type RemoteEventRequest = z.infer<typeof RemoteEventRequestSchema>;
 
-export const RemoteDisconnectRequestSchema = z.object({ clientId: RemoteIdSchema }).strict();
+export const RemoteDisconnectRequestSchema = z
+  .object({
+    clientId: RemoteIdSchema,
+    tabId: RemoteIdSchema.optional(),
+    documentId: RemoteIdSchema.optional(),
+  })
+  .strict();
 export type RemoteDisconnectRequest = z.infer<typeof RemoteDisconnectRequestSchema>;
+
+export const RemoteOpenRequestSchema = z
+  .object({ claimToken: z.string().min(1).max(512), endpoint: RemoteEndpointSchema })
+  .strict();
+export type RemoteOpenRequest = z.infer<typeof RemoteOpenRequestSchema>;
+
+export const RemoteHandoffResponseSchema = z
+  .object({
+    ok: z.literal(true),
+    task: RemotePublicTaskSchema,
+    claimToken: z.string().min(1).max(512),
+  })
+  .strict();
+
+export const RemoteNavigateRequestSchema = z
+  .object({
+    executionToken: z.string().min(1).max(512),
+    url: z.string().url().max(4_096),
+  })
+  .strict();
+export type RemoteNavigateRequest = z.infer<typeof RemoteNavigateRequestSchema>;
+
+export const RemoteResumeRequestSchema = z
+  .object({
+    executionToken: z.string().min(1).max(512),
+    endpoint: RemoteEndpointSchema,
+    convId: RemoteIdSchema,
+  })
+  .strict();
+export type RemoteResumeRequest = z.infer<typeof RemoteResumeRequestSchema>;
 
 export const RemoteCancelCommandSchema = z
   .object({ taskId: RemoteIdSchema, executionToken: z.string().min(1), tabId: RemoteIdSchema })

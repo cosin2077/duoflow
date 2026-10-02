@@ -1,5 +1,24 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-10-02 Server `0.22.0` 远控与 Client 进度续接
+
+- 按上游 endpoint/document 协议实现每个 Chrome document 的注册、序号更新、认领、跨文档导航许可及恢复；`tab.open_run` handoff 带持久化一次性标记。导航/返回意图先持久化，再在新 Document 登记后校验 Tab 与目标 URL；过期或恢复失败时终止远控 Run。
+- 对照 dirty Client `0.73.2` 补齐会话进度卡耗时前缀：请求、等待、重试、授权阶段显示“已等待”，执行/生成显示“已用”；用户主动停止显示“已停止”且不再标红为失败。
+- Extension 全量 Vitest：203 个文件、1,730/1,730；远控/导航/存储定向回归 75/75；聊天进度与轨迹回归 87/87；Contracts 64/64；Agent Core 114/114。各对应 TypeScript 检查通过。
+- Server `0.22.0` 全量测试 217/217；Server TypeScript typecheck/build 通过。旧长轮询测试夹具已更新为 endpoint 合同，修复后全套通过。扩展 MV3 production build 通过，生成 manifest 版本仍是 `0.71.0`；WXT 有既有 500 kB chunk warning。
+- 隔离 Chromium：Remote Control extension→Server→Provider 1/1；Annotation V3 分组重试及失败后继续 1/1。改动文件 Biome 与 `git diff --check` 通过。`pnpm` 启动器因 registry 签名验证失败，本轮使用仓库已安装的本地 CLI。
+- 上游当前为 HEAD/origin `3523701`，Server `0.22.0`；dirty userscript `0.73.2`、73,320 行，SHA-256 `faa69e02c1a85bba026abb19602b77eb965fe0e18ee4fcff91a7d9a34e043ebc`，另有 3 个未提交测试文件。Source ledger 与 surface index 已刷新至该 dirty 快照：80,483 行、39 个文件、92 个区域、100% 行覆盖；Client 20 `mapped`/34 `unreviewed`，Server 36 `source-verified`/2 `native-upgrade-verified`。Server parity AST audit 通过；严格 ledger 仍有 54 个 Client 行为证据缺口，视觉 Oracle/baseline audit 仍为 `0.71.0`/`0.21.0`。Extension 包版本仍为 `0.71.0`。
+- 本机 loopback 权限获批后运行了 HTTP 集成与 Chromium 用例；未访问生产 Server、Google OAuth/Drive 或真实 Provider。完整 Chromium E2E 未运行；仓库 Node 脚本中 Agent Evaluation HTTP 测试因默认 sandbox loopback `EPERM` 失败，Server parity 用例在 ledger 刷新后已通过。OOPIF/设备表现、真实 Chrome Worker 终止窗口、生产 OAuth/Drive 和全量逐项双运行时差分仍未验收，故不宣称 100% 等价。
+
+## 2026-10-02 Client `0.71.0` 执行轨迹续接
+
+- 轨迹记录覆盖每次模型响应与工具调用耗时、整次 Run 耗时、错误/不完整原因、动态 `call_tool` 目标名；聊天显示和 JSON/Markdown/HTML 导出遵守“包含执行过程”开关，HTML 对诊断文案转义。
+- Worker 恢复可在原 assistant 消息仅留 `toolCallIds` 时补齐 canonical tool call；获批派发及安全工具恢复派发若异常抛出，会将结果标为 `uncertain`、保存耗时和失败轨迹并结束 Run，避免遗留在运行中/等待执行状态。
+- 修复验收：Extension 全量 Vitest 203 个文件、1,713/1,713；Workflow 定向回归 113/113；Agent Core 114/114；Contracts 64/64。覆盖获批派发异常、Worker 恢复派发异常、旧轨迹 `empty_response` 文案与既有导出开关。
+- Extension、Agent Core、Contracts TypeScript 检查通过；MV3 production build 通过，产物版本 `0.71.0`。本次改动 Biome 检查、source ledger progress audit 和 `git diff --check` 通过。WXT 保留已有 500 kB chunk warning；完整 Chromium E2E 未在本轮执行。
+- 上游以冻结的 Client `0.71.0` 快照进行账本审计：Client/Server 源码行分区覆盖率 100%，Client 3 `native-upgrade-verified`、26 `mapped`、27 `unreviewed`；Server 36 `source-verified`、2 `native-upgrade-verified`。`mapped` 不等于行为等价，严格证据缺口为 53 个 Client 区域。当前 sibling 的 `0.72.0`/`0.22.0` WIP 删除了 ledger 引用的 `connection-fingerprint.ts`，故不能对该可变树直接复用旧 ledger。
+- 当前上游实测 HEAD `20a1280babf40b2d513f33207f840e8b00472ee8`、38 个变更路径，Client `72,613` 行、SHA-256 `7a1a008af10f669e7a043f738813b50f344ccfc16a8adc7430ef00a25ce6ae26`；未修改上游。真实 Chrome OAuth/Drive、生产 Server、Worker 终止/唤醒、OOPIF/设备行为和逐项双运行时差分仍未验收。
+
 ## 2026-10-02 Client `0.71.0` 共享资料存储续接
 
 - 基线已复核为 Client `0.71.0` / Server `0.21.0`，Client HEAD `c940619a0179814a9be4bb0989dd098a3ac3983a`，源码 SHA-256 `445f4b0328e4c0e524ebf7307aa815799bb7757a8df70af87d0dbd732af593d9`；工具合同 SHA-256 `3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d`；行为测试 69 个文件，清单 SHA-256 `e3065ee4de8275a226e5c1d0a08739a3cfad7f455ad7bd9ae6ce8b2dbd3c544b`。上游工作树干净，未修改上游。

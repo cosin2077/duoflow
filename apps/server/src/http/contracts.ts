@@ -43,11 +43,18 @@ const RemoteTabSchema = z.looseObject({
   activeConvId: OptionalStringSchema,
   recentConversations: z.array(RecentConversationSchema).max(20).optional(),
 });
-const RemoteClientSchema = z.looseObject({
+const RemoteClientSchema = z.object({
   clientId: NonEmptyStringSchema,
   clientName: OptionalStringSchema,
-  leaderTabId: NonEmptyStringSchema,
-  tabs: z.array(RemoteTabSchema).max(100).optional(),
+  tabs: z.array(RemoteTabSchema).max(100),
+  updatedAt: z.number(),
+});
+export const RemoteEndpointSchema = z.object({
+  clientId: NonEmptyStringSchema.max(200),
+  clientName: z.string().max(200).optional(),
+  documentId: NonEmptyStringSchema.max(200),
+  documentSequence: z.number().int().positive(),
+  tab: RemoteTabSchema,
 });
 
 export const RemoteTaskCreateBodySchema = z.looseObject({
@@ -75,15 +82,22 @@ export const RemoteTaskCreateBodySchema = z.looseObject({
     .optional(),
 });
 export const RemotePullBodySchema = z.looseObject({
-  client: RemoteClientSchema,
+  endpoint: RemoteEndpointSchema,
+  registerOnly: z.boolean().optional(),
   waitMs: z.number().int().min(0).max(25_000).optional(),
 });
-export const RemoteDisconnectBodySchema = z.looseObject({ clientId: NonEmptyStringSchema });
-export const RemoteAcceptBodySchema = z.looseObject({
+export const RemoteDisconnectBodySchema = z.object({
+  clientId: NonEmptyStringSchema,
+  tabId: NonEmptyStringSchema.optional(),
+  documentId: NonEmptyStringSchema.optional(),
+});
+export const RemoteOpenBodySchema = z.object({ claimToken: NonEmptyStringSchema, endpoint: RemoteEndpointSchema });
+export const RemoteAcceptBodySchema = z.object({
   claimToken: NonEmptyStringSchema,
   clientId: NonEmptyStringSchema,
   tabId: NonEmptyStringSchema,
   convId: NonEmptyStringSchema,
+  documentId: NonEmptyStringSchema,
 });
 export const RemoteEventBodySchema = z.looseObject({
   executionToken: NonEmptyStringSchema,
@@ -108,7 +122,6 @@ export const HealthResponseSchema = z.object({
   name: z.literal("web-assist-server"),
   version: z.string(),
   serverVersion: z.string(),
-  protocolVersion: z.number().int(),
   basePath: z.string(),
   capabilities: z.array(z.string()),
   root: z.string(),
@@ -121,12 +134,12 @@ export const ToolsResponseSchema = z.object({
 });
 
 export const PublicRemoteTaskSchema = z.looseObject({
-  v: z.literal(1),
   taskId: z.string(),
   action: z.enum(["agent.run", "agent.steer", "tab.open_run"]),
   status: z.enum([
     "queued",
     "claimed",
+    "opening",
     "dispatched",
     "running",
     "cancel_requested",
@@ -148,10 +161,7 @@ export const PublicRemoteTaskSchema = z.looseObject({
   stateDeadlineAt: z.number().nullable(),
   finishedAt: z.number().nullable(),
 });
-export const RemoteTaskResponseSchema = z.object({
-  ok: z.literal(true),
-  task: PublicRemoteTaskSchema,
-});
+export const RemoteTaskResponseSchema = z.object({ ok: z.literal(true), task: PublicRemoteTaskSchema });
 export const RemoteClientsResponseSchema = z.object({
   ok: z.literal(true),
   clients: z.array(RemoteClientSchema),
@@ -160,9 +170,7 @@ export const RemotePullResponseSchema = z.object({
   ok: z.literal(true),
   task: PublicRemoteTaskSchema.nullable(),
   claimToken: z.string(),
-  cancelCommands: z.array(
-    z.object({ taskId: z.string(), executionToken: z.string(), tabId: z.string() }),
-  ),
+  cancelCommands: z.array(z.object({ taskId: z.string(), executionToken: z.string(), tabId: z.string() })),
 });
 export const RemoteDisconnectResponseSchema = z.object({
   ok: z.literal(true),
@@ -173,6 +181,7 @@ export const RemoteAcceptResponseSchema = z.object({
   ok: z.literal(true),
   task: PublicRemoteTaskSchema,
   executionToken: z.string(),
+  executionId: z.string(),
 });
 export const RemoteEventResponseSchema = z.object({
   ok: z.literal(true),
@@ -227,18 +236,10 @@ export const VpsApprovalApproveBodySchema = z.object({
 export const VpsApprovalParamsSchema = z.object({ approvalId: z.string().min(1).max(128) });
 export const VpsApprovalErrorSchema = z.object({
   ok: z.literal(false),
-  code: z.enum([
-    "approval_not_found",
-    "approval_expired",
-    "approval_consumed",
-    "approval_hash_mismatch",
-  ]),
+  code: z.enum(["approval_not_found", "approval_expired", "approval_consumed", "approval_hash_mismatch"]),
   error: z.string(),
 });
-export const VpsApprovalDenyResponseSchema = z.object({
-  ok: z.literal(true),
-  denied: z.literal(true),
-});
+export const VpsApprovalDenyResponseSchema = z.object({ ok: z.literal(true), denied: z.literal(true) });
 export const VpsExecResultSchema = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
@@ -260,12 +261,23 @@ export const VpsExecResultSchema = z.discriminatedUnion("ok", [
     approval: VpsApprovalSchema.optional(),
   }),
 ]);
-export const VpsApprovalActionResponseSchema = z.union([
-  VpsExecResultSchema,
-  VpsApprovalErrorSchema,
-]);
+export const VpsApprovalActionResponseSchema = z.union([VpsExecResultSchema, VpsApprovalErrorSchema]);
 
 export const TtsErrorResponseSchema = z.object({ ok: z.literal(false), error: z.string() });
-export const TtsAudioResponseSchema = z
-  .instanceof(Buffer)
-  .meta({ type: "string", format: "binary" });
+export const TtsAudioResponseSchema = z.instanceof(Buffer).meta({ type: "string", format: "binary" });
+
+export const RemoteHandoffResponseSchema = z.object({
+  ok: z.literal(true),
+  task: PublicRemoteTaskSchema,
+  claimToken: z.string(),
+});
+
+export const RemoteNavigateBodySchema = z.object({
+  executionToken: NonEmptyStringSchema,
+  url: z.string().url().max(4096),
+});
+export const RemoteResumeBodySchema = z.object({
+  executionToken: NonEmptyStringSchema,
+  endpoint: RemoteEndpointSchema,
+  convId: NonEmptyStringSchema.max(200),
+});

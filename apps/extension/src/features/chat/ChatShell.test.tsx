@@ -392,6 +392,38 @@ describe("Composer", () => {
 });
 
 describe("MessageList", () => {
+  it("shows transient run progress at the end of the conversation without adding a message", () => {
+    const userMessage = message("user", "检查当前页面");
+    const { container, rerender } = render(
+      <MessageList
+        messages={[userMessage]}
+        streaming
+        activity={{ phase: "requesting", detail: "等待模型响应", startedAt: 1_000 }}
+      />,
+    );
+
+    const progress = screen.getByRole("status");
+    expect(progress).toHaveClass("wa-conversation-progress");
+    expect(progress).toHaveTextContent("请求模型等待模型响应");
+    expect(progress.querySelector("time")).toHaveTextContent("已等待");
+    expect(container.querySelectorAll("[data-message-id]")).toHaveLength(1);
+    expect(progress.closest("ol")?.lastElementChild).toBe(progress);
+
+    rerender(
+      <MessageList
+        messages={[userMessage]}
+        streaming
+        activity={{ phase: "tool", detail: "page_snapshot", startedAt: 1_200 }}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("执行工具page_snapshot");
+    expect(screen.getByRole("status").querySelector("time")).toHaveTextContent("已用");
+    expect(container.querySelectorAll(".wa-conversation-progress")).toHaveLength(1);
+
+    rerender(<MessageList messages={[userMessage]} />);
+    expect(container.querySelector(".wa-conversation-progress")).toBeNull();
+  });
+
   it("keeps long assistant messages expanded by default and persists toggle choices", async () => {
     const user = userEvent.setup();
     const assistant = CanonicalMessageSchema.parse(message("assistant", "长回复内容"));
@@ -494,6 +526,9 @@ describe("MessageList", () => {
     const toolAssistant = CanonicalMessageSchema.parse({
       ...message("assistant", ""),
       conversationId,
+      runOutcome: "success",
+      traceDurationMs: 1_250,
+      runDurationMs: 3_000,
       toolCalls: [
         { id: "provider-read-title", name: "page_snapshot", arguments: {}, status: "committed" },
       ],
@@ -507,6 +542,7 @@ describe("MessageList", () => {
         result: '{"title":"E2E Basic"}',
         outputTrust: "page",
         status: "completed",
+        durationMs: 1_250,
       },
     });
     const finalAssistant = CanonicalMessageSchema.parse({
@@ -520,20 +556,47 @@ describe("MessageList", () => {
 
     expect(container.querySelectorAll(".wa-message")).toHaveLength(3);
     expect(screen.queryByText("工具结果")).not.toBeInTheDocument();
-    expect(screen.getByText("✓ 完成")).toBeVisible();
-    expect(screen.getByText("1 tools")).toBeVisible();
+    expect(screen.getByText("成功")).toBeVisible();
+    expect(screen.getByText("1 次调用 · 整次 3.0s · 本轮 1.3s")).toBeVisible();
     expect(screen.queryByText("page_snapshot")).not.toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "展开执行过程" }));
     expect(screen.getByText("page_snapshot")).toBeVisible();
-    expect(screen.getByText("获取页面快照")).toBeVisible();
+    expect(screen.getAllByText("获取页面快照")).toHaveLength(2);
 
     await user.click(screen.getByRole("button", { name: "展开工具 page_snapshot 详情" }));
-    expect(screen.getByText("Input")).toBeVisible();
-    expect(screen.getByText("Output")).toBeVisible();
+    expect(screen.getByText("参数")).toBeVisible();
+    expect(screen.getByText("返回结果")).toBeVisible();
     expect(screen.getByText('{"title":"E2E Basic"}')).toBeVisible();
     expect(screen.getByText("页面")).toBeVisible();
+    expect(screen.getByText("完成 · 1.3s")).toBeVisible();
     expect(screen.getByText("标题为 E2E Basic")).toBeVisible();
+  });
+
+  it("treats a successful tool result as authoritative over a stale uncertain call state", () => {
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "已完成页面检查"),
+      runOutcome: "success",
+      toolCalls: [
+        { id: "stale-uncertain-call", name: "page_snapshot", arguments: {}, status: "uncertain" },
+      ],
+    });
+    const result = CanonicalMessageSchema.parse({
+      ...message("tool", "页面读取完成"),
+      conversationId: assistant.conversationId,
+      toolResult: {
+        toolCallId: "stale-uncertain-call",
+        name: "page_snapshot",
+        result: "页面读取完成",
+        outputTrust: "page",
+        status: "completed",
+      },
+    });
+    const { container } = render(<MessageList messages={[assistant, result]} />);
+
+    expect(container.querySelector(".wa-execution-trace-status")).toHaveTextContent("成功");
+    expect(container.querySelector('[data-status="completed"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-status="uncertain"]')).not.toBeInTheDocument();
   });
 
   it("shows failed tool and run outcomes in the assistant trace", async () => {
@@ -541,16 +604,121 @@ describe("MessageList", () => {
     const assistant = CanonicalMessageSchema.parse({
       ...message("assistant", "部分结果"),
       runOutcome: "error",
+      traceError: "请求被中断",
+      traceDurationMs: 2_500,
+      runDurationMs: 2_500,
       toolCalls: [
         { id: "provider-failed", name: "click_element", arguments: {}, status: "failed" },
       ],
     });
+    const failedResult = CanonicalMessageSchema.parse({
+      ...message("tool", "按钮当前不可用"),
+      conversationId: assistant.conversationId,
+      status: "error",
+      toolResult: {
+        toolCallId: "provider-failed",
+        name: "click_element",
+        result: "按钮当前不可用",
+        outputTrust: "page",
+        status: "failed",
+      },
+    });
+    const { container } = render(<MessageList messages={[assistant, failedResult]} />);
+
+    expect(container.querySelector(".wa-execution-trace-status")).toHaveTextContent("失败");
+    expect(screen.getByText(/2\.5s/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "展开执行过程" }));
+    expect(container.querySelector(".wa-execution-trace-summary")).toHaveTextContent(
+      "点击元素：请求被中断",
+    );
+    expect(screen.getByText("原因：按钮当前不可用")).toBeVisible();
+    expect(container.querySelector('[data-status="failed"]')).toBeInTheDocument();
+  });
+
+  it.each([
+    ["aborted", "已停止", false],
+    ["limit", "已达上限", true],
+  ] as const)("keeps %s distinct from success and failure", (runOutcome, label, failed) => {
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "部分结果"),
+      runOutcome,
+      traceDurationMs: 2_500,
+    });
     const { container } = render(<MessageList messages={[assistant]} />);
 
-    expect(screen.getByText("执行失败")).toBeVisible();
+    expect(container.querySelector(".wa-execution-trace-status")).toHaveTextContent(label);
+    if (failed)
+      expect(container.querySelector(".wa-execution-trace-status")).toHaveClass("is-failed");
+    else expect(container.querySelector(".wa-execution-trace-status")).not.toHaveClass("is-failed");
+  });
+
+  it("highlights an incomplete model response as a non-success outcome", () => {
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "部分答复"),
+      incompleteReason: "truncated",
+      runOutcome: "error",
+    });
+    const { container } = render(<MessageList messages={[assistant]} />);
+
+    expect(container.querySelector(".wa-execution-trace-status")).toHaveTextContent("未完整");
+    expect(container.querySelector(".wa-execution-trace-status")).toHaveClass("is-failed");
+    expect(container.querySelector(".wa-execution-trace-summary")).toHaveTextContent(
+      "模型输出达到长度上限",
+    );
+  });
+
+  it("renders a friendly fallback for archived empty-response reasons", () => {
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", ""),
+      incompleteReason: "empty_response",
+      runOutcome: "error",
+    });
+    const { container } = render(<MessageList messages={[assistant]} />);
+
+    expect(container.querySelector(".wa-execution-trace-summary")).toHaveTextContent(
+      "模型未返回内容",
+    );
+    expect(container.querySelector(".wa-execution-trace-summary")).not.toHaveTextContent(
+      "empty_response",
+    );
+  });
+
+  it("shows the specific no-progress failure in the execution trace", () => {
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "部分结果"),
+      incompleteReason: "no_progress",
+      runOutcome: "error",
+    });
+    const { container } = render(<MessageList messages={[assistant]} />);
+
+    expect(container.querySelector(".wa-execution-trace-summary")).toHaveTextContent(
+      "相同工具调用持续失败",
+    );
+    expect(container.querySelector(".wa-execution-trace-status")).toHaveTextContent("未完整");
+  });
+
+  it("does not leave a dispatched tool looking active after its run fails", async () => {
+    const user = userEvent.setup();
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "部分结果"),
+      runOutcome: "error",
+      traceError: "页面响应中断",
+      runDurationMs: 3_000,
+      toolCalls: [
+        {
+          id: "provider-uncertain",
+          name: "click_element",
+          arguments: {},
+          status: "dispatched",
+          durationMs: 1_750,
+        },
+      ],
+    });
+    const { container } = render(<MessageList messages={[assistant]} />);
+
     await user.click(screen.getByRole("button", { name: "展开执行过程" }));
-    expect(screen.getByText("失败")).toBeVisible();
-    expect(container.querySelector('[data-status="failed"]')).toBeInTheDocument();
+    expect(container.querySelector('[data-status="uncertain"]')).toBeInTheDocument();
+    expect(screen.getByText("结果：执行结果未确认，请核验后再操作")).toBeVisible();
   });
 
   it("labels a background-tab outcome as untrusted task context and does not offer editing", () => {

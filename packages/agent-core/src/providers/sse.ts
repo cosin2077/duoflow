@@ -2,6 +2,7 @@ import type { EventSourceMessage } from "eventsource-parser";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 
 import { ProviderStreamError } from "./errors";
+import type { ModelStreamObserver } from "./types";
 
 export interface EventStreamDiagnostics {
   rawPreview: string;
@@ -10,6 +11,7 @@ export interface EventStreamDiagnostics {
 export async function* parseEventStream(
   response: Response,
   diagnostics?: EventStreamDiagnostics,
+  observeFrame?: ModelStreamObserver,
 ): AsyncGenerator<EventSourceMessage> {
   if (!response.body) {
     throw new ProviderStreamError("PROVIDER_ERROR", "The model provider returned no response body");
@@ -33,6 +35,18 @@ export async function* parseEventStream(
     while (true) {
       const { done, value } = await reader.read();
       if (done) return;
+      if (observeFrame) {
+        try {
+          observeFrame({
+            data: value.data,
+            ...(value.event === undefined ? {} : { event: value.event }),
+            ...(value.id === undefined ? {} : { id: value.id }),
+            ...(value.retry === undefined ? {} : { retry: value.retry }),
+          });
+        } catch {
+          // Diagnostics must never affect provider transport or model output.
+        }
+      }
       yield value;
     }
   } finally {

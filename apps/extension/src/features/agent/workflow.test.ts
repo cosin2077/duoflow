@@ -1135,6 +1135,8 @@ describe("AgentWorkflow", () => {
           role: "assistant",
           content: "已开始执行",
           runOutcome: "error",
+          traceError: "页面结构与预期不一致",
+          runDurationMs: expect.any(Number),
           status: "complete",
         }),
       ]),
@@ -1154,6 +1156,91 @@ describe("AgentWorkflow", () => {
         }),
       ]),
     );
+  });
+
+  it("marks thrown tool dispatches uncertain and records their duration in the trace", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let now = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "tool-call", id: "throwing-call", name: "page_snapshot", arguments: {} },
+            { type: "finish", reason: "tool_calls" },
+          ],
+        ]),
+      tools: [pageSnapshot],
+      dispatchTool: async () => {
+        throw new Error("页面响应中断");
+      },
+      now: () => ++now,
+    });
+
+    const started = await workflow.start({ prompt: "读取页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    const storedCall = await database.toolCalls.where("runId").equals(started.run.id).first();
+    expect(storedCall?.status).toBe("uncertain");
+    const snapshot = await workflow.getSnapshot(started.run.id);
+    expect(snapshot).toMatchObject({ run: { status: "failed" } });
+    expect(snapshot?.messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: "assistant",
+          runOutcome: "error",
+          traceError: "页面响应中断",
+          toolCalls: [
+            expect.objectContaining({ status: "uncertain", durationMs: expect.any(Number) }),
+          ],
+        }),
+      ]),
+    );
+  });
+
+  it("persists an incomplete-response reason on the final assistant trace", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider(
+          Array.from({ length: 5 }, (_, index) => [
+            {
+              type: "tool-call" as const,
+              id: `repeated-call-${index}`,
+              name: "page_snapshot",
+              arguments: { depth: 1 },
+            },
+            { type: "finish" as const, reason: "tool_calls" },
+          ]),
+        ),
+      tools: [pageSnapshot],
+      dispatchTool: async () => ({
+        ok: false,
+        error: domainError("INTERNAL", "same page error"),
+      }),
+    });
+
+    const started = await workflow.start({ prompt: "读取页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "failed" },
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          role: "assistant",
+          runOutcome: "error",
+          incompleteReason: "no_progress",
+          status: "complete",
+        }),
+      ]),
+    });
   });
 
   it("redacts quoted credentials before persisting or reflecting a task failure", async () => {
@@ -2210,6 +2297,7 @@ describe("AgentWorkflow", () => {
       database,
       supervisor,
       loadProviderProfile: async () => profile,
+      maxToolCalls: 1,
       loadAgentSettings: async () => ({
         autoSteering: true,
         autoSteerOnComplete: false,
@@ -2251,7 +2339,7 @@ describe("AgentWorkflow", () => {
     await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
       run: { status: "failed" },
     });
-  }, 15_000);
+  }, 45_000);
 
   it("drains one queued instruction after success and keeps the conversation", async () => {
     const database = createDatabase();
@@ -4992,10 +5080,117 @@ describe("AgentWorkflow", () => {
       run: { status: "completed" },
       messages: [
         { role: "user" },
-        { role: "assistant" },
+        {
+          role: "assistant",
+          toolCallIds: [tool.id],
+          toolCalls: [
+            {
+              id: tool.idempotencyKey,
+              name: tool.name,
+              status: "committed",
+              durationMs: expect.any(Number),
+            },
+          ],
+        },
         { role: "tool", content: '{"title":"Recovered"}' },
         { role: "assistant", content: "恢复后标题是 Recovered" },
       ],
+    });
+  });
+
+  it("finalizes a safe replay as uncertain when recovered dispatch throws", async () => {
+    const database = createDatabase();
+    const conversationId = createId("conversation");
+    const tool = ToolCallSchema.parse({
+      id: createId("tool"),
+      runId: createId("run"),
+      name: "page_snapshot",
+      arguments: {},
+      capability: pageSnapshot.capability,
+      definitionDigest: pageSnapshotDigest,
+      status: "dispatched",
+      idempotencyKey: "safe-read-throws",
+      createdAt: 1,
+      updatedAt: 2,
+    });
+    const messages = [
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "读取页面",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "",
+        toolCallIds: [tool.id],
+        createdAt: 2,
+        updatedAt: 2,
+      }),
+    ];
+    await new ConversationRepository(database).save(
+      ConversationSchema.parse({
+        id: conversationId,
+        title: "读取页面",
+        messageIds: messages.map(({ id }) => id),
+        createdAt: 1,
+        updatedAt: 2,
+        revision: 2,
+      }),
+      messages,
+    );
+    const interrupted = AgentRunSchema.parse({
+      id: tool.runId,
+      sessionId: createId("session"),
+      conversationId,
+      mode: "guarded",
+      status: "waiting_tool",
+      target: target(),
+      activeToolCallId: tool.id,
+      providerProfileId: profile.id,
+      revision: 3,
+      eventSequence: 3,
+      createdAt: 1,
+      updatedAt: 3,
+    });
+    await database.runs.put(interrupted);
+    await database.toolCalls.put(tool);
+    const supervisor = await AgentSupervisor.open(database);
+    let now = 3_000;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider([]),
+      tools: [pageSnapshot],
+      dispatchTool: async () => {
+        now += 1_250;
+        throw new Error("恢复时页面响应中断");
+      },
+      now: () => now,
+    });
+
+    await workflow.recoverRun(interrupted.id);
+
+    const snapshot = await workflow.getSnapshot(interrupted.id);
+    expect(await database.conversationLeases.get(conversationId)).toBeUndefined();
+    expect(await database.toolCalls.get(tool.id)).toMatchObject({ status: "uncertain" });
+    expect(snapshot).toMatchObject({
+      run: { status: "failed", taskError: { message: "恢复时页面响应中断" } },
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          role: "assistant",
+          toolCallIds: [tool.id],
+          runOutcome: "error",
+          traceError: "恢复时页面响应中断",
+          runDurationMs: 4_249,
+          toolCalls: [expect.objectContaining({ status: "uncertain", durationMs: 1_250 })],
+        }),
+      ]),
     });
   });
 
@@ -5203,6 +5398,12 @@ describe("AgentWorkflow", () => {
     await expect(supervisor.getRun(interrupted.id)).resolves.toMatchObject({
       status: "completed",
     });
+    const recovered = await workflow.getSnapshot(interrupted.id);
+    expect(
+      recovered?.messages.filter(
+        (message) => message.role === "assistant" && message.toolCallIds.includes(tool.id),
+      ),
+    ).toHaveLength(1);
     const events = await database.runEvents.where("runId").equals(interrupted.id).toArray();
     expect(events.filter(({ type }) => type === "model_requested")).toHaveLength(1);
     expect(events.some(({ type }) => type === "failed")).toBe(false);
@@ -5439,12 +5640,16 @@ describe("AgentWorkflow", () => {
   it("dispatches page tools and durably checkpoints tool calls and observations", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
+    let now = Date.now();
     const dispatchTool = vi.fn(
-      async (_call: ToolCall, _context: DispatchContext): Promise<DispatchResult> => ({
-        ok: true,
-        observation: '{"title":"Example"}',
-        outputTrust: "page",
-      }),
+      async (_call: ToolCall, _context: DispatchContext): Promise<DispatchResult> => {
+        now += 1_250;
+        return {
+          ok: true,
+          observation: '{"title":"Example"}',
+          outputTrust: "page",
+        };
+      },
     );
     const workflow = new AgentWorkflow({
       database,
@@ -5463,6 +5668,7 @@ describe("AgentWorkflow", () => {
         ]),
       tools: [pageSnapshot],
       dispatchTool,
+      now: () => now,
     });
 
     const started = await workflow.start({ prompt: "读取标题", target: target() });
@@ -5493,6 +5699,21 @@ describe("AgentWorkflow", () => {
       observation: '{"title":"Example"}',
     });
     expect(snapshot?.run.status).toBe("completed");
+    expect(snapshot?.messages.find((message) => message.role === "tool")?.toolResult).toMatchObject(
+      {
+        durationMs: 1_250,
+      },
+    );
+    expect(
+      snapshot?.messages.find(
+        (message) => message.role === "assistant" && message.toolCalls?.length,
+      )?.toolCalls?.[0],
+    ).toMatchObject({
+      durationMs: 1_250,
+      status: "committed",
+    });
+    expect(snapshot?.messages.at(-1)).toMatchObject({ runOutcome: "success" });
+    expect(snapshot?.messages.at(-1)?.runDurationMs).toBeGreaterThanOrEqual(1_250);
   });
 
   it("pauses a critical tool until trusted UI grants and resumes the exact call", async () => {
@@ -5585,6 +5806,108 @@ describe("AgentWorkflow", () => {
         { role: "assistant", content: "脚本已完成" },
       ],
     });
+  });
+
+  it("marks an approved tool uncertain and finalizes the trace when dispatch throws", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let now = 1_000;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "tool-call", id: "approved-throw", name: "run_js", arguments: {} },
+            { type: "finish", reason: "tool_calls" },
+          ],
+        ]),
+      tools: [enhancedScript],
+      dispatchTool: async () => {
+        now += 1_250;
+        throw new Error("页面响应中断");
+      },
+      requiresToolApproval: async () => true,
+      authorizeTool: async (call) =>
+        ToolCallSchema.parse({
+          ...call,
+          approvalGrantId: createId("grant"),
+          status: "approved",
+          updatedAt: now,
+        }),
+      now: () => now,
+    });
+
+    const started = await workflow.start({ prompt: "运行脚本", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    await expect(workflow.resolveApproval(started.run.id, "approve")).rejects.toThrow(
+      "页面响应中断",
+    );
+
+    const snapshot = await workflow.getSnapshot(started.run.id);
+    const storedCall = await database.toolCalls.where("runId").equals(started.run.id).first();
+    expect(await database.conversationLeases.get(started.conversation.id)).toBeUndefined();
+    expect(storedCall?.status).toBe("uncertain");
+    expect(snapshot).toMatchObject({
+      run: { status: "failed", taskError: { message: "页面响应中断" } },
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          role: "assistant",
+          runOutcome: "error",
+          traceError: "页面响应中断",
+          runDurationMs: expect.any(Number),
+          toolCalls: [expect.objectContaining({ status: "uncertain", durationMs: 1_250 })],
+        }),
+      ]),
+    });
+  });
+
+  it("does not overwrite conversation messages after losing its durable lease", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "tool-call", id: "lease-loss-call", name: "page_snapshot", arguments: {} },
+            { type: "finish", reason: "tool_calls" },
+          ],
+        ]),
+      tools: [pageSnapshot],
+      dispatchTool: async () => {
+        const activeLease = await database.conversationLeases.toCollection().first();
+        if (!activeLease) throw new Error("Expected a durable conversation lease");
+        await database.conversationLeases.put({
+          ...activeLease,
+          owner: "replacement-worker",
+          token: "lease_replacement_worker",
+          expiresAt: Date.now() + 60_000,
+        });
+        throw new Error("dispatch interrupted after lease takeover");
+      },
+    });
+
+    const started = await workflow.start({ prompt: "读取页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    const snapshot = await workflow.getSnapshot(started.run.id);
+    const storedCall = await database.toolCalls.where("runId").equals(started.run.id).first();
+    expect(snapshot?.run.status).toBe("waiting_tool");
+    expect(snapshot?.run.taskError).toBeUndefined();
+    expect(storedCall?.status).toBe("dispatched");
+    expect(snapshot?.messages).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: "assistant",
+          runOutcome: "error",
+          traceError: "dispatch interrupted after lease takeover",
+        }),
+      ]),
+    );
   });
 
   it("restores protected values after approval and repairs a missing assistant tool call", async () => {

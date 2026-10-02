@@ -40,6 +40,7 @@ const modelClearTimeout = globalThis.clearTimeout.bind(globalThis);
 
 export interface AgentToolResult {
   ok: boolean;
+  durationMs?: number;
   observation?: string;
   error?: { code: string; message: string };
   artifactIds?: string[];
@@ -65,7 +66,13 @@ export type AgentCheckpoint =
   | { type: "empty-response"; usage?: Usage; estimatedPromptTokens: number; durationMs: number }
   | { type: "notice"; message: CanonicalMessage }
   | { type: "tool-planned"; call: ToolCall }
-  | { type: "tool-result"; call: ToolCall; message: CanonicalMessage; result: AgentToolResult };
+  | {
+      type: "tool-result";
+      call: ToolCall;
+      message: CanonicalMessage;
+      result: AgentToolResult;
+      durationMs?: number;
+    };
 
 interface Usage {
   inputTokens: number;
@@ -926,11 +933,18 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             result: resultContent,
             outputTrust: definition.runtime.outputTrust,
             status: result.ok ? "completed" : "failed",
+            ...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
           },
           (result.modelArtifactIds ?? []).map((id) => ArtifactIdSchema.parse(id)),
         );
         transcript.push(message);
-        await options.checkpoint({ type: "tool-result", call, message, result });
+        await options.checkpoint({
+          type: "tool-result",
+          call,
+          message,
+          result,
+          ...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
+        });
         if (!result.ok && !/^(wait|wait_for)$/.test(call.name)) {
           const fingerprint = JSON.stringify({
             name: call.name,

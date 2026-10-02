@@ -143,6 +143,10 @@ describe("export_conversation", () => {
           role: "assistant",
           content: "answer",
           reasoning: "private chain of thought",
+          traceError: "private execution detail",
+          incompleteReason: "no_progress",
+          traceDurationMs: 1_200,
+          runDurationMs: 2_400,
           toolCalls: [
             { id: "tool-call-1", name: "fetch_url", arguments: { url: "https://example.test" } },
           ],
@@ -174,6 +178,10 @@ describe("export_conversation", () => {
     expect(JSON.stringify(json)).not.toContain("private chain of thought");
     expect(json.conversation.messages[1]).not.toHaveProperty("toolCalls");
     expect(json.conversation.messages[1]).not.toHaveProperty("reasoning");
+    expect(json.conversation.messages[1]).not.toHaveProperty("traceError");
+    expect(json.conversation.messages[1]).not.toHaveProperty("incompleteReason");
+    expect(json.conversation.messages[1]).not.toHaveProperty("traceDurationMs");
+    expect(json.conversation.messages[1]).not.toHaveProperty("runDurationMs");
   });
 
   it("allows execution traces when enabled and escapes HTML under a restrictive CSP", async () => {
@@ -191,6 +199,10 @@ describe("export_conversation", () => {
           role: "assistant",
           content: "<script>alert(1)</script>",
           reasoning: "hidden reasoning",
+          traceError: "工具执行失败",
+          incompleteReason: "no_progress",
+          traceDurationMs: 1_200,
+          runDurationMs: 2_400,
           toolCalls: [
             { id: "tool-call-2", name: "fetch_url", arguments: { note: "visible trace" } },
           ],
@@ -198,13 +210,30 @@ describe("export_conversation", () => {
       ],
     });
 
+    await exportConversation(tool, conversationId, { format: "json" });
+    const json = JSON.parse(
+      new TextDecoder().decode(decodeDataUrl(download.mock.calls[0]?.[0]?.url ?? "")),
+    ) as { conversation: { messages: Array<Record<string, unknown>> } };
+    expect(json.conversation.messages[0]).toMatchObject({
+      incompleteReason: "no_progress",
+      traceError: "工具执行失败",
+    });
+
+    await exportConversation(tool, conversationId, { format: "markdown" });
+    const markdown = new TextDecoder().decode(
+      decodeDataUrl(download.mock.calls[1]?.[0]?.url ?? ""),
+    );
+    expect(markdown).toContain("不完整原因：相同工具调用持续失败");
+
     await exportConversation(tool, conversationId, { format: "html" });
 
-    const html = new TextDecoder().decode(decodeDataUrl(download.mock.calls[0]?.[0]?.url ?? ""));
+    const html = new TextDecoder().decode(decodeDataUrl(download.mock.calls[2]?.[0]?.url ?? ""));
     expect(html).toContain("default-src 'none'");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
     expect(html).toContain("visible trace");
+    expect(html).toContain("工具执行失败");
+    expect(html).toContain("不完整原因：相同工具调用持续失败");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).not.toContain("hidden reasoning");
   });
@@ -222,6 +251,7 @@ describe("export_conversation", () => {
       role: "assistant",
       content: "Child transcript <conclusion>",
       reasoning: "private child reasoning",
+      traceDurationMs: 1_200,
       artifactIds: [ArtifactIdSchema.parse(createId("artifact"))],
       createdAt: 2,
       updatedAt: 2,
@@ -258,13 +288,23 @@ describe("export_conversation", () => {
     );
     expect(markdown).toContain("子任务 transcript");
     expect(markdown).toContain("Child transcript <conclusion>");
+    expect(markdown).toContain("本轮耗时：1.2s");
     expect(markdown).not.toContain("private child reasoning");
 
     await exportConversation(tool, conversationId, { format: "html", include_execution: true });
     const html = new TextDecoder().decode(decodeDataUrl(download.mock.calls[2]?.[0]?.url ?? ""));
     expect(html).toContain("&lt;conclusion&gt;");
+    expect(html).toContain("本轮耗时：1.2s");
     expect(html).not.toContain("<conclusion>");
     expect(html).not.toContain("private child reasoning");
+
+    await exportConversation(tool, conversationId, { include_execution: true });
+    const executionJson = JSON.parse(
+      new TextDecoder().decode(decodeDataUrl(download.mock.calls[3]?.[0]?.url ?? "")),
+    ) as { agentRuns: Array<{ messages: Array<Record<string, unknown>> }> };
+    expect(executionJson.agentRuns[0]?.messages).toEqual(
+      expect.arrayContaining([expect.objectContaining({ traceDurationMs: 1_200 })]),
+    );
   });
 
   it("packages attachment originals beside Markdown and enforces the 64 MiB cap", async () => {

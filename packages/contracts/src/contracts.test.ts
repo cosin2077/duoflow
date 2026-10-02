@@ -493,6 +493,60 @@ describe("shared contracts", () => {
     expect(assistant.runOutcome).toBe("error");
   });
 
+  it("bounds persisted execution trace metadata and keeps it assistant scoped", () => {
+    const assistant = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: createId("conversation"),
+      role: "assistant",
+      content: "部分回答",
+      traceError: "模型连接已断开",
+      traceDurationMs: 12_500,
+      runDurationMs: 30_000,
+      toolCalls: [
+        {
+          id: "trace-call",
+          name: "call_tool",
+          targetName: "get_page_text",
+          arguments: {},
+          status: "failed",
+          durationMs: 1_250,
+        },
+      ],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    expect(assistant.traceError).toBe("模型连接已断开");
+    expect(assistant.traceDurationMs).toBe(12_500);
+    expect(assistant.runDurationMs).toBe(30_000);
+    expect(assistant.toolCalls?.[0]).toMatchObject({
+      targetName: "get_page_text",
+      durationMs: 1_250,
+    });
+    expect(
+      CanonicalMessageSchema.safeParse({
+        ...assistant,
+        traceDurationMs: 86_400_001,
+      }).success,
+    ).toBe(false);
+    expect(
+      CanonicalMessageSchema.safeParse({
+        ...assistant,
+        runDurationMs: 86_400_001,
+      }).success,
+    ).toBe(false);
+    expect(CanonicalMessageSchema.safeParse({ ...assistant, role: "user" }).success).toBe(false);
+    expect(
+      CanonicalMessageSchema.safeParse({
+        ...assistant,
+        role: "user",
+        traceError: undefined,
+        traceDurationMs: undefined,
+        runDurationMs: 30_000,
+      }).success,
+    ).toBe(false);
+  });
+
   it("rejects RPC responses that contain both a value and an error", () => {
     const parsed = RpcResponseSchema.safeParse({
       version: 1,
@@ -776,6 +830,7 @@ describe("shared contracts", () => {
       llmRequestMode: "auto",
       reasoningBankEnabled: false,
       trajectoryEnabled: false,
+      trajectoryDetailedSse: false,
       trajectoryMaxMiB: 128,
       trajectoryRetentionDays: 7,
       trajectoryScope: "site",

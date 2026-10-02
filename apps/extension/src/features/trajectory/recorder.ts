@@ -404,6 +404,10 @@ export class TrajectoryRecorder {
     if (disabled) this.stopRecording("disabled");
   }
 
+  detailedSseEnabled(): boolean {
+    return this.settings.agent.trajectoryEnabled && this.settings.agent.trajectoryDetailedSse;
+  }
+
   startRun(input: TrajectoryRunStart): TrajectoryContext | null {
     if (this.disposed || !this.settings.agent.trajectoryEnabled) return null;
     const runId = String(input.run.id);

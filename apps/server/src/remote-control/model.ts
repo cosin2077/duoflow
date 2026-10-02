@@ -3,6 +3,7 @@ export type ConversationMode = "last" | "new" | "id";
 export type RemoteTaskStatus =
   | "queued"
   | "claimed"
+  | "opening"
   | "dispatched"
   | "running"
   | "cancel_requested"
@@ -31,12 +32,17 @@ export interface RemoteInput {
 export interface RemoteClaim {
   token: string;
   clientId: string;
-  leaderTabId: string;
+  tabId: string;
+  documentId: string;
   claimedAt: number;
   expiresAt: number;
 }
 
 export interface RemoteExecution {
+  id: string;
+  phase: "accepted" | "queued" | "running";
+  origin: string;
+  navigation: { url: string; expiresAt: number } | null;
   token: string;
   claimToken: string;
   clientId: string;
@@ -49,7 +55,6 @@ export interface RemoteExecution {
 }
 
 export interface RemoteTask {
-  v: 1;
   taskId: string;
   idempotencyKey: string;
   action: RemoteAction;
@@ -62,6 +67,7 @@ export interface RemoteTask {
   blockedReason: string;
   claim: RemoteClaim | null;
   execution: RemoteExecution | null;
+  opening: { clientId: string; tabId: string; url: string; expiresAt: number } | null;
   result: string;
   error: string;
   requestHash: string;
@@ -96,7 +102,15 @@ export interface RemoteTab {
 export interface RemoteClient {
   clientId: string;
   clientName: string;
-  leaderTabId: string;
   tabs: RemoteTab[];
+  updatedAt: number;
+}
+
+export interface RemoteEndpoint {
+  clientId: string;
+  clientName: string;
+  documentId: string;
+  documentSequence: number;
+  tab: RemoteTab;
   updatedAt: number;
 }

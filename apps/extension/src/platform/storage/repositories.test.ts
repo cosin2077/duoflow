@@ -164,6 +164,31 @@ describe("storage repositories", () => {
     expect((await database.remoteTasks.get(task.taskId))?.executionStatus).toBe("executing");
   });
 
+  it("persists a bounded navigation recovery intent and clears it after resume", async () => {
+    const database = createDatabase();
+    const repository = new RemoteControlTaskRepository(database);
+    const task = makeRemoteTask("remote-task-navigation");
+    await persistAcceptedRemoteTask(repository, task);
+    await repository.claimExecution(task.taskId);
+    const intent = {
+      kind: "navigate" as const,
+      url: "https://next.example/path",
+      expiresAt: 120_000,
+    };
+
+    await repository.setNavigationIntent(task.taskId, intent);
+    await expect(database.remoteTasks.get(task.taskId)).resolves.toMatchObject({
+      navigationIntent: intent,
+      executionStatus: "executing",
+    });
+
+    await repository.setNavigationIntent(task.taskId, undefined);
+    await expect(database.remoteTasks.get(task.taskId)).resolves.toMatchObject({
+      executionStatus: "executing",
+      navigationIntent: undefined,
+    });
+  });
+
   it("persists the prepared Run binding before Remote acceptance and keeps it on commit", async () => {
     const database = createDatabase();
     const repository = new RemoteControlTaskRepository(database);

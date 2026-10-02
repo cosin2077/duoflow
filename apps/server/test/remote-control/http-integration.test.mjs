@@ -9,9 +9,7 @@ import test from "node:test";
 const SERVER_JS = new URL("../../dist/main.js", import.meta.url).pathname;
 const BASE = "/web-assist/api";
 const { createRemoteTaskStore } = await import("../../dist/remote-control/task-coordinator.js");
-const { JsonRemoteTaskRepository } = await import(
-  "../../dist/remote-control/json-task-repository.js"
-);
+const { JsonRemoteTaskRepository } = await import("../../dist/remote-control/json-task-repository.js");
 
 async function freePort() {
   return new Promise((resolve, reject) => {
@@ -98,11 +96,12 @@ test("Remote Control 完成 create -> pull -> accept -> running -> completed", a
   assert.equal(created.body.task.status, "queued");
 
   const pulledResponse = await post(`${url}/remote-control/pull`, {
-    client: {
+    endpoint: {
       clientId: "client-a",
       clientName: "Browser A",
-      leaderTabId: "tab-a",
-      tabs: [{ tabId: "tab-a", host: "example.test", state: "idle" }],
+      documentId: "document",
+      documentSequence: 1,
+      tab: { tabId: "tab-a", host: "example.test", state: "idle" },
     },
     waitMs: 0,
   });
@@ -112,15 +111,14 @@ test("Remote Control 完成 create -> pull -> accept -> running -> completed", a
   assert.equal(pulled.task.status, "claimed");
   assert.ok(pulled.claimToken);
 
-  const acceptedResponse = await post(
-    `${url}/remote-control/tasks/${created.body.task.taskId}/accept`,
-    {
-      claimToken: pulled.claimToken,
-      clientId: "client-a",
-      tabId: "tab-a",
-      convId: "conv-a",
-    },
-  );
+  const acceptedResponse = await post(`${url}/remote-control/tasks/${created.body.task.taskId}/accept`, {
+    claimToken: pulled.claimToken,
+    clientId: "client-a",
+    tabId: "tab-a",
+    convId: "conv-a",
+    documentId: "document",
+    documentSequence: 1,
+  });
   const accepted = await acceptedResponse.json();
   assert.equal(acceptedResponse.status, 200);
   assert.equal(accepted.task.status, "dispatched");
@@ -159,10 +157,7 @@ test("Server /tools 声明可校验的 xWebAssist 能力元数据", async (t) =>
       tool.xWebAssist.risk,
       /^(READ|PAGE_REVERSIBLE|PAGE_COMMIT|PERSISTENT_WRITE|NAVIGATION|CODE_EXEC|PRIVILEGED_IO)$/,
     );
-    assert.match(
-      tool.xWebAssist.outputTrust,
-      /^(trusted-status|page|web|cross-tab|server|attachment)$/,
-    );
+    assert.match(tool.xWebAssist.outputTrust, /^(trusted-status|page|web|cross-tab|server|attachment)$/);
     assert.ok(tool.xWebAssist.timeoutMs >= 1000 && tool.xWebAssist.timeoutMs <= 900000);
   }
 });
@@ -187,19 +182,16 @@ test("Remote Control 任务按鉴权用户隔离且取消 queued 任务", async 
 
   const created = await createTask(url, alice);
   assert.equal(created.response.status, 201);
-  assert.equal(
-    (await fetch(`${url}/remote-control/tasks/${created.body.task.taskId}`, { headers: bob }))
-      .status,
-    404,
-  );
+  assert.equal((await fetch(`${url}/remote-control/tasks/${created.body.task.taskId}`, { headers: bob })).status, 404);
 
   const bobPull = await post(
     `${url}/remote-control/pull`,
     {
-      client: {
+      endpoint: {
         clientId: "client-b",
-        leaderTabId: "tab-b",
-        tabs: [{ tabId: "tab-b", host: "example.test" }],
+        documentId: "document",
+        documentSequence: 1,
+        tab: { tabId: "tab-b", host: "example.test" },
       },
       waitMs: 0,
     },
@@ -207,11 +199,7 @@ test("Remote Control 任务按鉴权用户隔离且取消 queued 任务", async 
   );
   assert.equal((await bobPull.json()).task, null);
 
-  const cancelledResponse = await post(
-    `${url}/remote-control/tasks/${created.body.task.taskId}/cancel`,
-    {},
-    alice,
-  );
+  const cancelledResponse = await post(`${url}/remote-control/tasks/${created.body.task.taskId}/cancel`, {}, alice);
   const cancelled = await cancelledResponse.json();
   assert.equal(cancelled.task.status, "cancelled");
 });
@@ -259,10 +247,14 @@ test("RemoteTaskStore 竞争认领一次，claim 过期后允许重新认领且�
   });
   const client = {
     clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a", host: "example.test" }],
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a", host: "example.test" },
   };
-  const [first, competing] = await Promise.all([store.claim(client, 0), store.claim(client, 0)]);
+  const [first, competing] = await Promise.all([
+    store.claim(client, 0),
+    store.claim({ ...client, tab: { tabId: "tab-b", host: "example.test" } }, 0),
+  ]);
   const claimed = first.task ? first : competing;
   const empty = first.task ? competing : first;
   assert.equal(claimed.task.taskId, created.task.taskId);
@@ -277,6 +269,8 @@ test("RemoteTaskStore 竞争认领一次，claim 过期后允许重新认领且�
       clientId: "client-a",
       tabId: "tab-a",
       convId: "conv-a",
+      documentId: "document",
+      documentSequence: 1,
     }),
     /claimToken 无效/,
   );
@@ -295,15 +289,14 @@ test("RemoteTaskStore 在线 Client 保留每个 Tab 最近 20 条会话元数�
   await store.claim({
     clientId: "client-a",
     clientName: "Browser A",
-    leaderTabId: "tab-a",
-    tabs: [
-      {
-        tabId: "tab-a",
-        host: "example.test",
-        activeConvId: "conv-20",
-        recentConversations,
-      },
-    ],
+    documentId: "document",
+    documentSequence: 1,
+    tab: {
+      tabId: "tab-a",
+      host: "example.test",
+      activeConvId: "conv-20",
+      recentConversations,
+    },
   });
 
   const clients = await store.clients();
@@ -320,19 +313,19 @@ test("RemoteTaskStore 事件 sequence 幂等，拒绝同序不同内容与乱序
   const created = await store.create({ action: "agent.run", input: { text: "run" } });
   const claimed = await store.claim({
     clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a" }],
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a" },
   });
   const accepted = await store.accept(created.task.taskId, claimed.claimToken, {
     clientId: "client-a",
     tabId: "tab-a",
     convId: "conv-a",
+    documentId: "document",
+    documentSequence: 1,
   });
 
-  const first = await store.transition(created.task.taskId, accepted.executionToken, {
-    sequence: 1,
-    type: "running",
-  });
+  const first = await store.transition(created.task.taskId, accepted.executionToken, { sequence: 1, type: "running" });
   const duplicate = await store.transition(created.task.taskId, accepted.executionToken, {
     sequence: 1,
     type: "running",
@@ -340,19 +333,11 @@ test("RemoteTaskStore 事件 sequence 幂等，拒绝同序不同内容与乱序
   assert.equal(first.duplicate, false);
   assert.equal(duplicate.duplicate, true);
   await assert.rejects(
-    store.transition(created.task.taskId, accepted.executionToken, {
-      sequence: 1,
-      type: "failed",
-      error: "different",
-    }),
+    store.transition(created.task.taskId, accepted.executionToken, { sequence: 1, type: "failed", error: "different" }),
     /重复或乱序/,
   );
   await assert.rejects(
-    store.transition(created.task.taskId, accepted.executionToken, {
-      sequence: 0,
-      type: "completed",
-      result: "done",
-    }),
+    store.transition(created.task.taskId, accepted.executionToken, { sequence: 0, type: "completed", result: "done" }),
     /正整数/,
   );
 });
@@ -365,10 +350,11 @@ test("RemoteTaskStore accept 响应丢失后可用原 claim 幂等取回执行 t
   const created = await store.create({ action: "agent.run", input: { text: "run" } });
   const claimed = await store.claim({
     clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a", host: "example.test" }],
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a", host: "example.test" },
   });
-  const target = { clientId: "client-a", tabId: "tab-a", convId: "conv-a" };
+  const target = { clientId: "client-a", tabId: "tab-a", convId: "conv-a", documentId: "document" };
 
   const first = await store.accept(created.task.taskId, claimed.claimToken, target);
   const retried = await store.accept(created.task.taskId, claimed.claimToken, target);
@@ -377,12 +363,9 @@ test("RemoteTaskStore accept 响应丢失后可用原 claim 幂等取回执行 t
   assert.equal(retried.task.status, "dispatched");
   assert.equal(retried.task.execution.token, undefined);
   assert.equal(retried.task.execution.claimToken, undefined);
+  await assert.rejects(store.accept(created.task.taskId, "different-claim", target), /claimToken 无效|已不再可接受/);
   await assert.rejects(
-    store.accept(created.task.taskId, "different-claim", target),
-    /claimToken 无效|已不再可接受/,
-  );
-  await assert.rejects(
-    store.accept(created.task.taskId, claimed.claimToken, { ...target, convId: "conv-b" }),
+    store.accept(created.task.taskId, claimed.claimToken, { ...target, convId: "conv-b", documentId: "document" }),
     /claimToken 无效|已不再可接受|目标不一致/,
   );
 });
@@ -394,15 +377,13 @@ test("RemoteTaskStore 进入 running 后仍可幂等恢复同一次 accept", asy
   const created = await store.create({ action: "agent.run", input: { text: "run" } });
   const claimed = await store.claim({
     clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a" }],
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a" },
   });
-  const target = { clientId: "client-a", tabId: "tab-a", convId: "conv-a" };
+  const target = { clientId: "client-a", tabId: "tab-a", convId: "conv-a", documentId: "document" };
   const accepted = await store.accept(created.task.taskId, claimed.claimToken, target);
-  await store.transition(created.task.taskId, accepted.executionToken, {
-    sequence: 1,
-    type: "running",
-  });
+  await store.transition(created.task.taskId, accepted.executionToken, { sequence: 1, type: "running" });
 
   const recovered = await store.accept(created.task.taskId, claimed.claimToken, target);
 
@@ -428,21 +409,21 @@ test("RemoteTaskStore transition 写盘失败不提前改内存或把重试误�
   const created = await store.create({ action: "agent.run", input: { text: "run" } });
   const claimed = await store.claim({
     clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a" }],
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a" },
   });
   const accepted = await store.accept(created.task.taskId, claimed.claimToken, {
     clientId: "client-a",
     tabId: "tab-a",
     convId: "conv-a",
+    documentId: "document",
+    documentSequence: 1,
   });
 
   failWrites = true;
   await assert.rejects(
-    store.transition(created.task.taskId, accepted.executionToken, {
-      sequence: 1,
-      type: "running",
-    }),
+    store.transition(created.task.taskId, accepted.executionToken, { sequence: 1, type: "running" }),
     /injected persist failure/,
   );
   failWrites = false;
@@ -512,7 +493,7 @@ test("RemoteTaskStore 长轮询不会丢失查空后、注册等待前到达的�
   });
 
   const pull = store.claim(
-    { clientId: "client-a", leaderTabId: "tab-a", tabs: [{ tabId: "tab-a" }] },
+    { clientId: "client-a", documentId: "document", documentSequence: 1, tab: { tabId: "tab-a" } },
     5_000,
   );
   const result = await Promise.race([
@@ -531,13 +512,16 @@ test("RemoteTaskStore 执行 Client 失联满 5 分钟后才标记 uncertain", a
   const created = await store.create({ action: "agent.run", input: { text: "long run" } });
   const claimed = await store.claim({
     clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a" }],
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a" },
   });
   await store.accept(created.task.taskId, claimed.claimToken, {
     clientId: "client-a",
     tabId: "tab-a",
     convId: "conv-a",
+    documentId: "document",
+    documentSequence: 1,
   });
 
   clock += 2 * 60 * 1000 + 1;
@@ -552,12 +536,14 @@ test("RemoteTaskStore 执行 Tab 仍在线但 5 分钟无事件时仍标记 unce
   let clock = 1_000_000;
   const store = createRemoteTaskStore({ root, now: () => clock });
   const created = await store.create({ action: "agent.run", input: { text: "stuck run" } });
-  const client = { clientId: "client-a", leaderTabId: "tab-a", tabs: [{ tabId: "tab-a" }] };
+  const client = { clientId: "client-a", documentId: "document", documentSequence: 1, tab: { tabId: "tab-a" } };
   const claimed = await store.claim(client);
   await store.accept(created.task.taskId, claimed.claimToken, {
     clientId: "client-a",
     tabId: "tab-a",
     convId: "conv-a",
+    documentId: "document",
+    documentSequence: 1,
   });
 
   clock += 4 * 60 * 1000;
@@ -580,52 +566,34 @@ test("RemoteTaskStore 无可用目标时记录 waiting_target，成功 claim 后
 
   const claimed = await store.claim({
     clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a" }],
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a" },
   });
   assert.equal(claimed.task.blockedReason, "");
 });
 
-test("RemoteTaskStore 返回精确取消目标，且执行 Tab 失联不能清除取消意图", async (t) => {
+test("RemoteTaskStore 取消直达执行 Tab，其他 Tab 不收到取消凭据", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "wa-remote-store-target-tab-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  let clock = 1_000_000;
-  const store = createRemoteTaskStore({ root, now: () => clock });
-  const created = await store.create({ action: "agent.run", input: { text: "long run" } });
-  const claimed = await store.claim({
-    clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a" }, { tabId: "tab-b" }],
-  });
+  const store = createRemoteTaskStore({ root });
+  const created = await store.create({ action: "agent.run", input: { text: "long run" }, target: { tabId: "tab-b" } });
+  const a = { clientId: "client-a", documentId: "document", documentSequence: 1, tab: { tabId: "tab-a" } };
+  const b = { clientId: "client-a", documentId: "document", documentSequence: 1, tab: { tabId: "tab-b" } };
+  assert.equal((await store.claim(a)).task, null);
+  const claimed = await store.claim(b);
   const accepted = await store.accept(created.task.taskId, claimed.claimToken, {
     clientId: "client-a",
     tabId: "tab-b",
+    documentId: "document",
+    documentSequence: 1,
     convId: "conv-b",
   });
   await store.cancel(created.task.taskId);
-
-  clock += 90_001;
-  const heartbeat = await store.claim({
-    clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a" }],
-  });
-  assert.deepEqual(heartbeat.cancelCommands, [
-    {
-      taskId: created.task.taskId,
-      executionToken: accepted.executionToken,
-      tabId: "tab-b",
-    },
+  assert.deepEqual((await store.claim(a)).cancelCommands, []);
+  assert.deepEqual((await store.claim(b)).cancelCommands, [
+    { taskId: created.task.taskId, executionToken: accepted.executionToken, tabId: "tab-b" },
   ]);
-
-  clock += 5 * 60 * 1000 - 90_001 - 1;
-  assert.equal((await store.get(created.task.taskId)).status, "cancel_requested");
-  const reconnected = await store.claim({
-    clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a" }, { tabId: "tab-b" }],
-  });
-  assert.deepEqual(reconnected.cancelCommands, heartbeat.cancelCommands);
 });
 
 test("RemoteTaskStore 已 accept 的任务不因创建 TTL 直接失败，并允许 uncertain 后提交迟到终态", async (t) => {
@@ -645,13 +613,16 @@ test("RemoteTaskStore 已 accept 的任务不因创建 TTL 直接失败，并允
   });
   const claimed = await store.claim({
     clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a", host: "example.test" }],
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a", host: "example.test" },
   });
   const accepted = await store.accept(created.task.taskId, claimed.claimToken, {
     clientId: "client-a",
     tabId: "tab-a",
     convId: "conv-a",
+    documentId: "document",
+    documentSequence: 1,
   });
 
   clock += 1_001;
@@ -679,15 +650,9 @@ test("RemoteTaskStore 重建后恢复持久任务和 idempotencyKey", async (t) 
     input: { text: "persist" },
     expiresInMs: 60_000,
   };
-  const firstStore = createRemoteTaskStore({
-    root,
-    randomId: (prefix) => `${prefix}-${++counter}`,
-  });
+  const firstStore = createRemoteTaskStore({ root, randomId: (prefix) => `${prefix}-${++counter}` });
   const created = await firstStore.create(input);
-  const restartedStore = createRemoteTaskStore({
-    root,
-    randomId: (prefix) => `${prefix}-${++counter}`,
-  });
+  const restartedStore = createRemoteTaskStore({ root, randomId: (prefix) => `${prefix}-${++counter}` });
   const loaded = await restartedStore.get(created.task.taskId);
   const duplicate = await restartedStore.create(input);
   assert.equal(loaded.taskId, created.task.taskId);
@@ -709,13 +674,16 @@ test("RemoteTaskStore 清理保留超过 7 天的终态任务和幂等索引", a
   const created = await store.create(input);
   const claimed = await store.claim({
     clientId: "client-a",
-    leaderTabId: "tab-a",
-    tabs: [{ tabId: "tab-a" }],
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a" },
   });
   const accepted = await store.accept(created.task.taskId, claimed.claimToken, {
     clientId: "client-a",
     tabId: "tab-a",
     convId: "conv-a",
+    documentId: "document",
+    documentSequence: 1,
   });
   await store.transition(created.task.taskId, accepted.executionToken, {
     sequence: 1,

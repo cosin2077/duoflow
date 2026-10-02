@@ -4,6 +4,7 @@ import {
   AgentRunSchema,
   createId,
   type RemoteTask,
+  RemoteTaskSchema,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
@@ -19,6 +20,211 @@ import { DocumentRegistry } from "../supervisor/document-registry";
 import { RemoteControlCoordinator } from "./coordinator";
 
 describe("RemoteControlCoordinator", () => {
+  it("keeps a Remote navigation permit until the new document resumes the same execution", async () => {
+    const database = new WebAssistDatabase(`remote-navigation-${crypto.randomUUID()}`);
+    const server = {
+      url: "https://server.example",
+      authMode: "token" as const,
+      username: "",
+      password: "",
+      token: "token",
+    };
+    const clientId = "extension-id:client-1";
+    const runId = createId("run");
+    const conversationId = createId("conversation");
+    const run = AgentRunSchema.parse({
+      id: runId,
+      sessionId: createId("session"),
+      conversationId,
+      mode: "guarded",
+      status: "running",
+      target: {
+        tabId: 7,
+        frameId: 0,
+        documentId: "document-old",
+        url: "https://example.com/start",
+      },
+      revision: 1,
+      eventSequence: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await database.runs.put(run);
+    const task = RemoteTaskSchema.parse({
+      v: 1,
+      taskId: "navigation-task",
+      idempotencyKey: "navigation-key",
+      action: "agent.run",
+      target: {
+        clientId,
+        tabId: "7",
+        host: "example.com",
+        conversation: { mode: "id", id: conversationId },
+      },
+      input: { text: "open next page", url: "" },
+      resolvedClientId: clientId,
+      resolvedTabId: "7",
+      resolvedConvId: conversationId,
+      status: "running",
+      blockedReason: "",
+      claim: null,
+      execution: {
+        id: "execution-1",
+        phase: "running",
+        origin: "https://example.com",
+        navigation: null,
+        clientId,
+        tabId: "7",
+        convId: conversationId,
+        acceptedAt: 1,
+        lastEventAt: 2,
+        lastSequence: 1,
+        lastEventHash: "event-hash",
+      },
+      result: "",
+      error: "",
+      createdAt: 1,
+      updatedAt: 2,
+      expiresAt: Date.now() + 60_000,
+      finishedAt: null,
+      claimToken: "claim-1",
+      executionToken: "execution-token",
+    });
+    const repository = new RemoteControlTaskRepository(database);
+    await repository.prepare(
+      { ...task, status: "claimed", executionToken: undefined },
+      runId,
+      false,
+    );
+    await repository.receive(task);
+    await repository.claimExecution(task.taskId);
+    const documents = new DocumentRegistry();
+    const binding = documents.registerNew({
+      tabId: 7,
+      frameId: 0,
+      documentId: "document-next",
+      chromeDocumentId: "chrome-document-next",
+      url: "https://next.example/path",
+      registeredAt: 20,
+    });
+    const prepareNavigation = vi.fn(async (input: RemoteTask, url: string) =>
+      RemoteTaskSchema.parse({
+        ...input,
+        execution: {
+          ...input.execution,
+          navigation: { url, expiresAt: Date.now() + 120_000 },
+        },
+      }),
+    );
+    const resumeExecution = vi.fn(async (input: RemoteTask) =>
+      RemoteTaskSchema.parse({
+        ...input,
+        execution: { ...input.execution, navigation: null },
+      }),
+    );
+    const stopRun = vi.fn(async () => undefined);
+    const report = vi.fn(async () => 1);
+    const coordinator = new RemoteControlCoordinator({
+      database,
+      documents,
+      extensionId: "extension-id",
+      clientIdStorage: {
+        get: async (key) => ({ [key]: clientId }),
+        set: async () => undefined,
+      },
+      loadSettings: async () =>
+        SettingsSnapshotSchema.parse({
+          providers: { profiles: [] },
+          permissions: {
+            remoteControl: {
+              enabled: true,
+              acknowledgedAt: 1,
+              connectionFingerprint: await remoteControlConnectionFingerprint(server),
+            },
+          },
+          services: { server },
+        }),
+      remoteTasks: repository,
+      runtimeEvents: new RuntimeEventBus(database),
+      supervisor: Promise.resolve({
+        getRun: async (id) => (id === runId ? run : undefined),
+        transition: async () => undefined as never,
+        subscribeSnapshots: () => () => undefined,
+      }),
+      loadWorkflow: async () => ({ stop: stopRun }) as never,
+      tabs: {
+        create: async () => ({ id: 7 }),
+        remove: async () => undefined,
+        get: async () => ({ title: "Next page" }),
+        queryActive: async () => [],
+      },
+      createConversationRepository: (source) => new ConversationRepository(source),
+      createClient: () => ({
+        start: async () => undefined,
+        stop: () => undefined,
+        report,
+        release: () => undefined,
+        recoverAcceptance: async () => task,
+        heartbeat: async () => undefined,
+        pull: async () => undefined,
+        prepareNavigation,
+        resumeExecution,
+      }),
+    });
+
+    await coordinator.prepareNavigation(runId, "https://next.example/path");
+    await expect(database.remoteTasks.get(task.taskId)).resolves.toMatchObject({
+      navigationIntent: { kind: "navigate", url: "https://next.example/path" },
+      task: { execution: { navigation: { url: "https://next.example/path" } } },
+    });
+    await expect(coordinator.resumeNavigation(runId, binding)).resolves.toBe(true);
+    expect(prepareNavigation).toHaveBeenCalledWith(task, "https://next.example/path");
+    expect(resumeExecution).toHaveBeenCalledWith(
+      expect.objectContaining({
+        execution: expect.objectContaining({
+          navigation: { url: "https://next.example/path", expiresAt: expect.any(Number) },
+        }),
+      }),
+      expect.objectContaining({ documentId: "chrome-document-next" }),
+    );
+    await expect(database.remoteTasks.get(task.taskId)).resolves.toMatchObject({
+      navigationIntent: undefined,
+      task: { execution: { navigation: null } },
+    });
+
+    await coordinator.prepareNavigation(runId);
+    await expect(database.remoteTasks.get(task.taskId)).resolves.toMatchObject({
+      navigationIntent: { kind: "history-back" },
+    });
+    await expect(coordinator.resumeNavigation(runId, binding)).resolves.toBe(true);
+    expect(prepareNavigation).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ execution: expect.objectContaining({ navigation: null }) }),
+      "https://next.example/path",
+    );
+    expect(resumeExecution).toHaveBeenCalledTimes(2);
+
+    await coordinator.prepareNavigation(runId, "https://next.example/path");
+    await repository.setNavigationIntent(task.taskId, {
+      kind: "navigate",
+      url: "https://next.example/path",
+      expiresAt: Date.now() - 1,
+    });
+    await expect(coordinator.resumeNavigation(runId, binding)).resolves.toBe(false);
+    expect(report).toHaveBeenCalledWith(
+      task.taskId,
+      task.executionToken,
+      "failed",
+      expect.objectContaining({ error: "Remote navigation permit expired" }),
+      2,
+    );
+    expect(stopRun).toHaveBeenCalledWith(runId, {
+      kind: "programmatic",
+      code: "REMOTE_RESUME_REJECTED",
+    });
+    database.close();
+  });
+
   it("contains a Supervisor startup rejection from its background subscription", async () => {
     const database = new WebAssistDatabase(`remote-startup-${crypto.randomUUID()}`);
     const unhandled = vi.fn();
@@ -217,6 +423,7 @@ describe("RemoteControlCoordinator", () => {
         savePreparedTab: async () => undefined,
         prepare: async () => undefined,
         discardPrepared: async () => undefined,
+        setNavigationIntent: async () => undefined,
         claimExecution: async () => false,
         listRecoverable: async () => [stored],
         refreshAcceptance: async () => undefined,
@@ -359,6 +566,7 @@ describe("RemoteControlCoordinator", () => {
           savePreparedTab: async () => undefined,
           prepare: async () => undefined,
           discardPrepared: async () => undefined,
+          setNavigationIntent: async () => undefined,
           claimExecution: async () => {
             throw new Error("temporary execution persistence failure");
           },

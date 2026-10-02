@@ -10,6 +10,7 @@ import type {
   ModelMessage,
   ModelProvider,
   ModelRequest,
+  ModelStreamObserver,
   ProviderFetch,
 } from "./types";
 
@@ -110,7 +111,11 @@ export class AnthropicProvider implements ModelProvider {
     this.profile = ProviderProfileSchema.parse(profile);
   }
 
-  async *stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
+  async *stream(
+    request: ModelRequest,
+    signal: AbortSignal,
+    observeFrame?: ModelStreamObserver,
+  ): AsyncIterable<ModelEvent> {
     if (request.responseFormat !== undefined) {
       throw new ProviderStreamError(
         "PROVIDER_ERROR",
@@ -157,7 +162,7 @@ export class AnthropicProvider implements ModelProvider {
     let inputTokens = 0;
     let outputTokens = 0;
     let finished = false;
-    for await (const event of parseEventStream(response)) {
+    for await (const event of parseEventStream(response, undefined, observeFrame)) {
       const value = parseProviderJson(event.data);
       const base = AnthropicEventSchema.safeParse(value);
       if (!base.success) {

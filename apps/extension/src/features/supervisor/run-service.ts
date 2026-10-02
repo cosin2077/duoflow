@@ -2,12 +2,16 @@ import { transitionRun } from "@web-assist/agent-core";
 import {
   type AgentRun,
   AgentRunSchema,
+  type ConversationId,
   type RunEvent,
   type RunEventType,
   type RunId,
 } from "@web-assist/contracts";
 
-import type { WebAssistDatabase } from "../../platform/storage/database";
+import type {
+  ConversationLeaseAuthority,
+  WebAssistDatabase,
+} from "../../platform/storage/database";
 import { RunRepository } from "../../platform/storage/repositories";
 import { commitRunTransition } from "../../platform/storage/transactions";
 import { createRunEvent } from "./events";
@@ -93,6 +97,50 @@ export class RunService {
       this.publish(event);
       for (const listener of this.snapshotSubscribers) listener(next, event);
       return next;
+    });
+  }
+
+  transitionWithConversationLease(
+    id: RunId,
+    conversationId: ConversationId,
+    authority: ConversationLeaseAuthority,
+    type: RunEventType,
+    payload: Record<string, unknown> = {},
+    mutate: (run: AgentRun) => AgentRun = (run) => run,
+    now = Date.now(),
+  ): Promise<AgentRun | undefined> {
+    return this.lease.run(id, async () => {
+      const committed = await this.database.transaction(
+        "rw",
+        [this.database.runs, this.database.runEvents, this.database.conversationLeases],
+        async () => {
+          const lease = await this.database.conversationLeases.get(conversationId);
+          if (
+            lease?.owner !== authority.owner ||
+            lease.token !== authority.token ||
+            lease.expiresAt <= now
+          ) {
+            return undefined;
+          }
+          const current = await this.repository.get(id);
+          if (!current) throw new Error(`Run not found: ${id}`);
+          if (current.conversationId !== conversationId) {
+            throw new Error("Run does not belong to the leased conversation");
+          }
+          const event = createRunEvent(current, type, payload);
+          const next = AgentRunSchema.parse(mutate(transitionRun(current, event)));
+          if (event.sequence !== next.eventSequence) {
+            throw new Error("Run event does not match its snapshot");
+          }
+          await this.database.runEvents.add(event);
+          await this.database.runs.put(next);
+          return { event, run: next };
+        },
+      );
+      if (!committed) return undefined;
+      this.publish(committed.event);
+      for (const listener of this.snapshotSubscribers) listener(committed.run, committed.event);
+      return committed.run;
     });
   }
 

@@ -485,6 +485,7 @@ export interface StartAgentInput {
 export interface AgentWorkflowOptions {
   database: WebAssistDatabase;
   supervisor: AgentSupervisor;
+  maxToolCalls?: number | undefined;
   autoNameConversations?: boolean;
   loadProviderProfile(profileId?: string, site?: string): Promise<ProviderProfile>;
   loadAgentSettings?(): Promise<Partial<AgentBehaviorSettings>>;
@@ -803,6 +804,7 @@ function recoveredToolMessage(
       result: resultContent,
       outputTrust: result.ok ? result.outputTrust : "trusted-status",
       status: result.ok ? "completed" : "failed",
+      ...(result.durationMs === undefined ? {} : { durationMs: result.durationMs }),
     },
     artifactIds: result.ok ? (result.artifactIds ?? []) : [],
     modelArtifactIds: result.ok ? (result.modelArtifactIds ?? []) : [],
@@ -810,6 +812,28 @@ function recoveredToolMessage(
     createdAt: now,
     updatedAt: now,
   });
+}
+
+function canonicalToolCallTrace(call: ToolCall, status: ToolCallStatus, durationMs?: number) {
+  const targetName = traceTargetName(call);
+  return {
+    id: call.idempotencyKey,
+    name: call.name,
+    ...(targetName === undefined ? {} : { targetName }),
+    arguments: call.arguments,
+    status,
+    ...(durationMs === undefined ? {} : { durationMs }),
+  };
+}
+
+function recoveredCanonicalToolCall(call: ToolCall, result: DispatchResult) {
+  return canonicalToolCallTrace(call, result.ok ? "committed" : "failed", result.durationMs);
+}
+
+function traceTargetName(call: Pick<ToolCall, "name" | "arguments">): string | undefined {
+  if (call.name !== "call_tool" || typeof call.arguments.name !== "string") return undefined;
+  const name = call.arguments.name.trim().slice(0, 160).trim();
+  return name || undefined;
 }
 
 export class AgentWorkflow {
@@ -2560,15 +2584,27 @@ export class AgentWorkflow {
           approved: true,
         });
         executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
-        result = await this.options.dispatchTool(executionCall, {
-          mode: dispatchedRun.mode,
-          site: dispatchedRun.target?.url ?? "about:blank",
-          conversationId: dispatchedRun.conversationId,
-          ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
-          ...(executionCall.approvalContext === undefined
-            ? {}
-            : { approvalContext: executionCall.approvalContext }),
-        });
+        const dispatchStartedAt = this.now();
+        try {
+          result = await this.options.dispatchTool(executionCall, {
+            mode: dispatchedRun.mode,
+            site: dispatchedRun.target?.url ?? "about:blank",
+            conversationId: dispatchedRun.conversationId,
+            ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
+            ...(executionCall.approvalContext === undefined
+              ? {}
+              : { approvalContext: executionCall.approvalContext }),
+          });
+        } catch (error) {
+          await this.finalizeUncertainToolFailure(
+            snapshot,
+            executionCall,
+            error,
+            Math.max(0, this.now() - dispatchStartedAt),
+          );
+          throw error;
+        }
+        result = { ...result, durationMs: Math.max(0, this.now() - dispatchStartedAt) };
         const serverShellApproval =
           !result.ok && result.error.code === "APPROVAL_REQUIRED"
             ? result.error.details?.serverShellApproval
@@ -2975,10 +3011,12 @@ export class AgentWorkflow {
       const leaseConflict = classifyConversationLeaseFailure(
         this.durableConversationLease.leaseFailure(),
       );
-      await this.options.supervisor.transition(initial.run.id, "failed", {
-        leaseConflict,
-      });
-      await this.notifyRunTerminal(initial.run.id);
+      if (mode === "start") {
+        await this.options.supervisor.transition(initial.run.id, "failed", {
+          leaseConflict,
+        });
+        await this.notifyRunTerminal(initial.run.id);
+      }
       return;
     }
 
@@ -3047,7 +3085,11 @@ export class AgentWorkflow {
         await this.conversations.save(conversation, nextMessages, { lease: authority });
       });
     };
-    const updateAssistantToolCallStatus = async (toolCallId: string, status: ToolCallStatus) => {
+    const updateAssistantToolCallStatus = async (
+      toolCallId: string,
+      status: ToolCallStatus,
+      trace?: { durationMs?: number; targetName?: string },
+    ) => {
       await this.conversationLease.run(conversationId, async () => {
         if (!(await this.verifyOrRecoverConversationLease(conversationId))) {
           throw domainError("INTERNAL", "Conversation lease authority is invalid");
@@ -3060,13 +3102,28 @@ export class AgentWorkflow {
           (message) =>
             message.role === "assistant" && message.toolCalls?.some(({ id }) => id === toolCallId),
         );
-        if (!assistant?.toolCalls || assistant.toolCalls.every((call) => call.status === status)) {
+        if (!assistant?.toolCalls) {
           return;
         }
+        const hasChanges = assistant.toolCalls.some(
+          (call) =>
+            call.id === toolCallId &&
+            (call.status !== status ||
+              (trace?.durationMs !== undefined && call.durationMs !== trace.durationMs) ||
+              (trace?.targetName !== undefined && call.targetName !== trace.targetName)),
+        );
+        if (!hasChanges) return;
         const updatedAssistant = CanonicalMessageSchema.parse({
           ...assistant,
           toolCalls: assistant.toolCalls.map((call) =>
-            call.id === toolCallId ? { ...call, status } : call,
+            call.id === toolCallId
+              ? {
+                  ...call,
+                  status,
+                  ...(trace?.durationMs === undefined ? {} : { durationMs: trace.durationMs }),
+                  ...(trace?.targetName === undefined ? {} : { targetName: trace.targetName }),
+                }
+              : call,
           ),
           updatedAt: this.now(),
         });
@@ -3086,6 +3143,8 @@ export class AgentWorkflow {
     };
     const finalizeLatestAssistant = async (
       runOutcome: NonNullable<CanonicalMessage["runOutcome"]>,
+      traceError?: string,
+      incompleteReason?: string,
     ) => {
       const assistant = [...messages]
         .reverse()
@@ -3110,6 +3169,12 @@ export class AgentWorkflow {
         ...assistant,
         ...(toolCalls === undefined ? {} : { toolCalls }),
         runOutcome,
+        ...(traceError === undefined ? {} : { traceError: sanitizeTaskErrorMessage(traceError) }),
+        ...(incompleteReason === undefined ? {} : { incompleteReason }),
+        runDurationMs: Math.min(
+          86_400_000,
+          Math.max(assistant.runDurationMs ?? 0, this.now() - initial.run.createdAt),
+        ),
         status: "complete",
         updatedAt: this.now(),
       });
@@ -3325,9 +3390,16 @@ export class AgentWorkflow {
         // Trajectory recording must not change tool execution.
       }
       let result: DispatchResult;
+      const startedAt = this.now();
       try {
         result = await this.options.dispatchTool(call, context);
       } catch (error) {
+        const durationMs = Math.max(0, this.now() - startedAt);
+        try {
+          await this.finalizeUncertainToolFailure(initial, call, error, durationMs);
+        } catch {
+          // Preserve the original dispatch error if trace persistence also fails.
+        }
         try {
           this.options.onTrajectoryEvent?.(run.id, "tool.failure", {
             callId: call.id,
@@ -3340,6 +3412,7 @@ export class AgentWorkflow {
         }
         throw error;
       }
+      result = { ...result, durationMs: Math.max(0, this.now() - startedAt) };
       const serverShellApproval =
         !result.ok && result.error.code === "APPROVAL_REQUIRED"
           ? result.error.details?.serverShellApproval
@@ -3526,7 +3599,12 @@ export class AgentWorkflow {
             },
           },
           maxTurns,
-          maxToolCalls: researchMode ? maxTurns : RUNTIME_TURN_SAFETY_LIMIT,
+          maxToolCalls: researchMode
+            ? maxTurns
+            : Math.min(
+                RUNTIME_TURN_SAFETY_LIMIT,
+                Math.max(1, Math.floor(this.options.maxToolCalls ?? RUNTIME_TURN_SAFETY_LIMIT)),
+              ),
           parallelToolNames: PARALLEL_TOOL_NAMES,
           maxParallelTools: 3,
           transientMessages: [
@@ -3576,22 +3654,51 @@ export class AgentWorkflow {
             () => undefined,
           );
         }
-        await this.options.supervisor.transition(run.id, "completed");
+        const authority = this.durableConversationLease.authority(conversationId);
+        if (authority) {
+          await this.options.supervisor.transitionWithConversationLease(
+            run.id,
+            conversationId,
+            authority,
+            "completed",
+            {},
+            undefined,
+            this.now(),
+          );
+        }
       } else {
         failureMessage = result.incompleteReason ?? result.status;
-        await finalizeLatestAssistant(result.status === "incomplete-response" ? "error" : "limit");
-        await this.options.supervisor.transition(
-          run.id,
-          "failed",
-          result.status === "incomplete-response"
-            ? { message: failureMessage }
-            : { limit: result.status },
+        await finalizeLatestAssistant(
+          result.status === "incomplete-response" ? "error" : "limit",
+          undefined,
+          result.incompleteReason,
         );
+        const authority = this.durableConversationLease.authority(conversationId);
+        if (authority) {
+          await this.options.supervisor.transitionWithConversationLease(
+            run.id,
+            conversationId,
+            authority,
+            "failed",
+            result.status === "incomplete-response"
+              ? { message: failureMessage }
+              : { limit: result.status },
+            undefined,
+            this.now(),
+          );
+        }
       }
     } catch (cause) {
       const current = await this.options.supervisor.getRun(initial.run.id);
       if (!current) return;
       if (cause instanceof ApprovalPause) return;
+      let leaseValid = false;
+      try {
+        leaseValid = await this.verifyOrRecoverConversationLease(conversationId);
+      } catch {
+        leaseValid = false;
+      }
+      if (!leaseValid) return;
       if (
         active.controller.signal.aborted ||
         (cause instanceof DOMException && cause.name === "AbortError") ||
@@ -3599,28 +3706,58 @@ export class AgentWorkflow {
       ) {
         await finalizeLatestAssistant("aborted").catch(() => undefined);
         if (!terminalStatuses.has(current.status)) {
-          await this.options.supervisor.transition(current.id, "aborted", { source: "user" });
+          const authority = this.durableConversationLease.authority(conversationId);
+          if (authority) {
+            await this.options.supervisor.transitionWithConversationLease(
+              current.id,
+              conversationId,
+              authority,
+              "aborted",
+              { source: "user" },
+              undefined,
+              this.now(),
+            );
+          }
         }
         return;
       }
       if (terminalStatuses.has(current.status)) return;
       failureMessage = sanitizeTaskErrorMessage(cause, "Agent workflow failed");
-      await finalizeLatestAssistant("error").catch(() => undefined);
+      await finalizeLatestAssistant("error", failureMessage).catch(() => undefined);
       await saveMessage(failureNotice(initial.conversation.id, failureMessage, this.now())).catch(
         () => undefined,
       );
-      await this.options.supervisor.transition(current.id, "failed", { message: failureMessage });
+      const authority = this.durableConversationLease.authority(conversationId);
+      if (!authority) return;
+      const failedRun = await this.options.supervisor.transitionWithConversationLease(
+        current.id,
+        conversationId,
+        authority,
+        "failed",
+        { message: failureMessage },
+        undefined,
+        this.now(),
+      );
+      if (!failedRun) return;
       const retryMessage = [...messages].reverse().find((message) => message.role === "user");
-      await this.options.supervisor.transition(current.id, "task_error_recorded", {
-        taskError: {
-          message: failureMessage,
-          at: this.now(),
-          retry:
-            retryMessage === undefined
-              ? { kind: "source" }
-              : { kind: "rerun", messageId: retryMessage.id },
+      await this.options.supervisor.transitionWithConversationLease(
+        current.id,
+        conversationId,
+        authority,
+        "task_error_recorded",
+        {
+          taskError: {
+            message: failureMessage,
+            at: this.now(),
+            retry:
+              retryMessage === undefined
+                ? { kind: "source" }
+                : { kind: "rerun", messageId: retryMessage.id },
+          },
         },
-      });
+        undefined,
+        this.now(),
+      );
     } finally {
       const finalization = await finalizeRunStorageWithin({
         verifyLease: () => this.verifyOrRecoverConversationLease(conversationId),
@@ -3640,6 +3777,7 @@ export class AgentWorkflow {
         releaseLease: () => this.durableConversationLease.release(conversationId),
       });
       if (!finalization.ok) {
+        const authority = this.durableConversationLease.authority(conversationId);
         this.durableConversationLease.abandon(conversationId);
         const message =
           finalization.stage === "release"
@@ -3647,13 +3785,25 @@ export class AgentWorkflow {
             : finalization.leaseValid === false
               ? "会话租约已失效，最终状态未提交"
               : "会话最终状态未确认保存";
-        await this.options.supervisor.transition(initial.run.id, "task_error_recorded", {
-          taskError: {
-            message,
-            at: this.now(),
-            retry: { kind: finalization.stage === "release" ? "source" : "save" },
-          },
-        });
+        if (finalization.leaseValid === true && authority) {
+          await this.options.supervisor
+            .transitionWithConversationLease(
+              initial.run.id,
+              conversationId,
+              authority,
+              "task_error_recorded",
+              {
+                taskError: {
+                  message,
+                  at: this.now(),
+                  retry: { kind: finalization.stage === "release" ? "source" : "save" },
+                },
+              },
+              undefined,
+              this.now(),
+            )
+            .catch(() => undefined);
+        }
       }
       if (finalization.persisted) await this.notifyRunTerminal(initial.run.id);
       const terminal = await this.options.supervisor.getRun(initial.run.id);
@@ -4240,7 +4390,11 @@ export class AgentWorkflow {
     checkpoint: AgentCheckpoint,
     saveMessage: (message: CanonicalMessage) => Promise<void>,
     updateConversationUsage: (update: ConversationUsageUpdate) => Promise<void>,
-    updateAssistantToolCallStatus: (toolCallId: string, status: ToolCallStatus) => Promise<void>,
+    updateAssistantToolCallStatus: (
+      toolCallId: string,
+      status: ToolCallStatus,
+      trace?: { durationMs?: number; targetName?: string },
+    ) => Promise<void>,
   ): Promise<void> {
     switch (checkpoint.type) {
       case "steering":
@@ -4256,7 +4410,12 @@ export class AgentWorkflow {
         });
         return;
       case "assistant":
-        await saveMessage(checkpoint.message);
+        await saveMessage(
+          CanonicalMessageSchema.parse({
+            ...checkpoint.message,
+            traceDurationMs: checkpoint.durationMs,
+          }),
+        );
         await updateConversationUsage({
           estimatedPromptTokens: checkpoint.estimatedPromptTokens,
           latencyMs: checkpoint.durationMs,
@@ -4341,9 +4500,14 @@ export class AgentWorkflow {
           }),
         );
         await saveMessage(checkpoint.message);
+        const targetName = traceTargetName(checkpoint.call);
         await updateAssistantToolCallStatus(
           checkpoint.call.idempotencyKey,
           result.ok ? "committed" : "failed",
+          {
+            ...(checkpoint.durationMs === undefined ? {} : { durationMs: checkpoint.durationMs }),
+            ...(targetName === undefined ? {} : { targetName }),
+          },
         );
         await this.options.supervisor.transitionWith(
           runId,
@@ -4397,20 +4561,33 @@ export class AgentWorkflow {
     );
     const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
     const taskCycleId = currentTaskCycleId(snapshot.messages);
-    const result = await this.options.dispatchTool(executionCall, {
-      mode: dispatchedRun.mode,
-      site: dispatchedRun.target?.url ?? "about:blank",
-      conversationId: snapshot.run.conversationId,
-      fullAccessEnabled: false,
-      surface: "agent",
-      source: "system",
-      ...(snapshot.run.researchMode === undefined
-        ? {}
-        : { researchMode: snapshot.run.researchMode }),
-      ...(taskCycleId === undefined ? {} : { taskCycleId }),
-      ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
-    });
-    await this.commitRecoveredTool(snapshot, provider, executionCall, result);
+    const startedAt = this.now();
+    let result: DispatchResult;
+    try {
+      result = await this.options.dispatchTool(executionCall, {
+        mode: dispatchedRun.mode,
+        site: dispatchedRun.target?.url ?? "about:blank",
+        conversationId: snapshot.run.conversationId,
+        fullAccessEnabled: false,
+        surface: "agent",
+        source: "system",
+        ...(snapshot.run.researchMode === undefined
+          ? {}
+          : { researchMode: snapshot.run.researchMode }),
+        ...(taskCycleId === undefined ? {} : { taskCycleId }),
+        ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
+      });
+    } catch (error) {
+      await this.finalizeUncertainToolFailure(
+        snapshot,
+        executionCall,
+        error,
+        Math.max(0, this.now() - startedAt),
+      );
+      return;
+    }
+    const timedResult = { ...result, durationMs: Math.max(0, this.now() - startedAt) };
+    await this.commitRecoveredTool(snapshot, provider, executionCall, timedResult);
   }
 
   private async recoverToolBatch(
@@ -4466,8 +4643,9 @@ export class AgentWorkflow {
     const results = await Promise.all(
       validCalls.map(async (call) => {
         const executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
+        const startedAt = this.now();
         try {
-          return await this.options.dispatchTool(executionCall, {
+          const result = await this.options.dispatchTool(executionCall, {
             mode: dispatchedRun.mode,
             site: dispatchedRun.target?.url ?? "about:blank",
             conversationId: snapshot.run.conversationId,
@@ -4480,10 +4658,12 @@ export class AgentWorkflow {
             ...(taskCycleId === undefined ? {} : { taskCycleId }),
             ...(dispatchedRun.target === undefined ? {} : { target: dispatchedRun.target }),
           });
+          return { ...result, durationMs: Math.max(0, this.now() - startedAt) };
         } catch {
           return {
             ok: false as const,
             error: domainError("INTERNAL", "Recovered read tool failed", true),
+            durationMs: Math.max(0, this.now() - startedAt),
           };
         }
       }),
@@ -4530,28 +4710,52 @@ export class AgentWorkflow {
     await this.conversationLease.run(snapshot.conversation.id, async () => {
       const current = await this.requireSnapshot(snapshot.run.id);
       const message = recoveredToolMessage(current.conversation.id, call, result, completedAt);
-      const hasAssistantCall = current.messages.some(
-        (item) => item.role === "assistant" && item.toolCallIds.includes(call.id),
+      const assistantCallIndex = current.messages.findIndex(
+        (item) =>
+          item.role === "assistant" && item.toolCalls?.some(({ id }) => id === call.idempotencyKey),
       );
-      const assistantCall = hasAssistantCall
-        ? undefined
-        : CanonicalMessageSchema.parse({
-            id: MessageIdSchema.parse(createId("message")),
-            conversationId: current.conversation.id,
-            role: "assistant",
-            content: "",
-            toolCallIds: [call.id],
-            toolCalls: [{ id: call.idempotencyKey, name: call.name, arguments: call.arguments }],
-            status: "complete",
-            createdAt: call.createdAt,
-            updatedAt: completedAt,
-          });
+      const linkedAssistantCallIndex =
+        assistantCallIndex >= 0
+          ? assistantCallIndex
+          : current.messages.findIndex(
+              (item) => item.role === "assistant" && item.toolCallIds.includes(call.id),
+            );
+      const finalizedMessages = current.messages.map((item, index) => {
+        if (index !== linkedAssistantCallIndex || item.role !== "assistant") return item;
+        const existingCall = item.toolCalls?.some(({ id }) => id === call.idempotencyKey);
+        const canonicalCall = recoveredCanonicalToolCall(call, result);
+        const updated = CanonicalMessageSchema.parse({
+          ...item,
+          toolCallIds: [...new Set([...item.toolCallIds, call.id])],
+          toolCalls: existingCall
+            ? item.toolCalls?.map((toolCall) =>
+                toolCall.id !== call.idempotencyKey ? toolCall : { ...toolCall, ...canonicalCall },
+              )
+            : [...(item.toolCalls ?? []), canonicalCall],
+          updatedAt: completedAt,
+        });
+        return this.options.toolCallProtection?.sanitizeMessage(updated) ?? updated;
+      });
+      const assistantCall =
+        linkedAssistantCallIndex >= 0
+          ? undefined
+          : CanonicalMessageSchema.parse({
+              id: MessageIdSchema.parse(createId("message")),
+              conversationId: current.conversation.id,
+              role: "assistant",
+              content: "",
+              toolCallIds: [call.id],
+              toolCalls: [recoveredCanonicalToolCall(call, result)],
+              status: "complete",
+              createdAt: call.createdAt,
+              updatedAt: completedAt,
+            });
       const storedAssistantCall =
         assistantCall === undefined
           ? undefined
           : (this.options.toolCallProtection?.sanitizeMessage(assistantCall) ?? assistantCall);
       const messages = [
-        ...current.messages,
+        ...finalizedMessages,
         ...(storedAssistantCall === undefined ? [] : [storedAssistantCall]),
         message,
       ];
@@ -4571,5 +4775,151 @@ export class AgentWorkflow {
       if (resume) this.launch({ run, conversation, messages }, provider, "continue");
     });
     await this.options.toolCallProtection?.clear(call.id);
+  }
+
+  private async finalizeUncertainToolFailure(
+    snapshot: AgentSessionSnapshot,
+    call: ToolCall,
+    error: unknown,
+    durationMs: number,
+  ): Promise<void> {
+    const failure = sanitizeTaskErrorMessage(error, "工具执行结果未确认");
+    const updatedAt = this.now();
+    let tracePersistenceFailed = false;
+    let acquiredLeaseHere = false;
+    let failedRunCommitted = false;
+    try {
+      await this.conversationLease.run(snapshot.conversation.id, async () => {
+        if (!(await this.verifyOrRecoverConversationLease(snapshot.conversation.id))) {
+          this.durableConversationLease.abandon(snapshot.conversation.id);
+          if (!(await this.durableConversationLease.acquire(snapshot.conversation.id, "running"))) {
+            return undefined;
+          }
+          acquiredLeaseHere = true;
+        }
+        const authority = this.durableConversationLease.authority(snapshot.conversation.id);
+        if (!authority) return undefined;
+        const currentRun = await this.options.supervisor.getRun(snapshot.run.id);
+        if (!currentRun || terminalStatuses.has(currentRun.status)) return undefined;
+
+        let aggregate: Awaited<ReturnType<ConversationRepository["get"]>>;
+        try {
+          const uncertainCall = await this.toolCalls.markUncertainWithLease(
+            call.id,
+            snapshot.conversation.id,
+            authority,
+            updatedAt,
+          );
+          if (!uncertainCall) return undefined;
+        } catch {
+          tracePersistenceFailed = true;
+        }
+
+        try {
+          aggregate = await this.conversations.get(snapshot.conversation.id);
+          if (!aggregate) throw new Error("Run conversation is missing");
+          const assistantIndex = aggregate.messages.findIndex(
+            (message) =>
+              message.role === "assistant" &&
+              ((message.toolCalls?.some(({ id }) => id === call.idempotencyKey) ?? false) ||
+                message.toolCallIds.includes(call.id)),
+          );
+          const assistant = aggregate.messages[assistantIndex];
+          const canonicalCall = canonicalToolCallTrace(call, "uncertain", durationMs);
+          const assistantBase =
+            assistant?.role === "assistant"
+              ? assistant
+              : CanonicalMessageSchema.parse({
+                  id: MessageIdSchema.parse(createId("message")),
+                  conversationId: snapshot.conversation.id,
+                  role: "assistant",
+                  content: "",
+                  toolCallIds: [],
+                  createdAt: call.createdAt,
+                  updatedAt,
+                });
+          const toolCalls = assistantBase.toolCalls ?? [];
+          const hasCall = toolCalls.some(({ id }) => id === call.idempotencyKey);
+          const updatedAssistant = CanonicalMessageSchema.parse({
+            ...assistantBase,
+            toolCallIds: [...new Set([...assistantBase.toolCallIds, call.id])],
+            toolCalls: hasCall
+              ? toolCalls.map((item) =>
+                  item.id === call.idempotencyKey ? { ...item, ...canonicalCall } : item,
+                )
+              : [...toolCalls, canonicalCall],
+            runOutcome: "error",
+            traceError: failure,
+            runDurationMs: Math.min(
+              86_400_000,
+              Math.max(assistantBase.runDurationMs ?? 0, updatedAt - snapshot.run.createdAt),
+            ),
+            status: "complete",
+            updatedAt,
+          });
+          const storedAssistant =
+            this.options.toolCallProtection?.sanitizeMessage(updatedAssistant) ?? updatedAssistant;
+          const notice = failureNotice(snapshot.conversation.id, failure, updatedAt);
+          const messages = aggregate.messages.filter(({ id }) => id !== storedAssistant.id);
+          if (assistantIndex >= 0) messages.splice(assistantIndex, 0, storedAssistant);
+          else messages.push(storedAssistant);
+          messages.push(notice);
+          await this.conversations.save(
+            ConversationSchema.parse({
+              ...aggregate.conversation,
+              messageIds: messages.map(({ id }) => id),
+              updatedAt,
+              revision: aggregate.conversation.revision + 1,
+            }),
+            messages,
+            { lease: authority },
+          );
+        } catch {
+          tracePersistenceFailed = true;
+          aggregate = undefined;
+        }
+
+        const failedRun = await this.options.supervisor.transitionWithConversationLease(
+          snapshot.run.id,
+          snapshot.conversation.id,
+          authority,
+          "failed",
+          { message: failure, ...(tracePersistenceFailed ? { tracePersistenceFailed: true } : {}) },
+          (run) => removeActiveToolCall(run, call.id),
+          updatedAt,
+        );
+        if (!failedRun) return undefined;
+        failedRunCommitted = true;
+        const latestUser = aggregate?.messages.findLast((message) => message.role === "user");
+        await this.options.supervisor.transitionWithConversationLease(
+          snapshot.run.id,
+          snapshot.conversation.id,
+          authority,
+          "task_error_recorded",
+          {
+            taskError: {
+              message: failure,
+              at: updatedAt,
+              retry:
+                latestUser === undefined
+                  ? { kind: "source" }
+                  : { kind: "rerun", messageId: latestUser.id },
+            },
+          },
+          undefined,
+          updatedAt,
+        );
+      });
+    } catch {
+      tracePersistenceFailed = true;
+    } finally {
+      if (acquiredLeaseHere) {
+        await this.durableConversationLease.release(snapshot.conversation.id).catch(() => false);
+      }
+    }
+    if (failedRunCommitted) {
+      await this.options.toolCallProtection?.clear(call.id).catch(() => undefined);
+      await this.notifyRunTerminal(snapshot.run.id);
+    }
   }
 }

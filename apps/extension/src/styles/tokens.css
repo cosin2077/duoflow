@@ -276,6 +276,33 @@
   padding: 12px;
   list-style: none;
 }
+.wa-conversation-progress {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--wa-line);
+  padding: 7px 12px;
+  color: var(--wa-ink-soft);
+  background: var(--wa-paper-muted);
+  font-size: 12px;
+}
+.wa-conversation-progress strong {
+  flex: none;
+  color: var(--wa-ink);
+  font-weight: 650;
+}
+.wa-conversation-progress-detail {
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+}
+.wa-conversation-progress time {
+  flex: none;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
 .wa-conversation-empty-state {
   display: flex;
   flex-direction: column;
@@ -766,6 +793,10 @@
   font-size: 12px;
   white-space: nowrap;
 }
+.wa-execution-trace-status.is-failed,
+.wa-execution-trace-error {
+  color: var(--wa-error);
+}
 .wa-execution-trace-status.is-active {
   color: var(--wa-accent);
 }
@@ -790,11 +821,24 @@
   }
 }
 .wa-execution-trace-meta {
-  flex: 1;
+  flex: none;
   color: var(--wa-ink-soft);
   font-size: 11px;
   text-align: right;
   white-space: nowrap;
+}
+.wa-execution-trace-summary {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-execution-trace-error {
+  padding: 0 6px 4px 30px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .wa-execution-trace-toggle {
   box-sizing: border-box;

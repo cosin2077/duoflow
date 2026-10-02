@@ -10,6 +10,7 @@ import type {
   ModelMessage,
   ModelProvider,
   ModelRequest,
+  ModelStreamObserver,
   ProviderFetch,
 } from "./types";
 
@@ -140,7 +141,11 @@ export class OpenAiCompatibleProvider implements ModelProvider {
     this.profile = ProviderProfileSchema.parse(profile);
   }
 
-  async *stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
+  async *stream(
+    request: ModelRequest,
+    signal: AbortSignal,
+    observeFrame?: ModelStreamObserver,
+  ): AsyncIterable<ModelEvent> {
     const apiKey = requireApiKey(this.profile);
     const sessionId = request.sessionId?.trim() || createId("session");
     const response = await fetchProviderStream(
@@ -183,7 +188,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
     let sawChoiceEvent = false;
     let sawDone = false;
     const diagnostics = { rawPreview: "" };
-    for await (const event of parseEventStream(response, diagnostics)) {
+    for await (const event of parseEventStream(response, diagnostics, observeFrame)) {
       if (event.data === "[DONE]") {
         sawDone = true;
         break;

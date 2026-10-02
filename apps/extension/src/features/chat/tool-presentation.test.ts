@@ -1,5 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { conversationAttachmentMetadata, toolApprovalDetails } from "./tool-presentation";
+import {
+  conversationAttachmentMetadata,
+  toolApprovalDetails,
+  toolSummary,
+} from "./tool-presentation";
+
+describe("toolSummary", () => {
+  it("shows the delegated target for dynamic call_tool calls", () => {
+    expect(
+      toolSummary({
+        id: "call-1",
+        name: "call_tool",
+        targetName: "page_snapshot",
+        arguments: { name: "page_snapshot", arguments: {} },
+      }),
+    ).toBe("获取页面快照");
+  });
+});
 
 describe("toolApprovalDetails", () => {
   it("summarizes upload file names and byte sizes without exposing file contents", () => {
@@ -18,7 +35,12 @@ describe("toolApprovalDetails", () => {
           idx: 3,
           files: [
             { name: "report.txt", content: "é" },
-            { name: "photo.png", mimeType: "image/png", base64: "aGVsbG8=", secret: "must-not-show" },
+            {
+              name: "photo.png",
+              mimeType: "image/png",
+              base64: "aGVsbG8=",
+              secret: "must-not-show",
+            },
             { fileRef: "artifact_private" },
             { fileRef: "artifact_foreign" },
           ],
@@ -64,7 +86,10 @@ describe("toolApprovalDetails", () => {
     const details = toolApprovalDetails({
       name: "upload_files",
       arguments: {
-        files: Array.from({ length: 12 }, (_, index) => ({ name: `file-${index}.txt`, content: "" })),
+        files: Array.from({ length: 12 }, (_, index) => ({
+          name: `file-${index}.txt`,
+          content: "",
+        })),
       },
     });
 
@@ -74,8 +99,8 @@ describe("toolApprovalDetails", () => {
   });
 
   it("keeps the existing argument display for other tools", () => {
-    expect(toolApprovalDetails({ name: "navigate", arguments: { url: "https://example.test" } })).toBe(
-      '{\n  "url": "https://example.test"\n}',
-    );
+    expect(
+      toolApprovalDetails({ name: "navigate", arguments: { url: "https://example.test" } }),
+    ).toBe('{\n  "url": "https://example.test"\n}');
   });
 });

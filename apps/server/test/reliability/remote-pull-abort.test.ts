@@ -22,7 +22,23 @@ test("HTTP 客户端中止连接后，服务器释放长轮询", async (t) => {
     method: "POST",
     headers: { "content-type": "application/json" },
     signal: controller.signal,
-    body: JSON.stringify({ client: { clientId: "c", leaderTabId: "t", tabs: [] }, waitMs: 25_000 }),
+    body: JSON.stringify({
+      endpoint: {
+        clientId: "c",
+        documentId: "d",
+        documentSequence: 1,
+        tab: {
+          tabId: "t",
+          host: "localhost",
+          url: "http://localhost/",
+          title: "",
+          state: "idle",
+          activeConvId: "",
+          recentConversations: [],
+        },
+      },
+      waitMs: 25_000,
+    }),
   }).catch(() => null);
   async function readActive(): Promise<string> {
     await new Promise((resolve) => setTimeout(resolve, METRICS_SNAPSHOT_TTL_MS + 20));

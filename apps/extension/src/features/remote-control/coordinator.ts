@@ -1,7 +1,9 @@
 import {
   ConversationIdSchema,
+  type RemoteEndpoint,
   type RemotePublicTask,
   type RemoteTask,
+  type RunId,
   type SettingsSnapshot,
 } from "@web-assist/contracts";
 import type {
@@ -17,10 +19,15 @@ import { remoteControlConnectionFingerprint } from "../../platform/storage/setti
 import type { AgentWorkflow } from "../agent/workflow";
 import { cancelPersistedRun } from "../runtime/background-tab-task";
 import type { RuntimeEventBus } from "../runtime/event-bus";
-import { type DocumentRegistry, pageTargetFromDocument } from "../supervisor/document-registry";
+import {
+  type DocumentBinding,
+  type DocumentRegistry,
+  pageTargetFromDocument,
+} from "../supervisor/document-registry";
 import type { AgentSupervisor } from "../supervisor/supervisor";
 import {
   getOrCreateRemoteClientId,
+  getRemoteDocumentSequence,
   type RemoteClientIdStorage,
   RemoteControlClient,
   type RemoteControlClientOptions,
@@ -31,6 +38,18 @@ import { recoverRemoteControlState, reportRecoveredRunTerminal } from "./recover
 import { executeRemoteAgentRun } from "./run-execution";
 
 type RemoteTerminalType = "completed" | "failed" | "cancelled";
+
+function sameNavigationUrl(expectedValue: string, actualValue: string): boolean {
+  try {
+    const expected = new URL(expectedValue);
+    const actual = new URL(actualValue);
+    expected.hash = "";
+    actual.hash = "";
+    return expected.href === actual.href;
+  } catch {
+    return false;
+  }
+}
 
 interface RemoteControlTransport {
   start(beforePull?: () => Promise<void>): Promise<void>;
@@ -46,6 +65,9 @@ interface RemoteControlTransport {
   recoverAcceptance(input: unknown): Promise<RemoteTask>;
   heartbeat(): Promise<void>;
   pull(waitMs?: number): Promise<void>;
+  removeTab?(tabId: number, documentId?: string): void;
+  prepareNavigation?(task: RemoteTask, url: string): Promise<RemoteTask>;
+  resumeExecution?(task: RemoteTask, endpoint: RemoteEndpoint): Promise<RemoteTask>;
 }
 
 interface RemoteControlTabs {
@@ -53,6 +75,7 @@ interface RemoteControlTabs {
   remove(tabId: number): Promise<void>;
   get(tabId: number): Promise<{ title: string | undefined }>;
   queryActive(): Promise<Array<{ id: number | undefined }>>;
+  clearOpeningTaskId?(tabId: number, taskId: string): Promise<void>;
 }
 
 interface RemoteControlCoordinatorOptions {
@@ -74,6 +97,7 @@ interface RemoteControlCoordinatorOptions {
     | "allocateSequence"
     | "recordTerminal"
     | "acknowledgeTerminal"
+    | "setNavigationIntent"
   >;
   runtimeEvents: Pick<RuntimeEventBus, "emit">;
   supervisor: Promise<Pick<AgentSupervisor, "getRun" | "transition" | "subscribeSnapshots">>;
@@ -137,8 +161,145 @@ export class RemoteControlCoordinator {
     return this.transport !== undefined;
   }
 
-  pull(): Promise<void> | undefined {
-    return this.transport?.pull();
+  async pull(): Promise<void> {
+    if (this.transport === undefined) await this.reconcile();
+    await this.transport?.pull();
+  }
+
+  async prepareNavigation(runId: RunId, url?: string): Promise<void> {
+    const stored = (await this.options.remoteTasks.listRecoverable()).find(
+      (record) =>
+        record.runId === runId &&
+        record.executionStatus === "executing" &&
+        (record.task.action === "agent.run" || record.task.action === "tab.open_run"),
+    );
+    if (!stored) return;
+    if (!url) {
+      await this.options.remoteTasks.setNavigationIntent(stored.id, {
+        kind: "history-back",
+        expiresAt: Date.now() + 120_000,
+      });
+      return;
+    }
+    const normalizedUrl = new URL(url);
+    if (!["http:", "https:"].includes(normalizedUrl.protocol)) {
+      throw new Error("Remote navigation only supports HTTP(S) URLs");
+    }
+    await this.options.remoteTasks.setNavigationIntent(stored.id, {
+      kind: "navigate",
+      url: this.withoutFragment(normalizedUrl.href),
+      expiresAt: Date.now() + 120_000,
+    });
+    if (!this.transport) await this.reconcile();
+    if (!this.transport?.prepareNavigation) {
+      await this.options.remoteTasks.setNavigationIntent(stored.id, undefined);
+      throw new Error("Remote Control navigation authorization is unavailable");
+    }
+    try {
+      const prepared = await this.transport.prepareNavigation(stored.task, normalizedUrl.href);
+      await this.options.remoteTasks.refreshAcceptance(prepared);
+      const expiresAt = prepared.execution?.navigation?.expiresAt;
+      if (expiresAt === undefined)
+        throw new Error("Server navigation permit is missing its expiry");
+      await this.options.remoteTasks.setNavigationIntent(stored.id, {
+        kind: "navigate",
+        url: this.withoutFragment(prepared.execution?.navigation?.url ?? normalizedUrl.href),
+        expiresAt,
+      });
+    } catch (error) {
+      await this.options.remoteTasks
+        .setNavigationIntent(stored.id, undefined)
+        .catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async resumeNavigation(
+    runId: RunId,
+    binding: Pick<DocumentBinding, "tabId" | "documentId" | "chromeDocumentId" | "url">,
+  ): Promise<boolean> {
+    const stored = (await this.options.remoteTasks.listRecoverable()).find(
+      (record) =>
+        record.runId === runId &&
+        record.executionStatus === "executing" &&
+        (record.task.action === "agent.run" || record.task.action === "tab.open_run") &&
+        record.task.execution !== null &&
+        record.task.execution !== undefined,
+    );
+    if (!stored) return true;
+    const intent = stored.navigationIntent;
+    if (intent !== undefined) {
+      if (Date.now() >= intent.expiresAt) {
+        await this.failNavigationResume(
+          stored.task.taskId,
+          runId,
+          "Remote navigation permit expired",
+        );
+        return false;
+      }
+      if (intent.kind === "navigate" && intent.url && !sameNavigationUrl(intent.url, binding.url)) {
+        await this.failNavigationResume(
+          stored.task.taskId,
+          runId,
+          "Remote navigation destination did not match",
+        );
+        return false;
+      }
+    }
+    try {
+      if (!this.transport) await this.reconcile();
+      if (!this.transport?.resumeExecution) {
+        throw new Error("Remote Control resume is unavailable");
+      }
+      const endpoint = (await this.buildEndpoints(stored.task.resolvedClientId)).find(
+        (candidate) =>
+          candidate.tab.tabId === String(binding.tabId) &&
+          candidate.documentId === (binding.chromeDocumentId ?? binding.documentId),
+      );
+      if (!endpoint) throw new Error("The resumed Tab document is not registered");
+      let task = stored.task;
+      if (intent?.kind === "history-back" && task.execution?.navigation == null) {
+        if (!this.transport.prepareNavigation) {
+          throw new Error("Remote Control navigation authorization is unavailable");
+        }
+        task = await this.transport.prepareNavigation(task, new URL(binding.url).href);
+        await this.options.remoteTasks.refreshAcceptance(task);
+      }
+      const resumed = await this.transport.resumeExecution(task, endpoint);
+      await this.options.remoteTasks.refreshAcceptance(resumed);
+      await this.options.remoteTasks.setNavigationIntent(stored.id, undefined);
+      return true;
+    } catch (error) {
+      await this.failNavigationResume(
+        stored.task.taskId,
+        runId,
+        error instanceof Error ? error.message : "Remote navigation resume was rejected",
+      );
+      return false;
+    }
+  }
+
+  private async failNavigationResume(taskId: string, runId: RunId, reason: string): Promise<void> {
+    try {
+      await this.recordTerminal(taskId, "failed", { error: reason.slice(0, 100_000) });
+    } finally {
+      await this.options
+        .loadWorkflow()
+        .then((workflow) =>
+          workflow.stop(runId, { kind: "programmatic", code: "REMOTE_RESUME_REJECTED" }),
+        )
+        .catch(() => undefined);
+    }
+  }
+
+  private withoutFragment(value: string): string {
+    const url = new URL(value);
+    url.hash = "";
+    return url.href;
+  }
+
+  removeTab(tabId: number, documentId?: string): void {
+    this.transport?.removeTab?.(tabId, documentId);
   }
 
   async handleAlarm(): Promise<void> {
@@ -240,11 +401,12 @@ export class RemoteControlCoordinator {
       .sort((left, right) => right.updatedAt - left.updatedAt)[0];
   }
 
-  private async buildClientSnapshot() {
+  private async buildEndpoints(clientId: string) {
     const bindings = this.options.documents.list().filter(({ frameId }) => frameId === 0);
     const unique = [...new Map(bindings.map((binding) => [binding.tabId, binding])).values()];
     const allRuns = await this.options.database.runs.toArray();
-    const tabs = await Promise.all(
+    const snapshot = await this.options.loadSettings();
+    return Promise.all(
       unique.map(async (binding) => {
         const tab = await this.options.tabs.get(binding.tabId);
         const runs = allRuns
@@ -255,7 +417,7 @@ export class RemoteControlCoordinator {
         ].slice(0, 20);
         const conversations = await this.options.database.conversations.bulkGet(conversationIds);
         const latest = runs[0];
-        return {
+        const tabSnapshot = {
           tabId: String(binding.tabId),
           host: new URL(binding.url).host.toLowerCase(),
           url: binding.url,
@@ -277,59 +439,74 @@ export class RemoteControlCoordinator {
                 ],
           ),
         };
+        return {
+          clientId,
+          clientName: snapshot.permissions.remoteControl.clientName,
+          documentId: binding.chromeDocumentId ?? binding.documentId,
+          documentSequence: await getRemoteDocumentSequence(
+            this.options.clientIdStorage,
+            String(binding.tabId),
+            binding.chromeDocumentId ?? binding.documentId,
+          ),
+          tab: tabSnapshot,
+        };
       }),
     );
-    const active = await this.options.tabs.queryActive();
-    const leaderTabId = String(
-      active.find(({ id }) => id !== undefined && tabs.some((tab) => tab.tabId === String(id)))
-        ?.id ??
-        tabs[0]?.tabId ??
-        "background",
-    );
-    const snapshot = await this.options.loadSettings();
-    return { clientName: snapshot.permissions.remoteControl.clientName, leaderTabId, tabs };
   }
 
   private async resolveTarget(
     task: RemotePublicTask,
     clientId: string,
     claimToken: string,
+    endpoint: RemoteEndpoint,
   ): Promise<{ tabId: string; convId: string; rollback?: () => Promise<void> }> {
     const workflow = await this.options.loadWorkflow();
     const stored = await this.options.database.remoteTasks.get(task.taskId);
+    const bindingTabId = Number(endpoint.tab.tabId);
+    const binding = this.options.documents.get(bindingTabId, 0);
+    if (
+      endpoint.clientId !== clientId ||
+      !Number.isInteger(bindingTabId) ||
+      !binding ||
+      (binding.chromeDocumentId ?? binding.documentId) !== endpoint.documentId ||
+      (task.claim?.tabId !== undefined && task.claim.tabId !== endpoint.tab.tabId) ||
+      (task.claim?.documentId !== undefined && task.claim.documentId !== endpoint.documentId)
+    ) {
+      throw new Error("Remote claim does not belong to the current registered Tab document");
+    }
     if (stored?.runId !== undefined) {
       const run = await this.options.supervisor.then((supervisor) =>
         supervisor.getRun(stored.runId as NonNullable<StoredRemoteTask["runId"]>),
       );
-      const tabId = stored.tabId ?? Number(stored.task.resolvedTabId);
-      if (run && Number.isInteger(tabId) && tabId >= 0) {
-        return this.persistResolvedTarget(
-          task,
-          clientId,
-          claimToken,
-          { runId: run.id, tabId, createdTab: stored.createdTab },
-          { tabId: String(tabId), convId: run.conversationId },
-          stored.runOwnership ?? "none",
-        );
+      const tabId = bindingTabId;
+      if (!run) throw new Error("Recovered Remote Run is unavailable");
+      if (
+        !Number.isInteger(tabId) ||
+        tabId < 0 ||
+        stored.tabId !== tabId ||
+        run.target?.tabId !== tabId ||
+        run.target.documentId !== binding.documentId
+      ) {
+        throw new Error("Recovered Remote Run no longer matches the current Tab document");
       }
+      return this.persistResolvedTarget(
+        task,
+        clientId,
+        claimToken,
+        { runId: run.id, tabId, createdTab: stored.createdTab },
+        { tabId: String(tabId), convId: run.conversationId },
+        stored.runOwnership ?? "none",
+      );
     }
 
     if (task.action === "tab.open_run") {
-      let tabId = stored?.tabId;
-      if (tabId === undefined) {
-        const tab = await this.options.tabs.create({ url: task.input.url, active: false });
-        if (tab.id === undefined) throw new Error("Chrome did not return a tab id");
-        tabId = tab.id;
-        try {
-          await this.options.remoteTasks.savePreparedTab(task.taskId, tabId, true);
-        } catch (error) {
-          await this.options.tabs.remove(tabId).catch(() => undefined);
-          throw error;
-        }
+      const requested = new URL(task.input.url);
+      if (new URL(binding.url).origin !== requested.origin) {
+        throw new Error("Remote handoff Tab origin does not match tab.open_run target");
       }
+      const tabId = bindingTabId;
+      await this.options.remoteTasks.savePreparedTab(task.taskId, tabId, true);
       try {
-        const binding =
-          this.options.documents.get(tabId, 0) ?? (await this.options.documents.waitFor(tabId, 0));
         const draft = await workflow.createDraft(pageTargetFromDocument(binding));
         return this.persistResolvedTarget(
           task,
@@ -340,20 +517,17 @@ export class RemoteControlCoordinator {
           "conversation",
         );
       } catch (error) {
-        await this.options.tabs.remove(tabId).catch(() => undefined);
         await this.options.remoteTasks.discardPrepared(task.taskId).catch(() => undefined);
         throw error;
       }
     }
 
-    const candidates = this.options.documents.list().filter(({ frameId }) => frameId === 0);
-    const numericTarget = Number(task.target.tabId);
-    const binding =
-      (Number.isInteger(numericTarget)
-        ? this.options.documents.get(numericTarget, 0)
-        : undefined) ??
-      candidates.find((candidate) => new URL(candidate.url).host === task.target.host);
-    if (!binding) throw new Error("Remote target Tab is not registered");
+    if (task.target.tabId && task.target.tabId !== endpoint.tab.tabId) {
+      throw new Error("Remote target Tab does not match the endpoint that claimed it");
+    }
+    if (task.target.host && new URL(binding.url).host.toLowerCase() !== task.target.host) {
+      throw new Error("Remote target host does not match the registered Tab");
+    }
     await this.options.remoteTasks.savePreparedTab(task.taskId, binding.tabId, false);
     const pageTarget = pageTargetFromDocument(binding);
 
@@ -518,14 +692,38 @@ export class RemoteControlCoordinator {
     const options: RemoteControlClientOptions = {
       clientId,
       settings: async () => (await this.options.loadSettings()).services.server,
-      client: () => this.buildClientSnapshot(),
-      persistClaim: (task, claimToken) =>
+      endpoints: () => this.buildEndpoints(clientId),
+      persistClaim: (task, claimToken, endpoint) =>
         this.options.remoteTasks.receiveClaim({
           ...task,
           claimToken,
           resolvedClientId: clientId,
+          resolvedTabId: endpoint.tab.tabId,
         }),
-      prepareTarget: (task, _client, claimToken) => this.resolveTarget(task, clientId, claimToken),
+      prepareTarget: (task, endpoint, claimToken) =>
+        this.resolveTarget(task, clientId, claimToken, endpoint),
+      openTarget: async (task) => {
+        const url = new URL(task.input.url);
+        const marker = `_wa_remote_task=${encodeURIComponent(task.taskId)}`;
+        const hash = url.hash.slice(1);
+        if (!hash.split("&").includes(marker)) url.hash = hash ? `${hash}&${marker}` : marker;
+        const created = await this.options.tabs.create({ url: url.href, active: false });
+        if (created.id === undefined) throw new Error("Chrome did not return a tab id");
+        try {
+          await this.options.remoteTasks.savePreparedTab(task.taskId, created.id, true);
+        } catch (error) {
+          await this.options.tabs.remove(created.id).catch(() => undefined);
+          throw error;
+        }
+      },
+      openingTaskId: (endpoint) =>
+        endpoint.tab.url.match(/(?:^#|&)_wa_remote_task=([A-Za-z0-9_-]{1,200})(?:&|$)/u)?.[1] ?? "",
+      clearOpeningTaskId: (endpoint, taskId) => {
+        const tabId = Number(endpoint.tab.tabId);
+        return Number.isInteger(tabId) && tabId >= 0 && this.options.tabs.clearOpeningTaskId
+          ? this.options.tabs.clearOpeningTaskId(tabId, taskId)
+          : Promise.resolve();
+      },
       commitAcceptance: (task) => this.options.remoteTasks.receive(task).then(() => undefined),
       discardPrepared: (taskId) => this.options.remoteTasks.discardPrepared(taskId),
       allocateSequence: (taskId, observedSequence) =>
@@ -562,7 +760,11 @@ export class RemoteControlCoordinator {
         if (!claimToken || !clientId) {
           throw new Error("Recovered Remote claim is missing its local identity");
         }
-        await this.resolveTarget(record.task, clientId, claimToken);
+        const endpoint = (await this.buildEndpoints(clientId)).find(
+          (item) => item.tab.tabId === String(record.tabId ?? record.task.resolvedTabId),
+        );
+        if (!endpoint) throw new Error("Recovered Remote endpoint is offline");
+        await this.resolveTarget(record.task, clientId, claimToken, endpoint);
         const prepared = await this.options.database.remoteTasks.get(record.id);
         if (!prepared?.runId) throw new Error("Recovered Remote target was not persisted");
         return prepared;

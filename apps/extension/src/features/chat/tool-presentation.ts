@@ -1,10 +1,15 @@
-import type { CanonicalMessage, CanonicalToolCall, ToolCall, ToolOutputTrust } from "@web-assist/contracts";
+import type {
+  CanonicalMessage,
+  CanonicalToolCall,
+  ToolCall,
+  ToolOutputTrust,
+} from "@web-assist/contracts";
+import { sanitizeSkillGuideText, sanitizeSkillParameterSchema } from "../agent/skill-guides";
 import {
   base64ByteLength,
   MAX_UPLOAD_FILES,
   MAX_UPLOAD_TOTAL_BYTES,
 } from "../page-control/upload-policy";
-import { sanitizeSkillGuideText, sanitizeSkillParameterSchema } from "../agent/skill-guides";
 
 const TOOL_SOURCE_LABELS: Record<ToolOutputTrust, string> = {
   "trusted-status": "",
@@ -38,8 +43,19 @@ export function toolOutputSourceLabel(outputTrust: ToolOutputTrust): string {
 }
 
 export function toolSummary(call: CanonicalToolCall): string {
-  const args = call.arguments;
-  switch (call.name) {
+  const delegatedName = call.arguments.name;
+  const name =
+    call.targetName ??
+    (call.name === "call_tool" && typeof delegatedName === "string" ? delegatedName : call.name);
+  const delegatedArguments = call.arguments.arguments;
+  const args =
+    call.name === "call_tool" &&
+    delegatedArguments &&
+    typeof delegatedArguments === "object" &&
+    !Array.isArray(delegatedArguments)
+      ? (delegatedArguments as Record<string, unknown>)
+      : call.arguments;
+  switch (name) {
     case "page_snapshot":
       return "获取页面快照";
     case "get_page_text":
@@ -83,6 +99,8 @@ export function toolSummary(call: CanonicalToolCall): string {
       return `管理资料库（${String(args.action ?? "")}）`;
     case "web_search":
       return `搜索「${String(args.query ?? "").slice(0, 20)}」`;
+    case "search_tools":
+      return `查找工具「${String(args.query ?? "").slice(0, 30)}」`;
     case "web_extract":
       return `提取正文 ${String(args.url ?? "")
         .replace(/^https?:\/\//u, "")
@@ -110,7 +128,7 @@ export function toolSummary(call: CanonicalToolCall): string {
     case "spawn_sub_agent":
       return "启动子代理调研";
     default:
-      return call.name;
+      return name;
   }
 }
 
@@ -122,7 +140,7 @@ function formatUploadBytes(bytes: number): string {
 
 function safeUploadLabel(value: unknown, fallback: string): string {
   const label = String(value ?? "")
-    .replace(/[\u0000-\u001f\u007f]/gu, " ")
+    .replace(/\p{Cc}/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();
   return (label || fallback).slice(0, 160);
@@ -150,7 +168,8 @@ function uploadApprovalSummary(
       rawFile && typeof rawFile === "object" && !Array.isArray(rawFile)
         ? (rawFile as Record<string, unknown>)
         : {};
-    const attachment = typeof file.fileRef === "string" ? attachmentMetadata.get(file.fileRef) : undefined;
+    const attachment =
+      typeof file.fileRef === "string" ? attachmentMetadata.get(file.fileRef) : undefined;
     const name = safeUploadLabel(
       file.name ?? attachment?.name,
       typeof file.fileRef === "string" ? `会话附件 ${index + 1}` : `文件 ${index + 1}`,
@@ -195,7 +214,9 @@ function uploadApprovalSummary(
   ].join("\n");
 }
 
-export function toolApprovalAttachmentReferences(call: Pick<ToolCall, "name" | "arguments">): string[] {
+export function toolApprovalAttachmentReferences(
+  call: Pick<ToolCall, "name" | "arguments">,
+): string[] {
   if (call.name !== "upload_files" || !Array.isArray(call.arguments.files)) return [];
   return [
     ...new Set(
@@ -209,14 +230,20 @@ export function toolApprovalAttachmentReferences(call: Pick<ToolCall, "name" | "
 }
 
 function skillStepSummary(value: unknown, index: number): string {
-  const step = value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-  const target = step.target && typeof step.target === "object" && !Array.isArray(step.target)
-    ? (step.target as Record<string, unknown>)
-    : {};
-  const instruction = sanitizeSkillGuideText(step.instruction ?? target.label ?? target.name ?? "待补充", 160);
-  const parameter = typeof step.parameter === "string" ? ` · 参数 ${safeUploadLabel(step.parameter, "")}` : "";
+  const step =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const target =
+    step.target && typeof step.target === "object" && !Array.isArray(step.target)
+      ? (step.target as Record<string, unknown>)
+      : {};
+  const instruction = sanitizeSkillGuideText(
+    step.instruction ?? target.label ?? target.name ?? "待补充",
+    160,
+  );
+  const parameter =
+    typeof step.parameter === "string" ? ` · 参数 ${safeUploadLabel(step.parameter, "")}` : "";
   return `${index + 1}. ${safeUploadLabel(step.action, "步骤")} · ${instruction || "待补充"}${parameter}`;
 }
 
@@ -234,7 +261,10 @@ function skillApprovalSummary(name: string, arguments_: Record<string, unknown>)
   const action = typeof arguments_.action === "string" ? arguments_.action : "保存";
   const scope = arguments_.scope === "global" ? "所有站点" : "当前站点";
   const skillName = safeUploadLabel(arguments_.name, "未命名技能");
-  const description = sanitizeSkillGuideText(arguments_.newDescription ?? arguments_.description ?? "", 400);
+  const description = sanitizeSkillGuideText(
+    arguments_.newDescription ?? arguments_.description ?? "",
+    400,
+  );
   const rawParameters = arguments_.newParameters ?? arguments_.parameters;
   const rawSteps = arguments_.newSteps ?? arguments_.steps;
   const stepList = Array.isArray(rawSteps) ? rawSteps.slice(0, 80) : [];
@@ -247,34 +277,53 @@ function skillApprovalSummary(name: string, arguments_: Record<string, unknown>)
   ];
   if (rawParameters !== undefined) {
     try {
-      lines.push(`运行参数：${JSON.stringify(sanitizeSkillParameterSchema(rawParameters)).slice(0, 1200)}`);
+      lines.push(
+        `运行参数：${JSON.stringify(sanitizeSkillParameterSchema(rawParameters)).slice(0, 1200)}`,
+      );
     } catch (error) {
       lines.push(`运行参数：无法安全预览（${sanitizeSkillGuideText(error, 160)}）`);
     }
   }
-  lines.push(`前置条件：${checklistSummary(arguments_.newPreconditions ?? arguments_.preconditions, "无")}`);
-  lines.push(`成功判据：${checklistSummary(arguments_.newSuccessCriteria ?? arguments_.successCriteria, "未设置")}`);
+  lines.push(
+    `前置条件：${checklistSummary(arguments_.newPreconditions ?? arguments_.preconditions, "无")}`,
+  );
+  lines.push(
+    `成功判据：${checklistSummary(arguments_.newSuccessCriteria ?? arguments_.successCriteria, "未设置")}`,
+  );
   if (stepList.length > 0) {
     lines.push("步骤：", ...stepList.slice(0, 12).map(skillStepSummary));
     if (stepList.length > 12) lines.push(`另有 ${stepList.length - 12} 步`);
   }
   if (typeof implementation === "string") {
-    lines.push(`实现源码：${name === "save_skill_draft" ? "不执行的技能指南" : `已提供，${implementation.length} 字符；正文不在摘要中展示`}`);
+    lines.push(
+      `实现源码：${name === "save_skill_draft" ? "不执行的技能指南" : `已提供，${implementation.length} 字符；正文不在摘要中展示`}`,
+    );
   }
   const origins = arguments_.newConnectOrigins ?? arguments_.connect_origins;
   if (Array.isArray(origins)) {
-    lines.push(`声明连接 Origin：${origins.filter((origin): origin is string => typeof origin === "string").slice(0, 32).join(", ") || "无"}`);
+    lines.push(
+      `声明连接 Origin：${
+        origins
+          .filter((origin): origin is string => typeof origin === "string")
+          .slice(0, 32)
+          .join(", ") || "无"
+      }`,
+    );
   }
   return lines.join("\n");
 }
 
 function headerNames(arguments_: Record<string, unknown>): string[] {
   if (Array.isArray(arguments_.headerNames)) {
-    return arguments_.headerNames.filter((name): name is string => typeof name === "string").slice(0, 32);
+    return arguments_.headerNames
+      .filter((name): name is string => typeof name === "string")
+      .slice(0, 32);
   }
   const headers = arguments_.headers;
   return headers && typeof headers === "object" && !Array.isArray(headers)
-    ? Object.keys(headers).filter((name) => name.trim()).slice(0, 32)
+    ? Object.keys(headers)
+        .filter((name) => name.trim())
+        .slice(0, 32)
     : [];
 }
 
@@ -317,7 +366,11 @@ export function toolApprovalDetails(
 
 export function conversationAttachmentIds(messages: readonly CanonicalMessage[]): string[] {
   return [
-    ...new Set(messages.filter(({ role }) => role === "user").flatMap(({ artifactIds }) => artifactIds ?? [])),
+    ...new Set(
+      messages
+        .filter(({ role }) => role === "user")
+        .flatMap(({ artifactIds }) => artifactIds ?? []),
+    ),
   ];
 }
 
@@ -328,5 +381,7 @@ export function conversationAttachmentMetadata(
 ): ReadonlyMap<string, ApprovalAttachmentMetadata> {
   const conversationIds = new Set(conversationArtifactIds);
   const requested = new Set(requestedIds.filter((id) => conversationIds.has(id)));
-  return new Map(artifacts.filter(({ id }) => requested.has(id)).map((artifact) => [artifact.id, artifact]));
+  return new Map(
+    artifacts.filter(({ id }) => requested.has(id)).map((artifact) => [artifact.id, artifact]),
+  );
 }

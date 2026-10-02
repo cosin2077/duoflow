@@ -404,7 +404,14 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
             checkpoint.type === "notice" ||
             checkpoint.type === "tool-result"
           ) {
-            upsertMessage(messages, checkpoint.message);
+            const message =
+              checkpoint.type === "assistant"
+                ? CanonicalMessageSchema.parse({
+                    ...checkpoint.message,
+                    traceDurationMs: checkpoint.durationMs,
+                  })
+                : checkpoint.message;
+            upsertMessage(messages, message);
             if (checkpoint.type === "assistant" && checkpoint.usage) {
               if (!persistedUsageMessages.has(checkpoint.message.id)) {
                 persistedUsageMessages.add(checkpoint.message.id);
@@ -455,7 +462,23 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
           true,
         );
       }
-      messages.splice(0, messages.length, ...result.messages);
+      const traceDurations = new Map(
+        messages.flatMap((message) =>
+          message.role === "assistant" && message.traceDurationMs !== undefined
+            ? [[message.id, message.traceDurationMs] as const]
+            : [],
+        ),
+      );
+      messages.splice(
+        0,
+        messages.length,
+        ...result.messages.map((message) => {
+          const traceDurationMs = traceDurations.get(message.id);
+          return traceDurationMs === undefined
+            ? message
+            : CanonicalMessageSchema.parse({ ...message, traceDurationMs });
+        }),
+      );
       stopReason = result.incompleteReason ?? result.status;
       const output =
         [...result.messages]

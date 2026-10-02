@@ -10,6 +10,7 @@ import type {
   ModelMessage,
   ModelProvider,
   ModelRequest,
+  ModelStreamObserver,
   ProviderFetch,
 } from "./types";
 
@@ -137,7 +138,11 @@ export class GeminiProvider implements ModelProvider {
     this.profile = ProviderProfileSchema.parse(profile);
   }
 
-  async *stream(request: ModelRequest, signal: AbortSignal): AsyncIterable<ModelEvent> {
+  async *stream(
+    request: ModelRequest,
+    signal: AbortSignal,
+    observeFrame?: ModelStreamObserver,
+  ): AsyncIterable<ModelEvent> {
     const apiKey = requireApiKey(this.profile);
     const sessionId = request.sessionId?.trim() || createId("session");
     const url = new URL(
@@ -196,7 +201,7 @@ export class GeminiProvider implements ModelProvider {
 
     let toolIndex = 0;
     let finished = false;
-    for await (const event of parseEventStream(response)) {
+    for await (const event of parseEventStream(response, undefined, observeFrame)) {
       const parsed = GeminiChunkSchema.safeParse(parseProviderJson(event.data));
       if (!parsed.success) {
         throw new ProviderStreamError("PROVIDER_ERROR", "The Gemini stream is invalid");

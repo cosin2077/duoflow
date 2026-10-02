@@ -369,6 +369,18 @@ export const BackgroundTabTaskEnvelopeSchema = z
 
 export type BackgroundTabTaskEnvelope = z.infer<typeof BackgroundTabTaskEnvelopeSchema>;
 
+export const RemoteNavigationIntentSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("navigate"),
+      url: z.string().url().max(4_096),
+      expiresAt: StorageTimestampSchema,
+    })
+    .strict(),
+  z.object({ kind: z.literal("history-back"), expiresAt: StorageTimestampSchema }).strict(),
+]);
+export type RemoteNavigationIntent = z.infer<typeof RemoteNavigationIntentSchema>;
+
 export const StoredRemoteTaskSchema = z
   .object({
     id: z.string().min(1),
@@ -376,6 +388,7 @@ export const StoredRemoteTaskSchema = z
     tabId: z.number().int().nonnegative().optional(),
     runId: RunIdSchema.optional(),
     runOwnership: z.enum(["none", "draft", "conversation"]).optional(),
+    navigationIntent: RemoteNavigationIntentSchema.optional(),
     createdTab: z.boolean(),
     executionStatus: z.enum(["claimed", "prepared", "received", "executing", "reported"]),
     receivedAt: StorageTimestampSchema,

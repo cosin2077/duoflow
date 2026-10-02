@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import type { RemoteTask } from "../../src/remote-control/model.js";
 import { createRemoteTaskStore } from "../../src/remote-control/task-coordinator.js";
 
-const client = { clientId: "c", leaderTabId: "t", tabs: [{ tabId: "t" }] };
+const client = { clientId: "c", documentId: "document", documentSequence: 1, tab: { tabId: "t" } };
 
 async function fixture(t: TestContext, now?: () => number) {
   const root = await mkdtemp(path.join(tmpdir(), "wa-cancel-"));
@@ -21,6 +21,8 @@ async function fixture(t: TestContext, now?: () => number) {
     clientId: "c",
     tabId: "t",
     convId: "v",
+    documentId: "document",
+    documentSequence: 1,
   });
   return { store, taskId: created.task.taskId, token: accepted.executionToken };
 }
@@ -50,10 +52,7 @@ test("失联任务的取消意图跨 sweep、disconnect 和 uncertain 事件保�
 test("uncertain 事件不能覆盖终态及结果", async (t) => {
   const { store, taskId, token } = await fixture(t);
   await store.transition(taskId, token, { sequence: 1, type: "completed", result: "done" });
-  await assert.rejects(
-    store.transition(taskId, token, { sequence: 2, type: "uncertain" }),
-    /已结束|不接受/,
-  );
+  await assert.rejects(store.transition(taskId, token, { sequence: 2, type: "uncertain" }), /已结束|不接受/);
   assert.equal((await store.get(taskId))?.result, "done");
 });
 
@@ -111,6 +110,8 @@ test("Remote Control 为 uncertain 和 cancel_requested 限定迟到窗口并释
     clientId: "c",
     tabId: "t",
     convId: "v",
+    documentId: "document",
+    documentSequence: 1,
   });
 
   await store.disconnect("c");
@@ -130,44 +131,24 @@ test("Remote Control 为 uncertain 和 cancel_requested 限定迟到窗口并释
     clientId: "c",
     tabId: "t",
     convId: "v",
+    documentId: "document",
+    documentSequence: 1,
   });
   await store.cancel(second.task.taskId);
   now += 5 * 60 * 1000 + 1;
   const expiredCancel = await store.get(second.task.taskId);
-  assert.equal(expiredCancel?.status, "cancelled");
+  assert.equal(expiredCancel?.status, "uncertain");
   assert.equal(expiredCancel?.finishedAt, now);
   assert.match(expiredCancel?.error ?? "", /取消请求超时/);
   assert.match(expiredCancel?.blockedReason ?? "", /超过 5 分钟/);
   await assert.rejects(
-    store.transition(second.task.taskId, secondAccepted.executionToken, {
-      sequence: 1,
-      type: "cancelled",
-    }),
+    store.transition(second.task.taskId, secondAccepted.executionToken, { sequence: 1, type: "cancelled" }),
     /已结束|不接受/,
   );
 
-  const legacy = await store.create({ action: "agent.run", input: { text: "legacy" } });
-  const legacyClaim = await store.claim(client);
-  const legacyAccepted = await store.accept(legacy.task.taskId, legacyClaim.claimToken, {
-    clientId: "c",
-    tabId: "t",
-    convId: "v",
-  });
-  await store.disconnect("c");
-  const file = path.join(root, "tasks", `${legacy.task.taskId}.json`);
-  const stored = JSON.parse(await readFile(file, "utf8"));
-  delete stored.stateDeadlineAt;
-  await writeFile(file, JSON.stringify(stored), "utf8");
-  now = stored.updatedAt + 5 * 60 * 1000 + 1;
   const restarted = createRemoteTaskStore({ root, now: () => now });
-  assert.equal((await restarted.get(legacy.task.taskId))?.status, "failed");
-  await assert.rejects(
-    restarted.transition(legacy.task.taskId, legacyAccepted.executionToken, {
-      sequence: 1,
-      type: "completed",
-    }),
-    /已结束|不接受/,
-  );
+  assert.equal((await restarted.get(second.task.taskId))?.status, "uncertain");
+  assert.equal((await restarted.get(second.task.taskId))?.finishedAt, now);
   await restarted.shutdown();
 
   let quotaNow = 2_000_000;
@@ -196,20 +177,16 @@ test("Remote Control 为 uncertain 和 cancel_requested 限定迟到窗口并释
     clientId: "c",
     tabId: "t",
     convId: "v",
+    documentId: "document",
+    documentSequence: 1,
   });
   await quotaStore.disconnect("c");
   quotaNow += 5 * 60 * 1000 + 1;
-  const admitted = await quotaStore.create({
-    action: "agent.run",
-    input: { text: "after-timeout" },
-  });
+  const admitted = await quotaStore.create({ action: "agent.run", input: { text: "after-timeout" } });
   assert.equal(admitted.created, true);
-  assert.equal((await quotaStore.get(quotaTask.taskId))?.status, "failed");
+  assert.equal((await quotaStore.get(quotaTask.taskId))?.status, "uncertain");
   await assert.rejects(
-    quotaStore.transition(quotaTask.taskId, quotaAccepted.executionToken, {
-      sequence: 1,
-      type: "completed",
-    }),
+    quotaStore.transition(quotaTask.taskId, quotaAccepted.executionToken, { sequence: 1, type: "completed" }),
     /已结束|不接受/,
   );
   await quotaStore.shutdown();

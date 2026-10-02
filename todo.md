@@ -28,3 +28,9 @@
 不止UI 要 100% 对齐，还需要功能100% 对齐，并且考虑到本项目是基于 chrome 扩展的，相应升级、能实现的更好、更强大的功能也要考虑实现，并且记录到 [upgrade.md](/Users/conan/Desktop/conan-work/web-assist/upgrade.md)
 ---
 
+## 当前续接状态（2026-10-02）
+
+- 已补齐执行轨迹的工具耗时、整次 Run 耗时、失败原因展示/导出，以及恢复路径的 assistant tool-call 去重；本地测试、类型检查和 MV3 构建结果见 [`qa.md`](qa.md)。
+- `../web-assist-server` 当前 HEAD/origin 为 `3523701`，Server `0.22.0`；dirty userscript 为 Client `0.73.2`。扩展已接入 endpoint/document 远控与许可导航恢复，并对齐进度耗时和停止状态。当前扩展包版本仍为 `0.71.0`。
+- source ledger / surface index 已按双读稳定的 dirty Client `0.73.2` / Server `0.22.0` 快照刷新；当前 34 个 Client 区块为 `unreviewed`，20 个为 `mapped`，严格行为证据缺口 54 个。视觉 Oracle 和 baseline audit 仍在 `0.71.0` / `0.21.0`，需等上游稳定后升级；映射不能作为新版本行为证据。
+- 仍待完成：升级扩展发布版本与基线元数据；审阅剩余 Client 区域及逐项行为差分；完整 Chromium E2E；真实 Chrome Worker 生命周期、OOPIF/设备、生产 Server 与 OAuth/Drive 验收。

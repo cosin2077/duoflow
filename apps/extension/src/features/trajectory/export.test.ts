@@ -1,6 +1,12 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
+import {
+  buildTrajectoryReport,
+  compareTrajectoryRuns,
+  evaluateTrajectoryRun,
+  replayTrajectoryRun,
+} from "./analysis";
 import { buildTrajectoryZip, trajectoryExportFiles, trajectoryFilename } from "./export";
 import type { TrajectorySnapshot } from "./recorder";
 
@@ -63,6 +69,8 @@ describe("trajectory export", () => {
   it("builds the documented files and preserves payload references", () => {
     const files = trajectoryExportFiles(snapshot());
     expect(files.map(({ path }) => path)).toEqual([
+      "report.json",
+      "viewer.html",
       "manifest.json",
       "events.jsonl",
       "summary.md",
@@ -72,6 +80,13 @@ describe("trajectory export", () => {
     ]);
     expect(files.find(({ path }) => path === "restore.js")?.content).toContain("restoreTrajectory");
     expect(files.find(({ path }) => path === "events.jsonl")?.content).toContain("payload-hash");
+    expect(files.find(({ path }) => path === "report.json")?.content).toContain(
+      "web-assist-trajectory-report",
+    );
+    expect(files.find(({ path }) => path === "viewer.html")?.content).toContain(
+      "connect-src 'none'",
+    );
+    expect(files.find(({ path }) => path === "viewer.html")?.content).toContain("不发送网络请求");
   });
 
   it("writes a valid stored ZIP directory with UTF-8 file names", async () => {
@@ -115,16 +130,21 @@ describe("trajectory export", () => {
       offset = nameStart + nameLength + extraLength + compressedSize;
     }
 
-    expect(files).toHaveLength(6);
+    expect(files).toHaveLength(8);
     expect(names).toContain("manifest.json");
     expect(names).toContain("traces/001-trace-example/manifest.json");
     expect(names).toContain("traces/002-trace-second/manifest.json");
+    expect(names).toContain("report.json");
+    expect(names).toContain("viewer.html");
   });
 
   it("marks a missing payload reference incomplete in the manifest", () => {
     const broken = snapshot();
     broken.payloads = [];
-    const manifest = JSON.parse(trajectoryExportFiles(broken)[0]?.content ?? "{}") as {
+    const files = trajectoryExportFiles(broken);
+    const manifest = JSON.parse(
+      files.find(({ path }) => path === "manifest.json")?.content ?? "{}",
+    ) as {
       complete: boolean;
       status: string;
       integrity: { missingPayloadIds: string[] };
@@ -132,6 +152,127 @@ describe("trajectory export", () => {
     expect(manifest.complete).toBe(false);
     expect(manifest.status).toBe("incomplete");
     expect(manifest.integrity.missingPayloadIds).toEqual(["payload-hash"]);
+    const report = JSON.parse(
+      files.find(({ path }) => path === "report.json")?.content ?? "{}",
+    ) as {
+      runs: Array<{ recordingComplete: boolean }>;
+    };
+    expect(report.runs[0]?.recordingComplete).toBe(false);
+  });
+
+  it("builds a decoded report with measured usage and leaves business success unevaluated", () => {
+    const value = snapshot();
+    const base = value.events[0];
+    if (!base) throw new Error("fixture event is missing");
+    value.events = [
+      {
+        ...base,
+        type: "run_start",
+        sequence: 1,
+        timestamp: 1,
+        data: {
+          run: {
+            runId: "run-example",
+            scriptVersion: "0.71.0",
+            mode: "guarded",
+            origin: "https://example.test",
+          },
+          messages: [{ role: "user", content: { $chunks: ["payload-hash"] } }],
+        },
+      },
+      {
+        ...base,
+        sequence: 2,
+        timestamp: 2,
+        type: "model.request",
+        data: {
+          requestId: "request-1",
+          model: "test-model",
+          request: { messages: [{ role: "user", content: "hello" }] },
+          startedAt: 2,
+        },
+      },
+      {
+        ...base,
+        sequence: 3,
+        timestamp: 22,
+        type: "model.response",
+        data: {
+          requestId: "request-1",
+          text: "done",
+          reasoning: "thinking",
+          toolCalls: [],
+          usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 },
+          durationMs: 20,
+        },
+      },
+      {
+        ...base,
+        sequence: 4,
+        timestamp: 31,
+        type: "run_end",
+        data: { status: "completed", durationMs: 30 },
+      },
+    ];
+    const report = buildTrajectoryReport(value);
+    const run = report.runs[0];
+    if (!run) throw new Error("report run is missing");
+    expect(run).toMatchObject({
+      scriptVersion: "0.71.0",
+      input: [{ role: "user", content: "sensitive page text" }],
+      outcome: "completed",
+      taskOutcome: "not_evaluated",
+      metrics: {
+        durationMs: 30,
+        modelWorkMs: 20,
+        modelCalls: 1,
+        inputTokens: 4,
+        outputTokens: 2,
+        totalTokens: 6,
+      },
+    });
+    expect(run.calls[0]).toMatchObject({ model: "test-model", status: "completed" });
+    expect(evaluateTrajectoryRun(run, [{ type: "contentIncludes", value: "done" }]).status).toBe(
+      "passed",
+    );
+    expect(evaluateTrajectoryRun(run, []).status).toBe("not_evaluated");
+    expect(() =>
+      evaluateTrajectoryRun(run, [{ type: "maxDurationMs", value: Number.NaN }]),
+    ).toThrow("必须是有限的非负数");
+    expect(compareTrajectoryRuns(run, run).changes).toEqual([]);
+    expect(replayTrajectoryRun(run)).toMatchObject({
+      mode: "recorded-results-only",
+      externalEffectsExecuted: false,
+      taskOutcome: "not_evaluated",
+      calls: [{ response: { text: "done" } }],
+    });
+  });
+
+  it("marks truncation, storage gaps and provider failures as incomplete/error", () => {
+    const value = snapshot();
+    value.payloads = [];
+    const base = value.events[0];
+    if (!base) throw new Error("fixture event is missing");
+    value.events = [
+      { ...base, type: "run_start", data: { run: { runId: "run-example" }, messages: [] } },
+      {
+        ...base,
+        sequence: 2,
+        type: "model.failure",
+        data: {
+          requestId: "request-1",
+          text: "partial",
+          truncated: true,
+          error: { name: "AbortError" },
+        },
+      },
+    ];
+    const run = buildTrajectoryReport(value).runs[0];
+    if (!run) throw new Error("report run is missing");
+    expect(run.recordingComplete).toBe(false);
+    expect(run.calls[0]).toMatchObject({ status: "interrupted", response: { truncated: true } });
+    expect(evaluateTrajectoryRun(run, [{ type: "noErrors" }]).status).toBe("failed");
+    expect(() => replayTrajectoryRun(run)).toThrow("执行轨迹不完整");
   });
 
   it("supports cancellation and produces filesystem-safe filenames", async () => {

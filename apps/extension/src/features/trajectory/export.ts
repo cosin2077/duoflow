@@ -1,4 +1,6 @@
+import { buildTrajectoryReport } from "./analysis";
 import type { TrajectorySnapshot } from "./recorder";
+import { trajectoryViewerHtml } from "./viewer";
 
 const encoder = new TextEncoder();
 const MAX_EXPORT_BYTES = 512 * 1024 * 1024;
@@ -8,7 +10,10 @@ export type TrajectoryExportFile = { path: string; content: string };
 
 export function trajectoryExportFiles(snapshot: TrajectorySnapshot): TrajectoryExportFile[] {
   const payloadById = new Map(snapshot.payloads.map((payload) => [payload.hash, payload]));
+  const report = buildTrajectoryReport(snapshot);
   const files: TrajectoryExportFile[] = [
+    { path: "report.json", content: `${JSON.stringify(report, null, 2)}\n` },
+    { path: "viewer.html", content: trajectoryViewerHtml() },
     { path: "manifest.json", content: `${JSON.stringify(snapshot.manifest, null, 2)}\n` },
     {
       path: "events.jsonl",
@@ -31,7 +36,17 @@ export function trajectoryExportFiles(snapshot: TrajectorySnapshot): TrajectoryE
       partial: true,
       integrity: { ...snapshot.manifest.integrity, complete: false, missingPayloadIds: missing },
     };
-    files[0] = { path: "manifest.json", content: `${JSON.stringify(next, null, 2)}\n` };
+    const manifestIndex = files.findIndex((file) => file.path === "manifest.json");
+    files[manifestIndex] = { path: "manifest.json", content: `${JSON.stringify(next, null, 2)}\n` };
+    const reportIndex = files.findIndex((file) => file.path === "report.json");
+    const incompleteReport = {
+      ...report,
+      runs: report.runs.map((run) => ({ ...run, recordingComplete: false })),
+    };
+    files[reportIndex] = {
+      path: "report.json",
+      content: `${JSON.stringify(incompleteReport, null, 2)}\n`,
+    };
   }
   return files;
 }
@@ -78,11 +93,16 @@ function trajectoryBundleFiles(snapshots: readonly TrajectorySnapshot[]): Trajec
       content: [
         "# Web Assist conversation trajectory export",
         "",
-        `This archive contains ${traces.length} trace records. Each trace has its own manifest, events, payloads, and offline restore helper under traces/.`,
+        `This archive contains ${traces.length} trace records, a combined report.json, and a network-isolated viewer.html. Open the viewer and select report.json to inspect and compare runs or apply explicit assertions. It does not send network requests or execute recorded tools.`,
         "Review user prompts, page content, tool inputs, and business data before sharing.",
         "",
       ].join("\n"),
     },
+    {
+      path: "report.json",
+      content: `${JSON.stringify(buildTrajectoryReport(snapshots), null, 2)}\n`,
+    },
+    { path: "viewer.html", content: trajectoryViewerHtml() },
     {
       path: "summary.md",
       content: [
@@ -235,7 +255,8 @@ function trajectoryReadme(manifest: TrajectorySnapshot["manifest"]): string {
     `Integrity complete: ${manifest.complete}`,
     `Task outcome: ${manifest.taskOutcome}`,
     "",
-    "Read payloads/*.txt as a map keyed by each filename without its extension, then pass that map to restoreTrajectory in restore.js.",
+    "Open viewer.html locally, then select report.json to inspect and compare runs or apply explicit assertions. The viewer does not send network requests or execute recorded tools.",
+    "For the original event stream, read events.jsonl and payloads/*.txt; restore.js resolves their payload references.",
     "",
   ].join("\n");
 }
