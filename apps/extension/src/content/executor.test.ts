@@ -1210,7 +1210,7 @@ describe("ContentPageExecutor", () => {
 
     await executor.execute({
       type: "addHtml",
-      html: '<section data-kind="safe"><script>window.pwned=1</script><a href="javascript:alert(1)" onclick="alert(1)">Open</a></section>',
+      html: '<section data-kind="safe"><script>window.pwned=1</script><form><input value="private"><button>Submit</button><textarea>private</textarea><select><option>x</option></select></form><a href="javascript:alert(1)" onclick="alert(1)">Open</a></section>',
       anchorIndex: 1,
       position: "after",
       ownerId: "run-1",
@@ -1220,11 +1220,39 @@ describe("ContentPageExecutor", () => {
     const link = section?.querySelector("a");
     expect(section).not.toBeNull();
     expect(section?.querySelector("script")).toBeNull();
+    expect(section?.querySelector("form,input,button,textarea,select")).toBeNull();
     expect(link?.hasAttribute("onclick")).toBe(false);
     expect(link?.hasAttribute("href")).toBe(false);
 
     await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
     expect(document.querySelector('[data-kind="safe"]')).toBeNull();
+  });
+
+  it("supports bounded custom CSS properties and restores the prior style", async () => {
+    document.body.innerHTML = '<button id="target">Target</button>';
+    const executor = new ContentPageExecutor(document, "document-1");
+    const snapshot = executor.snapshot();
+
+    await executor.execute({
+      type: "setStyle",
+      index: 1,
+      revision: snapshot.revision,
+      styles: { "--wa-accent": "#123456" },
+      ownerId: "run-1",
+    });
+    expect(document.querySelector("#target")?.getAttribute("style")).toBe("--wa-accent: #123456;");
+    await executor.execute({ type: "cleanupModifications", ownerId: "run-1" });
+    expect(document.querySelector("#target")?.getAttribute("style")).toBe("");
+
+    await expect(
+      executor.execute({
+        type: "setStyle",
+        index: 1,
+        revision: snapshot.revision,
+        styles: { "--wa-accent": "url(https://example.test/track)" },
+        ownerId: "run-2",
+      }),
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
 
   it("creates a structured UI tree with local and background-backed actions", async () => {

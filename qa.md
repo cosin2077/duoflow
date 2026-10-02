@@ -1,5 +1,19 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-10-02 Client `0.71.0` 共享资料存储续接
+
+- 基线已复核为 Client `0.71.0` / Server `0.21.0`，Client HEAD `c940619a0179814a9be4bb0989dd098a3ac3983a`，源码 SHA-256 `445f4b0328e4c0e524ebf7307aa815799bb7757a8df70af87d0dbd732af593d9`；工具合同 SHA-256 `3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d`；行为测试 69 个文件，清单 SHA-256 `e3065ee4de8275a226e5c1d0a08739a3cfad7f455ad7bd9ae6ce8b2dbd3c544b`。上游工作树干净，未修改上游。
+- 本轮为旧会话 `globalJsonTaskId` → `sharedTaskId` 归一补充 Contracts 回归，覆盖旧字段丢弃、旧任务空间保留及当前字段优先级。
+- Portable Archive 的旧 memo 标题与当前 160 字合同统一；161 字标题会在恢复前拒绝，回归确认原全局资料保留且 pending 恢复快照清理。
+- 复审上游 `metadata-bootstrap` 区并与 MV3 隔离启动策略对照；独立 Chromium `host-bootstrap.spec.ts` 2/2 通过：站点 Service Worker 仍保持活动并控制页面，强制 Trusted Types 页未安装 default policy 且扩展 UI 正常挂载。相应 ledger 状态记为 `native-upgrade-verified`，不代表全站 CSP 或完整双运行时差分已验收。
+- 共享资料 Extension 定向回归 7 个文件、162/162；Runtime Event Bus/Scheduler/队列/多会话状态 7 个文件、54/54；本轮追加归档标题边界后 `extension-archive.test.ts` 为 15/15。Extension 全量 Vitest 为 203 个文件、1,702/1,702；Contracts 62/62、Agent Core 113/113、Companion 26/26、Server 集成测试 222/222、仓库 Node 脚本 42/42。
+- 完整隔离 Chromium Playwright E2E 83/83，通过服务 Worker 重启恢复、Annotation V3 分组重试、扩展工具流程、桌面/窄屏与 light/dark 视觉 Oracle。已完成工具调用视觉用例初次观察到 1 px 整体偏移，随后消息滚动区及列表盒坐标一致；单项连续五次与完整套件均通过，没有放宽断言。主空会话参考图差异 23/252,400 像素（0.0091%），FAB 差异 0。
+- Extension、Contracts、Agent Core、Server、Companion 类型检查通过；Extension MV3 production build、Server TypeScript build 与 Companion production build 通过。扩展产物版本 `0.71.0`；WXT 保留既有 500 kB chunk warning。
+- 本轮修改文件 Biome 通过；upstream baseline audit、surface index check、source ledger progress audit、Server parity audit 与 `git diff --check` 通过。source ledger 覆盖 79,933 行、39 个文件、92 个区域；Client 为 25 `mapped`、1 `native-upgrade-verified`、28 `unreviewed`，Server 为 36 `source-verified`、2 `native-upgrade-verified`。严格行为证据缺口仍是 53 个 Client 区域，映射不代表逐案等价。
+- 首次仓库脚本与 Server 集成测试运行都被沙箱禁止本机 loopback 监听（`listen EPERM`）；在获准的本机确定性测试运行后分别通过 42/42、222/222。`pnpm` 启动器因 registry 签名验证拒绝运行，本轮使用已安装的本地 CLI。
+- 真实 Chrome OAuth/Drive、生产 Server、Worker 崩溃/唤醒、OOPIF/设备行为及上游 69 个行为测试文件的逐项双运行时差分仍未验收。
+- 本次继续审阅 Client `network-dom-observer`、`dom-edit-helpers`、`page-events` 与 `structured-ui` 四个区域，登记本地实现与测试路径并说明行为差异；它们仍属源码映射证据。真实外部环境、完整逐项差分和其余 28 个未审阅区域仍需后续完成。Client ledger 为 25 `mapped`、1 `native-upgrade-verified`、28 `unreviewed`，严格行为证据缺口仍为 53 个区域。
+
 ## 2026-10-01 Client `0.70.5` 对齐与交付复验
 
 - 基线复核：上游 Client/Server `0.70.5`/`0.21.0`，HEAD `22f4a5cfab74be77b7b3741b2e445b20285d8dd3`，上游工作树干净且未修改；更正旧基线提交号与行为测试清单 SHA 拼写。

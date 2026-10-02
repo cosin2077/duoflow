@@ -1101,6 +1101,37 @@ describe("runAgent", () => {
     expect(provider.requests).toHaveLength(2);
   });
 
+  it("allows more than 50 tool calls under the default run limit", async () => {
+    const calls = Array.from({ length: 51 }, (_, index) => [
+      { type: "tool-call" as const, id: `call-${index}`, name: "page_snapshot", arguments: {} },
+      { type: "finish" as const, reason: "tool_calls" },
+    ]);
+    const provider = new FixtureProvider([
+      ...calls,
+      [
+        { type: "text" as const, delta: "Completed" },
+        { type: "finish" as const, reason: "stop" },
+      ],
+    ]);
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation: "Page" };
+        },
+      },
+      maxTurns: 60,
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(result.toolCalls).toBe(51);
+  });
+
   it("retries a retryable provider failure before any model output", async () => {
     let attempts = 0;
     const sessionIds: Array<string | undefined> = [];

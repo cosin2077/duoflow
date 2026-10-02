@@ -17,6 +17,7 @@ import {
   createId,
   DomainErrorCodeSchema,
   LlmHeadersSchema,
+  MAX_CONTEXT_WINDOW,
   MemoryEntrySchema,
   mergeLlmHeaders,
   NativeRequestSchema,
@@ -35,6 +36,7 @@ import {
   RuntimeTaskSchema,
   recordContextCalibration,
   resolveContextCalibrationFactor,
+  resolveProviderContextWindow,
   SettingsSnapshotSchema,
   ShortcutSettingsSchema,
   ToolCallSchema,
@@ -46,6 +48,36 @@ import {
 } from "./index";
 
 describe("shared contracts", () => {
+  it("normalizes legacy task scope to the shared store contract", () => {
+    const conversation = ConversationSchema.parse({
+      id: createId("conversation"),
+      title: "旧会话",
+      globalJsonTaskId: "legacy_task-1",
+      globalJsonDirectoryBaseline: {
+        version: 1,
+        capturedAt: 12,
+        namespaces: [],
+        siteNamespaceCount: 0,
+        taskNamespaceCount: 0,
+      },
+      messageIds: [],
+      createdAt: 10,
+      updatedAt: 12,
+      revision: 1,
+    });
+
+    expect(conversation.sharedTaskId).toBe("legacy_task-1");
+    expect(conversation).not.toHaveProperty("globalJsonTaskId");
+    expect(conversation).not.toHaveProperty("globalJsonDirectoryBaseline");
+
+    const currentScopeWins = ConversationSchema.parse({
+      ...conversation,
+      globalJsonTaskId: "stale_task",
+      sharedTaskId: "current_task",
+    });
+    expect(currentScopeWins.sharedTaskId).toBe("current_task");
+  });
+
   it("preserves explicit research mode in queued instructions", () => {
     const instruction = QueuedInstructionSchema.parse({
       id: createId("queue"),
@@ -637,6 +669,33 @@ describe("shared contracts", () => {
     });
 
     expect(profile.visionModel).toBe("vision-model");
+  });
+
+  it("clamps provider context windows to the upstream limit and keeps the latest 100 model entries", () => {
+    const contextWindowByModel = Object.fromEntries(
+      Array.from({ length: 101 }, (_, index) => [
+        `https://provider.example/v1\nmodel-${index}`,
+        index === 0 ? 16_000 : 9_000_000,
+      ]),
+    );
+    const profile = ProviderProfileSchema.parse({
+      id: "primary",
+      name: "Primary",
+      kind: "openai-compatible",
+      baseUrl: "https://provider.example/v1",
+      model: "model-1",
+      contextWindow: 9_000_000,
+      contextWindowByModel,
+      apiKey: "secret",
+    });
+
+    expect(profile.contextWindow).toBe(MAX_CONTEXT_WINDOW);
+    expect(Object.keys(profile.contextWindowByModel ?? {})).toHaveLength(100);
+    expect(profile.contextWindowByModel?.["https://provider.example/v1\nmodel-1"]).toBe(
+      MAX_CONTEXT_WINDOW,
+    );
+    expect(resolveProviderContextWindow(profile)).toBe(MAX_CONTEXT_WINDOW);
+    expect(profile.contextWindowByModel).not.toHaveProperty("https://provider.example/v1\nmodel-0");
   });
 
   it("validates and merges optional LLM request headers without reserved fields", () => {

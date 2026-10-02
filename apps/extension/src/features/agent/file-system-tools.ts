@@ -2,7 +2,6 @@ import { domainError, type ToolCapability } from "@web-assist/contracts";
 import { z } from "zod";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import type { FileAction, FileRange, FileSystemService } from "./file-system";
-import { GlobalJsonActionSchema, type GlobalJsonFileSystem } from "./global-json";
 import { verifyResearchArtifacts } from "./research-verification";
 import { defineTool, objectParameters } from "./tool-definition";
 
@@ -223,25 +222,15 @@ const fileSystemParameters = objectParameters(
         "edit",
         "remove",
         "verify_research",
-        "link_task",
-        "legacy_status",
-        "resolve_legacy",
-        "finalize_legacy",
       ],
     },
-    scope: { type: "string", enum: ["conversation", "global"] },
+    scope: { type: "string", enum: ["conversation"] },
     workspaceId: {
       type: "string",
       minLength: 1,
       maxLength: 512,
       description: "conversation 只读操作可指定 workspaces 返回的同源工作区",
     },
-    namespace: { type: "string", minLength: 1, maxLength: 256 },
-    key: { type: "string", minLength: 1, maxLength: 120 },
-    source: { type: "string", enum: ["current", "legacy"] },
-    confirmed: { type: "boolean" },
-    value: { type: "string", maxLength: 131_072 },
-    description: { type: "string", maxLength: 160 },
     offset: { type: "integer", minimum: 0 },
     path: { type: "string", maxLength: 1_024 },
     fileRef: { type: "string", minLength: 1, maxLength: 4_096 },
@@ -381,57 +370,24 @@ function withoutOperationId(input: FileSystemToolInput): FileSystemActionInput {
 export function registerFileSystemTool(
   registry: ToolRegistry,
   service: FileSystemService | undefined,
-  globalJson?: GlobalJsonFileSystem,
 ): ToolRegistry {
   registry.register(
     defineTool(
       "file_system",
-      "管理当前会话的版本化文件工作区；workspaces 可列出同源其他会话工作区，指定 workspaceId 后仅可读取。global JSON 跨站共享，先 list/search 再按需 read，写入要求 expectedRevision。Tampermonkey GM legacy 操作在 Chrome 扩展中不可访问。",
+      "管理同源会话文件工作区。当前会话可读写，workspaces 列出同源会话工作区；指定其他 workspaceId 时只读。修改已有文件须携带 expectedRevision；长正文按行或 offset/limit 范围读取。verify_research 核验当前任务的研究产物。文件引用不会联网。跨站 JSON 数据使用 global_store，交接说明与待办使用 memo。",
       fileSystemParameters,
       fileSystemRead,
     ),
     async (call, context) => {
       const rawInput = call.arguments as Record<string, unknown>;
-      if (rawInput.scope === "global") {
-        if (
-          rawInput.path !== undefined ||
-          rawInput.fileRef !== undefined ||
-          rawInput.workspaceId !== undefined
-        ) {
-          throw domainError(
-            "INVALID_MESSAGE",
-            "全局 JSON 使用 namespace/key，不接受 workspaceId/path/fileRef",
-          );
-        }
-        if (!globalJson)
-          throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化全局 JSON 工作区");
-        const action = String(rawInput.action ?? "");
-        if (["legacy_status", "resolve_legacy", "finalize_legacy"].includes(action)) {
-          return {
-            observation: JSON.stringify({
-              ok: false,
-              code: "platform_limited",
-              error: "Chrome 扩展运行时无法访问 Tampermonkey GM 存储。",
-            }),
-          };
-        }
-        if (rawInput.source !== undefined) {
-          if (action !== "read" || !["current", "legacy"].includes(String(rawInput.source))) {
-            throw domainError("INVALID_MESSAGE", "source 仅支持 global read 的 current 或 legacy");
-          }
-          if (rawInput.source === "legacy") {
-            return {
-              observation: JSON.stringify({
-                ok: false,
-                code: "platform_limited",
-                error: "Chrome 扩展运行时无法访问 Tampermonkey GM 存储。",
-              }),
-            };
-          }
-        }
-        const { scope: _scope, source: _source, ...globalArguments } = rawInput;
-        const input = GlobalJsonActionSchema.parse(globalArguments);
-        return { observation: JSON.stringify(await globalJson.execute(input, context)) };
+      if (rawInput.scope !== undefined && rawInput.scope !== "conversation") {
+        throw domainError(
+          "INVALID_MESSAGE",
+          "file_system 仅管理 conversation 工作区；共享资料请使用 global_store 或 memo",
+        );
+      }
+      if (["namespace", "key", "value", "source"].some((key) => Object.hasOwn(rawInput, key))) {
+        throw domainError("INVALID_MESSAGE", "共享资料请使用 global_store / memo");
       }
       if (!service) throw domainError("INVALID_CONFIGURATION", "当前扩展未初始化本地 FileSystem");
       if (rawInput.action === "verify_research" && rawInput.workspaceId !== undefined) {
@@ -559,16 +515,6 @@ export function registerFileSystemTool(
     },
     (call) => {
       const raw = call.arguments as Record<string, unknown>;
-      if (raw.scope === "global") {
-        const { scope: _scope, ...globalArguments } = raw;
-        const parsedGlobal = GlobalJsonActionSchema.safeParse(globalArguments);
-        return (parsedGlobal.success &&
-        ["write", "remove", "link_task", "resolve_legacy", "finalize_legacy"].includes(
-          parsedGlobal.data.action,
-        )
-          ? fileSystemWrite
-          : fileSystemRead) as unknown as ToolCapability;
-      }
       const localArguments = Object.fromEntries(
         Object.entries(raw).filter(([key]) => key !== "scope" && key !== "workspaceId"),
       );

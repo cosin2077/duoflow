@@ -35,18 +35,44 @@ describe("extension archive", () => {
     await source.globalState.put({
       key: SHARED_STORE_DATABASE_KEY,
       value: {
-        data: { global: { progress: { value: { done: ["a"] }, description: "handoff", revision: "shared_fixture", updatedAt: 10 } } },
-        memos: { "task:batch_1": { next: { content: "continue", description: "", revision: "shared_memo", updatedAt: 11 } } },
+        data: {
+          global: {
+            progress: {
+              value: { done: ["a"] },
+              description: "handoff",
+              revision: "shared_fixture",
+              updatedAt: 10,
+            },
+          },
+        },
+        memos: {
+          "task:batch_1": {
+            next: { content: "continue", description: "", revision: "shared_memo", updatedAt: 11 },
+          },
+        },
       },
       updatedAt: 11,
     });
-    const bundle = await createExtensionArchive(source, settings, { id: `device_${"f".repeat(32)}`, name: "Fixture" }, 12);
-    const validated = await validateArchiveBundle(bundle.manifest, async (hash) => bundle.chunks.get(hash));
-    expect(validated.globals.sharedStore).toMatchObject({ data: { global: { progress: { value: { done: ["a"] } } } } });
-    await restoreExtensionArchive(destination, {
-      getSnapshot: async () => settings,
-      replaceSnapshot: async (value) => value,
-    }, bundle);
+    const bundle = await createExtensionArchive(
+      source,
+      settings,
+      { id: `device_${"f".repeat(32)}`, name: "Fixture" },
+      12,
+    );
+    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
+      bundle.chunks.get(hash),
+    );
+    expect(validated.globals.sharedStore).toMatchObject({
+      data: { global: { progress: { value: { done: ["a"] } } } },
+    });
+    await restoreExtensionArchive(
+      destination,
+      {
+        getSnapshot: async () => settings,
+        replaceSnapshot: async (value) => value,
+      },
+      bundle,
+    );
     await expect(destination.globalState.get(SHARED_STORE_DATABASE_KEY)).resolves.toMatchObject({
       value: { memos: { "task:batch_1": { next: { content: "continue" } } } },
     });
@@ -588,8 +614,26 @@ describe("extension archive", () => {
         },
         globalStore: { project: { status: "ready" } },
         sharedStore: {
-          data: { global: { progress: { value: { done: ["a"] }, description: "handoff", revision: "shared_fixture", updatedAt: 10 } } },
-          memos: { "task:batch_1": { next: { content: "continue", description: "", revision: "shared_memo", updatedAt: 11 } } },
+          data: {
+            global: {
+              progress: {
+                value: { done: ["a"] },
+                description: "handoff",
+                revision: "shared_fixture",
+                updatedAt: 10,
+              },
+            },
+          },
+          memos: {
+            "task:batch_1": {
+              next: {
+                content: "continue",
+                description: "",
+                revision: "shared_memo",
+                updatedAt: 11,
+              },
+            },
+          },
         },
       },
       chunks,
@@ -630,15 +674,62 @@ describe("extension archive", () => {
     expect(await database.globalState.get("project")).toMatchObject({
       value: { status: "ready" },
     });
-    expect(await database.globalState.get("memo:handoff")).toMatchObject({
-      value: { content: "next step" },
-    });
     await expect(database.globalState.get(SHARED_STORE_DATABASE_KEY)).resolves.toMatchObject({
-      value: { data: { global: { progress: { value: { done: ["a"] } } } } },
+      value: {
+        data: { global: { progress: { value: { done: ["a"] } } } },
+        memos: {
+          global: { handoff: { content: "next step", description: "continue" } },
+          "task:batch_1": { next: { content: "continue" } },
+        },
+      },
     });
     expect(await database.skills.get("global:global_tool")).toMatchObject({
       name: "global_tool",
       scope: "global",
     });
+  });
+
+  it("rejects legacy memo titles outside the upstream contract before replacing globals", async () => {
+    const database = new WebAssistDatabase(`archive-${crypto.randomUUID()}`);
+    databases.push(database);
+    await database.globalState.put({ key: "existing", value: "keep", updatedAt: 1 });
+    const chunks = new Map<string, string>();
+    const title = "x".repeat(161);
+    const globals = await createArchivePart(
+      {
+        settings: {},
+        siteData: {},
+        memo: {
+          [title]: { title, description: "", content: "legacy", updatedAt: 2 },
+        },
+        globalStore: {},
+      },
+      chunks,
+    );
+    const manifest = {
+      app: "web-assist-archive" as const,
+      version: 4 as const,
+      id: `snapshot_${"2".repeat(32)}`,
+      createdAt: 2,
+      device: { id: `device_${"2".repeat(32)}`, name: "Userscript" },
+      globals,
+      sites: [],
+      coverage: { knownOrigins: [], missingOrigins: [], limitations: [] },
+    };
+
+    await expect(
+      restoreExtensionArchive(
+        database,
+        {
+          getSnapshot: async () => settings,
+          replaceSnapshot: async (value) => value,
+        },
+        { manifest, chunks },
+      ),
+    ).rejects.toThrow("格式无效");
+
+    await expect(database.globalState.get("existing")).resolves.toMatchObject({ value: "keep" });
+    await expect(database.globalState.get(SHARED_STORE_DATABASE_KEY)).resolves.toBeUndefined();
+    await expect(database.restoreSnapshots.get("pending")).resolves.toBeUndefined();
   });
 });

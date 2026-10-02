@@ -1145,6 +1145,8 @@ test("matches the upstream completed tool-call conversation surface", async ({
 
     const [upstreamLayout, extensionLayout, upstreamPng, extensionPng] = await Promise.all([
       inspectBoxes(upstreamPanel, {
+        messages: ".pc-messages",
+        messagesContent: ".pc-msgs-content",
         user: ".pc-msgs-session.pc-active > .pc-user",
         toolAssistant: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2)",
         toolBubble: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(2) > .pc-bubble",
@@ -1159,6 +1161,8 @@ test("matches the upstream completed tool-call conversation surface", async ({
         finalTime: ".pc-msgs-session.pc-active > .pc-ai:nth-of-type(3) .pc-msg-time",
       }),
       inspectBoxes(extensionPanel, {
+        messages: ".wa-message-scroll",
+        messagesContent: ".wa-message-list",
         user: ".wa-message-list > .wa-message-user",
         toolAssistant: ".wa-message-list > .wa-message-assistant:nth-of-type(2)",
         toolBubble: ".wa-message-list > .wa-message-assistant:nth-of-type(2) > .wa-message-bubble",

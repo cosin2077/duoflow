@@ -486,7 +486,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const sessionId = options.sessionId?.trim() || conversationId;
   const signal = options.signal ?? new AbortController().signal;
   const maxTurns = options.maxTurns ?? 20;
-  const maxToolCalls = options.maxToolCalls ?? 50;
+  const maxToolCalls = options.maxToolCalls ?? 300;
   let toolCalls = 0;
   let repeatedFailureKey = "";
   let repeatedFailureCount = 0;

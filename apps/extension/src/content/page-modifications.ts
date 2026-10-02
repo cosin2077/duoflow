@@ -13,7 +13,7 @@ export type RunUiTool = (
 const SAFE_ATTRIBUTE =
   /^(?:aria-[a-z-]+|data-[a-z0-9_-]+|alt|autocomplete|checked|class|cols|disabled|href|id|max|min|name|placeholder|readonly|rel|role|rows|spellcheck|src|step|target|title|type|value)$/i;
 const SAFE_STYLE_PROPERTY =
-  /^(?:align-items|background(?:-color)?|border(?:-[a-z]+)?|color|display|flex(?:-[a-z]+)?|font(?:-[a-z]+)?|gap|grid(?:-[a-z]+)?|height|justify-content|margin(?:-[a-z]+)?|max-height|max-width|min-height|min-width|opacity|overflow|padding(?:-[a-z]+)?|position|text-align|transform|width|z-index)$/i;
+  /^(?:--[a-z0-9_-]+|align-items|background(?:-color)?|border(?:-[a-z]+)?|color|display|flex(?:-[a-z]+)?|font(?:-[a-z]+)?|gap|grid(?:-[a-z]+)?|height|justify-content|margin(?:-[a-z]+)?|max-height|max-width|min-height|min-width|opacity|overflow|padding(?:-[a-z]+)?|position|text-align|transform|width|z-index)$/i;
 const SAFE_INPUT_TYPES = new Set([
   "button",
   "checkbox",
@@ -102,13 +102,18 @@ function insertAt(
 
 const BLOCKED_HTML_TAGS = new Set([
   "BASE",
+  "BUTTON",
   "EMBED",
+  "FORM",
   "IFRAME",
+  "INPUT",
   "LINK",
   "META",
   "OBJECT",
+  "SELECT",
   "SCRIPT",
   "STYLE",
+  "TEXTAREA",
 ]);
 
 function sanitizedHtmlFragment(document: Document, html: string): DocumentFragment {
@@ -209,10 +214,10 @@ export class PageModificationRegistry {
     }
     const previous = new Map<string, { value: string; priority: string }>();
     for (const [property, value] of Object.entries(styles)) {
-      if (!SAFE_STYLE_PROPERTY.test(property)) {
+      if (!SAFE_STYLE_PROPERTY.test(property) || /(?:url\s*\(|@import)/iu.test(value)) {
         throw new PageControlError(
           "PERMISSION_DENIED",
-          `Style property is not allowed: ${property}`,
+          `Style property or value is not allowed: ${property}`,
         );
       }
       previous.set(property, {

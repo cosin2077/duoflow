@@ -225,6 +225,50 @@ describe("AgentWorkflow", () => {
     expect(finalRun).not.toHaveProperty("activeToolCallIds");
   });
 
+  it("allows 51 sequential tools before the upstream-aligned run limit", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const firstRound: ModelEvent[] = [
+      ...Array.from({ length: 51 }, (_, index) => ({
+        type: "tool-call" as const,
+        id: `snapshot-${index}`,
+        name: "page_snapshot",
+        arguments: {},
+      })),
+      { type: "finish", reason: "tool_calls" },
+    ];
+    const dispatchTool = vi.fn(
+      async (): Promise<DispatchResult> => ({
+        ok: true,
+        observation: "页面快照",
+        outputTrust: "page",
+      }),
+    );
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          firstRound,
+          [
+            { type: "text", delta: "已完成" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [pageSnapshot],
+      dispatchTool,
+    });
+
+    const started = await workflow.start({ prompt: "检查页面", target: target() });
+    await workflow.waitForIdle(started.run.id);
+
+    expect(dispatchTool).toHaveBeenCalledTimes(51);
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      run: { status: "completed", usage: { turns: 2 } },
+    });
+  }, 15_000);
+
   it("persists deep research mode and restores its instructions into model requests", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -1330,7 +1374,7 @@ describe("AgentWorkflow", () => {
     });
   });
 
-  it("captures the shared JSON directory on first run and adds only navigation metadata to the prompt", async () => {
+  it("migrates the shared directory into untrusted user context on first run", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
@@ -1342,7 +1386,7 @@ describe("AgentWorkflow", () => {
             description: "Private project settings",
             revision: 1,
             updatedAt: 10,
-            value: { token: "secret body" },
+            value: { theme: "dark" },
             size: 22,
           },
         },
@@ -1369,17 +1413,20 @@ describe("AgentWorkflow", () => {
     await workflow.waitForIdle(started.run.id);
 
     const baseline = (await workflow.getSnapshot(started.run.id))?.conversation
-      .globalJsonDirectoryBaseline;
+      .sharedStoreDirectoryBaseline;
     expect(baseline).toMatchObject({
-      version: 1,
-      namespaces: [{ namespace: "global", count: 1, items: [{ key: "project.settings" }] }],
+      namespaces: [
+        { namespace: "global", count: 1, items: [{ kind: "data", name: "project.settings" }] },
+      ],
     });
     const directoryMessage = requests[0]?.messages.find(
-      (message) => message.role === "system" && String(message.content).includes("共享 JSON 目录"),
+      (message) => message.role === "user" && String(message.content).includes("project.settings"),
     );
+    expect(directoryMessage).toMatchObject({ role: "user" });
     expect(String(directoryMessage?.content)).toContain("project.settings");
-    expect(String(directoryMessage?.content)).not.toContain("Private project settings");
-    expect(String(directoryMessage?.content)).not.toContain("secret body");
+    expect(JSON.parse(String(directoryMessage?.content)).__wa_message.trust).toBe("untrusted");
+    expect(String(directoryMessage?.content)).toContain("Private project settings");
+    expect(String(directoryMessage?.content)).not.toContain('"theme":"dark"');
   });
 
   it("projects persisted tool counts and the latest tool status into the next request", async () => {
@@ -1488,7 +1535,7 @@ describe("AgentWorkflow", () => {
     await conversations.save(
       {
         ...continuedSnapshot.conversation,
-        globalJsonTaskId: "batch_1",
+        sharedTaskId: "batch_1",
         revision: continuedSnapshot.conversation.revision + 1,
       },
       continuedSnapshot.messages,
@@ -1496,7 +1543,7 @@ describe("AgentWorkflow", () => {
 
     const forked = await workflow.forkConversation(continued.run.id, assistant.id, target());
     expect(forked.conversation).not.toHaveProperty("agentStatus");
-    expect(forked.conversation.globalJsonTaskId).toBe("batch_1");
+    expect(forked.conversation.sharedTaskId).toBe("batch_1");
     expect(forked.conversation.siteOrigin).toBe("https://example.test");
     expect(forked.conversation).not.toHaveProperty("globalJsonDirectoryBaseline");
   });

@@ -29,7 +29,6 @@ import { registerConversationTools } from "./conversation-tools";
 import { type FileSystemService, MAX_FILE_BYTES } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 import { registerFileTools } from "./file-tools";
-import { GlobalJsonFileSystem } from "./global-json";
 import { registerAgentLibraryTool } from "./library-tools";
 import { registerMemoryTools } from "./memory-tools";
 import type { ModelProcessingService } from "./model-processing";
@@ -252,7 +251,6 @@ export function createBrowserToolRegistry(
   );
   const memories = dependencies.memories ?? new MemoryService(dependencies.database);
   const state = new ToolStateService(dependencies.database);
-  const globalJson = new GlobalJsonFileSystem(dependencies.database);
   const registry = createPageToolRegistry(
     send,
     navigation,
@@ -317,7 +315,7 @@ export function createBrowserToolRegistry(
       : { listPageTargets: dependencies.listPageTargets }),
   });
   registerModelProcessingTools(registry, dependencies.modelProcessing);
-  registerFileSystemTool(registry, dependencies.fileSystem, globalJson);
+  registerFileSystemTool(registry, dependencies.fileSystem);
   registerAgentConfigTool(registry, dependencies.agentConfig);
   if (dependencies.legacyAnnotationTools === true)
     registerReadingAidTools(registry, send, dependencies.database);

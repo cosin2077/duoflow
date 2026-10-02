@@ -22,6 +22,22 @@ describe("NetworkObserver", () => {
     expect(summary.length).toBeLessThanOrEqual(2_000);
   });
 
+  it("redacts credential assignments in form-encoded and plain-text summaries", () => {
+    const form = redactObservationSummary(
+      "grant_type=refresh_token&access_token=FORM-SECRET&x-trace-id=trace-1",
+    );
+    const plain = redactObservationSummary(
+      "api_key: TEXT-SECRET; authorization=Bearer HEADER-SECRET",
+    );
+
+    expect(form).toContain("access_token=[redacted]");
+    expect(form).toContain("x-trace-id=trace-1");
+    expect(form).not.toContain("FORM-SECRET");
+    expect(plain).toContain("api_key: [redacted]");
+    expect(plain).not.toContain("TEXT-SECRET");
+    expect(plain).not.toContain("HEADER-SECRET");
+  });
+
   it("combines redacted page requests with resource timing and supports filtering", async () => {
     const resource = {
       name: "https://cdn.example.test/app.js?token=resource-secret",
@@ -102,6 +118,25 @@ describe("NetworkObserver", () => {
     getEntries.mockRestore();
   });
 
+  it("starts observing after document_start when the body is created later", async () => {
+    document.body.remove();
+    const getEntries = vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const observer = new NetworkObserver(performance, window, document);
+    const body = document.createElement("body");
+    document.documentElement.append(body);
+    const article = document.createElement("article");
+    article.textContent = "ready";
+    body.append(article);
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(observer.snapshot({ type: "dom" }).entries).toEqual([
+      expect.objectContaining({ type: "dom", summary: expect.stringContaining("新增 <article>") }),
+    ]);
+
+    observer.dispose();
+    getEntries.mockRestore();
+  });
+
   it("observes page-world fetch without exposing request credentials", async () => {
     const getEntries = vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
     const originalFetch = window.fetch;
@@ -116,7 +151,7 @@ describe("NetworkObserver", () => {
 
     await window.fetch("https://api.example.test/run?token=query-secret", {
       method: "POST",
-      headers: { authorization: "Bearer header-secret" },
+      headers: { authorization: "Bearer header-secret", "x-trace-id": "trace-123" },
       body: '{"password":"body-secret"}',
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -127,6 +162,7 @@ describe("NetworkObserver", () => {
         phase: "request",
         method: "POST",
         url: "https://api.example.test/run?token=%5Bredacted%5D",
+        headers: { authorization: "[redacted]", "x-trace-id": "trace-123" },
         summary: '{"password":"[redacted]"}',
       }),
       expect.objectContaining({
@@ -153,9 +189,12 @@ describe("NetworkObserver", () => {
     class FakeXMLHttpRequest extends window.EventTarget {
       status = 202;
       responseText = '{"token":"xhr-response-secret"}';
+      requestHeaders: Record<string, string> = {};
 
       open(_method: string, _url: string): void {}
-      setRequestHeader(_name: string, _value: string): void {}
+      setRequestHeader(name: string, value: string): void {
+        this.requestHeaders[name] = value;
+      }
       getResponseHeader(name: string): string | null {
         return name.toLowerCase() === "content-type" ? "application/json" : null;
       }
@@ -176,6 +215,7 @@ describe("NetworkObserver", () => {
       const xhr = new window.XMLHttpRequest();
       xhr.open("POST", "https://api.example.test/items?auth=xhr-query-secret");
       xhr.setRequestHeader("authorization", "Bearer xhr-header-secret");
+      xhr.setRequestHeader("x-trace-id", "xhr-trace-123");
       xhr.send('{"password":"xhr-body-secret"}');
       await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -184,6 +224,7 @@ describe("NetworkObserver", () => {
         expect.objectContaining({
           phase: "request",
           method: "POST",
+          headers: { authorization: "[redacted]", "x-trace-id": "xhr-trace-123" },
           summary: '{"password":"[redacted]"}',
         }),
         expect.objectContaining({

@@ -5,7 +5,6 @@ import { WebAssistDatabase } from "../../platform/storage/database";
 import { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
-import { GlobalJsonFileSystem } from "./global-json";
 
 const databases: WebAssistDatabase[] = [];
 
@@ -92,45 +91,30 @@ describe("registerFileSystemTool", () => {
     expect(result).toMatchObject({ file: { encoding: "binary", bytes: 4 } });
   });
 
-  it("routes global JSON actions through IndexedDB and marks writes as state changes", async () => {
-    const database = new WebAssistDatabase(`global-json-tool-${crypto.randomUUID()}`);
+  it("rejects shared data through file_system and directs callers to its dedicated tools", async () => {
+    const database = new WebAssistDatabase(`file-system-shared-data-${crypto.randomUUID()}`);
     databases.push(database);
-    const service = new FileSystemService(database);
-    const globalJson = new GlobalJsonFileSystem(database);
-    const tool = registerFileSystemTool(new ToolRegistry(), service, globalJson).get("file_system");
+    const tool = registerFileSystemTool(new ToolRegistry(), new FileSystemService(database)).get(
+      "file_system",
+    );
     if (!tool) throw new Error("FileSystem tool was not registered");
-    const call = {
-      id: "tool_global_write",
-      arguments: {
-        scope: "global",
-        action: "write",
-        namespace: "global",
-        key: "project.settings",
-        value: '{"name":"extension"}',
-      },
-    } as unknown as ToolCall;
-
-    await expect(
-      tool.execute(call, {
-        site: "https://files.example/article",
-        conversationId: "conversation-global-json",
-        surface: "agent",
-      }),
-    ).resolves.toMatchObject({ observation: expect.stringContaining('"created":true') });
-    expect(tool.classifyCapability?.(call)).toMatchObject({
-      effect: "reversible-write",
-      risk: "medium",
+    expect(tool.definition.parameters.properties).toMatchObject({
+      scope: { enum: ["conversation"] },
     });
+    expect(tool.definition.parameters.properties).not.toHaveProperty("namespace");
     await expect(
-      globalJson.execute(
-        { action: "read", namespace: "global", key: "project.settings" },
+      tool.execute(
+        {
+          id: "tool_shared_data",
+          arguments: { action: "read", scope: "global", namespace: "global", key: "item" },
+        } as unknown as ToolCall,
         {
           site: "https://files.example/article",
           conversationId: "conversation-global-json",
           surface: "agent",
         },
       ),
-    ).resolves.toMatchObject({ content: '{"name":"extension"}' });
+    ).rejects.toMatchObject({ code: "INVALID_MESSAGE" });
   });
 
   it("lists same-origin workspaces and limits selected workspaces to reads", async () => {
@@ -195,38 +179,5 @@ describe("registerFileSystemTool", () => {
         { site: "https://files.example/article", conversationId: "conversation-current" },
       ),
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
-  });
-
-  it("reports Tampermonkey GM legacy migration actions as platform-limited", async () => {
-    const database = new WebAssistDatabase(`global-json-legacy-${crypto.randomUUID()}`);
-    databases.push(database);
-    const tool = registerFileSystemTool(
-      new ToolRegistry(),
-      new FileSystemService(database),
-      new GlobalJsonFileSystem(database),
-    ).get("file_system");
-    if (!tool) throw new Error("FileSystem tool was not registered");
-
-    for (const action of ["legacy_status", "resolve_legacy", "finalize_legacy"]) {
-      const result = await tool.execute(
-        { id: `tool_${action}`, arguments: { scope: "global", action } } as unknown as ToolCall,
-        { site: "https://files.example/article", conversationId: "conversation-global-json" },
-      );
-      expect(result.observation).toContain('"code":"platform_limited"');
-    }
-    const legacyRead = await tool.execute(
-      {
-        id: "tool_legacy_read",
-        arguments: {
-          scope: "global",
-          action: "read",
-          namespace: "global",
-          key: "old",
-          source: "legacy",
-        },
-      } as unknown as ToolCall,
-      { site: "https://files.example/article", conversationId: "conversation-global-json" },
-    );
-    expect(legacyRead.observation).toContain('"code":"platform_limited"');
   });
 });
