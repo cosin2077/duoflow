@@ -116,6 +116,8 @@ export class RuntimeScheduler {
   }
 
   async cancel(id: string): Promise<boolean> {
+    const stored = await this.options.repository.get(id);
+    if (stored?.monitor) throw new Error("监控须通过带revision的监控管理入口取消或清除");
     const controller = this.activeExecutions.get(id);
     if (controller && !controller.signal.aborted) {
       controller.abort(new DOMException("Runtime task cancelled", "AbortError"));
@@ -128,6 +130,7 @@ export class RuntimeScheduler {
   async setEnabled(id: string, enabled: boolean): Promise<RuntimeTask | undefined> {
     const current = await this.options.repository.get(id);
     if (current === undefined) return undefined;
+    if (current.monitor) throw new Error("监控须通过带revision的监控管理入口暂停或恢复");
     const now = this.now();
     const nextRunAt =
       !enabled || current.nextRunAt !== null

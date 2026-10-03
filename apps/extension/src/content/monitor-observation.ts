@@ -40,15 +40,29 @@ export function observeMonitor(document: Document, selector: string): MonitorObs
       )
         visible = false;
     }
-    const text = (element.textContent ?? "").trim();
+    const copy = element.cloneNode(true) as Element;
+    for (const owned of copy.querySelectorAll(
+      '#webassist-root,#webassist-toasts,.wa-root,[data-wa-owned="web-assist"],[data-wa-annotation-ui="true"]',
+    ))
+      owned.remove();
+    const text = (
+      element instanceof HTMLInputElement ||
+      element instanceof HTMLTextAreaElement ||
+      element instanceof HTMLSelectElement
+        ? element.value
+        : (copy.textContent ?? "")
+    ).trim();
+    const control = element.closest('a[href],button,input,select,textarea,[role="button"]');
     return {
       ...result,
       valid: text.length <= 4096,
       visible,
       clickable:
         visible &&
-        element.matches('a[href],button,input,select,textarea,[role="button"]') &&
-        !element.matches(':disabled,[aria-disabled="true"]'),
+        Boolean(control) &&
+        !control?.matches(':disabled,[aria-disabled="true"]') &&
+        !element.closest("[inert]") &&
+        view?.getComputedStyle(element).pointerEvents !== "none",
       ...(text.length <= 4096 ? { text } : { error: "目标文本超过4096字符" }),
     };
   } catch {

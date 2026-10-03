@@ -96,6 +96,15 @@ export function RuntimeTasksView({
       })
       .catch(() => setError(enabled ? "启用任务失败" : "停用任务失败"));
   };
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void source
+        .list()
+        .then(setTasks)
+        .catch(() => undefined);
+    }, 15000);
+    return () => clearInterval(timer);
+  }, [source]);
   const [busyId, setBusyId] = useState<string>();
   const manageMonitor = (task: RuntimeTask, action: "pause" | "resume" | "cancel" | "remove") => {
     if (!task.monitor || busyId || !source.manageMonitor) return;

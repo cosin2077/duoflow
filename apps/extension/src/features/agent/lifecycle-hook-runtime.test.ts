@@ -122,6 +122,51 @@ describe("LifecycleHookRuntimeBroker", () => {
     });
   });
 
+  it("reserves original read slots before await and rejects wrong documents", async () => {
+    const pending: Array<(value: { bytes: Uint8Array; file: Record<string, unknown> }) => void> =
+      [];
+    const readFile = vi.fn(
+      () =>
+        new Promise<{ bytes: Uint8Array; file: Record<string, unknown> }>((resolve) =>
+          pending.push(resolve),
+        ),
+    );
+    const reader = new LifecycleHookRuntimeBroker({
+      extensionId: "extension-id",
+      iconUrl: "icon",
+      notifications,
+      storage: { get: async () => ({}), set: async () => {}, remove: async () => {} },
+      isHookCurrent: async () => true,
+      readFile,
+    });
+    const grant = reader.issue({
+      hookId: "hook-reader",
+      revision: 1,
+      stateConversationId: "conv-reader",
+      allowedToolNames: ["file_system"],
+      target,
+    });
+    const read = (fileRef: string) =>
+      reader.handleMessage(
+        call(grant.token, "files.readBytes", { fileRef, offset: 0, limit: 2 }),
+        sender,
+      );
+    const first = read("ref-a");
+    const second = read("ref-b");
+    await vi.waitFor(() => expect(readFile).toHaveBeenCalledTimes(2));
+    await expect(read("ref-c")).resolves.toMatchObject({ ok: false });
+    for (const resolve of pending)
+      resolve({ bytes: new Uint8Array([1, 2, 3]), file: { revision: "v1" } });
+    await expect(first).resolves.toMatchObject({ ok: true, value: { bytes: 3, nextOffset: 2 } });
+    await second;
+    await expect(
+      reader.handleMessage(
+        call(grant.token, "files.readBytes", { fileRef: "ref-a", offset: 0, limit: 1 }),
+        { ...sender, documentId: "wrong" },
+      ),
+    ).resolves.toMatchObject({ ok: false });
+    reader.revoke(grant.token);
+  });
   it("isolates GM storage by hook and returns only that hook's keys", async () => {
     const first = broker.issue({ hookId: "hook_first", revision: 1, target });
     const second = broker.issue({ hookId: "hook_second", revision: 1, target });

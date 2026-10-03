@@ -29,6 +29,7 @@ export class PageMonitorService {
         selector: string,
         signal: AbortSignal,
       ): Promise<MonitorObservation | undefined>;
+      isObservationCurrent?(observation: MonitorObservation): boolean;
       notify?(title: string, text: string): Promise<void>;
       arm?(): Promise<void>;
     },
@@ -39,6 +40,7 @@ export class PageMonitorService {
     const monitor = task.monitor;
     return {
       id: task.id,
+      enabled: task.enabled,
       ...monitor,
       state: monitor && !terminal.has(monitor.state) && !task.enabled ? "paused" : monitor?.state,
       nextRunAt: task.enabled ? task.nextRunAt : null,
@@ -108,6 +110,12 @@ export class PageMonitorService {
       }
       const observation = await this.options.observe(url, args.selector, signal);
       signal.throwIfAborted();
+      if (
+        observation &&
+        this.options.isObservationCurrent &&
+        !this.options.isObservationCurrent(observation)
+      )
+        throw domainError("STALE_TARGET", "监控创建时页面已变化");
       if (!observation || observation.url !== url)
         throw domainError("STALE_TARGET", "当前页面发生变化，监控未创建");
       if (observation.error === "选择器无效或目标不可读")
@@ -223,7 +231,7 @@ export class PageMonitorService {
   async tick(task: RuntimeTask, signal: AbortSignal): Promise<void> {
     const monitor = task.monitor;
     const claim = task.claim;
-    if (!monitor || !claim) return;
+    if (!monitor || !claim || terminal.has(monitor.state)) return;
     const own = (current: RuntimeTask) =>
       current.enabled &&
       current.monitor?.revision === monitor.revision &&
@@ -250,37 +258,44 @@ export class PageMonitorService {
         : evaluated === undefined
           ? "blocked"
           : "waiting";
-    const stored = await this.mutate(task.id, own, (current) =>
-      RuntimeTaskSchema.parse({
-        ...current,
-        claim: undefined,
-        enabled: !terminal.has(state),
-        lastRunAt: at,
-        nextRunAt: terminal.has(state)
-          ? null
-          : Math.min(
-              monitor.deadlineAt,
-              at + (current.schedule.type === "interval" ? current.schedule.intervalMs : 15000),
-            ),
-        updatedAt: at,
-        monitor: {
-          ...monitor,
-          state,
-          revision: monitor.revision + 1,
-          checks: monitor.checks + (observation ? 1 : 0),
-          changeCount:
-            monitor.changeCount +
-            (observation?.text !== undefined &&
-            monitor.lastObservation?.text !== undefined &&
-            observation.text !== monitor.lastObservation.text
-              ? 1
-              : 0),
-          ...(observation ? { lastObservation: observation } : {}),
-          ...(state === "matched" && observation
-            ? { evidence: observation, matchedAt: at, notification: "attempted" }
-            : {}),
-        },
-      }),
+    const stored = await this.mutate(
+      task.id,
+      (current) =>
+        own(current) &&
+        (!observation ||
+          !this.options.isObservationCurrent ||
+          this.options.isObservationCurrent(observation)),
+      (current) =>
+        RuntimeTaskSchema.parse({
+          ...current,
+          claim: undefined,
+          enabled: !terminal.has(state),
+          lastRunAt: at,
+          nextRunAt: terminal.has(state)
+            ? null
+            : Math.min(
+                monitor.deadlineAt,
+                at + (current.schedule.type === "interval" ? current.schedule.intervalMs : 15000),
+              ),
+          updatedAt: at,
+          monitor: {
+            ...monitor,
+            state,
+            revision: monitor.revision + 1,
+            checks: monitor.checks + (observation ? 1 : 0),
+            changeCount:
+              monitor.changeCount +
+              (observation?.text !== undefined &&
+              monitor.lastObservation?.text !== undefined &&
+              observation.text !== monitor.lastObservation.text
+                ? 1
+                : 0),
+            ...(observation ? { lastObservation: observation } : {}),
+            ...(state === "matched" && observation
+              ? { evidence: observation, matchedAt: at, notification: "attempted" }
+              : {}),
+          },
+        }),
     );
     if (stored?.monitor?.state === "matched") void this.notify(stored).catch(() => undefined);
   }

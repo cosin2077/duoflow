@@ -704,6 +704,7 @@ export class RuntimeTaskRepository {
       const current = await this.database.runtimeTasks.get(id);
       if (current === undefined || current.claim?.token !== claimToken) return false;
       const now = this.now();
+      if (!current.enabled || current.claim.expiresAt <= now) return false;
       const next = RuntimeTaskSchema.parse({
         ...current,
         claim: {

@@ -102,6 +102,8 @@ export function ProviderForm({
   const profileIdRef = useRef(profile?.id);
   const previousProfileRef = useRef(profile);
   const resetSignalRef = useRef(resetSignal);
+  const [testing, setTesting] = useState(false);
+  const testPending = useRef(false);
   const [testStatus, setTestStatus] = useState<string>();
   const [maxConversationsDraft, setMaxConversationsDraft] = useState(
     String(agent.maxConversations),
@@ -332,10 +334,13 @@ export function ProviderForm({
     if (parsed) void onSave(projectPendingSiteDrafts(parsed));
   };
   const test = async () => {
+    if (testPending.current) return;
     cancelAutoSave();
     setTestStatus(undefined);
     const parsed = parse(getValues());
     if (!parsed) return;
+    testPending.current = true;
+    setTesting(true);
     try {
       const result = await onTest(parsed);
       try {
@@ -346,6 +351,9 @@ export function ProviderForm({
       }
     } catch {
       setTestStatus("连接测试失败，请检查 API 地址、密钥和模型");
+    } finally {
+      testPending.current = false;
+      setTesting(false);
     }
   };
   const toggleSiteOverride = (key: ProviderSiteOverrideKey) => {
@@ -463,7 +471,13 @@ export function ProviderForm({
           <small>建议填写非思考的快速模型，日常网页操作响应更快。</small>
         </div>
         <div className="wa-provider-actions">
-          <button type="button" className="wa-outline-command" onClick={() => void test()}>
+          <button
+            type="button"
+            className="wa-outline-command"
+            disabled={testing}
+            aria-busy={testing}
+            onClick={() => void test()}
+          >
             测试连接
           </button>
         </div>

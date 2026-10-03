@@ -179,7 +179,10 @@ function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
 }
 
 function fileMimeType(name: string): string {
-  return fileContentType(name) ?? "text/plain";
+  const type = fileContentType(name) ?? "text/plain";
+  return type.startsWith("text/") || ["application/json", "application/javascript"].includes(type)
+    ? `${type};charset=utf-8`
+    : type;
 }
 
 function artifactBlob(filename: string, content: string, mimeType: string): Blob {

@@ -3,7 +3,7 @@ import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 
 // Committed input; concurrent sibling edits cannot change a browser comparison.
 const expectedBaseline = {
-  clientSha256: "baa2056edb9c7bbd1b0dcece000e0fa13718cc5366418dc933d0ff86da9dbaf8",
+  clientSha256: "c20748c4f82f3f4f6193780a4ae7e6e10e7666b4058ca1ba9d4ff09b8b858b3b",
   serverVersion: "0.22.0",
   serverSha256: "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",

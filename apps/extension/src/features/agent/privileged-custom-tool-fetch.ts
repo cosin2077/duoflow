@@ -16,6 +16,7 @@ const MAX_OBSERVATION_CHARS = 200_000;
 const MAX_PENDING_FETCHES_PER_GRANT = 20;
 export const PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE = "web-assist.custom-tool.fetch";
 export const PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE = "web-assist.custom-tool.fetch.cancel";
+export const PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE = "web-assist.custom-tool.file";
 export const PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE = "web-assist.custom-tool.result";
 
 const HeaderSchema = z.tuple([z.string().trim().min(1).max(256), z.string().max(8_192)]);
@@ -96,6 +97,8 @@ interface Grant {
   settled: boolean;
   requests: Map<string, AbortController>;
   runId: RunId;
+  conversationId?: string;
+  fileReads: Map<string, Promise<{ bytes: Uint8Array; file: Record<string, unknown> }>>;
   signal?: AbortSignal;
   signalListener?: () => void;
   target: PrivilegedCustomToolFetchTarget;
@@ -110,6 +113,7 @@ export interface PrivilegedCustomToolFetchGrant {
 export interface PrivilegedCustomToolFetchGrantIssuer {
   issue(input: {
     runId: RunId;
+    conversationId?: string;
     target: PrivilegedCustomToolFetchTarget;
     connectOrigins: string[];
     signal?: AbortSignal;
@@ -132,6 +136,12 @@ type ResultAcknowledgement = { ok: true } | FetchFailure;
 
 interface BrokerOptions {
   extensionId: string;
+  readFile?(
+    fileRef: string,
+    conversationId: string,
+    origin: string,
+    signal: AbortSignal,
+  ): Promise<{ bytes: Uint8Array; file: Record<string, unknown> }>;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
 }
@@ -211,11 +221,13 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
 
   issue({
     runId,
+    conversationId,
     target,
     connectOrigins,
     signal,
   }: {
     runId: RunId;
+    conversationId?: string;
     target: PrivilegedCustomToolFetchTarget;
     connectOrigins: string[];
     signal?: AbortSignal;
@@ -232,6 +244,8 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
     void result.catch(() => undefined);
     const grant: Grant = {
       runId,
+      ...(conversationId ? { conversationId } : {}),
+      fileReads: new Map(),
       target: { ...target },
       connectOrigins: new Set(connectOrigins),
       controller,
@@ -253,17 +267,91 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
   async handleMessage(
     message: unknown,
     sender: chrome.runtime.MessageSender,
-  ): Promise<PrivilegedCustomToolFetchResult | ResultAcknowledgement | undefined> {
+  ): Promise<
+    | PrivilegedCustomToolFetchResult
+    | ResultAcknowledgement
+    | { ok: true; value: unknown }
+    | undefined
+  > {
     if (
       typeof message !== "object" ||
       message === null ||
       !("type" in message) ||
-      (![PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE, PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE].includes(
-        String(message.type),
-      ) &&
+      (![
+        PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
+        PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE,
+        PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE,
+      ].includes(String(message.type)) &&
         message.type !== PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE)
     ) {
       return undefined;
+    }
+    if (message.type === PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE) {
+      const parsed = z
+        .object({
+          type: z.literal(PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE),
+          token: z.string().min(1).max(128),
+          fileRef: z.string().min(1).max(4096),
+          offset: z.number().int().nonnegative(),
+          limit: z.number().int().min(1).max(262144),
+          release: z.boolean().default(false),
+        })
+        .strict()
+        .safeParse(message);
+      if (!parsed.success) return failure(domainError("INVALID_MESSAGE", "原件分块请求无效"));
+      const grant = this.grants.get(parsed.data.token);
+      if (
+        !grant ||
+        grant.expiresAt <= this.now() ||
+        !grant.conversationId ||
+        !this.options.readFile
+      )
+        return failure(domainError("PERMISSION_DENIED", "原件读取授权不存在或已失效"));
+      if (!senderMatches(this.options.extensionId, sender, grant.target))
+        return failure(domainError("STALE_TARGET", "原件读取文档已变化"));
+      let pending = grant.fileReads.get(parsed.data.fileRef);
+      try {
+        if (!pending) {
+          if (grant.fileReads.size >= 2)
+            throw domainError("QUOTA_EXCEEDED", "最多同时读取两份文件原件");
+          pending = this.options.readFile(
+            parsed.data.fileRef,
+            grant.conversationId,
+            grant.target.origin,
+            grant.controller.signal,
+          );
+          grant.fileReads.set(parsed.data.fileRef, pending);
+        }
+        const source = await pending;
+        grant.controller.signal.throwIfAborted();
+        if (grant.expiresAt <= this.now() || this.grants.get(parsed.data.token) !== grant)
+          throw domainError("PERMISSION_DENIED", "读取期间原件授权已失效");
+        if (
+          source.bytes.byteLength > 30 * 1024 * 1024 ||
+          parsed.data.offset > source.bytes.byteLength
+        )
+          throw domainError("QUOTA_EXCEEDED", "原件大小或offset无效");
+        const bytes = source.bytes.subarray(
+          parsed.data.offset,
+          parsed.data.offset + parsed.data.limit,
+        );
+        if (parsed.data.release) grant.fileReads.delete(parsed.data.fileRef);
+        return {
+          ok: true,
+          value: {
+            base64: bytesToBase64(bytes),
+            file: source.file,
+            bytes: source.bytes.byteLength,
+            offset: parsed.data.offset,
+            nextOffset: parsed.data.offset + bytes.byteLength,
+            complete: parsed.data.offset + bytes.byteLength === source.bytes.byteLength,
+          },
+        };
+      } catch {
+        if (grant.fileReads.get(parsed.data.fileRef) === pending)
+          grant.fileReads.delete(parsed.data.fileRef);
+        return failure(domainError("PERMISSION_DENIED", "文件原件不可读或授权已失效"));
+      }
     }
     if (message.type === PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE) {
       return this.handleResultMessage(message, sender);
@@ -422,6 +510,7 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
       request.abort(new DOMException("Custom tool grant revoked", "AbortError"));
     }
     grant.requests.clear();
+    grant.fileReads.clear();
     grant.controller.abort(new DOMException("Custom tool grant revoked", "AbortError"));
     return true;
   }

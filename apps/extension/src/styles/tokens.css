@@ -4064,3 +4064,46 @@ mark.wa-research-text.is-pending {
     color: #a6aabd;
   }
 }
+
+.wa-root .wa-header-button {
+  place-items: center;
+}
+.wa-root .wa-header-button svg {
+  width: 16px;
+  height: 16px;
+}
+.wa-root .wa-deep-research-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+button[aria-busy="true"]:not([data-busy-cancellable]) {
+  position: relative;
+  color: transparent;
+  cursor: wait;
+}
+button[aria-busy="true"]:not([data-busy-cancellable]) > * {
+  opacity: 0;
+}
+button[aria-busy="true"]:not([data-busy-cancellable])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 14px;
+  height: 14px;
+  margin: auto;
+  border: 2px solid var(--wa-accent-soft);
+  border-top-color: var(--wa-accent);
+  border-radius: 50%;
+  animation: wa-busy-spin 0.8s linear infinite;
+}
+@keyframes wa-busy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.wa-action-menu,
+.wa-conversation-menu {
+  display: flex;
+  align-items: center;
+}

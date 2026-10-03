@@ -63,6 +63,7 @@ import {
 import {
   PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE,
   PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
+  PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE,
   PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE,
   PrivilegedCustomToolFetchBroker,
 } from "../src/features/agent/privileged-custom-tool-fetch";
@@ -1216,6 +1217,17 @@ export default defineBackground(() => {
   });
   const privilegedCustomToolFetch = new PrivilegedCustomToolFetchBroker({
     extensionId: chrome.runtime.id,
+    readFile: async (fileRef, conversationId, origin, signal) => {
+      const original = await fileSystem.readOriginal(
+        { fileRef },
+        {
+          workspaceId: `origin:${origin}:conversation:${conversationId}`,
+          ownerConvId: conversationId,
+          signal,
+        },
+      );
+      return { bytes: original.bytes, file: { ...original.file } };
+    },
   });
   const lifecycleHookToolApproval = new LifecycleHookToolApproval(chrome.runtime.id);
   let executeLifecycleHookToolCall: (input: LifecycleHookToolCallRequest) => Promise<unknown> =
@@ -1304,6 +1316,7 @@ export default defineBackground(() => {
       message === null ||
       !("type" in message) ||
       ![
+        PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE,
         PRIVILEGED_CUSTOM_TOOL_FETCH_MESSAGE,
         PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE,
         PRIVILEGED_CUSTOM_TOOL_RESULT_MESSAGE,
@@ -1517,8 +1530,19 @@ export default defineBackground(() => {
   const researchSearch = new DynamicAnySearchProvider({
     loadApiKey: async () => (await settings.getSnapshot()).services.search.apiKey || undefined,
   });
+  const observedMonitorDocuments = new WeakMap<
+    object,
+    { tabId: number; documentId: string; url: string }
+  >();
   const monitorRuntime = new PageMonitorService({
     database,
+    isObservationCurrent: (observation) => {
+      const target = observedMonitorDocuments.get(observation);
+      const current = target && documents.get(target.tabId, 0);
+      return Boolean(
+        current && current.documentId === target?.documentId && current.url === target.url,
+      );
+    },
     observe: async (url, selector, signal) => {
       const candidates = documents
         .list()
@@ -1526,12 +1550,21 @@ export default defineBackground(() => {
       for (const binding of candidates) {
         signal.throwIfAborted();
         try {
-          return MonitorObservationSchema.parse(
+          const observation = MonitorObservationSchema.parse(
             await pageCommandSender(pageTargetFromDocument(binding), {
               type: "observeMonitor",
               selector,
             }),
           );
+          observedMonitorDocuments.set(observation, {
+            tabId: binding.tabId,
+            documentId: binding.documentId,
+            url,
+          });
+          const current = documents.get(binding.tabId, 0);
+          if (current?.documentId !== binding.documentId || current.url !== url)
+            throw domainError("STALE_TARGET", "监控观察期间文档发生变化");
+          return observation;
         } catch (error) {
           if (signal.aborted) throw error;
         }
@@ -1806,6 +1839,9 @@ export default defineBackground(() => {
                     ? {}
                     : { chromeDocumentId: executionContext.target.chromeDocumentId }),
                 },
+                ...(executionContext.conversationId
+                  ? { conversationId: executionContext.conversationId }
+                  : {}),
                 approvalGranted: executionContext.approvalGranted === true,
                 ...(executionContext.signal === undefined
                   ? {}

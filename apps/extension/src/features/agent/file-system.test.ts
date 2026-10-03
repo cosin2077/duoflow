@@ -39,6 +39,56 @@ function storedVersion(
 }
 
 describe("FileSystemService", () => {
+  it("returns hashed complete raw bytes and rejects corrupted file chunks", async () => {
+    const database = new WebAssistDatabase(`file-original-${crypto.randomUUID()}`);
+    databases.push(database);
+    const filesystem = new FileSystemService(database);
+    const context = { workspaceId: "origin:https://files.test:conversation:conv-test" };
+    const saved = (await filesystem.execute(
+      {
+        action: "write",
+        path: "image.png",
+        content: new Uint8Array([0, 255, 1, 42]),
+        contentType: "image/png",
+        mode: "create",
+      },
+      context,
+    )) as { file: { fileRef: string } };
+    const original = await filesystem.readOriginal({ fileRef: saved.file.fileRef }, context);
+    expect([...original.bytes]).toEqual([0, 255, 1, 42]);
+    expect(original.file.contentType).toBe("image/png");
+    const chunk = await database.fileSystemChunks.toCollection().first();
+    if (!chunk) throw new Error("missing chunk");
+    await database.fileSystemChunks.put({
+      ...chunk,
+      bytes: new Uint8Array([0, 255, 2, 42]).buffer,
+    });
+    await expect(
+      filesystem.readOriginal({ fileRef: saved.file.fileRef }, context),
+    ).rejects.toMatchObject({ code: "content_hash_mismatch" });
+  });
+  it("infers JSONL MIME and rejects invalid UTF8/JSON before writing", async () => {
+    const filesystem = create();
+    const context = { workspaceId: "origin:https://files.test:conversation:conv-json" };
+    const saved = (await filesystem.execute(
+      { action: "write", path: "data.jsonl", content: '{"a":1}\n{"a":2}\n', mode: "create" },
+      context,
+    )) as { file: { contentType: string } };
+    expect(saved.file.contentType).toBe("application/x-ndjson");
+    await expect(
+      filesystem.execute(
+        { action: "write", path: "bad.json", content: "{broken", mode: "create" },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "file_content_invalid" });
+    await expect(
+      filesystem.execute(
+        { action: "write", path: "bad.json", content: new Uint8Array([255]), mode: "create" },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "file_content_invalid" });
+  });
+
   it("按站点导出并恢复 v5 FileSystem catalog 与二进制正文", async () => {
     const sourceDatabase = new WebAssistDatabase(`file-system-source-${crypto.randomUUID()}`);
     const targetDatabase = new WebAssistDatabase(`file-system-target-${crypto.randomUUID()}`);

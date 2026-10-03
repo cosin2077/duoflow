@@ -749,7 +749,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     const reasoningOnly =
       !round.content.trim() && round.reasoning.trim() && !round.toolCallsPresent;
     const blankResponse =
-      !round.content.trim() && !round.reasoning.trim() && !round.toolCallsPresent;
+      finishKind !== "incomplete" &&
+      !round.content.trim() &&
+      !round.reasoning.trim() &&
+      !round.toolCallsPresent;
     const incompleteReason =
       finishKind === "incomplete" || invalidToolBatch || reasoningOnly || blankResponse
         ? reasoningOnly
@@ -792,7 +795,12 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         });
       }),
     );
-    if (!round.content.trim() && !round.reasoning.trim() && round.calls.length === 0) {
+    if (
+      !round.content.trim() &&
+      !round.reasoning.trim() &&
+      round.calls.length === 0 &&
+      incompleteReason !== "truncated"
+    ) {
       if (incompleteReason !== undefined && incompleteReason !== "empty_response") {
         const message = CanonicalMessageSchema.parse({
           ...createMessage(
@@ -1018,6 +1026,13 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         if (!result.ok) monitorHandoffUserId = undefined;
         if (
           call.name === "monitor" &&
+          ["pause", "cancel", "remove"].includes(
+            String((call.arguments as { action?: unknown }).action),
+          )
+        )
+          monitorHandoffUserId = undefined;
+        if (
+          call.name === "monitor" &&
           ["create", "resume"].includes(String((call.arguments as { action?: unknown }).action)) &&
           result.ok &&
           !options.steering?.hasPending()
@@ -1030,9 +1045,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             /* An invalid receipt never establishes handoff. */
           }
         }
-        const resultContent = result.ok
-          ? (result.observation ?? "Tool completed")
-          : (result.error?.message ?? "Tool failed");
+        const resultContent =
+          result.observation ??
+          (result.ok ? "Tool completed" : (result.error?.message ?? "Tool failed"));
         const message = createMessage(
           conversationId,
           "tool",

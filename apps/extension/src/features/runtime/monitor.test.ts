@@ -94,6 +94,7 @@ describe("persistent page monitor", () => {
     const h = setup();
     const [one, two] = await Promise.all([h.create(), h.create()]);
     expect(one.monitor.id).toBe(two.monitor.id);
+    expect(one.monitor).toMatchObject({ enabled: true });
     expect(await h.repository.list()).toHaveLength(1);
     await expect(h.create({ kind: "delta", op: "gt", value: 12 })).rejects.toMatchObject({
       code: "REVISION_CONFLICT",

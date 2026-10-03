@@ -48,7 +48,14 @@ export type DispatchResult =
       artifactIds?: string[];
       modelArtifactIds?: string[];
     }
-  | { ok: false; error: ReturnType<typeof domainError>; durationMs?: number };
+  | {
+      ok: false;
+      error: ReturnType<typeof domainError>;
+      durationMs?: number;
+      observation?: string;
+      artifactIds?: string[];
+      modelArtifactIds?: string[];
+    };
 
 export function resolveToolTimeoutMs(definition: ToolDefinition, call: ToolCall): number {
   if (call.name !== "llm_process") return definition.runtime.timeoutMs;
@@ -284,6 +291,30 @@ export class ToolDispatcher {
       });
       const result = await Promise.race([execution, aborted]);
       if (signal.aborted) throw signal.reason;
+      try {
+        const receipt: unknown = JSON.parse(result.observation);
+        if (
+          receipt &&
+          typeof receipt === "object" &&
+          !Array.isArray(receipt) &&
+          "ok" in receipt &&
+          receipt.ok === false
+        ) {
+          const detail = receipt as { error?: unknown; code?: unknown };
+          const message =
+            typeof detail.error === "string"
+              ? detail.error
+              : detail.error &&
+                  typeof detail.error === "object" &&
+                  "message" in detail.error &&
+                  typeof detail.error.message === "string"
+                ? detail.error.message
+                : "工具返回明确失败回执";
+          return { ...result, ok: false, error: domainError("INTERNAL", message.slice(0, 8192)) };
+        }
+      } catch {
+        /* Non-JSON observations remain ordinary tool receipts. */
+      }
       return { ok: true, ...result, outputTrust: registered.definition.runtime.outputTrust };
     } catch (error) {
       if (timeout.signal.aborted) {

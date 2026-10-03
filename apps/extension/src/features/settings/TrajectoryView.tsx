@@ -354,6 +354,26 @@ function TrajectoryManagerDialog({
   onClose(): void;
 }) {
   const dialogRef = useManagedDialog<HTMLElement>(onClose, 'input[type="search"]');
+  const groups = [
+    ...records
+      .reduce((map, record) => {
+        const key = `${record.storageOrigin}:${record.conversationId}`;
+        const current = map.get(key) ?? {
+          title: record.title,
+          conversationId: record.conversationId,
+          records: [] as TrajectoryTraceRecord[],
+          bytes: 0,
+        };
+        current.records.push(record);
+        current.bytes += record.bytes;
+        map.set(key, current);
+        return map;
+      }, new Map<
+        string,
+        { title: string; conversationId: string; records: TrajectoryTraceRecord[]; bytes: number }
+      >())
+      .values(),
+  ];
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop closes on pointer input; Escape is handled by the managed dialog.
     <div
@@ -421,49 +441,62 @@ function TrajectoryManagerDialog({
           ) : null}
           {records.length > 0 ? (
             <ul className="wa-trajectory-list">
-              {records.map((record) => {
-                const active = record.activeRuns.some((run) => run.leaseUntil > Date.now());
-                return (
-                  <li key={record.id} className="wa-trajectory-row">
-                    <div className="wa-trajectory-record">
-                      <strong>{record.title || "未命名任务"}</strong>
-                      <span>
-                        {new Date(record.startedAt).toLocaleString()} ·{" "}
-                        {record.status === "running"
-                          ? "记录中"
-                          : record.complete
-                            ? "已结束"
-                            : "记录不完整"}{" "}
-                        · {record.runCount} 次运行 · {formatBytes(record.bytes)}
-                      </span>
-                      <span>
-                        {record.storageOrigin === "*" ? "全站范围" : record.storageOrigin} · 会话{" "}
-                        {record.conversationId}
-                      </span>
-                    </div>
-                    <div className="wa-trajectory-actions">
-                      <button
-                        type="button"
-                        className="wa-button"
-                        disabled={busyId !== undefined && busyId !== record.id}
-                        onClick={() => void onExport(record)}
-                      >
-                        <WebAssistIcon name="download" aria-hidden="true" />
-                        {busyId === record.id ? "取消导出" : "导出 ZIP"}
-                      </button>
-                      <button
-                        type="button"
-                        className="wa-button is-danger"
-                        disabled={active || busyId !== undefined}
-                        onClick={() => void onDelete(record)}
-                      >
-                        <WebAssistIcon name="trash" aria-hidden="true" />
-                        {confirmId === record.id ? "再次确认删除" : "删除"}
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
+              {groups.map((group) => (
+                <li className="wa-trajectory-conversation" key={group.records[0]?.id}>
+                  <header>
+                    <strong>{group.title || "未命名会话"}</strong>
+                    <span>
+                      {group.records.length} 条记录 · {formatBytes(group.bytes)}
+                    </span>
+                    <small>{group.conversationId}</small>
+                  </header>
+                  <ul>
+                    {group.records.map((record) => {
+                      const active = record.activeRuns.some((run) => run.leaseUntil > Date.now());
+                      return (
+                        <li key={record.id} className="wa-trajectory-row">
+                          <div className="wa-trajectory-record">
+                            <strong>{record.title || "未命名任务"}</strong>
+                            <span>
+                              {new Date(record.startedAt).toLocaleString()} ·{" "}
+                              {record.status === "running"
+                                ? "记录中"
+                                : record.complete
+                                  ? "已结束"
+                                  : "记录不完整"}{" "}
+                              · {record.runCount} 次运行 · {formatBytes(record.bytes)}
+                            </span>
+                            <span>
+                              {record.storageOrigin === "*" ? "全站范围" : record.storageOrigin} ·
+                              会话 {record.conversationId}
+                            </span>
+                          </div>
+                          <div className="wa-trajectory-actions">
+                            <button
+                              type="button"
+                              className="wa-button"
+                              disabled={busyId !== undefined && busyId !== record.id}
+                              onClick={() => void onExport(record)}
+                            >
+                              <WebAssistIcon name="download" aria-hidden="true" />
+                              {busyId === record.id ? "取消导出" : "导出 ZIP"}
+                            </button>
+                            <button
+                              type="button"
+                              className="wa-button is-danger"
+                              disabled={active || busyId !== undefined}
+                              onClick={() => void onDelete(record)}
+                            >
+                              <WebAssistIcon name="trash" aria-hidden="true" />
+                              {confirmId === record.id ? "再次确认删除" : "删除"}
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </li>
+              ))}
             </ul>
           ) : null}
           {error ? (

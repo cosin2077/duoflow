@@ -101,15 +101,16 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.74.0",
-  extensionVersion: "0.74.0",
-  clientSha256: "baa2056edb9c7bbd1b0dcece000e0fa13718cc5366418dc933d0ff86da9dbaf8",
-  clientToolContractSha256: "3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d",
+  clientVersion: "0.75.8",
+  extensionVersion: "0.75.8",
+  clientSha256: "c20748c4f82f3f4f6193780a4ae7e6e10e7666b4058ca1ba9d4ff09b8b858b3b",
+  clientToolContractSha256: "65c52ae1714285ea840e9a5f76c24175a6c136e4e5a5a8b8dfd3daf0bfcd4339",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 70,
-  behaviorTestsSha256: "75271c1e5f7775d34d3995b1ee78373d5171af7eaacf3218d9b3a4299e1e84c2",
+  behaviorTestsCount: 73,
+  behaviorTestsSha256: "c0b8bf62f13f813a8ec2b25b16606d08d60b7a0ee64fc54fcbad7af1948e4923",
   clientTools: [
     "add_element",
+    "analyze_image",
     "check_element",
     "click_at",
     "click_element",
@@ -145,6 +146,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "resolve_text",
     "memo",
     "memorize",
+    "monitor",
     "navigate",
     "network_log",
     "notify_user",
@@ -326,6 +328,9 @@ const CLIENT_CAPABILITIES = Object.freeze({
     "wa-task-pane",
   ],
   abortableExecution: ["new AbortController", "withToolTimeout", "controller.signal"],
+  independentMonitoring: ["createMonitorRuntime", 'name: "monitor"'],
+  originalImageAnalysis: ["ANALYZE_IMAGE_DEF", "readBytes", "requireCompleteOutput: true"],
+  boundedOutputRecovery: ["MAX_OUTPUT_LIMIT_RECOVERIES", "output-limit-recovery"],
   attachments: [
     "bindComposerDrop",
     "fileToPendingAtt",
