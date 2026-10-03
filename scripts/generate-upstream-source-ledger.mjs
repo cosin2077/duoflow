@@ -5,8 +5,8 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-
 import { readStableTextFile } from "./read-stable-file.mjs";
+import { readPinnedUpstreamSnapshot, UPSTREAM_COMMIT } from "./upstream-snapshot.mjs";
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -550,15 +550,14 @@ export function generateSourceLedger({
 async function main() {
   const root = process.cwd();
   const ledgerPath = path.resolve(root, "docs/upstream-source-ledger.json");
-  const clientPath = "../web-assist-server/userscript/tampermonkey.web-assist.js";
-  const serverRootPath = "../web-assist-server/src";
-  const [clientSource, serverSources, existingSource] = await Promise.all([
-    readStableTextFile(path.resolve(root, clientPath), {
-      validate: (source) => /^\s*\/\/\s*@version\s+[^\s]+\s*$/mu.test(source),
-    }),
-    discoverServerSources(root, serverRootPath),
-    readFile(ledgerPath, "utf8").catch(() => '{"regions":[]}'),
-  ]);
+  const snapshot = await readPinnedUpstreamSnapshot(root);
+  const { clientSource, clientPath } = snapshot;
+  const serverSources = snapshot.serverSources.map(({ path: file, source }) => ({
+    ...serverSourceIdentity(file.slice(4)),
+    path: `git:${UPSTREAM_COMMIT}:${file}`,
+    source,
+  }));
+  const existingSource = await readFile(ledgerPath, "utf8").catch(() => '{"regions":[]}');
   const ledger = generateSourceLedger({
     clientSource,
     serverSources,

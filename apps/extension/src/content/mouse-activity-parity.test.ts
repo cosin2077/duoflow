@@ -1,18 +1,11 @@
 import { webcrypto } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { type MouseActivitySnapshot, MouseActivityTracker } from "./mouse-activity";
 
-const upstreamSource = await readFile(
-  resolve(
-    import.meta.dirname,
-    "../../../../../web-assist-server/userscript/tampermonkey.web-assist.js",
-  ),
-  "utf8",
-);
+const upstreamSource = (await readUpstreamFile()).toString("utf8");
 const upstreamStartupMarker = "\n  // ---------- J. 启动 ----------";
 
 interface UpstreamMouseActivityApi {

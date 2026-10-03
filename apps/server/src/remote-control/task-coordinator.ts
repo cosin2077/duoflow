@@ -66,10 +66,26 @@ export interface RemoteTaskStore {
   ): Promise<{ task: PublicRemoteTask; duplicate: boolean }>;
   cancel(taskId: string): Promise<PublicRemoteTask>;
   navigate(taskId: string, token: string, url: string): Promise<PublicRemoteTask>;
-  resume(taskId: string, token: string, endpoint: unknown, convId: string): Promise<PublicRemoteTask>;
-  handoff(taskId: string, endpoint: unknown): Promise<{ task: PublicRemoteTask; claimToken: string }>;
-  open(taskId: string, claimToken: string, endpoint: unknown): Promise<{ task: PublicRemoteTask; duplicate: boolean }>;
-  disconnect(clientId: string, tabId?: string, documentId?: string): Promise<{ disconnected: true; changed: number }>;
+  resume(
+    taskId: string,
+    token: string,
+    endpoint: unknown,
+    convId: string,
+  ): Promise<PublicRemoteTask>;
+  handoff(
+    taskId: string,
+    endpoint: unknown,
+  ): Promise<{ task: PublicRemoteTask; claimToken: string }>;
+  open(
+    taskId: string,
+    claimToken: string,
+    endpoint: unknown,
+  ): Promise<{ task: PublicRemoteTask; duplicate: boolean }>;
+  disconnect(
+    clientId: string,
+    tabId?: string,
+    documentId?: string,
+  ): Promise<{ disconnected: true; changed: number }>;
   clients(): Promise<RemoteClient[]>;
   sweep(): Promise<{ changed: number }>;
   shutdown(): Promise<void>;
@@ -84,7 +100,9 @@ export interface RemoteTaskStats {
 }
 
 function record(value: unknown): UnknownRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as UnknownRecord) : {};
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as UnknownRecord)
+    : {};
 }
 
 function remoteString(value: unknown, name: string, maxLength: number, required = false): string {
@@ -110,16 +128,27 @@ function normalizeTaskInput(
   requestHash: string;
 } {
   const raw = record(input);
-  if (Object.keys(raw).length === 0) throw new AppError(400, "REMOTE_INVALID_INPUT", "任务参数格式无效");
+  if (Object.keys(raw).length === 0)
+    throw new AppError(400, "REMOTE_INVALID_INPUT", "任务参数格式无效");
   const action = remoteString(raw.action, "action", 32, true) as RemoteAction;
-  if (!ACTIONS.has(action)) throw new AppError(400, "REMOTE_INVALID_ACTION", `不支持的 action：${action}`);
+  if (!ACTIONS.has(action))
+    throw new AppError(400, "REMOTE_INVALID_ACTION", `不支持的 action：${action}`);
   const rawTarget = record(raw.target);
   const rawConversation = record(rawTarget.conversation);
-  const mode = remoteString(rawConversation.mode || "last", "conversation.mode", 16) as ConversationMode;
-  if (!MODES.has(mode)) throw new AppError(400, "REMOTE_INVALID_INPUT", "conversation.mode 仅支持 last、new 或 id");
+  const mode = remoteString(
+    rawConversation.mode || "last",
+    "conversation.mode",
+    16,
+  ) as ConversationMode;
+  if (!MODES.has(mode))
+    throw new AppError(400, "REMOTE_INVALID_INPUT", "conversation.mode 仅支持 last、new 或 id");
   const conversationId = remoteString(rawConversation.id, "conversation.id", 200);
   if (mode === "id" && !conversationId) {
-    throw new AppError(400, "REMOTE_INVALID_INPUT", "conversation.mode 为 id 时必须提供 conversation.id");
+    throw new AppError(
+      400,
+      "REMOTE_INVALID_INPUT",
+      "conversation.mode 为 id 时必须提供 conversation.id",
+    );
   }
   const rawInput = record(raw.input);
   const text = remoteString(rawInput.text, "input.text", TASK_TEXT_MAX, true);
@@ -210,10 +239,17 @@ function enterState(task: RemoteTask, status: RemoteTaskStatus, timestamp: numbe
 
 export function publicRemoteTask(task: RemoteTask | null): PublicRemoteTask | null {
   if (!task) return null;
-  const { requestHash: _requestHash, claim: rawClaim, execution: rawExecution, ...rest } = structuredClone(task);
+  const {
+    requestHash: _requestHash,
+    claim: rawClaim,
+    execution: rawExecution,
+    ...rest
+  } = structuredClone(task);
   const claim = rawClaim ? (({ token: _token, ...publicClaim }) => publicClaim)(rawClaim) : null;
   const execution = rawExecution
-    ? (({ token: _token, claimToken: _claimToken, ...publicExecution }) => publicExecution)(rawExecution)
+    ? (({ token: _token, claimToken: _claimToken, ...publicExecution }) => publicExecution)(
+        rawExecution,
+      )
     : null;
   return { ...rest, claim, execution };
 }
@@ -226,7 +262,8 @@ function exposeTask(task: RemoteTask): PublicRemoteTask {
 
 export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTaskStore {
   const now = options.now ?? Date.now;
-  const randomId = options.randomId ?? ((prefix: string) => `${prefix}_${crypto.randomBytes(16).toString("hex")}`);
+  const randomId =
+    options.randomId ?? ((prefix: string) => `${prefix}_${crypto.randomBytes(16).toString("hex")}`);
   const warn = options.warn ?? (() => undefined);
   const repository =
     options.repository ??
@@ -262,7 +299,10 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
   };
 
   const notify = registry.notify;
-  const taskMatchesEndpoint = (task: Pick<RemoteTask, "action" | "target">, endpoint: RemoteEndpoint): boolean => {
+  const taskMatchesEndpoint = (
+    task: Pick<RemoteTask, "action" | "target">,
+    endpoint: RemoteEndpoint,
+  ): boolean => {
     if (task.target.clientId && task.target.clientId !== endpoint.clientId) return false;
     if (task.target.tabId && task.target.tabId !== endpoint.tab.tabId) return false;
     if (task.action === "tab.open_run") return true;
@@ -308,7 +348,10 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         enterState(next, "uncertain", timestamp);
       } else if (next.status === "opening" && next.opening && timestamp >= next.opening.expiresAt) {
         enterState(next, "uncertain", timestamp);
-        Object.assign(next, { blockedReason: "开页已派发，目标未接纳，禁止自动重复开页", updatedAt: timestamp });
+        Object.assign(next, {
+          blockedReason: "开页已派发，目标未接纳，禁止自动重复开页",
+          updatedAt: timestamp,
+        });
       } else if (
         next.finishedAt === null &&
         DEADLINE_STATUSES.has(next.status) &&
@@ -319,9 +362,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         next.stateDeadlineAt = null;
         Object.assign(next, {
           error:
-            timedOutStatus === "cancel_requested" ? "取消请求超时，远程任务未确认终止" : "远程执行结果不确定窗口已超时",
+            timedOutStatus === "cancel_requested"
+              ? "取消请求超时，远程任务未确认终止"
+              : "远程执行结果不确定窗口已超时",
           blockedReason:
-            timedOutStatus === "cancel_requested" ? "等待取消确认超过 5 分钟" : "等待迟到终态事件超过 5 分钟",
+            timedOutStatus === "cancel_requested"
+              ? "等待取消确认超过 5 分钟"
+              : "等待迟到终态事件超过 5 分钟",
           finishedAt: timestamp,
           updatedAt: timestamp,
         });
@@ -347,13 +394,18 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         await sweepLocked();
         const timestamp = now();
         const { normalized, expiresAt, requestHash } = normalizeTaskInput(input, timestamp);
-        const existingId = normalized.idempotencyKey ? idempotency.get(normalized.idempotencyKey) : undefined;
+        const existingId = normalized.idempotencyKey
+          ? idempotency.get(normalized.idempotencyKey)
+          : undefined;
         if (existingId) {
           const existing = tasks.get(existingId);
-          if (existing?.requestHash === requestHash) return { task: exposeTask(existing), created: false };
+          if (existing?.requestHash === requestHash)
+            return { task: exposeTask(existing), created: false };
           throw new AppError(409, "REMOTE_IDEMPOTENCY_CONFLICT", "idempotencyKey 已被不同任务使用");
         }
-        if ([...tasks.values()].filter((task) => task.finishedAt === null).length >= ACTIVE_TASK_MAX) {
+        if (
+          [...tasks.values()].filter((task) => task.finishedAt === null).length >= ACTIVE_TASK_MAX
+        ) {
           throw new AppError(429, "REMOTE_TASK_LIMIT", "未完成的 Remote Control 任务已达上限");
         }
         const task: RemoteTask = {
@@ -363,7 +415,9 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           resolvedTabId: "",
           resolvedConvId: "",
           status: "queued",
-          blockedReason: registry.all().some((endpoint) => taskMatchesEndpoint(normalized, endpoint))
+          blockedReason: registry
+            .all()
+            .some((endpoint) => taskMatchesEndpoint(normalized, endpoint))
             ? ""
             : "waiting_target",
           claim: null,
@@ -401,8 +455,12 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           const claimed = await serialize(async () => {
             if (registry.closed() || poll.signal.aborted) return null;
             await sweepLocked();
-            for (const queued of [...tasks.values()].filter((candidate) => candidate.status === "queued")) {
-              const blockedReason = registry.all().some((known) => taskMatchesEndpoint(queued, known))
+            for (const queued of [...tasks.values()].filter(
+              (candidate) => candidate.status === "queued",
+            )) {
+              const blockedReason = registry
+                .all()
+                .some((known) => taskMatchesEndpoint(queued, known))
                 ? ""
                 : "waiting_target";
               if (queued.blockedReason === blockedReason) continue;
@@ -416,7 +474,9 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
             const task = [...tasks.values()]
               .filter(
                 (candidate) =>
-                  candidate.status === "queued" && !candidate.execution && taskMatchesEndpoint(candidate, endpoint),
+                  candidate.status === "queued" &&
+                  !candidate.execution &&
+                  taskMatchesEndpoint(candidate, endpoint),
               )
               .sort((a, b) => a.createdAt - b.createdAt || a.taskId.localeCompare(b.taskId))[0];
             if (!task) return null;
@@ -484,7 +544,8 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           throw new AppError(409, "REMOTE_CLAIM_INVALID", "开页 claim 与端点不一致");
         }
         if (task.opening) return { task: exposeTask(task), duplicate: true };
-        if (task.status !== "claimed") throw new AppError(409, "REMOTE_STATE_CONFLICT", "任务不接受开页");
+        if (task.status !== "claimed")
+          throw new AppError(409, "REMOTE_STATE_CONFLICT", "任务不接受开页");
         const next = cloneTask(task);
         enterState(next, "opening", now());
         next.opening = {
@@ -528,10 +589,17 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
             throw new AppError(409, "REMOTE_HANDOFF_CONFLICT", "目标已被其他 Tab 接纳");
           return { task: exposeTask(task), claimToken: task.execution.claimToken };
         }
-        if (currentClaim && currentClaim.tabId !== task.opening.tabId && currentClaim.tabId !== endpoint.tab.tabId) {
+        if (
+          currentClaim &&
+          currentClaim.tabId !== task.opening.tabId &&
+          currentClaim.tabId !== endpoint.tab.tabId
+        ) {
           throw new AppError(409, "REMOTE_HANDOFF_CONFLICT", "开页任务已交接给另一个 Tab");
         }
-        if (currentClaim?.tabId === endpoint.tab.tabId && currentClaim.documentId === endpoint.documentId) {
+        if (
+          currentClaim?.tabId === endpoint.tab.tabId &&
+          currentClaim.documentId === endpoint.documentId
+        ) {
           return { task: exposeTask(task), claimToken: currentClaim.token };
         }
         if (task.status !== "opening" || now() >= task.opening.expiresAt)
@@ -564,19 +632,34 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
         const documentId = remoteString(target.documentId, "documentId", 200, true);
         const endpoint = registry
           .all()
-          .find((item) => item.clientId === clientId && item.tab.tabId === tabId && item.documentId === documentId);
-        if (!endpoint) throw new AppError(409, "REMOTE_ENDPOINT_OFFLINE", "执行端点未登记或文档已失效");
+          .find(
+            (item) =>
+              item.clientId === clientId &&
+              item.tab.tabId === tabId &&
+              item.documentId === documentId,
+          );
+        if (!endpoint)
+          throw new AppError(409, "REMOTE_ENDPOINT_OFFLINE", "执行端点未登记或文档已失效");
         if (task.execution) {
           if (
             task.execution.claimToken === claimToken &&
             task.execution.clientId === clientId &&
             task.execution.tabId === tabId &&
             task.execution.convId === convId &&
-            new URL(endpoint.tab.url || `https://${endpoint.tab.host || "localhost"}`).origin === task.execution.origin
+            new URL(endpoint.tab.url || `https://${endpoint.tab.host || "localhost"}`).origin ===
+              task.execution.origin
           ) {
-            return { task: exposeTask(task), executionToken: task.execution.token, executionId: task.execution.id };
+            return {
+              task: exposeTask(task),
+              executionToken: task.execution.token,
+              executionId: task.execution.id,
+            };
           }
-          throw new AppError(409, "REMOTE_CLAIM_CONFLICT", "claimToken 无效或已接受任务的目标不一致");
+          throw new AppError(
+            409,
+            "REMOTE_CLAIM_CONFLICT",
+            "claimToken 无效或已接受任务的目标不一致",
+          );
         }
         if (!["claimed", "opening"].includes(task.status) || task.claim?.token !== claimToken)
           throw new AppError(409, "REMOTE_CLAIM_INVALID", "claimToken 无效或任务已不再可接受");
@@ -584,9 +667,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           throw new AppError(409, "REMOTE_CLAIM_EXPIRED", "claim 已过期");
         if (clientId !== task.claim.clientId)
           throw new AppError(409, "REMOTE_CLAIM_CONFLICT", "接受任务的 Client 与 claim 不一致");
-        if (tabId !== task.claim.tabId) throw new AppError(409, "REMOTE_TARGET_MISMATCH", "执行 Tab 与 claim 不一致");
+        if (tabId !== task.claim.tabId)
+          throw new AppError(409, "REMOTE_TARGET_MISMATCH", "执行 Tab 与 claim 不一致");
         if (task.action === "tab.open_run") {
-          if (!task.opening || new URL(endpoint.tab.url).origin !== new URL(task.input.url).origin) {
+          if (
+            !task.opening ||
+            new URL(endpoint.tab.url).origin !== new URL(task.input.url).origin
+          ) {
             throw new AppError(409, "REMOTE_TARGET_MISMATCH", "开页目标与执行页面不一致");
           }
         } else if (tabId !== task.claim.tabId) {
@@ -722,7 +809,10 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           .update(JSON.stringify({ type, result, error }), "utf8")
           .digest("hex");
         if (sequence <= task.execution.lastSequence) {
-          if (sequence === task.execution.lastSequence && eventHash === task.execution.lastEventHash)
+          if (
+            sequence === task.execution.lastSequence &&
+            eventHash === task.execution.lastEventHash
+          )
             return { task: exposeTask(task), duplicate: true };
           throw new AppError(409, "REMOTE_SEQUENCE_CONFLICT", "事件 sequence 重复或乱序");
         }
@@ -730,15 +820,24 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           throw new AppError(409, "REMOTE_SEQUENCE_GAP", "事件 sequence 必须连续");
         const next = cloneTask(task);
         const timestamp = now();
-        if (next.finishedAt !== null) throw new AppError(409, "REMOTE_STATE_CONFLICT", "任务已结束");
+        if (next.finishedAt !== null)
+          throw new AppError(409, "REMOTE_STATE_CONFLICT", "任务已结束");
         if (type === "running") {
           if (!["dispatched", "running", "cancel_requested", "uncertain"].includes(next.status))
-            throw new AppError(409, "REMOTE_STATE_CONFLICT", `任务状态 ${next.status} 不接受 running`);
+            throw new AppError(
+              409,
+              "REMOTE_STATE_CONFLICT",
+              `任务状态 ${next.status} 不接受 running`,
+            );
           if (next.status !== "cancel_requested") enterState(next, "running", timestamp);
           if (next.execution) next.execution.phase = "running";
         } else if (type === "queued") {
           if (!["dispatched", "cancel_requested", "uncertain"].includes(next.status))
-            throw new AppError(409, "REMOTE_STATE_CONFLICT", `任务状态 ${next.status} 不接受 queued`);
+            throw new AppError(
+              409,
+              "REMOTE_STATE_CONFLICT",
+              `任务状态 ${next.status} 不接受 queued`,
+            );
           if (next.execution) next.execution.phase = "queued";
         } else if (type === "uncertain") {
           if (TERMINAL.has(next.status))
@@ -807,7 +906,9 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
             .all()
             .some(
               (endpoint) =>
-                endpoint.clientId === id && endpoint.tab.tabId === tabId && endpoint.documentId === documentId,
+                endpoint.clientId === id &&
+                endpoint.tab.tabId === tabId &&
+                endpoint.documentId === documentId,
             )
         )
           return { disconnected: true, changed: 0 };
@@ -817,7 +918,11 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
           if (task.execution?.clientId === id) cancelDeliveredAt.delete(task.taskId);
           const next = cloneTask(task);
           const timestamp = now();
-          if (next.status === "claimed" && next.claim?.clientId === id && (!tabId || next.claim.tabId === tabId)) {
+          if (
+            next.status === "claimed" &&
+            next.claim?.clientId === id &&
+            (!tabId || next.claim.tabId === tabId)
+          ) {
             enterState(next, "queued", timestamp);
             Object.assign(next, { claim: null, updatedAt: timestamp });
           } else if (
@@ -857,8 +962,13 @@ export function createRemoteTaskStore(options: RemoteTaskStoreOptions): RemoteTa
       await initialize();
       await serialize(sweepLocked);
       const statusCounts: Partial<Record<RemoteTaskStatus, number>> = {};
-      for (const task of tasks.values()) statusCounts[task.status] = (statusCounts[task.status] ?? 0) + 1;
-      return { statusCounts, onlineClients: registry.clients().length, activeLongPolls: registry.activeLongPolls() };
+      for (const task of tasks.values())
+        statusCounts[task.status] = (statusCounts[task.status] ?? 0) + 1;
+      return {
+        statusCounts,
+        onlineClients: registry.clients().length,
+        activeLongPolls: registry.activeLongPolls(),
+      };
     },
   };
 }

@@ -266,7 +266,10 @@ export class MemoryService {
     if (entry === undefined) return undefined;
     const parsed = MemoryEntrySchema.parse(entry);
     const site = new URL(pageUrl).hostname;
-    if ((!includeInactive && parsed.active === false) || (parsed.scope === "site" && parsed.site !== site))
+    if (
+      (!includeInactive && parsed.active === false) ||
+      (parsed.scope === "site" && parsed.site !== site)
+    )
       return undefined;
     return parsed;
   }

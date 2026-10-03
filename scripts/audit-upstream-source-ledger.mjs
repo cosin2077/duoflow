@@ -6,6 +6,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { readUpstreamFile, upstreamGitPath } from "./upstream-snapshot.mjs";
+
 const COMPLETE_STATUSES = new Set([
   "oracle-verified",
   "native-upgrade-verified",
@@ -98,7 +100,9 @@ export async function auditSourceLedger({
   validateLedgerShape(ledger);
   const entries = await Promise.all(
     Object.entries(ledger.files).map(async ([key, descriptor]) => {
-      const source = await readFile(descriptor.path, "utf8");
+      const source = descriptor.path.startsWith("git:")
+        ? (await readUpstreamFile(upstreamGitPath(descriptor.path), rootDirectory)).toString("utf8")
+        : await readFile(path.resolve(rootDirectory, descriptor.path), "utf8");
       const lines = sourceLines(source);
       if (lines.length !== descriptor.lineCount) {
         throw new Error(

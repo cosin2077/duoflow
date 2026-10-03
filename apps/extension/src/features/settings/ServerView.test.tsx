@@ -68,7 +68,7 @@ describe("ServerView connection lifecycle", () => {
     expect(screen.queryByText("Server 连接失败")).not.toBeInTheDocument();
   });
 
-  it("exposes Archive v4 target and disables automatic backup when the target is cleared", () => {
+  it("exposes Archive v5 target and disables automatic backup when the target is cleared", () => {
     const onArchiveChange = vi.fn();
     const source: ServerSource = {
       health: vi.fn(async () => ({ ok: true as const, version: "old", capabilities: [] })),
@@ -89,10 +89,10 @@ describe("ServerView connection lifecycle", () => {
       />,
     );
 
-    const provider = screen.getByLabelText("Archive v4 自动备份目标");
+    const provider = screen.getByLabelText("Archive v5 自动备份目标");
     expect(provider).toHaveValue("server");
     expect(
-      screen.getByRole("checkbox", { name: "会话变更后自动创建 Archive v4 归档" }),
+      screen.getByRole("checkbox", { name: "会话变更后自动创建 Archive v5 归档" }),
     ).toBeChecked();
 
     fireEvent.change(provider, { target: { value: "" } });

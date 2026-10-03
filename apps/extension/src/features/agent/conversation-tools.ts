@@ -5,17 +5,16 @@ import {
   ConversationIdSchema,
   ConversationSchema,
   domainError,
+  SettingsSnapshotSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
-
 import type { WebAssistDatabase } from "../../platform/storage/database";
-import type { ToolRegistry } from "../tools/registry";
-import { defineTool, objectParameters } from "./tool-definition";
-import { registerConversationExportTool } from "./conversation-export";
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
 import type { ArtifactService } from "../artifacts/service";
+import type { ToolRegistry } from "../tools/registry";
 import type { AgentConfigSettingsAdapter } from "./agent-config-tools";
 import type { BrowserRuntimeToolDependencies } from "./browser-runtime-tools";
+import { registerConversationExportTool } from "./conversation-export";
+import { defineTool, objectParameters } from "./tool-definition";
 
 const SearchConversationsSchema = z
   .object({

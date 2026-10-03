@@ -10,10 +10,15 @@ import {
 import { z } from "zod";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
-import type { ToolRegistry } from "../tools/registry";
-import type { ToolExecutionContext } from "../tools/registry";
+import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { ConversationStateStore } from "./conversation-state";
 import { validateCustomToolImplementation } from "./runtime-customization";
+import {
+  SharedMemoActionSchema,
+  SharedStoreActionSchema,
+  SharedStoreService,
+  sharedStoreToolCapability,
+} from "./shared-store";
 import {
   renderSkillGuide,
   type SkillGuide,
@@ -27,12 +32,6 @@ import {
   validateSkillGuideParameters,
 } from "./skill-guides";
 import { defineTool, objectParameters } from "./tool-definition";
-import {
-  SharedMemoActionSchema,
-  SharedStoreActionSchema,
-  SharedStoreService,
-  sharedStoreToolCapability,
-} from "./shared-store";
 
 const KeySchema = z
   .string()
@@ -265,11 +264,17 @@ export class ToolStateService {
     return this.conversationState.clear(conversationId, key);
   }
 
-  async global(input: z.infer<typeof SharedStoreActionSchema>, context: Partial<ToolExecutionContext> = {}): Promise<unknown> {
+  async global(
+    input: z.infer<typeof SharedStoreActionSchema>,
+    context: Partial<ToolExecutionContext> = {},
+  ): Promise<unknown> {
     return this.sharedStore.executeData(input, context);
   }
 
-  async memo(input: z.infer<typeof SharedMemoActionSchema>, context: Partial<ToolExecutionContext> = {}): Promise<unknown> {
+  async memo(
+    input: z.infer<typeof SharedMemoActionSchema>,
+    context: Partial<ToolExecutionContext> = {},
+  ): Promise<unknown> {
     return this.sharedStore.executeMemo(input, context);
   }
 
@@ -821,7 +826,10 @@ export function registerStateTools(
         "读写跨站结构化共享资料；get 返回实际 JSON，set/delete 使用 expectedRevision，写入需 confirmed:true",
         objectParameters(
           {
-            action: { type: "string", enum: ["info", "list", "search", "get", "set", "delete", "link_task"] },
+            action: {
+              type: "string",
+              enum: ["info", "list", "search", "get", "set", "delete", "link_task"],
+            },
             namespace: { type: "string", maxLength: 256 },
             key: { type: "string" },
             value: {},
@@ -839,8 +847,9 @@ export function registerStateTools(
       ),
       async (call, context) => ({
         observation:
-          JSON.stringify(await state.global(SharedStoreActionSchema.parse(call.arguments), context)) ??
-          "null",
+          JSON.stringify(
+            await state.global(SharedStoreActionSchema.parse(call.arguments), context),
+          ) ?? "null",
       }),
       (call) => sharedStoreToolCapability(call),
     )

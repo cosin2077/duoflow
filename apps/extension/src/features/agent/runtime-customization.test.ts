@@ -181,9 +181,7 @@ describe("Agent runtime customization", () => {
     );
     const payload = JSON.parse(runtime.contextMessages[0] ?? "null").payload;
     expect(JSON.stringify(payload.global)).toContain("latest structured memory");
-    expect(JSON.stringify(payload.global)).not.toContain(
-      "latest structured memory".repeat(20),
-    );
+    expect(JSON.stringify(payload.global)).not.toContain("latest structured memory".repeat(20));
   });
 
   it("orders compacted history first and then orders memories by last update", () => {
@@ -222,7 +220,9 @@ describe("Agent runtime customization", () => {
         skills: [],
       },
     );
-    const globalMemory = JSON.stringify(JSON.parse(runtime.contextMessages[0] ?? "null").payload.global);
+    const globalMemory = JSON.stringify(
+      JSON.parse(runtime.contextMessages[0] ?? "null").payload.global,
+    );
 
     expect(globalMemory).toContain("compacted history");
     expect(globalMemory).toContain("newer created entry");

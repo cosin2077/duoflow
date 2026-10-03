@@ -166,8 +166,7 @@ export function buildAgentRuntimeCustomization(
   const orderedMemories = [...knowledge.memories].sort(compareMemoryOrder);
   const globalEntries = orderedMemories.filter(({ scope }) => scope === "global");
   const siteEntries = orderedMemories.filter(
-    ({ scope, site: memorySite }) =>
-      scope === "site" && key !== undefined && memorySite === key,
+    ({ scope, site: memorySite }) => scope === "site" && key !== undefined && memorySite === key,
   );
   const projectMemory = (entries: typeof orderedMemories, legacyText: string) => {
     const legacyLines = boundedMemory(legacyText)
@@ -175,12 +174,12 @@ export function buildAgentRuntimeCustomization(
       .map((line) => line.trim())
       .filter(Boolean);
     const overview = [
-      ...legacyLines.slice(0, MEMORY_OVERVIEW_MAX_ITEMS).map((content) =>
-        content.slice(0, MEMORY_ENTRY_PREVIEW_MAX_CHARS),
-      ),
-      ...entries.slice(0, MEMORY_OVERVIEW_MAX_ITEMS).map(({ content }) =>
-        content.slice(0, MEMORY_ENTRY_PREVIEW_MAX_CHARS),
-      ),
+      ...legacyLines
+        .slice(0, MEMORY_OVERVIEW_MAX_ITEMS)
+        .map((content) => content.slice(0, MEMORY_ENTRY_PREVIEW_MAX_CHARS)),
+      ...entries
+        .slice(0, MEMORY_OVERVIEW_MAX_ITEMS)
+        .map(({ content }) => content.slice(0, MEMORY_ENTRY_PREVIEW_MAX_CHARS)),
     ].slice(0, MEMORY_OVERVIEW_MAX_ITEMS);
     const directory = entries.slice(0, MEMORY_DIRECTORY_MAX_ITEMS).map((entry) => ({
       id: entry.id,
@@ -194,7 +193,10 @@ export function buildAgentRuntimeCustomization(
     };
   };
   const globalMemory = projectMemory(globalEntries, settings.extensions.globalMemory);
-  const siteMemory = projectMemory(siteEntries, key ? (settings.extensions.siteMemory[key] ?? "") : "");
+  const siteMemory = projectMemory(
+    siteEntries,
+    key ? (settings.extensions.siteMemory[key] ?? "") : "",
+  );
   const globalPrompt =
     key !== undefined && Object.hasOwn(settings.extensions.systemPromptOverrides, key)
       ? (settings.extensions.systemPromptOverrides[key] ?? "")

@@ -19,7 +19,8 @@
       "!docs/upstream-source-ledger.json",
       "!docs/upstream-surface-index.json",
       "!apps/server/test/fixtures",
-      "!archived"
+      "!archived",
+      "!apps/extension/public/vendor"
     ]
   },
   "formatter": {

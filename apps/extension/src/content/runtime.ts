@@ -22,8 +22,8 @@ import { collectAllAnnotationPages } from "./annotation-pagination";
 import { createDocumentIdentity, type DocumentIdentity } from "./document-identity";
 import { ContentPageExecutor } from "./executor";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
-import { PageToolBridgeClient } from "./page-tool-bridge";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
+import { PageToolBridgeClient } from "./page-tool-bridge";
 
 const PageExecuteParamsSchema = z
   .object({ documentId: z.string().min(1), command: PageCommandSchema })
@@ -221,8 +221,10 @@ export function installContentExecutor(): InstalledContentExecutor {
   };
   chrome.runtime.onMessage.addListener(onConsoleFlushRequest);
   const authorizedPageToolDigests = new Map<string, Set<string>>();
-  const pageTools = new PageToolBridgeClient(window, 5_000, (name, digest) =>
-    authorizedPageToolDigests.get(name)?.has(digest) ?? false,
+  const pageTools = new PageToolBridgeClient(
+    window,
+    5_000,
+    (name, digest) => authorizedPageToolDigests.get(name)?.has(digest) ?? false,
   );
   const pageSiteToolRegistration = new PageSiteToolRegistrationBridge({
     target: window,

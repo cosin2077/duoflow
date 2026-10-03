@@ -1,15 +1,10 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { computeModelRetryDelayMs } from "../agent/run-agent";
 import { parseRetryAfterMs, providerHttpError } from "./errors";
 
-const upstreamPath = resolve(
-  import.meta.dirname,
-  "../../../../../web-assist-server/userscript/tampermonkey.web-assist.js",
-);
-const upstreamSource = await readFile(upstreamPath, "utf8");
+const upstreamSource = (await readUpstreamFile()).toString("utf8");
 
 function extractFunction(source: string, name: string): string {
   const match = new RegExp(`^  function ${name}\\b`, "mu").exec(source);

@@ -207,8 +207,7 @@ export function registerMemoryTools(registry: ToolRegistry, memories: MemoryServ
                 id: record.id,
                 scope: record.scope,
                 ...(record.site === undefined ? {} : { site: record.site }),
-                title:
-                  record.title ?? record.content.split("\n", 1)[0]?.slice(0, 100) ?? "",
+                title: record.title ?? record.content.split("\n", 1)[0]?.slice(0, 100) ?? "",
                 ...(record.verifiedAt === undefined ? {} : { verifiedAt: record.verifiedAt }),
                 ...(record.sourceConversationId === undefined
                   ? {}

@@ -38,7 +38,10 @@ test("JsonRemoteTaskRepository 保持 taskId.json 布局并可保存、加载、
   const repository = new JsonRemoteTaskRepository(root);
 
   await repository.save(task());
-  assert.equal(JSON.parse(await readFile(path.join(root, "tasks", "rt-one.json"), "utf8")).taskId, "rt-one");
+  assert.equal(
+    JSON.parse(await readFile(path.join(root, "tasks", "rt-one.json"), "utf8")).taskId,
+    "rt-one",
+  );
   assert.deepEqual(await repository.loadAll(), [task()]);
   await repository.delete("rt-one");
   assert.deepEqual(await repository.loadAll(), []);
@@ -52,7 +55,9 @@ test("JsonRemoteTaskRepository 拒绝文件名不匹配和损坏任务且不允�
   await writeFile(path.join(tasks, "forged.json"), JSON.stringify(task("different")), "utf8");
   await writeFile(path.join(tasks, "broken.json"), "{", "utf8");
   const warnings: string[] = [];
-  const repository = new JsonRemoteTaskRepository(root, { warn: (message) => warnings.push(message) });
+  const repository = new JsonRemoteTaskRepository(root, {
+    warn: (message) => warnings.push(message),
+  });
 
   await assert.rejects(repository.loadAll(), /无法加载任务文件/);
   assert.equal(warnings.length, 1);

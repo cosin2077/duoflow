@@ -291,9 +291,14 @@ export function createChromeDriveBackupService(
     disconnectAuth: () => auth.disconnect(),
     testConnection: (clientId) => client.testConnection(clientId),
     async createEncryptedBackup(passphrase) {
-      const payload = await createPortableBackup(database, await settings.getSnapshot(), Date.now(), {
-        includeSiteApiKeys: true,
-      });
+      const payload = await createPortableBackup(
+        database,
+        await settings.getSnapshot(),
+        Date.now(),
+        {
+          includeSiteApiKeys: true,
+        },
+      );
       return exportEncryptedBackup(payload, passphrase);
     },
     async restoreEncryptedBackup(data, passphrase) {

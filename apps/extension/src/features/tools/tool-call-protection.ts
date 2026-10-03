@@ -14,9 +14,7 @@ function storageKey(toolCallId: ToolCall["id"]): string {
   return `${STORAGE_PREFIX}${toolCallId}`;
 }
 
-function protectedHeaders(
-  call: Pick<ToolCall, "name" | "arguments">,
-): unknown {
+function protectedHeaders(call: Pick<ToolCall, "name" | "arguments">): unknown {
   if (call.name !== "download_file" && call.name !== "llm_process") return undefined;
   const arguments_ = call.arguments;
   if (call.name === "llm_process") {
@@ -27,8 +25,7 @@ function protectedHeaders(
   const filtered = Object.fromEntries(
     Object.entries(headers).filter(
       ([name, value]) =>
-        name.trim() &&
-        (call.name === "llm_process" || (value != null && String(value).trim())),
+        name.trim() && (call.name === "llm_process" || (value != null && String(value).trim())),
     ),
   );
   return Object.keys(filtered).length === 0 ? undefined : filtered;

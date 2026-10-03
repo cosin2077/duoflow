@@ -1,8 +1,7 @@
 import { webcrypto } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
+import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 
 import {
   ArchiveManifestSchema,
@@ -70,13 +69,7 @@ describe("archive v1 integrity", () => {
 
   it("passes the frozen upstream Client validator with the same manifest and chunks", async () => {
     const { manifest, chunks } = await bundle();
-    const source = await readFile(
-      resolve(
-        import.meta.dirname,
-        "../../../../../../web-assist-server/userscript/tampermonkey.web-assist.js",
-      ),
-      "utf8",
-    );
+    const source = (await readUpstreamFile()).toString("utf8");
     const start = source.indexOf("  function normalizePageAnnotationArchive(");
     const end = source.indexOf("  function createArchiveTransfer(", start);
     const byteStart = source.indexOf("  function serializedGmValueBytes(");

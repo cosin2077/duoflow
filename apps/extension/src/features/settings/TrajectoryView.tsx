@@ -191,7 +191,9 @@ export function TrajectoryView({
             aria-labelledby="wa-trajectory-detailed-sse-label"
             aria-describedby="wa-trajectory-detailed-sse-description"
             checked={settings.agent.trajectoryDetailedSse}
-            onChange={(event) => updateAgent({ trajectoryDetailedSse: event.currentTarget.checked })}
+            onChange={(event) =>
+              updateAgent({ trajectoryDetailedSse: event.currentTarget.checked })
+            }
           />
           <span className="wa-switch-track" aria-hidden="true" />
         </label>

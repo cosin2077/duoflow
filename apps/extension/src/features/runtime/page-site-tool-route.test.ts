@@ -1,14 +1,14 @@
-import { createId, SettingsSnapshotSchema, type SettingsSnapshot } from "@web-assist/contracts";
+import { createId, type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 
 import { DocumentRegistry } from "../supervisor/document-registry";
 import { createPageSiteToolRoute } from "./page-site-tool-route";
 import {
-  SiteToolRegistrationInputSchema,
+  normalizeSiteToolRegistration,
   SITE_TOOL_REGISTRATION_APPROVAL_STORAGE_KEY,
   SITE_TOOL_REGISTRATION_SESSION_STORAGE_KEY,
+  SiteToolRegistrationInputSchema,
   SiteToolRegistrationStore,
-  normalizeSiteToolRegistration,
 } from "./site-tool-registration";
 
 const extensionId = "extension-id";
@@ -145,7 +145,9 @@ describe("page site tool registration route", () => {
         toolName: "register_site_tools",
         target: { tabId: 7, frameId: 0, documentId: "chrome-document" },
         arguments: expect.objectContaining({
-          tools: [expect.objectContaining({ implementation: "async (args) => ({ ok: true, args })" })],
+          tools: [
+            expect.objectContaining({ implementation: "async (args) => ({ ok: true, args })" }),
+          ],
         }),
       }),
     );
@@ -178,9 +180,9 @@ describe("page site tool registration route", () => {
     expect(first).toMatchObject({ ok: true, value: { approved: true } });
     expect(second).toMatchObject({ ok: true, value: { approved: true } });
     expect(approvals.request).toHaveBeenCalledTimes(2);
-    expect((first as { value: { toolDigests: Record<string, string> } }).value.toolDigests).not.toEqual(
-      (second as { value: { toolDigests: Record<string, string> } }).value.toolDigests,
-    );
+    expect(
+      (first as { value: { toolDigests: Record<string, string> } }).value.toolDigests,
+    ).not.toEqual((second as { value: { toolDigests: Record<string, string> } }).value.toolDigests);
   });
 
   it("rejects built-in conflicts before opening an approval", async () => {

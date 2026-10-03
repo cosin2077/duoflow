@@ -1,9 +1,9 @@
+import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import "fake-indexeddb/auto";
 
 import { Blob as NodeBlob } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import {
   ArtifactIdSchema,
@@ -211,35 +211,16 @@ const upstreamToolAuditSchema = z.object({
 
 async function loadUpstreamToolAudit() {
   const workspaceRoot = path.resolve(process.cwd(), "../..");
-  const auditUrl = pathToFileURL(
-    path.join(workspaceRoot, "scripts/audit-upstream-alignment.mjs"),
-  ).href;
-  const auditModule = (await import(auditUrl)) as {
-    UPSTREAM_BASELINE: unknown;
-    auditUpstreamFiles(input: {
-      clientPath: string;
-      serverDir: string;
-      expected: unknown;
-    }): Promise<unknown>;
-  };
-  return upstreamToolAuditSchema.parse(
-    await auditModule.auditUpstreamFiles({
-      clientPath: path.resolve(
-        workspaceRoot,
-        "../web-assist-server/userscript/tampermonkey.web-assist.js",
-      ),
-      serverDir: path.resolve(workspaceRoot, "../web-assist-server"),
-      expected: auditModule.UPSTREAM_BASELINE,
-    }),
-  ).client;
+  const index = JSON.parse(
+    await readFile(path.join(workspaceRoot, "docs/upstream-surface-index.json"), "utf8"),
+  ) as { tools: Array<{ name: string }> };
+  return upstreamToolAuditSchema.parse({
+    client: { tools: index.tools.map(({ name }) => name), toolContracts: index.tools },
+  }).client;
 }
 
 async function loadUpstreamDownloadTool() {
-  const workspaceRoot = path.resolve(process.cwd(), "../..");
-  const source = await readFile(
-    path.join(workspaceRoot, "../web-assist-server/userscript/tampermonkey.web-assist.js"),
-    "utf8",
-  );
+  const source = (await readUpstreamFile()).toString("utf8");
   const pathMatch = source.match(/^ {2}function normalizeDownloadPath\b[\s\S]*?^ {2}\}\n/m);
   if (!pathMatch || pathMatch.index === undefined) {
     throw new Error("Current upstream download path normalizer is missing");

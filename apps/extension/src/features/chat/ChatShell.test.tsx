@@ -1523,13 +1523,15 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "关闭 Web Assist" }));
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
-    await user.click(screen.getByRole("button", { name: "重命名 表单填写" }));
+    await user.click(screen.getByRole("button", { name: "会话操作：表单填写" }));
+    await user.click(screen.getByRole("menuitem", { name: "重命名 表单填写" }));
     const titleEditor = screen.getByRole("textbox", { name: "重命名会话" });
     await user.clear(titleEditor);
     await user.type(titleEditor, "资料整理");
     await user.click(screen.getByRole("button", { name: "保存会话名称" }));
 
-    await user.click(screen.getByRole("button", { name: "删除 表单填写" }));
+    await user.click(screen.getByRole("button", { name: "会话操作：表单填写" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除 表单填写" }));
     await user.click(screen.getByRole("button", { name: "确认删除 表单填写" }));
 
     expect(onSelectConversation).toHaveBeenCalledWith(secondRunId);

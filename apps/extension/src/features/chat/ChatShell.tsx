@@ -13,6 +13,7 @@ import type {
 import { type PointerEventHandler, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
 import type { ClipEntry } from "../research/clips";
+import { ActionMenu } from "./ActionMenu";
 import { ActivityBar } from "./ActivityBar";
 import { ApprovalPrompt } from "./ApprovalPrompt";
 import { AttachmentDropOverlay, useAttachmentDrop } from "./AttachmentDropZone";
@@ -287,42 +288,44 @@ export function ChatShell({
           >
             <WebAssistIcon name="plus" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            className="wa-header-button"
-            aria-label="打开文件工作区"
-            title="文件工作区"
-            onClick={() => {
-              if (!activeRunId) return;
-              setLibraryCloseRequest((current) => current + 1);
-              setFilesOpen(true);
-              onOpenFiles?.();
-            }}
-          >
-            <WebAssistIcon name="folder" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="wa-header-button"
-            aria-label="压缩上下文"
-            title="压缩上下文"
-            disabled={active.includes(status)}
-            onClick={() => onCompact?.()}
-          >
-            <WebAssistIcon name="archive" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="wa-header-button"
-            aria-label="打开设置"
-            title="打开设置"
-            onClick={() => {
-              setLibraryCloseRequest((current) => current + 1);
-              onOpenSettings?.();
-            }}
-          >
-            <WebAssistIcon name="settings" aria-hidden="true" />
-          </button>
+          <ActionMenu label="更多对话操作" inline>
+            <button
+              type="button"
+              className="wa-header-button"
+              aria-label="打开文件工作区"
+              title="文件工作区"
+              onClick={() => {
+                if (!activeRunId) return;
+                setLibraryCloseRequest((current) => current + 1);
+                setFilesOpen(true);
+                onOpenFiles?.();
+              }}
+            >
+              <WebAssistIcon name="folder" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="wa-header-button"
+              aria-label="压缩上下文"
+              title="压缩上下文"
+              disabled={active.includes(status)}
+              onClick={() => onCompact?.()}
+            >
+              <WebAssistIcon name="archive" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="wa-header-button"
+              aria-label="打开设置"
+              title="打开设置"
+              onClick={() => {
+                setLibraryCloseRequest((current) => current + 1);
+                onOpenSettings?.();
+              }}
+            >
+              <WebAssistIcon name="settings" aria-hidden="true" />
+            </button>
+          </ActionMenu>
           <button
             type="button"
             className="wa-header-button"

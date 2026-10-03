@@ -77,16 +77,7 @@ test("OpenAPI 与 Scalar 使用运行时路由契约并受鉴权保护", async (
   assert.deepEqual(
     document.paths[`${API}/health`].get.responses["200"].content["application/json"].schema
       .required,
-    [
-      "ok",
-      "name",
-      "version",
-      "serverVersion",
-      "basePath",
-      "capabilities",
-      "root",
-      "uptime",
-    ],
+    ["ok", "name", "version", "serverVersion", "basePath", "capabilities", "root", "uptime"],
   );
   assert.equal(
     document.paths[`${API}/tts/edge`].post.responses["200"].content["audio/mpeg"].schema.format,
