@@ -38,6 +38,7 @@ import {
   uploadElementFiles,
 } from "./dom-actions";
 import { createDomSnapshot } from "./dom-snapshot";
+import { observeMonitor } from "./monitor-observation";
 import { MouseActivityTracker } from "./mouse-activity";
 import { NetworkObserver } from "./network-observer";
 import { type AgentOperationPointer, createAgentOperationPointer } from "./operation-pointer";
@@ -832,6 +833,8 @@ export class ContentPageExecutor {
       case "wait":
         await new Promise((resolve) => setTimeout(resolve, command.milliseconds));
         return { waited: command.milliseconds };
+      case "observeMonitor":
+        return observeMonitor(document, command.selector);
       case "waitFor": {
         const started = Date.now();
         const matches = () => {

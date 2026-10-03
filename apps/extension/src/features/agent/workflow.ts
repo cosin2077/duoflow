@@ -3003,6 +3003,7 @@ export class AgentWorkflow {
           "runtime_recovered",
           { source: "service-worker", checkpoint: "assistant-complete" },
         );
+
         const continuation = await this.decideAutoSteering(
           recovered,
           snapshot.messages,
@@ -3800,6 +3801,8 @@ export class AgentWorkflow {
         result = await runAgent({
           runId: initial.run.id,
           sessionId: initial.conversation.id,
+          hasQueuedInstructions: async () =>
+            (await this.queue.listPending(conversationId)).length > 0,
           messages: runtimeMessages,
           tools: [...this.options.tools, ...runtimeTools],
           provider: wrappedProvider,
@@ -3910,6 +3913,13 @@ export class AgentWorkflow {
         ) {
           break;
         }
+
+        if (
+          result.independentWait &&
+          result.status === "completed" &&
+          !active.steering.hasPending()
+        )
+          break;
         const continuation = await this.decideAutoSteering(
           run,
           messages,

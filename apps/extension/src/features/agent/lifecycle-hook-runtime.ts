@@ -52,6 +52,7 @@ const HookCallSchema = z
       "notify",
       "tools.call",
       "files.stage.begin",
+      "files.readBytes",
       "files.stage.chunk",
       "files.stage.finish",
       "files.stage.abort",
@@ -118,6 +119,7 @@ interface Grant {
   target: LifecycleHookRuntimeTarget;
   controller: AbortController;
   fileStreams: Map<string, FileStreamStage>;
+  readSources: Map<string, { bytes: Uint8Array; file: Record<string, unknown> }>;
   ready?: Promise<void>;
 }
 
@@ -158,6 +160,12 @@ interface BrokerOptions {
   storage: LifecycleHookRuntimeStore;
   storageChanges?: LifecycleHookRuntimeStorageChanges;
   persistence?: LifecycleHookRuntimePersistence;
+  readFile?(
+    target: { fileRef: string },
+    conversationId: string,
+    origin: string,
+    signal: AbortSignal,
+  ): Promise<{ bytes: Uint8Array; file: Record<string, unknown> }>;
   callTool?(input: {
     hookId: string;
     revision: number;
@@ -497,6 +505,7 @@ export class LifecycleHookRuntimeBroker {
         ? {}
         : { stateConversationId: input.stateConversationId }),
       fileStreams: new Map(),
+      readSources: new Map(),
       target: { ...input.target },
       controller,
       expiresAt: this.now() + TOKEN_TTL_MS,
@@ -549,6 +558,7 @@ export class LifecycleHookRuntimeBroker {
       controller: new AbortController(),
       expiresAt: stored.expiresAt,
       fileStreams: new Map(),
+      readSources: new Map(),
     };
     for (const stage of (await this.options.persistence?.listStages(token)) ?? []) {
       if (
@@ -849,6 +859,56 @@ export class LifecycleHookRuntimeBroker {
             message: args.text,
           });
           return { ok: true, value: { id } };
+        }
+        case "files.readBytes": {
+          const args = parseInput(
+            z
+              .object({
+                fileRef: z.string().min(1).max(4096),
+                offset: z.number().int().nonnegative(),
+                limit: z.number().int().min(1).max(262144),
+                release: z.boolean().default(false),
+              })
+              .strict(),
+            input,
+          );
+          if (
+            !grant.stateConversationId ||
+            !grant.allowedToolNames.includes("file_system") ||
+            !this.options.readFile
+          )
+            throw domainError("PERMISSION_DENIED", "Hook文件原件读取需要已授权会话FileSystem");
+          let source = grant.readSources.get(args.fileRef);
+          if (!source) {
+            if (grant.readSources.size >= 2)
+              throw domainError("QUOTA_EXCEEDED", "一次最多读取两份文件原件，请先释放已读取文件");
+            source = await this.options.readFile(
+              { fileRef: args.fileRef },
+              grant.stateConversationId,
+              grant.target.origin,
+              grant.controller.signal,
+            );
+            if (source.bytes.byteLength > 30 * 1024 * 1024)
+              throw domainError("QUOTA_EXCEEDED", "文件原件超过30MiB");
+            grant.readSources.set(args.fileRef, source);
+          }
+          grant.controller.signal.throwIfAborted();
+          if (args.offset > source.bytes.byteLength)
+            throw domainError("INVALID_MESSAGE", "读取offset超过文件大小");
+          const bytes = source.bytes.subarray(args.offset, args.offset + args.limit);
+          let binary = "";
+          for (let index = 0; index < bytes.length; index += 32768)
+            binary += String.fromCharCode(...bytes.subarray(index, index + 32768));
+          const value = {
+            base64: btoa(binary),
+            offset: args.offset,
+            nextOffset: args.offset + bytes.length,
+            bytes: source.bytes.byteLength,
+            complete: args.offset + bytes.length === source.bytes.byteLength,
+            file: source.file,
+          };
+          if (args.release) grant.readSources.delete(args.fileRef);
+          return { ok: true, value };
         }
         case "files.stage.begin": {
           const args = parseInput(
@@ -1172,6 +1232,7 @@ export class LifecycleHookRuntimeBroker {
     if (!grant) return false;
     grant.controller.abort(new DOMException("Lifecycle Hook capability revoked", "AbortError"));
     grant.fileStreams.clear();
+    grant.readSources.clear();
     for (const watch of this.storageWatchers) {
       if (watch.token === token) watch.stop();
     }

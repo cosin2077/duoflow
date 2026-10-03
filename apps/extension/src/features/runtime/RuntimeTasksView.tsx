@@ -6,6 +6,11 @@ export interface RuntimeTaskSource {
   list(): Promise<RuntimeTask[]>;
   cancel(id: string): Promise<boolean>;
   setEnabled(id: string, enabled: boolean): Promise<RuntimeTask | undefined>;
+  manageMonitor?(
+    id: string,
+    action: "pause" | "resume" | "cancel" | "remove",
+    revision: number,
+  ): Promise<unknown>;
 }
 
 export interface RuntimeTaskSummary {
@@ -91,6 +96,19 @@ export function RuntimeTasksView({
       })
       .catch(() => setError(enabled ? "启用任务失败" : "停用任务失败"));
   };
+  const [busyId, setBusyId] = useState<string>();
+  const manageMonitor = (task: RuntimeTask, action: "pause" | "resume" | "cancel" | "remove") => {
+    if (!task.monitor || busyId || !source.manageMonitor) return;
+    setBusyId(task.id);
+    setError(undefined);
+    void source
+      .manageMonitor(task.id, action, task.monitor.revision)
+      .then(async () => setTasks(await source.list()))
+      .catch((cause: unknown) =>
+        setError(cause instanceof Error ? cause.message : "监控操作失败，请刷新后重试"),
+      )
+      .finally(() => setBusyId(undefined));
+  };
   return (
     <div className="wa-runtime-tasks">
       <ul className="wa-runtime-task-list">
@@ -98,15 +116,76 @@ export function RuntimeTasksView({
           <li key={task.id}>
             <div>
               <strong>
-                {task.action.type === "agent" ? task.action.instruction : task.action.event}
+                {task.monitor?.title ??
+                  (task.action.type === "agent" ? task.action.instruction : task.action.event)}
               </strong>
               <small>
-                {task.pluginId} · {runtimeTaskStatusLabel[task.lastStatus]} ·{" "}
-                {task.nextRunAt === null ? "已结束" : new Date(task.nextRunAt).toLocaleString()}
+                {task.monitor
+                  ? !task.enabled &&
+                    !["matched", "expired", "cancelled"].includes(task.monitor.state)
+                    ? "已暂停"
+                    : {
+                        waiting: "监控中",
+                        blocked: "观察受阻/等待原页面",
+                        paused: "已暂停",
+                        matched: "已触发",
+                        expired: "到期未触发",
+                        cancelled: "已取消",
+                      }[task.monitor.state]
+                  : `${task.pluginId} · ${runtimeTaskStatusLabel[task.lastStatus]}`}{" "}
+                · {task.nextRunAt === null ? "已结束" : new Date(task.nextRunAt).toLocaleString()}
               </small>
+              {task.monitor ? (
+                <>
+                  <small>
+                    {task.monitor.url} · 检查{task.monitor.checks}次 · revision{" "}
+                    {task.monitor.revision}
+                  </small>
+                  {task.monitor.evidence?.text ? (
+                    <small>命中证据：{task.monitor.evidence.text}</small>
+                  ) : null}
+                  {["failed", "uncertain"].includes(task.monitor.notification) ? (
+                    <small>
+                      通知{task.monitor.notification === "failed" ? "失败" : "状态不确定"}
+                      ；命中结果已保存
+                    </small>
+                  ) : null}
+                </>
+              ) : null}
               {task.lastError ? <small className="wa-agent-error">{task.lastError}</small> : null}
             </div>
-            {task.lastStatus === "queued" || task.lastStatus === "running" ? null : (
+            {task.monitor ? (
+              <div className="wa-runtime-task-actions">
+                {["matched", "expired", "cancelled"].includes(task.monitor.state) ? (
+                  <button
+                    type="button"
+                    disabled={busyId === task.id}
+                    aria-busy={busyId === task.id}
+                    onClick={() => manageMonitor(task, "remove")}
+                  >
+                    清除监控
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busyId === task.id}
+                      aria-busy={busyId === task.id}
+                      onClick={() => manageMonitor(task, task.enabled ? "pause" : "resume")}
+                    >
+                      {task.enabled ? "暂停监控" : "恢复监控"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === task.id}
+                      onClick={() => manageMonitor(task, "cancel")}
+                    >
+                      取消监控
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : task.lastStatus === "queued" || task.lastStatus === "running" ? null : (
               <div className="wa-runtime-task-actions">
                 <button
                   type="button"

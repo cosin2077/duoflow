@@ -7,6 +7,7 @@ import type {
   FileSystemVersionRecord,
   WebAssistDatabase,
 } from "../../platform/storage/database";
+import { fileContentType, validateFileText } from "./file-content-type";
 
 const CHUNK_BYTES = 256 * 1024;
 export const MAX_FILE_BYTES = 30 * 1024 * 1024;
@@ -1645,12 +1646,18 @@ export class FileSystemService {
       contentType =
         raw.contentType ??
         source?.contentType ??
+        fileContentType(path) ??
         (typeof content === "string" ? "text/plain" : "application/octet-stream");
     }
     const inputBytes =
       content instanceof Blob ? new Uint8Array(await content.arrayBuffer()) : bytesOf(content);
     if (inputBytes.byteLength > MAX_FILE_BYTES)
       throw fsError("file_too_large", "文件超过单文件上限");
+    try {
+      validateFileText(inputBytes, contentType);
+    } catch (error) {
+      throw fsError("file_content_invalid", "文件JSON/JSONL正文或UTF-8无效");
+    }
     const now = this.now();
     const versionId = this.makeId("version");
     const fileId = current?.fileId ?? this.makeId("file");
@@ -1727,6 +1734,16 @@ export class FileSystemService {
       },
     );
     return { file: metadata(version) };
+  }
+
+  async readOriginal(target: { fileRef?: string; path?: string }, context: FileContext) {
+    const version = await this.versionFor(target, context);
+    assertSignal(context.signal);
+    const bytes = await this.readBytes(version, context);
+    if (bytes.byteLength !== version.bytes || (await this.hash(bytes)) !== version.contentHash)
+      throw fsError("content_hash_mismatch", "文件原件完整性校验失败");
+    assertSignal(context.signal);
+    return { bytes, file: metadata(version) };
   }
 
   async readSource(

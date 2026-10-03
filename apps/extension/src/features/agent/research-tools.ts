@@ -59,6 +59,7 @@ export interface ResearchToolDependencies {
   artifacts: {
     create(input: CreateArtifactInput, signal?: AbortSignal): Promise<{ id: string }>;
   };
+  shouldInterpretScreenshot?(site: string): Promise<boolean>;
   interpretScreenshot?: (input: VisionInterpretationInput) => Promise<string | undefined>;
   runSubAgent(
     input: {
@@ -312,6 +313,7 @@ const ScreenshotSchema = z
     area: z.enum(["viewport", "fullpage", "element"]).default("viewport"),
     idx: z.number().int().positive().optional(),
     maxWidth: z.number().int().min(200).max(4_000).default(1_280),
+    analyze: z.boolean().default(false),
     question: z.string().trim().max(2_000).default("描述截图中的页面内容和视觉状态"),
   })
   .strict()
@@ -1070,6 +1072,7 @@ export function registerResearchTools(
           idx: { type: "integer", minimum: 1 },
           maxWidth: { type: "integer", minimum: 200, maximum: 4_000, default: 1_280 },
           question: { type: "string", maxLength: 2_000 },
+          analyze: { type: "boolean", default: false },
         }),
         screenshotRead,
       ),
@@ -1077,7 +1080,7 @@ export function registerResearchTools(
         if (!context.target) throw domainError("STALE_TARGET", "The target page is not bound");
         const signal = toolAbortSignal(context, 120_000);
         signal.throwIfAborted();
-        const { area, idx, maxWidth, question } = ScreenshotSchema.parse(call.arguments);
+        const { area, idx, maxWidth, question, analyze } = ScreenshotSchema.parse(call.arguments);
         const lease = await dependencies.cdp.acquire(context.target.tabId);
         try {
           signal.throwIfAborted();
@@ -1179,13 +1182,16 @@ export function registerResearchTools(
               );
           signal.throwIfAborted();
           const sessionId = context.sessionId ?? context.conversationId;
-          const interpretation = await dependencies.interpretScreenshot?.({
-            blob: modelBlob,
-            question,
-            signal,
-            ...(sessionId === undefined ? {} : { sessionId }),
-            site: context.target?.url ?? context.site,
-          });
+          const interpretation =
+            analyze || (await dependencies.shouldInterpretScreenshot?.(context.site))
+              ? await dependencies.interpretScreenshot?.({
+                  blob: modelBlob,
+                  question,
+                  signal,
+                  ...(sessionId === undefined ? {} : { sessionId }),
+                  site: context.target?.url ?? context.site,
+                })
+              : undefined;
           const coordScale = Number((1 / modelScale).toFixed(3));
           const coordinateHint =
             area === "fullpage"

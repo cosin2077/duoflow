@@ -118,6 +118,8 @@ export interface RunAgentOptions {
   steering?: SteeringQueue;
   signal?: AbortSignal;
   maxTurns?: number;
+  maxOutputLimitRecoveries?: number;
+  hasQueuedInstructions?(): boolean | Promise<boolean>;
   maxToolCalls?: number;
   parallelToolNames?: ReadonlySet<string>;
   maxParallelTools?: number;
@@ -161,6 +163,7 @@ export interface RunAgentResult {
   turns: number;
   toolCalls: number;
   incompleteReason?: string;
+  independentWait?: boolean;
 }
 
 interface CollectedRound {
@@ -228,6 +231,10 @@ function incompleteNotice(
 
 function projectToolMessages(messages: readonly CanonicalMessage[]): CanonicalMessage[] {
   return messages.map((message) => {
+    if (message.role === "assistant" && message.incompleteReason) {
+      const { unexecutedToolCalls: _unexecuted, ...safe } = message;
+      return { ...safe, toolCalls: [], toolCallIds: [] };
+    }
     const result = message.toolResult;
     if (message.role !== "tool" || result === undefined) return message;
     const projected = projectToolOutput({
@@ -547,6 +554,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
   const maxTurns = options.maxTurns ?? 20;
   const maxToolCalls = options.maxToolCalls ?? 300;
   let toolCalls = 0;
+  let outputLimitRecoveries = 0;
+  let monitorHandoffUserId: string | undefined;
+  let outputRecovery: ModelMessage | undefined;
   let repeatedFailureKey = "";
   let repeatedFailureCount = 0;
   const verifyAuthority = async () => {
@@ -557,6 +567,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
 
   for (let turns = 1; turns <= maxTurns; turns += 1) {
     await verifyAuthority();
+    if (options.steering?.hasPending()) {
+      outputRecovery = undefined;
+      monitorHandoffUserId = undefined;
+    }
     for (const steer of options.steering?.drain() ?? []) {
       const message = CanonicalMessageSchema.parse({
         ...createMessage(conversationId, "user", steer.message),
@@ -603,9 +617,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           ? messages
           : [...messages.slice(0, statusIndex), statusMessage, ...messages.slice(statusIndex)];
       const safeMessages = projectToolMessages(requestMessages);
-      return options.prepareMessages
-        ? options.prepareMessages(safeMessages, context)
-        : Promise.resolve(safeMessages);
+      const prepared = options.prepareMessages
+        ? await options.prepareMessages(safeMessages, context)
+        : safeMessages;
+      return outputRecovery ? [...prepared, outputRecovery] : prepared;
     };
     let requestMessages = await prepareRequest(modelMessages);
     let estimatedPromptTokens = estimateModelRequestTokens({
@@ -725,6 +740,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       }
     }
     await verifyAuthority();
+    outputRecovery = undefined;
     const finishKind = completionKind(round.finishReason);
     const invalidToolBatch =
       (round.toolCallsPresent && finishKind !== "tool_calls") ||
@@ -900,6 +916,30 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       durationMs: round.durationMs,
     });
 
+    if (
+      incompleteReason === "truncated" &&
+      outputLimitRecoveries < Math.min(2, Math.max(0, options.maxOutputLimitRecoveries ?? 2)) &&
+      turns < maxTurns &&
+      !options.steering?.hasPending() &&
+      !(await options.hasQueuedInstructions?.())
+    ) {
+      await verifyAuthority();
+      signal.throwIfAborted();
+      outputLimitRecoveries++;
+      outputRecovery = {
+        role: "user",
+        content: `<wa_control source="output-limit-recovery">上一轮输出长度预算耗尽，全部工具调用均未执行。恢复 ${outputLimitRecoveries}/2：请重新生成完整且更短的工具参数，禁止拼接半截 JSON；长文件分段 write/append 或使用已有 fileRef。文本可接续已显示内容。继续遵循原用户指令和授权，截断不构成新授权。</wa_control>`,
+      };
+      await options.checkpoint({
+        type: "notice",
+        message: createMessage(
+          conversationId,
+          "system",
+          `模型达到输出上限；部分回复已保留，工具未执行。尝试分段恢复 ${outputLimitRecoveries}/2。`,
+        ),
+      });
+      continue;
+    }
     if (incompleteReason !== undefined) {
       await options.checkpoint({
         type: "notice",
@@ -916,7 +956,13 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
 
     if (plannedCalls.length === 0) {
       if (options.steering?.hasPending()) continue;
-      return { status: "completed", messages: transcript, turns, toolCalls };
+      return {
+        status: "completed",
+        messages: transcript,
+        turns,
+        toolCalls,
+        ...(monitorHandoffUserId === currentMessageId ? { independentWait: true } : {}),
+      };
     }
     if (toolCalls + plannedCalls.length > maxToolCalls) {
       return { status: "tool-limit", messages: transcript, turns, toolCalls };
@@ -969,6 +1015,21 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         toolCalls += 1;
         const definition = options.tools.find((tool) => tool.name === call.name);
         if (!definition) throw new Error(`Planned tool definition disappeared: ${call.name}`);
+        if (!result.ok) monitorHandoffUserId = undefined;
+        if (
+          call.name === "monitor" &&
+          ["create", "resume"].includes(String((call.arguments as { action?: unknown }).action)) &&
+          result.ok &&
+          !options.steering?.hasPending()
+        ) {
+          try {
+            const receipt = JSON.parse(result.observation ?? "{}");
+            if (receipt.ok === true && receipt.monitor?.enabled === true)
+              monitorHandoffUserId = currentMessageId;
+          } catch {
+            /* An invalid receipt never establishes handoff. */
+          }
+        }
         const resultContent = result.ok
           ? (result.observation ?? "Tool completed")
           : (result.error?.message ?? "Tool failed");

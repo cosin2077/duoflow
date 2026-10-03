@@ -16,6 +16,7 @@ interface AlarmAdapter {
 
 export type RuntimeTaskOutcome =
   | { status: "handled" }
+  | { status: "committed" }
   | { status: "failed"; error: unknown }
   | { status: "skipped"; reason?: string }
   | {
@@ -268,6 +269,7 @@ export class RuntimeScheduler {
         this.activeExecutions.delete(task.id);
       }
     }
+    if (outcome.status === "committed") return;
     if (claimLost || (outcome.status === "deferred" && outcome.mode === "claim-lost")) return;
     const finishedAt = this.now();
     if (outcome.status === "deferred") {

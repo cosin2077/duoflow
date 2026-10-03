@@ -62,6 +62,73 @@ class FixtureProvider implements ModelProvider {
 }
 
 describe("runAgent", () => {
+  it("recovers a completed length limit with fresh parameters without dispatching partial calls", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "text", delta: "partial" },
+        {
+          type: "tool-call",
+          id: "partial-call",
+          name: "page_snapshot",
+          arguments: { broken: true },
+        },
+        { type: "finish", reason: "length", toolCallsPresent: true },
+      ],
+      [
+        { type: "tool-call", id: "fresh-call", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls", toolCallsPresent: true },
+      ],
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const dispatch = vi.fn(async (_call: import("@web-assist/contracts").ToolCall) => ({
+      ok: true,
+      observation: "fresh",
+    }));
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: { dispatch },
+      checkpoint: async () => {},
+    });
+    expect(result.status).toBe("completed");
+    expect(result.turns).toBe(3);
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(dispatch.mock.calls[0]?.[0]).toMatchObject({
+      idempotencyKey: "fresh-call",
+      arguments: {},
+    });
+    expect(JSON.stringify(provider.requests[1]?.messages)).toContain("output-limit-recovery");
+    expect(JSON.stringify(provider.requests[2]?.messages)).not.toContain("output-limit-recovery");
+    expect(JSON.stringify(provider.requests[1]?.messages)).not.toContain('"broken":true');
+  });
+  it("limits output recovery to two attempts and honors remaining turn budget", async () => {
+    const provider = new FixtureProvider(
+      Array.from({ length: 4 }, () => [
+        { type: "text", delta: "partial" },
+        { type: "finish", reason: "length" },
+      ]),
+    );
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: { dispatch: async () => ({ ok: true }) },
+      checkpoint: async () => {},
+    });
+    expect(result).toMatchObject({
+      status: "incomplete-response",
+      turns: 3,
+      incompleteReason: "truncated",
+    });
+    expect(provider.requests).toHaveLength(3);
+  });
+
   it("warns after three identical failures and stops before a fifth dispatch", async () => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];
@@ -255,6 +322,7 @@ describe("runAgent", () => {
     const checkpoints: AgentCheckpoint[] = [];
     const dispatch = vi.fn(async () => ({ ok: true }));
     const result = await runAgent({
+      maxOutputLimitRecoveries: 0,
       runId: createId("run"),
       messages: [original],
       tools: [snapshotTool],

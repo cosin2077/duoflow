@@ -400,7 +400,7 @@ export function ConversationMenu({
       setTrajectoryBusy(undefined);
     }
   };
-  const visibleRuntimeTasks = runtimeTasks.filter((task) => task.enabled);
+  const visibleRuntimeTasks = runtimeTasks.filter((task) => task.enabled || task.monitor);
 
   const closeAndRestoreFocus = () => {
     setOpen(false);
