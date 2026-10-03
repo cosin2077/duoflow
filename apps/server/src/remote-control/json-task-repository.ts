@@ -67,7 +67,12 @@ const taskSchema = z.object({
     })
     .nullable(),
   opening: z
-    .object({ clientId: z.string(), tabId: z.string(), url: z.string().url(), expiresAt: timestamp })
+    .object({
+      clientId: z.string(),
+      tabId: z.string(),
+      url: z.string().url(),
+      expiresAt: timestamp,
+    })
     .nullable(),
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -99,7 +104,8 @@ export class JsonRemoteTaskRepository implements RemoteTaskRepository {
   }
 
   #taskFile(taskId: string): string {
-    if (!validTaskId(taskId)) throw new AppError(400, "REMOTE_TASK_ID_INVALID", "Remote Control taskId 无效");
+    if (!validTaskId(taskId))
+      throw new AppError(400, "REMOTE_TASK_ID_INVALID", "Remote Control taskId 无效");
     return path.join(this.#tasksDir, `${taskId}.json`);
   }
 
@@ -114,7 +120,9 @@ export class JsonRemoteTaskRepository implements RemoteTaskRepository {
     for (const entry of await fs.promises.readdir(this.#tasksDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".json")) continue;
       try {
-        const parsed: unknown = JSON.parse(await fs.promises.readFile(path.join(this.#tasksDir, entry.name), "utf8"));
+        const parsed: unknown = JSON.parse(
+          await fs.promises.readFile(path.join(this.#tasksDir, entry.name), "utf8"),
+        );
         if (!isStoredTask(parsed) || entry.name !== `${parsed.taskId}.json`) {
           throw new Error("任务结构或文件名不匹配");
         }
@@ -133,7 +141,8 @@ export class JsonRemoteTaskRepository implements RemoteTaskRepository {
 
   async save(task: RemoteTask): Promise<void> {
     const target = this.#taskFile(task.taskId);
-    if (!isStoredTask(task)) throw new AppError(400, "REMOTE_TASK_INVALID", "Remote Control task 格式无效");
+    if (!isStoredTask(task))
+      throw new AppError(400, "REMOTE_TASK_INVALID", "Remote Control task 格式无效");
     const serialized = JSON.stringify(task);
     await durableWriteFile(target, serialized, { policy: this.#policy });
   }

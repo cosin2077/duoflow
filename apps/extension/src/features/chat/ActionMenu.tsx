@@ -1,0 +1,185 @@
+import { MoreHorizontal } from "lucide-react";
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { deepActiveElement, useUiRoot } from "../../platform/ui/ui-root";
+
+type ActionButton = ReactElement<{ title?: string; children?: ReactNode; role?: string }>;
+
+/** Shared overflow menu; portal avoids clipping by the conversation scroll container. */
+export function ActionMenu({
+  label,
+  children,
+  inline = false,
+}: {
+  label: string;
+  children: ReactNode;
+  inline?: boolean;
+}) {
+  const id = useId();
+  const uiRoot = useUiRoot();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ left: 8, top: 8 });
+  const buttons = Children.toArray(children).filter(isValidElement) as ActionButton[];
+  const close = (restore = false) => {
+    setOpen(false);
+    if (restore) trigger.current?.focus({ preventScroll: true });
+  };
+  useLayoutEffect(() => {
+    if (!open || !menu.current || !trigger.current) return;
+    const rect = trigger.current.getBoundingClientRect();
+    const content = menu.current.getBoundingClientRect();
+    const view = trigger.current.ownerDocument.defaultView;
+    setPosition({
+      left: Math.max(
+        8,
+        Math.min(rect.right - content.width, (view?.innerWidth ?? 800) - content.width - 8),
+      ),
+      top:
+        rect.bottom + content.height + 8 <= (view?.innerHeight ?? 600)
+          ? rect.bottom + 4
+          : Math.max(8, rect.top - content.height - 4),
+    });
+    menu.current
+      .querySelector<HTMLButtonElement>("button:not(:disabled)")
+      ?.focus({ preventScroll: true });
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const document = trigger.current?.ownerDocument;
+    const view = document?.defaultView;
+    if (!document) return;
+    const outside = (event: PointerEvent) => {
+      if (
+        !event.composedPath().includes(menu.current as EventTarget) &&
+        !event.composedPath().includes(trigger.current as EventTarget)
+      )
+        setOpen(false);
+    };
+    const viewport = () => setOpen(false);
+    const scroll = (event: Event) => {
+      if (!event.composedPath().includes(menu.current as EventTarget)) setOpen(false);
+    };
+    const another = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== id) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("wa-action-menu-open", another);
+    view?.addEventListener("resize", viewport);
+    view?.addEventListener("scroll", scroll, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("wa-action-menu-open", another);
+      view?.removeEventListener("resize", viewport);
+      view?.removeEventListener("scroll", scroll, true);
+    };
+  }, [open, id]);
+  return (
+    <div className={`wa-action-menu${inline ? " wa-header-action-menu" : ""}`}>
+      <button
+        ref={trigger}
+        type="button"
+        className="wa-header-button wa-more-button"
+        title={label}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          if (open) close(true);
+          else {
+            trigger.current?.ownerDocument.dispatchEvent(
+              new CustomEvent("wa-action-menu-open", { detail: id }),
+            );
+            setOpen(true);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            trigger.current?.ownerDocument.dispatchEvent(
+              new CustomEvent("wa-action-menu-open", { detail: id }),
+            );
+            setOpen(true);
+          }
+        }}
+      >
+        <MoreHorizontal aria-hidden="true" size={16} />
+      </button>
+      {inline && !open ? <div className="wa-action-inline">{children}</div> : null}
+      {open
+        ? createPortal(
+            <div
+              ref={menu}
+              id={id}
+              className="wa-action-popover"
+              data-action-menu
+              role="menu"
+              aria-label={label}
+              style={position}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => {
+                queueMicrotask(() => close());
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  close(true);
+                  return;
+                }
+                if (event.key === "Tab") {
+                  close(true);
+                  return;
+                }
+                if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const enabled = [
+                  ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                    "button:not(:disabled)",
+                  ),
+                ];
+                const current = enabled.indexOf(
+                  deepActiveElement(event.currentTarget.ownerDocument) as HTMLButtonElement,
+                );
+                const next =
+                  event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? enabled.length - 1
+                      : (current + (event.key === "ArrowUp" ? -1 : 1) + enabled.length) %
+                        enabled.length;
+                enabled[next]?.focus();
+              }}
+            >
+              {buttons.map((button) =>
+                cloneElement(button, {
+                  role: "menuitem",
+                  children: (
+                    <>
+                      {button.props.children}
+                      <span>{button.props.title}</span>
+                    </>
+                  ),
+                }),
+              )}
+            </div>,
+            uiRoot.getOverlayContainer(trigger.current),
+          )
+        : null}
+    </div>
+  );
+}

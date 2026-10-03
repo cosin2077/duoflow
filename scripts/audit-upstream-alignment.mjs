@@ -6,8 +6,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
-
 import { readStableTextFile } from "./read-stable-file.mjs";
+import { readPinnedUpstreamSnapshot, upstreamRepository } from "./upstream-snapshot.mjs";
 
 async function walkFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -101,13 +101,13 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.73.2",
-  extensionVersion: "0.73.2",
-  clientSha256: "faa69e02c1a85bba026abb19602b77eb965fe0e18ee4fcff91a7d9a34e043ebc",
+  clientVersion: "0.74.0",
+  extensionVersion: "0.74.0",
+  clientSha256: "baa2056edb9c7bbd1b0dcece000e0fa13718cc5366418dc933d0ff86da9dbaf8",
   clientToolContractSha256: "3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
   behaviorTestsCount: 70,
-  behaviorTestsSha256: "c00a22171fdb12f7d6bdacbb3dbd23ca185200461ccc23ad9f00e803e02aa71a",
+  behaviorTestsSha256: "75271c1e5f7775d34d3995b1ee78373d5171af7eaacf3218d9b3a4299e1e84c2",
   clientTools: [
     "add_element",
     "check_element",
@@ -245,7 +245,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "xlateModel",
   ],
   serverVersion: "0.22.0",
-  serverSha256: "23fafb725e91cd9a26da2867d052ad4bbedfde78e579bff590f5b681b75770a2",
+  serverSha256: "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -836,6 +836,9 @@ export async function auditUpstreamFiles({
   clientPath,
   clientSource: providedClientSource,
   serverDir,
+  serverProject: providedServerProject,
+  uiReference: providedUiReference,
+  behaviorTests: providedBehaviorTests,
   uiReferencePath,
   behaviorTestsDirectory,
   expected = {},
@@ -845,16 +848,20 @@ export async function auditUpstreamFiles({
     (await readStableTextFile(clientPath, {
       validate: (source) => /^\s*\/\/\s*@version\s+[^\s]+\s*$/mu.test(source),
     }));
-  const serverProject = await readServerProject(serverDir);
+  const serverProject = providedServerProject ?? (await readServerProject(serverDir));
   const serverSource = serverProject.source;
   const [uiReference, behaviorTests] = await Promise.all([
-    uiReferencePath === undefined
-      ? undefined
-      : readFile(uiReferencePath).then((content) => ({
-          path: path.resolve(uiReferencePath),
-          sha256: sha256(content),
-        })),
-    behaviorTestsDirectory === undefined ? undefined : hashBehaviorTests(behaviorTestsDirectory),
+    providedUiReference ??
+      (uiReferencePath === undefined
+        ? undefined
+        : readFile(uiReferencePath).then((content) => ({
+            path: path.resolve(uiReferencePath),
+            sha256: sha256(content),
+          }))),
+    providedBehaviorTests ??
+      (behaviorTestsDirectory === undefined
+        ? undefined
+        : hashBehaviorTests(behaviorTestsDirectory)),
   ]);
   const toolContracts = toolContractsInDefinitions(clientSource, CLIENT_TOOL_DEFINITION_NAMES);
   const client = {
@@ -942,16 +949,17 @@ export async function auditUpstreamFiles({
 
 async function main() {
   const root = process.cwd();
-  const result = await auditUpstreamFiles({
-    clientPath: path.resolve(root, "../web-assist-server/userscript/tampermonkey.web-assist.js"),
-    serverDir: path.resolve(root, "../web-assist-server"),
-    uiReferencePath: path.resolve(
-      root,
-      "../web-assist-server/userscript/assets/tampermonkey.web-assist-ui.png",
-    ),
-    behaviorTestsDirectory: path.resolve(root, "../web-assist-server/userscript/test"),
-    expected: UPSTREAM_BASELINE,
-  });
+  const snapshot = await readPinnedUpstreamSnapshot(root);
+  const repository = await upstreamRepository(root);
+  const inputs = process.argv.includes("--live")
+    ? {
+        clientPath: path.join(repository, "userscript/tampermonkey.web-assist.js"),
+        serverDir: repository,
+        uiReferencePath: path.join(repository, "userscript/assets/tampermonkey.web-assist-ui.png"),
+        behaviorTestsDirectory: path.join(repository, "userscript/test"),
+      }
+    : snapshot;
+  const result = await auditUpstreamFiles({ ...inputs, expected: UPSTREAM_BASELINE });
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 

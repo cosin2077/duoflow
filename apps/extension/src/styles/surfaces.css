@@ -3617,3 +3617,12 @@ select:focus-visible {
     display: none;
   }
 }
+
+.wa-save-footer.is-invalid {
+  color: var(--wa-settings-danger);
+  background: var(--wa-settings-danger-bg);
+}
+.wa-settings-view [aria-invalid="true"] {
+  border-color: var(--wa-settings-danger);
+  outline: 1px solid var(--wa-settings-danger);
+}

@@ -52,7 +52,10 @@ test("失联任务的取消意图跨 sweep、disconnect 和 uncertain 事件保�
 test("uncertain 事件不能覆盖终态及结果", async (t) => {
   const { store, taskId, token } = await fixture(t);
   await store.transition(taskId, token, { sequence: 1, type: "completed", result: "done" });
-  await assert.rejects(store.transition(taskId, token, { sequence: 2, type: "uncertain" }), /已结束|不接受/);
+  await assert.rejects(
+    store.transition(taskId, token, { sequence: 2, type: "uncertain" }),
+    /已结束|不接受/,
+  );
   assert.equal((await store.get(taskId))?.result, "done");
 });
 
@@ -142,7 +145,10 @@ test("Remote Control 为 uncertain 和 cancel_requested 限定迟到窗口并释
   assert.match(expiredCancel?.error ?? "", /取消请求超时/);
   assert.match(expiredCancel?.blockedReason ?? "", /超过 5 分钟/);
   await assert.rejects(
-    store.transition(second.task.taskId, secondAccepted.executionToken, { sequence: 1, type: "cancelled" }),
+    store.transition(second.task.taskId, secondAccepted.executionToken, {
+      sequence: 1,
+      type: "cancelled",
+    }),
     /已结束|不接受/,
   );
 
@@ -182,11 +188,17 @@ test("Remote Control 为 uncertain 和 cancel_requested 限定迟到窗口并释
   });
   await quotaStore.disconnect("c");
   quotaNow += 5 * 60 * 1000 + 1;
-  const admitted = await quotaStore.create({ action: "agent.run", input: { text: "after-timeout" } });
+  const admitted = await quotaStore.create({
+    action: "agent.run",
+    input: { text: "after-timeout" },
+  });
   assert.equal(admitted.created, true);
   assert.equal((await quotaStore.get(quotaTask.taskId))?.status, "uncertain");
   await assert.rejects(
-    quotaStore.transition(quotaTask.taskId, quotaAccepted.executionToken, { sequence: 1, type: "completed" }),
+    quotaStore.transition(quotaTask.taskId, quotaAccepted.executionToken, {
+      sequence: 1,
+      type: "completed",
+    }),
     /已结束|不接受/,
   );
   await quotaStore.shutdown();

@@ -7,7 +7,9 @@ export function base64ByteLength(value: string): number {
   return Math.max(0, Math.floor((value.length * 3) / 4) - padding);
 }
 
-export function uploadFileSizeViolation(files: readonly { name: string; bytes: number }[]): string | null {
+export function uploadFileSizeViolation(
+  files: readonly { name: string; bytes: number }[],
+): string | null {
   let totalBytes = 0;
   for (const file of files) {
     if (!Number.isSafeInteger(file.bytes) || file.bytes < 0) {

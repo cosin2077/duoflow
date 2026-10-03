@@ -2810,7 +2810,8 @@ describe("PageAgentApp agent workflow", () => {
     expect(await screen.findByText("表单已填写")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
-    await user.click(screen.getByRole("button", { name: "重命名 填写表单" }));
+    await user.click(screen.getByRole("button", { name: "会话操作：填写表单" }));
+    await user.click(screen.getByRole("menuitem", { name: "重命名 填写表单" }));
     const editor = screen.getByRole("textbox", { name: "重命名会话" });
     await user.clear(editor);
     await user.type(editor, "资料整理");
@@ -2823,7 +2824,8 @@ describe("PageAgentApp agent workflow", () => {
     expect(screen.getByRole("button", { name: "总结当前页" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
-    await user.click(screen.getByRole("button", { name: "删除 读取标题" }));
+    await user.click(screen.getByRole("button", { name: "会话操作：读取标题" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除 读取标题" }));
     await user.click(screen.getByRole("button", { name: "确认删除 读取标题" }));
     await waitFor(() => expect(source.delete).toHaveBeenCalledWith(first.run.id));
   });

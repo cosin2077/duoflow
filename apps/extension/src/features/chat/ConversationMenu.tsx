@@ -27,6 +27,7 @@ import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 import { ClipLibrary } from "../research/ClipLibrary";
 import type { ClipEntry, ClipFilterState } from "../research/clips";
 import { runtimeTaskStatusLabel } from "../runtime/RuntimeTasksView";
+import { ActionMenu } from "./ActionMenu";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ConversationListItem {
@@ -162,7 +163,13 @@ export function ConversationMenu({
     const close = (event: PointerEvent) => {
       const root = rootRef.current;
       if (!root) return;
-      if (!event.composedPath().includes(root)) setOpen(false);
+      if (
+        !event.composedPath().includes(root) &&
+        !event
+          .composedPath()
+          .some((node) => node instanceof HTMLElement && node.hasAttribute("data-action-menu"))
+      )
+        setOpen(false);
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
@@ -689,31 +696,33 @@ export function ConversationMenu({
                               <Check aria-hidden="true" size={15} />
                             ) : null}
                           </button>
-                          <button
-                            type="button"
-                            className="wa-conversation-action"
-                            aria-label={`重命名 ${conversation.title}`}
-                            title="重命名"
-                            onClick={() => {
-                              setDeletingId(undefined);
-                              setRenameDraft(conversation.title);
-                              setRenamingId(conversation.runId);
-                            }}
-                          >
-                            <Pencil aria-hidden="true" size={13} />
-                          </button>
-                          <button
-                            type="button"
-                            className="wa-conversation-action wa-conversation-delete"
-                            aria-label={`删除 ${conversation.title}`}
-                            title="删除会话"
-                            onClick={() => {
-                              setRenamingId(undefined);
-                              setDeletingId(conversation.runId);
-                            }}
-                          >
-                            <Trash2 aria-hidden="true" size={13} />
-                          </button>
+                          <ActionMenu label={`会话操作：${conversation.title}`}>
+                            <button
+                              type="button"
+                              className="wa-conversation-action"
+                              aria-label={`重命名 ${conversation.title}`}
+                              title="重命名"
+                              onClick={() => {
+                                setDeletingId(undefined);
+                                setRenameDraft(conversation.title);
+                                setRenamingId(conversation.runId);
+                              }}
+                            >
+                              <Pencil aria-hidden="true" size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="wa-conversation-action wa-conversation-delete"
+                              aria-label={`删除 ${conversation.title}`}
+                              title="删除会话"
+                              onClick={() => {
+                                setRenamingId(undefined);
+                                setDeletingId(conversation.runId);
+                              }}
+                            >
+                              <Trash2 aria-hidden="true" size={13} />
+                            </button>
+                          </ActionMenu>
                         </>
                       )}
                       {deletingId === conversation.runId ? (

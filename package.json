@@ -18,7 +18,8 @@
     "test": "pnpm run test:scripts && pnpm --recursive --if-present run test",
     "test:e2e": "pnpm --filter @web-assist/extension test:e2e",
     "test:scripts": "node --test scripts/*.test.mjs",
-    "typecheck": "pnpm --recursive --if-present run typecheck"
+    "typecheck": "pnpm --recursive --if-present run typecheck",
+    "audit:upstream:live": "node scripts/audit-upstream-alignment.mjs --live"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.9",

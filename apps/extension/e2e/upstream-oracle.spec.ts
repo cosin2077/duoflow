@@ -34,11 +34,11 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.73.2");
+  expect(oracle.version).toBe("0.74.0");
   expect(oracle.sha256).toMatch(/^[0-9a-f]{64}$/u);
   expect(oracle.serverVersion).toBe("0.22.0");
   expect(oracle.serverSha256).toBe(
-    "23fafb725e91cd9a26da2867d052ad4bbedfde78e579bff590f5b681b75770a2",
+    "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
   );
   expect(oracle.uiSha256).toBe("7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df");
   expect(oracle.grantedGmApis).toEqual(expectedGmApis);
@@ -283,7 +283,9 @@ test("renders upstream FAB, main panel and Settings in isolated Chromium", async
   await expect(panel).toHaveAttribute("aria-label", "Web Agent");
   await page.screenshot({ path: testInfo.outputPath("upstream-main-empty.png") });
 
-  await panel.locator('button[title="设置"]').click();
+  await panel.getByRole("button", { name: "更多对话操作" }).click();
+
+  await page.getByRole("menuitem", { name: "设置" }).click();
   const settings = page.locator("#pc-settings");
   await expect(settings).toBeVisible();
   await expect(settings.locator("#pc-settings-title")).toHaveText("Web Assist");

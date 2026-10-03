@@ -244,9 +244,9 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
         title: ".pc-title",
         menu: "#wa-conv-btn",
         newButton: ".pc-header-btns button:nth-child(2)",
-        archiveButton: ".pc-header-btns button:nth-child(3)",
-        settingsButton: ".pc-header-btns button:nth-child(4)",
-        closeButton: ".pc-header-btns button:nth-child(5)",
+        archiveButton: ".pc-header-menu .pc-action-menu-content button:nth-child(2)",
+        settingsButton: ".pc-header-menu .pc-action-menu-content button:nth-child(3)",
+        closeButton: ".pc-header-btns > button:last-child",
         emptyTitle: ".pc-empty-title",
         emptyActions: ".pc-empty-actions",
         attachIcon: ".pc-attach-btn svg",
@@ -264,9 +264,9 @@ test("matches the upstream empty page Agent geometry and pixels", async ({
         title: ".wa-chat-header h1",
         menu: ".wa-conversation-menu > button",
         newButton: ".wa-header-actions > button:nth-of-type(1)",
-        archiveButton: ".wa-header-actions > button:nth-of-type(2)",
-        settingsButton: ".wa-header-actions > button:nth-of-type(3)",
-        closeButton: ".wa-header-actions > button:nth-of-type(4)",
+        archiveButton: '[aria-label="压缩上下文"]',
+        settingsButton: '[aria-label="打开设置"]',
+        closeButton: '[aria-label="关闭 Web Assist"]',
         emptyTitle: ".wa-conversation-empty-state strong",
         emptyActions: ".wa-conversation-empty-state > div",
         attachIcon: ".wa-attach-button svg",
@@ -316,7 +316,8 @@ test("matches the upstream Settings shared structure before native upgrades", as
     await upstreamPage.goto(`${providerServer.primaryUrl}/basic`);
     await upstreamPage.locator("#webassist-fab").click();
     const upstreamPanel = upstreamPage.locator("#webassist-panel");
-    await upstreamPanel.locator('button[title="设置"]').click();
+    await upstreamPanel.getByRole("button", { name: "更多对话操作" }).click();
+    await upstreamPage.getByRole("menuitem", { name: "设置" }).click();
     const upstreamSettings = upstreamPage.locator("#pc-settings");
     const upstreamCard = upstreamSettings.locator(".pc-settings-card");
     await expect(upstreamSettings).toBeVisible();
@@ -851,7 +852,8 @@ test("matches the upstream pending site-save scope before pinning a provider dra
     });
     await upstreamPage.goto(`${providerServer.primaryUrl}/basic`);
     await upstreamPage.locator("#webassist-fab").click();
-    await upstreamPage.locator('#webassist-panel button[title="设置"]').click();
+    await upstreamPage.getByRole("button", { name: "更多对话操作" }).click();
+    await upstreamPage.getByRole("menuitem", { name: "设置" }).click();
     const upstreamSettings = upstreamPage.locator("#pc-settings");
     await expect(upstreamSettings).toBeVisible();
 
@@ -1335,9 +1337,9 @@ for (const scenario of [
             actions: ".pc-header-btns",
             menu: "#wa-conv-btn",
             newButton: ".pc-header-btns button:nth-child(2)",
-            archiveButton: ".pc-header-btns button:nth-child(3)",
-            settingsButton: ".pc-header-btns button:nth-child(4)",
-            closeButton: ".pc-header-btns button:nth-child(5)",
+            archiveButton: ".pc-header-menu .pc-action-menu-content button:nth-child(2)",
+            settingsButton: ".pc-header-menu .pc-action-menu-content button:nth-child(3)",
+            closeButton: ".pc-header-btns > button:last-child",
             empty: ".pc-empty-state",
             emptyTitle: ".pc-empty-title",
             emptyActions: ".pc-empty-actions",
@@ -1357,9 +1359,9 @@ for (const scenario of [
             actions: ".wa-header-actions",
             menu: ".wa-conversation-menu > button",
             newButton: ".wa-header-actions > button:nth-of-type(1)",
-            archiveButton: ".wa-header-actions > button:nth-of-type(2)",
-            settingsButton: ".wa-header-actions > button:nth-of-type(3)",
-            closeButton: ".wa-header-actions > button:nth-of-type(4)",
+            archiveButton: '[aria-label="压缩上下文"]',
+            settingsButton: '[aria-label="打开设置"]',
+            closeButton: '[aria-label="关闭 Web Assist"]',
             empty: ".wa-conversation-empty-state",
             emptyTitle: ".wa-conversation-empty-state strong",
             emptyActions: ".wa-conversation-empty-state > div",
@@ -1391,12 +1393,12 @@ for (const scenario of [
           menuIcon: "#wa-conv-btn svg",
           newButton: ".pc-header-btns button:nth-child(2)",
           newIcon: ".pc-header-btns button:nth-child(2) svg",
-          archiveButton: ".pc-header-btns button:nth-child(3)",
-          archiveIcon: ".pc-header-btns button:nth-child(3) svg",
-          settingsButton: ".pc-header-btns button:nth-child(4)",
-          settingsIcon: ".pc-header-btns button:nth-child(4) svg",
-          closeButton: ".pc-header-btns button:nth-child(5)",
-          closeIcon: ".pc-header-btns button:nth-child(5) svg",
+          archiveButton: ".pc-header-menu .pc-action-menu-content button:nth-child(2)",
+          archiveIcon: ".pc-header-menu .pc-action-menu-content button:nth-child(2) svg",
+          settingsButton: ".pc-header-menu .pc-action-menu-content button:nth-child(3)",
+          settingsIcon: ".pc-header-menu .pc-action-menu-content button:nth-child(3) svg",
+          closeButton: ".pc-header-btns > button:last-child",
+          closeIcon: ".pc-header-btns > button:last-child svg",
           empty: ".pc-empty-state",
           emptyTitle: ".pc-empty-title",
           emptyActions: ".pc-empty-actions",
@@ -1417,12 +1419,12 @@ for (const scenario of [
           menuIcon: ".wa-conversation-menu > button svg",
           newButton: ".wa-header-actions > button:nth-of-type(1)",
           newIcon: ".wa-header-actions > button:nth-of-type(1) svg",
-          archiveButton: ".wa-header-actions > button:nth-of-type(2)",
-          archiveIcon: ".wa-header-actions > button:nth-of-type(2) svg",
-          settingsButton: ".wa-header-actions > button:nth-of-type(3)",
-          settingsIcon: ".wa-header-actions > button:nth-of-type(3) svg",
-          closeButton: ".wa-header-actions > button:nth-of-type(4)",
-          closeIcon: ".wa-header-actions > button:nth-of-type(4) svg",
+          archiveButton: '[aria-label="压缩上下文"]',
+          archiveIcon: '[aria-label="压缩上下文"] svg',
+          settingsButton: '[aria-label="打开设置"]',
+          settingsIcon: '[aria-label="打开设置"] svg',
+          closeButton: '[aria-label="关闭 Web Assist"]',
+          closeIcon: '[aria-label="关闭 Web Assist"] svg',
           empty: ".wa-conversation-empty-state",
           emptyTitle: ".wa-conversation-empty-state strong",
           emptyActions: ".wa-conversation-empty-state > div",
@@ -1439,7 +1441,9 @@ for (const scenario of [
       expect(extensionLayout).toEqual(upstreamLayout);
       expect(panelDiff.differenceRatio).toBeLessThanOrEqual(0.001);
 
-      await upstreamPanel.locator('button[title="设置"]').click();
+      await upstreamPanel.getByRole("button", { name: "更多对话操作" }).click();
+
+      await upstreamPage.getByRole("menuitem", { name: "设置" }).click();
       const upstreamSettings = upstreamPage.locator("#pc-settings");
       await expect(upstreamSettings).toBeVisible();
       await normalizeUpstreamSettingsNativeText(upstreamSettings);

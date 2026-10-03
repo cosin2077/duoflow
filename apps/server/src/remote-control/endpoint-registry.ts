@@ -51,7 +51,8 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
     if (
       document &&
       (endpoint.documentSequence < document.sequence ||
-        (endpoint.documentSequence === document.sequence && endpoint.documentId !== document.documentId))
+        (endpoint.documentSequence === document.sequence &&
+          endpoint.documentId !== document.documentId))
     ) {
       throw new AppError(409, "REMOTE_ENDPOINT_BUSY", "Tab 文档已失效，旧文档不能重新登记");
     }
@@ -60,10 +61,12 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
       polls.delete(id);
     }
     if (polls.has(id)) throw new AppError(409, "REMOTE_POLL_ACTIVE", "同一 Tab 已有长轮询");
-    if (!previous && endpoints.size >= 1000) throw new AppError(429, "REMOTE_ENDPOINT_LIMIT", "在线端点已达租户上限");
+    if (!previous && endpoints.size >= 1000)
+      throw new AppError(429, "REMOTE_ENDPOINT_LIMIT", "在线端点已达租户上限");
     if (
       !previous &&
-      [...endpoints.values()].filter((entry) => entry.clientId === endpoint.clientId).length >= ENDPOINT_MAX
+      [...endpoints.values()].filter((entry) => entry.clientId === endpoint.clientId).length >=
+        ENDPOINT_MAX
     ) {
       throw new AppError(429, "REMOTE_ENDPOINT_LIMIT", "浏览器在线 Tab 已达上限");
     }
@@ -73,7 +76,11 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
     if (signal?.aborted) abort();
     if (!controller.signal.aborted) {
       endpoints.set(id, endpoint);
-      documents.set(id, { sequence: endpoint.documentSequence, documentId: endpoint.documentId, seenAt: now() });
+      documents.set(id, {
+        sequence: endpoint.documentSequence,
+        documentId: endpoint.documentId,
+        seenAt: now(),
+      });
     }
     polls.set(id, controller);
     return {
@@ -82,7 +89,8 @@ export function createEndpointRegistry(now: () => number): EndpointRegistry {
         signal?.removeEventListener("abort", abort);
         if (polls.get(id) === controller) polls.delete(id);
         // Aborted requests release document ownership, including navigation/BFCache.
-        if (controller.signal.aborted && endpoints.get(id)?.documentId === endpoint.documentId) endpoints.delete(id);
+        if (controller.signal.aborted && endpoints.get(id)?.documentId === endpoint.documentId)
+          endpoints.delete(id);
       },
     };
   };

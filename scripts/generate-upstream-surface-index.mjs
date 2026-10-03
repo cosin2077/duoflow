@@ -6,7 +6,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { auditUpstreamFiles } from "./audit-upstream-alignment.mjs";
-import { readStableTextFile } from "./read-stable-file.mjs";
+import { readPinnedUpstreamSnapshot } from "./upstream-snapshot.mjs";
 
 function sourceLines(source) {
   const lines = source.split(/\r?\n/u);
@@ -205,15 +205,9 @@ export function buildUpstreamSurfaceIndex({
 }
 
 export async function readCurrentUpstreamSurfaceIndex(root = process.cwd()) {
-  const clientPath = path.resolve(
-    root,
-    "../web-assist-server/userscript/tampermonkey.web-assist.js",
-  );
-  const serverDir = path.resolve(root, "../web-assist-server");
-  const clientSource = await readStableTextFile(clientPath, {
-    validate: (source) => /^\s*\/\/\s*@version\s+[^\s]+\s*$/mu.test(source),
-  });
-  const audit = await auditUpstreamFiles({ clientPath, clientSource, serverDir });
+  const snapshot = await readPinnedUpstreamSnapshot(root);
+  const { clientSource } = snapshot;
+  const audit = await auditUpstreamFiles(snapshot);
   return buildUpstreamSurfaceIndex({
     clientSource,
     clientVersion: audit.client.version,

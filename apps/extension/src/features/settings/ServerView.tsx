@@ -178,7 +178,7 @@ export function ServerView({
         <div>
           <div className="wa-service-title">本地服务</div>
           <div className="wa-service-meta">
-            API 根地址；留空禁用服务端抓取、本地文件读写与配置同步。远程部署必须使用 HTTPS。
+            API 根地址；留空禁用服务端抓取、本地文件读写与归档备份。远程部署必须使用 HTTPS。
           </div>
         </div>
         <span
@@ -317,34 +317,10 @@ export function ServerView({
           </div>
         ) : null}
       </div>
-      <label className="wa-field" htmlFor="wa-default-storage-provider">
-        <span>Agent Storage 默认目标</span>
-        <select
-          id="wa-default-storage-provider"
-          className="wa-input-f"
-          value={server.defaultStorageProvider ?? ""}
-          onChange={(event) =>
-            update(
-              {
-                defaultStorageProvider: event.currentTarget
-                  .value as typeof server.defaultStorageProvider,
-              },
-              true,
-            )
-          }
-        >
-          <option value="">每次显式选择</option>
-          <option value="drive">Google Drive</option>
-          <option value="server">Web Assist Server</option>
-        </select>
-      </label>
-      <div className="wa-hint">
-        未指定 provider 的 agent_storage 请求使用此目标；它与归档备份目标独立。
-      </div>
       {archive !== undefined ? (
         <div className="wa-service-archive-settings" data-archive-settings>
           <label className="wa-field" htmlFor="wa-archive-provider">
-            <span>Archive v4 自动备份目标</span>
+            <span>Archive v5 自动备份目标</span>
             <select
               id="wa-archive-provider"
               className="wa-input-f"
@@ -371,10 +347,10 @@ export function ServerView({
                 onArchiveChange?.({ ...archive, autoBackup: event.currentTarget.checked })
               }
             />
-            会话变更后自动创建 Archive v4 归档
+            会话变更后自动创建 Archive v5 归档
           </label>
           <div className="wa-hint">
-            Archive v4
+            Archive v5
             与旧版加密备份独立；启用后会在会话变更后合并调度一次，未连接目标时保留失败状态并等待下一次变更。
           </div>
         </div>

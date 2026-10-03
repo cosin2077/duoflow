@@ -15,9 +15,14 @@ export function createChromeBackupSource(
 ): BackupSource {
   return {
     async exportBackup(passphrase) {
-      const payload = await createPortableBackup(database, await settings.getSnapshot(), Date.now(), {
-        includeSiteApiKeys: true,
-      });
+      const payload = await createPortableBackup(
+        database,
+        await settings.getSnapshot(),
+        Date.now(),
+        {
+          includeSiteApiKeys: true,
+        },
+      );
       const encrypted = await exportEncryptedBackup(payload, passphrase);
       const fileName = `web-assist-${new Date(payload.createdAt).toISOString().slice(0, 10)}.webassist`;
       const blob = new Blob([encrypted], { type: "application/json" });

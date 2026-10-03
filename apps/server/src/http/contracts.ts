@@ -91,7 +91,10 @@ export const RemoteDisconnectBodySchema = z.object({
   tabId: NonEmptyStringSchema.optional(),
   documentId: NonEmptyStringSchema.optional(),
 });
-export const RemoteOpenBodySchema = z.object({ claimToken: NonEmptyStringSchema, endpoint: RemoteEndpointSchema });
+export const RemoteOpenBodySchema = z.object({
+  claimToken: NonEmptyStringSchema,
+  endpoint: RemoteEndpointSchema,
+});
 export const RemoteAcceptBodySchema = z.object({
   claimToken: NonEmptyStringSchema,
   clientId: NonEmptyStringSchema,
@@ -161,7 +164,10 @@ export const PublicRemoteTaskSchema = z.looseObject({
   stateDeadlineAt: z.number().nullable(),
   finishedAt: z.number().nullable(),
 });
-export const RemoteTaskResponseSchema = z.object({ ok: z.literal(true), task: PublicRemoteTaskSchema });
+export const RemoteTaskResponseSchema = z.object({
+  ok: z.literal(true),
+  task: PublicRemoteTaskSchema,
+});
 export const RemoteClientsResponseSchema = z.object({
   ok: z.literal(true),
   clients: z.array(RemoteClientSchema),
@@ -170,7 +176,9 @@ export const RemotePullResponseSchema = z.object({
   ok: z.literal(true),
   task: PublicRemoteTaskSchema.nullable(),
   claimToken: z.string(),
-  cancelCommands: z.array(z.object({ taskId: z.string(), executionToken: z.string(), tabId: z.string() })),
+  cancelCommands: z.array(
+    z.object({ taskId: z.string(), executionToken: z.string(), tabId: z.string() }),
+  ),
 });
 export const RemoteDisconnectResponseSchema = z.object({
   ok: z.literal(true),
@@ -236,10 +244,18 @@ export const VpsApprovalApproveBodySchema = z.object({
 export const VpsApprovalParamsSchema = z.object({ approvalId: z.string().min(1).max(128) });
 export const VpsApprovalErrorSchema = z.object({
   ok: z.literal(false),
-  code: z.enum(["approval_not_found", "approval_expired", "approval_consumed", "approval_hash_mismatch"]),
+  code: z.enum([
+    "approval_not_found",
+    "approval_expired",
+    "approval_consumed",
+    "approval_hash_mismatch",
+  ]),
   error: z.string(),
 });
-export const VpsApprovalDenyResponseSchema = z.object({ ok: z.literal(true), denied: z.literal(true) });
+export const VpsApprovalDenyResponseSchema = z.object({
+  ok: z.literal(true),
+  denied: z.literal(true),
+});
 export const VpsExecResultSchema = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(true),
@@ -261,10 +277,15 @@ export const VpsExecResultSchema = z.discriminatedUnion("ok", [
     approval: VpsApprovalSchema.optional(),
   }),
 ]);
-export const VpsApprovalActionResponseSchema = z.union([VpsExecResultSchema, VpsApprovalErrorSchema]);
+export const VpsApprovalActionResponseSchema = z.union([
+  VpsExecResultSchema,
+  VpsApprovalErrorSchema,
+]);
 
 export const TtsErrorResponseSchema = z.object({ ok: z.literal(false), error: z.string() });
-export const TtsAudioResponseSchema = z.instanceof(Buffer).meta({ type: "string", format: "binary" });
+export const TtsAudioResponseSchema = z
+  .instanceof(Buffer)
+  .meta({ type: "string", format: "binary" });
 
 export const RemoteHandoffResponseSchema = z.object({
   ok: z.literal(true),

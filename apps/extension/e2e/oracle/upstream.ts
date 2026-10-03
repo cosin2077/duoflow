@@ -1,27 +1,11 @@
-import type { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 
-const upstreamPath = resolve(
-  import.meta.dirname,
-  "../../../../../web-assist-server/userscript/tampermonkey.web-assist.js",
-);
-const upstreamUiPath = resolve(
-  import.meta.dirname,
-  "../../../../../web-assist-server/userscript/assets/tampermonkey.web-assist-ui.png",
-);
-
-// Mirrors UPSTREAM_BASELINE in scripts/audit-upstream-alignment.mjs (single source of truth).
-// The server is a TypeScript project audited by manifest hash, not loaded by the browser oracle.
+// Committed input; concurrent sibling edits cannot change a browser comparison.
 const expectedBaseline = {
-  // The sibling userscript is intentionally a dirty, actively reviewed
-  // workspace. The static audit freezes its hash; this browser oracle instead
-  // executes the exact stable source read for the current run so a concurrent
-  // upstream edit cannot make an otherwise valid runtime probe stale.
-  clientSha256: undefined,
+  clientSha256: "baa2056edb9c7bbd1b0dcece000e0fa13718cc5366418dc933d0ff86da9dbaf8",
   serverVersion: "0.22.0",
-  serverSha256: "23fafb725e91cd9a26da2867d052ad4bbedfde78e579bff590f5b681b75770a2",
+  serverSha256: "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
@@ -59,28 +43,6 @@ export interface UpstreamOracleSeed {
   cookies?: OracleCookie[];
 }
 
-async function readStableTextFile(filePath: string): Promise<string> {
-  let previous: string | undefined;
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const current = await readFile(filePath, "utf8");
-    if (current === previous) return current;
-    previous = current;
-    if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error(`${filePath} did not stabilize after 10 reads`);
-}
-
-async function readStableBinaryFile(filePath: string): Promise<Buffer> {
-  let previous: Buffer | undefined;
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    const current = await readFile(filePath);
-    if (previous !== undefined && current.equals(previous)) return current;
-    previous = current;
-    if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error(`${filePath} did not stabilize after 10 reads`);
-}
-
 interface OracleCookie {
   name: string;
   value: string;
@@ -94,8 +56,8 @@ interface OracleCookie {
 
 export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
   const [source, uiSource] = await Promise.all([
-    readStableTextFile(upstreamPath),
-    readStableBinaryFile(upstreamUiPath),
+    readUpstreamFile().then((buffer) => buffer.toString("utf8")),
+    readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png"),
   ]);
   const version = source.match(/^\s*\/\/\s*@version\s+([^\s]+)\s*$/mu)?.[1];
   if (!version) throw new Error("Upstream userscript version is missing");

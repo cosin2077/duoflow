@@ -7,6 +7,8 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { readUpstreamFile, upstreamGitPath, upstreamRepository } from "./upstream-snapshot.mjs";
+
 const rootDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ledgerPath = path.join(rootDirectory, "docs/upstream-source-ledger.json");
 const workspaceRequire = createRequire(path.join(rootDirectory, "package.json"));
@@ -135,20 +137,24 @@ export async function auditUpstreamServerParity({ root = rootDirectory, ledger }
   const currentLedger =
     ledger ??
     JSON.parse(await readFile(path.join(root, "docs/upstream-source-ledger.json"), "utf8"));
-  const upstreamRoot = path.resolve(root, "../web-assist-server");
+  const upstreamRoot = await upstreamRepository(root);
   const serverFiles = Object.entries(currentLedger.files).filter(([key]) => key !== "client");
   const verified = [];
   const mismatches = [];
 
   for (const [key, descriptor] of serverFiles) {
     const upstreamPath = path.resolve(root, descriptor.path);
-    const relativePath = path.relative(upstreamRoot, upstreamPath);
+    const relativePath = descriptor.path.startsWith("git:")
+      ? upstreamGitPath(descriptor.path)
+      : path.relative(upstreamRoot, upstreamPath);
     if (relativePath.startsWith(`..${path.sep}`) || path.isAbsolute(relativePath)) {
       throw new Error(`${key} upstream path is outside ../web-assist-server`);
     }
     const localPath = path.join(root, "apps/server", relativePath);
     const [upstreamSource, localSource] = await Promise.all([
-      readFile(upstreamPath, "utf8"),
+      descriptor.path.startsWith("git:")
+        ? readUpstreamFile(relativePath, root).then((buffer) => buffer.toString("utf8"))
+        : readFile(upstreamPath, "utf8"),
       readFile(localPath, "utf8"),
     ]);
     const sourceHash = createHash("sha256").update(upstreamSource).digest("hex");
@@ -192,7 +198,9 @@ export async function auditUpstreamServerParity({ root = rootDirectory, ledger }
     const localPath = path.join(
       root,
       "apps/server",
-      path.relative(upstreamRoot, path.resolve(root, module[1].path)),
+      module[1].path.startsWith("git:")
+        ? upstreamGitPath(module[1].path)
+        : path.relative(upstreamRoot, path.resolve(root, module[1].path)),
     );
     const localSource = await readFile(localPath, "utf8");
     if (evidence.requiredLocalEvidence.some((text) => !localSource.includes(text))) {
@@ -237,10 +245,12 @@ async function updateLedger(report) {
       path.join(
         rootDirectory,
         "apps/server",
-        path.relative(
-          path.resolve(rootDirectory, "../web-assist-server"),
-          path.resolve(rootDirectory, descriptor.path),
-        ),
+        descriptor.path.startsWith("git:")
+          ? upstreamGitPath(descriptor.path)
+          : path.relative(
+              path.resolve(rootDirectory, "../web-assist-server"),
+              path.resolve(rootDirectory, descriptor.path),
+            ),
       ),
     );
     region.status = "native-upgrade-verified";

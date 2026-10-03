@@ -24,7 +24,10 @@ test("Remote Control 完成 create、claim、accept 和 completed", async (t) =>
     documentId: "document",
     documentSequence: 1,
   });
-  await store.transition(created.task.taskId, accepted.executionToken, { sequence: 1, type: "running" });
+  await store.transition(created.task.taskId, accepted.executionToken, {
+    sequence: 1,
+    type: "running",
+  });
   const completed = await store.transition(created.task.taskId, accepted.executionToken, {
     sequence: 2,
     type: "completed",
@@ -38,7 +41,10 @@ test("任务输入拒绝未知动作和不安全 tab.open_run URL", async (t) =>
   const root = await mkdtemp(path.join(tmpdir(), "wa-remote-validation-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = createRemoteTaskStore({ root });
-  await assert.rejects(store.create({ action: "unknown", input: { text: "run" } }), /不支持的 action/);
+  await assert.rejects(
+    store.create({ action: "unknown", input: { text: "run" } }),
+    /不支持的 action/,
+  );
   await assert.rejects(
     store.create({ action: "tab.open_run", input: { text: "run", url: "javascript:alert(1)" } }),
     /http\/https/,
@@ -62,7 +68,12 @@ test("Client 上线后清除所有匹配排队任务的 waiting_target", async (
     input: { text: "second" },
   });
   assert.equal(second.task.blockedReason, "waiting_target");
-  await store.claim({ clientId: "client-a", documentId: "document", documentSequence: 1, tab: { tabId: "tab-a" } });
+  await store.claim({
+    clientId: "client-a",
+    documentId: "document",
+    documentSequence: 1,
+    tab: { tabId: "tab-a" },
+  });
   assert.equal((await store.get(second.task.taskId))?.blockedReason, "");
 });
 
@@ -137,11 +148,17 @@ test("已接纳的本地 queued 保持 dispatched 且不再次认领", async () 
     documentSequence: 1,
     convId: "conv",
   });
-  const queued = await store.transition(created.task.taskId, accepted.executionToken, { sequence: 1, type: "queued" });
+  const queued = await store.transition(created.task.taskId, accepted.executionToken, {
+    sequence: 1,
+    type: "queued",
+  });
   assert.equal(queued.task.status, "dispatched");
   assert.equal(queued.task.execution?.phase, "queued");
   assert.equal((await store.claim(endpoint("tab-b"))).task, null);
-  await store.transition(created.task.taskId, accepted.executionToken, { sequence: 2, type: "running" });
+  await store.transition(created.task.taskId, accepted.executionToken, {
+    sequence: 2,
+    type: "running",
+  });
   await store.shutdown();
 });
 
@@ -157,7 +174,10 @@ test("事件 sequence 缺口明确拒绝，不能跳过未持久化事件", asyn
     convId: "conv",
   });
   await assert.rejects(
-    store.transition(created.task.taskId, accepted.executionToken, { sequence: 2, type: "running" }),
+    store.transition(created.task.taskId, accepted.executionToken, {
+      sequence: 2,
+      type: "running",
+    }),
     /必须连续/,
   );
   assert.equal((await store.get(created.task.taskId))?.execution?.lastSequence, 0);
@@ -220,10 +240,19 @@ test("accept 不能把 claim 换给其他 Tab", async () => {
 
 test("开页持久化一次，经目标登记和 handoff 后才 accept", async () => {
   const { store, endpoint } = await memoryStore();
-  const created = await store.create({ action: "tab.open_run", input: { text: "run", url: "https://example.test/a" } });
+  const created = await store.create({
+    action: "tab.open_run",
+    input: { text: "run", url: "https://example.test/a" },
+  });
   const claimed = await store.claim(endpoint());
-  assert.equal((await store.open(created.task.taskId, claimed.claimToken, endpoint())).duplicate, false);
-  assert.equal((await store.open(created.task.taskId, claimed.claimToken, endpoint())).duplicate, true);
+  assert.equal(
+    (await store.open(created.task.taskId, claimed.claimToken, endpoint())).duplicate,
+    false,
+  );
+  assert.equal(
+    (await store.open(created.task.taskId, claimed.claimToken, endpoint())).duplicate,
+    true,
+  );
   await store.claim(endpoint("destination"), 0, undefined, true);
   const handoff = await store.handoff(created.task.taskId, endpoint("destination"));
   const accepted = await store.accept(created.task.taskId, handoff.claimToken, {
@@ -241,7 +270,10 @@ test("开页持久化一次，经目标登记和 handoff 后才 accept", async (
 
 test("开页交接只允许一个目标 Tab，错误 origin 和过期不能接管", async () => {
   const { store, endpoint, advance } = await memoryStore();
-  const created = await store.create({ action: "tab.open_run", input: { text: "run", url: "https://example.test/a" } });
+  const created = await store.create({
+    action: "tab.open_run",
+    input: { text: "run", url: "https://example.test/a" },
+  });
   const claimed = await store.claim(endpoint());
   await store.open(created.task.taskId, claimed.claimToken, endpoint());
   await store.claim(endpoint("destination"), 0, undefined, true);
@@ -266,7 +298,11 @@ test("导航与恢复绑定原物理 Tab、目标 URL 和当前登记文档", as
     documentSequence: 1,
     convId: "conv",
   });
-  await store.navigate(created.task.taskId, accepted.executionToken, "https://target.test/path?q=1");
+  await store.navigate(
+    created.task.taskId,
+    accepted.executionToken,
+    "https://target.test/path?q=1",
+  );
   await store.disconnect("browser", "tab-a", "document");
   const destination = {
     clientId: "browser",
@@ -277,8 +313,16 @@ test("导航与恢复绑定原物理 Tab、目标 URL 和当前登记文档", as
   await store.claim(destination, 0, undefined, true);
   const bad = { ...destination, tab: { ...destination.tab, tabId: "other" } };
   await store.claim(bad, 0, undefined, true);
-  await assert.rejects(store.resume(created.task.taskId, accepted.executionToken, bad, "next-conv"), /不匹配/);
-  const resumed = await store.resume(created.task.taskId, accepted.executionToken, destination, "next-conv");
+  await assert.rejects(
+    store.resume(created.task.taskId, accepted.executionToken, bad, "next-conv"),
+    /不匹配/,
+  );
+  const resumed = await store.resume(
+    created.task.taskId,
+    accepted.executionToken,
+    destination,
+    "next-conv",
+  );
   assert.equal(resumed.resolvedConvId, "next-conv");
   assert.equal(resumed.execution?.navigation, null);
   assert.equal(resumed.execution?.id, accepted.executionId);

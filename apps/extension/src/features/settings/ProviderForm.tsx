@@ -223,7 +223,7 @@ export function ProviderForm({
       } else setError("root", { message: "模型配置不完整，请检查各字段" });
       return undefined;
     }
-    clearErrors("customHeaders");
+    clearErrors();
     return parsed.data;
   };
   const projectPendingSiteDrafts = (candidate: ProviderProfile): ProviderProfile => {
@@ -246,7 +246,7 @@ export function ProviderForm({
     if (saveTimer.current !== undefined) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       saveTimer.current = undefined;
-      const parsed = parse(getValues(), true);
+      const parsed = parse(getValues());
       if (!parsed) return;
       const projected = projectPendingSiteDrafts(parsed);
       if (!profile || !sameProviderProfile(profile, projected)) void onSave(projected);
@@ -301,7 +301,7 @@ export function ProviderForm({
     }
     cancelAutoSave();
     updatePendingSiteDraft(key, false);
-    const parsed = parse(getValues(), true);
+    const parsed = parse(getValues());
     if (parsed) void onSave(projectPendingSiteDrafts(parsed));
   };
   const test = async () => {
@@ -324,7 +324,7 @@ export function ProviderForm({
   const toggleSiteOverride = (key: ProviderSiteOverrideKey) => {
     if (!siteKey || !profile || !onSiteOverrideChange) return;
     cancelAutoSave();
-    const effectiveProfile = parse(getValues(), true);
+    const effectiveProfile = parse(getValues());
     if (!effectiveProfile) return;
     const nextOverride: ProviderSiteOverride = { ...siteOverride };
     if (Object.hasOwn(nextOverride, key)) delete nextOverride[key];
@@ -424,6 +424,7 @@ export function ProviderForm({
             <SecretTextarea
               id="wa-provider-custom-headers"
               label="LLM 自定义 Headers"
+              aria-invalid={Boolean(errors.customHeaders)}
               rows={4}
               spellCheck={false}
               data-provider-field="true"

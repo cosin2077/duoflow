@@ -1,9 +1,4 @@
-import type {
-  AgentRun,
-  ConversationId,
-  RunId,
-  RuntimeTask,
-} from "@web-assist/contracts";
+import type { AgentRun, ConversationId, RunId, RuntimeTask } from "@web-assist/contracts";
 
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import { ConversationAutomationRepository } from "../../platform/storage/repositories";

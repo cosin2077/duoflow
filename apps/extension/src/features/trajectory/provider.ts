@@ -75,7 +75,11 @@ export function instrumentModelProvider(
                 if (capturedCharacters <= lastCheckpointCharacters) return;
                 lastCheckpointCharacters = capturedCharacters;
                 try {
-                  record(runId, "model.checkpoint", JSON.parse(JSON.stringify(snapshot())) as unknown);
+                  record(
+                    runId,
+                    "model.checkpoint",
+                    JSON.parse(JSON.stringify(snapshot())) as unknown,
+                  );
                 } catch {
                   // Checkpoint persistence is best-effort and cannot affect the provider stream.
                 }

@@ -3,11 +3,11 @@ import { AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { chromeArtifactSource } from "../artifacts/source";
 import {
+  type ApprovalAttachmentMetadata,
   conversationAttachmentIds,
   conversationAttachmentMetadata,
   toolApprovalAttachmentReferences,
   toolApprovalDetails,
-  type ApprovalAttachmentMetadata,
 } from "./tool-presentation";
 
 export function ApprovalPrompt({
@@ -51,7 +51,7 @@ export function ApprovalPrompt({
     return () => {
       active = false;
     };
-  }, [call.id, call.name, conversationIdsKey, requestedIdsKey]);
+  }, [call.name, conversationIdsKey, requestedIdsKey]);
 
   return (
     <section className="wa-approval-prompt" aria-labelledby={`approval-title-${call.id}`}>

@@ -1,9 +1,8 @@
+import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import "fake-indexeddb/auto";
 
 import { webcrypto } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
 import type { ModelEvent, ModelProvider } from "@web-assist/agent-core";
 import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { IDBFactory } from "fake-indexeddb";
@@ -14,13 +13,7 @@ import { AgentSupervisor } from "../supervisor/supervisor";
 import { FileSystemService } from "./file-system";
 import { AgentWorkflow } from "./workflow";
 
-const upstreamSource = await readFile(
-  resolve(
-    import.meta.dirname,
-    "../../../../../../web-assist-server/userscript/tampermonkey.web-assist.js",
-  ),
-  "utf8",
-);
+const upstreamSource = (await readUpstreamFile()).toString("utf8");
 const upstreamStartupMarker = "\n  // ---------- J. 启动 ----------";
 
 interface UpstreamForkApi {

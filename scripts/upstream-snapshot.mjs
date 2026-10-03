@@ -1,0 +1,92 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import path from "node:path";
+import { promisify } from "node:util";
+
+const exec = promisify(execFile);
+export const UPSTREAM_COMMIT = "b0e49783b2d6664fee4266e7745d7215342178d0";
+const CLIENT_PATH = "userscript/tampermonkey.web-assist.js";
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+
+export function upstreamGitPath(descriptor) {
+  const prefix = `git:${UPSTREAM_COMMIT}:`;
+  if (!descriptor.startsWith(prefix)) throw new Error("Unexpected upstream Git descriptor");
+  return descriptor.slice(prefix.length);
+}
+
+export async function upstreamRepository(root = process.cwd()) {
+  const { stdout } = await exec(
+    "git",
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    { cwd: root },
+  );
+  return path.resolve(stdout.trim(), "../../web-assist-server");
+}
+
+export async function readUpstreamFile(file = CLIENT_PATH, root = process.cwd()) {
+  if (file.startsWith("/") || file.split("/").includes("..") || file.includes(":")) {
+    throw new Error("Invalid upstream file path");
+  }
+  const repository = await upstreamRepository(root);
+  const { stdout } = await exec("git", ["show", `${UPSTREAM_COMMIT}:${file}`], {
+    cwd: repository,
+    encoding: "buffer",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return stdout;
+}
+
+export async function readPinnedUpstreamSnapshot(root = process.cwd()) {
+  const repository = await upstreamRepository(root);
+  const { stdout } = await exec("git", ["ls-tree", "-r", "--name-only", UPSTREAM_COMMIT], {
+    cwd: repository,
+  });
+  const paths = stdout.trim().split("\n");
+  const serverPaths = paths
+    .filter((file) => file.startsWith("src/") && file.endsWith(".ts") && !file.endsWith(".d.ts"))
+    .sort();
+  const testPaths = paths
+    .filter((file) => /^userscript\/test\/tampermonkey\.web-assist.*\.test\.mjs$/u.test(file))
+    .sort();
+  const sources = await Promise.all(
+    serverPaths.map(async (file) => ({
+      path: file,
+      source: (await readUpstreamFile(file, root)).toString("utf8"),
+    })),
+  );
+  const tests = await Promise.all(
+    testPaths.map(async (file) => [
+      path.basename(file),
+      sha256(await readUpstreamFile(file, root)),
+    ]),
+  );
+  const [client, manifest, ui] = await Promise.all([
+    readUpstreamFile(CLIENT_PATH, root),
+    readUpstreamFile("package.json", root),
+    readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png", root),
+  ]);
+  return {
+    commit: UPSTREAM_COMMIT,
+    clientPath: `git:${UPSTREAM_COMMIT}:${CLIENT_PATH}`,
+    clientSource: client.toString("utf8"),
+    serverDir: repository,
+    serverSources: sources,
+    serverProject: {
+      version: JSON.parse(manifest.toString("utf8")).version,
+      fileCount: sources.length,
+      sha256: sha256(
+        sources.map(({ path: file, source }) => `${file}\0${sha256(source)}\n`).join(""),
+      ),
+      source: sources.map(({ source }) => source).join("\n"),
+    },
+    uiReference: {
+      path: `git:${UPSTREAM_COMMIT}:userscript/assets/tampermonkey.web-assist-ui.png`,
+      sha256: sha256(ui),
+    },
+    behaviorTests: {
+      directory: `git:${UPSTREAM_COMMIT}:userscript/test`,
+      count: tests.length,
+      sha256: sha256(tests.map(([file, hash]) => `${file}\0${hash}\n`).join("")),
+    },
+  };
+}

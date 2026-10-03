@@ -46,3 +46,19 @@ mark[data-web-assist-highlight="blue"] {
 mark[data-web-assist-highlight="green"] {
   background: oklch(80% 0.13 150 / 0.55);
 }
+
+.wa-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+.wa-table-scroll table {
+  border-collapse: collapse;
+  min-width: 100%;
+  width: max-content;
+}
+.wa-table-scroll th,
+.wa-table-scroll td {
+  border: 1px solid currentColor;
+  padding: 0.35em 0.6em;
+}
