@@ -16,7 +16,7 @@ pnpm --filter @web-assist/server test
 pnpm --filter @web-assist/server verify
 ```
 
-构建入口为 `dist/main.js`。默认 API 根为 `/web-assist/api`，可用 `WA_BASE_PATH` 修改。启动前至少配置一个鉴权用户：
+构建入口为 `dist/main.js`。默认 API 根为 `/web-assist/api`，可用 `WA_BASE_PATH` 修改。建议启动前配置鉴权用户；远程监听必须配置，无鉴权只允许回环地址：
 
 ```bash
 WA_AUTH_USERS='operator|replace-with-password|replace-with-token' \
