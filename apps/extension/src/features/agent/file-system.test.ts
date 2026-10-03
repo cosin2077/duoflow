@@ -86,6 +86,70 @@ describe("FileSystemService", () => {
     ).resolves.toMatchObject({ content: null, file: { bytes: 4 } });
   });
 
+  it("分支复制会校验 chunk 和完整文件哈希，并在失败时保持目标工作区为空", async () => {
+    const database = new WebAssistDatabase(`file-system-fork-hash-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database, {
+      makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
+    });
+    const sourceWorkspaceId = "origin:https://fork.example:conversation:source";
+    const targetWorkspaceId = "origin:https://fork.example:conversation:target";
+    const written = (await service.execute(
+      { action: "write", path: "notes.txt", content: "verified branch content" },
+      { workspaceId: sourceWorkspaceId },
+    )) as { file: { fileRef: string } };
+    const sourceVersion = await database.fileSystemVersions
+      .where("[workspaceId+fileRef]")
+      .equals([sourceWorkspaceId, written.file.fileRef])
+      .first();
+    const sourceChunk = await database.fileSystemChunks
+      .where("workspaceId")
+      .equals(sourceWorkspaceId)
+      .first();
+    if (!sourceVersion || !sourceChunk) throw new Error("source FileSystem fixture is missing");
+
+    const corrupted = new Uint8Array(sourceChunk.bytes.slice(0));
+    corrupted[0] = (corrupted[0] ?? 0) ^ 0xff;
+    await database.fileSystemChunks.put({ ...sourceChunk, bytes: corrupted.buffer });
+
+    await expect(
+      service.copyReferencedFiles(sourceWorkspaceId, targetWorkspaceId, [written.file.fileRef]),
+    ).rejects.toMatchObject({ code: "storage_unavailable" });
+    await expect(
+      database.fileSystemVersions.where("workspaceId").equals(targetWorkspaceId).count(),
+    ).resolves.toBe(0);
+    await expect(
+      database.fileSystemChunks.where("workspaceId").equals(targetWorkspaceId).count(),
+    ).resolves.toBe(0);
+  });
+
+  it("分支复制在 chunk hash 有效但完整内容 hash 无效时仍拒绝损坏版本", async () => {
+    const database = new WebAssistDatabase(`file-system-fork-content-hash-${crypto.randomUUID()}`);
+    databases.push(database);
+    const service = new FileSystemService(database, {
+      makeId: (prefix) => `${prefix}_${crypto.randomUUID()}`,
+    });
+    const sourceWorkspaceId = "origin:https://fork.example:conversation:source";
+    const targetWorkspaceId = "origin:https://fork.example:conversation:target";
+    const written = (await service.execute(
+      { action: "write", path: "notes.txt", content: "verified branch content" },
+      { workspaceId: sourceWorkspaceId },
+    )) as { file: { fileRef: string } };
+    const sourceVersion = await database.fileSystemVersions
+      .where("[workspaceId+fileRef]")
+      .equals([sourceWorkspaceId, written.file.fileRef])
+      .first();
+    if (!sourceVersion) throw new Error("source FileSystem version is missing");
+    await database.fileSystemVersions.put({ ...sourceVersion, contentHash: "f".repeat(64) });
+
+    await expect(
+      service.copyReferencedFiles(sourceWorkspaceId, targetWorkspaceId, [written.file.fileRef]),
+    ).rejects.toMatchObject({ code: "storage_unavailable" });
+    await expect(
+      database.fileSystemVersions.where("workspaceId").equals(targetWorkspaceId).count(),
+    ).resolves.toBe(0);
+  });
+
   it("在写入事务内限制工作区和来源总配额", async () => {
     const database = new WebAssistDatabase(`file-system-quota-${crypto.randomUUID()}`);
     databases.push(database);
@@ -272,6 +336,139 @@ describe("FileSystemService", () => {
     });
   });
 
+  it("按行读取时不把末尾换行计入下一行", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-line-range" };
+    const created = (await service.execute(
+      { action: "write", path: "report.txt", content: "alpha\nbeta\n" },
+      context,
+    )) as { file: { fileRef: string } };
+
+    await expect(
+      service.execute(
+        { action: "read", fileRef: created.file.fileRef, range: { startLine: 2 } },
+        context,
+      ),
+    ).resolves.toMatchObject({
+      content: "beta\n",
+      range: { startLine: 2, endLine: 2 },
+    });
+  });
+
+  it("搜索返回每个命中、UTF-16 偏移并支持分页与 Unicode 大小写折叠", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-search-parity" };
+    const created = (await service.execute(
+      { action: "write", path: "notes/search.txt", content: "TeSt test\nİstanbul" },
+      context,
+    )) as { file: { fileRef: string } };
+    const firstPage = (await service.execute(
+      { action: "search", path: "notes", query: "test", limit: 1 },
+      context,
+    )) as {
+      matches: Array<{ offset: number; line: number; preview: string }>;
+      complete: boolean;
+      nextCursor: string | null;
+    };
+
+    expect(firstPage).toMatchObject({
+      complete: false,
+      matches: [{ offset: 0, line: 1, preview: "TeSt test\nİstanbul" }],
+    });
+    expect(firstPage.nextCursor).toEqual(expect.any(String));
+    const secondPage = (await service.execute(
+      {
+        action: "search",
+        path: "notes",
+        query: "test",
+        limit: 1,
+        ...(firstPage.nextCursor ? { cursor: firstPage.nextCursor } : {}),
+      },
+      context,
+    )) as { matches: Array<{ offset: number; line: number }>; complete: boolean };
+    expect(secondPage).toEqual({
+      matches: [
+        {
+          path: "notes/search.txt",
+          fileRef: expect.any(String),
+          revision: expect.any(String),
+          offset: 5,
+          line: 1,
+          preview: "TeSt test\nİstanbul",
+        },
+      ],
+      complete: true,
+      query: "test",
+      ok: true,
+      scannedBytes: expect.any(Number),
+      nextCursor: null,
+    });
+
+    const unicode = (await service.execute(
+      { action: "search", fileRef: created.file.fileRef, query: "i\u0307" },
+      context,
+    )) as { matches: Array<{ offset: number; line: number }> };
+    expect(unicode.matches).toMatchObject([{ offset: 10, line: 2 }]);
+  });
+
+  it("可按不可变 fileRef 搜索历史版本并拒绝过期搜索游标", async () => {
+    const service = create();
+    const context = { workspaceId: "workspace-search-history" };
+    const original = (await service.execute(
+      { action: "write", path: "history.txt", content: "old needle" },
+      context,
+    )) as { file: { fileRef: string; revision: string } };
+    await service.execute(
+      {
+        action: "write",
+        path: "history.txt",
+        content: "new value",
+        mode: "replace",
+        expectedRevision: original.file.revision,
+      },
+      context,
+    );
+    const historical = (await service.execute(
+      { action: "search", fileRef: original.file.fileRef, query: "old" },
+      context,
+    )) as { matches: Array<{ fileRef: string; offset: number }> };
+    expect(historical.matches).toMatchObject([{ fileRef: original.file.fileRef, offset: 0 }]);
+
+    const pending = (await service.execute(
+      { action: "write", path: "large.txt", content: "x".repeat(200) },
+      context,
+    )) as { file: { revision: string } };
+    const page = (await service.execute(
+      { action: "search", path: "large.txt", query: "needle", maxBytes: 20 },
+      context,
+    )) as { complete: boolean; nextCursor: string | null };
+    expect(page.complete).toBe(false);
+    expect(page.nextCursor).toEqual(expect.any(String));
+
+    await service.execute(
+      {
+        action: "write",
+        path: "large.txt",
+        content: "changed",
+        mode: "replace",
+        expectedRevision: pending.file.revision,
+      },
+      context,
+    );
+    await expect(
+      service.execute(
+        {
+          action: "search",
+          path: "large.txt",
+          query: "needle",
+          maxBytes: 20,
+          ...(page.nextCursor ? { cursor: page.nextCursor } : {}),
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "cursor_stale" });
+  });
+
   it("隔离 workspace 和授权 fileRef，并检测 operationId 输入冲突", async () => {
     const service = create();
     const first = { workspaceId: "workspace-a", operationId: "op-1" };
@@ -302,6 +499,34 @@ describe("FileSystemService", () => {
         { workspaceId: "workspace-a", allowedFileRefs: [created.file.fileRef] },
       ),
     ).resolves.toMatchObject({ content: "one" });
+  });
+
+  it("list and search cannot reveal files outside an authorized fileRef set", async () => {
+    const service = create();
+    const visible = (await service.execute(
+      { action: "write", path: "visible.txt", content: "shared text" },
+      { workspaceId: "workspace-a" },
+    )) as { file: { fileRef: string } };
+    await service.execute(
+      { action: "write", path: "private/secret.txt", content: "secret needle" },
+      { workspaceId: "workspace-a" },
+    );
+    const scoped = { workspaceId: "workspace-a", allowedFileRefs: [visible.file.fileRef] };
+
+    const listed = (await service.execute(
+      { action: "list", path: "", recursive: true },
+      scoped,
+    )) as {
+      entries: Array<{ path: string; type: string }>;
+      total: number;
+    };
+    expect(listed.entries.map(({ path, type }) => ({ path, type }))).toEqual([
+      { path: "visible.txt", type: "file" },
+    ]);
+    expect(listed.total).toBe(1);
+    await expect(
+      service.execute({ action: "search", path: "", query: "secret" }, scoped),
+    ).resolves.toMatchObject({ matches: [] });
   });
 
   it("用常量空间摘要绑定大二进制操作的 idempotency key", async () => {

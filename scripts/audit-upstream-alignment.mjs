@@ -237,6 +237,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "siteOverrides",
     "siteToolsRaw",
     "trajectoryEnabled",
+    "trajectoryDetailedSse",
     "trajectoryMaxMiB",
     "trajectoryRetentionDays",
     "trajectoryScope",

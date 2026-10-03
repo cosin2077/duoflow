@@ -41,9 +41,9 @@ export type ModelEvent =
   | { type: "tool-call"; id: string; name: string; arguments: Record<string, unknown> }
   | {
       type: "usage";
-      inputTokens: number;
-      outputTokens: number;
-      totalTokens: number;
+      inputTokens: number | null;
+      outputTokens: number | null;
+      totalTokens: number | null;
       cacheReadTokens?: number | null;
       cacheWriteTokens?: number | null;
       reasoningTokens?: number | null;
@@ -54,7 +54,6 @@ export interface ModelStreamFrame {
   data: string;
   event?: string;
   id?: string;
-  retry?: number;
 }
 
 export type ModelStreamObserver = (frame: ModelStreamFrame) => void;
@@ -65,6 +64,7 @@ export interface ModelProvider {
     request: ModelRequest,
     signal: AbortSignal,
     observeFrame?: ModelStreamObserver,
+    onResponseStarted?: () => void,
   ): AsyncIterable<ModelEvent>;
 }
 

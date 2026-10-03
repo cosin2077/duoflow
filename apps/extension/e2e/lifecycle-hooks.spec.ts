@@ -476,15 +476,17 @@ test("streams a Hook FileSystem write through approval and reads the committed b
     });
     const listed = await pageRpc<{
       entries: Array<{ fileRef: string; path: string; bytes: number; contentHash: string }>;
-    }>(extension, "agent.files.list", { runId });
-    expect(listed.entries).toEqual([
-      expect.objectContaining({
-        fileRef: pageResult.file.fileRef,
-        path: "hook/stream.jsonl",
-        bytes: 300 * 1024 + 12,
-        contentHash: pageResult.expectedHash,
-      }),
-    ]);
+    }>(extension, "agent.files.list", { runId, recursive: true });
+    expect(listed.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          fileRef: pageResult.file.fileRef,
+          path: "hook/stream.jsonl",
+          bytes: 300 * 1024 + 12,
+          contentHash: pageResult.expectedHash,
+        }),
+      ]),
+    );
 
     const read = await pageRpc<{ content: string }>(extension, "agent.files.read", {
       runId,

@@ -142,6 +142,7 @@ export class GeminiProvider implements ModelProvider {
     request: ModelRequest,
     signal: AbortSignal,
     observeFrame?: ModelStreamObserver,
+    onResponseStarted?: () => void,
   ): AsyncIterable<ModelEvent> {
     const apiKey = requireApiKey(this.profile);
     const sessionId = request.sessionId?.trim() || createId("session");
@@ -201,10 +202,15 @@ export class GeminiProvider implements ModelProvider {
 
     let toolIndex = 0;
     let finished = false;
+    let responseStarted = false;
     for await (const event of parseEventStream(response, undefined, observeFrame)) {
       const parsed = GeminiChunkSchema.safeParse(parseProviderJson(event.data));
       if (!parsed.success) {
         throw new ProviderStreamError("PROVIDER_ERROR", "The Gemini stream is invalid");
+      }
+      if (!responseStarted && parsed.data.candidates.length > 0) {
+        responseStarted = true;
+        onResponseStarted?.();
       }
       for (const candidate of parsed.data.candidates) {
         let candidateHasToolCalls = false;

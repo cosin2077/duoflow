@@ -125,9 +125,7 @@ export function Trace({
               ? "部分失败"
               : uncertainCalls.length > 0
                 ? "待核验"
-                : runOutcome === "success"
-                  ? "成功"
-                  : "已记录";
+                : "成功";
   const failed =
     terminalStatus === "失败" ||
     terminalStatus === "部分失败" ||
@@ -141,7 +139,7 @@ export function Trace({
       ? activity.detail
       : normalizedReasoning
         ? `思考：${firstSentence(normalizedReasoning)}`
-        : activity?.detail || "等待模型响应"
+        : "等待模型响应"
     : undefined;
   const traceSummary = activeSummary
     ? activeSummary
@@ -155,6 +153,9 @@ export function Trace({
   const traceMeta = [
     ...(toolCalls.length ? [`${toolCalls.length} 次调用`] : []),
     ...(failedCalls.length ? [`${failedCalls.length} 次失败`] : []),
+    ...(traceDurationMs === undefined ? [] : [`${(traceDurationMs / 1000).toFixed(1)}s`]),
+  ].join(" · ");
+  const durationDetails = [
     ...(runDurationMs === undefined ? [] : [`整次 ${(runDurationMs / 1000).toFixed(1)}s`]),
     ...(traceDurationMs === undefined ? [] : [`本轮 ${(traceDurationMs / 1000).toFixed(1)}s`]),
   ].join(" · ");
@@ -188,7 +189,9 @@ export function Trace({
         <span className="wa-execution-trace-summary" title={traceSummary}>
           {traceSummary}
         </span>
-        <span className="wa-execution-trace-meta">{streaming ? "" : traceMeta}</span>
+        <span className="wa-execution-trace-meta" title={durationDetails || undefined}>
+          {streaming ? "" : traceMeta}
+        </span>
         <button
           type="button"
           className="wa-execution-trace-toggle"
@@ -316,6 +319,11 @@ export function Trace({
             </div>
           );
         })}
+        {runDurationMs === undefined ? null : (
+          <div className="wa-execution-trace-run-duration">
+            整次 {(runDurationMs / 1000).toFixed(1)}s
+          </div>
+        )}
       </div>
     </div>
   );

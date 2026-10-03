@@ -270,7 +270,11 @@ describe("Server config sync", () => {
     const current = snapshot();
     const exported = SettingsSnapshotSchema.parse({
       ...current,
-      agent: { ...current.agent, showAdvancedSettings: true },
+      agent: {
+        ...current.agent,
+        showAdvancedSettings: true,
+        trajectoryDetailedSse: true,
+      },
     });
 
     const payload = buildServerConfigPayload(exported);
@@ -278,6 +282,8 @@ describe("Server config sync", () => {
 
     expect(payload.chatSettings.showAdvancedSettings).toBe(true);
     expect(restored.agent.showAdvancedSettings).toBe(true);
+    expect(payload.chatSettings.trajectoryDetailedSse).toBe(true);
+    expect(restored.agent.trajectoryDetailedSse).toBe(true);
     expect(
       applyServerConfigPayload(exported, {
         app: "web-assist",

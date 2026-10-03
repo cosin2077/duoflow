@@ -1,5 +1,170 @@
 # Web Assist QA / UI / 产品验收记录
 
+## 2026-10-03 HTML/JavaScript 验证边界与 sandbox 收集语义
+
+- 对照当前 Client `0.73.2` `verify_html`/`verify_js`：缺失或 `.trim()` 后为空的内容返回明确缺内容错误；`FILE_MAX_CHARS` 为 500,000，只有长度大于该值才拒绝；HTML 与 JS 分别等待 5,000/8,000 ms。上游 33183–33294 行没有对应的独立行为测试，依据为当前只读源码。
+- 扩展已采用相同空输入判定、字符边界和默认等待窗口，同时保留 500–10,000 ms 的单次覆盖；边界及默认值回归见 `complete-tools.test.ts`，验证缺参、空字符串、空白、500,000 字符成功、500,001 字符拒绝及 sandbox 默认 timeout。
+- 对照上游 `createHtmlFrame.waitSettled` 与 `waitCollect` 后，修正了扩展首个严重错误后过早结束的问题：HTML 在 `load` 后保留 800ms 静默收集窗；JS 每 400ms 轮询，首错后在下一轮返回。隔离 Chromium 用例确认首错后 180ms 的 JS console error 和 600ms 的 HTML 运行异常均保留。
+- 上游 `new Function(code)` 解析 FunctionBody；扩展现用 Acorn 的函数体包装模式，在不执行代码的情况下接受顶层 `return`、`new.target`，再由 sandbox `<script>` 执行阶段报告语法错误。`complete-tools.test.ts` 覆盖两阶段调用；这是局部语法矩阵，不代表完整 parser 等价。
+- Extension 全量 Vitest **208 个文件、1,774/1,774**；`complete-tools.test.ts` 与 `sandbox-verifier.test.ts` 定向 **68/68**、TypeScript、改动文件 Biome、MV3 production build 均通过。build manifest 为 `0.73.2` / Manifest V3，保留既有 500 kB chunk warning。
+- 隔离 Chromium `sandbox-verification.spec.ts` **1/1**：验证延迟错误收集、CSP 网络隔离、视觉像素与 iframe 清理。测试仅连接本机 fixture，不连接真实 Provider/站点或视觉模型；不是 Tampermonkey 与扩展全量双运行时对照。静态解析其余边界、异步事件全集、视觉模型解释与真实页面行为仍待比较，`verification-tools` source ledger 仍为 `mapped`。
+- 复验结果：仓库脚本 **42/42**、upstream baseline audit、surface index check、source-ledger progress audit（Client 52 个 mapped、52 个完整行为证据缺口）、Server parity audit、credential audit、改动文件 Biome 与 `git diff --check` 均通过。Server parity 报告仍列出 `auth-tenant` 与 `version` 两处 reviewed differences；本地无生产 Server 或 OAuth/Drive 验收。
+
+## 2026-10-03 Provider reasoning 容错双运行时对照
+
+- `llm-client-parity.test.ts` 从当前 userscript 提取 `mapMessagesForApi` 和 `extractThinkingDelta`；3 组请求消息与 8 组流式 thinking 输入直接比较扩展观察结果。
+- 新增输入包含非字符串 direct reasoning 字段、null/数字/非文本 detail、加密 detail 和非数组 `reasoning_details`。对照发现扩展原 Zod schema 会因这些无效字段拒绝整条 chunk；现已放宽 schema 并只拼接可读字符串，与上游一致。
+- Oracle 文件 **29/29**、Agent Core 全量 **179/179**、Agent Core TypeScript 与改动文件 Biome 均通过。
+- Extension 全量首跑发现 `PageAgentApp.test.tsx` 对 debounce 搜索仍用同步查询；改为 `findByRole` 后该用例 1/1 通过。纳入失败反思门控与历史投影改动后，Extension 全量 **208 个文件、1,772/1,772** 通过；WXT prepare、Extension TypeScript 检查和 MV3 production build 通过，产物 manifest 为 `0.73.2` / Manifest V3；构建保留既有 500 kB chunk warning。
+- 隔离 Chromium `executes a page tool through the real provider and injected UI` **1/1** 通过，使用本机 Provider fixture 验证扩展装载、注入 UI、工具执行和 Run 完成；reasoning 异常 chunk 的具体差分由上面的单元 Oracle 覆盖。
+- 仓库脚本 **42/42** 通过；本机 HTTP fixture 只绑定 `127.0.0.1`。默认沙箱首次运行被 `listen EPERM` 拦截，在仅允许 localhost fixture 的执行范围内重跑后通过。Upstream baseline audit、surface index check、source-ledger progress audit、Server parity audit 与 `git diff --check` 均通过。
+- Source ledger 的 `llm-client` 仍为 `mapped`，本组函数级证据不足以证明 Provider 区域全量等价。本机未连接真实 Provider、Server、OAuth 或 Drive。
+
+## 2026-10-03 ReasoningBank 失败门控 Oracle
+
+- `failure-reflection.test.ts` 提取当前 userscript 的 `shouldReflectOnFailure`，以扩展反思是否调用 Provider 作为可观察结果，比较 24 类空错误、取消、用户停止、HTTP、网络与普通失败。
+- Oracle 发现空消息不匹配任何瞬时错误正则，扩展会错误发起反思请求；`isTransientFailure` 现明确跳过空字符串。空消息不创建模型请求或记忆，其余门控与上游一致。
+- 同文件新增直接对照 `formatRecentApiMessages` 的反思历史投影：14 条输入保留最后 12 条，每条正文限 800 字符，使用单换行，并排除内部 reasoning。
+- 定向测试 **7/7**、两处改动文件 Biome 通过。其他 Prompt 文案、模型生成结果与长期记忆策略仍未全量差分。
+- 纳入本轮代码后的 Extension 全量 Vitest **208 个文件、1,772/1,772**、Extension TypeScript、MV3 production build 与 source-ledger progress audit 均通过；构建版本 `0.73.2`，保留已有 chunk-size warning。
+
+## 2026-10-03 会话正文搜索定向回归
+
+- `ConversationMenu` 的正文扫描延迟 180ms 启动、每 12 个会话让出事件循环；新查询、切换菜单视图及关闭菜单会取消未完成扫描。扫描中通过 `aria-busy` 和“正在搜索会话正文…”提示进度。
+- ChatShell 定向 Vitest **86/86** 通过，包含旧查询取消、忙碌状态、25 项多批次完整搜索及 125 行会话的分页加载；改动文件 Biome、Extension TypeScript、MV3 production build 与 `git diff --check` 均通过。Biome 同时报告 `tokens.css` 既有 `.wa-tools-badge svg` specificity warning（2418 行），不影响构建。扩展保留全部命中，超过上游 userscript 的 100 条命中上限；这项增强不构成结果顺序和完整 UI 的双运行时验收。
+
+## 2026-10-03 OpenAI-compatible 流提前 EOF 与错误诊断
+
+- Provider 收到 `choices` 后遇到正常 EOF、缺少 `finish_reason` 和 `[DONE]` 时，现在抛出 retryable `ProviderStreamError`，保留 `gateway_stream_terminated`、HTTP 状态、Provider、request ID、content-type、choices delta 事件数和正文字符数。
+- 流内结构化错误和 SSE 后追加普通 JSON 错误均保留 gateway code、last error、details/failovers 与上游结束元数据；已配置 Provider 凭据从摘要和 details 脱敏。若 Provider 明确给出 `retryable`，以此为准；未给时由 gateway 断流 code/status 推导。
+- Provider/Agent Core 定向测试 **88/88** 通过；覆盖部分正文 EOF 的完整诊断、role-only EOF 后一次预输出恢复、部分正文后只请求一次、`finish_reason` 单独完成、嵌套流错误和尾随 JSON 错误。Agent Core TypeScript 与改动文件 Biome 通过。
+- 本轮 Agent Core 全量 Vitest **168/168**、Extension 全量 **208 个文件、1,767/1,767**、Agent Core/Extension TypeScript、改动文件 Biome、仓库脚本 **42/42**、上游 `llm-transport` **57/57**、upstream/surface/source-ledger progress/Server parity 审计及 `git diff --check` 均通过。MV3 production build 成功；manifest `0.73.2`、Manifest V3，保留既有 500 kB chunk warning。
+- `llm-client` 仍标记 `mapped`；断流及错误诊断路径已补实现和回归，其他 Provider framing 与全区逐项差分尚未完成。
+
+## 2026-10-03 OpenAI-compatible 用量与结束原因差分
+
+- 新增直接 Oracle 测试，从固定的当前 userscript 源码提取 `normalizeCompletionUsage` 与 `completionStopReason`，对照扩展 OpenAI-compatible 流和最终 Agent 消息中的用量。
+- 覆盖缺失/部分字段、数字字符串、小数和负数、缓存计数不一致、空对象/数组/非对象 usage、各类结束原因、null 结束原因的工具调用回退、截断时禁止执行工具，以及仅选取第一个 completion choice。
+- 18/18 个当前 userscript Oracle 场景通过。Agent Core 全量 Vitest **159/159**、Workflow/Model Processing/Sub-Agent 定向回归 **132/132**，Agent Core 与 Extension TypeScript 检查均通过，MV3 production build 成功；构建继续显示已有 500 kB chunk warning。本 Oracle 只覆盖 `llm-client` 的两个函数，不代表已完成 70 个上游行为测试的逐案差分或 Provider 传输审计。
+
+## 2026-10-03 会话用量统计 Oracle
+
+- `usageCounters.test.ts` 提取当前 userscript `recordAgentTurn`，与扩展会话 counter 逻辑直接比较显式 total、缺 total 回退、缺 input 保留先前 prompt、total-only、非法 total 回退及空 usage，**6/6** 通过。
+- 新增计数逻辑后 Extension 全量 Vitest **208 文件、1,767/1,767**，Extension TypeScript 检查通过，MV3 production build 成功（保留既有 500 kB chunk warning）。
+- `usage` ledger 继续保持 `mapped`；用量设置 UI、统计展示和其他上游用量场景仍未逐项差分。
+
+## 2026-10-03 Provider 首事件与输出超时分层
+
+- Agent Core 现按上游超时阶段分别计时：首次有效 Provider 流事件默认 180 秒，预算内最多重试 2 次；有效事件后还没有文本、思考或工具调用时默认 180 秒，最多重试 1 次；产生输出后，超过 180 秒无进展则中止本次 Run，绝不透明重放。
+- OpenAI-compatible 只有收到 `choices` 事件才结束首事件等待，因此 usage-only chunk 不会提前进入首输出阶段；Anthropic 在首个有效事件、Gemini 在首个有效 candidate 通知 Runtime。`ModelProvider.onResponseStarted` 通过 Workflow 包装器传递到 Agent Core。
+- 新增回归覆盖首事件两次重试、usage-only chunk、首输出超时、进展刷新空闲期限、部分输出后中止、HTTP 秒数/日期 `Retry-After` 和嵌套网关错误。429/503 按上游退避曲线重试；预算不足时不误报重试，响应首事件超时也受剩余预算限制；阶段性超时提示显示真实可重试次数。网关诊断保留 provider code、request ID、provider 名和 details，传出字符串先脱敏。Agent Core 全量 Vitest 后续复验 **159/159**、TypeScript 检查通过；定向 Provider/Agent Core 测试 **86/86**；`provider-retry-parity.test.ts` 提取当前 userscript 的解析、退避和 HTTP 错误函数，逐项对照 **10/10**；上游 `llm-transport` **57/57**。Extension 全量 Vitest 重跑 **207 个文件、1,761/1,761**，Extension TypeScript 与 MV3 production build 也通过；Workflow 定向 **117/117** 和隔离 Chromium Provider 工作流 **1/1** 为此前通过的交付证据。
+- Playwright 默认沙箱运行在绑定本机 `127.0.0.1` fixture 时被 `EPERM` 拦截；只对本机测试服务放行 loopback 后，`executes a page tool through the real provider and injected UI` 1/1 通过，未访问外部服务。
+- 秒数/HTTP 日期解析、429/503 退避和一组嵌套网关 HTTP 错误已有函数级双运行时对照；所有 retry-delay 组合、其他 HTTP 响应头、provider framing、usage 和 token accounting 仍未逐项组合成双运行时 Oracle。Source ledger 的 `llm-client` 仍为 `mapped`，不据此声称该区域完成行为等价。
+
+## 2026-10-03 最终交付复验
+
+- 修复两项隔离 Chromium E2E 断言：跨域新标签页先等待 `DOMContentLoaded`，避免在 URL 已切换、文档尚未完成解析时读取旧 DOM；Lifecycle Hook 文件列表明确传 `recursive: true`，并允许上游合同要求的目录条目。
+- 两项定向 E2E 2/2 通过；跨域新标签页用例额外 `--repeat-each=5`，5/5 通过。完整隔离 Chromium E2E **84/84** 通过（约 3.4 分钟）。
+- Extension 全量 Vitest **207 个文件、1,761/1,761** 通过；Extension TypeScript 检查通过；改动文件 Biome、`git diff --check` 通过。
+- Agent Core 全量 Vitest **121/121**、TypeScript 检查通过；仓库 Node 脚本测试 **42/42** 通过（仅本机 HTTP fixture 使用 loopback 权限）。
+- 新增 `mouse-activity-parity.test.ts`，用同一 JSDOM document 和鼠标事件比较上游 userscript 与扩展位置、hover、轨迹、段停留与活跃元素顺序，归一化有记录的格式差异后 2/2 通过；`mouse-activity` 从 `mapped` 升级为 `oracle-verified`。
+- MV3 production build 成功，产物 manifest 版本 `0.73.2`、Manifest V3；WXT 仍报告既有 500 kB chunk warning。
+- Upstream baseline audit、surface index、source-ledger progress audit、Server parity 通过；源码覆盖率 100%，Client 52 `mapped`、1 `oracle-verified`、3 `native-upgrade-verified`、0 `unreviewed`。`mapped` 不是双运行时等价证据；52 个 Client 区域仍缺完整双运行时行为差分。
+- 本轮使用隔离 Chromium 和本机 Provider/Server fixtures；没有访问真实 Google OAuth/Drive、生产 Server 或外部网站。Client 70 个上游行为测试尚未逐案双运行时差分，真实 Chrome Worker/OOPIF/设备与生产 OAuth/Drive 仍需目标环境验收。
+
+## 2026-10-03 Inline 锚点 hover 操作条与聚合删除
+
+- 在 Light DOM 锚点图标上保留打开入口，并为 Inline Agent 锚点补了文本 hover 与键盘 focus 操作条；“继续对话”按原文引用定位，“删除对话”要求二次确认。
+- 删除复用 Clip Library 的 canonical 会话聚合语义：活跃 Run 先停止，最长等待 5 秒；Agent workflow 事务成功后再从页面状态中移除会话和锚点。失败保留数据库记录与页面视图；研究锚点删除不再与会话删除拆成两次独立写入。
+- `research-anchor-icons` 与停止收尾定向 Vitest 7/7；Extension TypeScript 与改动文件 Biome 通过；MV3 production build 成功，manifest 仍为 `0.73.2`，保留既有 500 kB chunk warning。
+- 隔离 Chromium `continues and deletes an Inline anchor from its text hover strip` 1/1 通过：关闭并刷新未发送 Inline 草稿后从正文 hover 调出操作条，确认删除后检查 Research Anchor 与 Agent 会话均清空。默认沙箱首次因本机 Provider fixture 的 `127.0.0.1` 监听权限报 `EPERM`；获批本地回环权限后通过，未访问外部服务。
+- 此实现只补齐 Inline 锚点操作交互与事务路径；与上游 hover 操作条的视觉几何逐项对比、全量双运行时行为差分仍未完成。
+
+## 2026-10-03 上游与扩展分支行为差分续接
+
+- 扩展 `fork-parity.test.ts` 用同一 Vitest Oracle 执行当前上游 Client `0.73.2` 与扩展 `AgentWorkflow`/`FileSystemService`，3/3 通过。覆盖分支引用和历史版本差异，以及创建、读取、追加、列表、逐项搜索结果和 stale revision 冲突。
+- Oracle 发现行范围读取的 `endLine` 把末尾换行算到下一行、扩展搜索只返回每个文件首个结果且缺少上游字段；已对齐行号语义，并补齐大小写折叠、每个命中、UTF-16 offset/revision/preview、`fileRef` 搜索、扫描预算与版本快照游标。扩展按旧不可变 `fileRef` 搜索历史内容与上游解析当前路径不同，已按原生历史版本升级记录。
+- 本轮扩展同一 Oracle 至默认/递归 FileSystem 列表、目录项与分页搜索：修复 `list` 默认递归、缺少目录条目以及 `allowedFileRefs` 可通过列表泄露未授权文件元数据的问题。搜索两边分页命中路径、offset、行号、顺序和完成状态一致；扩展额外返回 `total`，并保留实际扫描字节与完整版本预览，差异已记入 `upgrade.md`。文件工作区 UI 保持扁平文件列表并跨过纯目录页。
+- 新增授权列表、扁平文件源和上游差分回归；FileSystem/Oracle/file-workspace-source 定向 Vitest 3 个文件、19/19，Extension TypeScript 和改动文件 Biome 通过。`pnpm exec biome` 被本机包管理器签名身份校验阻断，改用仓库已安装的 Biome CLI 直接验证。
+- 上游完整 Userscript 行为套件 70 个文件：2,008 通过、1 跳过、0 失败，耗时约 152 秒；上游 `main` 工作树在运行前后均干净。上游自身套件通过不代表剩余功能区已完成扩展双运行时差分。
+- Extension 全量 Vitest：204 个文件、1,750/1,750；FileSystem、分支 Oracle 和 `complete-tools.test.ts` 定向 79/79。Agent Core 117/117、Contracts 64/64、Companion 26/26、Server 217/217、仓库脚本 42/42；各 workspace TypeScript 检查、改动文件 Biome、MV3/Server/Companion production build 通过。生成 manifest 为 `0.73.2`，WXT 保留既有 500 kB chunk warning。
+- 完整隔离 Chromium E2E 重跑 **84/84** 通过（约 3.4 分钟）。首跑有 1 项在 `enableUserScripts()` 后等待 fixture Worker 唤醒时超时；单项复现 1/1 通过，随后完整套件重跑未复现，记录为一次性 fixture 唤醒波动。
+- Upstream baseline audit、surface index、source-ledger progress audit、Server parity 与 `git diff --check` 通过；源代码行覆盖率 100%，Client 53 `mapped`、1 `native-upgrade-verified`、0 `unreviewed`。53 个 Client 区域仍未具备完整行为差分，真实 Chrome Worker/OOPIF、生产 Server 与 OAuth/Drive 仍未验收。
+
+## 2026-10-03 Agent 对话分支 FileSystem 引用对齐
+
+- 上游分支仅携带分叉点前实际引用的文件、重映射文件引用，并清除父工作区的读取游标；扩展现在基于成功的 FileSystem 工具结果和本地 `sourceRef` 收集分支文件，过滤其他会话工作区的引用。
+- IndexedDB 事务复制被引用版本和对应路径的分叉时当前版本，复制前校验每个 chunk SHA-256 和完整文件哈希；损坏记录 fail closed，目标工作区不会留下半成品。复制后生成分支专属 `fileRef` 并重映射历史消息。旧 `fileRef` 保持不可变版本语义；读取路径仍得到分叉时当前内容。未引用文件不会复制，父会话数据保持不变。会话发布失败时清理未发布的分支文件行。
+- Workflow/FileSystem 回归覆盖历史版与当前路径版读取、仅由 `sourceRef` 引用的文件、未引用文件/其他会话文件隔离、游标失效、发布失败回滚、chunk 哈希损坏和整文件哈希损坏。Extension 全量 Vitest：203 个文件、1,742/1,742；TypeScript、四个改动文件 Biome 检查及 MV3 production build 通过。构建仍提示既有 500 kB 大 chunk 警告。
+- 新增隔离 Chromium 用例通过真实 Provider 写入文件、从消息 UI 创建分支，检查分支 `fileRef`/哈希元数据和历史工具消息重映射，再从分支 Agent 读取文件。完整隔离 Chromium E2E 随后复跑为 **84/84**；分支哈希损坏 fail-closed 仍由 IndexedDB 单测覆盖，没有额外浏览器注入损坏记录。
+- 本机 Chromium 默认受限运行首次因 `listen EPERM 127.0.0.1` 失败；在只允许本机 Provider/Server fixture 绑定 loopback 后，全套 84/84 通过（3.4 分钟），未访问生产 Server、外部网站或真实 OAuth/Drive。Extension TypeScript、改动 E2E 文件 Biome、upstream baseline audit、surface index、source-ledger progress 和 `git diff --check` 通过。
+- Client source ledger 的 24 个此前未审阅区域现已映射到扩展实现与本地测试路径，状态从 `unreviewed` 更新为 `mapped`；当前为 53 `mapped`、1 `native-upgrade-verified`、0 `unreviewed`。这没有减少 53 个严格行为差分缺口；70 个上游行为测试尚未逐项在两个运行时比较。
+
+## 2026-10-03 嵌套 Modal 焦点时序修复
+
+- 全量 Vitest 复跑发现外层 Modal 首帧焦点回调可能在快速打开并关闭内层 Lightbox 后抢回焦点。新 Modal 注册时取消父级尚未执行的首帧焦点任务，内层关闭后稳定回到触发元素。
+- 新增待执行焦点帧的竞态回归；`use-managed-dialog` 和 ChatShell 定向 86/86。修复后 Extension 全量 Vitest 203 个文件、1,742/1,742；TypeScript、Biome、MV3 build 和隔离 Chromium Markdown Lightbox 1/1 通过。
+
+## 2026-10-03 当前账本与脚本复验
+
+- `audit-upstream-alignment.mjs`、surface index、source-ledger progress、Server parity 和 `git diff --check` 通过；`message-render` 复核后登记为 `mapped`。Source ledger 当前 Client 53 `mapped`、1 `native-upgrade-verified`、0 `unreviewed`；严格行为证据缺口仍为 53 个区域。
+- 仓库 Node 脚本测试 42/42 通过；本机 HTTP fixture 在受控本机 loopback 权限下单项重跑通过。上游工作树干净，HEAD 仍为 `faca17bf28d6188d7095123ac7860730e3dee78b`。
+- 真实 OAuth/Drive 账号、生产 Server、日常浏览器 OOPIF/Worker 生命周期及 70 个上游行为测试的逐案双运行时差分仍未验收。
+
+## 2026-10-03 Lifecycle Hooks 续审与账本校正
+
+- 复核上游持久 Lifecycle Hook manager 的 schema、来源审阅、origin scope、document/DOM/SPA/pageshow 调度和 GM API 边界；登记扩展 Hook manager、MV3 生命周期路由、MAIN/USER_SCRIPT 执行器、document-bound capability broker、IndexedDB 持久化、逐 Hook 工具审批/审计及静态资源路径。
+- Lifecycle Hook 定向 Vitest 7 个文件、57/57；Extension Runtime 生命周期此前同组运行。Agent Core context 11/11、Contracts 51/51，以及 runtime/workflow、ChatShell、server config、settings、trajectory 与 complete-tools 定向 11 个文件、374/374 均通过。
+- `audit-upstream-source-ledger.mjs --allow-incomplete` 通过：Client 28 `mapped`、1 `native-upgrade-verified`、25 `unreviewed`；严格行为差分缺口仍为 53 个区域。该映射不等于逐项行为等价；真实 Chrome USER_SCRIPT/Service Worker 与上游行为测试的双运行时差分仍待验收。
+- 工作树 `git diff --check` 通过，上游工作树保持干净，HEAD 仍为 `faca17bf28d6188d7095123ac7860730e3dee78b`。
+
+## 2026-10-03 会话锚点与 Annotation V3 复审
+
+- `conversation-anchors` 上游区已映射至 ResearchAnchor/ReadingAid 服务、IndexedDB、文本锚点恢复、固定锚点图标、Inline Agent 和 PageAgentApp。扩展保留持久锚点图标，并已增加文本悬停/图标焦点操作条、继续定位及确认删除；活跃 Run 停止收尾与锚点/会话聚合删除有独立回归。扩展仍不继承上游最多 20 条的内存投影限制；操作条视觉几何尚未与上游逐项比较。
+- Annotation V3 分组详情和同组失败项后续顺序重试已有实现；本地单测及 2026-10-02 完整隔离 Chromium E2E 覆盖成功项更新、失败项保留与后续项继续执行。不是当前缺失功能。
+- 上游相应 Inline Core、Annotation V3、Reading Aids 与 Inline UI 测试 4 个文件、184/184；扩展研究锚点及 Annotation V3 定向 Vitest 6 个文件、166/166，包括 PageAgentApp 选区恢复、锚点图标、结构化阅读辅助、分组详情和顺序重试。两套用例独立通过，尚未逐案双运行时比较。本机隔离 Chromium E2E 最新记录 83/83，覆盖同组失败项保留与后续项继续执行。
+- 完整上游 userscript 行为测试 70 个文件、2,008 项通过、1 项跳过、0 失败（约 152 秒）；这是上游自身的基线结果，不是扩展双运行时差分。
+- 当前账本 Client 为 28 `mapped`、1 `native-upgrade-verified`、25 `unreviewed`；严格双运行时行为证据缺口仍为 53 个区域。仓库 Node 脚本全量测试 42/42 通过；唯一 loopback fixture 在允许本机回环绑定后通过，没有访问外部服务。
+
+## 2026-10-02 上游工具合同检查补强
+
+- 工具名称和参数合同测试现在直接读取稳定上游审计结果，不再依赖过时的 62 项手写清单；以生产注册所需的 FileSystem 与 Model Processing 依赖创建 registry，缺失工具会明确失败，不再静默跳过。
+- Client 的 `builtin-tools` 源码区已登记为 `mapped`，映射覆盖本地工具注册器、特性实现与调度授权测试。对话工具轨迹与历史分页的 `tool-render` 源码区也已映射到 `MessageList`/`Trace`、组件测试和隔离 Chromium 用例；Client 当前 24 `mapped`、1 `native-upgrade-verified`、29 `unreviewed`，严格行为证据缺口仍为 53 个区域。
+- 对照 Client `0.73.2` 的 63 个上游工具定义，名称、参数属性、required 集合和 enum 检查通过；`complete-tools.test.ts` 全文件 61/61、Extension TypeScript 检查和改动文件 Biome 检查通过。
+- 修复轨迹配额事务后，使用仓库本地 Playwright `1.61.0` runner 完整运行隔离 Chromium E2E，83/83 通过；默认沙箱因临时 Provider fixture 绑定 `127.0.0.1` 报 `EPERM`，仅为本机 fixture 放行回环后通过，未连接外部服务。
+- 该检查只证明工具 schema 合同覆盖，不代表工具运行语义与上游逐项等价；70 个上游行为测试仍未完成双运行时差分。
+
+## 2026-10-02 Client 启动区源码映射
+
+- 审阅上游 `bootChat`、`startBootChat`、`onSoftNavigation` 和 `installNavWatcher`，映射到 MV3 document-start 内容入口、open ShadowRoot 页面壳、后台 `RuntimeStartupGate`、运行时生命周期与持久调度器；上游单体启动顺序在扩展中分属页面和 Service Worker。
+- 单测覆盖启动重试/并发幂等、DOMContentLoaded、页面生命周期和调度器；隔离 Chromium 既有用例覆盖 host bootstrap 与 Service Worker 恢复。此状态仅是路径映射，不证明完整启动序列或所有导航竞态等价；真实 Chrome Worker 仍待验收。
+- source ledger 的 `startup` 从 `unreviewed` 更新为 `mapped`；Client 当前 24 `mapped`、1 `native-upgrade-verified`、29 `unreviewed`，仍有 53 个 Client 区域缺完整行为差分证据。
+- CUA Node runtime 未能启动；已改用仓库本地 Playwright runner 直接验证，完整隔离 Chromium E2E 83/83 通过。
+
+## 2026-10-02 Client 执行轨迹录制路径映射
+
+- 对照当前 Client `0.73.2` 的 `createTrajectoryRecorder`、GM/IndexedDB adapters、facade 与 snapshot restore；本地对应 `TrajectoryRecorder`、Dexie IndexedDB tables、Chrome RPC source 和 ModelProvider instrumentation。
+- 修复重复大型 payload 的配额预清理误计数：新 payload 识别、留存清理与事件落盘在同一 IndexedDB 读写事务中完成，配额只累计尚未保存的 payload，避免重复记录已存在内容时错误删除已结束轨迹。回归记录重复写入前后的 payload hash 集合，并确认结束轨迹仍存在。
+- 上游轨迹 factory/integration/analysis/UI 测试 54/54；扩展 recorder/provider/export 定向测试 24/24。两套测试独立运行，未逐项做双运行时差分；source ledger 因此仅为 `mapped`，不代表行为等价。
+- `audit-upstream-source-ledger.mjs --allow-incomplete` 通过；Client ledger 当前 21 `mapped`、1 `native-upgrade-verified`、32 `unreviewed`，仍有 53 个区域缺少完整行为差分证据。其他 quota、retention、lease 和删除竞态仍需按上游用例逐项比较。
+- 修复后 Extension 全量 Vitest：203 个文件、1,737/1,737；`wxt prepare`、Extension TypeScript 检查、MV3 production build 通过，构建仍提示既有 500 kB chunk warning。build manifest 为 `0.73.2`。本轮随后完整 Chromium E2E 83/83 通过。
+
+## 2026-10-02 `metadata-bootstrap` 证据对齐
+
+- 核对当前 Client `0.73.2` 的 Service Worker 注销/重载与 Trusted Types 具名策略逻辑；扩展 `document_start` 隔离世界入口和 Shadow DOM 页面壳不改写站点 Service Worker，也不创建页面 `default` policy。
+- 隔离 Chromium `host-bootstrap.spec.ts` 重新运行 2/2；验证受控 Service Worker 页面 reload 后仍受控，enforced Trusted Types 页面仍正常挂载且没有 default policy。source ledger 的 `metadata-bootstrap` 已补上对应实现和测试路径，登记为 `native-upgrade-verified`。
+- `audit-upstream-source-ledger.mjs --allow-incomplete` 通过：80,483 行、39 个文件、92 个区域、100% 源码行覆盖；Client 21 `mapped`、1 `native-upgrade-verified`、32 `unreviewed`。尚有 53 个区域缺少完整逐项行为差分证据；该本机验证不覆盖所有站点 CSP、真实 Chrome Worker 生命周期或 file:// 权限配置。
+
+## 2026-10-02 Client `0.73.2` 对齐续接与交付复验
+
+- 当前上游基线为干净提交 `faca17bf`，Client `0.73.2` / Server `0.22.0`。本轮修正进行中会话的等待/执行/停止耗时显示、纯文本成功回复的空轨迹，以及工具轨迹卡片间距；可选详细 SSE 轨迹默认关闭，并沿用轨迹脱敏与容量限制。Annotation V3 分组详情和同组批量重试也纳入全量 Chromium 回归。
+- 扩展全量 Vitest：203 个文件、1,737/1,737；Agent Core 8 个文件、117/117；Contracts 5 个文件、64/64；Companion 8 个文件、26/26；Server 集成测试 217/217；仓库 Node 脚本 42/42。
+- 完整隔离 Chromium Playwright E2E：83/83。覆盖扩展工具流程、Service Worker 恢复、Annotation V3 分组重试、桌面/窄屏设置及视觉 Oracle；只证明本地受控 fixture 行为。
+- Extension、Server、Companion、Agent Core、Contracts TypeScript 检查通过；MV3 production build、Server build、Companion production build 通过。生成 manifest 为 `0.73.2`。WXT 保留既有 500 kB chunk 警告。
+- Repository credential audit、upstream audit、surface index check、source-ledger progress audit、Server AST parity audit、改动文件 Biome 与 `git diff --check` 通过。Biome 无错误，`tokens.css` 有 1 条未改动选择器的 specificity 警告。
+- 默认沙箱禁止本地 IPC/loopback socket，故 Server 与仓库 HTTP fixture 首次启动失败；仅允许本机临时 fixture 的受限运行后，Server 217 项和脚本 42 项全通过。未访问生产 Server、OAuth/Drive 或真实 Provider。
+- source ledger 覆盖 80,483 行、39 个文件、92 个区域，行覆盖率 100%；Client 当前 24 `mapped`、1 `native-upgrade-verified`、29 `unreviewed`，仍有 53 个区域缺少完整逐项行为差分证据。70 个上游行为测试尚未逐项双运行时差分；真实 Chrome Worker 生命周期、OOPIF/设备和生产 OAuth/Drive 仍未验收，不能据此宣称完整行为等价。
+
 ## 2026-10-02 Server `0.22.0` 远控与 Client 进度续接
 
 - 按上游 endpoint/document 协议实现每个 Chrome document 的注册、序号更新、认领、跨文档导航许可及恢复；`tab.open_run` handoff 带持久化一次性标记。导航/返回意图先持久化，再在新 Document 登记后校验 Tab 与目标 URL；过期或恢复失败时终止远控 Run。

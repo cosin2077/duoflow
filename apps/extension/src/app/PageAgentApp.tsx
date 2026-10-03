@@ -77,6 +77,7 @@ import {
 } from "../features/notifications/page-toasts";
 import { TabStatusController } from "../features/notifications/tab-status";
 import { AnnotationManager } from "../features/research/AnnotationManager";
+import { stopAnchoredConversation } from "../features/research/anchor-deletion";
 import { AnnotationEditor } from "../features/research/annotation-editor";
 import {
   createBrowserAnnotationRenderer,
@@ -2632,6 +2633,64 @@ export function PageAgentApp({
     entry.kind === "translation" || entry.kind === "explanation" || entry.kind === "conversation"
       ? siteResearchAnchors.find(({ id }) => id === entry.sourceId)
       : undefined;
+  const deleteResearchAnchor = useCallback(
+    async (record: ResearchAnchorRecord): Promise<boolean> => {
+      let deletedConversationId: string | undefined;
+      try {
+        if (record.kind === "agent") {
+          const boundConversation = conversations.find(
+            ({ conversation }) => conversation.id === record.conversationId,
+          );
+          if (boundConversation) {
+            if (!browserAgentSource) throw new Error("Agent 会话删除服务不可用");
+            await stopAnchoredConversation(browserAgentSource, boundConversation.run.id);
+            await browserAgentSource.delete(boundConversation.run.id);
+            deletedConversationId = boundConversation.conversation.id;
+          } else {
+            await source.deleteResearchAnchor(record.id);
+          }
+        } else {
+          await source.deleteResearchAnchor(record.id);
+        }
+
+        if (deletedConversationId) {
+          setConversations((current) =>
+            current.filter(({ conversation }) => conversation.id !== deletedConversationId),
+          );
+          if (session?.conversation.id === deletedConversationId) selectSnapshot(undefined);
+          if (inlineAgent?.conversationId === deletedConversationId) setInlineAgent(undefined);
+        }
+        const keepAnchor = (candidate: ResearchAnchorRecord) =>
+          candidate.id !== record.id &&
+          !(
+            deletedConversationId !== undefined &&
+            candidate.kind === "agent" &&
+            candidate.conversationId === deletedConversationId
+          );
+        setResearchAnchors((current) => current.filter(keepAnchor));
+        setSiteResearchAnchors((current) => current.filter(keepAnchor));
+        return true;
+      } catch (error: unknown) {
+        pushPageToast(
+          "error",
+          visibleError(
+            error,
+            record.kind === "agent" ? "无法删除对话；记录仍保留" : "无法删除这条摘录",
+          ),
+        );
+        return false;
+      }
+    },
+    [
+      browserAgentSource,
+      conversations,
+      inlineAgent?.conversationId,
+      pushPageToast,
+      selectSnapshot,
+      session?.conversation.id,
+      source,
+    ],
+  );
   const visibleInlineAgent = useMemo(
     () => (inlineAgent && open ? avoidMainPanelOverlap(inlineAgent, panel) : inlineAgent),
     [inlineAgent, open, panel],
@@ -3196,30 +3255,7 @@ export function PageAgentApp({
               }
               const record = researchAnchorForClip(entry);
               if (!record) return;
-              const boundConversation =
-                record.kind === "agent"
-                  ? conversations.find(
-                      ({ conversation }) => conversation.id === record.conversationId,
-                    )
-                  : undefined;
-              void (
-                boundConversation && browserAgentSource
-                  ? browserAgentSource.delete(boundConversation.run.id)
-                  : source.deleteResearchAnchor(record.id)
-              )
-                .then(() => {
-                  if (boundConversation) {
-                    setConversations((current) =>
-                      current.filter(({ run }) => run.id !== boundConversation.run.id),
-                    );
-                    if (session?.run.id === boundConversation.run.id) selectSnapshot(undefined);
-                  }
-                  setResearchAnchors((current) => current.filter(({ id }) => id !== record.id));
-                  setSiteResearchAnchors((current) => current.filter(({ id }) => id !== record.id));
-                })
-                .catch((error: unknown) =>
-                  pushPageToast("error", visibleError(error, "无法删除这条摘录")),
-                );
+              void deleteResearchAnchor(record);
             }}
             onPreviewArtifact={(artifactId) => {
               setAgentError(undefined);
@@ -3387,6 +3423,7 @@ export function PageAgentApp({
       <ResearchAnchorIcons
         records={researchAnchors}
         onOpen={(record, position) => openResearchAnchor(record, position.x, position.y)}
+        onDelete={deleteResearchAnchor}
       />
       {selection && !editingAnnotation && !shortcuts.hostSelectionBySite[location.hostname] ? (
         <SelectionToolbar

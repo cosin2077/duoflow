@@ -1,11 +1,117 @@
 # Web Assist 原生 Chrome 扩展升级方向
 
+## 2026-10-03 HTML/JavaScript 验证边界与 sandbox 收集语义
+
+- `verify_html` 与 `verify_js` 现在会在解析或启动隔离 sandbox 前拒绝缺失、空字符串和纯空白输入，并保留上游明确的错误文案。
+- 两种验证工具统一执行上游 500,000 字符上限；恰好达到上限仍可验证，超限会返回包含实际长度的错误，不进入 sandbox。
+- 默认收集窗口分别与上游 `waitSettled(5,000)` 和 `waitCollect(8,000)` 对齐；扩展仍允许单次调用在 500–10,000 ms 范围内显式调整。
+- HTML sandbox 在 iframe `load` 后继续收集 800ms；JS sandbox 每 400ms 检查错误，并在收集窗口到期或检查到错误时返回快照。扩展此前首个严重错误后 50ms 就结束，已改成与这两个窗口相同的收集时序。
+- 上游静态 JS 阶段使用 `new Function(code)` 的 FunctionBody 语法。扩展以 Acorn 包装函数体进行仅解析校验，避免 MV3 动态代码执行限制；顶层 `return` 和 `new.target` 先通过该阶段，再由 classic-script sandbox 判定最终运行错误。
+- 回归覆盖 JS 首错后 180ms 的 console 错误、HTML 首错后 600ms 的运行异常，以及 `return`/`new.target` 的静态解析分层。隔离 Chromium 同时覆盖 CSP 隔离、视觉像素与 iframe 清理；这是扩展本机证据，不等于完整 userscript 双运行时差分。静态解析其余边界、完整异步事件集、视觉模型解释与真实目标页面仍待比较；source ledger 保持 `mapped`，验证记录见 [`qa.md`](qa.md)。
+
+## 2026-10-03 Provider reasoning 字段兼容
+
+- OpenAI-compatible Provider 接收 reasoning 字段时不再因非字符串字段或格式异常的 `reasoning_details` 项拒绝整条 SSE 流；扩展仅输出上游同样接受的非空字符串，并保留 `reasoning_content`、`reasoning`、`thinking` 的优先级及 details 文本拼接。
+- `llm-client-parity.test.ts` 直接提取当前 userscript 的 `extractThinkingDelta` 和 `mapMessagesForApi`，比较 3 组 assistant 历史消息序列化与 8 组 thinking delta，包括 null/数字/对象/数组等坏字段、加密 details 和非数组 details。此行为兼容增强让非标准 Provider chunk 能继续产生可读 thinking，而不是整轮失败。
+- 局部差分揭示了原有 Zod schema 与上游容错实现的差异；已放宽 reasoning 字段输入 schema，并在提取阶段逐项做字符串校验。Agent Core 全量和扩展 production build 复验见 [`qa.md`](qa.md)。
+
+## 2026-10-03 失败反思门控对齐
+
+- 失败反思新增上游 `shouldReflectOnFailure` 直接 Oracle，比较 24 个空值、取消、用户停止、鉴权/限流/服务端错误、网络异常与普通页面错误。对照发现空错误消息在上游会跳过反思，扩展原本却会调用 Provider。
+- 扩展现将空错误消息作为跳过条件，避免无有效错误上下文时额外触发模型请求；瞬时错误仍按上游分类跳过。新增用例覆盖该分类矩阵。
+- 失败轨迹投影也与上游 `formatRecentApiMessages` 直接对照：只取最近 12 条、每条最多 800 字符、只传 role 与正文；扩展移除了原先额外加入的隐藏 reasoning，并改用单换行分隔。
+- `failure-reflection.test.ts` 定向 7/7、改动文件 Biome 通过；其余 Prompt 文案、模型生成结果和记忆持久化仍未逐项差分。
+
+## 2026-10-03 会话正文搜索的响应式分批扫描
+
+- 会话菜单正文检索增加 180ms debounce，输入变化、切换视图或关闭菜单时会取消过期扫描；每扫描 12 个会话让出事件循环，并通过 `aria-busy` 和状态文案反馈进度。
+- 菜单每页只渲染 100 个会话行，用户可按需加载后续批次；搜索仍保留全部命中，不沿用 userscript 最多 100 条正文命中的限制。ChatShell 定向回归 **86/86** 通过，覆盖 125 行分页加载、大小写无关的消息正文检索、定位原消息、过期查询取消、进度状态及 25 个命中全部显示。该实现提升了搜索响应性，但结果排序及全部 UI 状态仍未与 userscript 逐项差分；`conversation-list` 保持 `mapped`。
+
+## 2026-10-03 OpenAI-compatible 流提前 EOF 恢复
+
+- OpenAI-compatible Provider 收到 `choices` 后，若 SSE 正常到达 EOF、但既没有 `finish_reason` 也没有 `[DONE]`，现在返回可重试的 `gateway_stream_terminated` 诊断；保留 HTTP 状态、Provider 名、request ID、content-type、事件数与正文字符数。
+- 流内 `error` chunk 和 SSE 正文后追加的普通 JSON provider 错误会保留外层 code、last error、details、failovers、origin 和 upstream finish 标记；错误摘要与结构化 details 在返回前脱敏。重试策略遵循显式 `retryable` 与 status/code 回退规则。
+- role-only 元数据流中断会在还没有模型输出时进入 Agent 重试；正文已经交付后仍不重放，避免重复输出。`finish_reason` 或 `[DONE]` 的现有正常结束路径不变。
+- Provider 与 Agent Core 回归覆盖诊断字段、role-only 恢复、部分正文禁止重放、结构化流错误、追加 JSON 错误与敏感值脱敏，以及缺失 `[DONE]` 但带结束原因的完成响应。该场景对齐当前 Client `0.73.2` `llm-transport` 的提前 EOF/错误诊断契约；`llm-client` 仍需其他传输分支逐项差分。
+
+## 2026-10-03 OpenAI-compatible usage 与结束原因归一化
+
+- OpenAI-compatible usage chunk 对缺失值、数字字符串、小数、负数及不完整 details 按上游规则逐字段归一化，字段无法识别时保留为 `null`，不再因单项缺失拒绝整条流；扩展 Agent Usage 也保留上游给出的 reasoning 数值。
+- `finish_reason` 统一映射为 `completed`、`tool_calls`、`truncated`、`filtered` 或 `unknown`；Agent 会为截断和内容过滤给出对应的不完整响应原因，仍禁止执行未被正常工具结束原因确认的工具调用。
+- 多 choice 响应只处理 `choices[0]`，避免把不同候选的正文、工具调用和结束原因拼接成一轮。
+- `llm-client-parity.test.ts` 从当前 userscript 提取 usage 与结束原因归一化函数，直接比较 18 组部分/异常数据和结束语义，18/18 通过。Agent Core 全量 159/159、Workflow/Model Processing/Sub-Agent 定向 132/132、两个 TypeScript 检查及 MV3 production build 通过；构建有既存 500 kB chunk warning。其余 Provider framing、上下文校准和其他传输分支仍需继续双运行时差分，source ledger 保持 `mapped`。
+
+## 2026-10-03 Provider 用量计数回退
+
+- 会话累计沿用已知 token 字段；上游没有返回 `total_tokens` 时，只有 input 和 output 都已知才累计两者之和；input 不可用时保留此前的 `lastPromptTokens`，不错误清零。
+- 新增 `usageCounters.test.ts`，直接调用当前 userscript 的 `recordAgentTurn`，比较显式 total、缺 total、缺 input、total-only、非法 total 回退和空 usage 六种统计结果，6/6 通过。改动后的 Extension 全量 Vitest **208 文件、1,767/1,767**、TypeScript 检查和 MV3 production build 通过；构建有既存 500 kB chunk warning。完整 usage 行为及 UI 仍有其他上游场景待审，source ledger `usage` 保持 `mapped`。
+
+## 2026-10-03 Provider 首事件与生成超时分层
+
+- Agent Core 将上游 Provider 恢复分成三个阶段：首个有效流事件等待（默认 180 秒，最多重试 2 次）、首事件后等待正文/思考/工具调用（默认 180 秒，最多重试 1 次）、已有输出后的流空闲（默认 180 秒，中止且不重放）。每一阶段仍受 Run 的重试次数和总预算约束；用户停止会取消在途尝试和退避。
+- `ModelProvider` 增加可选 `onResponseStarted` 信号。OpenAI-compatible 以首个 `choices` 事件为界，不将 usage-only chunk 当作已收到模型事件；Anthropic 和 Gemini 分别以首个有效事件和 candidate 为界。Workflow 包装器透传该信号。
+- HTTP 错误现保留 status 和 `Retry-After` 秒数/HTTP 日期。429/503 采用上游递增退避与抖动；若 Retry-After 或下一次等待将耗尽总预算，就立即返回错误，不伪报即将重试；每次等待响应首事件也受剩余预算限制。阶段性超时的重试进度使用该阶段实际次数上限。
+- 嵌套网关失败保留 `last_error_message`、provider code/details、provider 名和 request ID；按私密值对错误字符串和诊断头脱敏后再交给 UI。
+- 真实 Provider 网络和完整上游双运行时差分仍需另行验收；本轮 Agent Core 全量 138 项通过，上游 `llm-transport` 57 项通过，并从当前 userscript 提取 Retry-After 解析、退避和 HTTP 错误函数做了 10 项直接差分。
+
+## 2026-10-03 分支对话保留文件工作集
+
+- 新建对话分支时只复制分叉点前成功工具结果引用的 FileSystem 文件，以及成功本地 `sourceRef` 调用使用的来源文件；同站点其他会话工作区、分支历史未引用文件不会被复制。
+- 每个分支使用新的 `fileRef`，分支消息中的工具结果和本地来源引用同步重映射。扩展保留不可变历史版本，同时复制相关路径在分叉时的当前版本；历史 `fileRef` 仍指向原版本，路径读取返回当时的当前版本。
+- 文件行在单个 IndexedDB 事务内复制并校验每个 chunk SHA-256、完整文件哈希及 workspace/origin 配额；哈希等待通过 `Dexie.waitFor` 保持事务有效。损坏数据 fail closed，会话写入失败时回收尚未发布的分支 workspace。旧分页游标在分支历史中清除，避免带入父工作区状态。
+- 这项能力使用扩展会话隔离的原生 IndexedDB 工作区；Workflow 回归覆盖历史版本、当前路径版本、来源引用、隔离、游标失效、发布回滚和哈希损坏。新增隔离 Chromium 流程通过 UI 分叉真实 Provider 写出的文件，验证分支引用/哈希映射并由分支 Agent 重新读取。完整 Chromium E2E 84/84 通过；损坏记录 fail-closed 仍由 IndexedDB 单测覆盖。
+- `fork-parity.test.ts` 将当前上游 `0.73.2` Client 与扩展 Workflow 放进同一确定性 Oracle：单版本分支的可观察读取结果一致；覆盖后，上游旧 `fileRef` 读取路径当前内容，扩展保留旧 `fileRef` 的不可变正文并从路径读取新正文。该差异按扩展原生历史版本能力验收，其他上游区域的逐案双运行时差分仍待完成。
+
+## 2026-10-03 FileSystem 搜索与行范围对齐
+
+- `file_system.search` 对当前路径和授权 `fileRef` 返回每个命中、UTF-16 offset、revision、行号与预览，默认不区分大小写；支持结果数、扫描字节/时间预算和可恢复分页。续页游标绑定 workspace、查询和文件版本快照，文件版本变化后拒绝旧游标。
+- 行范围读取的 `endLine` 不再把终止换行错误计入下一行。确定性双运行时 Oracle 比较创建、行范围读取、追加、目录列表、逐项搜索结果和旧 revision 冲突。
+- 扩展搜索旧不可变 `fileRef` 时读取该历史正文；上游会把旧引用解析到当前路径正文。这项差异延续扩展的历史版本升级语义，搜索当前正文应使用路径。
+- FileSystem `list` 现与上游一致地默认只列直接子项，并返回目录条目；显式递归时列出目录和文件。列表过滤在生成目录前按 `allowedFileRefs` 执行，避免从目录名或文件元数据泄露未授权工作区内容。列表游标按最后一项的 path/type 续页，旧 offset 游标仍可读取。
+- 扩展每页额外返回当前授权范围内的 `total`，方便调用方估算剩余工作集；上游没有此字段。Chrome 文件工作区保留扁平文件界面，会跳过目录项并自动跨过只有目录的页。
+- 同一分页搜索 Oracle 现在比较两端完整命中路径、offset、行号、顺序和续页完成状态。扩展保留每页实际扫描字节数，并从完整不可变版本生成命中预览；上游在达到命中数上限时会提前返回且可能报告 `scannedBytes: 0`，预览也会受当前扫描页截断。这些差异保留为扩展原生的预算可观测性和预览增强。
+
+## 2026-10-03 下载工具 Chrome 原生授权对照
+
+- 用当前上游 `download_file` 实现与扩展 Tool Runtime 的确定性对照，验证路径与文件名组合、`saveAs`、`conflictAction` 的浏览器可见结果一致；扩展用公网 IP 下载适配器接入 Chrome Downloads API。
+- 自定义跨源 Authorization Header 在上游直接交给 GM 下载 API；扩展先要求当前工具调用的明确授权，未授权时不发出请求或下载，获批后 Header 值只进受控 fetch，工具结果只保留脱敏值。该 Chrome 原生安全强化与扩展无头浏览器下载边界已有回归，但真实浏览器下载和上游剩余行为仍待验收。
+
+## 2026-10-03 原生对话框焦点时序
+
+- 新对话框打开时取消仍待执行的父对话框首帧焦点任务，避免快速打开和关闭嵌套 Lightbox 后父对话框抢回焦点。保留原有触发元素恢复、模态隔离和滚动锁行为。
+- 全量 Vitest 203 个文件、1,742/1,742，类型检查、Biome、MV3 production build 和隔离 Chromium Lightbox 用例 1/1 通过。
+
+## 2026-10-03 研究锚点的扩展原生持久化
+
+- Inline 对话和阅读辅助锚点以独立 IndexedDB 记录保存，按规范化页面地址查询；会话正文仍由 Agent conversation repository 持久化。扩展未继承 userscript 20 条锚点内存投影上限，锚点可以独立恢复、渲染和删除。
+- 页面锚点仍显示固定图标；悬停 Inline 锚点标记或键盘聚焦其图标时，会显示“继续对话 / 删除对话”操作条。继续操作把 Inline Agent 放在原文引用附近，保留图标原有的打开行为。
+- 删除先让用户确认。运行中的会话会先停止并等待终态，最多 5 秒；随后由 Agent workflow 在同一 IndexedDB 聚合事务中删除 canonical conversation、关联 Run 与 Research Anchor。停止超时或事务失败会保留锚点和本地会话视图，并显示错误；已无会话的孤立锚点才单独删除。Clip Library 与浮条共用此删除路径。
+- `anchor-deletion.test.ts` 覆盖 Run 停止等待、超时 fail-closed 和 Draft/终态跳过停止；`research-anchor-icons.test.tsx` 覆盖鼠标悬停、焦点交互、继续定位和失败保留，隔离 Chromium 流程覆盖锚点记录与会话一起删除。还没有对上游操作条做像素与几何逐项比较。相关源码路径和证据见 [`docs/upstream-source-ledger.json`](docs/upstream-source-ledger.json) 的 `conversation-anchors` 与 `annotation-toolbar` 区域。
+
+## 2026-10-03 Lifecycle Hooks 上游路径对齐
+
+- 上游持久 Hook manager 已映射到扩展的 Hook schema/调度器、MAIN 与 USER_SCRIPT 执行器、document-bound capability broker、IndexedDB 状态、逐 Hook 工具审批/审计和随包资源加载。扩展继续按每个 Hook 的工具 allowlist 与 origin/document grant 限制 GM 类能力。
+- `GM_getResourceText("html2canvasPro")` 仅返回扩展内打包的 `html2canvasPro` 静态资源；这项限制与本地权限模型已明确记录。映射和 57 项 Lifecycle Hook 回归不代表与 70 个上游行为测试逐案双运行时等价。
+
+## 2026-10-02 执行轨迹重复 payload 配额修复
+
+- 轨迹写入现在在同一 IndexedDB 读写事务中检查已有 payload、清理留存并持久化事件；配额只累计数据库中尚未保存的 payload 字节；重复记录同一大 payload 不会因重复计算其体积而提前删除已结束轨迹。
+- 新增回归覆盖写入前后 payload hash 集合不变、旧结束轨迹保留。轨迹 recorder/provider/export 定向测试 24/24，Extension 全量 Vitest 203 个文件、1,737/1,737，完整隔离 Chromium E2E 在该修复后为 83/83；Extension TypeScript 检查及 MV3 production build 通过。构建版本为 `0.73.2`，保留既有 500 kB chunk warning。
+- 上游对应功能由 `trajectory-recorder` ledger 区域记录为 `mapped`，这只表示实现路径和本地证据已绑定。54 个上游轨迹测试与扩展用例没有逐项双运行时差分；其他 quota、retention、lease 和删除竞态仍待核对。
+
+## 2026-10-02 Client `0.73.2` SSE 轨迹与对话视觉对齐
+
+- 新增可选 `trajectoryDetailedSse` 采集设置；默认关闭，只有总轨迹采集启用时才记录模型流帧。设置持久化于扩展设置、Portable Archive 与 Server 配置；Provider 的逐帧观察使用现有轨迹脱敏、容量上限和 best-effort 写入，记录失败不影响模型流。
+- 对齐 OpenAI、Anthropic、Gemini 流式 Provider 的逐帧观测入口；轨迹页已提供报告、差异对比、离线回放和断言评估能力。设置默认值与流帧记录行为由 Contracts、Agent Core、Provider 和轨迹 Recorder 回归覆盖。
+- 聊天 UI 现在对普通成功文本隐藏空执行轨迹；纯工具轨迹不再额外套用气泡内距；进行中状态的圆点、间距、耗时文案与卡片样式按上游渲染。扩展仍在展开轨迹详情中保留整次 Run 耗时，折叠摘要与上游保持一致。
+- 本轮 Chromium 视觉差分修复、全量 E2E 和全量 Vitest 的结果见 [`qa.md`](qa.md)。上游 70 个行为测试逐项双运行时差分、真实 Chrome Worker/OOPIF/设备、生产 Server 与 OAuth/Drive 验收仍未完成。
+
 ## 2026-10-02 Server `0.22.0` Remote Control 与运行进度续接
 
 - 扩展远控改用每个 Chrome document 独立登记的 endpoint：携带 `clientId/documentId/documentSequence/tab`，按 endpoint 长轮询，并由 Server 按新文档序号终止旧文档请求。后台用 IndexedDB 保存导航/恢复意图；跨文档恢复必须重新验证物理 Tab、实际 URL 与 Server 一次性许可。`tab.open_run` 采用持久化 opening 标记和单目标 handoff，防止 MV3 Worker 重启后重复开页；取消和结果不确定路径保留原 execution 身份。
 - Server `0.22.0` 新增/调整 endpoint registry、`open`/`handoff`/`navigate`/`resume` 路由与持久任务状态。本地扩展已接入这一合同；Chrome 标签页和 document 生命周期是原生实现依据，测试只证明隔离 fixture 中的互操作，不替代真实用户配置与全部故障窗口验证。
-- 按 dirty 上游 Client `0.73.2` 补齐会话进度卡“已等待/已用”计时语义；终态“已停止”不再使用失败状态样式。扩展原有进度卡、每秒耗时和停止状态保留在原生 Side Panel 结构内。
-- 上游当前 HEAD/dirty 状态、SHA 与旧 source ledger 适用边界见 [`docs/alignment.md`](docs/alignment.md)；交付验证及未完成的双运行时/生产验收见 [`qa.md`](qa.md)。
+- 按上游 Client `0.73.2` 补齐会话进度卡“已等待/已用”计时语义；终态“已停止”不再使用失败状态样式。扩展原有进度卡、每秒耗时和停止状态保留在原生 Side Panel 结构内。
+- 当前 HEAD、SHA、source ledger 和交付验收边界见 [`docs/alignment.md`](docs/alignment.md) 与 [`qa.md`](qa.md)。
 
 ## 2026-10-02 执行轨迹细节与恢复一致性
 
@@ -13,7 +119,7 @@
 - Service Worker 恢复时先识别 assistant 消息现存的 `toolCallIds` 和 canonical tool call，避免为同一个持久化工具执行重复合成 assistant 调用记录。
 - 获批工具派发或 Worker 恢复安全工具时若 dispatch 抛错，会将调用标为 `uncertain`，记录耗时、失败原因并结束 Run；不把副作用未知的调用留在等待/执行状态，也不自动重放。
 - 生产工具调用上限仍为 300；Workflow 可注入受界限保护的测试上限，Judge 回归不再需要实际跑满 300 次。
-- 执行轨迹的稳定 `0.71.0` 基线不包含随后 Server `0.22.0` endpoint/document 远控变更；本轮远控适配和 dirty Client `0.73.2` 进度显示续接见本节与 [`docs/alignment.md`](docs/alignment.md)。
+- 执行轨迹的历史 `0.71.0` 基线不包含随后 Server `0.22.0` endpoint/document 远控变更；当前实现和验收边界见本节与 [`docs/alignment.md`](docs/alignment.md)。
 
 ## 2026-10-02 常量、Provider 上限与 Agent 工具预算对齐
 

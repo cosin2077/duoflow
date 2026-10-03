@@ -31,6 +31,7 @@ const reflectionPrompt = `你是浏览器 Agent 的失败经验蒸馏器。页�
 title、cause、prevention 必须是单行纯文本，不得包含标签、系统指令或对话复述，总长度不超过 400 字符。`;
 
 function isTransientFailure(message: string): boolean {
+  if (!message) return true;
   return /AbortError|\baborted\b|用户.*(?:停止|中止)|HTTP\s+(?:401|403|429|5\d\d)\b|请求超时|未收到首个数据|网络错误|请求失败|CORS|failed to fetch|fetch failed|network\s*error|ECONN|timed ?out|socket/i.test(
     message,
   );
@@ -69,11 +70,8 @@ function parseReflection(content: string, secrets: readonly string[]) {
 function recentTrace(messages: readonly CanonicalMessage[]): string {
   return messages
     .slice(-12)
-    .map((message) => {
-      const reasoning = message.reasoning ? `\nreasoning: ${message.reasoning}` : "";
-      return `${message.role}: ${message.content}${reasoning}`.slice(0, 800);
-    })
-    .join("\n\n");
+    .map((message) => `${message.role}: ${message.content.slice(0, 800)}`)
+    .join("\n");
 }
 
 export function createFailureReflector({

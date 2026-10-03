@@ -1,5 +1,8 @@
 import "fake-indexeddb/auto";
 
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import type { ModelProvider } from "@web-assist/agent-core";
 import {
   AgentBehaviorSettingsSchema,
@@ -13,6 +16,48 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { MemoryService } from "../research/memory";
 import { createFailureReflector } from "./failure-reflection";
+
+const upstreamSource = await readFile(
+  resolve(
+    import.meta.dirname,
+    "../../../../../../web-assist-server/userscript/tampermonkey.web-assist.js",
+  ),
+  "utf8",
+);
+
+function extractFunction(source: string, name: string): string {
+  const match = new RegExp(`^  function ${name}\\b`, "mu").exec(source);
+  if (match?.index === undefined) throw new Error(`上游函数 ${name} 不存在`);
+  const start = match.index;
+  const bodyStart = source.indexOf("{", start);
+  if (bodyStart < 0) throw new Error(`上游函数 ${name} 缺少函数体`);
+  let depth = 0;
+  let quote = "";
+  let escaped = false;
+  for (let index = bodyStart; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === quote) quote = "";
+      continue;
+    }
+    if (character === "'" || character === '"' || character === "`") {
+      quote = character;
+      continue;
+    }
+    if (character === "{") depth += 1;
+    else if (character === "}" && --depth === 0) return source.slice(start, index + 1);
+  }
+  throw new Error(`上游函数 ${name} 括号未闭合`);
+}
+
+const upstreamShouldReflectOnFailure = runInNewContext(
+  `(${extractFunction(upstreamSource, "shouldReflectOnFailure")})`,
+) as (errorMessage: unknown) => boolean;
+const upstreamFormatRecentApiMessages = runInNewContext(
+  `(${extractFunction(upstreamSource, "formatRecentApiMessages")})`,
+) as (messages: Array<Record<string, unknown>>, limit: number, maxChars?: number) => string;
 
 const databases: WebAssistDatabase[] = [];
 
@@ -96,6 +141,97 @@ describe("failure reflection", () => {
 
     expect(createProvider).not.toHaveBeenCalled();
     await expect(database.memories.count()).resolves.toBe(0);
+  });
+
+  it("matches the current userscript transient-failure gate", async () => {
+    const { database, run, messages } = fixture();
+    const createProvider = vi.fn(() => providerReturning('{"skip":true}'));
+    const reflector = createFailureReflector({
+      memories: new MemoryService(database, () => 10),
+      loadSettings: async () => AgentBehaviorSettingsSchema.parse({ reasoningBankEnabled: true }),
+      createProvider,
+    });
+    const cases = [
+      "",
+      "AbortError: operation cancelled",
+      "The request was aborted",
+      "用户主动停止任务",
+      "用户已中止",
+      "HTTP 401 unauthorized",
+      "HTTP 403 forbidden",
+      "HTTP 429 rate limited",
+      "HTTP 500 internal error",
+      "HTTP 503 unavailable",
+      "请求超时",
+      "未收到首个数据",
+      "网络错误",
+      "请求失败",
+      "CORS policy denied",
+      "Failed to fetch",
+      "fetch failed",
+      "network error",
+      "ECONNRESET",
+      "timed out",
+      "socket hang up",
+      "HTTP 400 malformed request",
+      "HTTP 404 not found",
+      "目标元素不存在",
+    ];
+    let expectedProviderCalls = 0;
+
+    for (const errorMessage of cases) {
+      const shouldReflect = upstreamShouldReflectOnFailure(errorMessage);
+      if (shouldReflect) expectedProviderCalls += 1;
+      await reflector(run, messages, errorMessage, profile);
+      expect(createProvider).toHaveBeenCalledTimes(expectedProviderCalls);
+    }
+
+    await expect(database.memories.count()).resolves.toBe(0);
+  });
+
+  it("projects failure-reflection history like the current userscript", async () => {
+    const { database, run } = fixture();
+    const transcript = Array.from({ length: 14 }, (_, index) =>
+      CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId: run.conversationId,
+        role: index % 2 === 0 ? "user" : "assistant",
+        content: `message-${index}: ${"content ".repeat(index === 13 ? 120 : 2)}`,
+        ...(index % 2 === 1 ? { reasoning: `private reasoning ${index}` } : {}),
+        createdAt: index + 1,
+        updatedAt: index + 1,
+      }),
+    );
+    const expected = upstreamFormatRecentApiMessages(
+      transcript.map((message) => ({
+        role: message.role,
+        content: message.content,
+        reasoning_content: message.reasoning,
+      })),
+      12,
+    );
+    let capturedMessages: Parameters<ModelProvider["stream"]>[0]["messages"] | undefined;
+    const provider: ModelProvider = {
+      profile,
+      async *stream(request) {
+        capturedMessages = request.messages;
+        yield { type: "text", delta: '{"skip":true}' };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const reflector = createFailureReflector({
+      memories: new MemoryService(database, () => 10),
+      loadSettings: async () => AgentBehaviorSettingsSchema.parse({ reasoningBankEnabled: true }),
+      createProvider: () => provider,
+    });
+
+    await reflector(run, transcript, "页面提交未成功", profile);
+
+    const userMessage = capturedMessages?.find((message) => message.role === "user");
+    const prompt = typeof userMessage?.content === "string" ? userMessage.content : "";
+    const projected = prompt.split("失败轨迹：\n")[1]?.split("\n\n错误：")[0];
+    expect(projected).toBe(expected);
+    expect(projected).not.toContain("private reasoning");
   });
 
   it("stores one sanitized site lesson per failed run", async () => {

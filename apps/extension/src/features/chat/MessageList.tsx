@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedArtifact } from "../artifacts/service";
-import { formatActivityElapsed } from "./ActivityBar";
 import { SafeMarkdown } from "./SafeMarkdown";
 import { Trace } from "./Trace";
 import { WebAssistIcon } from "./WebAssistIcon";
@@ -41,6 +40,27 @@ function formatMessageTime(timestamp: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
     date.getHours(),
   )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function formatConversationProgressElapsed(elapsedMs: number): string {
+  const seconds = Math.max(0, Math.floor(elapsedMs / 1_000));
+  if (seconds >= 3_600)
+    return `${Math.floor(seconds / 3_600)}小时${Math.floor((seconds % 3_600) / 60)}分`;
+  if (seconds >= 60) return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+  return `${seconds}秒`;
+}
+
+function shouldShowAssistantTrace(message: CanonicalMessage, streaming: boolean): boolean {
+  return (
+    streaming ||
+    Boolean(message.reasoning?.trim()) ||
+    Boolean(message.toolCalls?.length) ||
+    Boolean(message.traceError) ||
+    Boolean(message.incompleteReason) ||
+    message.runOutcome === "aborted" ||
+    message.runOutcome === "error" ||
+    message.runOutcome === "limit"
+  );
 }
 
 interface RenderMessage {
@@ -432,6 +452,9 @@ export function MessageList({
           ) : null}
           <ol className="wa-message-list">
             {renderedMessages.map(({ message, toolResults }) => {
+              const messageStreaming = message.id === streamingAssistantId;
+              const assistantTraceVisible =
+                message.role === "assistant" && shouldShowAssistantTrace(message, messageStreaming);
               const artifactIds = [
                 ...message.artifactIds,
                 ...toolResults.flatMap((result) => result.artifactIds),
@@ -451,6 +474,13 @@ export function MessageList({
                     message.kind === "background-tab-outcome" ? " wa-message-background-task" : ""
                   }${message.id === highlightedMessageId ? " wa-search-hit" : ""}${
                     animatedMessageIds.has(message.id) ? " wa-message-new" : ""
+                  }${
+                    assistantTraceVisible &&
+                    !messageStreaming &&
+                    !message.content &&
+                    artifactIds.length === 0
+                      ? " wa-message-trace-only"
+                      : ""
                   }`}
                   key={message.id}
                 >
@@ -508,22 +538,24 @@ export function MessageList({
                       </details>
                     ) : (
                       <>
-                        <Trace
-                          reasoning={message.reasoning}
-                          toolCalls={message.toolCalls}
-                          toolResults={toolResults}
-                          runOutcome={message.runOutcome}
-                          incompleteReason={message.incompleteReason}
-                          traceError={message.traceError}
-                          traceDurationMs={message.traceDurationMs}
-                          runDurationMs={message.runDurationMs}
-                          streaming={message.id === streamingAssistantId}
-                          activity={message.id === streamingAssistantId ? activity : undefined}
-                        />
+                        {assistantTraceVisible ? (
+                          <Trace
+                            reasoning={message.reasoning}
+                            toolCalls={message.toolCalls}
+                            toolResults={toolResults}
+                            runOutcome={message.runOutcome}
+                            incompleteReason={message.incompleteReason}
+                            traceError={message.traceError}
+                            traceDurationMs={message.traceDurationMs}
+                            runDurationMs={message.runDurationMs}
+                            streaming={messageStreaming}
+                            activity={messageStreaming ? activity : undefined}
+                          />
+                        ) : null}
                         {message.content ? (
                           <CollapsibleAssistantContent
                             message={message}
-                            streaming={message.id === streamingAssistantId}
+                            streaming={messageStreaming}
                             onToggle={onToggleMessageCollapsed}
                           />
                         ) : null}
@@ -624,14 +656,16 @@ export function MessageList({
                 aria-atomic="true"
                 aria-label="Agent 活动"
               >
-                <span className="wa-activity-dot" aria-hidden="true" />
-                <strong>{activityProjection.label}</strong>
-                {progressDetail ? (
-                  <span className="wa-conversation-progress-detail">{progressDetail}</span>
-                ) : null}
+                <span className="wa-conversation-progress-status">
+                  <span className="wa-conversation-progress-label">{activityProjection.label}</span>
+                  {progressDetail ? (
+                    <span className="wa-conversation-progress-detail">{progressDetail}</span>
+                  ) : null}
+                </span>
                 {activityProjection.startedAt > 0 ? (
                   <time>
-                    {progressElapsedLabel} {formatActivityElapsed(activityProjection.elapsedMs)}
+                    {progressElapsedLabel}{" "}
+                    {formatConversationProgressElapsed(activityProjection.elapsedMs)}
                   </time>
                 ) : null}
               </li>

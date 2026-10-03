@@ -40,12 +40,26 @@ export interface FileWorkspaceSource {
 
 export const chromeFileWorkspaceSource: FileWorkspaceSource = {
   async list(input) {
-    return createChromeRpcClient().call("agent.files.list", {
-      runId: input.runId,
-      limit: 30,
-      recursive: true,
-      ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
-    });
+    const client = createChromeRpcClient();
+    let cursor = input.cursor;
+    while (true) {
+      const page = await client.call<{
+        entries: Array<
+          | (WorkspaceFile & { type?: "file" })
+          | { type: "directory"; path: string; updatedAt: number }
+        >;
+        total: number;
+        nextCursor: string | null;
+      }>("agent.files.list", {
+        runId: input.runId,
+        limit: 100,
+        recursive: true,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      const entries = page.entries.filter((entry) => entry.type !== "directory");
+      if (entries.length > 0 || page.nextCursor === null) return { ...page, entries };
+      cursor = page.nextCursor;
+    }
   },
   async info(runId) {
     return createChromeRpcClient().call("agent.files.info", { runId });

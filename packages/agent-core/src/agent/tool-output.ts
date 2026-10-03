@@ -10,7 +10,161 @@ export interface ToolOutputProjection {
   observation: string;
 }
 
+const FILE_RESULT_PREVIEW_BYTES = 1_024;
+const FILE_RESULT_PREVIEW_TOKENS = 256;
+const TOOL_RESULT_SEMANTIC_KEYS = new Set([
+  "ok",
+  "error",
+  "code",
+  "status",
+  "need_confirmation",
+  "cancelled",
+  "message",
+  "reason",
+  "warning",
+  "completionUnknown",
+  "retryRecommended",
+  "accepted",
+  "completed",
+  "state",
+  "action",
+  "count",
+  "total",
+  "truncated",
+  "partial",
+  "saved",
+  "storageError",
+  "resultRef",
+]);
+const CJK_CHARACTER = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af\u3000-\u303f\uff00-\uffef]/;
+
+function boundedFilePreview(value: unknown): string {
+  const source = String(value ?? "");
+  const encoder = new TextEncoder();
+  let preview = "";
+  let bytes = 0;
+  let utf16Length = 0;
+  let cjkCharacters = 0;
+  for (const character of source) {
+    const characterBytes = encoder.encode(character).byteLength;
+    const nextLength = utf16Length + character.length;
+    const nextCjkCharacters = cjkCharacters + Number(CJK_CHARACTER.test(character));
+    const tokens = Math.ceil((nextLength - nextCjkCharacters) / 4 + nextCjkCharacters);
+    if (bytes + characterBytes > FILE_RESULT_PREVIEW_BYTES || tokens > FILE_RESULT_PREVIEW_TOKENS)
+      break;
+    preview += character;
+    bytes += characterBytes;
+    utf16Length = nextLength;
+    cjkCharacters = nextCjkCharacters;
+  }
+  return preview;
+}
+
+function projectFileToolResultForApi(value: Record<string, unknown>): Record<string, unknown> {
+  const file = isRecord(value.file) ? value.file : {};
+  const previewText = String((value.preview ?? file.preview ?? "") || "");
+  const preview = boundedFilePreview(previewText);
+  const projected: Record<string, unknown> = {};
+  let semanticStringBytes = 0;
+
+  for (const key of TOOL_RESULT_SEMANTIC_KEYS) {
+    if (!Object.hasOwn(value, key)) continue;
+    const entry = value[key];
+    if (key === "error" && isRecord(entry)) {
+      const nested: Record<string, unknown> = {};
+      for (const nestedKey of ["code", "message", "retryable"]) {
+        const nestedValue = entry[nestedKey];
+        if (nestedKey === "retryable") {
+          if (typeof nestedValue === "boolean") nested.retryable = nestedValue;
+          continue;
+        }
+        if (typeof nestedValue !== "string") continue;
+        const limit = nestedKey === "code" ? 128 : 512;
+        const bounded = boundedFilePreview(nestedValue).slice(0, limit);
+        const availableBytes = Math.max(0, 2_048 - semanticStringBytes);
+        const safeValue = truncateUtf8(bounded, availableBytes);
+        if (!safeValue) continue;
+        nested[nestedKey] = safeValue;
+        semanticStringBytes += new TextEncoder().encode(safeValue).byteLength;
+      }
+      if (Object.keys(nested).length > 0) projected.error = nested;
+    } else if (typeof entry === "string") {
+      const limit = ["error", "message", "reason", "warning"].includes(key)
+        ? 512
+        : key === "code"
+          ? 128
+          : 256;
+      const bounded = boundedFilePreview(entry).slice(0, limit);
+      const safeValue = truncateUtf8(bounded, Math.max(0, 2_048 - semanticStringBytes));
+      if (!safeValue) continue;
+      projected[key] = safeValue;
+      semanticStringBytes += new TextEncoder().encode(safeValue).byteLength;
+    } else if (typeof entry === "number" || typeof entry === "boolean" || entry === null) {
+      projected[key] = entry;
+    }
+  }
+  if (!Object.hasOwn(projected, "ok")) projected.ok = true;
+
+  const rawBytes = Number(value.bytes ?? value.size ?? file.bytes) || 0;
+  const projectedFile: Record<string, unknown> = {
+    ...projected,
+    ok: value.ok !== false,
+    resultType: "file",
+    filename: String(value.filename || file.path || "未命名文件"),
+    fileRef: String(value.fileRef || file.fileRef || ""),
+    path: String(value.path || file.path || ""),
+    revision: String(value.revision || file.revision || ""),
+    bytes: rawBytes,
+    preview,
+    previewTruncated: value.previewTruncated === true || previewText.length > preview.length,
+  };
+  if (value.contentType || file.contentType)
+    projectedFile.contentType = String(value.contentType || file.contentType);
+  const capture = isRecord(value.capture)
+    ? value.capture
+    : isRecord(file.capture)
+      ? file.capture
+      : null;
+  if (typeof capture?.complete === "boolean") {
+    projectedFile.capture = {
+      complete: capture.complete === true,
+      ...(capture.reason ? { reason: String(capture.reason) } : {}),
+    };
+  }
+  return projectedFile;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function truncateUtf8(value: string, maxBytes: number): string {
+  if (maxBytes <= 0) return "";
+  const encoder = new TextEncoder();
+  let output = "";
+  let bytes = 0;
+  for (const character of value) {
+    const characterBytes = encoder.encode(character).byteLength;
+    if (bytes + characterBytes > maxBytes) break;
+    output += character;
+    bytes += characterBytes;
+  }
+  return output;
+}
+
+function projectToolObservation(observation: string): string {
+  if (!observation.includes('"resultType"')) return observation;
+  try {
+    const value: unknown = JSON.parse(observation);
+    if (!isRecord(value) || value.resultType !== "file") return observation;
+    return JSON.stringify(projectFileToolResultForApi(value));
+  } catch {
+    return observation;
+  }
+}
+
 export function projectToolOutput({ tool, trust, observation }: ToolOutputProjection): string {
-  if (trust === "trusted-status") return observation;
-  return stringifyUntrustedEnvelope(trust, observation, { tool });
+  const projectedObservation = projectToolObservation(observation);
+  if (trust === "trusted-status") return projectedObservation;
+  return stringifyUntrustedEnvelope(trust, projectedObservation, { tool });
 }

@@ -103,12 +103,22 @@ export function verifyInSandbox(
     const errors: SandboxVerificationIssue[] = [];
     let finished = false;
     let settleTimer: number | undefined;
+    let collectionTimer: number | undefined;
+    let timeoutTimer: number | undefined;
+    let collectionStartedAt: number | undefined;
+    const onLoad = () => {
+      if (finished || input.kind !== "html") return;
+      if (settleTimer !== undefined) view.clearTimeout(settleTimer);
+      settleTimer = view.setTimeout(() => finish(false), 800);
+    };
     const finish = (timedOut: boolean) => {
       if (finished) return;
       finished = true;
-      view.clearTimeout(timeoutTimer);
+      if (timeoutTimer !== undefined) view.clearTimeout(timeoutTimer);
       if (settleTimer !== undefined) view.clearTimeout(settleTimer);
+      if (collectionTimer !== undefined) view.clearTimeout(collectionTimer);
       view.removeEventListener("message", onMessage);
+      iframe.removeEventListener("load", onLoad);
       let preview: SandboxVerificationResult["preview"];
       if (input.visual) {
         const id = `verification-${crypto.randomUUID()}`;
@@ -128,6 +138,20 @@ export function verifyInSandbox(
         iframe.remove();
       }
       resolve({ errors, timedOut, ...(preview === undefined ? {} : { preview }) });
+    };
+    const collectNextJavaScriptErrors = () => {
+      collectionTimer = view.setTimeout(() => {
+        collectionTimer = undefined;
+        if (
+          errors.length > 0 ||
+          collectionStartedAt === undefined ||
+          Date.now() - collectionStartedAt >= input.timeout
+        ) {
+          finish(false);
+          return;
+        }
+        collectNextJavaScriptErrors();
+      }, 400);
     };
     const onMessage = (event: MessageEvent) => {
       if (
@@ -152,16 +176,17 @@ export function verifyInSandbox(
             : "warning",
         message: String(event.data.message || "Unknown sandbox error").slice(0, 500),
       });
-      if (errors.some(({ severity }) => severity === "error")) {
-        settleTimer = view.setTimeout(() => finish(false), 50);
-      }
     };
     view.addEventListener("message", onMessage);
-    iframe.addEventListener("load", () => {
-      settleTimer = view.setTimeout(() => finish(false), 800);
-    });
-    const timeoutTimer = view.setTimeout(() => finish(true), input.timeout);
+    if (input.kind === "html") {
+      iframe.addEventListener("load", onLoad);
+      timeoutTimer = view.setTimeout(() => finish(true), input.timeout);
+    }
     iframe.srcdoc = buildSandboxVerificationDocument(input.kind, input.source, channel);
     (document.body ?? document.documentElement).append(iframe);
+    if (input.kind === "javascript") {
+      collectionStartedAt = Date.now();
+      collectNextJavaScriptErrors();
+    }
   });
 }

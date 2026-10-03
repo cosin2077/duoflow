@@ -3,10 +3,16 @@ import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@web-as
 import { describe, expect, it, vi } from "vitest";
 
 import { AnthropicProvider } from "./anthropic";
-import { ProviderStreamError } from "./errors";
+import { ProviderStreamError, providerHttpError } from "./errors";
 import { GeminiProvider } from "./gemini";
 import { OpenAiCompatibleProvider } from "./openai-compatible";
-import type { ModelEvent, ModelProvider, ModelRequest, ProviderFetch } from "./types";
+import type {
+  ModelEvent,
+  ModelProvider,
+  ModelRequest,
+  ModelStreamFrame,
+  ProviderFetch,
+} from "./types";
 
 async function fixture(name: string): Promise<string> {
   return readFile(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -122,9 +128,13 @@ async function collect(
   provider: ModelProvider,
   signal = new AbortController().signal,
   input: ModelRequest = request(),
+  observeFrame?: (frame: ModelStreamFrame) => void,
+  onResponseStarted?: () => void,
 ) {
   const events: ModelEvent[] = [];
-  for await (const event of provider.stream(input, signal)) events.push(event);
+  for await (const event of provider.stream(input, signal, observeFrame, onResponseStarted)) {
+    events.push(event);
+  }
   return events;
 }
 
@@ -160,6 +170,35 @@ async function captureSessionHeader(
 }
 
 describe("model provider adapters", () => {
+  it.each([
+    ["openai-compatible", "openai-tool-stream.txt"],
+    ["anthropic", "anthropic-stream.txt"],
+    ["gemini", "gemini-stream.txt"],
+  ] as const)("observes raw %s SSE frames without changing model events", async (kind, file) => {
+    const fetch: ProviderFetch = vi.fn(async () => fragmentedResponse(await fixture(file)));
+    const configured =
+      kind === "anthropic"
+        ? new AnthropicProvider(profile(kind), fetch)
+        : kind === "gemini"
+          ? new GeminiProvider(profile(kind), fetch)
+          : new OpenAiCompatibleProvider(profile(kind), fetch);
+    const observed: ModelStreamFrame[] = [];
+    const onResponseStarted = vi.fn();
+    const events = await collect(
+      configured,
+      new AbortController().signal,
+      request(),
+      (frame) => observed.push(frame),
+      onResponseStarted,
+    );
+
+    expect(observed.length).toBeGreaterThan(0);
+    expect(onResponseStarted).toHaveBeenCalledTimes(1);
+    expect(observed.every((frame) => typeof frame.data === "string")).toBe(true);
+    expect(events.length).toBeGreaterThan(0);
+    expect(events.some((event) => event.type === "text" || event.type === "finish")).toBe(true);
+  });
+
   it("normalizes fragmented OpenAI text, reasoning, tools, and usage", async () => {
     const fetch: ProviderFetch = vi.fn(async () =>
       fragmentedResponse(await fixture("openai-tool-stream.txt")),
@@ -223,6 +262,198 @@ describe("model provider adapters", () => {
     await expect(collect(provider)).resolves.toContainEqual({
       type: "finish",
       reason: "unknown",
+    });
+  });
+
+  it("marks a clean EOF after choices as retryable and preserves stream diagnostics", async () => {
+    const response = new Response(
+      'data: {"choices":[{"delta":{"content":"半截"},"finish_reason":null}]}\n\n',
+      {
+        status: 200,
+        headers: {
+          "content-type": "text/event-stream",
+          "x-provider-name": "edge-gateway",
+          "x-request-id": "request-42",
+        },
+      },
+    );
+    const error = await collect(
+      new OpenAiCompatibleProvider(
+        profile("openai-compatible"),
+        vi.fn(async () => response),
+      ),
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(ProviderStreamError);
+    expect(error).toMatchObject({
+      code: "PROVIDER_ERROR",
+      providerCode: "gateway_stream_terminated",
+      retryable: true,
+      status: 200,
+      provider: "edge-gateway",
+      requestId: "request-42",
+      contentType: "text/event-stream",
+      eventCount: 1,
+      charCount: 2,
+    });
+    expect((error as Error).message).toMatch(
+      /HTTP 200.*provider edge-gateway.*request_id request-42/iu,
+    );
+    expect((error as Error).message).toMatch(
+      /received 1 event and 2 characters.*no provider error details/iu,
+    );
+  });
+
+  it("counts an empty role metadata event but no model output before early EOF", async () => {
+    const response = new Response(
+      'data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}\n\n',
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+    const error = await collect(
+      new OpenAiCompatibleProvider(
+        profile("openai-compatible"),
+        vi.fn(async () => response),
+      ),
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      providerCode: "gateway_stream_terminated",
+      retryable: true,
+      eventCount: 1,
+      charCount: 0,
+    });
+  });
+
+  it("accepts finish_reason as a terminal signal when [DONE] is omitted", async () => {
+    const response = new Response(
+      'data: {"choices":[{"delta":{"content":"Complete"},"finish_reason":"stop"}]}\n\n',
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+    const provider = new OpenAiCompatibleProvider(
+      profile("openai-compatible"),
+      vi.fn(async () => response),
+    );
+
+    await expect(collect(provider)).resolves.toContainEqual({
+      type: "finish",
+      reason: "completed",
+    });
+  });
+
+  it("preserves structured retryable errors sent inside an SSE stream", async () => {
+    const payload = {
+      code: "gateway_stream_terminated",
+      message: "Upstream stream ended before terminal chunk",
+      origin: "gateway",
+      upstream_finish_received: false,
+    };
+    const response = new Response(`data: ${JSON.stringify({ error: payload })}\n\n`, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    });
+    const error = await collect(
+      new OpenAiCompatibleProvider(
+        profile("openai-compatible"),
+        vi.fn(async () => response),
+      ),
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      providerCode: "gateway_stream_terminated",
+      retryable: true,
+      providerDetails: { origin: "gateway", upstream_finish_received: false },
+    });
+    expect((error as Error).message).toContain("Upstream stream ended before terminal chunk");
+  });
+
+  it("keeps outer gateway diagnostics when an SSE error follows partial output", async () => {
+    const response = new Response(
+      [
+        'data: {"choices":[{"delta":{"content":"半截"}}]}',
+        `data: ${JSON.stringify({
+          code: "provider_request_rejected",
+          error: JSON.stringify({ error: { message: "upstream context limit" } }),
+          last_error_message: "Prompt exceeds max length",
+          details: { failovers: 2 },
+        })}`,
+        "",
+      ].join("\n\n"),
+      {
+        status: 200,
+        headers: { "content-type": "text/event-stream", "x-request-id": "req-stream-1" },
+      },
+    );
+    const error = await collect(
+      new OpenAiCompatibleProvider(
+        profile("openai-compatible"),
+        vi.fn(async () => response),
+      ),
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      providerCode: "provider_request_rejected",
+      retryable: false,
+      lastErrorMessage: "Prompt exceeds max length",
+      providerDetails: { details: { failovers: 2 } },
+    });
+    expect((error as Error).message).toContain("upstream context limit");
+    expect((error as Error).message).toContain("Prompt exceeds max length");
+  });
+
+  it("recovers a plain JSON gateway error appended after SSE output", async () => {
+    const response = new Response(
+      [
+        'data: {"choices":[{"delta":{"content":"半截"}}]}',
+        JSON.stringify({
+          code: "provider_request_rejected",
+          error: JSON.stringify({ error: { message: "upstream context limit" } }),
+          last_error_message: "Prompt exceeds max length",
+          details: { failovers: 2 },
+        }),
+      ].join("\n\n"),
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+    const error = await collect(
+      new OpenAiCompatibleProvider(
+        profile("openai-compatible"),
+        vi.fn(async () => response),
+      ),
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      providerCode: "provider_request_rejected",
+      retryable: false,
+      lastErrorMessage: "Prompt exceeds max length",
+      providerDetails: { details: { failovers: 2 } },
+    });
+    expect((error as Error).message).toContain("upstream context limit");
+    expect((error as Error).message).toContain("Prompt exceeds max length");
+  });
+
+  it("redacts credentials from stream error text and structured metadata", async () => {
+    const secret = "sensitive-api-key";
+    const response = new Response(
+      `data: ${JSON.stringify({
+        error: {
+          code: "provider_rejected",
+          message: `token=${secret}`,
+          details: { credential: secret },
+        },
+      })}\n\n`,
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+    const error = await collect(
+      new OpenAiCompatibleProvider(
+        profile("openai-compatible"),
+        vi.fn(async () => response),
+      ),
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(ProviderStreamError);
+    expect((error as Error).message).not.toContain(secret);
+    expect(JSON.stringify((error as ProviderStreamError).providerDetails)).not.toContain(secret);
+    expect((error as ProviderStreamError).providerDetails).toEqual({
+      details: { credential: "[redacted]" },
     });
   });
 
@@ -665,6 +896,58 @@ describe("model provider adapters", () => {
     expect(error).toBeInstanceOf(ProviderStreamError);
     expect((error as Error).message).not.toContain(secret);
     expect((error as Error).message.length).toBeLessThan(2300);
+  });
+
+  it.each([
+    ["90", 90_000],
+    ["1.25", 1_250],
+  ])(
+    "keeps the provider Retry-After value in HTTP error metadata (%s seconds)",
+    async (header, expected) => {
+      const fetch: ProviderFetch = vi.fn(
+        async () =>
+          new Response("rate limited", { status: 429, headers: { "retry-after": header } }),
+      );
+      const error = await collect(
+        new OpenAiCompatibleProvider(profile("openai-compatible"), fetch),
+      ).catch((cause: unknown) => cause);
+
+      expect(error).toMatchObject({ status: 429, retryAfterMs: expected, retryable: true });
+    },
+  );
+
+  it("parses an HTTP-date Retry-After relative to the response time", async () => {
+    const now = Date.now();
+    const retryAt = new Date(now + 90_000).toUTCString();
+    const fetch: ProviderFetch = vi.fn(
+      async () =>
+        new Response("rate limited", { status: 503, headers: { "retry-after": retryAt } }),
+    );
+    const error = await collect(
+      new OpenAiCompatibleProvider(profile("openai-compatible"), fetch),
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({ status: 503, retryable: true });
+    expect((error as ProviderStreamError).retryAfterMs).toBeGreaterThan(0);
+    expect((error as ProviderStreamError).retryAfterMs).toBeLessThanOrEqual(90_000);
+  });
+
+  it("redacts secrets from nested gateway metadata and diagnostic headers", async () => {
+    const secret = "private-provider-value";
+    const response = new Response(
+      JSON.stringify({
+        code: "provider_rejected",
+        last_error_message: `token=${secret}`,
+        details: { credential: secret },
+      }),
+      { status: 503, headers: { "x-provider-name": secret, "x-request-id": "request-safe" } },
+    );
+    const error = await providerHttpError(response, secret);
+
+    expect(error.message).not.toContain(secret);
+    expect(error.lastErrorMessage).not.toContain(secret);
+    expect(error.provider).not.toContain(secret);
+    expect(error.providerDetails).toEqual({ credential: "[redacted]" });
   });
 
   it("sends custom provider headers and removes their values from HTTP errors", async () => {

@@ -1,10 +1,76 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import type { ToolOutputTrust } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 
 import * as promptMessages from "./tool-output";
 import { projectToolOutput } from "./tool-output";
 
-const externalSources: ToolOutputTrust[] = ["page", "web", "server", "cross-tab", "attachment", "local-file"];
+const upstreamSource = await readFile(
+  resolve(
+    import.meta.dirname,
+    "../../../../../web-assist-server/userscript/tampermonkey.web-assist.js",
+  ),
+  "utf8",
+);
+
+function extractFunction(source: string, name: string): string {
+  const match = new RegExp(`^  function ${name}\\b`, "mu").exec(source);
+  if (match?.index === undefined) throw new Error(`上游函数 ${name} 不存在`);
+  const start = match.index;
+  const signatureEnd = source.indexOf(") {", start);
+  if (signatureEnd < 0) throw new Error(`上游函数 ${name} 缺少函数体`);
+  const bodyStart = signatureEnd + 2;
+  let depth = 0;
+  let quote = "";
+  let escaped = false;
+  for (let index = bodyStart; index < source.length; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === quote) quote = "";
+      continue;
+    }
+    if (character === "'" || character === '"' || character === "`") {
+      quote = character;
+      continue;
+    }
+    if (character === "{") depth += 1;
+    else if (character === "}" && --depth === 0) return source.slice(start, index + 1);
+  }
+  throw new Error(`上游函数 ${name} 括号未闭合`);
+}
+
+const upstreamProjectFileToolResult = runInNewContext(
+  `(() => {
+    const TOOL_RESULT_PREVIEW_BYTES = 1024;
+    const TOOL_RESULT_PREVIEW_TOKENS = 256;
+    const FILE_PREVIEW_MAX_CHARS = 1024;
+    const FILE_PREVIEW_DATA_URL_MAX_CHARS = 120000;
+    const TOOL_RESULT_SEMANTIC_KEYS = new Set([
+      "ok", "error", "code", "status", "need_confirmation", "cancelled", "message", "reason",
+      "warning", "completionUnknown", "retryRecommended", "accepted", "completed", "state",
+      "action", "count", "total", "truncated", "partial", "saved", "storageError", "resultRef",
+    ]);
+    ${extractFunction(upstreamSource, "runtimeUtf8ByteLength")}
+    ${extractFunction(upstreamSource, "estimateTokens")}
+    ${extractFunction(upstreamSource, "boundedToolResultPreview")}
+    ${extractFunction(upstreamSource, "toolResultSemanticProjection")}
+    return ${extractFunction(upstreamSource, "projectFileToolResult")};
+  })()`,
+  { TextEncoder },
+) as (value: Record<string, unknown>) => Record<string, unknown>;
+
+const externalSources: ToolOutputTrust[] = [
+  "page",
+  "web",
+  "server",
+  "cross-tab",
+  "attachment",
+  "local-file",
+];
 
 describe("prompt message envelopes", () => {
   it("does not let metadata replace provenance fields", () => {
@@ -91,5 +157,90 @@ describe("projectToolOutput", () => {
         observation: "已聚焦标签页 42",
       }),
     ).toBe("已聚焦标签页 42");
+  });
+
+  it.each([
+    [
+      "bounds the preview and drops file bodies and data URLs",
+      {
+        ok: true,
+        resultType: "file",
+        filename: "report.txt",
+        fileRef: "file_ref_1",
+        revision: "rev_1",
+        size: 12_345,
+        contentType: "text/plain",
+        preview: "abcde".repeat(1_000),
+        content: "full body must stay in the artifact store",
+        previewDataUrl: "data:image/png;base64,large-image",
+        file: {
+          path: "outputs/report.txt",
+          fileRef: "nested_ref_should_not_override",
+          privateBody: "must be omitted",
+        },
+        capture: { complete: false, reason: "source truncated", secret: "omit" },
+      },
+    ],
+    [
+      "uses the bounded CJK preview and nested file metadata",
+      {
+        resultType: "file",
+        preview: "界🙂".repeat(800),
+        file: {
+          path: "outputs/摘要.md",
+          fileRef: "nested_file_ref",
+          revision: "nested_revision",
+          bytes: 5_000,
+          contentType: "text/markdown",
+          preview: "nested preview should be ignored",
+          capture: { complete: true },
+        },
+        capture: { complete: false, reason: "top-level capture wins" },
+      },
+    ],
+    [
+      "keeps bounded semantic status fields",
+      {
+        resultType: "file",
+        ok: false,
+        error: {
+          code: "TOOL_FAILURE",
+          message: "错误信息".repeat(400),
+          retryable: true,
+          stack: "omit",
+        },
+        message: "已生成".repeat(400),
+        resultRef: "result_1",
+        preview: "preview",
+        previewTruncated: true,
+      },
+    ],
+  ] as Array<[string, Record<string, unknown>]>)(
+    "matches current userscript when it %s",
+    (_name, value) => {
+      const envelope = JSON.parse(
+        projectToolOutput({
+          tool: "create_file",
+          trust: "generated-data",
+          observation: JSON.stringify(value),
+        }),
+      ) as { payload: string };
+
+      expect(JSON.parse(envelope.payload)).toEqual(upstreamProjectFileToolResult(value));
+      expect(envelope.payload).not.toContain("full body must stay in the artifact store");
+      expect(envelope.payload).not.toContain("data:image/png");
+      expect(envelope.payload).not.toContain("privateBody");
+    },
+  );
+
+  it("leaves non-file tool observations unchanged", () => {
+    const observation = JSON.stringify({
+      resultType: "json",
+      content: "caller requested this result",
+    });
+    const envelope = JSON.parse(
+      projectToolOutput({ tool: "file_system", trust: "generated-data", observation }),
+    ) as { payload: string };
+    expect(envelope.payload).toBe(observation);
   });
 });

@@ -30,6 +30,7 @@ import {
 import { ArtifactService } from "../artifacts/service";
 import { AgentSupervisor } from "../supervisor/supervisor";
 import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
+import { FileSystemService } from "./file-system";
 import { ModelCapabilityRepository } from "./model-capabilities";
 import { MultimodalFallback } from "./multimodal-fallback";
 import { RunQueueRepository } from "./run-queue";
@@ -4166,6 +4167,381 @@ describe("AgentWorkflow", () => {
       conversation: { title: "页面研究" },
       messages: [{ content: "原始问题" }, { content: "原始回答" }],
     });
+  });
+
+  it("forks only referenced FileSystem files and invalidates parent-workspace read cursors", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const fileSystem = new FileSystemService(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "分叉点" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "检查文件", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const parentWorkspaceId = `origin:https://example.test:conversation:${started.conversation.id}`;
+    const referenced = (await fileSystem.execute(
+      { action: "write", path: "notes/shared.txt", content: "分叉历史文件" },
+      { workspaceId: parentWorkspaceId },
+    )) as { file: { fileRef: string; path: string; revision: string; contentType: string } };
+    await fileSystem.execute(
+      {
+        action: "write",
+        path: "notes/shared.txt",
+        content: "分叉时当前版本",
+        mode: "replace",
+        expectedRevision: referenced.file.revision,
+      },
+      { workspaceId: parentWorkspaceId },
+    );
+    const sourceOnlyFile = (await fileSystem.execute(
+      { action: "write", path: "inputs/source-only.txt", content: "仅由 sourceRef 引用" },
+      { workspaceId: parentWorkspaceId },
+    )) as { file: { fileRef: string } };
+    const privateFile = (await fileSystem.execute(
+      { action: "write", path: "private/unreferenced.txt", content: "父会话私有文件" },
+      { workspaceId: parentWorkspaceId },
+    )) as { file: { fileRef: string } };
+    const sharedWorkspaceId = "origin:https://example.test:conversation:shared-owner";
+    const sharedFile = (await fileSystem.execute(
+      { action: "write", path: "shared/other-session.txt", content: "其他会话文件" },
+      { workspaceId: sharedWorkspaceId },
+    )) as { file: { fileRef: string; path: string; revision: string; contentType: string } };
+
+    const snapshot = await workflow.getSnapshot(started.run.id);
+    if (!snapshot) throw new Error("workflow snapshot is missing");
+    const toolCallId = "fork-file-read";
+    const readCall = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: toolCallId,
+          name: "file_system",
+          arguments: { action: "read", fileRef: referenced.file.fileRef, cursor: "parent-cursor" },
+          status: "committed",
+        },
+      ],
+      createdAt: snapshot.conversation.updatedAt + 1,
+      updatedAt: snapshot.conversation.updatedAt + 1,
+    });
+    const readResult = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "tool",
+      content: JSON.stringify({
+        ok: true,
+        fileRef: referenced.file.fileRef,
+        file: referenced.file,
+        content: "分叉历史文件",
+        range: { offset: 0, end: 6 },
+        complete: false,
+        nextCursor: "parent-workspace-cursor",
+      }),
+      toolResult: {
+        toolCallId,
+        name: "file_system",
+        result: JSON.stringify({
+          ok: true,
+          fileRef: referenced.file.fileRef,
+          file: referenced.file,
+          content: "分叉历史文件",
+          range: { offset: 0, end: 6 },
+          complete: false,
+          nextCursor: "parent-workspace-cursor",
+        }),
+        outputTrust: "page",
+        status: "completed",
+      },
+      createdAt: snapshot.conversation.updatedAt + 2,
+      updatedAt: snapshot.conversation.updatedAt + 2,
+    });
+    const sourceCallId = "fork-file-source-ref";
+    const sourceCall = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: sourceCallId,
+          name: "file_system",
+          arguments: {
+            action: "write",
+            path: "outputs/copy.txt",
+            sourceRef: { kind: "local", ref: sourceOnlyFile.file.fileRef },
+          },
+          status: "committed",
+        },
+      ],
+      createdAt: snapshot.conversation.updatedAt + 3,
+      updatedAt: snapshot.conversation.updatedAt + 3,
+    });
+    const sourceResult = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "tool",
+      content: JSON.stringify({ ok: true }),
+      toolResult: {
+        toolCallId: sourceCallId,
+        name: "file_system",
+        result: JSON.stringify({ ok: true }),
+        outputTrust: "page",
+        status: "completed",
+      },
+      createdAt: snapshot.conversation.updatedAt + 4,
+      updatedAt: snapshot.conversation.updatedAt + 4,
+    });
+    const sharedCallId = "fork-shared-workspace-read";
+    const sharedCall = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: sharedCallId,
+          name: "file_system",
+          arguments: {
+            action: "read",
+            fileRef: sharedFile.file.fileRef,
+            workspaceId: sharedWorkspaceId,
+          },
+          status: "committed",
+        },
+      ],
+      createdAt: snapshot.conversation.updatedAt + 5,
+      updatedAt: snapshot.conversation.updatedAt + 5,
+    });
+    const sharedResult = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "tool",
+      content: JSON.stringify({
+        ok: true,
+        fileRef: sharedFile.file.fileRef,
+        file: sharedFile.file,
+      }),
+      toolResult: {
+        toolCallId: sharedCallId,
+        name: "file_system",
+        result: JSON.stringify({
+          ok: true,
+          fileRef: sharedFile.file.fileRef,
+          file: sharedFile.file,
+        }),
+        outputTrust: "page",
+        status: "completed",
+      },
+      createdAt: snapshot.conversation.updatedAt + 6,
+      updatedAt: snapshot.conversation.updatedAt + 6,
+    });
+    const forkPoint = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "assistant",
+      content: "继续处理该文件",
+      createdAt: snapshot.conversation.updatedAt + 7,
+      updatedAt: snapshot.conversation.updatedAt + 7,
+    });
+    const messages = [
+      ...snapshot.messages,
+      readCall,
+      readResult,
+      sourceCall,
+      sourceResult,
+      sharedCall,
+      sharedResult,
+      forkPoint,
+    ];
+    const conversation = {
+      ...snapshot.conversation,
+      messageIds: messages.map(({ id }) => id),
+      revision: snapshot.conversation.revision + 7,
+      updatedAt: snapshot.conversation.updatedAt + 7,
+    };
+    await new ConversationRepository(database).save(conversation, messages);
+
+    const forked = await workflow.forkConversation(started.run.id, forkPoint.id, target());
+    const branchWorkspaceId = `origin:https://example.test:conversation:${forked.conversation.id}`;
+    const forkedReadCall = forked.messages
+      .flatMap(({ toolCalls }) => toolCalls ?? [])
+      .find(({ id }) => id === toolCallId);
+    const branchFileRef = String(forkedReadCall?.arguments.fileRef ?? "");
+    expect(branchFileRef).not.toBe(referenced.file.fileRef);
+    const branchRead = (await fileSystem.execute(
+      { action: "read", fileRef: branchFileRef },
+      { workspaceId: branchWorkspaceId },
+    )) as { content: string };
+    expect(branchRead.content).toBe("分叉历史文件");
+    expect(
+      JSON.parse(
+        forked.messages.find(({ toolResult }) => toolResult?.toolCallId === toolCallId)?.toolResult
+          ?.result ?? "{}",
+      ).fileRef,
+    ).toBe(branchFileRef);
+    await expect(
+      fileSystem.execute(
+        { action: "read", path: "notes/shared.txt" },
+        { workspaceId: branchWorkspaceId },
+      ),
+    ).resolves.toMatchObject({ content: "分叉时当前版本" });
+    const forkedSourceCall = forked.messages
+      .flatMap(({ toolCalls }) => toolCalls ?? [])
+      .find(({ id }) => id === sourceCallId);
+    const sourceRef = forkedSourceCall?.arguments.sourceRef as { ref?: string } | undefined;
+    expect(sourceRef?.ref).not.toBe(sourceOnlyFile.file.fileRef);
+    await expect(
+      fileSystem.execute(
+        { action: "read", fileRef: sourceRef?.ref ?? "missing" },
+        { workspaceId: branchWorkspaceId },
+      ),
+    ).resolves.toMatchObject({ content: "仅由 sourceRef 引用" });
+    await expect(
+      fileSystem.execute(
+        { action: "read", fileRef: privateFile.file.fileRef },
+        { workspaceId: branchWorkspaceId },
+      ),
+    ).rejects.toMatchObject({ code: "file_not_found" });
+    await expect(
+      fileSystem.execute(
+        { action: "read", fileRef: sharedFile.file.fileRef },
+        { workspaceId: branchWorkspaceId },
+      ),
+    ).rejects.toMatchObject({ code: "file_not_found" });
+    await expect(
+      fileSystem.execute(
+        { action: "read", fileRef: sharedFile.file.fileRef },
+        { workspaceId: sharedWorkspaceId },
+      ),
+    ).resolves.toMatchObject({ content: "其他会话文件" });
+    await expect(
+      fileSystem.execute(
+        { action: "read", fileRef: privateFile.file.fileRef },
+        { workspaceId: parentWorkspaceId },
+      ),
+    ).resolves.toMatchObject({ content: "父会话私有文件" });
+    expect(forkedReadCall?.arguments).not.toHaveProperty("cursor");
+    const forkedReadResult = forked.messages.find(
+      ({ toolResult }) => toolResult?.toolCallId === toolCallId,
+    )?.toolResult;
+    expect(JSON.parse(forkedReadResult?.result ?? "{}")).toMatchObject({
+      complete: false,
+      cursorInvalidated: true,
+    });
+    expect(JSON.parse(forkedReadResult?.result ?? "{}")).not.toHaveProperty("nextCursor");
+    await expect(workflow.getSnapshot(started.run.id)).resolves.toMatchObject({
+      conversation: { id: started.conversation.id },
+      messages,
+    });
+  });
+
+  it("removes copied FileSystem rows when publishing the fork conversation fails", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const fileSystem = new FileSystemService(database);
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () =>
+        provider([
+          [
+            { type: "text", delta: "完成" },
+            { type: "finish", reason: "stop" },
+          ],
+        ]),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const started = await workflow.start({ prompt: "保留文件", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    const parentWorkspaceId = `origin:https://example.test:conversation:${started.conversation.id}`;
+    const file = (await fileSystem.execute(
+      { action: "write", path: "notes/report.txt", content: "正文" },
+      { workspaceId: parentWorkspaceId },
+    )) as { file: { fileRef: string } };
+    const snapshot = await workflow.getSnapshot(started.run.id);
+    if (!snapshot) throw new Error("workflow snapshot is missing");
+    const toolCallId = "fork-publication-failure-read";
+    const readCall = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "assistant",
+      content: "",
+      toolCalls: [
+        {
+          id: toolCallId,
+          name: "file_system",
+          arguments: { action: "read", fileRef: file.file.fileRef },
+          status: "committed",
+        },
+      ],
+      createdAt: snapshot.conversation.updatedAt + 1,
+      updatedAt: snapshot.conversation.updatedAt + 1,
+    });
+    const readResult = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "tool",
+      content: JSON.stringify({ ok: true, fileRef: file.file.fileRef }),
+      toolResult: {
+        toolCallId,
+        name: "file_system",
+        result: JSON.stringify({ ok: true, fileRef: file.file.fileRef }),
+        outputTrust: "page",
+        status: "completed",
+      },
+      createdAt: snapshot.conversation.updatedAt + 2,
+      updatedAt: snapshot.conversation.updatedAt + 2,
+    });
+    const forkPoint = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: started.conversation.id,
+      role: "assistant",
+      content: "继续",
+      createdAt: snapshot.conversation.updatedAt + 3,
+      updatedAt: snapshot.conversation.updatedAt + 3,
+    });
+    const messages = [...snapshot.messages, readCall, readResult, forkPoint];
+    await new ConversationRepository(database).save(
+      {
+        ...snapshot.conversation,
+        messageIds: messages.map(({ id }) => id),
+        revision: snapshot.conversation.revision + 3,
+        updatedAt: snapshot.conversation.updatedAt + 3,
+      },
+      messages,
+    );
+    vi.spyOn(ConversationRepository.prototype, "save").mockRejectedValueOnce(
+      new Error("模拟分支会话写入失败"),
+    );
+
+    await expect(workflow.forkConversation(started.run.id, forkPoint.id, target())).rejects.toThrow(
+      "模拟分支会话写入失败",
+    );
+    await expect(database.fileSystemEntries.toArray()).resolves.toMatchObject([
+      { workspaceId: parentWorkspaceId, path: "notes/report.txt" },
+    ]);
+    await expect(database.conversations.count()).resolves.toBe(1);
+    await expect(
+      fileSystem.execute(
+        { action: "read", fileRef: file.file.fileRef },
+        { workspaceId: parentWorkspaceId },
+      ),
+    ).resolves.toMatchObject({ content: "正文" });
   });
 
   it("edits the existing user message only after the replacement run is accepted", async () => {

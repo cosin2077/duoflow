@@ -91,6 +91,7 @@ const activeStatuses: RunStatus[] = [
   "waiting_tool",
   "waiting_document",
 ];
+const conversationListBatchSize = 100;
 
 export function ConversationMenu({
   closeRequest = 0,
@@ -125,6 +126,12 @@ export function ConversationMenu({
   const [conversationStatus, setConversationStatus] = useState<
     "all" | "running" | "completed" | "unsaved"
   >("all");
+  const [conversationSearchState, setConversationSearchState] = useState<{
+    query: string;
+    results: ConversationSearchResult[];
+    searching: boolean;
+  }>({ query: "", results: [], searching: false });
+  const [conversationListLimit, setConversationListLimit] = useState(conversationListBatchSize);
   const [clipState, setClipState] = useState<ClipFilterState>({
     scope: "page",
     kind: "all",
@@ -180,35 +187,115 @@ export function ConversationMenu({
   }, [open]);
 
   const normalizedConversationQuery = conversationQuery.trim().toLocaleLowerCase();
-  const visibleConversations = conversations.flatMap<ConversationSearchResult>((conversation) => {
-    const statusMatches =
+  useEffect(() => {
+    setConversationListLimit(conversationListBatchSize);
+    if (!open || view !== "conversations") {
+      setConversationSearchState({
+        query: "",
+        results: [],
+        searching: false,
+      });
+      return;
+    }
+
+    const matchesStatus = (conversation: ConversationListItem) =>
       conversationStatus === "all" ||
       (conversationStatus === "running" && activeStatuses.includes(conversation.status)) ||
       (conversationStatus === "completed" && conversation.status === "completed") ||
       (conversationStatus === "unsaved" &&
         (conversation.storageStatus === "dirty" || conversation.storageStatus === "saving"));
-    if (!statusMatches) return [];
-    if (!normalizedConversationQuery) return [{ conversation, snippet: "", messageId: undefined }];
-    if (conversation.title.toLocaleLowerCase().includes(normalizedConversationQuery)) {
-      return [{ conversation, snippet: "", messageId: undefined }];
+    const candidates = conversations.filter(matchesStatus);
+    if (!normalizedConversationQuery) {
+      setConversationSearchState({
+        query: "",
+        results: candidates.map((conversation) => ({ conversation, snippet: "" })),
+        searching: false,
+      });
+      return;
     }
-    for (const message of conversation.messages ?? []) {
-      if (message.role !== "user" && message.role !== "assistant") continue;
-      const text = message.content.replace(/\s+/gu, " ").trim();
-      const index = text.toLocaleLowerCase().indexOf(normalizedConversationQuery);
-      if (index < 0) continue;
-      const start = Math.max(0, index - 52);
-      const end = Math.min(text.length, index + normalizedConversationQuery.length + 68);
-      return [
-        {
-          conversation,
-          messageId: message.id,
-          snippet: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`,
-        },
-      ];
-    }
-    return [];
-  });
+
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const results: ConversationSearchResult[] = [];
+    setConversationSearchState({
+      query: normalizedConversationQuery,
+      results: [],
+      searching: true,
+    });
+
+    timer = setTimeout(() => {
+      void (async () => {
+        for (let index = 0; index < candidates.length; index++) {
+          if (cancelled) return;
+          const conversation = candidates[index];
+          if (!conversation) continue;
+          if (conversation.title.toLocaleLowerCase().includes(normalizedConversationQuery)) {
+            results.push({ conversation, snippet: "" });
+          } else {
+            for (const message of conversation.messages ?? []) {
+              if (message.role !== "user" && message.role !== "assistant") continue;
+              const text = message.content.replace(/\s+/gu, " ").trim();
+              const matchIndex = text.toLocaleLowerCase().indexOf(normalizedConversationQuery);
+              if (matchIndex < 0) continue;
+              const start = Math.max(0, matchIndex - 52);
+              const end = Math.min(
+                text.length,
+                matchIndex + normalizedConversationQuery.length + 68,
+              );
+              results.push({
+                conversation,
+                messageId: message.id,
+                snippet: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`,
+              });
+              break;
+            }
+          }
+
+          if ((index + 1) % 12 === 0) {
+            setConversationSearchState({
+              query: normalizedConversationQuery,
+              results: [...results],
+              searching: true,
+            });
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+        }
+
+        if (!cancelled) {
+          setConversationSearchState({
+            query: normalizedConversationQuery,
+            results,
+            searching: false,
+          });
+        }
+      })();
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [conversations, conversationStatus, normalizedConversationQuery, open, view]);
+
+  const visibleConversations: ConversationSearchResult[] = normalizedConversationQuery
+    ? conversationSearchState.query === normalizedConversationQuery
+      ? conversationSearchState.results
+      : []
+    : conversations
+        .filter(
+          (conversation) =>
+            conversationStatus === "all" ||
+            (conversationStatus === "running" && activeStatuses.includes(conversation.status)) ||
+            (conversationStatus === "completed" && conversation.status === "completed") ||
+            (conversationStatus === "unsaved" &&
+              (conversation.storageStatus === "dirty" || conversation.storageStatus === "saving")),
+        )
+        .map((conversation) => ({ conversation, snippet: "" }));
+  const conversationSearchPending =
+    normalizedConversationQuery &&
+    (conversationSearchState.query !== normalizedConversationQuery ||
+      conversationSearchState.searching);
+  const pagedConversations = visibleConversations.slice(0, conversationListLimit);
   const taskConversations = conversations.flatMap<TaskConversationItem>((conversation) => {
     if (conversation.recoveryPending) {
       return [
@@ -531,119 +618,139 @@ export function ConversationMenu({
                 </p>
               ) : null}
             </div>
-            <div className="wa-conversation-list">
+            <div className="wa-conversation-list" aria-busy={Boolean(conversationSearchPending)}>
               {visibleConversations.length === 0 ? (
                 <p className="wa-conversation-empty">
-                  {normalizedConversationQuery ? "没有匹配的会话" : "暂无会话"}
+                  {conversationSearchPending
+                    ? "正在搜索会话正文…"
+                    : normalizedConversationQuery
+                      ? "没有匹配的会话"
+                      : "暂无会话"}
                 </p>
               ) : (
-                visibleConversations.map(({ conversation, snippet, messageId }) => (
-                  <div className="wa-conversation-row" key={conversation.runId}>
-                    {renamingId === conversation.runId ? (
-                      <form
-                        className="wa-conversation-rename"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          const title = renameDraft.trim();
-                          if (!title) return;
-                          onRename?.(conversation.runId, title);
-                          setRenamingId(undefined);
-                        }}
-                      >
-                        <input
-                          aria-label="重命名会话"
-                          value={renameDraft}
-                          onChange={(event) => setRenameDraft(event.target.value)}
-                        />
-                        <button type="submit" aria-label="保存会话名称" title="保存会话名称">
-                          <Check aria-hidden="true" size={14} />
-                        </button>
-                      </form>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          className="wa-conversation-item"
-                          aria-label={`切换到 ${conversation.title}`}
-                          onClick={() => {
-                            onSelect?.(conversation.runId, messageId);
-                            setOpen(false);
+                <>
+                  {pagedConversations.map(({ conversation, snippet, messageId }) => (
+                    <div className="wa-conversation-row" key={conversation.runId}>
+                      {renamingId === conversation.runId ? (
+                        <form
+                          className="wa-conversation-rename"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const title = renameDraft.trim();
+                            if (!title) return;
+                            onRename?.(conversation.runId, title);
+                            setRenamingId(undefined);
                           }}
                         >
-                          <span className="wa-conversation-item-copy">
-                            <span className="wa-conversation-title-line">
-                              <strong>{conversation.title}</strong>
-                              {conversation.fileCount && conversation.fileCount > 0 ? (
-                                <span
-                                  className="wa-conversation-files"
-                                  role="img"
-                                  aria-label={`文件工作区：${conversation.fileCount} 个文件`}
-                                  title={`文件工作区：${conversation.fileCount} 个文件`}
-                                >
-                                  <FileText aria-hidden="true" size={12} />
-                                  <span>{conversation.fileCount}</span>
-                                </span>
+                          <input
+                            aria-label="重命名会话"
+                            value={renameDraft}
+                            onChange={(event) => setRenameDraft(event.target.value)}
+                          />
+                          <button type="submit" aria-label="保存会话名称" title="保存会话名称">
+                            <Check aria-hidden="true" size={14} />
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="wa-conversation-item"
+                            aria-label={`切换到 ${conversation.title}`}
+                            onClick={() => {
+                              onSelect?.(conversation.runId, messageId);
+                              setOpen(false);
+                            }}
+                          >
+                            <span className="wa-conversation-item-copy">
+                              <span className="wa-conversation-title-line">
+                                <strong>{conversation.title}</strong>
+                                {conversation.fileCount && conversation.fileCount > 0 ? (
+                                  <span
+                                    className="wa-conversation-files"
+                                    role="img"
+                                    aria-label={`文件工作区：${conversation.fileCount} 个文件`}
+                                    title={`文件工作区：${conversation.fileCount} 个文件`}
+                                  >
+                                    <FileText aria-hidden="true" size={12} />
+                                    <span>{conversation.fileCount}</span>
+                                  </span>
+                                ) : null}
+                              </span>
+                              <small>
+                                {activeStatuses.includes(conversation.status) ? "运行中" : "已保存"}
+                              </small>
+                              {snippet ? (
+                                <small className="wa-conversation-snippet">{snippet}</small>
                               ) : null}
                             </span>
-                            <small>
-                              {activeStatuses.includes(conversation.status) ? "运行中" : "已保存"}
-                            </small>
-                            {snippet ? (
-                              <small className="wa-conversation-snippet">{snippet}</small>
+                            {conversation.runId === activeRunId ? (
+                              <Check aria-hidden="true" size={15} />
                             ) : null}
-                          </span>
-                          {conversation.runId === activeRunId ? (
-                            <Check aria-hidden="true" size={15} />
-                          ) : null}
-                        </button>
-                        <button
-                          type="button"
-                          className="wa-conversation-action"
-                          aria-label={`重命名 ${conversation.title}`}
-                          title="重命名"
-                          onClick={() => {
-                            setDeletingId(undefined);
-                            setRenameDraft(conversation.title);
-                            setRenamingId(conversation.runId);
-                          }}
-                        >
-                          <Pencil aria-hidden="true" size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className="wa-conversation-action wa-conversation-delete"
-                          aria-label={`删除 ${conversation.title}`}
-                          title="删除会话"
-                          onClick={() => {
-                            setRenamingId(undefined);
-                            setDeletingId(conversation.runId);
-                          }}
-                        >
-                          <Trash2 aria-hidden="true" size={13} />
-                        </button>
-                      </>
-                    )}
-                    {deletingId === conversation.runId ? (
-                      <div className="wa-conversation-confirm" role="alert">
-                        <span>删除后无法恢复</span>
-                        <button type="button" onClick={() => setDeletingId(undefined)}>
-                          取消
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`确认删除 ${conversation.title}`}
-                          onClick={() => {
-                            onDelete?.(conversation.runId);
-                            setDeletingId(undefined);
-                          }}
-                        >
-                          删除
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                ))
+                          </button>
+                          <button
+                            type="button"
+                            className="wa-conversation-action"
+                            aria-label={`重命名 ${conversation.title}`}
+                            title="重命名"
+                            onClick={() => {
+                              setDeletingId(undefined);
+                              setRenameDraft(conversation.title);
+                              setRenamingId(conversation.runId);
+                            }}
+                          >
+                            <Pencil aria-hidden="true" size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="wa-conversation-action wa-conversation-delete"
+                            aria-label={`删除 ${conversation.title}`}
+                            title="删除会话"
+                            onClick={() => {
+                              setRenamingId(undefined);
+                              setDeletingId(conversation.runId);
+                            }}
+                          >
+                            <Trash2 aria-hidden="true" size={13} />
+                          </button>
+                        </>
+                      )}
+                      {deletingId === conversation.runId ? (
+                        <div className="wa-conversation-confirm" role="alert">
+                          <span>删除后无法恢复</span>
+                          <button type="button" onClick={() => setDeletingId(undefined)}>
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`确认删除 ${conversation.title}`}
+                            onClick={() => {
+                              onDelete?.(conversation.runId);
+                              setDeletingId(undefined);
+                            }}
+                          >
+                            删除
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                  {pagedConversations.length < visibleConversations.length ? (
+                    <button
+                      type="button"
+                      className="wa-conversation-more"
+                      onClick={() =>
+                        setConversationListLimit((limit) =>
+                          Math.min(limit + conversationListBatchSize, visibleConversations.length),
+                        )
+                      }
+                    >
+                      加载更多会话（剩余 {visibleConversations.length - pagedConversations.length}{" "}
+                      条）
+                    </button>
+                  ) : null}
+                </>
               )}
             </div>
           </div>

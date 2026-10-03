@@ -1,14 +1,15 @@
 import "@testing-library/jest-dom/vitest";
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { deepActiveElement } from "./ui-root";
 import { useManagedDialog } from "./use-managed-dialog";
 
 afterEach(() => {
   document.body.replaceChildren();
+  vi.restoreAllMocks();
 });
 
 function DialogHarness() {
@@ -133,5 +134,34 @@ describe("useManagedDialog", () => {
     );
     expect(background.inert).toBeFalsy();
     expect(outerTrigger).toHaveFocus();
+  });
+
+  it("cancels an outer pending focus frame when a nested modal opens", async () => {
+    const frames = new Map<number, FrameRequestCallback>();
+    let nextFrame = 0;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      nextFrame += 1;
+      frames.set(nextFrame, callback);
+      return nextFrame;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((frame) => {
+      frames.delete(frame);
+    });
+    const user = userEvent.setup();
+    render(<NestedDialogHarness />);
+
+    await user.click(screen.getByRole("button", { name: "打开外层对话框" }));
+    const innerTrigger = screen.getByRole("button", { name: "打开内层对话框" });
+    await user.click(innerTrigger);
+    await user.click(screen.getByRole("button", { name: "关闭内层对话框" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "内层对话框" })).toBeNull());
+
+    act(() => {
+      for (const [frame, callback] of frames) {
+        frames.delete(frame);
+        callback(0);
+      }
+    });
+    expect(innerTrigger).toHaveFocus();
   });
 });

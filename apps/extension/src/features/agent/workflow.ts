@@ -103,6 +103,7 @@ import {
   prepareContextSummaryUserHistory,
   validateContextSummary,
 } from "./context-summary";
+import { conversationFileSystemWorkspaceId, FileSystemService } from "./file-system";
 import {
   DEEP_RESEARCH_SYSTEM_PROMPT,
   isDeepResearchRequest,
@@ -110,6 +111,7 @@ import {
 } from "./research-mode";
 import { RunQueueRepository } from "./run-queue";
 import { SharedStoreService, sharedStoreDirectoryPrompt } from "./shared-store";
+import { type UsageCounters, usageCounters } from "./usage-counters";
 
 const StartAgentInputSchema = z
   .object({
@@ -258,7 +260,7 @@ const CONVERSATION_TITLE_PROMPT =
 interface ConversationUsageUpdate {
   estimatedPromptTokens: number;
   latencyMs: number;
-  usage?: { inputTokens: number; outputTokens: number; totalTokens: number };
+  usage?: UsageCounters;
 }
 
 interface AutoSteeringContinuation {
@@ -582,6 +584,240 @@ function conversationSiteOrigin(url: string | undefined): string | undefined {
     return undefined;
   }
 }
+
+const LOCAL_FILE_SOURCE_KINDS = new Set(["local", "local_file", "file", "file_version"]);
+
+function collectFileReferences(value: unknown, fileRefs: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const child of value) collectFileReferences(child, fileRefs);
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  const record = value as Record<string, unknown>;
+  for (const key of ["fileRef", "file_ref"]) {
+    const ref = record[key];
+    if (typeof ref === "string" && ref.trim()) fileRefs.add(ref.trim());
+  }
+  for (const child of Object.values(record)) collectFileReferences(child, fileRefs);
+}
+
+function collectLocalSourceReferences(
+  value: unknown,
+  fileRefs: Set<string>,
+  seen = new WeakSet<object>(),
+): void {
+  if (!value || typeof value !== "object" || seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const child of value) collectLocalSourceReferences(child, fileRefs, seen);
+    return;
+  }
+  const record = value as Record<string, unknown>;
+  const sourceRef = record.sourceRef;
+  if (sourceRef && typeof sourceRef === "object" && !Array.isArray(sourceRef)) {
+    const source = sourceRef as Record<string, unknown>;
+    if (LOCAL_FILE_SOURCE_KINDS.has(String(source.kind ?? "").toLowerCase())) {
+      for (const key of ["fileRef", "ref", "id"]) {
+        const ref = source[key];
+        if (typeof ref === "string" && ref.trim()) fileRefs.add(ref.trim());
+      }
+    }
+  }
+  for (const child of Object.values(record)) collectLocalSourceReferences(child, fileRefs, seen);
+}
+
+function parseJsonValue(value: string): unknown {
+  try {
+    return JSON.parse(value) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function remapForkFileReferenceValue(
+  value: unknown,
+  aliases: Record<string, string>,
+  seen = new WeakSet<object>(),
+): boolean {
+  if (!value || typeof value !== "object" || seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    let changed = false;
+    for (const child of value)
+      changed = remapForkFileReferenceValue(child, aliases, seen) || changed;
+    return changed;
+  }
+
+  const record = value as Record<string, unknown>;
+  let changed = false;
+  for (const [key, child] of Object.entries(record)) {
+    if (key === "sourceRef" && child && typeof child === "object" && !Array.isArray(child)) {
+      const source = child as Record<string, unknown>;
+      if (!LOCAL_FILE_SOURCE_KINDS.has(String(source.kind ?? "").toLowerCase())) continue;
+      for (const sourceKey of ["fileRef", "ref", "id"]) {
+        const ref = source[sourceKey];
+        if (typeof ref !== "string" || !Object.hasOwn(aliases, ref)) continue;
+        source[sourceKey] = aliases[ref];
+        changed = true;
+      }
+      changed = remapForkFileReferenceValue(source, aliases, seen) || changed;
+    } else if (
+      (key === "fileRef" || key === "file_ref") &&
+      typeof child === "string" &&
+      Object.hasOwn(aliases, child)
+    ) {
+      record[key] = aliases[child];
+      changed = true;
+    } else if ((key === "arguments" || key === "result") && typeof child === "string") {
+      const parsed = parseJsonValue(child);
+      if (parsed !== undefined && remapForkFileReferenceValue(parsed, aliases)) {
+        record[key] = JSON.stringify(parsed);
+        changed = true;
+      }
+    } else {
+      changed = remapForkFileReferenceValue(child, aliases, seen) || changed;
+    }
+  }
+  return changed;
+}
+
+function remapForkFileReferences(
+  messages: CanonicalMessage[],
+  aliases: Record<string, string>,
+): void {
+  for (const message of messages) {
+    remapForkFileReferenceValue(message, aliases);
+    if (message.toolResult) {
+      const parsedResult = parseJsonValue(message.toolResult.result);
+      if (parsedResult !== undefined && remapForkFileReferenceValue(parsedResult, aliases)) {
+        message.toolResult.result = JSON.stringify(parsedResult);
+      }
+      if (message.role === "tool") {
+        const parsedContent = parseJsonValue(message.content);
+        if (parsedContent !== undefined && remapForkFileReferenceValue(parsedContent, aliases)) {
+          message.content = JSON.stringify(parsedContent);
+        }
+      }
+    }
+  }
+}
+
+function conversationFileReferences(
+  messages: readonly CanonicalMessage[],
+  ownerWorkspaceId: string,
+): string[] {
+  const calls = new Map<string, NonNullable<CanonicalMessage["toolCalls"]>[number]>();
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) calls.set(call.id, call);
+  }
+
+  const fileRefs = new Set<string>();
+  for (const message of messages) {
+    const result = message.toolResult;
+    if (!result) continue;
+    const parsedResult = parseJsonValue(result.result);
+    const resultRecord =
+      parsedResult && typeof parsedResult === "object" && !Array.isArray(parsedResult)
+        ? (parsedResult as Record<string, unknown>)
+        : undefined;
+    const failed =
+      result.status === "failed" ||
+      resultRecord?.ok === false ||
+      Boolean(resultRecord?.error) ||
+      ["failed", "error"].includes(String(resultRecord?.status ?? "").toLowerCase());
+    const call = calls.get(result.toolCallId);
+    const callArguments = call?.arguments;
+    const targetWorkspaceId =
+      call?.name.toLowerCase() === "file_system"
+        ? String(callArguments?.workspaceId ?? "").trim()
+        : "";
+    if (targetWorkspaceId && targetWorkspaceId !== ownerWorkspaceId) continue;
+    if (failed) {
+      if (
+        result.name.toLowerCase() === "file_system" &&
+        resultRecord?.resultType === "file" &&
+        resultRecord.saved === true &&
+        typeof resultRecord.fileRef === "string"
+      ) {
+        collectFileReferences(parsedResult, fileRefs);
+      } else if (
+        result.name.toLowerCase() === "llm_process" &&
+        resultRecord?.output &&
+        typeof resultRecord.output === "object" &&
+        !Array.isArray(resultRecord.output) &&
+        (resultRecord.output as Record<string, unknown>).saved === true &&
+        (resultRecord.output as Record<string, unknown>).file &&
+        typeof (resultRecord.output as Record<string, unknown>).file === "object" &&
+        typeof ((resultRecord.output as Record<string, unknown>).file as Record<string, unknown>)
+          .fileRef === "string"
+      ) {
+        collectFileReferences((resultRecord.output as Record<string, unknown>).file, fileRefs);
+      }
+      continue;
+    }
+    if (result.name.toLowerCase() === "file_system") {
+      collectFileReferences(parsedResult, fileRefs);
+    }
+    if (call) collectLocalSourceReferences(call.arguments, fileRefs);
+  }
+  return [...fileRefs];
+}
+
+function invalidateSerializedFileCursors(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    let invalidated = false;
+    for (const child of value) invalidated = invalidateSerializedFileCursors(child) || invalidated;
+    return invalidated;
+  }
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  let invalidated = false;
+  for (const [key, child] of Object.entries(record)) {
+    if (key === "nextCursor" && typeof child === "string" && child) {
+      delete record[key];
+      invalidated = true;
+    } else {
+      invalidated = invalidateSerializedFileCursors(child) || invalidated;
+    }
+  }
+  if (invalidated && record.complete === false) record.cursorInvalidated = true;
+  return invalidated;
+}
+
+function invalidateForkFileCursors(messages: CanonicalMessage[]): void {
+  const readCalls = new Set<string>();
+  for (const message of messages) {
+    for (const call of message.toolCalls ?? []) {
+      if (
+        call.name.toLowerCase() !== "file_system" ||
+        String(call.arguments.action ?? "").toLowerCase() !== "read"
+      ) {
+        continue;
+      }
+      readCalls.add(call.id);
+      delete call.arguments.cursor;
+    }
+  }
+
+  for (const message of messages) {
+    const result = message.toolResult;
+    if (result?.name.toLowerCase() !== "file_system") continue;
+    if (!readCalls.has(result.toolCallId)) continue;
+    const parsedResult = parseJsonValue(result.result);
+    if (parsedResult === undefined || !invalidateSerializedFileCursors(parsedResult)) continue;
+    const serialized = JSON.stringify(parsedResult);
+    const original = result.result;
+    result.result = serialized;
+    if (message.content === original) message.content = serialized;
+    else {
+      const parsedContent = parseJsonValue(message.content);
+      if (parsedContent !== undefined && invalidateSerializedFileCursors(parsedContent)) {
+        message.content = JSON.stringify(parsedContent);
+      }
+    }
+  }
+}
+
 const PARALLEL_TOOL_NAMES = new Set(["web_search", "web_extract", "fetch_url", "spawn_sub_agent"]);
 
 function activeToolCallIds(run: AgentRun): ToolCall["id"][] {
@@ -851,10 +1087,12 @@ export class AgentWorkflow {
   private readonly recoveryLease = new KeyedRunLease<AgentRun["id"]>();
   private readonly now: () => number;
   private readonly sharedStore: SharedStoreService;
+  private readonly fileSystem: FileSystemService;
 
   constructor(private readonly options: AgentWorkflowOptions) {
     this.now = options.now ?? Date.now;
     this.sharedStore = new SharedStoreService(options.database, this.now);
+    this.fileSystem = new FileSystemService(options.database, { now: this.now });
     this.conversations = new ConversationRepository(options.database, this.now);
     this.automation = new ConversationAutomationRepository(options.database, this.now);
     this.toolCalls = new ToolCallRepository(options.database);
@@ -1389,22 +1627,56 @@ export class AgentWorkflow {
     const target = PageTargetSchema.parse(targetInput);
     const now = this.now();
     const conversationId = ConversationIdSchema.parse(createId("conversation"));
-    const messages = this.cloneMessages(snapshot.messages.slice(0, index + 1), conversationId, now);
+    const prefix = snapshot.messages.slice(0, index + 1);
     const siteOrigin = conversationSiteOrigin(target.url);
-    const conversation = ConversationSchema.parse({
-      id: conversationId,
-      title: `${snapshot.conversation.title.slice(0, 193)} · 分支`,
-      titleSource: "system",
-      ...(siteOrigin === undefined ? {} : { siteOrigin }),
-      ...(snapshot.conversation.sharedTaskId === undefined
-        ? {}
-        : { sharedTaskId: snapshot.conversation.sharedTaskId }),
-      messageIds: messages.map(({ id }) => id),
-      createdAt: now,
-      updatedAt: now,
-      revision: messages.length,
-    });
-    await this.conversations.save(conversation, messages);
+    const sourceWorkspaceId = conversationFileSystemWorkspaceId(
+      snapshot.conversation.id,
+      snapshot.conversation.siteOrigin,
+    );
+    const targetWorkspaceId = conversationFileSystemWorkspaceId(conversationId, siteOrigin);
+    const fileRefs = conversationFileReferences(prefix, sourceWorkspaceId);
+    let messages: CanonicalMessage[];
+    let conversation: Conversation;
+    let copiedFileVersionCount = 0;
+    try {
+      const copiedFiles = await this.fileSystem.copyReferencedFiles(
+        sourceWorkspaceId,
+        targetWorkspaceId,
+        fileRefs,
+      );
+      copiedFileVersionCount = copiedFiles.copiedVersionCount;
+      messages = this.cloneMessages(prefix, conversationId, now);
+      remapForkFileReferences(messages, copiedFiles.fileRefAliases);
+      invalidateForkFileCursors(messages);
+      conversation = ConversationSchema.parse({
+        id: conversationId,
+        title: `${snapshot.conversation.title.slice(0, 193)} · 分支`,
+        titleSource: "system",
+        ...(siteOrigin === undefined ? {} : { siteOrigin }),
+        ...(snapshot.conversation.sharedTaskId === undefined
+          ? {}
+          : { sharedTaskId: snapshot.conversation.sharedTaskId }),
+        messageIds: messages.map(({ id }) => id),
+        createdAt: now,
+        updatedAt: now,
+        revision: messages.length,
+      });
+      await this.conversations.save(conversation, messages);
+    } catch (error) {
+      if (copiedFileVersionCount > 0) {
+        try {
+          if (!(await this.conversations.get(conversationId))) {
+            await this.fileSystem.clearWorkspace({ workspaceId: targetWorkspaceId });
+          }
+        } catch (rollbackError) {
+          throw new AggregateError(
+            [error, rollbackError],
+            "Conversation fork failed and its FileSystem workspace could not be rolled back",
+          );
+        }
+      }
+      throw error;
+    }
     const run = await this.createDraftRun(conversation.id, target, now);
     await this.pruneConversations(conversation.id);
     return { run, conversation, messages };
@@ -2137,9 +2409,7 @@ export class AgentWorkflow {
       );
       let overflowCalibration: ReturnType<typeof recordContextOverflowCalibration> | undefined;
       let summary = "";
-      let summaryUsage:
-        | { inputTokens: number; outputTokens: number; totalTokens: number }
-        | undefined;
+      let summaryUsage: UsageCounters | undefined;
       const startedAt = this.now();
       let finalEstimatedPromptTokens = 0;
       let sourceOffset = 0;
@@ -2229,7 +2499,7 @@ export class AgentWorkflow {
               if (next.done) break;
               const event = next.value;
               if (event.type === "text") summary += event.delta;
-              if (event.type === "usage") summaryUsage = event;
+              if (event.type === "usage") summaryUsage = usageCounters(event);
               if (event.type === "finish") finished = isNormalModelCompletion(event.reason);
             }
           } catch (error) {
@@ -2307,9 +2577,9 @@ export class AgentWorkflow {
           sourceOffset = fragmentEnd;
           totalEstimatedPromptTokens += finalEstimatedPromptTokens;
           if (summaryUsage) {
-            totalSummaryUsage.inputTokens += summaryUsage.inputTokens;
-            totalSummaryUsage.outputTokens += summaryUsage.outputTokens;
-            totalSummaryUsage.totalTokens += summaryUsage.totalTokens;
+            totalSummaryUsage.inputTokens += summaryUsage.inputTokens ?? 0;
+            totalSummaryUsage.outputTokens += summaryUsage.outputTokens ?? 0;
+            totalSummaryUsage.totalTokens += summaryUsage.totalTokens ?? 0;
             hasSummaryUsage = true;
           }
           accepted = true;
@@ -2373,11 +2643,11 @@ export class AgentWorkflow {
           ...(overflowCalibration ?? {}),
         };
         const nextCalibration =
-          summaryUsage && summaryUsage.inputTokens > 0
+          summaryUsage && (summaryUsage.inputTokens ?? 0) > 0
             ? recordContextCalibration(
                 latestCalibration,
                 profile,
-                summaryUsage.inputTokens,
+                summaryUsage.inputTokens ?? 0,
                 finalEstimatedPromptTokens,
                 now,
               )
@@ -2390,7 +2660,7 @@ export class AgentWorkflow {
             totalTokens:
               (current.conversation.stats?.totalTokens ?? 0) +
               Math.max(0, Math.floor(summaryUsage?.totalTokens ?? 0)),
-            ...(summaryUsage === undefined
+            ...(summaryUsage?.inputTokens === undefined
               ? {}
               : { lastPromptTokens: Math.max(0, Math.floor(summaryUsage.inputTokens)) }),
             lastLatencyMs: Math.max(0, this.now() - startedAt),
@@ -3200,11 +3470,11 @@ export class AgentWorkflow {
         const usage = update.usage;
         const latestCalibration = current.conversation.stats?.contextCalibrationByModel ?? {};
         const nextCalibration =
-          usage && usage.inputTokens > 0 && update.estimatedPromptTokens > 0
+          usage && (usage.inputTokens ?? 0) > 0 && update.estimatedPromptTokens > 0
             ? recordContextCalibration(
                 latestCalibration,
                 provider.profile,
-                Math.floor(usage.inputTokens),
+                Math.floor(usage.inputTokens ?? 0),
                 Math.floor(update.estimatedPromptTokens),
                 timestamp,
               )
@@ -3216,7 +3486,7 @@ export class AgentWorkflow {
             totalTokens:
               (current.conversation.stats?.totalTokens ?? 0) +
               Math.max(0, Math.floor(usage?.totalTokens ?? 0)),
-            ...(usage === undefined
+            ...(usage?.inputTokens === undefined
               ? {}
               : { lastPromptTokens: Math.max(0, Math.floor(usage.inputTokens)) }),
             lastLatencyMs: Math.max(0, Math.floor(update.latencyMs)),
@@ -3298,9 +3568,19 @@ export class AgentWorkflow {
     };
     const wrappedProvider: ModelProvider = {
       profile: provider.profile,
-      async *stream(request: Parameters<ModelProvider["stream"]>[0], signal: AbortSignal) {
+      async *stream(
+        request: Parameters<ModelProvider["stream"]>[0],
+        signal: AbortSignal,
+        observeFrame?: Parameters<ModelProvider["stream"]>[2],
+        onResponseStarted?: Parameters<ModelProvider["stream"]>[3],
+      ) {
         let streamingActivityPublished = false;
-        for await (const event of provider.stream(request, signal)) {
+        for await (const event of provider.stream(
+          request,
+          signal,
+          observeFrame,
+          onResponseStarted,
+        )) {
           if (!streamingActivityPublished) {
             const detail =
               event.type === "reasoning"
@@ -4396,6 +4676,11 @@ export class AgentWorkflow {
       trace?: { durationMs?: number; targetName?: string },
     ) => Promise<void>,
   ): Promise<void> {
+    const checkpointUsage =
+      (checkpoint.type === "assistant" || checkpoint.type === "empty-response") &&
+      checkpoint.usage !== undefined
+        ? usageCounters(checkpoint.usage)
+        : undefined;
     switch (checkpoint.type) {
       case "steering":
         await saveMessage(checkpoint.message);
@@ -4419,13 +4704,13 @@ export class AgentWorkflow {
         await updateConversationUsage({
           estimatedPromptTokens: checkpoint.estimatedPromptTokens,
           latencyMs: checkpoint.durationMs,
-          ...(checkpoint.usage === undefined ? {} : { usage: checkpoint.usage }),
+          ...(checkpointUsage === undefined ? {} : { usage: checkpointUsage }),
         });
         await this.options.supervisor.transitionWith(
           runId,
           "model_completed",
           {
-            ...(checkpoint.usage ? { usage: checkpoint.usage } : {}),
+            ...(checkpointUsage === undefined ? {} : { usage: checkpointUsage }),
             durationMs: checkpoint.durationMs,
           },
           (next) =>
@@ -4433,9 +4718,9 @@ export class AgentWorkflow {
               ...next,
               usage: {
                 turns: next.usage.turns + 1,
-                inputTokens: next.usage.inputTokens + (checkpoint.usage?.inputTokens ?? 0),
-                outputTokens: next.usage.outputTokens + (checkpoint.usage?.outputTokens ?? 0),
-                totalTokens: next.usage.totalTokens + (checkpoint.usage?.totalTokens ?? 0),
+                inputTokens: next.usage.inputTokens + (checkpointUsage?.inputTokens ?? 0),
+                outputTokens: next.usage.outputTokens + (checkpointUsage?.outputTokens ?? 0),
+                totalTokens: next.usage.totalTokens + (checkpointUsage?.totalTokens ?? 0),
                 lastTurnMs: checkpoint.durationMs,
               },
             }),
@@ -4448,14 +4733,14 @@ export class AgentWorkflow {
         await updateConversationUsage({
           estimatedPromptTokens: checkpoint.estimatedPromptTokens,
           latencyMs: checkpoint.durationMs,
-          ...(checkpoint.usage === undefined ? {} : { usage: checkpoint.usage }),
+          ...(checkpointUsage === undefined ? {} : { usage: checkpointUsage }),
         });
         await this.options.supervisor.transitionWith(
           runId,
           "model_completed",
           {
             emptyResponse: true,
-            ...(checkpoint.usage ? { usage: checkpoint.usage } : {}),
+            ...(checkpointUsage === undefined ? {} : { usage: checkpointUsage }),
             durationMs: checkpoint.durationMs,
           },
           (next) =>
@@ -4463,9 +4748,9 @@ export class AgentWorkflow {
               ...next,
               usage: {
                 turns: next.usage.turns + 1,
-                inputTokens: next.usage.inputTokens + (checkpoint.usage?.inputTokens ?? 0),
-                outputTokens: next.usage.outputTokens + (checkpoint.usage?.outputTokens ?? 0),
-                totalTokens: next.usage.totalTokens + (checkpoint.usage?.totalTokens ?? 0),
+                inputTokens: next.usage.inputTokens + (checkpointUsage?.inputTokens ?? 0),
+                outputTokens: next.usage.outputTokens + (checkpointUsage?.outputTokens ?? 0),
+                totalTokens: next.usage.totalTokens + (checkpointUsage?.totalTokens ?? 0),
                 lastTurnMs: checkpoint.durationMs,
               },
             }),

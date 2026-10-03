@@ -405,6 +405,8 @@ describe("MessageList", () => {
     const progress = screen.getByRole("status");
     expect(progress).toHaveClass("wa-conversation-progress");
     expect(progress).toHaveTextContent("请求模型等待模型响应");
+    expect(progress.querySelector(".wa-conversation-progress-label")).toHaveTextContent("请求模型");
+    expect(progress.querySelector("strong")).not.toBeInTheDocument();
     expect(progress.querySelector("time")).toHaveTextContent("已等待");
     expect(container.querySelectorAll("[data-message-id]")).toHaveLength(1);
     expect(progress.closest("ol")?.lastElementChild).toBe(progress);
@@ -516,6 +518,19 @@ describe("MessageList", () => {
     for (const [, label] of labels) expect(screen.getByText(label)).toBeVisible();
   });
 
+  it("hides the empty trace on a successful text-only assistant reply", () => {
+    const assistant = CanonicalMessageSchema.parse({
+      ...message("assistant", "普通文字回复"),
+      runOutcome: "success",
+      traceDurationMs: 1_250,
+      runDurationMs: 2_500,
+    });
+    const { container } = render(<MessageList messages={[assistant]} />);
+
+    expect(container.querySelector(".wa-execution-trace")).not.toBeInTheDocument();
+    expect(screen.getByText("普通文字回复")).toBeVisible();
+  });
+
   it("folds a completed tool round into the upstream assistant execution trace", async () => {
     const user = userEvent.setup();
     const conversationId = createId("conversation");
@@ -555,12 +570,17 @@ describe("MessageList", () => {
     );
 
     expect(container.querySelectorAll(".wa-message")).toHaveLength(3);
+    expect(container.querySelectorAll(".wa-message")[1]).toHaveClass("wa-message-trace-only");
+    expect(
+      container.querySelectorAll(".wa-message")[2]?.querySelector(".wa-execution-trace"),
+    ).toBeNull();
     expect(screen.queryByText("工具结果")).not.toBeInTheDocument();
     expect(screen.getByText("成功")).toBeVisible();
-    expect(screen.getByText("1 次调用 · 整次 3.0s · 本轮 1.3s")).toBeVisible();
+    expect(screen.getByText("1 次调用 · 1.3s")).toBeVisible();
     expect(screen.queryByText("page_snapshot")).not.toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "展开执行过程" }));
+    expect(screen.getByText("整次 3.0s")).toBeVisible();
     expect(screen.getByText("page_snapshot")).toBeVisible();
     expect(screen.getAllByText("获取页面快照")).toHaveLength(2);
 
@@ -626,7 +646,7 @@ describe("MessageList", () => {
     const { container } = render(<MessageList messages={[assistant, failedResult]} />);
 
     expect(container.querySelector(".wa-execution-trace-status")).toHaveTextContent("失败");
-    expect(screen.getByText(/2\.5s/)).toBeVisible();
+    expect(screen.getByText(/1 次调用.*2\.5s/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "展开执行过程" }));
     expect(container.querySelector(".wa-execution-trace-summary")).toHaveTextContent(
       "点击元素：请求被中断",
@@ -1283,7 +1303,7 @@ describe("ChatShell", () => {
     const activity = screen.getByRole("status", { name: "Agent 活动" });
     expect(activity).toHaveTextContent("执行工具");
     expect(activity).toHaveTextContent("click_at");
-    expect(activity).toHaveTextContent(/^[\s\S]*[23]s[\s\S]*$/);
+    expect(activity).toHaveTextContent(/^[\s\S]*[23]秒[\s\S]*$/);
     const textbox = await screen.findByRole("textbox", { name: "给 Agent 的补充指令" });
     const composer = textbox.closest(".wa-composer");
     if (!(composer instanceof HTMLElement)) throw new Error("composer fixture is missing");
@@ -1684,7 +1704,7 @@ describe("ChatShell", () => {
     await user.click(screen.getByRole("button", { name: "工作台" }));
     const search = screen.getByRole("searchbox", { name: "搜索会话" });
     await user.type(search, "cloudflare tunnel");
-    expect(screen.getByRole("menuitem", { name: "切换到 当前抓取" })).toHaveTextContent(
+    expect(await screen.findByRole("menuitem", { name: "切换到 当前抓取" })).toHaveTextContent(
       "Cloudflare Tunnel",
     );
     expect(screen.queryByRole("menuitem", { name: "切换到 后台整理" })).not.toBeInTheDocument();
@@ -1734,7 +1754,7 @@ describe("ChatShell", () => {
 
     await user.click(screen.getByRole("button", { name: "工作台" }));
     await user.type(screen.getByRole("searchbox", { name: "搜索会话" }), "精准定位词");
-    await user.click(screen.getByRole("menuitem", { name: "切换到 历史会话" }));
+    await user.click(await screen.findByRole("menuitem", { name: "切换到 历史会话" }));
 
     const revealed = await screen.findByText("正文里的精准定位词");
     expect(revealed.closest(".wa-message")).toHaveClass("wa-search-hit");
@@ -1877,15 +1897,105 @@ describe("ChatShell", () => {
     await waitFor(() => expect(search).toHaveFocus());
 
     await user.type(search, "release");
-    expect(screen.getByRole("menuitem", { name: "切换到 Release Notes" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("menuitem", { name: "切换到 Release Notes" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "切换到 页面研究" })).not.toBeInTheDocument();
 
     await user.clear(search);
     await user.type(search, "不存在");
-    expect(screen.getByText("没有匹配的会话")).toBeInTheDocument();
+    expect(await screen.findByText("没有匹配的会话")).toBeInTheDocument();
 
     await user.clear(search);
     expect(screen.getAllByRole("menuitem")).toHaveLength(2);
+  });
+
+  it("searches all matching conversations in batches and reports when the scan is still running", async () => {
+    const conversations = Array.from({ length: 25 }, (_, index) => ({
+      runId: RunIdSchema.parse(createId("run")),
+      title: `历史会话 ${index + 1}`,
+      status: "completed" as const,
+      updatedAt: index + 1,
+      messages: [message("user", `批量检索标记 ${index + 1}`)],
+    }));
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        conversations={conversations}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    const list = screen
+      .getByRole("tabpanel", { name: "会话" })
+      .querySelector(".wa-conversation-list");
+    expect(list).not.toBeNull();
+    await user.type(screen.getByRole("searchbox", { name: "搜索会话" }), "批量检索标记");
+    expect(await screen.findByText("正在搜索会话正文…")).toBeInTheDocument();
+    await waitFor(() => expect(list).toHaveAttribute("aria-busy", "false"));
+    expect(screen.getAllByRole("menuitem")).toHaveLength(25);
+  });
+
+  it("renders long conversation histories in reachable batches", async () => {
+    const conversations = Array.from({ length: 125 }, (_, index) => ({
+      runId: RunIdSchema.parse(createId("run")),
+      title: `归档会话 ${index + 1}`,
+      status: "completed" as const,
+      updatedAt: index + 1,
+    }));
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        conversations={conversations}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    await waitFor(() => expect(screen.getAllByRole("menuitem")).toHaveLength(100));
+    await user.click(screen.getByRole("button", { name: "加载更多会话（剩余 25 条）" }));
+
+    expect(screen.getAllByRole("menuitem")).toHaveLength(125);
+  });
+
+  it("cancels a debounced conversation search when the query changes", async () => {
+    const conversations = [
+      {
+        runId: RunIdSchema.parse(createId("run")),
+        title: "旧查询专属会话",
+        status: "completed" as const,
+        updatedAt: 2,
+      },
+      {
+        runId: RunIdSchema.parse(createId("run")),
+        title: "新查询专属会话",
+        status: "completed" as const,
+        updatedAt: 1,
+      },
+    ];
+    const user = userEvent.setup();
+    render(
+      <DraftChatShell
+        messages={[]}
+        status="paused"
+        conversations={conversations}
+        onSend={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "工作台" }));
+    const search = screen.getByRole("searchbox", { name: "搜索会话" });
+    await user.type(search, "旧查询");
+    await user.clear(search);
+    await user.type(search, "新查询");
+
+    expect(await screen.findByRole("menuitem", { name: "切换到 新查询专属会话" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "切换到 旧查询专属会话" })).toBeNull();
   });
 
   it("closes the library before opening a saved translation card", async () => {

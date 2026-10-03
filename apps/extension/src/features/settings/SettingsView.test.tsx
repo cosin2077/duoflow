@@ -117,6 +117,30 @@ describe("SettingsView", () => {
     }
   });
 
+  it("persists the detailed SSE trajectory preference", async () => {
+    const originalUrl = window.location.href;
+    window.history.replaceState({}, "", "/options.html?focus=trajectory");
+    try {
+      const settingsSource = sourceFor(snapshot());
+      render(<OptionsApp settingsSource={settingsSource} />);
+      const detailedSse = await screen.findByRole("checkbox", { name: "详细调试" });
+      expect(detailedSse).not.toBeChecked();
+      await userEvent.setup().click(detailedSse);
+      await waitFor(() =>
+        expect(settingsSource.saveAgent).toHaveBeenCalledWith(
+          expect.objectContaining({ trajectoryDetailedSse: true }),
+        ),
+      );
+      expect(detailedSse).toBeChecked();
+    } finally {
+      window.history.replaceState(
+        {},
+        "",
+        new URL(originalUrl).pathname + new URL(originalUrl).search,
+      );
+    }
+  });
+
   it("persists the three upstream settings densities and projects the selected width", async () => {
     const initial = snapshot();
     const source = sourceFor(initial);

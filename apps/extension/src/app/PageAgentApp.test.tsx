@@ -2758,7 +2758,7 @@ describe("PageAgentApp agent workflow", () => {
     await user.click(screen.getByRole("button", { name: "工作台" }));
     const search = screen.getByRole("searchbox", { name: "搜索会话" });
     await user.type(search, "cloudflare tunnel");
-    expect(screen.getByRole("menuitem", { name: "切换到 后台抓取" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: "切换到 后台抓取" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "切换到 当前任务" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "任务" }));

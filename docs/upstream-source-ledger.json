@@ -206,14 +206,25 @@
       "endLine": 261,
       "sourceSha256": "1a816ad2db89d96c4fb47a7d436b7be2dbba4817e9094cfb5998978753deffa4",
       "domain": "metadata/bootstrap",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "native-upgrade-verified",
+      "upstreamSymbols": [
+        "disableServiceWorkerForHosts",
+        "toTrustedHTML",
+        "@run-at document-start",
+        "@noframes"
+      ],
+      "extensionPaths": [
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/entrypoints/frame.content.ts",
+        "apps/extension/wxt.config.ts"
+      ],
+      "testPaths": [
+        "apps/extension/e2e/host-bootstrap.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
+      "nativeUpgrade": "MV3 document_start content scripts use Chrome's isolated world and the Shadow DOM page shell, preserving the site's Service Worker and Trusted Types default policy instead of unregistering Service Workers or patching the page's default policy.",
+      "reviewNotes": "The upstream range declares document-start/no-frame metadata, disables Service Workers on x.com and grok.com with a reload guard, and creates a named web-assist Trusted Types policy. The extension injects the main shell at document_start and keeps frame execution in a separate all-frames entrypoint; it does not call ServiceWorkerContainer.unregister or create a Trusted Types default policy. The current isolated Chromium host-bootstrap tests verify that a Service Worker controlled page remains controlled after reload and that the shell mounts under enforced Trusted Types without a page default policy. Chrome file:// access still requires the user to enable it; this evidence does not establish every site's CSP behavior or real Chrome worker lifecycle parity."
     },
     {
       "file": "client",
@@ -222,14 +233,54 @@
       "endLine": 826,
       "sourceSha256": "ca8b358a9fcb1d9d15a5b15624ab073d9ebd898f519912794c0211da652c5b8f",
       "domain": "state",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "finalizeRunStorageWithin",
+        "finalizeLeaseRecovery",
+        "normalizeCompactTimeoutSec",
+        "normalizeContextWindowValue",
+        "normalizeContextWindowByModel",
+        "resolveContextWindow",
+        "resolveMaxOutputTokens",
+        "resolveContextCompactionThreshold",
+        "contextCalibrationKey",
+        "normalizeContextCalibrationMap",
+        "resolveContextCalibrationFactor",
+        "recordContextOverflowCalibration",
+        "estimateRequestTokens",
+        "groupMessagesByRounds",
+        "normalizeSummaryInputMessages",
+        "normalizeLlmHeaders",
+        "mergeLlmCustomHeaders",
+        "buildLlmRequestHeaders",
+        "normalizeArchiveBackupSettings",
+        "normalizeTrajectoryRetentionDays",
+        "normalizeTrajectoryMaxMiB"
+      ],
+      "extensionPaths": [
+        "packages/contracts/src/messages.ts",
+        "packages/contracts/src/providers.ts",
+        "packages/contracts/src/settings.ts",
+        "packages/agent-core/src/agent/context.ts",
+        "apps/extension/src/features/agent/runtime-recovery.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/server/config.ts",
+        "apps/extension/src/features/settings/ProviderForm.tsx",
+        "apps/extension/src/features/trajectory/recorder.ts"
+      ],
+      "testPaths": [
+        "packages/contracts/src/contracts.test.ts",
+        "packages/agent-core/src/agent/context.test.ts",
+        "apps/extension/src/features/agent/runtime-recovery.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/server/config.test.ts",
+        "apps/extension/src/features/settings/SettingsView.test.tsx",
+        "apps/extension/src/features/trajectory/recorder.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "This upstream region contains shared run/lease finalization, context-window and per-model calibration rules, request token estimates, summary round normalization, provider headers, archive settings, and trajectory retention limits. The extension distributes these contracts across @web-assist/contracts, Agent Core, the durable workflow/recovery layer, settings projection, and the trajectory recorder. Current tests cover profile and calibration normalization, context projection/overflow retry, settings/server projection, and trajectory limits. The extension's IndexedDB and provider abstractions are native adaptations; this status records source/path mapping only. The related upstream behaviors have not all been compared case-by-case, so this region remains within the strict behavior evidence gap."
     },
     {
       "file": "client",
@@ -238,14 +289,30 @@
       "endLine": 3055,
       "sourceSha256": "d725719bb5bbeb0754d1111339303cbdb4ca9eb635b73d70ec31084ead6887c9",
       "domain": "trajectory",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createTrajectoryRecorder",
+        "createTrajectoryGMStorageAdapter",
+        "createTrajectoryIndexedDBAdapter",
+        "createTrajectoryRecorderFacade",
+        "trajectoryRestoreSnapshot"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/trajectory/recorder.ts",
+        "apps/extension/src/features/trajectory/provider.ts",
+        "apps/extension/src/features/trajectory/source.ts",
+        "apps/extension/src/platform/storage/database.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/trajectory/recorder.test.ts",
+        "apps/extension/src/features/trajectory/provider.test.ts",
+        "apps/extension/src/features/trajectory/export.test.ts",
+        "apps/extension/e2e/trajectory.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The upstream factory, GM and IndexedDB adapters, facade, and snapshot restore logic map to the extension TrajectoryRecorder, IndexedDB database tables, Chrome RPC source, and ModelProvider instrumentation. The extension uses the extension-origin IndexedDB transaction boundary rather than a GM adapter. Local recorder/provider/export tests cover disabled-by-default capture, opt-in detailed SSE, credential redaction, chunked payloads, parent/scope identity, active-run restoration, removal, and report export; the isolated trajectory E2E covers recording and ZIP export. Current upstream trajectory tests pass 54/54 and corresponding local recorder/provider/export tests pass 23/23, but these are separate suites. Quota pruning, lease races, deletion/write races, and all 54 upstream cases have not been compared one-by-one across runtimes, so this status records source/path mapping only."
     },
     {
       "file": "client",
@@ -254,14 +321,51 @@
       "endLine": 4830,
       "sourceSha256": "6f714717e67dbb4bb6aeb890ba855a1de7f31012c08c894659f60247c2839444",
       "domain": "runtime",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createRuntimeEventLoop",
+        "createRuntimeScheduler",
+        "finishTask",
+        "dispatchTask",
+        "handleClaimedTask",
+        "setConversationActivity",
+        "deriveConversationActivity",
+        "buildTaskCenterSnapshot",
+        "conversationDraftKey",
+        "loadConversationDraft",
+        "saveConversationDraft",
+        "enqueueAgentMessage",
+        "editQueuedMessage",
+        "removeQueuedMessage",
+        "reorderQueuedMessage"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/conversation-state.ts",
+        "apps/extension/src/features/agent/runtime-recovery.ts",
+        "apps/extension/src/features/chat/draft-controller.ts",
+        "apps/extension/src/features/chat/draft-routes.ts",
+        "apps/extension/src/features/chat/drafts.ts",
+        "apps/extension/src/features/runtime/agent-task-executor.ts",
+        "apps/extension/src/features/runtime/event-bus.ts",
+        "apps/extension/src/features/runtime/lifecycle.ts",
+        "apps/extension/src/features/runtime/scheduler.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/runtime-recovery.test.ts",
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/src/features/chat/draft-routes.test.ts",
+        "apps/extension/src/features/chat/drafts.test.ts",
+        "apps/extension/src/features/runtime/agent-task-executor.test.ts",
+        "apps/extension/src/features/runtime/event-bus.test.ts",
+        "apps/extension/src/features/runtime/lifecycle.test.ts",
+        "apps/extension/src/features/runtime/scheduler.test.ts",
+        "apps/extension/e2e/service-worker-recovery.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The upstream runtime loop, scheduled-task lease/dispatch lifecycle, per-conversation activity, task-center projection, queued instruction controls, and conversation drafts map to RuntimeEventBus, RuntimeScheduler/AgentTaskExecutor, Agent conversation state, and the IndexedDB-backed draft repository/controller. The extension persists scheduled occurrence admission with the task receipt and makes duplicate event correlations idempotent; tests cover event replay/deduplication, alarm scheduling, lost-claim reentry, queue behavior, draft revision CAS, and Worker restart fixtures. This is source/path mapping, not full semantic equivalence: real Chrome alarm/Service Worker crash timing and one-by-one upstream test differentials remain unverified."
     },
     {
       "file": "client",
@@ -270,14 +374,32 @@
       "endLine": 9993,
       "sourceSha256": "8c70786296289475f4b41978e6caa0255f19ca0440c8010b2a535e0697cc5a61",
       "domain": "storage",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createBrowserIndexedDBFileSystemAdapter",
+        "createFileSystem",
+        "createAgentArchive",
+        "createArchiveTransfer"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/file-system.ts",
+        "apps/extension/src/features/agent/file-system-tools.ts",
+        "apps/extension/src/features/backup/extension-archive.ts",
+        "apps/extension/src/features/backup/archive-transfer.ts",
+        "apps/extension/src/platform/storage/database.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/file-system.test.ts",
+        "apps/extension/src/features/agent/fork-parity.test.ts",
+        "apps/extension/src/features/agent/file-system-tools.test.ts",
+        "apps/extension/src/features/backup/extension-archive.test.ts",
+        "apps/extension/src/features/backup/archive.test.ts",
+        "apps/extension/src/features/chat/file-workspace-source.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Reviewed the userscript FileSystem adapter, model read budget, explicit archive projection, and GM-backed site settings against the extension FileSystemService, Dexie records, and archive routes. A 2026-10-03 same-input Oracle compares file create/range-read/append/list/search/revision conflicts and branch references; it exposed and fixed list scope leakage, recursive defaults, directory rows, and pagination. The extension intentionally keeps immutable fileRef versions and uses IndexedDB transactions instead of GM storage; full archive and tool behavior parity is not established."
     },
     {
       "file": "client",
@@ -286,14 +408,34 @@
       "endLine": 11261,
       "sourceSha256": "4f2f1058f30c9c5bdc0f96804d70c6d24b99f8e9dd3523973f6e5910b1038f2e",
       "domain": "drive",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "managedDriveAuthAvailable",
+        "normalizeDriveProductRole",
+        "getDriveConnections",
+        "managedDriveRefresh",
+        "managedDriveAuthorization",
+        "runDriveAutoBackup"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/drive/auth.ts",
+        "apps/extension/src/features/drive/client.ts",
+        "apps/extension/src/features/drive/backup.ts",
+        "apps/extension/src/features/backup/drive-archive.ts",
+        "apps/extension/src/features/backup/archive-transfer.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/drive/auth.test.ts",
+        "apps/extension/src/features/drive/client.test.ts",
+        "apps/extension/src/features/drive/backup.test.ts",
+        "apps/extension/src/features/backup/drive-archive.test.ts",
+        "apps/extension/e2e/drive.spec.ts",
+        "apps/extension/e2e/archive.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Reviewed the upstream connection role, account freshness, Drive request, archive metadata, chunk transfer, and restore entry points against the extension Drive auth/client/backup and archive transfer modules. The extension routes OAuth through its configured broker and Chrome identity boundary; account-backed OAuth and full userscript-versus-extension mutation ordering remain unverified."
     },
     {
       "file": "client",
@@ -302,14 +444,36 @@
       "endLine": 17798,
       "sourceSha256": "a83a3da280cd4dddf5ee03dfcf8c0352004b9260da4d1238db3e02a5017f70d8",
       "domain": "state-tools",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "taskStateLoad",
+        "taskStateSave",
+        "varStoreSave",
+        "saveNavigationHandoff",
+        "taskStateResumeDetails",
+        "pendingTasksLoad",
+        "pendingTaskClaim"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/state-tools.ts",
+        "apps/extension/src/features/agent/conversation-state.ts",
+        "apps/extension/src/features/runtime/background-tab-task.ts",
+        "apps/extension/src/features/runtime/scheduler.ts",
+        "apps/extension/src/platform/storage/repositories.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/runtime.test.ts",
+        "apps/extension/src/features/agent/run-queue.test.ts",
+        "apps/extension/src/features/runtime/background-tab-task.test.ts",
+        "apps/extension/src/features/runtime/scheduler.test.ts",
+        "apps/extension/e2e/service-worker-recovery.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped persistent task and variable state, navigation handoff, queue recovery, and recurring task scheduling to the IndexedDB Workflow/Runtime repositories and MV3 resume paths. Worker suspension and task acceptance are distributed across a Service Worker and content documents; local fixture coverage does not prove every Tampermonkey restart window."
     },
     {
       "file": "client",
@@ -397,14 +561,33 @@
       "endLine": 27434,
       "sourceSha256": "683a3aeba65c38678fd809fee5adf4674c405e7f547703d99815721758d94021",
       "domain": "selection",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "getCurrentSelection",
+        "captureSelectionNow",
+        "captureSelectionFromPoints",
+        "getEffectiveSelection",
+        "updateSelectionBar"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/selection-toolbar.tsx",
+        "apps/extension/src/features/research/reading-aid-context.ts",
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/features/research/research-anchors.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/content/page-content.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/reading-aid-context.test.ts",
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the userscript selection snapshots, floating selection actions, and selection identity checks to the extension page-selection bridge, research actions, persistent anchors, and operation marker. Selection DOM geometry and cross-frame behavior use different browser surfaces and have not been compared case by case."
     },
     {
       "file": "client",
@@ -565,14 +748,48 @@
       "endLine": 33182,
       "sourceSha256": "4fb65c6ea07e37ac1ac306d8ae9fb38b49d753bd4b29aa1ca0e460199c45e85f",
       "domain": "tools",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "anySearchFetch",
+        "validateManageAnnotationArgs",
+        "sendSystemNotification",
+        "executeAgentLibraryTool",
+        "sanitizeSkillText",
+        "validatePublishableImplementationSyntax",
+        "createSkillRecordingController",
+        "resolveConversationUploadFile"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/agent-config-tools.ts",
+        "apps/extension/src/features/agent/agent-status-tools.ts",
+        "apps/extension/src/features/agent/browser-runtime-tools.ts",
+        "apps/extension/src/features/agent/conversation-tools.ts",
+        "apps/extension/src/features/agent/file-system-tools.ts",
+        "apps/extension/src/features/agent/file-tools.ts",
+        "apps/extension/src/features/agent/library-tools.ts",
+        "apps/extension/src/features/agent/memory-tools.ts",
+        "apps/extension/src/features/agent/model-tools.ts",
+        "apps/extension/src/features/agent/page-modification-tools.ts",
+        "apps/extension/src/features/agent/page-tools.ts",
+        "apps/extension/src/features/agent/research-tools.ts",
+        "apps/extension/src/features/agent/skill-guides.ts",
+        "apps/extension/src/features/agent/state-tools.ts",
+        "apps/extension/src/features/agent/tools.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/agent-config-tools.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/file-system-tools.test.ts",
+        "apps/extension/src/features/agent/library-tools.test.ts",
+        "apps/extension/src/features/agent/runtime.test.ts",
+        "apps/extension/src/features/tools/dispatcher.test.ts",
+        "apps/extension/src/features/tools/tool-call-protection.test.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The upstream builtin tool implementation region covers search, annotation validation, notifications, the Agent library, skill publication/recording, uploads, and the shared built-in tool catalog. The MV3 implementation splits these responsibilities across feature registrars and the capability-aware dispatcher. The live Client 0.73.2 audit now drives the registry contract checks: every upstream tool name must be registered, and every property, required field, and enum must be represented; missing tool definitions fail instead of being skipped. The focused complete-tools suite passes 61/61 and Extension TypeScript/Biome checks pass. This evidence maps source and schema contracts only; the 70 upstream behavior-test files have not been run as one-by-one dual-runtime comparisons, so this region remains part of the strict behavior evidence gap."
     },
     {
       "file": "client",
@@ -600,7 +817,7 @@
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "静态 HTML/JS 结构核验与隔离 sandbox 渲染沿用扩展工具合同；视觉确认和用户真实页面环境仍需独立验收。"
+      "reviewNotes": "Compared current Client verify_html/verify_js at lines 33183-33294 and createHtmlFrame at 39454-39477. Extension matches missing/trim-empty input errors, the 500000-character boundary, and 5000/8000 ms defaults. It now mirrors HTML load plus 800 ms collection and JS 400 ms error polling; isolated Chromium regression confirms JS console.error at 180 ms and HTML runtime error at 600 ms are both retained after an earlier error. Static JS validation now uses Acorn on a function-body wrapper to mirror new Function grammar for top-level return and new.target, with the classic-script sandbox remaining the final execution check. complete-tools boundary/parser tests, 1/1 isolated Chromium E2E for delayed errors/CSP/visual pixels/cleanup, 208-file Extension suite, TypeScript, Biome, and MV3 production build pass. This is local evidence, not a full same-input dual-runtime comparison; other parser edge cases, the complete async event set, visual model interpretation, and real page behavior remain un-compared, so this region stays mapped."
     },
     {
       "file": "client",
@@ -649,14 +866,34 @@
       "endLine": 36197,
       "sourceSha256": "9d4c3241a1fed99ac9f063d12aab2b8a2752f4078587bfe3a3e7adc4ed63f210",
       "domain": "tool-runtime",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "registerTool",
+        "toolDefinitionForSurface",
+        "withToolTimeout",
+        "classifyToolRisk",
+        "needsToolOperationJournal",
+        "executeToolCallInner"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/tools/registry.ts",
+        "apps/extension/src/features/tools/dispatcher.ts",
+        "apps/extension/src/features/tools/grants.ts",
+        "apps/extension/src/features/tools/tool-call-protection.ts",
+        "apps/extension/src/features/agent/tools.ts",
+        "apps/extension/src/features/agent/workflow.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/tools/dispatcher.test.ts",
+        "apps/extension/src/features/tools/grants.test.ts",
+        "apps/extension/src/features/tools/tool-call-protection.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream surface-specific registration, argument normalization, timeout, risk classification, and operation journal boundaries to the extension registry, grant checks, dispatcher, and Workflow. Chrome document grants and explicit approvals intentionally replace userscript capability handling; these independently tested rules are not a full behavioral diff."
     },
     {
       "file": "client",
@@ -665,14 +902,31 @@
       "endLine": 36707,
       "sourceSha256": "40090cf557a363b8d9c2f546cc0e6ff95ad6ff7eac44ffc70945db85da6c8440",
       "domain": "server-client",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "normalizeServerUrl",
+        "serverApiUrl",
+        "normalizeServerAuthMode",
+        "serverConnectionIdentity",
+        "serverRequestHeaders",
+        "captureServerConnection"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/server-tools.ts",
+        "apps/extension/src/features/server/config.ts",
+        "apps/extension/src/features/server/routes.ts",
+        "apps/extension/src/features/agent/routes.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/server-tools.test.ts",
+        "apps/extension/src/features/server/config.test.ts",
+        "apps/extension/src/features/server/routes.test.ts",
+        "apps/extension/e2e/remote-control.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript server URL/auth normalization, request headers, remote-control binding, and tool adapters to the extension server client/config/routes and document-bound Agent routes. The extension uses a separately versioned Server protocol with local integration evidence; the Client request corpus has not been fully differenced."
     },
     {
       "file": "client",
@@ -681,14 +935,32 @@
       "endLine": 37498,
       "sourceSha256": "082d2af207e74334461e5277af4b3ad9377588dc815e9eb966cac58622c23667",
       "domain": "tool-runtime",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "buildAgentAppsContext",
+        "validateAppsToolAccess",
+        "registerAppsToolDescriptor",
+        "registerAppsTools",
+        "subagentResourceIdentity"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/tools.ts",
+        "apps/extension/src/features/agent/drive-adapter.ts",
+        "apps/extension/src/features/apps/tool-adapter.ts",
+        "apps/extension/src/features/apps/routes.ts",
+        "apps/extension/src/features/tools/registry.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/drive-adapter.test.ts",
+        "apps/extension/src/features/apps/tool-adapter.test.ts",
+        "apps/extension/src/features/apps/routes.test.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream Apps resource scoping, dynamic tool registration, Drive adapter, and subagent resource checks to the extension tool registry and Apps feature services. Extension tool definitions and allowlists are exercised locally; provider-specific Apps results and all upstream tool execution outcomes were not run as a paired comparison."
     },
     {
       "file": "client",
@@ -697,14 +969,31 @@
       "endLine": 37971,
       "sourceSha256": "a4d6571519bd9241340587f171247a69a3a2e04ce25d06f35e1c9492d268d96c",
       "domain": "screenshot",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "loadHtml2canvas",
+        "waitForScreenshotReadiness",
+        "boundedScreenshotRenderScale",
+        "renderScreenshot",
+        "describeScreenshot"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/screenshot-limits.ts",
+        "apps/extension/src/features/agent/page-tools.ts",
+        "apps/extension/src/features/artifacts/service.ts",
+        "apps/extension/src/features/artifacts/preview.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/screenshot-limits.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/e2e/capture.spec.ts",
+        "apps/extension/e2e/cdp.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript screenshot readiness, bounded rendering, image description, and attachment production to extension screenshot tools, limits, and ArtifactService. Capture uses Chrome tab/CDP APIs for native surfaces in addition to page capture, so pixels and readiness timing need a paired browser diff."
     },
     {
       "file": "client",
@@ -770,14 +1059,29 @@
       "endLine": 39532,
       "sourceSha256": "af8097e4573e722e9659056b63a74e95b8f31f9f4c0a628ffda251da41f93363",
       "domain": "preview",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "loadHtmlFrameCanvasSource",
+        "withDragMask",
+        "makeDraggable",
+        "ensureHtmlFramePreviewBox",
+        "createHtmlFrame"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/artifacts/preview.tsx",
+        "apps/extension/src/features/artifacts/ArtifactView.tsx",
+        "apps/extension/src/features/artifacts/service.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/artifacts/artifacts.test.tsx",
+        "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/e2e/sandbox-verification.spec.ts",
+        "apps/extension/e2e/downloads.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the userscript draggable HTML frame preview and close/resize lifecycle to the extension ArtifactView and preview renderer. Extension previews use isolated sandboxed artifact documents with owner-scoped cleanup, which changes the frame and CSP boundary; detailed geometry and interaction parity are unverified."
     },
     {
       "file": "client",
@@ -813,14 +1117,34 @@
       "endLine": 40749,
       "sourceSha256": "7a0673137ddcb887e76aa95ed6d900133459edf621cfa0c451bc520b6129958b",
       "domain": "provider-network",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "gmFetch",
+        "gmFetchOnce",
+        "gmStreamFetch",
+        "requestLlmStream",
+        "createPrivateToolHelpers",
+        "runPageToolFunction"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/providers/openai-compatible.ts",
+        "packages/agent-core/src/providers/anthropic.ts",
+        "packages/agent-core/src/providers/gemini.ts",
+        "apps/extension/src/content/network-observer.ts",
+        "apps/extension/src/content/page-tool-bridge.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/providers/providers.test.ts",
+        "apps/extension/src/content/network-observer.test.ts",
+        "apps/extension/src/content/page-tool-bridge.test.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped GM HTTP streaming, provider fetch, private custom-tool helpers, and page-tool invocation to Agent Core transports and extension content/background bridges. The extension separates page and privileged network capabilities and has distinct fetch retry/CORS rules; no all-input dual-runtime transport comparison exists."
     },
     {
       "file": "client",
@@ -856,14 +1180,44 @@
       "endLine": 42365,
       "sourceSha256": "51d5e0b7143963bb51d019437892c538ac433cc4b49c50c0afaf5e2f205d2811",
       "domain": "research",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "getAnchorConvos",
+        "buildInlineConversation",
+        "createAnchorForRange",
+        "positionAnchorIcon",
+        "renderAnchorConvos",
+        "deleteAnchorConv",
+        "openAnchorConversation",
+        "saveNoteDialog"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/research-anchors.ts",
+        "apps/extension/src/features/research/anchor-deletion.ts",
+        "apps/extension/src/features/research/reading-aids.ts",
+        "apps/extension/src/features/research/annotation-renderer.ts",
+        "apps/extension/src/features/research/research-anchor-icons.tsx",
+        "apps/extension/src/features/research/inline-agent.tsx",
+        "apps/extension/src/features/research/annotation-v3.ts",
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/features/research/routes.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/platform/storage/database.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/anchor-deletion.test.ts",
+        "apps/extension/src/features/research/reading-aids.test.ts",
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
+        "apps/extension/src/features/research/selection-operation-marker.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The upstream section manages the persisted quote anchor and canonical Inline conversation, restores its marker after navigation, opens the bound conversation, and saves notes. The extension splits this across ResearchAnchorService/ReadingAidService, IndexedDB research anchors plus Agent conversations, text-quote rendering, positioned anchor icons, Inline Agent, and PageAgentApp. The extension does not inherit the userscript's 20-item in-memory anchor projection limit; its IndexedDB record model retains anchors independently. Persistent icons now expose a continue/delete strip on text hover and keyboard focus; continue opens beside the quote and confirmed deletion stops an active Run before the workflow removes the canonical conversation and Research Anchor in one transaction. Stop timeout or transaction failure retains the local record and view. This status records source/path mapping only: no one-by-one userscript differential or full visual geometry comparison has been completed."
     },
     {
       "file": "client",
@@ -897,7 +1251,7 @@
       "endLine": 42623,
       "sourceSha256": "d0a65cb5a68c24c42a7f6c62ea0bffc9d34360a7c51ece16a337e48f3eba7cd5",
       "domain": "observers",
-      "status": "mapped",
+      "status": "oracle-verified",
       "upstreamSymbols": [
         "MOUSE_TRAIL_LIMIT",
         "normalizeTrailElement/summarizeTrailElement",
@@ -910,6 +1264,7 @@
       ],
       "testPaths": [
         "apps/extension/src/content/mouse-activity.test.ts",
+        "apps/extension/src/content/mouse-activity-parity.test.ts",
         "apps/extension/src/content/executor.test.ts",
         "apps/extension/src/features/agent/complete-tools.test.ts",
         "apps/extension/e2e/mouse-activity.spec.ts"
@@ -917,7 +1272,7 @@
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Mapped the upstream bounded in-memory mouse trail, semantic ancestor normalization, rate-limited sampling and private input-value exclusion to MouseActivityTracker and the page read tool. The extension preserves the 10,000-sample bound and does not persist the trail; it additionally excludes contenteditable values and extension-owned UI. Component, command-boundary, tool-contract and Chromium tests cover sampling, private text and navigation reset. Exact time-window and live pointer-stream differential remains unverified."
+      "reviewNotes": "A deterministic same-input Oracle evaluates the current upstream userscript and extension MouseActivityTracker against the same JSDOM document and live mousemove/mouseover events. It compares cursor position, hover target, bounded trail window/count, merged segments and active-element ordering across short-move suppression, semantic target changes, idle large-move fallback, dwell timing and requested limits. The extension additionally reports segmentCount and formats the trail separator as an ASCII arrow; the Oracle normalizes these presentation differences. Existing tests and Chromium coverage also exercise the 10,000-sample bound, private input exclusion, extension-owned UI filtering and navigation reset. Extension-only contenteditable privacy filtering remains a documented native safety upgrade. This verifies the deterministic shared event contract; real-browser pointer cadence, OOPIF delivery and Chrome worker lifecycle remain target-environment evidence."
     },
     {
       "file": "client",
@@ -943,7 +1298,7 @@
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "The extension maps the upstream anchor action entry point to its Light DOM ResearchAnchorIcons layer and PageAgentApp open handlers. The user-facing interaction intentionally uses persistent typed anchor icons instead of the userscript hover action strip; this is a native UI redesign, not exact hover parity. Component and Chromium tests cover opening saved Inline, translation and annotation-related surfaces, but no paired hover/geometry oracle is recorded."
+      "reviewNotes": "The extension maps the upstream anchor action entry point to its Light DOM ResearchAnchorIcons layer and PageAgentApp handlers. Inline anchors expose an accessible continue/delete action strip on text hover and icon focus while all records retain persistent typed icons. Delete confirms, stops an active Run with a bounded wait, and uses the workflow aggregate transaction; failures keep the record. Component and isolated Chromium tests cover hover, keyboard focus, continue positioning, deletion and storage cleanup. Exact upstream hover geometry and paired runtime behavior are not yet verified."
     },
     {
       "file": "client",
@@ -980,14 +1335,31 @@
       "endLine": 45041,
       "sourceSha256": "3046cf17d955880f4e3286867b65ee1b50a1650fcb9fb8c154bea5097ea049b1",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "openInlineChat",
+        "promoteInlineToMain",
+        "requestCloseInlineChat",
+        "hideInlineChat",
+        "closeInlineChat"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/inline-agent.tsx",
+        "apps/extension/src/features/research/research-anchors.ts",
+        "apps/extension/src/features/research/source.ts",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the userscript Inline panel lifecycle, promote-to-main action, close handling, and anchor attachment to the extension Inline Agent, ResearchAnchor service, and PageAgentApp. The extension persists anchors in IndexedDB and mounts UI in Shadow DOM; exact layout, focus, and navigation behavior have not all been compared."
     },
     {
       "file": "client",
@@ -996,14 +1368,36 @@
       "endLine": 46213,
       "sourceSha256": "3e5fa62f33143901b848b20e8543b6342caaea62b68c7307362dfc4a829ddc4e",
       "domain": "provider",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "mapMessagesForApi",
+        "extractProviderErrorFromRawText",
+        "isContextWindowExceededError",
+        "recordContextCalibration",
+        "normalizeCompletionUsage",
+        "completionStopReason"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/providers/openai-compatible.ts",
+        "packages/agent-core/src/providers/anthropic.ts",
+        "packages/agent-core/src/providers/gemini.ts",
+        "packages/agent-core/src/providers/errors.ts",
+        "packages/agent-core/src/providers/sse.ts",
+        "apps/extension/src/features/agent/model-processing.ts",
+        "apps/extension/src/features/agent/workflow.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/providers/providers.test.ts",
+        "packages/agent-core/src/providers/provider-retry-parity.test.ts",
+        "packages/agent-core/src/providers/llm-client-parity.test.ts",
+        "packages/agent-core/src/agent/context.test.ts",
+        "apps/extension/src/features/agent/model-processing.test.ts",
+        "apps/extension/src/features/agent/failure-reflection.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript message projection, provider stream/error normalization, usage receipt, and context calibration to Agent Core provider adapters and extension Model Processing/Workflow. Local Agent Core retries distinguish the first valid response event (up to two retries), valid-event-to-first-output timeout (one retry), and post-output idle timeout (abort without replay); OpenAI usage-only chunks do not mark response start. Retry-After seconds/date parsing, retry-delay curves, and a nested gateway HTTP error response are compared directly against extracted current userscript functions. HTTP failures retain status, Retry-After, provider code, last error message, provider name, request ID, and provider details; credential values are redacted. The OpenAI-compatible stream now directly compares usage normalization and completion stop reasons against the current userscript for partial/string/fractional/invalid usage, tool fallback, and first-choice behavior. Clean EOF after choices without finish_reason or [DONE] now retains gateway_stream_terminated, status/provider/request ID/content-type/event/character diagnostics; integration regression confirms role-only EOF retries before output and partial text is never replayed. Structured in-stream gateway errors and plain JSON error payloads appended after SSE output preserve envelope diagnostics and redact configured credentials. The current reasoning Oracle additionally compares three message projections and eight thinking deltas, including malformed direct fields and reasoning_details entries; extension behavior matches the extracted userscript helper for these cases. Remaining framing, retry-delay combinations, remaining HTTP header behavior, context calibration, and other upstream transport cases are not yet pairwise compared. This remains source/path mapping, not full behavioral equivalence."
     },
     {
       "file": "client",
@@ -1012,14 +1406,31 @@
       "endLine": 49081,
       "sourceSha256": "600b762ac9a148ee2aeb7d6dd53010c745969e98f4b00109c72256ad7b833b21",
       "domain": "agent",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "runSubAgent",
+        "resolveRecentHistoryBudget",
+        "createContextWindowError",
+        "assertApiMessagesWithinContext",
+        "compactToolArgumentsForHistory",
+        "compactToolArgumentsForApi"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/agent/sub-agents.ts",
+        "apps/extension/src/features/agent/sub-agent.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/memory-tools.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/agent/sub-agents.test.ts",
+        "apps/extension/src/features/agent/sub-agent.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/context-summary.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream subagent run construction, history budgeting, context overflow and tool argument compaction to Agent Core and extension subagent/workflow services. The extension persists child-run records and enforces explicit tool/resource policy; concurrency, compaction, and provider-visible output need test-by-test differential evidence."
     },
     {
       "file": "client",
@@ -1037,10 +1448,12 @@
       ],
       "extensionPaths": [
         "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/usage-counters.ts",
         "apps/extension/src/app/PageAgentApp.tsx",
         "packages/agent-core/src/agent/agent-status.ts"
       ],
       "testPaths": [
+        "apps/extension/src/features/agent/usage-counters.test.ts",
         "apps/extension/src/features/agent/workflow.test.ts",
         "apps/extension/src/app/PageAgentApp.test.tsx",
         "packages/agent-core/src/agent/agent-status.test.ts"
@@ -1048,7 +1461,7 @@
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "用量从 Provider 回执归一化并持久化到 Run/会话，再按当前模型限制显示；本地回归覆盖常见 Provider 回执，外部模型计量精度未作等价声明。"
+      "reviewNotes": "用量从 Provider 回执归一化并持久化到 Run/会话，再按当前模型限制显示。新增 `usageCounters` 与上游 `recordAgentTurn` 直接对照：仅有的 token 项按已知值累计；total_tokens 缺失时仅在 input/output 都已知时求和；input 缺失时保留之前的 lastPromptTokens。6 组计量场景直接对照通过。该区的 UI 展示、计量供应商差异和完整上游行为测试仍未逐项审计。"
     },
     {
       "file": "client",
@@ -1057,14 +1470,30 @@
       "endLine": 49705,
       "sourceSha256": "2682f55471616374103f2ac36d145478afcf00b07e12015dec582290dfd586b4",
       "domain": "agent",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "parseAutoSteerDecision",
+        "normalizeAutoSteerPrompt",
+        "buildAutoSteerJudgeUserMessage",
+        "maybeAutoSteer",
+        "scheduleAutoSteer"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/auto-steering-context.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/state-tools.ts",
+        "apps/extension/src/features/runtime/scheduler.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/auto-steering-context.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/run-queue.test.ts",
+        "apps/extension/src/features/runtime/scheduler.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream judge prompts, retry classification, task pause checks, and scheduling to the extension Agent Workflow, Auto Steering context and persistent Runtime scheduler. The extension caps and persists task admission through MV3 queues; model outputs, retry timing, and tab restart windows remain outside the reviewed source mapping."
     },
     {
       "file": "client",
@@ -1073,14 +1502,32 @@
       "endLine": 51935,
       "sourceSha256": "c31a29938312c0f89636081da2c9d3cffcdad6ad32e0d0ae0cb1f99e77f60dea",
       "domain": "agent",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "shouldReflectOnFailure",
+        "appendFailureLesson",
+        "reflectOnFailure",
+        "prepareRunningAgentContext",
+        "runAgentCore",
+        "runAgent"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/failure-reflection.ts",
+        "apps/extension/src/features/research/memory.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "packages/agent-core/src/agent/run-agent.ts",
+        "packages/agent-core/src/agent/context.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/failure-reflection.test.ts",
+        "apps/extension/src/features/research/memory.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "packages/agent-core/src/agent/context.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the upstream failure reflection, recent reasoning memory, run context preparation, and core loop to extension FailureReflection/Memory and Agent Core context/run-loop modules. A 24-input Oracle compares the extension reflection gate with upstream shouldReflectOnFailure, including empty and transient errors. A second Oracle compares formatRecentApiMessages projection for the latest 12 role/body messages with an 800-character per-message limit and no hidden reasoning. Remaining prompt wording, model-generated lessons, memory persistence, and full run orchestration have not been exhaustively compared; this region remains mapped."
     },
     {
       "file": "client",
@@ -1122,14 +1569,31 @@
       "endLine": 54497,
       "sourceSha256": "84b7057b87eae075833e0ecbbb4e602e49e9a92f4c0f3e72184c69db97c775e6",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createCodeBlockElement",
+        "renderChatMarkdown",
+        "scopeWebAssistStyleRules",
+        "injectStyle",
+        "scrollAgentToBottom"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/styles/tokens.css",
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/features/chat/ChatShell.tsx",
+        "apps/extension/src/features/chat/SafeMarkdown.tsx",
+        "apps/extension/src/features/chat/MessageList.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/styles/tokens.test.ts",
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/visual-oracle.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript panel CSS scoping, Markdown and scroll rendering to the extension Shadow Root styles, ChatShell, SafeMarkdown, and MessageList. Shadow DOM isolation is an intentional platform improvement; a visual source path mapping does not certify all upstream sizes, states, fonts, or host-page interactions."
     },
     {
       "file": "client",
@@ -1167,14 +1631,32 @@
       "endLine": 55273,
       "sourceSha256": "32c2ad136e8e12118ca0130e242dbb80d39103428f5dad56ef006418b02e7e25",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "hostTakesSelection",
+        "getTextLocatability",
+        "clearSelectionState",
+        "runSelectionAction",
+        "showSessionSubtree"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/content/page-content.ts",
+        "apps/extension/src/features/research/selection-toolbar.tsx",
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/page-content.test.ts",
+        "apps/extension/src/features/research/reading-aid-context.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/host-bootstrap.spec.ts",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped host-page selection preservation, interactive UI exclusion, shortcut actions, and session DOM visibility to the extension page content bridge, selection toolbar, and Shadow UI. Chrome isolated-world and Shadow Root behavior differs from injected userscript DOM ownership; full site/browser and OOPIF behavior is not established."
     },
     {
       "file": "client",
@@ -1183,14 +1665,30 @@
       "endLine": 56775,
       "sourceSha256": "85b5699ca0397a43be847c42178119845f103092c44eca315dd74791070b7fe5",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "openConvList",
+        "findConversationContentMatch",
+        "startConversationContentSearch",
+        "projectArchiveConversation",
+        "renderArchiveConvList"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/ConversationMenu.tsx",
+        "apps/extension/src/features/chat/history-display.ts",
+        "apps/extension/src/features/agent/library-tools.ts",
+        "apps/extension/src/features/agent/conversation-export.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/history-display.test.ts",
+        "apps/extension/src/features/agent/library-tools.test.ts",
+        "apps/extension/src/features/agent/conversation-export.test.ts",
+        "apps/extension/e2e/archive.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript conversation history filtering, content search, archive previews, and library view to the extension ConversationMenu, history projection, repository-backed library tools, and export service. The extension stores canonical history in IndexedDB and uses distinct archive routing. Conversation body search now debounces 180ms, yields after each 12 conversations, cancels stale queries/views, and announces busy state; conversation rows render in 100-item batches. Unlike upstream's 100 body-hit cap the extension retains all matches. ChatShell tests cover body search, exact message navigation, stale query cancellation, multi-batch results, and pagination. Search ranking and every UI state are not pairwise validated."
     },
     {
       "file": "client",
@@ -1199,14 +1697,53 @@
       "endLine": 59627,
       "sourceSha256": "346c4abccaa68e0842342dad03869b0ec26a264bf17f379fba27ef9ace25798a",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createUserMessageView",
+        "updateConversationProgressElapsed",
+        "renderConversationProgress",
+        "createAssistantMessageView",
+        "renderMessage",
+        "buildConversationExport",
+        "downloadConversationExport",
+        "createTrajectoryAnalysisApi",
+        "buildTrajectoryExport",
+        "openTrajectoryManager",
+        "workingSetRange",
+        "collectConversationWorkingSet",
+        "cloneForkFileSystem",
+        "forkAtAssistant",
+        "renderAssistantFromHistory",
+        "appendToolStep",
+        "updateToolStep"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/MessageList.tsx",
+        "apps/extension/src/features/chat/Trace.tsx",
+        "apps/extension/src/features/chat/ActivityBar.tsx",
+        "apps/extension/src/features/agent/conversation-export.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/file-system.ts",
+        "apps/extension/src/features/trajectory/analysis.ts",
+        "apps/extension/src/features/trajectory/export.ts",
+        "apps/extension/src/features/trajectory/viewer.ts",
+        "apps/extension/src/features/settings/TrajectoryView.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/agent/conversation-export.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/trajectory/export.test.ts",
+        "apps/extension/src/features/trajectory/provider.test.ts",
+        "apps/extension/src/features/trajectory/recorder.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts",
+        "apps/extension/e2e/research.spec.ts",
+        "apps/extension/e2e/trajectory.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Reviewed on 2026-10-03 for source/path mapping. Upstream transcript rendering and progress rows map to MessageList/ActivityBar; tool trace rendering maps to Trace; conversation export maps to Agent conversation-export; trajectory analysis/export/viewer maps to the trajectory modules and TrajectoryView; forkAtAssistant and working-set handling map to AgentWorkflow and FileSystemService. Local regression includes referenced-history copying, fileRef remapping, cursor invalidation, workspace isolation, and publication rollback. The mapped status records implementation locations and attached local evidence only; it does not claim visual parity or a per-test dual-runtime behavior diff."
     },
     {
       "file": "client",
@@ -1215,14 +1752,33 @@
       "endLine": 60327,
       "sourceSha256": "18101e8c526dcc8d3a1d238dd4509e18b7760813c00f1ed57e0c37921934a5ba",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "ensureMainAssistantNode",
+        "updateAgentThinking",
+        "scheduleAgentContentRender",
+        "setAgentViewStatus",
+        "appendFileCard",
+        "openFileDescriptorHtmlPreview"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/MessageList.tsx",
+        "apps/extension/src/features/chat/Trace.tsx",
+        "apps/extension/src/features/chat/ActivityBar.tsx",
+        "apps/extension/src/features/chat/SafeMarkdown.tsx",
+        "apps/extension/src/features/chat/tool-presentation.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/tool-presentation.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/e2e/visual-oracle.spec.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped streamed assistant output, thinking/status rows, tool/file cards, and final transcript rendering to MessageList, Trace, ActivityBar, and tool presentation. Rendering is React-driven with persistent message state rather than userscript direct DOM mutation; shared states have visual fixtures but complete stream/cancel timing parity is unverified."
     },
     {
       "file": "client",
@@ -1231,14 +1787,33 @@
       "endLine": 60659,
       "sourceSha256": "8ec81e3fc4a1571a1f101f8ac71194699c496317e71968ea5f68439040572911",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "renderAgentToolStart",
+        "renderAgentToolCall",
+        "renderToolCall",
+        "finalizeAgentAssistant",
+        "finalizeAssistant",
+        "resolveMessageRenderSource",
+        "renderMessages",
+        "loadEarlierMessages",
+        "loadNewerMessages"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/MessageList.tsx",
+        "apps/extension/src/features/chat/Trace.tsx",
+        "apps/extension/src/features/chat/tool-presentation.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/tool-presentation.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts",
+        "apps/extension/e2e/upstream-oracle.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The upstream renderer creates transient and committed tool trace rows, finalizes assistant outcomes, and windows long conversation history. The MV3 implementation splits those responsibilities between MessageList, Trace, and tool-presentation while persisting run state in the workflow. Local ChatShell and tool-presentation tests cover completed tool rounds, empty text-only traces, failures, progress, delegated tool names, and history paging; the isolated Chromium workflow covers panel reattachment during tool execution. The current UI baseline/E2E was previously run against controlled fixtures. This is source/path mapping only: this region has not been pixel-compared state-by-state with the current userscript, and the 70 upstream behavior-test files have not been run as dual-runtime differentials."
     },
     {
       "file": "client",
@@ -1247,14 +1822,32 @@
       "endLine": 61937,
       "sourceSha256": "fd2f5167f07f559f80b2170891990a64dabc63ecfa9fd6dcd0232aacb30b54b7",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "collectSessionAttachments",
+        "sessionFileWorkspaceOptions",
+        "refreshSessionFileWorkspaceCatalog",
+        "sessionFileUsageHasVersions",
+        "refreshAttachStrip"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/AttachmentTray.tsx",
+        "apps/extension/src/features/chat/AttachmentDropZone.tsx",
+        "apps/extension/src/features/chat/FileWorkspaceDialog.tsx",
+        "apps/extension/src/features/artifacts/source.ts",
+        "apps/extension/src/features/artifacts/service.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/AttachmentTray.test.ts",
+        "apps/extension/src/features/artifacts/source.test.ts",
+        "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream session attachment collection, file workspace catalog, and attachment strip to extension ArtifactService sources, draft handling, AttachmentTray, and FileWorkspaceDialog. Extension attachments retain immutable fileRef versions and browser-origin scoped sources; file selection, thumbnail and restore flows have local tests but not a paired full-UI diff."
     },
     {
       "file": "client",
@@ -1263,14 +1856,32 @@
       "endLine": 63693,
       "sourceSha256": "1cf78c81247659536c906c01e770891d585918a5cea06e17b4c1d5135e33da35",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "refreshSettingsOverview",
+        "normalizeSettingsDensity",
+        "enhanceSettingsSelects",
+        "refreshAutoSteeringControls",
+        "lifecycleHookEditorScopeLabel"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/settings/SettingsShell.tsx",
+        "apps/extension/src/features/settings/SettingsView.tsx",
+        "apps/extension/src/features/settings/model.ts",
+        "apps/extension/src/features/settings/LifecycleHooksView.tsx",
+        "apps/extension/src/features/settings/DriveView.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/settings/SettingsView.test.tsx",
+        "apps/extension/src/features/settings/SettingsShell.test.tsx",
+        "apps/extension/src/features/settings/model.test.ts",
+        "apps/extension/e2e/settings.spec.ts",
+        "apps/extension/e2e/visual-oracle.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript settings overview, density/select control, Auto Steering settings, and Lifecycle Hook editor to SettingsShell/SettingsView, the normalized model, and dedicated feature views. Options/Side Panel native layout and permission rows intentionally differ; snapshot coverage is limited to named settings states and does not establish entire settings behavior parity."
     },
     {
       "file": "client",
@@ -1279,14 +1890,34 @@
       "endLine": 65049,
       "sourceSha256": "a450e4dca9dcb5f062c0c4c8e6b894b945ceec6b900920fd2f61a73bbe738258",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "newConversation",
+        "availableComposerSlashCommands",
+        "createSlashCommandAutocomplete",
+        "sendMessage",
+        "createQueuedMessageController",
+        "injectPendingSteers"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/Composer.tsx",
+        "apps/extension/src/features/chat/MessageQueue.tsx",
+        "apps/extension/src/features/chat/slash-commands.ts",
+        "apps/extension/src/features/chat/use-slash-command-autocomplete.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/agent/workflow.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream conversation start/continue, slash command, queue reorder/admission, steering and stop behavior to extension Composer, MessageQueue, Workflow, and PageAgentApp handlers. The extension has durable queue and lease states absent from direct page DOM behavior; keyboard and admission semantics remain to be compared against the full upstream test corpus."
     },
     {
       "file": "client",
@@ -1295,14 +1926,33 @@
       "endLine": 66397,
       "sourceSha256": "7c2c3ebecf8f44efc16fb19f8107ab38e57038a167033eabf6fb9066ed541ed6",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "openToolsDialog",
+        "renderToolsList",
+        "fillToolsConfig",
+        "bindToolsConfig",
+        "closeToolsDialog"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/settings/ExtensionsView.tsx",
+        "apps/extension/src/features/settings/PageExtensionsView.tsx",
+        "apps/extension/src/features/settings/custom-tool-approval.ts",
+        "apps/extension/src/features/agent/runtime-customization.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/settings/SettingsView.test.tsx",
+        "apps/extension/src/features/settings/custom-tool-approval.test.ts",
+        "apps/extension/src/features/agent/runtime-customization.test.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/e2e/settings.spec.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript custom tool list/config JSON dialog and live recompilation to extension Settings Extensions/Page Extensions, runtime customization, privileged approval and fetch modules. The extension replaces persistent arbitrary userscript code with origin/document scoped grants and USER_SCRIPT execution; approval and replacement are locally tested, but interaction and capability parity are not complete."
     },
     {
       "file": "client",
@@ -1311,14 +1961,31 @@
       "endLine": 68273,
       "sourceSha256": "f792f5d312377d4507b84da79ffea318e2847ae4a94c8fb9e983c7d63c1a36ac",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "mountChat",
+        "startBootChat",
+        "initializePageAutomationRuntime",
+        "handlePageAutomationLifecycle"
+      ],
+      "extensionPaths": [
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/entrypoints/frame.content.ts",
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/agent/page-automation.test.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/src/features/agent/page-automation.test.ts",
+        "apps/extension/e2e/host-bootstrap.spec.ts",
+        "apps/extension/e2e/page-shell.spec.ts",
+        "apps/extension/e2e/lifecycle-hooks.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the userscript mountChat boot sequence and finite page automation lifecycle to MV3 document/frame entrypoints, mount-page-shell, PageAgentApp, and the isolated page automation manager. Service Worker/content document startup ordering and host DOM availability differ by design; fixture bootstrap does not cover every site CSP, frame or real browser lifecycle."
     },
     {
       "file": "client",
@@ -1327,14 +1994,39 @@
       "endLine": 73044,
       "sourceSha256": "e2a59b229c905d45415d97be744e3f67ce5ff05c0c13d3759a2c65ae0d70ddc5",
       "domain": "lifecycle-hooks",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "lifecycleHookNormalize",
+        "lifecycleHookReviewSource",
+        "createPageLifecycleHookManager",
+        "initializeLifecycleHookRuntime",
+        "handleLifecycleHookEvent"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/lifecycle-hooks-schema.ts",
+        "apps/extension/src/features/agent/lifecycle-hooks.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime-persistence.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-main-world.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-audit.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-resources.ts",
+        "apps/extension/src/features/runtime/lifecycle.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/lifecycle-hooks.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-main-world.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-audit.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval-client.test.ts",
+        "apps/extension/src/features/runtime/lifecycle.test.ts",
+        "apps/extension/e2e/lifecycle-hooks.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The userscript manager normalizes persistent hooks, scopes them by origin, schedules document/DOM/SPA/page-show triggers, debounces mutation observers, enforces run/time limits, exposes GM APIs, and records execution results. The extension splits this into a typed manager, MV3 lifecycle routing, MAIN/USER_SCRIPT execution adapters, a document-bound capability broker, IndexedDB persistence, per-hook tool approval/audit, and packaged resource loading. Local tests cover trigger scheduling, cancellation, storage watch, capability revocation, approval, and the browser fixture. The extension deliberately uses capability-filtered APIs and per-hook grants rather than exposing the full ambient GM object; `GM_getResourceText` currently serves the packaged `html2canvasPro` resource. This is source/path mapping only: the local suite is not a one-by-one userscript differential, and real Chrome USER_SCRIPT/Service Worker lifecycle behavior remains unverified."
     },
     {
       "file": "client",
@@ -1343,14 +2035,36 @@
       "endLine": 73320,
       "sourceSha256": "beae0eb72f58e0596635d170ada55d68b77b28fb33e74de6da40bcda8f60f577",
       "domain": "startup",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "bootChat",
+        "startBootChat",
+        "onSoftNavigation",
+        "installNavWatcher",
+        "initializePageAutomationRuntime",
+        "initializeLifecycleHookRuntime"
+      ],
+      "extensionPaths": [
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/entrypoints/background.ts",
+        "apps/extension/src/content/runtime.ts",
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/features/runtime/runtime-startup.ts",
+        "apps/extension/src/features/runtime/lifecycle.ts",
+        "apps/extension/src/features/runtime/scheduler.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/runtime.test.ts",
+        "apps/extension/src/features/runtime/runtime-startup.test.ts",
+        "apps/extension/src/features/runtime/lifecycle.test.ts",
+        "apps/extension/src/features/runtime/scheduler.test.ts",
+        "apps/extension/e2e/service-worker-recovery.spec.ts",
+        "apps/extension/e2e/host-bootstrap.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The upstream bootChat sequence is split across the MV3 document-start content entrypoint, background RuntimeStartupGate, durable runtime scheduler, and Chrome event routing. The content shell mounts in an open ShadowRoot; page automation and Lifecycle Hooks start at document_start, while DOM-dependent work waits for readiness. Soft navigation is coordinated through extension navigation/lifecycle signals rather than the userscript 600 ms location poll. Existing unit tests cover startup retry/idempotency, DOM readiness, lifecycle and scheduler state; Chromium fixtures cover host bootstrap and worker recovery. This is source and path mapping only: the full boot sequence, every navigation race, and real Chrome worker lifecycle have not been differentially verified against the userscript."
     },
     {
       "file": "server/app",

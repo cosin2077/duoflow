@@ -25,10 +25,11 @@ const CreateFileSchema = z
   .refine((value) => (value.content === undefined) !== (value.fileRef === undefined), {
     message: "必须提供 content 或 fileRef，且只能提供一个",
   });
+const VERIFY_SOURCE_MAX_CHARS = 500_000;
 const VerifyHtmlSchema = z
   .object({
-    html: z.string().min(1).max(2_000_000),
-    timeout: z.number().int().min(500).max(10_000).default(3_000),
+    html: z.string().optional(),
+    timeout: z.number().int().min(500).max(10_000).default(5_000),
     visual: z.boolean().default(false),
     width: z.number().int().min(200).max(4_000).optional(),
     height: z.number().int().min(200).max(4_000).optional(),
@@ -36,8 +37,8 @@ const VerifyHtmlSchema = z
   .strict();
 const VerifyJsSchema = z
   .object({
-    code: z.string().min(1).max(2_000_000),
-    timeout: z.number().int().min(500).max(10_000).default(3_000),
+    code: z.string().optional(),
+    timeout: z.number().int().min(500).max(10_000).default(8_000),
   })
   .strict();
 const SandboxVerificationSchema = z
@@ -136,7 +137,13 @@ function htmlVerification(source: string): {
 
 function jsVerification(source: string): { valid: boolean; errors: string[] } {
   try {
-    parseJavaScript(source, { ecmaVersion: "latest", sourceType: "script", allowHashBang: true });
+    // Upstream uses new Function(source), which parses a function body rather than a Script.
+    // Keep this parse-only so MV3 CSP does not need eval/new Function, while matching its
+    // function-body grammar (including top-level return and new.target).
+    parseJavaScript(`function __webAssistVerify__(){\n${source}\n}`, {
+      ecmaVersion: "latest",
+      sourceType: "script",
+    });
     return { valid: true, errors: [] };
   } catch (error) {
     return {
@@ -144,6 +151,23 @@ function jsVerification(source: string): { valid: boolean; errors: string[] } {
       errors: [error instanceof Error ? error.message : "JavaScript parse failed"],
     };
   }
+}
+
+function verificationInputError(source: string, field: "html" | "code"): string | undefined {
+  if (!source.trim()) {
+    return field === "html"
+      ? "缺少 html 内容（参数 html：要验证的完整 HTML）"
+      : "缺少 code 内容（参数 code：要验证的 JS 源码）";
+  }
+  if (source.length > VERIFY_SOURCE_MAX_CHARS) {
+    const label = field === "html" ? "HTML 内容过大" : "代码内容过大";
+    return `${label}（${source.length} 字符 > ${VERIFY_SOURCE_MAX_CHARS}），请缩小后再验证`;
+  }
+  return undefined;
+}
+
+function verificationInputFailure(message: string) {
+  return { observation: JSON.stringify({ valid: false, errors: [message] }) };
 }
 
 function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
@@ -304,8 +328,8 @@ export function registerFileTools(
         "静态检查 HTML 产物，并在唯一源 sandbox 中捕获运行时与资源错误",
         objectParameters(
           {
-            html: { type: "string", maxLength: 2_000_000 },
-            timeout: { type: "integer", minimum: 500, maximum: 10_000, default: 3_000 },
+            html: { type: "string" },
+            timeout: { type: "integer", minimum: 500, maximum: 10_000, default: 5_000 },
             visual: { type: "boolean", default: false },
             width: { type: "integer", minimum: 200, maximum: 4_000 },
             height: { type: "integer", minimum: 200, maximum: 4_000 },
@@ -316,7 +340,9 @@ export function registerFileTools(
       ),
       async (call, context) => {
         const input = VerifyHtmlSchema.parse(call.arguments);
-        const source = input.html;
+        const source = input.html ?? "";
+        const inputError = verificationInputError(source, "html");
+        if (inputError !== undefined) return verificationInputFailure(inputError);
         const staticResult = htmlVerification(source);
         const runtimeResult = staticResult.valid
           ? SandboxVerificationSchema.parse(
@@ -407,8 +433,8 @@ export function registerFileTools(
         "静态解析 JavaScript 产物，并在唯一源 sandbox 中捕获运行时异常",
         objectParameters(
           {
-            code: { type: "string", maxLength: 2_000_000 },
-            timeout: { type: "integer", minimum: 500, maximum: 10_000, default: 3_000 },
+            code: { type: "string" },
+            timeout: { type: "integer", minimum: 500, maximum: 10_000, default: 8_000 },
           },
           ["code"],
         ),
@@ -416,7 +442,9 @@ export function registerFileTools(
       ),
       async (call, context) => {
         const input = VerifyJsSchema.parse(call.arguments);
-        const source = input.code;
+        const source = input.code ?? "";
+        const inputError = verificationInputError(source, "code");
+        if (inputError !== undefined) return verificationInputFailure(inputError);
         const staticResult = jsVerification(source);
         const runtime = staticResult.valid
           ? SandboxVerificationSchema.parse(

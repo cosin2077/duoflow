@@ -84,7 +84,11 @@ describe("extension archive", () => {
     databases.push(database, restoredDatabase);
     const exportedSettings = SettingsSnapshotSchema.parse({
       ...settings,
-      agent: { ...settings.agent, showAdvancedSettings: true },
+      agent: {
+        ...settings.agent,
+        showAdvancedSettings: true,
+        trajectoryDetailedSse: true,
+      },
     });
     let restoredSettings = settings;
 
@@ -92,7 +96,10 @@ describe("extension archive", () => {
     const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
       bundle.chunks.get(hash),
     );
-    expect(validated.globals.settings).toMatchObject({ showAdvancedSettings: true });
+    expect(validated.globals.settings).toMatchObject({
+      showAdvancedSettings: true,
+      trajectoryDetailedSse: true,
+    });
 
     await restoreExtensionArchive(
       restoredDatabase,
@@ -106,6 +113,7 @@ describe("extension archive", () => {
       bundle,
     );
     expect(restoredSettings.agent.showAdvancedSettings).toBe(true);
+    expect(restoredSettings.agent.trajectoryDetailedSse).toBe(true);
   });
 
   it("derives site attachment and task counts from portable records", async () => {

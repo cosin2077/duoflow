@@ -8,11 +8,13 @@ const expectedGmApis = [
   "GM_deleteValue",
   "GM_download",
   "GM_getResourceText",
+  "GM_getTab",
   "GM_getValue",
   "GM_listValues",
   "GM_notification",
   "GM_openInTab",
   "GM_removeValueChangeListener",
+  "GM_saveTab",
   "GM_setClipboard",
   "GM_setValue",
   "GM_xmlhttpRequest",
@@ -34,9 +36,9 @@ test("loads the exact upstream userscript with complete GM coverage", async () =
 
   expect(oracle.version).toBe("0.73.2");
   expect(oracle.sha256).toMatch(/^[0-9a-f]{64}$/u);
-  expect(oracle.serverVersion).toBe("0.21.0");
+  expect(oracle.serverVersion).toBe("0.22.0");
   expect(oracle.serverSha256).toBe(
-    "d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3",
+    "23fafb725e91cd9a26da2867d052ad4bbedfde78e579bff590f5b681b75770a2",
   );
   expect(oracle.uiSha256).toBe("7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df");
   expect(oracle.grantedGmApis).toEqual(expectedGmApis);
