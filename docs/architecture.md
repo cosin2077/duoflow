@@ -88,6 +88,6 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 
 ## 当前工程边界
 
-源码按模块组织，但 `background.ts`、`workflow.ts`、`PageAgentApp.tsx` 仍分别有数千行，不能写成“入口只含薄装配”。后续拆分优先保留现有合同，本轮不改实现。
+源码按模块组织，但 `background.ts`、`workflow.ts`、`PageAgentApp.tsx` 仍分别有数千行，不能写成“入口只含薄装配”。后续拆分优先保留现有合同；本轮未拆分这些大入口。
 
 Rich text 当前使用 `react-markdown`，没有旧设计文档所称的 `remark-gfm`/`rehype-sanitize` 接线。演示步骤录制与语义轨迹已有实现，rrweb/视频/统一业务 TaskOutcome 尚未形成闭环。见 [对齐缺口](alignment.md) 与 [Kimi 路线](research/kimi.md)。

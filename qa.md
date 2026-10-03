@@ -57,4 +57,8 @@ rtk proxy ./node_modules/.bin/playwright test
 4. 自动审批拒绝 `git fetch origin`：未确认远端仓库归属与联网同步授权。只进行本地提交/合并，不宣称远端最新。
 5. 本轮未 push、deploy、publish，未修改 sibling 工作区、生产配置或真实用户数据。
 
-本轮临时日志/测试目录在汇总后清理；主工作区的构建产物保留供本地加载。实际提交、主分支复核及 worktree 清理完成后追加确证，不提前宣称完成。
+## 本地合并后复核
+
+实现提交 `8d5a58a`、`e9b6b84`、`efb5f21` 已快进合入本地 main，保留原有 `b1dc8c3` 和所有祖先。主工作区重新从本机缓存安装锁定依赖，并通过全部包 typecheck/build、Biome、固定 upstream/Server AST 审计、44 项脚本测试及 16 项菜单/Markdown针对性测试。本机浏览器构建留在 `.output/chrome-mv3`，版本 0.74.0，可用于加载。
+
+本轮 `full-alignment` worktree 和已合并功能分支已移除，既有 `kimi-features` worktree 保留。临时验证日志/本轮测试输出汇总后清理，没有执行远端写入。
