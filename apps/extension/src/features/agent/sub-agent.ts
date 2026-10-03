@@ -420,8 +420,8 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
                   return hasUsage && previous !== null ? previous + next : next;
                 };
                 latestUsage = {
-                  inputTokens: latestUsage.inputTokens + checkpoint.usage.inputTokens,
-                  outputTokens: latestUsage.outputTokens + checkpoint.usage.outputTokens,
+                  inputTokens: latestUsage.inputTokens + (checkpoint.usage.inputTokens ?? 0),
+                  outputTokens: latestUsage.outputTokens + (checkpoint.usage.outputTokens ?? 0),
                   cacheReadTokens: addUsage(
                     latestUsage.cacheReadTokens,
                     checkpoint.usage.cacheReadTokens,

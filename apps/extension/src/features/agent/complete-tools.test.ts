@@ -1,8 +1,10 @@
 import "fake-indexeddb/auto";
 
 import { Blob as NodeBlob } from "node:buffer";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
 import {
   ArtifactIdSchema,
   CanonicalMessageSchema,
@@ -21,6 +23,7 @@ import type { PageSourceWorkspaceApi } from "../page-source/source";
 import type { SearchProvider } from "../search/provider";
 import type { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
+import { ModelProcessingService } from "./model-processing";
 import type { PageCommandSender } from "./page-tools";
 import { skillGuideStorageKey } from "./skill-guides";
 import type { BrowserToolDependencies } from "./tools";
@@ -192,90 +195,231 @@ function createAnnotationChangeForToolTest() {
   };
 }
 
+const upstreamToolAuditSchema = z.object({
+  client: z.object({
+    tools: z.array(z.string()),
+    toolContracts: z.array(
+      z.object({
+        name: z.string(),
+        properties: z.array(z.string()),
+        required: z.array(z.string()),
+        enums: z.record(z.string(), z.array(z.string())),
+      }),
+    ),
+  }),
+});
+
+async function loadUpstreamToolAudit() {
+  const workspaceRoot = path.resolve(process.cwd(), "../..");
+  const auditUrl = pathToFileURL(
+    path.join(workspaceRoot, "scripts/audit-upstream-alignment.mjs"),
+  ).href;
+  const auditModule = (await import(auditUrl)) as {
+    UPSTREAM_BASELINE: unknown;
+    auditUpstreamFiles(input: {
+      clientPath: string;
+      serverDir: string;
+      expected: unknown;
+    }): Promise<unknown>;
+  };
+  return upstreamToolAuditSchema.parse(
+    await auditModule.auditUpstreamFiles({
+      clientPath: path.resolve(
+        workspaceRoot,
+        "../web-assist-server/userscript/tampermonkey.web-assist.js",
+      ),
+      serverDir: path.resolve(workspaceRoot, "../web-assist-server"),
+      expected: auditModule.UPSTREAM_BASELINE,
+    }),
+  ).client;
+}
+
+async function loadUpstreamDownloadTool() {
+  const workspaceRoot = path.resolve(process.cwd(), "../..");
+  const source = await readFile(
+    path.join(workspaceRoot, "../web-assist-server/userscript/tampermonkey.web-assist.js"),
+    "utf8",
+  );
+  const pathMatch = source.match(/^ {2}function normalizeDownloadPath\b[\s\S]*?^ {2}\}\n/m);
+  if (!pathMatch || pathMatch.index === undefined) {
+    throw new Error("Current upstream download path normalizer is missing");
+  }
+  const downloadMatch = source
+    .slice(pathMatch.index + pathMatch[0].length)
+    .match(/^ {4}async download_file\(args = \{\}(?:, ctx = \{\})?\) \{[\s\S]*?\n {4}\},\n/m);
+  if (!downloadMatch) throw new Error("Current upstream download_file tool is missing");
+  const body = downloadMatch[0]
+    .replace(/^ {4}async download_file\(args = \{\}(?:, ctx = \{\})?\) \{\n/, "")
+    .replace(/\n {4}\},\n$/, "")
+    .replace(/^( {6})/gm, "    ");
+  const bundle = `${pathMatch[0]}\nconst download_file = async (args = {}, ctx = {}) => {\n${body}\n};`;
+  const calls: Array<Record<string, unknown>> = [];
+  const GM_download = (options: Record<string, unknown> & { onload?: () => void }) => {
+    calls.push(options);
+    options.onload?.();
+    return { abort() {} };
+  };
+  const api = runInNewContext(`${bundle}\n({ download_file })`, {
+    DOWNLOAD_INACTIVITY_TIMEOUT_MS: 300_000,
+    DOMException,
+    GM_download,
+    GM_info: { downloadMode: "browser", scriptHandler: "Tampermonkey", version: "5.5" },
+    clearTimeout,
+    setTimeout,
+  }) as {
+    download_file(args?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  };
+  return { api, calls };
+}
+
+function createUpstreamToolRegistry(database: WebAssistDatabase) {
+  return registerEnhancedControlTool(
+    createRegistry(database, {
+      legacyAnnotationTools: false,
+      fileSystem: new FileSystemService(database),
+      modelProcessing: new ModelProcessingService({
+        loadProfile: async () => {
+          throw new Error("tool contract fixture must not load a provider profile");
+        },
+        createProvider: () => {
+          throw new Error("tool contract fixture must not create a provider");
+        },
+      }),
+    }),
+    new UserScriptExecutor(
+      {
+        getScripts: vi.fn(async () => []),
+        execute: vi.fn(async () => []),
+        register: vi.fn(async () => undefined),
+        unregister: vi.fn(async () => undefined),
+      },
+      async () => ({ enabled: true, acknowledgedAt: 1 }),
+    ),
+  );
+}
+
 describe("complete browser Agent tools", () => {
-  it("registers every built-in tool from the pinned upstream baseline", () => {
+  it("matches upstream download path and browser options through Chrome's native download adapter", async () => {
+    const { api, calls } = await loadUpstreamDownloadTool();
+    const input = {
+      url: "https://8.8.8.8/report.pdf",
+      filename: "report.pdf",
+      path: "reports/2026",
+      saveAs: true,
+      conflictAction: "prompt",
+    };
+    const upstreamResult = await api.download_file(input);
+    const upstreamDownload = calls[0];
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
-    const registry = registerEnhancedControlTool(
-      createRegistry(database, { legacyAnnotationTools: false }),
-      new UserScriptExecutor(
-        {
-          getScripts: vi.fn(async () => []),
-          execute: vi.fn(async () => []),
-          register: vi.fn(async () => undefined),
-          unregister: vi.fn(async () => undefined),
-        },
-        async () => ({ enabled: true, acknowledgedAt: 1 }),
-      ),
+    const downloads = vi.fn(
+      async (_options: {
+        url: string;
+        filename?: string;
+        conflictAction: "uniquify" | "overwrite" | "prompt";
+        saveAs: boolean;
+      }) => 42,
     );
+    const fetchStub = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new Uint8Array([37, 80, 68, 70]), {
+          status: 200,
+          headers: { "content-type": "application/pdf", "content-length": "4" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchStub);
+    const registry = createRegistry(database, {
+      fetch: fetchStub as typeof fetch,
+      download: downloads,
+    });
+    const extensionResult = await execute(registry, "download_file", input);
+    const extensionObservation = JSON.parse(extensionResult.observation) as Record<string, unknown>;
 
-    const upstreamTools = [
-      "add_element",
-      "check_element",
-      "click_at",
-      "click_element",
-      "compact_history",
-      "console_logs",
-      "copy_text",
-      "create_file",
-      "create_ui",
-      "cross_page",
+    expect(upstreamResult).toMatchObject({
+      ok: true,
+      url: input.url,
+      path: "reports/2026",
+      filename: "report.pdf",
+      saveAs: true,
+      conflictAction: "prompt",
+    });
+    expect(upstreamDownload).toMatchObject({
+      name: "reports/2026/report.pdf",
+      saveAs: true,
+      conflictAction: "prompt",
+    });
+    expect(extensionObservation).toMatchObject({
+      url: input.url,
+      filename: "report.pdf",
+      saveAs: true,
+      conflictAction: "prompt",
+    });
+    expect(downloads).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filename: "reports/2026/report.pdf",
+        saveAs: true,
+        conflictAction: "prompt",
+      }),
+    );
+  });
+
+  it("adds an approval gate for cross-origin download headers and keeps values out of results", async () => {
+    const secret = "Bearer direct-download-secret";
+    const { api, calls } = await loadUpstreamDownloadTool();
+    const upstreamResult = await api.download_file({
+      url: "https://8.8.8.8/private.pdf",
+      headers: { Authorization: secret },
+    });
+    expect(upstreamResult).toMatchObject({ ok: true, headerNames: ["Authorization"] });
+    expect(calls[0]?.headers).toEqual({ Authorization: secret });
+    expect(JSON.stringify(upstreamResult)).not.toContain(secret);
+
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const downloads = vi.fn(async () => 43);
+    const fetchStub = vi.fn<typeof fetch>(
+      async () =>
+        new Response(new Uint8Array([37, 80, 68, 70]), {
+          status: 200,
+          headers: { "content-type": "application/pdf", "content-length": "4" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchStub);
+    const registry = createRegistry(database, {
+      fetch: fetchStub as typeof fetch,
+      download: downloads,
+    });
+    const input = { url: "https://8.8.8.8/private.pdf", headers: { Authorization: secret } };
+
+    await expect(execute(registry, "download_file", input)).rejects.toMatchObject({
+      code: "APPROVAL_REQUIRED",
+    });
+    expect(fetchStub).not.toHaveBeenCalled();
+    expect(downloads).not.toHaveBeenCalled();
+
+    const extensionResult = await execute(
+      registry,
       "download_file",
-      "export_conversation",
-      "drag_element",
-      "fetch_url",
-      "get_element_text",
-      "get_mouse_activity",
-      "get_page_html",
-      "get_page_text",
-      "global_store",
-      "go_back",
-      "hover_element",
-      "inject_css",
-      "input_text",
-      "llm_process",
-      "manage_annotations",
-      "manage_cookies",
-      "manage_memory",
-      "manage_lifecycle_hooks",
-      "manage_skill_recording",
-      "manage_skills",
-      "memo",
-      "memorize",
-      "navigate",
-      "network_log",
-      "notify_user",
-      "open_tab",
-      "page_snapshot",
-      "press_key",
-      "read_result",
-      "remove_element",
-      "resolve_text",
-      "run_js",
-      "save_skill",
-      "save_skill_draft",
-      "scroll",
-      "search_magnet",
-      "select_option",
-      "set_style",
-      "spawn_sub_agent",
-      "storage",
-      "take_screenshot",
-      "update_agent_status",
-      "upload_files",
-      "var_clear",
-      "var_load",
-      "var_save",
-      "verify_html",
-      "verify_js",
-      "wait",
-      "wait_for",
-      "web_extract",
-      "web_search",
-    ];
+      input,
+      createId("run"),
+      undefined,
+      "https://example.test/article",
+      true,
+    );
+    const extensionObservation = JSON.parse(extensionResult.observation) as Record<string, unknown>;
+    expect(extensionObservation.headers).toEqual({ Authorization: "[redacted]" });
+    expect(JSON.stringify(extensionObservation)).not.toContain(secret);
+    expect(new Headers(fetchStub.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(secret);
+    expect(downloads).toHaveBeenCalledOnce();
+  });
+
+  it("registers every built-in tool from the pinned upstream baseline", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const registry = createUpstreamToolRegistry(database);
+    const upstream = await loadUpstreamToolAudit();
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstreamTools).toHaveLength(62);
-    expect(upstreamTools.filter((name) => !registered.has(name))).toEqual([]);
+    expect(upstream.tools.filter((name) => !registered.has(name))).toEqual([]);
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);
   });
@@ -350,53 +494,17 @@ describe("complete browser Agent tools", () => {
   });
 
   it("accepts every upstream tool property and enum through the native registry", async () => {
-    const workspaceRoot = path.resolve(process.cwd(), "../..");
-    const auditUrl = pathToFileURL(
-      path.join(workspaceRoot, "scripts/audit-upstream-alignment.mjs"),
-    ).href;
-    const auditModule = (await import(auditUrl)) as {
-      auditUpstreamFiles(input: { clientPath: string; serverDir: string }): Promise<unknown>;
-    };
-    const audit = z
-      .object({
-        client: z.object({
-          toolContracts: z.array(
-            z.object({
-              name: z.string(),
-              properties: z.array(z.string()),
-              required: z.array(z.string()),
-              enums: z.record(z.string(), z.array(z.string())),
-            }),
-          ),
-        }),
-      })
-      .parse(
-        await auditModule.auditUpstreamFiles({
-          clientPath: path.resolve(
-            workspaceRoot,
-            "../web-assist-server/userscript/tampermonkey.web-assist.js",
-          ),
-          serverDir: path.resolve(workspaceRoot, "../web-assist-server"),
-        }),
-      );
+    const upstream = await loadUpstreamToolAudit();
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
-    const registry = registerEnhancedControlTool(
-      createRegistry(database),
-      new UserScriptExecutor(
-        {
-          getScripts: vi.fn(async () => []),
-          execute: vi.fn(async () => []),
-          register: vi.fn(async () => undefined),
-          unregister: vi.fn(async () => undefined),
-        },
-        async () => ({ enabled: true, acknowledgedAt: 1 }),
-      ),
-    );
+    const registry = createUpstreamToolRegistry(database);
     const gaps: string[] = [];
-    for (const upstream of audit.client.toolContracts) {
-      const definition = registry.get(upstream.name)?.definition;
-      if (!definition) continue;
+    for (const upstreamTool of upstream.toolContracts) {
+      const definition = registry.get(upstreamTool.name)?.definition;
+      if (!definition) {
+        gaps.push(`${upstreamTool.name}: missing tool`);
+        continue;
+      }
       const parameters = z
         .object({
           properties: z.record(z.string(), z.unknown()),
@@ -404,12 +512,12 @@ describe("complete browser Agent tools", () => {
         })
         .passthrough()
         .parse(definition.parameters);
-      for (const property of upstream.properties) {
+      for (const property of upstreamTool.properties) {
         if (property === "confirmed") continue;
         if (!(property in parameters.properties))
-          gaps.push(`${upstream.name}.${property}: missing`);
+          gaps.push(`${upstreamTool.name}.${property}: missing`);
       }
-      for (const [property, values] of Object.entries(upstream.enums)) {
+      for (const [property, values] of Object.entries(upstreamTool.enums)) {
         const schema = z
           .object({ enum: z.array(z.string()).optional() })
           .passthrough()
@@ -417,15 +525,15 @@ describe("complete browser Agent tools", () => {
         const actual = schema.success ? (schema.data.enum ?? []) : [];
         const missing = values.filter((value) => !actual.includes(value));
         if (missing.length > 0)
-          gaps.push(`${upstream.name}.${property}: enum ${missing.join("|")}`);
+          gaps.push(`${upstreamTool.name}.${property}: enum ${missing.join("|")}`);
       }
-      const upstreamRequired = upstream.required
+      const upstreamRequired = upstreamTool.required
         .filter((property) => property !== "confirmed")
         .sort();
       const nativeRequired = [...(parameters.required ?? [])].sort();
       if (JSON.stringify(upstreamRequired) !== JSON.stringify(nativeRequired)) {
         gaps.push(
-          `${upstream.name}.required: expected ${upstreamRequired.join("|")}, received ${nativeRequired.join("|")}`,
+          `${upstreamTool.name}.required: expected ${upstreamRequired.join("|")}, received ${nativeRequired.join("|")}`,
         );
       }
     }
@@ -1632,7 +1740,16 @@ describe("complete browser Agent tools", () => {
       false,
       conversationId,
     );
-    await execute(first, "global_store", { action: "set", key: "theme", value: "dark", expectedRevision: null, confirmed: true }, runId, undefined, undefined, true, conversationId);
+    await execute(
+      first,
+      "global_store",
+      { action: "set", key: "theme", value: "dark", expectedRevision: null, confirmed: true },
+      runId,
+      undefined,
+      undefined,
+      true,
+      conversationId,
+    );
     await execute(
       first,
       "save_skill",
@@ -2483,23 +2600,39 @@ describe("complete browser Agent tools", () => {
     databases.push(database);
     const registry = createRegistry(database);
 
-    await execute(registry, "memo", {
-      action: "save",
-      title: "站点交接",
-      description: "下一页继续",
-      content: "已经完成登录前检查，接下来核对订单。",
-      expectedRevision: null,
-      confirmed: true,
-    }, createId("run"), undefined, undefined, true);
+    await execute(
+      registry,
+      "memo",
+      {
+        action: "save",
+        title: "站点交接",
+        description: "下一页继续",
+        content: "已经完成登录前检查，接下来核对订单。",
+        expectedRevision: null,
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
     const listed = await execute(registry, "memo", { action: "list" });
     const loaded = await execute(registry, "memo", { action: "get", title: "站点交接" });
     const loadedResult = JSON.parse(loaded.observation) as { revision: string };
-    const deleted = await execute(registry, "memo", {
-      action: "delete",
-      title: "站点交接",
-      expectedRevision: loadedResult.revision,
-      confirmed: true,
-    }, createId("run"), undefined, undefined, true);
+    const deleted = await execute(
+      registry,
+      "memo",
+      {
+        action: "delete",
+        title: "站点交接",
+        expectedRevision: loadedResult.revision,
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
 
     expect(listed.observation).toContain('"title":"站点交接"');
     expect(listed.observation).not.toContain("已经完成登录前检查");
@@ -2541,6 +2674,13 @@ describe("complete browser Agent tools", () => {
     });
     const registry = createRegistry(database, { send });
 
+    expect(registry.get("verify_html")?.definition.parameters).toMatchObject({
+      properties: { timeout: { default: 5_000 } },
+    });
+    expect(registry.get("verify_js")?.definition.parameters).toMatchObject({
+      properties: { timeout: { default: 8_000 } },
+    });
+
     const created = await execute(registry, "create_file", {
       filename: "report.md",
       content: "# Report",
@@ -2565,7 +2705,7 @@ describe("complete browser Agent tools", () => {
       type: "verifyCode",
       kind: "html",
       source: "<!doctype html><main>Ready</main>",
-      timeout: 3_000,
+      timeout: 5_000,
       visual: false,
       width: 800,
       height: 600,
@@ -2574,9 +2714,41 @@ describe("complete browser Agent tools", () => {
       type: "verifyCode",
       kind: "javascript",
       source: "const ready = true;",
-      timeout: 3_000,
+      timeout: 8_000,
       visual: false,
     });
+  });
+
+  it("matches upstream Function-body syntax before script sandbox execution", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async () => ({
+      errors: [
+        {
+          type: "js-error" as const,
+          severity: "error" as const,
+          message: "Uncaught SyntaxError in classic script",
+        },
+      ],
+      timedOut: false,
+    }));
+    const registry = createRegistry(database, { send });
+
+    for (const [index, code] of ["return 1;", "new.target;"].entries()) {
+      const result = await execute(registry, "verify_js", { code });
+
+      expect(JSON.parse(result.observation)).toMatchObject({
+        valid: false,
+        errors: ["Uncaught SyntaxError in classic script"],
+      });
+      expect(send).toHaveBeenNthCalledWith(index + 1, expect.anything(), {
+        type: "verifyCode",
+        kind: "javascript",
+        source: code,
+        timeout: 8_000,
+        visual: false,
+      });
+    }
   });
 
   it("reports empty HTML bodies and external image or script dependencies", async () => {
@@ -2597,6 +2769,55 @@ describe("complete browser Agent tools", () => {
     expect(JSON.parse(dependent.observation).information).toEqual([
       "External dependencies: 1 image(s), 1 script(s); rendering may be incomplete when unavailable",
     ]);
+  });
+
+  it("matches upstream HTML and JavaScript empty-input and source-size guards", async () => {
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async () => ({ errors: [], timedOut: false }));
+    const registry = createRegistry(database, { send });
+
+    for (const html of [undefined, "", "   "]) {
+      const result = await execute(registry, "verify_html", html === undefined ? {} : { html });
+      expect(JSON.parse(result.observation)).toEqual({
+        valid: false,
+        errors: ["缺少 html 内容（参数 html：要验证的完整 HTML）"],
+      });
+    }
+    for (const code of [undefined, "", "   "]) {
+      const result = await execute(registry, "verify_js", code === undefined ? {} : { code });
+      expect(JSON.parse(result.observation)).toEqual({
+        valid: false,
+        errors: ["缺少 code 内容（参数 code：要验证的 JS 源码）"],
+      });
+    }
+    expect(send).not.toHaveBeenCalled();
+
+    const htmlWithinLimit = `<body>ok</body>${" ".repeat(500_000 - "<body>ok</body>".length)}`;
+    const jsWithinLimit = `void 0;${" ".repeat(500_000 - "void 0;".length)}`;
+    await expect(
+      execute(registry, "verify_html", { html: htmlWithinLimit }),
+    ).resolves.toMatchObject({
+      observation: expect.stringContaining('"valid":true'),
+    });
+    await expect(execute(registry, "verify_js", { code: jsWithinLimit })).resolves.toMatchObject({
+      observation: expect.stringContaining('"valid":true'),
+    });
+    expect(send).toHaveBeenCalledTimes(2);
+
+    const htmlOverLimit = `<body>ok</body>${" ".repeat(500_001 - "<body>ok</body>".length)}`;
+    const jsOverLimit = `void 0;${" ".repeat(500_001 - "void 0;".length)}`;
+    await expect(execute(registry, "verify_html", { html: htmlOverLimit })).resolves.toMatchObject({
+      observation: expect.stringContaining(
+        '"errors":["HTML 内容过大（500001 字符 > 500000），请缩小后再验证"]',
+      ),
+    });
+    await expect(execute(registry, "verify_js", { code: jsOverLimit })).resolves.toMatchObject({
+      observation: expect.stringContaining(
+        '"errors":["代码内容过大（500001 字符 > 500000），请缩小后再验证"]',
+      ),
+    });
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it("requires high-risk approval for HTML and JavaScript sandbox execution", async () => {

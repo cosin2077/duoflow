@@ -115,6 +115,7 @@ export class AnthropicProvider implements ModelProvider {
     request: ModelRequest,
     signal: AbortSignal,
     observeFrame?: ModelStreamObserver,
+    onResponseStarted?: () => void,
   ): AsyncIterable<ModelEvent> {
     if (request.responseFormat !== undefined) {
       throw new ProviderStreamError(
@@ -162,11 +163,16 @@ export class AnthropicProvider implements ModelProvider {
     let inputTokens = 0;
     let outputTokens = 0;
     let finished = false;
+    let responseStarted = false;
     for await (const event of parseEventStream(response, undefined, observeFrame)) {
       const value = parseProviderJson(event.data);
       const base = AnthropicEventSchema.safeParse(value);
       if (!base.success) {
         throw new ProviderStreamError("PROVIDER_ERROR", "The Anthropic stream is invalid");
+      }
+      if (!responseStarted) {
+        responseStarted = true;
+        onResponseStarted?.();
       }
       const record = value as Record<string, unknown>;
       switch (base.data.type) {

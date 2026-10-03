@@ -1,9 +1,13 @@
 # Web Assist 当前上游对齐文档
-> **当前上游工作树状态（2026-10-02）**：sibling `main` 与 `origin/main` 同为 `3523701819e66566dd88680d7770eba08bc9b835`，Server `0.22.0`；工作树有 4 个未提交路径（userscript 与 activity、inline-core、inline-ui 三份测试）。HEAD userscript 为 `0.73.1`；dirty userscript 已更新为 `0.73.2`，73,320 行，SHA-256 `faa69e02c1a85bba026abb19602b77eb965fe0e18ee4fcff91a7d9a34e043ebc`。这些是可变工作树观测，不是冻结 Git 基线。Source ledger 与 surface index 已通过双读为该 dirty 树重生成；账本覆盖 80,483 行、39 个文件、92 个区域，行覆盖率 100%，Client 有 20 个 `mapped`、34 个 `unreviewed` 区域，Server 有 36 个 `source-verified`、2 个 `native-upgrade-verified` 区域。`mapped` 不证明行为等价；Client 严格行为证据缺口为 54 个区域。视觉 Oracle 与 baseline audit 仍固定在 Client `0.71.0` / Server `0.21.0`；严格账本因 Client 未审区域不完整，旧 baseline audit 因版本差异失败。不要将旧 Oracle 套用于 `0.73.1`、`0.73.2` 或 `0.22.0`。
+> **当前基线（2026-10-02）**：上游 `../web-assist-server` 的 `main` 与 `origin/main` 均为干净提交 `faca17bf28d6188d7095123ac7860730e3dee78b`。Client `0.73.2`，73,320 行，SHA-256 `faa69e02c1a85bba026abb19602b77eb965fe0e18ee4fcff91a7d9a34e043ebc`；70 个行为测试文件，清单 SHA-256 `c00a22171fdb12f7d6bdacbb3dbd23ca185200461ccc23ad9f00e803e02aa71a`；工具合同 SHA-256 `3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d`。Server `0.22.0`，38 个 TypeScript 源文件，快照 SHA-256 `23fafb725e91cd9a26da2867d052ad4bbedfde78e579bff590f5b681b75770a2`；UI 参考 SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df`。扩展包、运行时和 MV3 manifest 均为 `0.73.2`。
 >
-> Server `0.22.0` 的 GM HTTP 远控有 Tampermonkey `5.5.0` 隔离 profile 验收记录，覆盖请求、取消、刷新、跨源导航和开页 handoff；该报告基线为 Client `0.72.0`，不等于当前 `0.73.2` dirty Client 或 Chrome 扩展已验收。见 [`GM HTTP 实施验收`](../web-assist-server/docs/validation/server-gm-http.md) 与 [`远控协议设计`](../web-assist-server/docs/superpowers/specs/2026-10-02-server-realtime-design.md)。本项目已适配 Server endpoint/document 序号、一次性开页 handoff 和许可导航/恢复合同，并通过本机 Server 集成与隔离 Chromium 远控用例；仍未完成整个用户脚本逐项双运行时差分。
+> Source ledger / surface index 覆盖 80,483 行、39 个文件、92 个区域，源码行分区覆盖率 100%；Client 有 52 个 `mapped`、1 个 `oracle-verified`、3 个 `native-upgrade-verified`、0 个 `unreviewed` 区域，Server 有 36 个 `source-verified`、2 个 `native-upgrade-verified` 区域。Client 严格行为证据缺口仍为 52 个区域；`mapped` 和行覆盖率均不证明行为等价。70 个上游行为测试尚未逐项在两种运行时执行并比较。真实 Chrome Worker 生命周期、OOPIF/设备、生产 Server 及 OAuth/Drive 也仍需目标环境验收。
+>
+> Server `0.22.0` 的 GM HTTP 远控有 Tampermonkey `5.5.0` 隔离 profile 验收记录，覆盖请求、取消、刷新、跨源导航和开页 handoff；该报告基线为 Client `0.72.0`，不等于当前 `0.73.2` 上游 Client 或 Chrome 扩展已验收。见 [`GM HTTP 实施验收`](../web-assist-server/docs/validation/server-gm-http.md) 与 [`远控协议设计`](../web-assist-server/docs/superpowers/specs/2026-10-02-server-realtime-design.md)。本项目已适配 Server endpoint/document 序号、一次性开页 handoff 和许可导航/恢复合同，并通过本机 Server 集成与隔离 Chromium 远控用例；完整用户脚本逐项双运行时差分仍未完成。
 
-> **上一稳定审计快照（2026-10-02，Client `0.71.0` / Server `0.21.0`）**：Client `userscript/tampermonkey.web-assist.js` 为 73,158 行，SHA-256 `445f4b0328e4c0e524ebf7307aa815799bb7757a8df70af87d0dbd732af593d9`；Git HEAD `c940619a0179814a9be4bb0989dd098a3ac3983a`，当时 `main` 与 `origin/main` 一致且工作树干净。Client 工具合同 SHA-256 `3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d`；行为测试 69 个文件，清单 SHA-256 `e3065ee4de8275a226e5c1d0a08739a3cfad7f455ad7bd9ae6ce8b2dbd3c544b`。Server 为 `0.21.0`，38 个源码文件，快照 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3`；UI 参考 SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df`。扩展包及运行时版本同步为 `0.71.0`。当时 source ledger 覆盖 Client/Server 共 79,933 行、39 个文件、92 个区域，源码行分区覆盖率 100%；Client 有 26 个 `mapped`、3 个 `native-upgrade-verified`、27 个 `unreviewed` 区域，Server 有 36 个 `source-verified`、2 个 `native-upgrade-verified` 区域。`mapped` 仅说明源码路径和本地证据已登记；严格行为证据缺口为 53 个 Client 区域，逐项双运行时差分未完成。真实 Chrome OAuth/Drive、生产 Server、Worker 终止/唤醒、OOPIF/设备行为及上游 69 个行为测试文件的差分仍未验收。
+2026-10-03 继续对照 `verification-tools`：扩展修正 `verify_html`/`verify_js` 的缺失/空白输入守卫、500,000 字符上限和默认 5/8 秒窗口；HTML 在 `load` 后保留 800ms 收集期，JS 每 400ms 轮询，延迟到达的错误不会被首错提前截断。静态 JS 解析使用 Acorn 函数体包装，对齐上游 `new Function` 的顶层 `return` / `new.target` 语法阶段，最终仍由隔离 `<script>` 判定运行错误。全量 Extension Vitest 1,774/1,774、定向 sandbox E2E 1/1、TypeScript、Biome、MV3 build 通过。隔离 E2E 验证扩展本机执行，不等于与 userscript 全量逐项差分；剩余 parser 边界、异步事件集、视觉模型解释与真实页面仍待比较，因此该区域保持 `mapped`。
+
+> **历史稳定审计快照（2026-10-02，Client `0.71.0` / Server `0.21.0`）**：Client `userscript/tampermonkey.web-assist.js` 为 73,158 行，SHA-256 `445f4b0328e4c0e524ebf7307aa815799bb7757a8df70af87d0dbd732af593d9`；Git HEAD `c940619a0179814a9be4bb0989dd098a3ac3983a`，当时 `main` 与 `origin/main` 一致且工作树干净。Client 工具合同 SHA-256 `3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d`；行为测试 69 个文件，清单 SHA-256 `e3065ee4de8275a226e5c1d0a08739a3cfad7f455ad7bd9ae6ce8b2dbd3c544b`。Server 为 `0.21.0`，38 个源码文件，快照 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3`；UI 参考 SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df`。扩展当时为 `0.71.0`。该快照 ledger 的 Client 严格行为证据缺口为 53 个区域；这些数据仅作为历史记录。
 
 > **历史快照（2026-09-28，Client `0.64.3` / Server `0.21.0`）**：Client `userscript/tampermonkey.web-assist.js` 为 64,423 行，SHA-256 `8c6e9faf021daf9c326da3c8a38df3f28d669b0a8a47622a117cbcd850fc8fca`；上游 HEAD 与 `origin/main` 均为 `f3f76e6f135773ed5abcff4b955296b31fd008b3`，sibling 工作树干净。工具合同 62 项，SHA-256 `4b5ce17e9d0fb439feb230090c3c8c032ca189e2e3f1a282d3c83e7c71fafb1e`；行为测试 62 个文件，清单 SHA-256 `26243141c7ecb8065242b10aa6a6fcd81db610c6e6152aca7223bcd78eae7a4c`。Server 为 `0.21.0`，38 个源码文件，快照 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3`。扩展版本、MV3 manifest、Oracle、surface index 与 upstream audit 已同步至 `0.64.3`。source ledger 覆盖 Client/Server 共 71,198 行、39 个文件、91 个区域；Client 为 12 `mapped`、1 `native-upgrade-verified`、40 `unreviewed`，Server 为 36 `source-verified`、2 `native-upgrade-verified`。严格账本仍有 52 个 Client 区域缺少完整行为级证据；源码映射和本地回归不证明逐项双运行时等价。真实 OAuth/Drive、生产 Server、Worker 终止/唤醒、OOPIF/设备行为及 62 项逐案双运行时差分仍未验收。
 > **历史记录（2026-09-26，Client `0.63.7`）**：本轮让 `console_logs` 恢复脚本 `document_start` 时持续捕获：MAIN-world hook 使用可重试 ready/ack，后台按 Document 身份绑定，读取前 flush 页面与隔离世界队列，清空等待页面队列确认。CDP 补充运行时异常和可附加 child target 日志。定向 Vitest 105/105、扩展 Vitest 1409/1409、完整 CDP Chromium E2E 2/2、TypeScript、WXT production build 与改动文件 Biome 通过。OOPIF/worker、真实站点和完整双运行时差分未验收。
@@ -12,28 +16,39 @@
 
 本轮上游新增行为：阅读辅助与翻译在模型请求前创建 pending 标记，卡片关闭不取消请求，成功/失败回写同一记录；高亮、批注、Inline 对话、朗读共享选区操作标记；锚点卡片随滚动、缩放和 visualViewport 变化重新定位；通知错误从对象结构提取可读消息。扩展对应实现位于 `PageAgentApp`、`selection-operation-marker.ts`、`TranslationCard` 和 `ResearchAnchorRenderer`。
 
-`0.64.8` 至 `0.71.0` 对齐增量及本地验收记录见 [`upgrade.md`](../upgrade.md) 和 [`qa.md`](../qa.md)。
+`0.64.8` 至 `0.73.2` 对齐增量及本地验收记录见 [`upgrade.md`](../upgrade.md) 和 [`qa.md`](../qa.md)。
 
-> **历史审计快照（Client `0.62.2`）**：稳定 Client SHA-256 `45327ebb48a3eb9e34575887cd2ba28f7c6770dc53bf9196abbfe660c3b71423`、61,712 行。当前版本和验收边界以本文开头 `0.71.0` 工作树快照为准。
+> **历史审计快照（Client `0.62.2`）**：稳定 Client SHA-256 `45327ebb48a3eb9e34575887cd2ba28f7c6770dc53bf9196abbfe660c3b71423`、61,712 行；当前基线见本文开头。
 
-> 审阅日期：2026-10-02。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。下方“上一稳定基线”表保留 Client `0.71.0` / Server `0.21.0` 的历史审计；当前 ledger/index 内容指向本文开头的 dirty Client `0.73.2` / Server `0.22.0` 快照，而视觉 Oracle 与 baseline audit 尚未升级。上游再次变化后需重生成快照并复核相应区块。
+> 复审日期：2026-10-03。唯一上游是 `../web-assist-server`；`../wuji-bot` 仅作历史资料。下表绑定 Client `0.73.2` / Server `0.22.0` 的 2026-10-02 源码快照；上游再次变化后需重生成指纹和账本，并复核受影响区块。
 
-## 1. 上一稳定基线
+## 1. 当前审计基线
 
 | 项目 | 当前快照 |
 | --- | --- |
-| Client 上游 | `0.71.0`；HEAD `c940619a0179814a9be4bb0989dd098a3ac3983a`；`main` 与 `origin/main` 一致，工作树干净；SHA-256 `445f4b0328e4c0e524ebf7307aa815799bb7757a8df70af87d0dbd732af593d9`；73,158 行 |
+| Client 上游 | `0.73.2`；HEAD `faca17bf28d6188d7095123ac7860730e3dee78b`；`main` 与 `origin/main` 一致，工作树干净；SHA-256 `faa69e02c1a85bba026abb19602b77eb965fe0e18ee4fcff91a7d9a34e043ebc`；73,320 行 |
 | Client 工具合同 | 合同 SHA-256 `3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d`；共享资料工具为 `global_store`、`memo`，页面文件工具为 `file_system` |
-| Client 行为测试 | 69 个匹配文件；清单 SHA-256 `e3065ee4de8275a226e5c1d0a08739a3cfad7f455ad7bd9ae6ce8b2dbd3c544b` |
-| Server | `0.21.0`；`src/**/*.ts` 38 个文件；结构快照 SHA-256 `d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3` |
+| Client 行为测试 | 70 个匹配文件；清单 SHA-256 `c00a22171fdb12f7d6bdacbb3dbd23ca185200461ccc23ad9f00e803e02aa71a` |
+| Server | `0.22.0`；`src/**/*.ts` 38 个文件；结构快照 SHA-256 `23fafb725e91cd9a26da2867d052ad4bbedfde78e579bff590f5b681b75770a2` |
 | UI 参考 | `userscript/assets/tampermonkey.web-assist-ui.png`；SHA-256 `7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df` |
-| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 已同步为 `0.71.0`；版本同步不等于行为 100% 等价 |
+| 扩展版本 | `apps/extension/package.json`、`src/version.ts` 和生产 MV3 manifest 均为 `0.73.2`；版本同步不等于行为 100% 等价 |
 
-审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。Server parity AST 审计针对当前 Server `0.22.0` 通过：36 个上游模块源码转译 AST 一致，另有 2 个记录在案的本地安全/版本路径升级；仓库本地 source-ledger progress audit 通过 100% 行覆盖与证据路径检查，但 54 个 Client 区域（20 `mapped`、34 `unreviewed`）仍未达到严格行为证据标准。视觉 Oracle 和完整 baseline audit 仍停在稳定 `0.71.0`/`0.21.0`；源码行映射与静态 AST 一致不等于行为、生产配置或跨进程互操作已经验收。
+审计入口：[`scripts/audit-upstream-alignment.mjs`](../scripts/audit-upstream-alignment.mjs)。Source-ledger progress audit 通过源码分区与证据路径检查；Client 52 个 `mapped` 区域尚无完整逐项行为差分证据，`mouse-activity` 有同输入双运行时 Oracle 并标记为 `oracle-verified`，另有 3 个 `native-upgrade-verified` 区域具备本机专项 Chromium 证据。所有 Client 区域均已完成上游符号、本地实现与测试路径映射；该状态仍不证明行为等价。视觉 Oracle 和 upstream baseline 均读取/校验当前 Client `0.73.2`、Server `0.22.0`。源码行映射与 Server 静态 AST 一致不等于行为、生产配置或跨进程互操作已经验收。
 
-2026-10-01 续审完成 `multi-session-runtime` 路径映射并修复运行时重试重复入队：同一计划触发时间的 admission 与 RuntimeTask 回执在 IndexedDB 同一事务中提交；周期任务的后续触发仍会排入新指令。Runtime Event Bus 的重复 correlation 不再二次通知订阅者。`metadata-bootstrap` 经 Chromium 用例验证后登记为 `native-upgrade-verified`：原生扩展不注销站点 Service Worker，也不注入宽松 Trusted Types 默认策略即可挂载页面 UI。`usage` 已映射到 provider token 归一化、会话用量持久化、显示设置及 ChatShell 总览。2026-10-02 续审登记网络/DOM 观察器、DOM 修改辅助区、页面操作事件区和结构化页面 UI：实现路径及本地回归已绑定，敏感请求头始终脱敏，HTML/CSS 修改和 UI 树采用白名单与 owner-scoped 撤销；操作指针与 click 路径覆盖本地浏览器可信输入和拒绝覆盖目标。具体行为差异及未完成的双运行时验证已记录在 source ledger。账本状态仍只描述有证据的源码映射或原生增强；其他功能不因此视为等价。
+2026-10-03 Provider 重试已区分首个有效流事件、首事件后的首个模型输出，以及已有输出后的流空闲：首事件阶段允许最多两次恢复，首输出阶段一次，已有输出后的流空闲只中止、不重放。429/503 保留并遵循秒数或 HTTP 日期 `Retry-After`，预算不足时不再重试，响应首事件等待受剩余预算限制；嵌套网关诊断保留并脱敏。当前 userscript 的 Retry-After 解析、退避与 HTTP 错误函数已做 10 项双运行时对照。OpenAI-compatible choices 后的 clean EOF 现按 `gateway_stream_terminated` 保留 HTTP/Provider/request ID/content-type/event/正文字符诊断，并可重试；role-only EOF 的 Agent 集成重试通过，部分正文 EOF 不重放。流内结构化错误和 SSE 后追加 JSON 错误保留 code/last error/details/failovers/origin/upstream finish 元数据并对已知凭据脱敏。`llm-client` 仍为 `mapped`：其他 retry-delay 组合、完整 HTTP header/framing、usage 和 token accounting 尚未逐项比较。
 
-2026-10-02 继续对齐 Server `0.22.0` 远控协议：Extension Remote Client 现在提交 `/navigate` 的精确 HTTP(S) URL 许可、把许可目标和到期时间持久化，再在新文档完成 Tab/document 校验并调用 `/resume`；仅 Server 接受后才恢复工具调用。`go_back` 目标未知，扩展先持久化两分钟历史返回意图，页面返回并登记后才将实际目标交给 Server 建立精确许可，再调用 `/resume`；过期、文档/目标不匹配或 Server 拒绝时结束远控 Run，不继续脱离 Server 执行。此协议增量有定向测试和全量 Extension 本地回归，但 source ledger 仍冻结在 `0.71.0`/`0.21.0`，不表示对上游整份 WIP 完成双运行时差分。
+2026-10-03 会话正文搜索改为 180ms debounce 和每 12 个会话一次的异步分批扫描；新查询、切换工作台视图或关闭菜单会中止旧扫描。列表每批渲染 100 行并允许继续加载；扩展仍保留全部命中并显示忙碌状态，作为对上游 100 条正文命中上限的原生增强。ChatShell 定向回归覆盖正文命中、原消息定位、旧查询取消、多批次完整结果及长列表分页；排序和完整菜单状态仍未做双运行时差分，source ledger `conversation-list` 保持 `mapped`。
+
+2026-10-01 续审完成 `multi-session-runtime` 路径映射并修复运行时重试重复入队：同一计划触发时间的 admission 与 RuntimeTask 回执在 IndexedDB 同一事务中提交；周期任务的后续触发仍会排入新指令。Runtime Event Bus 的重复 correlation 不再二次通知订阅者。`metadata-bootstrap` 经 Chromium 用例验证后登记为 `native-upgrade-verified`：原生扩展不注销站点 Service Worker，也不注入宽松 Trusted Types 默认策略即可挂载页面 UI。`usage` 已映射到 provider token 归一化、会话用量持久化、显示设置及 ChatShell 总览。2026-10-02 续审登记网络/DOM 观察器、DOM 修改辅助区、页面操作事件区和结构化页面 UI：实现路径及本地回归已绑定，敏感请求头始终脱敏，HTML/CSS 修改和 UI 树采用白名单与 owner-scoped 撤销；操作指针与 click 路径覆盖本地浏览器可信输入和拒绝覆盖目标。具体行为差异及未完成的双运行时验证已记录在 source ledger。启动区 `startup` 本轮按 document-start 内容脚本、后台 RuntimeStartupGate、持久调度器和导航生命周期入口完成路径映射；差异与证据边界见 ledger。账本状态仍只描述有证据的源码映射或原生增强；其他功能不因此视为等价。
+`trajectory-recorder` 已映射到扩展 IndexedDB 记录器、Provider 帧采集和对应回归；本轮把新 payload 识别、留存清理和事件落盘合并到同一读写事务，修复重复大型 payload 被错误计入新增配额、进而误删已结束轨迹的问题，并加入 hash 集合与留存回归。上游 GM/IndexedDB factory 与扩展实现采用不同存储边界，54 项上游轨迹测试与扩展测试未做逐项双运行时差分；其他 quota、retention、lease 和删除竞态仍需逐项比较。
+
+2026-10-02 继续对齐 Server `0.22.0` 远控协议：Extension Remote Client 现在提交 `/navigate` 的精确 HTTP(S) URL 许可、把许可目标和到期时间持久化，再在新文档完成 Tab/document 校验并调用 `/resume`；仅 Server 接受后才恢复工具调用。`go_back` 目标未知，扩展先持久化两分钟历史返回意图，页面返回并登记后才将实际目标交给 Server 建立精确许可，再调用 `/resume`；过期、文档/目标不匹配或 Server 拒绝时结束远控 Run，不继续脱离 Server 执行。该协议已有本机 Server 集成和 Chromium 用例；当前 ledger 对应 Client `0.73.2` / Server `0.22.0`，但仍不能证明 70 个上游行为测试逐项等价。
+
+2026-10-03 对齐上游 `forkAtAssistant` 的 FileSystem 工作集：扩展只收集分叉前成功 `file_system` 结果及获准本地 `sourceRef` 的文件，并忽略其他会话 workspace 引用。被引用版本复制到分支 workspace 后生成新的 `fileRef`，重写 canonical tool arguments/results；路径对应的当前版本也被复制，以保留扩展不可变 `fileRef` 语义。父 workspace 分页游标清除，会话写入失败时回收尚未发布的分支文件数据。复制时会验证分块和整文件哈希，损坏记录 fail closed。Workflow 单测覆盖范围隔离、游标和回滚；新增 Chromium UI 测试通过真实 Provider 写入文件后分叉，检查引用与哈希映射并在分支中重新读取。完整 Chromium E2E 84/84 通过。`message-render` 本轮完成 UI、导出、轨迹和分支处理的本地模块路径映射，状态更新为 `mapped`；该状态不表示完整行为等价。
+
+2026-10-03 FileSystem 双运行时续验补齐 `list` 的直接子项默认、目录条目、目录/文件排序与分页；生成目录前按当前调用的 `allowedFileRefs` 筛选文件，修复授权范围下目录和文件元数据可被列出的越权路径。Agent 文件工作区继续展示扁平文件列表，会跳过目录并跨过纯目录分页。扩展额外保留调用方可见的授权范围 `total`；分页搜索的命中身份与顺序已和上游逐页一致，扩展的实际扫描字节计数与更完整预览仍作为原生增强。`fork-parity.test.ts` 覆盖默认/显式递归列表及小预算续页搜索；该差分仍只覆盖 FileSystem 行为的一部分，不能关闭整个 source ledger 的行为证据缺口。
+
+2026-10-03 续接 Inline 会话锚点交互：保留固定图标，为原文标记悬停和图标键盘焦点提供“继续对话 / 删除对话”操作条；继续操作在引用附近打开 Inline Agent。删除会话前先停止活跃 Run 并等待终态，随后通过 Agent workflow 单事务移除对话和关联锚点；超时/失败时不移除本地投影。组件、停止收尾单测与隔离 Chromium 删除流程已覆盖；上游 UI 的几何差分仍未验证，source ledger 状态继续为 `mapped`。
 
 此前 `0.69.0` 已完成的能力包括 Provider 稳定会话 ID、阅读辅助结构化结果、Annotation V3 分组顺序重试、工具撤权边界、执行轨迹记录与 ZIP 导出、FileSystem 历史版本、Agent 并发只读调用和上下文超限校准等；本轮均保留并以当前代码和测试为准。`0.70.2` 至 `0.70.4` 增量补齐轨迹敏感信息扫描失败时 fail-closed、全局 JSON 写入租约和幂等边界、停止阈值触发后已派发批次余项收尾、引用匹配空白规范化，以及新版轨迹设置区。`0.70.5` 将“显示高级”纳入 userscript 全局默认、跨 Tab 同步及归档合同；扩展现已在设置、Server/Archive 扁平投影和 Extension Portable Archive 中保存、恢复并跨标签同步该偏好，且保存失败会回滚。扩展新增会话菜单到 Options 的会话筛选深链：打开后直接展示对应轨迹管理器；该管理器使用原生 IndexedDB、模态焦点约束、响应式滚动和可取消 ZIP 导出。Annotation V3 分组详情卡与顺序批量重试已有实现和隔离 Chromium 回归，并非当前缺失项。其他 Chromium 原生下载恢复已由隔离 profile 验证；真实 Google OAuth/Drive、生产 Server、日常浏览器 OOPIF/设备行为和逐项双运行时差分仍待验收。
 
@@ -145,7 +160,7 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 | Apps Runtime | connector/operation descriptor、prepare/execute/reconcile、公开连接投影、journal、uncertain result、13 个 Drive operation；22 个 Drive 与 4 个 Tool Runtime 专项用例 | `features/apps` registry/connector/tool-adapter/journal；background-owned Drive transport 和 Chrome downloads | 本地合同/回归已补齐待双运行时逐案差分；真实 OAuth/Drive 未验收 |
 | 备份与恢复 | archive v1/v2/v3/v4/v5、FileSystem catalog/正文分块、哈希、自动备份、恢复锁和 provider 错误分类 | `features/backup`、Drive/Server archive service、Archive v5 FileSystem catalog/正文分块、v1-v4 兼容读取；Drive 列表携带不可变 `sourceId`，恢复按选中的 file ID 读取并校验 manifest ID | 已实施待双运行时、真实 Server/Drive 和跨 provider 恢复 |
 | 搜索与网络 | web_search、web_extract、fetch_url、search_magnet、多 key/SSRF 限制；0.55.1 延续流式 HTTP 错误正文受控 JSON 提取 | research/search/server fetch；u3c3 固定列解析、推荐过滤、wuji 单候选详情错误隔离；受限 headers 和超时；Provider 错误提取并脱敏截断 | 已修复本地差异并有回归；真实索引 fixture/错误语义仍待差分 |
-| 浏览器控制 | tabs/open/update/group/close、下载、截图、cookie、通知、剪贴板、console/network log、语义鼠标活动采样；`open_tab` 终态自动关闭 | Chrome tabs/downloads/capture/cookies 与 content observer；`open_tab` 不公开关闭开关、所有终态统一关闭并保持手动关闭状态可辨；鼠标轨迹使用 10,000 条有界样本、敏感值排除及扩展 Shadow UI 排除 | 全量本地 E2E 和单测通过；完整逐案双运行时轨迹差分待验证 |
+| 浏览器控制 | tabs/open/update/group/close、下载、截图、cookie、通知、剪贴板、console/network log、语义鼠标活动采样；`open_tab` 终态自动关闭 | Chrome tabs/downloads/capture/cookies 与 content observer；`open_tab` 不公开关闭开关、所有终态统一关闭并保持手动关闭状态可辨；鼠标轨迹使用 10,000 条有界样本、敏感值排除及扩展 Shadow UI 排除 | 鼠标活动同输入 Oracle 覆盖位置/hover/轨迹段/活跃元素；真实浏览器指针节奏、OOPIF 与完整行为差分仍待验证 |
 | 共享资料/记忆/技能/状态 | `global_store`、`memo`、memorize、manage_memory、save/manage_skills、var store、agent status、compact | IndexedDB shared store/repositories、统一资料管理器、custom tools、state tools | 共享资料迁移、并发修订、归档和任务接力已有定向回归；真实 Chrome 多标签及完整行为差分待验收 |
 | Shell/UI | 主 Agent、Inline Agent、设置、内部弹窗、toast、标注和锚点；页面操作指针可配置、启动可见、按 Tab 恢复位置、目标矩形高亮且默认保留最后落点 | content shell 已使用 Shadow DOM；Light DOM 保留页面高亮/锚点；操作工具统一通过 `operation-pointer.ts` 渲染可关闭、不可命中的指针和扩展所有权高亮矩形，位置写入 sessionStorage 并在启动/重新开启时恢复，通过 `settings.public` 与跨 Tab 消息同步 | 已实施待完整视觉 Oracle/真实 Chromium |
 | 页面工具桥 | `webAssistBridge.registerTools` 支持页面函数/字符串实现、context、replace、page/privileged 运行域、connectOrigins、persist；按 origin 和 capability hash 审批，代码/权限变化后重新确认 | MAIN-world 兼容桥和 `webAssistAgent` 共用精确 Origin/代码/权限摘要审批；page 函数按 Document 存活，privileged 字符串实现经扩展 USER_SCRIPT executor；持久字符串工具按 Origin 保存；撤权、导航、关闭 Tab 清理会话授权 | 本地回归已覆盖授权和生命周期；真实 Chrome USER_SCRIPT 与上游逐案差分待验收 |
@@ -153,7 +168,7 @@ Server `0.21.0` 的 Archive v5/FileSystem transfer、Drive Auth URL query 拒绝
 | 页面生命周期自动化 | `manage_page_automations`：规则持久化、document_start/dom_ready/异步元素/SPA/BFCache、remove/hide、revision/confirmation | manager、PageCommand、content 生命周期和 background storage RPC；storage.onChanged reload、revision merge、deletedIds tombstone、Archive v4 往返和 webNavigation SPA bridge | 本地闭环；待真实 Chromium 生命周期差分 |
 | 持久化生命周期 Hook | `manage_lifecycle_hooks`：确认后保存任意函数表达式；global/精确 origin；document_start/dom_ready/elements_available/spa_navigation/pageshow；test 只编译和风险分析；run_now/写操作确认；debounce、timeout、每文档运行上限、revision、BFCache 中止；结构化观测事件、非法 lifecycle URL fail-closed、SPA 导航中止旧执行 | `lifecycle-hooks-schema.ts`、`lifecycle-hooks.ts`、PageCommand、content runtime、`chrome.storage.local` RPC；生产执行通过后台 `chrome.userScripts.execute({world:"MAIN"})`；Archive v4 保存/恢复 Hook、storage.onChanged reload、revision merge、deletedIds tombstone、webNavigation SPA bridge；权限撤销向已启动页面发送中止通知；隔离运行时桥提供 Hook 私有存储/通知/受限 GM 请求、经 document-bound Port 推送 storage.watch 变更并在断连时轮询恢复、按 Agent 会话持久化 runtime.state、逐 Hook 工具 allowlist 和逐次审批、可跨 broker 重启恢复的 IndexedDB FileSystem 分块暂存、Cookie/标签/下载/文本剪贴板适配、随包 `html2canvasPro` 资源 | 本地测试覆盖状态隔离、过期/淘汰、备份、随包资源加载、快速连续变更逐条推送与撤销清理；真实 Chrome worker 生命周期和逐案双运行时差分仍待验收 |
 
-当前上游 `0.71.0` 将 `global_store`、`memo` 作为独立工具公开；页面文件工具为 `file_system`，旧 `agent_storage` 已撤下。上游公开工具中 `annotate`、`manage_reading_aids` 也已撤下，扩展不能用旧别名伪装对齐；对应能力进入 Annotation V3 和研究入口。`manage_page_automations` 已加入扩展 Agent surface，`manage_lifecycle_hooks` 仅在 Enhanced Control 开启时加入 Agent surface，二者都不暴露给 page-ui。扩展仍保留必要的旧归档读取转换，不再注册旧文件工具或全局 JSON 管理器。`webAssistAgent.unregisterRuntimePlugin()` 在桥未建立连接或已关闭时立即拒绝，不再发出无效 RPC 后等待超时。
+截至 Client `0.71.0`，上游将 `global_store`、`memo` 作为独立工具公开；页面文件工具为 `file_system`，旧 `agent_storage` 已撤下。该版本上游公开工具中 `annotate`、`manage_reading_aids` 也已撤下，扩展不能用旧别名伪装对齐；对应能力进入 Annotation V3 和研究入口。`manage_page_automations` 已加入扩展 Agent surface，`manage_lifecycle_hooks` 仅在 Enhanced Control 开启时加入 Agent surface，二者都不暴露给 page-ui。扩展仍保留必要的旧归档读取转换，不再注册旧文件工具或全局 JSON 管理器。`webAssistAgent.unregisterRuntimePlugin()` 在桥未建立连接或已关闭时立即拒绝，不再发出无效 RPC 后等待超时。
 
 ### 0.69.0 执行轨迹
 
@@ -252,7 +267,7 @@ Chrome MV3 可使用 `chrome.tabs`、`webNavigation`、`downloads`、`scripting`
 
 Shadow DOM 方案已部分落地：主 Agent、Inline Agent、设置和内部弹窗由统一扩展 Shadow Root 隔离；页面高亮、锚点和研究标注留在 Light DOM；新增代码应优先使用统一 UI 查询入口，禁止继续扩大宿主 CSS 前缀和 `!important` 依赖。完整视觉和响应式差分仍需真实 Chromium Oracle。
 
-## 7. 当前已验证命令
+## 7. 交付验证快照（Client 0.71.0，历史记录）
 
 ```text
 仓库脚本测试                                                 42/42 通过
@@ -269,17 +284,67 @@ Server 测试                                                   222/222 通过�
 
 2026-10-02 续验：Extension 全量 Vitest 203 个文件、1,702/1,702；完整隔离 Chromium E2E 83/83；仓库脚本 42/42；Contracts 62/62、Agent Core 113/113、Companion 26/26；Server 测试 222/222。Extension、Contracts、Agent Core、Server、Companion 类型检查以及 Extension MV3、Server、Companion build 均通过。扩展产物版本为 `0.71.0`，WXT 保留既有 chunk 大小 warning。upstream audit、surface-index、source-ledger progress、Server parity、repository credential audit、改动文件 Biome 和 `git diff --check` 通过。`pnpm` registry signature verification 不可用，验证使用仓库已安装的本地 CLI。
 
+## 7.1 当前快照复验（2026-10-02，Client 0.73.2 / Server 0.22.0）
+
+- Extension 全量 Vitest 在轨迹配额事务修复后为 203 个文件、1,737/1,737；轨迹 recorder/provider/export 定向测试 24/24。Extension TypeScript 与 MV3 production build 通过，manifest 版本为 `0.73.2`，WXT 保留既有 500 kB chunk warning。
+- 仓库其他工作区最近记录：Agent Core 117/117、Contracts 64/64、Companion 26/26、Server 217/217、仓库脚本 42/42；这些没有因本轮仅修改 Extension 轨迹记录器而重跑。
+- Upstream audit、surface index、source-ledger progress、Server parity 与 `git diff --check` 通过。当前账本为 25 个 Client `unreviewed`、28 个 `mapped`、1 个 `native-upgrade-verified`；严格行为证据缺口为 53 个区域。
+- 轨迹配额事务修复后重新运行完整隔离 Chromium E2E：83/83 通过，覆盖轨迹导出、Remote Control、Annotation V3、Worker fixture、设置和视觉 Oracle。真实 Chrome Worker/OOPIF/设备、生产 Server 与 OAuth/Drive 也未验收。
+
+## 7.2 当前增量复验（2026-10-03）
+
+- Extension 全量 Vitest 203 个文件、1,742/1,742；TypeScript、改动文件 Biome、MV3 production build 通过，保留既有大 chunk warning。
+- 完整隔离 Chromium E2E 83/83；Modal 焦点修复后 Markdown Lightbox 定向 E2E 1/1。仓库脚本 42/42（本机 HTTP fixture 需 loopback 权限）；upstream audit、surface index、source-ledger progress、Server parity 和 `git diff --check` 通过。
+- Client source ledger 现有 29 `mapped`、1 `native-upgrade-verified`、24 `unreviewed`；仍有 53 个区域没有完整逐项行为差分。真实 OAuth/Drive、生产 Server、日常浏览器 Worker/OOPIF 和 70 个上游行为测试双运行时比较未验收。
+
+## 7.3 FileSystem 分支复制 Chromium 验收与账本续审（2026-10-03）
+
+- 新增隔离 Chromium 场景：通过真实 Provider 工具写入会话文件，在页面 UI 分叉对话，检查分支创建了新的 `fileRef`、保留内容/chunk SHA-256 元数据且历史工具消息被重映射；再由分支 Agent 读取同一文件并将正文发送回 Provider。
+- `agent-workflows.spec.ts` 新增用例定向通过 1/1；之后完整隔离 Chromium 套件 84/84 通过（3.4 分钟）。该测试覆盖有效文件复制链，不代替真实 Tampermonkey 与 Chrome 双运行时比较。
+- Client 的 24 个未审阅源码区已映射到对应扩展实现和现有回归；source ledger 当前 53 `mapped`、1 `native-upgrade-verified`、0 `unreviewed`。53 个 `mapped` 区域仍缺完整行为差分，70 个上游行为测试文件仍未逐项双运行时比较。
+- Source-ledger progress audit、上游基线审计、surface index check 已通过。真实 Google OAuth/Drive、生产 Server、日常 Chrome Worker 生命周期和 OOPIF/设备行为仍需目标环境验收。
+
+## 7.4 分支文件引用双运行时行为对照（2026-10-03）
+
+- `fork-parity.test.ts` 在一个 Vitest Oracle 中执行当前上游 Userscript `0.73.2` 和扩展 `AgentWorkflow`，通过相同文件内容、对话前缀和读取操作比较可观察结果。未覆盖版本时，两边都为分支生成新 `fileRef`，分支与父会话均可读取同一正文，路径读取一致。
+- 覆盖文件后，上游的旧 `fileRef` 在分支中读取当前路径正文；扩展复制不可变历史版本，所以旧 `fileRef` 仍读取原正文，路径读取分叉时当前正文。此差异与 `upgrade.md` 记录的原生历史版本语义一致，并由同一对照测试固定。
+- 同一 Oracle 另以相同输入直接比较上游和扩展 FileSystem 的创建、行范围读取、追加、列表、搜索和 stale revision 冲突；据差分修正尾换行的 `endLine`，并补齐默认不区分大小写、逐个命中及游标续页。
+- Oracle 三项通过；扩展全量 Vitest 204 个文件、1,750/1,750，Extension/Agent Core/Contracts/Companion/Server 类型检查及 MV3、Server、Companion 构建通过，仓库脚本 42/42。Userscript 自身 70 个行为测试文件为 2,008 通过、1 跳过、0 失败；此结果不是扩展逐项双运行时等价证明。
+- Client source ledger 仍为 53 `mapped`、1 `native-upgrade-verified`、0 `unreviewed`；严格行为差分缺口仍为 53 个区域。此前完整隔离 Chromium E2E 为 84/84；本轮重跑结果见 [`qa.md`](../qa.md)。真实 Chrome Worker/OOPIF、生产 Server 和 OAuth/Drive 继续待目标环境验收。
+
+## 7.5 最终交付复验（2026-10-03）
+
+- 修复了两项 E2E 与 FileSystem 列表合同不一致的断言；跨域新标签页等待 `DOMContentLoaded` 后读取 DOM。两项定向 E2E 2/2、跨域场景重复 5/5、完整隔离 Chromium E2E 84/84 通过。
+- Extension 全量 Vitest 206 个文件、1,755/1,755；TypeScript、改动文件 Biome、MV3 production build 通过，产物为 `0.73.2`。WXT 保留既有 500 kB chunk warning。
+- Upstream baseline audit、surface index、source-ledger progress、Server parity 和 `git diff --check` 通过。隔离 Chromium 仅使用本机 fixtures。
+- `mouse-activity` 以同一 JSDOM 页面和相同鼠标事件对照上游与扩展的位置、hover、轨迹段、停留时长、limit 与活跃元素顺序；差异格式归一化后 2/2 通过，source ledger 从 `mapped` 更新为 `oracle-verified`。
+- 当前 Client 仍有 52 个 `mapped` 源码区域缺少完整双运行时行为差分，3 个 `native-upgrade-verified` 区域有相应专项本机证据；真实 Chrome Worker/OOPIF/设备、生产 Server 与 OAuth/Drive 未验收。详细证据见 [`qa.md`](../qa.md)。
+
+## 7.6 Provider reasoning 容错差分（2026-10-03）
+
+- 直接提取当前 userscript 的 `mapMessagesForApi` 和 `extractThinkingDelta`，比较扩展请求序列化的 3 组输入和 thinking 流的 8 组输入。扩展原严格 schema 会拒绝含非字符串字段、无效 detail 或非数组 details 的 chunk；现在按上游规则忽略不可读字段，只保留非空 direct string 或 details 文本。
+- `llm-client-parity.test.ts` 29/29、Agent Core 全量 179/179、Extension 全量 208 个文件 1,772/1,772 通过；Agent Core/Extension TypeScript、改动文件 Biome 和 MV3 production build 通过。构建产物为 Manifest V3 `0.73.2`，保留已有 500 kB chunk warning，详细记录见 [`qa.md`](../qa.md)。
+- 这只验证 `llm-client` 的消息投影和 reasoning delta 边界，ledger 保持 `mapped`；完整 Provider framing、retry/header 组合、context calibration 与其他 Client 区域仍需继续差分。
+
+## 7.7 ReasoningBank 失败反思门控差分（2026-10-03）
+
+- 扩展反思是否触发 Provider 的可观察行为，与当前 userscript `shouldReflectOnFailure` 对照 24 类错误输入。发现空字符串在上游会直接跳过，扩展原实现却会请求模型；现已修复为空错误也跳过。
+- 反思历史投影通过 `formatRecentApiMessages` Oracle 比较最近 12 条、每条正文 800 字符、role/body 单换行格式。扩展曾额外把 assistant reasoning 放入反思 Prompt；现已移除，避免扩展反思上下文与上游不同。
+- `failure-reflection.test.ts` 7/7 通过；Extension 全量与构建复验见 [`qa.md`](../qa.md)。其他 Prompt 文案、模型生成、记忆持久化与完整 run orchestration 仍未逐项差分，`reasoning-bank` 保持 `mapped`。
+
 ## 8. 未完成工作包
 
 1. 用真实 Server OAuth broker、Google Drive 账号和跨标签竞争 fixture 验证已经接入的 start/poll/refresh、一次性 code、PKCE/state/redirect 绑定和刷新锁。
-2. 按上游 69 个行为测试文件逐案建立扩展行为映射；优先覆盖执行轨迹、生命周期 Hook、page automation、archive、Drive OAuth、页面工具桥、滚动锚定和 `console_logs` 的真实 CDP 生命周期。Provider 预输出/流空闲重试已有本地实现，仍需逐案双运行时差分。
-3. 本机 Chromium Playwright fixture 已覆盖 83/83，包含注释分组重试、执行轨迹 ZIP 导出、隔离 profile 下载与 Service Worker 重启恢复；仍需在目标浏览器日常配置复核 Shadow DOM 宿主样式、真实页面生命周期、Site-Isolation/OOPIF、后台 Tab 指针及真实权限交互。
-4. Archive/FileSystem 的本地单测和确定性 Chromium fixture 已覆盖当前合同；仍需在隔离的真实 Server/Drive 账号环境做 Client↔extension↔Server 双向恢复，覆盖超限、缺块、哈希、来源、配额、取消和恢复回滚。
-5. source ledger 当前有 27 个 Client `unreviewed` 区域、26 个 `mapped` 区域和 1 个 `native-upgrade-verified` 区域；前两种状态都不能作为完整行为等价证明。继续逐区审阅剩余 27 个区域，并为 69 个上游行为测试文件建立和执行扩展差分契约。当前差分尚未逐项完成。
+2. 按上游 70 个行为测试文件逐案建立扩展行为映射；优先覆盖执行轨迹、生命周期 Hook、page automation、archive、Drive OAuth、页面工具桥、滚动锚定和 `console_logs` 的真实 CDP 生命周期。Provider 预输出/流空闲重试已有本地实现，仍需逐案双运行时差分。
+3. 本轮完整隔离 Chromium 套件复跑数字见本节 7.5。仍需在目标浏览器日常配置复核 Shadow DOM 宿主样式、真实页面生命周期、Site-Isolation/OOPIF、后台 Tab 指针及真实权限交互。
+4. Archive/FileSystem 的本地单测和隔离 Chromium fixture 覆盖了已有归档/恢复合同，分支 FileSystem 成功复制现有浏览器用例覆盖；仍需在隔离的真实 Server/Drive 账号环境做 Client↔extension↔Server 双向恢复，覆盖超限、缺块、哈希、来源、配额、取消和恢复回滚。
+5. source ledger 当前有 52 个 Client `mapped` 区域、1 个 `oracle-verified`、3 个 `native-upgrade-verified` 区域和 0 个 `unreviewed` 区域。`mapped` 只代表上游符号、本地实现和测试路径已核对；52 个区域仍缺完整逐项行为差分，70 个上游行为测试文件尚未双运行时比较。
 6. Lifecycle Hook 已接入显式逐 Hook 工具 allowlist、文档绑定的单次审批、执行前授权复核和隐去参数/结果的审计；FileSystem 使用 IndexedDB document-bound 分块暂存并支持模拟 broker 重启续传，`var_*` 与 runtime.state 共用状态并进入 Portable Backup v6，备份包含子 Agent 运行记录并迁移 v5/v4/legacy v2/v3。GM storage watch/unwatch 已改为 `storage.onChanged` 事件推送，断连时轮询恢复。Auto Steering 现映射上游计数窗口和附件摘要合同，`GM_getResourceText("html2canvasPro")` 也已提供真实随包资源。仍需验证真实 Chrome Service Worker 生命周期与真实 Tampermonkey 事件差分；其余完成标准见本节第 2、3、5 项及真实 OAuth/Drive 边界。
 7. 页面工具桥已实现经扩展可信 UI 审批的 `runtime:privileged` 和 `persist:true`：工具代码与 capability manifest 变化时重新审批；privileged 工具只接受字符串实现并走扩展 USER_SCRIPT executor；持久实现按精确 Origin 保存，临时授权按 Document 保存在 session storage。当前本地回归覆盖审批、撤权、替换和生命周期；真实 Chrome USER_SCRIPT 与上游逐案双运行时差分仍需验收。
 
-按上一稳定快照，source ledger 有 27 个 Client 区域待审阅，且外部环境和逐项差分未验收，不能标记为“UI 和功能 100% 对齐”。当前上游另有 0.72.0 / 0.22.0 未提交 WIP；其冻结审计数据和协议兼容性须在上游稳定后重新确认。
+当前基线为 Client `0.73.2` / Server `0.22.0`，上游 `main` 与 `origin/main` 干净且一致。source ledger 有 52 个 Client 区域 `mapped`、1 个 `oracle-verified`、3 个 `native-upgrade-verified` 区域、0 个 `unreviewed` 区域；仍有 52 个区域缺少完整逐项行为差分证据。70 个上游行为测试没有逐项完成扩展双运行时差分，真实 Chrome Worker、OOPIF/设备、生产 Server 与 OAuth/Drive 也未验收，因此不能标记为“UI 和功能 100% 对齐”。
+
+2026-10-03 继续审查 `llm-client` 与 `usage`：OpenAI-compatible usage 现在逐字段接受上游允许的缺失/字符串/小数/负数值并归一化，finish reason 对应上游完成、截断、过滤、工具调用和未知状态；多 choice chunk 只处理第一项。`llm-client-parity.test.ts` 对当前 userscript 归一化函数做直接差分；`usage-counters.test.ts` 对照上游 `recordAgentTurn` 的 total fallback 与未知 prompt 保留。两块各由局部 Oracle 覆盖，source ledger 仍保持 `mapped`；Provider 传输剩余场景及其他 Client 区域仍需差分。
 
 ## 2026-09-23 Server 0.21.0 运行时迁移完成
 

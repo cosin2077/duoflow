@@ -9,6 +9,56 @@ async function send(page: import("@playwright/test").Page, prompt: string): Prom
   await page.getByRole("button", { name: "发送指令" }).click();
 }
 
+interface ForkStorageSnapshot {
+  conversations: Array<{ id: string; title: string; siteOrigin?: string }>;
+  messages: Array<{ conversationId: string; [key: string]: unknown }>;
+  entries: Array<{ workspaceId: string; path: string; currentFileRef: string }>;
+  versions: Array<{
+    workspaceId: string;
+    fileRef: string;
+    path: string;
+    contentHash: string;
+    bytes: number;
+    chunks: Array<{ chunkIndex: number; bytes: number; hash: string }>;
+  }>;
+}
+
+async function readForkStorage(extension: import("./fixtures/extension").ExtensionHarness) {
+  const options = await extension.openExtensionPage("options.html");
+  try {
+    return await options.evaluate(async () => {
+      const database = await new Promise<IDBDatabase>((resolveDatabase, reject) => {
+        const request = indexedDB.open("web-assist");
+        request.onsuccess = () => resolveDatabase(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        const transaction = database.transaction(
+          ["conversations", "messages", "fileSystemEntries", "fileSystemVersions"],
+          "readonly",
+        );
+        const readAll = <T>(storeName: string) =>
+          new Promise<T[]>((resolveRows, reject) => {
+            const request = transaction.objectStore(storeName).getAll();
+            request.onsuccess = () => resolveRows(request.result as T[]);
+            request.onerror = () => reject(request.error);
+          });
+        const [conversations, messages, entries, versions] = await Promise.all([
+          readAll<ForkStorageSnapshot["conversations"][number]>("conversations"),
+          readAll<ForkStorageSnapshot["messages"][number]>("messages"),
+          readAll<ForkStorageSnapshot["entries"][number]>("fileSystemEntries"),
+          readAll<ForkStorageSnapshot["versions"][number]>("fileSystemVersions"),
+        ]);
+        return { conversations, messages, entries, versions };
+      } finally {
+        database.close();
+      }
+    });
+  } finally {
+    await options.close();
+  }
+}
+
 test.beforeEach(async ({ extension, providerServer }) => {
   await extension.configureProvider(providerServer.primaryUrl);
 });
@@ -35,6 +85,78 @@ test("executes a page tool through the real provider and injected UI", async ({
     )
     .toBe(true);
   await expect(extension.page.locator(".wa-tool-result pre")).toBeHidden();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+});
+
+test("forks a conversation with its referenced FileSystem file and reads the copied file", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await openAgent(extension.page);
+  await send(extension.page, "FORK_FILE_CREATE");
+
+  const createAnswer = extension.page.getByText("分支文件已写入");
+  const approval = extension.page.getByRole("button", { name: "批准并继续" });
+  await expect
+    .poll(async () => (await createAnswer.isVisible()) || (await approval.isVisible()))
+    .toBe(true);
+  if (await approval.isVisible()) await approval.click();
+  await expect(createAnswer).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+
+  const sourceState = await readForkStorage(extension);
+  const sourceEntry = sourceState.entries.find(({ path }) => path === "notes/fork.txt");
+  expect(sourceEntry).toBeDefined();
+  if (!sourceEntry) throw new Error("source FileSystem entry was not persisted");
+  const sourceVersion = sourceState.versions.find(
+    ({ workspaceId, fileRef }) =>
+      workspaceId === sourceEntry.workspaceId && fileRef === sourceEntry.currentFileRef,
+  );
+  expect(sourceVersion).toBeDefined();
+  if (!sourceVersion) throw new Error("source FileSystem version was not persisted");
+  const parentConversationId = sourceEntry.workspaceId.split(":conversation:").at(-1);
+  expect(parentConversationId).toBeTruthy();
+
+  await extension.page.getByRole("button", { name: "从这条消息分叉" }).last().click();
+
+  await expect.poll(async () => (await readForkStorage(extension)).conversations.length).toBe(2);
+  const branchState = await readForkStorage(extension);
+  const branch = branchState.conversations.find(
+    ({ id, title }) => id !== parentConversationId && title.endsWith("· 分支"),
+  );
+  expect(branch).toBeDefined();
+  if (!branch) throw new Error("branch conversation was not persisted");
+  const branchEntry = branchState.entries.find(
+    ({ workspaceId, path }) =>
+      workspaceId.endsWith(`:conversation:${branch.id}`) && path === sourceEntry.path,
+  );
+  expect(branchEntry).toBeDefined();
+  if (!branchEntry) throw new Error("branch FileSystem entry was not copied");
+  expect(branchEntry.currentFileRef).not.toBe(sourceEntry.currentFileRef);
+
+  const branchVersion = branchState.versions.find(
+    ({ workspaceId, fileRef }) =>
+      workspaceId === branchEntry.workspaceId && fileRef === branchEntry.currentFileRef,
+  );
+  expect(branchVersion).toMatchObject({
+    path: sourceVersion.path,
+    contentHash: sourceVersion.contentHash,
+    bytes: sourceVersion.bytes,
+    chunks: sourceVersion.chunks,
+  });
+  const branchMessages = branchState.messages.filter(
+    ({ conversationId }) => conversationId === branch.id,
+  );
+  const serializedBranchMessages = JSON.stringify(branchMessages);
+  expect(serializedBranchMessages).toContain(branchEntry.currentFileRef);
+  expect(serializedBranchMessages).not.toContain(sourceEntry.currentFileRef);
+
+  await send(extension.page, "FORK_FILE_READ");
+  await expect(extension.page.getByText("分支文件读取完成")).toBeVisible();
+  expect(providerServer.capturedFileSystemResults).toContainEqual(
+    expect.stringContaining("分支复制内容"),
+  );
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
 
@@ -119,7 +241,7 @@ test("renders one tool result after reattaching the Agent during tool execution"
 
   await expect(extension.page.locator("[data-web-assist-root]")).toHaveCount(1);
   await expect(extension.page.getByText("工具重挂完成")).toBeVisible();
-  await expect(extension.page.locator(".wa-execution-trace")).toHaveCount(1);
+  await expect(extension.page.locator(".wa-execution-trace-step")).toHaveCount(1);
   await expect(extension.page.locator('[aria-label="展开工具 wait 详情"]')).toHaveCount(1);
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
@@ -182,6 +304,7 @@ test("moves the run into an agent-created tab and continues there", async ({
 
   const newPage = await opened;
   await expect(newPage).toHaveURL(`${providerServer.secondaryUrl}/next`);
+  await newPage.waitForLoadState("domcontentloaded");
   await expect(newPage.getByRole("heading", { name: "跨域导航后的页面" })).toBeVisible();
   await expect
     .poll(() => extension.backgroundTabTasks())

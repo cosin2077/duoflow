@@ -13,6 +13,7 @@ interface ManagedDialogEntry {
   scope: Node;
   trigger?: HTMLElement;
   modal: boolean;
+  focusFrame: number | undefined;
 }
 
 const dialogStacks = new Map<Node, ManagedDialogEntry[]>();
@@ -83,8 +84,15 @@ export function useManagedDialog<T extends HTMLElement>(
       scope,
       ...(trigger ? { trigger } : {}),
       modal,
+      focusFrame: undefined,
     };
     const stack = stackFor(scope);
+    const view = ownerDocument.defaultView;
+    for (const existing of stack) {
+      if (existing.focusFrame === undefined) continue;
+      view?.cancelAnimationFrame(existing.focusFrame);
+      existing.focusFrame = undefined;
+    }
     stack.push(entry);
     refreshInertState();
 
@@ -116,20 +124,25 @@ export function useManagedDialog<T extends HTMLElement>(
       }
     };
     dialog.addEventListener("keydown", handleKeyDown);
-    const view = ownerDocument.defaultView;
-    const frame = view?.requestAnimationFrame(() => {
-      if (stack.at(-1) !== entry || !dialog.isConnected) return;
-      const target =
-        dialog.querySelector<HTMLElement>(initialFocus) ?? getFocusableElements(dialog)[0];
-      if (target) target.focus({ preventScroll: true });
-      else {
-        dialog.tabIndex = -1;
-        dialog.focus({ preventScroll: true });
-      }
-    });
+    if (view) {
+      entry.focusFrame = view.requestAnimationFrame(() => {
+        entry.focusFrame = undefined;
+        if (stack.at(-1) !== entry || !dialog.isConnected) return;
+        const target =
+          dialog.querySelector<HTMLElement>(initialFocus) ?? getFocusableElements(dialog)[0];
+        if (target) target.focus({ preventScroll: true });
+        else {
+          dialog.tabIndex = -1;
+          dialog.focus({ preventScroll: true });
+        }
+      });
+    }
 
     return () => {
-      if (view && frame !== undefined) view.cancelAnimationFrame(frame);
+      if (view && entry.focusFrame !== undefined) {
+        view.cancelAnimationFrame(entry.focusFrame);
+        entry.focusFrame = undefined;
+      }
       dialog.removeEventListener("keydown", handleKeyDown);
       const index = stack.indexOf(entry);
       if (index >= 0) stack.splice(index, 1);

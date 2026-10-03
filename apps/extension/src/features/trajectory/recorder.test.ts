@@ -36,6 +36,7 @@ function settings(enabled: boolean, scope: "site" | "global" = "site") {
     services: { search: { apiKey: "trajectory-header-secret" } },
     agent: {
       trajectoryEnabled: enabled,
+      trajectoryDetailedSse: false,
       trajectoryScope: scope,
     },
   });
@@ -89,6 +90,48 @@ describe("TrajectoryRecorder", () => {
     ).toBeNull();
     await recorder.flush();
     await expect(database.trajectoryTraces.count()).resolves.toBe(0);
+  });
+
+  it("enables detailed SSE only when trajectory recording and the preference are both enabled", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(
+      database,
+      SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        agent: { trajectoryEnabled: true, trajectoryDetailedSse: true },
+      }),
+    );
+    expect(recorder.detailedSseEnabled()).toBe(true);
+    recorder.updateSettings(
+      SettingsSnapshotSchema.parse({
+        providers: { profiles: [] },
+        agent: { trajectoryEnabled: false, trajectoryDetailedSse: true },
+      }),
+    );
+    expect(recorder.detailedSseEnabled()).toBe(false);
+    await recorder.dispose();
+  });
+
+  it("redacts credentials inside raw SSE frame payloads", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("raw-sse");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    if (!context) throw new Error("recording context missing");
+
+    recorder.record(context, "model.sse", {
+      data: JSON.stringify({ choices: [{ delta: { content: "trajectory-secret-value" } }] }),
+    });
+    recorder.endRun(context.runId);
+    await recorder.flush(context.traceRecordId);
+
+    const snapshot = await recorder.snapshot(context.traceRecordId);
+    expect(JSON.stringify(snapshot)).not.toContain("trajectory-secret-value");
+    expect(snapshot.events.find((event) => event.type === "model.sse")?.redacted).toBe(true);
+    await recorder.dispose();
   });
 
   it("persists a completed run and leaves its task outcome unevaluated", async () => {
@@ -146,6 +189,52 @@ describe("TrajectoryRecorder", () => {
     expect(serialized).not.toContain("trajectory-header-secret");
     expect(snapshot.payloads).toHaveLength(1);
     expect(snapshot.events.some((event) => event.redacted)).toBe(true);
+    await recorder.dispose();
+  });
+
+  it("does not prune ended traces when a repeated payload is already stored", async () => {
+    const database = createDatabase();
+    const configured = settings(true);
+    configured.agent.trajectoryMaxMiB = 8;
+    const recorder = new TrajectoryRecorder(database, configured, () => 100);
+    const activeRun = run("deduplicated-quota-active");
+    const active = recorder.startRun({
+      run: activeRun,
+      messages: messages(activeRun.conversationId),
+    });
+    if (!active) throw new Error("active recording context missing");
+    const repeatedPayload = `large-page-body:${"x".repeat(64 * 1024)}`;
+    recorder.record(active, "payload.first", { body: repeatedPayload });
+    await recorder.flush(active.traceRecordId);
+    const payloadHashesBeforeDuplicate = await database.trajectoryPayloads
+      .where("traceRecordId")
+      .equals(active.traceRecordId)
+      .toArray()
+      .then((payloads) => payloads.map(({ hash }) => hash).sort());
+
+    const endedRun = run("deduplicated-quota-ended");
+    const ended = recorder.startRun({ run: endedRun, messages: messages(endedRun.conversationId) });
+    if (!ended) throw new Error("ended recording context missing");
+    recorder.endRun(ended.runId);
+    await recorder.flush(ended.traceRecordId);
+
+    const activeRow = await database.trajectoryTraces.get(active.traceRecordId);
+    expect(activeRow).toBeDefined();
+    await database.trajectoryTraces.update(ended.traceRecordId, {
+      bytes: 8 * 1024 * 1024 - (activeRow?.bytes ?? 0) - 32 * 1024,
+    });
+
+    recorder.record(active, "payload.duplicate", { body: repeatedPayload });
+    await recorder.flush(active.traceRecordId);
+    const payloadHashesAfterDuplicate = await database.trajectoryPayloads
+      .where("traceRecordId")
+      .equals(active.traceRecordId)
+      .toArray()
+      .then((payloads) => payloads.map(({ hash }) => hash).sort());
+
+    await expect(database.trajectoryTraces.get(ended.traceRecordId)).resolves.toBeDefined();
+    expect(payloadHashesAfterDuplicate).toEqual(payloadHashesBeforeDuplicate);
+    recorder.endRun(active.runId);
     await recorder.dispose();
   });
 

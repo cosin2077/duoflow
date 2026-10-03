@@ -835,10 +835,7 @@ export class TrajectoryRecorder {
     event: TrajectoryEventRecord,
     payloads: TrajectoryPayloadRecord[],
   ): Promise<void> {
-    const payloadBytes = payloads.reduce((total, payload) => total + payload.bytes, 0);
     const eventBytes = utf8Size(safeJson(event));
-    const storageBytes = eventBytes + payloadBytes;
-    await this.pruneForWrite(context, storageBytes);
     await this.database.transaction(
       "rw",
       this.database.trajectoryTraces,
@@ -854,13 +851,28 @@ export class TrajectoryRecorder {
           (sum, payload, index) => sum + (existingPayloads[index] ? 0 : payload.bytes),
           0,
         );
+        const requiredBytes = eventBytes + newPayloadBytes;
+        const retentionMs = this.settings.agent.trajectoryRetentionDays * 24 * 60 * 60 * 1000;
         const maxBytes = this.settings.agent.trajectoryMaxMiB * 1024 * 1024;
+        const now = this.now();
         const bucket = (
           await this.database.trajectoryTraces.where("scope").equals(context.scope).toArray()
-        ).filter((item) => item.storageOrigin === context.storageOrigin);
-        const bucketBytes = bucket.reduce((sum, item) => sum + item.bytes, 0);
-        if (bucketBytes + eventBytes + newPayloadBytes > maxBytes)
-          throw new Error("trajectory_storage_limit");
+        )
+          .filter((item) => item.storageOrigin === context.storageOrigin)
+          .sort((left, right) => left.updatedAt - right.updatedAt);
+        let bucketBytes = bucket.reduce((sum, item) => sum + item.bytes, 0);
+        for (const item of bucket) {
+          const active = item.activeRuns.some((run) => run.leaseUntil > now);
+          if (active || item.id === context.traceRecordId) continue;
+          if (item.updatedAt < now - retentionMs || bucketBytes + requiredBytes > maxBytes) {
+            await this.database.trajectoryEvents.where("traceRecordId").equals(item.id).delete();
+            await this.database.trajectoryPayloads.where("traceRecordId").equals(item.id).delete();
+            await this.database.trajectoryTraces.delete(item.id);
+            bucketBytes -= item.bytes;
+          }
+          if (bucketBytes + requiredBytes <= maxBytes) break;
+        }
+        if (bucketBytes + requiredBytes > maxBytes) throw new Error("trajectory_storage_limit");
         for (let index = 0; index < payloads.length; index += 1) {
           const payload = payloads[index];
           if (payload && !existingPayloads[index])
@@ -879,37 +891,6 @@ export class TrajectoryRecorder {
           trace.failureReasons = [...new Set([...trace.failureReasons, "truncated_data"])];
         }
         await this.database.trajectoryTraces.put(trace);
-      },
-    );
-  }
-
-  private async pruneForWrite(context: TrajectoryContext, requiredBytes: number): Promise<void> {
-    const retentionMs = this.settings.agent.trajectoryRetentionDays * 24 * 60 * 60 * 1000;
-    const maxBytes = this.settings.agent.trajectoryMaxMiB * 1024 * 1024;
-    const now = this.now();
-    await this.database.transaction(
-      "rw",
-      this.database.trajectoryTraces,
-      this.database.trajectoryEvents,
-      this.database.trajectoryPayloads,
-      async () => {
-        const rows = (
-          await this.database.trajectoryTraces.where("scope").equals(context.scope).toArray()
-        )
-          .filter((row) => row.storageOrigin === context.storageOrigin)
-          .sort((left, right) => left.updatedAt - right.updatedAt);
-        let total = rows.reduce((sum, row) => sum + row.bytes, 0);
-        for (const row of rows) {
-          const active = row.activeRuns.some((run) => run.leaseUntil > now);
-          if (active) continue;
-          if (row.updatedAt < now - retentionMs || total + requiredBytes > maxBytes) {
-            await this.database.trajectoryEvents.where("traceRecordId").equals(row.id).delete();
-            await this.database.trajectoryPayloads.where("traceRecordId").equals(row.id).delete();
-            await this.database.trajectoryTraces.delete(row.id);
-            total -= row.bytes;
-          }
-          if (total + requiredBytes <= maxBytes) break;
-        }
       },
     );
   }

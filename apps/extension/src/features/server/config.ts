@@ -187,6 +187,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       compactTimeoutSec: settings.agent.compactTimeoutSec,
       crossTabAutoRun: settings.agent.crossTabAutoRun,
       reasoningBankEnabled: settings.agent.reasoningBankEnabled,
+      trajectoryDetailedSse: settings.agent.trajectoryDetailedSse,
       resumePending: settings.agent.resumeInterruptedRuns,
       shotKey: settings.shortcuts.screenshot,
       shotMode: settings.shortcuts.screenshotMode,
@@ -307,6 +308,9 @@ export function applyServerConfigPayload(
         : {}),
       ...(typeof chat.reasoningBankEnabled === "boolean"
         ? { reasoningBankEnabled: chat.reasoningBankEnabled }
+        : {}),
+      ...(typeof chat.trajectoryDetailedSse === "boolean"
+        ? { trajectoryDetailedSse: chat.trajectoryDetailedSse }
         : {}),
       ...(typeof chat.resumePending === "boolean"
         ? { resumeInterruptedRuns: chat.resumePending }

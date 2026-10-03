@@ -1,4 +1,5 @@
 import type { PageTarget } from "@web-assist/contracts";
+import Dexie from "dexie";
 import type {
   FileSystemChunkRecord,
   FileSystemEntryRecord,
@@ -66,6 +67,7 @@ export type FileAction =
   | {
       action: "search";
       path?: string;
+      fileRef?: string;
       query: string;
       limit?: number;
       cursor?: string;
@@ -110,6 +112,16 @@ export interface FileSystemFile {
   revision: string;
   updatedAt: number;
 }
+
+export interface FileSystemDirectory {
+  type: "directory";
+  path: string;
+  updatedAt: number;
+}
+
+export type FileSystemListEntry =
+  | (FileSystemFile & { type: "file"; deleted: false })
+  | FileSystemDirectory;
 
 export interface FileSystemServiceOptions {
   now?: () => number;
@@ -186,6 +198,13 @@ function contextValue(
   )
     throw fsError("file_scope_denied", "必须由宿主提供受限 workspaceId");
   return context as Required<Pick<FileContext, "workspaceId">> & FileContext;
+}
+
+function fileRefAllowed(context: FileContext, fileRef: string): boolean {
+  if (context.allowedFileRefs === undefined) return true;
+  return context.allowedFileRefs instanceof Set
+    ? context.allowedFileRefs.has(fileRef)
+    : context.allowedFileRefs.includes(fileRef);
 }
 
 function assertSignal(signal?: AbortSignal): void {
@@ -302,6 +321,16 @@ function archiveOrigin(workspaceId: string): string | undefined {
   return match?.[1];
 }
 
+export function conversationFileSystemWorkspaceId(conversationId: string, site?: string): string {
+  let origin = site ?? "about:blank";
+  try {
+    origin = new URL(origin).origin;
+  } catch {
+    // Keep opaque site identifiers isolated as supplied by the host.
+  }
+  return `origin:${origin}:conversation:${conversationId}`;
+}
+
 function assertArchiveRestoreQuota(
   incoming: readonly FileSystemVersionRecord[],
   existing: readonly FileSystemVersionRecord[],
@@ -395,19 +424,197 @@ export class FileSystemService {
     this.makeId = options.makeId ?? idFactory;
   }
 
+  async copyReferencedFiles(
+    sourceWorkspaceId: string,
+    targetWorkspaceId: string,
+    fileRefs: readonly string[],
+  ): Promise<{ copiedVersionCount: number; fileRefAliases: Record<string, string> }> {
+    const source = contextValue({ workspaceId: sourceWorkspaceId }).workspaceId;
+    const target = contextValue({ workspaceId: targetWorkspaceId }).workspaceId;
+    if (source === target) throw fsError("file_scope_denied", "分支工作区必须与来源工作区不同");
+    const requestedRefs = [...new Set(fileRefs.map((value) => value.trim()).filter(Boolean))];
+    if (requestedRefs.length === 0) return { copiedVersionCount: 0, fileRefAliases: {} };
+
+    return this.database.transaction(
+      "rw",
+      [
+        this.database.fileSystemEntries,
+        this.database.fileSystemVersions,
+        this.database.fileSystemChunks,
+        this.database.fileSystemOperations,
+      ],
+      async () => {
+        const [targetEntries, targetVersions, targetChunks, targetOperations] = await Promise.all([
+          this.database.fileSystemEntries.where("workspaceId").equals(target).count(),
+          this.database.fileSystemVersions.where("workspaceId").equals(target).count(),
+          this.database.fileSystemChunks.where("workspaceId").equals(target).count(),
+          this.database.fileSystemOperations.where("workspaceId").equals(target).count(),
+        ]);
+        if (targetEntries + targetVersions + targetChunks + targetOperations > 0) {
+          throw fsError("file_workspace_conflict", "分支 FileSystem 工作区已存在数据");
+        }
+
+        const sourceVersions = await this.database.fileSystemVersions
+          .where("workspaceId")
+          .equals(source)
+          .toArray();
+        const versionsByRef = new Map<string, FileSystemVersionRecord[]>();
+        for (const version of sourceVersions) {
+          const versions = versionsByRef.get(version.fileRef) ?? [];
+          versions.push(version);
+          versionsByRef.set(version.fileRef, versions);
+        }
+        const selectedVersions: FileSystemVersionRecord[] = [];
+        for (const fileRef of requestedRefs) {
+          const matches = versionsByRef.get(fileRef) ?? [];
+          if (matches.length !== 1) {
+            throw fsError(
+              "file_not_found",
+              matches.length === 0 ? "分支引用的文件不存在" : "分支文件引用不唯一",
+            );
+          }
+          const match = matches[0];
+          if (!match) throw fsError("file_not_found", "分支引用的文件不存在");
+          selectedVersions.push(match);
+        }
+
+        const selectedPaths = new Set(selectedVersions.map(({ path }) => path));
+        const sourceEntries = await this.database.fileSystemEntries
+          .where("workspaceId")
+          .equals(source)
+          .toArray();
+        const copiedEntries = sourceEntries.filter((entry) => selectedPaths.has(entry.path));
+        const includedVersionIds = new Set(selectedVersions.map(({ versionId }) => versionId));
+        for (const entry of copiedEntries) includedVersionIds.add(entry.currentVersionId);
+        const copiedVersions = sourceVersions.filter((version) =>
+          includedVersionIds.has(version.versionId),
+        );
+        if (copiedVersions.length !== includedVersionIds.size) {
+          throw fsError("storage_unavailable", "分支文件当前版本记录不完整");
+        }
+
+        const sourceChunks = await this.database.fileSystemChunks
+          .where("workspaceId")
+          .equals(source)
+          .toArray();
+        const chunksByVersion = new Map<string, FileSystemChunkRecord[]>();
+        for (const chunk of sourceChunks) {
+          if (!includedVersionIds.has(chunk.versionId)) continue;
+          const chunks = chunksByVersion.get(chunk.versionId) ?? [];
+          chunks.push(chunk);
+          chunksByVersion.set(chunk.versionId, chunks);
+        }
+        for (const version of copiedVersions) {
+          const chunks = (chunksByVersion.get(version.versionId) ?? []).sort(
+            (left, right) => left.chunkIndex - right.chunkIndex,
+          );
+          if (
+            !Number.isSafeInteger(version.bytes) ||
+            version.bytes < 0 ||
+            version.bytes > MAX_FILE_BYTES ||
+            chunks.length !== version.chunks.length
+          ) {
+            throw fsError("storage_unavailable", "分支文件正文分块不完整");
+          }
+          const content = new Uint8Array(version.bytes);
+          let offset = 0;
+          for (const [index, chunk] of chunks.entries()) {
+            const descriptor = version.chunks[index];
+            const bytes = new Uint8Array(chunk.bytes);
+            if (
+              !descriptor ||
+              chunk.chunkIndex !== descriptor.chunkIndex ||
+              bytes.byteLength !== descriptor.bytes ||
+              bytes.byteLength > content.byteLength - offset
+            ) {
+              throw fsError("storage_unavailable", "分支文件正文分块不完整");
+            }
+            if ((await Dexie.waitFor(this.hash(bytes))) !== descriptor.hash) {
+              throw fsError("storage_unavailable", "分支文件正文分块校验失败");
+            }
+            content.set(bytes, offset);
+            offset += bytes.byteLength;
+          }
+          if (
+            offset !== version.bytes ||
+            (await Dexie.waitFor(this.hash(content))) !== version.contentHash
+          ) {
+            throw fsError("storage_unavailable", "分支文件正文 hash 校验失败");
+          }
+        }
+
+        const allVersions = await this.database.fileSystemVersions.toArray();
+        const incomingBytes = copiedVersions.reduce((sum, version) => sum + version.bytes, 0);
+        if (incomingBytes > MAX_WORKSPACE_BYTES) {
+          throw fsError("storage_quota_exceeded", "分支 FileSystem 工作区配额不足");
+        }
+        const origin = archiveOrigin(target);
+        if (origin !== undefined) {
+          const currentOriginBytes = allVersions
+            .filter((version) => archiveOrigin(version.workspaceId) === origin)
+            .reduce((sum, version) => sum + version.bytes, 0);
+          if (currentOriginBytes + incomingBytes > MAX_ORIGIN_BYTES) {
+            throw fsError("storage_quota_exceeded", "分支 FileSystem 来源配额不足");
+          }
+        }
+
+        const reservedFileRefs = new Set(sourceVersions.map(({ fileRef }) => fileRef));
+        const fileRefAliases = new Map<string, string>();
+        const generatedFileRefs = new Set<string>();
+        for (const version of copiedVersions) {
+          let copiedFileRef: string | undefined;
+          for (let attempt = 0; attempt < 8; attempt += 1) {
+            const candidate = this.makeId("fileRef").trim();
+            if (
+              candidate &&
+              !reservedFileRefs.has(candidate) &&
+              !generatedFileRefs.has(candidate)
+            ) {
+              copiedFileRef = candidate;
+              break;
+            }
+          }
+          if (!copiedFileRef) {
+            throw fsError("storage_unavailable", "无法为分支文件生成独立引用");
+          }
+          fileRefAliases.set(version.fileRef, copiedFileRef);
+          generatedFileRefs.add(copiedFileRef);
+        }
+        const remappedVersions = copiedVersions.map((version) => {
+          const fileRef = fileRefAliases.get(version.fileRef);
+          if (!fileRef) throw fsError("storage_unavailable", "分支文件引用缺失");
+          return { ...version, workspaceId: target, fileRef };
+        });
+        const remappedEntries = copiedEntries.map((entry) => {
+          const currentFileRef = fileRefAliases.get(entry.currentFileRef);
+          if (!currentFileRef) {
+            throw fsError("storage_unavailable", "分支文件当前引用缺失");
+          }
+          return { ...entry, workspaceId: target, currentFileRef };
+        });
+
+        await this.database.fileSystemVersions.bulkPut(remappedVersions);
+        await this.database.fileSystemChunks.bulkPut(
+          sourceChunks
+            .filter((chunk) => includedVersionIds.has(chunk.versionId))
+            .map((chunk) => ({ ...chunk, workspaceId: target })),
+        );
+        await this.database.fileSystemEntries.bulkPut(remappedEntries);
+        return {
+          copiedVersionCount: copiedVersions.length,
+          fileRefAliases: Object.fromEntries(fileRefAliases),
+        };
+      },
+    );
+  }
+
   private async hash(bytes: Uint8Array): Promise<string> {
     return this.options.hash ? this.options.hash(bytes) : digest(bytes);
   }
 
   private assertAllowed(context: FileContext, fileRef: string): void {
-    if (context.allowedFileRefs !== undefined) {
-      const allowed =
-        context.allowedFileRefs instanceof Set
-          ? context.allowedFileRefs
-          : new Set(context.allowedFileRefs);
-      if (!allowed.has(fileRef))
-        throw fsError("file_scope_denied", "文件引用不在当前调用授权范围内");
-    }
+    if (!fileRefAllowed(context, fileRef))
+      throw fsError("file_scope_denied", "文件引用不在当前调用授权范围内");
   }
 
   private async versionFor(
@@ -932,6 +1139,7 @@ export class FileSystemService {
           const complete = end >= content.length;
           const linesBefore = content.slice(0, offset).split("\n").length;
           const linesInValue = value.split("\n").length;
+          const trailingLineBreak = value.endsWith("\n") ? 1 : 0;
           result = {
             file: metadata(version),
             content: value,
@@ -939,7 +1147,7 @@ export class FileSystemService {
               offset,
               end,
               startLine: linesBefore,
-              endLine: linesBefore + linesInValue - 1,
+              endLine: linesBefore + linesInValue - 1 - trailingLineBreak,
             },
             complete,
             nextCursor: complete
@@ -957,8 +1165,11 @@ export class FileSystemService {
       }
       case "list": {
         const prefix = pathValue(raw.path ?? "", true);
-        const recursive = raw.recursive ?? true;
-        const entries = (
+        const recursive = raw.recursive === true;
+        const limit = raw.limit ?? 50;
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
+          throw fsError("list_invalid", "list limit 必须为 1..100");
+        const rows = (
           await this.database.fileSystemEntries
             .where("workspaceId")
             .equals(ctx.workspaceId)
@@ -966,12 +1177,54 @@ export class FileSystemService {
         )
           .filter((entry) => {
             if (entry.deletedAt) return false;
-            if (prefix && !entry.path.startsWith(`${prefix}/`)) return false;
-            const relative = prefix ? entry.path.slice(prefix.length + 1) : entry.path;
-            return recursive || !relative.includes("/");
+            if (!entry.path.startsWith(prefix ? `${prefix}/` : "")) return false;
+            return fileRefAllowed(ctx, entry.currentFileRef);
           })
           .sort((left, right) => left.path.localeCompare(right.path));
-        let start = 0;
+        const directoryEntries = new Map<string, FileSystemDirectory>();
+        const fileRows: FileSystemEntryRecord[] = [];
+        for (const row of rows) {
+          const relative = row.path.slice(prefix ? prefix.length + 1 : 0);
+          if (!relative) continue;
+          if (!recursive && relative.includes("/")) {
+            const path = `${prefix ? `${prefix}/` : ""}${relative.split("/")[0]}`;
+            directoryEntries.set(path, { type: "directory", path, updatedAt: row.updatedAt });
+            continue;
+          }
+          if (recursive) {
+            const parts = relative.split("/");
+            for (let index = 1; index < parts.length; index += 1) {
+              const path = `${prefix ? `${prefix}/` : ""}${parts.slice(0, index).join("/")}`;
+              directoryEntries.set(path, { type: "directory", path, updatedAt: row.updatedAt });
+            }
+          }
+          fileRows.push(row);
+        }
+        const fileEntries = await Promise.all(
+          fileRows.map(async (entry) => {
+            const version = await this.database.fileSystemVersions.get([
+              ctx.workspaceId,
+              entry.currentVersionId,
+            ]);
+            return version
+              ? ({
+                  type: "file",
+                  ...metadata(version),
+                  deleted: false,
+                } satisfies FileSystemListEntry)
+              : undefined;
+          }),
+        );
+        const entries: FileSystemListEntry[] = [
+          ...directoryEntries.values(),
+          ...fileEntries.filter((file): file is NonNullable<typeof file> => file !== undefined),
+        ].sort(
+          (left, right) =>
+            left.path.localeCompare(right.path) || left.type.localeCompare(right.type),
+        );
+        let afterPath = "";
+        let afterType = "";
+        let legacyOffset: number | undefined;
         if (raw.cursor !== undefined) {
           const cursor = decodeCursor(raw.cursor);
           if (
@@ -981,30 +1234,40 @@ export class FileSystemService {
             cursor.recursive !== recursive
           )
             throw fsError("cursor_invalid", "list cursor 与当前查询不匹配");
-          start = typeof cursor.offset === "number" ? cursor.offset : 0;
+          if (cursor.after && typeof cursor.after === "object") {
+            const after = cursor.after as { path?: unknown; type?: unknown };
+            afterPath = String(after.path ?? "");
+            afterType = String(after.type ?? "");
+          } else if (typeof cursor.offset === "number") {
+            legacyOffset = cursor.offset;
+          } else if (cursor.after !== undefined) {
+            afterPath = String(cursor.after);
+          }
         }
-        const selected = entries.slice(start, start + (raw.limit ?? 100));
-        const files = await Promise.all(
-          selected.flatMap((entry) => {
-            const versionPromise = this.database.fileSystemVersions.get([
-              ctx.workspaceId,
-              entry.currentVersionId,
-            ]);
-            return [versionPromise.then((version) => (version ? metadata(version) : undefined))];
-          }),
-        );
-        const validFiles = files.filter((file): file is FileSystemFile => file !== undefined);
+        const afterEntry = { path: afterPath, type: afterType };
+        const available =
+          legacyOffset === undefined
+            ? entries.filter(
+                (entry) =>
+                  entry.path.localeCompare(afterEntry.path) > 0 ||
+                  (entry.path === afterEntry.path && entry.type.localeCompare(afterEntry.type) > 0),
+              )
+            : entries.slice(legacyOffset);
+        const selected = available.slice(0, limit);
+        const last = selected.at(-1);
         result = {
-          entries: validFiles,
+          ok: true,
+          path: prefix,
+          entries: selected,
           total: entries.length,
           nextCursor:
-            start + selected.length < entries.length
+            selected.length < available.length && last
               ? encodeCursor({
                   kind: "list",
                   workspaceId: ctx.workspaceId,
                   path: prefix,
                   recursive,
-                  offset: start + selected.length,
+                  after: { path: last.path, type: last.type },
                 })
               : null,
         };
@@ -1014,13 +1277,54 @@ export class FileSystemService {
         const prefix = pathValue(raw.path ?? "", true);
         const query = raw.query;
         if (!query || query.length > 8_192) throw fsError("search_invalid", "search query 无效");
-        const entries = await this.database.fileSystemEntries
-          .where("workspaceId")
-          .equals(ctx.workspaceId)
-          .toArray();
-        const matches: Array<{ path: string; fileRef: string; line: number; snippet: string }> = [];
-        const caseSensitive = raw.caseSensitive ?? true;
-        let start = 0;
+        const caseSensitive = raw.caseSensitive === true;
+        const foldedQuery = caseSensitive ? query : query.toLocaleLowerCase();
+        const overlapChars = Math.max(1, Math.min(32 * 1024, query.length * 4));
+        const requestedMaxBytes = Math.max(1, Number(raw.maxBytes) || 8 * 1024 * 1024);
+        const maxBytes = Math.min(
+          8 * 1024 * 1024,
+          Math.max(requestedMaxBytes, overlapChars * 4 + 4),
+        );
+        const requestedMaxMs = Math.max(1, Number(raw.maxMs) || 1_000);
+        const maxMs = Math.min(1_000, requestedMaxMs);
+        const limit = Math.min(100, Math.max(1, Math.floor(Number(raw.limit) || 20)));
+        const targetFileRef = raw.fileRef == null ? "" : String(raw.fileRef);
+        const exactVersion = targetFileRef ? await this.versionFor(raw, ctx) : undefined;
+        const entries = exactVersion
+          ? []
+          : (
+              await this.database.fileSystemEntries
+                .where("workspaceId")
+                .equals(ctx.workspaceId)
+                .toArray()
+            )
+              .filter(
+                (entry) =>
+                  !entry.deletedAt &&
+                  (!prefix || entry.path === prefix || entry.path.startsWith(`${prefix}/`)) &&
+                  fileRefAllowed(ctx, entry.currentFileRef),
+              )
+              .sort((left, right) => left.path.localeCompare(right.path));
+        const candidates: Array<{ path: string; version: FileSystemVersionRecord }> = [];
+        if (exactVersion) candidates.push({ path: exactVersion.path, version: exactVersion });
+        else {
+          for (const entry of entries) {
+            const version = await this.database.fileSystemVersions.get([
+              ctx.workspaceId,
+              entry.currentVersionId,
+            ]);
+            if (!version) throw fsError("storage_unavailable", "FileSystem 当前版本记录缺失");
+            candidates.push({ path: entry.path, version });
+          }
+        }
+        const snapshot = await digest(
+          new TextEncoder().encode(
+            JSON.stringify(candidates.map(({ path, version }) => [path, version.revision])),
+          ),
+        );
+        let entryIndex = 0;
+        let offset = 0;
+        let skipThrough = 0;
         if (raw.cursor !== undefined) {
           const cursor = decodeCursor(raw.cursor);
           if (
@@ -1028,56 +1332,196 @@ export class FileSystemService {
             cursor.workspaceId !== ctx.workspaceId ||
             cursor.path !== prefix ||
             cursor.query !== query ||
-            cursor.caseSensitive !== caseSensitive
+            cursor.caseSensitive !== caseSensitive ||
+            String(cursor.fileRef ?? "") !== targetFileRef
           )
             throw fsError("cursor_invalid", "search cursor 与当前查询不匹配");
-          start = typeof cursor.offset === "number" ? cursor.offset : 0;
-        }
-        const comparableQuery = caseSensitive ? query : query.toLocaleLowerCase();
-        let lastScanned = start - 1;
-        for (let index = start; index < entries.length; index += 1) {
-          const entry = entries[index];
-          if (!entry) continue;
-          lastScanned = index;
+          if (cursor.snapshot !== snapshot)
+            throw fsError("cursor_stale", "search cursor 对应的文件版本已变化");
+          entryIndex = typeof cursor.entryIndex === "number" ? cursor.entryIndex : 0;
+          offset = typeof cursor.offset === "number" ? cursor.offset : 0;
+          skipThrough = typeof cursor.skipThrough === "number" ? cursor.skipThrough : 0;
           if (
-            entry.deletedAt ||
-            (prefix && !entry.path.startsWith(`${prefix}/`) && entry.path !== prefix)
+            !Number.isSafeInteger(entryIndex) ||
+            entryIndex < 0 ||
+            entryIndex > candidates.length ||
+            !Number.isSafeInteger(offset) ||
+            offset < 0 ||
+            !Number.isSafeInteger(skipThrough) ||
+            skipThrough < 0
           )
-            continue;
-          const version = await this.database.fileSystemVersions.get([
-            ctx.workspaceId,
-            entry.currentVersionId,
-          ]);
-          if (version?.encoding !== "utf-8") continue;
-          const text = await this.textFor(version, ctx);
-          if (text === null) continue;
-          const matchIndex = (caseSensitive ? text : text.toLocaleLowerCase()).indexOf(
-            comparableQuery,
-          );
-          if (matchIndex >= 0)
-            matches.push({
-              path: entry.path,
-              fileRef: version.fileRef,
-              line: text.slice(0, matchIndex).split("\n").length,
-              snippet: text.slice(Math.max(0, matchIndex - 80), matchIndex + query.length + 80),
-            });
-          if (matches.length >= (raw.limit ?? 30)) break;
+            throw fsError("cursor_invalid", "search cursor 位置无效");
         }
-        const nextOffset = lastScanned + 1 < entries.length ? lastScanned + 1 : -1;
+        const matches: Array<{
+          path: string;
+          fileRef: string;
+          revision: string;
+          offset: number;
+          line: number;
+          preview: string;
+        }> = [];
+        const started = Date.now();
+        let scannedBytes = 0;
+        let complete = true;
+        let resumeIndex = candidates.length;
+        let resumeOffset = 0;
+        let resumeSkipThrough = 0;
+        const foldedText = (value: string, absoluteStart: number) => {
+          const text = caseSensitive ? value : value.toLocaleLowerCase();
+          const starts: number[] = [];
+          const ends: number[] = [];
+          let estimatedLength = 0;
+          for (let index = 0; index < value.length; ) {
+            const codePoint = value.codePointAt(index) ?? 0;
+            const width = codePoint > 0xffff ? 2 : 1;
+            const piece = caseSensitive
+              ? value.slice(index, index + width)
+              : value.slice(index, index + width).toLocaleLowerCase();
+            for (let unit = 0; unit < piece.length; unit += 1) {
+              starts.push(absoluteStart + index);
+              ends.push(absoluteStart + index + width);
+            }
+            estimatedLength += piece.length;
+            index += width;
+          }
+          if (estimatedLength !== text.length) {
+            starts.length = 0;
+            ends.length = 0;
+            for (let unit = 0; unit < text.length; unit += 1) {
+              const originalStart = Math.min(
+                value.length - 1,
+                Math.floor((unit * value.length) / Math.max(1, text.length)),
+              );
+              const originalEnd = Math.min(
+                value.length,
+                Math.max(
+                  originalStart + 1,
+                  Math.ceil(((unit + 1) * value.length) / Math.max(1, text.length)),
+                ),
+              );
+              starts.push(absoluteStart + originalStart);
+              ends.push(absoluteStart + originalEnd);
+            }
+          }
+          return { text, starts, ends };
+        };
+        const endOffsetForBytes = (text: string, start: number, budget: number) => {
+          let cursor = start;
+          let bytes = 0;
+          while (cursor < text.length) {
+            const codePoint = text.codePointAt(cursor) ?? 0;
+            const width = codePoint > 0xffff ? 2 : 1;
+            const byteWidth =
+              codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+            if (bytes + byteWidth > budget) break;
+            bytes += byteWidth;
+            cursor += width;
+          }
+          return { end: cursor, bytes };
+        };
+        for (let index = entryIndex; index < candidates.length; index += 1) {
+          const candidate = candidates[index];
+          if (!candidate) continue;
+          const startOffset = index === entryIndex ? offset : 0;
+          const previousEnd = index === entryIndex ? skipThrough : 0;
+          if (Date.now() - started >= maxMs || scannedBytes >= maxBytes) {
+            complete = false;
+            resumeIndex = index;
+            resumeOffset = startOffset;
+            resumeSkipThrough = previousEnd;
+            break;
+          }
+          if (candidate.version.encoding !== "utf-8") continue;
+          const content = await this.textFor(candidate.version, ctx);
+          if (content === null) continue;
+          const bounded = endOffsetForBytes(content, startOffset, maxBytes - scannedBytes);
+          const segment = content.slice(startOffset, bounded.end);
+          const folded = foldedText(segment, startOffset);
+          let foldedOffset = 0;
+          let lastMatchEnd = startOffset;
+          let extraMatchFound = false;
+          let timedOut = false;
+          while (true) {
+            if (Date.now() - started >= maxMs) {
+              timedOut = true;
+              break;
+            }
+            const found = folded.text.indexOf(foldedQuery, foldedOffset);
+            if (found < 0) break;
+            const lastUnit = found + Math.max(1, foldedQuery.length) - 1;
+            const matchStart = folded.starts[found] ?? startOffset;
+            const matchEnd = folded.ends[lastUnit] ?? matchStart + query.length;
+            foldedOffset = found + Math.max(1, foldedQuery.length);
+            if (matchEnd > bounded.end) break;
+            if (matchEnd <= previousEnd || matchStart < startOffset) continue;
+            if (matches.length >= limit) {
+              extraMatchFound = true;
+              break;
+            }
+            matches.push({
+              path: candidate.path,
+              fileRef: candidate.version.fileRef,
+              revision: candidate.version.revision,
+              offset: matchStart,
+              line: content.slice(0, matchStart).split("\n").length,
+              preview: content.slice(
+                Math.max(0, matchStart - 80),
+                Math.min(content.length, matchEnd + 80),
+              ),
+            });
+            lastMatchEnd = matchEnd;
+          }
+          scannedBytes += bounded.bytes;
+          if (extraMatchFound) {
+            complete = false;
+            resumeIndex = index;
+            resumeOffset = lastMatchEnd;
+            resumeSkipThrough = lastMatchEnd;
+            break;
+          }
+          if (timedOut) {
+            complete = false;
+            resumeIndex = index;
+            resumeOffset = lastMatchEnd;
+            resumeSkipThrough = lastMatchEnd;
+            break;
+          }
+          if (bounded.end < content.length) {
+            complete = false;
+            resumeIndex = index;
+            resumeOffset = Math.max(startOffset, bounded.end - overlapChars);
+            resumeSkipThrough = bounded.end;
+            break;
+          }
+          if (matches.length >= limit && index + 1 < candidates.length) {
+            complete = false;
+            resumeIndex = index + 1;
+            resumeOffset = 0;
+            resumeSkipThrough = 0;
+            break;
+          }
+        }
+        const nextCursor = complete
+          ? null
+          : encodeCursor({
+              kind: "search",
+              workspaceId: ctx.workspaceId,
+              path: prefix,
+              query,
+              caseSensitive,
+              fileRef: targetFileRef,
+              snapshot,
+              entryIndex: resumeIndex,
+              offset: resumeOffset,
+              skipThrough: resumeSkipThrough,
+            });
         result = {
+          ok: true,
+          query,
           matches,
-          complete: nextOffset < 0 || matches.length < (raw.limit ?? 30),
-          nextCursor:
-            nextOffset >= 0 && matches.length >= (raw.limit ?? 30)
-              ? encodeCursor({
-                  kind: "search",
-                  workspaceId: ctx.workspaceId,
-                  path: prefix,
-                  query,
-                  caseSensitive,
-                  offset: nextOffset,
-                })
-              : null,
+          scannedBytes,
+          complete,
+          nextCursor,
         };
         break;
       }

@@ -302,6 +302,41 @@ test("restores an unsent Inline question from its persisted page anchor after re
   ).toHaveValue(question);
 });
 
+test("continues and deletes an Inline anchor from its text hover strip", async ({ extension }) => {
+  const pageUrl = extension.page.url();
+  const question = "保留并删除锚点会话";
+  await selectText(extension.page, "h1");
+  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
+  await inline.getByRole("textbox", { name: "围绕选区提问" }).fill(question);
+  await expect
+    .poll(() => extension.drafts())
+    .toContainEqual(expect.objectContaining({ text: question }));
+  await inline.getByRole("button", { name: "关闭 Inline Agent" }).click();
+  await extension.page.reload();
+
+  const savedIcon = extension.page.getByRole("button", { name: "打开已保存 Inline 对话" });
+  await expect(savedIcon).toBeVisible();
+  await extension.page.locator("mark[data-web-assist-research]").hover();
+  await expect(extension.page.getByRole("button", { name: /继续对话：/ })).toBeVisible();
+  await savedIcon.focus();
+  await expect(extension.page.getByRole("button", { name: /继续对话：/ })).toBeVisible();
+  await extension.page.getByRole("button", { name: /删除对话：/ }).click();
+  const confirmation = extension.page.getByRole("alertdialog", { name: "删除 Inline 对话" });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "确认删除" }).click();
+
+  await expect(savedIcon).toBeHidden();
+  await expect
+    .poll(() => extension.rpc<unknown[]>("research.anchor.list", { pageUrl }))
+    .toHaveLength(0);
+  const remainingSessions = await extension.rpc<Array<{ conversation: { id: string } }>>(
+    "agent.list",
+    {},
+  );
+  expect(remainingSessions).toEqual([]);
+});
+
 test("keeps Inline and translation actions at least 44px on narrow touch layouts", async ({
   extension,
 }) => {

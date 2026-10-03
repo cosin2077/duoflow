@@ -111,6 +111,7 @@ export class ProviderFixtureServer {
   readonly requests = new Map<string, number>();
   readonly taskPrompts: string[] = [];
   readonly capturedPageSnapshots: unknown[] = [];
+  readonly capturedFileSystemResults: string[] = [];
   readonly customToolFetchRequests: Array<{ cookie?: string; marker?: string }> = [];
   sandboxPingRequests = 0;
   private primary?: Server;
@@ -588,6 +589,13 @@ export class ProviderFixtureServer {
       const messages = parsed.messages ?? [];
       const prompt = latestTaskPrompt(messages);
       this.taskPrompts.push(prompt);
+      if (prompt === "FORK_FILE_READ") {
+        this.capturedFileSystemResults.push(
+          ...messages
+            .filter((message) => message.role === "tool" && typeof message.content === "string")
+            .map((message) => message.content as string),
+        );
+      }
       if (prompt === "DOM_SNAPSHOT_STATE") {
         this.capturedPageSnapshots.push(
           ...messages.filter((message) => message.role === "tool").map(({ content }) => content),
@@ -623,6 +631,21 @@ export class ProviderFixtureServer {
         sendText(response, "快照语义已采集");
         return;
       }
+      if (prompt === "FORK_FILE_CREATE" && toolResultCount === 0) {
+        sendTool(response, "provider-fork-file-create", "file_system", {
+          action: "write",
+          path: "notes/fork.txt",
+          content: "分支复制内容",
+        });
+        return;
+      }
+      if (prompt === "FORK_FILE_READ" && toolResultCount === 0) {
+        sendTool(response, "provider-fork-file-read", "file_system", {
+          action: "read",
+          path: "notes/fork.txt",
+        });
+        return;
+      }
       if (
         prompt === "NOTIFICATION_ACTIVE" ||
         prompt === "STOP_FREEZE_ACTIVE" ||
@@ -643,7 +666,7 @@ export class ProviderFixtureServer {
         }
         if (count === 2) {
           sendTool(response, "provider-verify-html", "verify_html", {
-            html: `<!doctype html><html><body style="margin:0;background:#fff"><main style="width:100%;height:100vh;background:#16a34a;color:#fff;font:700 32px sans-serif;display:grid;place-items:center">VISIBLE SANDBOX</main><script>fetch(${JSON.stringify(`${this.primaryUrl}/sandbox-ping`)}).catch(() => console.error("sandbox network blocked"))</script></body></html>`,
+            html: `<!doctype html><html><body style="margin:0;background:#fff"><main style="width:100%;height:100vh;background:#16a34a;color:#fff;font:700 32px sans-serif;display:grid;place-items:center">VISIBLE SANDBOX</main><script>fetch(${JSON.stringify(`${this.primaryUrl}/sandbox-ping`)}).catch(() => console.error("sandbox network blocked"));setTimeout(()=>{throw new Error("sandbox html runtime boom")},0);setTimeout(()=>{throw new Error("sandbox html delayed runtime boom")},600)</script></body></html>`,
             timeout: 2_000,
             visual: true,
           });
@@ -662,7 +685,7 @@ export class ProviderFixtureServer {
         }
         if (count === 2) {
           sendTool(response, "provider-verify-js", "verify_js", {
-            code: 'throw new Error("sandbox runtime boom")',
+            code: 'setTimeout(()=>{throw new Error("sandbox runtime boom")},0);setTimeout(()=>console.error("sandbox delayed console boom"),180)',
             timeout: 2_000,
           });
           return;
@@ -733,7 +756,11 @@ export class ProviderFixtureServer {
                                     ? "鼠标活动已读取"
                                     : prompt === "TOOL_REATTACH"
                                       ? "工具重挂完成"
-                                      : "工具调用已完成";
+                                      : prompt === "FORK_FILE_CREATE"
+                                        ? "分支文件已写入"
+                                        : prompt === "FORK_FILE_READ"
+                                          ? "分支文件读取完成"
+                                          : "工具调用已完成";
         sendText(response, finalText);
         return;
       }

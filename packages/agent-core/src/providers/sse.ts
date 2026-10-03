@@ -6,6 +6,7 @@ import type { ModelStreamObserver } from "./types";
 
 export interface EventStreamDiagnostics {
   rawPreview: string;
+  rawTail?: string;
 }
 
 export async function* parseEventStream(
@@ -25,6 +26,9 @@ export async function* parseEventStream(
           if (diagnostics !== undefined && diagnostics.rawPreview.length < 300) {
             diagnostics.rawPreview += chunk.slice(0, 300 - diagnostics.rawPreview.length);
           }
+          if (diagnostics?.rawTail !== undefined) {
+            diagnostics.rawTail = `${diagnostics.rawTail}${chunk}`.slice(-8_192);
+          }
           controller.enqueue(chunk);
         },
       }),
@@ -41,7 +45,6 @@ export async function* parseEventStream(
             data: value.data,
             ...(value.event === undefined ? {} : { event: value.event }),
             ...(value.id === undefined ? {} : { id: value.id }),
-            ...(value.retry === undefined ? {} : { retry: value.retry }),
           });
         } catch {
           // Diagnostics must never affect provider transport or model output.

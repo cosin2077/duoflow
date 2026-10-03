@@ -20,8 +20,8 @@ const expectedBaseline = {
   // executes the exact stable source read for the current run so a concurrent
   // upstream edit cannot make an otherwise valid runtime probe stale.
   clientSha256: undefined,
-  serverVersion: "0.21.0",
-  serverSha256: "d0c3b0420ff778d51bd7d1dfbec0ba043f6a8a72ef8d702375c7fa82e8c84ac3",
+  serverVersion: "0.22.0",
+  serverSha256: "23fafb725e91cd9a26da2867d052ad4bbedfde78e579bff590f5b681b75770a2",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
@@ -30,12 +30,14 @@ export const supportedGmApis = new Set([
   "GM_cookie",
   "GM_deleteValue",
   "GM_download",
+  "GM_getTab",
   "GM_getResourceText",
   "GM_getValue",
   "GM_listValues",
   "GM_notification",
   "GM_openInTab",
   "GM_removeValueChangeListener",
+  "GM_saveTab",
   "GM_setClipboard",
   "GM_setValue",
   "GM_xmlhttpRequest",

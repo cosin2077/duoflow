@@ -445,9 +445,9 @@ async function readStream(
     if (event.type === "text") content += event.delta;
     if (event.type === "usage")
       usage = {
-        promptTokens: event.inputTokens,
-        completionTokens: event.outputTokens,
-        totalTokens: event.totalTokens,
+        promptTokens: event.inputTokens ?? 0,
+        completionTokens: event.outputTokens ?? 0,
+        totalTokens: event.totalTokens ?? 0,
         estimated: false,
       };
     if (event.type === "finish") finished = isNormalModelCompletion(event.reason);

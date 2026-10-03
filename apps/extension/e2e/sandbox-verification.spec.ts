@@ -30,6 +30,14 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
         observation: expect.stringContaining("sandbox runtime boom"),
       }),
     );
+  await expect
+    .poll(() => extension.toolCalls("verify_js"))
+    .toContainEqual(
+      expect.objectContaining({
+        status: "committed",
+        observation: expect.stringContaining("sandbox delayed console boom"),
+      }),
+    );
   await expect(extension.page.getByText("JavaScript sandbox 捕获完成")).toBeVisible();
 
   await composer.fill("SANDBOX_HTML_VISUAL");
@@ -53,6 +61,14 @@ test("verifies sandbox runtime errors, CSP isolation, visual pixels, and cleanup
         status: "committed",
         artifactIds: [expect.any(String)],
         observation: expect.stringContaining("sandbox network blocked"),
+      }),
+    );
+  await expect
+    .poll(() => extension.toolCalls("verify_html"))
+    .toContainEqual(
+      expect.objectContaining({
+        status: "committed",
+        observation: expect.stringContaining("sandbox html delayed runtime boom"),
       }),
     );
   expect(providerServer.sandboxPingRequests).toBe(0);

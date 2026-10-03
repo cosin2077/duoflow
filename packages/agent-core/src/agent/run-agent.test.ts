@@ -6,6 +6,7 @@ import {
 } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { ProviderStreamError } from "../providers/errors";
+import { OpenAiCompatibleProvider } from "../providers/openai-compatible";
 import type { ModelEvent, ModelProvider, ModelRequest } from "../providers/types";
 import { type AgentCheckpoint, type AgentToolDispatcher, runAgent } from "./run-agent";
 import { SteeringQueue } from "./steering";
@@ -244,7 +245,9 @@ describe("runAgent", () => {
 
   it.each([
     ["length", "truncated"],
+    ["truncated", "truncated"],
     ["content_filter", "filtered"],
+    ["filtered", "filtered"],
     ["vendor_stop", "unknown_finish"],
     ["stop", "invalid_tool_batch"],
   ])("preserves partial output and never dispatches tools for %s", async (reason, code) => {
@@ -305,6 +308,40 @@ describe("runAgent", () => {
     expect(checkpoints.at(-1)).toMatchObject({
       type: "notice",
       message: { kind: "notice", noticeLevel: "warn" },
+    });
+  });
+
+  it("retains provider reasoning usage even when it exceeds the output token count", async () => {
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider: new FixtureProvider([
+        [
+          { type: "text", delta: "answer" },
+          {
+            type: "usage",
+            inputTokens: 12,
+            outputTokens: 2,
+            totalTokens: 14,
+            reasoningTokens: 8,
+          },
+          { type: "finish", reason: "stop" },
+        ],
+      ]),
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.messages.at(-1)?.usage).toMatchObject({
+      inputTotal: 12,
+      outputTotal: 2,
+      reasoning: 8,
+      source: "provider",
     });
   });
 
@@ -1197,18 +1234,109 @@ describe("runAgent", () => {
     expect(attempts).toBe(1);
   });
 
+  it("retries an OpenAI-compatible role-only EOF before output", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          'data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":null}]}\n\n',
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          'data: {"choices":[{"delta":{"content":"Recovered"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        ),
+      );
+    const provider = new OpenAiCompatibleProvider(
+      {
+        id: "provider-openai-compatible",
+        name: "OpenAI compatible",
+        kind: "openai-compatible",
+        baseUrl: "https://provider.example/v1",
+        model: "test-model",
+        apiKey: "test-key",
+      },
+      fetch,
+    );
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: { maxRetries: 2, retryDelayMs: 0 },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(result.messages.at(-1)?.content).toBe("Recovered");
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not replay OpenAI-compatible partial text after clean EOF", async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          'data: {"choices":[{"delta":{"content":"Partial"},"finish_reason":null}]}\n\n',
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+    const provider = new OpenAiCompatibleProvider(
+      {
+        id: "provider-openai-compatible",
+        name: "OpenAI compatible",
+        kind: "openai-compatible",
+        baseUrl: "https://provider.example/v1",
+        model: "test-model",
+        apiKey: "test-key",
+      },
+      fetch,
+    );
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        retry: { maxRetries: 2, retryDelayMs: 0 },
+        async checkpoint() {},
+      }),
+    ).rejects.toMatchObject({
+      providerCode: "gateway_stream_terminated",
+      retryable: true,
+      eventCount: 1,
+      charCount: 7,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("retries a pre-output timeout and aborts the timed-out provider attempt", async () => {
     let attempts = 0;
     const provider: ModelProvider = {
       profile: new FixtureProvider([]).profile,
-      async *stream(_request, signal) {
+      async *stream(_request, signal, _observeFrame, onResponseStarted) {
         attempts += 1;
         if (attempts === 1) {
+          onResponseStarted?.();
           await new Promise<void>((_, reject) => {
             signal.addEventListener("abort", () => reject(signal.reason), { once: true });
           });
           return;
         }
+        onResponseStarted?.();
         yield { type: "text", delta: "After timeout" };
         yield { type: "finish", reason: "stop" };
       },
@@ -1225,6 +1353,7 @@ describe("runAgent", () => {
         },
       },
       retry: {
+        responseStartTimeoutRetries: 2,
         firstOutputTimeoutMs: 10,
         streamIdleTimeoutMs: 10,
         retryDelayMs: 0,
@@ -1235,6 +1364,345 @@ describe("runAgent", () => {
 
     expect(result.status).toBe("completed");
     expect(attempts).toBe(2);
+  });
+
+  it("permits two retries before the provider sends its first valid event", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(_request, signal, _observeFrame, onResponseStarted) {
+        attempts += 1;
+        if (attempts < 3) {
+          await new Promise<void>((_resolve, reject) => {
+            const abort = () => reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+            signal.addEventListener("abort", abort, { once: true });
+            if (signal.aborted) abort();
+          });
+          return;
+        }
+        onResponseStarted?.();
+        yield { type: "text", delta: "Recovered after response start timeout" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const onRetry = vi.fn();
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: {
+        maxRetries: 6,
+        retryBudgetMs: 1_000,
+        responseStartTimeoutMs: 10,
+        responseStartTimeoutRetries: 2,
+        firstOutputTimeoutMs: 20,
+        streamIdleTimeoutMs: 20,
+        preOutputTimeoutRetries: 1,
+        retryDelayMs: 0,
+        onRetry,
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(attempts).toBe(3);
+    expect(onRetry).toHaveBeenCalledTimes(2);
+    expect(onRetry.mock.calls.map(([, , attempt, limit]) => [attempt, limit])).toEqual([
+      [1, 2],
+      [2, 2],
+    ]);
+    expect(
+      onRetry.mock.calls.map(([error]) => (error as ProviderStreamError).timeoutPhase),
+    ).toEqual(["response_start", "response_start"]);
+  });
+
+  it("limits the response-start timeout to the remaining retry budget", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(_request, signal) {
+        attempts += 1;
+        await new Promise<void>((_resolve, reject) => {
+          const abort = () => reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+          signal.addEventListener("abort", abort, { once: true });
+          if (signal.aborted) abort();
+        });
+      },
+    };
+    const startedAt = Date.now();
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        retry: {
+          maxRetries: 2,
+          retryBudgetMs: 80,
+          responseStartTimeoutMs: 5_000,
+          responseStartTimeoutRetries: 2,
+          retryDelayMs: 0,
+        },
+        async checkpoint() {},
+      }),
+    ).rejects.toMatchObject({ timeoutPhase: "response_start" });
+
+    expect(attempts).toBe(1);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it("uses Retry-After for 429 retries and reports the effective retry limit", async () => {
+    const controller = new AbortController();
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      // biome-ignore lint/correctness/useYield: this provider fails before its first stream event.
+      async *stream() {
+        attempts += 1;
+        throw new ProviderStreamError("PROVIDER_ERROR", "provider rate limited", true, undefined, {
+          status: 429,
+          retryAfterMs: 120_000,
+        });
+      },
+    };
+    const retryDetails: Array<{ delay: number; attempt: number; limit: number }> = [];
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        signal: controller.signal,
+        retry: {
+          maxRetries: 6,
+          retryBudgetMs: 600_000,
+          onRetry: (_error, delay, attempt, limit) => {
+            retryDetails.push({ delay, attempt, limit });
+            controller.abort(new DOMException("stopped", "AbortError"));
+          },
+        },
+        async checkpoint() {},
+      }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+
+    expect(attempts).toBe(1);
+    expect(retryDetails).toHaveLength(1);
+    expect(retryDetails[0]?.delay).toBeGreaterThanOrEqual(120_000);
+    expect(retryDetails[0]?.delay).toBeLessThanOrEqual(121_000);
+    expect(retryDetails[0]).toMatchObject({ attempt: 1, limit: 6 });
+  });
+
+  it("does not announce a retry when Retry-After exhausts the remaining retry budget", async () => {
+    let attempts = 0;
+    const onRetry = vi.fn();
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      // biome-ignore lint/correctness/useYield: this provider fails before its first stream event.
+      async *stream() {
+        attempts += 1;
+        throw new ProviderStreamError("PROVIDER_ERROR", "provider rate limited", true, undefined, {
+          status: 429,
+          retryAfterMs: 60_000,
+        });
+      },
+    };
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        retry: { maxRetries: 6, retryBudgetMs: 60_000, onRetry },
+        async checkpoint() {},
+      }),
+    ).rejects.toMatchObject({ retryAfterMs: 60_000 });
+
+    expect(attempts).toBe(1);
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it("does not count usage metadata as first model output", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(_request, signal, _observeFrame, onResponseStarted) {
+        attempts += 1;
+        if (attempts === 1) {
+          yield {
+            type: "usage",
+            inputTokens: 10,
+            outputTokens: 0,
+            totalTokens: 10,
+          };
+          await new Promise<void>((_resolve, reject) => {
+            const abort = () => reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+            signal.addEventListener("abort", abort, { once: true });
+            if (signal.aborted) abort();
+          });
+          return;
+        }
+        onResponseStarted?.();
+        yield { type: "text", delta: "Recovered after usage-only response" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: {
+        maxRetries: 2,
+        responseStartTimeoutRetries: 2,
+        responseStartTimeoutMs: 20,
+        firstOutputTimeoutMs: 20,
+        streamIdleTimeoutMs: 20,
+        preOutputTimeoutRetries: 0,
+        retryDelayMs: 0,
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(attempts).toBe(2);
+    expect(
+      result.messages.some((message) =>
+        message.content.includes("Recovered after usage-only response"),
+      ),
+    ).toBe(true);
+  });
+
+  it("refreshes the stream idle deadline on output and never replays partial text", async () => {
+    let attempts = 0;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(_request, signal, _observeFrame, onResponseStarted) {
+        attempts += 1;
+        onResponseStarted?.();
+        yield { type: "text", delta: "first" };
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 60);
+          const abort = () => {
+            clearTimeout(timer);
+            reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+          };
+          signal.addEventListener("abort", abort, { once: true });
+          if (signal.aborted) abort();
+        });
+        yield { type: "text", delta: "second" };
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 60);
+          const abort = () => {
+            clearTimeout(timer);
+            reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+          };
+          signal.addEventListener("abort", abort, { once: true });
+          if (signal.aborted) abort();
+        });
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      retry: {
+        maxRetries: 1,
+        firstOutputTimeoutMs: 500,
+        streamIdleTimeoutMs: 100,
+        preOutputTimeoutRetries: 1,
+        retryDelayMs: 0,
+      },
+      async checkpoint() {},
+    });
+
+    expect(result.status).toBe("completed");
+    expect(attempts).toBe(1);
+    expect(result.messages.some((message) => message.content.includes("firstsecond"))).toBe(true);
+  });
+
+  it("stops an idle stream after partial output without starting another request", async () => {
+    let attempts = 0;
+    let attemptAborted = false;
+    const provider: ModelProvider = {
+      profile: new FixtureProvider([]).profile,
+      async *stream(_request, signal, _observeFrame, onResponseStarted) {
+        attempts += 1;
+        onResponseStarted?.();
+        yield { type: "text", delta: "partial" };
+        await new Promise<void>((_resolve, reject) => {
+          const abort = () => {
+            attemptAborted = true;
+            reject(signal.reason ?? new DOMException("aborted", "AbortError"));
+          };
+          signal.addEventListener("abort", abort, { once: true });
+          if (signal.aborted) abort();
+        });
+      },
+    };
+
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        retry: {
+          maxRetries: 3,
+          firstOutputTimeoutMs: 500,
+          streamIdleTimeoutMs: 20,
+          preOutputTimeoutRetries: 1,
+          retryDelayMs: 0,
+        },
+        async checkpoint() {},
+      }),
+    ).rejects.toThrow("made no progress");
+
+    expect(attempts).toBe(1);
+    expect(attemptAborted).toBe(true);
   });
 
   it("cancels a retry backoff immediately when the run is stopped", async () => {

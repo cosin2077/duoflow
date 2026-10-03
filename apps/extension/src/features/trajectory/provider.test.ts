@@ -88,6 +88,64 @@ describe("instrumentModelProvider", () => {
     );
   }, 15_000);
 
+  it("records provider frames only when detailed capture is enabled", async () => {
+    const runId = createId("run");
+    const frame = { data: '{"choices":[]}', event: "message" };
+    const provider: ModelProvider = {
+      profile,
+      async *stream(_request, _signal, observeFrame) {
+        observeFrame?.(frame);
+        yield { type: "text", delta: "answer" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const record = vi.fn();
+    const wrapped = instrumentModelProvider(
+      provider,
+      () => runId,
+      record,
+      () => true,
+    );
+    const received: ModelEvent[] = [];
+    for await (const event of wrapped.stream(
+      { messages: [], tools: [] },
+      new AbortController().signal,
+    )) {
+      received.push(event);
+    }
+
+    expect(received).toEqual([
+      { type: "text", delta: "answer" },
+      { type: "finish", reason: "stop" },
+    ]);
+    expect(record).toHaveBeenCalledWith(
+      runId,
+      "model.sse",
+      expect.objectContaining({ requestId: expect.any(String), sequence: 1, ...frame }),
+    );
+    expect(record).not.toHaveBeenCalledWith(runId, "model.checkpoint", expect.anything());
+  });
+
+  it("does not ask providers for raw frames when detailed capture is disabled", async () => {
+    const runId = createId("run");
+    const provider: ModelProvider = {
+      profile,
+      async *stream(_request, _signal, observeFrame) {
+        expect(observeFrame).toBeUndefined();
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const record = vi.fn();
+    const wrapped = instrumentModelProvider(provider, () => runId, record);
+    for await (const _event of wrapped.stream(
+      { messages: [], tools: [] },
+      new AbortController().signal,
+    )) {
+      // Consume the stream.
+    }
+    expect(record).not.toHaveBeenCalledWith(runId, "model.sse", expect.anything());
+  });
+
   it("records a partial failure and rethrows the same provider error", async () => {
     const runId = createId("run");
     const failure = new Error("provider disconnected");
