@@ -1574,7 +1574,7 @@ for (const scenario of [
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(3)',
           providerThirdInput: "#wa-provider-model",
           providerFourthRow:
-            '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(4)',
+            '[data-settings-section="provider"] .wa-form-grid > .wa-provider-actions',
           providerFourthInput:
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(4) input',
         }),

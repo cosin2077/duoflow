@@ -3653,3 +3653,58 @@ select:focus-visible {
     --wa-settings-placeholder: #a6aabd;
   }
 }
+
+.wa-icon-command svg {
+  width: 18px;
+  height: 18px;
+}
+.wa-settings-search-wrap > svg {
+  width: 16px;
+  height: 16px;
+}
+.wa-provider-form .wa-provider-actions {
+  display: grid;
+  grid-template-columns: var(--wa-settings-label-column) minmax(0, 1fr);
+  padding: 12px 0;
+}
+.wa-provider-form .wa-provider-actions button {
+  grid-column: 2;
+  width: auto;
+  justify-self: start;
+  min-height: 36px;
+  margin: 3px 0 0;
+  padding: 7px 12px;
+}
+@media (max-width: 640px) {
+  .wa-provider-form .wa-provider-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wa-provider-form .wa-provider-actions button {
+    grid-column: 1;
+  }
+}
+
+.wa-provider-form .wa-field-label {
+  line-height: 19px;
+}
+
+.wa-trajectory-conversation {
+  min-width: 0;
+}
+.wa-trajectory-conversation > header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--wa-settings-line);
+}
+.wa-trajectory-conversation > header small {
+  grid-column: 1 / -1;
+  color: var(--wa-settings-muted);
+  overflow-wrap: anywhere;
+}
+.wa-trajectory-conversation > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

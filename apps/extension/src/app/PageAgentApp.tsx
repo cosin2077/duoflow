@@ -1226,7 +1226,17 @@ export function PageAgentApp({
       .catch(() => {
         if (active) setRuntimeTasks([]);
       });
+    const timer = window.setInterval(() => {
+      if (!document.hidden)
+        void browserRuntimeTaskSource
+          .list()
+          .then((listed) => {
+            if (active) setRuntimeTasks(listed);
+          })
+          .catch(() => undefined);
+    }, 15000);
     return () => {
+      window.clearInterval(timer);
       active = false;
     };
   }, [browserRuntimeTaskSource]);

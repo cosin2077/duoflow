@@ -617,6 +617,19 @@ export class ProviderFixtureServer {
         connection: "keep-alive",
         "access-control-allow-origin": "*",
       });
+      if (prompt === "MONITOR_PRICE") {
+        if (!messages.some((message) => message.role === "tool"))
+          sendTool(response, "monitor-price", "monitor", {
+            action: "create",
+            title: "价格提醒",
+            selector: "#monitor-price",
+            condition: { kind: "number", op: "lte", value: 90 },
+            intervalMs: 5000,
+            timeoutMs: 60000,
+          });
+        else sendText(response, "监控已登记，等待不占用Agent运行；命中后可在任务中查看。");
+        return;
+      }
       if (prompt === "MARKDOWN_TABLE") {
         sendText(
           response,

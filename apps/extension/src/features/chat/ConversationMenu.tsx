@@ -580,6 +580,7 @@ export function ConversationMenu({
               <div className="wa-conversation-trajectory-actions">
                 <button
                   type="button"
+                  aria-busy={trajectoryBusy === "export"}
                   disabled={
                     !selectedConversation || !onExportTrajectory || trajectoryBusy !== undefined
                   }

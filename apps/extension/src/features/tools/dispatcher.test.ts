@@ -96,6 +96,30 @@ describe("tool timeout contracts", () => {
   });
 });
 
+describe("explicit failure receipts", () => {
+  it("reports returned ok:false as a failure while retaining its original receipt", async () => {
+    const tool = definition("receipt", "read");
+    const registry = new ToolRegistry();
+    const receipt = JSON.stringify({
+      ok: false,
+      code: "not_found",
+      error: "目标不存在",
+      fileRef: "ref-original",
+    });
+    registry.register(tool, async () => ({ observation: receipt }));
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    const result = await dispatcher.dispatch(await callFor(tool), {
+      mode: "read_only",
+      site: "https://example.test",
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      observation: receipt,
+      error: { message: "目标不存在" },
+    });
+  });
+});
+
 describe("full access policy", () => {
   it("bypasses ordinary guarded write approval only for the user main run", async () => {
     const write = definition("write_fixture");

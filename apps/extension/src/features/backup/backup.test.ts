@@ -76,6 +76,63 @@ const settings = SettingsSnapshotSchema.parse({
 });
 
 describe("encrypted backup", () => {
+  it("restores active monitors paused with no claim while preserving terminal evidence", async () => {
+    const source = new WebAssistDatabase(`monitor-backup-source-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`monitor-backup-dest-${crypto.randomUUID()}`);
+    databases.push(source, destination);
+    const base = {
+      version: 1,
+      title: "价格",
+      url: "https://example.test/price",
+      selector: "#price",
+      condition: { kind: "number", op: "gt", value: 1 },
+      state: "waiting",
+      revision: 1,
+      createdAt: 1,
+      deadlineAt: 100000,
+      checks: 0,
+      changeCount: 0,
+      notification: "none",
+      requestDigest: "a".repeat(64),
+    };
+    await source.runtimeTasks.put(
+      RuntimeTaskSchema.parse({
+        id: "monitor-active",
+        action: { type: "event", event: "monitor.check" },
+        schedule: { type: "interval", intervalMs: 5000 },
+        enabled: true,
+        nextRunAt: 5000,
+        claim: { token: "old", owner: "worker", scheduledAt: 5000, claimedAt: 1, expiresAt: 10000 },
+        createdAt: 1,
+        updatedAt: 1,
+        monitor: base,
+      }),
+    );
+    await source.runtimeTasks.put(
+      RuntimeTaskSchema.parse({
+        id: "monitor-terminal",
+        action: { type: "event", event: "monitor.check" },
+        schedule: { type: "interval", intervalMs: 5000 },
+        enabled: false,
+        nextRunAt: null,
+        createdAt: 1,
+        updatedAt: 1,
+        monitor: { ...base, state: "matched", notification: "sent" },
+      }),
+    );
+    const backup = await createPortableBackup(source, settings);
+    await restorePortableBackup(destination, backup);
+    expect(await destination.runtimeTasks.get("monitor-active")).toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+      monitor: { state: "paused" },
+    });
+    expect((await destination.runtimeTasks.get("monitor-active"))?.claim).toBeUndefined();
+    expect(await destination.runtimeTasks.get("monitor-terminal")).toMatchObject({
+      enabled: false,
+      monitor: { state: "matched", notification: "sent" },
+    });
+  });
   it("exports related records from one snapshot while another connection writes", async () => {
     const source = new WebAssistDatabase(`backup-source-${crypto.randomUUID()}`);
     const writer = new WebAssistDatabase(source.name);

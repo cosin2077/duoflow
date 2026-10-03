@@ -983,7 +983,7 @@ describe("complete browser Agent tools", () => {
     });
 
     await fileSystem.execute(
-      { action: "write", path, content: "another file", mode: "create" },
+      { action: "write", path, content: '"another file"', mode: "create" },
       fileContext,
     );
     await expect(
@@ -1000,7 +1000,7 @@ describe("complete browser Agent tools", () => {
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     expect(cancelled).toBe(false);
     await expect(fileSystem.execute({ action: "read", path }, fileContext)).resolves.toMatchObject({
-      content: "another file",
+      content: '"another file"',
     });
 
     const occupiedFile = (await fileSystem.execute({ action: "stat", path }, fileContext)) as {

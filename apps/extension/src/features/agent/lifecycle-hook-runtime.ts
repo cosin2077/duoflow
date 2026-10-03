@@ -119,7 +119,7 @@ interface Grant {
   target: LifecycleHookRuntimeTarget;
   controller: AbortController;
   fileStreams: Map<string, FileStreamStage>;
-  readSources: Map<string, { bytes: Uint8Array; file: Record<string, unknown> }>;
+  readSources: Map<string, Promise<{ bytes: Uint8Array; file: Record<string, unknown> }>>;
   ready?: Promise<void>;
 }
 
@@ -878,19 +878,34 @@ export class LifecycleHookRuntimeBroker {
             !this.options.readFile
           )
             throw domainError("PERMISSION_DENIED", "Hook文件原件读取需要已授权会话FileSystem");
-          let source = grant.readSources.get(args.fileRef);
-          if (!source) {
+          let pending = grant.readSources.get(args.fileRef);
+          if (!pending) {
             if (grant.readSources.size >= 2)
               throw domainError("QUOTA_EXCEEDED", "一次最多读取两份文件原件，请先释放已读取文件");
-            source = await this.options.readFile(
+            pending = this.options.readFile(
               { fileRef: args.fileRef },
               grant.stateConversationId,
               grant.target.origin,
               grant.controller.signal,
             );
+            grant.readSources.set(args.fileRef, pending);
+          }
+          let source: Awaited<typeof pending>;
+          try {
+            source = await pending;
             if (source.bytes.byteLength > 30 * 1024 * 1024)
               throw domainError("QUOTA_EXCEEDED", "文件原件超过30MiB");
-            grant.readSources.set(args.fileRef, source);
+          } catch (error) {
+            if (grant.readSources.get(args.fileRef) === pending)
+              grant.readSources.delete(args.fileRef);
+            throw error;
+          }
+          if (
+            grant.expiresAt <= this.now() ||
+            !(await this.options.isHookCurrent(grant.hookId, grant.revision, grant.target.origin))
+          ) {
+            this.revoke(parsed.data.token);
+            throw domainError("PERMISSION_DENIED", "原件读取期间Hook授权已失效");
           }
           grant.controller.signal.throwIfAborted();
           if (args.offset > source.bytes.byteLength)

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   PRIVILEGED_CUSTOM_TOOL_FETCH_CANCEL_MESSAGE,
+  PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE,
   PrivilegedCustomToolFetchBroker,
 } from "./privileged-custom-tool-fetch";
 
@@ -44,6 +45,50 @@ function result(token: string, observation: string) {
 }
 
 describe("PrivilegedCustomToolFetchBroker", () => {
+  it("binds original-file reads to conversation/document and reserves concurrent cache slots", async () => {
+    const resolves: Array<(value: { bytes: Uint8Array; file: Record<string, unknown> }) => void> =
+      [];
+    let resolveRead!: (value: { bytes: Uint8Array; file: Record<string, unknown> }) => void;
+    const readFile = vi.fn(
+      () =>
+        new Promise<{ bytes: Uint8Array; file: Record<string, unknown> }>((resolve) => {
+          resolveRead = resolve;
+          resolves.push(resolve);
+        }),
+    );
+    const broker = new PrivilegedCustomToolFetchBroker({ extensionId: "extension-id", readFile });
+    const grant = broker.issue({
+      runId,
+      conversationId: "conv-fixture",
+      target,
+      connectOrigins: [],
+    });
+    const call = (fileRef: string) => ({
+      type: PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE,
+      token: grant.token,
+      fileRef,
+      offset: 0,
+      limit: 2,
+    });
+    const one = broker.handleMessage(call("ref-1"), sender);
+    const same = broker.handleMessage(call("ref-1"), sender);
+    expect(readFile).toHaveBeenCalledOnce();
+    const two = broker.handleMessage(call("ref-2"), sender);
+    await expect(broker.handleMessage(call("ref-3"), sender)).resolves.toMatchObject({ ok: false });
+    expect(readFile).toHaveBeenCalledTimes(2);
+    resolveRead({ bytes: new Uint8Array([1, 2, 3]), file: { revision: "v1" } });
+    await expect(two).resolves.toMatchObject({
+      ok: true,
+      value: { bytes: 3, nextOffset: 2, complete: false },
+    });
+    resolves[0]?.({ bytes: new Uint8Array([1, 2, 3]), file: { revision: "v1" } });
+    await Promise.all([one, same]);
+    grant.revoke();
+    await expect(broker.handleMessage(call("ref-1"), sender)).resolves.toMatchObject({ ok: false });
+    void one.catch(() => {});
+    void same.catch(() => {});
+  });
+
   it("invokes the default fetch with the worker global receiver", async () => {
     const nativeFetch = vi.fn(function (this: unknown) {
       if (this !== globalThis) throw new TypeError("Illegal invocation");

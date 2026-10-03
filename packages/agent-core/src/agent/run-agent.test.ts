@@ -106,6 +106,53 @@ describe("runAgent", () => {
     expect(JSON.stringify(provider.requests[2]?.messages)).not.toContain("output-limit-recovery");
     expect(JSON.stringify(provider.requests[1]?.messages)).not.toContain('"broken":true');
   });
+  it("hands independent monitor waits off only for a successful current create/resume receipt", async () => {
+    const monitorTool = ToolDefinitionSchema.parse({ ...snapshotTool, name: "monitor" });
+    const original = userMessage();
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "monitor-call", name: "monitor", arguments: { action: "create" } },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "监控已登记" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [original],
+      tools: [monitorTool],
+      provider,
+      dispatcher: {
+        dispatch: async () => ({
+          ok: true,
+          observation: JSON.stringify({ ok: true, monitor: { enabled: true } }),
+        }),
+      },
+      checkpoint: async () => {},
+    });
+    expect(result).toMatchObject({ status: "completed", independentWait: true });
+  });
+  it("recovers length when the provider suppresses unparseable partial tool JSON and emits no text", async () => {
+    const provider = new FixtureProvider([
+      [{ type: "finish", reason: "length", toolCallsPresent: true }],
+      [
+        { type: "text", delta: "complete" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: { dispatch: async () => ({ ok: true }) },
+      checkpoint: async () => {},
+    });
+    expect(result).toMatchObject({ status: "completed", turns: 2 });
+    expect(JSON.stringify(provider.requests[1]?.messages)).toContain("output-limit-recovery");
+  });
   it("limits output recovery to two attempts and honors remaining turn budget", async () => {
     const provider = new FixtureProvider(
       Array.from({ length: 4 }, () => [

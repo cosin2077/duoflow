@@ -266,6 +266,7 @@ export function executeCustomTool(
   args: Record<string, unknown>,
   context: {
     runId: string;
+    conversationId?: string;
     site: string;
     target: {
       tabId: number;
@@ -284,6 +285,7 @@ export function executeCustomTool(
     }
     const grant = fetchBroker.issue({
       runId: RunIdSchema.parse(context.runId),
+      ...(context.conversationId ? { conversationId: context.conversationId } : {}),
       target: {
         tabId: context.target.tabId,
         frameId: context.target.frameId,
@@ -378,9 +380,26 @@ function privilegedCustomToolCode(
       arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
     });
   };
+  const readBytes = async (target = {}) => {
+    if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).some((key) => key !== "fileRef") || typeof target.fileRef !== "string" || !target.fileRef.trim()) throw new Error("特权原件读取需要当前会话fileRef");
+    const request = async (offset, release = false) => {
+      const reply = await chrome.runtime.sendMessage({ type: "web-assist.custom-tool.file", token: ${JSON.stringify(token)}, fileRef: target.fileRef, offset, limit: 262144, release });
+      if (!reply?.ok) throw new Error(reply?.error?.message || "文件原件不可读"); return reply.value;
+    };
+    let offset = 0; let bytes; let file;
+    try {
+      do { const part = await request(offset); if (!bytes) { if (!Number.isSafeInteger(part.bytes) || part.bytes > 30 * 1024 * 1024) throw new Error("文件原件大小无效"); bytes = new Uint8Array(part.bytes); file = part.file; }
+        const chunk = decode(part.base64); if (part.offset !== offset || part.nextOffset !== offset + chunk.byteLength || part.file?.revision !== file?.revision || (chunk.byteLength === 0 && !part.complete)) throw new Error("原件分块不完整或版本变化");
+        bytes.set(chunk, offset); offset = part.nextOffset; if (part.complete) break;
+      } while (offset < bytes.byteLength);
+      if (offset !== bytes.byteLength) throw new Error("文件原件不完整");
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join(""); if (hash !== file?.contentHash) throw new Error("文件原件SHA-256不匹配");
+      return { ok: true, bytes, file, contentType: file.contentType, complete: true };
+    } finally { await request(0, true).catch(() => undefined); }
+  };
   let result;
   try {
-    const value = await implementation(${JSON.stringify(args)}, Object.freeze({ fetch: privilegedFetch })${
+    const value = await implementation(${JSON.stringify(args)}, Object.freeze({ fetch: Object.freeze(Object.assign(privilegedFetch, { gm: privilegedFetch })), files: Object.freeze({ readBytes }) })${
       registrationContext === undefined ? "" : `, ${JSON.stringify(registrationContext)}`
     });
     const observation = JSON.stringify(value) ?? "null";

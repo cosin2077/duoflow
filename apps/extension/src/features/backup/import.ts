@@ -178,7 +178,24 @@ export async function restorePortableBackupUnlocked(
     await database.globalState.bulkPut(backup.records.globalState);
     await database.crossPageMailbox.bulkPut(backup.records.crossPageMailbox);
     await database.queuedInstructions.bulkPut(backup.records.queuedInstructions);
-    await database.runtimeTasks.bulkPut(backup.records.runtimeTasks);
+    await database.runtimeTasks.bulkPut(
+      backup.records.runtimeTasks.map((task) =>
+        task.monitor
+          ? {
+              ...task,
+              enabled: false,
+              claim: undefined,
+              nextRunAt: null,
+              monitor: {
+                ...task.monitor,
+                state: ["matched", "expired", "cancelled"].includes(task.monitor.state)
+                  ? task.monitor.state
+                  : ("paused" as const),
+              },
+            }
+          : task,
+      ),
+    );
     await database.runtimePlugins.bulkPut(backup.records.runtimePlugins);
     await database.runtimeEvents.bulkPut(backup.records.runtimeEvents);
     await database.modelCapabilities.bulkPut(backup.records.modelCapabilities);
