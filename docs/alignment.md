@@ -1,34 +1,35 @@
 # 上游对齐与完整性清单
 
-2026-10-03，两轮分域代码复核。本轮只整理文档，不修改实现、依赖、测试或机器账本。
+2026-10-03，已实施固定上游 `0.74.0 / b0e4978` 的新增功能和检查修复，并完成本机回归、严格视觉对照及两轴代码复核。
 
-**结论：已有可构建、可运行的核心链路，但尚不能称为“自身完整且全面对齐”。** 明确阻断包括动态上游漂移、仓库 lint 未通过、Markdown 表格差异；另外有 52 个 Client 区域未完成严格行为差分。实际运行结果见 [qa](../qa.md)，下一轮排序见 [todo](../todo.md)。
+**本轮是已落地的对齐实现，但仍不是全面行为/外部环境验收完成。** A02/A03/A05/A08 的已确认问题已修复，A04 关键状态通过严格浏览器差分。A06 仍有 52 个 mapped 区域，局部双运行时证据不扩大为全部行为分支；A07 真实外部环境待限定授权。执行期间上游另提交 `0.74.1 / 317649d`，本轮不将其混入固定 0.74.0 证据。
 
 ## 基线与证据口径
 
 | 对象 | 本轮事实 |
 | --- | --- |
-| 本项目阅读起点 | `fd0fd75b98f507c602a2d4078ebc5772587bc115`；扩展 `0.73.2`，Server `0.22.0` |
-| 本项目并行变化 | 初始干净；期间 `packages/agent-core/src/agent/run-agent.test.ts` 出现他人修改，保留；文档在独立 worktree 整理 |
-| 固定上游提交 | `faca17bf28d6188d7095123ac7860730e3dee78b`；Client `0.73.2`，Server `0.22.0` |
-| 实际上游工作区 | Client `0.74.0` 未提交且持续变化；审查后期另有 `src/http/openapi.ts` 与 mobile/settings 测试修改。不能称其干净或固定为一份快照 |
-| 固定 Client 指纹 | `faa69e02c1a85bba026abb19602b77eb965fe0e18ee4fcff91a7d9a34e043ebc`；73,320 行 |
-| 固定工具合同 | 63 个工具，SHA-256 `3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d`；本轮抽取 dirty 上游时仍相同 |
-| 固定上游行为测试 | 70 个文件，清单 SHA-256 `c00a22171fdb12f7d6bdacbb3dbd23ca185200461ccc23ad9f00e803e02aa71a`；不是 70 个已完成的双运行时对照 |
-| 固定 Server 指纹 | 38 个源文件，SHA-256 `23fafb725e91cd9a26da2867d052ad4bbedfde78e579bff590f5b681b75770a2`；本轮后期 OpenAPI 修改使其漂移 |
-| 机器账本 | 39 个文件、92 个区域、固定源行分区 80,483 行；本轮保留原样 |
+| 本项目实现起点 | `b1dc8c3`；隔离分支 `feature/full-alignment`；未改上游工作区 |
+| 固定上游提交 | `b0e49783b2d6664fee4266e7745d7215342178d0`；Client `0.74.0`，Server `0.22.0`；从提交对象读取，禁用 Git replace |
+| 实际上游后续变化 | 新提交 `317649d`，Client `0.74.1`，新增按钮忙碌状态及设置尺寸；live audit 报版本漂移，尚未纳入本轮实现 |
+| 固定 Client 指纹 | `baa2056edb9c7bbd1b0dcece000e0fa13718cc5366418dc933d0ff86da9dbaf8`；73,534 行 |
+| 固定工具合同 | 63 个工具，SHA-256 `3a3879c8d77e7c0f1fbbc4d5abc3ddac0a92afd0e50c57c55d73b6cfc6d4811d`；工具注册自身回归读取固定 surface index |
+| 固定上游行为测试 | 70 个文件，清单 SHA-256 `75271c1e5f7775d34d3995b1ee78373d5171af7eaacf3218d9b3a4299e1e84c2`；不是 70 个全量双运行时对照 |
+| 固定 Server 指纹 | 38 个源文件，SHA-256 `e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7`；Scalar 主题样式已同步并重验运行时 AST |
+| 机器账本 | 39 个文件、92 个区域、固定源行分区 80,697 行；受影响区域重新审阅映射，不抬高完整行为验收状态 |
 | **Client 实际账本状态** | **54 个区域：52 mapped、1 oracle-verified、1 native-upgrade-verified、0 unreviewed** |
 | Server 实际账本状态 | 38 个区域：36 source-verified、2 native-upgrade-verified；不是 Client 的增强计数 |
 
-此前文档“Client 3 个 native-upgrade-verified”错误地混入了 Server 的两个区域，本轮已纠正。行分区覆盖 100% 仅表示账本范围连续，不代表全部源码被本轮逐行读两遍，更不代表功能、UI 或业务任务 100% 等价。
+Client 与 Server 的增强计数分开维护。行分区覆盖 100% 仅表示账本范围连续，不代表全部源码被本轮逐行读两遍，更不代表功能、UI 或业务任务 100% 等价。
 
-`mapped` 表示上游区域到本地模块/测试的映射；`oracle-verified` 只表示该区域已有指定双运行时证据；`native-upgrade-verified` 只表示指定原生差异已有证据。本轮未扩大任何账本状态。
+`mapped` 表示上游区域到本地模块/测试的映射；`oracle-verified` 只表示该区域已有指定双运行时证据；`native-upgrade-verified` 只表示指定原生差异已有证据。本轮保留状态边界，仅补充新差分路径和复核笔记。
 
-## 两轮复核范围
+## 本轮实际实现与验证范围
 
-第一轮按入口和能力盘点：五个 workspace 包、432 个生产 TS/TSX 文件（119,609 行）的路径/符号/依赖索引，扩展 29 个 features 域、content/platform/entrypoints、上游 54 个 Client 区域与 38 个 Server 文件。索引用于发现遗漏，不冒充逐行阅读。
+审阅固定 0.74.0 相对 `faca17bf` 的增量，补齐安全 GFM 表格、引用/列表/代码边界、统一 Main/Inline/阅读卡呈现、菜单键盘和模态生命周期、面板窄屏布局、共享主题、模型高级字段/测试按钮顺序、固定保存状态栏、无效字段反馈及草稿回执竞态。清理不可用 Agent Storage UI 和 Archive v4 文案；同步 OpenAPI 主题样式。
 
-第二轮沿链路复查关键实现与失败边界：UI/RPC → Workflow/Provider → Dispatcher/executor → 持久提交/恢复；另外复核 FileSystem/共享存储/Archive、Hooks/Apps、Server/Companion、上游 dirty diff 和测试入口。重点交叉阅读下表模块及对应测试。**未完成全量逐分支双运行时审计、所有测试逐条源码审查和真实生产验收。**
+固定提交的 Git reader 与索引用于源码/行为 Oracle；live audit 另查实际工作树。新增 Git replace 回归，避免固定 SHA 被本机替换引用重定向。两轴代码复核发现的问题均有修正和针对性证据。
+
+浏览器对照覆盖空态、完成消息、工具调用、流式状态、设置共享区、待保存站点范围、桌面深色和移动明暗主题，仍保留原截图阈值；另验证重复工作台菜单操作和两宽度表格键盘滚动。未完成全部源码逐行阅读或 54 个区域的所有行为分支差分。
 
 ## 能力清单
 
@@ -43,17 +44,17 @@
 | 运行状态/队列/用户停止 | `features/supervisor`、`features/agent/workflow.ts`、`features/chat/drafts.ts` | 租约、checkpoint、持久 freeze、队列恢复；基本 Worker 恢复 E2E 通过 |
 | Auto Steering/失败反思 | `features/agent/{auto-steering-context,failure-reflection}.ts` | 有固定续跑指令、结构化判断、瞬态错误门控；业务成功不能由此推定 |
 | 子 Agent/跨 Tab | `features/agent/sub-agent.ts`、`features/runtime/{cross-tab-agent,background-tab-task}.ts` | 资源授权、只读子任务、独立 Run、持久终态回填；复杂跨页场景仍需验收 |
-| 工具注册/执行/审批 | `features/agent/tools.ts`、`features/tools/{registry,dispatcher,grants}.ts` | 63 项固定合同检查存在；当前 2 项测试因上游版本漂移失败 |
+| 工具注册/执行/审批 | `features/agent/tools.ts`、`features/tools/{registry,dispatcher,grants}.ts` | 63 项固定合同检查存在；固定合同回归已通过；live 漂移单独报告 |
 | DOM 快照/正文/稳定引用 | `content/{dom-snapshot,page-content,executor}.ts` | 有界快照、文本块、引用/文档授权；完整长页、虚拟列表/OOPIF 为差分项 |
 | 点击/输入/滚动/上传 | `content/dom-actions.ts`、`features/page-control/cdp/trusted-input.ts` | DOM 与 CDP、敏感字段守卫、文件上传限制；设备与真实站点待验 |
 | 鼠标活动 | `content/mouse-activity.ts` | 账本唯一 Client oracle-verified 区；不扩大为全部输入链验收 |
 | 网络/console/页面源码 | `content/network-observer.ts`、`features/page-control/cdp`、`features/page-source` | MAIN 持续观察、CDP 日志与源码/source map；跨 target、导航/清理待更广对照 |
 | DOM/CSS/UI 修改 | `content/page-modifications.ts`、`features/agent/page-modification-tools.ts` | 白名单、owner 归属与撤销；宿主样式和所有 UI 状态未完整比较 |
 | 截图/附件/产物/verify | `features/capture`、`features/artifacts`、`features/agent/file-tools.ts`、`content/sandbox-verifier.ts` | 区域/全页、Artifact、sandbox 静态/运行验证；真实视觉模型与 parser 边界待验 |
-| 文件工作区/分支 | `features/agent/{file-system,file-system-tools,workflow}.ts` | 分块、版本、授权、fork remap/回滚；本轮真实扩展分支复制并重读通过 |
+| 文件工作区/分支 | `features/agent/{file-system,file-system-tools,workflow}.ts` | 分块、版本、授权、fork remap/回滚；本机浏览器分支复制并重读通过 |
 | 共享资料/memo/变量 | `features/agent/{shared-store,conversation-state,state-tools}.ts` | namespace/revision/事务、var/Hook state；需真实跨标签和归档差分 |
 | Annotation V3/翻译/阅读辅助 | `features/research`、`features/agent/library-tools.ts` | pending/成功/失败标记、锚点、同组重试、删除会话；已实现，不应重列为功能空白 |
-| 设置/快捷键/通知 | `features/settings`、`features/notifications`、`platform/storage/settings.ts` | 全局/站点、显示高级、存储变更与回滚；有旧文案残留，见 A05 |
+| 设置/快捷键/通知 | `features/settings`、`features/notifications`、`platform/storage/settings.ts` | 全局/站点、显示高级、存储变更与回滚；旧服务文案已清理，无效字段会阻止保存并显示状态 |
 | 自定义工具/页面插件 | `features/extensions/gateway.ts`、`features/runtime/{site-tool-registration,plugins}.ts` | manifest、可信审批、Origin/Document、持久/临时区分；撤权竞态需差分 |
 | Lifecycle Hooks | `features/agent/lifecycle-hook*.ts` | MAIN/USER_SCRIPT、state/storage/watch、gmFetch、tools.call、文件分块；真实权限和 Worker 生命周期待验 |
 | Skill/演示 | `features/agent/{skill-guides,state-tools}.ts`、`content/skill-recording.ts` | draft/publish/参数脱敏/结构检查/可信步骤；缺独立业务验证记录 |
@@ -70,15 +71,15 @@
 
 | ID / 优先级 | 事实、影响与证据 | 后续完成条件 |
 | --- | --- | --- |
-| **A01 / P1** 上游漂移 | [baseline](../scripts/audit-upstream-alignment.mjs) 固定 0.73.2，实际 dirty 0.74.0；source/surface 审计失败。后期 Server `src/http/openapi.ts` CSS 变化也令 server-parity 失败 | 固定稳定输入，逐项审阅变更，再同步版本/指纹/账本；不能只更新数字 |
-| **A02 / P1** 检查未绿 | Biome 538 errors：502 来自随包 html2canvas-pro minified，其余 36 来自源码/测试/格式等。并非 538 个功能 bug，但阻断既定检查 | 明确 vendor 检查策略并处理自有文件错误；`pnpm check` 实际通过 |
-| **A03 / P2** Markdown 表格缺失 | dirty 上游 `mdRenderImpl` 新增 pipe table；[SafeMarkdown](../apps/extension/src/features/chat/SafeMarkdown.tsx) 和研究渲染只接 ReactMarkdown，无 GFM。相同表格输入实测输出 `<p>` | 安全呈现表格、对齐/转义/代码内竖线，Main/Inline/阅读卡一致，窄屏可用 |
-| **A04 / P2** 新 UI 增量 | 上游新增 `createActionMenu`、header/list 操作菜单、主题/移动布局/设置重排；扩展维持既有组件。上游工作中，未宣称每一处都是回归 | 稳定后对 Main/Inline/列表/设置逐状态差分并说明原生差异 |
-| **A05 / P2** 设置与服务合同残留 | [ServerView](../apps/extension/src/features/settings/ServerView.tsx) 仍写 agent_storage/Archive v4；生产 registry 没有 agent_storage，Server 也不声明 agent_home_v1。现有 adapter 会 capability fail closed，`/storage/files` 实测 404 | 清理或按能力隐藏旧入口，明确 Archive v5 与 Portable v6；不要误把 Server fs 当 Agent Home |
-| **A06 / P1 验收** 双运行时证据未完 | Client 52 mapped；局部 Provider/FileSystem/鼠标 Oracle 与各自单测不能替代全部行为差分 | 每区域补同初始状态/输入/可观察结果，失败恢复和适用视觉证据；再更新状态 |
-| **A07 / P1 验收** 外部环境未验 | 本轮只跑本机 fixture；生产 Server、真实 Provider/OAuth/Drive、完整 OOPIF/设备/用户浏览器生命周期无新证据 | 在明确环境与授权范围完成端到端验收，记录失败/回滚与残余限制 |
-| **A08 / P2** 可复现性 | [complete-tools](../apps/extension/src/features/agent/complete-tools.test.ts) 直接读取 sibling；[浏览器 Oracle](../apps/extension/e2e/oracle/upstream.ts) 的 clientSha256 为 undefined，会执行当次稳定 dirty 源码 | 固定每次比较输入并记录 hash；区分自身回归与追踪最新上游的 Oracle，不能把后者当固定基线结果 |
-| **A09 / P3** 模块维护 | background/workflow/PageAgentApp 为数千行，文档此前“薄入口”不实；旧 config/helper/Agent Home 残留仍在代码 | 后续独立评估拆分/清理，保留已有数据与测试合同；本轮不改代码 |
+| **A01 / P1** 基线与新漂移 | 0.74.0 已固定到 Git 提交，版本/hash/surface/ledger 和 Server AST 一致；执行期间出现后续 0.74.1 | 另行审阅 `317649d` 的 busy/尺寸增量；不能只更新数字。fixed audit 和 live audit 必须分开报告 |
+| **A02 / 已修复** 仓库检查 | 只排除随包 minified vendor；修复自有文件格式、导入和 hook 依赖；Biome 退出 0，保留既有 warnings | 后续新增代码继续遵循既定检查 |
+| **A03 / 已修复** Markdown | remark-gfm + CommonMark AST 位置处理，稳定共用表格组件；Main/Inline/阅读卡、代码内竖线、列表/引用、安全 URL，360/1280px 键盘滚动 | CommonMark 多 backtick 和容器语义明确属于原生差异；不复制上游解析缺陷 |
+| **A04 / 部分验收** UI | 主面板/会话行菜单、焦点、Tab/非模态栈、主题、窄面板输入布局、模型字段顺序、保存栏通过对应测试与严格视觉 Oracle | 尚非所有 Main/Inline/列表/设置状态的完整逐分支差分；0.74.1 的 busy/尺寸变化未对齐 |
+| **A05 / 已修复** 服务合同 | ServerView 移除不可用 agent_storage 默认目标 UI；保留已有存储数据；明确 Archive v5；无能力时不宣称 Agent Home | 真实可选服务和数据恢复属于 A07 |
+| **A06 / P1 验收** 区域证据 | 52 mapped 保持原状态；已有 FileSystem、Provider、鼠标、usage/反思 Oracle 固定输入，新补 Markdown 与关键 UI 差分 | 逐区域继续补完整可观察行为、失败恢复与适用视觉；不以单测总数或账本行覆盖替代 |
+| **A07 / P1 验收** 外部环境 | 已验隔离 Chromium/本机 HTTP fixture；尚无明确真实账号、Provider、Drive、生产服务及测试数据授权范围 | 限定外部目标后运行真实验收；本机 fixture 不证明生产 OAuth/业务结果 |
+| **A08 / 已修复** 可复现性 | 工具回归读取固定合同摘要；所有源码 Oracle 读取 `b0e4978` Git 对象并禁用 replacement；source/surface 同输入，Git replacement 2 项回归 | 运行源码 Oracle 需 sibling Git 仓库包含固定提交；缺输入时报错，不静默跳过 |
+| **A09 / P3** 模块维护 | 新增共用菜单/Markdown 组件，未做大规模入口重构或清除旧持久数据 | 大入口拆分独立评估，不把重构当本轮功能验收 |
 
 P1 验收项是完成声明的阻断，不表示已确认可利用漏洞。没有复现的运行问题不写成已确认 bug。
 
@@ -94,7 +95,7 @@ P1 验收项是完成声明的阻断，不表示已确认可利用漏洞。没�
 
 ## 源码账本逐区索引
 
-以下是**固定 0.73.2 账本**的 54 个 Client 区域，非对 dirty 0.74.0 的新验收。完整上游行号、符号、全部本地/测试路径和复核笔记保留在 [source ledger](upstream-source-ledger.json)；[surface index](upstream-surface-index.json) 保存工具/设置/路由表。
+以下是**固定 0.74.0 账本**的 54 个 Client 区域，非对后续 0.74.1 的验收。完整上游行号、符号、全部本地/测试路径和复核笔记保留在 [source ledger](upstream-source-ledger.json)；[surface index](upstream-surface-index.json) 保存工具/设置/路由表。
 
 | 区域 | 账本状态 | 本地主要入口 | 后续证据 |
 | --- | --- | --- | --- |

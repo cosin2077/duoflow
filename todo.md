@@ -1,18 +1,22 @@
 # 待办
 
-目标：全面对齐 `../web-assist-server`，以 Chrome 原生能力改进运行可靠性和扩展能力。当前能力/差异只维护在 [对齐清单](docs/alignment.md)，验证结果见 [qa.md](qa.md)。本轮仅文档整理。
+目标：全面对齐 `../web-assist-server`，以 Chrome 原生能力改进运行可靠性和扩展能力。当前能力/差异只维护在 [对齐清单](docs/alignment.md)，验证结果见 [qa.md](qa.md)。已落地固定 0.74.0 的实现与本机验证，完整验收仍未闭环。
 
-## 下一轮优先级
+## 尚未闭环
 
-- [ ] **A01 / P1** 固定上游稳定快照，审阅 `0.74.0` UI/Markdown 和 Server OpenAPI 增量，再同步 baseline、surface、source ledger 与 Oracle；不能只改 hash。
-- [ ] **A02 / P1** 恢复仓库检查：明确第三方 minified 资源的 lint 范围，处理其余 36 个错误；保留 lockfile 与依赖策略。
-- [ ] **A03 / P2** 补齐 Markdown 表格；同时验证嵌套列表、引用、转义竖线、链接、窄屏横向滚动。
-- [ ] **A04 / P2** 对齐新动作菜单、键盘/焦点、主题、移动布局及设置分组，分别验几何和行为。
-- [ ] **A05 / P2** 清理设置里的 Agent Storage/Archive v4 残留，明确 Server `agent_home_v1` 不可用时的 UI；保留实际 Archive v5 路径。
-- [ ] **A06 / P1 验收** 为剩余 52 个 Client mapped 区域补逐项行为差分；优先 Provider、工具超时/写入、FileSystem/Archive、Lifecycle Hooks、Apps/Drive、Remote。
-- [ ] **A07 / P1 验收** 目标 Chrome Worker 生命周期/OOPIF、真实 Provider、授权的 OAuth/Drive 与 Server 双向恢复；未通过前不宣称完整交付。
-- [ ] **A08 / P2** 把自身回归与动态 sibling Oracle 的输入要求说清并做可复现固定夹具；避免上游临时编辑让本地基础测试不可复现。
-- [ ] **A09 / P3** 在确认原生行为不退化后再拆分大入口/工作流/UI；本轮不重构。
+- [ ] **A01** 审阅执行期间新增的上游 `0.74.1 / 317649d`，实现 busy 状态和设置尺寸等增量，再更新固定基线。
+- [ ] **A04/A06** 52 个 Client mapped 区域的完整行为差分；已补的 Markdown、关键 UI 和已有局部 Oracle 不能替代未覆盖分支。
+- [ ] **A07** 在明确外部环境、账号和测试数据授权范围后，验真实 Provider、OAuth/Drive、生产 Server、Chrome 生命周期/OOPIF 和双向恢复。
+- [ ] **A09** 独立评估大入口拆分与历史配置/Agent Home 内部兼容模块，不删除已有数据。
+- [ ] 远端 main 最新状态：自动审批拒绝 fetch，尚未刷新远端引用。
+
+## 已实施
+
+- [x] **A02** 限定 vendor 检查范围并修复自有文件检查错误，Biome 通过。
+- [x] **A03** 安全 Markdown 表格、列对齐、引用/嵌套列表、代码内竖线、窄屏键盘横向滚动。
+- [x] **A04 局部** 动作菜单、焦点/模态栈、明暗主题、窄面板布局、模型字段顺序、保存栏、无效字段和草稿回执竞态。
+- [x] **A05** 删除不可用 Agent Storage UI、修正 Archive v5 文案，保留旧存储数据。
+- [x] **A08** 固定 Git 提交 Oracle、合同索引回归、禁用 Git replace；live 漂移单独检查。
 
 ## Chrome 增强路线
 
