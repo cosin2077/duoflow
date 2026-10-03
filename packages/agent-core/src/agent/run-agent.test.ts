@@ -879,6 +879,69 @@ describe("runAgent", () => {
     });
   });
 
+  it("sends file results as bounded references while keeping the raw checkpoint", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "tool-call", id: "provider-call-1", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "File saved." },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const preview = "A".repeat(2_000);
+    const observation = JSON.stringify({
+      ok: true,
+      resultType: "file",
+      filename: "report.txt",
+      fileRef: "file_ref_1",
+      revision: "revision_1",
+      size: 4_096,
+      preview,
+      content: "full file body",
+      previewDataUrl: "data:image/png;base64,full-image",
+      file: { path: "outputs/report.txt", privateBody: "private metadata" },
+    });
+    const checkpoints: AgentCheckpoint[] = [];
+
+    await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [snapshotTool],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true, observation };
+        },
+      },
+      async checkpoint(checkpoint) {
+        checkpoints.push(checkpoint);
+      },
+    });
+
+    const toolMessage = provider.requests[1]?.messages.at(-1);
+    const envelope = JSON.parse(String(toolMessage?.content)) as { payload: string };
+    const projected = JSON.parse(envelope.payload) as Record<string, unknown>;
+    expect(projected).toMatchObject({
+      ok: true,
+      resultType: "file",
+      filename: "report.txt",
+      fileRef: "file_ref_1",
+      path: "outputs/report.txt",
+      revision: "revision_1",
+      bytes: 4_096,
+      preview: "A".repeat(1_024),
+      previewTruncated: true,
+    });
+    expect(envelope.payload).not.toContain("full file body");
+    expect(envelope.payload).not.toContain("data:image/png");
+    expect(envelope.payload).not.toContain("privateBody");
+    expect(checkpoints.find(({ type }) => type === "tool-result")).toMatchObject({
+      message: { content: observation },
+    });
+  });
+
   it("prepares persisted messages into transient model input before each round", async () => {
     const provider = new FixtureProvider([
       [
