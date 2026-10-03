@@ -331,3 +331,32 @@ test("moves the run into an agent-created tab and continues there", async ({
   await expect(extension.page.getByText("新标签页任务已完成")).toBeVisible();
   await expect.poll(() => extension.runStatuses()).toContain("completed");
 });
+
+test("keeps conversation action menus operable after reopening the workbench", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.page.goto(`${providerServer.primaryUrl}/basic`);
+  await openAgent(extension.page);
+  await send(extension.page, "READ_TITLE");
+  await expect(extension.page.getByText("标题为 E2E Basic")).toBeVisible();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await extension.page.getByRole("button", { name: "工作台", exact: true }).click();
+    const trigger = extension.page.getByRole("button", { name: /^会话操作：/u }).first();
+    await trigger.click();
+    const menu = extension.page.getByRole("menu").last();
+    const rename = menu.getByRole("menuitem", { name: /^重命名 /u });
+    await expect(rename).toBeFocused();
+    await rename.press("Escape");
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await rename.click();
+    const editor = extension.page.getByRole("textbox", { name: "重命名会话" });
+    await editor.fill(`菜单验收 ${attempt}`);
+    await extension.page.getByRole("button", { name: "保存会话名称" }).click();
+    await expect(
+      extension.page.getByRole("menuitem", { name: `切换到 菜单验收 ${attempt}` }),
+    ).toBeVisible();
+    await extension.page.getByRole("button", { name: "关闭工作台" }).click();
+  }
+});

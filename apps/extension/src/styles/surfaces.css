@@ -486,7 +486,7 @@ select:focus-visible {
   --wa-settings-surface-soft: #f4f5fb;
   --wa-settings-text: #202439;
   --wa-settings-muted: #6b7084;
-  --wa-settings-label: #4c5167;
+  --wa-settings-label: #202439;
   --wa-settings-line: #e2e4ee;
   --wa-settings-code: #62677b;
   --wa-settings-accent: #5747ee;
@@ -3324,7 +3324,7 @@ select:focus-visible {
     --wa-settings-surface-soft: #2b2e3e;
     --wa-settings-text: #f1f2f7;
     --wa-settings-muted: #a6aabd;
-    --wa-settings-label: #d5d7e2;
+    --wa-settings-label: #f1f2f7;
     --wa-settings-line: #393d4f;
     --wa-settings-code: #b5b9ca;
     --wa-settings-accent: #9187ff;
@@ -3625,4 +3625,31 @@ select:focus-visible {
 .wa-settings-view [aria-invalid="true"] {
   border-color: var(--wa-settings-danger);
   outline: 1px solid var(--wa-settings-danger);
+}
+
+.wa-settings-card > .wa-save-footer {
+  border: 0;
+  border-bottom: 1px solid var(--wa-settings-line);
+  border-radius: 0;
+}
+.wa-save-footer.is-idle .wa-save-dot,
+.wa-save-footer.is-saving .wa-save-dot,
+.wa-save-footer.is-pending .wa-save-dot {
+  background: var(--wa-settings-muted);
+  box-shadow: none;
+}
+.wa-save-footer.is-invalid .wa-save-dot,
+.wa-save-footer.is-error .wa-save-dot {
+  background: var(--wa-settings-danger);
+  box-shadow: none;
+}
+
+.wa-form-grid > .wa-provider-actions {
+  grid-column: 1 / -1;
+}
+
+@media (prefers-color-scheme: dark) {
+  .wa-settings-view {
+    --wa-settings-placeholder: #a6aabd;
+  }
 }

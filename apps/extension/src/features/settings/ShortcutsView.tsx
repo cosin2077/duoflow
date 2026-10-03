@@ -33,6 +33,9 @@ export function ShortcutsView({
     isValid: (candidate) => ShortcutSettingsSchema.safeParse(candidate).success,
     resetSignal,
   });
+  const validation = ShortcutSettingsSchema.safeParse(draft);
+  const invalid = (field: keyof ShortcutSettings) =>
+    !validation.success && validation.error.issues.some((issue) => issue.path[0] === field);
   const change = <K extends keyof ShortcutSettings>(key: K, value: ShortcutSettings[K]) => {
     setDraft({ ...draft, [key]: value });
   };
@@ -62,6 +65,7 @@ export function ShortcutsView({
               aria-label="面板快捷键"
               placeholder="a 或 ctrl+shift+a"
               spellCheck={false}
+              aria-invalid={invalid("panel")}
               value={draft.panel}
               onChange={(event) => change("panel", event.currentTarget.value)}
               onBlur={flush}
@@ -78,6 +82,7 @@ export function ShortcutsView({
               aria-label="截图识别快捷键"
               placeholder="alt+s"
               spellCheck={false}
+              aria-invalid={invalid("screenshot")}
               value={draft.screenshot}
               onChange={(event) => change("screenshot", event.currentTarget.value)}
               onBlur={flush}
@@ -109,6 +114,7 @@ export function ShortcutsView({
                 aria-label="翻译快捷键"
                 placeholder="alt+t"
                 spellCheck={false}
+                aria-invalid={invalid("translate")}
                 value={draft.translate}
                 onChange={(event) => change("translate", event.currentTarget.value)}
                 onBlur={flush}
@@ -121,6 +127,7 @@ export function ShortcutsView({
                 aria-label="高亮快捷键"
                 placeholder="alt+y"
                 spellCheck={false}
+                aria-invalid={invalid("highlight")}
                 value={draft.highlight}
                 onChange={(event) => change("highlight", event.currentTarget.value)}
                 onBlur={flush}
@@ -133,6 +140,7 @@ export function ShortcutsView({
                 aria-label="注释快捷键"
                 placeholder="alt+n"
                 spellCheck={false}
+                aria-invalid={invalid("note")}
                 value={draft.note}
                 onChange={(event) => change("note", event.currentTarget.value)}
                 onBlur={flush}

@@ -46,6 +46,7 @@ function CustomToolsEditor({
       <textarea
         className="wa-input-f wa-textarea wa-tools-textarea"
         aria-label={accessibleLabel}
+        aria-invalid={invalid}
         disabled={disabled}
         value={value}
         placeholder={placeholder}

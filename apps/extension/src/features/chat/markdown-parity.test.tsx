@@ -35,6 +35,7 @@ const cases = [
     "table",
     "| 名称 | 内容 | 成本 |\n| :--- | :---: | ---: |\n| A\\|B | `x|y` | 12 |\n| C | **清晰** | 24 |",
   ],
+  ["quoted table", "> | 内容 |\n> | --- |\n> | `a|b` |"],
   ["nested list", "3. 一级\n   - 二级\n     - 三级\n4. 后续"],
   ["quotation", "> ## 引用\n>\n> - 一个\n> - 两个"],
   ["code fence", "```ts\nconst value = 'a|b';\n  keepIndent();\n```"],
@@ -51,7 +52,7 @@ function structure(html: string) {
     cells: [...node.querySelectorAll("th,td")].map((item) => [
       item.tagName,
       item.textContent,
-      (item as HTMLElement).style.textAlign,
+      (item as HTMLElement).style.textAlign || "left",
     ]),
     lists: [...node.querySelectorAll("ol,ul")].map((item) => [
       item.tagName,
@@ -80,8 +81,31 @@ describe("committed upstream Markdown behavior", () => {
       const node = document.createElement("div");
       node.innerHTML = chat;
       expect(node.querySelector(".wa-table-scroll")).toHaveAttribute("tabindex", "0");
-      expect(node.querySelectorAll('th[scope="col"]')).toHaveLength(3);
+      expect(node.querySelectorAll('th[scope="col"]')).toHaveLength(
+        expected.cells.filter(([tag]) => tag === "TH").length,
+      );
     }
+  });
+  it("keeps fence-like code lines and their table content unchanged", () => {
+    const text = "```txt\n```not-a-close\n| h |\n| --- |\n| `a|b` |\n```";
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(<SafeMarkdown>{text}</SafeMarkdown>);
+    expect(node.querySelector("code")?.textContent).toContain("`a|b`");
+    expect(node.querySelector("code")?.textContent).not.toContain("a\\|b");
+  });
+  it.each([
+    "- ```md\n  | h |\n  | --- |\n  | `a|b` |\n  ```",
+    "> ```md\n> code\n\n| h |\n| --- |\n| `a|b` |",
+    "| 内容 |\n| --- |\n| ``a`b|c`` |",
+  ])("respects CommonMark containers and multi-backtick code spans", (text) => {
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(<SafeMarkdown>{text}</SafeMarkdown>);
+    const code = node.querySelectorAll("code");
+    expect(code.length).toBeGreaterThan(0);
+    expect(
+      [...code].some((item) => item.textContent?.includes("a|b") || item.textContent === "a`b|c"),
+    ).toBe(true);
+    expect([...code].some((item) => item.textContent?.includes("a\\|b"))).toBe(false);
   });
   it("keeps HTML, script URLs and event attributes inert", () => {
     const text =

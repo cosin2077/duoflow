@@ -1,29 +1,45 @@
-/** Upstream accepts unescaped pipes inside table code spans; GFM needs them escaped. */
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+
+const parser = unified().use(remarkParse);
+interface MarkdownNode {
+  type: string;
+  position?:
+    | { start: { offset?: number | undefined }; end: { offset?: number | undefined } }
+    | undefined;
+  children?: MarkdownNode[] | undefined;
+}
+
+/** Escape table code pipes using CommonMark nodes so code blocks and containers stay intact. */
 export function prepareMarkdownTables(markdown: string): string {
-  const lines = markdown.split(/\r?\n/u);
-  let fence: string | undefined;
-  let table = false;
-  return lines
-    .map((line, index) => {
-      const marker = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
-      if (marker) {
-        if (!fence) fence = marker;
-        else if (marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
-        table = false;
-        return line;
-      }
-      if (fence) return line;
-      const next = lines[index + 1] ?? "";
-      const header =
-        line.includes("|") && /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/u.test(next);
-      if (header) table = true;
-      else if (!line.trim() || !line.includes("|")) table = false;
-      if (!table) return line;
-      return line.replace(
-        /(`+)(.*?)\1(?!`)/gu,
-        (span: string, ticks: string, content: string) =>
-          `${ticks}${content.replace(/(?<!\\)(?:\\\\)*\|/gu, (pipe) => `${pipe.slice(0, -1)}\\|`)}${ticks}`,
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  const visit = (node: MarkdownNode, tableParagraph = false) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined) return;
+    if (node.type === "paragraph") {
+      const lines = markdown
+        .slice(start, end)
+        .split(/\r?\n/u)
+        .map((line) => line.replace(/^(?: {0,3}>[ \t]?)+/u, ""));
+      tableParagraph = lines.some(
+        (line, index) =>
+          index > 0 &&
+          lines[index - 1]?.includes("|") &&
+          /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/u.test(line),
       );
-    })
-    .join("\n");
+    }
+    if (tableParagraph && node.type === "inlineCode") {
+      const source = markdown.slice(start, end);
+      const text = source.replace(/(?<!\\)(?:\\\\)*\|/gu, (pipe) => `${pipe.slice(0, -1)}\\|`);
+      if (text !== source) edits.push({ start, end, text });
+    }
+    for (const child of node.children ?? []) visit(child, tableParagraph);
+  };
+  if (!markdown.includes("|")) return markdown;
+  visit(parser.parse(markdown));
+  let result = markdown;
+  for (const edit of edits.sort((left, right) => right.start - left.start))
+    result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
+  return result;
 }

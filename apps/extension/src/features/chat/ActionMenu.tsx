@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { deepActiveElement, useUiRoot } from "../../platform/ui/ui-root";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
 
 type ActionButton = ReactElement<{ title?: string; children?: ReactNode; role?: string }>;
 
@@ -29,8 +30,12 @@ export function ActionMenu({
   const id = useId();
   const uiRoot = useUiRoot();
   const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const menu = useManagedDialog<HTMLDivElement>(
+    () => setOpen(false),
+    '[role="menuitem"]:not(:disabled)',
+    { enabled: open, trigger: trigger.current, modal: false, trapFocus: false },
+  );
   const [position, setPosition] = useState({ left: 8, top: 8 });
   const buttons = Children.toArray(children).filter(isValidElement) as ActionButton[];
   const close = (restore = false) => {
@@ -55,7 +60,7 @@ export function ActionMenu({
     menu.current
       .querySelector<HTMLButtonElement>("button:not(:disabled)")
       ?.focus({ preventScroll: true });
-  }, [open]);
+  }, [open, menu]);
   useEffect(() => {
     if (!open) return;
     const document = trigger.current?.ownerDocument;
@@ -85,7 +90,7 @@ export function ActionMenu({
       view?.removeEventListener("resize", viewport);
       view?.removeEventListener("scroll", scroll, true);
     };
-  }, [open, id]);
+  }, [open, id, menu]);
   return (
     <div className={`wa-action-menu${inline ? " wa-header-action-menu" : ""}`}>
       <button
@@ -131,7 +136,7 @@ export function ActionMenu({
               style={position}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={() => {
-                queueMicrotask(() => close());
+                queueMicrotask(() => close(true));
               }}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {

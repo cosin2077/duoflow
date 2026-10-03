@@ -617,6 +617,15 @@ export class ProviderFixtureServer {
         connection: "keep-alive",
         "access-control-allow-origin": "*",
       });
+      if (prompt === "MARKDOWN_TABLE") {
+        sendText(
+          response,
+          "| 名称 | 内容 | 成本 |\n| :--- | :---: | ---: |\n| A\\|B | `x|y` | 12 |\n| wide | " +
+            "verylongcell".repeat(25) +
+            " | 24 |",
+        );
+        return;
+      }
       const latestUserIndex = messages.findLastIndex(isPromptUserMessage);
       const hasToolResult =
         messages.findLastIndex((message) => message.role === "tool") > latestUserIndex;

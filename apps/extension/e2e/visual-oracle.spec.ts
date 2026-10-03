@@ -424,11 +424,15 @@ test("matches the upstream Settings shared structure before native upgrades", as
       },
       {
         name: "autosave",
-        upstream: upstreamCard.locator(":scope > .pc-settings-body > .pc-autosave-bar"),
-        extension: extensionCard.locator(":scope > .wa-settings-body > .wa-save-footer"),
+        upstream: upstreamCard.locator(":scope > .pc-autosave-bar"),
+        extension: extensionCard.locator(":scope > .wa-save-footer"),
       },
     ];
     for (const surface of surfaces) {
+      if (surface.name === "extensions") {
+        await upstreamSettings.getByRole("button", { name: "自定义扩展", exact: true }).click();
+      }
+
       const [upstreamElements, extensionElements] =
         surface.name === "header"
           ? await Promise.all([
@@ -793,7 +797,7 @@ test("matches the upstream Settings shared structure before native upgrades", as
         expect(extensionSettings).toContainText("服务与备份");
         expect(extensionSettings).toContainText("本地服务");
         expect(extensionSettings).toContainText("Google Drive 备份");
-        expect(extensionSettings).toContainText("Archive v4 自动备份目标");
+        expect(extensionSettings).toContainText("Archive v5 自动备份目标");
         expect(diff.width).toBeGreaterThan(0);
         continue;
       }
@@ -945,7 +949,7 @@ test("matches the upstream pending site-save scope before pinning a provider dra
       await upstreamSettings.locator('.pc-site-toggle[data-site-key="model"]').click();
       await options.locator('.wa-site-toggle[data-site-key="model"]').click();
       await Promise.all([
-        expect(upstreamSettings.locator(".pc-autosave-copy")).toHaveText("更改将自动保存"),
+        expect(upstreamSettings.locator(".pc-autosave-copy")).toHaveText("已保存"),
         expect(options.locator(".wa-save-copy")).not.toHaveText("编辑中，失焦后保存"),
       ]);
       const [upstreamAfterPin, extensionAfterPin] = await Promise.all([
@@ -1568,7 +1572,7 @@ for (const scenario of [
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(2) input',
           providerThirdRow:
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(3)',
-          providerThirdInput: "#wa-provider-custom-headers",
+          providerThirdInput: "#wa-provider-model",
           providerFourthRow:
             '[data-settings-section="provider"] .wa-form-grid > .wa-field:nth-child(4)',
           providerFourthInput:

@@ -170,7 +170,6 @@ export function SettingsView({
   const [settingsQuery, setSettingsQuery] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [hasInvalidSettings, setHasInvalidSettings] = useState(false);
-  const [expandedCategory, setExpandedCategory] = useState<string>();
   const [activeCategory, setActiveCategory] = useState(initialCategory ?? "overview");
   const [runtimeTaskSummary, setRuntimeTaskSummary] = useState<RuntimeTaskSummary>({
     count: 0,
@@ -274,10 +273,7 @@ export function SettingsView({
       if (!query) {
         section.hidden = false;
         for (const unit of units) {
-          unit.hidden =
-            unit.dataset.settingsLevel === "advanced" &&
-            !showAdvanced &&
-            category !== expandedCategory;
+          unit.hidden = unit.dataset.settingsLevel === "advanced" && !showAdvanced;
         }
         visibleSections += 1;
         continue;
@@ -297,7 +293,7 @@ export function SettingsView({
     if (settingsSearchEmpty.current) {
       settingsSearchEmpty.current.hidden = !query || visibleSections > 0;
     }
-  }, [settingsQuery, showAdvanced, expandedCategory]);
+  }, [settingsQuery, showAdvanced]);
   useEffect(() => {
     const flow = settingsFlow.current;
     if (!flow || (!initialCategory && !initialSection && !initialExtensionSection)) return;
@@ -480,6 +476,34 @@ export function SettingsView({
           version={extensionVersion()}
           {...(onClose === undefined ? {} : { onClose })}
         />
+        <footer
+          className={`wa-save-footer is-${
+            hasInvalidSettings
+              ? "invalid"
+              : saveState === "error"
+                ? "error"
+                : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
+                  ? "pending"
+                  : saveState
+          }`}
+          role="status"
+        >
+          <span className="wa-save-dot" aria-hidden="true" />
+          <span className="wa-save-copy">
+            {hasInvalidSettings
+              ? "配置存在无效字段，请修正后保存"
+              : saveState === "error"
+                ? "部分更改未保存"
+                : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
+                  ? "编辑中，失焦后保存"
+                  : saveState === "saving"
+                    ? "正在保存更改"
+                    : saveState === "saved"
+                      ? "所有更改已保存"
+                      : "更改会自动保存"}
+          </span>
+          {error ? <strong role="alert">{error}</strong> : null}
+        </footer>
         <div className="wa-settings-body">
           <div className="wa-settings-discovery">
             <div className="wa-settings-toolbar">
@@ -541,7 +565,6 @@ export function SettingsView({
                   onClick={() => {
                     setSettingsQuery("");
                     setActiveCategory(key);
-                    setExpandedCategory(key);
                     queueMicrotask(() => {
                       const section = settingsFlow.current?.querySelector<HTMLElement>(
                         `[data-settings-category="${key}"]`,
@@ -805,34 +828,6 @@ export function SettingsView({
               onChange={(enabled) => savePermission("pageExtensions", enabled)}
             />
           </div>
-          <footer
-            className={`wa-save-footer is-${
-              hasInvalidSettings
-                ? "invalid"
-                : saveState === "error"
-                  ? "error"
-                  : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
-                    ? "pending"
-                    : saveState
-            }`}
-            role="status"
-          >
-            <span className="wa-save-dot" aria-hidden="true" />
-            <span className="wa-save-copy">
-              {hasInvalidSettings
-                ? "配置存在无效字段，请修正后保存"
-                : saveState === "error"
-                  ? "部分更改未保存"
-                  : pendingSiteDrafts.provider || pendingSiteDrafts.systemPrompt
-                    ? "编辑中，失焦后保存"
-                    : saveState === "saving"
-                      ? "正在保存更改"
-                      : saveState === "saved"
-                        ? "所有更改已保存"
-                        : "更改将自动保存"}
-            </span>
-            {error ? <strong role="alert">{error}</strong> : null}
-          </footer>
         </div>
       </div>
     </main>
