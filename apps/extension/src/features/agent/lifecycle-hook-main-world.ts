@@ -717,8 +717,27 @@ export function lifecycleHookMainWorldCode(
         const source = options.response ?? options.stream ?? options.body;
         return files.save(source, options);
       },
-      stat: (path) => fileTool("stat", { path: String(path) }),
+      stat: (target) => fileTool("stat", typeof target === "string" ? { path: target } : target),
       read: (target) => fileTool("read", typeof target === "string" ? { path: target } : target),
+      readBytes: async (target = {}) => {
+        if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).some((key) => key !== "fileRef" && key !== "path") || Boolean(target.fileRef) === Boolean(target.path)) throw new Error("readBytes只接受fileRef或会话path二选一");
+        const info = await files.stat(target); const file = info.file;
+        if (!file || !file.fileRef || !Number.isSafeInteger(file.bytes) || file.bytes > 30 * 1024 * 1024) throw new Error("文件原件无效或超过30MiB");
+        const bytes = new Uint8Array(file.bytes); let offset = 0;
+        try {
+          do {
+            const part = await bridgeCall("files.readBytes", { fileRef: file.fileRef, offset, limit: 262144, release: false });
+            if (part.offset !== offset || part.bytes !== bytes.byteLength || part.file?.revision !== file.revision || part.nextOffset < offset || (part.nextOffset === offset && !part.complete)) throw new Error("原件分块版本或长度变化");
+            const binary = atob(part.base64); const chunk = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+            if (part.nextOffset !== offset + chunk.length) throw new Error("原件分块长度不匹配");
+            bytes.set(chunk, offset); offset = part.nextOffset; if (part.complete) break;
+          } while (offset < bytes.byteLength);
+          if (offset !== bytes.byteLength) throw new Error("文件原件不完整");
+          const actualHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+          if (actualHash !== file.contentHash) throw new Error("文件原件SHA-256不一致");
+          return { ok: true, bytes, file, contentType: file.contentType, complete: true };
+        } finally { await bridgeCall("files.readBytes", { fileRef: file.fileRef, offset: 0, limit: 1, release: true }, { allowAborted: true }).catch(() => undefined); }
+      },
     }) : undefined;
     const waitFor = async (condition, options = {}) => {
       const timeoutMs = Math.min(120_000, Math.max(1, Number(options.timeoutMs) || 30_000));

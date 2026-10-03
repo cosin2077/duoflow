@@ -32,7 +32,7 @@ export type PageCommandSender = (target: PageTarget, command: PageCommand) => Pr
 
 export type UploadAttachmentResolver = (
   input: { fileRef: string; name?: string; maxBytes?: number },
-  context: { conversationId?: string; signal?: AbortSignal },
+  context: { conversationId?: string; site: string; signal?: AbortSignal },
 ) => Promise<{
   name: string;
   mimeType: string;
@@ -1378,6 +1378,7 @@ export function registerPageTools(
                   ...(file.name === undefined ? {} : { name: file.name }),
                 },
                 {
+                  site: context.site,
                   ...(context.conversationId === undefined
                     ? {}
                     : { conversationId: context.conversationId }),

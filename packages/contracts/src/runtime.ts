@@ -1,6 +1,6 @@
 import { z } from "zod";
-
 import { ConversationIdSchema } from "./ids";
+import { MonitorRecordSchema } from "./monitor";
 
 const RuntimeIdentifierSchema = z
   .string()
@@ -58,6 +58,7 @@ export const RuntimeTaskSchema = z
     conversationId: ConversationIdSchema.optional(),
     schedule: RuntimeTaskScheduleSchema,
     action: RuntimeTaskActionSchema,
+    monitor: MonitorRecordSchema.optional(),
     misfire: z.enum(["coalesce", "run-once", "skip"]).default("coalesce"),
     enabled: z.boolean().default(true),
     nextRunAt: RuntimeTimestampSchema.nullable(),

@@ -7,6 +7,7 @@ import {
   createId,
   DomainErrorSchema,
   domainError,
+  MonitorObservationSchema,
   PageAnnotationTargetSchema,
   type PageTarget,
   RequestIdSchema,
@@ -169,6 +170,7 @@ import {
 import { CrossTabAgentService } from "../src/features/runtime/cross-tab-agent";
 import { RuntimeEventBus } from "../src/features/runtime/event-bus";
 import { connectRunLifecycle } from "../src/features/runtime/lifecycle";
+import { PageMonitorService } from "../src/features/runtime/monitor";
 import { pageCapabilityRevocation } from "../src/features/runtime/page-capability-revocation";
 import { createPagePluginRoute } from "../src/features/runtime/page-plugin-route";
 import { createPageSiteToolRoute } from "../src/features/runtime/page-site-tool-route";
@@ -1260,6 +1262,14 @@ export default defineBackground(() => {
         parsed.data.scope.origin === origin
       );
     },
+    readFile: async (target, conversationId, origin, signal) => {
+      const original = await fileSystem.readOriginal(target, {
+        workspaceId: `origin:${origin}:conversation:${conversationId}`,
+        ownerConvId: conversationId,
+        signal,
+      });
+      return { bytes: original.bytes, file: { ...original.file } };
+    },
     callTool: (input) => executeLifecycleHookToolCall(input),
   });
   let lifecycleHookResources: ReturnType<typeof loadLifecycleHookStaticResources> | undefined;
@@ -1507,6 +1517,39 @@ export default defineBackground(() => {
   const researchSearch = new DynamicAnySearchProvider({
     loadApiKey: async () => (await settings.getSnapshot()).services.search.apiKey || undefined,
   });
+  const monitorRuntime = new PageMonitorService({
+    database,
+    observe: async (url, selector, signal) => {
+      const candidates = documents
+        .list()
+        .filter((binding) => binding.frameId === 0 && binding.url === url);
+      for (const binding of candidates) {
+        signal.throwIfAborted();
+        try {
+          return MonitorObservationSchema.parse(
+            await pageCommandSender(pageTargetFromDocument(binding), {
+              type: "observeMonitor",
+              selector,
+            }),
+          );
+        } catch (error) {
+          if (signal.aborted) throw error;
+        }
+      }
+      return undefined;
+    },
+    notify: async (title, message) => {
+      await chrome.notifications.create(`monitor-${crypto.randomUUID()}`, {
+        type: "basic",
+        iconUrl: chrome.runtime.getURL("icons/icon-48.png"),
+        title,
+        message,
+      });
+    },
+    arm: async () => {
+      await runtimeScheduler.arm();
+    },
+  });
   pageTools = registerEnhancedControlTool(
     createBrowserToolRegistry(
       pageCommandSender,
@@ -1676,6 +1719,11 @@ export default defineBackground(() => {
         },
         legacyAnnotationTools: false,
         interpretScreenshot,
+        shouldInterpretScreenshot: async (site) =>
+          (await modelCapabilities.getVisionSupportFor(
+            await loadProviderProfile(undefined, site),
+          )) === "unsupported",
+        monitor: monitorRuntime,
         requestCompaction: async (runId) => (await workflow).requestCompaction(runId),
         openBackgroundTask: (runId, input) => backgroundTabTasks.dispatch(runId, input),
         isPageModificationEnabled: async () =>
@@ -2134,6 +2182,10 @@ export default defineBackground(() => {
       });
     },
     execute: async (task, signal) => {
+      if (task.monitor) {
+        await monitorRuntime.tick(task, signal);
+        return { status: "committed" };
+      }
       if (task.action.type === "event") {
         const plugin = (await runtimePlugins.list()).find(({ id }) => id === task.pluginId);
         const host =
@@ -2372,6 +2424,25 @@ export default defineBackground(() => {
                 })
                 .strict(),
               async ({ id, type, payload }) => (await supervisor).transition(id, type, payload),
+            )
+            .register(
+              "runtime.monitor.manage",
+              z
+                .object({
+                  id: z.string().min(1),
+                  action: z.enum(["pause", "resume", "cancel", "remove"]),
+                  expectedRevision: z.number().int().positive(),
+                })
+                .strict(),
+              async (input) => {
+                const task = await runtimeTasks.get(input.id);
+                if (!task?.monitor) throw domainError("NOT_FOUND", "监控不存在");
+                return monitorRuntime.execute(
+                  input,
+                  { site: task.monitor.url, source: "user", surface: "agent" },
+                  `ui:${crypto.randomUUID()}`,
+                );
+              },
             )
             .register("runtime.task.list", z.object({}).strict(), async () => runtimeTasks.list())
             .register("remote-control.status", z.object({}).strict(), async () => ({

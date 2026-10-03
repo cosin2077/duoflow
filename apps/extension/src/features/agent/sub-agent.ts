@@ -325,6 +325,7 @@ export function createSubAgentRunner(dependencies: SubAgentRunnerDependencies) {
     try {
       await saveCheckpoint("running");
       const result = await runAgent({
+        maxOutputLimitRecoveries: 0,
         runId,
         sessionId,
         messages,

@@ -5,7 +5,6 @@ import {
   type PageTarget,
   type ToolDefinition,
 } from "@web-assist/contracts";
-
 import { createRpcClient } from "../../platform/messaging/client";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ArtifactService } from "../artifacts/service";
@@ -17,6 +16,7 @@ import { registerPageSourceTools } from "../page-source/tools";
 import { PageAnnotationRepository, PageAnnotationService } from "../research/annotation-v3";
 import { AnnotationService } from "../research/annotations";
 import { MemoryService } from "../research/memory";
+import { PageMonitorService, registerMonitorTool } from "../runtime/monitor";
 import type { SearchProvider } from "../search/provider";
 import { type ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { type AgentConfigSettingsAdapter, registerAgentConfigTool } from "./agent-config-tools";
@@ -26,7 +26,7 @@ import {
   registerBrowserRuntimeTools,
 } from "./browser-runtime-tools";
 import { registerConversationTools } from "./conversation-tools";
-import { type FileSystemService, MAX_FILE_BYTES } from "./file-system";
+import { FileSystemService, MAX_FILE_BYTES } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 import { registerFileTools } from "./file-tools";
 import { registerAgentLibraryTool } from "./library-tools";
@@ -55,6 +55,30 @@ function createUploadAttachmentResolver(
     context.signal?.throwIfAborted();
     if (!context.conversationId) {
       throw domainError("PERMISSION_DENIED", "附件上传必须绑定当前会话");
+    }
+    if (fileRef.startsWith("fileRef")) {
+      const filesystem = new FileSystemService(database);
+      const original = await filesystem.readOriginal(
+        { fileRef },
+        {
+          workspaceId: `origin:${new URL(context.site).origin}:conversation:${context.conversationId}`,
+          ownerConvId: context.conversationId,
+          ...(context.signal ? { signal: context.signal } : {}),
+        },
+      );
+      if (
+        original.bytes.byteLength > MAX_UPLOAD_FILE_BYTES ||
+        (maxBytes !== undefined && original.bytes.byteLength > maxBytes)
+      )
+        throw domainError("QUOTA_EXCEEDED", "文件原件超过上传限制");
+      return {
+        name: name ?? original.file.path.split("/").at(-1) ?? "file",
+        mimeType: original.file.contentType,
+        base64: bytesToBase64(original.bytes),
+        size: original.bytes.byteLength,
+        fileRef,
+        revision: original.file.revision,
+      };
     }
     const artifactId = ArtifactIdSchema.parse(fileRef);
     const messages = await database.messages
@@ -97,6 +121,7 @@ function createUploadAttachmentResolver(
 }
 
 export interface BrowserToolDependencies {
+  monitor?: PageMonitorService;
   database: WebAssistDatabase;
   memories?: MemoryService;
   search: SearchProvider;
@@ -123,6 +148,7 @@ export interface BrowserToolDependencies {
   /** 生产路径关闭 userscript 已撤下的 annotate/reading-aid 工具；测试与迁移可显式保留。 */
   legacyAnnotationTools?: boolean;
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
+  shouldInterpretScreenshot?: ResearchToolDependencies["shouldInterpretScreenshot"];
   requestCompaction: BrowserRuntimeToolDependencies["requestCompaction"];
   openBackgroundTask?: BrowserRuntimeToolDependencies["openBackgroundTask"];
   renameConversation?: (
@@ -259,6 +285,11 @@ export function createBrowserToolRegistry(
     dependencies.fileSystem,
     createUploadAttachmentResolver(dependencies.database, dependencies.artifacts),
   );
+  registerMonitorTool(
+    registry,
+    dependencies.monitor ??
+      new PageMonitorService({ database: dependencies.database, observe: async () => undefined }),
+  );
   registerResearchTools(registry, send, {
     search: dependencies.search,
     annotations,
@@ -287,6 +318,9 @@ export function createBrowserToolRegistry(
     ...(dependencies.legacyAnnotationTools === undefined
       ? {}
       : { legacyAnnotationTools: dependencies.legacyAnnotationTools }),
+    ...(dependencies.shouldInterpretScreenshot
+      ? { shouldInterpretScreenshot: dependencies.shouldInterpretScreenshot }
+      : {}),
   });
   registerAgentLibraryTool(registry, {
     database: dependencies.database,

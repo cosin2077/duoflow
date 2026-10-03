@@ -656,7 +656,12 @@ export const ManageSkillRecordingCommandSchema = z
     (command) => command.action !== "cancel" || command.expectedState !== undefined,
     "Cancelling a skill recording requires its expected state",
   );
+const MonitorObserveCommandSchema = z
+  .object({ type: z.literal("observeMonitor"), selector: z.string().trim().min(1).max(1000) })
+  .strict();
+
 export const PageCommandSchema = z.discriminatedUnion("type", [
+  MonitorObserveCommandSchema,
   SnapshotCommandSchema,
   ClickCommandSchema,
   ClickAtCommandSchema,
