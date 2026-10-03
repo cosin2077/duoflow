@@ -100,6 +100,7 @@ export function ProviderForm({
   const [searchSecretDraft, setSearchSecretDraft] = useState("");
   const searchSecretResetSignalRef = useRef(resetSignal);
   const profileIdRef = useRef(profile?.id);
+  const previousProfileRef = useRef(profile);
   const resetSignalRef = useRef(resetSignal);
   const [testStatus, setTestStatus] = useState<string>();
   const [maxConversationsDraft, setMaxConversationsDraft] = useState(
@@ -139,6 +140,13 @@ export function ProviderForm({
     },
   });
   useEffect(() => {
+    const previousProfile = previousProfileRef.current;
+    const unchanged =
+      previousProfile === undefined
+        ? profile === undefined
+        : profile !== undefined && sameProviderProfile(previousProfile, profile);
+    previousProfileRef.current = profile;
+    if (unchanged && resetSignalRef.current === resetSignal) return;
     const sameProfile = profileIdRef.current === profile?.id;
     const sameResetSignal = resetSignalRef.current === resetSignal;
     const apiKeyDraft = sameProfile && sameResetSignal ? getValues("apiKey") : "";
@@ -216,11 +224,30 @@ export function ProviderForm({
     });
     if (!parsed.success) {
       if (silent) return undefined;
-      const baseUrlIssue = parsed.error.issues.find((issue) => issue.path[0] === "baseUrl");
-      if (baseUrlIssue) setError("baseUrl", { message: "API Base 需要是完整的 URL" });
-      else if (parsed.error.issues.some((issue) => issue.path[0] === "customHeaders")) {
-        setError("customHeaders", { message: "LLM Headers 配置无效，请检查名称、内容和数量" });
-      } else setError("root", { message: "模型配置不完整，请检查各字段" });
+      for (const field of [
+        "baseUrl",
+        "customHeaders",
+        "model",
+        "contextWindow",
+        "maxTurns",
+      ] as const) {
+        if (parsed.error.issues.some((issue) => issue.path[0] === field)) {
+          setError(field, {
+            message:
+              field === "baseUrl"
+                ? "API Base 需要是完整的 URL"
+                : field === "customHeaders"
+                  ? "LLM Headers 配置无效，请检查名称、内容和数量"
+                  : "字段值无效，请检查内容与范围",
+          });
+        }
+      }
+      if (
+        parsed.error.issues.some(
+          (issue) => !["baseUrl", "customHeaders"].includes(String(issue.path[0])),
+        )
+      )
+        setError("root", { message: "模型配置不完整，请检查各字段" });
       return undefined;
     }
     clearErrors();
@@ -417,6 +444,30 @@ export function ProviderForm({
           </SecretInput>
         </div>
         <div className="wa-field wa-span-two">
+          <label className="wa-field-label" htmlFor="wa-provider-model">
+            主模型
+          </label>
+          <span className="wa-field-control">
+            <input
+              id="wa-provider-model"
+              aria-label="主模型"
+              aria-invalid={Boolean(errors.model)}
+              data-provider-field="true"
+              data-provider-site-key="model"
+              data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
+              placeholder="deepseek-chat"
+              {...register("model", { required: true })}
+            />
+            {siteToggle("model", "主模型")}
+          </span>
+          <small>建议填写非思考的快速模型，日常网页操作响应更快。</small>
+        </div>
+        <div className="wa-provider-actions">
+          <button type="button" className="wa-outline-command" onClick={() => void test()}>
+            测试连接
+          </button>
+        </div>
+        <div className="wa-field wa-span-two" data-settings-level="advanced">
           <label className="wa-field-label" htmlFor="wa-provider-custom-headers">
             LLM 自定义 Headers
           </label>
@@ -447,25 +498,7 @@ export function ProviderForm({
             </small>
           </div>
         </div>
-        <div className="wa-field wa-span-two">
-          <label className="wa-field-label" htmlFor="wa-provider-model">
-            主模型
-          </label>
-          <span className="wa-field-control">
-            <input
-              id="wa-provider-model"
-              aria-label="主模型"
-              data-provider-field="true"
-              data-provider-site-key="model"
-              data-site-draft-pending={pendingSiteDraftKeys.includes("model") ? "1" : undefined}
-              placeholder="deepseek-chat"
-              {...register("model", { required: true })}
-            />
-            {siteToggle("model", "主模型")}
-          </span>
-          <small>建议填写非思考的快速模型，日常网页操作响应更快。</small>
-        </div>
-        <div className="wa-field">
+        <div className="wa-field" data-settings-level="advanced">
           <label className="wa-field-label" htmlFor="wa-provider-translation-model">
             翻译模型（可选）
           </label>
@@ -484,7 +517,7 @@ export function ProviderForm({
             {siteToggle("translationModel", "翻译模型（可选）")}
           </span>
         </div>
-        <div className="wa-field">
+        <div className="wa-field" data-settings-level="advanced">
           <label className="wa-field-label" htmlFor="wa-provider-vision-model">
             视觉模型（可选）
           </label>
@@ -535,6 +568,7 @@ export function ProviderForm({
           <span>Context 窗口</span>
           <input
             aria-label="Context 窗口"
+            aria-invalid={Boolean(errors.contextWindow)}
             data-provider-field="true"
             type="number"
             min={0}
@@ -564,6 +598,7 @@ export function ProviderForm({
           <span>最大轮次</span>
           <input
             aria-label="最大轮次"
+            aria-invalid={Boolean(errors.maxTurns)}
             data-provider-field="true"
             type="number"
             min={1}
@@ -673,11 +708,7 @@ export function ProviderForm({
           {errors.root.message}
         </p>
       ) : null}
-      <div className="wa-provider-actions">
-        <button type="button" className="wa-outline-command" onClick={() => void test()}>
-          测试连接
-        </button>
-      </div>
+
       {testStatus ? (
         <p className="wa-inline-status" role="status">
           {testStatus}

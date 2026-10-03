@@ -173,7 +173,10 @@ export function PermissionsView({
             onAgentChange({ ...agent, fullAccessEnabled });
           }}
         />
-        <div className="wa-field wa-capability-mode wa-capability-transport">
+        <div
+          className="wa-field wa-capability-mode wa-capability-transport"
+          data-settings-level="advanced"
+        >
           <span>LLM 请求通道</span>
           <SettingsSelect
             ariaLabel="LLM 请求通道"

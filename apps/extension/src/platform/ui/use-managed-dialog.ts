@@ -4,6 +4,7 @@ import { deepActiveElement, getFocusableElements } from "./ui-root";
 export interface ManagedDialogOptions {
   enabled?: boolean;
   modal?: boolean;
+  trapFocus?: boolean;
   trigger?: HTMLElement | null;
 }
 
@@ -25,11 +26,20 @@ function parentBranch(element: Element, scope: Node): Element | undefined {
   return root instanceof ShadowRoot && root !== scope ? root.host : undefined;
 }
 
-function applyInert(dialog: HTMLElement, scope: Node): void {
+function applyInert(
+  dialog: HTMLElement,
+  scope: Node,
+  ownedDialogs: readonly HTMLElement[] = [],
+): void {
   let branch: Element = dialog;
   for (let parent = parentBranch(branch, scope); parent; parent = parentBranch(branch, scope)) {
     for (const sibling of parent.children) {
-      if (sibling === branch || !(sibling instanceof HTMLElement) || sibling.tagName === "STYLE") {
+      if (
+        sibling === branch ||
+        !(sibling instanceof HTMLElement) ||
+        sibling.tagName === "STYLE" ||
+        ownedDialogs.some((owned) => sibling.contains(owned))
+      ) {
         continue;
       }
       if (!inertState.has(sibling)) inertState.set(sibling, sibling.inert);
@@ -43,8 +53,14 @@ function refreshInertState(): void {
   for (const [element, wasInert] of inertState) element.inert = wasInert;
   inertState.clear();
   for (const entries of dialogStacks.values()) {
-    const active = entries.at(-1);
-    if (active?.modal && active.dialog.isConnected) applyInert(active.dialog, active.scope);
+    const modalIndex = entries.findLastIndex((entry) => entry.modal);
+    const active = entries[modalIndex];
+    if (active?.dialog.isConnected)
+      applyInert(
+        active.dialog,
+        active.scope,
+        entries.slice(modalIndex + 1).map((entry) => entry.dialog),
+      );
   }
 }
 
@@ -66,6 +82,7 @@ export function useManagedDialog<T extends HTMLElement>(
   closeRef.current = onClose;
   const enabled = typeof options === "boolean" ? options : (options.enabled ?? true);
   const modal = typeof options === "boolean" ? true : (options.modal ?? true);
+  const trapFocus = typeof options === "boolean" ? true : (options.trapFocus ?? true);
   const explicitTrigger = typeof options === "boolean" ? undefined : options.trigger;
 
   useEffect(() => {
@@ -104,7 +121,7 @@ export function useManagedDialog<T extends HTMLElement>(
         closeRef.current();
         return;
       }
-      if (event.key !== "Tab") return;
+      if (event.key !== "Tab" || !trapFocus) return;
       const focusables = getFocusableElements(dialog);
       if (focusables.length === 0) {
         event.preventDefault();
@@ -152,7 +169,7 @@ export function useManagedDialog<T extends HTMLElement>(
         entry.trigger.focus({ preventScroll: true });
       }
     };
-  }, [enabled, explicitTrigger, initialFocus, modal]);
+  }, [enabled, explicitTrigger, initialFocus, modal, trapFocus]);
 
   return dialogRef;
 }

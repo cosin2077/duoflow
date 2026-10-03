@@ -35,6 +35,28 @@ describe("ActionMenu", () => {
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
+  it("lets Tab and Shift+Tab leave the menu without a focus trap", () => {
+    render(
+      <ActionMenu label="操作">
+        <button type="button">动作</button>
+      </ActionMenu>,
+    );
+    const trigger = screen.getByRole("button", { name: "操作" });
+    for (const shiftKey of [false, true]) {
+      fireEvent.click(trigger);
+      const action = screen.getByRole("menuitem");
+      const event = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      fireEvent(action, event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(trigger).toHaveFocus();
+    }
+  });
   it("runs an action once and closes on outside, viewport and another menu", async () => {
     const action = vi.fn();
     render(
@@ -54,6 +76,7 @@ describe("ActionMenu", () => {
     fireEvent.click(screen.getByRole("menuitem"));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(action).toHaveBeenCalledOnce();
+    expect(first).toHaveFocus();
     fireEvent.click(first);
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("menu")).toBeNull();

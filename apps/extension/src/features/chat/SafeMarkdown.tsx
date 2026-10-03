@@ -10,6 +10,7 @@ import ReactMarkdown, {
 import remarkGfm from "remark-gfm";
 import { lockDocumentScroll, useUiRoot } from "../../platform/ui/ui-root";
 import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
+import { MarkdownTable, MarkdownTableHeader } from "./markdown-components";
 import { prepareMarkdownTables } from "./markdown-tables";
 
 const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);/iu;
@@ -186,17 +187,8 @@ export function SafeMarkdown({
         components={{
           ...components,
           img: safeImage,
-          th: ({ node: _node, ...props }) => <th {...props} scope="col" />,
-          table: ({ node: _node, children, ...props }) => (
-            <section
-              className="wa-table-scroll"
-              // biome-ignore lint/a11y/noNoninteractiveTabindex: keyboard users scroll wide tables within this named region.
-              tabIndex={0}
-              aria-label="表格，可横向滚动"
-            >
-              <table {...props}>{children}</table>
-            </section>
-          ),
+          th: MarkdownTableHeader,
+          table: MarkdownTable,
         }}
         urlTransform={safeMarkdownUrlTransform}
       >

@@ -28,19 +28,27 @@ export async function readUpstreamFile(file = CLIENT_PATH, root = process.cwd())
     throw new Error("Invalid upstream file path");
   }
   const repository = await upstreamRepository(root);
-  const { stdout } = await exec("git", ["show", `${UPSTREAM_COMMIT}:${file}`], {
-    cwd: repository,
-    encoding: "buffer",
-    maxBuffer: 16 * 1024 * 1024,
-  });
+  const { stdout } = await exec(
+    "git",
+    ["--no-replace-objects", "show", `${UPSTREAM_COMMIT}:${file}`],
+    {
+      cwd: repository,
+      encoding: "buffer",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
   return stdout;
 }
 
 export async function readPinnedUpstreamSnapshot(root = process.cwd()) {
   const repository = await upstreamRepository(root);
-  const { stdout } = await exec("git", ["ls-tree", "-r", "--name-only", UPSTREAM_COMMIT], {
-    cwd: repository,
-  });
+  const { stdout } = await exec(
+    "git",
+    ["--no-replace-objects", "ls-tree", "-r", "--name-only", UPSTREAM_COMMIT],
+    {
+      cwd: repository,
+    },
+  );
   const paths = stdout.trim().split("\n");
   const serverPaths = paths
     .filter((file) => file.startsWith("src/") && file.endsWith(".ts") && !file.endsWith(".d.ts"))

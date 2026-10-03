@@ -169,6 +169,51 @@ describe("SettingsView", () => {
     expect(await screen.findByText("全局配置已保存")).toBeVisible();
   });
 
+  it("marks invalid shortcuts and model drafts in the save status and recovers after correction", async () => {
+    const initial = SettingsSnapshotSchema.parse({
+      providers: {
+        profiles: [
+          {
+            id: "primary",
+            name: "Primary",
+            kind: "openai-compatible",
+            baseUrl: "https://provider.example/v1",
+            model: "model",
+          },
+        ],
+        activeProfileId: "primary",
+      },
+    });
+    render(<OptionsApp settingsSource={sourceFor(initial)} />);
+    const shortcut = await screen.findByLabelText("面板快捷键");
+    fireEvent.change(shortcut, { target: { value: "ctrl+" } });
+    expect(shortcut).toHaveAttribute("aria-invalid", "true");
+    expect(await screen.findByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
+    fireEvent.change(shortcut, { target: { value: "ctrl+a" } });
+    await waitFor(() =>
+      expect(screen.queryByText("配置存在无效字段，请修正后保存")).not.toBeInTheDocument(),
+    );
+    await screen.findByText("全局配置已保存");
+    const model = screen.getByLabelText("主模型");
+    const user = userEvent.setup();
+    await user.clear(model);
+    await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "true"));
+    expect(screen.getByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
+    await user.type(model, "valid-model");
+    await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "false"));
+  });
+
+  it("category discovery keeps the global advanced preference unchanged", async () => {
+    const source = sourceFor(snapshot());
+    render(<OptionsApp settingsSource={source} />);
+    const navigation = await screen.findByRole("navigation", { name: "设置分类" });
+    const field = screen.getByLabelText("Context 窗口").closest(".wa-field");
+    fireEvent.click(within(navigation).getByRole("button", { name: "模型" }));
+    expect(field).not.toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "显示高级选项" })).not.toBeChecked();
+    expect(source.saveAgent).not.toHaveBeenCalled();
+  });
+
   it("provides the upstream category navigation, text search, and advanced disclosure", async () => {
     render(<OptionsApp settingsSource={sourceFor(snapshot())} />);
 

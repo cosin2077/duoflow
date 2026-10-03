@@ -4054,3 +4054,13 @@ mark.wa-research-text.is-pending {
   width: 18px;
   height: 18px;
 }
+
+.wa-composer textarea::placeholder {
+  color: #62677b;
+  opacity: 1;
+}
+@media (prefers-color-scheme: dark) {
+  .wa-composer textarea::placeholder {
+    color: #a6aabd;
+  }
+}
