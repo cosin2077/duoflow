@@ -107,6 +107,20 @@ describe("committed upstream Markdown behavior", () => {
     ).toBe(true);
     expect([...code].some((item) => item.textContent?.includes("a\\|b"))).toBe(false);
   });
+  it("keeps prose code before a table unchanged within the same paragraph", () => {
+    const text = "Intro `a|b`\n| h |\n| --- |\n| `c|d` |";
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(<SafeMarkdown>{text}</SafeMarkdown>);
+    expect(node.querySelector("p code")?.textContent).toBe("a|b");
+    expect(node.querySelector("td code")?.textContent).toBe("c|d");
+  });
+  it("leaves code untouched when header and delimiter column counts do not form a table", () => {
+    const text = "| Intro `a|b` | extra |\n| --- |";
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(<SafeMarkdown>{text}</SafeMarkdown>);
+    expect(node.querySelector("table")).toBeNull();
+    expect(node.querySelector("code")?.textContent).toBe("a|b");
+  });
   it("keeps HTML, script URLs and event attributes inert", () => {
     const text =
       "<script>alert(1)</script>\n\n[x](javascript:alert(1))\n\n| 名称 |\n| --- |\n| <img src=x onerror=alert(1)> |";

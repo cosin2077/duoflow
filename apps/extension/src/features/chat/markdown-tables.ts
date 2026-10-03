@@ -1,45 +1,62 @@
+import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
-const parser = unified().use(remarkParse);
+const commonMark = unified().use(remarkParse);
+const gfm = unified().use(remarkParse).use(remarkGfm);
 interface MarkdownNode {
   type: string;
   position?:
-    | { start: { offset?: number | undefined }; end: { offset?: number | undefined } }
+    | {
+        start: { offset?: number | undefined; line: number };
+        end: { offset?: number | undefined; line: number };
+      }
     | undefined;
   children?: MarkdownNode[] | undefined;
 }
 
-/** Escape table code pipes using CommonMark nodes so code blocks and containers stay intact. */
+/** Preserve upstream table code pipes while keeping CommonMark prose and code blocks intact. */
 export function prepareMarkdownTables(markdown: string): string {
-  const edits: Array<{ start: number; end: number; text: string }> = [];
-  const visit = (node: MarkdownNode, tableParagraph = false) => {
+  if (!markdown.includes("|")) return markdown;
+  const edits: Array<{ start: number; end: number; line: number; endLine: number; text: string }> =
+    [];
+  const walk = (node: MarkdownNode, visit: (node: MarkdownNode) => void) => {
+    visit(node);
+    for (const child of node.children ?? []) walk(child, visit);
+  };
+  walk(commonMark.parse(markdown), (node) => {
+    if (node.type !== "inlineCode") return;
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
-    if (start === undefined || end === undefined) return;
-    if (node.type === "paragraph") {
-      const lines = markdown
-        .slice(start, end)
-        .split(/\r?\n/u)
-        .map((line) => line.replace(/^(?: {0,3}>[ \t]?)+/u, ""));
-      tableParagraph = lines.some(
-        (line, index) =>
-          index > 0 &&
-          lines[index - 1]?.includes("|") &&
-          /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/u.test(line),
-      );
-    }
-    if (tableParagraph && node.type === "inlineCode") {
-      const source = markdown.slice(start, end);
-      const text = source.replace(/(?<!\\)(?:\\\\)*\|/gu, (pipe) => `${pipe.slice(0, -1)}\\|`);
-      if (text !== source) edits.push({ start, end, text });
-    }
-    for (const child of node.children ?? []) visit(child, tableParagraph);
+    if (start === undefined || end === undefined || !node.position) return;
+    const source = markdown.slice(start, end);
+    const text = source.replace(/(?<!\\)(?:\\\\)*\|/gu, (pipe) => `${pipe.slice(0, -1)}\\|`);
+    if (source !== text)
+      edits.push({
+        start,
+        end,
+        line: node.position.start.line,
+        endLine: node.position.end.line,
+        text,
+      });
+  });
+  if (!edits.length) return markdown;
+  const apply = (selected: typeof edits) => {
+    let result = markdown;
+    for (const edit of selected.toSorted((left, right) => right.start - left.start))
+      result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
+    return result;
   };
-  if (!markdown.includes("|")) return markdown;
-  visit(parser.parse(markdown));
-  let result = markdown;
-  for (const edit of edits.sort((left, right) => right.start - left.start))
-    result = result.slice(0, edit.start) + edit.text + result.slice(edit.end);
-  return result;
+  // Added backslashes do not change line numbers. GFM supplies actual table boundaries,
+  // including column counts and quote/list containers, rather than guessing from pipes.
+  const tables: Array<{ start: number; end: number }> = [];
+  walk(gfm.parse(apply(edits)), (node) => {
+    if (node.type === "table" && node.position)
+      tables.push({ start: node.position.start.line, end: node.position.end.line });
+  });
+  return apply(
+    edits.filter((edit) =>
+      tables.some((table) => edit.line >= table.start && edit.endLine <= table.end),
+    ),
+  );
 }

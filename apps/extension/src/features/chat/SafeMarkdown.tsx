@@ -1,5 +1,12 @@
 import { Minus, Plus, X } from "lucide-react";
-import { type ComponentProps, type ReactNode, useCallback, useEffect, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import ReactMarkdown, {
   type Components,
@@ -145,6 +152,7 @@ export function SafeMarkdown({
   children: string;
   components?: Components;
 }): ReactNode {
+  const markdown = useMemo(() => prepareMarkdownTables(children), [children]);
   const [lightboxImage, setLightboxImage] = useState<LightboxImage>();
   const uiRoot = useUiRoot();
   const closeLightbox = useCallback(() => setLightboxImage(undefined), []);
@@ -192,7 +200,7 @@ export function SafeMarkdown({
         }}
         urlTransform={safeMarkdownUrlTransform}
       >
-        {prepareMarkdownTables(children)}
+        {markdown}
       </ReactMarkdown>
       {lightboxImage ? (
         <MarkdownImageLightbox image={lightboxImage} onClose={closeLightbox} />

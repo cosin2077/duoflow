@@ -1,66 +1,60 @@
 # 当前验证记录
 
-2026-10-03。本轮仅文档修改；所有代码检查从主工作区执行，使用已有依赖、测试和本机夹具。生产代码起点 `fd0fd75`，扩展 `0.73.2`，Server `0.22.0`；Agent Core 测试包含期间出现的他人未提交测试变更。文档整理位于独立 worktree。
+2026-10-03，在隔离分支 `feature/full-alignment` 实施固定上游 `0.74.0 / b0e4978` 的对齐与审查修复。测试使用本机 fixture 和独立 Chromium，不访问用户浏览器、Google 账号、VPS 或生产 Provider。
 
-## 本轮结果
+**已确认的实现问题已修复，本轮尚不能声明全面对齐完成。** Client 仍有 52 个 mapped 区域；严格账本检查如实失败。执行期间实际上游另提交 `0.74.1 / 317649d`，live audit 如实报告漂移，固定基线审计不受影响。功能/验收范围见 [alignment](docs/alignment.md)。
 
-| 检查 | 结果 | 说明 |
+## 实际结果
+
+| 检查 | 本轮结果 | 证据范围 |
 | --- | --- | --- |
-| 全工作区 typecheck | 通过 | Contracts、Agent Core、Companion、Server、Extension；含 WXT prepare |
-| 全工作区 build | 通过 | Extension MV3、Server、Companion；扩展 manifest 0.73.2，总体约 5.78 MB；保留既有大 chunk warning |
-| Extension Vitest | **1,772 通过 / 2 失败**，208 文件 | 两项 complete-tools 测试均因 client version drift：expected 0.73.2 / received 0.74.0 |
-| Contracts | 64/64 通过 | 本轮执行 |
-| Agent Core | 184/184 通过 | 包含并行未提交测试，不等同纯 HEAD 测试数量 |
-| Companion | 26/26 通过 | 本轮未安装真实用户 Native Host |
-| Server | 217/217 通过 | 含本机 HTTP 集成，未部署 |
-| scripts | 42/42 通过 | 首轮 sandbox 41/42，唯一失败为 listen EPERM；允许 loopback 后复跑通过 |
-| 隔离 Chromium | **7/7 通过** | 页面/frame 注入、Provider fixture 工具链、分支文件复制并重读、跨源导航、Worker 恢复、停止冻结、HTTP Server 连接 |
-| `audit:repo` | 通过 | 当前文件与 Git 历史的既有凭据模式检查，不是全类别秘密扫描保证 |
-| `audit:upstream` | **失败** | Client dirty 0.74.0，固定 0.73.2 |
-| `audit:upstream:index` | **失败** | surface index drift |
-| `audit:source-ledger:progress` | **失败** | Client 行数/hash 漂移；初次 observed 73,427，固定 73,320；之后上游继续变化 |
-| `audit:server-parity` | **先通过，后失败** | 初次 36 source + 2 native；复读时上游 openapi.ts 出现 dark-mode CSS 修改，明确 source drift |
-| 严格 source-ledger | 未另行运行 | progress 已失败；旧账本本就还有 52 个 mapped 区域，不具备 complete 条件 |
-| Biome 2.5.9 | **538 errors / 1,211 warnings / 14 infos** | 检查 779 文件；502 errors 来自 vendor minified，其余 29 format、6 organizeImports、1 useExhaustiveDependencies；未自动修复 |
-| Markdown 表格最小复现 | 差异已确认 | ReactMarkdown 当前接线把 pipe table 渲染为 p，不生成 table |
-| Server 合同注入检查 | 符合当前实现 | health 200；capabilities 无 agent_home_v1；storage/files 与 config/dump 为 404；使用临时空目录并清理 |
+| Typecheck | 通过 | 全部 workspace 包，包含最终 Markdown 范围修正 |
+| Build | 通过 | Extension MV3、Server、Companion；扩展 0.74.0，约 5.91 MB；保留既有大 chunk warning |
+| Biome | 通过，36 warnings | vendor minified 精确排除；修复自有文件格式、导入和 hook 依赖；未关闭推荐规则 |
+| Extension Vitest | 210 文件、1,790 项完整回归通过 | 对第二个实现提交执行；之后 Markdown 范围新增/修正另有 13 项针对性验证，不能将未重跑的总数冒充一次新全量结果 |
+| Contracts / Agent Core / Companion | 64 / 184 / 26 项通过 | 固定 Git Provider/tool-output Oracle、普通单测；不证明外部模型 |
+| Server | 217 项通过 | 本机 HTTP、Archive、Remote、鉴权等 fixture；未部署 |
+| scripts | 44/44 通过 | 包含 2 项新增 Git replace/非法路径测试，临时共享对象仓库自动清理 |
+| 完整 Chromium | 首次最终回归 **84/88 通过，4 失败** | 2 项旧设置截图已按严格上游视觉结果更新；2 项 Hook USER_SCRIPT 授权唤醒在 5s fixture 检查超时，未确认产品回归 |
+| 最终受影响 Chromium | **6/6 通过** | 正常模式复查两项设置截图、两项 Hook、360/1280px 表格；不是更新截图模式的自证 |
+| 关键严格视觉 Oracle | 通过 | 空态、完成消息、工具调用、流式、设置共享区、站点待保存范围、桌面暗色及移动明暗；保留原几何/像素阈值 |
+| 新菜单浏览器验收 | 通过 | 两次工作台重开、菜单焦点/Escape、实际重命名，覆盖原 inert 问题 |
+| 表格双运行时浏览器验收 | 360/1280px 通过 | 同模型 fixture 输入；单元格/对齐一致；键盘焦点、ArrowRight 横向滚动、页面不横向溢出 |
+| 两轴复核 | 明确问题均修正 | 引用/列表围栏、表格前导正文、菜单动作焦点/inert/Tab、无效字段反馈与 Git replacement；独立 targeted 72 项通过，最终 Markdown 再复查 |
+| audit:repo | 通过 | 既有仓库凭据模式扫描；不是全类别秘密检测保证 |
+| 固定 upstream/index/server-parity | 通过 | b0e4978 输入；Server 36 AST 相同、2 原生增强 |
+| source-ledger progress | 通过 | 39 文件、92 区域、80,697 行覆盖；Client 52 mapped、1 Oracle、1 原生增强 |
+| 严格 source-ledger | **失败，52 mapped 未闭环** | 行覆盖、工具合同、关键链路和测试总数不替代全区完整行为差分 |
+| live upstream | **失败，后续 0.74.1** | 317649d 的 busy/设置尺寸增量不属于本轮 0.74.0 验收 |
 
-**没有运行整套 Chromium E2E，也没有复跑上游 Userscript 全量测试。** 旧文档中的 84/84 和 Userscript 2,008 等数字属于历史记录，不写成本轮结果。测试名中的 “real provider” 是本机 HTTP ProviderFixtureServer，不是真实外部模型。
+## 可复现入口
 
-## 可复现命令
-
-通常使用根 package.json 中的 pnpm scripts。本机默认 pnpm 启动器在受限网络中报告 `ERR_PNPM_PNPM_ENGINE_IDENTITY_UNVERIFIABLE`，这是工具环境问题，本轮没有关闭签名校验、改包管理器或重装依赖。使用已有 `/usr/local/bin/pnpm` 9.15.2 直接执行递归 scripts、或包内 bin；测试 Node 为 v23.11.1，并非 Node 22 专项兼容证明。
+最终复核 Node `v22.12.0`，已有 pnpm `9.15.2`；合并后的复核结果见文末。沿用 pnpm；受限环境使用已有 `/usr/local/bin/pnpm`，不关闭身份验证、不迁移包管理器。
 
 ```bash
-# 根目录：避免根 script 再调用默认 PATH 中受限的 pnpm 启动器
-/usr/local/bin/pnpm --recursive --if-present run typecheck
-/usr/local/bin/pnpm --recursive --if-present run build
-/usr/local/bin/pnpm --filter @web-assist/contracts --filter @web-assist/agent-core \
-  --filter @web-assist/companion --workspace-concurrency=1 run test --maxWorkers=1
-./node_modules/.bin/biome check .
-node --test scripts/*.test.mjs
-pnpm --filter @web-assist/server test
+rtk proxy /usr/local/bin/pnpm --recursive --if-present run typecheck
+rtk proxy /usr/local/bin/pnpm --recursive --if-present run build
+rtk proxy ./node_modules/.bin/biome check .
+rtk proxy node --test scripts/*.test.mjs
+rtk proxy node scripts/audit-upstream-alignment.mjs
+rtk proxy node scripts/audit-upstream-alignment.mjs --live
+rtk proxy node scripts/generate-upstream-surface-index.mjs --check
+rtk proxy node scripts/audit-upstream-server-parity.mjs
+rtk proxy node scripts/audit-upstream-source-ledger.mjs --allow-incomplete
 
 # apps/extension 目录
-./node_modules/.bin/vitest run --maxWorkers=1
-./node_modules/.bin/playwright test \
-  e2e/page-shell.spec.ts e2e/agent-workflows.spec.ts e2e/settings.spec.ts \
-  e2e/service-worker-recovery.spec.ts \
-  --grep 'injects one persistent|executes a page tool|forks a conversation|keeps the run across|connects to the HTTP Server|recovers an active run|user-stopped'
+rtk proxy ./node_modules/.bin/vitest run --maxWorkers=1
+rtk proxy ./node_modules/.bin/playwright test
 ```
 
-Server 和 scripts 的 HTTP fixture、Chromium 在允许本机监听/启动子进程的环境执行。未连接真实 VPS、Google、用户网页或生产模型，也未读取项目 `.env`。
+源码 Oracle 从 sibling Git 对象读取固定提交，并禁用 `git replace`；工具注册自身回归读取仓库已存合同摘要。缺固定 Git 输入时报错，不静默跳过。后续 upstream 与当前固定证据分开维护。
 
-## 验证边界与后续
+## 验证边界与运维状态
 
-1. 本机测试证明已覆盖路径能运行，不证明所有 63 工具行为、52 区域或所有页面完全对齐。
-2. Worker 测试使用隔离 Chromium 的受控重启；目标 Chrome 的自然休眠、Site Isolation/OOPIF、设备与权限交互仍需验收。
-3. OAuth/Drive、用户真实 Provider、生产 Server、跨客户端全量恢复和 Native Host 目标环境本轮未验。
-4. 上游持续编辑；初次通过的 server-parity 后来失效，不能冻结早期成功覆盖后续事实。
-5. 本轮不修复源代码问题，按 [A01–A09](docs/alignment.md) 继续。
+1. 52 区域的所有可观察行为/失败恢复与全 UI 状态差分尚未完成；账本不抬高状态。
+2. 外部真实 Provider、Google OAuth/Drive、生产 Server、完整 OOPIF/设备、实际用户 Chrome 生命周期和双向恢复未验；需先限定账号、目标和测试数据授权范围。
+3. 两个 Hook 唤醒超时单独复跑通过；没有足够证据认定具体产品缺陷或确定其环境原因。
+4. 自动审批拒绝 `git fetch origin`：未确认远端仓库归属与联网同步授权。只进行本地提交/合并，不宣称远端最新。
+5. 本轮未 push、deploy、publish，未修改 sibling 工作区、生产配置或真实用户数据。
 
-## 文档验收与清理
-
-本地 `main` 与缓存的 `origin/main` 在整理起点均为 `fd0fd75`。自动审批拒绝 `git fetch origin`（remote 信任/本轮范围限制），本轮未拉取远端；不声明远端当前状态。
-
-只提交 Markdown；保留 JSON 账本与测试源码。移除冗余历史计划，修正当前文档职责与相对链接。临时测试输出、脚本与检查日志在提取结果后清理；本轮 fixture 和 Chromium 均已退出，既有构建产物继续用于本地加载。文档变更的文件范围、链接与 diff whitespace 在提交前检查。
+本轮临时日志/测试目录在汇总后清理；主工作区的构建产物保留供本地加载。实际提交、主分支复核及 worktree 清理完成后追加确证，不提前宣称完成。

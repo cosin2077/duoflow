@@ -565,6 +565,7 @@ async function main() {
     baselineDate: new Date().toISOString().slice(0, 10),
     clientPath,
   });
+  ledger.baselineCommit = snapshot.commit;
   await writeFile(ledgerPath, `${JSON.stringify(ledger, null, 2)}\n`);
   process.stdout.write(
     `Updated ${path.relative(root, ledgerPath)}: ${Object.values(ledger.files).reduce((total, file) => total + file.lineCount, 0)} lines, ${ledger.regions.length} regions.\n`,
