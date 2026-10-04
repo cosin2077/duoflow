@@ -1,35 +1,23 @@
 # 待办
 
-目标：全面对齐 `../web-assist-server`，以 Chrome 原生能力改进运行可靠性和扩展能力。当前能力/差异只维护在 [对齐清单](docs/alignment.md)，验证结果见 [qa.md](qa.md)。已实施固定0.75.8增量与本机任务验证，完整验收仍未闭环。
+目标：全面对齐 `../web-assist-server`，利用Chrome原生能力改善可靠性和扩展能力。当前固定 **Client0.77.1 / Server0.22.1，c2c8c47**。功能与原生差异只维护在 [对齐清单](docs/alignment.md) / [upgrade](upgrade.md)，实际验证见 [qa](qa.md)。
 
-## 尚未闭环
+## 本轮已实施
 
-- [ ] **A01** 固定0.75.8已实施；等上游冲突解决，再审阅50e2f38及后续0.76.0稳定增量。
-- [ ] **A04/A06** 52 个 Client mapped 区域的完整行为差分；已补的 Markdown、关键 UI 和已有局部 Oracle 不能替代未覆盖分支。
-- [ ] **A07** 在明确外部环境、账号和测试数据授权范围后，验真实 Provider、OAuth/Drive、生产 Server、Chrome 生命周期/OOPIF 和双向恢复。
-- [ ] **A09** 独立评估大入口拆分与历史配置/Agent Home 内部兼容模块，不删除已有数据。
-- [ ] 远端 main 最新状态：自动审批拒绝 fetch，尚未刷新远端引用。
+- [x] 审阅并集成alignment-0768已提交的资源五域、callable、Memory、任务用量、Remote短轮询、通知与设置/Esc/折叠成果。
+- [x] Gemini输出预算、跨帧结束、MAX_TOKENS/SAFETY不派发、跨请求工具ID；流提前结束取消实际HTTP body。
+- [x] 单轮输出上限设置、管理工具、导入导出与请求/上下文预算冻结。
+- [x] 工具组后的compact/super、批准继续、Worker恢复首请求前压缩；完整原文及用户锚点保留。
+- [x] search_tools/call_tool的run/document/digest绑定及真实目标审批；代理源码/任意请求头和schema敏感集合脱敏。
+- [x] 内部结果隐藏/计数、分页进度与文件预览栈顶Esc。
+- [x] Server0.22.1沙箱初始化/readiness/systemd同步；固定71工具合同、surface和源码账本。
 
-- [x] 本轮97项正常模式Chromium、2359项单测、修复提交与本地合并；合并后复核通过。
+## 尚需完成
 
-## 已实施
+- [ ] 集成到main：主目录另有网站未提交任务与重叠QA/todo/upgrade内容；保留其内容，在协调完成后合并已验收分支。
+- [ ] A04/A06：52个Client mapped区域的全部可观察行为/失败恢复/适用视觉差分；单测和映射数量不能替代区域完成证据。
+- [ ] A07：明确目标账号/数据后验真实Provider、OAuth/Drive、生产Server、用户Chrome/OOPIF和双向恢复；本轮本机fixture不代表外部验收。
+- [ ] 真实Linux/systemd/Bubblewrap隔离与沙箱可用性；本轮launcher握手测试不代替目标部署。
+- [ ] A09：大入口和历史内部兼容模块的独立维护评估，不删除旧用户数据。
 
-- [x] **A02** 限定 vendor 检查范围并修复自有文件检查错误，Biome 通过。
-- [x] **A03** 安全 Markdown 表格、列对齐、引用/嵌套列表、代码内竖线、窄屏键盘横向滚动。
-- [x] **A04 局部** 动作菜单、焦点/模态栈、明暗主题、窄面板布局、模型字段顺序、保存栏、无效字段和草稿回执竞态。
-- [x] **A05** 删除不可用 Agent Storage UI、修正 Archive v5 文案，保留旧存储数据。
-- [x] **A08** 固定 Git 提交 Oracle、合同索引回归、禁用 Git replace；live 漂移单独检查。
-
-- [x] 0.75.8的monitor/analyze_image/输出恢复/原件/Provider busy/轨迹分组与UI尺寸。
-- [x] DOM值/敏感拒读、iframe模拟动作、解析就绪、导航后目标刷新；八类实际任务夹具，按独立状态/字节判定。
-
-## Chrome 增强路线
-
-M0本机实际工具任务夹具已接线；真实模型成功率仍未验，继续，再做 M1 有具体对账器的写入恢复、M2 业务结果证据、M3 Skill 验证。录制复用已有共享 Offscreen 与语义轨迹，按需推进 M4–M6；之后 M7 上下文/复杂 frame、M8 外部 Agent、M9 对照评测。各包的现状和验收见 [Kimi 路线](docs/research/kimi.md)，不得把计划标为已实现。
-
-## 完成门槛
-
-- [x] 所有包 typecheck/test/build 与仓库 check 通过；97项正常模式Chromium通过。
-- [ ] 审计与实际上游快照一致，Client 行为/UI 差异已验收或明确记为原生差异。
-- [ ] 核心浏览器流程、可选服务和数据恢复有对应证据，缺凭据/外部环境的项目标为未验收。
-- [ ] 文档链接、状态数字与证据一致；清理本轮测试资源，保留他人的修改。
+Chrome后续增强按 [M0–M9](docs/research/kimi.md) 继续：任务基线/具体写入对账已有局部证据，独立TaskOutcome、Skill执行证据与录制/评测仍按实际依赖推进。

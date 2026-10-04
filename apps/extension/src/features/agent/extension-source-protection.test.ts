@@ -87,3 +87,25 @@ describe("extension source protection", () => {
     ).toThrow("过期");
   });
 });
+
+it("masks credential arrays and objects in schema value trees while preserving schema structure", () => {
+  const protector = new ExtensionSourceProtection();
+  const original = {
+    type: "object",
+    properties: { token: { type: "string", default: "fixture-value" } },
+    default: {
+      token: ["fixture-array-private"],
+      password: { value: "fixture-object-private" },
+      count: 2,
+    },
+  };
+  const view = protector.json(original, "schema:fixture", "revision");
+  const visible = JSON.stringify(view.value);
+  expect(visible).not.toContain("fixture-array-private");
+  expect(visible).not.toContain("fixture-object-private");
+  expect(visible).toContain('"type":"string"');
+  expect(visible).toContain('"count":2');
+  expect(
+    protector.restoreJson(view.value, original, "schema:fixture", "revision", view.editToken),
+  ).toEqual(original);
+});

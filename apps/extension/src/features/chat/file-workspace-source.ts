@@ -60,7 +60,8 @@ export const chromeFileWorkspaceSource: FileWorkspaceSource = {
         ...(cursor === undefined ? {} : { cursor }),
       });
       const entries = page.entries.filter(
-        (entry): entry is WorkspaceFile & { type?: "file" } => entry.type !== "directory" && !isInternalWorkspacePath(entry.path),
+        (entry): entry is WorkspaceFile & { type?: "file" } =>
+          entry.type !== "directory" && !isInternalWorkspacePath(entry.path),
       );
       if (entries.length > 0 || page.nextCursor === null) return { ...page, entries };
       if (visited.has(page.nextCursor)) throw new Error("文件列表分页未前进，请刷新后重试");

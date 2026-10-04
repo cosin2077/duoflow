@@ -594,7 +594,12 @@ export class ProviderFixtureServer {
       }
       const parsed = (await readJson(request)) as ProviderRequest;
       const messages = parsed.messages ?? [];
-      this.requestBudgets.push({ prompt: latestTaskPrompt(messages), maxOutputTokens: parsed.max_completion_tokens });
+      this.requestBudgets.push({
+        prompt: latestTaskPrompt(messages),
+        ...(parsed.max_completion_tokens === undefined
+          ? {}
+          : { maxOutputTokens: parsed.max_completion_tokens }),
+      });
       const prompt = latestTaskPrompt(messages);
       this.taskPrompts.push(prompt);
       if (prompt === "FORK_FILE_READ") {

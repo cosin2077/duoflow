@@ -2308,6 +2308,7 @@ export default defineBackground(() => {
         },
         toolCallProtection,
         onRunTerminal: async (runId, status) => {
+          await database.globalState.delete(`tool-discovery:${runId}`);
           const run = await ready.getRun(runId);
           recorder.endRun(runId, {
             status: run?.status ?? status,

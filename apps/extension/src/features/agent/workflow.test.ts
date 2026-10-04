@@ -168,6 +168,124 @@ function parseAutoSteeringJudgeUserMessage(content: string): Record<string, unkn
 }
 
 describe("AgentWorkflow", () => {
+  it.each([false, true])(
+    "fulfills a persisted compaction before recovery without repeating a saved summary=%s",
+    async (savedSummary) => {
+      const database = createDatabase();
+      const conversationId = createId("conversation");
+      const user = CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "恢复前压缩",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const assistant = CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            id: "committed",
+            name: "compact_history",
+            arguments: { mode: "super" },
+            status: "committed",
+          },
+        ],
+        createdAt: 2,
+        updatedAt: 2,
+      });
+      const receipt = CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "tool",
+        content: "scheduled",
+        toolResult: {
+          toolCallId: "committed",
+          name: "compact_history",
+          result: "scheduled",
+          outputTrust: "trusted-status",
+          status: "completed",
+        },
+        createdAt: 3,
+        updatedAt: 3,
+      });
+      const messages = [user, assistant, receipt];
+      if (savedSummary)
+        messages.push(
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId,
+            role: "system",
+            content: validHandoffSummary(),
+            contextSummary: {
+              throughMessageId: receipt.id,
+              sourceLastMessageId: receipt.id,
+              mode: "super",
+              historyProjectionBudget: 0,
+              originalMessageCount: 3,
+              estimatedTokens: 20,
+            },
+            createdAt: 4,
+            updatedAt: 4,
+          }),
+        );
+      await new ConversationRepository(database).save(
+        ConversationSchema.parse({
+          id: conversationId,
+          title: "恢复压缩",
+          messageIds: messages.map((message) => message.id),
+          createdAt: 1,
+          updatedAt: 3,
+          revision: 3,
+        }),
+        messages,
+      );
+      const run = AgentRunSchema.parse({
+        id: createId("run"),
+        sessionId: createId("session"),
+        conversationId,
+        status: "running",
+        mode: "guarded",
+        target: target(),
+        providerProfileId: profile.id,
+        compactionRequestedThroughMessageId: assistant.id,
+        compactionRequestedMode: "super",
+        revision: 1,
+        eventSequence: 1,
+        createdAt: 1,
+        updatedAt: 3,
+      });
+      await database.runs.put(run);
+      const supervisor = await AgentSupervisor.open(database);
+      const kinds: string[] = [];
+      const workflow = new AgentWorkflow({
+        database,
+        supervisor,
+        loadProviderProfile: async () => profile,
+        createProvider: () => ({
+          profile,
+          async *stream(request) {
+            const summary = String(request.messages[0]?.content).startsWith("你是对话摘要助手");
+            kinds.push(summary ? "summary" : "main");
+            if (!summary)
+              expect(JSON.stringify(request.messages)).toContain("conversation-summary");
+            yield { type: "text" as const, delta: summary ? validHandoffSummary() : "恢复完成" };
+            yield { type: "finish" as const, reason: "stop" };
+          },
+        }),
+        tools: [],
+        dispatchTool: vi.fn(),
+      });
+      await workflow.recoverRun(run.id);
+      await workflow.waitForIdle(run.id);
+      expect(kinds).toEqual(savedSummary ? ["main"] : ["summary", "main"]);
+      expect((await workflow.getSnapshot(run.id))?.run.status).toBe("completed");
+    },
+  );
+
   it("pauses a discovered critical target using its actual policy instead of the read-only facade", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

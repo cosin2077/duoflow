@@ -1,44 +1,31 @@
 # 上游对齐与完整性清单
 
-2026-10-04，继续实施固定上游 `0.75.8 / 5605017`：monitor、analyze_image、输出恢复、文件原件、Provider busy、会话执行记录与UI，并修复本机业务验收发现的DOM/iframe/解析/导航问题。
+本轮固定 `c2c8c4798c513d6bd58f08a476cbc8f98bc539c8`：Client **0.77.1** / Server **0.22.1**。主起点 `c7b4392`，在 `feature/alignment-0771` 集成 `alignment-0768` 已提交成果并补齐后续增量；其他工作区的未提交内容保留。
 
-**关键业务链已实施，完整对齐仍未闭环。** Client52mapped保持；新增差分不扩大为全部行为等价。上游冲突现已解决，当前目标固定为0.76.8/79969d2；仍保留其他人未提交的attach测试改动。最终结果见 [qa](../qa.md)。
+**最新合同和关键运行链已实施，完整区域行为对齐仍需验收。** 具体运行结果只维护在 [qa](../qa.md)，后续事项见 [todo](../todo.md)。
 
-## 当前继续实施
+## 固定基线
 
-隔离分支 `feature/alignment-0768` 的参考提交为 `79969d2fc28219dc318e0c0534d44f97e6715eab`（Client0.76.8）。已接入任务用量/上下文、20秒短轮询、最大化/恢复、跨Shadow根栈顶Esc和通知投递未确认状态；这是候选实现，未合入main。任务周期已有固定79969d2双运行时差分，功能验证见qa。
-
-本轮新增Tools/Skill指南/Prompt三分区管理，版本CAS、源码/schema遮蔽、文件分页、历史Tool管理与消息诊断脱敏；真实Chrome三次审批与刷新链通过，固定79969d2源码保护新增4项差分；visual-only Oracle显式79969d2/SHA，面板及五分区设置原阈值通过。
-
-Scripts/callable已在下一批候选接入生产注册、版本审批、实际USER_SCRIPT调用和编辑器；同run调用、旧审批拒绝、nested独立审批/owner及编辑重载有Chrome证据，保存为隔离候选；实际超时/停止和旧lifecycleChrome共11/11、Archive元数据回归通过；两轴末轮未见新Scripts阻断。
-
-五分区实现已保存为候选提交c8ea414；Memory本批补齐旧正文/新索引与结构化记录的联合管理、启停/精确删除/内容编辑、分页与inactive搜索、真实审批/lease/CAS、旧草稿拒绝、长正文fileRef、运行时active目录及配置/归档索引保真。固定79969d2两项Memory双运行时差分通过；实际Chrome三项Memory流程通过，包括刷新后下一run排除停用正文。跨Chrome storage/IndexedDB的旧contains批量删除保持每个后端独立提交；第二后端失败返回明确部分完成回执，不声称全局原子。旧hostname Memory路径保留，端口/URL来源导入规范化，冲突来源拒绝覆盖。详见qa。
-
-Esc/长内容下一批已实施：页面与真实options两次Esc、独立确认栈、全局不再提醒保存回执/失败重试；基础键盘层保留轨迹焦点，多笔保存关闭不掩盖旧失败；异步长表格隐藏/刷新/展开有实际Chrome证据，严格设置视觉仍通过。完整工作区2461项通过，详细见qa。
-
-下一步追踪MV3唤醒握手的间歇失败，网络流提前退出取消与旧manage_lifecycle_hooks模型入口退休已完成本批：86项Provider合同、脚本11项Chrome与真实HTTP开放body取消通过；下一步再迁移通用固定合同/索引/账本至79969d2，并为52个mapped区域补完整行为差分。Scripts/callable已有主Agent、nested审批/owner、中止/超时/归档/UI证据，继续区域级复核；不能只改版本号，也不能把本批回归数量换算为全区对齐。
-
-## 上一轮已验证基线与证据
-
-| 对象 | 本轮事实 |
+| 对象 | 当前证据 |
 | --- | --- |
-| 起点 | 本地main835d08a；feature/alignment-0758；保留其他工作区 |
-| 固定上游 | 56050177388676c92bfb71bd12fb8155b4956a2a；Client0.75.8 / Server0.22.0；Git对象，禁用replace |
-| Client指纹 | c20748c4f82f3f4f6193780a4ae7e6e10e7666b4058ca1ba9d4ff09b8b858b3b；74,635行 |
-| 工具合同 | 65工具；65c52ae1714285ea840e9a5f76c24175a6c136e4e5a5a8b8dfd3daf0bfcd4339 |
-| 行为清单 | 73上游测试文件；c0b8bf62f13f813a8ec2b25b16606d08d60b7a0ee64fc54fcbad7af1948e4923；不是全部双运行时差分 |
-| Server指纹 | 38源文件；e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7；36AST相同、2原生差异 |
-| 账本范围 | 39文件、92区域、81,798行范围覆盖 |
-| Client状态 | 54区域：52mapped、1oracle-verified、1native-upgrade-verified、0unreviewed |
-| 后续变化 | 当前79969d2/0.76.8已可固定读取；未改上游工作区或其未提交测试 |
+| Client | 74,967行；SHA-256 `03c18612fb7e977d0eb6f5a82c791c05c7c0d92e86889647735bf192a9bcab2e` |
+| 实际工具注册表 | 71项；合同SHA-256 `f9a4178ad5100c352520dfd2b9dbc7ea83256f6b29359132ee06bb2990802e7b`；读取真正注册入口，排除退休声明 |
+| 上游行为测试输入 | 74文件；SHA-256 `e0c84b748b45718340bab3220cdba22aa8e4787a04c6f7b6f1583d3ff386311d`；不等于全部双运行时差分已完成 |
+| Server | 38源文件；SHA-256 `120cdcae351bd1b52f3b13e9ae2cbfb703a0f3c48c9e22861291605d67b24981`；36 AST相同、2登记原生差异 |
+| 账本 | 39文件、92区域、82,271行完整范围映射；Client52mapped、1oracle-verified、1native-upgrade-verified；新变更区域重新复核，未自动继承完整行为状态 |
+| 可复现性 | 通用合同、surface、ledger和默认Oracle读取同一Git提交并禁用replacement；sibling必须包含该对象 |
 
-mapped仅表示源码/路径/证据映射。行覆盖与单测总数不能证明完整行为、全UI状态或全部源码逐行两轮阅读。Server状态也仅适用于固定指纹。
+## 已实施的本轮增量
 
-## 本轮实际范围
-
-监控复用runtimeTasks/alarms/DocumentRegistry，保存基线/CAS/命中证据，归档恢复暂停、终态防重启。主Agent最多两次输出长度恢复；原件fileRef/readBytes/stat/path/上传含hash与授权。截图主模型优先内联，辅助视觉要求完整输出。
-
-八类实际Chromium业务夹具用独立服务器状态/字节判定，发现并修复控件值遗漏、iframe操作被拒、快照/正文过早读取与导航后旧target；另修聚焦与设置几何。脚本化Provider不能证明真实模型成功率。
+- Tools / Skills / Memory / System Prompt / Scripts五个独立管理域，版本/revision CAS、主Agent逐次审批、编辑源码/参数/说明遮蔽及原token回写；旧混合工具退休。
+- callable脚本同run创建、读取和按需调用；真实文档/源码绑定、嵌套工具审批、停止/超时、归档往返；生命周期不自动执行callable。
+- 任务用量持久化、上下文估算、Remote Control 20秒短轮询、最大化/恢复、栈顶Esc、关闭设置确认及偏好保存、延迟布局折叠、通知投递未确认状态。
+- 最大输出预算默认60000，可配置1..1000000；按窗口20%收敛。UI/导入导出/管理工具、输入预算和Provider请求使用同一冻结值。
+- `compact_history mode=compact/super`在工具组全部结果提交后兑现；批准执行和Worker恢复也在下一主请求前兑现。普通模式保留完整近期轮次及所属用户请求，super全量摘要；原文、文件引用与失败回执保留。
+- Gemini不把MAX_TOKENS/SAFETY改成正常工具结束，跨帧保留工具批次标记，传递输出预算；保留Provider调用ID，缺失时跨请求唯一。
+- `search_tools`发现与`call_tool`解析绑定运行、文档及定义digest；Core按真实冻结目标重建capability/digest，再进入既有审批和派发。代理流式/截断诊断隐藏源码与所有请求头值。
+- FileSystem内部工具/管理结果不进入用户文件列表及工作文件计数；保留Agent读取，分页不前进会明确失败。文件预览/确认复用栈顶Esc和焦点管理。
+- Server沙箱初始化握手/有界预检/失败缓存、readiness 503、systemd与内层proc保护；初始化失败无宿主回退。未执行真实VPS命令。
 
 ## 能力清单
 
@@ -53,7 +40,7 @@ mapped仅表示源码/路径/证据映射。行覆盖与单测总数不能证明
 | 运行状态/队列/用户停止 | `features/supervisor`、`features/agent/workflow.ts`、`features/chat/drafts.ts` | 租约、checkpoint、持久 freeze、队列恢复；基本 Worker 恢复 E2E 通过 |
 | Auto Steering/失败反思 | `features/agent/{auto-steering-context,failure-reflection}.ts` | 有固定续跑指令、结构化判断、瞬态错误门控；业务成功不能由此推定 |
 | 子 Agent/跨 Tab | `features/agent/sub-agent.ts`、`features/runtime/{cross-tab-agent,background-tab-task}.ts` | 资源授权、只读子任务、独立 Run、持久终态回填；复杂跨页场景仍需验收 |
-| 工具注册/执行/审批 | `features/agent/tools.ts`、`features/tools/{registry,dispatcher,grants}.ts` | 65 项固定合同检查存在；固定合同回归已通过；live 漂移单独报告 |
+| 工具注册/执行/审批 | `features/agent/tools.ts`、`features/tools/{registry,dispatcher,grants}.ts` | 71 项实际注册合同检查通过；固定/live指纹分开核验 |
 | DOM 快照/正文/稳定引用 | `content/{dom-snapshot,page-content,executor}.ts` | 有界快照、文本块、引用/文档授权；完整长页、虚拟列表/OOPIF 为差分项 |
 | 点击/输入/滚动/上传 | `content/dom-actions.ts`、`features/page-control/cdp/trusted-input.ts` | DOM 与 CDP、敏感字段守卫、文件上传限制；设备与真实站点待验 |
 | 鼠标活动 | `content/mouse-activity.ts` | 账本唯一 Client oracle-verified 区；不扩大为全部输入链验收 |
@@ -70,27 +57,22 @@ mapped仅表示源码/路径/证据映射。行覆盖与单测总数不能证明
 | 执行轨迹 | `features/trajectory`、`features/settings/TrajectoryView.tsx` | 录制、Provider 帧、ZIP/报告、配额恢复；taskOutcome 仍为 not_evaluated |
 | Portable/Archive | `features/backup` | Portable v6 与 Archive v5 分开；hash/闭包/事务回滚；真实双向恢复未验 |
 | Drive/Apps | `features/drive`、`features/apps` | 旧 drive.file 备份与 limited/full Apps 连接并存；OAuth broker/journal 已接线，真实 Google 未验 |
-| Server 基础服务 | `apps/server/src`、`features/server` | Fastify health/tools/fetch/fs/archive/tts；本轮 217 测试与扩展连接通过；OpenAPI 后续 dirty 漂移 |
+| Server 基础服务 | `apps/server/src`、`features/server` | Fastify health/tools/fetch/fs/archive/tts；本轮 224 测试与扩展连接通过；38文件固定AST对照 |
 | Remote Control | `features/remote-control`、Server `remote-control` | HTTP pull、endpoint/document、导航许可/恢复、handoff/outbox/cancel；非 WebSocket 设计 |
 | Server OAuth/VPS | Server `drive-auth`、`vps`、`http/routes` | 可选、配置与审批守卫；本轮未调用生产服务或执行真实 VPS 命令 |
 | Companion | `apps/companion/src/{index,protocol,capabilities}` | 协议/目录/HTTP/TTS/backup/dynamic tools 完整入口；26 单测通过，本轮未装用户 Native Host |
 | Browser 原生管理 | `features/browser-control`、`downloads`、`clipboard` | tabs/groups/cookies/notifications、共享 Offscreen 下载/剪贴板；不是无限页面权限 |
 
-## 已确认差异与待验收项
+## 完成声明的边界
 
-| ID / 优先级 | 事实、影响与证据 | 后续完成条件 |
-| --- | --- | --- |
-| **A01 / P1** 基线与新漂移 | 0.75.8固定输入/指纹/索引/Server AST一致；后续0.76.8可固定读取、候选实现推进中 | busy/尺寸已实施；继续补79969d2的分区管理/可调用脚本等增量，fixed/live分开 |
-| **A02 / 已修复** 仓库检查 | 只排除随包 minified vendor；修复自有文件格式、导入和 hook 依赖；Biome 退出 0，保留既有 warnings | 后续新增代码继续遵循既定检查 |
-| **A03 / 已修复** Markdown | remark-gfm + CommonMark AST 位置处理，稳定共用表格组件；Main/Inline/阅读卡、代码内竖线、列表/引用、安全 URL，360/1280px 键盘滚动 | CommonMark 多 backtick 和容器语义明确属于原生差异；不复制上游解析缺陷 |
-| **A04 / 部分验收** UI | 主面板/会话行菜单、焦点、Tab/非模态栈、主题、窄面板输入布局、模型字段顺序、保存栏通过对应测试与严格视觉 Oracle | 尚非所有 Main/Inline/列表/设置状态的完整逐分支差分；0.75.8busy/尺寸已实施；完整全状态差分仍需补齐 |
-| **A05 / 已修复** 服务合同 | ServerView 移除不可用 agent_storage 默认目标 UI；保留已有存储数据；明确 Archive v5；无能力时不宣称 Agent Home | 真实可选服务和数据恢复属于 A07 |
-| **A06 / P1 验收** 区域证据 | 52 mapped 保持原状态；已有 FileSystem、Provider、鼠标、usage/反思 Oracle 固定输入，新补 Markdown 与关键 UI 差分 | 逐区域继续补完整可观察行为、失败恢复与适用视觉；不以单测总数或账本行覆盖替代 |
-| **A07 / P1 验收** 外部环境 | 已验隔离 Chromium/本机 HTTP fixture；尚无明确真实账号、Provider、Drive、生产服务及测试数据授权范围 | 限定外部目标后运行真实验收；本机 fixture 不证明生产 OAuth/业务结果 |
-| **A08 / 已修复** 可复现性 | 工具回归读取固定合同摘要；所有源码 Oracle 读取 `5605017` Git 对象并禁用 replacement；source/surface 同输入，Git replacement 2 项回归 | 运行源码 Oracle 需 sibling Git 仓库包含固定提交；缺输入时报错，不静默跳过 |
-| **A09 / P3** 模块维护 | 新增共用菜单/Markdown 组件，未做大规模入口重构或清除旧持久数据 | 大入口拆分独立评估，不把重构当本轮功能验收 |
-
-P1 验收项是完成声明的阻断，不表示已确认可利用漏洞。没有复现的运行问题不写成已确认 bug。
+| 项目 | 状态与后续要求 |
+| --- | --- |
+| A01 固定最新基线 | 已实施0.77.1/0.22.1增量和统一机器证据；未来上游变化另审阅，不只更新hash |
+| A02/A03/A05/A08 | 检查、安全Markdown、服务合同和固定输入机制保持；本轮受影响项已复验 |
+| A04 UI | 已覆盖管理五域、设置/Esc、面板、用量和文件交互；仍不宣称所有Main/Inline/列表分支等价 |
+| A06 源码区域 | mapped仅为源码/路径/证据映射；严格完成需要每区可观察行为、失败恢复及适用视觉对照 |
+| A07 外部环境 | 本机扩展/HTTP/脚本化Provider证据不能代替真实Provider、OAuth/Drive、生产Server和用户Chrome/OOPIF |
+| A09 模块维护 | 大入口重构独立评估；本轮清除已退休入口，不删除用户旧持久数据 |
 
 ## 有意保留的原生差异
 
@@ -104,7 +86,7 @@ P1 验收项是完成声明的阻断，不表示已确认可利用漏洞。没�
 
 ## 源码账本逐区索引
 
-以下是**固定 0.75.8 账本**的 54 个 Client 区域，非对后续0.76.8的全量验收。完整上游行号、符号、全部本地/测试路径和复核笔记保留在 [source ledger](upstream-source-ledger.json)；[surface index](upstream-surface-index.json) 保存工具/设置/路由表。
+以下是**固定0.77.1账本**的54个Client区域；mapped不表示完整行为验收。完整上游行号、符号、全部本地/测试路径和复核笔记保留在 [source ledger](upstream-source-ledger.json)；[surface index](upstream-surface-index.json) 保存工具/设置/路由表。
 
 | 区域 | 账本状态 | 本地主要入口 | 后续证据 |
 | --- | --- | --- | --- |

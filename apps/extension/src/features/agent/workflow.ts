@@ -1124,7 +1124,6 @@ export class AgentWorkflow {
   private readonly queue: RunQueueRepository;
   private readonly active = new Map<AgentRun["id"], ActiveRun>();
   private readonly settling = new Map<AgentRun["id"], Promise<void>>();
-  private readonly deferredCompactions = new Map<AgentRun["id"], Promise<void>>();
   private readonly compactingConversations = new Set<Conversation["id"]>();
   private readonly resolvingApprovals = new Set<AgentRun["id"]>();
   private readonly approvalExecutions = new Map<AgentRun["id"], AbortController>();
@@ -2363,10 +2362,10 @@ export class AgentWorkflow {
     runId: AgentRun["id"],
     mode: "normal" | "super" = "normal",
   ): Promise<{ throughMessageId: MessageId }> {
-    if (!this.active.has(runId)) {
+    if (!this.active.has(runId) && !this.approvalExecutions.has(runId)) {
       throw domainError(
         "INVALID_CONFIGURATION",
-        "Compaction can only be requested by an active run",
+        "Compaction can only be requested by an active or approved run",
       );
     }
     const snapshot = await this.requireSnapshot(runId);
@@ -2884,7 +2883,6 @@ export class AgentWorkflow {
 
   async waitForIdle(runId: AgentRun["id"]): Promise<void> {
     await this.settling.get(runId);
-    await this.deferredCompactions.get(runId);
   }
 
   async listQueuedInstructions(runId: AgentRun["id"]): Promise<QueuedInstruction[]> {
@@ -4013,6 +4011,18 @@ export class AgentWorkflow {
           run.target?.url ?? "about:blank",
           run.target,
         );
+        // Recovery may enter here after tool results committed but before the round callback.
+        const pendingCompaction = await this.runRequestedCompaction(
+          initial.run.id,
+          active.controller.signal,
+        );
+        if (pendingCompaction) {
+          conversation = pendingCompaction.conversation;
+          messages.splice(0, messages.length, ...pendingCompaction.messages);
+          contextCalibrationByModel = ContextCalibrationMapSchema.parse(
+            conversation.stats?.contextCalibrationByModel ?? {},
+          );
+        }
         const preparedContext = buildRuntimeModelContext(
           conversation,
           messages,
@@ -4498,6 +4508,15 @@ export class AgentWorkflow {
       (runningSignal && activeToolCallIds(snapshot.run).length > 0)
     )
       return undefined;
+    // A Worker can stop after the durable summary save but before clearing its request.
+    // The saved source boundary makes that request idempotent across recovery.
+    if (
+      runningSignal &&
+      this.isCompactedThrough(snapshot, requested, snapshot.run.compactionRequestedMode ?? "normal")
+    ) {
+      await this.clearCompactionRequest(runId);
+      return snapshot;
+    }
     const throughMessageId = runningSignal
       ? snapshot.messages.findLast(isCompactionContent)?.id
       : requested;
@@ -4522,21 +4541,7 @@ export class AgentWorkflow {
         signal,
         snapshot.run.compactionRequestedMode ?? "normal",
       );
-      if (runningSignal) {
-        await this.options.supervisor.transitionWith(
-          runId,
-          "activity_changed",
-          { phase: "idle" },
-          (next) => {
-            const {
-              compactionRequestedThroughMessageId: _boundary,
-              compactionRequestedMode: _mode,
-              ...rest
-            } = next;
-            return AgentRunSchema.parse(rest);
-          },
-        );
-      }
+      if (runningSignal) await this.clearCompactionRequest(runId);
       return compacted;
     } catch (error) {
       if (runningSignal?.aborted) throw error;
@@ -4568,6 +4573,22 @@ export class AgentWorkflow {
       });
       return undefined;
     }
+  }
+
+  private async clearCompactionRequest(runId: AgentRun["id"]): Promise<void> {
+    await this.options.supervisor.transitionWith(
+      runId,
+      "activity_changed",
+      { phase: "idle" },
+      (next) => {
+        const {
+          compactionRequestedThroughMessageId: _boundary,
+          compactionRequestedMode: _mode,
+          ...rest
+        } = next;
+        return AgentRunSchema.parse(rest);
+      },
+    );
   }
 
   private async requireQueuedInstruction(

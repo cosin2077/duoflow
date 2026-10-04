@@ -780,6 +780,31 @@ describe("model provider adapters", () => {
       });
   });
 
+  it("assigns distinct Gemini call identities across requests and preserves provider identities", async () => {
+    const provider = new GeminiProvider(profile("gemini"), async () =>
+      fragmentedResponse(
+        'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"page_snapshot","args":{}}}]},"finishReason":"STOP"}]}\n\n',
+      ),
+    );
+    const first = (await collect(provider)).find((event) => event.type === "tool-call");
+    const second = (await collect(provider)).find((event) => event.type === "tool-call");
+    expect(first?.type === "tool-call" ? first.id : undefined).toBeDefined();
+    expect(first?.type === "tool-call" ? first.id : undefined).not.toBe(
+      second?.type === "tool-call" ? second.id : undefined,
+    );
+    const identified = new GeminiProvider(profile("gemini"), async () =>
+      fragmentedResponse(
+        'data: {"candidates":[{"content":{"parts":[{"functionCall":{"id":"provider-call-42","name":"page_snapshot","args":{}}}]},"finishReason":"STOP"}]}\n\n',
+      ),
+    );
+    expect(await collect(identified)).toContainEqual({
+      type: "tool-call",
+      id: "provider-call-42",
+      name: "page_snapshot",
+      arguments: {},
+    });
+  });
+
   it("recognizes a Gemini tool batch when the finish arrives in a separate frame", async () => {
     const source = [
       'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"page_snapshot","args":{}}}]}}]}',

@@ -212,7 +212,7 @@ export class ExtensionSourceProtection {
       replacements.push({ marker: JSON.stringify(marker), original: JSON.stringify(value_) });
       return marker;
     };
-    const walk = (input: unknown, sensitive = false, depth = 0): unknown => {
+    const walk = (input: unknown, sensitive = false, depth = 0, dataValue = false): unknown => {
       if (depth > 32) fail("受保护配置嵌套超过32层");
       if (
         typeof input === "string" &&
@@ -220,15 +220,21 @@ export class ExtensionSourceProtection {
           knownSecrets.some((secret) => secret && input.includes(secret)))
       )
         return mask(input);
-      if (Array.isArray(input)) return input.map((item) => walk(item, sensitive, depth + 1));
+      if (Array.isArray(input))
+        return input.map((item) => walk(item, sensitive, depth + 1, dataValue));
       if (!input || typeof input !== "object") return input;
       return Object.fromEntries(
         Object.entries(input).map(([key, child]) => [
           key,
           (sensitive && ["default", "const", "examples", "example", "enum"].includes(key)) ||
-          (SENSITIVE_NAME.test(key) && (child === null || typeof child !== "object"))
+          (SENSITIVE_NAME.test(key) && (dataValue || child === null || typeof child !== "object"))
             ? mask(child)
-            : walk(child, sensitive || SENSITIVE_NAME.test(key), depth + 1),
+            : walk(
+                child,
+                sensitive || SENSITIVE_NAME.test(key),
+                depth + 1,
+                dataValue || ["default", "const", "examples", "example", "enum"].includes(key),
+              ),
         ]),
       );
     };
