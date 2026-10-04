@@ -58,6 +58,33 @@ function ConfirmDialog({
   );
 }
 
+function PreviewDialog({
+  preview,
+  onClose,
+}: {
+  preview: { file: WorkspaceFile; content: string };
+  onClose: () => void;
+}) {
+  const ref = useManagedDialog<HTMLDivElement>(onClose, '[aria-label="关闭预览"]');
+  return (
+    <div
+      ref={ref}
+      className="wa-file-workspace-preview"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`预览 ${preview.file.path}`}
+    >
+      <header>
+        <strong>{preview.file.path}</strong>
+        <button type="button" onClick={onClose} aria-label="关闭预览">
+          <X size={14} aria-hidden="true" />
+        </button>
+      </header>
+      <pre>{preview.content}</pre>
+    </div>
+  );
+}
+
 export function FileWorkspaceDialog({
   runId,
   source = chromeFileWorkspaceSource,
@@ -78,6 +105,8 @@ export function FileWorkspaceDialog({
   const [confirmation, setConfirmation] = useState<
     { message: string; action: () => Promise<void> } | undefined
   >();
+
+  const dialogRef = useManagedDialog<HTMLElement>(onClose, '[aria-label="关闭文件工作区"]');
 
   const load = useCallback(
     async (nextCursor?: string) => {
@@ -157,6 +186,7 @@ export function FileWorkspaceDialog({
   return (
     <div className="wa-file-workspace-overlay" role="presentation">
       <section
+        ref={dialogRef}
         className="wa-file-workspace-dialog"
         role="dialog"
         aria-modal="true"
@@ -167,7 +197,9 @@ export function FileWorkspaceDialog({
             <FolderOpen aria-hidden="true" size={16} />
             <strong>文件工作区</strong>
             <span>
-              {info ? `${info.entries} 个文件 · ${sizeLabel(info.usage.workspaceBytes)}` : ""}
+              {info
+                ? `本页 ${page?.entries.length ?? 0} 个文件 · 工作区 ${sizeLabel(info.usage.workspaceBytes)}`
+                : ""}
             </span>
           </div>
           <div className="wa-file-workspace-actions">
@@ -282,21 +314,7 @@ export function FileWorkspaceDialog({
             下一页
           </button>
         </footer>
-        {preview ? (
-          <div
-            className="wa-file-workspace-preview"
-            role="dialog"
-            aria-label={`预览 ${preview.file.path}`}
-          >
-            <header>
-              <strong>{preview.file.path}</strong>
-              <button type="button" onClick={() => setPreview(undefined)} aria-label="关闭预览">
-                <X size={14} aria-hidden="true" />
-              </button>
-            </header>
-            <pre>{preview.content}</pre>
-          </div>
-        ) : null}
+        {preview ? <PreviewDialog preview={preview} onClose={() => setPreview(undefined)} /> : null}
         {confirmation ? (
           <ConfirmDialog
             message={confirmation.message}

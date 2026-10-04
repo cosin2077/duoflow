@@ -12,8 +12,13 @@ import { z } from "zod";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { ConversationStateStore } from "./conversation-state";
-import { assertManagementContext, assertManagementWrite } from "./extension-management-tools";
+import {
+  assertManagementContext,
+  assertManagementWrite,
+  boundedExtensionBody,
+} from "./extension-management-tools";
 import { extensionRevision } from "./extension-source-protection";
+import type { FileSystemService } from "./file-system";
 import { validateCustomToolImplementation } from "./runtime-customization";
 import {
   SharedMemoActionSchema,
@@ -127,6 +132,11 @@ const ManageSkillGuidesSchema = z
       .optional(),
     skill: z.record(z.string(), z.unknown()).optional(),
     changes: z.record(z.string(), z.unknown()).optional(),
+    view: z.enum(["metadata", "definition", "source"]).default("definition"),
+    // Shared domain contract: guide resources have no executable source/edit tokens.
+    sourceEditToken: z.string().max(128).optional(),
+    schemaEditToken: z.string().max(128).optional(),
+    descriptionEditToken: z.string().max(128).optional(),
     expectedVersion: z.number().int().positive().optional(),
     expectedRevision: z.string().max(128).optional(),
     offset: z.number().int().nonnegative().default(0),
@@ -811,6 +821,18 @@ export class ToolStateService {
       const guide = SkillGuideSchema.parse(record.value);
       const revision = await revisionFor(guide);
       if (input.action === "get") {
+        if (input.view === "metadata")
+          return {
+            ok: true,
+            name,
+            scope,
+            type: "guide",
+            version: guide.version,
+            revision,
+            enabled: guide.enabled,
+            status: guide.status,
+            stepCount: guide.steps.length,
+          };
         const sanitized = sanitizeSkillGuideDraft(guide);
         return {
           ok: true,
@@ -1217,6 +1239,7 @@ export function registerStateTools(
   crossTab: {
     execute(runId: string, input: unknown, context: { source?: PageTarget }): Promise<unknown>;
   },
+  filesystem?: FileSystemService,
 ): ToolRegistry {
   return registry
     .register(
@@ -1413,6 +1436,10 @@ export function registerStateTools(
             scope: { type: "string", enum: ["global", "site", "all"] },
             skill: { type: "object" },
             changes: { type: "object" },
+            view: { type: "string", enum: ["metadata", "definition", "source"] },
+            sourceEditToken: { type: "string" },
+            schemaEditToken: { type: "string" },
+            descriptionEditToken: { type: "string" },
             expectedVersion: { type: "integer", minimum: 1 },
             expectedRevision: { type: "string" },
             offset: { type: "integer", minimum: 0 },
@@ -1425,9 +1452,21 @@ export function registerStateTools(
         ),
         localWrite,
       ),
-      async (call, context) => ({
-        observation: JSON.stringify(await state.manageSkillGuides(call.arguments, context)),
-      }),
+      async (call, context) => {
+        const result = (await state.manageSkillGuides(call.arguments, context)) as Record<
+          string,
+          unknown
+        >;
+        if (call.arguments.action !== "get" || result.skill === undefined)
+          return { observation: JSON.stringify(result) };
+        const { skill, ...metadata } = result;
+        return {
+          observation: JSON.stringify({
+            ...metadata,
+            ...(await boundedExtensionBody({ skill }, context, "manage_skills", filesystem)),
+          }),
+        };
+      },
       skillToolCapability,
     );
 }

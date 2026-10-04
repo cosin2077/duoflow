@@ -38,6 +38,7 @@ const SAFE_KEYS = new Set([
   "xlateModel",
   "visionModel",
   "contextWindow",
+  "maxOutputTokens",
   "compactTimeoutSec",
   "conversationExportFormat",
   "conversationExportIncludeExecution",
@@ -105,6 +106,7 @@ function valueForScope(snapshot: SettingsSnapshot, scope: "site" | "global", sit
         xlateModel: override?.translationModel ?? active.translationModel,
         visionModel: override?.visionModel ?? active.visionModel,
         contextWindow: active.contextWindow,
+        maxOutputTokens: active.maxOutputTokens ?? 60_000,
         maxTurns: active.maxTurns,
       }
     : {};
@@ -184,6 +186,7 @@ function validateChanges(scope: "site" | "global", changes: unknown): Record<str
     } else if (
       [
         "contextWindow",
+        "maxOutputTokens",
         "compactTimeoutSec",
         "maxTurns",
         "maxConversations",
@@ -192,6 +195,7 @@ function validateChanges(scope: "site" | "global", changes: unknown): Record<str
     ) {
       const limits: Record<string, [number, number]> = {
         contextWindow: [16_384, 8_000_000],
+        maxOutputTokens: [1, 1_000_000],
         compactTimeoutSec: [10, 3_600],
         maxTurns: [1, 10_000],
         maxConversations: [1, 100_000],
@@ -261,7 +265,7 @@ async function applyChanges(
         (profile) => profile.id === current.providers.activeProfileId,
       );
       if (
-        ["model", "xlateModel", "visionModel", "contextWindow", "maxTurns"].some(
+        ["model", "xlateModel", "visionModel", "contextWindow", "maxOutputTokens", "maxTurns"].some(
           (key) => key in changes,
         ) &&
         !provider
@@ -282,6 +286,9 @@ async function applyChanges(
           ...(changes.contextWindow === undefined
             ? {}
             : { contextWindow: changes.contextWindow as number }),
+          ...(changes.maxOutputTokens === undefined
+            ? {}
+            : { maxOutputTokens: changes.maxOutputTokens as number }),
           ...(changes.maxTurns === undefined ? {} : { maxTurns: changes.maxTurns as number }),
         };
       });
@@ -377,7 +384,14 @@ async function applyChanges(
     });
   }
   let next = snapshot;
-  const providerKeys = new Set(["model", "xlateModel", "visionModel", "contextWindow", "maxTurns"]);
+  const providerKeys = new Set([
+    "model",
+    "xlateModel",
+    "visionModel",
+    "contextWindow",
+    "maxOutputTokens",
+    "maxTurns",
+  ]);
   const provider = snapshot.providers.profiles.find(
     (profile) => profile.id === snapshot.providers.activeProfileId,
   );
@@ -410,6 +424,9 @@ async function applyChanges(
         ...(changes.contextWindow === undefined
           ? {}
           : { contextWindow: changes.contextWindow as number }),
+        ...(changes.maxOutputTokens === undefined
+          ? {}
+          : { maxOutputTokens: changes.maxOutputTokens as number }),
         ...(changes.maxTurns === undefined ? {} : { maxTurns: changes.maxTurns as number }),
       });
     }

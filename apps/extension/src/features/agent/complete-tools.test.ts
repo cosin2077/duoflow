@@ -10,6 +10,7 @@ import {
   CanonicalMessageSchema,
   ConversationSchema,
   createId,
+  SettingsSnapshotSchema,
   ToolCallSchema,
 } from "@web-assist/contracts";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -25,6 +26,8 @@ import type { ToolRegistry } from "../tools/registry";
 import { FileSystemService } from "./file-system";
 import { ModelProcessingService } from "./model-processing";
 import type { PageCommandSender } from "./page-tools";
+import { ScriptManagementService } from "./script-management";
+import { ScriptStore } from "./script-store";
 import { skillGuideStorageKey } from "./skill-guides";
 import { ToolStateService } from "./state-tools";
 import type { BrowserToolDependencies } from "./tools";
@@ -108,6 +111,8 @@ function createRegistry(
     fileSystem?: BrowserToolDependencies["fileSystem"];
     resolveAnnotationTarget?: BrowserToolDependencies["resolveAnnotationTarget"];
     renderAnnotations?: BrowserToolDependencies["renderAnnotations"];
+    agentConfig?: BrowserToolDependencies["agentConfig"];
+    scripts?: BrowserToolDependencies["scripts"];
   } = {},
 ) {
   const artifacts = overrides.artifacts ?? new ArtifactService(database, () => 10);
@@ -124,6 +129,8 @@ function createRegistry(
     },
     {
       database,
+      ...(overrides.agentConfig ? { agentConfig: overrides.agentConfig } : {}),
+      ...(overrides.scripts ? { scripts: overrides.scripts } : {}),
       search: overrides.search ?? {
         search: vi.fn(async () => ({
           provider: "fixture",
@@ -295,9 +302,31 @@ async function loadUpstreamDownloadTool() {
 }
 
 function createUpstreamToolRegistry(database: WebAssistDatabase) {
+  const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+  const unavailable = async () => {
+    throw new Error("contract fixture must not save settings");
+  };
+  const agentConfig = {
+    load: async () => snapshot,
+    saveProvider: unavailable,
+    saveAgent: unavailable,
+    saveCapabilities: unavailable,
+    saveExtensions: unavailable,
+    saveServices: unavailable,
+  };
+  const scripts = {
+    manager: new ScriptManagementService(
+      new ScriptStore({ get: async () => ({}), set: unavailable }),
+    ),
+    execute: async () => {
+      throw new Error("contract fixture must not execute scripts");
+    },
+  };
   return registerEnhancedControlTool(
     createRegistry(database, {
       legacyAnnotationTools: false,
+      agentConfig,
+      scripts,
       fileSystem: new FileSystemService(database),
       modelProcessing: new ModelProcessingService({
         loadProfile: async () => {
@@ -441,7 +470,7 @@ describe("complete browser Agent tools", () => {
     const registry = createUpstreamToolRegistry(database);
     const upstream = await loadUpstreamToolAudit();
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstream.tools.filter((name) => !registered.has(name))).toEqual(["save_skill"]); // Retired by the 0.76.8 independent managers.
+    expect(upstream.tools.filter((name) => !registered.has(name))).toEqual([]);
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);
   });
@@ -515,7 +544,7 @@ describe("complete browser Agent tools", () => {
     expect(definition?.description).toMatch(/canvas|地图/u);
   });
 
-  it("tracks fixed 0.75.8 properties and the explicit 0.76.8 manager migration", async () => {
+  it("matches current registered upstream tool properties and required fields", async () => {
     const upstream = await loadUpstreamToolAudit();
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
@@ -559,16 +588,7 @@ describe("complete browser Agent tools", () => {
         );
       }
     }
-    expect(gaps).toEqual([
-      "manage_skills.newConnectOrigins: missing",
-      "manage_skills.newDescription: missing",
-      "manage_skills.newImplementation: missing",
-      "manage_skills.newParameters: missing",
-      "manage_skills.newPreconditions: missing",
-      "manage_skills.newSteps: missing",
-      "manage_skills.newSuccessCriteria: missing",
-      "save_skill: missing tool",
-    ]); // 0.76.8 replaces the legacy mixed-domain fields; new contracts are independently exercised.
+    expect(gaps).toEqual([]);
   });
 
   it("paginates get_page_text output into the conversation FileSystem", async () => {

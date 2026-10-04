@@ -1,5 +1,6 @@
 import type { RunId } from "@web-assist/contracts";
 import { createChromeRpcClient } from "../../platform/messaging/client";
+import { isInternalWorkspacePath } from "./file-visibility";
 
 export type WorkspaceFile = {
   fileId: string;
@@ -42,6 +43,8 @@ export const chromeFileWorkspaceSource: FileWorkspaceSource = {
   async list(input) {
     const client = createChromeRpcClient();
     let cursor = input.cursor;
+    const visited = new Set<string>();
+    if (cursor) visited.add(cursor);
     while (true) {
       const page = await client.call<{
         entries: Array<
@@ -56,8 +59,12 @@ export const chromeFileWorkspaceSource: FileWorkspaceSource = {
         recursive: true,
         ...(cursor === undefined ? {} : { cursor }),
       });
-      const entries = page.entries.filter((entry) => entry.type !== "directory");
+      const entries = page.entries.filter(
+        (entry): entry is WorkspaceFile & { type?: "file" } => entry.type !== "directory" && !isInternalWorkspacePath(entry.path),
+      );
       if (entries.length > 0 || page.nextCursor === null) return { ...page, entries };
+      if (visited.has(page.nextCursor)) throw new Error("文件列表分页未前进，请刷新后重试");
+      visited.add(page.nextCursor);
       cursor = page.nextCursor;
     }
   },

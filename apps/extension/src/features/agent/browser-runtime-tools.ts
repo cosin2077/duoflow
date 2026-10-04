@@ -20,7 +20,7 @@ export interface BrowserRuntimeToolDependencies {
   downloads: DownloadsApi;
   clearConsoleLogs(tabId: number): Promise<void>;
   flushConsoleLogs(tabId: number): Promise<void>;
-  requestCompaction(runId: RunId): Promise<{ throughMessageId: string }>;
+  requestCompaction(runId: RunId, mode?: "normal" | "super"): Promise<{ throughMessageId: string }>;
   cdp: {
     acquire(tabId: number): Promise<Pick<CdpLease, "release" | "send">>;
     consoleLogs(
@@ -321,8 +321,8 @@ export function registerBrowserRuntimeTools(
     .register(
       defineTool(
         "compact_history",
-        "在当前 Agent 运行结束后把已完成历史压缩为持久摘要，完整记录仍保留",
-        objectParameters({}),
+        "在当前工具组全部完成后压缩历史并更新模型上下文。compact 保留近期历史，super 全量压缩仅保留摘要；完整记录仍保留",
+        objectParameters({ mode: { type: "string", enum: ["compact", "super"] } }),
         {
           scope: "local",
           effect: "reversible-write",
@@ -338,12 +338,20 @@ export function registerBrowserRuntimeTools(
         },
       ),
       async (call) => {
-        const request = await dependencies.requestCompaction(call.runId);
+        const input = z
+          .object({ mode: z.enum(["compact", "super"]).default("compact") })
+          .strict()
+          .parse(call.arguments);
+        const request = await dependencies.requestCompaction(
+          call.runId,
+          input.mode === "super" ? "super" : "normal",
+        );
         return {
           observation: JSON.stringify({
             scheduled: true,
             throughMessageId: request.throughMessageId,
-            message: "Context compaction is scheduled after the current run completes",
+            mode: input.mode,
+            message: "Context compaction is scheduled after this tool round commits",
           }),
         };
       },

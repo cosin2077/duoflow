@@ -9,6 +9,23 @@ vi.mock("../../platform/messaging/client", () => ({
 }));
 
 describe("Chrome file workspace source", () => {
+  it("skips hidden result pages and rejects repeating opaque cursors", async () => {
+    const runId = "run-file-workspace" as RunId;
+    call
+      .mockResolvedValueOnce({
+        entries: [{ type: "file", path: "artifacts/extensions/secret.json" }],
+        total: 1,
+        nextCursor: "again",
+      })
+      .mockResolvedValueOnce({
+        entries: [{ type: "file", path: "artifacts/tool-results/result.json" }],
+        total: 1,
+        nextCursor: "again",
+      });
+    await expect(chromeFileWorkspaceSource.list({ runId })).rejects.toThrow("分页未前进");
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
   beforeEach(() => call.mockReset());
 
   it("skips directory-only recursive pages and projects a flat file list", async () => {
