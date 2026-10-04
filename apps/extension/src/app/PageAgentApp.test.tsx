@@ -2713,6 +2713,7 @@ describe("PageAgentApp agent workflow", () => {
       expect(settingsSource.patch).toHaveBeenCalledWith({ capabilities: { showUsageStats: true } }),
     );
     fireEvent.keyDown(dialog, { key: "Escape" });
+    await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "页面设置" })).toBeNull());
     expect(extensionSource.openSettings).not.toHaveBeenCalled();
   });

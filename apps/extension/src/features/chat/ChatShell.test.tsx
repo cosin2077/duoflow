@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AnnotationRecordSchema,
@@ -463,6 +463,56 @@ describe("MessageList", () => {
       } else {
         Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
       }
+    }
+  });
+
+  it("remeasures completed messages when deferred layout becomes visible or the same message receives more content", async () => {
+    let height = 0;
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get() {
+        return this.classList.contains("wa-message-content-inner") ? height : 0;
+      },
+    });
+    let visible: (() => void) | undefined;
+    const disconnect = vi.fn();
+    const previous = globalThis.IntersectionObserver;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+          visible = () => callback([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    const initial = CanonicalMessageSchema.parse(message("assistant", "Hidden table"));
+    try {
+      const { rerender } = render(<MessageList messages={[initial]} />);
+      expect(screen.queryByRole("button", { name: "收起长消息" })).toBeNull();
+      height = 240;
+      await act(async () => visible?.());
+      expect(await screen.findByRole("button", { name: "收起长消息" })).toBeVisible();
+      await userEvent.setup().click(screen.getByRole("button", { name: "收起长消息" }));
+      height = 0;
+      rerender(
+        <MessageList messages={[{ ...initial, content: "Short replacement", collapsed: false }]} />,
+      );
+      expect(screen.queryByRole("button", { name: "展开长消息" })).toBeNull();
+      height = 240;
+      rerender(
+        <MessageList messages={[{ ...initial, content: "Long replacement", collapsed: true }]} />,
+      );
+      expect(await screen.findByRole("button", { name: "展开长消息" })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+    } finally {
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, "scrollHeight", descriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+      vi.stubGlobal("IntersectionObserver", previous);
     }
   });
 

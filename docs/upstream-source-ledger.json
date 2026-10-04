@@ -206,14 +206,25 @@
       "endLine": 261,
       "sourceSha256": "cb4097a649a05371a9175aa88102876eb4c980dd394063d2dcb7f95ebbdee3f8",
       "domain": "metadata/bootstrap",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "disableServiceWorkerForHosts",
+        "toTrustedHTML",
+        "@run-at document-start",
+        "@noframes"
+      ],
+      "extensionPaths": [
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/entrypoints/frame.content.ts",
+        "apps/extension/wxt.config.ts"
+      ],
+      "testPaths": [
+        "apps/extension/e2e/host-bootstrap.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": null,
-      "reviewNotes": ""
+      "nativeUpgrade": "MV3 document_start content scripts use Chrome's isolated world and the Shadow DOM page shell, preserving the site's Service Worker and Trusted Types default policy instead of unregistering Service Workers or patching the page's default policy.",
+      "reviewNotes": "The upstream range declares document-start/no-frame metadata, disables Service Workers on x.com and grok.com with a reload guard, and creates a named web-assist Trusted Types policy. The extension injects the main shell at document_start and keeps frame execution in a separate all-frames entrypoint; it does not call ServiceWorkerContainer.unregister or create a Trusted Types default policy. The current isolated Chromium host-bootstrap tests verify that a Service Worker controlled page remains controlled after reload and that the shell mounts under enforced Trusted Types without a page default policy. Chrome file:// access still requires the user to enable it; this evidence does not establish every site's CSP behavior or real Chrome worker lifecycle parity. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -222,14 +233,54 @@
       "endLine": 831,
       "sourceSha256": "a92e57f7def53c80302d152e9cc6b5e2136ee00520997676b15fef7c0b8f1246",
       "domain": "state",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "finalizeRunStorageWithin",
+        "finalizeLeaseRecovery",
+        "normalizeCompactTimeoutSec",
+        "normalizeContextWindowValue",
+        "normalizeContextWindowByModel",
+        "resolveContextWindow",
+        "resolveMaxOutputTokens",
+        "resolveContextCompactionThreshold",
+        "contextCalibrationKey",
+        "normalizeContextCalibrationMap",
+        "resolveContextCalibrationFactor",
+        "recordContextOverflowCalibration",
+        "estimateRequestTokens",
+        "groupMessagesByRounds",
+        "normalizeSummaryInputMessages",
+        "normalizeLlmHeaders",
+        "mergeLlmCustomHeaders",
+        "buildLlmRequestHeaders",
+        "normalizeArchiveBackupSettings",
+        "normalizeTrajectoryRetentionDays",
+        "normalizeTrajectoryMaxMiB"
+      ],
+      "extensionPaths": [
+        "packages/contracts/src/messages.ts",
+        "packages/contracts/src/providers.ts",
+        "packages/contracts/src/settings.ts",
+        "packages/agent-core/src/agent/context.ts",
+        "apps/extension/src/features/agent/runtime-recovery.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/server/config.ts",
+        "apps/extension/src/features/settings/ProviderForm.tsx",
+        "apps/extension/src/features/trajectory/recorder.ts"
+      ],
+      "testPaths": [
+        "packages/contracts/src/contracts.test.ts",
+        "packages/agent-core/src/agent/context.test.ts",
+        "apps/extension/src/features/agent/runtime-recovery.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/server/config.test.ts",
+        "apps/extension/src/features/settings/SettingsView.test.tsx",
+        "apps/extension/src/features/trajectory/recorder.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "This upstream region contains shared run/lease finalization, context-window and per-model calibration rules, request token estimates, summary round normalization, provider headers, archive settings, and trajectory retention limits. The extension distributes these contracts across @web-assist/contracts, Agent Core, the durable workflow/recovery layer, settings projection, and the trajectory recorder. Current tests cover profile and calibration normalization, context projection/overflow retry, settings/server projection, and trajectory limits. The extension's IndexedDB and provider abstractions are native adaptations; this status records source/path mapping only. The related upstream behaviors have not all been compared case-by-case, so this region remains within the strict behavior evidence gap. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -270,14 +321,55 @@
       "endLine": 5167,
       "sourceSha256": "1199bfca70fae464b2ff7fd42864bfe045855a5d93d1c0eaad7240bc6fd372d6",
       "domain": "runtime",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createRuntimeEventLoop",
+        "createRuntimeScheduler",
+        "finishTask",
+        "dispatchTask",
+        "handleClaimedTask",
+        "setConversationActivity",
+        "deriveConversationActivity",
+        "buildTaskCenterSnapshot",
+        "conversationDraftKey",
+        "loadConversationDraft",
+        "saveConversationDraft",
+        "enqueueAgentMessage",
+        "editQueuedMessage",
+        "removeQueuedMessage",
+        "reorderQueuedMessage"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/conversation-state.ts",
+        "apps/extension/src/features/agent/runtime-recovery.ts",
+        "apps/extension/src/features/chat/draft-controller.ts",
+        "apps/extension/src/features/chat/draft-routes.ts",
+        "apps/extension/src/features/chat/drafts.ts",
+        "apps/extension/src/features/runtime/agent-task-executor.ts",
+        "apps/extension/src/features/runtime/event-bus.ts",
+        "apps/extension/src/features/runtime/lifecycle.ts",
+        "apps/extension/src/features/runtime/scheduler.ts",
+        "apps/extension/src/features/runtime/monitor.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/runtime-recovery.test.ts",
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/src/features/chat/draft-routes.test.ts",
+        "apps/extension/src/features/chat/drafts.test.ts",
+        "apps/extension/src/features/runtime/agent-task-executor.test.ts",
+        "apps/extension/src/features/runtime/event-bus.test.ts",
+        "apps/extension/src/features/runtime/lifecycle.test.ts",
+        "apps/extension/src/features/runtime/scheduler.test.ts",
+        "apps/extension/e2e/service-worker-recovery.spec.ts",
+        "apps/extension/src/features/runtime/monitor.test.ts",
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The upstream runtime loop, scheduled-task lease/dispatch lifecycle, per-conversation activity, task-center projection, queued instruction controls, and conversation drafts map to RuntimeEventBus, RuntimeScheduler/AgentTaskExecutor, Agent conversation state, and the IndexedDB-backed draft repository/controller. The extension persists scheduled occurrence admission with the task receipt and makes duplicate event correlations idempotent; tests cover event replay/deduplication, alarm scheduling, lost-claim reentry, queue behavior, draft revision CAS, and Worker restart fixtures. This is source/path mapping, not full semantic equivalence: real Chrome alarm/Service Worker crash timing and one-by-one upstream test differentials remain unverified. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -286,14 +378,34 @@
       "endLine": 10376,
       "sourceSha256": "ec6cec75692da3341fdc1fbc0e2c5b9836d11b913d2b17129f7c3238e57e7102",
       "domain": "storage",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createBrowserIndexedDBFileSystemAdapter",
+        "createFileSystem",
+        "createAgentArchive",
+        "createArchiveTransfer"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/file-system.ts",
+        "apps/extension/src/features/agent/file-system-tools.ts",
+        "apps/extension/src/features/backup/extension-archive.ts",
+        "apps/extension/src/features/backup/archive-transfer.ts",
+        "apps/extension/src/platform/storage/database.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/file-system.test.ts",
+        "apps/extension/src/features/agent/fork-parity.test.ts",
+        "apps/extension/src/features/agent/file-system-tools.test.ts",
+        "apps/extension/src/features/backup/extension-archive.test.ts",
+        "apps/extension/src/features/backup/archive.test.ts",
+        "apps/extension/src/features/chat/file-workspace-source.test.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Reviewed the userscript FileSystem adapter, model read budget, explicit archive projection, and GM-backed site settings against the extension FileSystemService, Dexie records, and archive routes. A 2026-10-03 same-input Oracle compares file create/range-read/append/list/search/revision conflicts and branch references; it exposed and fixed list scope leakage, recursive defaults, directory rows, and pagination. The extension intentionally keeps immutable fileRef versions and uses IndexedDB transactions instead of GM storage; full archive and tool behavior parity is not established. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -302,14 +414,34 @@
       "endLine": 11653,
       "sourceSha256": "cf2c9a14d699b6b6da6deb2dc1001aa96f98f83265c93e84bdffb955533ba135",
       "domain": "drive",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "managedDriveAuthAvailable",
+        "normalizeDriveProductRole",
+        "getDriveConnections",
+        "managedDriveRefresh",
+        "managedDriveAuthorization",
+        "runDriveAutoBackup"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/drive/auth.ts",
+        "apps/extension/src/features/drive/client.ts",
+        "apps/extension/src/features/drive/backup.ts",
+        "apps/extension/src/features/backup/drive-archive.ts",
+        "apps/extension/src/features/backup/archive-transfer.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/drive/auth.test.ts",
+        "apps/extension/src/features/drive/client.test.ts",
+        "apps/extension/src/features/drive/backup.test.ts",
+        "apps/extension/src/features/backup/drive-archive.test.ts",
+        "apps/extension/e2e/drive.spec.ts",
+        "apps/extension/e2e/archive.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Reviewed the upstream connection role, account freshness, Drive request, archive metadata, chunk transfer, and restore entry points against the extension Drive auth/client/backup and archive transfer modules. The extension routes OAuth through its configured broker and Chrome identity boundary; account-backed OAuth and full userscript-versus-extension mutation ordering remain unverified. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -318,14 +450,43 @@
       "endLine": 18271,
       "sourceSha256": "71bb7eeeb6f039ffbbcba2919642eac6b390d0b6e7c5d6d12934cb5cabb0879f",
       "domain": "state-tools",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "taskStateLoad",
+        "taskStateSave",
+        "varStoreSave",
+        "saveNavigationHandoff",
+        "taskStateResumeDetails",
+        "pendingTasksLoad",
+        "pendingTaskClaim"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/state-tools.ts",
+        "apps/extension/src/features/agent/conversation-state.ts",
+        "apps/extension/src/features/runtime/background-tab-task.ts",
+        "apps/extension/src/features/runtime/scheduler.ts",
+        "apps/extension/src/platform/storage/repositories.ts",
+        "apps/extension/src/features/runtime/monitor.ts",
+        "apps/extension/src/features/agent/memory-tools.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/runtime.test.ts",
+        "apps/extension/src/features/agent/run-queue.test.ts",
+        "apps/extension/src/features/runtime/background-tab-task.test.ts",
+        "apps/extension/src/features/runtime/scheduler.test.ts",
+        "apps/extension/e2e/service-worker-recovery.spec.ts",
+        "apps/extension/src/features/runtime/monitor.test.ts",
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts",
+        "apps/extension/src/features/agent/memory-management.test.ts",
+        "apps/extension/src/features/agent/skill-management.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped persistent task and variable state, navigation handoff, queue recovery, and recurring task scheduling to the IndexedDB Workflow/Runtime repositories and MV3 resume paths. Worker suspension and task acceptance are distributed across a Service Worker and content documents; local fixture coverage does not prove every Tampermonkey restart window. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -419,14 +580,33 @@
       "endLine": 27981,
       "sourceSha256": "816bc703d5d847d8580431f3ce84485cab604d3e16c2209c214a7635d4d9f2c9",
       "domain": "selection",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "getCurrentSelection",
+        "captureSelectionNow",
+        "captureSelectionFromPoints",
+        "getEffectiveSelection",
+        "updateSelectionBar"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/selection-toolbar.tsx",
+        "apps/extension/src/features/research/reading-aid-context.ts",
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/features/research/research-anchors.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/content/page-content.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/reading-aid-context.test.ts",
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the userscript selection snapshots, floating selection actions, and selection identity checks to the extension page-selection bridge, research actions, persistent anchors, and operation marker. Selection DOM geometry and cross-frame behavior use different browser surfaces and have not been compared case by case. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -463,14 +643,27 @@
       "endLine": 29230,
       "sourceSha256": "0a797c16b9887ba6abeb1ec2d1ed54b2504be2f9ac4afb167e12459945188510",
       "domain": "page-edit",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "needConfirm",
+        "appendMemoryEntry",
+        "sanitizeHtmlForInsert",
+        "normalizeCssProp"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/page-modifications.ts",
+        "apps/extension/src/features/agent/memory-tools.ts",
+        "apps/extension/src/features/research/memory.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/executor.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/research/memory.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "上游区同时包含用户确认、长期记忆整理与 HTML/CSS 编辑辅助。扩展将记忆写入拆为受审批的 Agent 工具和 IndexedDB MemoryService；页面 HTML 使用白名单构造而非上游的减害型 DOMParser 消毒，并额外禁止表单控件、限制节点/深度及 CSS url/@import，修改由 owner-scoped undo registry 回滚。安全策略有意更严格；记忆压缩、确认 UI 和页面副作用的双运行时差分仍未完成。映射记录不证明行为等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -479,14 +672,31 @@
       "endLine": 29739,
       "sourceSha256": "3379bea6984bebea584d33cd6c70fd3565c7afa44bf91f8bce8e5159fc98dd4a",
       "domain": "page-ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "collectUiRunToolNames",
+        "toolDescriptorIdentity",
+        "createUiContext",
+        "runUiAction",
+        "buildUiNode",
+        "describeUiTree",
+        "countUiNodes",
+        "askAgentFromUi"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/page-modifications.ts",
+        "apps/extension/src/features/agent/page-modification-tools.ts",
+        "apps/extension/src/features/agent/ui-tool-runner.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/executor.test.ts",
+        "apps/extension/src/features/agent/page-modification-tools.test.ts",
+        "apps/extension/src/features/agent/ui-tool-runner.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Reviewed the upstream allowlisted structured UI tree, value references, action execution and page-ui tool capability identity against the extension PageModificationRegistry, Agent tool bindings and UiToolRunner. Both versions avoid arbitrary JavaScript and build page DOM nodes with controlled actions; the extension additionally binds DOM changes to run ownership/revisions, uses the background dispatcher for page-ui tools and rechecks a stable definition digest when an action runs. Local executor tests cover tree construction, safe attributes and actions; Agent tests cover tool allowlists and definition changes. Confirmation UX, browser clipboard/navigation permissions and the upstream action set have not been checked operation by operation in paired runtimes; this is a local source/test mapping only. 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -557,14 +767,57 @@
       "endLine": 34143,
       "sourceSha256": "2f8f259ccd9cb5180432be9727a86c08b7011ce10ed385857b69150e7c20fb5d",
       "domain": "tools",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "anySearchFetch",
+        "validateManageAnnotationArgs",
+        "sendSystemNotification",
+        "executeAgentLibraryTool",
+        "sanitizeSkillText",
+        "validatePublishableImplementationSyntax",
+        "createSkillRecordingController",
+        "resolveConversationUploadFile"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/agent-config-tools.ts",
+        "apps/extension/src/features/agent/agent-status-tools.ts",
+        "apps/extension/src/features/agent/browser-runtime-tools.ts",
+        "apps/extension/src/features/agent/conversation-tools.ts",
+        "apps/extension/src/features/agent/file-system-tools.ts",
+        "apps/extension/src/features/agent/file-tools.ts",
+        "apps/extension/src/features/agent/library-tools.ts",
+        "apps/extension/src/features/agent/memory-tools.ts",
+        "apps/extension/src/features/agent/model-tools.ts",
+        "apps/extension/src/features/agent/page-modification-tools.ts",
+        "apps/extension/src/features/agent/page-tools.ts",
+        "apps/extension/src/features/agent/research-tools.ts",
+        "apps/extension/src/features/agent/skill-guides.ts",
+        "apps/extension/src/features/agent/state-tools.ts",
+        "apps/extension/src/features/agent/tools.ts",
+        "apps/extension/src/features/runtime/monitor.ts",
+        "apps/extension/src/features/agent/extension-management-tools.ts",
+        "apps/extension/src/features/agent/script-tools.ts",
+        "apps/extension/src/features/agent/tool-discovery.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/agent-config-tools.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/file-system-tools.test.ts",
+        "apps/extension/src/features/agent/library-tools.test.ts",
+        "apps/extension/src/features/agent/runtime.test.ts",
+        "apps/extension/src/features/tools/dispatcher.test.ts",
+        "apps/extension/src/features/tools/tool-call-protection.test.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts",
+        "apps/extension/src/features/runtime/monitor.test.ts",
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/src/features/agent/extension-management-tools.test.ts",
+        "apps/extension/src/features/agent/tool-discovery.test.ts",
+        "apps/extension/e2e/callable-script.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The upstream builtin tool implementation region covers search, annotation validation, notifications, the Agent library, skill publication/recording, uploads, and the shared built-in tool catalog. The MV3 implementation splits these responsibilities across feature registrars and the capability-aware dispatcher. The fixed Client 0.74.0 surface index drives the registry contract checks: every upstream tool name must be registered, and every property, required field, and enum must be represented; missing tool definitions fail instead of being skipped. Current executed validation counts are maintained in qa.md; the registry contract and targeted tool tests pass. This evidence maps source and schema contracts only; the 70 upstream behavior-test files have not been run as one-by-one dual-runtime comparisons, so this region remains part of the strict behavior evidence gap. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -641,14 +894,34 @@
       "endLine": 37248,
       "sourceSha256": "97b43475ade866b879379b7592a081fc4abbb249b86feee381d120446bf4a523",
       "domain": "tool-runtime",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "registerTool",
+        "toolDefinitionForSurface",
+        "withToolTimeout",
+        "classifyToolRisk",
+        "needsToolOperationJournal",
+        "executeToolCallInner"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/tools/registry.ts",
+        "apps/extension/src/features/tools/dispatcher.ts",
+        "apps/extension/src/features/tools/grants.ts",
+        "apps/extension/src/features/tools/tool-call-protection.ts",
+        "apps/extension/src/features/agent/tools.ts",
+        "apps/extension/src/features/agent/workflow.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/tools/dispatcher.test.ts",
+        "apps/extension/src/features/tools/grants.test.ts",
+        "apps/extension/src/features/tools/tool-call-protection.test.ts",
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream surface-specific registration, argument normalization, timeout, risk classification, and operation journal boundaries to the extension registry, grant checks, dispatcher, and Workflow. Chrome document grants and explicit approvals intentionally replace userscript capability handling; these independently tested rules are not a full behavioral diff. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -657,14 +930,31 @@
       "endLine": 37758,
       "sourceSha256": "b04c93348e690c089db88972b993c7fadb08fd8f9d0a90956e64921b7068b4c0",
       "domain": "server-client",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "normalizeServerUrl",
+        "serverApiUrl",
+        "normalizeServerAuthMode",
+        "serverConnectionIdentity",
+        "serverRequestHeaders",
+        "captureServerConnection"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/server-tools.ts",
+        "apps/extension/src/features/server/config.ts",
+        "apps/extension/src/features/server/routes.ts",
+        "apps/extension/src/features/agent/routes.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/server-tools.test.ts",
+        "apps/extension/src/features/server/config.test.ts",
+        "apps/extension/src/features/server/routes.test.ts",
+        "apps/extension/e2e/remote-control.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript server URL/auth normalization, request headers, remote-control binding, and tool adapters to the extension server client/config/routes and document-bound Agent routes. The extension uses a separately versioned Server protocol with local integration evidence; the Client request corpus has not been fully differenced. 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -673,14 +963,37 @@
       "endLine": 38553,
       "sourceSha256": "612f8238b084d90dd5dfb63b973690abedc54e70aa8f35ed018b701825f42666",
       "domain": "tool-runtime",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "buildAgentAppsContext",
+        "validateAppsToolAccess",
+        "registerAppsToolDescriptor",
+        "registerAppsTools",
+        "subagentResourceIdentity"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/tools.ts",
+        "apps/extension/src/features/agent/drive-adapter.ts",
+        "apps/extension/src/features/apps/tool-adapter.ts",
+        "apps/extension/src/features/apps/routes.ts",
+        "apps/extension/src/features/tools/registry.ts",
+        "apps/extension/src/features/runtime/monitor.ts",
+        "apps/extension/src/features/agent/tool-discovery.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/complete-tools.test.ts",
+        "apps/extension/src/features/agent/drive-adapter.test.ts",
+        "apps/extension/src/features/apps/tool-adapter.test.ts",
+        "apps/extension/src/features/apps/routes.test.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts",
+        "apps/extension/src/features/runtime/monitor.test.ts",
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/src/features/agent/tool-discovery.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream Apps resource scoping, dynamic tool registration, Drive adapter, and subagent resource checks to the extension tool registry and Apps feature services. Extension tool definitions and allowlists are exercised locally; provider-specific Apps results and all upstream tool execution outcomes were not run as a paired comparison. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -782,14 +1095,29 @@
       "endLine": 40611,
       "sourceSha256": "20d9f1bdb16e6c80f74334b5a03329d3e086f006b398c588aca7a4d17fc6093b",
       "domain": "preview",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "loadHtmlFrameCanvasSource",
+        "withDragMask",
+        "makeDraggable",
+        "ensureHtmlFramePreviewBox",
+        "createHtmlFrame"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/artifacts/preview.tsx",
+        "apps/extension/src/features/artifacts/ArtifactView.tsx",
+        "apps/extension/src/features/artifacts/service.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/artifacts/artifacts.test.tsx",
+        "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/e2e/sandbox-verification.spec.ts",
+        "apps/extension/e2e/downloads.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the userscript draggable HTML frame preview and close/resize lifecycle to the extension ArtifactView and preview renderer. Extension previews use isolated sandboxed artifact documents with owner-scoped cleanup, which changes the frame and CSP boundary; detailed geometry and interaction parity are unverified. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -825,14 +1153,34 @@
       "endLine": 41712,
       "sourceSha256": "7121e12d171c165123e7b0ee37d424668ec794976dc59cb62c7c4552a749f811",
       "domain": "provider-network",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "gmFetch",
+        "gmFetchOnce",
+        "gmStreamFetch",
+        "requestLlmStream",
+        "createPrivateToolHelpers",
+        "runPageToolFunction"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/providers/openai-compatible.ts",
+        "packages/agent-core/src/providers/anthropic.ts",
+        "packages/agent-core/src/providers/gemini.ts",
+        "apps/extension/src/content/network-observer.ts",
+        "apps/extension/src/content/page-tool-bridge.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/providers/providers.test.ts",
+        "apps/extension/src/content/network-observer.test.ts",
+        "apps/extension/src/content/page-tool-bridge.test.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped GM HTTP streaming, provider fetch, private custom-tool helpers, and page-tool invocation to Agent Core transports and extension content/background bridges. The extension separates page and privileged network capabilities and has distinct fetch retry/CORS rules; no all-input dual-runtime transport comparison exists. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -868,14 +1216,44 @@
       "endLine": 43327,
       "sourceSha256": "d3e4b8170f7cee8c877d9886390872736a553e8797d27e28641cc3cad384937d",
       "domain": "research",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "getAnchorConvos",
+        "buildInlineConversation",
+        "createAnchorForRange",
+        "positionAnchorIcon",
+        "renderAnchorConvos",
+        "deleteAnchorConv",
+        "openAnchorConversation",
+        "saveNoteDialog"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/research-anchors.ts",
+        "apps/extension/src/features/research/anchor-deletion.ts",
+        "apps/extension/src/features/research/reading-aids.ts",
+        "apps/extension/src/features/research/annotation-renderer.ts",
+        "apps/extension/src/features/research/research-anchor-icons.tsx",
+        "apps/extension/src/features/research/inline-agent.tsx",
+        "apps/extension/src/features/research/annotation-v3.ts",
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/features/research/routes.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/platform/storage/database.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/anchor-deletion.test.ts",
+        "apps/extension/src/features/research/reading-aids.test.ts",
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
+        "apps/extension/src/features/research/selection-operation-marker.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The upstream section manages the persisted quote anchor and canonical Inline conversation, restores its marker after navigation, opens the bound conversation, and saves notes. The extension splits this across ResearchAnchorService/ReadingAidService, IndexedDB research anchors plus Agent conversations, text-quote rendering, positioned anchor icons, Inline Agent, and PageAgentApp. The extension does not inherit the userscript's 20-item in-memory anchor projection limit; its IndexedDB record model retains anchors independently. Persistent icons now expose a continue/delete strip on text hover and keyboard focus; continue opens beside the quote and confirmed deletion stops an active Run before the workflow removes the canonical conversation and Research Anchor in one transaction. Stop timeout or transaction failure retains the local record and view. This status records source/path mapping only: no one-by-one userscript differential or full visual geometry comparison has been completed. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -993,14 +1371,31 @@
       "endLine": 46011,
       "sourceSha256": "048a32e345a23b5d4e9b214e9912be51bde58cbe78d339170b5620c6238bed3d",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "openInlineChat",
+        "promoteInlineToMain",
+        "requestCloseInlineChat",
+        "hideInlineChat",
+        "closeInlineChat"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/research/inline-agent.tsx",
+        "apps/extension/src/features/research/research-anchors.ts",
+        "apps/extension/src/features/research/source.ts",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/research/research.test.tsx",
+        "apps/extension/src/features/research/annotation-v3.test.ts",
+        "apps/extension/src/features/research/research-anchor-icons.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the userscript Inline panel lifecycle, promote-to-main action, close handling, and anchor attachment to the extension Inline Agent, ResearchAnchor service, and PageAgentApp. The extension persists anchors in IndexedDB and mounts UI in Shadow DOM; exact layout, focus, and navigation behavior have not all been compared. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1009,14 +1404,38 @@
       "endLine": 47225,
       "sourceSha256": "567fa7bfb9a4162d1d656eedd0bc2c4f11324f9fefffdf673ecf89eb4dcf1403",
       "domain": "provider",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "mapMessagesForApi",
+        "extractProviderErrorFromRawText",
+        "isContextWindowExceededError",
+        "recordContextCalibration",
+        "normalizeCompletionUsage",
+        "completionStopReason"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/providers/openai-compatible.ts",
+        "packages/agent-core/src/providers/anthropic.ts",
+        "packages/agent-core/src/providers/gemini.ts",
+        "packages/agent-core/src/providers/errors.ts",
+        "packages/agent-core/src/providers/sse.ts",
+        "apps/extension/src/features/agent/model-processing.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "packages/agent-core/src/agent/run-agent.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/providers/providers.test.ts",
+        "packages/agent-core/src/providers/provider-retry-parity.test.ts",
+        "packages/agent-core/src/providers/llm-client-parity.test.ts",
+        "packages/agent-core/src/agent/context.test.ts",
+        "apps/extension/src/features/agent/model-processing.test.ts",
+        "apps/extension/src/features/agent/failure-reflection.test.ts",
+        "packages/agent-core/src/agent/run-agent.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript message projection, provider stream/error normalization, usage receipt, and context calibration to Agent Core provider adapters and extension Model Processing/Workflow. Local Agent Core retries distinguish the first valid response event (up to two retries), valid-event-to-first-output timeout (one retry), and post-output idle timeout (abort without replay); OpenAI usage-only chunks do not mark response start. Retry-After seconds/date parsing, retry-delay curves, and a nested gateway HTTP error response are compared directly against extracted current userscript functions. HTTP failures retain status, Retry-After, provider code, last error message, provider name, request ID, and provider details; credential values are redacted. The OpenAI-compatible stream now directly compares usage normalization and completion stop reasons against the current userscript for partial/string/fractional/invalid usage, tool fallback, and first-choice behavior. Clean EOF after choices without finish_reason or [DONE] now retains gateway_stream_terminated, status/provider/request ID/content-type/event/character diagnostics; integration regression confirms role-only EOF retries before output and partial text is never replayed. Structured in-stream gateway errors and plain JSON error payloads appended after SSE output preserve envelope diagnostics and redact configured credentials. The current reasoning Oracle additionally compares three message projections and eight thinking deltas, including malformed direct fields and reasoning_details entries; extension behavior matches the extracted userscript helper for these cases. Remaining framing, retry-delay combinations, remaining HTTP header behavior, context calibration, and other upstream transport cases are not yet pairwise compared. This remains source/path mapping, not full behavioral equivalence. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1025,14 +1444,32 @@
       "endLine": 50151,
       "sourceSha256": "4760d1493bbef100c108609679309cb6f6f9a0b39c8d1e19ffe3a30aea14ba35",
       "domain": "agent",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "runSubAgent",
+        "resolveRecentHistoryBudget",
+        "createContextWindowError",
+        "assertApiMessagesWithinContext",
+        "compactToolArgumentsForHistory",
+        "compactToolArgumentsForApi"
+      ],
+      "extensionPaths": [
+        "packages/agent-core/src/agent/sub-agents.ts",
+        "apps/extension/src/features/agent/sub-agent.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/memory-tools.ts"
+      ],
+      "testPaths": [
+        "packages/agent-core/src/agent/sub-agents.test.ts",
+        "apps/extension/src/features/agent/sub-agent.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/context-summary.test.ts",
+        "packages/agent-core/src/agent/run-agent.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream subagent run construction, history budgeting, context overflow and tool argument compaction to Agent Core and extension subagent/workflow services. The extension persists child-run records and enforces explicit tool/resource policy; concurrency, compaction, and provider-visible output need test-by-test differential evidence. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1041,14 +1478,31 @@
       "endLine": 50270,
       "sourceSha256": "57f2986acfb626de7112a1f98260e494d51ccb6aad16f93c4afa1f440ba0ada6",
       "domain": "usage",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "usage",
+        "inputTokens",
+        "outputTokens",
+        "totalTokens"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/usage-counters.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "packages/agent-core/src/agent/agent-status.ts",
+        "apps/extension/src/features/agent/task-usage.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/usage-counters.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "packages/agent-core/src/agent/agent-status.test.ts",
+        "apps/extension/src/features/agent/task-usage-parity.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "用量从 Provider 回执归一化并持久化到 Run/会话，再按当前模型限制显示。新增 `usageCounters` 与上游 `recordAgentTurn` 直接对照：仅有的 token 项按已知值累计；total_tokens 缺失时仅在 input/output 都已知时求和；input 缺失时保留之前的 lastPromptTokens。6 组计量场景直接对照通过。该区的 UI 展示、计量供应商差异和完整上游行为测试仍未逐项审计。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1089,14 +1543,32 @@
       "endLine": 53155,
       "sourceSha256": "962ee3080a63137e5b5740f8baeff7ba870c5e277302eac1ffc48d9054e1b220",
       "domain": "agent",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "shouldReflectOnFailure",
+        "appendFailureLesson",
+        "reflectOnFailure",
+        "prepareRunningAgentContext",
+        "runAgentCore",
+        "runAgent"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/failure-reflection.ts",
+        "apps/extension/src/features/research/memory.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "packages/agent-core/src/agent/run-agent.ts",
+        "packages/agent-core/src/agent/context.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/failure-reflection.test.ts",
+        "apps/extension/src/features/research/memory.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "packages/agent-core/src/agent/context.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the upstream failure reflection, recent reasoning memory, run context preparation, and core loop to extension FailureReflection/Memory and Agent Core context/run-loop modules. A 24-input Oracle compares the extension reflection gate with upstream shouldReflectOnFailure, including empty and transient errors. A second Oracle compares formatRecentApiMessages projection for the latest 12 role/body messages with an 800-character per-message limit and no hidden reasoning. Remaining prompt wording, model-generated lessons, memory persistence, and full run orchestration have not been exhaustively compared; this region remains mapped. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1141,14 +1613,33 @@
       "endLine": 55949,
       "sourceSha256": "3480958c327da7e90ff8bf753f1b6a3cd12783f63039c68aad32678a60c40e63",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createCodeBlockElement",
+        "renderChatMarkdown",
+        "scopeWebAssistStyleRules",
+        "injectStyle",
+        "scrollAgentToBottom"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/styles/tokens.css",
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/features/chat/ChatShell.tsx",
+        "apps/extension/src/features/chat/SafeMarkdown.tsx",
+        "apps/extension/src/features/chat/MessageList.tsx",
+        "apps/extension/src/features/chat/ActionMenu.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/styles/tokens.test.ts",
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/visual-oracle.spec.ts",
+        "apps/extension/src/features/chat/ActionMenu.test.tsx"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript panel CSS scoping, Markdown and scroll rendering to the extension Shadow Root styles, ChatShell, SafeMarkdown, and MessageList. Shadow DOM isolation is an intentional platform improvement; a visual source path mapping does not certify all upstream sizes, states, fonts, or host-page interactions. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1157,14 +1648,27 @@
       "endLine": 56211,
       "sourceSha256": "a995e775dde8850e6502bdffd26e52f1ee553e9d257839b3f224bdece50cd7d2",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "positionFloat",
+        "positionPanel",
+        "applyFabPos",
+        "togglePanel"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/panel-geometry.ts",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/notifications/page-agent-launcher.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/panel-geometry.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/src/features/notifications/page-agent-launcher.test.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Upstream floating placement and panel clamping map to panel-geometry.ts and PageAgentApp. The extension reports the current main/Inline conversation to the background when its panel is visible; opening a conversation clears its page-lifetime unseen outcome. Geometry and page-level status tests cover the mapping. Cross-document outcome persistence and pixel-level Chromium comparison remain pending. 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1173,14 +1677,32 @@
       "endLine": 56740,
       "sourceSha256": "390f442133ff6ac5125705927b9545076619df7326e64793436e521241f7db17",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "hostTakesSelection",
+        "getTextLocatability",
+        "clearSelectionState",
+        "runSelectionAction",
+        "showSessionSubtree"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/content/page-content.ts",
+        "apps/extension/src/features/research/selection-toolbar.tsx",
+        "apps/extension/src/features/research/selection-operation-marker.ts",
+        "apps/extension/src/app/PageAgentApp.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/content/page-content.test.ts",
+        "apps/extension/src/features/research/reading-aid-context.test.ts",
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/e2e/host-bootstrap.spec.ts",
+        "apps/extension/e2e/research.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped host-page selection preservation, interactive UI exclusion, shortcut actions, and session DOM visibility to the extension page content bridge, selection toolbar, and Shadow UI. Chrome isolated-world and Shadow Root behavior differs from injected userscript DOM ownership; full site/browser and OOPIF behavior is not established. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1189,14 +1711,33 @@
       "endLine": 57992,
       "sourceSha256": "94211d735c23a1ba869defc093bb4f5c1609f99cbe3e832f569fc9396fb1789d",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "openConvList",
+        "findConversationContentMatch",
+        "startConversationContentSearch",
+        "projectArchiveConversation",
+        "renderArchiveConvList"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/ConversationMenu.tsx",
+        "apps/extension/src/features/chat/history-display.ts",
+        "apps/extension/src/features/agent/library-tools.ts",
+        "apps/extension/src/features/agent/conversation-export.ts",
+        "apps/extension/src/features/chat/ActionMenu.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/history-display.test.ts",
+        "apps/extension/src/features/agent/library-tools.test.ts",
+        "apps/extension/src/features/agent/conversation-export.test.ts",
+        "apps/extension/e2e/archive.spec.ts",
+        "apps/extension/src/features/chat/ActionMenu.test.tsx",
+        "apps/extension/e2e/visual-oracle.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript conversation history filtering, content search, archive previews, and library view to the extension ConversationMenu, history projection, repository-backed library tools, and export service. The extension stores canonical history in IndexedDB and uses distinct archive routing. Conversation body search now debounces 180ms, yields after each 12 conversations, cancels stale queries/views, and announces busy state; conversation rows render in 100-item batches. Unlike upstream's 100 body-hit cap the extension retains all matches. ChatShell tests cover body search, exact message navigation, stale query cancellation, multi-batch results, and pagination. Search ranking and every UI state are not pairwise validated. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1205,14 +1746,53 @@
       "endLine": 60963,
       "sourceSha256": "efd5c292d9fd13e68ee2c4cc8029a4d2580c1d75886fd4ae1b0858655dcdc46b",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "createUserMessageView",
+        "updateConversationProgressElapsed",
+        "renderConversationProgress",
+        "createAssistantMessageView",
+        "renderMessage",
+        "buildConversationExport",
+        "downloadConversationExport",
+        "createTrajectoryAnalysisApi",
+        "buildTrajectoryExport",
+        "openTrajectoryManager",
+        "workingSetRange",
+        "collectConversationWorkingSet",
+        "cloneForkFileSystem",
+        "forkAtAssistant",
+        "renderAssistantFromHistory",
+        "appendToolStep",
+        "updateToolStep"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/MessageList.tsx",
+        "apps/extension/src/features/chat/Trace.tsx",
+        "apps/extension/src/features/chat/ActivityBar.tsx",
+        "apps/extension/src/features/agent/conversation-export.ts",
+        "apps/extension/src/features/agent/workflow.ts",
+        "apps/extension/src/features/agent/file-system.ts",
+        "apps/extension/src/features/trajectory/analysis.ts",
+        "apps/extension/src/features/trajectory/export.ts",
+        "apps/extension/src/features/trajectory/viewer.ts",
+        "apps/extension/src/features/settings/TrajectoryView.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/agent/conversation-export.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/trajectory/export.test.ts",
+        "apps/extension/src/features/trajectory/provider.test.ts",
+        "apps/extension/src/features/trajectory/recorder.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts",
+        "apps/extension/e2e/research.spec.ts",
+        "apps/extension/e2e/trajectory.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Reviewed on 2026-10-03 for source/path mapping. Upstream transcript rendering and progress rows map to MessageList/ActivityBar; tool trace rendering maps to Trace; conversation export maps to Agent conversation-export; trajectory analysis/export/viewer maps to the trajectory modules and TrajectoryView; forkAtAssistant and working-set handling map to AgentWorkflow and FileSystemService. Local regression includes referenced-history copying, fileRef remapping, cursor invalidation, workspace isolation, and publication rollback. The mapped status records implementation locations and attached local evidence only; it does not claim visual parity or a per-test dual-runtime behavior diff. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1221,14 +1801,33 @@
       "endLine": 61685,
       "sourceSha256": "249cb1b3e4aa06d5580fdb6e1924ade4fe8a160dc68f49c1631c904bfa1a118b",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "ensureMainAssistantNode",
+        "updateAgentThinking",
+        "scheduleAgentContentRender",
+        "setAgentViewStatus",
+        "appendFileCard",
+        "openFileDescriptorHtmlPreview"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/MessageList.tsx",
+        "apps/extension/src/features/chat/Trace.tsx",
+        "apps/extension/src/features/chat/ActivityBar.tsx",
+        "apps/extension/src/features/chat/SafeMarkdown.tsx",
+        "apps/extension/src/features/chat/tool-presentation.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/tool-presentation.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/e2e/visual-oracle.spec.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped streamed assistant output, thinking/status rows, tool/file cards, and final transcript rendering to MessageList, Trace, ActivityBar, and tool presentation. Rendering is React-driven with persistent message state rather than userscript direct DOM mutation; shared states have visual fixtures but complete stream/cancel timing parity is unverified. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1272,14 +1871,32 @@
       "endLine": 63336,
       "sourceSha256": "2f287ae12582cb935434204bd6ef04f2143310ec0f0103669b6d74c175906e0f",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "collectSessionAttachments",
+        "sessionFileWorkspaceOptions",
+        "refreshSessionFileWorkspaceCatalog",
+        "sessionFileUsageHasVersions",
+        "refreshAttachStrip"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/AttachmentTray.tsx",
+        "apps/extension/src/features/chat/AttachmentDropZone.tsx",
+        "apps/extension/src/features/chat/FileWorkspaceDialog.tsx",
+        "apps/extension/src/features/artifacts/source.ts",
+        "apps/extension/src/features/artifacts/service.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/AttachmentTray.test.ts",
+        "apps/extension/src/features/artifacts/source.test.ts",
+        "apps/extension/src/features/artifacts/service.test.ts",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream session attachment collection, file workspace catalog, and attachment strip to extension ArtifactService sources, draft handling, AttachmentTray, and FileWorkspaceDialog. Extension attachments retain immutable fileRef versions and browser-origin scoped sources; file selection, thumbnail and restore flows have local tests but not a paired full-UI diff. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1288,14 +1905,38 @@
       "endLine": 65285,
       "sourceSha256": "772f8f68b9293cce13013ee8320815894f85f176475b8b3897b6c16f64563cdb",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "refreshSettingsOverview",
+        "normalizeSettingsDensity",
+        "enhanceSettingsSelects",
+        "refreshAutoSteeringControls",
+        "lifecycleHookEditorScopeLabel"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/settings/SettingsShell.tsx",
+        "apps/extension/src/features/settings/SettingsView.tsx",
+        "apps/extension/src/features/settings/model.ts",
+        "apps/extension/src/features/settings/LifecycleHooksView.tsx",
+        "apps/extension/src/features/settings/DriveView.tsx",
+        "apps/extension/src/features/chat/ActionMenu.tsx",
+        "apps/extension/src/features/settings/ExtensionsView.tsx",
+        "apps/extension/src/features/settings/ProviderForm.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/settings/SettingsView.test.tsx",
+        "apps/extension/src/features/settings/SettingsShell.test.tsx",
+        "apps/extension/src/features/settings/model.test.ts",
+        "apps/extension/e2e/settings.spec.ts",
+        "apps/extension/e2e/visual-oracle.spec.ts",
+        "apps/extension/src/features/chat/ActionMenu.test.tsx",
+        "apps/extension/src/platform/ui/use-managed-dialog.test.tsx",
+        "apps/extension/e2e/extension-management.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript settings overview, density/select control, Auto Steering settings, and Lifecycle Hook editor to SettingsShell/SettingsView, the normalized model, and dedicated feature views. Options/Side Panel native layout and permission rows intentionally differ; snapshot coverage is limited to named settings states and does not establish entire settings behavior parity. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1304,14 +1945,33 @@
       "endLine": 66642,
       "sourceSha256": "7bbbf8910c54e8eac8184d8d3e7944bede28468e1a9d2d8ee4ab1345c7cc3e41",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "newConversation",
+        "availableComposerSlashCommands",
+        "createSlashCommandAutocomplete",
+        "sendMessage",
+        "createQueuedMessageController",
+        "injectPendingSteers"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/chat/Composer.tsx",
+        "apps/extension/src/features/chat/MessageQueue.tsx",
+        "apps/extension/src/features/chat/slash-commands.ts",
+        "apps/extension/src/features/chat/use-slash-command-autocomplete.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/agent/workflow.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/chat/ChatShell.test.tsx",
+        "apps/extension/src/features/chat/draft-controller.test.ts",
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/e2e/agent-workflows.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped upstream conversation start/continue, slash command, queue reorder/admission, steering and stop behavior to extension Composer, MessageQueue, Workflow, and PageAgentApp handlers. The extension has durable queue and lease states absent from direct page DOM behavior; keyboard and admission semantics remain to be compared against the full upstream test corpus. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1320,14 +1980,33 @@
       "endLine": 67992,
       "sourceSha256": "fdd036e54608fec83ec632b80ea411fa3f73fc80f700d15562535c6038d84ba4",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "openToolsDialog",
+        "renderToolsList",
+        "fillToolsConfig",
+        "bindToolsConfig",
+        "closeToolsDialog"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/settings/ExtensionsView.tsx",
+        "apps/extension/src/features/settings/PageExtensionsView.tsx",
+        "apps/extension/src/features/settings/custom-tool-approval.ts",
+        "apps/extension/src/features/agent/runtime-customization.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/settings/SettingsView.test.tsx",
+        "apps/extension/src/features/settings/custom-tool-approval.test.ts",
+        "apps/extension/src/features/agent/runtime-customization.test.ts",
+        "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
+        "apps/extension/e2e/settings.spec.ts",
+        "apps/extension/e2e/tool-runtime.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped userscript custom tool list/config JSON dialog and live recompilation to extension Settings Extensions/Page Extensions, runtime customization, privileged approval and fetch modules. The extension replaces persistent arbitrary userscript code with origin/document scoped grants and USER_SCRIPT execution; approval and replacement are locally tested, but interaction and capability parity are not complete. 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1336,14 +2015,34 @@
       "endLine": 69827,
       "sourceSha256": "5680781691c5f3df4e3119c17c146bdf2825dbf314f89b9bc7b7c943a9cf8cd6",
       "domain": "ui",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "mountChat",
+        "startBootChat",
+        "initializePageAutomationRuntime",
+        "handlePageAutomationLifecycle"
+      ],
+      "extensionPaths": [
+        "apps/extension/entrypoints/content.content/index.ts",
+        "apps/extension/entrypoints/frame.content.ts",
+        "apps/extension/src/content/mount-page-shell.tsx",
+        "apps/extension/src/app/PageAgentApp.tsx",
+        "apps/extension/src/features/agent/page-automation.test.ts",
+        "apps/extension/src/features/chat/ActionMenu.tsx"
+      ],
+      "testPaths": [
+        "apps/extension/src/app/PageAgentApp.test.tsx",
+        "apps/extension/src/features/agent/page-automation.test.ts",
+        "apps/extension/e2e/host-bootstrap.spec.ts",
+        "apps/extension/e2e/page-shell.spec.ts",
+        "apps/extension/e2e/lifecycle-hooks.spec.ts",
+        "apps/extension/src/features/chat/ActionMenu.test.tsx",
+        "apps/extension/e2e/visual-oracle.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "Mapped the userscript mountChat boot sequence and finite page automation lifecycle to MV3 document/frame entrypoints, mount-page-shell, PageAgentApp, and the isolated page automation manager. Service Worker/content document startup ordering and host DOM availability differ by design; fixture bootstrap does not cover every site CSP, frame or real browser lifecycle. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1352,14 +2051,43 @@
       "endLine": 74681,
       "sourceSha256": "6c01ca7d4baf7429f15e8dc6aaecf312933d851a3ac4c40f0be91076f6deaa16",
       "domain": "lifecycle-hooks",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "mapped",
+      "upstreamSymbols": [
+        "lifecycleHookNormalize",
+        "lifecycleHookReviewSource",
+        "createPageLifecycleHookManager",
+        "initializeLifecycleHookRuntime",
+        "handleLifecycleHookEvent"
+      ],
+      "extensionPaths": [
+        "apps/extension/src/features/agent/lifecycle-hooks-schema.ts",
+        "apps/extension/src/features/agent/lifecycle-hooks.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime-persistence.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-main-world.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-audit.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-resources.ts",
+        "apps/extension/src/features/runtime/lifecycle.ts",
+        "apps/extension/src/features/agent/script-management.ts",
+        "apps/extension/src/features/agent/callable-script-executor.ts"
+      ],
+      "testPaths": [
+        "apps/extension/src/features/agent/lifecycle-hooks.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-main-world.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-audit.test.ts",
+        "apps/extension/src/features/agent/lifecycle-hook-tool-approval-client.test.ts",
+        "apps/extension/src/features/runtime/lifecycle.test.ts",
+        "apps/extension/e2e/lifecycle-hooks.spec.ts",
+        "apps/extension/src/features/agent/script-management.test.ts",
+        "apps/extension/e2e/callable-script.spec.ts"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "The userscript manager normalizes persistent hooks, scopes them by origin, schedules document/DOM/SPA/page-show triggers, debounces mutation observers, enforces run/time limits, exposes GM APIs, and records execution results. The extension splits this into a typed manager, MV3 lifecycle routing, MAIN/USER_SCRIPT execution adapters, a document-bound capability broker, IndexedDB persistence, per-hook tool approval/audit, and packaged resource loading. Local tests cover trigger scheduling, cancellation, storage watch, capability revocation, approval, and the browser fixture. The extension deliberately uses capability-filtered APIs and per-hook grants rather than exposing the full ambient GM object; `GM_getResourceText` currently serves the packaged `html2canvasPro` resource. This is source/path mapping only: the local suite is not a one-by-one userscript differential, and real Chrome USER_SCRIPT/Service Worker lifecycle behavior remains unverified. 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
     },
     {
       "file": "client",
@@ -1843,14 +2571,20 @@
       "endLine": 108,
       "sourceSha256": "50c0b03f00bc326a5610f3af6eec02dd37458727bed17069bbc447aea867180e",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "registerHealthRoutes"
+      ],
+      "extensionPaths": [
+        "apps/server/src/http/routes/health-routes.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     },
     {
       "file": "server/http/routes/remote-control-routes",
@@ -2383,14 +3117,29 @@
       "endLine": 498,
       "sourceSha256": "d8505baa96b8cf5aa3e1ea359e337fd41e398d5f2ea647018838438d9cac3e0d",
       "domain": "server",
-      "status": "unreviewed",
-      "upstreamSymbols": [],
-      "extensionPaths": [],
-      "testPaths": [],
+      "status": "source-verified",
+      "upstreamSymbols": [
+        "VpsCwdResolution",
+        "VpsExecGateway",
+        "VpsExecOptions",
+        "VpsExecRejection",
+        "VpsExecResult",
+        "VpsExecSuccess",
+        "VpsTenantStorageContext",
+        "classifyHardRules",
+        "createVpsExecGateway",
+        "rejectHard"
+      ],
+      "extensionPaths": [
+        "apps/server/src/vps/exec-gateway.ts"
+      ],
+      "testPaths": [
+        "scripts/audit-upstream-server-parity.test.mjs"
+      ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": ""
+      "reviewNotes": "同一 TypeScript 编译器转译后的 JavaScript AST 与当前上游相同；专用审计测试锁定此证据。源码一致不代表生产配置、跨进程互操作或真实 OAuth 已验收。"
     }
   ],
   "baselineCommit": "c2c8c4798c513d6bd58f08a476cbc8f98bc539c8"

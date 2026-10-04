@@ -13,6 +13,7 @@ import {
   type PublicSettingsSnapshot,
   type PublicSettingsSource,
 } from "./public";
+import { SettingsCloseConfirmation } from "./SettingsCloseConfirmation";
 import { SettingsHeader } from "./SettingsHeader";
 import { ShortcutsView } from "./ShortcutsView";
 
@@ -68,6 +69,11 @@ export function SettingsShell({
   const [settings, setSettings] = useState<PublicSettingsSnapshot>();
   const [loadError, setLoadError] = useState<string>();
   const [saveError, setSaveError] = useState<string>();
+  const [trustedSettingsError, setTrustedSettingsError] = useState<string>();
+  const [closeConfirmation, setCloseConfirmation] = useState(false);
+  const closeAfterSave = useRef(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const confirmedSettings = useRef<PublicSettingsSnapshot | undefined>(undefined);
   const currentSettings = useRef<PublicSettingsSnapshot | undefined>(undefined);
@@ -108,6 +114,8 @@ export function SettingsShell({
     currentSettings.current = undefined;
     pendingPatches.current = [];
     failedPatch.current = undefined;
+    closeAfterSave.current = false;
+    setCloseConfirmation(false);
     saveInFlight.current = false;
     setSettings(undefined);
     setSaveError(undefined);
@@ -117,6 +125,7 @@ export function SettingsShell({
       lifecycleRevision.current += 1;
       loadRevision.current += 1;
       pendingPatches.current = [];
+      closeAfterSave.current = false;
       failedPatch.current = undefined;
       saveInFlight.current = false;
     };
@@ -138,7 +147,12 @@ export function SettingsShell({
         editor.blur();
         return;
       }
-      onClose();
+      if (currentSettings.current?.agent.skipSettingsCloseConfirmation) {
+        closeAfterSave.current = true;
+        if (!saveInFlight.current && pendingPatches.current.length === 0 && !failedPatch.current)
+          onClose();
+        else setCloseConfirmation(true);
+      } else setCloseConfirmation(true);
     },
     ...(trigger === undefined ? {} : { trigger }),
   });
@@ -170,6 +184,10 @@ export function SettingsShell({
             runNext();
           } else {
             setSaveState("saved");
+            if (closeAfterSave.current) {
+              closeAfterSave.current = false;
+              closeRef.current();
+            }
           }
         })
         .catch(() => {
@@ -179,6 +197,7 @@ export function SettingsShell({
           }
           saveInFlight.current = false;
           failedPatch.current = nextPatch;
+          closeAfterSave.current = false;
           const confirmed = confirmedSettings.current;
           if (confirmed !== undefined) {
             const optimistic = applyPendingPatches(confirmed, pendingPatches.current);
@@ -218,12 +237,13 @@ export function SettingsShell({
   };
 
   const openTrustedSettings = () => {
+    setTrustedSettingsError(undefined);
     const operation = onOpenTrustedSettings ?? source.openTrustedSettings;
     if (operation === undefined) return;
     void Promise.resolve()
       .then(() => operation())
       .catch(() => {
-        setSaveError(TRUSTED_SETTINGS_ERROR);
+        setTrustedSettingsError(TRUSTED_SETTINGS_ERROR);
       });
   };
 
@@ -237,6 +257,34 @@ export function SettingsShell({
       aria-label="页面设置"
       data-settings-shell
     >
+      {closeConfirmation ? (
+        <SettingsCloseConfirmation
+          onCancel={() => {
+            closeAfterSave.current = false;
+            setCloseConfirmation(false);
+          }}
+          onConfirm={() => {
+            closeAfterSave.current = true;
+            if (
+              !saveInFlight.current &&
+              pendingPatches.current.length === 0 &&
+              !failedPatch.current
+            )
+              closeRef.current();
+          }}
+          onDontRemind={() => {
+            closeAfterSave.current = true;
+            patch({ agent: { skipSettingsCloseConfirmation: true } });
+          }}
+          onRetry={() => {
+            closeAfterSave.current = true;
+            retryFailedPatch();
+          }}
+          saving={saveState === "saving"}
+          error={saveError}
+          canRemember={settings !== undefined}
+        />
+      ) : null}
       <div className="wa-settings-card">
         <SettingsHeader version={extensionVersion()} onClose={onClose} />
         {settings === undefined ? (
@@ -352,6 +400,7 @@ export function SettingsShell({
                     : "即时保存"}
               </span>
               {saveError ? <strong role="alert">{saveError}</strong> : null}
+              {trustedSettingsError ? <strong role="alert">{trustedSettingsError}</strong> : null}
               {saveState === "error" && failedPatch.current !== undefined ? (
                 <button type="button" onClick={retryFailedPatch}>
                   重试保存

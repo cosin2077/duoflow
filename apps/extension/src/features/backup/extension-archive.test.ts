@@ -87,6 +87,7 @@ describe("extension archive", () => {
       agent: {
         ...settings.agent,
         showAdvancedSettings: true,
+        skipSettingsCloseConfirmation: true,
         trajectoryDetailedSse: true,
       },
     });
@@ -98,6 +99,7 @@ describe("extension archive", () => {
     );
     expect(validated.globals.settings).toMatchObject({
       showAdvancedSettings: true,
+      skipSettingsCloseConfirmation: true,
       trajectoryDetailedSse: true,
     });
 
@@ -113,6 +115,7 @@ describe("extension archive", () => {
       bundle,
     );
     expect(restoredSettings.agent.showAdvancedSettings).toBe(true);
+    expect(restoredSettings.agent.skipSettingsCloseConfirmation).toBe(true);
     expect(restoredSettings.agent.trajectoryDetailedSse).toBe(true);
   });
 
