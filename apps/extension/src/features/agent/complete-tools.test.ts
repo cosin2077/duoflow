@@ -441,7 +441,10 @@ describe("complete browser Agent tools", () => {
     const registry = createUpstreamToolRegistry(database);
     const upstream = await loadUpstreamToolAudit();
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstream.tools.filter((name) => !registered.has(name))).toEqual(["save_skill"]); // Retired by the 0.76.8 independent managers.
+    expect(upstream.tools.filter((name) => !registered.has(name))).toEqual([
+      "manage_lifecycle_hooks",
+      "save_skill",
+    ]); // Retired by the 0.76.8 independent managers.
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);
   });
@@ -560,6 +563,7 @@ describe("complete browser Agent tools", () => {
       }
     }
     expect(gaps).toEqual([
+      "manage_lifecycle_hooks: missing tool",
       "manage_skills.newConnectOrigins: missing",
       "manage_skills.newDescription: missing",
       "manage_skills.newImplementation: missing",
