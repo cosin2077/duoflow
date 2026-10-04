@@ -118,6 +118,7 @@ export class ProviderFixtureServer {
   readonly capturedFileSystemResults: string[] = [];
   readonly customToolFetchRequests: Array<{ cookie?: string; marker?: string }> = [];
   sandboxPingRequests = 0;
+  earlyStreamCloses = 0;
   private primary?: Server;
   private secondary?: Server;
   private pending = new Set<ServerResponse>();
@@ -621,6 +622,21 @@ export class ProviderFixtureServer {
         connection: "keep-alive",
         "access-control-allow-origin": "*",
       });
+      if (prompt === "STREAM_DONE_KEEP_OPEN") {
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          this.earlyStreamCloses += 1;
+        });
+        response.write(
+          jsonChunk({
+            choices: [{ delta: { content: "流结束文本已保留" }, finish_reason: "stop" }],
+          }),
+        );
+        response.write("data: [DONE]\n\n");
+        // Keep the actual HTTP body open; only consumer cancellation ends it.
+        return;
+      }
       const planned = this.agentResponder?.({ prompt, messages });
       if (planned) {
         if ("content" in planned) sendText(response, planned.content);

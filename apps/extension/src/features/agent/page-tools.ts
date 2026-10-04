@@ -17,11 +17,6 @@ import {
 import type { ToolRegistry } from "../tools/registry";
 import type { FileSystemService } from "./file-system";
 import {
-  LIFECYCLE_HOOK_JSON_SCHEMA,
-  LifecycleHookCommandSchema,
-  ManageLifecycleHooksCommandSchema,
-} from "./lifecycle-hooks-schema";
-import {
   ManagePageAutomationsCommandSchema,
   PAGE_AUTOMATION_RULE_JSON_SCHEMA,
   PageAutomationCommandSchema,
@@ -93,19 +88,6 @@ const pageAutomationParameters = objectParameters(
     },
     id: { type: "string", minLength: 1, maxLength: 64 },
     rule: PAGE_AUTOMATION_RULE_JSON_SCHEMA,
-    expectedRevision: { type: "integer", minimum: 1 },
-    confirmed: { type: "boolean" },
-  },
-  ["action"],
-);
-const lifecycleHookParameters = objectParameters(
-  {
-    action: {
-      type: "string",
-      enum: ["list", "create", "update", "delete", "enable", "disable", "test", "run_now"],
-    },
-    id: { type: "string", minLength: 1, maxLength: 64 },
-    hook: LIFECYCLE_HOOK_JSON_SCHEMA,
     expectedRevision: { type: "integer", minimum: 1 },
     confirmed: { type: "boolean" },
   },
@@ -980,54 +962,6 @@ export function registerPageTools(
                   candidate.action && typeof candidate.action === "object"
                     ? (candidate.action as Record<string, unknown>).type
                     : undefined,
-              },
-            }),
-          };
-        }
-        return execute(context, command);
-      },
-    )
-    .register(
-      defineTool(
-        "manage_lifecycle_hooks",
-        "管理当前网站的持久化页面生命周期 JavaScript Hook。Hook 是高权限 user-script，不是安全沙箱；test 只编译和返回风险提示，持久化和 run_now 必须先确认完整源码、作用域、触发器和运行时能力。",
-        lifecycleHookParameters,
-        {
-          scope: "page",
-          effect: "external-write",
-          risk: "critical",
-          executor: "user-script",
-          replay: "never",
-          permissions: ["userScripts"],
-          runtime: { outputTrust: "page", timeoutMs: 180_000, surfaces: ["agent"] },
-        },
-      ),
-      async (call, context) => {
-        const input = LifecycleHookCommandSchema.parse(call.arguments);
-        const command = ManageLifecycleHooksCommandSchema.parse({
-          type: "manageLifecycleHooks",
-          command: input,
-        });
-        if (
-          ["create", "update", "enable", "disable", "delete", "run_now"].includes(input.action) &&
-          input.confirmed !== true
-        ) {
-          const hook = input.hook ?? {};
-          const scope = hook.scope;
-          return {
-            observation: JSON.stringify({
-              ok: false,
-              code: "confirmation_required",
-              need_confirmation: true,
-              summary: {
-                action: input.action,
-                name: String(hook.name ?? input.id ?? "未命名 Hook"),
-                scope,
-                triggers: Array.isArray(hook.triggers) ? hook.triggers : [],
-                source: typeof hook.source === "string" ? hook.source : "",
-                options: hook.options,
-                capability:
-                  "页面 DOM、页面 window、fetch、GM 兼容存储/通知和生命周期运行时；不是安全沙箱",
               },
             }),
           };

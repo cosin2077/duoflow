@@ -63,6 +63,14 @@ Memory阶段bdd5dc3之后，页面SettingsShell与真实options/sidepanel接入E
 
 两轴发现并修复打开错误类型混用、生产options Esc未启用；回归发现完整页入modal栈会抢轨迹焦点，改为基础listener让位所有managed overlay。旧保存失败/新成功竞态新增明确守卫与回归。下一批继续GM流式读取、退休旧manage_lifecycle_hooks模型入口、79969d2通用基线/区域账本迁移与全部行为差分。
 
+## 脚本目录退休与流生命周期候选
+
+61a70e6之后移除manage_lifecycle_hooks模型Tool注册、无用schema和可选目录分支；manage_scripts/call_script为生产脚本管理/调用入口。底层Lifecycle IPC、真实自动触发、旧记录脱敏及Hook拒绝名单保留，既有数据不删除。固定旧0.75.8目录合同明确记录这项退休差异，通用79969d2目录迁移在下一批。
+
+网络层沿用Chrome background Fetch。新失败回归复现SSE consumer提前return只release锁、不cancel开放传输；修复提前退出/解析失败时cancel，再release，正常EOF不重复取消，取消异常不覆盖原错误。新增OpenAI DONE后底层body仍开放的集成测试。实际Chromium Provider夹具发送DONE后保持HTTP连接，扩展保留最终正文、completed、服务端观察到连接关闭，requestCount=1；不用完成文案独自证明传输结束。
+
+验证：退休目录91项、真实callable/lifecycle11/11通过；Provider/SSE/retry/LLM差分86项通过，其中3项新的native流生命周期回归；最新全工作区2464项通过（Extension1921/Core192/Contracts64/Server217/Companion26/scripts44）。最新全包typecheck/build、Biome、repo audit/diff check通过；真实HTTP取消1/1通过（2.5秒）。两轴末轮未见本批新阻断。上游GM stream使用油猴原生reader/req，本项目直接使用Fetch stream，未引入GM模拟双传输；该证据不是所有网络边界已完整对齐。
+
 ## 已合入0.75.8结果
 
 | 检查 | 结果 | 证据范围 |
