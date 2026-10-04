@@ -3719,3 +3719,9 @@ select:focus-visible {
 .wa-provider-form .wa-provider-actions {
   column-gap: 12px;
 }
+
+.wa-extension-hint {
+  color: var(--wa-settings-muted);
+  font-size: var(--wa-settings-caption-size);
+  line-height: 1.5;
+}

@@ -198,7 +198,7 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     await user.clear(model);
     await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "true"));
-    expect(screen.getByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
+    expect(await screen.findByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
     await user.type(model, "valid-model");
     await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "false"));
   });
@@ -647,6 +647,10 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={source} />);
 
     const model = await screen.findByLabelText("主模型");
+    await waitFor(() => expect(model).toHaveValue("global-model"));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "此配置仅本站生效：主模型" })).toBeEnabled(),
+    );
     fireEvent.change(model, { target: { value: "new-global-model" } });
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
     expect(source.saveProvider).not.toHaveBeenCalled();
@@ -1109,92 +1113,46 @@ describe("SettingsView", () => {
     );
   });
 
-  it("pins the System Prompt to the active site and restores the global value", async () => {
+  it("keeps global and site Prompt edits independent and migrates legacy site overrides", async () => {
     const base = snapshot();
     const initial = snapshot({
       extensions: {
         ...base.extensions,
         systemPrompt: "全局要求",
+        sitePrompts: { "docs.example.com": "本站要求" },
+        systemPromptOverrides: { "docs.example.com": "旧本站替代" },
       },
     });
     const source = sourceFor(initial);
-    const user = userEvent.setup();
     render(<OptionsApp settingsSource={source} />);
-
-    const prompt = await screen.findByLabelText("自定义 System Prompt");
-    const pin = screen.getByRole("button", {
-      name: "此配置仅本站生效：自定义 System Prompt",
-    });
-    await user.click(pin);
-
+    const global = await screen.findByLabelText("全局用户指令");
+    expect(global).toHaveValue("全局要求");
+    expect(
+      screen.queryByRole("button", { name: "此配置仅本站生效：自定义 System Prompt" }),
+    ).toBeNull();
+    fireEvent.change(global, { target: { value: "新的全局要求" } });
+    fireEvent.blur(global);
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          systemPrompt: "全局要求",
-          systemPromptOverrides: { "docs.example.com": "全局要求" },
+          systemPrompt: "新的全局要求",
+          sitePrompts: { "docs.example.com": "本站要求" },
         }),
       ),
     );
-    expect(pin).toHaveAttribute("aria-pressed", "true");
-
-    await user.clear(prompt);
-    await user.type(prompt, "仅本站要求");
-    await user.tab();
+    const site = screen.getByLabelText("站点配置 · docs.example.com");
+    expect(site).toHaveValue("旧本站替代\n\n本站要求");
+    fireEvent.change(site, { target: { value: "新的本站要求" } });
+    fireEvent.blur(site);
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          systemPrompt: "全局要求",
-          systemPromptOverrides: { "docs.example.com": "仅本站要求" },
-        }),
-      ),
-    );
-
-    await user.click(pin);
-    await waitFor(() =>
-      expect(source.saveExtensions).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          systemPrompt: "全局要求",
+          systemPrompt: "新的全局要求",
+          sitePrompts: { "docs.example.com": "新的本站要求" },
           systemPromptOverrides: {},
         }),
       ),
     );
-    expect(prompt).toHaveValue("全局要求");
-    expect(pin).toHaveAttribute("aria-pressed", "false");
-  });
-
-  it("keeps a System Prompt draft out of global settings when pinning after a pause", async () => {
-    const base = snapshot();
-    const initial = snapshot({
-      extensions: {
-        ...base.extensions,
-        systemPrompt: "全局要求",
-      },
-    });
-    const source = sourceFor(initial);
-    const user = userEvent.setup();
-    render(<OptionsApp settingsSource={source} />);
-
-    const prompt = await screen.findByLabelText("自定义 System Prompt");
-    const pin = screen.getByRole("button", {
-      name: "此配置仅本站生效：自定义 System Prompt",
-    });
-    fireEvent.change(prompt, { target: { value: "本站草稿" } });
-
-    expect(screen.getByText("编辑中，失焦后保存")).toBeInTheDocument();
-    await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
-    expect(source.saveExtensions).not.toHaveBeenCalled();
-
-    await user.click(pin);
-
-    await waitFor(() =>
-      expect(source.saveExtensions).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          systemPrompt: "全局要求",
-          systemPromptOverrides: { "docs.example.com": "本站草稿" },
-        }),
-      ),
-    );
-    expect(screen.queryByText("编辑中，失焦后保存")).not.toBeInTheDocument();
   });
 
   it("refreshes idle settings when another extension context saves a snapshot", async () => {
@@ -1214,7 +1172,7 @@ describe("SettingsView", () => {
     };
     render(<OptionsApp settingsSource={source} />);
 
-    const prompt = await screen.findByLabelText("自定义 System Prompt");
+    const prompt = await screen.findByLabelText("全局用户指令");
     act(() => {
       publish?.(
         snapshot({
@@ -1243,7 +1201,7 @@ describe("SettingsView", () => {
     };
     render(<OptionsApp settingsSource={source} />);
 
-    const prompt = await screen.findByLabelText("自定义 System Prompt");
+    const prompt = await screen.findByLabelText("全局用户指令");
     fireEvent.focus(prompt);
     fireEvent.change(prompt, { target: { value: "本地草稿" } });
     act(() => {
@@ -1376,7 +1334,7 @@ describe("SettingsView", () => {
     expect(source.saveExtensions).not.toHaveBeenCalledWith(
       expect.objectContaining({ globalToolsRaw: privileged }),
     );
-    await waitFor(() => expect(editor).toHaveValue(""));
+    await waitFor(() => expect(editor).toHaveValue("[]"));
   });
 
   it("keeps all extension sections visible and exposes scroll navigation without tab semantics", async () => {
@@ -1387,16 +1345,16 @@ describe("SettingsView", () => {
     const navigation = within(extensions).getByRole("navigation", {
       name: "扩展配置导航",
     });
-    expect(within(navigation).getByRole("button", { name: "Prompt" })).toHaveAttribute(
+    expect(within(navigation).getByRole("button", { name: "Tools" })).toHaveAttribute(
       "aria-current",
       "location",
     );
     expect(within(extensions).queryByRole("tab")).not.toBeInTheDocument();
-    expect(within(extensions).getByLabelText("自定义 System Prompt")).toBeVisible();
+    expect(within(extensions).getByLabelText("全局用户指令")).toBeVisible();
     expect(within(extensions).getByLabelText("全局工具 JSON")).toBeVisible();
     expect(within(extensions).getByLabelText("全局长期记忆")).toBeVisible();
-    await user.click(within(navigation).getByRole("button", { name: "工具" }));
-    expect(within(navigation).getByRole("button", { name: "工具" })).toHaveAttribute(
+    await user.click(within(navigation).getByRole("button", { name: "Tools" }));
+    expect(within(navigation).getByRole("button", { name: "Tools" })).toHaveAttribute(
       "aria-current",
       "location",
     );
@@ -1421,7 +1379,7 @@ describe("SettingsView", () => {
       const extensionNavigation = within(extensions).getByRole("navigation", {
         name: "扩展配置导航",
       });
-      expect(within(extensionNavigation).getByRole("button", { name: "工具" })).toHaveAttribute(
+      expect(within(extensionNavigation).getByRole("button", { name: "Tools" })).toHaveAttribute(
         "aria-current",
         "location",
       );
@@ -1740,4 +1698,28 @@ describe("SettingsView", () => {
     expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled();
     expect(screen.queryByText(/secret|description/i)).toBeNull();
   });
+});
+
+it("retains hostname Memory and exact HTTP Script origin in a port site's settings", async () => {
+  const base = snapshot();
+  const initial = snapshot({
+    extensions: { ...base.extensions, siteMemory: { "example.test": "legacy memory" } },
+  });
+  const source = {
+    ...sourceFor(initial),
+    loadContext: vi.fn(async () => ({
+      siteKey: "example.test:8443",
+      siteOrigin: "http://example.test:8443",
+    })),
+  };
+  render(<OptionsApp settingsSource={source} />);
+  const memory = await screen.findByLabelText("本站长期记忆");
+  await waitFor(() => expect(memory).toHaveValue("legacy memory"));
+  fireEvent.change(memory, { target: { value: "updated memory" } });
+  fireEvent.blur(memory);
+  await waitFor(() =>
+    expect(source.saveExtensions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ siteMemory: { "example.test": "updated memory" } }),
+    ),
+  );
 });

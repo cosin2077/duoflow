@@ -164,6 +164,13 @@ export function buildAgentRuntimeCustomization(
   pageSiteTools: PersistentSiteTool[] = [],
 ): AgentRuntimeCustomization {
   const key = siteKey(site);
+  let settingsKey: string | undefined;
+  try {
+    const url = new URL(site);
+    if (["http:", "https:"].includes(url.protocol)) settingsKey = url.host;
+  } catch {
+    /* No site settings on non-web pages. */
+  }
   const orderedMemories = [...knowledge.memories].sort(compareMemoryOrder);
   const globalEntries = orderedMemories.filter(({ scope }) => scope === "global");
   const siteEntries = orderedMemories.filter(
@@ -199,12 +206,13 @@ export function buildAgentRuntimeCustomization(
     key ? (settings.extensions.siteMemory[key] ?? "") : "",
   );
   const globalPrompt =
-    key !== undefined && Object.hasOwn(settings.extensions.systemPromptOverrides, key)
-      ? (settings.extensions.systemPromptOverrides[key] ?? "")
+    settingsKey !== undefined &&
+    Object.hasOwn(settings.extensions.systemPromptOverrides, settingsKey)
+      ? (settings.extensions.systemPromptOverrides[settingsKey] ?? "")
       : settings.extensions.systemPrompt;
   const customPrompts = [
     globalPrompt.trim(),
-    key ? (settings.extensions.sitePrompts[key] ?? "").trim() : "",
+    settingsKey ? (settings.extensions.sitePrompts[settingsKey] ?? "").trim() : "",
   ].filter(Boolean);
   const systemPrompt = [
     BASE_SYSTEM_PROMPT,
@@ -234,7 +242,7 @@ export function buildAgentRuntimeCustomization(
   const configured = customToolsEnabled
     ? [
         ...parseTools(settings.extensions.globalToolsRaw),
-        ...(key ? parseTools(settings.extensions.siteToolsRaw[key] ?? "") : []),
+        ...(settingsKey ? parseTools(settings.extensions.siteToolsRaw[settingsKey] ?? "") : []),
         ...knowledge.skills
           .filter(({ scope, site: skillSite }) =>
             scope === "global" ? true : key !== undefined && skillSite === key,

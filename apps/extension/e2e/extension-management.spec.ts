@@ -166,3 +166,78 @@ test("isolates Tools, guides and Prompt through real approvals, reload and prote
     await sidepanel.close();
   }
 });
+
+test("keeps five editable domains separate and rejects stale Skills editors", async ({
+  extension,
+}) => {
+  const snapshot = await extension.rpc<{ extensions: Record<string, unknown> }>("settings.get", {});
+  const originalTool = [
+    {
+      name: "retained_tool",
+      description: "Retained",
+      implementation: "async()=>1",
+      runtime: "page",
+      connectOrigins: [],
+    },
+  ];
+  await extension.rpc("settings.extensions.save", {
+    settings: {
+      ...snapshot.extensions,
+      globalToolsRaw: JSON.stringify(originalTool),
+      systemPrompt: "retained global prompt",
+    },
+  });
+  const options = await extension.openExtensionPage("options.html");
+  const other = await extension.openExtensionPage("options.html");
+  try {
+    const navigation = options.getByRole("navigation", { name: "扩展配置导航" });
+    expect(await navigation.getByRole("button").allTextContents()).toEqual([
+      "Tools",
+      "Skills",
+      "System Prompt",
+      "JS 脚本",
+      "记忆",
+    ]);
+    const guides = [
+      {
+        type: "guide",
+        name: "review_page",
+        description: "Review",
+        steps: [{ action: "verify", instruction: "Read status" }],
+        status: "draft",
+      },
+    ];
+    await other
+      .getByRole("textbox", { name: "全局Skills JSON" })
+      .fill(JSON.stringify([{ ...guides[0], description: "stale edit" }]));
+    await expect(other.getByRole("button", { name: "保存全局Skills" })).toBeEnabled();
+    await options.getByRole("textbox", { name: "全局Skills JSON" }).fill(JSON.stringify(guides));
+    options.once("dialog", async (dialog) => dialog.accept());
+    await options.getByRole("button", { name: "保存全局Skills" }).click();
+    await expect(options.getByRole("status").filter({ hasText: "指南已保存" })).toBeVisible();
+    const saved = await extension.rpc<{ raw: string; revision: string }>("settings.skills.load", {
+      scope: "global",
+    });
+    expect(JSON.parse(saved.raw)[0]).toMatchObject({ name: "review_page", status: "draft" });
+    await other
+      .getByRole("textbox", { name: "全局Skills JSON" })
+      .fill(JSON.stringify([{ ...guides[0], description: "stale edit" }]));
+    other.once("dialog", async (dialog) => dialog.accept());
+    await other.getByRole("button", { name: "保存全局Skills" }).click();
+    await expect(other.getByRole("status").filter({ hasText: "已被其他页面修改" })).toBeVisible();
+    expect(await extension.rpc("settings.skills.load", { scope: "global" })).toEqual(saved);
+    expect(await extension.rpc("settings.get", {})).toMatchObject({
+      extensions: {
+        globalToolsRaw: JSON.stringify(originalTool),
+        systemPrompt: "retained global prompt",
+      },
+    });
+    await options.reload();
+    await expect(options.getByRole("textbox", { name: "全局Skills JSON" })).toContainText(
+      "review_page",
+    );
+  } finally {
+    await other.close();
+    await options.close();
+  }
+});

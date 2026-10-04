@@ -31,7 +31,15 @@
 
 ## Scripts/callable 候选验收
 
-25c63ed阶段提交之后，已新增持久type=lifecycle/callable、说明与最多16KiB有限object参数schema；callable无triggers，生命周期分发/run_now与后台执行双层拒绝自动执行。schema/旧Hook/Archive33项定向通过；后续USER_SCRIPT迟到注入取消、scope与broker回归48项通过，类型检查与Biome通过。另新增ScriptStore串行队列与独立ScriptManagementService：CAS、保护源码/参数/说明、旧无效记录保留、失败回滚和callable参数校验，4项服务测试通过。此批保存为隔离分支候选，尚未合入main；manage_scripts/call_script已接入生产注册表和原生USER_SCRIPT执行/版本审批，callable真实Chrome同run create→get→call流程已通过，返回不可信Page envelope中的JSON、两次审批，刷新不自动运行；nested owner独立审批、旧审批失效和编辑UI保存/重载的真实浏览器已通过（3项调用链+1项编辑器）；取消/实际撤权/注入前source-target guard有定向单测，真实Chrome超时和用户停止2/2通过，协作式runtime.sleep中止后没有迟到页面写入；Archive同一包保存/恢复callable元数据与lifecycle记录的17项归档/返回合同回归通过；本批完整扩展1,887项/221文件通过；最终构建定向Chromium11/11通过（38秒）：6个callable场景、5个原有生命周期场景；不是新版本全量浏览器通过。五分区UI、Memory剩余合同与全区ledger证据仍需继续。
+25c63ed阶段提交之后，已新增持久type=lifecycle/callable、说明与最多16KiB有限object参数schema；callable无triggers，生命周期分发/run_now与后台执行双层拒绝自动执行。schema/旧Hook/Archive33项定向通过；后续USER_SCRIPT迟到注入取消、scope与broker回归48项通过，类型检查与Biome通过。另新增ScriptStore串行队列与独立ScriptManagementService：CAS、保护源码/参数/说明、旧无效记录保留、失败回滚和callable参数校验，4项服务测试通过。此批保存为隔离分支候选，尚未合入main；manage_scripts/call_script已接入生产注册表和原生USER_SCRIPT执行/版本审批，callable真实Chrome同run create→get→call流程已通过，返回不可信Page envelope中的JSON、两次审批，刷新不自动运行；nested owner独立审批、旧审批失效和编辑UI保存/重载的真实浏览器已通过（3项调用链+1项编辑器）；取消/实际撤权/注入前source-target guard有定向单测，真实Chrome超时和用户停止2/2通过，协作式runtime.sleep中止后没有迟到页面写入；Archive同一包保存/恢复callable元数据与lifecycle记录的17项归档/返回合同回归通过；本批完整扩展1,887项/221文件通过；最终构建定向Chromium11/11通过（38秒）：6个callable场景、5个原有生命周期场景；不是新版本全量浏览器通过。五分区UI/Memory剩余合同和全区ledger证据在下一批继续。
+
+## 五分区继续实施候选
+
+c01437f之后，已接入Tools/Skills/System Prompt/Scripts/Memory导航、独立指南集合读写/事务CAS及显式保存回执；Prompt global/site独立，展示历史替代内容后迁移，Memory保留hostname历史路径，Scripts使用实际origin。类型/61项最初定向通过；后续bad guide纳入CAS并禁止同名覆盖，enabled/未知字段校验，异步load generation/loading保护；端口Prompt/Tools运行路径修复有新增回归。真实Chrome五分区编辑/保留Tools和Prompt/跨页stale拒绝/重载通过，固定79969d2设置全共享结构严格原阈值0.001通过（5.7秒）。五分区复核还修复坏旧指南不可见覆盖/CAS遗漏、enabled错误类型、异步load旧响应覆盖、legacy Prompt不可见删除、含端口Memory失效与HTTP Script origin错绑；指南/运行配置/实际origin边界22项与加载保护1项通过。末轮78项定向通过、全包类型通过、实际Chrome两管理/编辑流程通过；两轴末轮无新五分区阻断。当前五分区候选未提交，完整扩展222文件/1,892项通过；后续新增Memory候选另验，整体证据继续。
+
+## Memory 下一批候选
+
+结构化Memory新增create、content update、enable/disable、id精确delete；新动作使用主Agent真实审批/lease、事务revision CAS。目录/get包含停用项，运行时active-only；create在摘要之后及事务提交前再次校验，失效回滚；停用项不参与后续自动摘要，防止被重新激活。尚未完整验legacy文本索引与真实浏览器，不能认定Memory全部对齐。
 
 ## 已合入0.75.8结果
 

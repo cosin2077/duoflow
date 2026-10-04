@@ -166,6 +166,7 @@ export function SettingsView({
   const [error, setError] = useState<string>();
   const [toasts, setToasts] = useState<PageToast[]>([]);
   const [siteKey, setSiteKey] = useState<string>();
+  const [siteOrigin, setSiteOrigin] = useState<string>();
   const [companionOpen, setCompanionOpen] = useState(false);
   const [settingsQuery, setSettingsQuery] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -205,7 +206,10 @@ export function SettingsView({
     void settingsSource
       .loadContext()
       .then((context) => {
-        if (active) setSiteKey(context.siteKey);
+        if (active) {
+          setSiteKey(context.siteKey);
+          setSiteOrigin(context.siteOrigin);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -690,6 +694,7 @@ export function SettingsView({
             />
             <ExtensionsView
               settings={settings.extensions}
+              {...(siteOrigin === undefined ? {} : { siteOrigin })}
               {...(initialExtensionSection === undefined
                 ? {}
                 : { initialSection: initialExtensionSection })}
@@ -697,9 +702,6 @@ export function SettingsView({
               {...(siteKey === undefined ? {} : { siteKey })}
               onSave={(extensions) =>
                 save({ ...settings, extensions }, settingsSource.saveExtensions(extensions))
-              }
-              onPendingSiteDraftChange={(pending) =>
-                setPendingSiteDrafts((current) => ({ ...current, systemPrompt: pending }))
               }
             />
             <section

@@ -939,6 +939,196 @@ export class ToolStateService {
     );
   }
 
+  async skillGuideCollection(
+    scope: "global" | "site",
+    site?: string,
+  ): Promise<{ raw: string; revision: string }> {
+    if (scope === "site" && !site) throw domainError("INVALID_CONFIGURATION", "本站指南需要站点");
+    const rows = await this.database.globalState
+      .filter(({ key }) => key.startsWith("skill-guide:"))
+      .toArray();
+    const guides = rows
+      .flatMap(({ value }) => {
+        const parsed = SkillGuideSchema.safeParse(value);
+        return parsed.success &&
+          parsed.data.scope === scope &&
+          (scope === "global" || parsed.data.site === site)
+          ? [parsed.data]
+          : [];
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const prefix = skillGuideStorageKey(scope, site, "");
+    const revision = await extensionRevision(
+      rows
+        .filter((row) => row.key.startsWith(prefix))
+        .sort((a, b) => a.key.localeCompare(b.key))
+        .map(({ key, value }) => ({ key, value })),
+    );
+    const projected = guides.map((guide) => ({
+      ...guide,
+      type: "guide",
+      ...sanitizeSkillGuideDraft(guide),
+      parameters: sanitizeSkillParameterSchema(guide.parameters),
+    }));
+    return { raw: projected.length ? JSON.stringify(projected, null, 2) : "", revision };
+  }
+
+  async replaceSkillGuideCollection(input: {
+    scope: "global" | "site";
+    site?: string;
+    raw: string;
+    expectedRevision: string;
+  }): Promise<{ raw: string; revision: string }> {
+    const incoming = input.raw.trim()
+      ? z.array(z.record(z.string(), z.unknown())).max(200).parse(JSON.parse(input.raw))
+      : [];
+    if (input.scope === "site" && !input.site)
+      throw domainError("INVALID_CONFIGURATION", "本站指南需要站点");
+    if (new TextEncoder().encode(input.raw).byteLength > 512 * 1024)
+      throw domainError("QUOTA_EXCEEDED", "指南集合超过512KiB");
+    await this.database.transaction("rw", this.database.globalState, async () => {
+      const rows = await this.database.globalState
+        .filter(({ key }) => key.startsWith("skill-guide:"))
+        .toArray();
+      const own = rows
+        .flatMap((row) => {
+          const parsed = SkillGuideSchema.safeParse(row.value);
+          return parsed.success &&
+            parsed.data.scope === input.scope &&
+            (input.scope === "global" || parsed.data.site === input.site)
+            ? [{ row, guide: parsed.data }]
+            : [];
+        })
+        .sort((a, b) => a.guide.name.localeCompare(b.guide.name));
+      if (
+        input.expectedRevision !==
+        (await Dexie.waitFor(
+          extensionRevision(
+            rows
+              .filter((row) =>
+                row.key.startsWith(skillGuideStorageKey(input.scope, input.site, "")),
+              )
+              .sort((a, b) => a.key.localeCompare(b.key))
+              .map(({ key, value }) => ({ key, value })),
+          ),
+        ))
+      )
+        throw domainError("STALE_TARGET", "指南已被其他页面修改，请重新读取");
+      const names = new Set<string>();
+      const next: SkillGuide[] = [];
+      for (const raw of incoming) {
+        const fields = new Set([
+          "type",
+          "name",
+          "description",
+          "parameters",
+          "steps",
+          "preconditions",
+          "successCriteria",
+          "enabled",
+          "schemaVersion",
+          "scope",
+          "site",
+          "status",
+          "version",
+          "sourceKind",
+          "sourceConvId",
+          "validation",
+          "lastRun",
+          "createdAt",
+          "updatedAt",
+          "warnings",
+          "implementation",
+        ]);
+        if (
+          Object.keys(raw).some((field) => !fields.has(field)) ||
+          (raw.enabled !== undefined && typeof raw.enabled !== "boolean")
+        )
+          throw domainError("INVALID_CONFIGURATION", "指南包含未知字段或enabled不是boolean");
+        if (raw.implementation !== undefined || (raw.type !== undefined && raw.type !== "guide"))
+          throw domainError("INVALID_CONFIGURATION", "Skills只接受流程指南；JS实现请使用Tools");
+        const name = String(raw.name ?? "");
+        if (names.has(name)) throw domainError("INVALID_CONFIGURATION", "指南名称不能重复");
+        names.add(name);
+        const previous = own.find(({ guide }) => guide.name === name)?.guide;
+        const key = skillGuideStorageKey(input.scope, input.site, name);
+        if (!previous && rows.some((row) => row.key === key))
+          throw domainError(
+            "INVALID_CONFIGURATION",
+            "同名旧指南无法读取，已保留；请先修复旧记录或使用新名称",
+          );
+        const draftInput = SaveSkillDraftSchema.parse({
+          name: raw.name,
+          description: raw.description,
+          steps: raw.steps,
+          parameters: raw.parameters,
+          preconditions: raw.preconditions,
+          successCriteria: raw.successCriteria,
+          scope: input.scope,
+          confirmed: true,
+        });
+        const normalized = sanitizeSkillGuideDraft(draftInput);
+        const parameters = mergeSkillParameters(
+          raw.parameters as Record<string, unknown> | undefined,
+          normalized.parameters,
+        );
+        const description = sanitizeSkillGuideText(raw.description, 2000);
+        const body = {
+          name,
+          description,
+          parameters,
+          steps: normalized.steps,
+          preconditions: normalized.preconditions,
+          successCriteria: normalized.successCriteria,
+          enabled: raw.enabled !== false,
+        };
+        const before = previous
+          ? {
+              name: previous.name,
+              description: previous.description,
+              parameters: previous.parameters,
+              steps: previous.steps,
+              preconditions: previous.preconditions,
+              successCriteria: previous.successCriteria,
+              enabled: previous.enabled,
+            }
+          : undefined;
+        const changed =
+          before === undefined ||
+          (await Dexie.waitFor(extensionRevision(body))) !==
+            (await Dexie.waitFor(extensionRevision(before)));
+        const guide = SkillGuideSchema.parse({
+          ...(previous ?? {}),
+          ...body,
+          schemaVersion: 1,
+          scope: input.scope,
+          ...(input.site === undefined ? {} : { site: input.site }),
+          status: changed ? "draft" : (previous?.status ?? "draft"),
+          version: (previous?.version ?? 0) + (changed ? 1 : 0),
+          sourceKind: previous?.sourceKind ?? "manual",
+          validation: changed
+            ? { status: "not_run", level: "none", errors: [], warnings: normalized.warnings }
+            : previous?.validation,
+          createdAt: previous?.createdAt ?? this.now(),
+          updatedAt: changed ? this.now() : (previous?.updatedAt ?? this.now()),
+        });
+        const validation = validateSkillGuide(guide);
+        if (!validation.ok)
+          throw domainError("INVALID_CONFIGURATION", "指南结构无效，请补齐步骤和参数");
+        next.push(guide);
+      }
+      for (const { row, guide } of own)
+        if (!names.has(guide.name)) await this.database.globalState.delete(row.key);
+      for (const guide of next)
+        await this.database.globalState.put({
+          key: skillGuideStorageKey(input.scope, input.site, guide.name),
+          value: guide,
+          updatedAt: guide.updatedAt,
+        });
+    });
+    return this.skillGuideCollection(input.scope, input.site);
+  }
+
   async relevantSkillGuides(pageUrl: string): Promise<SkillGuide[]> {
     const site = new URL(pageUrl).hostname;
     const records = await this.database.globalState

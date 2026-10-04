@@ -8,6 +8,7 @@ describe("loadActiveSettingsContext", () => {
 
     await expect(loadActiveSettingsContext({ query })).resolves.toEqual({
       siteKey: "docs.example.com:8443",
+      siteOrigin: "https://docs.example.com:8443",
     });
     expect(query).toHaveBeenCalledWith({ active: true, lastFocusedWindow: true });
   });

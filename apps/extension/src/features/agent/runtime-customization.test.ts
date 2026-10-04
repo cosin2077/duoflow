@@ -14,6 +14,36 @@ import {
   validateCustomToolImplementation,
 } from "./runtime-customization";
 
+it("applies host-scoped Prompt/Tools and retains hostname-scoped legacy Memory on port sites", () => {
+  const settings = SettingsSnapshotSchema.parse({
+    providers: { profiles: [] },
+    permissions: { enhancedControl: { enabled: true, acknowledgedAt: 1 } },
+    extensions: {
+      sitePrompts: { "example.test:8443": "port prompt" },
+      siteMemory: { "example.test": "legacy memory" },
+      siteToolsRaw: {
+        "example.test:8443": JSON.stringify([
+          {
+            name: "port_tool",
+            description: "Port",
+            implementation: "async()=>1",
+            runtime: "page",
+            connectOrigins: [],
+          },
+        ]),
+      },
+    },
+  });
+  const result = buildAgentRuntimeCustomization(
+    settings,
+    "http://example.test:8443/page",
+    new Set(),
+  );
+  expect(result.systemPrompt).toContain("port prompt");
+  expect(result.tools.map(({ definition }) => definition.name)).toContain("port_tool");
+  expect(result.contextMessages.join("\n")).toContain("legacy memory");
+});
+
 describe("Agent runtime customization", () => {
   it("validates skill code as one function expression without misreading regex literals or comments", () => {
     expect(() =>

@@ -2680,6 +2680,30 @@ export default defineBackground(() => {
       }),
   });
   registerSharedStoreManagerRoutes(settingsRouter, new SharedStoreService(database));
+  const skillCollectionScopeSchema = z
+    .object({ scope: z.enum(["global", "site"]), site: z.string().min(1).max(500).optional() })
+    .strict();
+  settingsRouter
+    .register("settings.skills.load", skillCollectionScopeSchema, ({ scope, site }) =>
+      runtimeState.skillGuideCollection(scope, site),
+    )
+    .register(
+      "settings.skills.save",
+      skillCollectionScopeSchema
+        .extend({
+          raw: z.string().max(512 * 1024),
+          expectedRevision: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        })
+        .strict(),
+      (input) =>
+        runtimeState.replaceSkillGuideCollection({
+          scope: input.scope,
+          raw: input.raw,
+          expectedRevision: input.expectedRevision,
+          ...(input.site === undefined ? {} : { site: input.site }),
+        }),
+    );
+
   settingsRouter
     .register("settings.lifecycle-hooks.load", z.object({}).strict(), async () => {
       const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
