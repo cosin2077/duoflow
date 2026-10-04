@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { createChromeRpcClient } from "../../platform/messaging/client";
 import { SETTINGS_STORAGE_KEY } from "../../platform/storage/settings";
+import { legacyMemoryRevision } from "../research/legacy-memory";
 import {
   type ProviderConnectionResult,
   ProviderConnectionResultSchema,
@@ -37,7 +38,10 @@ export interface SettingsSource {
   saveAgent(settings: AgentBehaviorSettings): Promise<SettingsSnapshot>;
   saveCapabilities(settings: CapabilitySettings): Promise<SettingsSnapshot>;
   saveShortcuts(settings: ShortcutSettings): Promise<SettingsSnapshot>;
-  saveExtensions(settings: ExtensionSettings): Promise<SettingsSnapshot>;
+  saveExtensions(
+    settings: ExtensionSettings,
+    previous?: ExtensionSettings,
+  ): Promise<SettingsSnapshot>;
   saveServices(settings: ServiceSettings): Promise<SettingsSnapshot>;
 }
 
@@ -93,6 +97,10 @@ export const chromeSettingsSource: SettingsSource = {
   saveAgent: (settings) => callForSettings("settings.agent.save", { settings }),
   saveCapabilities: (settings) => callForSettings("settings.capabilities.save", { settings }),
   saveShortcuts: (settings) => callForSettings("settings.shortcuts.save", { settings }),
-  saveExtensions: (settings) => callForSettings("settings.extensions.save", { settings }),
+  saveExtensions: async (settings, previous) =>
+    callForSettings("settings.extensions.save", {
+      settings,
+      ...(previous ? { expectedMemoryRevision: await legacyMemoryRevision(previous) } : {}),
+    }),
   saveServices: (settings) => callForSettings("settings.services.save", { settings }),
 };

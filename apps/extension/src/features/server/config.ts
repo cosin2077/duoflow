@@ -1,4 +1,7 @@
 import {
+  createId,
+  MemoryEntrySchema,
+  MemoryIdSchema,
   ProviderProfileSchema,
   ProviderSettingsSchema,
   ProviderSiteOverrideSchema,
@@ -22,7 +25,8 @@ interface ServerSiteSettings {
 
 interface ServerSiteData {
   tools: string;
-  memory: string;
+  memory?: string;
+  memoryRecordsRaw?: string;
   customPrompt: string;
   settings?: ServerSiteSettings;
 }
@@ -100,6 +104,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
     ...Object.keys(settings.extensions.sitePrompts),
     ...Object.keys(settings.extensions.siteToolsRaw),
     ...Object.keys(settings.extensions.siteMemory),
+    ...Object.keys(settings.extensions.siteMemoryRecords),
     ...Object.keys(settings.extensions.systemPromptOverrides),
     ...Object.keys(settings.providers.siteOverrides),
     ...Object.keys(settings.extensions.siteAgentOverrides),
@@ -124,7 +129,13 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
         site,
         {
           tools: settings.extensions.siteToolsRaw[site] ?? "",
-          memory: settings.extensions.siteMemory[site] ?? "",
+          ...(Object.hasOwn(settings.extensions.siteMemory, site) ||
+          Object.hasOwn(settings.extensions.siteMemoryRecords, site)
+            ? {
+                memory: settings.extensions.siteMemory[site] ?? "",
+                memoryRecordsRaw: JSON.stringify(settings.extensions.siteMemoryRecords[site] ?? []),
+              }
+            : {}),
           customPrompt: settings.extensions.sitePrompts[site] ?? "",
           ...(Object.keys(siteSettings).length === 0 ? {} : { settings: siteSettings }),
         },
@@ -149,6 +160,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
         : { contextWindowModelKey: profile.contextWindowModelKey }),
       maxTurns: profile?.maxTurns ?? 2_000,
       memoryRaw: settings.extensions.globalMemory,
+      memoryRecordsRaw: JSON.stringify(settings.extensions.globalMemoryRecords),
       showAdvancedSettings: settings.agent.showAdvancedSettings,
       showUsageStats: settings.capabilities.showUsageStats,
       maxConversations: settings.agent.maxConversations,
@@ -199,6 +211,46 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
 
 function stringValue(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
+}
+
+function memoryRecordsFromConfig(raw: unknown, scope: "global" | "site", site?: string) {
+  if (typeof raw !== "string") throw new Error("Memory索引必须为JSON文本");
+  const rows: unknown = JSON.parse(raw);
+  if (!Array.isArray(rows)) throw new Error("Memory索引必须为数组");
+  return rows.map((row: unknown) => {
+    if (!row || typeof row !== "object" || Array.isArray(row))
+      throw new Error("Memory索引记录无效");
+    const value = row as Record<string, unknown>;
+    // Userscript ids are opaque; retain valid extension ids and mint a local id
+    // when importing an upstream record. Never interpret them as an IDB target.
+    const id = MemoryIdSchema.safeParse(value.id);
+    if (id.success) {
+      const normalized = { ...value };
+      for (const key of ["verifiedAt", "sourceConversationId", "sourceRefs"])
+        if (normalized[key] === null) delete normalized[key];
+      const native = MemoryEntrySchema.strip().safeParse(normalized);
+      if (native.success)
+        return MemoryEntrySchema.parse({
+          ...native.data,
+          scope,
+          ...(scope === "site" ? { site } : {}),
+        });
+    }
+    return MemoryEntrySchema.parse({
+      id: id.success ? id.data : createId("memory"),
+      scope,
+      ...(scope === "site" ? { site } : {}),
+      title: typeof value.title === "string" ? value.title.slice(0, 100) : "",
+      content: value.content,
+      active: value.active !== false,
+      revision: typeof value.revision === "number" ? value.revision : 1,
+      provenance: typeof value.provenance === "string" ? value.provenance : "upstream-memory-index",
+      createdAt: typeof value.createdAt === "number" ? value.createdAt : 0,
+      updatedAt: typeof value.updatedAt === "number" ? value.updatedAt : 0,
+      ...(typeof value.verifiedAt === "number" ? { verifiedAt: value.verifiedAt } : {}),
+      ...(Array.isArray(value.sourceRefs) ? { sourceRefs: value.sourceRefs } : {}),
+    });
+  });
 }
 
 export function applyServerConfigPayload(
@@ -255,7 +307,15 @@ export function applyServerConfigPayload(
         ? { systemPrompt: chat.customSystemPrompt }
         : {}),
       ...(typeof chat.globalToolsRaw === "string" ? { globalToolsRaw: chat.globalToolsRaw } : {}),
-      ...(typeof chat.memoryRaw === "string" ? { globalMemory: chat.memoryRaw } : {}),
+      ...(typeof chat.memoryRaw === "string"
+        ? {
+            globalMemory: chat.memoryRaw,
+            globalMemoryRecords:
+              chat.memoryRecordsRaw === undefined
+                ? []
+                : memoryRecordsFromConfig(chat.memoryRecordsRaw, "global"),
+          }
+        : {}),
     },
     agent: {
       ...current.agent,
@@ -368,9 +428,11 @@ export function applyServerConfigPayload(
     const sitePrompts = { ...next.extensions.sitePrompts };
     const siteToolsRaw = { ...next.extensions.siteToolsRaw };
     const siteMemory = { ...next.extensions.siteMemory };
+    const siteMemoryRecords = { ...next.extensions.siteMemoryRecords };
     const systemPromptOverrides = { ...next.extensions.systemPromptOverrides };
     const providerSiteOverrides = { ...next.providers.siteOverrides };
     const siteAgentOverrides = { ...next.extensions.siteAgentOverrides };
+    const memoryImports = new Map<string, string>();
     for (const [site, rawSite] of Object.entries(siteData)) {
       if (!rawSite || typeof rawSite !== "object" || Array.isArray(rawSite)) continue;
       const value = rawSite as Record<string, unknown>;
@@ -381,7 +443,17 @@ export function applyServerConfigPayload(
         siteToolsRaw[site] = stringValue(value.tools, siteToolsRaw[site] ?? "");
       }
       if (Object.hasOwn(value, "memory")) {
-        siteMemory[site] = stringValue(value.memory, siteMemory[site] ?? "");
+        const memorySite = new URL(site.includes("://") ? site : `https://${site}`).hostname;
+        const signature = JSON.stringify({ content: value.memory, index: value.memoryRecordsRaw });
+        const previousImport = memoryImports.get(memorySite);
+        if (previousImport !== undefined && previousImport !== signature)
+          throw new Error("多个站点的Memory映射到同一hostname且内容不同，请分开导入并核对");
+        memoryImports.set(memorySite, signature);
+        siteMemory[memorySite] = stringValue(value.memory, siteMemory[memorySite] ?? "");
+        siteMemoryRecords[memorySite] =
+          value.memoryRecordsRaw === undefined
+            ? []
+            : memoryRecordsFromConfig(value.memoryRecordsRaw, "site", memorySite);
       }
       if (!value.settings || typeof value.settings !== "object" || Array.isArray(value.settings)) {
         continue;
@@ -430,6 +502,7 @@ export function applyServerConfigPayload(
         sitePrompts,
         siteToolsRaw,
         siteMemory,
+        siteMemoryRecords,
         siteAgentOverrides,
       },
     });

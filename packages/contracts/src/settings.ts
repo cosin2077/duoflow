@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { LlmHeadersSchema, ProviderProfileSchema } from "./providers";
+import { MemoryEntrySchema } from "./research";
 import { RunModeSchema } from "./runs";
 import { CustomToolSchema } from "./tools";
 
@@ -111,6 +112,22 @@ export const ExtensionSettingsSchema = z
     globalToolsRaw: JsonArrayTextSchema.default(""),
     siteToolsRaw: z.record(z.string(), JsonArrayTextSchema).default({}),
     globalMemory: z.string().default(""),
+    globalMemoryRecords: MemoryEntrySchema.array()
+      .refine(
+        (rows) => rows.every((row) => row.scope === "global"),
+        "Global memory index requires global records",
+      )
+      .default([]),
+    siteMemoryRecords: z
+      .record(z.string(), MemoryEntrySchema.array())
+      .refine(
+        (sites) =>
+          Object.entries(sites).every(([site, rows]) =>
+            rows.every((row) => row.scope === "site" && row.site === site),
+          ),
+        "Site memory index requires matching scoped records",
+      )
+      .default({}),
     siteMemory: z.record(z.string(), z.string()).default({}),
     siteAgentOverrides: z
       .record(
@@ -283,6 +300,8 @@ export const SettingsSnapshotSchema = z
       globalToolsRaw: "",
       siteToolsRaw: {},
       globalMemory: "",
+      globalMemoryRecords: [],
+      siteMemoryRecords: {},
       siteMemory: {},
       siteAgentOverrides: {},
     }),

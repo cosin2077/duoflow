@@ -1,4 +1,4 @@
-import { SettingsSnapshotSchema } from "@web-assist/contracts";
+import { createId, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 
 import { applyServerConfigPayload, buildServerConfigPayload } from "./config";
@@ -61,6 +61,7 @@ describe("Server config sync", () => {
     expect(payload.siteData["example.com"]).toEqual({
       tools: "[]",
       memory: "site memory",
+      memoryRecordsRaw: "[]",
       customPrompt: "site prompt",
       settings: {
         model: "site-agent-model",
@@ -329,4 +330,141 @@ describe("Server config sync", () => {
       llmRequestMode: "gm",
     });
   });
+});
+
+it("roundtrips inactive Memory indexes in the userscript config wire format", () => {
+  const memory = {
+    id: createId("memory"),
+    scope: "global",
+    title: "Inactive",
+    content: "disabled content",
+    active: false,
+    revision: 3,
+    provenance: "fixture",
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  const settings = SettingsSnapshotSchema.parse({
+    providers: { profiles: [] },
+    extensions: {
+      globalMemory: "",
+      globalMemoryRecords: [memory],
+      siteMemoryRecords: {
+        "example.test": [
+          { ...memory, id: createId("memory"), scope: "site", site: "example.test" },
+        ],
+      },
+    },
+  });
+  const payload = buildServerConfigPayload(settings);
+  expect(JSON.parse(String(payload.chatSettings.memoryRecordsRaw))).toMatchObject([memory]);
+  expect(JSON.parse(payload.siteData["example.test"]?.memoryRecordsRaw ?? "null")[0]).toMatchObject(
+    { active: false, site: "example.test" },
+  );
+  const restored = applyServerConfigPayload(
+    SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+    payload,
+  );
+  expect(restored.extensions.globalMemoryRecords).toEqual(settings.extensions.globalMemoryRecords);
+  expect(restored.extensions.siteMemoryRecords).toEqual(settings.extensions.siteMemoryRecords);
+  const upstream = applyServerConfigPayload(settings, {
+    app: "web-assist",
+    chatSettings: {
+      memoryRaw: "",
+      memoryRecordsRaw: JSON.stringify([
+        {
+          id: "mem_upstream",
+          content: "upstream disabled",
+          active: false,
+          title: "Old",
+          revision: 2,
+          verifiedAt: null,
+        },
+      ]),
+    },
+  });
+  expect(upstream.extensions.globalMemoryRecords[0]).toMatchObject({
+    content: "upstream disabled",
+    active: false,
+    revision: 2,
+  });
+  const old = applyServerConfigPayload(settings, {
+    app: "web-assist",
+    chatSettings: { memoryRaw: "manual replacement" },
+  });
+  expect(old.extensions.globalMemoryRecords).toEqual([]);
+});
+
+it("restores port-scoped userscript Memory under hostname without changing Tools or Prompt hosts", () => {
+  const base = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+  const imported = applyServerConfigPayload(base, {
+    app: "web-assist",
+    chatSettings: {},
+    siteData: {
+      "example.test:8443": {
+        memory: "port memory",
+        memoryRecordsRaw: JSON.stringify([
+          { id: "mem_port", content: "port memory", active: true, revision: 1 },
+        ]),
+        tools: "[]",
+        customPrompt: "port prompt",
+      },
+    },
+  });
+  expect(imported.extensions.siteMemory["example.test"]).toBe("port memory");
+  expect(imported.extensions.siteMemoryRecords["example.test"]?.[0]?.site).toBe("example.test");
+  expect(imported.extensions.sitePrompts["example.test:8443"]).toBe("port prompt");
+  expect(imported.extensions.siteToolsRaw["example.test:8443"]).toBe("[]");
+  expect(() =>
+    applyServerConfigPayload(base, {
+      app: "web-assist",
+      chatSettings: {},
+      siteData: { "example.test:8443": { memory: "one" }, "example.test:9443": { memory: "two" } },
+    }),
+  ).toThrow("hostname");
+});
+it("keeps native provenance when an upstream-edited record contains nullable fields and unknown metadata", () => {
+  const original = {
+    id: createId("memory"),
+    scope: "global",
+    content: "retained",
+    active: false,
+    revision: 2,
+    sourceConversationId: createId("conversation"),
+    compactedProvenance: ["older source"],
+    provenance: "fixture",
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  const restored = applyServerConfigPayload(
+    SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+    {
+      app: "web-assist",
+      chatSettings: {
+        memoryRaw: "",
+        memoryRecordsRaw: JSON.stringify([{ ...original, verifiedAt: null, legacy: false }]),
+      },
+    },
+  );
+  expect(restored.extensions.globalMemoryRecords[0]).toEqual(original);
+});
+
+it("roundtrips independent port Tools and hostname Memory without manufacturing an empty conflicting memory source", () => {
+  const original = SettingsSnapshotSchema.parse({
+    providers: { profiles: [] },
+    extensions: {
+      siteMemory: { "example.test": "retained fact" },
+      siteToolsRaw: { "example.test:8443": "[]" },
+      sitePrompts: { "example.test:8443": "port prompt" },
+    },
+  });
+  const payload = buildServerConfigPayload(original);
+  expect(payload.siteData["example.test:8443"]).not.toHaveProperty("memory");
+  const restored = applyServerConfigPayload(
+    SettingsSnapshotSchema.parse({ providers: { profiles: [] } }),
+    payload,
+  );
+  expect(restored.extensions.siteMemory).toEqual(original.extensions.siteMemory);
+  expect(restored.extensions.siteToolsRaw["example.test:8443"]).toBe("[]");
+  expect(restored.extensions.sitePrompts["example.test:8443"]).toBe("port prompt");
 });

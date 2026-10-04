@@ -171,39 +171,58 @@ export function buildAgentRuntimeCustomization(
   } catch {
     /* No site settings on non-web pages. */
   }
-  const orderedMemories = [...knowledge.memories].sort(compareMemoryOrder);
+  const orderedMemories = [...knowledge.memories]
+    .filter((entry) => entry.active !== false)
+    .sort(compareMemoryOrder);
   const globalEntries = orderedMemories.filter(({ scope }) => scope === "global");
   const siteEntries = orderedMemories.filter(
     ({ scope, site: memorySite }) => scope === "site" && key !== undefined && memorySite === key,
   );
-  const projectMemory = (entries: typeof orderedMemories, legacyText: string) => {
+  const projectMemory = (
+    entries: typeof orderedMemories,
+    legacyText: string,
+    indexed: typeof orderedMemories,
+  ) => {
+    const rawBody = `\n${legacyText.trim()}\n`;
+    const stored = indexed.filter(
+      (entry) => entry.active !== false && rawBody.includes(`\n${entry.content.trim()}\n`),
+    );
+    const covered = new Set(
+      indexed.flatMap((entry) => entry.content.split("\n").map((line) => line.trim())),
+    );
+    const active = [...stored, ...entries].sort(compareMemoryOrder);
     const legacyLines = boundedMemory(legacyText)
       .split("\n")
       .map((line) => line.trim())
-      .filter(Boolean);
+      .filter((line) => Boolean(line) && !covered.has(line));
     const overview = [
       ...legacyLines
         .slice(0, MEMORY_OVERVIEW_MAX_ITEMS)
         .map((content) => content.slice(0, MEMORY_ENTRY_PREVIEW_MAX_CHARS)),
-      ...entries
+      ...active
         .slice(0, MEMORY_OVERVIEW_MAX_ITEMS)
         .map(({ content }) => content.slice(0, MEMORY_ENTRY_PREVIEW_MAX_CHARS)),
     ].slice(0, MEMORY_OVERVIEW_MAX_ITEMS);
-    const directory = entries.slice(0, MEMORY_DIRECTORY_MAX_ITEMS).map((entry) => ({
+    const directory = active.slice(0, MEMORY_DIRECTORY_MAX_ITEMS).map((entry) => ({
       id: entry.id,
       title: (entry.title || entry.content.split("\n", 1)[0] || "").slice(0, 100),
     }));
-    const remaining = Math.max(0, entries.length - directory.length);
+    const remaining = Math.max(0, active.length - directory.length);
     return {
       ...(overview.length === 0 ? {} : { overview }),
       ...(directory.length === 0 ? {} : { directory }),
       ...(remaining === 0 ? {} : { more: remaining }),
     };
   };
-  const globalMemory = projectMemory(globalEntries, settings.extensions.globalMemory);
+  const globalMemory = projectMemory(
+    globalEntries,
+    settings.extensions.globalMemory,
+    settings.extensions.globalMemoryRecords,
+  );
   const siteMemory = projectMemory(
     siteEntries,
     key ? (settings.extensions.siteMemory[key] ?? "") : "",
+    key ? (settings.extensions.siteMemoryRecords[key] ?? []) : [],
   );
   const globalPrompt =
     settingsKey !== undefined &&

@@ -35,11 +35,21 @@
 
 ## 五分区继续实施候选
 
-c01437f之后，已接入Tools/Skills/System Prompt/Scripts/Memory导航、独立指南集合读写/事务CAS及显式保存回执；Prompt global/site独立，展示历史替代内容后迁移，Memory保留hostname历史路径，Scripts使用实际origin。类型/61项最初定向通过；后续bad guide纳入CAS并禁止同名覆盖，enabled/未知字段校验，异步load generation/loading保护；端口Prompt/Tools运行路径修复有新增回归。真实Chrome五分区编辑/保留Tools和Prompt/跨页stale拒绝/重载通过，固定79969d2设置全共享结构严格原阈值0.001通过（5.7秒）。五分区复核还修复坏旧指南不可见覆盖/CAS遗漏、enabled错误类型、异步load旧响应覆盖、legacy Prompt不可见删除、含端口Memory失效与HTTP Script origin错绑；指南/运行配置/实际origin边界22项与加载保护1项通过。末轮78项定向通过、全包类型通过、实际Chrome两管理/编辑流程通过；两轴末轮无新五分区阻断。当前五分区候选未提交，完整扩展222文件/1,892项通过；后续新增Memory候选另验，整体证据继续。
+c01437f之后，已接入Tools/Skills/System Prompt/Scripts/Memory导航、独立指南集合读写/事务CAS及显式保存回执；Prompt global/site独立，展示历史替代内容后迁移，Memory保留hostname历史路径，Scripts使用实际origin。类型/61项最初定向通过；后续bad guide纳入CAS并禁止同名覆盖，enabled/未知字段校验，异步load generation/loading保护；端口Prompt/Tools运行路径修复有新增回归。真实Chrome五分区编辑/保留Tools和Prompt/跨页stale拒绝/重载通过，固定79969d2设置全共享结构严格原阈值0.001通过（5.7秒）。五分区复核还修复坏旧指南不可见覆盖/CAS遗漏、enabled错误类型、异步load旧响应覆盖、legacy Prompt不可见删除、含端口Memory失效与HTTP Script origin错绑；指南/运行配置/实际origin边界22项与加载保护1项通过。末轮78项定向通过、全包类型通过、实际Chrome两管理/编辑流程通过；两轴末轮无新五分区阻断。五分区候选已提交c8ea414，阶段完整扩展222文件/1,892项通过；后续新增Memory候选另验，整体证据继续。
 
-## Memory 下一批候选
+## Memory 候选验收
 
-结构化Memory新增create、content update、enable/disable、id精确delete；新动作使用主Agent真实审批/lease、事务revision CAS。目录/get包含停用项，运行时active-only；create在摘要之后及事务提交前再次校验，失效回滚；停用项不参与后续自动摘要，防止被重新激活。尚未完整验legacy文本索引与真实浏览器，不能认定Memory全部对齐。
+c8ea414之后补齐manage_memory create/content update/enable/disable/id delete与旧文本联合目录；新建进入可见settings raw/index，存量结构化记录按ID原存储管理。全部管理写入使用真实主Agent审批、signal/lease和revision CAS；模型confirmed不能替代grant。metadata旧入口和contains删除均有事务前后校验，SettingsStore在索引整理后、storage提交前再次校验。scope历史hostname保持；上游port/URL Memory导入仅规范化Memory键，Tools/Prompt保留host，多来源冲突拒绝；自身port Tools+hostname Memory配置往返通过。nullable verifiedAt与源记录metadata保持。
+
+list/search offset/limit/nextOffset，search includeInactive；get可读停用项与完整revision，长正文复用FileSystem完整fileRef分页。停用项不参与摘要和下一run模型投影；active索引进入runtime目录，移除正文不再投影。手工多行编辑保留记录ID，停用/末项删除/空归档恢复不复活；stale设置草稿拒绝覆盖。历史201行旧文本不在无关设置写入中强制迁移，不阻断Provider或Prompt保存；管理新增继续校验200条/100k索引/12k正文预算。
+
+跨Chrome storage与IndexedDB的contains删除不是统一事务：第二后端失败保留memory_partial_delete、已提交数量/后端与待处理后端，拒绝泄露底层异常；有注入失败回归。单后端正文/索引保存失败保留旧值。
+
+验证：早期135项Memory/设置定向通过，末轮7文件61项（含两项固定79969d2双运行时CRUD/分页/启停差分）通过；最后导入/Archive31项通过。全工作区通过（Extension225文件/1,912项、Contracts64/Core189/Server217/Companion26/scripts44）；其后端口导出/nullable兼容新增3项，最终扩展225文件/1,915项再次全量通过，其他包未变。全包Typecheck/Build通过，MV3仍0.75.8、约6.07MB；Biome41 warnings/2 infos通过，repo凭据审计与diff检查通过。
+
+真实Chromium专用profile：Memory三项通过（8次实际管理审批、legacy CRUD/new visible记录/refresh、stale跨页草稿拒绝、下一run上下文排除停用正文）。首轮完整107/110，失败为五分区旧导航断言及两张旧截图；独立79969d2严格视觉通过后更新旧参考，完整110/110通过。之后补运行时目录与归档，冻结最终产物完整回归109/111（5.8分钟）：两项失败均发生在enableUserScripts中的MV3 Worker重启run.list握手，尚未进入Hook/Tool业务断言；单独两项重复3轮6/6通过，新增连续重启10次、重复3轮共30次通过。根因尚未稳定复现，不能称Worker竞态已修复；保留失败时有界运行状态诊断。此前一次在回归中并发重建导致产物缺失的结果无效，已停止并等待构建结束后串行重跑，不计作产品通过。
+
+两轴发现并修复：无关设置被超量索引迁移阻断、跨store失败无部分回执、端口Memory导入不可见、nullable字段导致来源元数据丢失、自身导出默认空Memory冲突；最后只读复核未发现本批新阻断。仍不代表52mapped区域全部对齐，也不替代真实Provider/OAuth/Drive/生产验收。本批保存为隔离候选，main未合入；最新全浏览器仍有2项启动握手未闭环。
 
 ## 已合入0.75.8结果
 

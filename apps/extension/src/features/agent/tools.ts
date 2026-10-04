@@ -389,7 +389,7 @@ export function createBrowserToolRegistry(
   );
   registerScriptTools(registry, dependencies.scripts, dependencies.fileSystem);
   registerAgentStatusTools(registry, dependencies.database);
-  registerMemoryTools(registry, memories);
+  registerMemoryTools(registry, memories, dependencies.agentConfig, dependencies.fileSystem);
   registerConversationTools(registry, dependencies.database, {
     artifacts: dependencies.artifacts,
     downloads: dependencies.downloads,

@@ -1918,12 +1918,20 @@ describe("complete browser Agent tools", () => {
     expect(siteMemory.observation).toContain("site remove keyword");
     expect(siteMemory.observation).toContain("site default keyword");
     expect(siteMemory.observation).not.toContain("global keep");
-    await execute(registry, "manage_memory", {
-      action: "delete",
-      scope: "site",
-      contains: "remove",
-      confirmed: true,
-    });
+    await execute(
+      registry,
+      "manage_memory",
+      {
+        action: "delete",
+        scope: "site",
+        contains: "remove",
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
     await expect(
       execute(registry, "manage_memory", { action: "list", scope: "site" }),
     ).resolves.toEqual({ observation: expect.stringContaining("site default keyword") });
@@ -1931,11 +1939,19 @@ describe("complete browser Agent tools", () => {
     const allMemory = await execute(registry, "manage_memory", { action: "list" });
     expect(allMemory.observation).toContain('"scope":"global"');
     expect(allMemory.observation).toContain('"scope":"site"');
-    await execute(registry, "manage_memory", {
-      action: "delete",
-      contains: "keyword",
-      confirmed: true,
-    });
+    await execute(
+      registry,
+      "manage_memory",
+      {
+        action: "delete",
+        contains: "keyword",
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
     const afterCombinedDelete = await execute(registry, "manage_memory", { action: "list" });
     expect(afterCombinedDelete.observation).not.toContain("keyword");
 
@@ -2553,12 +2569,20 @@ describe("complete browser Agent tools", () => {
     expect(pending.observation).toContain('"needsConfirmation":true');
     await expect(database.memories.count()).resolves.toBe(0);
 
-    await execute(registry, "memorize", {
-      scope: "global",
-      content: "跨站搜索锚点：先核对记录",
-      provenance: "user-request",
-      confirmed: true,
-    });
+    await execute(
+      registry,
+      "memorize",
+      {
+        scope: "global",
+        content: "跨站搜索锚点：先核对记录",
+        provenance: "user-request",
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
     const [memory] = await database.memories.toArray();
     if (!memory) throw new Error("Expected saved memory");
 
@@ -2566,9 +2590,9 @@ describe("complete browser Agent tools", () => {
       action: "search",
       query: "搜索锚点",
     });
-    expect(JSON.parse(search.observation)).toMatchObject([
-      { id: memory.id, title: "跨站搜索锚点：先核对记录", preview: memory.content },
-    ]);
+    expect(JSON.parse(search.observation)).toMatchObject({
+      items: [{ id: memory.id, title: "跨站搜索锚点：先核对记录", preview: memory.content }],
+    });
     const fetched = await execute(registry, "manage_memory", {
       action: "get",
       id: memory.id,
@@ -2578,58 +2602,103 @@ describe("complete browser Agent tools", () => {
       record: { id: memory.id, content: memory.content },
     });
 
-    const updatePending = await execute(registry, "manage_memory", {
-      action: "update",
-      id: memory.id,
-      title: "核验后的标题",
-    });
-    expect(updatePending.observation).toContain('"needsConfirmation":true');
-    const updated = await execute(registry, "manage_memory", {
-      action: "update",
-      id: memory.id,
-      title: "核验后的标题",
-      expected_revision: 1,
-      confirmed: true,
-    });
+    await expect(
+      execute(registry, "manage_memory", {
+        action: "update",
+        id: memory.id,
+        title: "核验后的标题",
+      }),
+    ).rejects.toThrow("审批");
+    const updated = await execute(
+      registry,
+      "manage_memory",
+      {
+        action: "update",
+        id: memory.id,
+        title: "核验后的标题",
+        expected_revision: 1,
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
     expect(JSON.parse(updated.observation)).toMatchObject({
       ok: true,
       record: { title: "核验后的标题", revision: 2 },
     });
-    const conflict = await execute(registry, "manage_memory", {
-      action: "update",
-      id: memory.id,
-      active: false,
-      expected_revision: 1,
-      confirmed: true,
-    });
+    const conflict = await execute(
+      registry,
+      "manage_memory",
+      {
+        action: "update",
+        id: memory.id,
+        active: false,
+        expected_revision: 1,
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
     expect(JSON.parse(conflict.observation)).toEqual({
       ok: false,
       code: "memory_conflict",
       revision: 2,
     });
-    await execute(registry, "manage_memory", {
-      action: "update",
-      id: memory.id,
-      active: false,
-      expected_revision: 2,
-      confirmed: true,
-    });
+    await execute(
+      registry,
+      "manage_memory",
+      {
+        action: "update",
+        id: memory.id,
+        active: false,
+        expected_revision: 2,
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
     await expect(
-      execute(registry, "manage_memory", { action: "search", query: "核验后的标题" }),
-    ).resolves.toMatchObject({ observation: "[]" });
-    await execute(registry, "manage_memory", {
-      action: "update",
-      id: memory.id,
-      active: true,
-      expected_revision: 3,
-      confirmed: true,
-    });
-    await execute(registry, "manage_memory", {
-      action: "delete",
-      scope: "global",
-      contains: "搜索锚点",
-      confirmed: true,
-    });
+      execute(registry, "manage_memory", {
+        action: "search",
+        query: "核验后的标题",
+        includeInactive: true,
+      }),
+    ).resolves.toMatchObject({ observation: expect.stringContaining('"active":false') });
+    await execute(
+      registry,
+      "manage_memory",
+      {
+        action: "update",
+        id: memory.id,
+        active: true,
+        expected_revision: 3,
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
+    await execute(
+      registry,
+      "manage_memory",
+      {
+        action: "delete",
+        scope: "global",
+        contains: "搜索锚点",
+        confirmed: true,
+      },
+      createId("run"),
+      undefined,
+      undefined,
+      true,
+    );
     await expect(database.memories.count()).resolves.toBe(0);
   });
 

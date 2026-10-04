@@ -17,7 +17,7 @@ test("surfaces active, recovered, and failed runs through the action badge and C
   await expect(
     toolsPage
       .getByRole("navigation", { name: "扩展配置导航" })
-      .getByRole("button", { name: "工具" }),
+      .getByRole("button", { name: "Tools", exact: true }),
   ).toHaveAttribute("aria-current", "location");
   await toolsPage.close();
   await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();

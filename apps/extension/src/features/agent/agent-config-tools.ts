@@ -85,6 +85,7 @@ export interface AgentConfigSettingsAdapter {
   saveShortcuts?(settings: SettingsSnapshot["shortcuts"]): Promise<SettingsSnapshot>;
   updateSnapshot?(
     update: (current: SettingsSnapshot) => SettingsSnapshot | Promise<SettingsSnapshot>,
+    beforeCommit?: () => Promise<void>,
   ): Promise<SettingsSnapshot>;
 }
 

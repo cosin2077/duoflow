@@ -19,6 +19,10 @@ import {
 } from "@web-assist/contracts";
 import type { z } from "zod";
 import {
+  legacyMemoryRevision,
+  reconcileLegacyMemorySettings,
+} from "../../features/research/legacy-memory";
+import {
   applyPublicSettingsPatch,
   PublicSettingsPatchSchema,
   type PublicSettingsSnapshot,
@@ -109,10 +113,20 @@ export class SettingsStore {
 
   private updateSnapshot(
     update: (current: SettingsSnapshot) => SettingsSnapshot | Promise<SettingsSnapshot>,
+    beforeCommit?: () => Promise<void>,
   ): Promise<SettingsSnapshot> {
     const operation = this.snapshotWrites.then(async () => {
       const current = await this.getSnapshot();
-      const next = SettingsSnapshotSchema.parse(await update(current));
+      const proposed = SettingsSnapshotSchema.parse(await update(current));
+      const next = SettingsSnapshotSchema.parse({
+        ...proposed,
+        extensions:
+          (await legacyMemoryRevision(current.extensions)) ===
+          (await legacyMemoryRevision(proposed.extensions))
+            ? proposed.extensions
+            : await reconcileLegacyMemorySettings(proposed.extensions),
+      });
+      await beforeCommit?.();
       await this.set(SETTINGS_STORAGE_KEY, SettingsSnapshotSchema, next);
       return next;
     });
@@ -125,8 +139,9 @@ export class SettingsStore {
 
   async updateSnapshotForAgentConfig(
     update: (current: SettingsSnapshot) => SettingsSnapshot | Promise<SettingsSnapshot>,
+    beforeCommit?: () => Promise<void>,
   ): Promise<SettingsSnapshot> {
-    return this.updateSnapshot(update);
+    return this.updateSnapshot(update, beforeCommit);
   }
 
   async saveProviderProfile(
@@ -196,9 +211,17 @@ export class SettingsStore {
   async saveDomain<K extends SettingsDomain>(
     domain: K,
     input: SettingsSnapshot[K],
+    expectedMemoryRevision?: string,
   ): Promise<SettingsSnapshot> {
     const value = domainSchemas[domain].parse(input);
     return this.updateSnapshot(async (current) => {
+      if (
+        domain === "extensions" &&
+        expectedMemoryRevision !== undefined &&
+        (await legacyMemoryRevision(current.extensions)) !== expectedMemoryRevision
+      ) {
+        throw domainError("STALE_TARGET", "记忆已被其他页面修改，请重新读取后保存");
+      }
       if (domain !== "services" || !current.permissions.remoteControl.enabled) {
         return SettingsSnapshotSchema.parse({ ...current, [domain]: value });
       }
