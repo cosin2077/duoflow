@@ -54,6 +54,7 @@ export interface AgentToolDispatcher {
 }
 
 export type AgentCheckpoint =
+  | { type: "model-request"; estimatedPromptTokens: number; contextWindow: number }
   | { type: "steering"; message: CanonicalMessage }
   | { type: "assistant-stream"; message: CanonicalMessage }
   | {
@@ -229,7 +230,7 @@ function incompleteNotice(
   });
 }
 
-function projectToolMessages(messages: readonly CanonicalMessage[]): CanonicalMessage[] {
+export function projectToolMessages(messages: readonly CanonicalMessage[]): CanonicalMessage[] {
   return messages.map((message) => {
     if (message.role === "assistant" && message.incompleteReason) {
       const { unexecutedToolCalls: _unexecuted, ...safe } = message;
@@ -627,6 +628,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       messages: requestMessages,
       tools: options.tools,
     });
+    await options.checkpoint({
+      type: "model-request",
+      estimatedPromptTokens,
+      contextWindow: resolveProviderContextWindow(options.provider.profile),
+    });
     const assistantIdentity = {
       id: MessageIdSchema.parse(createId("message")),
       createdAt: Date.now(),
@@ -693,6 +699,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           messages: requestMessages,
           tools: options.tools,
         });
+        await options.checkpoint({
+          type: "model-request",
+          estimatedPromptTokens,
+          contextWindow: resolveProviderContextWindow(options.provider.profile),
+        });
         round = await collectRoundWithRetry(
           options.provider,
           {
@@ -723,6 +734,11 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           tools: options.tools,
         });
         emittedProgress = false;
+        await options.checkpoint({
+          type: "model-request",
+          estimatedPromptTokens,
+          contextWindow: resolveProviderContextWindow(options.provider.profile),
+        });
         round = await collectRoundWithRetry(
           options.provider,
           {

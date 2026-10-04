@@ -182,6 +182,26 @@ describe("native browser tools", () => {
     });
   });
 
+  it("does not prompt or submit notifications when browser permission is denied", async () => {
+    const native = dependencies();
+    const notifications = {
+      ...native.notifications,
+      getPermissionLevel: async () => "denied" as const,
+    };
+    const registry = registerNativeBrowserTools(new ToolRegistry(), { ...native, notifications });
+    const tool = registry.get("notify_user");
+    if (!tool) throw new Error("missing notify_user");
+    const result = JSON.parse(
+      (
+        await tool.execute(call(registry, "notify_user", { text: "完成" }), {
+          site: "https://example.test",
+        })
+      ).observation,
+    );
+    expect(result).toMatchObject({ ok: false, code: "notification_permission_denied" });
+    expect(native.notifications.create).not.toHaveBeenCalled();
+  });
+
   it("uses stable notification IDs and the extension icon", async () => {
     const native = dependencies();
     const registry = registerNativeBrowserTools(new ToolRegistry(), native);
@@ -206,6 +226,8 @@ describe("native browser tools", () => {
     expect(result).toEqual({
       ok: true,
       notificationId: `web-assist.tool:${planned.runId}:${planned.id}`,
+      deliveryConfirmed: false,
+      warning: "通知已提交，但系统未提供实际显示回执",
       title: "Web 助手",
       text: "任务完成",
     });

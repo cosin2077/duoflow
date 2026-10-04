@@ -26,9 +26,50 @@ import { FileSystemService } from "./file-system";
 import { ModelProcessingService } from "./model-processing";
 import type { PageCommandSender } from "./page-tools";
 import { skillGuideStorageKey } from "./skill-guides";
+import { ToolStateService } from "./state-tools";
 import type { BrowserToolDependencies } from "./tools";
 import { createBrowserToolRegistry } from "./tools";
 
+// Legacy state sanitation/migration is exercised directly; obsolete Agent descriptors are retired.
+async function executeLegacySkillState(
+  database: WebAssistDatabase,
+  name: string,
+  arguments_: Record<string, unknown>,
+  _runId?: unknown,
+  _signal?: unknown,
+  site = "https://example.test/article",
+  _approval?: unknown,
+  conversationId?: string,
+) {
+  const state = new ToolStateService(database);
+  const result =
+    name === "save_skill"
+      ? await state.saveSkill(
+          {
+            parameters: {},
+            scope: "site",
+            connect_origins: [],
+            confirmed: false,
+            ...arguments_,
+          } as never,
+          site,
+        )
+      : name === "save_skill_draft"
+        ? await state.saveSkillDraft(
+            { scope: "site", sourceKind: "manual", confirmed: false, ...arguments_ } as never,
+            site,
+            conversationId,
+          )
+        : name === "manage_skills"
+          ? await state.manageSkills(
+              { scope: "global", confirmed: false, ...arguments_ } as never,
+              site,
+            )
+          : (() => {
+              throw new Error(`unexpected legacy service ${name}`);
+            })();
+  return { observation: JSON.stringify(result) };
+}
 const databases: WebAssistDatabase[] = [];
 const originalFetch = globalThis.fetch;
 
@@ -400,7 +441,7 @@ describe("complete browser Agent tools", () => {
     const registry = createUpstreamToolRegistry(database);
     const upstream = await loadUpstreamToolAudit();
     const registered = new Set(registry.definitions().map(({ name }) => name));
-    expect(upstream.tools.filter((name) => !registered.has(name))).toEqual([]);
+    expect(upstream.tools.filter((name) => !registered.has(name))).toEqual(["save_skill"]); // Retired by the 0.76.8 independent managers.
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);
   });
@@ -474,7 +515,7 @@ describe("complete browser Agent tools", () => {
     expect(definition?.description).toMatch(/canvas|地图/u);
   });
 
-  it("accepts every upstream tool property and enum through the native registry", async () => {
+  it("tracks fixed 0.75.8 properties and the explicit 0.76.8 manager migration", async () => {
     const upstream = await loadUpstreamToolAudit();
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
@@ -518,7 +559,16 @@ describe("complete browser Agent tools", () => {
         );
       }
     }
-    expect(gaps).toEqual([]);
+    expect(gaps).toEqual([
+      "manage_skills.newConnectOrigins: missing",
+      "manage_skills.newDescription: missing",
+      "manage_skills.newImplementation: missing",
+      "manage_skills.newParameters: missing",
+      "manage_skills.newPreconditions: missing",
+      "manage_skills.newSteps: missing",
+      "manage_skills.newSuccessCriteria: missing",
+      "save_skill: missing tool",
+    ]); // 0.76.8 replaces the legacy mixed-domain fields; new contracts are independently exercised.
   });
 
   it("paginates get_page_text output into the conversation FileSystem", async () => {
@@ -1731,8 +1781,8 @@ describe("complete browser Agent tools", () => {
       true,
       conversationId,
     );
-    await execute(
-      first,
+    await executeLegacySkillState(
+      database,
       "save_skill",
       {
         name: "summarize",
@@ -1800,7 +1850,12 @@ describe("complete browser Agent tools", () => {
     await expect(
       execute(restored, "global_store", { action: "get", key: "theme" }, runId),
     ).resolves.toMatchObject({ observation: expect.stringContaining('"value":"dark"') });
-    const skills = await execute(restored, "manage_skills", { action: "list" }, runId);
+    const skills = await executeLegacySkillState(
+      database,
+      "manage_skills",
+      { action: "list" },
+      runId,
+    );
     expect(skills.observation).toContain('"name":"summarize"');
     expect(skills.observation).toContain('"scope":"site"');
     expect(skills.observation).toContain(
@@ -1884,13 +1939,13 @@ describe("complete browser Agent tools", () => {
     const afterCombinedDelete = await execute(registry, "manage_memory", { action: "list" });
     expect(afterCombinedDelete.observation).not.toContain("keyword");
 
-    await execute(registry, "save_skill", {
+    await executeLegacySkillState(database, "save_skill", {
       name: "summarize",
       description: "old",
       implementation: "async () => 'old'",
       confirmed: true,
     });
-    await execute(registry, "manage_skills", {
+    await executeLegacySkillState(database, "manage_skills", {
       action: "update",
       name: "summarize",
       scope: "site",
@@ -1899,7 +1954,7 @@ describe("complete browser Agent tools", () => {
       newConnectOrigins: ["https://api.example.test"],
       confirmed: true,
     });
-    const skills = await execute(registry, "manage_skills", { action: "list" });
+    const skills = await executeLegacySkillState(database, "manage_skills", { action: "list" });
     expect(skills.observation).toContain('"scope":"site"');
     expect(skills.observation).toContain('"description":"new"');
     expect(skills.observation).toContain('"connectOrigins":["https://api.example.test"]');
@@ -1955,8 +2010,8 @@ describe("complete browser Agent tools", () => {
       successCriteria: ["页面显示导出完成"],
     };
 
-    const preview = await execute(
-      registry,
+    const preview = await executeLegacySkillState(
+      database,
       "save_skill_draft",
       draftInput,
       createId("run"),
@@ -1976,11 +2031,11 @@ describe("complete browser Agent tools", () => {
     });
     expect(preview.observation).not.toMatch(/314159|731942|hunter2|private@example\.com/u);
     expect(
-      (await execute(registry, "manage_skills", { action: "list" })).observation,
+      (await executeLegacySkillState(database, "manage_skills", { action: "list" })).observation,
     ).not.toContain("export_report");
 
-    const saved = await execute(
-      registry,
+    const saved = await executeLegacySkillState(
+      database,
       "save_skill_draft",
       { ...draftInput, confirmed: true },
       createId("run"),
@@ -1991,7 +2046,7 @@ describe("complete browser Agent tools", () => {
     );
     expect(JSON.parse(saved.observation)).toMatchObject({ status: "draft", version: 1 });
     const listed = JSON.parse(
-      (await execute(registry, "manage_skills", { action: "list" })).observation,
+      (await executeLegacySkillState(database, "manage_skills", { action: "list" })).observation,
     ) as Array<{
       name: string;
       status: string;
@@ -2022,8 +2077,8 @@ describe("complete browser Agent tools", () => {
     expect(JSON.stringify(guide)).not.toContain('"idx":12');
 
     await expect(
-      execute(
-        registry,
+      executeLegacySkillState(
+        database,
         "save_skill_draft",
         {
           name: "unsafe_enum_only",
@@ -2042,8 +2097,8 @@ describe("complete browser Agent tools", () => {
     ).rejects.toThrow("参数 schema 的 enum 至少保留一个可安全使用的选项");
 
     await expect(
-      execute(
-        registry,
+      executeLegacySkillState(
+        database,
         "save_skill_draft",
         {
           name: "empty_enum",
@@ -2059,8 +2114,8 @@ describe("complete browser Agent tools", () => {
     ).rejects.toThrow("参数 schema 的 enum 至少保留一个可安全使用的选项");
 
     await expect(
-      execute(
-        registry,
+      executeLegacySkillState(
+        database,
         "save_skill_draft",
         {
           name: "too_many_enum_options",
@@ -2084,8 +2139,8 @@ describe("complete browser Agent tools", () => {
     ).rejects.toThrow("参数 enum 最多保留 20 个安全选项");
 
     await expect(
-      execute(
-        registry,
+      executeLegacySkillState(
+        database,
         "save_skill_draft",
         {
           name: "too_many_candidates",
@@ -2110,7 +2165,7 @@ describe("complete browser Agent tools", () => {
 
     const verified = JSON.parse(
       (
-        await execute(registry, "manage_skills", {
+        await executeLegacySkillState(database, "manage_skills", {
           action: "verify",
           name: "export_report",
           scope: "site",
@@ -2122,7 +2177,7 @@ describe("complete browser Agent tools", () => {
       executed: false,
       validationLevel: "structure_only",
     });
-    await execute(registry, "manage_skills", {
+    await executeLegacySkillState(database, "manage_skills", {
       action: "publish",
       name: "export_report",
       scope: "site",
@@ -2148,7 +2203,7 @@ describe("complete browser Agent tools", () => {
         },
       },
     });
-    const republished = await execute(registry, "manage_skills", {
+    const republished = await executeLegacySkillState(database, "manage_skills", {
       action: "publish",
       name: "export_report",
       scope: "site",
@@ -2165,7 +2220,7 @@ describe("complete browser Agent tools", () => {
     });
     expect(JSON.stringify(sanitizedPublishedGuide)).not.toContain("271828");
     const republishSnapshot = structuredClone(sanitizedPublishedGuide);
-    await execute(registry, "manage_skills", {
+    await executeLegacySkillState(database, "manage_skills", {
       action: "publish",
       name: "export_report",
       scope: "site",
@@ -2220,7 +2275,7 @@ describe("complete browser Agent tools", () => {
       newSuccessCriteria: ["页面显示导出完成"],
     };
     const updatePreview = JSON.parse(
-      (await execute(registry, "manage_skills", updateInput)).observation,
+      (await executeLegacySkillState(database, "manage_skills", updateInput)).observation,
     );
     expect(updatePreview).toMatchObject({
       need_confirmation: true,
@@ -2238,13 +2293,13 @@ describe("complete browser Agent tools", () => {
     });
     expect(updatePreview.preview.parameters.properties).not.toHaveProperty("param1");
 
-    const updated = await execute(registry, "manage_skills", {
+    const updated = await executeLegacySkillState(database, "manage_skills", {
       ...updateInput,
       confirmed: true,
     });
     expect(JSON.parse(updated.observation)).toMatchObject({ version: 2, status: "draft" });
     const afterUpdate = JSON.parse(
-      (await execute(registry, "manage_skills", { action: "list" })).observation,
+      (await executeLegacySkillState(database, "manage_skills", { action: "list" })).observation,
     ) as Array<{
       name: string;
       parameters: { properties: Record<string, unknown>; required?: string[] };
@@ -2278,7 +2333,7 @@ describe("complete browser Agent tools", () => {
     });
     const invalidStoredGuide = JSON.parse(
       (
-        await execute(registry, "manage_skills", {
+        await executeLegacySkillState(database, "manage_skills", {
           action: "verify",
           name: "export_report",
           scope: "site",
@@ -2289,7 +2344,9 @@ describe("complete browser Agent tools", () => {
       valid: false,
       errors: expect.arrayContaining(["参数 schema 的 enum 至少保留一个可安全使用的选项"]),
     });
-    await expect(execute(registry, "manage_skills", { action: "list" })).rejects.toMatchObject({
+    await expect(
+      executeLegacySkillState(database, "manage_skills", { action: "list" }),
+    ).rejects.toMatchObject({
       code: "INVALID_CONFIGURATION",
     });
     await expect(

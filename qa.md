@@ -1,10 +1,35 @@
 # 当前验证记录
 
-2026-10-04，继续在 `feature/alignment-0758` 实施固定上游 `0.75.8 / 5605017`。使用专属Chromium profile加载实际MV3构建及本机HTTP fixture，不访问真实账号或生产服务。
+2026-10-04，继续在 `feature/alignment-0768` 实施固定上游 `0.76.8 / 79969d2`；main的已合入基线仍为0.75.8。使用专属Chromium profile加载实际MV3构建及本机HTTP fixture，不访问真实账号或生产服务。
 
-**关键业务链已实施；完整对齐仍未闭环。** Client保持52 mapped、1 oracle-verified、1 native-upgrade-verified。上游工作区正在合并，有源码冲突且live版本0.76.0，不混入固定证据。
+**关键业务链已实施；完整对齐仍未闭环。** Client保持52 mapped、1 oracle-verified、1 native-upgrade-verified。上游现为0.76.8/79969d2且冲突已解决；上一轮0.75.8证据仍不扩大到新版本。
 
-## 当前结果
+## 0.76.8继续实施中的验证
+
+候选分支 `feature/alignment-0768`，目标Git79969d2；通用源码Oracle/ledger仍保留上一轮0.75.8，任务用量/源码保护差分及候选visual-only参考单独从79969d2 Git对象提取。尚未宣称新版本完整合同或全区通过，main的交付结论仍属于0.75.8。
+
+- 远程控制client/coordinator：22项通过，验证waitMs=0、20秒成功间隔、抖动指数退避、8秒上限和stop取消。
+- Workflow/任务周期Oracle：123项通过，覆盖继续、重载、新任务、失败、模型窗口冻结及旧记录完整性；Core run-agent50项定向通过。
+- 通知/monitor：14项通过，浏览器拒绝不发送，Chrome接受通知仅记未确认，命中证据保留。
+- Managed Dialog/SettingsShell/ChatShell：98项通过；App/快照/设置：86项通过。跨Shadow根的Esc一次仅处理栈顶，IME不关闭，设置编辑器先失焦。
+- 专属Chromium实际构建：桌面1280与移动390px最大化/恢复2项通过。初次恢复失败来自捕获途中动画坐标，改为等待具体animation.finished后复验通过。
+- 候选类型检查通过；更大的管理/可调用脚本增量和完整新版本回归仍未完成，工作区继续保留。
+
+## 0.76.8 三分区管理候选验收
+
+- Tools、Skill指南和用户Prompt为独立管理域；Tools覆盖Chrome storage配置及旧skills表，指南仅操作globalState。生产save_skill/save_skill_draft已退休，旧净化测试直接验证历史状态服务。
+- Tool启停/版本、精确get、AST源码/description/schema遮蔽、30分钟/100视图上限、版本绑定原token回写；长源码完整FileSystem分页，编辑token保留顶层。固定79969d2的源码/schema保护4项双运行时差分通过。
+- 指南create/get/publish/update/rename/delete/启停具备事务CAS；同名历史Tool不被指南删除。Prompt全局/本站独立CAS，本站编辑迁移legacy override。修改始终逐次审批，FullAccess也不豁免；runtime/Hook/非主Agent管理被拒绝。
+- 批准执行持有会话lease，传递signal/source/surface，stop取消，回执提交后先释放再续跑；获取失败不释放其他执行的lease。IDB窄事务内lease查询独立进行。普通与未执行调用的源码参数均脱敏，raw只在可信session保存，校验名称/run/稳定SHA后恢复。
+- 实际Chromium发现Chrome storage重排参数键导致恢复冲突，修复稳定SHA校验，并将恢复失败纳入uncertain终态；三分区工具链、三次审批、原秘密回写、持久历史脱敏和reload的新增E2E通过。
+- 全包类型检查、三应用build通过；最新完整扩展219文件/1,871项通过，其他包Contracts64/Core189/Server217/Companion26/scripts44，共2,411项。后续仅改夹具/格式时不扩大为新功能验收。
+- 实际MV3 manifest仍0.75.8（约6.00MB）；通用Oracle、索引与ledger仍5605017，0.76.8全部合同尚未闭环，未冒充新版本发布。首轮完整Chromium92/101：Remote等待不足、idle估算重注册导致页面工具审批失效、7项旧视觉参考差异；已修复前两项和面板视觉/Provider字段/用量说明。固定79969d2严格7项面板与页面工具通过，Remote23秒内通过；扩展设置五分区仍为新版本待实施差异。第二轮完整Chromium98/101（4.8分钟）：两个旧用量说明快照已按独立上游对照更新并复验；唯一剩余功能/严格视觉缺口为extensions五分区高度/布局（1727对1243，保留原0.001阈值）。最终构建的设置/三分区/页面工具9/9通过（20.6秒），两更新快照正常模式复验通过；未以部分重跑冒称新全量101/101。
+- 规范化revision复用Contracts已有canonicalSha256Digest，37项管理/保护/固定差分定向通过；不是新增重复哈希实现。
+- Biome通过，39 warnings/2 infos保留；audit:repo凭据审计和git diff --check通过。
+- idle估算显式estimateOnly，仅构建页面Tool描述不注册Gateway，保留正在审批的原注册；集成回归与实际浏览器通过。Provider误删会话上限由测试/两轴发现后恢复，仅退休最大轮次展示，55项设置测试通过。
+- 两轴复核发现并修复create覆盖/CAS、template重复凭据、Hook越界、未执行诊断泄露、跨域删除、端口历史Tool、真实lease事务、批准路径和ownership；最后两轴未发现已实现三分区内的新阻断。
+
+## 已合入0.75.8结果
 
 | 检查 | 结果 | 证据范围 |
 | --- | --- | --- |

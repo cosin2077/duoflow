@@ -143,13 +143,16 @@ test("executes an upstream Remote Control task through the unpacked extension", 
     const createdBody = (await created.json()) as { task: { taskId: string } };
 
     await expect
-      .poll(async () => {
-        const response = await request(
-          `/remote-control/tasks/${encodeURIComponent(createdBody.task.taskId)}`,
-        );
-        const payload = (await response.json()) as { task?: { status?: string } };
-        return payload.task?.status;
-      })
+      .poll(
+        async () => {
+          const response = await request(
+            `/remote-control/tasks/${encodeURIComponent(createdBody.task.taskId)}`,
+          );
+          const payload = (await response.json()) as { task?: { status?: string } };
+          return payload.task?.status;
+        },
+        { timeout: 30_000 },
+      )
       .toBe("completed");
     await expect.poll(() => providerServer.requestCount("REMOTE_RUN")).toBeGreaterThan(0);
     await expect

@@ -76,6 +76,8 @@ export const CustomToolSchema = z
       additionalProperties: false,
     }),
     implementation: z.string().trim().min(1).max(200_000),
+    enabled: z.boolean().default(true),
+    version: z.number().int().positive().default(1),
     runtime: z.enum(["page", "privileged"]).default("page"),
     connectOrigins: z.array(HttpOriginSchema).max(32).default([]),
   })
@@ -95,6 +97,8 @@ export const PageToolCapabilityManifestSchema = z
 
 export const PageProvidedToolSchema = CustomToolSchema.omit({
   implementation: true,
+  enabled: true,
+  version: true,
   runtime: true,
   connectOrigins: true,
 })

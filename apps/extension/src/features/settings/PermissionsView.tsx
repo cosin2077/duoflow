@@ -259,7 +259,7 @@ export function PermissionsView({
         <CapabilityRow
           id="wa-usage-stats"
           label="显示用量总览"
-          description="输入框上方一行展示轮次 / 上下文 / 累计 token / 单轮耗时"
+          description="展示本次任务轮次、当前上下文、本次用量和上轮耗时；上下文前的 ~ 表示估算。"
           checked={capabilities.showUsageStats}
           onChange={(showUsageStats) => onCapabilitiesChange({ ...capabilities, showUsageStats })}
         />

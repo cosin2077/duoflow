@@ -1,7 +1,9 @@
 import {
   type AgentCheckpoint,
   type AgentToolDispatcher,
+  buildAgentStatusSnapshot,
   collectAgentWorkingSet,
+  createAgentStatusMessage,
   estimateModelRequestTokens,
   isContextWindowExceededError,
   isNormalModelCompletion,
@@ -9,6 +11,7 @@ import {
   type ModelProvider,
   ProviderStreamError,
   projectModelContext,
+  projectToolMessages,
   type RunAgentResult,
   resolveContextProjectionBudget,
   resolveConversationContextCalibrationFactor,
@@ -67,7 +70,6 @@ import {
   toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { z } from "zod";
-
 import { safeErrorMessage } from "../../platform/logging/safe-error";
 import type { StoredArtifact, WebAssistDatabase } from "../../platform/storage/database";
 import {
@@ -84,6 +86,7 @@ import { finalizeRunStorageWithin } from "../supervisor/run-finalization";
 import { KeyedRunLease } from "../supervisor/run-lease";
 import type { AgentSupervisor } from "../supervisor/supervisor";
 import type { DispatchContext, DispatchResult } from "../tools/dispatcher";
+import { projectExtensionCallArguments } from "../tools/extension-call-protection";
 import {
   AUTO_STEERING_MESSAGE_CHAR_BUDGET,
   AUTO_STEERING_RECENT_CHAR_BUDGET,
@@ -111,6 +114,12 @@ import {
 } from "./research-mode";
 import { RunQueueRepository } from "./run-queue";
 import { SharedStoreService, sharedStoreDirectoryPrompt } from "./shared-store";
+import {
+  beginTaskRequest,
+  currentTaskCycleId,
+  settleTaskRequest,
+  taskUsageFor,
+} from "./task-usage";
 import { type UsageCounters, usageCounters } from "./usage-counters";
 
 const StartAgentInputSchema = z
@@ -258,6 +267,8 @@ const CONVERSATION_TITLE_PROMPT =
   "你是对话标题命名助手。根据对话内容给这个对话起一个简短贴切的标题：15 字以内，直接输出标题本身，不要引号、标点、编号或任何前缀。";
 
 interface ConversationUsageUpdate {
+  requestStarted?: boolean;
+  contextWindow?: number;
   estimatedPromptTokens: number;
   latencyMs: number;
   usage?: UsageCounters;
@@ -474,6 +485,39 @@ function sanitizeTaskErrorMessage(error: unknown, fallback = "未知错误"): st
   return safeErrorMessage(error, fallback).slice(0, 240);
 }
 
+function buildRuntimeModelContext(
+  conversation: Conversation,
+  messages: CanonicalMessage[],
+  researchMode: boolean,
+  baseTools: ToolDefinition[],
+  runtime: Awaited<ReturnType<NonNullable<AgentWorkflowOptions["loadRuntimeContext"]>>> | undefined,
+  now: number,
+) {
+  const shared = sharedStoreDirectoryPrompt(conversation.sharedStoreDirectoryBaseline);
+  const knownNames = new Set(baseTools.map(({ name }) => name));
+  const additionalTools = (runtime?.tools ?? []).filter(({ name }) => {
+    if (knownNames.has(name)) return false;
+    knownNames.add(name);
+    return true;
+  });
+  return {
+    messages: [
+      ...(researchMode
+        ? [runtimeSystemMessage(conversation.id, DEEP_RESEARCH_SYSTEM_PROMPT, now)]
+        : []),
+      ...(runtime?.systemPrompt
+        ? [runtimeSystemMessage(conversation.id, runtime.systemPrompt, now)]
+        : []),
+      ...(shared ? [runtimeContextMessage(conversation.id, shared, now)] : []),
+      ...messages,
+    ],
+    tools: [...baseTools, ...additionalTools],
+    transient: (runtime?.contextMessages ?? []).map((content) =>
+      userMessage(conversation.id, content, now),
+    ),
+  };
+}
+
 export interface StartAgentInput {
   prompt: string;
   target: PageTarget;
@@ -494,6 +538,7 @@ export interface AgentWorkflowOptions {
   loadRuntimeContext?(
     site: string,
     target?: PageTarget,
+    options?: { estimateOnly?: boolean },
   ): Promise<{
     contextMessages?: string[];
     systemPrompt?: string;
@@ -507,6 +552,7 @@ export interface AgentWorkflowOptions {
       sessionId: string;
       signal: AbortSignal;
       currentMessageId?: CanonicalMessage["id"];
+      estimateOnly?: boolean;
     },
   ): Promise<ModelMessage[]>;
   recoverModelInput?(
@@ -879,13 +925,6 @@ function userMessage(
   });
 }
 
-function currentTaskCycleId(
-  messages: readonly CanonicalMessage[],
-): CanonicalMessage["taskCycleId"] {
-  const latestUser = messages.findLast((message) => message.role === "user");
-  return latestUser?.taskCycleId ?? latestUser?.id;
-}
-
 function isContinuationOnlyUserText(value: string): boolean {
   const compact = value
     .trim()
@@ -1056,7 +1095,7 @@ function canonicalToolCallTrace(call: ToolCall, status: ToolCallStatus, duration
     id: call.idempotencyKey,
     name: call.name,
     ...(targetName === undefined ? {} : { targetName }),
-    arguments: call.arguments,
+    arguments: projectExtensionCallArguments(call.name, call.arguments) ?? call.arguments,
     status,
     ...(durationMs === undefined ? {} : { durationMs }),
   };
@@ -1082,6 +1121,7 @@ export class AgentWorkflow {
   private readonly deferredCompactions = new Map<AgentRun["id"], Promise<void>>();
   private readonly compactingConversations = new Set<Conversation["id"]>();
   private readonly resolvingApprovals = new Set<AgentRun["id"]>();
+  private readonly approvalExecutions = new Map<AgentRun["id"], AbortController>();
   private readonly conversationLease = new KeyedRunLease<Conversation["id"]>();
   private readonly durableConversationLease: ConversationLeaseCoordinator;
   private readonly recoveryLease = new KeyedRunLease<AgentRun["id"]>();
@@ -2135,12 +2175,101 @@ export class AgentWorkflow {
     await this.enforceConversationLimit(settings.maxConversations, protectedConversationId);
   }
 
-  async getSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined> {
+  private async projectAgentStatus(
+    run: AgentRun,
+    aggregate: { conversation: Conversation; messages: CanonicalMessage[] } | undefined,
+    iteration: number,
+    toolCalls: number,
+    maxIterations = RUNTIME_TURN_SAFETY_LIMIT,
+  ) {
+    const [queued, persistedToolCalls] = await Promise.all([
+      this.queue.listPending(run.conversationId),
+      this.options.database.toolCalls.where("runId").equals(run.id).toArray(),
+    ]);
+    const sharedUpdates = aggregate
+      ? await this.sharedStore.projectDirectoryUpdates(aggregate.conversation)
+      : [];
+    const notebook = aggregate?.conversation.agentStatus;
+    const cycle = aggregate ? currentTaskCycleId(aggregate.messages) : undefined;
+    return {
+      ...(notebook ? { notebook } : {}),
+      ...(cycle ? { currentTaskCycleId: cycle } : {}),
+      phase: run.activity?.phase ?? run.status,
+      ...(run.activity?.detail ? { detail: run.activity.detail } : {}),
+      iteration,
+      maxIterations,
+      queue: queued.length,
+      toolCalls: Math.max(toolCalls, persistedToolCalls.length),
+      ...(sharedUpdates.length ? { sharedUpdates } : {}),
+      ...(aggregate ? { workingSet: collectAgentWorkingSet(aggregate.messages) } : {}),
+      ...agentStatusToolFacts(persistedToolCalls),
+    };
+  }
+
+  async getSnapshot(
+    runId: AgentRun["id"],
+    includeUsageContext = false,
+  ): Promise<AgentSessionSnapshot | undefined> {
     const run = await this.options.supervisor.getRun(runId);
     if (!run) return undefined;
     const aggregate = await this.conversations.get(run.conversationId);
     if (!aggregate) throw domainError("INTERNAL", "Run conversation is missing");
-    return { run, ...aggregate };
+    let usageContext = aggregate.conversation.stats?.usageContext;
+    if (includeUsageContext && (!this.active.has(runId) || terminalStatuses.has(run.status))) {
+      try {
+        const profile = await this.options.loadProviderProfile(undefined, run.target?.url);
+        const contextWindow = resolveProviderContextWindow(profile);
+        const runtime = await this.options.loadRuntimeContext?.(
+          run.target?.url ?? "about:blank",
+          run.target,
+          { estimateOnly: true },
+        );
+        const preparedContext = buildRuntimeModelContext(
+          aggregate.conversation,
+          aggregate.messages,
+          run.researchMode === true,
+          this.options.tools,
+          runtime,
+          this.now(),
+        );
+        const projected = projectModelContext(preparedContext.messages, {
+          contextWindow,
+          calibrationFactor: resolveConversationContextCalibrationFactor(
+            aggregate.conversation,
+            profile,
+          ),
+          outputReserveTokens: resolveProviderMaxOutputTokens(contextWindow),
+        });
+        const status = buildAgentStatusSnapshot(
+          await this.projectAgentStatus(run, aggregate, 0, 0),
+        );
+        const canonical = projectToolMessages([
+          ...projected,
+          createAgentStatusMessage(run.conversationId, status),
+          ...preparedContext.transient,
+        ]);
+        const currentMessageId = aggregate.messages.findLast(
+          (message) => message.role === "user",
+        )?.id;
+        const request = this.options.prepareModelMessages
+          ? await this.options.prepareModelMessages(canonical, {
+              profile,
+              sessionId: run.conversationId,
+              signal: AbortSignal.timeout(10000),
+              estimateOnly: true,
+              ...(currentMessageId ? { currentMessageId } : {}),
+            })
+          : canonical;
+        usageContext = {
+          tokens: estimateModelRequestTokens({ messages: request, tools: preparedContext.tools }),
+          estimated: true,
+          contextWindow,
+        };
+      } catch {
+        usageContext = undefined;
+      }
+    }
+    return { run, ...aggregate, ...(usageContext ? { usageContext } : {}) };
   }
 
   async startTrajectoryRecording(runId: AgentRun["id"]): Promise<boolean> {
@@ -2656,6 +2785,7 @@ export class AgentWorkflow {
           ...current.conversation,
           messageIds: messages.map(({ id }) => id),
           stats: {
+            ...current.conversation.stats,
             turns: (current.conversation.stats?.turns ?? 0) + 1,
             totalTokens:
               (current.conversation.stats?.totalTokens ?? 0) +
@@ -2792,13 +2922,22 @@ export class AgentWorkflow {
       throw domainError("INVALID_CONFIGURATION", "This approval is already being resolved");
     }
     this.resolvingApprovals.add(runId);
+    const approvalController = new AbortController();
+    this.approvalExecutions.set(runId, approvalController);
+    let approvalConversationId: ConversationId | undefined;
     try {
       const snapshot = await this.getSnapshot(runId);
       const pending = await this.getPendingApproval(runId);
       if (!snapshot || !pending) {
         throw domainError("NOT_FOUND", "No pending approval exists for this run");
       }
+      if (!(await this.durableConversationLease.acquire(snapshot.conversation.id, "running")))
+        throw domainError("PERMISSION_DENIED", "当前会话已由其他执行器持有");
+      approvalConversationId = snapshot.conversation.id;
+      approvalController.signal.throwIfAborted();
       const context: DispatchContext = {
+        signal: approvalController.signal,
+        verifyLease: () => this.verifyOrRecoverConversationLease(snapshot.conversation.id),
         mode: snapshot.run.mode,
         site: snapshot.run.target?.url ?? "about:blank",
         source: snapshot.run.source ?? "user",
@@ -2853,10 +2992,11 @@ export class AgentWorkflow {
           toolCallId: call.id,
           approved: true,
         });
-        executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
         const dispatchStartedAt = this.now();
         try {
+          executionCall = (await this.options.toolCallProtection?.restore(call)) ?? call;
           result = await this.options.dispatchTool(executionCall, {
+            ...context,
             mode: dispatchedRun.mode,
             site: dispatchedRun.target?.url ?? "about:blank",
             conversationId: dispatchedRun.conversationId,
@@ -2899,13 +3039,25 @@ export class AgentWorkflow {
           return;
         }
       }
-      await this.commitRecoveredTool(
-        snapshot,
-        await this.providerFor(snapshot.run),
-        executionCall,
-        result,
-      );
+      if (approvalController.signal.aborted) {
+        const protectedCall =
+          (await this.options.toolCallProtection?.protect(executionCall)) ?? executionCall;
+        await this.toolCalls.save(
+          ToolCallSchema.parse({ ...protectedCall, status: "uncertain", updatedAt: this.now() }),
+        );
+        return;
+      }
+      const provider = await this.providerFor(snapshot.run);
+      await this.commitRecoveredTool(snapshot, provider, executionCall, result, false);
+      await this.durableConversationLease.release(snapshot.conversation.id);
+      approvalConversationId = undefined;
+      const committed = await this.requireSnapshot(runId);
+      if (!terminalStatuses.has(committed.run.status) && !approvalController.signal.aborted)
+        this.launch(committed, provider, "continue");
     } finally {
+      this.approvalExecutions.delete(runId);
+      if (approvalConversationId !== undefined)
+        await this.durableConversationLease.release(approvalConversationId).catch(() => false);
       this.resolvingApprovals.delete(runId);
     }
   }
@@ -3073,8 +3225,12 @@ export class AgentWorkflow {
 
   async stop(runId: AgentRun["id"], requestInput: AgentStopRequest): Promise<void> {
     const request = AgentStopRequestSchema.parse(requestInput);
+    this.approvalExecutions
+      .get(runId)
+      ?.abort(new DOMException("审批后的工具执行已停止", "AbortError"));
     const active = this.active.get(runId);
-    if (!active) throw domainError("NOT_FOUND", "The run is not active");
+    if (!active && !this.approvalExecutions.has(runId))
+      throw domainError("NOT_FOUND", "The run is not active");
     const run = await this.options.supervisor.getRun(runId);
     if (!run) throw domainError("NOT_FOUND", "The run is not available");
     this.recordTrajectory(runId, "user.stop_requested", {
@@ -3099,8 +3255,8 @@ export class AgentWorkflow {
         }
       },
     );
-    active.controller.abort(new DOMException(request.code, "AbortError"));
-    await active.promise;
+    active?.controller.abort(new DOMException(request.code, "AbortError"));
+    await active?.promise;
   }
 
   async resumeAutomation(conversationId: Conversation["id"]): Promise<void> {
@@ -3470,6 +3626,12 @@ export class AgentWorkflow {
         const timestamp = this.now();
         const usage = update.usage;
         const latestCalibration = current.conversation.stats?.contextCalibrationByModel ?? {};
+        const task = taskUsageFor(current.conversation, current.messages);
+        const nextTask = task
+          ? update.requestStarted
+            ? beginTaskRequest(task)
+            : settleTaskRequest(task, usage, update.latencyMs)
+          : undefined;
         const nextCalibration =
           usage && (usage.inputTokens ?? 0) > 0 && update.estimatedPromptTokens > 0
             ? recordContextCalibration(
@@ -3483,14 +3645,32 @@ export class AgentWorkflow {
         conversation = ConversationSchema.parse({
           ...current.conversation,
           stats: {
-            turns: (current.conversation.stats?.turns ?? 0) + 1,
+            ...current.conversation.stats,
+            ...(nextTask ? { taskUsage: nextTask } : {}),
+            ...(update.requestStarted || usage?.inputTokens !== undefined
+              ? {
+                  usageContext: {
+                    tokens: update.requestStarted
+                      ? update.estimatedPromptTokens
+                      : (usage?.inputTokens ?? null),
+                    estimated: update.requestStarted === true,
+                    contextWindow:
+                      update.contextWindow ??
+                      current.conversation.stats?.usageContext?.contextWindow ??
+                      resolveProviderContextWindow(provider.profile),
+                  },
+                }
+              : {}),
+            turns: (current.conversation.stats?.turns ?? 0) + (update.requestStarted ? 0 : 1),
             totalTokens:
               (current.conversation.stats?.totalTokens ?? 0) +
               Math.max(0, Math.floor(usage?.totalTokens ?? 0)),
             ...(usage?.inputTokens === undefined
               ? {}
               : { lastPromptTokens: Math.max(0, Math.floor(usage.inputTokens)) }),
-            lastLatencyMs: Math.max(0, Math.floor(update.latencyMs)),
+            ...(update.requestStarted
+              ? {}
+              : { lastLatencyMs: Math.max(0, Math.floor(update.latencyMs)) }),
             ...(Object.keys(nextCalibration).length === 0
               ? {}
               : { contextCalibrationByModel: nextCalibration }),
@@ -3665,7 +3845,7 @@ export class AgentWorkflow {
         this.options.onTrajectoryEvent?.(run.id, "tool.call", {
           callId: call.id,
           name: call.name,
-          arguments: call.arguments,
+          arguments: projectExtensionCallArguments(call.name, call.arguments) ?? call.arguments,
           status: call.status,
         });
       } catch {
@@ -3773,40 +3953,21 @@ export class AgentWorkflow {
           run.target?.url ?? "about:blank",
           run.target,
         );
-        const sharedDirectoryPrompt = sharedStoreDirectoryPrompt(
-          conversation.sharedStoreDirectoryBaseline,
+        const preparedContext = buildRuntimeModelContext(
+          conversation,
+          messages,
+          researchMode,
+          this.options.tools,
+          runtime,
+          this.now(),
         );
-        const runtimeMessages = [
-          ...(researchMode
-            ? [
-                runtimeSystemMessage(
-                  initial.conversation.id,
-                  DEEP_RESEARCH_SYSTEM_PROMPT,
-                  this.now(),
-                ),
-              ]
-            : []),
-          ...(runtime?.systemPrompt
-            ? [runtimeSystemMessage(initial.conversation.id, runtime.systemPrompt, this.now())]
-            : []),
-          ...(sharedDirectoryPrompt
-            ? [runtimeContextMessage(initial.conversation.id, sharedDirectoryPrompt, this.now())]
-            : []),
-          ...messages,
-        ];
-        const knownToolNames = new Set(this.options.tools.map(({ name }) => name));
-        const runtimeTools = (runtime?.tools ?? []).filter(({ name }) => {
-          if (knownToolNames.has(name)) return false;
-          knownToolNames.add(name);
-          return true;
-        });
         result = await runAgent({
           runId: initial.run.id,
           sessionId: initial.conversation.id,
           hasQueuedInstructions: async () =>
             (await this.queue.listPending(conversationId)).length > 0,
-          messages: runtimeMessages,
-          tools: [...this.options.tools, ...runtimeTools],
+          messages: preparedContext.messages,
+          tools: preparedContext.tools,
           provider: wrappedProvider,
           ...(this.options.prepareModelMessages === undefined
             ? {}
@@ -3830,41 +3991,9 @@ export class AgentWorkflow {
               }),
           getAgentStatus: async ({ iteration, toolCalls }) => {
             await prepareProviderRequest();
-            const [currentRun, currentConversation, queued, persistedToolCalls] = await Promise.all(
-              [
-                this.options.supervisor.getRun(initial.run.id),
-                this.conversations.get(conversationId),
-                this.queue.listPending(conversationId),
-                this.options.database.toolCalls.where("runId").equals(initial.run.id).toArray(),
-              ],
-            );
-            const toolFacts = agentStatusToolFacts(persistedToolCalls);
-            const phase = currentRun?.activity?.phase ?? currentRun?.status;
-            const detail = currentRun?.activity?.detail;
-            const currentTaskCycleId = currentConversation?.messages.findLast(
-              (message) => message.role === "user",
-            );
-            const notebook = currentConversation?.conversation.agentStatus;
-            const sharedUpdates = currentConversation
-              ? await this.sharedStore.projectDirectoryUpdates(currentConversation.conversation)
-              : [];
-            return {
-              ...(notebook === undefined ? {} : { notebook }),
-              ...(currentTaskCycleId === undefined
-                ? {}
-                : { currentTaskCycleId: currentTaskCycleId.taskCycleId ?? currentTaskCycleId.id }),
-              ...(phase === undefined ? {} : { phase }),
-              ...(detail === undefined ? {} : { detail }),
-              iteration,
-              maxIterations: maxTurns,
-              queue: queued.length,
-              toolCalls: Math.max(toolCalls, persistedToolCalls.length),
-              ...(sharedUpdates.length === 0 ? {} : { sharedUpdates }),
-              ...(currentConversation === undefined
-                ? {}
-                : { workingSet: collectAgentWorkingSet(currentConversation.messages) }),
-              ...toolFacts,
-            };
+            const current = await currentRun();
+            const aggregate = await this.conversations.get(conversationId);
+            return this.projectAgentStatus(current, aggregate, iteration, toolCalls, maxTurns);
           },
           dispatcher,
           getContextCalibrationFactor,
@@ -3892,12 +4021,7 @@ export class AgentWorkflow {
               ),
           parallelToolNames: PARALLEL_TOOL_NAMES,
           maxParallelTools: 3,
-          transientMessages: [
-            ...active.transientMessages,
-            ...(runtime?.contextMessages ?? []).map((content) =>
-              userMessage(initial.conversation.id, content, this.now()),
-            ),
-          ],
+          transientMessages: [...active.transientMessages, ...preparedContext.transient],
           checkpoint: (checkpoint) =>
             this.checkpoint(
               initial.run.id,
@@ -4058,10 +4182,27 @@ export class AgentWorkflow {
           if (!authority) return false;
           const aggregate = await this.conversations.get(conversationId);
           if (!aggregate) return false;
-          await this.conversations.save(aggregate.conversation, aggregate.messages, {
+          const task = aggregate.conversation.stats?.taskUsage;
+          const settledConversation = task?.pending
+            ? ConversationSchema.parse({
+                ...aggregate.conversation,
+                stats: {
+                  ...aggregate.conversation.stats,
+                  taskUsage: {
+                    ...task,
+                    pending: false,
+                    tokensComplete: false,
+                    lastLatencyMs: null,
+                  },
+                },
+                revision: aggregate.conversation.revision + 1,
+                updatedAt: this.now(),
+              })
+            : aggregate.conversation;
+          await this.conversations.save(settledConversation, aggregate.messages, {
             lease: authority,
           });
-          conversation = aggregate.conversation;
+          conversation = settledConversation;
           messages.splice(0, messages.length, ...aggregate.messages);
           return true;
         },
@@ -4694,12 +4835,31 @@ export class AgentWorkflow {
         ? usageCounters(checkpoint.usage)
         : undefined;
     switch (checkpoint.type) {
-      case "steering":
-        await saveMessage(checkpoint.message);
+      case "model-request":
+        await updateConversationUsage({
+          requestStarted: true,
+          estimatedPromptTokens: checkpoint.estimatedPromptTokens,
+          contextWindow: checkpoint.contextWindow,
+          latencyMs: 0,
+        });
+        await this.options.supervisor.transition(runId, "transcript_updated", {
+          usage: "request-started",
+        });
+        return;
+      case "steering": {
+        const current = await this.requireSnapshot(runId);
+        const cycle = currentTaskCycleId(current.messages);
+        await saveMessage(
+          CanonicalMessageSchema.parse({
+            ...checkpoint.message,
+            ...(cycle ? { taskCycleId: cycle } : {}),
+          }),
+        );
         if ((await this.options.supervisor.getRun(runId))?.pendingAutoSteering) {
           await this.clearPendingAutoSteering(runId);
         }
         return;
+      }
       case "assistant-stream":
         await saveMessage(checkpoint.message);
         await this.options.supervisor.transition(runId, "transcript_updated", {

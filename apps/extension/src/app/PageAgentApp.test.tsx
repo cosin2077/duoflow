@@ -1127,7 +1127,7 @@ describe("PageAgentApp agent workflow", () => {
     fireEvent.click(screen.getByRole("button", { name: "打开 Web Assist" }));
 
     expect(await screen.findByRole("status", { name: "Agent 用量" })).toHaveTextContent(
-      "轮次 2/2000",
+      "本次轮次 —",
     );
   });
 

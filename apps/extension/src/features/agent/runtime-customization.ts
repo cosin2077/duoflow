@@ -36,8 +36,9 @@ const BASE_SYSTEM_PROMPT = `你是 Web Assist，一个嵌入网页的通用浏�
 - 用 manage_agent_library 查询当前站点会话和摘录；改名或删除前先展示目标与版本，等用户确认后再提交，冲突时重新读取。
 
 持久知识：
-- save_skill 默认使用 site，依赖本站 DOM、路径、接口或选择器的流程不得保存为全局技能。
-- save_skill_draft 保存的是未执行指南；先展示脱敏后的步骤并取得确认，再显式发布。调用 run_skill_guide 后按当前页面工具和审批逐步执行。
+- manage_tools 管理可调用JS能力；manage_skills仅管理流程指南。依赖本站DOM、路径或选择器的指南使用site。
+- manage_skills create保存未执行指南草稿；list→get读取版本，再经审批publish。run_skill_guide只返回指南，逐步操作仍经各工具审批。
+- manage_tools/skills/system_prompt/scripts/memory为独立领域，仅主Agent管理。源码、参数和说明遮蔽标记必须保留一次，并提供get返回的编辑token；非create写入提供最新版本/revision。
 - manage_skill_recording 只在用户要求录制演示后启动；暂停/结束前保持输入值、密码、验证码和附件内容不进入录制记录。
 - memorize 默认使用 site；站点操作经验和失败反思只写入当前站点记忆。
 - 仅当技能、偏好或经验明确跨站点可复用时才使用 global，写入前检查已有内容以避免重复和污染。
@@ -238,10 +239,29 @@ export function buildAgentRuntimeCustomization(
           .filter(({ scope, site: skillSite }) =>
             scope === "global" ? true : key !== undefined && skillSite === key,
           )
-          .map(({ name, description, parameters, implementation, runtime, connectOrigins }) => ({
-            ...CustomToolSchema.parse({ name, description, parameters, implementation, runtime }),
-            connectOrigins,
-          })),
+          .map(
+            ({
+              name,
+              description,
+              parameters,
+              implementation,
+              runtime,
+              connectOrigins,
+              enabled,
+              version,
+            }) => ({
+              ...CustomToolSchema.parse({
+                name,
+                description,
+                parameters,
+                implementation,
+                runtime,
+                enabled,
+                version,
+              }),
+              connectOrigins,
+            }),
+          ),
         ...(settings.permissions.pageExtensions.enabled
           ? pageSiteTools.map(({ registrationContext, tool }) => ({
               ...tool,
@@ -253,7 +273,7 @@ export function buildAgentRuntimeCustomization(
   const seen = new Set(reservedNames);
   const tools: RuntimeCustomTool[] = [];
   for (const tool of configured) {
-    if (seen.has(tool.name)) continue;
+    if (!tool.enabled || seen.has(tool.name)) continue;
     seen.add(tool.name);
     tools.push(runtimeTool(tool));
   }

@@ -34,6 +34,18 @@
 | Frame/导航 | 精确frame模拟动作标synthetic/untrusted；顶层CDP可信；DOM就绪与最新Run目标守卫 | 子frame坐标CDP拒绝，本机iframe不代表完整OOPIF |
 | 独立业务核验 | 八类实际Chromium任务读取服务器状态/字节；504后只读核对与Worker重启单写 | 脚本化Provider验证runtime，不推定真实模型成功率 |
 
+## 0.76.8 候选原生增强
+
+尚未合入main，仍使用0.75.8产物版本，证据见qa。
+
+| 能力 | 原生实现与收益 | 验证边界 |
+| --- | --- | --- |
+| 独立资源管理 | Chrome storage串行CAS与IndexedDB事务；Tools/指南/Prompt分域，存量工具保留可管理；同名不同域删除隔离 | Scripts/callable及五分区UI未完成 |
+| 源码编辑保护 | Acorn AST而非求值/猜词法；精确字面量与模板/计算键遮蔽，未知动态键拒绝导出；版本绑定精确回写与完整fileRef分页 | 不是任意数据流的秘密证明，真实用户代码待验 |
+| 执行与存储 | 持久消息/未执行诊断脱敏，可信session保留原参数；稳定SHA兼容Chrome键重排；批准执行持lease、停止signal与终态回执 | 当前run工具定义保持冻结；下一run启停生效 |
+| 任务用量 | request checkpoint先持久化，继续/刷新保持任务周期，旧未知用量不补零；idle估算不调用辅助模型 | 真实Provider账单口径待验 |
+| 面板与弹层 | visualViewport最大化不覆盖持久尺寸，Shadow根全局Esc一次关闭栈顶，IME保护 | 全UI状态差分未完成 |
+
 ## 保留的产品约束
 
 默认全站注入、内部用户优先、不以商店上架作为首阶段门槛；Chrome 保护页面和授权边界仍需遵守。原生增强允许改变实现机制和明确记录的语义，不自动放弃上游功能/UI 验收。

@@ -23,20 +23,21 @@ export async function upstreamRepository(root = process.cwd()) {
   return path.resolve(stdout.trim(), "../../web-assist-server");
 }
 
-export async function readUpstreamFile(file = CLIENT_PATH, root = process.cwd()) {
+export async function readUpstreamFile(
+  file = CLIENT_PATH,
+  root = process.cwd(),
+  commit = UPSTREAM_COMMIT,
+) {
+  if (!/^[0-9a-f]{40}$/u.test(commit)) throw new Error("Invalid upstream commit");
   if (file.startsWith("/") || file.split("/").includes("..") || file.includes(":")) {
     throw new Error("Invalid upstream file path");
   }
   const repository = await upstreamRepository(root);
-  const { stdout } = await exec(
-    "git",
-    ["--no-replace-objects", "show", `${UPSTREAM_COMMIT}:${file}`],
-    {
-      cwd: repository,
-      encoding: "buffer",
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
+  const { stdout } = await exec("git", ["--no-replace-objects", "show", `${commit}:${file}`], {
+    cwd: repository,
+    encoding: "buffer",
+    maxBuffer: 16 * 1024 * 1024,
+  });
   return stdout;
 }
 
