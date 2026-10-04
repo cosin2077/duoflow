@@ -55,17 +55,19 @@ interface OracleCookie {
 }
 
 export async function readUpstreamOracle(
-  clientBaseline: "0.75.8" | "0.76.8" = "0.75.8",
+  clientBaseline: "0.75.8" | "0.76.8" = "0.76.8",
 ): Promise<UpstreamOracleSource> {
-  // Candidate UI comparisons are pinned separately; the general ledger remains at 0.75.8.
+  // Current comparisons use the shared fixed 0.76.8 snapshot; explicit historical comparisons remain pinned.
   const candidate = clientBaseline === "0.76.8";
-  const commit = candidate ? "79969d2fc28219dc318e0c0534d44f97e6715eab" : undefined;
+  const commit = candidate
+    ? "79969d2fc28219dc318e0c0534d44f97e6715eab"
+    : "56050177388676c92bfb71bd12fb8155b4956a2a";
   const expectedClientHash = candidate
     ? "3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2"
     : expectedBaseline.clientSha256;
   const [source, uiSource] = await Promise.all([
     readUpstreamFile(undefined, undefined, commit).then((buffer) => buffer.toString("utf8")),
-    readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png"),
+    readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png", undefined, commit),
   ]);
   const version = source.match(/^\s*\/\/\s*@version\s+([^\s]+)\s*$/mu)?.[1];
   if (!version) throw new Error("Upstream userscript version is missing");
@@ -157,6 +159,9 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
       onabort?: () => void;
       onerror?: (error: unknown) => void;
       onload?: (response: unknown) => void;
+      onloadstart?: (response: unknown) => void;
+      onreadystatechange?: (response: unknown) => void;
+      anonymous?: boolean;
       onprogress?: (response: unknown) => void;
       ontimeout?: () => void;
       responseType?: string;
@@ -351,7 +356,7 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
   oracleWindow.GM_xmlhttpRequest = (options) => {
     const controller = new AbortController();
     let completed = false;
-    let timedOut = false;
+    let streamStarted = false;
     const method = options.method ?? "GET";
     const request = {
       ...(options.data === undefined ? {} : { body: String(options.data) }),
@@ -361,21 +366,90 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
     } as (typeof state.requests)[number];
     state.requests.push(request);
     state.operations.push({ name: "GM_xmlhttpRequest", value: clone(request) });
-    const timeout = options.timeout
-      ? window.setTimeout(() => {
-          timedOut = true;
-          controller.abort();
-          request.outcome = "timeout";
-          options.ontimeout?.();
-        }, options.timeout)
-      : undefined;
+    let timeout: number | undefined;
+    const finish = (outcome: "loaded" | "aborted" | "error" | "timeout") => {
+      if (completed) return false;
+      completed = true;
+      request.outcome = outcome;
+      if (timeout !== undefined) window.clearTimeout(timeout);
+      return true;
+    };
+    if (options.timeout)
+      timeout = window.setTimeout(() => {
+        if (!finish("timeout")) return;
+        controller.abort();
+        options.ontimeout?.();
+      }, options.timeout);
     void fetch(options.url, {
       method,
       ...(options.headers === undefined ? {} : { headers: options.headers }),
       ...(options.data === undefined ? {} : { body: options.data }),
       signal: controller.signal,
+      ...(options.anonymous ? { credentials: "omit" as const } : {}),
     })
       .then(async (response) => {
+        if (completed) {
+          await response.body?.cancel().catch(() => undefined);
+          return;
+        }
+        if (options.responseType === "stream") {
+          streamStarted = true;
+          const reader = response.body?.getReader();
+          let loadNotified = false;
+          const body = new ReadableStream<Uint8Array>({
+            async pull(output) {
+              try {
+                const part = reader ? await reader.read() : { done: true, value: undefined };
+                if (part.done) {
+                  const newlyFinished = finish("loaded");
+                  try {
+                    output.close();
+                  } catch {
+                    /* A simultaneous consumer cancel may have already closed it. */
+                  }
+                  reader?.releaseLock();
+                  if (newlyFinished && !loadNotified) {
+                    loadNotified = true;
+                    options.onload?.({ ...result, readyState: 4 });
+                  }
+                } else output.enqueue(part.value);
+              } catch (error) {
+                if (timeout !== undefined) window.clearTimeout(timeout);
+                reader?.releaseLock();
+                output.error(error);
+                if (finish("error")) options.onerror?.(error);
+              }
+            },
+            async cancel() {
+              const newlyAborted = finish("aborted");
+              controller.abort();
+              await reader?.cancel().catch(() => undefined);
+              reader?.releaseLock();
+              if (newlyAborted) options.onabort?.();
+            },
+          });
+          const result = {
+            finalUrl: response.url,
+            readyState: 2,
+            response: body,
+            responseText: "",
+            responseHeaders: [...response.headers.entries()]
+              .map(([name, value]) => `${name}: ${value}`)
+              .join("\r\n"),
+            status: response.status,
+            statusText: response.statusText,
+          };
+          request.status = response.status;
+          options.onloadstart?.(result);
+          if (!completed) options.onreadystatechange?.(result);
+          // Error bodies must be made readable without waiting for a successful
+          // consumer: the userscript waits for onload before draining HTTP errors.
+          if (!response.ok && !completed) {
+            loadNotified = true;
+            options.onload?.({ ...result, readyState: 4 });
+          }
+          return;
+        }
         const body = await response.arrayBuffer();
         const responseText = new TextDecoder().decode(body);
         const result = {
@@ -396,26 +470,21 @@ function installGmOracleShim(seed: UpstreamOracleSeed = {}): void {
           status: response.status,
           statusText: response.statusText,
         };
-        options.onprogress?.(result);
-        completed = true;
         request.status = response.status;
-        request.outcome = "loaded";
+        if (!finish("loaded")) return;
+        options.onprogress?.(result);
         options.onload?.(result);
       })
       .catch((error: unknown) => {
-        if (!timedOut && !controller.signal.aborted) {
-          request.outcome = "error";
-          options.onerror?.(error);
-        }
+        if (finish("error")) options.onerror?.(error);
       })
       .finally(() => {
-        if (timeout !== undefined) window.clearTimeout(timeout);
+        if ((!streamStarted || completed) && timeout !== undefined) window.clearTimeout(timeout);
       });
     return {
       abort() {
-        if (completed || controller.signal.aborted) return;
+        if (!finish("aborted")) return;
         controller.abort();
-        request.outcome = "aborted";
         options.onabort?.();
       },
     };
