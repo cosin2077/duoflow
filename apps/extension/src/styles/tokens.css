@@ -4107,3 +4107,21 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
   display: flex;
   align-items: center;
 }
+
+.wa-message-actions {
+  height: 28px;
+}
+.wa-message-actions button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+}
+.wa-root .wa-message-actions button svg {
+  width: 14px;
+  height: 14px;
+}
+.wa-message-time {
+  align-self: center;
+}

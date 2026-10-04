@@ -145,7 +145,7 @@ export function TrajectoryView({
     >
       <header className="wa-section-heading">
         <WebAssistIcon name="activity" aria-hidden="true" />
-        <h2 id="trajectory-title">执行轨迹</h2>
+        <h2 id="trajectory-title">会话执行记录</h2>
         <span
           className={
             settings.agent.trajectoryEnabled ? "wa-status-pill is-ready" : "wa-status-pill"

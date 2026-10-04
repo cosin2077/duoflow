@@ -381,9 +381,9 @@ function privilegedCustomToolCode(
     });
   };
   const readBytes = async (target = {}) => {
-    if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).some((key) => key !== "fileRef") || typeof target.fileRef !== "string" || !target.fileRef.trim()) throw new Error("特权原件读取需要当前会话fileRef");
+    if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).some((key) => key !== "fileRef" && key !== "path") || Boolean(target.fileRef) === Boolean(target.path)) throw new Error("特权原件读取需要当前会话fileRef或path二选一");
     const request = async (offset, release = false) => {
-      const reply = await chrome.runtime.sendMessage({ type: "web-assist.custom-tool.file", token: ${JSON.stringify(token)}, fileRef: target.fileRef, offset, limit: 262144, release });
+      const reply = await chrome.runtime.sendMessage({ type: "web-assist.custom-tool.file", token: ${JSON.stringify(token)}, ...target, offset, limit: 262144, release });
       if (!reply?.ok) throw new Error(reply?.error?.message || "文件原件不可读"); return reply.value;
     };
     let offset = 0; let bytes; let file;
@@ -397,9 +397,15 @@ function privilegedCustomToolCode(
       return { ok: true, bytes, file, contentType: file.contentType, complete: true };
     } finally { await request(0, true).catch(() => undefined); }
   };
+  const stat = async (target) => {
+    if (typeof target === "string") target = { path: target };
+    if (!target || typeof target !== "object" || Array.isArray(target) || Object.keys(target).some((key) => !["fileRef","path"].includes(key)) || Boolean(target.fileRef) === Boolean(target.path)) throw new Error("stat需要fileRef或path二选一");
+    const reply = await chrome.runtime.sendMessage({ type: "web-assist.custom-tool.file", token: ${JSON.stringify(token)}, ...target, action: "stat", offset: 0, limit: 1 });
+    if (!reply?.ok) throw new Error(reply?.error?.message || "文件不可读"); return reply.value;
+  };
   let result;
   try {
-    const value = await implementation(${JSON.stringify(args)}, Object.freeze({ fetch: Object.freeze(Object.assign(privilegedFetch, { gm: privilegedFetch })), files: Object.freeze({ readBytes }) })${
+    const value = await implementation(${JSON.stringify(args)}, Object.freeze({ fetch: Object.freeze(Object.assign(privilegedFetch, { gm: privilegedFetch })), files: Object.freeze({ readBytes, stat }) })${
       registrationContext === undefined ? "" : `, ${JSON.stringify(registrationContext)}`
     });
     const observation = JSON.stringify(value) ?? "null";

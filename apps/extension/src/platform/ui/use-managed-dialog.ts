@@ -145,6 +145,8 @@ export function useManagedDialog<T extends HTMLElement>(
       entry.focusFrame = view.requestAnimationFrame(() => {
         entry.focusFrame = undefined;
         if (stack.at(-1) !== entry || !dialog.isConnected) return;
+        const current = deepActiveElement(ownerDocument);
+        if (current && dialog.contains(current)) return;
         const target =
           dialog.querySelector<HTMLElement>(initialFocus) ?? getFocusableElements(dialog)[0];
         if (target) target.focus({ preventScroll: true });

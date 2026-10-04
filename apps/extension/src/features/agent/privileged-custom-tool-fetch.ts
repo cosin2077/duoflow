@@ -136,8 +136,14 @@ type ResultAcknowledgement = { ok: true } | FetchFailure;
 
 interface BrokerOptions {
   extensionId: string;
+  statFile?(
+    target: { fileRef?: string; path?: string },
+    conversationId: string,
+    origin: string,
+    signal: AbortSignal,
+  ): Promise<unknown>;
   readFile?(
-    fileRef: string,
+    target: { fileRef?: string; path?: string },
     conversationId: string,
     origin: string,
     signal: AbortSignal,
@@ -291,12 +297,15 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
         .object({
           type: z.literal(PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE),
           token: z.string().min(1).max(128),
-          fileRef: z.string().min(1).max(4096),
+          fileRef: z.string().min(1).max(4096).optional(),
+          path: z.string().min(1).max(1024).optional(),
+          action: z.enum(["read", "stat"]).default("read"),
           offset: z.number().int().nonnegative(),
           limit: z.number().int().min(1).max(262144),
           release: z.boolean().default(false),
         })
         .strict()
+        .refine((args) => Boolean(args.fileRef) !== Boolean(args.path))
         .safeParse(message);
       if (!parsed.success) return failure(domainError("INVALID_MESSAGE", "原件分块请求无效"));
       const grant = this.grants.get(parsed.data.token);
@@ -309,18 +318,44 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
         return failure(domainError("PERMISSION_DENIED", "原件读取授权不存在或已失效"));
       if (!senderMatches(this.options.extensionId, sender, grant.target))
         return failure(domainError("STALE_TARGET", "原件读取文档已变化"));
-      let pending = grant.fileReads.get(parsed.data.fileRef);
+      const target = {
+        ...(parsed.data.fileRef
+          ? { fileRef: parsed.data.fileRef }
+          : { path: parsed.data.path as string }),
+      };
+      const cacheKey = parsed.data.fileRef
+        ? `ref:${parsed.data.fileRef}`
+        : `path:${parsed.data.path}`;
+      if (parsed.data.action === "stat") {
+        if (!this.options.statFile)
+          return failure(domainError("PERMISSION_DENIED", "文件stat不可用"));
+        try {
+          const value = await this.options.statFile(
+            target,
+            grant.conversationId,
+            grant.target.origin,
+            grant.controller.signal,
+          );
+          grant.controller.signal.throwIfAborted();
+          if (this.grants.get(parsed.data.token) !== grant || grant.expiresAt <= this.now())
+            throw domainError("PERMISSION_DENIED", "文件授权已失效");
+          return { ok: true, value };
+        } catch {
+          return failure(domainError("PERMISSION_DENIED", "文件stat不可读或授权已失效"));
+        }
+      }
+      let pending = grant.fileReads.get(cacheKey);
       try {
         if (!pending) {
           if (grant.fileReads.size >= 2)
             throw domainError("QUOTA_EXCEEDED", "最多同时读取两份文件原件");
           pending = this.options.readFile(
-            parsed.data.fileRef,
+            target,
             grant.conversationId,
             grant.target.origin,
             grant.controller.signal,
           );
-          grant.fileReads.set(parsed.data.fileRef, pending);
+          grant.fileReads.set(cacheKey, pending);
         }
         const source = await pending;
         grant.controller.signal.throwIfAborted();
@@ -335,7 +370,7 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
           parsed.data.offset,
           parsed.data.offset + parsed.data.limit,
         );
-        if (parsed.data.release) grant.fileReads.delete(parsed.data.fileRef);
+        if (parsed.data.release) grant.fileReads.delete(cacheKey);
         return {
           ok: true,
           value: {
@@ -348,8 +383,7 @@ export class PrivilegedCustomToolFetchBroker implements PrivilegedCustomToolFetc
           },
         };
       } catch {
-        if (grant.fileReads.get(parsed.data.fileRef) === pending)
-          grant.fileReads.delete(parsed.data.fileRef);
+        if (grant.fileReads.get(cacheKey) === pending) grant.fileReads.delete(cacheKey);
         return failure(domainError("PERMISSION_DENIED", "文件原件不可读或授权已失效"));
       }
     }

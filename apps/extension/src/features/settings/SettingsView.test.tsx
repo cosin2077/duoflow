@@ -516,19 +516,18 @@ describe("SettingsView", () => {
     await user.tab();
 
     await waitFor(() =>
-      expect(source.saveProvider).toHaveBeenCalledWith(
-        expect.objectContaining({
-          baseUrl: "https://provider.example/v1",
-          model: "agent-model",
-          translationModel: "",
-          visionModel: "vision-model",
-          customHeaders: { "x-api-version": "2024-01-01" },
-          contextWindow: 1_000_000,
-          maxTurns: 2_000,
-        }),
-        undefined,
-      ),
+      expect(vi.mocked(source.saveProvider).mock.lastCall?.[0]).toMatchObject({
+        baseUrl: "https://provider.example/v1",
+        model: "agent-model",
+        translationModel: "",
+        visionModel: "vision-model",
+        customHeaders: { "x-api-version": "2024-01-01" },
+        contextWindow: 1_000_000,
+        maxTurns: 2_000,
+      }),
     );
+    // A first save creates the global profile; later saves may carry an empty site override deletion.
+    expect(vi.mocked(source.saveProvider).mock.lastCall?.[1]?.override).toBeUndefined();
     expect(screen.getByRole("button", { name: "测试连接" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "保存模型配置" })).not.toBeInTheDocument();
   });

@@ -22,6 +22,13 @@ async function withFixture(run) {
     [
       "// @version      0.23.0",
       'const SCRIPT_VERSION = "0.23.0";',
+      "createMonitorRuntime",
+      'name: "monitor"',
+      "ANALYZE_IMAGE_DEF",
+      "readBytes",
+      "requireCompleteOutput: true",
+      "MAX_OUTPUT_LIMIT_RECOVERIES",
+      "output-limit-recovery",
       "bindComposerDrop",
       "fileToPendingAtt",
       "buildAttachmentParts",
@@ -226,6 +233,9 @@ test("upstream audit extracts the current capability groups without legacy UI he
     assert.equal(result.client.internalVersion, "0.23.0");
     assert.match(result.client.sha256, /^[0-9a-f]{64}$/u);
     assert.deepEqual(result.client.capabilities, {
+      independentMonitoring: true,
+      originalImageAnalysis: true,
+      boundedOutputRecovery: true,
       activityTaskCenter: true,
       abortableExecution: true,
       attachments: true,

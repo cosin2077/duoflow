@@ -1,6 +1,6 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 
-interface ProviderMessage {
+export interface ProviderMessage {
   role?: string;
   content?: unknown;
 }
@@ -108,6 +108,10 @@ async function listen(server: Server, host = "127.0.0.1"): Promise<number> {
 }
 
 export class ProviderFixtureServer {
+  agentResponder?: (input: {
+    prompt: string;
+    messages: ProviderMessage[];
+  }) => { name: string; args: Record<string, unknown> } | { content: string } | undefined;
   readonly requests = new Map<string, number>();
   readonly taskPrompts: string[] = [];
   readonly capturedPageSnapshots: unknown[] = [];
@@ -617,6 +621,12 @@ export class ProviderFixtureServer {
         connection: "keep-alive",
         "access-control-allow-origin": "*",
       });
+      const planned = this.agentResponder?.({ prompt, messages });
+      if (planned) {
+        if ("content" in planned) sendText(response, planned.content);
+        else sendTool(response, `evaluation-${count}`, planned.name, planned.args);
+        return;
+      }
       if (prompt === "MONITOR_PRICE") {
         if (!messages.some((message) => message.role === "tool"))
           sendTool(response, "monitor-price", "monitor", {

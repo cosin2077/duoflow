@@ -409,6 +409,7 @@ describe("page tool registry", () => {
     ).toEqual(
       [
         "add_element",
+        "analyze_image",
         "annotate",
         "check_element",
         "click_at",
@@ -446,6 +447,7 @@ describe("page tool registry", () => {
         "manage_skills",
         "memo",
         "memorize",
+        "monitor",
         "navigate",
         "network_log",
         "open_tab",
@@ -1025,7 +1027,7 @@ describe("page tool registry", () => {
       id: createId("tool"),
       runId: createId("run"),
       name: "take_screenshot",
-      arguments: { area: "viewport", question: "页面顶部有什么？" },
+      arguments: { area: "viewport", question: "页面顶部有什么？", analyze: true },
       capability: registered.definition.capability,
       definitionDigest: "0".repeat(64),
       status: "planned",

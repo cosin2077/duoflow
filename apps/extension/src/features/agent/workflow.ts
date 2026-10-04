@@ -3618,6 +3618,7 @@ export class AgentWorkflow {
       };
     };
     const dispatchToolCall = async (call: ToolCall): Promise<DispatchResult> => {
+      await currentRun();
       const context = dispatchContext();
       const approvalRequirement = await this.options.requiresToolApproval?.(call, context);
       try {
@@ -3732,6 +3733,7 @@ export class AgentWorkflow {
       dispatch: dispatchToolCall,
       async canDispatchBatch(calls) {
         if (!requiresToolApproval) return true;
+        await currentRun();
         const context = dispatchContext();
         for (const call of calls) {
           if (await requiresToolApproval(call, context)) return false;

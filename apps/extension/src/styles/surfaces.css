@@ -1444,11 +1444,11 @@ select:focus-visible {
   border-top: 1px solid var(--wa-settings-line);
 }
 .wa-settings-section[data-settings-section="capabilities"] .wa-capability-list {
-  padding: 0 4px;
+  padding: 0;
 }
 .wa-settings-section[data-settings-section="capabilities"] .wa-capability-list > .wa-field {
-  padding-right: var(--wa-settings-space-2);
-  padding-left: var(--wa-settings-space-2);
+  padding-right: 0;
+  padding-left: 0;
   border-bottom: 1px solid var(--wa-settings-line);
 }
 .wa-settings-section[data-settings-section="capabilities"]
@@ -1457,7 +1457,7 @@ select:focus-visible {
   border-bottom: 0;
 }
 .wa-capability-group-title {
-  padding: 14px var(--wa-settings-space-2) 6px;
+  padding: var(--wa-settings-space-3) 0 var(--wa-settings-space-1);
   border-bottom: 1px solid var(--wa-settings-line);
   color: var(--wa-settings-muted);
   font-size: var(--wa-settings-caption-size);
@@ -1485,7 +1485,7 @@ select:focus-visible {
   grid-column: 1;
   grid-row: 1 / span 2;
   align-self: start;
-  padding-top: var(--wa-settings-label-offset);
+  padding-top: max(0px, calc((36px - 13px * 1.4) / 2));
   color: var(--wa-settings-label);
   font-size: 13px;
   line-height: 1.4;
@@ -1673,7 +1673,7 @@ select:focus-visible {
   align-items: center;
   gap: var(--wa-settings-space-3);
   box-sizing: border-box;
-  padding: var(--wa-settings-row-padding) var(--wa-settings-space-2);
+  padding: var(--wa-settings-row-padding) 0;
   border-bottom: 1px solid var(--wa-settings-line);
   font: var(--wa-settings-body-size) / 1.65 var(--wa-font-body);
 }
@@ -1681,7 +1681,8 @@ select:focus-visible {
   border-bottom: 0;
 }
 .wa-capability-row.wa-risk {
-  margin: var(--wa-settings-space-1) 0;
+  margin: var(--wa-settings-space-1) calc(-1 * var(--wa-settings-space-2));
+  padding-inline: var(--wa-settings-space-2);
   border: 1px solid var(--wa-settings-warning-line);
   border-radius: 8px;
   background: var(--wa-settings-warning-soft);
@@ -1731,17 +1732,12 @@ select:focus-visible {
   font-weight: 650;
   line-height: 1.65;
 }
-.wa-capability-row.wa-risk-lite .wa-capability-copy {
-  position: relative;
-  padding-left: 20px;
-}
-.wa-capability-row.wa-risk-lite .wa-capability-copy::before {
-  position: absolute;
-  top: 2px;
-  left: 0;
-  display: grid;
+.wa-capability-row.wa-risk-lite .wa-capability-copy > strong::after {
+  display: inline-grid;
+  vertical-align: middle;
   width: 14px;
   height: 14px;
+  margin-left: 6px;
   place-items: center;
   border: 1px solid currentColor;
   border-radius: 50%;
@@ -1850,9 +1846,9 @@ select:focus-visible {
   line-height: 1.5;
 }
 .wa-info-band.wa-runtime-help svg {
-  width: 15px;
-  min-width: 15px;
-  height: 15px;
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
   flex: none;
   margin-top: 1px;
   color: var(--wa-settings-info-icon);
@@ -2382,7 +2378,7 @@ select:focus-visible {
   min-height: 76px;
   resize: vertical;
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
 .wa-extension-field .wa-tools-textarea {
@@ -2419,7 +2415,8 @@ select:focus-visible {
   flex: none;
 }
 .wa-hook-actions .wa-settings-button {
-  flex: 1;
+  flex: none;
+  white-space: nowrap;
   min-width: 0;
   border-color: #e5e7eb;
   border-radius: 8px;
@@ -2689,9 +2686,9 @@ select:focus-visible {
 }
 .wa-extension-help svg,
 .wa-info-band svg {
-  width: 15px;
-  min-width: 15px;
-  height: 15px;
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
   flex: none;
   margin-top: 1px;
   color: var(--wa-settings-info-icon);
@@ -3707,4 +3704,18 @@ select:focus-visible {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.wa-settings-view .wa-provider-form .wa-field > .wa-field-label {
+  padding-top: max(0px, calc((36px - 13px * 1.4) / 2));
+  line-height: 1.4;
+}
+@media (max-width: 640px) {
+  .wa-settings-view .wa-provider-form .wa-field > .wa-field-label {
+    padding-top: 0;
+  }
+}
+
+.wa-provider-form .wa-provider-actions {
+  column-gap: 12px;
 }

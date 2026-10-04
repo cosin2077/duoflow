@@ -226,6 +226,67 @@ describe("AgentWorkflow", () => {
     expect(finalRun).not.toHaveProperty("activeToolCallIds");
   });
 
+  it("refreshes document and site before policy and dispatch after navigation", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const nextTarget = {
+      ...target(),
+      documentId: "document-2",
+      url: "https://next.test/status",
+      navigationEpoch: 2,
+    };
+    const rounds: ModelEvent[][] = [
+      [
+        {
+          type: "tool-call",
+          id: "navigate-1",
+          name: "navigate",
+          arguments: { url: nextTarget.url },
+        },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "tool-call", id: "snapshot-2", name: "page_snapshot", arguments: {} },
+        { type: "finish", reason: "tool_calls" },
+      ],
+      [
+        { type: "text", delta: "核对完成" },
+        { type: "finish", reason: "stop" },
+      ],
+    ];
+    const policies: DispatchContext[] = [];
+    const executions: DispatchContext[] = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => provider(rounds),
+      tools: [browserNavigate, pageSnapshot],
+      requiresToolApproval: async (call, context) => {
+        if (call.name === "page_snapshot") policies.push(context);
+        return false;
+      },
+      dispatchTool: async (call, context) => {
+        if (call.name === "navigate")
+          await supervisor.transitionWith(
+            call.runId,
+            "document_rebound",
+            { target: nextTarget },
+            (run) => AgentRunSchema.parse({ ...run, target: nextTarget }),
+          );
+        else executions.push(context);
+        return { ok: true, observation: "完成", outputTrust: "page" };
+      },
+    });
+    const started = await workflow.start({ prompt: "导航后核对", target: target() });
+    await workflow.waitForIdle(started.run.id);
+    expect(policies).toHaveLength(1);
+    expect(executions).toHaveLength(1);
+    expect(policies[0]).toMatchObject({ site: nextTarget.url, target: nextTarget });
+    expect(executions[0]).toMatchObject({ site: nextTarget.url, target: nextTarget });
+    expect((await supervisor.getRun(started.run.id))?.status).toBe("completed");
+  });
+
   it("allows 51 sequential tools before the upstream-aligned run limit", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

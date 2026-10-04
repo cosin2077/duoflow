@@ -27,6 +27,7 @@ import {
 } from "../features/research/annotation-renderer";
 import { createTextQuoteForText } from "../features/research/text-quote";
 import { preferredScrollBehavior } from "../platform/ui/reduced-motion";
+import { waitForDocumentReady } from "./document-ready";
 import {
   checkElement,
   clickElementAt,
@@ -189,7 +190,19 @@ function clickTargetRisk(element: Element): ClickAtTargetResolution["risk"] {
 }
 
 function elementText(element: Element): string {
-  return (element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 50_000);
+  if (isSensitiveField(element)) {
+    throw new PageControlError("PERMISSION_DENIED", "拒绝读取敏感字段");
+  }
+  const value =
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement ||
+    element instanceof HTMLSelectElement
+      ? element.value
+      : "";
+  return ((element as HTMLElement).innerText || value || element.textContent || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 50_000);
 }
 
 function pageText(document: Document, maxChars: number): { text: string; truncated: boolean } {
@@ -295,6 +308,7 @@ function cookieEntries(document: Document) {
 }
 
 export class ContentPageExecutor {
+  private readonly lifetime = new AbortController();
   private revision = 0;
   private elements = new Map<number, Element>();
   private readonly modifications: PageModificationRegistry;
@@ -363,6 +377,7 @@ export class ContentPageExecutor {
   }
 
   dispose(): void {
+    this.lifetime.abort(new PageControlError("STALE_TARGET", "页面执行器已关闭"));
     this.pageAutomation?.dispose("executor_dispose");
     this.lifecycleHooks?.dispose("executor_dispose");
     this.mouseActivity.dispose();
@@ -469,6 +484,9 @@ export class ContentPageExecutor {
 
   async execute(input: unknown): Promise<unknown> {
     const command = PageCommandSchema.parse(input);
+    if (["snapshot", "getPageText", "getPageHtml", "resolveText"].includes(command.type)) {
+      await waitForDocumentReady(this.document, this.lifetime.signal);
+    }
     switch (command.type) {
       case "snapshot":
         return this.snapshot();
@@ -834,7 +852,7 @@ export class ContentPageExecutor {
         await new Promise((resolve) => setTimeout(resolve, command.milliseconds));
         return { waited: command.milliseconds };
       case "observeMonitor":
-        return observeMonitor(document, command.selector);
+        return observeMonitor(this.document, command.selector);
       case "waitFor": {
         const started = Date.now();
         const matches = () => {

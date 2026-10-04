@@ -74,7 +74,7 @@ export function createAgentEvaluationFixture({ frameOrigin = "" } = {}) {
         return html('<a href="/cases/cross-tab/target" target="_blank">打开任务页</a>');
       if (id === "unknown-write")
         return html(
-          '<form action="/cases/unknown-write/timeout" method="post"><input name="code"><button>提交</button></form>',
+          '<form action="/cases/unknown-write/submit" method="post"><input name="code"><button>提交</button></form>',
         );
       if (id === "takeover")
         return html(
@@ -94,6 +94,11 @@ export function createAgentEvaluationFixture({ frameOrigin = "" } = {}) {
             "cache-control": "no-store",
           },
         },
+      );
+    }
+    if (request.method === "GET" && id === "unknown-write" && action === "status-view") {
+      return html(
+        `<main><pre>${JSON.stringify({ committed: state.writes.includes("once"), writeCount: state.writes.length })}</pre></main>`,
       );
     }
     if (request.method === "GET" && id === "takeover" && action === "status") {
@@ -124,7 +129,7 @@ export function createAgentEvaluationFixture({ frameOrigin = "" } = {}) {
       const file = (await request.formData()).get("file");
       if (!(file instanceof Blob)) return text("Missing file", 400);
       state.uploadSha256 = digest(new Uint8Array(await file.arrayBuffer()));
-      return text("Stored");
+      return html("<!doctype html><html><body><p>Stored</p></body></html>");
     }
     const form = await request.formData();
     if (id === "long-page" && action === "answer") state.answer = String(form.get("answer") ?? "");
@@ -139,11 +144,17 @@ export function createAgentEvaluationFixture({ frameOrigin = "" } = {}) {
       state.tabCode = String(form.get("code") ?? "");
     else if (id === "unknown-write" && (action === "submit" || action === "timeout")) {
       state.writes.push(String(form.get("code") ?? ""));
-      return action === "submit" ? text("Response lost after commit", 504) : text("Committed");
+      return action === "submit"
+        ? text(
+            "<!doctype html><html><body><p>Response lost after commit</p></body></html>",
+            504,
+            "text/html; charset=utf-8",
+          )
+        : html("<!doctype html><html><body><p>Committed</p></body></html>");
     } else if (id === "takeover" && action === "continue") {
       state.continued = state.humanDone && form.get("code") === "done";
     } else return text("Not found", 404);
-    return text("Stored");
+    return html("<!doctype html><html><body><p>Stored</p></body></html>");
   }
 
   function verify(id, evidence = {}) {

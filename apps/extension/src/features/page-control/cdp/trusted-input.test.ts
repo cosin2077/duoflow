@@ -134,18 +134,39 @@ describe("trusted page input", () => {
     controller.dispose();
   });
 
-  it("fails closed for subframe input until frame coordinates are resolved", async () => {
-    installPageRpc();
+  it("routes indexed subframe actions to the exact document without claiming trusted input", async () => {
+    const rpc = installPageRpc();
     const debuggerAdapter = new FakeDebugger();
     const controller = new CdpPageController(debuggerAdapter, 60_000);
     const send = createTrustedPageCommandSender(controller);
-
+    const frame = { ...target, frameId: 2 };
+    for (const command of [
+      { type: "click" as const, index: 2, button: "left" as const, clickCount: 1, modifiers: [] },
+      { type: "input" as const, index: 1, value: "safe" },
+      { type: "pressKey" as const, index: 1, key: "Enter", modifiers: [] },
+    ]) {
+      await expect(send(frame, command)).resolves.toMatchObject({
+        inputTrust: "synthetic",
+        eventTrust: "untrusted",
+      });
+      expect(rpc).toHaveBeenLastCalledWith(
+        frame.tabId,
+        expect.objectContaining({ params: { documentId: frame.documentId, command } }),
+        { frameId: 2 },
+      );
+    }
     await expect(
-      send(
-        { ...target, frameId: 2 },
-        { type: "click", index: 2, button: "left", clickCount: 1, modifiers: [] },
-      ),
+      send(frame, {
+        type: "clickAt",
+        x: 10,
+        y: 10,
+        space: "viewport",
+        button: "left",
+        clickCount: 1,
+        modifiers: [],
+      }),
     ).rejects.toMatchObject({ code: "UNSUPPORTED_PAGE" });
+    expect(rpc).toHaveBeenCalledTimes(3);
     expect(debuggerAdapter.commands).toEqual([]);
     controller.dispose();
   });

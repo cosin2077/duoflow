@@ -153,6 +153,27 @@ describe("runAgent", () => {
     expect(result).toMatchObject({ status: "completed", turns: 2 });
     expect(JSON.stringify(provider.requests[1]?.messages)).toContain("output-limit-recovery");
   });
+  it("recovers output limits after reasoning-only partial output", async () => {
+    const provider = new FixtureProvider([
+      [
+        { type: "reasoning", delta: "unfinished thinking" },
+        { type: "finish", reason: "length" },
+      ],
+      [
+        { type: "text", delta: "complete" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: { dispatch: async () => ({ ok: true }) },
+      checkpoint: async () => {},
+    });
+    expect(result).toMatchObject({ status: "completed", turns: 2 });
+  });
   it("limits output recovery to two attempts and honors remaining turn budget", async () => {
     const provider = new FixtureProvider(
       Array.from({ length: 4 }, () => [
