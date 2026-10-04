@@ -7,11 +7,13 @@ import {
   type ToolCall,
   type ToolCapability,
 } from "@web-assist/contracts";
+import Dexie from "dexie";
 import { z } from "zod";
-
 import type { WebAssistDatabase } from "../../platform/storage/database";
 import type { ToolExecutionContext, ToolRegistry } from "../tools/registry";
 import { ConversationStateStore } from "./conversation-state";
+import { assertManagementContext, assertManagementWrite } from "./extension-management-tools";
+import { extensionRevision } from "./extension-source-protection";
 import { validateCustomToolImplementation } from "./runtime-customization";
 import {
   SharedMemoActionSchema,
@@ -102,6 +104,38 @@ const ManageSkillsSchema = z
       context.addIssue({ code: "custom", path: ["name"], message: "该操作需要 name" });
     }
   });
+
+const ManageSkillGuidesSchema = z
+  .object({
+    action: z.enum([
+      "list",
+      "get",
+      "create",
+      "update",
+      "delete",
+      "enable",
+      "disable",
+      "verify",
+      "test",
+      "publish",
+      "record_result",
+    ]),
+    scope: z.enum(["global", "site", "all"]).optional(),
+    name: z
+      .string()
+      .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/u)
+      .optional(),
+    skill: z.record(z.string(), z.unknown()).optional(),
+    changes: z.record(z.string(), z.unknown()).optional(),
+    expectedVersion: z.number().int().positive().optional(),
+    expectedRevision: z.string().max(128).optional(),
+    offset: z.number().int().nonnegative().default(0),
+    limit: z.number().int().min(1).max(50).default(20),
+    result: z.enum(["success", "failed", "partial"]).optional(),
+    notes: z.string().max(500).optional(),
+    confirmed: z.boolean().optional(),
+  })
+  .strict();
 
 function mergeSkillParameters(
   raw: Record<string, unknown> | undefined,
@@ -226,7 +260,9 @@ function toolWritesSkill(call: ToolCall): boolean {
   if (call.name === "save_skill" || call.name === "save_skill_draft") return true;
   if (call.name !== "manage_skills") return false;
   const action = String(call.arguments.action ?? "");
-  return ["publish", "update", "delete", "record_result"].includes(action);
+  return ["create", "publish", "update", "delete", "record_result", "enable", "disable"].includes(
+    action,
+  );
 }
 
 function skillToolCapability(call: ToolCall): ToolCapability {
@@ -411,7 +447,7 @@ export class ToolStateService {
         this.relevantSkillGuides(pageUrl),
       ]);
       return [
-        ...scripts.map((skill) => ({ type: "script", status: "published", version: 1, ...skill })),
+        ...scripts.map((skill) => ({ type: "script", status: "published", ...skill })),
         ...guides,
       ];
     }
@@ -669,6 +705,240 @@ export class ToolStateService {
     return updated;
   }
 
+  async manageSkillGuides(raw: unknown, context: ToolExecutionContext): Promise<unknown> {
+    assertManagementContext(context);
+    const revisionFor = (value: unknown) =>
+      Dexie.currentTransaction ? Dexie.waitFor(extensionRevision(value)) : extensionRevision(value);
+    const checkWrite = () =>
+      Dexie.currentTransaction
+        ? Dexie.waitFor(Dexie.ignoreTransaction(() => assertManagementWrite(context)))
+        : assertManagementWrite(context);
+    const input = ManageSkillGuidesSchema.parse(raw);
+    const read = ["list", "get", "verify", "test"].includes(input.action);
+    if (!read) await checkWrite();
+    if (input.action === "list") {
+      const guides = (await this.relevantSkillGuides(context.site)).filter(
+        (guide) =>
+          input.scope === undefined || input.scope === "all" || guide.scope === input.scope,
+      );
+      const summaries = await Promise.all(
+        guides.map(
+          async ({ name, scope, description, version, status, steps, enabled, ...body }) => ({
+            name,
+            scope,
+            description: sanitizeSkillGuideText(description, 300),
+            version,
+            enabled,
+            status,
+            type: "guide",
+            stepCount: steps.length,
+            revision: await revisionFor({
+              name,
+              scope,
+              description,
+              version,
+              status,
+              steps,
+              enabled,
+              ...body,
+            }),
+          }),
+        ),
+      );
+      return {
+        ok: true,
+        count: summaries.length,
+        skills: summaries.slice(input.offset, input.offset + input.limit),
+        nextOffset:
+          input.offset + input.limit < summaries.length ? input.offset + input.limit : null,
+      };
+    }
+    if (input.scope !== "global" && input.scope !== "site")
+      throw domainError("INVALID_CONFIGURATION", "需要明确scope:global/site");
+    const scope = input.scope;
+    const site = scope === "site" ? new URL(context.site).hostname : undefined;
+    if (input.action === "create") {
+      const skill = input.skill;
+      if (
+        !skill ||
+        skill.implementation !== undefined ||
+        (skill.type !== undefined && skill.type !== "guide")
+      )
+        throw domainError("INVALID_CONFIGURATION", "Skill只接受流程指南；JS实现请使用manage_tools");
+      if (input.name !== undefined && input.name !== skill.name)
+        throw domainError("INVALID_CONFIGURATION", "name与skill.name必须一致");
+      return this.database.transaction(
+        "rw",
+        this.database.skills,
+        this.database.globalState,
+        async () => {
+          await checkWrite();
+          const { type: _, enabled, ...body } = skill;
+          await this.saveSkillDraft(
+            SaveSkillDraftSchema.parse({ ...body, scope, confirmed: true }),
+            context.site,
+            context.conversationId,
+          );
+          const key = skillGuideStorageKey(scope, site, String(skill.name));
+          const record = await this.database.globalState.get(key);
+          if (!record) throw domainError("INTERNAL", "指南保存失败");
+          const guide = SkillGuideSchema.parse({
+            ...(record.value as Record<string, unknown>),
+            enabled: enabled ?? true,
+          });
+          await checkWrite();
+          await this.database.globalState.put({ ...record, value: guide });
+          return {
+            ok: true,
+            name: guide.name,
+            scope,
+            type: "guide",
+            version: guide.version,
+            revision: await revisionFor(guide),
+            enabled: guide.enabled,
+            status: guide.status,
+          };
+        },
+      );
+    }
+    if (!input.name) throw domainError("INVALID_CONFIGURATION", "需要name");
+    const name = input.name;
+    const key = skillGuideStorageKey(scope, site, name);
+    const perform = async () => {
+      context.signal?.throwIfAborted();
+      const record = await this.database.globalState.get(key);
+      if (!record) throw domainError("NOT_FOUND", "Skill指南不存在；可执行JS请用manage_tools");
+      const guide = SkillGuideSchema.parse(record.value);
+      const revision = await revisionFor(guide);
+      if (input.action === "get") {
+        const sanitized = sanitizeSkillGuideDraft(guide);
+        return {
+          ok: true,
+          name,
+          scope,
+          type: "guide",
+          version: guide.version,
+          revision,
+          enabled: guide.enabled,
+          status: guide.status,
+          skill: {
+            ...guide,
+            ...sanitized,
+            parameters: sanitizeSkillParameterSchema(guide.parameters),
+          },
+        };
+      }
+      if (input.action === "verify" || input.action === "test")
+        return this.manageSkills(
+          ManageSkillsSchema.parse({ action: input.action, name, scope }),
+          context.site,
+        );
+      await checkWrite();
+      if (input.expectedVersion !== guide.version || input.expectedRevision !== revision)
+        throw domainError("STALE_TARGET", "指南版本已变化，请重新get");
+      if (input.action === "enable" || input.action === "disable") {
+        const next = SkillGuideSchema.parse({
+          ...guide,
+          version: guide.version + 1,
+          enabled: input.action === "enable",
+          updatedAt: this.now(),
+        });
+        await this.database.globalState.put({ ...record, value: next, updatedAt: next.updatedAt });
+        return {
+          ok: true,
+          name,
+          scope,
+          type: "guide",
+          version: next.version,
+          revision: await revisionFor(next),
+          enabled: next.enabled,
+          status: next.status,
+        };
+      }
+      if (input.action === "delete") {
+        await this.database.globalState.delete(key);
+        await checkWrite();
+        return { ok: true, name, scope, deleted: true };
+      }
+      const changes = input.changes ?? {};
+      const allowed = [
+        "name",
+        "description",
+        "parameters",
+        "steps",
+        "preconditions",
+        "successCriteria",
+      ];
+      if (
+        input.action === "update" &&
+        (!Object.keys(changes).length ||
+          Object.keys(changes).some((field) => !allowed.includes(field)))
+      )
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "Skill changes只接收指南字段；JS请用manage_tools",
+        );
+      const nextName = changes.name === undefined ? name : String(changes.name);
+      if (nextName !== name) {
+        const nextKey = skillGuideStorageKey(scope, site, nextName);
+        const toolId = scope === "global" ? `global:${nextName}` : `site:${site}:${nextName}`;
+        if (
+          (await this.database.globalState.get(nextKey)) ||
+          (await this.database.skills.get(toolId))
+        )
+          throw domainError("INVALID_CONFIGURATION", "新名称与现有资源冲突");
+      }
+      const patch = Object.fromEntries(
+        allowed
+          .filter((field) => field !== "name")
+          .filter((field) => changes[field] !== undefined)
+          .map((field) => [`new${field[0]?.toUpperCase()}${field.slice(1)}`, changes[field]]),
+      );
+      const result = await this.manageSkills(
+        ManageSkillsSchema.parse({
+          action: input.action,
+          name,
+          scope,
+          ...patch,
+          expectedVersion: guide.version,
+          result: input.result,
+          notes: input.notes,
+          confirmed: true,
+        }),
+        context.site,
+      );
+      await checkWrite();
+      const saved = await this.database.globalState.get(key);
+      if (!saved) throw domainError("INTERNAL", "指南保存回执缺失");
+      const next = SkillGuideSchema.parse({
+        ...(saved.value as Record<string, unknown>),
+        name: nextName,
+        version: guide.version + 1,
+      });
+      const nextKey = skillGuideStorageKey(scope, site, nextName);
+      await this.database.globalState.put({ ...saved, key: nextKey, value: next });
+      if (nextKey !== key) await this.database.globalState.delete(key);
+      return {
+        ...(result as Record<string, unknown>),
+        ok: true,
+        name: nextName,
+        scope,
+        type: "guide",
+        version: next.version,
+        revision: await revisionFor(next),
+        enabled: next.enabled,
+        status: next.status,
+      };
+    };
+    if (read) return perform();
+    return this.database.transaction(
+      "rw",
+      this.database.globalState,
+      this.database.skills,
+      perform,
+    );
+  }
+
   async relevantSkillGuides(pageUrl: string): Promise<SkillGuide[]> {
     const site = new URL(pageUrl).hostname;
     const records = await this.database.globalState
@@ -702,6 +972,7 @@ export class ToolStateService {
     const row = await this.database.globalState.get(key);
     if (!row) throw domainError("NOT_FOUND", `Skill guide ${input.name} not found`);
     const guide = SkillGuideSchema.parse(row.value);
+    if (!guide.enabled) throw domainError("PERMISSION_DENIED", "指南已停用");
     if (guide.status !== "published") throw domainError("PERMISSION_DENIED", "草稿指南尚未发布");
     const parameters = sanitizeSkillParameterSchema(guide.parameters);
     const validation = validateSkillGuide({ ...guide, parameters });
@@ -915,66 +1186,6 @@ export function registerStateTools(
     )
     .register(
       defineTool(
-        "save_skill",
-        "将审核过的 JavaScript 流程保存为自定义工具。调用前必须向用户说明工具名、功能和页面/网络权限，并取得确认后传 confirmed:true。",
-        objectParameters(
-          {
-            name: { type: "string" },
-            description: { type: "string" },
-            parameters: { type: "object" },
-            implementation: { type: "string" },
-            scope: { type: "string", enum: ["global", "site"], default: "site" },
-            connect_origins: { type: "array", items: { type: "string", format: "uri" } },
-            confirmed: { type: "boolean" },
-          },
-          ["name", "description", "implementation"],
-        ),
-        { ...localWrite, risk: "medium" },
-      ),
-      async (call, context) => {
-        const input = SaveSkillSchema.parse(call.arguments);
-        if (registry.get(input.name)) {
-          throw domainError("INVALID_CONFIGURATION", `Tool ${input.name} already exists`);
-        }
-        return {
-          observation: JSON.stringify(await state.saveSkill(input, context.site)),
-        };
-      },
-      skillToolCapability,
-    )
-    .register(
-      defineTool(
-        "save_skill_draft",
-        "保存尚未执行的结构化操作指南草稿。输入值会替换成参数，页面临时编号和附件引用会被移除；保存前先向用户展示名称、用途、作用域、步骤和待确认项，取得确认后传 confirmed:true。",
-        objectParameters(
-          {
-            name: { type: "string", pattern: "^[A-Za-z][A-Za-z0-9_]{0,63}$" },
-            description: { type: "string", maxLength: 2_000 },
-            scope: { type: "string", enum: ["global", "site"], default: "site" },
-            parameters: { type: "object" },
-            preconditions: { type: "array", items: { type: "string" }, maxItems: 20 },
-            steps: { type: "array", items: { type: "object" }, minItems: 1, maxItems: 80 },
-            successCriteria: { type: "array", items: { type: "string" }, maxItems: 20 },
-            sourceKind: { type: "string", enum: ["session", "page", "demo", "manual"] },
-            sourceConvId: { type: "string", maxLength: 200 },
-            confirmed: { type: "boolean" },
-          },
-          ["name", "description", "steps"],
-        ),
-        { ...localWrite, risk: "medium" },
-      ),
-      async (call, context) => {
-        const input = SaveSkillDraftSchema.parse(call.arguments);
-        return {
-          observation: JSON.stringify(
-            await state.saveSkillDraft(input, context.site, context.conversationId),
-          ),
-        };
-      },
-      skillToolCapability,
-    )
-    .register(
-      defineTool(
         "run_skill_guide",
         "调用已发布的结构化技能指南并返回脱敏步骤。此工具只提供指导，不代替逐步网页操作或其审批。",
         objectParameters(
@@ -1004,39 +1215,28 @@ export function registerStateTools(
     .register(
       defineTool(
         "manage_skills",
-        "管理技能：list 列出指南和脚本；verify/test 只做结构或静态检查；publish 发布已确认的指南；update 生成需重新发布的新版本；delete 删除；record_result 记录指南结果。持久化修改先向用户展示并确认。",
+        "独立管理流程指南Skills。list目录→get精确name/scope；create保存草稿、publish结构校验后发布；所有非create写入必须expectedVersion和expectedRevision且逐次审批。JS实现请使用manage_tools，verify/test不执行网页操作。",
         objectParameters(
           {
-            action: {
-              type: "string",
-              enum: ["list", "verify", "test", "publish", "update", "delete", "record_result"],
-            },
+            action: { type: "string", enum: ManageSkillGuidesSchema.shape.action.options },
             name: { type: "string" },
-            scope: { type: "string", enum: ["global", "site"] },
-            newDescription: { type: "string" },
-            newParameters: { type: "object" },
-            newImplementation: { type: "string" },
-            newSteps: { type: "array", items: { type: "object" }, maxItems: 80 },
-            newPreconditions: { type: "array", items: { type: "string" }, maxItems: 20 },
-            newSuccessCriteria: { type: "array", items: { type: "string" }, maxItems: 20 },
-            newConnectOrigins: {
-              type: "array",
-              items: { type: "string", format: "uri" },
-              maxItems: 32,
-            },
+            scope: { type: "string", enum: ["global", "site", "all"] },
+            skill: { type: "object" },
+            changes: { type: "object" },
+            expectedVersion: { type: "integer", minimum: 1 },
+            expectedRevision: { type: "string" },
+            offset: { type: "integer", minimum: 0 },
+            limit: { type: "integer", minimum: 1, maximum: 50 },
+            confirmed: { type: "boolean" },
             result: { type: "string", enum: ["success", "failed", "partial"] },
             notes: { type: "string", maxLength: 500 },
-            expectedVersion: { type: "integer", minimum: 1 },
-            confirmed: { type: "boolean" },
           },
           ["action"],
         ),
         localWrite,
       ),
       async (call, context) => ({
-        observation: JSON.stringify(
-          await state.manageSkills(ManageSkillsSchema.parse(call.arguments), context.site),
-        ),
+        observation: JSON.stringify(await state.manageSkillGuides(call.arguments, context)),
       }),
       skillToolCapability,
     );

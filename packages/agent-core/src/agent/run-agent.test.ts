@@ -375,7 +375,7 @@ describe("runAgent", () => {
       toolCalls: 0,
     });
     expect(result.messages).toEqual([original]);
-    expect(checkpoints.map(({ type }) => type)).toEqual(["empty-response"]);
+    expect(checkpoints.map(({ type }) => type)).toEqual(["model-request", "empty-response"]);
   });
 
   it.each([
@@ -606,7 +606,7 @@ describe("runAgent", () => {
       toolCalls: 0,
     });
     expect(result.messages).toEqual([original]);
-    expect(checkpoints.map(({ type }) => type)).toEqual(["empty-response"]);
+    expect(checkpoints.map(({ type }) => type)).toEqual(["model-request", "empty-response"]);
   });
 
   it("recovers rejected multimodal input within the same turn", async () => {
@@ -795,6 +795,7 @@ describe("runAgent", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
 
     expect(checkpoints.map(({ type }) => type)).toEqual([
+      "model-request",
       "assistant-stream",
       "assistant",
       "tool-planned",
@@ -840,10 +841,12 @@ describe("runAgent", () => {
 
     expect(order).toEqual(["checkpoint", "dispatch"]);
     expect(checkpoints.map(({ type }) => type)).toEqual([
+      "model-request",
       "assistant-stream",
       "assistant",
       "tool-planned",
       "tool-result",
+      "model-request",
       "assistant-stream",
       "assistant",
     ]);
@@ -1204,6 +1207,7 @@ describe("runAgent", () => {
       }),
     ).rejects.toThrow("stream disconnected");
     expect(checkpoints).toEqual([
+      expect.objectContaining({ type: "model-request" }),
       expect.objectContaining({
         type: "assistant-stream",
         message: expect.objectContaining({

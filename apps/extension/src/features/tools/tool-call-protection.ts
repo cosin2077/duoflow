@@ -6,6 +6,8 @@ import {
   ToolCallSchema,
 } from "@web-assist/contracts";
 
+import { extensionRevision } from "../agent/extension-source-protection";
+import { projectExtensionCallArguments } from "./extension-call-protection";
 import type { SessionStorageArea } from "./grants";
 
 const STORAGE_PREFIX = "web-assist.tool-call-arguments.";
@@ -32,6 +34,8 @@ function protectedHeaders(call: Pick<ToolCall, "name" | "arguments">): unknown {
 }
 
 function redactArguments(call: Pick<ToolCall, "name" | "arguments">): Record<string, unknown> {
+  const extension = projectExtensionCallArguments(call.name, call.arguments);
+  if (extension) return extension;
   const headers = protectedHeaders(call);
   if (headers === undefined) return call.arguments;
   const { headers: _, ...visible } = call.arguments;
@@ -45,6 +49,20 @@ function redactArguments(call: Pick<ToolCall, "name" | "arguments">): Record<str
 export function createSessionToolCallProtection(storage: SessionStorageArea) {
   return {
     async protect(call: ToolCall): Promise<ToolCall> {
+      const visible = projectExtensionCallArguments(call.name, call.arguments);
+      if (visible) {
+        if (call.arguments.protectedArguments !== true)
+          await storage.set({
+            [storageKey(call.id)]: {
+              kind: "extension",
+              name: call.name,
+              runId: call.runId,
+              arguments: call.arguments,
+              visible,
+            },
+          });
+        return ToolCallSchema.parse({ ...call, arguments: visible });
+      }
       const headers = protectedHeaders(call);
       if (headers === undefined) return call;
       await storage.set({ [storageKey(call.id)]: headers });
@@ -52,6 +70,30 @@ export function createSessionToolCallProtection(storage: SessionStorageArea) {
     },
 
     async restore(call: ToolCall): Promise<ToolCall> {
+      if (
+        call.arguments.protectedArguments === true &&
+        projectExtensionCallArguments(call.name, call.arguments)
+      ) {
+        const stored = (await storage.get(storageKey(call.id)))[storageKey(call.id)];
+        if (
+          !stored ||
+          typeof stored !== "object" ||
+          !("kind" in stored) ||
+          stored.kind !== "extension" ||
+          !("name" in stored) ||
+          stored.name !== call.name ||
+          !("runId" in stored) ||
+          stored.runId !== call.runId ||
+          !("visible" in stored) ||
+          (await extensionRevision(stored.visible)) !== (await extensionRevision(call.arguments)) ||
+          !("arguments" in stored)
+        )
+          throw domainError(
+            "INVALID_CONFIGURATION",
+            "受保护扩展参数已过期或被修改，请重新发起调用",
+          );
+        return ToolCallSchema.parse({ ...call, arguments: stored.arguments });
+      }
       if (
         (call.name !== "download_file" && call.name !== "llm_process") ||
         !Array.isArray(call.arguments.headerNames) ||
@@ -76,13 +118,34 @@ export function createSessionToolCallProtection(storage: SessionStorageArea) {
     },
 
     sanitizeMessage(message: CanonicalMessage): CanonicalMessage {
-      if (message.toolCalls === undefined) return message;
+      if (message.toolCalls === undefined && message.unexecutedToolCalls === undefined)
+        return message;
       return CanonicalMessageSchema.parse({
         ...message,
-        toolCalls: message.toolCalls.map((call) => ({
-          ...call,
-          arguments: redactArguments(call),
-        })),
+        ...(message.unexecutedToolCalls === undefined
+          ? {}
+          : {
+              unexecutedToolCalls: message.unexecutedToolCalls.map((call) => ({
+                ...call,
+                arguments:
+                  typeof call.arguments === "object" &&
+                  call.arguments !== null &&
+                  !Array.isArray(call.arguments)
+                    ? redactArguments({
+                        name: call.name,
+                        arguments: call.arguments as Record<string, unknown>,
+                      })
+                    : call.arguments,
+              })),
+            }),
+        ...(message.toolCalls === undefined
+          ? {}
+          : {
+              toolCalls: message.toolCalls.map((call) => ({
+                ...call,
+                arguments: redactArguments(call),
+              })),
+            }),
       });
     },
 

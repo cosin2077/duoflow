@@ -611,6 +611,58 @@ describe("RemoteControlClient", () => {
     expect(cancel).toHaveBeenCalledWith("task_1");
   });
 
+  it("uses zero-wait pulls, a 20 second interval, backoff and complete stop cleanup", async () => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const fetcher = vi.fn(async (_input: string, _init?: RequestInit) =>
+      response({ task: null, cancelCommands: [] }),
+    );
+    const client = new RemoteControlClient(options({ fetch: fetcher, continuousPolling: true }));
+    try {
+      await client.start();
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({ waitMs: 0 });
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(fetcher).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      fetcher.mockRejectedValueOnce(new Error("temporary failure"));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      fetcher.mockRejectedValueOnce(new Error("temporary failure"));
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(fetcher).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(fetcher).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetcher).toHaveBeenCalledTimes(5);
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(fetcher).toHaveBeenCalledTimes(5);
+      client.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetcher).toHaveBeenCalledTimes(5);
+    } finally {
+      client.stop();
+      random.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses an 8 second deadline for ordinary short polls", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const client = new RemoteControlClient(
+        options({ fetch: async () => response({ task: null, cancelCommands: [] }) }),
+      );
+      await client.pull();
+      expect(timeout).toHaveBeenCalledWith(8_000);
+      client.stop();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it("aborts a remote HTTP request at the configured hard timeout", async () => {
     const fetcher = vi.fn((_input: string, init?: RequestInit) => {
       return new Promise<Response>((_resolve, reject) => {

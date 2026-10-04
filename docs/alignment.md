@@ -2,9 +2,17 @@
 
 2026-10-04，继续实施固定上游 `0.75.8 / 5605017`：monitor、analyze_image、输出恢复、文件原件、Provider busy、会话执行记录与UI，并修复本机业务验收发现的DOM/iframe/解析/导航问题。
 
-**关键业务链已实施，完整对齐仍未闭环。** Client52mapped保持；新增差分不扩大为全部行为等价。当前上游存在合并冲突，live0.76.0不混入固定输入。最终结果见 [qa](../qa.md)。
+**关键业务链已实施，完整对齐仍未闭环。** Client52mapped保持；新增差分不扩大为全部行为等价。上游冲突现已解决，当前目标固定为0.76.8/79969d2；仍保留其他人未提交的attach测试改动。最终结果见 [qa](../qa.md)。
 
-## 基线与证据
+## 当前继续实施
+
+隔离分支 `feature/alignment-0768` 的参考提交为 `79969d2fc28219dc318e0c0534d44f97e6715eab`（Client0.76.8）。已接入任务用量/上下文、20秒短轮询、最大化/恢复、跨Shadow根栈顶Esc和通知投递未确认状态；这是候选实现，未合入main。任务周期已有固定79969d2双运行时差分，功能验证见qa。
+
+本轮新增Tools/Skill指南/Prompt三分区管理，版本CAS、源码/schema遮蔽、文件分页、历史Tool管理与消息诊断脱敏；真实Chrome三次审批与刷新链通过，固定79969d2源码保护新增4项差分；visual-only Oracle显式79969d2/SHA，面板原阈值通过，扩展设置五分区差异仍待闭环。
+
+下一步必须补齐：Scripts/callable和Memory剩余管理合同、callable主Agent调用与嵌套权限/中止/超时/归档/UI，以及新版本五分区设置/表格折叠等状态。完成后再更新固定合同/账本基线并运行完整浏览器与两轴复核；不可只更新版本号。
+
+## 上一轮已验证基线与证据
 
 | 对象 | 本轮事实 |
 | --- | --- |
@@ -16,7 +24,7 @@
 | Server指纹 | 38源文件；e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7；36AST相同、2原生差异 |
 | 账本范围 | 39文件、92区域、81,798行范围覆盖 |
 | Client状态 | 54区域：52mapped、1oracle-verified、1native-upgrade-verified、0unreviewed |
-| 后续变化 | 上游已有50e2f38，live0.76.0且源码冲突；未修改该工作区 |
+| 后续变化 | 当前79969d2/0.76.8已可固定读取；未改上游工作区或其未提交测试 |
 
 mapped仅表示源码/路径/证据映射。行覆盖与单测总数不能证明完整行为、全UI状态或全部源码逐行两轮阅读。Server状态也仅适用于固定指纹。
 
@@ -66,7 +74,7 @@ mapped仅表示源码/路径/证据映射。行覆盖与单测总数不能证明
 
 | ID / 优先级 | 事实、影响与证据 | 后续完成条件 |
 | --- | --- | --- |
-| **A01 / P1** 基线与新漂移 | 0.75.8固定输入/指纹/索引/Server AST一致；后续上游有冲突 | busy/尺寸已实施；冲突解决后再审阅50e2f38及后续稳定版本，fixed/live分开 |
+| **A01 / P1** 基线与新漂移 | 0.75.8固定输入/指纹/索引/Server AST一致；后续0.76.8可固定读取、候选实现推进中 | busy/尺寸已实施；继续补79969d2的分区管理/可调用脚本等增量，fixed/live分开 |
 | **A02 / 已修复** 仓库检查 | 只排除随包 minified vendor；修复自有文件格式、导入和 hook 依赖；Biome 退出 0，保留既有 warnings | 后续新增代码继续遵循既定检查 |
 | **A03 / 已修复** Markdown | remark-gfm + CommonMark AST 位置处理，稳定共用表格组件；Main/Inline/阅读卡、代码内竖线、列表/引用、安全 URL，360/1280px 键盘滚动 | CommonMark 多 backtick 和容器语义明确属于原生差异；不复制上游解析缺陷 |
 | **A04 / 部分验收** UI | 主面板/会话行菜单、焦点、Tab/非模态栈、主题、窄面板输入布局、模型字段顺序、保存栏通过对应测试与严格视觉 Oracle | 尚非所有 Main/Inline/列表/设置状态的完整逐分支差分；0.75.8busy/尺寸已实施；完整全状态差分仍需补齐 |
@@ -90,7 +98,7 @@ P1 验收项是完成声明的阻断，不表示已确认可利用漏洞。没�
 
 ## 源码账本逐区索引
 
-以下是**固定 0.75.8 账本**的 54 个 Client 区域，非对冲突中的后续0.76.0验收。完整上游行号、符号、全部本地/测试路径和复核笔记保留在 [source ledger](upstream-source-ledger.json)；[surface index](upstream-surface-index.json) 保存工具/设置/路由表。
+以下是**固定 0.75.8 账本**的 54 个 Client 区域，非对后续0.76.8的全量验收。完整上游行号、符号、全部本地/测试路径和复核笔记保留在 [source ledger](upstream-source-ledger.json)；[surface index](upstream-surface-index.json) 保存工具/设置/路由表。
 
 | 区域 | 账本状态 | 本地主要入口 | 后续证据 |
 | --- | --- | --- | --- |
@@ -149,7 +157,7 @@ P1 验收项是完成声明的阻断，不表示已确认可利用漏洞。没�
 | `lifecycle-hooks` | mapped | [lifecycle-hooks-schema.ts](../apps/extension/src/features/agent/lifecycle-hooks-schema.ts)、[lifecycle-hooks.ts](../apps/extension/src/features/agent/lifecycle-hooks.ts) | 逐项差分/适用视觉与恢复 |
 | `startup` | mapped | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[background.ts](../apps/extension/entrypoints/background.ts) | 逐项差分/适用视觉与恢复 |
 
-Server 38 个文件对应的路径与 AST 证据亦在账本中。`auth/auth-tenant` 的回环匿名策略与 `version` 为两个登记原生差异；其余 36 的 source-verified 只适用于固定源文件指纹。本轮固定Server AST通过；上游工作区冲突状态不扩大为实时完整对齐。
+Server 38 个文件对应的路径与 AST 证据亦在账本中。`auth/auth-tenant` 的回环匿名策略与 `version` 为两个登记原生差异；其余 36 的 source-verified 只适用于固定源文件指纹。本轮固定Server AST通过；后续Client变化不扩大为实时完整对齐。
 
 ## 交付验收
 

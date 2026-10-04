@@ -496,10 +496,10 @@ describe("SettingsView", () => {
     expect(screen.getByLabelText("翻译模型（可选）")).toBeInTheDocument();
     expect(screen.getByLabelText("视觉模型（可选）")).toBeInTheDocument();
     expect(screen.getByLabelText("Context 窗口")).toBeInTheDocument();
-    expect(screen.getByLabelText("最大轮次").closest("details")).toBeNull();
+    expect(screen.queryByLabelText("最大轮次")).toBeNull();
     expect(
-      screen.getByText("用量总览中「轮次 x/上限」的上限，默认 2000。仅显示，不打断运行。"),
-    ).toBeInTheDocument();
+      screen.queryByText("用量总览中「轮次 x/上限」的上限，默认 2000。仅显示，不打断运行。"),
+    ).toBeNull();
     expect(screen.getByLabelText("API Key")).toHaveAttribute("name", "apiKey");
     expect(screen.getByLabelText("主模型")).toHaveAttribute("name", "model");
     expect(screen.getByLabelText("LLM 自定义 Headers")).toHaveAttribute("name", "customHeaders");

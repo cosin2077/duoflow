@@ -125,6 +125,21 @@ export function SettingsShell({
   const dialogRef = useManagedDialog<HTMLDivElement>(onClose, "[data-settings-shell-close]", {
     enabled: portalContainer !== null,
     modal: true,
+    onEscape: (event) => {
+      const editor = event
+        .composedPath()
+        .find(
+          (node): node is HTMLElement =>
+            node instanceof HTMLElement &&
+            node.matches("input,textarea,select,[contenteditable='true']") &&
+            node.closest(".wa-settings-shell") !== null,
+        );
+      if (editor) {
+        editor.blur();
+        return;
+      }
+      onClose();
+    },
     ...(trigger === undefined ? {} : { trigger }),
   });
 

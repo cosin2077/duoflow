@@ -63,6 +63,8 @@ export interface ChatShellProps {
   onCompact?: ((mode?: "normal" | "super") => void) | undefined;
   onOpenFiles?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
+  maximized?: boolean;
+  onToggleMaximized?: () => void;
   onHeaderPointerDown?: PointerEventHandler<HTMLElement> | undefined;
   conversationId: ConversationId;
   draftController: ConversationDraftController;
@@ -99,7 +101,14 @@ export interface ChatShellProps {
   onRetranslateClip?: ((entry: ClipEntry) => void) | undefined;
   onOpenClipConversation?: ((entry: ClipEntry) => void) | undefined;
   onDeleteClip?: ((entry: ClipEntry) => void) | undefined;
-  usage?: (AgentRun["usage"] & { lastCacheReadTokens?: number | null }) | undefined;
+  usage?:
+    | (AgentRun["usage"] & {
+        lastCacheReadTokens?: number | null;
+        taskUsage?: import("@web-assist/contracts").TaskUsage;
+        hasTask?: boolean;
+        context?: import("@web-assist/contracts").UsageContext;
+      })
+    | undefined;
   usageLimits?: { maxTurns: number; contextWindow: number } | undefined;
 }
 
@@ -157,6 +166,8 @@ export function ChatShell({
   onCompact,
   onOpenFiles,
   onClose,
+  maximized,
+  onToggleMaximized,
   onHeaderPointerDown,
   conversationId,
   draftController,
@@ -326,6 +337,18 @@ export function ChatShell({
               <WebAssistIcon name="settings" aria-hidden="true" />
             </button>
           </ActionMenu>
+          {onToggleMaximized ? (
+            <button
+              type="button"
+              className="wa-header-button"
+              aria-label={maximized ? "恢复原始尺寸" : "最大化对话面板"}
+              title={maximized ? "恢复原始尺寸" : "最大化对话面板"}
+              aria-pressed={maximized === true}
+              onClick={onToggleMaximized}
+            >
+              <WebAssistIcon name={maximized ? "restore" : "maximize"} aria-hidden="true" />
+            </button>
+          ) : null}
           <button
             type="button"
             className="wa-header-button"
@@ -410,23 +433,48 @@ export function ChatShell({
       />
       {usage && usageLimits ? (
         <div className="wa-usage-summary" role="status" aria-label="Agent 用量">
-          <span>
-            轮次 {usage.turns}/{usageLimits.maxTurns}
+          <span title="当前任务的模型请求轮次；继续执行和压缩不重置">
+            本次轮次{" "}
+            {usage.taskUsage
+              ? `${usage.taskUsage.turnsComplete ? "" : "≥"}${usage.taskUsage.turns}`
+              : usage.hasTask
+                ? "—"
+                : "0"}
           </span>
-          <span>
-            Context {formatUsageTokens(usage.inputTokens)}/
-            {formatUsageTokens(usageLimits.contextWindow)}
+          <span title="当前模型上下文；~表示本地估算">
+            上下文{" "}
+            {usage.context?.tokens == null
+              ? "—"
+              : `${usage.context.estimated ? "~" : ""}${formatUsageTokens(usage.context.tokens)}`}
+            /{formatUsageTokens(usage.context?.contextWindow ?? usageLimits.contextWindow)}
           </span>
-          <span>累计 {formatUsageTokens(usage.totalTokens)}</span>
-          {usage.lastCacheReadTokens === undefined ? null : (
-            <span>
-              缓存读入{" "}
-              {usage.lastCacheReadTokens === null
-                ? "未知"
-                : formatUsageTokens(usage.lastCacheReadTokens)}
-            </span>
+          <span title="当前任务主模型请求的已报告用量；≥表示不完整，—表示尚无数据">
+            本次用量{" "}
+            {usage.taskUsage
+              ? usage.taskUsage.hasUsage ||
+                (usage.taskUsage.tokensComplete && !usage.taskUsage.pending)
+                ? `${usage.taskUsage.tokensComplete && !usage.taskUsage.pending ? "" : "≥"}${formatUsageTokens(usage.taskUsage.totalTokens)} tok`
+                : "—"
+              : usage.hasTask
+                ? "—"
+                : "0 tok"}
+          </span>
+          {usage.taskUsage?.lastLatencyMs == null ? null : (
+            <span>上轮 {formatUsageLatency(usage.taskUsage.lastLatencyMs)}</span>
           )}
-          <span>单轮 {formatUsageLatency(usage.lastTurnMs)}</span>
+          <details className="wa-stats-details">
+            <summary>详情</summary>
+            <div>
+              会话历史累计（已记录）：{usage.turns} 轮 · {formatUsageTokens(usage.totalTokens)} tok
+            </div>
+            <div>
+              本次用量统计主模型请求，不含摘要、命名和子 Agent。~ 为上下文估算；≥ 为已知用量下限；—
+              为暂无数据。
+            </div>
+            {usage.hasTask && (!usage.taskUsage || !usage.taskUsage.turnsComplete) ? (
+              <div>旧记录缺少本任务的完整统计，仅显示更新后记录的数据。</div>
+            ) : null}
+          </details>
         </div>
       ) : null}
       {hasConversationProgress ? null : (

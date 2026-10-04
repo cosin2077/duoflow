@@ -26,6 +26,7 @@ import { Check, Puzzle, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
+import { currentTaskCycleId } from "../features/agent/task-usage";
 import { ArtifactPreviewDialog } from "../features/artifacts/preview";
 import type { ResolvedArtifact } from "../features/artifacts/service";
 import {
@@ -609,6 +610,32 @@ export function PageAgentApp({
     mobileKeyboardPanelViewport(window.innerHeight, window.visualViewport),
   );
   const [panelInteraction, setPanelInteraction] = useState<PanelInteraction>();
+  const [panelMaximized, setPanelMaximized] = useState(false);
+  const panelMaximizedRef = useRef(false);
+  panelMaximizedRef.current = panelMaximized;
+  const [maximizedViewport, setMaximizedViewport] = useState(() => ({
+    x: window.visualViewport?.offsetLeft ?? 0,
+    y: window.visualViewport?.offsetTop ?? 0,
+    width: window.visualViewport?.width ?? window.innerWidth,
+    height: window.visualViewport?.height ?? window.innerHeight,
+  }));
+  useEffect(() => {
+    const refresh = () =>
+      setMaximizedViewport({
+        x: window.visualViewport?.offsetLeft ?? 0,
+        y: window.visualViewport?.offsetTop ?? 0,
+        width: window.visualViewport?.width ?? window.innerWidth,
+        height: window.visualViewport?.height ?? window.innerHeight,
+      });
+    window.addEventListener("resize", refresh);
+    window.visualViewport?.addEventListener("resize", refresh);
+    window.visualViewport?.addEventListener("scroll", refresh);
+    return () => {
+      window.removeEventListener("resize", refresh);
+      window.visualViewport?.removeEventListener("resize", refresh);
+      window.visualViewport?.removeEventListener("scroll", refresh);
+    };
+  }, []);
   const [launcher, setLauncher] = useState<LauncherPosition>(() =>
     createDefaultLauncher(viewportSize()),
   );
@@ -1054,6 +1081,7 @@ export function PageAgentApp({
     const handleResize = () => {
       if (window.innerWidth <= 480 && inlineAgent) setOpen(false);
       setPanel((current) => {
+        if (panelMaximizedRef.current) return current;
         const next = clampPanel(current, viewportSize());
         if (pageLayout.current.panel) pageLayout.current = { ...pageLayout.current, panel: next };
         return next;
@@ -1876,6 +1904,34 @@ export function PageAgentApp({
     }
     void operation.catch(() => pushPageToast("error", "无法打开自定义工具设置"));
   }, [browserExtensionSource, openSettings, pushPageToast]);
+  const savedTaskUsage = session?.conversation.stats?.taskUsage;
+  const displayedTaskUsage =
+    session && savedTaskUsage?.taskCycleId === currentTaskCycleId(session.messages)
+      ? savedTaskUsage
+      : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a readiness update signals provider configuration changes and invalidates the displayed context estimate.
+  useEffect(() => {
+    const runId = session?.run.id;
+    if (!showUsageStats || !runId || !browserAgentSource) return;
+    let obsolete = false;
+    void browserAgentSource
+      .get(runId)
+      .then((next) => {
+        if (!obsolete && next && selectedRunId.current === runId) {
+          setSession((current) => {
+            if (!current || current.run.id !== runId) return current;
+            const { usageContext: previousContext, ...rest } = current;
+            void previousContext;
+            return next.usageContext ? { ...rest, usageContext: next.usageContext } : rest;
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      obsolete = true;
+    };
+  }, [browserAgentSource, showUsageStats, usageLimits, session?.run.id]);
+
   const visibleAgentError =
     agentError ??
     (session?.run.status === "failed" ? "Agent 运行失败，请检查模型配置和网络后重试" : undefined);
@@ -2863,16 +2919,25 @@ export function PageAgentApp({
       <style>{styles}</style>
       {open ? (
         <div
-          className="wa-page-panel"
+          className={`wa-page-panel${panelMaximized ? " is-maximized" : ""}`}
           style={
-            window.innerWidth > 480
+            panelMaximized
               ? {
-                  left: panel.x,
-                  top: panel.y,
-                  width: panel.width,
-                  height: panel.height,
+                  left: maximizedViewport.x,
+                  top: maximizedViewport.y,
+                  width: maximizedViewport.width,
+                  height: maximizedViewport.height,
+                  right: "auto",
+                  bottom: "auto",
                 }
-              : mobilePanelViewport
+              : window.innerWidth > 480
+                ? {
+                    left: panel.x,
+                    top: panel.y,
+                    width: panel.width,
+                    height: panel.height,
+                  }
+                : mobilePanelViewport
           }
         >
           <ChatShell
@@ -2928,6 +2993,9 @@ export function PageAgentApp({
             usage={
               showUsageStats && session
                 ? {
+                    ...(displayedTaskUsage ? { taskUsage: displayedTaskUsage } : {}),
+                    hasTask: currentTaskCycleId(session.messages) !== undefined,
+                    ...(session.usageContext ? { context: session.usageContext } : {}),
                     turns: session.conversation.stats?.turns ?? session.run.usage.turns,
                     inputTokens:
                       session.conversation.stats?.lastPromptTokens ?? session.run.usage.inputTokens,
@@ -3282,8 +3350,14 @@ export function PageAgentApp({
                 .catch((error: unknown) => setAgentError(visibleError(error, "无法下载这个附件")));
             }}
             onClose={() => setOpen(false)}
+            maximized={panelMaximized}
+            onToggleMaximized={() => {
+              setPanelInteraction(undefined);
+              if (panelMaximized) setPanel((current) => clampPanel(current, viewportSize()));
+              setPanelMaximized((value) => !value);
+            }}
             onHeaderPointerDown={(event) => {
-              if (window.innerWidth <= 480) return;
+              if (window.innerWidth <= 480 || panelMaximized) return;
               if (
                 event.target instanceof Element &&
                 event.target.closest("button, input, textarea, a")
@@ -3417,7 +3491,7 @@ export function PageAgentApp({
             aria-label="调整面板大小"
             title="拖动调整面板大小"
             onPointerDown={(event) => {
-              if (window.innerWidth <= 480) return;
+              if (window.innerWidth <= 480 || panelMaximized) return;
               event.preventDefault();
               event.stopPropagation();
               setPanelInteraction({

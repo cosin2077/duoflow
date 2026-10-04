@@ -330,6 +330,12 @@ const LifecycleHookToolAuditReadSchema = z
   .strict();
 const LIFECYCLE_HOOK_TOOL_BLOCKLIST = new Set([
   "manage_lifecycle_hooks",
+  "manage_tools",
+  "manage_skills",
+  "manage_system_prompt",
+  "manage_scripts",
+  "manage_memory",
+  "call_script",
   "manage_page_automations",
   "manage_agent_config",
 ]);
@@ -1586,6 +1592,7 @@ export default defineBackground(() => {
         title,
         message,
       });
+      return { deliveryConfirmed: false };
     },
     arm: async () => {
       await runtimeScheduler.arm();
@@ -1712,6 +1719,7 @@ export default defineBackground(() => {
             remove: (details) => chrome.cookies.remove(details),
           },
           notifications: {
+            getPermissionLevel: () => chrome.notifications.getPermissionLevel(),
             create: (notificationId, options) =>
               chrome.notifications.create(notificationId, options),
           },
@@ -1811,8 +1819,11 @@ export default defineBackground(() => {
     executePageTool: (target, input) => pageToolRpc(target).call("page.tools.execute", input),
     cancelPageTool: (target, input) => pageToolRpc(target).call("page.tools.cancel", input),
   });
-  const loadRuntimeCustomization = (site: string, target?: PageTarget) =>
-    runtimeCustomization.load(site, target);
+  const loadRuntimeCustomization = (
+    site: string,
+    target?: PageTarget,
+    options?: { estimateOnly?: boolean },
+  ) => runtimeCustomization.load(site, target, options);
   const grants = new GrantService();
   const resolveAppsTool = createAppsToolResolver(appsRegistry, appsConnections);
   toolDispatcher = new ToolDispatcher(
@@ -2093,8 +2104,8 @@ export default defineBackground(() => {
         autoNameConversations: true,
         loadProviderProfile,
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
-        loadRuntimeContext: async (site, target) => {
-          const runtime = await loadRuntimeCustomization(site, target);
+        loadRuntimeContext: async (site, target, options) => {
+          const runtime = await loadRuntimeCustomization(site, target, options);
           const appsTools = await listAppsToolDefinitions(appsRegistry, appsConnections);
           return {
             contextMessages: runtime.contextMessages,
@@ -2129,10 +2140,12 @@ export default defineBackground(() => {
               profile: context.profile,
               sessionId: context.sessionId,
               signal: context.signal,
+              ...(context.estimateOnly ? { estimateOnly: true } : {}),
               ...(context.currentMessageId === undefined
                 ? {}
                 : { currentMessageId: context.currentMessageId }),
             }),
+            { profile: context.profile, signal: context.signal },
           ),
         recoverModelInput: async (error, messages, context) =>
           (

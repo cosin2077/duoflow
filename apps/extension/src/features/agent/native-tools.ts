@@ -9,6 +9,7 @@ export interface NativeBrowserToolDependencies {
     remove(details: { url: string; name: string }): Promise<unknown>;
   };
   notifications: {
+    getPermissionLevel?(): Promise<"granted" | "denied">;
     create(notificationId: string, options: BrowserNotificationCreateOptions): Promise<string>;
   };
   clipboard: {
@@ -226,6 +227,15 @@ export function registerNativeBrowserTools(
         }
         const notificationId = `web-assist.tool:${call.runId}:${call.id}`;
         try {
+          if ((await dependencies.notifications.getPermissionLevel?.()) === "denied") {
+            return {
+              observation: JSON.stringify({
+                ok: false,
+                code: "notification_permission_denied",
+                error: "系统通知权限已拒绝，请由用户在浏览器设置中开启",
+              }),
+            };
+          }
           await dependencies.notifications.create(notificationId, {
             type: "basic",
             iconUrl: dependencies.runtime.getURL("icons/icon-128.png"),
@@ -234,7 +244,14 @@ export function registerNativeBrowserTools(
             priority: 1,
           });
           return {
-            observation: JSON.stringify({ ok: true, notificationId, title, text }),
+            observation: JSON.stringify({
+              ok: true,
+              notificationId,
+              title,
+              text,
+              deliveryConfirmed: false,
+              warning: "通知已提交，但系统未提供实际显示回执",
+            }),
           };
         } catch (error) {
           return {

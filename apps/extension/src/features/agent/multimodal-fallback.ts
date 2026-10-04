@@ -46,6 +46,7 @@ interface PrepareContext {
   sessionId?: string;
   signal: AbortSignal;
   currentMessageId?: CanonicalMessage["id"];
+  estimateOnly?: boolean;
 }
 
 function abortError(): DOMException {
@@ -127,17 +128,28 @@ export class MultimodalFallback {
           (message) => message.id === context.currentMessageId && message.role === "user",
         )
       : undefined;
+    const imageIds = new Set<CanonicalMessage["modelArtifactIds"][number]>();
+    const artifacts = new Map<
+      CanonicalMessage["modelArtifactIds"][number],
+      Awaited<ReturnType<MultimodalFallbackOptions["getArtifact"]>>
+    >();
+    for (const id of new Set(messages.flatMap((message) => message.modelArtifactIds))) {
+      context.signal.throwIfAborted();
+      const artifact = await this.options.getArtifact(id);
+      artifacts.set(id, artifact);
+      if (artifact?.mimeType.startsWith("image/")) imageIds.add(id);
+    }
     const descriptions = { ...(current?.artifactDescriptions ?? {}) };
     const pending = (current?.modelArtifactIds ?? [])
-      .filter((id) => descriptions[id] === undefined)
+      .filter((id) => imageIds.has(id) && descriptions[id] === undefined)
       .slice(0, DESCRIPTION_LIMIT);
     const created: Record<string, string> = {};
 
     await runLimited(
-      pending,
+      context.estimateOnly ? [] : pending,
       DESCRIPTION_CONCURRENCY,
       async (id) => {
-        const artifact = await this.options.getArtifact(id);
+        const artifact = artifacts.get(id);
         if (!artifact?.mimeType.startsWith("image/")) return;
         const result = await this.options.describeImage({
           blob: artifact.blob,
@@ -164,10 +176,13 @@ export class MultimodalFallback {
         : CanonicalMessageSchema.parse({
             ...message,
             content: appendFallbackText(
-              message,
+              {
+                ...message,
+                modelArtifactIds: message.modelArtifactIds.filter((id) => imageIds.has(id)),
+              },
               message.id === current?.id ? allDescriptions : message.artifactDescriptions,
             ),
-            modelArtifactIds: [],
+            modelArtifactIds: message.modelArtifactIds.filter((id) => !imageIds.has(id)),
             artifactDescriptions:
               message.id === current?.id ? allDescriptions : message.artifactDescriptions,
             updatedAt: message.id === current?.id ? Date.now() : message.updatedAt,

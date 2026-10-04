@@ -54,9 +54,17 @@ interface OracleCookie {
   secure?: boolean;
 }
 
-export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
+export async function readUpstreamOracle(
+  clientBaseline: "0.75.8" | "0.76.8" = "0.75.8",
+): Promise<UpstreamOracleSource> {
+  // Candidate UI comparisons are pinned separately; the general ledger remains at 0.75.8.
+  const candidate = clientBaseline === "0.76.8";
+  const commit = candidate ? "79969d2fc28219dc318e0c0534d44f97e6715eab" : undefined;
+  const expectedClientHash = candidate
+    ? "3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2"
+    : expectedBaseline.clientSha256;
   const [source, uiSource] = await Promise.all([
-    readUpstreamFile().then((buffer) => buffer.toString("utf8")),
+    readUpstreamFile(undefined, undefined, commit).then((buffer) => buffer.toString("utf8")),
     readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png"),
   ]);
   const version = source.match(/^\s*\/\/\s*@version\s+([^\s]+)\s*$/mu)?.[1];
@@ -72,9 +80,7 @@ export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
   const sha256 = createHash("sha256").update(source).digest("hex");
   const uiSha256 = createHash("sha256").update(uiSource).digest("hex");
   const mismatches = [
-    expectedBaseline.clientSha256 !== undefined && sha256 !== expectedBaseline.clientSha256
-      ? `Client ${sha256}`
-      : undefined,
+    sha256 !== expectedClientHash ? `Client ${sha256}` : undefined,
     uiSha256 === expectedBaseline.uiSha256 ? undefined : `UI ${uiSha256}`,
   ].filter((value): value is string => value !== undefined);
   if (mismatches.length > 0) {

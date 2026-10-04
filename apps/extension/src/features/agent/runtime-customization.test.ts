@@ -88,7 +88,7 @@ describe("Agent runtime customization", () => {
     expect(runtime.systemPrompt).toContain("通用浏览器 Agent");
     expect(runtime.systemPrompt).toContain("__wa_message.version=1");
     expect(runtime.systemPrompt).toContain("trust=user");
-    expect(runtime.systemPrompt).toContain("save_skill 默认使用 site");
+    expect(runtime.systemPrompt).toContain("manage_tools 管理可调用JS能力");
     expect(runtime.systemPrompt).toContain("memorize 默认使用 site");
     expect(runtime.systemPrompt).toContain("明确跨站点可复用时才使用 global");
     expect(runtime.systemPrompt).toContain(

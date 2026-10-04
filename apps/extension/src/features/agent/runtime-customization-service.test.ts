@@ -63,6 +63,65 @@ describe("RuntimeCustomizationService", () => {
     );
   });
 
+  it("estimates page tool definitions without revoking an executable registration", async () => {
+    const settings = SettingsSnapshotSchema.parse({
+      providers: { profiles: [] },
+      permissions: {
+        enhancedControl: { enabled: true, acknowledgedAt: 1 },
+        pageExtensions: { enabled: true, acknowledgedAt: 1 },
+      },
+    });
+    const gateway = new DynamicExtensionGateway();
+    const register = vi.spyOn(gateway, "register");
+    const service = new RuntimeCustomizationService({
+      allBuiltInToolDefinitions: [],
+      pageExtensions: gateway,
+      loadSettings: async () => settings,
+      loadMemories: async () => [],
+      loadSkills: async () => [],
+      loadPageSiteTools: async () => [],
+      setCompanionHostName: vi.fn(),
+      hasNativeMessagingPermission: async () => false,
+      loadCompanionTools: async () => [],
+      loadServerTools: async () => [],
+      listPageTools: async () => [
+        {
+          name: "page_fixture",
+          description: "Fixture",
+          parameters: { type: "object", properties: {} },
+          manifest: {
+            dom: "read",
+            storage: "none",
+            connectOrigins: [],
+            surfaces: ["agent"],
+            timeoutMs: 10000,
+          },
+        },
+      ],
+      executePageTool: async () => ({ observation: "registration retained" }),
+    });
+    const target = {
+      tabId: 7,
+      frameId: 0,
+      documentId: "document-1",
+      url: "https://example.test/article",
+    };
+    const loaded = await service.load(target.url, target);
+    const estimate = await service.load(target.url, target, { estimateOnly: true });
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(estimate.pageTools.map(({ definition }) => definition)).toEqual(
+      loaded.pageTools.map(({ definition }) => definition),
+    );
+    const executable = loaded.pageTools[0];
+    if (!executable) throw new Error("missing tool");
+    expect(
+      await executable.execute({ arguments: {} } as never, { site: target.url, target }),
+    ).toEqual({ observation: "registration retained" });
+    await expect(
+      estimate.pageTools[0]?.execute({ arguments: {} } as never, { site: target.url, target }),
+    ).rejects.toThrow("仅估算");
+  });
+
   it("loads approved site tools only for the active origin, document and enabled permission", async () => {
     const settings = SettingsSnapshotSchema.parse({
       providers: { profiles: [] },

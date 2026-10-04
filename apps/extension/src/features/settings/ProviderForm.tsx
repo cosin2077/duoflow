@@ -609,19 +609,6 @@ export function ProviderForm({
           <small>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</small>
         </label>
         <label className="wa-field" data-settings-level="advanced">
-          <span>最大轮次</span>
-          <input
-            aria-label="最大轮次"
-            aria-invalid={Boolean(errors.maxTurns)}
-            data-provider-field="true"
-            type="number"
-            min={1}
-            max={10_000}
-            {...register("maxTurns", { valueAsNumber: true })}
-          />
-          <small>用量总览中「轮次 x/上限」的上限，默认 2000。仅显示，不打断运行。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced">
           <span>每站点会话上限</span>
           <input
             aria-label="最大会话数"

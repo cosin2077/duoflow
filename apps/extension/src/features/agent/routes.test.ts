@@ -95,6 +95,44 @@ describe("agent message routes", () => {
     });
   });
 
+  it("rechecks Tab ownership after computing an async UI context estimate", async () => {
+    const activeRun = run(7);
+    const snapshot = AgentSessionSnapshotSchema.parse({
+      run: activeRun,
+      conversation: {
+        id: activeRun.conversationId,
+        title: "fixture",
+        createdAt: 1,
+        updatedAt: 1,
+        revision: 1,
+      },
+      messages: [],
+    });
+    const moved = {
+      ...snapshot,
+      run: AgentRunSchema.parse({ ...activeRun, target: { ...activeRun.target, tabId: 9 } }),
+    };
+    const workflow = {
+      ...unusedConversationMethods(),
+      start: vi.fn(),
+      getSnapshot: vi.fn().mockResolvedValueOnce(snapshot).mockResolvedValue(moved),
+      findLatestForTab: vi.fn(async () => snapshot),
+      steer: vi.fn(),
+      stop: vi.fn(async () => undefined),
+    };
+    const handler = createAgentMessageHandler({
+      workflow: Promise.resolve(workflow),
+      documents: { get: () => undefined },
+      extensionId: "extension-id",
+    });
+    const result = await handler(request("agent.get", { runId: activeRun.id }), {
+      id: "extension-id",
+      tab: { id: 7 },
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: "PERMISSION_DENIED" } });
+    expect(result).not.toHaveProperty("value");
+  });
+
   it("starts trajectory recording only through the run's bound page tab", async () => {
     const activeRun = run(7);
     const snapshot = AgentSessionSnapshotSchema.parse({

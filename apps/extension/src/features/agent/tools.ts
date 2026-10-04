@@ -26,6 +26,7 @@ import {
   registerBrowserRuntimeTools,
 } from "./browser-runtime-tools";
 import { registerConversationTools } from "./conversation-tools";
+import { registerExtensionManagementTools } from "./extension-management-tools";
 import { FileSystemService, MAX_FILE_BYTES } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 import { registerFileTools } from "./file-tools";
@@ -351,6 +352,12 @@ export function createBrowserToolRegistry(
   registerModelProcessingTools(registry, dependencies.modelProcessing);
   registerFileSystemTool(registry, dependencies.fileSystem);
   registerAgentConfigTool(registry, dependencies.agentConfig);
+  registerExtensionManagementTools(
+    registry,
+    dependencies.agentConfig,
+    dependencies.fileSystem,
+    dependencies.database,
+  );
   if (dependencies.legacyAnnotationTools === true)
     registerReadingAidTools(registry, send, dependencies.database);
   registerBrowserRuntimeTools(registry, {

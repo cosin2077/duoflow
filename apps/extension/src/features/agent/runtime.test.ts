@@ -458,8 +458,6 @@ describe("page tool registry", () => {
         "resolve_text",
         "run_js",
         "run_skill_guide",
-        "save_skill",
-        "save_skill_draft",
         "scroll",
         "search_magnet",
         "select_option",

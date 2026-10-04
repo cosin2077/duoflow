@@ -81,6 +81,60 @@ function fixture(
 }
 
 describe("MultimodalFallback", () => {
+  it("projects known descriptions for an estimate without calling or writing auxiliary models", async () => {
+    const h = fixture();
+    await h.capabilities.setVisionSupportFor(profile, "unsupported");
+    const id = artifactId();
+    const current = message({ artifactIds: [id], descriptions: { [id]: "already known" } });
+    const projected = await h.fallback.prepare([current], {
+      profile,
+      signal: new AbortController().signal,
+      currentMessageId: current.id,
+      estimateOnly: true,
+    });
+    expect(projected[0]?.content).toContain("already known");
+    expect(projected[0]?.modelArtifactIds).toEqual([]);
+    expect(h.describeImage).not.toHaveBeenCalled();
+    expect(h.saveDescriptions).not.toHaveBeenCalled();
+    const unknown = message({ artifactIds: [artifactId()] });
+    const preview = await h.fallback.prepare([unknown], {
+      profile,
+      signal: new AbortController().signal,
+      currentMessageId: unknown.id,
+      estimateOnly: true,
+    });
+    expect(preview[0]?.content).toContain("当前模型不支持图片输入");
+    expect(h.describeImage).not.toHaveBeenCalled();
+  });
+
+  it("keeps text attachments when unsupported images are replaced by descriptions", async () => {
+    const database = new WebAssistDatabase(`mixed-${crypto.randomUUID()}`);
+    databases.push(database);
+    const capabilities = new ModelCapabilityRepository(database);
+    await capabilities.setVisionSupportFor(profile, "unsupported");
+    const image = artifactId();
+    const text = artifactId();
+    const describeImage = vi.fn(async () => ({ ok: true as const, text: "known picture" }));
+    const fallback = new MultimodalFallback({
+      capabilities,
+      describeImage,
+      saveDescriptions: async () => {},
+      getArtifact: async (id) => ({
+        mimeType: id === image ? "image/png" : "text/plain",
+        blob: new Blob(["fixture"]),
+      }),
+    });
+    const current = message({ artifactIds: [image, text] });
+    const prepared = await fallback.prepare([current], {
+      profile,
+      signal: new AbortController().signal,
+      currentMessageId: current.id,
+    });
+    expect(prepared[0]?.modelArtifactIds).toEqual([text]);
+    expect(prepared[0]?.content).toContain("known picture");
+    expect(describeImage).toHaveBeenCalledOnce();
+  });
+
   it("ignores failures unrelated to image input", async () => {
     const { fallback } = fixture();
     const current = message({ artifactIds: [artifactId()] });
