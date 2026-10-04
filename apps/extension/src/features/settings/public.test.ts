@@ -60,6 +60,7 @@ describe("public settings projection", () => {
     const projected = projectPublicSettings(settings());
 
     expect(PublicSettingsSnapshotSchema.parse(projected)).toEqual(projected);
+    expect(projected.agent.skipSettingsCloseConfirmation).toBe(false);
     expect(projected.status.providerConfigured).toBe(true);
     expect(JSON.stringify(projected)).not.toMatch(
       /provider-secret|server-secret|search-secret|private/,
@@ -86,13 +87,14 @@ describe("public settings projection", () => {
   it("merges public changes without clearing secrets or unrelated settings", () => {
     const current = settings();
     const next = applyPublicSettingsPatch(current, {
-      agent: { settingsDensity: "compact" },
+      agent: { settingsDensity: "compact", skipSettingsCloseConfirmation: true },
       capabilities: { showUsageStats: true },
       shortcuts: { panel: "ctrl+a" },
       pageLayout: { launcher: { x: 12, y: 24 } },
     });
 
     expect(next.agent.settingsDensity).toBe("compact");
+    expect(next.agent.skipSettingsCloseConfirmation).toBe(true);
     expect(next.capabilities.showUsageStats).toBe(true);
     expect(next.shortcuts.panel).toBe("ctrl+a");
     expect(next.providers.profiles[0]?.apiKey).toBe("provider-secret");

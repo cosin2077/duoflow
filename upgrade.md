@@ -42,11 +42,13 @@
 | --- | --- | --- |
 | 独立资源管理 | Chrome storage串行CAS与IndexedDB事务；Tools/指南/Prompt分域，存量工具保留可管理；同名不同域删除隔离 | Scripts/callable及五分区UI有候选真实浏览器证据，整体未闭环 |
 | 源码编辑保护 | Acorn AST而非求值/猜词法；精确字面量与模板/计算键遮蔽，未知动态键拒绝导出；版本绑定精确回写与完整fileRef分页 | 不是任意数据流的秘密证明，真实用户代码待验 |
+| 原生流生命周期 | Chrome background Fetch直接读取SSE，提前结束取消传输并释放reader；EOF不重复取消，保持已输出正文与原始错误语义 | 实际HTTP DONE后开放body关闭已验；真实Provider完整网络合同待验 |
 | 执行与存储 | 持久消息/未执行诊断脱敏，可信session保留原参数；稳定SHA兼容Chrome键重排；批准执行持lease、停止signal与终态回执 | 当前run工具定义保持冻结；下一run启停生效 |
 | 可调用脚本（候选） | 固定call_script入口支持同run新增调用，USER_SCRIPT复用网络/文件/工具broker；源码版本/文档审批、父owner、注入signal/generation/最终guard | 已验同run/旧审批/nested/编辑器/协作停止/超时，Archive元数据回归通过；完整新版本验收未完成 |
 | Memory管理 | Chrome storage正文/索引同snapshot及事务CAS，旧结构化IDB记录联合发现；精确版本编辑/启停/删除、长正文完整fileRef、stale编辑拒绝、inactive运行时过滤；兼容配置与归档 | contains跨两后端独立提交，失败给准确部分回执；历史hostname作用域保留，端口多来源冲突拒绝；真实账号/全区域差分未验 |
 | 任务用量 | request checkpoint先持久化，继续/刷新保持任务周期，旧未知用量不补零；idle估算不调用辅助模型 | 真实Provider账单口径待验 |
-| 面板与弹层 | visualViewport最大化不覆盖持久尺寸，Shadow根全局Esc一次关闭栈顶，IME保护 | 全UI状态差分未完成 |
+| 面板与弹层 | visualViewport最大化不覆盖持久尺寸，Shadow根栈顶Esc/IME保护；设置Esc失焦后确认，全局不再提醒待真实保存回执，基础设置页让位弹层而不抢焦点 | 本批有页面/真实options/刷新和严格设置视觉证据；全UI状态差分未完成 |
+| 长内容状态 | ResizeObserver、视口进入及图片load重测长消息，异步Markdown表格保留显式折叠与刷新状态 | 实际60行表格隐藏/刷新/展开已验；全部消息/阅读卡状态差分未完成 |
 
 ## 保留的产品约束
 

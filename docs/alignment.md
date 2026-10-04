@@ -14,7 +14,9 @@ Scripts/callable已在下一批候选接入生产注册、版本审批、实际U
 
 五分区实现已保存为候选提交c8ea414；Memory本批补齐旧正文/新索引与结构化记录的联合管理、启停/精确删除/内容编辑、分页与inactive搜索、真实审批/lease/CAS、旧草稿拒绝、长正文fileRef、运行时active目录及配置/归档索引保真。固定79969d2两项Memory双运行时差分通过；实际Chrome三项Memory流程通过，包括刷新后下一run排除停用正文。跨Chrome storage/IndexedDB的旧contains批量删除保持每个后端独立提交；第二后端失败返回明确部分完成回执，不声称全局原子。旧hostname Memory路径保留，端口/URL来源导入规范化，冲突来源拒绝覆盖。详见qa。
 
-下一步先追踪MV3唤醒握手的间歇失败，再补齐长消息中异步表格/图片折叠、设置Esc失焦/关闭确认、GM流式读取合同，核对退休manage_lifecycle_hooks旧模型入口；再迁移通用固定合同/索引/账本至79969d2，并为52个mapped区域补完整行为差分。Scripts/callable已有主Agent、nested审批/owner、中止/超时/归档/UI证据，继续区域级复核；不能只改版本号，也不能把本批回归数量换算为全区对齐。
+Esc/长内容下一批已实施：页面与真实options两次Esc、独立确认栈、全局不再提醒保存回执/失败重试；基础键盘层保留轨迹焦点，多笔保存关闭不掩盖旧失败；异步长表格隐藏/刷新/展开有实际Chrome证据，严格设置视觉仍通过。完整工作区2461项通过，详细见qa。
+
+下一步追踪MV3唤醒握手的间歇失败，网络流提前退出取消与旧manage_lifecycle_hooks模型入口退休已完成本批：86项Provider合同、脚本11项Chrome与真实HTTP开放body取消通过；下一步再迁移通用固定合同/索引/账本至79969d2，并为52个mapped区域补完整行为差分。Scripts/callable已有主Agent、nested审批/owner、中止/超时/归档/UI证据，继续区域级复核；不能只改版本号，也不能把本批回归数量换算为全区对齐。
 
 ## 上一轮已验证基线与证据
 
