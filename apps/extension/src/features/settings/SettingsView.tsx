@@ -8,6 +8,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { deepActiveElement } from "../../platform/ui/ui-root";
+import { useSettingsEscape } from "../../platform/ui/use-managed-dialog";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import {
   dismissPageToast,
@@ -48,6 +49,7 @@ import {
   permissionUpdate,
 } from "./permission-state";
 import { ServerView } from "./ServerView";
+import { SettingsCloseConfirmation } from "./SettingsCloseConfirmation";
 import { SettingsHeader } from "./SettingsHeader";
 import { SharedStoreManagerView } from "./SharedStoreManagerView";
 import { ShortcutsView } from "./ShortcutsView";
@@ -157,6 +159,16 @@ export function SettingsView({
   onClose?: () => void;
 }) {
   const [settings, setSettings] = useState<SettingsSnapshot>(emptySettings);
+  const [closeConfirmation, setCloseConfirmation] = useState(false);
+  const [closePreferenceError, setClosePreferenceError] = useState<string>();
+  const closeAfterSave = useRef(false);
+  const pendingSaves = useRef(new Set<Promise<SettingsSnapshot>>());
+  const closePreferenceOperation = useRef<Promise<SettingsSnapshot> | undefined>(undefined);
+  const [closeRetryAvailable, setCloseRetryAvailable] = useState(true);
+  const savingClosePreference = useRef(false);
+  const effectiveClose = onClose ?? (() => window.close());
+  const onCloseRef = useRef(effectiveClose);
+  onCloseRef.current = effectiveClose;
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [pendingSiteDrafts, setPendingSiteDrafts] = useState({
     provider: false,
@@ -189,6 +201,27 @@ export function SettingsView({
   const settingsSearchEmpty = useRef<HTMLParagraphElement>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const closeDialogRef = useSettingsEscape((event) => {
+    const editor = event
+      .composedPath()
+      .find(
+        (node): node is HTMLElement =>
+          node instanceof HTMLElement &&
+          node.matches("input,textarea,select,[contenteditable='true']") &&
+          node.closest(".wa-settings-view") !== null,
+      );
+    if (editor) {
+      editor.blur();
+      return;
+    }
+    if (
+      settingsRef.current.agent.skipSettingsCloseConfirmation &&
+      pendingSaves.current.size === 0 &&
+      !closePreferenceError
+    )
+      onCloseRef.current?.();
+    else setCloseConfirmation(true);
+  });
 
   useEffect(() => {
     let active = true;
@@ -322,10 +355,17 @@ export function SettingsView({
     settingsRef.current = optimistic;
     setSettings(optimistic);
     saving.current = true;
+    pendingSaves.current.add(operation);
     setSaveState("saving");
     setError(undefined);
+    setClosePreferenceError(undefined);
     void operation
       .then((saved) => {
+        pendingSaves.current.delete(operation);
+        if (closeAfterSave.current && pendingSaves.current.size === 0) {
+          closeAfterSave.current = false;
+          onCloseRef.current();
+        }
         if (sequence !== saveSequence.current) return;
         saving.current = false;
         showAdvancedDirty.current = false;
@@ -334,6 +374,7 @@ export function SettingsView({
         setSettings(saved);
         if (syncAdvanced) setShowAdvanced(optimistic.agent.showAdvancedSettings);
         setSaveState("saved");
+        savingClosePreference.current = false;
         setToasts((current) =>
           upsertPageToast(current, {
             id: `settings:${sequence}:saved`,
@@ -344,7 +385,21 @@ export function SettingsView({
         );
       })
       .catch((cause: unknown) => {
+        pendingSaves.current.delete(operation);
+        if (closeAfterSave.current || operation === closePreferenceOperation.current) {
+          setClosePreferenceError(
+            operation === closePreferenceOperation.current
+              ? "关闭提醒偏好保存失败，请重试"
+              : "部分配置未保存，请返回设置核对后重试",
+          );
+          setCloseRetryAvailable(operation === closePreferenceOperation.current);
+          closeAfterSave.current = false;
+        }
         if (sequence !== saveSequence.current) return;
+        if (savingClosePreference.current && operation === closePreferenceOperation.current)
+          setClosePreferenceError("关闭提醒偏好保存失败，请重试");
+        closeAfterSave.current = false;
+        savingClosePreference.current = false;
         saving.current = false;
         showAdvancedDirty.current = false;
         const restored = queuedExternalSettings.current ?? previous;
@@ -364,6 +419,18 @@ export function SettingsView({
           }),
         );
       });
+  };
+
+  const rememberClosePreference = () => {
+    const current = settingsRef.current;
+    const agent = { ...current.agent, skipSettingsCloseConfirmation: true };
+    setClosePreferenceError(undefined);
+    closeAfterSave.current = true;
+    savingClosePreference.current = true;
+    const operation = settingsSource.saveAgent(agent);
+    closePreferenceOperation.current = operation;
+    setCloseRetryAvailable(true);
+    save({ ...current, agent }, operation);
   };
 
   const saveServices = (patch: Partial<SettingsSnapshot["services"]>) => {
@@ -439,6 +506,7 @@ export function SettingsView({
     commitProvider(nextProfile, siteOverride);
   return (
     <main
+      ref={closeDialogRef}
       className={`wa-surface wa-settings-view wa-settings-${surface}`}
       data-settings-density={settings.agent.settingsDensity}
       onFocusCapture={(event) => {
@@ -471,6 +539,24 @@ export function SettingsView({
         }, 0);
       }}
     >
+      {closeConfirmation ? (
+        <SettingsCloseConfirmation
+          onCancel={() => {
+            closeAfterSave.current = false;
+            setCloseConfirmation(false);
+          }}
+          onConfirm={() => {
+            if (pendingSaves.current.size > 0) closeAfterSave.current = true;
+            else onCloseRef.current?.();
+          }}
+          onDontRemind={rememberClosePreference}
+          onRetry={rememberClosePreference}
+          saving={saveState === "saving"}
+          error={closePreferenceError}
+          retryAvailable={closeRetryAvailable}
+          canRemember={!hasInvalidSettings}
+        />
+      ) : null}
       <PageToastViewport
         toasts={toasts}
         onDismiss={(id) => setToasts((current) => dismissPageToast(current, id))}

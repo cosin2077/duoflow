@@ -162,6 +162,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       memoryRaw: settings.extensions.globalMemory,
       memoryRecordsRaw: JSON.stringify(settings.extensions.globalMemoryRecords),
       showAdvancedSettings: settings.agent.showAdvancedSettings,
+      skipSettingsCloseConfirmation: settings.agent.skipSettingsCloseConfirmation,
       showUsageStats: settings.capabilities.showUsageStats,
       maxConversations: settings.agent.maxConversations,
       historyDisplayMode: settings.agent.historyDisplayMode,
@@ -335,6 +336,9 @@ export function applyServerConfigPayload(
         : {}),
       ...(typeof chat.holdToExplainEnabled === "boolean"
         ? { holdToExplainEnabled: chat.holdToExplainEnabled }
+        : {}),
+      ...(typeof chat.skipSettingsCloseConfirmation === "boolean"
+        ? { skipSettingsCloseConfirmation: chat.skipSettingsCloseConfirmation }
         : {}),
       ...(typeof chat.showAdvancedSettings === "boolean"
         ? { showAdvancedSettings: chat.showAdvancedSettings }

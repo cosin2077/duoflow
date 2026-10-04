@@ -499,7 +499,7 @@
   overflow: hidden;
 }
 .wa-message-content-toggle:hover {
-  color: var(--wa-text);
+  color: var(--wa-ink);
   background: var(--wa-paper);
 }
 .wa-message-source-tag {
@@ -4147,4 +4147,29 @@ button[aria-busy="true"]:not([data-busy-cancellable])::after {
 .wa-stats-details div {
   margin-top: 5px;
   overflow-wrap: anywhere;
+}
+
+.wa-settings-close-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 40%);
+}
+.wa-settings-close-confirm {
+  width: min(420px, 100%);
+  padding: 20px;
+  border: 1px solid var(--wa-line);
+  border-radius: 12px;
+  background: var(--wa-paper-raised);
+  color: var(--wa-ink);
+  box-shadow: 0 16px 48px rgb(0 0 0 / 20%);
+}
+.wa-settings-close-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
 }

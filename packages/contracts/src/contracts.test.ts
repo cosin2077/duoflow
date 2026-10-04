@@ -826,6 +826,7 @@ describe("shared contracts", () => {
       historyDisplayMode: "context",
       settingsDensity: "medium",
       showAdvancedSettings: false,
+      skipSettingsCloseConfirmation: false,
       holdToExplainEnabled: true,
       llmRequestMode: "auto",
       reasoningBankEnabled: false,

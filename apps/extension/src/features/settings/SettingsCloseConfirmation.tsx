@@ -1,0 +1,84 @@
+import { createPortal } from "react-dom";
+import { useUiRoot } from "../../platform/ui/ui-root";
+import { useManagedDialog } from "../../platform/ui/use-managed-dialog";
+
+export function SettingsCloseConfirmation({
+  onCancel,
+  onConfirm,
+  onDontRemind,
+  onRetry,
+  saving,
+  error,
+  canRemember,
+  retryAvailable = true,
+}: {
+  onCancel(): void;
+  onConfirm(): void;
+  onDontRemind(): void;
+  onRetry(): void;
+  saving: boolean;
+  error?: string | undefined;
+  canRemember: boolean;
+  retryAvailable?: boolean;
+}) {
+  const root = useUiRoot();
+  const dialog = useManagedDialog<HTMLDivElement>(onCancel, "[data-settings-close-cancel]");
+  return createPortal(
+    <div className="wa-settings-close-backdrop" role="presentation">
+      <div
+        ref={dialog}
+        className="wa-settings-close-confirm"
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="确认关闭设置"
+        aria-describedby="wa-settings-close-message"
+      >
+        <p id="wa-settings-close-message">
+          {error
+            ? "配置保存失败，请重试保存后关闭。"
+            : saving
+              ? "正在保存配置，完成后关闭。"
+              : "确认关闭设置？已填写的配置会自动保存。"}
+        </p>
+        {error ? <p role="alert">{error}</p> : null}
+        <div className="wa-settings-close-actions">
+          <button
+            type="button"
+            className="wa-settings-button"
+            data-settings-close-cancel
+            onClick={onCancel}
+          >
+            取消
+          </button>
+          {error ? (
+            retryAvailable ? (
+              <button type="button" className="wa-settings-button" onClick={onRetry}>
+                重试保存并关闭
+              </button>
+            ) : null
+          ) : (
+            <>
+              <button
+                type="button"
+                className="wa-settings-button"
+                disabled={saving}
+                onClick={onConfirm}
+              >
+                确认关闭
+              </button>
+              <button
+                type="button"
+                className="wa-settings-button"
+                disabled={saving || !canRemember}
+                onClick={onDontRemind}
+              >
+                不再提醒
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>,
+    root.getOverlayContainer(),
+  );
+}
