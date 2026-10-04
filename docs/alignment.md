@@ -1,8 +1,8 @@
 # 上游对齐与完整性清单
 
-2026-10-04，继续实施固定上游 `0.75.8 / 5605017`：monitor、analyze_image、输出恢复、文件原件、Provider busy、会话执行记录与UI，并修复本机业务验收发现的DOM/iframe/解析/导航问题。
+2026-10-04，通用Oracle、合同索引与源码账本已迁至固定上游 `0.76.8 / 79969d2`；候选运行产物仍明确标注0.75.8，未认定完整新版本发布。
 
-**关键业务链已实施，完整对齐仍未闭环。** Client52mapped保持；新增差分不扩大为全部行为等价。上游冲突现已解决，当前目标固定为0.76.8/79969d2；仍保留其他人未提交的attach测试改动。最终结果见 [qa](../qa.md)。
+**关键业务链已实施，完整对齐仍未闭环。** 当前Client为28unreviewed、24mapped、1oracle-verified、1native-upgrade-verified；源码变化已退回复核，新增差分不扩大为全部行为等价。上游冲突现已解决，当前目标固定为0.76.8/79969d2；仍保留其他人未提交的attach测试改动。最终结果见 [qa](../qa.md)。
 
 ## 当前继续实施
 
@@ -16,7 +16,18 @@ Scripts/callable已在下一批候选接入生产注册、版本审批、实际U
 
 Esc/长内容下一批已实施：页面与真实options两次Esc、独立确认栈、全局不再提醒保存回执/失败重试；基础键盘层保留轨迹焦点，多笔保存关闭不掩盖旧失败；异步长表格隐藏/刷新/展开有实际Chrome证据，严格设置视觉仍通过。完整工作区2461项通过，详细见qa。
 
-下一步追踪MV3唤醒握手的间歇失败，网络流提前退出取消与旧manage_lifecycle_hooks模型入口退休已完成本批：86项Provider合同、脚本11项Chrome与真实HTTP开放body取消通过；下一步再迁移通用固定合同/索引/账本至79969d2，并为52个mapped区域补完整行为差分。Scripts/callable已有主Agent、nested审批/owner、中止/超时/归档/UI证据，继续区域级复核；不能只改版本号，也不能把本批回归数量换算为全区对齐。
+网络流提前退出取消与旧manage_lifecycle_hooks模型入口退休已完成：86项Provider合同、脚本11项Chrome与真实HTTP开放body取消通过。通用固定输入已迁移到79969d2；审计目录改采实际注册常量、排除未注册旧声明，当前69项静态Tool字段/必填零缺口；Guide get视图与长正文fileRef已补。下一步继续28个变化区域复核和24个mapped区域的完整行为差分，并追踪MV3唤醒握手间歇失败。Scripts/callable已有主Agent、nested审批/owner、中止/超时/归档/UI证据，继续区域级复核；不能只改版本号，也不能把本批回归数量换算为全区对齐。
+
+## 当前固定输入
+
+| 对象 | 当前事实 |
+| --- | --- |
+| 固定Git | 79969d2fc28219dc318e0c0534d44f97e6715eab；Client0.76.8，Server0.22.0 |
+| Client SHA | 3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2 |
+| 生产静态工具 | 69项；合同377c65ca6a87bcfa2a6be20d384dcf48cbb0e111895f74d645045b054b163c43；字段/必填检查通过，不代表所有行为等价 |
+| 行为测试目录 | 74文件；70afb97ac5011a69228846d9fe136350a367f2392388fe49128688dd2264570a |
+| 账本范围 | 39文件/92区域/82,512行；Client28unreviewed/24mapped/1oracle/1native，Server36source/2native |
+| 未闭环 | 严格source-ledger仍失败：52个Client区域；最新固定基线Chromium116/116通过；MV3握手曾间歇失败，根因未稳定复现；真实Provider/账号范围未明确 |
 
 ## 上一轮已验证基线与证据
 
@@ -80,7 +91,7 @@ mapped仅表示源码/路径/证据映射。行覆盖与单测总数不能证明
 
 | ID / 优先级 | 事实、影响与证据 | 后续完成条件 |
 | --- | --- | --- |
-| **A01 / P1** 基线与新漂移 | 0.75.8固定输入/指纹/索引/Server AST一致；后续0.76.8可固定读取、候选实现推进中 | busy/尺寸已实施；继续补79969d2的分区管理/可调用脚本等增量，fixed/live分开 |
+| **A01 / 继续复核** 基线与新漂移 | 当前通用输入/合同/索引/Server AST固定79969d2；产物仍0.75.8候选，52区完整差分未闭环 | busy/尺寸已实施；已补分区管理/可调用脚本/Memory/异步折叠/Esc/流取消；继续区域行为复核，fixed/live分开 |
 | **A02 / 已修复** 仓库检查 | 只排除随包 minified vendor；修复自有文件格式、导入和 hook 依赖；Biome 退出 0，保留既有 warnings | 后续新增代码继续遵循既定检查 |
 | **A03 / 已修复** Markdown | remark-gfm + CommonMark AST 位置处理，稳定共用表格组件；Main/Inline/阅读卡、代码内竖线、列表/引用、安全 URL，360/1280px 键盘滚动 | CommonMark 多 backtick 和容器语义明确属于原生差异；不复制上游解析缺陷 |
 | **A04 / 部分验收** UI | 主面板/会话行菜单、焦点、Tab/非模态栈、主题、窄面板输入布局、模型字段顺序、保存栏通过对应测试与严格视觉 Oracle | 尚非所有 Main/Inline/列表/设置状态的完整逐分支差分；0.75.8busy/尺寸已实施；完整全状态差分仍需补齐 |
@@ -104,63 +115,63 @@ P1 验收项是完成声明的阻断，不表示已确认可利用漏洞。没�
 
 ## 源码账本逐区索引
 
-以下是**固定 0.75.8 账本**的 54 个 Client 区域，非对后续0.76.8的全量验收。完整上游行号、符号、全部本地/测试路径和复核笔记保留在 [source ledger](upstream-source-ledger.json)；[surface index](upstream-surface-index.json) 保存工具/设置/路由表。
+以下是**当前固定0.76.8账本**的54个Client区域；源变化区域已退回unreviewed，mapped仍不代表完整行为验收。完整上游行号、符号、全部本地/测试路径和复核笔记保留在 [source ledger](upstream-source-ledger.json)；[surface index](upstream-surface-index.json) 保存工具/设置/路由表。
 
 | 区域 | 账本状态 | 本地主要入口 | 后续证据 |
 | --- | --- | --- | --- |
 | `metadata-bootstrap` | native-upgrade-verified | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[frame.content.ts](../apps/extension/entrypoints/frame.content.ts) | 保留已有证据，受影响时复验 |
-| `constants-shared-state` | mapped | [messages.ts](../packages/contracts/src/messages.ts)、[providers.ts](../packages/contracts/src/providers.ts) | 逐项差分/适用视觉与恢复 |
+| `constants-shared-state` | unreviewed | [messages.ts](../packages/contracts/src/messages.ts)、[providers.ts](../packages/contracts/src/providers.ts) | 逐项差分/适用视觉与恢复 |
 | `trajectory-recorder` | mapped | [recorder.ts](../apps/extension/src/features/trajectory/recorder.ts)、[provider.ts](../apps/extension/src/features/trajectory/provider.ts) | 逐项差分/适用视觉与恢复 |
-| `multi-session-runtime` | mapped | [conversation-state.ts](../apps/extension/src/features/agent/conversation-state.ts)、[runtime-recovery.ts](../apps/extension/src/features/agent/runtime-recovery.ts) | 逐项差分/适用视觉与恢复 |
+| `multi-session-runtime` | unreviewed | [conversation-state.ts](../apps/extension/src/features/agent/conversation-state.ts)、[runtime-recovery.ts](../apps/extension/src/features/agent/runtime-recovery.ts) | 逐项差分/适用视觉与恢复 |
 | `config-storage` | mapped | [file-system.ts](../apps/extension/src/features/agent/file-system.ts)、[file-system-tools.ts](../apps/extension/src/features/agent/file-system-tools.ts) | 逐项差分/适用视觉与恢复 |
-| `drive-backup` | mapped | [auth.ts](../apps/extension/src/features/drive/auth.ts)、[client.ts](../apps/extension/src/features/drive/client.ts) | 逐项差分/适用视觉与恢复 |
-| `long-running-state-tools` | mapped | [workflow.ts](../apps/extension/src/features/agent/workflow.ts)、[state-tools.ts](../apps/extension/src/features/agent/state-tools.ts) | 逐项差分/适用视觉与恢复 |
+| `drive-backup` | unreviewed | [auth.ts](../apps/extension/src/features/drive/auth.ts)、[client.ts](../apps/extension/src/features/drive/client.ts) | 逐项差分/适用视觉与恢复 |
+| `long-running-state-tools` | unreviewed | [workflow.ts](../apps/extension/src/features/agent/workflow.ts)、[state-tools.ts](../apps/extension/src/features/agent/state-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `dom-snapshot` | mapped | [dom-snapshot.ts](../apps/extension/src/content/dom-snapshot.ts)、[executor.ts](../apps/extension/src/content/executor.ts) | 逐项差分/适用视觉与恢复 |
 | `page-events` | mapped | [operation-pointer.ts](../apps/extension/src/content/operation-pointer.ts)、[dom-actions.ts](../apps/extension/src/content/dom-actions.ts) | 逐项差分/适用视觉与恢复 |
-| `selection-context` | mapped | [selection-toolbar.tsx](../apps/extension/src/features/research/selection-toolbar.tsx)、[reading-aid-context.ts](../apps/extension/src/features/research/reading-aid-context.ts) | 逐项差分/适用视觉与恢复 |
+| `selection-context` | unreviewed | [selection-toolbar.tsx](../apps/extension/src/features/research/selection-toolbar.tsx)、[reading-aid-context.ts](../apps/extension/src/features/research/reading-aid-context.ts) | 逐项差分/适用视觉与恢复 |
 | `network-dom-observer` | mapped | [network-observer.ts](../apps/extension/src/content/network-observer.ts)、[page-tool-api.ts](../apps/extension/src/content/page-tool-api.ts) | 逐项差分/适用视觉与恢复 |
-| `dom-edit-helpers` | mapped | [page-modifications.ts](../apps/extension/src/content/page-modifications.ts)、[memory-tools.ts](../apps/extension/src/features/agent/memory-tools.ts) | 逐项差分/适用视觉与恢复 |
-| `structured-ui` | mapped | [page-modifications.ts](../apps/extension/src/content/page-modifications.ts)、[page-modification-tools.ts](../apps/extension/src/features/agent/page-modification-tools.ts) | 逐项差分/适用视觉与恢复 |
+| `dom-edit-helpers` | unreviewed | [page-modifications.ts](../apps/extension/src/content/page-modifications.ts)、[memory-tools.ts](../apps/extension/src/features/agent/memory-tools.ts) | 逐项差分/适用视觉与恢复 |
+| `structured-ui` | unreviewed | [page-modifications.ts](../apps/extension/src/content/page-modifications.ts)、[page-modification-tools.ts](../apps/extension/src/features/agent/page-modification-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `magnet-search` | mapped | [research-tools.ts](../apps/extension/src/features/agent/research-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `console-capture` | mapped | [console-capture.content.ts](../apps/extension/entrypoints/console-capture.content.ts)、[page-console-capture.ts](../apps/extension/src/content/page-console-capture.ts) | 逐项差分/适用视觉与恢复 |
-| `builtin-tools` | mapped | [agent-config-tools.ts](../apps/extension/src/features/agent/agent-config-tools.ts)、[agent-status-tools.ts](../apps/extension/src/features/agent/agent-status-tools.ts) | 逐项差分/适用视觉与恢复 |
+| `builtin-tools` | unreviewed | [agent-config-tools.ts](../apps/extension/src/features/agent/agent-config-tools.ts)、[agent-status-tools.ts](../apps/extension/src/features/agent/agent-status-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `verification-tools` | mapped | [research-verification.ts](../apps/extension/src/features/agent/research-verification.ts)、[file-tools.ts](../apps/extension/src/features/agent/file-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `result-timeout` | mapped | [dispatcher.ts](../apps/extension/src/features/tools/dispatcher.ts)、[registry.ts](../apps/extension/src/features/tools/registry.ts) | 逐项差分/适用视觉与恢复 |
-| `tool-execution-boundary` | mapped | [registry.ts](../apps/extension/src/features/tools/registry.ts)、[dispatcher.ts](../apps/extension/src/features/tools/dispatcher.ts) | 逐项差分/适用视觉与恢复 |
-| `server-tools` | mapped | [server-tools.ts](../apps/extension/src/features/agent/server-tools.ts)、[config.ts](../apps/extension/src/features/server/config.ts) | 逐项差分/适用视觉与恢复 |
-| `tool-registry` | mapped | [tools.ts](../apps/extension/src/features/agent/tools.ts)、[drive-adapter.ts](../apps/extension/src/features/agent/drive-adapter.ts) | 逐项差分/适用视觉与恢复 |
+| `tool-execution-boundary` | unreviewed | [registry.ts](../apps/extension/src/features/tools/registry.ts)、[dispatcher.ts](../apps/extension/src/features/tools/dispatcher.ts) | 逐项差分/适用视觉与恢复 |
+| `server-tools` | unreviewed | [server-tools.ts](../apps/extension/src/features/agent/server-tools.ts)、[config.ts](../apps/extension/src/features/server/config.ts) | 逐项差分/适用视觉与恢复 |
+| `tool-registry` | unreviewed | [tools.ts](../apps/extension/src/features/agent/tools.ts)、[drive-adapter.ts](../apps/extension/src/features/agent/drive-adapter.ts) | 逐项差分/适用视觉与恢复 |
 | `screenshot-engine` | mapped | [screenshot-limits.ts](../apps/extension/src/features/agent/screenshot-limits.ts)、[page-tools.ts](../apps/extension/src/features/agent/page-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `screenshot-recognition` | mapped | [PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx)、[source.ts](../apps/extension/src/features/capture/source.ts) | 逐项差分/适用视觉与恢复 |
 | `attachments` | mapped | [PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx)、[file-system.ts](../apps/extension/src/features/agent/file-system.ts) | 逐项差分/适用视觉与恢复 |
-| `iframe-renderer` | mapped | [preview.tsx](../apps/extension/src/features/artifacts/preview.tsx)、[ArtifactView.tsx](../apps/extension/src/features/artifacts/ArtifactView.tsx) | 逐项差分/适用视觉与恢复 |
+| `iframe-renderer` | unreviewed | [preview.tsx](../apps/extension/src/features/artifacts/preview.tsx)、[ArtifactView.tsx](../apps/extension/src/features/artifacts/ArtifactView.tsx) | 逐项差分/适用视觉与恢复 |
 | `custom-tools` | mapped | [runtime-customization.ts](../apps/extension/src/features/agent/runtime-customization.ts)、[privileged-custom-tool-fetch.ts](../apps/extension/src/features/agent/privileged-custom-tool-fetch.ts) | 逐项差分/适用视觉与恢复 |
-| `network-layer` | mapped | [openai-compatible.ts](../packages/agent-core/src/providers/openai-compatible.ts)、[anthropic.ts](../packages/agent-core/src/providers/anthropic.ts) | 逐项差分/适用视觉与恢复 |
+| `network-layer` | unreviewed | [openai-compatible.ts](../packages/agent-core/src/providers/openai-compatible.ts)、[anthropic.ts](../packages/agent-core/src/providers/anthropic.ts) | 逐项差分/适用视觉与恢复 |
 | `annotations` | mapped | [annotation-renderer.ts](../apps/extension/src/features/research/annotation-renderer.ts)、[annotation-v3.ts](../apps/extension/src/features/research/annotation-v3.ts) | 逐项差分/适用视觉与恢复 |
-| `conversation-anchors` | mapped | [research-anchors.ts](../apps/extension/src/features/research/research-anchors.ts)、[anchor-deletion.ts](../apps/extension/src/features/research/anchor-deletion.ts) | 逐项差分/适用视觉与恢复 |
+| `conversation-anchors` | unreviewed | [research-anchors.ts](../apps/extension/src/features/research/research-anchors.ts)、[anchor-deletion.ts](../apps/extension/src/features/research/anchor-deletion.ts) | 逐项差分/适用视觉与恢复 |
 | `selection-toolbar` | mapped | [selection-toolbar.tsx](../apps/extension/src/features/research/selection-toolbar.tsx)、[selection-operation-marker.ts](../apps/extension/src/features/research/selection-operation-marker.ts) | 逐项差分/适用视觉与恢复 |
 | `mouse-activity` | oracle-verified | [mouse-activity.ts](../apps/extension/src/content/mouse-activity.ts)、[executor.ts](../apps/extension/src/content/executor.ts) | 保留已有证据，受影响时复验 |
 | `annotation-toolbar` | mapped | [research-anchor-icons.tsx](../apps/extension/src/features/research/research-anchor-icons.tsx)、[PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx) | 逐项差分/适用视觉与恢复 |
 | `translation` | mapped | [translation.ts](../apps/extension/src/features/research/translation.ts)、[inline-agent.tsx](../apps/extension/src/features/research/inline-agent.tsx) | 逐项差分/适用视觉与恢复 |
 | `inline-agent` | mapped | [inline-agent.tsx](../apps/extension/src/features/research/inline-agent.tsx)、[research-anchors.ts](../apps/extension/src/features/research/research-anchors.ts) | 逐项差分/适用视觉与恢复 |
 | `llm-client` | mapped | [openai-compatible.ts](../packages/agent-core/src/providers/openai-compatible.ts)、[anthropic.ts](../packages/agent-core/src/providers/anthropic.ts) | 逐项差分/适用视觉与恢复 |
-| `agent-subagents` | mapped | [sub-agents.ts](../packages/agent-core/src/agent/sub-agents.ts)、[sub-agent.ts](../apps/extension/src/features/agent/sub-agent.ts) | 逐项差分/适用视觉与恢复 |
-| `usage` | mapped | [workflow.ts](../apps/extension/src/features/agent/workflow.ts)、[usage-counters.ts](../apps/extension/src/features/agent/usage-counters.ts) | 逐项差分/适用视觉与恢复 |
+| `agent-subagents` | unreviewed | [sub-agents.ts](../packages/agent-core/src/agent/sub-agents.ts)、[sub-agent.ts](../apps/extension/src/features/agent/sub-agent.ts) | 逐项差分/适用视觉与恢复 |
+| `usage` | unreviewed | [workflow.ts](../apps/extension/src/features/agent/workflow.ts)、[usage-counters.ts](../apps/extension/src/features/agent/usage-counters.ts) | 逐项差分/适用视觉与恢复 |
 | `auto-steering` | mapped | [auto-steering-context.ts](../apps/extension/src/features/agent/auto-steering-context.ts)、[workflow.ts](../apps/extension/src/features/agent/workflow.ts) | 逐项差分/适用视觉与恢复 |
-| `reasoning-bank` | mapped | [failure-reflection.ts](../apps/extension/src/features/agent/failure-reflection.ts)、[memory.ts](../apps/extension/src/features/research/memory.ts) | 逐项差分/适用视觉与恢复 |
+| `reasoning-bank` | unreviewed | [failure-reflection.ts](../apps/extension/src/features/agent/failure-reflection.ts)、[memory.ts](../apps/extension/src/features/research/memory.ts) | 逐项差分/适用视觉与恢复 |
 | `markdown` | mapped | [SafeMarkdown.tsx](../apps/extension/src/features/chat/SafeMarkdown.tsx)、[MessageList.tsx](../apps/extension/src/features/chat/MessageList.tsx) | 逐项差分/适用视觉与恢复 |
-| `ui-css` | mapped | [tokens.css](../apps/extension/src/styles/tokens.css)、[mount-page-shell.tsx](../apps/extension/src/content/mount-page-shell.tsx) | 逐项差分/适用视觉与恢复 |
-| `floating-layout` | mapped | [panel-geometry.ts](../apps/extension/src/features/chat/panel-geometry.ts)、[PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx) | 逐项差分/适用视觉与恢复 |
-| `host-accommodation` | mapped | [mount-page-shell.tsx](../apps/extension/src/content/mount-page-shell.tsx)、[page-content.ts](../apps/extension/src/content/page-content.ts) | 逐项差分/适用视觉与恢复 |
+| `ui-css` | unreviewed | [tokens.css](../apps/extension/src/styles/tokens.css)、[mount-page-shell.tsx](../apps/extension/src/content/mount-page-shell.tsx) | 逐项差分/适用视觉与恢复 |
+| `floating-layout` | unreviewed | [panel-geometry.ts](../apps/extension/src/features/chat/panel-geometry.ts)、[PageAgentApp.tsx](../apps/extension/src/app/PageAgentApp.tsx) | 逐项差分/适用视觉与恢复 |
+| `host-accommodation` | unreviewed | [mount-page-shell.tsx](../apps/extension/src/content/mount-page-shell.tsx)、[page-content.ts](../apps/extension/src/content/page-content.ts) | 逐项差分/适用视觉与恢复 |
 | `conversation-list` | mapped | [ConversationMenu.tsx](../apps/extension/src/features/chat/ConversationMenu.tsx)、[history-display.ts](../apps/extension/src/features/chat/history-display.ts) | 逐项差分/适用视觉与恢复 |
-| `message-render` | mapped | [MessageList.tsx](../apps/extension/src/features/chat/MessageList.tsx)、[Trace.tsx](../apps/extension/src/features/chat/Trace.tsx) | 逐项差分/适用视觉与恢复 |
-| `stream-render` | mapped | [MessageList.tsx](../apps/extension/src/features/chat/MessageList.tsx)、[Trace.tsx](../apps/extension/src/features/chat/Trace.tsx) | 逐项差分/适用视觉与恢复 |
+| `message-render` | unreviewed | [MessageList.tsx](../apps/extension/src/features/chat/MessageList.tsx)、[Trace.tsx](../apps/extension/src/features/chat/Trace.tsx) | 逐项差分/适用视觉与恢复 |
+| `stream-render` | unreviewed | [MessageList.tsx](../apps/extension/src/features/chat/MessageList.tsx)、[Trace.tsx](../apps/extension/src/features/chat/Trace.tsx) | 逐项差分/适用视觉与恢复 |
 | `tool-render` | mapped | [MessageList.tsx](../apps/extension/src/features/chat/MessageList.tsx)、[Trace.tsx](../apps/extension/src/features/chat/Trace.tsx) | 逐项差分/适用视觉与恢复 |
-| `attachment-tray` | mapped | [AttachmentTray.tsx](../apps/extension/src/features/chat/AttachmentTray.tsx)、[AttachmentDropZone.tsx](../apps/extension/src/features/chat/AttachmentDropZone.tsx) | 逐项差分/适用视觉与恢复 |
-| `settings-ui` | mapped | [SettingsShell.tsx](../apps/extension/src/features/settings/SettingsShell.tsx)、[SettingsView.tsx](../apps/extension/src/features/settings/SettingsView.tsx) | 逐项差分/适用视觉与恢复 |
-| `conversation-operations` | mapped | [Composer.tsx](../apps/extension/src/features/chat/Composer.tsx)、[MessageQueue.tsx](../apps/extension/src/features/chat/MessageQueue.tsx) | 逐项差分/适用视觉与恢复 |
-| `custom-tool-modal` | mapped | [ExtensionsView.tsx](../apps/extension/src/features/settings/ExtensionsView.tsx)、[PageExtensionsView.tsx](../apps/extension/src/features/settings/PageExtensionsView.tsx) | 逐项差分/适用视觉与恢复 |
-| `mount-chat` | mapped | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[frame.content.ts](../apps/extension/entrypoints/frame.content.ts) | 逐项差分/适用视觉与恢复 |
-| `lifecycle-hooks` | mapped | [lifecycle-hooks-schema.ts](../apps/extension/src/features/agent/lifecycle-hooks-schema.ts)、[lifecycle-hooks.ts](../apps/extension/src/features/agent/lifecycle-hooks.ts) | 逐项差分/适用视觉与恢复 |
+| `attachment-tray` | unreviewed | [AttachmentTray.tsx](../apps/extension/src/features/chat/AttachmentTray.tsx)、[AttachmentDropZone.tsx](../apps/extension/src/features/chat/AttachmentDropZone.tsx) | 逐项差分/适用视觉与恢复 |
+| `settings-ui` | unreviewed | [SettingsShell.tsx](../apps/extension/src/features/settings/SettingsShell.tsx)、[SettingsView.tsx](../apps/extension/src/features/settings/SettingsView.tsx) | 逐项差分/适用视觉与恢复 |
+| `conversation-operations` | unreviewed | [Composer.tsx](../apps/extension/src/features/chat/Composer.tsx)、[MessageQueue.tsx](../apps/extension/src/features/chat/MessageQueue.tsx) | 逐项差分/适用视觉与恢复 |
+| `custom-tool-modal` | unreviewed | [ExtensionsView.tsx](../apps/extension/src/features/settings/ExtensionsView.tsx)、[PageExtensionsView.tsx](../apps/extension/src/features/settings/PageExtensionsView.tsx) | 逐项差分/适用视觉与恢复 |
+| `mount-chat` | unreviewed | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[frame.content.ts](../apps/extension/entrypoints/frame.content.ts) | 逐项差分/适用视觉与恢复 |
+| `lifecycle-hooks` | unreviewed | [lifecycle-hooks-schema.ts](../apps/extension/src/features/agent/lifecycle-hooks-schema.ts)、[lifecycle-hooks.ts](../apps/extension/src/features/agent/lifecycle-hooks.ts) | 逐项差分/适用视觉与恢复 |
 | `startup` | mapped | [index.ts](../apps/extension/entrypoints/content.content/index.ts)、[background.ts](../apps/extension/entrypoints/background.ts) | 逐项差分/适用视觉与恢复 |
 
 Server 38 个文件对应的路径与 AST 证据亦在账本中。`auth/auth-tenant` 的回环匿名策略与 `version` 为两个登记原生差异；其余 36 的 source-verified 只适用于固定源文件指纹。本轮固定Server AST通过；后续Client变化不扩大为实时完整对齐。

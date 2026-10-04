@@ -34,7 +34,7 @@ test.afterAll(async () => {
 test("loads the exact upstream userscript with complete GM coverage", async () => {
   const oracle = await readUpstreamOracle();
 
-  expect(oracle.version).toBe("0.75.8");
+  expect(oracle.version).toBe("0.76.8");
   expect(oracle.sha256).toMatch(/^[0-9a-f]{64}$/u);
   expect(oracle.serverVersion).toBe("0.22.0");
   expect(oracle.serverSha256).toBe(
@@ -43,6 +43,17 @@ test("loads the exact upstream userscript with complete GM coverage", async () =
   expect(oracle.uiSha256).toBe("7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df");
   expect(oracle.grantedGmApis).toEqual(expectedGmApis);
   expect([...supportedGmApis].sort()).toEqual(expectedGmApis);
+});
+
+test("keeps explicit historical and current Oracle inputs separate", async () => {
+  const historical = await readUpstreamOracle("0.75.8");
+  const current = await readUpstreamOracle("0.76.8");
+  expect(historical.version).toBe("0.75.8");
+  expect(historical.sha256).toBe(
+    "c20748c4f82f3f4f6193780a4ae7e6e10e7666b4058ca1ba9d4ff09b8b858b3b",
+  );
+  expect(current.version).toBe("0.76.8");
+  expect(current.sha256).toBe("3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2");
 });
 
 test("provides an executable html2canvas resource fixture to the upstream loader", async ({
@@ -305,4 +316,194 @@ test("renders upstream FAB, main panel and Settings in isolated Chromium", async
   });
   expect(oracleState).not.toBeNull();
   expect(oracleState?.unsupportedCalls).toEqual([]);
+});
+
+test("emulates current GM native streams before EOF and records consumer cancellation", async ({
+  page,
+}) => {
+  await page.addInitScript({ content: buildUpstreamInitScript("") });
+  await page.goto(`${server.primaryUrl}/basic`);
+  const result = await page.evaluate(async (url) => {
+    const runtime = window as typeof window & {
+      GM_xmlhttpRequest?: (options: {
+        url: string;
+        responseType: string;
+        onloadstart(response: { response: ReadableStream<Uint8Array>; status: number }): void;
+        onload(): void;
+        onerror(error: unknown): void;
+      }) => { abort(): void };
+      __waOracle?: { requests: Array<{ outcome?: string }> };
+    };
+    let loaded = false;
+    const stream = await new Promise<ReadableStream<Uint8Array>>((resolve, reject) =>
+      runtime.GM_xmlhttpRequest?.({
+        url,
+        responseType: "stream",
+        onloadstart(response) {
+          resolve(response.response);
+        },
+        onload() {
+          loaded = true;
+        },
+        onerror: reject,
+      }),
+    );
+    const reader = stream.getReader();
+    const first = await reader.read();
+    const beforeEof = loaded;
+    await reader.cancel();
+    reader.releaseLock();
+    return {
+      first: new TextDecoder().decode(first.value),
+      beforeEof,
+      outcome: runtime.__waOracle?.requests.at(-1)?.outcome,
+    };
+  }, `${server.primaryUrl}/oracle-stream`);
+  expect(result).toEqual({ first: "first", beforeEof: false, outcome: "aborted" });
+});
+
+test("exposes a streamed HTTP error body to the GM error handler without a success consumer", async ({
+  page,
+}) => {
+  await page.addInitScript({ content: buildUpstreamInitScript("") });
+  await page.goto(`${server.primaryUrl}/basic`);
+  const result = await page.evaluate(async (url) => {
+    const runtime = window as typeof window & {
+      GM_xmlhttpRequest?: (options: {
+        url: string;
+        responseType: string;
+        onload(response: { response: ReadableStream<Uint8Array>; status: number }): void;
+        onerror(error: unknown): void;
+      }) => { abort(): void };
+    };
+    return new Promise<{ status: number; body: string }>((resolve, reject) =>
+      runtime.GM_xmlhttpRequest?.({
+        url,
+        responseType: "stream",
+        async onload(response) {
+          try {
+            resolve({
+              status: response.status,
+              body: await new Response(response.response).text(),
+            });
+          } catch (error) {
+            reject(error);
+          }
+        },
+        onerror: reject,
+      }),
+    );
+  }, `${server.primaryUrl}/oracle-missing`);
+  expect(result).toEqual({ status: 404, body: "not found" });
+});
+
+test("records one GM stream abort and preserves the terminal outcome after its timeout deadline", async ({
+  page,
+}) => {
+  await page.addInitScript({ content: buildUpstreamInitScript("") });
+  await page.goto(`${server.primaryUrl}/basic`);
+  const result = await page.evaluate(async (url) => {
+    const runtime = window as typeof window & {
+      GM_xmlhttpRequest?: (options: {
+        url: string;
+        responseType: string;
+        timeout: number;
+        onloadstart(response: { response: ReadableStream<Uint8Array> }): void;
+        onabort(): void;
+        ontimeout(): void;
+        onerror(): void;
+      }) => { abort(): void };
+      __waOracle?: { requests: Array<{ outcome?: string }> };
+    };
+    let aborts = 0,
+      timeouts = 0,
+      errors = 0;
+    const ready = new Promise<ReadableStream<Uint8Array>>((resolve) => {
+      const request = runtime.GM_xmlhttpRequest?.({
+        url,
+        responseType: "stream",
+        timeout: 250,
+        onloadstart(response) {
+          request?.abort();
+          resolve(response.response);
+        },
+        onabort() {
+          aborts++;
+        },
+        ontimeout() {
+          timeouts++;
+        },
+        onerror() {
+          errors++;
+        },
+      });
+    });
+    const body = await ready;
+    const reader = body.getReader();
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+    await new Promise((resolve) => window.setTimeout(resolve, 300));
+    return { aborts, timeouts, errors, outcome: runtime.__waOracle?.requests.at(-1)?.outcome };
+  }, `${server.primaryUrl}/oracle-stream`);
+  expect(result).toEqual({ aborts: 1, timeouts: 0, errors: 0, outcome: "aborted" });
+});
+
+test("finishes a GM Oracle reader when abort races with a transport EOF", async ({ page }) => {
+  await page.addInitScript({ content: buildUpstreamInitScript("") });
+  await page.goto(`${server.primaryUrl}/basic`);
+  const result = await page.evaluate(async () => {
+    const nativeFetch = window.fetch;
+    const runtime = window as typeof window & {
+      GM_xmlhttpRequest?: (options: {
+        url: string;
+        responseType: string;
+        onloadstart(response: { response: ReadableStream<Uint8Array> }): void;
+        onabort(): void;
+      }) => { abort(): void };
+    };
+    window.fetch = async (_url, init) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            init?.signal?.addEventListener("abort", () => controller.close(), { once: true });
+          },
+        }),
+      );
+    let aborts = 0;
+    let request: { abort(): void } | undefined;
+    try {
+      const body = await new Promise<ReadableStream<Uint8Array>>((resolve) => {
+        request = runtime.GM_xmlhttpRequest?.({
+          url: "https://fixture.invalid/controlled-eof",
+          responseType: "stream",
+          onloadstart(response) {
+            resolve(response.response);
+          },
+          onabort() {
+            aborts++;
+          },
+        });
+      });
+      const reader = body.getReader();
+      const read = reader.read();
+      request?.abort();
+      let timer: number | undefined;
+      try {
+        const settled = await Promise.race([
+          read.then((value) => ({ settled: true, done: value.done })),
+          new Promise<{ settled: false; done?: boolean }>((resolve) => {
+            timer = window.setTimeout(() => resolve({ settled: false }), 1000);
+          }),
+        ]);
+        return { ...settled, aborts };
+      } finally {
+        if (timer !== undefined) window.clearTimeout(timer);
+        await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
+      }
+    } finally {
+      window.fetch = nativeFetch;
+    }
+  });
+  expect(result).toEqual({ settled: true, done: true, aborts: 1 });
 });

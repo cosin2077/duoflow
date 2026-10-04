@@ -241,7 +241,7 @@ const CLIENT_REGIONS = [
     id: "usage",
     domain: "usage",
     anchor: sourceLineAnchor(
-      "// ---------- 用量统计：轮次 / 上下文 / 累计 token / 单轮耗时（设置「显示用量总览」开启后展示） ----------",
+      "// ---------- 用量统计：本次轮次 / 当前上下文 / 本次 token / 单轮耗时 ----------",
     ),
   },
   {

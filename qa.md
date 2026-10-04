@@ -71,6 +71,16 @@ Memory阶段bdd5dc3之后，页面SettingsShell与真实options/sidepanel接入E
 
 验证：退休目录91项、真实callable/lifecycle11/11通过；Provider/SSE/retry/LLM差分86项通过，其中3项新的native流生命周期回归；最新全工作区2464项通过（Extension1921/Core192/Contracts64/Server217/Companion26/scripts44）。最新全包typecheck/build、Biome、repo audit/diff check通过；真实HTTP取消1/1通过（2.5秒）。两轴末轮未见本批新阻断。上游GM stream使用油猴原生reader/req，本项目直接使用Fetch stream，未引入GM模拟双传输；该证据不是所有网络边界已完整对齐。
 
+## 固定基线迁移候选
+
+243758b之后将通用Git输入从5605017迁至79969d2（Client0.76.8/SHA3e6eac1a…）；显式历史Oracle仍独立固定旧Git/hash，并新增两个版本输入隔离检查。扩展产物仍0.75.8候选，未仅修改数字宣称新版本完成。
+
+审计曾只按旧声明常量提取目录，漏新manager且误计未注册save_skill/manage_lifecycle_hooks。现按本固定源码实际rebuildToolRegistry static refs采集：69Tool、合同377c65ca…；74行为文件/hash70afb97a…。完整Tool验证夹具接入真实SettingsStore/ScriptManagementService，69项注册、schema字段/枚举/required零缺口；Guide metadata不含正文，definition/source返回流程指南，不虚构JS实现，长正文完整fileRef；上游shared token字段在guide域本就不参与Tool凭据恢复，照合同接受。
+
+账本重新生成39文件/92区域/82,512行：Client29源变化区域先自动unreviewed；metadata-bootstrap 261行版本中性逐字比较完全相同，最新Chrome两项host-bootstrap通过后明确恢复既有native-upgrade状态，最终28unreviewed/24mapped/1oracle/1native。24mapped及1既有oracle区域源hash未变才保留；Server36source/2native且38模块AST审计通过。严格source-ledger仍明确失败于52区域，没有放宽完成标准。旧0.75.8基线统计在下节仅作历史事实。
+
+新用量Oracle首轮6项失败因recordAgentTurn新增ensureTaskUsage/setUsageContext依赖未纳入；现提取真实依赖而非mock实现，会话累计/本次任务9项通过。Tool/Guide74定向通过，脚本44通过；固定指纹/index/Server AST/ledger-progress均通过。实际Chromium9/9：真实管理/跨页编辑2项、当前/历史输入/GM基础/上游UI7项；GM responseType=stream Oracle随后新增真实首块/EOF前取消与404body读取；两轴发现abort/timeout/error终态重复风险后改共用一次finish并增加首块后request.abort→reader.cancel→过timeout deadline的回归，1次abort/0timeout/0error且终态不覆盖。另补取消与EOF竞态始终关闭wrapper/release reader，避免pending read挂起；完整GM Oracle11/11通过。当前基线完整Chromium116/116通过（5.4分钟），含此前MV3启动握手用例；间歇失败根因尚未稳定复现，不能称已修复。全工作区2465项通过（Extension1922/Core192/Contracts64/Server217/Companion26/scripts44）；全包types/build、Biome及审计通过。
+
 ## 已合入0.75.8结果
 
 | 检查 | 结果 | 证据范围 |

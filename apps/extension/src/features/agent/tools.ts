@@ -382,6 +382,7 @@ export function createBrowserToolRegistry(
     dependencies.crossTab ?? {
       execute: async () => ({ ok: false, error: "cross_tab_runtime_unavailable" }),
     },
+    dependencies.fileSystem,
   );
   registerScriptTools(registry, dependencies.scripts, dependencies.fileSystem);
   registerAgentStatusTools(registry, dependencies.database);
