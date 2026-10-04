@@ -25,12 +25,12 @@ export async function extensionRevision(value: unknown): Promise<string> {
   return `sha256:${await canonicalSha256Digest(value)}`;
 }
 
-function nameOf(value: unknown): string {
+function nameOf(value: unknown, staticOnly = false): string {
   if (!value || typeof value !== "object") return "";
   const node = value as AstNode;
-  if (typeof node.name === "string") return node.name;
+  if (typeof node.name === "string") return staticOnly ? "" : node.name;
   if (typeof node.value === "string") return node.value;
-  if (node.type === "MemberExpression") return nameOf(node.property);
+  if (node.type === "MemberExpression") return staticOnly ? "" : nameOf(node.property);
   if (
     node.type === "TemplateLiteral" &&
     Array.isArray(node.quasis) &&
@@ -45,8 +45,11 @@ function nameOf(value: unknown): string {
         ),
       )
       .join("");
-  if (node.type === "BinaryExpression" && node.operator === "+")
-    return nameOf(node.left) + nameOf(node.right);
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    const left = nameOf(node.left, staticOnly);
+    const right = nameOf(node.right, staticOnly);
+    return staticOnly && (!left || !right) ? "" : left + right;
+  }
   return "";
 }
 function children(node: AstNode): AstNode[] {
@@ -104,8 +107,17 @@ export class ExtensionSourceProtection {
     const ranges: { start: number; end: number; comment?: boolean }[] = [];
     const secrets = new Set<string>();
     const walk = (node: AstNode, sensitive = false) => {
-      if (node.type === "Property" && node.computed === true && !nameOf(node.key))
+      if (node.type === "Property" && node.computed === true && !nameOf(node.key, true))
         fail("动态计算字段无法安全判断凭据，请在用户编辑器编辑");
+      if (node.type === "AssignmentExpression" && node.left && typeof node.left === "object") {
+        const target = node.left as AstNode;
+        if (
+          target.type === "MemberExpression" &&
+          target.computed === true &&
+          !nameOf(target.property, true)
+        )
+          fail("动态写入字段无法安全判断凭据，请在用户编辑器编辑");
+      }
       const assigned =
         node.type === "VariableDeclarator"
           ? nameOf(node.id)

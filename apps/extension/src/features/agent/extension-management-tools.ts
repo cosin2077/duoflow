@@ -24,6 +24,7 @@ const MANAGEMENT_NAMES = new Set([
   "manage_system_prompt",
   "manage_scripts",
   "manage_memory",
+  "call_script",
 ]);
 export function assertManagementContext(context: ToolExecutionContext): void {
   context.signal?.throwIfAborted();
@@ -127,6 +128,48 @@ function validateTool(value: unknown): CustomTool {
   return tool;
 }
 
+export async function boundedExtensionBody(
+  body: Record<string, unknown>,
+  context: ToolExecutionContext,
+  name: string,
+  filesystem?: FileSystemService,
+): Promise<Record<string, unknown>> {
+  const content = JSON.stringify(body);
+  if (content.length <= 12000) return body;
+  if (!filesystem || !context.conversationId)
+    throw domainError("QUOTA_EXCEEDED", "长正文需要当前会话文件工作区；不会返回截断的源码");
+  const result = z
+    .object({
+      ok: z.boolean().optional(),
+      file: z.object({ fileRef: z.string() }).passthrough().optional(),
+    })
+    .passthrough()
+    .parse(
+      await filesystem.execute(
+        {
+          action: "write",
+          path: `artifacts/extensions/${crypto.randomUUID()}.json`,
+          mode: "create",
+          content,
+          contentType: "application/json",
+        },
+        {
+          workspaceId: `origin:${new URL(context.site).origin}:conversation:${context.conversationId}`,
+          ownerConvId: context.conversationId,
+          ...(context.signal === undefined ? {} : { signal: context.signal }),
+        },
+      ),
+    );
+  const file = result.file;
+  if (result.ok === false || !file?.fileRef) throw domainError("INTERNAL", "长正文产物保存失败");
+  return {
+    fileRef: file.fileRef,
+    chars: content.length,
+    readArgs: { action: "read", fileRef: file.fileRef, maxOutputTokens: 2000 },
+    toolName: name,
+  };
+}
+
 export function registerExtensionManagementTools(
   registry: ToolRegistry,
   adapter: AgentConfigSettingsAdapter | undefined,
@@ -173,46 +216,6 @@ export function registerExtensionManagementTools(
             version,
           }),
       );
-  };
-  const bounded = async (
-    body: Record<string, unknown>,
-    context: ToolExecutionContext,
-    name: string,
-  ) => {
-    const content = JSON.stringify(body);
-    if (content.length <= 12000) return body;
-    if (!filesystem || !context.conversationId)
-      throw domainError("QUOTA_EXCEEDED", "长正文需要当前会话文件工作区；不会返回截断的源码");
-    const result = z
-      .object({
-        ok: z.boolean().optional(),
-        file: z.object({ fileRef: z.string() }).passthrough().optional(),
-      })
-      .passthrough()
-      .parse(
-        await filesystem.execute(
-          {
-            action: "write",
-            path: `artifacts/extensions/${crypto.randomUUID()}.json`,
-            mode: "create",
-            content,
-            contentType: "application/json",
-          },
-          {
-            workspaceId: `origin:${new URL(context.site).origin}:conversation:${context.conversationId}`,
-            ownerConvId: context.conversationId,
-            ...(context.signal === undefined ? {} : { signal: context.signal }),
-          },
-        ),
-      );
-    const file = result.file;
-    if (result.ok === false || !file?.fileRef) throw domainError("INTERNAL", "长正文产物保存失败");
-    return {
-      fileRef: file.fileRef,
-      chars: content.length,
-      readArgs: { action: "read", fileRef: file.fileRef, maxOutputTokens: 2000 },
-      toolName: name,
-    };
   };
   const projectedTool = async (
     tool: CustomTool,
@@ -358,7 +361,7 @@ export function registerExtensionManagementTools(
             sourceEditToken,
             schemaEditToken,
             descriptionEditToken,
-            ...(await bounded(definition, context, "manage_tools")),
+            ...(await boundedExtensionBody(definition, context, "manage_tools", filesystem)),
           }),
         };
       }
@@ -585,7 +588,7 @@ export function registerExtensionManagementTools(
         return {
           observation: JSON.stringify({
             ok: true,
-            ...(await bounded(body, context, "manage_system_prompt")),
+            ...(await boundedExtensionBody(body, context, "manage_system_prompt", filesystem)),
           }),
         };
       }

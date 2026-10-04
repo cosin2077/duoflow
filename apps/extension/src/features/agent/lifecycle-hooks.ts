@@ -34,6 +34,9 @@ export interface LifecycleHook {
   schemaVersion: 1;
   id: string;
   name: string;
+  type?: "lifecycle" | "callable";
+  description?: string;
+  parameters?: Record<string, unknown>;
   scope: LifecycleHookScope;
   triggers: LifecycleHookTrigger[];
   source: string;
@@ -259,7 +262,7 @@ function normalize(
   if (scopeValue === "global" || (typeof scopeValue === "object" && scopeValue.type === "global")) {
     scope = { type: "global" };
   } else {
-    const origin = exactOrigin(scopeValue.origin);
+    const origin = exactOrigin(typeof scopeValue === "string" ? scopeValue : scopeValue.origin);
     if (!origin) throw errorWithCode("invalid_hook", "Hook scope 必须是精确 http/https origin");
     scope = { type: "origin", origin };
   }
@@ -284,6 +287,17 @@ function normalize(
     schemaVersion: 1,
     id: input.id ?? `hook_${randomString()}`,
     name: input.name.trim(),
+    ...(input.type === undefined ? {} : { type: input.type }),
+    ...(input.type === "callable"
+      ? {
+          description: input.description ?? "",
+          parameters: input.parameters ?? {
+            type: "object",
+            properties: {},
+            additionalProperties: false,
+          },
+        }
+      : {}),
     scope,
     triggers: [...new Set(input.triggers)].sort() as LifecycleHookTrigger[],
     source,
@@ -430,6 +444,12 @@ export function createLifecycleHookManager(
   ): Promise<LifecycleHookResult> => {
     const startedAt = Date.now();
     const durationMs = () => Math.max(0, Date.now() - startedAt);
+    if (hook.type === "callable")
+      return {
+        ok: false,
+        code: "script_not_lifecycle",
+        error: "可调用函数必须通过call_script执行",
+      };
     const current = hooks.find((item) => item.id === hook.id);
     if (!dryRun && (!current || current.revision !== hook.revision))
       return { ok: false, code: "stale_hook", hookId: hook.id, durationMs: durationMs() };
@@ -784,6 +804,7 @@ export function createLifecycleHookManager(
     }
     const activeHooks = hooks.filter(
       (hook) =>
+        hook.type !== "callable" &&
         hook.enabled &&
         (event.type === "run_now" || hook.triggers.includes(event.type as LifecycleHookTrigger)) &&
         scopeMatches(hook, url),

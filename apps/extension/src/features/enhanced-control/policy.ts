@@ -12,6 +12,8 @@ export interface EnhancedExecutionContext {
     chromeDocumentId?: string;
   };
   approvalGranted: boolean;
+  signal?: AbortSignal;
+  beforeInject?: () => Promise<void>;
 }
 
 export class EnhancedControlPolicy {

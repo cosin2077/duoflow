@@ -69,6 +69,12 @@ describe("extension source protection", () => {
       schema,
     );
   });
+  it.each([
+    "async args=>({[args.key]:'fixture-secret'})",
+    "async args=>{const o={};o[args.key]='fixture-secret';return o}",
+  ])("fails closed for unresolved computed write keys", (source) => {
+    expect(() => new ExtensionSourceProtection().source(source, "dynamic", "1")).toThrow("动态");
+  });
   it("does not evaluate code; malformed source and expired views fail closed", () => {
     let time = 1;
     const protection = new ExtensionSourceProtection(() => time);

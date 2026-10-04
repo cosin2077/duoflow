@@ -10,7 +10,9 @@
 
 本轮新增Tools/Skill指南/Prompt三分区管理，版本CAS、源码/schema遮蔽、文件分页、历史Tool管理与消息诊断脱敏；真实Chrome三次审批与刷新链通过，固定79969d2源码保护新增4项差分；visual-only Oracle显式79969d2/SHA，面板原阈值通过，扩展设置五分区差异仍待闭环。
 
-下一步必须补齐：Scripts/callable和Memory剩余管理合同、callable主Agent调用与嵌套权限/中止/超时/归档/UI，以及新版本五分区设置/表格折叠等状态。完成后再更新固定合同/账本基线并运行完整浏览器与两轴复核；不可只更新版本号。
+Scripts/callable已在下一批候选接入生产注册、版本审批、实际USER_SCRIPT调用和编辑器；同run调用、旧审批拒绝、nested独立审批/owner及编辑重载有Chrome证据，保存为隔离候选；实际超时/停止和旧lifecycleChrome共11/11、Archive元数据回归通过；两轴末轮未见新Scripts阻断。
+
+下一步必须补齐：Scripts/callable余下验收和Memory剩余管理合同、callable主Agent调用与嵌套权限/中止/超时/归档/UI，以及新版本五分区设置/表格折叠等状态。完成后再更新固定合同/账本基线并运行完整浏览器与两轴复核；不可只更新版本号。
 
 ## 上一轮已验证基线与证据
 

@@ -322,8 +322,8 @@ export function ExtensionsView({
         <div className="wa-info-band" role="note">
           <WebAssistIcon name="messageSquare" aria-hidden="true" />
           <span>
-            JS
-            脚本会在选定生命周期中长期执行。源码不是安全沙箱，提供完整页面、网络、GM、存储和当前工具运行时；保存前会进行编译与明显风险提示，但不会替你保证代码安全或正确。
+            JS 生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
+            根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
           </span>
         </div>
       </div>
