@@ -183,3 +183,120 @@ describe("independent guide management", () => {
     expect((await run({ action: "list" })).count).toBe(0);
   });
 });
+
+describe("settings guide collection", () => {
+  it("replaces only the selected guide scope and rejects stale JSON editors", async () => {
+    const { state, run, database } = setup();
+    await run({ action: "create", scope: "site", skill: { ...guide(), name: "site_guide" } });
+    await state.saveSkill(
+      {
+        name: "old_tool",
+        description: "Tool",
+        parameters: {},
+        implementation: "async()=>1",
+        scope: "global",
+        connect_origins: [],
+        confirmed: true,
+      },
+      "https://example.test",
+    );
+    const initial = await state.skillGuideCollection("global");
+    const saved = await state.replaceSkillGuideCollection({
+      scope: "global",
+      raw: JSON.stringify([{ ...guide(), type: "guide", status: "published" }]),
+      expectedRevision: initial.revision,
+    });
+    expect(JSON.parse(saved.raw)[0]).toMatchObject({ type: "guide", status: "draft", version: 1 });
+    expect(await database.skills.get("global:old_tool")).toBeDefined();
+    expect((await state.skillGuideCollection("site", "example.test")).raw).toContain("site_guide");
+    await expect(
+      state.replaceSkillGuideCollection({
+        scope: "global",
+        raw: "[]",
+        expectedRevision: initial.revision,
+      }),
+    ).rejects.toThrow("其他页面");
+    await expect(
+      state.replaceSkillGuideCollection({
+        scope: "global",
+        raw: JSON.stringify([{ ...guide(), implementation: "async()=>1" }]),
+        expectedRevision: saved.revision,
+      }),
+    ).rejects.toThrow("Tools");
+    expect(await state.skillGuideCollection("global")).toEqual(saved);
+  });
+  it("preserves malformed stored guides, includes them in CAS and rejects wrong enabled types", async () => {
+    const { state, database } = setup();
+    const key = skillGuideStorageKey("global", undefined, "check_page");
+    const broken = {
+      key,
+      value: { name: "check_page", scope: "global", legacyEvidence: "retained" },
+      updatedAt: 1,
+    };
+    await database.globalState.put(broken);
+    const loaded = await state.skillGuideCollection("global");
+    expect(loaded.raw).toBe("");
+    await expect(
+      state.replaceSkillGuideCollection({
+        scope: "global",
+        raw: JSON.stringify([guide()]),
+        expectedRevision: loaded.revision,
+      }),
+    ).rejects.toThrow("旧指南");
+    expect(await database.globalState.get(key)).toEqual(broken);
+    await database.globalState.put({
+      ...broken,
+      updatedAt: 2,
+      value: { ...broken.value, legacyEvidence: "changed" },
+    });
+    await expect(
+      state.replaceSkillGuideCollection({
+        scope: "global",
+        raw: "[]",
+        expectedRevision: loaded.revision,
+      }),
+    ).rejects.toThrow("其他页面");
+    await database.globalState.delete(key);
+    const initial = await state.skillGuideCollection("global");
+    for (const enabled of ["false", null, 0])
+      await expect(
+        state.replaceSkillGuideCollection({
+          scope: "global",
+          raw: JSON.stringify([{ ...guide(), enabled }]),
+          expectedRevision: initial.revision,
+        }),
+      ).rejects.toThrow("boolean");
+  });
+  it("keeps an unchanged published guide version and returns edited guides to draft", async () => {
+    const { state, run } = setup();
+    const created = await run({ action: "create", scope: "global", skill: guide() });
+    const published = await run({
+      action: "publish",
+      scope: "global",
+      name: created.name,
+      expectedVersion: created.version,
+      expectedRevision: created.revision,
+    });
+    const current = await state.skillGuideCollection("global");
+    const same = await state.replaceSkillGuideCollection({
+      scope: "global",
+      raw: current.raw,
+      expectedRevision: current.revision,
+    });
+    expect(JSON.parse(same.raw)[0]).toMatchObject({
+      status: "published",
+      version: published.version,
+    });
+    const next = JSON.parse(same.raw);
+    next[0].description = "changed";
+    const edited = await state.replaceSkillGuideCollection({
+      scope: "global",
+      raw: JSON.stringify(next),
+      expectedRevision: same.revision,
+    });
+    expect(JSON.parse(edited.raw)[0]).toMatchObject({
+      status: "draft",
+      version: Number(published.version) + 1,
+    });
+  });
+});

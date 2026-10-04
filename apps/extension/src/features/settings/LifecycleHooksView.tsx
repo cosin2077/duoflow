@@ -342,7 +342,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
         {!loading && !error && hooks.length === 0 ? (
           <div className="wa-hook-empty">
             <strong>还没有适用的 JS 脚本</strong>
-            <span>可以新建一个脚本，也可以让 Agent 通过生命周期 Hook 创建。</span>
+            <span>可以新建生命周期脚本或可调用函数，也可以让 Agent 通过 manage_scripts 创建。</span>
           </div>
         ) : null}
         {hooks.map((hook) => (

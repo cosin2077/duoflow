@@ -10,7 +10,7 @@ export async function loadActiveSettingsContext(tabs: TabsQuery): Promise<Settin
   try {
     const url = new URL(tab.url);
     if (!["http:", "https:"].includes(url.protocol) || !url.host) return {};
-    return { siteKey: url.host };
+    return { siteKey: url.host, siteOrigin: url.origin };
   } catch {
     return {};
   }

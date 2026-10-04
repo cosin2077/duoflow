@@ -8,10 +8,10 @@ import { preferredScrollBehavior } from "../../platform/ui/reduced-motion";
 import { WebAssistIcon } from "../chat/WebAssistIcon";
 import { buildCustomToolApproval, customToolApprovalSummary } from "./custom-tool-approval";
 import { LifecycleHooksView } from "./LifecycleHooksView";
-import { SiteOverrideButton } from "./SiteOverrideButton";
+import { SkillGuidesEditor } from "./SkillGuidesEditor";
 import { useDebouncedCommit } from "./use-debounced-commit";
 
-type ExtensionSection = "prompt" | "tools" | "scripts" | "memory";
+type ExtensionSection = "prompt" | "tools" | "skills" | "scripts" | "memory";
 
 function validCustomTools(value: string): boolean {
   if (!value.trim()) return true;
@@ -40,6 +40,7 @@ function CustomToolsEditor({
   onBlur(): void;
 }) {
   const invalid = !validCustomTools(value);
+  const [focused, setFocused] = useState(false);
   return (
     <label className="wa-extension-field">
       <span>{label}</span>
@@ -48,14 +49,18 @@ function CustomToolsEditor({
         aria-label={accessibleLabel}
         aria-invalid={invalid}
         disabled={disabled}
-        value={value}
+        value={focused ? value : value || "[]"}
         placeholder={placeholder}
+        onFocus={() => setFocused(true)}
         spellCheck={false}
         onChange={(event) => {
           const next = event.currentTarget.value;
           onChange(next);
         }}
-        onBlur={onBlur}
+        onBlur={() => {
+          setFocused(false);
+          onBlur();
+        }}
       />
       {invalid ? <small role="alert">工具 JSON 未完成或格式不正确</small> : null}
     </label>
@@ -66,27 +71,21 @@ export function ExtensionsView({
   settings,
   siteKey,
   initialSection,
+  siteOrigin,
   onSave,
   resetSignal,
-  onPendingSiteDraftChange,
 }: {
   settings: ExtensionSettings;
   siteKey?: string;
+  siteOrigin?: string;
   initialSection?: "tools";
   onSave(settings: ExtensionSettings): void;
   resetSignal?: number;
-  onPendingSiteDraftChange?(pending: boolean): void;
 }) {
   const siteLabel = siteKey ?? "当前网页";
+  const memorySiteKey = siteKey ? new URL(`https://${siteKey}`).hostname : undefined;
   const [approvalResetRevision, setApprovalResetRevision] = useState(0);
   const approvalSequence = useRef(0);
-  const pendingPromptDraftRef = useRef<string | undefined>(undefined);
-  const [pendingPromptDraft, setPendingPromptDraftState] = useState<string | undefined>(undefined);
-  const setPendingPromptDraft = (value: string | undefined) => {
-    pendingPromptDraftRef.current = value;
-    setPendingPromptDraftState(value);
-    onPendingSiteDraftChange?.(value !== undefined);
-  };
   const { draft, setDraft, flush, commitNow } = useDebouncedCommit({
     value: settings,
     onCommit: (candidate) => {
@@ -134,14 +133,16 @@ export function ExtensionsView({
     isValid: (candidate) => ExtensionSettingsSchema.safeParse(candidate).success,
     resetSignal: (resetSignal ?? 0) * 1_000_000 + approvalResetRevision,
   });
-  const [activeSection, setActiveSection] = useState<ExtensionSection>(initialSection ?? "prompt");
+  const [activeSection, setActiveSection] = useState<ExtensionSection>(initialSection ?? "tools");
   const promptRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
+  const skillsRef = useRef<HTMLDivElement>(null);
   const scriptsRef = useRef<HTMLDivElement>(null);
   const memoryRef = useRef<HTMLDivElement>(null);
   const sectionRefs = {
     prompt: promptRef,
     tools: toolsRef,
+    skills: skillsRef,
     scripts: scriptsRef,
     memory: memoryRef,
   };
@@ -159,41 +160,15 @@ export function ExtensionsView({
     if (!siteKey) return;
     setDraft({ ...draft, [domain]: { ...draft[domain], [siteKey]: value } });
   };
-  const promptOverrideActive =
-    siteKey !== undefined && Object.hasOwn(draft.systemPromptOverrides, siteKey);
-  const promptValue =
-    pendingPromptDraft !== undefined
-      ? pendingPromptDraft
-      : promptOverrideActive && siteKey !== undefined
-        ? (draft.systemPromptOverrides[siteKey] ?? "")
-        : draft.systemPrompt;
-  const updatePrompt = (value: string) => {
-    if (promptOverrideActive && siteKey !== undefined) {
-      setDraft({
-        ...draft,
-        systemPromptOverrides: { ...draft.systemPromptOverrides, [siteKey]: value },
-      });
-      return;
-    }
-    if (siteKey !== undefined) {
-      setPendingPromptDraft(value);
-      return;
-    }
-    setDraft({ ...draft, systemPrompt: value });
-  };
-  const togglePromptOverride = () => {
-    if (siteKey === undefined) return;
+  const updateSitePrompt = (value: string) => {
+    if (!siteKey) return;
     const systemPromptOverrides = { ...draft.systemPromptOverrides };
-    if (promptOverrideActive) delete systemPromptOverrides[siteKey];
-    else systemPromptOverrides[siteKey] = promptValue;
-    setPendingPromptDraft(undefined);
-    commitNow({ ...draft, systemPromptOverrides });
-  };
-  const resumePromptGlobalSave = () => {
-    const systemPrompt = pendingPromptDraftRef.current;
-    if (systemPrompt === undefined) return;
-    setPendingPromptDraft(undefined);
-    setDraft({ ...draft, systemPrompt });
+    delete systemPromptOverrides[siteKey];
+    setDraft({
+      ...draft,
+      systemPromptOverrides,
+      sitePrompts: { ...draft.sitePrompts, [siteKey]: value },
+    });
   };
   return (
     <section
@@ -206,74 +181,43 @@ export function ExtensionsView({
         <h2 id="extensions-title">自定义扩展</h2>
       </header>
       <nav className="wa-settings-tabs" aria-label="扩展配置导航">
-        <button
-          type="button"
-          aria-current={activeSection === "prompt" ? "location" : undefined}
-          onClick={() => navigate("prompt")}
-        >
-          Prompt
-        </button>
-        <button
-          type="button"
-          aria-current={activeSection === "tools" ? "location" : undefined}
-          onClick={() => navigate("tools")}
-        >
-          工具
-        </button>
-        <button
-          type="button"
-          aria-current={activeSection === "scripts" ? "location" : undefined}
-          onClick={() => navigate("scripts")}
-        >
-          JS 脚本
-        </button>
-        <button
-          type="button"
-          aria-current={activeSection === "memory" ? "location" : undefined}
-          onClick={() => navigate("memory")}
-        >
-          记忆
-        </button>
+        {(
+          [
+            ["tools", "Tools"],
+            ["skills", "Skills"],
+            ["prompt", "System Prompt"],
+            ["scripts", "JS 脚本"],
+            ["memory", "记忆"],
+          ] as const
+        ).map(([section, label]) => (
+          <button
+            key={section}
+            type="button"
+            aria-current={activeSection === section ? "location" : undefined}
+            onClick={() => navigate(section)}
+          >
+            {label}
+          </button>
+        ))}
       </nav>
+      {siteKey && Object.hasOwn(draft.systemPromptOverrides, siteKey) ? (
+        <div className="wa-hint" role="note">
+          历史本站替代指令：{draft.systemPromptOverrides[siteKey]}
+          。编辑本站指令将迁移为全局与本站叠加。
+        </div>
+      ) : null}
       <div ref={promptRef} id="wa-extension-prompt" className="wa-extension-block">
         <div className="wa-extension-grid">
           <label className="wa-extension-field">
-            <span>自定义 System Prompt</span>
+            <span>全局用户指令</span>
             <textarea
-              className="wa-input-f wa-textarea wa-site-aware"
-              value={promptValue}
-              data-site-draft-pending={pendingPromptDraft !== undefined ? "1" : undefined}
+              className="wa-input-f wa-textarea"
+              aria-label="全局用户指令"
+              value={draft.systemPrompt}
               placeholder="例如：回答时先列要点再展开；操作页面先说明影响…"
               spellCheck={false}
-              onChange={(event) => updatePrompt(event.currentTarget.value)}
-              onBlur={(event) => {
-                const relatedTarget = event.relatedTarget;
-                const relatedSiteKey =
-                  relatedTarget instanceof HTMLElement
-                    ? relatedTarget.closest<HTMLElement>(".wa-site-toggle")?.dataset.siteKey
-                    : undefined;
-                if (
-                  pendingPromptDraftRef.current !== undefined &&
-                  relatedSiteKey === "systemPrompt"
-                ) {
-                  return;
-                }
-                if (pendingPromptDraftRef.current !== undefined) {
-                  const systemPrompt = pendingPromptDraftRef.current;
-                  setPendingPromptDraft(undefined);
-                  commitNow({ ...draft, systemPrompt });
-                  return;
-                }
-                flush();
-              }}
-            />
-            <SiteOverrideButton
-              active={promptOverrideActive}
-              disabled={siteKey === undefined}
-              label="自定义 System Prompt"
-              scopeKey="systemPrompt"
-              onActivationCancel={resumePromptGlobalSave}
-              onClick={togglePromptOverride}
+              onChange={(event) => setDraft({ ...draft, systemPrompt: event.currentTarget.value })}
+              onBlur={flush}
             />
           </label>
           <label className="wa-extension-field">
@@ -281,10 +225,16 @@ export function ExtensionsView({
             <textarea
               className="wa-input-f wa-textarea"
               disabled={!siteKey}
-              value={siteKey ? (draft.sitePrompts[siteKey] ?? "") : ""}
+              value={
+                siteKey
+                  ? [draft.systemPromptOverrides[siteKey], draft.sitePrompts[siteKey]]
+                      .filter((value) => value !== undefined && value !== "")
+                      .join("\n\n")
+                  : ""
+              }
               placeholder="例如：本站回答必须引用页面内数据…"
               spellCheck={false}
-              onChange={(event) => saveSite("sitePrompts", event.currentTarget.value)}
+              onChange={(event) => updateSitePrompt(event.currentTarget.value)}
               onBlur={flush}
             />
           </label>
@@ -292,8 +242,12 @@ export function ExtensionsView({
       </div>
       <div ref={toolsRef} id="wa-extension-tools" className="wa-extension-block">
         <div className="wa-extension-block-title">
-          <strong>工具（JSON）</strong>
-          <span className="wa-extension-count">保存后立即生效</span>
+          <strong>Tools · 具名可调用能力</strong>
+          <span className="wa-extension-count">下一次Agent run生效</span>
+        </div>
+        <div className="wa-extension-hint">
+          JS
+          implementation属于Tool实现。Agent通过manage_tools读取与管理；保存这里仅替换Tools，保留现有Skills。
         </div>
         <div className="wa-extension-grid">
           <CustomToolsEditor
@@ -315,14 +269,15 @@ export function ExtensionsView({
           />
         </div>
       </div>
+      <div ref={skillsRef} id="wa-extension-skills" className="wa-extension-block">
+        <SkillGuidesEditor {...(siteKey === undefined ? {} : { siteKey })} />
+      </div>
       <div ref={scriptsRef} id="wa-extension-scripts" className="wa-extension-block">
-        <LifecycleHooksView
-          {...(siteKey === undefined ? {} : { siteOrigin: `https://${siteKey}` })}
-        />
+        <LifecycleHooksView {...(siteOrigin === undefined ? {} : { siteOrigin })} />
         <div className="wa-info-band" role="note">
           <WebAssistIcon name="messageSquare" aria-hidden="true" />
           <span>
-            JS 生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
+            生命周期脚本自动执行；可调用函数通过 call_script 按需执行，由 Agent
             根据结果推进任务。源码不是安全沙箱，提供页面、网络、GM、存储与工具能力；保存前进行静态预检，执行受现有权限与中止规则约束。
           </span>
         </div>
@@ -347,10 +302,16 @@ export function ExtensionsView({
               className="wa-input-f wa-textarea wa-memory-textarea"
               aria-label="本站长期记忆"
               disabled={!siteKey}
-              value={siteKey ? (draft.siteMemory[siteKey] ?? "") : ""}
+              value={memorySiteKey ? (draft.siteMemory[memorySiteKey] ?? "") : ""}
               placeholder="- 本站操作流程：定位回复区域后插入…"
               spellCheck={false}
-              onChange={(event) => saveSite("siteMemory", event.currentTarget.value)}
+              onChange={(event) => {
+                if (memorySiteKey)
+                  setDraft({
+                    ...draft,
+                    siteMemory: { ...draft.siteMemory, [memorySiteKey]: event.currentTarget.value },
+                  });
+              }}
               onBlur={flush}
             />
           </label>
