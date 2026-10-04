@@ -51,6 +51,18 @@ list/search offset/limit/nextOffset，search includeInactive；get可读停用�
 
 两轴发现并修复：无关设置被超量索引迁移阻断、跨store失败无部分回执、端口Memory导入不可见、nullable字段导致来源元数据丢失、自身导出默认空Memory冲突；最后只读复核未发现本批新阻断。仍不代表52mapped区域全部对齐，也不替代真实Provider/OAuth/Drive/生产验收。本批保存为隔离候选，main未合入；最新全浏览器仍有2项启动握手未闭环。
 
+## Esc与异步长内容候选验收
+
+Memory阶段bdd5dc3之后，页面SettingsShell与真实options/sidepanel接入Esc编辑器失焦→关闭确认；确认弹层独立modal栈，Esc只取消顶层确认。skipSettingsCloseConfirmation为默认false的全局Agent设置，public投影只暴露这一安全布尔项，刷新/另一个扩展surface/配置备份与Archive保留；不再提醒须真实保存成功后关闭，失败保持弹窗可重试。打开完整设置失败独立于保存失败，不生成空重试入口。完整设置基础Esc listener仅在无managed overlay时响应，避免抢轨迹筛选焦点；生产无onClose参数使用window.close，真实options两次Esc已验。
+
+关闭等待全部已发保存完成；旧Promise失败在saveSequence分支之前阻止关闭，不能被较新成功掩盖为全部已保存。非偏好失败要求返回设置核对，不提供无效偏好重试；有两个真实UI控件并行保存的回归。沿用原关闭按钮行为，本批主要闭环Esc合同。
+
+长消息在内容更新、ResizeObserver、进入视口和捕获图片load后重测高度，保留用户collapsed选择，观察器/监听器清理；60行实际Markdown表格在面板隐藏时完成，重新显示、收起、刷新后仍折叠、再展开均通过。不是仅用几何stub证明浏览器效果。
+
+验证：6文件231项针对性通过；最终完整工作区2461项通过（Extension225文件/1921、Contracts64/Core189/Server217/Companion26/scripts44）；TypeScript、全包build、Biome与repo audit通过。实际Chromium最新冻结构建3/3（11.1秒）：页面/真实options Esc与刷新持久化、长表格状态、固定79969d2设置全共享结构严格0.001阈值；本批未再次扩展成完整114项浏览器通过。Memory阶段最新完整109/111中的2项MV3唤醒握手仍未稳定复现，见上一节。
+
+两轴发现并修复打开错误类型混用、生产options Esc未启用；回归发现完整页入modal栈会抢轨迹焦点，改为基础listener让位所有managed overlay。旧保存失败/新成功竞态新增明确守卫与回归。下一批继续GM流式读取、退休旧manage_lifecycle_hooks模型入口、79969d2通用基线/区域账本迁移与全部行为差分。
+
 ## 已合入0.75.8结果
 
 | 检查 | 结果 | 证据范围 |

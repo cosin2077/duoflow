@@ -72,6 +72,7 @@ export const AgentBehaviorSettingsSchema = z
     historyDisplayMode: z.enum(["context", "full"]).default("context"),
     settingsDensity: z.enum(["compact", "medium", "spacious"]).default("medium"),
     showAdvancedSettings: z.boolean().default(false),
+    skipSettingsCloseConfirmation: z.boolean().default(false),
     reasoningBankEnabled: z.boolean().default(false),
     desktopNotifications: z.boolean().default(true),
   })
@@ -338,6 +339,7 @@ export const SettingsSnapshotSchema = z
       historyDisplayMode: "context",
       settingsDensity: "medium",
       showAdvancedSettings: false,
+      skipSettingsCloseConfirmation: false,
       reasoningBankEnabled: false,
       desktopNotifications: true,
     }),

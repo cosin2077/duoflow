@@ -15,6 +15,7 @@ const PublicAgentSettingsSchema = AgentBehaviorSettingsSchema.pick({
   historyDisplayMode: true,
   settingsDensity: true,
   desktopNotifications: true,
+  skipSettingsCloseConfirmation: true,
 }).strict();
 
 const PublicCapabilitySettingsSchema = CapabilitySettingsSchema.pick({
@@ -100,6 +101,7 @@ export function projectPublicSettings(settings: SettingsSnapshot): PublicSetting
       historyDisplayMode: settings.agent.historyDisplayMode,
       settingsDensity: settings.agent.settingsDensity,
       desktopNotifications: settings.agent.desktopNotifications,
+      skipSettingsCloseConfirmation: settings.agent.skipSettingsCloseConfirmation,
     },
     capabilities: {
       showUsageStats: settings.capabilities.showUsageStats,

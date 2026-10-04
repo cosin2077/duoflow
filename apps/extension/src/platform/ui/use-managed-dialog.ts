@@ -197,3 +197,31 @@ export function useManagedDialog<T extends HTMLElement>(
 
   return dialogRef;
 }
+
+/** A settings page is a keyboard base surface, beneath any managed overlay. */
+export function useSettingsEscape(
+  onEscape: (event: KeyboardEvent) => void,
+): RefObject<HTMLElement | null> {
+  const root = useRef<HTMLElement>(null);
+  const handleEscapeRef = useRef(onEscape);
+  handleEscapeRef.current = onEscape;
+  useEffect(() => {
+    const document = root.current?.ownerDocument;
+    if (!document) return;
+    const handle = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        topDialog(document)
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      handleEscapeRef.current(event);
+    };
+    document.addEventListener("keydown", handle);
+    return () => document.removeEventListener("keydown", handle);
+  }, []);
+  return root;
+}

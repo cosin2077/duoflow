@@ -4,10 +4,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 import { OptionsApp } from "../../app/OptionsApp";
 import type { ServerSource } from "../server/source";
 import type { ServerHealth } from "../server/types";
+import { SettingsView } from "./SettingsView";
 import type { SettingsSource } from "./source";
 
 afterEach(() => {
@@ -1733,4 +1733,61 @@ it("retains hostname Memory and exact HTTP Script origin in a port site's settin
       expect.any(Object),
     ),
   );
+});
+
+it("keeps full settings Escape confirmation on a failed don't-remind save and retries against the rolled-back snapshot", async () => {
+  const base = snapshot();
+  const source = sourceFor(base);
+  vi.mocked(source.saveAgent)
+    .mockRejectedValueOnce(new Error("save failed"))
+    .mockResolvedValueOnce(
+      snapshot({ agent: { ...base.agent, skipSettingsCloseConfirmation: true } }),
+    );
+  const close = vi.fn();
+  render(<SettingsView settingsSource={source} onClose={close} />);
+  await screen.findByRole("button", { name: "关闭设置" });
+  const main = screen.getByRole("main");
+  fireEvent.keyDown(main, { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "不再提醒" }));
+  await screen.findByRole("button", { name: "重试保存并关闭" });
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "重试保存并关闭" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(source.saveAgent).toHaveBeenCalledTimes(2);
+});
+
+it("waits for an older pending save before closing and preserves its failure despite a newer success", async () => {
+  const base = snapshot();
+  const source = sourceFor(base);
+  let rejectFirst: (reason: unknown) => void = () => undefined;
+  let resolveSecond: (value: SettingsSnapshot) => void = () => undefined;
+  source.saveCapabilities = vi.fn(
+    () =>
+      new Promise<SettingsSnapshot>((_resolve, reject) => {
+        rejectFirst = reject;
+      }),
+  );
+  source.saveAgent = vi.fn(
+    () =>
+      new Promise<SettingsSnapshot>((resolve) => {
+        resolveSecond = resolve;
+      }),
+  );
+  const close = vi.fn();
+  const user = userEvent.setup();
+  render(<SettingsView settingsSource={source} onClose={close} />);
+  await user.click(await screen.findByRole("switch", { name: "显示用量总览" }));
+  await waitFor(() => expect(source.saveCapabilities).toHaveBeenCalledOnce());
+  await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
+  await waitFor(() => expect(source.saveAgent).toHaveBeenCalledOnce());
+  await act(async () =>
+    resolveSecond(snapshot({ agent: { ...base.agent, showAdvancedSettings: true } })),
+  );
+  fireEvent.keyDown(screen.getByRole("main"), { key: "Escape" });
+  await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => rejectFirst(new Error("earlier save failed")));
+  expect(close).not.toHaveBeenCalled();
+  expect(await screen.findByText("部分配置未保存，请返回设置核对后重试")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "重试保存并关闭" })).toBeNull();
 });
