@@ -1,10 +1,12 @@
 import {
   createId,
+  domainError,
   type MemoryEntry,
   MemoryEntrySchema,
   type NewMemoryInput,
 } from "@web-assist/contracts";
 
+import Dexie from "dexie";
 import type { WebAssistDatabase } from "../../platform/storage/database";
 
 export const MEMORY_SCOPE_MAX_CHARS = 4_000;
@@ -157,14 +159,28 @@ export class MemoryService {
 
   async remember(
     input: NewMemoryInput,
-    options: { pageUrl?: string; sessionId?: string; signal?: AbortSignal } = {},
+    options: {
+      pageUrl?: string;
+      sessionId?: string;
+      signal?: AbortSignal;
+      beforeWrite?: () => Promise<void>;
+      title?: string;
+      active?: boolean;
+    } = {},
   ): Promise<MemoryEntry> {
     return this.enqueue(() => this.rememberQueued(input, options));
   }
 
   private async rememberQueued(
     input: NewMemoryInput,
-    options: { pageUrl?: string; sessionId?: string; signal?: AbortSignal },
+    options: {
+      pageUrl?: string;
+      sessionId?: string;
+      signal?: AbortSignal;
+      beforeWrite?: () => Promise<void>;
+      title?: string;
+      active?: boolean;
+    },
   ): Promise<MemoryEntry> {
     const existing = await this.readScope(
       input.scope,
@@ -177,8 +193,8 @@ export class MemoryService {
     const memory = MemoryEntrySchema.parse({
       id: createId("memory"),
       ...input,
-      title: input.content.split("\n", 1)[0]?.trim().slice(0, 100) || "",
-      active: true,
+      title: options.title ?? input.content.split("\n", 1)[0]?.trim().slice(0, 100) ?? "",
+      active: options.active ?? true,
       revision: 1,
       createdAt: timestamp,
       updatedAt: timestamp,
@@ -196,7 +212,10 @@ export class MemoryService {
       options.pageUrl,
       options.sessionId ?? createId("session"),
     );
-    await this.persistScope(memory.scope, memory.site, existing, persisted);
+    options.signal?.throwIfAborted();
+    await options.beforeWrite?.();
+    options.signal?.throwIfAborted();
+    await this.persistScope(memory.scope, memory.site, existing, persisted, options.beforeWrite);
     return persisted.find(({ id }) => id === memory.id) ?? memory;
   }
 
@@ -212,15 +231,100 @@ export class MemoryService {
       .sort(compareMemoryOrder);
   }
 
+  async listRecords(pageUrl: string): Promise<MemoryEntry[]> {
+    const site = new URL(pageUrl).hostname;
+    const rows = await this.database.memories.toArray();
+    return rows
+      .map((row) => MemoryEntrySchema.parse(row))
+      .filter((row) => row.scope === "global" || row.site === site)
+      .sort(compareMemoryOrder);
+  }
+
+  async manageRecord(
+    id: MemoryEntry["id"],
+    pageUrl: string,
+    input: {
+      action: "update" | "delete" | "enable" | "disable";
+      expectedRevision: number;
+      scope?: "global" | "site" | "all" | "both";
+      content?: string;
+      title?: string;
+      active?: boolean;
+    },
+    beforeWrite: () => Promise<void>,
+  ): Promise<{ ok: true; record?: MemoryEntry; deleted?: true }> {
+    return this.enqueue(() =>
+      this.database.transaction("rw", this.database.memories, async () => {
+        await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
+        const row = await this.database.memories.get(id);
+        if (!row) throw domainError("NOT_FOUND", "记忆不存在");
+        const current = MemoryEntrySchema.parse(row);
+        const site = new URL(pageUrl).hostname;
+        if (
+          (current.scope === "site" && current.site !== site) ||
+          (input.scope &&
+            input.scope !== "all" &&
+            input.scope !== "both" &&
+            input.scope !== current.scope)
+        )
+          throw domainError("PERMISSION_DENIED", "记忆scope不属于当前页面");
+        if ((current.revision ?? 1) !== input.expectedRevision)
+          throw domainError("STALE_TARGET", "记忆revision已变化，请重新get");
+        await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
+        if (input.action === "delete") {
+          await this.database.memories.delete(id);
+          await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
+          return { ok: true as const, deleted: true as const };
+        }
+        const content = input.content ?? current.content;
+        const next = MemoryEntrySchema.parse({
+          ...current,
+          content,
+          title:
+            input.title === undefined
+              ? (current.title ?? content.split("\n", 1)[0]?.slice(0, 100) ?? "")
+              : input.title,
+          active:
+            input.action === "enable"
+              ? true
+              : input.action === "disable"
+                ? false
+                : (input.active ?? current.active ?? true),
+          revision: (current.revision ?? 1) + 1,
+          updatedAt: Math.max(this.now(), current.updatedAt + 1),
+        });
+        const others = await this.readScope(current.scope, current.site);
+        if (
+          contentSize([
+            ...others.filter((entry) => entry.id !== id && entry.active !== false),
+            ...(next.active === false ? [] : [next]),
+          ]) > MEMORY_SCOPE_MAX_CHARS
+        )
+          throw domainError("QUOTA_EXCEEDED", "记忆超出当前scope预算，请先压缩或删除其他记录");
+        await this.database.memories.put(next);
+        await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
+        return { ok: true as const, record: next };
+      }),
+    );
+  }
+
   async search(
     pageUrl: string,
     query: string,
     limit = 8,
+    includeInactive = false,
   ): Promise<
     Array<
       Pick<
         MemoryEntry,
-        "id" | "scope" | "site" | "title" | "verifiedAt" | "sourceConversationId"
+        | "id"
+        | "scope"
+        | "site"
+        | "title"
+        | "verifiedAt"
+        | "sourceConversationId"
+        | "active"
+        | "revision"
       > & { preview: string }
     >
   > {
@@ -231,7 +335,7 @@ export class MemoryService {
       characters.length <= 2
         ? [normalized]
         : characters.slice(0, -1).map((character, index) => character + characters[index + 1]);
-    return (await this.relevantTo(pageUrl))
+    return (await (includeInactive ? this.listRecords(pageUrl) : this.relevantTo(pageUrl)))
       .map((record) => {
         const haystack = `${record.title ?? ""} ${record.content}`.toLocaleLowerCase();
         const score = haystack.includes(normalized)
@@ -250,6 +354,8 @@ export class MemoryService {
         ...(record.site === undefined ? {} : { site: record.site }),
         title: record.title ?? record.content.split("\n", 1)[0]?.slice(0, 100) ?? "",
         preview: record.content.slice(0, 180),
+        active: record.active !== false,
+        revision: record.revision ?? 1,
         ...(record.verifiedAt === undefined ? {} : { verifiedAt: record.verifiedAt }),
         ...(record.sourceConversationId === undefined
           ? {}
@@ -283,12 +389,14 @@ export class MemoryService {
       expectedRevision?: number;
       scope?: "global" | "site" | "all" | "both";
     },
+    beforeWrite?: () => Promise<void>,
   ): Promise<
     | { ok: true; record: MemoryEntry }
     | { ok: false; code: "memory_not_found" | "memory_conflict"; revision?: number }
   > {
     return this.enqueue(() =>
       this.database.transaction("rw", this.database.memories, async () => {
+        if (beforeWrite) await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
         const currentRow = await this.database.memories.get(id);
         if (currentRow === undefined) return { ok: false, code: "memory_not_found" };
         const current = MemoryEntrySchema.parse(currentRow);
@@ -316,7 +424,16 @@ export class MemoryService {
           revision: revision + 1,
           updatedAt: timestamp,
         });
+        const scoped = await this.readScope(current.scope, current.site);
+        if (
+          contentSize([
+            ...scoped.filter((entry) => entry.id !== id && entry.active !== false),
+            ...(next.active === false ? [] : [next]),
+          ]) > MEMORY_SCOPE_MAX_CHARS
+        )
+          throw domainError("QUOTA_EXCEEDED", "记忆超过scope预算，重新启用前请先清理其他记录");
         await this.database.memories.put(next);
+        if (beforeWrite) await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
         return { ok: true, record: next };
       }),
     );
@@ -359,10 +476,12 @@ export class MemoryService {
     pageUrl: string,
     scopes: readonly MemoryEntry["scope"][],
     contains: string,
+    beforeWrite?: () => Promise<void>,
   ): Promise<Array<{ scope: MemoryEntry["scope"]; removed: number }>> {
     return this.enqueue(async () => {
       const selectedScopes = new Set(scopes);
       return this.database.transaction("rw", this.database.memories, async () => {
+        if (beforeWrite) await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
         const site = new URL(pageUrl).hostname;
         const [global, local] = await Promise.all([
           this.database.memories.where("scope").equals("global").toArray(),
@@ -374,6 +493,7 @@ export class MemoryService {
             (memory) => selectedScopes.has(memory.scope) && memory.content.includes(contains),
           );
         await this.database.memories.bulkDelete(matches.map(({ id }) => id));
+        if (beforeWrite) await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
         return scopes.flatMap((scope) => {
           const removed = matches.filter((memory) => memory.scope === scope).length;
           return removed === 0 ? [] : [{ scope, removed }];
@@ -415,8 +535,10 @@ export class MemoryService {
     pageUrl?: string,
     sessionId?: string,
   ): Promise<MemoryEntry[]> {
-    if (contentSize(entries) <= MEMORY_SCOPE_MAX_CHARS) return entries;
-    const { kept, overflow } = keepNewest(entries);
+    const inactive = entries.filter((entry) => entry.active === false);
+    const active = entries.filter((entry) => entry.active !== false);
+    if (contentSize(active) <= MEMORY_SCOPE_MAX_CHARS) return entries;
+    const { kept, overflow } = keepNewest(active);
     const summarizedInput = overflow
       .map((entry) => entry.content)
       .join("\n")
@@ -462,7 +584,7 @@ export class MemoryService {
       createdAt: Math.max(0, (kept[0]?.createdAt ?? this.now()) - 1),
       updatedAt: this.now(),
     });
-    return [...kept, compactedEntry].sort(compareMemoryOrder);
+    return [...inactive, ...kept, compactedEntry].sort(compareMemoryOrder);
   }
 
   private async persistScope(
@@ -470,14 +592,18 @@ export class MemoryService {
     site: string | undefined,
     previous: readonly MemoryEntry[],
     next: readonly MemoryEntry[],
+    beforeWrite?: () => Promise<void>,
   ): Promise<void> {
     const nextIds = new Set(next.map(({ id }) => id));
     await this.database.transaction("rw", this.database.memories, async () => {
       const removed = previous.filter(({ id }) => !nextIds.has(id)).map(({ id }) => id);
       if (removed.length > 0) await this.database.memories.bulkDelete(removed);
       await this.database.memories.bulkPut(next.map((entry) => MemoryEntrySchema.parse(entry)));
+      if (beforeWrite) await Dexie.waitFor(Dexie.ignoreTransaction(beforeWrite));
     });
-    const total = contentSize(await this.readScope(scope, site));
+    const total = contentSize(
+      (await this.readScope(scope, site)).filter((entry) => entry.active !== false),
+    );
     if (total > MEMORY_SCOPE_MAX_CHARS) throw new Error("Memory scope exceeded its storage budget");
   }
 }

@@ -701,7 +701,10 @@ export function SettingsView({
               resetSignal={formResetRevision}
               {...(siteKey === undefined ? {} : { siteKey })}
               onSave={(extensions) =>
-                save({ ...settings, extensions }, settingsSource.saveExtensions(extensions))
+                save(
+                  { ...settings, extensions },
+                  settingsSource.saveExtensions(extensions, settings.extensions),
+                )
               }
             />
             <section

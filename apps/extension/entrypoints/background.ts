@@ -1788,7 +1788,8 @@ export default defineBackground(() => {
           saveShortcuts: (value) => settings.saveDomain("shortcuts", value),
           saveExtensions: (value) => settings.saveDomain("extensions", value),
           saveServices: (value) => settings.saveDomain("services", value),
-          updateSnapshot: (update) => settings.updateSnapshotForAgentConfig(update),
+          updateSnapshot: (update, beforeCommit) =>
+            settings.updateSnapshotForAgentConfig(update, beforeCommit),
         },
         legacyAnnotationTools: false,
         interpretScreenshot,

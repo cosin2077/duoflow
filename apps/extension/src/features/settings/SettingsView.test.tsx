@@ -1074,6 +1074,7 @@ describe("SettingsView", () => {
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({ globalMemory: "先列出证据" }),
+        expect.any(Object),
       ),
     );
 
@@ -1138,6 +1139,8 @@ describe("SettingsView", () => {
           systemPrompt: "新的全局要求",
           sitePrompts: { "docs.example.com": "本站要求" },
         }),
+
+        expect.any(Object),
       ),
     );
     const site = screen.getByLabelText("站点配置 · docs.example.com");
@@ -1151,6 +1154,8 @@ describe("SettingsView", () => {
           sitePrompts: { "docs.example.com": "新的本站要求" },
           systemPromptOverrides: {},
         }),
+
+        expect.any(Object),
       ),
     );
   });
@@ -1217,6 +1222,8 @@ describe("SettingsView", () => {
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({ systemPrompt: "本地草稿" }),
+
+        expect.any(Object),
       ),
     );
     await waitFor(() => expect(prompt).toHaveValue("本地草稿"));
@@ -1306,6 +1313,8 @@ describe("SettingsView", () => {
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({ globalToolsRaw: valid }),
+
+        expect.any(Object),
       ),
     );
   });
@@ -1720,6 +1729,8 @@ it("retains hostname Memory and exact HTTP Script origin in a port site's settin
   await waitFor(() =>
     expect(source.saveExtensions).toHaveBeenLastCalledWith(
       expect.objectContaining({ siteMemory: { "example.test": "updated memory" } }),
+
+      expect.any(Object),
     ),
   );
 });

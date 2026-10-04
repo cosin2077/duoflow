@@ -26,7 +26,7 @@ export interface SettingsRouteStore {
   savePermissions(settings: unknown): Promise<unknown>;
   saveDomain<
     K extends "agent" | "capabilities" | "shortcuts" | "extensions" | "services" | "pageLayout",
-  >(domain: K, value: SettingsSnapshot[K]): Promise<unknown>;
+  >(domain: K, value: SettingsSnapshot[K], expectedMemoryRevision?: string): Promise<unknown>;
 }
 
 export interface SettingsRouteServices {
@@ -88,8 +88,17 @@ export function registerSettingsRoutes<T extends RpcRouter>(
     )
     .register(
       "settings.extensions.save",
-      z.object({ settings: ExtensionSettingsSchema }).strict(),
-      ({ settings: value }) => settings.saveDomain("extensions", value),
+      z
+        .object({
+          settings: ExtensionSettingsSchema,
+          expectedMemoryRevision: z
+            .string()
+            .regex(/^[a-f0-9]{64}$/u)
+            .optional(),
+        })
+        .strict(),
+      ({ settings: value, expectedMemoryRevision }) =>
+        settings.saveDomain("extensions", value, expectedMemoryRevision),
     )
     .register(
       "settings.services.save",

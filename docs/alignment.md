@@ -8,11 +8,13 @@
 
 隔离分支 `feature/alignment-0768` 的参考提交为 `79969d2fc28219dc318e0c0534d44f97e6715eab`（Client0.76.8）。已接入任务用量/上下文、20秒短轮询、最大化/恢复、跨Shadow根栈顶Esc和通知投递未确认状态；这是候选实现，未合入main。任务周期已有固定79969d2双运行时差分，功能验证见qa。
 
-本轮新增Tools/Skill指南/Prompt三分区管理，版本CAS、源码/schema遮蔽、文件分页、历史Tool管理与消息诊断脱敏；真实Chrome三次审批与刷新链通过，固定79969d2源码保护新增4项差分；visual-only Oracle显式79969d2/SHA，面板原阈值通过，扩展设置五分区差异仍待闭环。
+本轮新增Tools/Skill指南/Prompt三分区管理，版本CAS、源码/schema遮蔽、文件分页、历史Tool管理与消息诊断脱敏；真实Chrome三次审批与刷新链通过，固定79969d2源码保护新增4项差分；visual-only Oracle显式79969d2/SHA，面板及五分区设置原阈值通过。
 
 Scripts/callable已在下一批候选接入生产注册、版本审批、实际USER_SCRIPT调用和编辑器；同run调用、旧审批拒绝、nested独立审批/owner及编辑重载有Chrome证据，保存为隔离候选；实际超时/停止和旧lifecycleChrome共11/11、Archive元数据回归通过；两轴末轮未见新Scripts阻断。
 
-下一步必须补齐：Scripts/callable余下验收和Memory剩余管理合同、callable主Agent调用与嵌套权限/中止/超时/归档/UI，以及新版本表格折叠等状态。五分区候选已接入独立指南事务CAS、Prompt迁移和真实origin/端口Memory修复，实际编辑/stale/重载与固定79969d2严格设置视觉通过；未提交，待最后回归。完成后再更新固定合同/账本基线并运行完整浏览器与两轴复核；不可只更新版本号。
+五分区实现已保存为候选提交c8ea414；Memory本批补齐旧正文/新索引与结构化记录的联合管理、启停/精确删除/内容编辑、分页与inactive搜索、真实审批/lease/CAS、旧草稿拒绝、长正文fileRef、运行时active目录及配置/归档索引保真。固定79969d2两项Memory双运行时差分通过；实际Chrome三项Memory流程通过，包括刷新后下一run排除停用正文。跨Chrome storage/IndexedDB的旧contains批量删除保持每个后端独立提交；第二后端失败返回明确部分完成回执，不声称全局原子。旧hostname Memory路径保留，端口/URL来源导入规范化，冲突来源拒绝覆盖。详见qa。
+
+下一步先追踪MV3唤醒握手的间歇失败，再补齐长消息中异步表格/图片折叠、设置Esc失焦/关闭确认、GM流式读取合同，核对退休manage_lifecycle_hooks旧模型入口；再迁移通用固定合同/索引/账本至79969d2，并为52个mapped区域补完整行为差分。Scripts/callable已有主Agent、nested审批/owner、中止/超时/归档/UI证据，继续区域级复核；不能只改版本号，也不能把本批回归数量换算为全区对齐。
 
 ## 上一轮已验证基线与证据
 
