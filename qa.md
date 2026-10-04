@@ -63,4 +63,6 @@ rtk proxy /usr/local/bin/pnpm exec playwright test
 
 实现76f90d6、455acd9、2c34d2f已快进合入本地main。主目录从本机缓存安装锁定依赖，并通过全部包typecheck/build、Biome、固定upstream/Server AST审计与135项针对性测试。实际MV3产物为0.75.8，位于`apps/extension/.output/chrome-mv3`。既有kimi-features保留。
 
+本轮alignment-0758工作区、已合并功能分支及229份临时日志/截图/trace已清理；主工作区保持干净，未关闭用户原有浏览器或修改上游冲突工作区。
+
 主目录嵌套pnpm遇到`ERR_PNPM_PNPM_ENGINE_IDENTITY_UNVERIFIABLE`，签名校验无法联网；改用已安装`/usr/local/bin/pnpm`9.15.2直接递归执行完成复核，未禁用校验、未下载包管理器、未改packageManager或锁文件。
