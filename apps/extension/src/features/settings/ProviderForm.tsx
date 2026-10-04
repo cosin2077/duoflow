@@ -63,8 +63,10 @@ function sameProviderProfile(left: ProviderProfile, right: ProviderProfile): boo
   return keys.every((key) =>
     key === "customHeaders"
       ? JSON.stringify(left.customHeaders ?? {}) === JSON.stringify(right.customHeaders ?? {})
-      : key === "maxOutputTokens" ? (left.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS) === (right.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)
-      : Object.is(left[key], right[key]),
+      : key === "maxOutputTokens"
+        ? (left.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS) ===
+          (right.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)
+        : Object.is(left[key], right[key]),
   );
 }
 
@@ -600,9 +602,9 @@ export function ProviderForm({
           <small>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</small>
         </label>
         <label className="wa-field" data-settings-level="advanced">
-          <span>最大输出 token</span>
+          <span>单轮输出上限</span>
           <input
-            aria-label="最大输出 token"
+            aria-label="单轮输出上限"
             aria-invalid={Boolean(errors.maxOutputTokens)}
             data-provider-field="true"
             type="number"
@@ -611,8 +613,8 @@ export function ProviderForm({
             {...register("maxOutputTokens", { valueAsNumber: true })}
           />
           <small>
-            默认 60000；请求与上下文预算使用同一上限，小窗口最多预留窗口的
-            20%。请按模型支持的输出长度调整。
+            默认 60,000 tokens；小窗口自动限制为窗口的
+            20%。请按模型服务支持的输出上限设置；下一次运行生效。
           </small>
         </label>
         <label className="wa-field" data-settings-level="advanced">

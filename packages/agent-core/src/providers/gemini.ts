@@ -29,6 +29,7 @@ const GeminiChunkSchema = z
                       thought: z.boolean().optional(),
                       functionCall: z
                         .object({
+                          id: z.string().min(1).optional(),
                           name: z.string(),
                           args: z.record(z.string(), z.unknown()),
                         })
@@ -212,7 +213,9 @@ export class GeminiProvider implements ModelProvider {
       [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
     );
 
+    const callScope = createId("tool");
     let toolIndex = 0;
+    const callIds = new Set<string>();
     let finished = false;
     let responseStarted = false;
     let hasToolCalls = false;
@@ -233,9 +236,16 @@ export class GeminiProvider implements ModelProvider {
           if (part.functionCall) {
             hasToolCalls = true;
             toolIndex += 1;
+            const id = part.functionCall.id ?? `${callScope}_${toolIndex}`;
+            if (callIds.has(id))
+              throw new ProviderStreamError(
+                "PROVIDER_ERROR",
+                "Gemini returned duplicate tool call identities",
+              );
+            callIds.add(id);
             yield {
               type: "tool-call",
-              id: `gemini_tool_${toolIndex}`,
+              id,
               name: part.functionCall.name,
               arguments: part.functionCall.args,
             };

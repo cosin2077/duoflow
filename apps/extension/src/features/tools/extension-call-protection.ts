@@ -1,6 +1,7 @@
 import { ExtensionSourceProtection } from "../agent/extension-source-protection";
 
 const NAMES = new Set([
+  "call_tool",
   "manage_tools",
   "manage_scripts",
   "call_script",
@@ -37,6 +38,7 @@ export function projectExtensionCallArguments(
   discover(arguments_);
   const project = (value: unknown, key = "", depth = 0): unknown => {
     if (depth > 32) return "[已隐藏：嵌套过深]";
+    if (key === "headers") return "[请求头已隐藏]";
     if (SOURCE_KEYS.has(key) && typeof value === "string") {
       try {
         return protection

@@ -92,7 +92,7 @@ const upstreamNormalizeUsage = runInNewContext(
   outputTotal: number | null;
 } | null;
 const upstreamRecordAgentTurn = runInNewContext(
-  `${["isPendingContinuationUserMessage", "currentUserTaskCycleId", "normalizeTaskUsage", "ensureTaskUsage", "setUsageContext"].map(name => extractFunction(upstreamSource, name)).join("\n")}
+  `${["isPendingContinuationUserMessage", "currentUserTaskCycleId", "normalizeTaskUsage", "ensureTaskUsage", "setUsageContext"].map((name) => extractFunction(upstreamSource, name)).join("\n")}
 (${extractFunction(upstreamSource, "recordAgentTurn")})`,
   {
     chatSettings: { contextWindow: 1000000 },

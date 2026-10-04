@@ -6,6 +6,7 @@ import {
   toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
+import { projectExtensionCallArguments } from "./extension-call-protection";
 
 import type { SessionStorageArea } from "./grants";
 import { createSessionToolCallProtection } from "./tool-call-protection";
@@ -194,3 +195,34 @@ describe("session tool call protection", () => {
     });
   });
 });
+
+it("redacts nested management source in unresolved proxy stream diagnostics", () => {
+  const secret = "fixture-proxy-private-value";
+  const projected = projectExtensionCallArguments("call_tool", {
+    name: "manage_tools",
+    arguments: {
+      action: "create",
+      tool: {
+        implementation: `async()=>{const token='${secret}';return token}`,
+        parameters: { apiKey: secret },
+      },
+    },
+  });
+  expect(JSON.stringify(projected)).not.toContain(secret);
+  expect(projected?.name).toBe("manage_tools");
+});
+
+it.each(["download_file", "llm_process"])(
+  "hides all nested proxy headers for %s including arbitrary header names",
+  (name) => {
+    const secret = "fixture-header-private-value";
+    expect(
+      JSON.stringify(
+        projectExtensionCallArguments("call_tool", {
+          name,
+          arguments: { headers: { "x-auth-custom": secret } },
+        }),
+      ),
+    ).not.toContain(secret);
+  },
+);
