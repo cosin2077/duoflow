@@ -148,6 +148,16 @@ export const ToolApprovalContextSchema = z.discriminatedUnion("kind", [
     .strict(),
   z
     .object({
+      kind: z.literal("callable_script"),
+      scriptId: z.string().min(1).max(64),
+      revision: z.number().int().positive(),
+      sourceHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+      documentId: z.string().min(1),
+      url: z.string().url(),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal("server_shell"),
       serverUrl: z.string().url(),
       serverGeneration: z.number().int().positive(),

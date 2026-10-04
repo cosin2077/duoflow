@@ -325,7 +325,22 @@ describe("extension archive", () => {
       updatedAt: 1,
     };
     let pageRules: unknown[] = [pageRule];
-    let hooks: unknown[] = [lifecycleHook];
+    const callable = {
+      ...lifecycleHook,
+      id: "callable_check",
+      type: "callable",
+      name: "Check status",
+      triggers: [],
+      description: "Returns status",
+      parameters: {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      source: "async(args)=>({id:args.id,status:'done'})",
+    };
+    let hooks: unknown[] = [lifecycleHook, callable];
     const runtimeState = {
       loadPageAutomations: async () => pageRules,
       savePageAutomations: async (value: unknown[]) => {
@@ -345,7 +360,7 @@ describe("extension archive", () => {
     );
     expect(validated.globals).toMatchObject({
       pageAutomations: [expect.objectContaining(pageRule)],
-      lifecycleHooks: [expect.objectContaining(lifecycleHook)],
+      lifecycleHooks: [expect.objectContaining(lifecycleHook), expect.objectContaining(callable)],
     });
     pageRules = [];
     hooks = [];
@@ -356,7 +371,10 @@ describe("extension archive", () => {
       { runtimeState },
     );
     expect(pageRules).toEqual([expect.objectContaining(pageRule)]);
-    expect(hooks).toEqual([expect.objectContaining(lifecycleHook)]);
+    expect(hooks).toEqual([
+      expect.objectContaining(lifecycleHook),
+      expect.objectContaining(callable),
+    ]);
   });
 
   it("includes a conversation whose page record has an origin even without a run", async () => {

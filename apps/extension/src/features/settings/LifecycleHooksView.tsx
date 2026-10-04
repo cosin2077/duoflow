@@ -20,6 +20,9 @@ const defaultSource = `async ({ document, notify }) => {
 }`;
 
 type Draft = {
+  type: "lifecycle" | "callable";
+  description: string;
+  parameters: string;
   name: string;
   scope: "global" | "site";
   triggers: LifecycleHookTrigger[];
@@ -56,6 +59,13 @@ const auditLabels: Record<HookToolAuditEntry["outcome"], string> = {
 function draftFromHook(hook?: LifecycleHook, siteOrigin?: string): Draft {
   if (!hook) {
     return {
+      type: "lifecycle",
+      description: "",
+      parameters: JSON.stringify(
+        { type: "object", properties: {}, additionalProperties: false },
+        null,
+        2,
+      ),
       name: "新建页面脚本",
       scope: siteOrigin === undefined ? "global" : "site",
       triggers: ["dom_ready"],
@@ -67,6 +77,13 @@ function draftFromHook(hook?: LifecycleHook, siteOrigin?: string): Draft {
     };
   }
   return {
+    type: hook.type ?? "lifecycle",
+    description: hook.description ?? "",
+    parameters: JSON.stringify(
+      hook.parameters ?? { type: "object", properties: {}, additionalProperties: false },
+      null,
+      2,
+    ),
     name: hook.name,
     scope: typeof hook.scope === "string" || hook.scope.type === "global" ? "global" : "site",
     triggers: [...hook.triggers],
@@ -178,10 +195,10 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
     if (
       !draft ||
       draft.name.trim() === "" ||
-      draft.triggers.length === 0 ||
+      (draft.type === "lifecycle" && draft.triggers.length === 0) ||
       draft.source.trim() === ""
     ) {
-      setError("请填写脚本名称、源码并至少选择一个生命周期触发器");
+      setError("请填写脚本名称和源码；生命周期脚本至少选择一个触发器");
       return;
     }
     setBusy(true);
@@ -192,6 +209,10 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
       const origin = siteOrigin ?? (typeof location !== "undefined" ? location.origin : "");
       const existingScope = existing?.scope;
       const input = {
+        type: draft.type,
+        ...(draft.type === "callable"
+          ? { description: draft.description, parameters: JSON.parse(draft.parameters) }
+          : {}),
         id: existing?.id ?? createHookId(),
         name: draft.name.trim(),
         scope:
@@ -200,7 +221,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
             : draft.scope === "global" || !origin
               ? "global"
               : { type: "origin" as const, origin },
-        triggers: draft.triggers,
+        triggers: draft.type === "callable" ? [] : draft.triggers,
         source: draft.source,
         executionWorld: draft.executionWorld,
         connectOrigins: draft.connectOrigins
@@ -291,7 +312,7 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
     <div className="wa-lifecycle-hooks">
       <div className="wa-hook-toolbar">
         <div className="wa-hook-toolbar-copy">
-          <strong>页面生命周期脚本</strong>
+          <strong>JS 脚本与函数</strong>
           <span>{loading ? "读取中…" : `${hooks.length} 个适用脚本`}</span>
         </div>
         <div className="wa-hook-actions">
@@ -330,12 +351,14 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
               <strong>{hook.name}</strong>
               <span>
                 {scopeLabel(hook)} ·{" "}
-                {hook.triggers.map((trigger) => triggerLabels[trigger]).join("、")} ·{" "}
-                {hook.executionWorld === "USER_SCRIPT" ? "扩展隔离世界" : "页面主世界"}
+                {hook.type === "callable"
+                  ? "Agent 按需调用"
+                  : hook.triggers.map((trigger) => triggerLabels[trigger]).join("、")}{" "}
+                · {hook.executionWorld === "USER_SCRIPT" ? "扩展隔离世界" : "页面主世界"}
               </span>
             </div>
             <span className={`wa-hook-row-state${hook.enabled ? "" : " is-disabled"}`}>
-              {hook.enabled ? "运行中" : "已停用"}
+              {hook.enabled ? (hook.type === "callable" ? "已启用" : "运行中") : "已停用"}
             </span>
             <div className="wa-hook-row-actions">
               <button
@@ -419,6 +442,59 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                 />
               </label>
               <div className="wa-extension-field">
+                <span>执行方式</span>
+                <div className="wa-hook-options">
+                  {(["lifecycle", "callable"] as const).map((type) => (
+                    <label className="wa-hook-option" key={type}>
+                      <input
+                        type="radio"
+                        name="wa-script-type"
+                        checked={draft.type === type}
+                        onChange={() =>
+                          setDraft({
+                            ...draft,
+                            type,
+                            triggers: type === "callable" ? [] : ["dom_ready"],
+                            source:
+                              draft.source === defaultSource && type === "callable"
+                                ? "async (args, { runtime, signal }) => {\n  return { ok: true, args, runtime: runtime.kind, aborted: signal.aborted };\n}"
+                                : draft.source,
+                          })
+                        }
+                      />
+                      {type === "callable" ? "Agent 按需调用" : "页面生命周期"}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              {draft.type === "callable" ? (
+                <>
+                  <label className="wa-extension-field">
+                    <span>函数说明</span>
+                    <textarea
+                      className="wa-input-f wa-textarea"
+                      aria-label="函数说明"
+                      value={draft.description}
+                      maxLength={2000}
+                      onChange={(event) => updateDraft("description", event.currentTarget.value)}
+                    />
+                  </label>
+                  <label className="wa-extension-field">
+                    <span>输入参数 · JSON Schema</span>
+                    <textarea
+                      className="wa-input-f wa-textarea wa-hook-source"
+                      aria-label="可调用函数参数 JSON Schema"
+                      value={draft.parameters}
+                      spellCheck={false}
+                      onChange={(event) => updateDraft("parameters", event.currentTarget.value)}
+                    />
+                    <small>
+                      参数作为第一个入参，运行时和中止信号作为第二个入参；函数返回 JSON 结果。
+                    </small>
+                  </label>
+                </>
+              ) : null}
+              <div className="wa-extension-field">
                 <span>作用域</span>
                 <div className="wa-hook-options">
                   <label className="wa-hook-option">
@@ -440,28 +516,30 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   </label>
                 </div>
               </div>
-              <div className="wa-extension-field">
-                <span>生命周期触发器</span>
-                <div className="wa-hook-options">
-                  {LIFECYCLE_HOOK_TRIGGERS.map((trigger) => (
-                    <label className="wa-hook-option" key={trigger}>
-                      <input
-                        type="checkbox"
-                        checked={draft.triggers.includes(trigger)}
-                        onChange={(event) =>
-                          updateDraft(
-                            "triggers",
-                            event.currentTarget.checked
-                              ? [...draft.triggers, trigger]
-                              : draft.triggers.filter((item) => item !== trigger),
-                          )
-                        }
-                      />
-                      {triggerLabels[trigger]}
-                    </label>
-                  ))}
+              {draft.type === "lifecycle" ? (
+                <div className="wa-extension-field">
+                  <span>生命周期触发器</span>
+                  <div className="wa-hook-options">
+                    {LIFECYCLE_HOOK_TRIGGERS.map((trigger) => (
+                      <label className="wa-hook-option" key={trigger}>
+                        <input
+                          type="checkbox"
+                          checked={draft.triggers.includes(trigger)}
+                          onChange={(event) =>
+                            updateDraft(
+                              "triggers",
+                              event.currentTarget.checked
+                                ? [...draft.triggers, trigger]
+                                : draft.triggers.filter((item) => item !== trigger),
+                            )
+                          }
+                        />
+                        {triggerLabels[trigger]}
+                      </label>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              ) : null}
               <div className="wa-extension-field">
                 <span>执行环境</span>
                 <div className="wa-hook-options">
@@ -581,9 +659,11 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
                   <h3 id="wa-hook-save-review-title">确认保存并授权页面脚本</h3>
                   <p>
                     {pendingReview.hook.name} · {scopeLabel(pendingReview.hook)} ·
-                    {pendingReview.hook.triggers
-                      .map((trigger) => triggerLabels[trigger])
-                      .join("、")}{" "}
+                    {pendingReview.hook.type === "callable"
+                      ? "仅通过 call_script 按需调用"
+                      : pendingReview.hook.triggers
+                          .map((trigger) => triggerLabels[trigger])
+                          .join("、")}{" "}
                     ·
                     {pendingReview.hook.executionWorld === "USER_SCRIPT"
                       ? "扩展隔离世界"
@@ -612,6 +692,14 @@ export function LifecycleHooksView({ siteOrigin }: { siteOrigin?: string }) {
             </div>
           ) : (
             <>
+              {selected?.type === "callable" ? (
+                <>
+                  <p className="wa-hint">{selected.description}</p>
+                  <pre className="wa-hook-source-preview">
+                    {JSON.stringify(selected.parameters, null, 2)}
+                  </pre>
+                </>
+              ) : null}
               <pre className="wa-hook-source-preview">{selected?.source}</pre>
               {selected?.allowedToolNames.length ? (
                 <section className="wa-hook-audit" aria-label="Hook 工具调用记录">

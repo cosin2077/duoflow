@@ -44,6 +44,7 @@ import {
 } from "./page-tools";
 import { registerReadingAidTools } from "./reading-aid-tools";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
+import { registerScriptTools, type ScriptToolDependencies } from "./script-tools";
 import { registerStateTools, ToolStateService } from "./state-tools";
 
 export type { BrowserNavigationExecutor, PageCommandSender } from "./page-tools";
@@ -146,6 +147,7 @@ export interface BrowserToolDependencies {
   resolveAnnotationTarget?: ResearchToolDependencies["resolveAnnotationTarget"];
   renderAnnotations?: ResearchToolDependencies["renderAnnotations"];
   agentConfig?: AgentConfigSettingsAdapter;
+  scripts?: ScriptToolDependencies;
   /** 生产路径关闭 userscript 已撤下的 annotate/reading-aid 工具；测试与迁移可显式保留。 */
   legacyAnnotationTools?: boolean;
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
@@ -385,6 +387,7 @@ export function createBrowserToolRegistry(
       execute: async () => ({ ok: false, error: "cross_tab_runtime_unavailable" }),
     },
   );
+  registerScriptTools(registry, dependencies.scripts, dependencies.fileSystem);
   registerAgentStatusTools(registry, dependencies.database);
   registerMemoryTools(registry, memories);
   registerConversationTools(registry, dependencies.database, {

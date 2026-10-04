@@ -29,6 +29,10 @@
 - idle估算显式estimateOnly，仅构建页面Tool描述不注册Gateway，保留正在审批的原注册；集成回归与实际浏览器通过。Provider误删会话上限由测试/两轴发现后恢复，仅退休最大轮次展示，55项设置测试通过。
 - 两轴复核发现并修复create覆盖/CAS、template重复凭据、Hook越界、未执行诊断泄露、跨域删除、端口历史Tool、真实lease事务、批准路径和ownership；最后两轴未发现已实现三分区内的新阻断。
 
+## Scripts/callable 候选验收
+
+25c63ed阶段提交之后，已新增持久type=lifecycle/callable、说明与最多16KiB有限object参数schema；callable无triggers，生命周期分发/run_now与后台执行双层拒绝自动执行。schema/旧Hook/Archive33项定向通过；后续USER_SCRIPT迟到注入取消、scope与broker回归48项通过，类型检查与Biome通过。另新增ScriptStore串行队列与独立ScriptManagementService：CAS、保护源码/参数/说明、旧无效记录保留、失败回滚和callable参数校验，4项服务测试通过。此批保存为隔离分支候选，尚未合入main；manage_scripts/call_script已接入生产注册表和原生USER_SCRIPT执行/版本审批，callable真实Chrome同run create→get→call流程已通过，返回不可信Page envelope中的JSON、两次审批，刷新不自动运行；nested owner独立审批、旧审批失效和编辑UI保存/重载的真实浏览器已通过（3项调用链+1项编辑器）；取消/实际撤权/注入前source-target guard有定向单测，真实Chrome超时和用户停止2/2通过，协作式runtime.sleep中止后没有迟到页面写入；Archive同一包保存/恢复callable元数据与lifecycle记录的17项归档/返回合同回归通过；本批完整扩展1,887项/221文件通过；最终构建定向Chromium11/11通过（38秒）：6个callable场景、5个原有生命周期场景；不是新版本全量浏览器通过。五分区UI、Memory剩余合同与全区ledger证据仍需继续。
+
 ## 已合入0.75.8结果
 
 | 检查 | 结果 | 证据范围 |

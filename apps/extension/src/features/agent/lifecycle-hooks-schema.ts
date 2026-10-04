@@ -1,3 +1,4 @@
+import { validateAppsSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
 export const LIFECYCLE_HOOK_TRIGGERS = [
@@ -55,6 +56,7 @@ const LifecycleHookAllowedToolNamesSchema = z
   .default([]);
 
 export const LifecycleHookScopeSchema = z.union([
+  ExactOriginSchema,
   z.literal("global"),
   z.object({ type: z.literal("global") }).strict(),
   z.object({ type: z.literal("origin"), origin: ExactOriginSchema }).strict(),
@@ -77,16 +79,19 @@ export const LifecycleHookInputSchema = z
       .regex(/^[a-z][a-z0-9_-]{1,63}$/u)
       .optional(),
     name: z.string().trim().min(1).max(100),
+    type: z.enum(["lifecycle", "callable"]).optional(),
+    description: z.string().max(2000).optional(),
+    parameters: z.record(z.string(), z.unknown()).optional(),
     scope: LifecycleHookScopeSchema,
     triggers: z
       .array(LifecycleHookTriggerSchema)
-      .min(1)
       .max(LIFECYCLE_HOOK_TRIGGERS.length)
       .superRefine((values, context) => {
         if (new Set(values).size !== values.length) {
           context.addIssue({ code: "custom", message: "triggers 不能重复" });
         }
-      }),
+      })
+      .default([]),
     source: z
       .string()
       .trim()
@@ -103,6 +108,42 @@ export const LifecycleHookInputSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if (value.type === "callable") {
+      if (value.triggers.length)
+        context.addIssue({
+          code: "custom",
+          path: ["triggers"],
+          message: "可调用函数不能绑定生命周期触发器",
+        });
+      const parameters = value.parameters ?? {
+        type: "object",
+        properties: {},
+        additionalProperties: false,
+      };
+      try {
+        if (
+          parameters.type !== "object" ||
+          new TextEncoder().encode(JSON.stringify(parameters)).byteLength > 16 * 1024
+        )
+          throw new Error("parameters必须为最多16KiB的object schema");
+        validateAppsSchema(parameters, "parameters");
+      } catch {
+        context.addIssue({
+          code: "custom",
+          path: ["parameters"],
+          message: "可调用函数参数schema无效",
+        });
+      }
+    } else {
+      if (!value.triggers.length)
+        context.addIssue({
+          code: "custom",
+          path: ["triggers"],
+          message: "生命周期脚本至少需要一个触发器",
+        });
+      if (value.description !== undefined || value.parameters !== undefined)
+        context.addIssue({ code: "custom", message: "函数说明/参数只用于callable脚本" });
+    }
     if (value.allowedToolNames.length > 0 && value.executionWorld !== "USER_SCRIPT") {
       context.addIssue({
         code: "custom",
@@ -132,8 +173,18 @@ export type LifecycleHookCommand = z.infer<typeof LifecycleHookCommandSchema>;
 export const LIFECYCLE_HOOK_JSON_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["name", "scope", "triggers", "source"],
+  required: ["name", "scope", "source"],
+  oneOf: [
+    {
+      required: ["triggers"],
+      properties: { type: { const: "lifecycle" }, triggers: { minItems: 1 } },
+    },
+    { required: ["type"], properties: { type: { const: "callable" }, triggers: { maxItems: 0 } } },
+  ],
   properties: {
+    type: { type: "string", enum: ["lifecycle", "callable"] },
+    description: { type: "string", maxLength: 2000 },
+    parameters: { type: "object" },
     schemaVersion: { type: "integer", const: 1 },
     id: { type: "string", pattern: "^[a-z][a-z0-9_-]{1,63}$" },
     name: { type: "string", minLength: 1, maxLength: 100 },
@@ -154,7 +205,6 @@ export const LIFECYCLE_HOOK_JSON_SCHEMA = {
     },
     triggers: {
       type: "array",
-      minItems: 1,
       uniqueItems: true,
       items: { enum: [...LIFECYCLE_HOOK_TRIGGERS] },
     },
