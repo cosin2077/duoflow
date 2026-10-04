@@ -31,7 +31,7 @@ test("serves independently verifiable cases over HTTP, including a separate ifra
     assert.equal(server.fixture.verify("upload").passed, true);
     assert.match(
       await (await fetch(`${server.origin}/cases/unknown-write`)).text(),
-      /unknown-write\/timeout/,
+      /unknown-write\/submit/,
     );
     await assert.rejects(
       fetch(`${server.origin}/cases/unknown-write/timeout`, {

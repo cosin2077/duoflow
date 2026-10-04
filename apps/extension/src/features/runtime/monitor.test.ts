@@ -90,6 +90,36 @@ describe("persistent page monitor", () => {
     await h.check(monitor.id);
     expect(h.notify).toHaveBeenCalledOnce();
   });
+  it("rejects navigation during quota transaction before persisting a stale baseline", async () => {
+    const h = setup();
+    let current = true;
+    const original = h.database.runtimeTasks.toArray.bind(h.database.runtimeTasks);
+    vi.spyOn(h.database.runtimeTasks, "toArray").mockImplementationOnce(() =>
+      original().then((rows) => {
+        current = false;
+        return rows;
+      }),
+    );
+    const service = new PageMonitorService({
+      database: h.database,
+      now: () => 10000,
+      observe: h.observe,
+      isObservationCurrent: () => current,
+    });
+    await expect(
+      service.execute(
+        {
+          action: "create",
+          title: "test",
+          selector: "#price",
+          condition: { kind: "number", op: "gt", value: 1 },
+        },
+        h.context,
+        "stale-call",
+      ),
+    ).rejects.toMatchObject({ code: "STALE_TARGET" });
+    expect(await h.repository.list()).toHaveLength(0);
+  });
   it("deduplicates concurrent requests, rejects changed replay and stale revisions", async () => {
     const h = setup();
     const [one, two] = await Promise.all([h.create(), h.create()]);

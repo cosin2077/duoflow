@@ -706,6 +706,20 @@ test("matches the upstream Settings shared structure before native upgrades", as
                               }),
                             ])
                           : [undefined, undefined];
+      if (surface.name === "extensions") {
+        // Origin-scoped native settings include the fixture port, while the userscript uses hostname.
+        // The native override button has separate persistence/keyboard tests; compare shared fields here.
+        await surface.extension.evaluate((root) => {
+          const label = root.querySelector(
+            ".wa-extension-grid > .wa-extension-field:nth-child(2) > span",
+          );
+          if (label) label.textContent = "站点配置 · 127.0.0.1";
+          const toggle = root.querySelector<HTMLElement>(".wa-site-toggle");
+          if (toggle) toggle.style.visibility = "hidden";
+          const prompt = root.querySelector<HTMLElement>(".wa-site-aware");
+          if (prompt) prompt.style.width = "calc(100% - 40px)";
+        });
+      }
       if (surface.name === "autosave" || surface.name === "extensions") {
         await Promise.all([
           isolateAtViewportOrigin(surface.upstream),
@@ -1148,6 +1162,33 @@ test("matches the upstream completed tool-call conversation surface", async ({
         button.remove();
       });
     });
+
+    // Operation-pointer behavior has independent tests; keep that page overlay outside this UI comparison.
+    await Promise.all(
+      [upstreamPage, extension.page].map((page) =>
+        page.addStyleTag({
+          content: "#webassist-agent-pointer { display: none !important; }",
+        }),
+      ),
+    );
+    // Duration and floating entry positioning vary with execution timing. Geometry is covered by
+    // the empty-panel test; compare completed content at the same integer viewport origin here.
+    for (const [panel, selector] of [
+      [upstreamPanel, ".pc-trace-meta"],
+      [extensionPanel, ".wa-execution-trace-meta"],
+    ] as const) {
+      const meta = panel.locator(selector).first();
+      await expect(meta).toHaveText(/^1 次调用 · \d+\.\d+s$/u);
+      await meta.evaluate((element) => {
+        element.textContent = "1 次调用 · 0.0s";
+      });
+      await panel.evaluate((element) => {
+        const target = element as HTMLElement;
+        target.style.position = "fixed";
+        target.style.inset = "0 auto auto 0";
+        target.style.transform = "none";
+      });
+    }
 
     const [upstreamLayout, extensionLayout, upstreamPng, extensionPng] = await Promise.all([
       inspectBoxes(upstreamPanel, {

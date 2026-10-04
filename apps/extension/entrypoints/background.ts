@@ -1217,15 +1217,23 @@ export default defineBackground(() => {
   });
   const privilegedCustomToolFetch = new PrivilegedCustomToolFetchBroker({
     extensionId: chrome.runtime.id,
-    readFile: async (fileRef, conversationId, origin, signal) => {
-      const original = await fileSystem.readOriginal(
-        { fileRef },
+    statFile: async (target, conversationId, origin, signal) => ({
+      ok: true,
+      ...((await fileSystem.execute(
+        { action: "stat", ...target },
         {
           workspaceId: `origin:${origin}:conversation:${conversationId}`,
           ownerConvId: conversationId,
           signal,
         },
-      );
+      )) as object),
+    }),
+    readFile: async (target, conversationId, origin, signal) => {
+      const original = await fileSystem.readOriginal(target, {
+        workspaceId: `origin:${origin}:conversation:${conversationId}`,
+        ownerConvId: conversationId,
+        signal,
+      });
       return { bytes: original.bytes, file: { ...original.file } };
     },
   });

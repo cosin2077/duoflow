@@ -262,6 +262,16 @@ export function createTrustedPageCommandSender(
       return synthetic(target, command);
     }
     if (target.frameId !== 0) {
+      if (command.type !== "clickAt") {
+        // Indexed actions stay inside the registered frame; their events are synthetic.
+        // Never convert frame-relative coordinates into top-level CDP input.
+        const result = await synthetic(target, command);
+        return {
+          ...(typeof result === "object" && result !== null ? result : { result }),
+          inputTrust: "synthetic",
+          eventTrust: "untrusted",
+        };
+      }
       throw domainError(
         "UNSUPPORTED_PAGE",
         "Trusted CDP input is limited to the top-level document; use frame-safe page actions",

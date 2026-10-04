@@ -181,6 +181,8 @@ export class PageMonitorService {
           if ((await this.options.database.runtimeTasks.toArray()).filter(isOwn).length >= 100)
             throw domainError("QUOTA_EXCEEDED", "当前站点监控最多100项");
           signal.throwIfAborted();
+          if (this.options.isObservationCurrent && !this.options.isObservationCurrent(observation))
+            throw domainError("STALE_TARGET", "监控写入前页面已变化");
           await this.options.database.runtimeTasks.add(task);
           return task;
         },

@@ -11,6 +11,7 @@ import {
   toolDefinitionDigest,
 } from "@web-assist/contracts";
 
+import { RpcClientError } from "../../platform/messaging/client";
 import type { GrantService } from "./grants";
 import type { RegisteredTool, ToolRegistry } from "./registry";
 
@@ -328,6 +329,16 @@ export class ToolDispatcher {
         (error instanceof DOMException && error.name === "AbortError")
       ) {
         return { ok: false, error: domainError("ABORTED", "The tool execution was aborted", true) };
+      }
+      if (error instanceof RpcClientError) {
+        return {
+          ok: false,
+          error: domainError(
+            error.code,
+            error.code === "STALE_TARGET" ? "页面文档已更新，请重新读取" : "页面 RPC 调用失败",
+            error.retryable,
+          ),
+        };
       }
       const typed = DomainErrorSchema.safeParse(error);
       if (typed.success) return { ok: false, error: typed.data };

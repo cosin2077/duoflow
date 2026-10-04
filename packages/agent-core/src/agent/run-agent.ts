@@ -747,7 +747,10 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       (finishKind === "tool_calls" && (!round.toolCallsPresent || round.calls.length === 0)) ||
       (round.calls.length > 0 && !round.toolCallsPresent);
     const reasoningOnly =
-      !round.content.trim() && round.reasoning.trim() && !round.toolCallsPresent;
+      finishKind !== "incomplete" &&
+      !round.content.trim() &&
+      round.reasoning.trim() &&
+      !round.toolCallsPresent;
     const blankResponse =
       finishKind !== "incomplete" &&
       !round.content.trim() &&

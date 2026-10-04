@@ -260,7 +260,7 @@ function ComposerSession({
         {running ? "给 Agent 的补充指令" : "给 Agent 的指令"}
       </label>
       <label className="wa-icon-button wa-attach-button" title="添加附件">
-        <WebAssistIcon name="image" aria-hidden="true" />
+        <WebAssistIcon name="paperclip" aria-hidden="true" />
         <input
           ref={fileInput}
           type="file"

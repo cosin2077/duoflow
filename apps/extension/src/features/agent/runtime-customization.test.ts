@@ -591,7 +591,7 @@ describe("Agent runtime customization", () => {
       { issue },
     );
     expect(executor.mock.calls[1]?.[0].code).toContain(
-      'Object.freeze({ fetch: privilegedFetch }), {"marker":"privileged-context"}',
+      'files: Object.freeze({ readBytes, stat }) }), {"marker":"privileged-context"}',
     );
   });
 });

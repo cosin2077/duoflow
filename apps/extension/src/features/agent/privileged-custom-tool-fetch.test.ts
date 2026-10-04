@@ -89,6 +89,71 @@ describe("PrivilegedCustomToolFetchBroker", () => {
     void same.catch(() => {});
   });
 
+  it("authorizes stat/path reads and suppresses results after revocation", async () => {
+    let finish!: (value: unknown) => void;
+    const statFile = vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const readFile = vi.fn(async () => ({
+      bytes: new Uint8Array([65, 66]),
+      file: { path: "notes/a.txt" },
+    }));
+    const broker = new PrivilegedCustomToolFetchBroker({
+      extensionId: "extension-id",
+      statFile,
+      readFile,
+    });
+    const grant = broker.issue({
+      runId,
+      conversationId: "conv-fixture",
+      target,
+      connectOrigins: [],
+    });
+    const message = {
+      type: PRIVILEGED_CUSTOM_TOOL_FILE_MESSAGE,
+      token: grant.token,
+      action: "stat",
+      path: "notes/a.txt",
+      offset: 0,
+      limit: 2,
+    };
+    await expect(
+      broker.handleMessage({ ...message, fileRef: "also-ref" }, sender),
+    ).resolves.toMatchObject({ ok: false, error: { code: "INVALID_MESSAGE" } });
+    await expect(
+      broker.handleMessage(message, { ...sender, documentId: "other-document" }),
+    ).resolves.toMatchObject({ ok: false, error: { code: "STALE_TARGET" } });
+    expect(statFile).not.toHaveBeenCalled();
+    const pending = broker.handleMessage(message, sender);
+    expect(statFile).toHaveBeenCalledWith(
+      { path: "notes/a.txt" },
+      "conv-fixture",
+      target.origin,
+      expect.any(AbortSignal),
+    );
+    finish({ path: "notes/a.txt", bytes: 2 });
+    await expect(pending).resolves.toMatchObject({ ok: true, value: { bytes: 2 } });
+    await expect(
+      broker.handleMessage({ ...message, action: "read", release: true }, sender),
+    ).resolves.toMatchObject({ ok: true, value: { base64: "QUI=", complete: true } });
+    expect(readFile).toHaveBeenCalledWith(
+      { path: "notes/a.txt" },
+      "conv-fixture",
+      target.origin,
+      expect.any(AbortSignal),
+    );
+    const revoked = broker.handleMessage(message, sender);
+    grant.revoke();
+    finish({ bytes: 2 });
+    await expect(revoked).resolves.toMatchObject({
+      ok: false,
+      error: { code: "PERMISSION_DENIED" },
+    });
+  });
+
   it("invokes the default fetch with the worker global receiver", async () => {
     const nativeFetch = vi.fn(function (this: unknown) {
       if (this !== globalThis) throw new TypeError("Illegal invocation");

@@ -1,64 +1,64 @@
 # 当前验证记录
 
-2026-10-03，在隔离分支 `feature/full-alignment` 实施固定上游 `0.74.0 / b0e4978` 的对齐与审查修复。测试使用本机 fixture 和独立 Chromium，不访问用户浏览器、Google 账号、VPS 或生产 Provider。
+2026-10-04，继续在 `feature/alignment-0758` 实施固定上游 `0.75.8 / 5605017`。使用专属Chromium profile加载实际MV3构建及本机HTTP fixture，不访问真实账号或生产服务。
 
-**已确认的实现问题已修复，本轮尚不能声明全面对齐完成。** Client 仍有 52 个 mapped 区域；严格账本检查如实失败。执行期间实际上游另提交 `0.74.1 / 317649d`，live audit 如实报告漂移，固定基线审计不受影响。功能/验收范围见 [alignment](docs/alignment.md)。
+**关键业务链已实施；完整对齐仍未闭环。** Client保持52 mapped、1 oracle-verified、1 native-upgrade-verified。上游工作区正在合并，有源码冲突且live版本0.76.0，不混入固定证据。
 
-## 实际结果
+## 当前结果
 
-| 检查 | 本轮结果 | 证据范围 |
+| 检查 | 结果 | 证据范围 |
 | --- | --- | --- |
-| Typecheck | 通过 | 全部 workspace 包，包含最终 Markdown 范围修正 |
-| Build | 通过 | Extension MV3、Server、Companion；扩展 0.74.0，约 5.91 MB；保留既有大 chunk warning |
-| Biome | 通过，36 warnings | vendor minified 精确排除；修复自有文件格式、导入和 hook 依赖；未关闭推荐规则 |
-| Extension Vitest | 210 文件、1,790 项完整回归通过 | 对第二个实现提交执行；之后 Markdown 范围新增/修正另有 13 项针对性验证，不能将未重跑的总数冒充一次新全量结果 |
-| Contracts / Agent Core / Companion | 64 / 184 / 26 项通过 | 固定 Git Provider/tool-output Oracle、普通单测；不证明外部模型 |
-| Server | 217 项通过 | 本机 HTTP、Archive、Remote、鉴权等 fixture；未部署 |
-| scripts | 44/44 通过 | 包含 2 项新增 Git replace/非法路径测试，临时共享对象仓库自动清理 |
-| 完整 Chromium | 首次最终回归 **84/88 通过，4 失败** | 2 项旧设置截图已按严格上游视觉结果更新；2 项 Hook USER_SCRIPT 授权唤醒在 5s fixture 检查超时，未确认产品回归 |
-| 最终受影响 Chromium | **6/6 通过** | 正常模式复查两项设置截图、两项 Hook、360/1280px 表格；不是更新截图模式的自证 |
-| 关键严格视觉 Oracle | 通过 | 空态、完成消息、工具调用、流式、设置共享区、站点待保存范围、桌面暗色及移动明暗；保留原几何/像素阈值 |
-| 新菜单浏览器验收 | 通过 | 两次工作台重开、菜单焦点/Escape、实际重命名，覆盖原 inert 问题 |
-| 表格双运行时浏览器验收 | 360/1280px 通过 | 同模型 fixture 输入；单元格/对齐一致；键盘焦点、ArrowRight 横向滚动、页面不横向溢出 |
-| 两轴复核 | 明确问题均修正 | 引用/列表围栏、表格前导正文、菜单动作焦点/inert/Tab、无效字段反馈与 Git replacement；独立 targeted 72 项通过，最终 Markdown 再复查 |
-| audit:repo | 通过 | 既有仓库凭据模式扫描；不是全类别秘密检测保证 |
-| 固定 upstream/index/server-parity | 通过 | b0e4978 输入；Server 36 AST 相同、2 原生增强 |
-| source-ledger progress | 通过 | 39 文件、92 区域、80,697 行覆盖；Client 52 mapped、1 Oracle、1 原生增强 |
-| 严格 source-ledger | **失败，52 mapped 未闭环** | 行覆盖、工具合同、关键链路和测试总数不替代全区完整行为差分 |
-| live upstream | **失败，后续 0.74.1** | 317649d 的 busy/设置尺寸增量不属于本轮 0.74.0 验收 |
+| 全包Typecheck / Build | 通过 | Extension、Server、Companion；扩展0.75.8，约5.96MB；既有chunk warning保留 |
+| Biome | 通过，38 warnings | 未关闭推荐规则；沿用精确vendor排除 |
+| 全工作区测试 | 通过 | Extension 214文件/1,819项，Contracts64、Core189、Server217、Companion26、scripts44；合计2,359项 |
+| Chromium | 97/97通过（正常模式，4.6分钟） | 八类独立任务、Worker/导航恢复、Hook/原件/设置/归档、固定上游严格视觉；前次失败修正后完整重跑 |
+| 独立业务任务 | 八类实际扩展工具链已接线 | 长页、表单、原件上传/下载、跨源iframe、跨Tab、提交后504核对、接管继续；脚本化Provider不能证明真实模型成功率 |
+| 一次写入恢复 | 连续3次通过 | 实际保存后504；导航独立状态页，最多3次只读重试；writeCount=1；Worker重启后不重放 |
+| 严格视觉 | 全部既有严格视觉用例通过 | 保留原几何/像素阈值；完成态先校验耗时格式再固定值，整数截图原点；实际浮窗位置由独立空态测试验收，指针另有测试 |
+| 两轴复核 | 已确认问题闭环 | stat/path、reasoning-only、monitor事务导航/恢复安全、iframe/DOM、导航后旧target、504验收失真 |
+| 固定upstream/index/server-parity | 通过 | Git5605017；65工具/73行为文件；Server36AST相同、2原生差异 |
+| source-ledger progress | 通过 | 39文件、92区域、81,798行范围覆盖；Client52mapped保持 |
+| 严格source-ledger | 失败，52mapped | 局部Oracle与单测总数不代替完整区域行为差分 |
+| live upstream | 失败，0.76.0漂移且冲突 | 上游已有50e2f38后续提交；未修改该工作区 |
+| audit:repo / diff check | 通过 | 既有凭据模式检查与patch检查 |
 
-## 可复现入口
+## 实现与修复
 
-最终复核 Node `v22.12.0`，已有 pnpm `9.15.2`；合并后的复核结果见文末。沿用 pnpm；受限环境使用已有 `/usr/local/bin/pnpm`，不关闭身份验证、不迁移包管理器。
+- `monitor`复用runtimeTasks、Chrome alarms和DocumentRegistry；持久基线/CAS/命中证据/一次通知；Worker重启继续，归档恢复暂停，终态不能由旧scheduler重启。
+- 主Agent输出长度最多两次临时恢复，覆盖纯工具JSON与reasoning-only；计入轮次，steer/queue优先；截断参数不派发，子Agent关闭恢复，真实流异常不重放。
+- 不可变fileRef原件完整字节/hash、原引用展示、FileSystem上传、JSON/JSONL验证；Hook及特权工具readBytes/stat/path的会话/origin/document/lease、分块/配额和撤权边界。
+- `analyze_image`及截图主模型内联/辅助视觉选择，要求完整输出；Provider busy与会话执行记录分组。
+- 普通控件值读取、敏感拒读；iframe结构化动作标synthetic/untrusted，坐标CDP不下放；快照/正文等待解析，10秒上限和销毁取消；导航后审批/派发刷新持久Run目标。
+- 设置间距/字号/按钮/图标及聚焦竞态；JSON ok:false保留失败回执；RPC只保留枚举错误码/retryable/固定文案，丢弃原始message/details。
+
+## 复现
+
+源码Oracle读sibling Git固定5605017并禁用replace，缺输入时报错。
 
 ```bash
-rtk proxy /usr/local/bin/pnpm --recursive --if-present run typecheck
-rtk proxy /usr/local/bin/pnpm --recursive --if-present run build
-rtk proxy ./node_modules/.bin/biome check .
-rtk proxy node --test scripts/*.test.mjs
-rtk proxy node scripts/audit-upstream-alignment.mjs
-rtk proxy node scripts/audit-upstream-alignment.mjs --live
-rtk proxy node scripts/generate-upstream-surface-index.mjs --check
-rtk proxy node scripts/audit-upstream-server-parity.mjs
-rtk proxy node scripts/audit-upstream-source-ledger.mjs --allow-incomplete
-
-# apps/extension 目录
-rtk proxy ./node_modules/.bin/vitest run --maxWorkers=1
-rtk proxy ./node_modules/.bin/playwright test
+rtk proxy /usr/local/bin/pnpm typecheck
+rtk proxy /usr/local/bin/pnpm build
+rtk proxy /usr/local/bin/pnpm test
+rtk proxy /usr/local/bin/pnpm check
+rtk proxy /usr/local/bin/pnpm audit:repo
+rtk proxy /usr/local/bin/pnpm audit:upstream
+rtk proxy /usr/local/bin/pnpm audit:upstream:index
+rtk proxy /usr/local/bin/pnpm audit:server-parity
+rtk proxy /usr/local/bin/pnpm audit:source-ledger:progress
+rtk proxy /usr/local/bin/pnpm audit:source-ledger
+rtk proxy /usr/local/bin/pnpm audit:upstream:live
+# apps/extension目录
+rtk proxy /usr/local/bin/pnpm exec playwright test
 ```
 
-源码 Oracle 从 sibling Git 对象读取固定提交，并禁用 `git replace`；工具注册自身回归读取仓库已存合同摘要。缺固定 Git 输入时报错，不静默跳过。后续 upstream 与当前固定证据分开维护。
+## 验收边界
 
-## 验证边界与运维状态
+八类夹具使用服务器独立状态或随机下载字节hash，并检查reset；completed/模型文案不等于业务成功。504恢复用例不等于通用生产写入对账。
 
-1. 52 区域的所有可观察行为/失败恢复与全 UI 状态差分尚未完成；账本不抬高状态。
-2. 外部真实 Provider、Google OAuth/Drive、生产 Server、完整 OOPIF/设备、实际用户 Chrome 生命周期和双向恢复未验；需先限定账号、目标和测试数据授权范围。
-3. 两个 Hook 唤醒超时单独复跑通过；没有足够证据认定具体产品缺陷或确定其环境原因。
-4. 自动审批拒绝 `git fetch origin`：未确认远端仓库归属与联网同步授权。只进行本地提交/合并，不宣称远端最新。
-5. 本轮未 push、deploy、publish，未修改 sibling 工作区、生产配置或真实用户数据。
+54区域所有行为/全UI逐分支差分、全部源码两轮逐行阅读、真实Provider/OAuth/Drive/生产Server/OOPIF/用户Chrome验收仍未完成。真实测试环境的账号、目标和数据范围已另询问。
 
-## 本地合并后复核
+本轮未fetch/push/deploy/publish，未修改上游；远端最新状态未确认。自动审批拒绝原样RPC错误传播，已完成只保留错误码的安全替代；后续审批配额故障阻止的文档更新已在恢复后继续。
 
-实现提交 `8d5a58a`、`e9b6b84`、`efb5f21` 已快进合入本地 main，保留原有 `b1dc8c3` 和所有祖先。主工作区重新从本机缓存安装锁定依赖，并通过全部包 typecheck/build、Biome、固定 upstream/Server AST 审计、44 项脚本测试及 16 项菜单/Markdown针对性测试。本机浏览器构建留在 `.output/chrome-mv3`，版本 0.74.0，可用于加载。
+## 本地交付
 
-本轮 `full-alignment` worktree 和已合并功能分支已移除，既有 `kimi-features` worktree 保留。临时验证日志/本轮测试输出汇总后清理，没有执行远端写入。
+实现76f90d6、455acd9与最终修复已经验证，准备快进合入本地main；合并后更新复核结果。既有kimi-features保留。

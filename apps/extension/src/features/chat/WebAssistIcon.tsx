@@ -13,6 +13,7 @@ export type WebAssistIconName =
   | "eyeOff"
   | "folder"
   | "image"
+  | "paperclip"
   | "keyboard"
   | "menu"
   | "pin"
@@ -45,6 +46,7 @@ const iconTitles: Record<WebAssistIconName, string> = {
   eyeOff: "隐藏",
   folder: "文件工作区",
   image: "图片",
+  paperclip: "附件",
   keyboard: "快捷键",
   menu: "菜单",
   pin: "固定",
@@ -73,6 +75,9 @@ export function WebAssistIcon({ name, ...props }: WebAssistIconProps) {
       {...props}
     >
       <title>{iconTitles[name]}</title>
+      {name === "paperclip" ? (
+        <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+      ) : null}
       {name === "image" ? (
         <>
           <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />

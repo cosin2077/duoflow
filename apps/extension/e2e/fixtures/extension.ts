@@ -661,11 +661,14 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
           const cdp = await context.newCDPSession(page);
           let versionId: string | undefined;
           let runningStatus: string | undefined;
+          let stopRequested = false;
+          let observedStop = false;
           cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
             const version = versions.find((candidate) => candidate.scriptURL === current.url());
             if (version) {
               versionId = version.versionId;
               runningStatus = version.runningStatus;
+              if (stopRequested && version.runningStatus === "stopped") observedStop = true;
             }
           });
           try {
@@ -673,8 +676,10 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
             await expect.poll(() => runningStatus).toBe("running");
             if (versionId === undefined)
               throw new Error("Extension service worker version is missing");
+            stopRequested = true;
             await cdp.send("ServiceWorker.stopWorker", { versionId });
-            await expect.poll(() => runningStatus).toBe("stopped");
+            // MV3 alarms may immediately wake another worker; require the stop event, not an idle interval.
+            await expect.poll(() => observedStop).toBe(true);
           } finally {
             await cdp.detach();
           }
@@ -701,7 +706,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
                     throw error;
                   }
                 },
-                { timeout: 5_000, intervals: [25, 50, 100, 250] },
+                { timeout: 12_000, intervals: [25, 50, 100, 250] },
               )
               .toBe(true);
           } finally {

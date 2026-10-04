@@ -136,6 +136,21 @@ describe("useManagedDialog", () => {
     expect(outerTrigger).toHaveFocus();
   });
 
+  it("does not replace a user-selected control when the opening focus frame runs", async () => {
+    let frame: FrameRequestCallback | undefined;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frame = callback;
+      return 1;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
+    render(<DialogHarness />);
+    fireEvent.click(screen.getByRole("button", { name: "打开对话框" }));
+    const chosen = screen.getByRole("button", { name: "最后一个控件" });
+    chosen.focus();
+    act(() => frame?.(0));
+    expect(chosen).toHaveFocus();
+  });
+
   it("cancels an outer pending focus frame when a nested modal opens", async () => {
     const frames = new Map<number, FrameRequestCallback>();
     let nextFrame = 0;

@@ -6,6 +6,7 @@ import {
 } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
 
+import { RpcClientError } from "../../platform/messaging/client";
 import { resolveToolTimeoutMs, ToolDispatcher } from "./dispatcher";
 import { GrantService } from "./grants";
 import { ToolRegistry } from "./registry";
@@ -41,6 +42,32 @@ async function callFor(definitionInput: ReturnType<typeof definition>, arguments
     updatedAt: 1,
   });
 }
+
+describe("RPC tool error propagation", () => {
+  it("preserves the stale-document code without returning page error payloads", async () => {
+    const tool = definition("page_snapshot", "read");
+    const registry = new ToolRegistry().register(tool, async () => {
+      throw new RpcClientError({
+        code: "STALE_TARGET",
+        message: "fixture-private-message",
+        retryable: true,
+        details: { body: "fixture-private-body" },
+      });
+    });
+    const dispatcher = new ToolDispatcher(registry, new GrantService(memoryStorage()));
+    await expect(
+      dispatcher.dispatch(await callFor(tool), { site: "https://fixture.test", mode: "guarded" }),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: "STALE_TARGET", message: "页面文档已更新，请重新读取", retryable: true },
+    });
+    const outcome = await dispatcher.dispatch(await callFor(tool), {
+      site: "https://fixture.test",
+      mode: "guarded",
+    });
+    expect(JSON.stringify(outcome)).not.toContain("fixture-private");
+  });
+});
 
 describe("tool timeout contracts", () => {
   it("derives llm_process timeout from timeoutSec and leaves cleanup grace", async () => {

@@ -363,12 +363,13 @@
         "apps/extension/src/features/runtime/scheduler.test.ts",
         "apps/extension/e2e/service-worker-recovery.spec.ts",
         "apps/extension/src/features/runtime/monitor.test.ts",
-        "apps/extension/e2e/monitor.spec.ts"
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "The upstream runtime loop, scheduled-task lease/dispatch lifecycle, per-conversation activity, task-center projection, queued instruction controls, and conversation drafts map to RuntimeEventBus, RuntimeScheduler/AgentTaskExecutor, Agent conversation state, and the IndexedDB-backed draft repository/controller. The extension persists scheduled occurrence admission with the task receipt and makes duplicate event correlations idempotent; tests cover event replay/deduplication, alarm scheduling, lost-claim reentry, queue behavior, draft revision CAS, and Worker restart fixtures. This is source/path mapping, not full semantic equivalence: real Chrome alarm/Service Worker crash timing and one-by-one upstream test differentials remain unverified. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。"
+      "reviewNotes": "The upstream runtime loop, scheduled-task lease/dispatch lifecycle, per-conversation activity, task-center projection, queued instruction controls, and conversation drafts map to RuntimeEventBus, RuntimeScheduler/AgentTaskExecutor, Agent conversation state, and the IndexedDB-backed draft repository/controller. The extension persists scheduled occurrence admission with the task receipt and makes duplicate event correlations idempotent; tests cover event replay/deduplication, alarm scheduling, lost-claim reentry, queue behavior, draft revision CAS, and Worker restart fixtures. This is source/path mapping, not full semantic equivalence: real Chrome alarm/Service Worker crash timing and one-by-one upstream test differentials remain unverified. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。"
     },
     {
       "file": "client",
@@ -476,12 +477,13 @@
         "apps/extension/src/features/runtime/scheduler.test.ts",
         "apps/extension/e2e/service-worker-recovery.spec.ts",
         "apps/extension/src/features/runtime/monitor.test.ts",
-        "apps/extension/e2e/monitor.spec.ts"
+        "apps/extension/e2e/monitor.spec.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Mapped persistent task and variable state, navigation handoff, queue recovery, and recurring task scheduling to the IndexedDB Workflow/Runtime repositories and MV3 resume paths. Worker suspension and task acceptance are distributed across a Service Worker and content documents; local fixture coverage does not prove every Tampermonkey restart window. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。"
+      "reviewNotes": "Mapped persistent task and variable state, navigation handoff, queue recovery, and recurring task scheduling to the IndexedDB Workflow/Runtime repositories and MV3 resume paths. Worker suspension and task acceptance are distributed across a Service Worker and content documents; local fixture coverage does not prove every Tampermonkey restart window. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。"
     },
     {
       "file": "client",
@@ -519,12 +521,15 @@
         "apps/extension/src/content/executor.test.ts",
         "apps/extension/src/features/agent/runtime.test.ts",
         "apps/extension/e2e/agent-workflows.spec.ts",
-        "apps/extension/e2e/page-shell.spec.ts"
+        "apps/extension/e2e/page-shell.spec.ts",
+        "apps/extension/src/content/document-ready.test.ts",
+        "apps/extension/src/content/dom-actions-parity.test.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Reviewed the upstream snapshot and indexed-element/navigation helpers against the extension content executor, Agent page tools, browser actions and recovery lifecycle. The extension exposes fuller implicit control roles, associated/ARIA names, checkbox and select state, open-shadow content and frame boundaries. Snapshot values, names, choices, tree traversal and total JSON output are bounded; sensitive values, sensitive placeholders and sensitive select options remain redacted or omitted. A truncated marker tells the Agent to use page-content tools for additional material. Unlike the upstream helper's 80-row text rendering, the extension keeps up to 250 stable DOM indexes and reports truncation. Local executor tests cover accessible controls, stale-index safety, shadow/frame traversal and secret filtering; Chromium fixture exercises the complete Provider-to-page-snapshot path. This is source/path mapping with local evidence, not a paired Tampermonkey differential; closed shadow roots and full accessibility-tree naming remain unavailable, and navigation recovery is implemented through MV3 document binding rather than the userscript snapshot cache."
+      "reviewNotes": "Reviewed the upstream snapshot and indexed-element/navigation helpers against the extension content executor, Agent page tools, browser actions and recovery lifecycle. The extension exposes fuller implicit control roles, associated/ARIA names, checkbox and select state, open-shadow content and frame boundaries. Snapshot values, names, choices, tree traversal and total JSON output are bounded; sensitive values, sensitive placeholders and sensitive select options remain redacted or omitted. A truncated marker tells the Agent to use page-content tools for additional material. Unlike the upstream helper's 80-row text rendering, the extension keeps up to 250 stable DOM indexes and reports truncation. Local executor tests cover accessible controls, stale-index safety, shadow/frame traversal and secret filtering; Chromium fixture exercises the complete Provider-to-page-snapshot path. This is source/path mapping with local evidence, not a paired Tampermonkey differential; closed shadow roots and full accessibility-tree naming remain unavailable, and navigation recovery is implemented through MV3 document binding rather than the userscript snapshot cache. 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。"
     },
     {
       "file": "client",
@@ -555,12 +560,15 @@
         "apps/extension/src/content/operation-pointer.test.ts",
         "apps/extension/src/content/executor.test.ts",
         "apps/extension/e2e/trusted-input.spec.ts",
-        "apps/extension/e2e/runtime-tools.spec.ts"
+        "apps/extension/e2e/runtime-tools.spec.ts",
+        "apps/extension/src/content/dom-actions-parity.test.ts",
+        "apps/extension/src/features/page-control/cdp/trusted-input.test.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Reviewed the upstream page-operation cursor, synthetic mouse sequence, click-effect observation, coordinate hit testing and same-origin SPA link navigation against the extension pointer, DOM action executor and Agent page tools. The extension keeps the operation pointer in an owned overlay and persists its position per page session; DOM actions are separated from the CDP-backed trusted-input path. Unit coverage exercises pointer lifecycle and click result verification; isolated Chromium covers trusted click/text/key delivery and covered-target rejection. This records source/path mapping with local evidence only: upstream synthetic event ordering and the extension CDP/native event path have not been compared operation by operation, and SPA recovery has different MV3 document-lifecycle semantics. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。"
+      "reviewNotes": "Reviewed the upstream page-operation cursor, synthetic mouse sequence, click-effect observation, coordinate hit testing and same-origin SPA link navigation against the extension pointer, DOM action executor and Agent page tools. The extension keeps the operation pointer in an owned overlay and persists its position per page session; DOM actions are separated from the CDP-backed trusted-input path. Unit coverage exercises pointer lifecycle and click result verification; isolated Chromium covers trusted click/text/key delivery and covered-target rejection. This records source/path mapping with local evidence only: upstream synthetic event ordering and the extension CDP/native event path have not been compared operation by operation, and SPA recovery has different MV3 document-lifecycle semantics. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。"
     },
     {
       "file": "client",
@@ -1061,12 +1069,13 @@
         "apps/extension/src/features/agent/file-system-tools.test.ts",
         "apps/extension/src/features/backup/extension-archive.test.ts",
         "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
-        "apps/extension/src/features/agent/lifecycle-hook-runtime.test.ts"
+        "apps/extension/src/features/agent/lifecycle-hook-runtime.test.ts",
+        "apps/extension/e2e/agent-evaluation.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "原生附件使用会话工作区和不可变 fileRef 历史版本；归档导出在单一只读 IndexedDB 快照中读取目录、版本与分块，保留已引用旧版本。该设计有意不执行上游的一次性旧版本压缩迁移。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。"
+      "reviewNotes": "原生附件使用会话工作区和不可变 fileRef 历史版本；归档导出在单一只读 IndexedDB 快照中读取目录、版本与分块，保留已引用旧版本。该设计有意不执行上游的一次性旧版本压缩迁移。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。"
     },
     {
       "file": "client",
@@ -1611,8 +1620,7 @@
         "apps/extension/src/features/chat/ChatShell.test.tsx",
         "apps/extension/src/app/PageAgentApp.test.tsx",
         "apps/extension/e2e/visual-oracle.spec.ts",
-        "apps/extension/src/features/chat/ActionMenu.test.tsx",
-        "apps/extension/e2e/visual-oracle.spec.ts"
+        "apps/extension/src/features/chat/ActionMenu.test.tsx"
       ],
       "visualStates": [],
       "serverLinks": [],
@@ -1906,12 +1914,12 @@
         "apps/extension/e2e/settings.spec.ts",
         "apps/extension/e2e/visual-oracle.spec.ts",
         "apps/extension/src/features/chat/ActionMenu.test.tsx",
-        "apps/extension/e2e/visual-oracle.spec.ts"
+        "apps/extension/src/platform/ui/use-managed-dialog.test.tsx"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Mapped userscript settings overview, density/select control, Auto Steering settings, and Lifecycle Hook editor to SettingsShell/SettingsView, the normalized model, and dedicated feature views. Options/Side Panel native layout and permission rows intentionally differ; snapshot coverage is limited to named settings states and does not establish entire settings behavior parity. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。"
+      "reviewNotes": "Mapped userscript settings overview, density/select control, Auto Steering settings, and Lifecycle Hook editor to SettingsShell/SettingsView, the normalized model, and dedicated feature views. Options/Side Panel native layout and permission rows intentionally differ; snapshot coverage is limited to named settings states and does not establish entire settings behavior parity. 2026-10-03 审阅固定提交 b0e4978 相对 faca17bf 的本区增量：版本、破坏性确认或 UI/设置/Markdown 变化；映射保持，不将局部差分扩大为全区完整行为证明。 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04补充固定0.75.8证据：DOM双运行时与八类实际Chromium任务；包含解析就绪、导航目标刷新、iframe模拟事件、原件及504后只读状态核对。证据限于列出的用例，mapped状态保持。"
     },
     {
       "file": "client",
@@ -1940,7 +1948,6 @@
       "testPaths": [
         "apps/extension/src/features/chat/ChatShell.test.tsx",
         "apps/extension/src/features/chat/draft-controller.test.ts",
-        "apps/extension/src/features/chat/ChatShell.test.tsx",
         "apps/extension/src/features/agent/workflow.test.ts",
         "apps/extension/e2e/agent-workflows.spec.ts"
       ],
