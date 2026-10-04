@@ -120,6 +120,7 @@ export const AgentEnvironmentContextSchema = z
 export const ContextSummaryBoundarySchema = z
   .object({
     throughMessageId: MessageIdSchema,
+    mode: z.enum(["normal", "super"]).optional(),
     anchorUserId: MessageIdSchema.nullable().optional(),
     sourceLastMessageId: MessageIdSchema.nullable().optional(),
     historyProjectionBudget: z.number().int().nonnegative().optional(),

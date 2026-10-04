@@ -1,5 +1,7 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import type { AuthUser } from "../auth/auth-tenant.js";
@@ -70,6 +72,34 @@ const PROTECTED_PATH_NAMES = [".env", "wa_auth_users.env", "web-assist-data"] as
 const EXEC_TIMEOUT_MS = 30_000;
 const MAX_OUTPUT_BYTES = 200 * 1024;
 const STORAGE_CHECK_INTERVAL_MS = 250;
+const SANDBOX_PREFLIGHT_TIMEOUT_MS = 3_000;
+// 启动程序先通过只读挂载的私有 Unix socket 获取回执，再执行用户命令。
+// bwrap 原生 child-pid 状态早于挂载完成，不能作为初始化成功证据。
+const SANDBOX_BOOTSTRAP = `
+const net = require('node:net');
+const { spawnSync } = require('node:child_process');
+const socket = net.createConnection('/run/web-assist-control/ready.sock');
+let reply = '';
+socket.on('connect', () => socket.end('ready\\n'));
+socket.on('data', (chunk) => { reply += chunk.toString(); });
+socket.on('error', () => process.exit(125));
+socket.on('end', () => {
+  if (reply !== 'accepted\\n') process.exit(125);
+  const result = spawnSync('/usr/bin/bash', ['-c', process.argv[1]], { stdio: 'inherit' });
+  process.exit(result.status ?? 1);
+});
+`;
+// 与 systemd ProtectKernelTunables 的 /proc 保护对应；必须在新 procfs 创建之后挂载。
+const PROC_READ_ONLY_PATHS = [
+  "/proc/acpi",
+  "/proc/bus",
+  "/proc/fs",
+  "/proc/irq",
+  "/proc/scsi",
+  "/proc/sys",
+  "/proc/sysrq-trigger",
+];
+const PROC_MASKED_PATHS = ["/proc/kallsyms", "/proc/kcore", "/proc/latency_stats", "/proc/mtrr"];
 const MINIMAL_ENV = {
   PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
   HOME: "",
@@ -77,6 +107,8 @@ const MINIMAL_ENV = {
 };
 
 export interface VpsExecGateway {
+  /** 启动阶段的无害沙箱探针；每个 gateway 缓存一次结果（包括失败）。 */
+  ready(user: AuthUser): Promise<void>;
   /** Server Workspace（绝对路径），由租户 storage paths 提供。 */
   workspaceFor(user: AuthUser): string;
   resolveCwd(user: AuthUser, requested?: string): VpsCwdResolution;
@@ -196,7 +228,12 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
     return "error" in ensured ? ensured.error : resolveCwdInWorkspace(ensured.workspace, requested);
   };
 
-  const sandboxArgs = (workspace: string, cwd: string, command: string): readonly string[] => {
+  const sandboxArgs = (
+    workspace: string,
+    cwd: string,
+    command: string,
+    controlDir: string,
+  ): readonly string[] => {
     const relativeCwd = path.relative(workspace, cwd).split(path.sep).join("/");
     const workspaceCwd = relativeCwd ? `/workspace/${relativeCwd}` : "/workspace";
     return [
@@ -206,6 +243,12 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
       "/proc",
       "--dev",
       "/dev",
+      ...PROC_READ_ONLY_PATHS.flatMap((target) => ["--ro-bind-try", target, target]),
+      ...PROC_MASKED_PATHS.filter((target) => fs.existsSync(target)).flatMap((target) => [
+        "--ro-bind",
+        "/dev/null",
+        target,
+      ]),
       "--tmpfs",
       "/tmp",
       "--dir",
@@ -213,6 +256,9 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
       "--bind",
       workspace,
       "/workspace",
+      "--ro-bind",
+      controlDir,
+      "/run/web-assist-control",
       "--ro-bind",
       "/usr",
       "/usr",
@@ -231,154 +277,211 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
       "--chdir",
       workspaceCwd,
       "--",
-      "/usr/bin/bash",
-      "-c",
+      "/usr/bin/node",
+      "-e",
+      SANDBOX_BOOTSTRAP,
       command,
     ];
   };
 
-  const executeProcess = (
+  const executeProcess = async (
     workspace: string,
     cwd: string,
     command: string,
     policy: StoragePolicy,
-  ): Promise<VpsExecResult> =>
-    new Promise((resolve) => {
-      const safeCommand = redactApprovalText(command, 5_000);
-      const startedAt = Date.now();
-      const child = spawn(
-        sandboxCommand || "/bin/bash",
-        sandboxCommand ? sandboxArgs(workspace, cwd, command) : ["-c", command],
-        {
-          cwd: sandboxCommand ? "/" : cwd,
-          detached: true,
-          env: { ...MINIMAL_ENV, HOME: workspace },
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      ) as ChildProcess & {
-        stdout: NonNullable<ChildProcess["stdout"]>;
-        stderr: NonNullable<ChildProcess["stderr"]>;
-      };
-      const childEvents = child as unknown as {
-        on(event: "error", listener: (error: Error) => void): void;
-        on(event: "close", listener: (code: number | null) => void): void;
-      };
+    processTimeoutMs = timeoutMs,
+  ): Promise<VpsExecResult> => {
+    let sandboxStarted = !sandboxCommand;
+    let controlDir = "";
+    let controlServer: net.Server | undefined;
+    const connections = new Set<net.Socket>();
+    try {
+      if (sandboxCommand) {
+        controlDir = fs.mkdtempSync(path.join(os.tmpdir(), "wa-shell-control-"));
+        fs.chmodSync(controlDir, 0o700);
+        controlServer = net.createServer((socket) => {
+          connections.add(socket);
+          socket.on("close", () => connections.delete(socket));
+          socket.on("error", () => {});
+          let message = "";
+          socket.on("data", (chunk: Buffer) => {
+            message = (message + chunk.toString("utf8")).slice(0, 64);
+            if (message === "ready\n" && !sandboxStarted) {
+              sandboxStarted = true;
+              socket.end("accepted\n");
+            } else if (message.length >= 6) socket.destroy();
+          });
+        });
+        await new Promise<void>((resolve, reject) => {
+          controlServer?.once("error", reject);
+          controlServer?.listen(path.join(controlDir, "ready.sock"), resolve);
+        });
+      }
+      return await new Promise((resolve) => {
+        const safeCommand = redactApprovalText(command, 5_000);
+        const startedAt = Date.now();
+        const child = spawn(
+          sandboxCommand || "/bin/bash",
+          sandboxCommand ? sandboxArgs(workspace, cwd, command, controlDir) : ["-c", command],
+          {
+            cwd: sandboxCommand ? "/" : cwd,
+            detached: true,
+            env: { ...MINIMAL_ENV, HOME: workspace },
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        );
 
-      let stdout = "";
-      let stderr = "";
-      let truncated = false;
-      let killed = false;
-      let settled = false;
-      let stopping = false;
-      let childExited = false;
-      let received = 0;
-      let storageFailure: VpsExecRejection | undefined;
-      let monitorTimer: NodeJS.Timeout | undefined;
-      let killWaitTimer: NodeJS.Timeout | undefined;
-      let monitorInFlight = false;
-      const stdoutDecoder = new StringDecoder("utf8");
-      const stderrDecoder = new StringDecoder("utf8");
-      const pid = child.pid;
-      const stdoutStream = child.stdout;
-      const stderrStream = child.stderr;
-      const killGroup = () => {
-        if (killed) return;
-        killed = true;
-        if (pid === undefined) return;
-        try {
-          process.kill(-pid, "SIGKILL");
-        } catch {
-          /* 进程组已退出 */
-        }
-      };
+        let stdout = "";
+        let stderr = "";
+        let truncated = false;
+        let killed = false;
+        let settled = false;
+        let stopping = false;
+        let childExited = false;
+        let received = 0;
+        let storageFailure: VpsExecRejection | undefined;
+        let monitorTimer: NodeJS.Timeout | undefined;
+        let killWaitTimer: NodeJS.Timeout | undefined;
+        let monitorInFlight = false;
+        const stdoutDecoder = new StringDecoder("utf8");
+        const stderrDecoder = new StringDecoder("utf8");
+        const pid = child.pid;
+        const stdoutStream = child.stdout;
+        const stderrStream = child.stderr;
+        const killGroup = () => {
+          if (killed) return;
+          killed = true;
+          if (pid === undefined) return;
+          try {
+            process.kill(-pid, "SIGKILL");
+          } catch {
+            /* 进程组已退出 */
+          }
+        };
 
-      const finish = (exit: number) => {
-        if (settled || (stopping && !childExited)) return;
-        settled = true;
-        clearTimeout(timer);
-        if (monitorTimer) clearInterval(monitorTimer);
-        if (killWaitTimer) clearTimeout(killWaitTimer);
-        if (!truncated) {
-          stdout += stdoutDecoder.end();
-          stderr += stderrDecoder.end();
-        }
-        const durationMs = Date.now() - startedAt;
-        if (storageFailure) {
-          log.info(
-            { command: safeCommand, exit, durationMs, cwd, code: storageFailure.code },
-            "vps exec rejected",
-          );
-          resolve(storageFailure);
-          return;
-        }
-        log.info({ command: safeCommand, exit, durationMs, truncated, cwd }, "vps exec");
-        resolve({ ok: true, exit, stdout, stderr, durationMs, truncated, cwd });
-      };
+        const finish = (exit: number) => {
+          if (settled || (stopping && !childExited)) return;
+          settled = true;
+          clearTimeout(timer);
+          if (monitorTimer) clearInterval(monitorTimer);
+          if (killWaitTimer) clearTimeout(killWaitTimer);
+          if (!truncated) {
+            stdout += stdoutDecoder.end();
+            stderr += stderrDecoder.end();
+          }
+          const durationMs = Date.now() - startedAt;
+          if (storageFailure) {
+            log.info(
+              { command: safeCommand, exit, durationMs, cwd, code: storageFailure.code },
+              "vps exec rejected",
+            );
+            resolve(storageFailure);
+            return;
+          }
+          if (!sandboxStarted) {
+            const failure = rejectHard(
+              `Shell 沙箱初始化失败（exit=${exit}）；请检查 Bubblewrap 与服务隔离配置`,
+              "VPS_SANDBOX_INIT_FAILED",
+            );
+            log.info(
+              {
+                command: safeCommand,
+                exit,
+                durationMs,
+                cwd,
+                code: failure.code,
+                stderr: redactApprovalText(stderr, 1_000),
+              },
+              "vps sandbox init failed",
+            );
+            resolve(failure);
+            return;
+          }
+          log.info({ command: safeCommand, exit, durationMs, truncated, cwd }, "vps exec");
+          resolve({ ok: true, exit, stdout, stderr, durationMs, truncated, cwd });
+        };
 
-      const stop = (failure?: VpsExecRejection) => {
-        if (settled || stopping) return;
-        stopping = true;
-        if (failure) storageFailure = failure;
-        else truncated = true;
-        killGroup();
-        // 先杀整个进程组，再等待 child close；超时只作为防止 reservation 永久占用的兜底。
-        stdoutStream?.destroy();
-        stderrStream?.destroy();
-        killWaitTimer = setTimeout(() => {
+        const stop = (failure?: VpsExecRejection) => {
+          if (settled || stopping) return;
+          stopping = true;
+          if (failure) storageFailure = failure;
+          else truncated = true;
+          killGroup();
+          // 先杀整个进程组，再等待 child close；超时只作为防止 reservation 永久占用的兜底。
+          stdoutStream?.destroy();
+          stderrStream?.destroy();
+          killWaitTimer = setTimeout(() => {
+            childExited = true;
+            finish(-1);
+          }, 1_000);
+        };
+
+        const appendOutput = (chunk: Buffer, isStdout: boolean) => {
+          if (settled) return;
+          const remaining = Math.max(0, maxOutputBytes - received);
+          const accepted = chunk.subarray(0, remaining);
+          received += accepted.length;
+          if (isStdout) stdout += stdoutDecoder.write(accepted);
+          else stderr += stderrDecoder.write(accepted);
+          if (accepted.length < chunk.length) stop();
+        };
+
+        const monitorStorage = async () => {
+          if (settled || stopping || monitorInFlight) return;
+          monitorInFlight = true;
+          try {
+            await policy.assertUsageWithinLimits();
+          } catch (error) {
+            stop(storageRejection(error));
+          } finally {
+            monitorInFlight = false;
+          }
+        };
+
+        stdoutStream?.on("data", (chunk: Buffer) => appendOutput(chunk, true));
+        stderrStream?.on("data", (chunk: Buffer) => appendOutput(chunk, false));
+
+        const timer = setTimeout(() => stop(), processTimeoutMs);
+        monitorTimer = setInterval(
+          () => void monitorStorage(),
+          Math.max(1, storageCheckIntervalMs),
+        );
+        void monitorStorage();
+
+        child.on("error", (error) => {
+          if (settled) return;
           childExited = true;
-          finish(-1);
-        }, 1_000);
-      };
-
-      const appendOutput = (chunk: Buffer, isStdout: boolean) => {
-        if (settled) return;
-        const remaining = Math.max(0, maxOutputBytes - received);
-        const accepted = chunk.subarray(0, remaining);
-        received += accepted.length;
-        if (isStdout) stdout += stdoutDecoder.write(accepted);
-        else stderr += stderrDecoder.write(accepted);
-        if (accepted.length < chunk.length) stop();
-      };
-
-      const monitorStorage = async () => {
-        if (settled || stopping || monitorInFlight) return;
-        monitorInFlight = true;
-        try {
-          await policy.assertUsageWithinLimits();
-        } catch (error) {
-          stop(storageRejection(error));
-        } finally {
-          monitorInFlight = false;
-        }
-      };
-
-      stdoutStream?.on("data", (chunk: Buffer) => appendOutput(chunk, true));
-      stderrStream?.on("data", (chunk: Buffer) => appendOutput(chunk, false));
-
-      const timer = setTimeout(() => stop(), timeoutMs);
-      monitorTimer = setInterval(() => void monitorStorage(), Math.max(1, storageCheckIntervalMs));
-      void monitorStorage();
-
-      childEvents.on("error", (error) => {
-        if (settled) return;
-        childExited = true;
-        settled = true;
-        clearTimeout(timer);
-        if (monitorTimer) clearInterval(monitorTimer);
-        if (killWaitTimer) clearTimeout(killWaitTimer);
-        log.info({ command: safeCommand, error: error.message }, "vps exec spawn error");
-        resolve({
-          ok: false,
-          error: `spawn 失败：${error.message}`,
-          layer: "hard",
-          code: "VPS_SPAWN_FAILED",
+          settled = true;
+          clearTimeout(timer);
+          if (monitorTimer) clearInterval(monitorTimer);
+          if (killWaitTimer) clearTimeout(killWaitTimer);
+          log.info({ command: safeCommand, error: error.message }, "vps exec spawn error");
+          resolve(
+            sandboxCommand
+              ? rejectHard(
+                  "Shell 沙箱进程无法启动，请检查 Bubblewrap 安装及运行权限",
+                  "VPS_SANDBOX_INIT_FAILED",
+                )
+              : rejectHard(`spawn 失败：${error.message}`, "VPS_SPAWN_FAILED"),
+          );
+        });
+        child.on("close", (code) => {
+          childExited = true;
+          finish(killed ? -1 : (code ?? -1));
         });
       });
-      childEvents.on("close", (code) => {
-        childExited = true;
-        finish(killed ? -1 : (code ?? -1));
-      });
-    });
+    } catch {
+      return rejectHard(
+        "Shell 沙箱控制通道无法初始化，请检查运行时临时目录权限",
+        "VPS_SANDBOX_INIT_FAILED",
+      );
+    } finally {
+      for (const socket of connections) socket.destroy();
+      if (controlServer?.listening)
+        await new Promise<void>((resolve) => controlServer?.close(() => resolve()));
+      if (controlDir) fs.rmSync(controlDir, { recursive: true, force: true });
+    }
+  };
 
   const execute = async (user: AuthUser, execOptions: VpsExecOptions): Promise<VpsExecResult> => {
     const tenant = tenantFor(user);
@@ -413,5 +516,31 @@ export function createVpsExecGateway(options: VpsExecGatewayOptions): VpsExecGat
     }
   };
 
-  return { workspaceFor, resolveCwd, execute };
+  let sandboxReadiness: Promise<void> | undefined;
+  const ready = (user: AuthUser): Promise<void> => {
+    sandboxReadiness ??= (async () => {
+      const ensured = ensureWorkspace(user);
+      if ("error" in ensured)
+        throw new AppError(
+          503,
+          ensured.error.code || "VPS_WORKSPACE_INIT_FAILED",
+          ensured.error.error,
+        );
+      const result = await ensured.storagePolicy.withWriteReservation(() =>
+        executeProcess(
+          ensured.workspace,
+          ensured.workspace,
+          "/usr/bin/true",
+          ensured.storagePolicy,
+          Math.min(timeoutMs, SANDBOX_PREFLIGHT_TIMEOUT_MS),
+        ),
+      );
+      if (!result.ok)
+        throw new AppError(503, result.code || "VPS_SANDBOX_INIT_FAILED", result.error);
+      if (result.exit !== 0 || result.truncated)
+        throw new AppError(503, "VPS_SANDBOX_INIT_FAILED", "Shell 沙箱预检命令未正常完成");
+    })();
+    return sandboxReadiness;
+  };
+  return { workspaceFor, resolveCwd, execute, ready };
 }

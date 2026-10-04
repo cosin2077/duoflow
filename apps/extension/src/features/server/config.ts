@@ -59,6 +59,7 @@ function upstreamProviderSettings(
     "contextWindow",
     "contextWindowByModel",
     "contextWindowModelKey",
+    "maxOutputTokens",
     "maxTurns",
   ];
   if (!keys.some((key) => Object.hasOwn(chat, key))) return undefined;
@@ -87,6 +88,7 @@ function upstreamProviderSettings(
     ...(typeof chat.contextWindowModelKey === "string"
       ? { contextWindowModelKey: chat.contextWindowModelKey }
       : {}),
+    ...(typeof chat.maxOutputTokens === "number" ? { maxOutputTokens: chat.maxOutputTokens } : {}),
     ...(typeof chat.maxTurns === "number" ? { maxTurns: chat.maxTurns } : {}),
   });
   return ProviderSettingsSchema.parse({
@@ -158,6 +160,7 @@ export function buildServerConfigPayload(settings: SettingsSnapshot): ServerConf
       ...(profile?.contextWindowModelKey === undefined
         ? {}
         : { contextWindowModelKey: profile.contextWindowModelKey }),
+      maxOutputTokens: profile?.maxOutputTokens ?? 60_000,
       maxTurns: profile?.maxTurns ?? 2_000,
       memoryRaw: settings.extensions.globalMemory,
       memoryRecordsRaw: JSON.stringify(settings.extensions.globalMemoryRecords),

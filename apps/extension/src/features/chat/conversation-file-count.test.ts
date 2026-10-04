@@ -19,6 +19,29 @@ const message = (input: Record<string, unknown>) => ({
 });
 
 describe("conversationFileCount", () => {
+  it("excludes runtime result refs even when later reads contain only their ref", () => {
+    expect(
+      conversationFileCount([
+        message({
+          toolResult: {
+            name: "file_system",
+            result: JSON.stringify({
+              fileRef: "file:internal",
+              file: { fileRef: "file:internal", path: "artifacts/tool-results/result.json" },
+            }),
+          },
+        }),
+        message({
+          role: "assistant",
+          toolCalls: [
+            { name: "file_system", arguments: { action: "read", fileRef: "file:internal" } },
+            { name: "create_file", arguments: { path: "outputs/report.md" } },
+          ],
+        }),
+      ]),
+    ).toBe(1);
+  });
+
   it("deduplicates FileSystem refs and paths across tool calls and results", () => {
     expect(
       conversationFileCount([

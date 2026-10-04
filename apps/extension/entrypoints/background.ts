@@ -92,6 +92,7 @@ import { SharedStoreService } from "../src/features/agent/shared-store";
 import { registerSharedStoreManagerRoutes } from "../src/features/agent/shared-store-routes";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
+import { ToolDiscoveryService } from "../src/features/agent/tool-discovery";
 import {
   type BrowserToolDependencies,
   browserControlToolNames,
@@ -1621,6 +1622,20 @@ export default defineBackground(() => {
       await runtimeScheduler.arm();
     },
   });
+  const toolDiscovery = new ToolDiscoveryService(database, async (context) => {
+    const runtime = await loadRuntimeCustomization(context.site, context.target, {
+      estimateOnly: true,
+    });
+    return [
+      ...alwaysBuiltInToolDefinitions,
+      ...runtime.conditionalBuiltInTools,
+      ...runtime.tools.map((tool) => tool.definition),
+      ...runtime.pageTools.map((tool) => tool.definition),
+      ...runtime.companionTools.map((tool) => tool.definition),
+      ...runtime.serverTools.map((tool) => tool.definition),
+      ...(await listAppsToolDefinitions(appsRegistry, appsConnections)),
+    ];
+  });
   pageTools = registerEnhancedControlTool(
     createBrowserToolRegistry(
       pageCommandSender,
@@ -1632,6 +1647,7 @@ export default defineBackground(() => {
       },
       {
         database,
+        discovery: toolDiscovery,
         renameConversation: (id, title, expectedRevision) =>
           workflow.then((agent) => agent.renameConversationById(id, title, expectedRevision)),
         deleteConversation: (id, expectedRevision) =>
@@ -1798,7 +1814,7 @@ export default defineBackground(() => {
             await loadProviderProfile(undefined, site),
           )) === "unsupported",
         monitor: monitorRuntime,
-        requestCompaction: async (runId) => (await workflow).requestCompaction(runId),
+        requestCompaction: async (runId, mode) => (await workflow).requestCompaction(runId, mode),
         openBackgroundTask: (runId, input) => backgroundTabTasks.dispatch(runId, input),
         isPageModificationEnabled: async () =>
           (await settings.getSnapshot()).capabilities.domToolsEnabled,
@@ -2206,6 +2222,7 @@ export default defineBackground(() => {
         supervisor: ready,
         autoNameConversations: true,
         loadProviderProfile,
+        resolveDiscoveredTool: (input, context) => toolDiscovery.resolve(input, context),
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
         loadRuntimeContext: async (site, target, options) => {
           const runtime = await loadRuntimeCustomization(site, target, options);

@@ -46,6 +46,7 @@ import { registerReadingAidTools } from "./reading-aid-tools";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
 import { registerScriptTools, type ScriptToolDependencies } from "./script-tools";
 import { registerStateTools, ToolStateService } from "./state-tools";
+import { registerToolDiscovery, type ToolDiscoveryService } from "./tool-discovery";
 
 export type { BrowserNavigationExecutor, PageCommandSender } from "./page-tools";
 
@@ -123,6 +124,7 @@ function createUploadAttachmentResolver(
 }
 
 export interface BrowserToolDependencies {
+  discovery?: ToolDiscoveryService;
   monitor?: PageMonitorService;
   database: WebAssistDatabase;
   memories?: MemoryService;
@@ -386,6 +388,7 @@ export function createBrowserToolRegistry(
     dependencies.crossTab ?? {
       execute: async () => ({ ok: false, error: "cross_tab_runtime_unavailable" }),
     },
+    dependencies.fileSystem,
   );
   registerScriptTools(registry, dependencies.scripts, dependencies.fileSystem);
   registerAgentStatusTools(registry, dependencies.database);
@@ -403,6 +406,7 @@ export function createBrowserToolRegistry(
       : { interpretScreenshot: dependencies.interpretScreenshot }),
   });
   if (dependencies.nativeBrowser) registerNativeBrowserTools(registry, dependencies.nativeBrowser);
+  registerToolDiscovery(registry, dependencies.discovery);
   return registry;
 }
 

@@ -1,5 +1,7 @@
 import type { CanonicalMessage } from "@web-assist/contracts";
 
+import { isInternalWorkspacePath } from "./file-visibility";
+
 const FILE_TOOLS = new Set(["file_system", "create_file", "llm_process", "read_result"]);
 
 interface FileIdentity {
@@ -39,10 +41,21 @@ export function conversationFileCount(messages: readonly CanonicalMessage[]): nu
     if (result && FILE_TOOLS.has(result.name))
       collectIdentities(parseJson(result.result), identities);
   }
+  const internalRefs = new Set(
+    identities
+      .filter((identity) => isInternalWorkspacePath(identity.path))
+      .map((identity) => identity.fileRef)
+      .filter(Boolean),
+  );
   const fileRefs = new Set<string>();
   const aliasedPaths = new Set<string>();
   const standalonePaths = new Set<string>();
   for (const identity of identities) {
+    if (
+      isInternalWorkspacePath(identity.path) ||
+      (identity.fileRef && internalRefs.has(identity.fileRef))
+    )
+      continue;
     if (identity.fileRef) {
       fileRefs.add(identity.fileRef);
       if (identity.path) aliasedPaths.add(identity.path);

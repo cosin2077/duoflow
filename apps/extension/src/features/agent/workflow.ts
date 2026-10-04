@@ -5,6 +5,7 @@ import {
   collectAgentWorkingSet,
   createAgentStatusMessage,
   estimateModelRequestTokens,
+  findRecentHistorySplit,
   isContextWindowExceededError,
   isNormalModelCompletion,
   type ModelMessage,
@@ -529,6 +530,11 @@ export interface StartAgentInput {
 }
 
 export interface AgentWorkflowOptions {
+  resolveDiscoveredTool?(
+    input: Record<string, unknown>,
+    context: DispatchContext & { parentRunId: string },
+  ): Promise<{ name: string; arguments: Record<string, unknown> }>;
+
   database: WebAssistDatabase;
   supervisor: AgentSupervisor;
   maxToolCalls?: number | undefined;
@@ -2238,7 +2244,10 @@ export class AgentWorkflow {
             aggregate.conversation,
             profile,
           ),
-          outputReserveTokens: resolveProviderMaxOutputTokens(contextWindow),
+          outputReserveTokens: resolveProviderMaxOutputTokens(
+            contextWindow,
+            profile.maxOutputTokens,
+          ),
         });
         const status = buildAgentStatusSnapshot(
           await this.projectAgentStatus(run, aggregate, 0, 0),
@@ -2350,7 +2359,10 @@ export class AgentWorkflow {
     return compacted;
   }
 
-  async requestCompaction(runId: AgentRun["id"]): Promise<{ throughMessageId: MessageId }> {
+  async requestCompaction(
+    runId: AgentRun["id"],
+    mode: "normal" | "super" = "normal",
+  ): Promise<{ throughMessageId: MessageId }> {
     if (!this.active.has(runId)) {
       throw domainError(
         "INVALID_CONFIGURATION",
@@ -2361,11 +2373,11 @@ export class AgentWorkflow {
     const through = snapshot.messages.findLast(isCompactionContent);
     if (!through) throw domainError("INVALID_CONFIGURATION", "No complete context is available");
     this.recordTrajectory(runId, "context.compaction_requested", {
-      mode: "normal",
+      mode,
       throughMessageId: through.id,
       requestedAt: this.now(),
     });
-    if (this.isCompactedThrough(snapshot, through.id)) {
+    if (this.isCompactedThrough(snapshot, through.id, mode)) {
       throw domainError(
         "INVALID_CONFIGURATION",
         "The conversation is already compacted through its latest complete message",
@@ -2379,6 +2391,7 @@ export class AgentWorkflow {
         AgentRunSchema.parse({
           ...next,
           compactionRequestedThroughMessageId: through.id,
+          compactionRequestedMode: mode,
         }),
     );
     return { throughMessageId: through.id };
@@ -2401,14 +2414,14 @@ export class AgentWorkflow {
     signal: AbortSignal,
     mode: "normal" | "super" = "normal",
   ): Promise<AgentSessionSnapshot> {
-    if (this.isCompactedThrough(snapshot, throughMessageId)) {
+    if (this.isCompactedThrough(snapshot, throughMessageId, mode)) {
       throw domainError(
         "INVALID_CONFIGURATION",
         "The conversation is already compacted through its latest complete message",
       );
     }
-    const throughIndex = snapshot.messages.findIndex(({ id }) => id === throughMessageId);
-    const through = snapshot.messages[throughIndex];
+    let throughIndex = snapshot.messages.findIndex(({ id }) => id === throughMessageId);
+    let through = snapshot.messages[throughIndex];
     if (
       throughIndex < 0 ||
       !through ||
@@ -2434,14 +2447,34 @@ export class AgentWorkflow {
         snapshot.conversation,
         profile,
       );
-      const historyProjectionBudget = Math.min(
-        resolveRecentHistoryProjectionBudget(contextWindow),
-        resolveContextProjectionBudget({
-          contextWindow,
-          calibrationFactor: contextCalibrationFactor,
-          outputReserveTokens: resolveProviderMaxOutputTokens(contextWindow),
-        }),
-      );
+      const historyProjectionBudget =
+        mode === "super"
+          ? 0
+          : Math.min(
+              resolveRecentHistoryProjectionBudget(contextWindow),
+              resolveContextProjectionBudget({
+                contextWindow,
+                calibrationFactor: contextCalibrationFactor,
+                outputReserveTokens: resolveProviderMaxOutputTokens(
+                  contextWindow,
+                  profile.maxOutputTokens,
+                ),
+              }),
+            );
+      if (mode === "normal") {
+        const history = snapshot.messages
+          .slice(0, throughIndex + 1)
+          .filter(
+            (message) =>
+              isCompactionContent(message) && ["user", "assistant", "tool"].includes(message.role),
+          );
+        const split = findRecentHistorySplit(history, historyProjectionBudget);
+        const boundary = split > 0 ? history[split - 1] : undefined;
+        if (boundary) {
+          through = boundary;
+          throughIndex = snapshot.messages.findIndex((message) => message.id === boundary.id);
+        }
+      }
       const boundedMessages = snapshot.messages.slice(0, throughIndex + 1);
       const userMessages = boundedMessages.filter(
         (message) =>
@@ -2739,7 +2772,9 @@ export class AgentWorkflow {
       finalEstimatedPromptTokens = totalEstimatedPromptTokens;
       summaryUsage = hasSummaryUsage ? totalSummaryUsage : undefined;
 
+      const summaryBoundary = through;
       compacted = await this.conversationLease.run(snapshot.conversation.id, async () => {
+        signal.throwIfAborted();
         const current = await this.requireSnapshot(snapshot.run.id);
         if (current.conversation.revision !== snapshot.conversation.revision) {
           throw domainError("REVISION_CONFLICT", "The conversation changed during compaction");
@@ -2751,13 +2786,19 @@ export class AgentWorkflow {
           role: "system",
           content: summary,
           contextSummary: {
-            throughMessageId: through.id,
+            throughMessageId: summaryBoundary.id,
+            mode,
             anchorUserId:
-              snapshot.messages
-                .slice(throughIndex + 1)
-                .find((message) => message.role === "user" && message.status === "complete")?.id ??
-              null,
-            sourceLastMessageId: current.messages.findLast(isCompactionContent)?.id ?? through.id,
+              mode === "normal" && snapshot.messages[throughIndex + 1]?.role === "assistant"
+                ? (snapshot.messages
+                    .slice(0, throughIndex + 1)
+                    .findLast((message) => message.role === "user")?.id ?? null)
+                : (snapshot.messages
+                    .slice(throughIndex + 1)
+                    .find((message) => message.role === "user" && message.status === "complete")
+                    ?.id ?? null),
+            sourceLastMessageId:
+              current.messages.findLast(isCompactionContent)?.id ?? summaryBoundary.id,
             historyProjectionBudget,
             originalMessageCount: boundedMessages.filter(isCompactionContent).length,
             estimatedTokens: totalEstimatedPromptTokens,
@@ -2801,7 +2842,16 @@ export class AgentWorkflow {
           updatedAt: now,
           revision: current.conversation.revision + 1,
         });
-        await this.conversations.save(conversation, messages);
+        if (this.active.has(snapshot.run.id)) {
+          if (!(await this.verifyOrRecoverConversationLease(snapshot.conversation.id))) {
+            throw domainError("INTERNAL", "Conversation lease authority is invalid");
+          }
+          const lease = this.durableConversationLease.authority(snapshot.conversation.id);
+          if (!lease) throw domainError("INTERNAL", "Conversation lease authority is missing");
+          await this.conversations.save(conversation, messages, { lease });
+        } else {
+          await this.conversations.save(conversation, messages);
+        }
         return { run: current.run, conversation, messages };
       });
     } finally {
@@ -2811,7 +2861,11 @@ export class AgentWorkflow {
     return currentRun ? { ...compacted, run: currentRun } : compacted;
   }
 
-  private isCompactedThrough(snapshot: AgentSessionSnapshot, throughMessageId: MessageId): boolean {
+  private isCompactedThrough(
+    snapshot: AgentSessionSnapshot,
+    throughMessageId: MessageId,
+    mode: "normal" | "super" = "normal",
+  ): boolean {
     const requestedIndex = snapshot.messages.findIndex(({ id }) => id === throughMessageId);
     if (requestedIndex < 0) return false;
     const latestSummary = snapshot.messages.findLast(
@@ -2822,7 +2876,10 @@ export class AgentWorkflow {
           ({ id }) => id === latestSummary.contextSummary?.throughMessageId,
         )
       : -1;
-    return summaryIndex >= requestedIndex;
+    return (
+      summaryIndex >= requestedIndex &&
+      (mode !== "super" || latestSummary?.contextSummary?.mode === "super")
+    );
   }
 
   async waitForIdle(runId: AgentRun["id"]): Promise<void> {
@@ -3715,7 +3772,10 @@ export class AgentWorkflow {
                 provider.profile,
                 estimatedPromptTokens,
                 resolveProviderContextWindow(provider.profile),
-                resolveProviderMaxOutputTokens(resolveProviderContextWindow(provider.profile)),
+                resolveProviderMaxOutputTokens(
+                  resolveProviderContextWindow(provider.profile),
+                  provider.profile.maxOutputTokens,
+                ),
                 timestamp,
               );
         const nextFactor =
@@ -3996,6 +4056,36 @@ export class AgentWorkflow {
             return this.projectAgentStatus(current, aggregate, iteration, toolCalls, maxTurns);
           },
           dispatcher,
+          resolveToolCall: async (call) => {
+            if (call.name !== "call_tool" || !this.options.resolveDiscoveredTool) return call;
+            try {
+              await currentRun();
+              return await this.options.resolveDiscoveredTool(call.arguments, {
+                ...dispatchContext(),
+                parentRunId: initial.run.id,
+              });
+            } catch {
+              // Unresolved calls hit the rejecting facade; no target action is executed.
+              return call;
+            }
+          },
+          afterToolRound: async ({ signal }) => {
+            const compacted = await this.runRequestedCompaction(initial.run.id, signal);
+            if (!compacted) return undefined;
+            conversation = compacted.conversation;
+            messages.splice(0, messages.length, ...compacted.messages);
+            contextCalibrationByModel = ContextCalibrationMapSchema.parse(
+              conversation.stats?.contextCalibrationByModel ?? {},
+            );
+            return buildRuntimeModelContext(
+              conversation,
+              messages,
+              researchMode,
+              this.options.tools,
+              runtime,
+              this.now(),
+            ).messages;
+          },
           getContextCalibrationFactor,
           onContextOverflow: updateContextOverflowCalibration,
           steering: active.steering,
@@ -4395,35 +4485,88 @@ export class AgentWorkflow {
     }
   }
 
-  private async runRequestedCompaction(runId: AgentRun["id"]): Promise<void> {
-    const current = this.deferredCompactions.get(runId);
-    if (current) return current;
-    const task = (async () => {
-      const snapshot = await this.getSnapshot(runId);
-      const throughMessageId = snapshot?.run.compactionRequestedThroughMessageId;
-      if (
-        snapshot?.run.status !== "completed" ||
-        !throughMessageId ||
-        this.isCompactedThrough(snapshot, throughMessageId)
-      ) {
-        return;
-      }
-      const settings = AgentBehaviorSettingsSchema.parse(
-        (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings,
-      );
-      await this.compactThrough(
+  private async runRequestedCompaction(
+    runId: AgentRun["id"],
+    runningSignal?: AbortSignal,
+  ): Promise<AgentSessionSnapshot | undefined> {
+    const snapshot = await this.getSnapshot(runId);
+    const requested = snapshot?.run.compactionRequestedThroughMessageId;
+    if (
+      !snapshot ||
+      !requested ||
+      (!runningSignal && snapshot.run.status !== "completed") ||
+      (runningSignal && activeToolCallIds(snapshot.run).length > 0)
+    )
+      return undefined;
+    const throughMessageId = runningSignal
+      ? snapshot.messages.findLast(isCompactionContent)?.id
+      : requested;
+    if (
+      !throughMessageId ||
+      this.isCompactedThrough(
         snapshot,
         throughMessageId,
-        AbortSignal.timeout(settings.compactTimeoutSec * 1_000),
-      );
-    })().catch(() => undefined);
-    this.deferredCompactions.set(runId, task);
+        snapshot.run.compactionRequestedMode ?? "normal",
+      )
+    )
+      return undefined;
+    const settings = AgentBehaviorSettingsSchema.parse(
+      (await this.options.loadAgentSettings?.()) ?? defaultAgentSettings,
+    );
+    const timeout = AbortSignal.timeout(settings.compactTimeoutSec * 1_000);
+    const signal = runningSignal ? AbortSignal.any([runningSignal, timeout]) : timeout;
     try {
-      await task;
-    } finally {
-      if (this.deferredCompactions.get(runId) === task) {
-        this.deferredCompactions.delete(runId);
+      const compacted = await this.compactThrough(
+        snapshot,
+        throughMessageId,
+        signal,
+        snapshot.run.compactionRequestedMode ?? "normal",
+      );
+      if (runningSignal) {
+        await this.options.supervisor.transitionWith(
+          runId,
+          "activity_changed",
+          { phase: "idle" },
+          (next) => {
+            const {
+              compactionRequestedThroughMessageId: _boundary,
+              compactionRequestedMode: _mode,
+              ...rest
+            } = next;
+            return AgentRunSchema.parse(rest);
+          },
+        );
       }
+      return compacted;
+    } catch (error) {
+      if (runningSignal?.aborted) throw error;
+      const notice = CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId: snapshot.conversation.id,
+        role: "system",
+        kind: "notice",
+        noticeLevel: "warn",
+        content: "历史压缩未完成，已保留完整历史；可在任务结束后重试。",
+        createdAt: this.now(),
+        updatedAt: this.now(),
+      });
+      await this.conversationLease.run(snapshot.conversation.id, async () => {
+        const current = await this.requireSnapshot(runId);
+        const messages = [...current.messages, notice];
+        const conversation = ConversationSchema.parse({
+          ...current.conversation,
+          messageIds: messages.map((message) => message.id),
+          revision: current.conversation.revision + 1,
+          updatedAt: this.now(),
+        });
+        if (runningSignal) {
+          if (!(await this.verifyOrRecoverConversationLease(snapshot.conversation.id))) throw error;
+          const lease = this.durableConversationLease.authority(snapshot.conversation.id);
+          if (!lease) throw error;
+          await this.conversations.save(conversation, messages, { lease });
+        } else await this.conversations.save(conversation, messages);
+      });
+      return undefined;
     }
   }
 

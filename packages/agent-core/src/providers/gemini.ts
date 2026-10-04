@@ -187,12 +187,24 @@ export class GeminiProvider implements ModelProvider {
                 },
               ]
             : undefined,
-          ...(request.responseFormat === undefined
+          ...(request.maxOutputTokens === undefined &&
+          request.responseFormat === undefined &&
+          request.temperature === undefined
             ? {}
             : {
                 generationConfig: {
-                  responseMimeType: "application/json",
-                  responseJsonSchema: request.responseFormat.json_schema.schema,
+                  ...(request.maxOutputTokens === undefined
+                    ? {}
+                    : { maxOutputTokens: request.maxOutputTokens }),
+                  ...(request.temperature === undefined
+                    ? {}
+                    : { temperature: request.temperature }),
+                  ...(request.responseFormat === undefined
+                    ? {}
+                    : {
+                        responseMimeType: "application/json",
+                        responseJsonSchema: request.responseFormat.json_schema.schema,
+                      }),
                 },
               }),
         }),
@@ -203,6 +215,7 @@ export class GeminiProvider implements ModelProvider {
     let toolIndex = 0;
     let finished = false;
     let responseStarted = false;
+    let hasToolCalls = false;
     for await (const event of parseEventStream(response, undefined, observeFrame)) {
       const parsed = GeminiChunkSchema.safeParse(parseProviderJson(event.data));
       if (!parsed.success) {
@@ -213,13 +226,12 @@ export class GeminiProvider implements ModelProvider {
         onResponseStarted?.();
       }
       for (const candidate of parsed.data.candidates) {
-        let candidateHasToolCalls = false;
         for (const part of candidate.content?.parts ?? []) {
           if (part.text) {
             yield { type: part.thought ? "reasoning" : "text", delta: part.text };
           }
           if (part.functionCall) {
-            candidateHasToolCalls = true;
+            hasToolCalls = true;
             toolIndex += 1;
             yield {
               type: "tool-call",
@@ -240,8 +252,11 @@ export class GeminiProvider implements ModelProvider {
         if (candidate.finishReason) {
           yield {
             type: "finish",
-            reason: candidateHasToolCalls ? "tool_calls" : candidate.finishReason.toLowerCase(),
-            ...(candidateHasToolCalls ? { toolCallsPresent: true } : {}),
+            reason:
+              hasToolCalls && candidate.finishReason.toUpperCase() === "STOP"
+                ? "tool_calls"
+                : candidate.finishReason.toLowerCase(),
+            ...(hasToolCalls ? { toolCallsPresent: true } : {}),
           };
           finished = true;
         }

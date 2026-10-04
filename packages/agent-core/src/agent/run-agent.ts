@@ -115,6 +115,11 @@ export interface RunAgentOptions {
   ): Promise<CanonicalMessage[] | undefined>;
   onContextOverflow?(estimatedPromptTokens: number, error: unknown): number | Promise<number>;
   checkpoint(checkpoint: AgentCheckpoint): Promise<void>;
+  resolveToolCall?(call: {
+    name: string;
+    arguments: Record<string, unknown>;
+  }): Promise<{ name: string; arguments: Record<string, unknown> }>;
+  afterToolRound?(context: { signal: AbortSignal }): Promise<CanonicalMessage[] | undefined>;
   verifyAuthority?(): Promise<boolean>;
   steering?: SteeringQueue;
   signal?: AbortSignal;
@@ -588,6 +593,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           : { calibrationFactor: options.getContextCalibrationFactor() }),
         outputReserveTokens: resolveProviderMaxOutputTokens(
           resolveProviderContextWindow(options.provider.profile),
+          options.provider.profile.maxOutputTokens,
         ),
       });
     let projectedMessages = projectTranscript();
@@ -677,6 +683,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           tools: options.tools,
           maxOutputTokens: resolveProviderMaxOutputTokens(
             resolveProviderContextWindow(options.provider.profile),
+            options.provider.profile.maxOutputTokens,
           ),
         },
         signal,
@@ -712,6 +719,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             tools: options.tools,
             maxOutputTokens: resolveProviderMaxOutputTokens(
               resolveProviderContextWindow(options.provider.profile),
+              options.provider.profile.maxOutputTokens,
             ),
           },
           signal,
@@ -747,6 +755,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
             tools: options.tools,
             maxOutputTokens: resolveProviderMaxOutputTokens(
               resolveProviderContextWindow(options.provider.profile),
+              options.provider.profile.maxOutputTokens,
             ),
           },
           signal,
@@ -797,14 +806,21 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         : undefined;
     const plannedCalls = await Promise.all(
       (incompleteReason === undefined ? round.calls : []).map(async (proposed) => {
-        const definition = options.tools.find((tool) => tool.name === proposed.name);
-        if (!definition) throw new Error(`Model requested an unknown tool: ${proposed.name}`);
+        const resolved = options.resolveToolCall
+          ? await options.resolveToolCall(proposed)
+          : proposed;
+        // Resolve only name/arguments. Capability and digest ALWAYS come from the real,
+        // frozen target definition; callers cannot supply or downgrade policy metadata.
+        const definition = options.tools.find((tool) => tool.name === resolved.name);
+        if (!definition) throw new Error(`Model requested an unknown tool: ${resolved.name}`);
+        proposed.name = resolved.name;
+        proposed.arguments = resolved.arguments;
         const now = Date.now();
         return ToolCallSchema.parse({
           id: ToolCallIdSchema.parse(createId("tool")),
           runId: options.runId,
-          name: proposed.name,
-          arguments: proposed.arguments,
+          name: definition.name,
+          arguments: resolved.arguments,
           capability: definition.capability,
           definitionDigest: await toolDefinitionDigest(definition),
           status: "planned",
@@ -1135,6 +1151,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         await options.checkpoint({ type: "notice", message: notice });
       }
       callIndex += batch.length;
+    }
+    if (options.afterToolRound) {
+      await verifyAuthority();
+      signal.throwIfAborted();
+      const refreshed = await options.afterToolRound({ signal });
+      await verifyAuthority();
+      signal.throwIfAborted();
+      if (refreshed) transcript.splice(0, transcript.length, ...refreshed);
     }
   }
 
