@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ProviderStreamError } from "../providers/errors";
 import { GeminiProvider } from "../providers/gemini";
 import { OpenAiCompatibleProvider } from "../providers/openai-compatible";
-import type { ModelEvent, ModelProvider, ModelRequest } from "../providers/types";
+import type { ModelEvent, ModelMessage, ModelProvider, ModelRequest } from "../providers/types";
 import { type AgentCheckpoint, type AgentToolDispatcher, runAgent } from "./run-agent";
 import { SteeringQueue } from "./steering";
 
@@ -529,6 +529,213 @@ describe("runAgent", () => {
     expect(stream).toHaveBeenCalledOnce();
   });
 
+  it("allows a current request above the soft threshold but within the hard limit without discarding it", async () => {
+    const user = userMessage("文".repeat(10000));
+    const requests: ModelRequest[] = [];
+    const provider: ModelProvider = {
+      profile: { ...new FixtureProvider([]).profile, contextWindow: 16384 },
+      async *stream(request) {
+        requests.push(request);
+        yield { type: "text", delta: "accepted" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const compact = vi.fn(async () => ({ calibrationFactor: 1, messages: [user] }));
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [user],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      onContextOverflow: compact,
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(compact).toHaveBeenCalledOnce();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.messages[0]?.content).toBe(user.content);
+  });
+
+  it("triggers summary on complete old history before a model request instead of dropping it in projection", async () => {
+    const old = userMessage("old goal");
+    const answer = CanonicalMessageSchema.parse({
+      ...old,
+      id: createId("message"),
+      role: "assistant",
+      content: "文".repeat(12000),
+    });
+    const latest = CanonicalMessageSchema.parse({
+      ...old,
+      id: createId("message"),
+      content: "latest literal request",
+    });
+    const summary = CanonicalMessageSchema.parse({
+      ...old,
+      id: createId("message"),
+      role: "system",
+      content: "Earlier work was verified.",
+      contextSummary: {
+        throughMessageId: answer.id,
+        sourceLastMessageId: latest.id,
+        anchorUserId: latest.id,
+        mode: "super",
+        historyProjectionBudget: 0,
+        originalMessageCount: 2,
+        estimatedTokens: 10,
+      },
+    });
+    const requests: ModelRequest[] = [];
+    const provider: ModelProvider = {
+      profile: { ...new FixtureProvider([]).profile, contextWindow: 16384 },
+      async *stream(request) {
+        requests.push(request);
+        yield { type: "text", delta: "done" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const compact = vi.fn(async () => {
+      expect(requests).toHaveLength(0);
+      return { calibrationFactor: 1, messages: [old, answer, latest, summary] };
+    });
+    const prepared: ModelMessage[][] = [];
+    await runAgent({
+      runId: createId("run"),
+      messages: [old, answer, latest],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      prepareMessages: async (messages) => {
+        prepared.push(messages);
+        return messages;
+      },
+      onContextOverflow: compact,
+      async checkpoint() {},
+    });
+    expect(compact).toHaveBeenCalledOnce();
+    expect(prepared[0]?.some((message) => message.content === answer.content)).toBe(true);
+    expect(JSON.stringify(requests[0]?.messages)).toContain("conversation-summary");
+    expect(JSON.stringify(requests[0]?.messages)).toContain(latest.content);
+    expect(JSON.stringify(requests[0]?.messages)).not.toContain(answer.content);
+  });
+
+  it("allows one provider overflow repair after the initial soft-boundary compaction", async () => {
+    const user = userMessage("文".repeat(10000));
+    let attempt = 0;
+    let repairs = 0;
+    const provider: ModelProvider = {
+      profile: { ...new FixtureProvider([]).profile, contextWindow: 16384 },
+      async *stream() {
+        if (attempt++ === 0)
+          throw new ProviderStreamError("PROVIDER_ERROR", "maximum context length exceeded");
+        yield { type: "text", delta: "done" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    const result = await runAgent({
+      runId: createId("run"),
+      messages: [user],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      onContextOverflow: async () => {
+        repairs++;
+        return {
+          calibrationFactor: 1,
+          messages: [
+            repairs === 1
+              ? user
+              : CanonicalMessageSchema.parse({ ...user, content: "shorter request" }),
+          ],
+        };
+      },
+      async checkpoint() {},
+    });
+    expect(result.status).toBe("completed");
+    expect(repairs).toBe(2);
+    expect(attempt).toBe(2);
+  });
+
+  it("reserves prepared current attachments and tools while excluding historical message fragments", async () => {
+    const old = userMessage("old goal");
+    const answer = CanonicalMessageSchema.parse({
+      ...old,
+      id: createId("message"),
+      role: "assistant",
+      content: "文".repeat(8000),
+    });
+    const latest = CanonicalMessageSchema.parse({
+      ...old,
+      id: createId("message"),
+      content: "latest",
+    });
+    const summary = CanonicalMessageSchema.parse({
+      ...old,
+      id: createId("message"),
+      role: "system",
+      content: "Past results were verified.",
+      contextSummary: {
+        throughMessageId: answer.id,
+        anchorUserId: latest.id,
+        sourceLastMessageId: latest.id,
+        mode: "super",
+        historyProjectionBudget: 0,
+        originalMessageCount: 2,
+        estimatedTokens: 10,
+      },
+    });
+    const compact = vi.fn(
+      async (_estimate: number, _error: unknown, context: { fixedInputTokens: number }) => {
+        expect(context.fixedInputTokens).toBe(2401);
+        return { calibrationFactor: 1, messages: [old, answer, latest, summary] };
+      },
+    );
+    const provider: ModelProvider = {
+      profile: { ...new FixtureProvider([]).profile, contextWindow: 16384 },
+      async *stream() {
+        yield { type: "text", delta: "done" };
+        yield { type: "finish", reason: "stop" };
+      },
+    };
+    await runAgent({
+      runId: createId("run"),
+      messages: [old, answer, latest],
+      tools: [],
+      provider,
+      dispatcher: {
+        async dispatch() {
+          return { ok: true };
+        },
+      },
+      prepareMessages: async (messages) =>
+        messages.map((message) => ({
+          role: message.role,
+          sourceMessageId: message.id,
+          content:
+            message.id === latest.id
+              ? [
+                  { type: "text" as const, text: "文".repeat(2000) },
+                  { type: "image" as const, mediaType: "image/png", data: "fixture" },
+                ]
+              : message.content,
+        })),
+      onContextOverflow: compact,
+      async checkpoint() {},
+    });
+    expect(compact).toHaveBeenCalledOnce();
+  });
+
   it("records an empty response as an incomplete model result", async () => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];
@@ -830,7 +1037,9 @@ describe("runAgent", () => {
       "stable-image-recovery-session",
       "stable-image-recovery-session",
     ]);
-    expect(requests[1]?.messages).toEqual([recoveredMessage]);
+    expect(requests[1]?.messages).toEqual([
+      { ...recoveredMessage, sourceMessageId: recoveredMessage.id },
+    ]);
     expect(recoverModelInput).toHaveBeenCalledWith(
       expect.any(Error),
       expect.any(Array),
