@@ -180,26 +180,47 @@ function requestHeaders(value: unknown): Record<string, string> | undefined {
 }
 
 function selectorFor(element: Element): string {
-  const testId = element.getAttribute("data-testid");
-  if (testId) return `[data-testid="${testId.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"]`;
+  const document = element.ownerDocument;
+  const selectsElement = (selector: string) => {
+    try {
+      const matches = document.querySelectorAll(selector);
+      return matches.length === 1 && matches[0] === element;
+    } catch {
+      return false;
+    }
+  };
+  const attributeSelector = (name: string, value: string) =>
+    `[${name}="${value.replace(/[\\"\n\r\f]/gu, (char) => `\\${char.codePointAt(0)?.toString(16)} `)}"]`;
   const path: string[] = [];
   let current: Element | null = element;
-  while (current && current !== current.ownerDocument.body && path.length < 8) {
-    if (current.id) {
-      path.unshift(`[id="${current.id.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"]`);
-      break;
+  while (current) {
+    for (const [name, value] of [
+      ["id", current.id],
+      ["data-testid", current.getAttribute("data-testid")],
+    ] as const) {
+      if (!value) continue;
+      const selector = [attributeSelector(name, value), ...path].join(" > ");
+      if (selectsElement(selector)) return selector;
     }
-    const tag = current.tagName.toLowerCase();
-    const currentElement = current;
-    const parent = currentElement.parentElement;
+    const currentElement: Element = current;
+    const parent: Element | null = currentElement.parentElement;
     const siblings = parent
       ? [...parent.children].filter((sibling) => sibling.tagName === currentElement.tagName)
       : [];
     const index = siblings.indexOf(current) + 1;
+    const tag = current.tagName.toLowerCase();
     path.unshift(index > 0 ? `${tag}:nth-of-type(${index})` : tag);
-    current = current.parentElement;
+    const selector = path.join(" > ");
+    if (selectsElement(selector)) return selector;
+    current = parent;
   }
-  return path.join(" > ").slice(0, 200);
+  return "";
+}
+
+function renderedText(element: Element): string {
+  return "innerText" in element && typeof element.innerText === "string"
+    ? element.innerText
+    : (element.textContent ?? "");
 }
 
 function elementText(element: Element): string {
@@ -211,7 +232,7 @@ function elementText(element: Element): string {
     }
     return element.getAttribute("aria-label")?.slice(0, 80) ?? "";
   }
-  return (element.textContent?.trim() || element.getAttribute("aria-label") || "")
+  return (renderedText(element).trim() || element.getAttribute("aria-label") || "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80);
@@ -533,7 +554,7 @@ export class NetworkObserver {
           const element = node as Element;
           if (element.matches("[data-web-assist-root], .wa-root, #webassist-root")) continue;
           const text = redactObservationSummary(
-            (element.textContent ?? "").replace(/\s+/gu, " ").trim(),
+            renderedText(element).replace(/\s+/gu, " ").trim(),
           ).slice(0, 50);
           this.pendingMutations.push(
             `新增 <${element.tagName.toLowerCase()}>${text ? ` ${text}` : ""}`,
@@ -774,21 +795,23 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         samples.delete(controller);
       });
   };
-  const install = (
-    name: "fetch" | "XMLHttpRequest" | "WebSocket" | "EventSource",
-    observed: unknown,
-  ) => {
-    const descriptor = Object.getOwnPropertyDescriptor(target, name);
+  const install = (owner: object, name: string, observed: unknown) => {
+    const descriptor = Object.getOwnPropertyDescriptor(owner, name);
     try {
-      Object.defineProperty(target, name, { configurable: true, writable: true, value: observed });
+      Object.defineProperty(owner, name, {
+        ...(descriptor && "value" in descriptor
+          ? descriptor
+          : { configurable: true, enumerable: descriptor?.enumerable ?? true, writable: true }),
+        value: observed,
+      });
     } catch {
       return;
     }
     restores.push(() => {
-      if (Reflect.get(target, name) !== observed) return;
+      if (Reflect.get(owner, name) !== observed) return;
       try {
-        if (descriptor) Object.defineProperty(target, name, descriptor);
-        else Reflect.deleteProperty(target, name);
+        if (descriptor) Object.defineProperty(owner, name, descriptor);
+        else Reflect.deleteProperty(owner, name);
       } catch {
         /* A page may freeze or replace its API after installation. */
       }
@@ -846,7 +869,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       }
       return response;
     };
-    install("fetch", observedFetch);
+    install(target, "fetch", observedFetch);
   }
   if (typeof originalXhr === "function") {
     const prototype = originalXhr.prototype;
@@ -871,28 +894,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     const wrap = (
       name: "open" | "send" | "setRequestHeader",
       value: (...args: never[]) => unknown,
-    ) => {
-      const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
-      try {
-        Object.defineProperty(prototype, name, {
-          ...descriptor,
-          configurable: true,
-          writable: true,
-          value,
-        });
-      } catch {
-        return;
-      }
-      restores.push(() => {
-        if (Reflect.get(prototype, name) !== value) return;
-        try {
-          if (descriptor) Object.defineProperty(prototype, name, descriptor);
-          else Reflect.deleteProperty(prototype, name);
-        } catch {
-          /* Keep a host replacement. */
-        }
-      });
-    };
+    ) => install(prototype, name, value);
     wrap("open", function (this: XMLHttpRequest, ...args: unknown[]) {
       const result = Reflect.apply(originalOpen, this, args);
       if (disposed) return result;
@@ -1017,7 +1019,6 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   const socketUrls = new WeakMap<WebSocket, string>();
   if (typeof originalWebSocket === "function") {
     const prototype = originalWebSocket.prototype;
-    const descriptor = Object.getOwnPropertyDescriptor(prototype, "send");
     const originalSend = prototype.send;
     const observedSend = function (this: WebSocket, ...args: unknown[]) {
       if (!disposed) {
@@ -1038,25 +1039,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       }
       return Reflect.apply(originalSend, this, args);
     };
-    try {
-      Object.defineProperty(prototype, "send", {
-        ...descriptor,
-        configurable: true,
-        writable: true,
-        value: observedSend,
-      });
-      restores.push(() => {
-        if (prototype.send !== observedSend) return;
-        try {
-          if (descriptor) Object.defineProperty(prototype, "send", descriptor);
-          else Reflect.deleteProperty(prototype, "send");
-        } catch {
-          /* Keep a host replacement. */
-        }
-      });
-    } catch {
-      /* A frozen transport still remains usable. */
-    }
+    install(prototype, "send", observedSend);
   }
   for (const [name, streamConstructor] of [
     ["WebSocket", originalWebSocket],
@@ -1107,7 +1090,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         return instance;
       },
     });
-    install(name, observed);
+    install(target, name, observed);
   }
   const result = {
     dispose() {

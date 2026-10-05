@@ -433,3 +433,145 @@ test("attributes WebSocket prototype and borrowed sends to the actual connection
     delete providerServer.agentResponder;
   }
 });
+
+test("records visible DOM text and unambiguous selectors despite repeated page markers", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "NETWORK_VISIBLE_TARGET") return undefined;
+    const user = messages.findLastIndex(
+      (message) => message.role === "user" && message.content === prompt,
+    );
+    return messages.slice(user + 1).some(({ role }) => role === "tool")
+      ? { content: "Visible target verified" }
+      : { name: "network_log", args: { limit: 100 } };
+  };
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.evaluate(() => {
+      const section = document.createElement("section");
+      section.id = "duplicate-marker-fixture";
+      section.innerHTML =
+        '<button id="first-fixture" data-testid="shared-fixture">First fixture</button><button id="second-fixture" data-testid="shared-fixture">Visible target fixture<span hidden>Hidden target fixture</span></button>';
+      document.body.append(section);
+    });
+    await extension.page
+      .getByRole("button", { name: "Visible target fixture", exact: true })
+      .click();
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("NETWORK_VISIBLE_TARGET");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect
+      .poll(
+        async () =>
+          (await extension.toolCalls("network_log")).find((call) => !previous.has(call.id))?.status,
+      )
+      .toBe("committed");
+    const observation = (await extension.toolCalls("network_log")).find(
+      (call) => !previous.has(call.id),
+    )?.observation;
+    if (!observation) throw new Error("Visible target observation missing");
+    const entries = (
+      JSON.parse(observation) as {
+        entries: Array<{ type: string; text?: string; selector?: string; summary?: string }>;
+      }
+    ).entries;
+    const click = entries.find(
+      (entry) => entry.type === "click" && entry.text === "Visible target fixture",
+    );
+    if (!click?.selector) throw new Error("Visible target click missing");
+    expect(
+      await extension.page.evaluate(
+        (selector) => ({
+          count: document.querySelectorAll(selector).length,
+          id: document.querySelector(selector)?.id,
+        }),
+        click.selector,
+      ),
+    ).toEqual({ count: 1, id: "second-fixture" });
+    const dom = entries.filter(
+      (entry) => entry.type === "dom" && entry.summary?.includes("Visible target fixture"),
+    );
+    expect(dom.length).toBeGreaterThan(0);
+    expect(JSON.stringify([click, ...dom])).not.toContain("Hidden target fixture");
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
+
+test("captures actual fetch when the original page API is writable but non-configurable", async ({
+  extension,
+  providerServer,
+}) => {
+  const marker = crypto.randomUUID();
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "NETWORK_LOCKED_FETCH") return undefined;
+    const user = messages.findLastIndex(
+      (message) => message.role === "user" && message.content === prompt,
+    );
+    return messages.slice(user + 1).some(({ role }) => role === "tool")
+      ? { content: "Locked fetch verified" }
+      : { name: "network_log", args: { type: "fetch", limit: 100 } };
+  };
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.context.addInitScript(() => {
+      Reflect.set(
+        window,
+        "fetchBeforeLockedFixture",
+        Function.prototype.toString.call(window.fetch),
+      );
+      Object.defineProperty(window, "fetch", {
+        configurable: false,
+        writable: true,
+        value: window.fetch,
+      });
+    });
+    await extension.page.reload();
+    expect(
+      await extension.page.evaluate(() => Reflect.get(window, "fetchBeforeLockedFixture")),
+    ).toContain("[native code]");
+    await extension.page.evaluate(async (marker) => {
+      const response = await fetch(`/network-data?marker=${marker}`);
+      Reflect.set(window, "lockedFixtureResponse", await response.text());
+    }, marker);
+    expect(
+      await extension.page.evaluate(() => Reflect.get(window, "lockedFixtureResponse")),
+    ).toContain("network-fixture-response");
+    expect(
+      await extension.page.evaluate(() => Object.getOwnPropertyDescriptor(window, "fetch")),
+    ).toMatchObject({ configurable: false, writable: true });
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("NETWORK_LOCKED_FETCH");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect
+      .poll(
+        async () =>
+          (await extension.toolCalls("network_log")).find((call) => !previous.has(call.id))?.status,
+      )
+      .toBe("committed");
+    const observation = (await extension.toolCalls("network_log")).find(
+      (call) => !previous.has(call.id),
+    )?.observation;
+    if (!observation) throw new Error("Locked fetch observation missing");
+    const entries = (
+      JSON.parse(observation) as { entries: Array<{ type: string; phase?: string; url?: string }> }
+    ).entries;
+    for (const phase of ["request", "response"])
+      expect(
+        entries.filter(
+          (entry) => entry.type === "fetch" && entry.phase === phase && entry.url?.includes(marker),
+        ),
+      ).toHaveLength(1);
+    expect(providerServer.networkDataRequests.get(marker)).toBe(1);
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
