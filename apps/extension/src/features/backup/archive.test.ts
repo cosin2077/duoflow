@@ -1,4 +1,5 @@
 import { webcrypto } from "node:crypto";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import vm from "node:vm";
@@ -67,11 +68,13 @@ describe("archive v1 integrity", () => {
 
   it("passes the frozen upstream Client validator with the same manifest and chunks", async () => {
     const { manifest, chunks } = await bundle();
+    const workspaceRoot = resolve(import.meta.dirname, "../../../../..");
+    const siblingUpstream = resolve(workspaceRoot, "../web-assist-server");
+    const upstreamRoot = existsSync(siblingUpstream)
+      ? siblingUpstream
+      : resolve(workspaceRoot, "../../web-assist-server");
     const source = await readFile(
-      resolve(
-        import.meta.dirname,
-        "../../../../../../web-assist-server/userscript/tampermonkey.web-assist.js",
-      ),
+      resolve(upstreamRoot, "userscript/tampermonkey.web-assist.js"),
       "utf8",
     );
     const start = source.indexOf("  function normalizePageAnnotationArchive(");
