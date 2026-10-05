@@ -425,6 +425,7 @@ async function collectRoundWithRetry(
   signal: AbortSignal,
   options: ModelRetryOptions | undefined,
   onProgress?: (progress: Pick<CollectedRound, "content" | "reasoning" | "calls">) => Promise<void>,
+  onGenerationProgress?: () => void,
 ): Promise<CollectedRound> {
   const retry = { ...DEFAULT_MODEL_RETRY, ...(options ?? {}) };
   const maxRetries = Math.max(0, Math.floor(Number(retry.maxRetries) || 0));
@@ -498,6 +499,7 @@ async function collectRoundWithRetry(
       onResponseStarted,
       () => {
         progressed = true;
+        onGenerationProgress?.();
         scheduleTimeout(streamIdleTimeoutMs, "stream_idle");
       },
     );
@@ -592,8 +594,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       transcript.push(message);
       await options.checkpoint({ type: "steering", message });
     }
-    const projectTranscript = () =>
+    const projectTranscript = (fixedInputTokens = 0) =>
       projectModelContext(transcript, {
+        fixedInputTokens,
         contextWindow: resolveProviderContextWindow(options.provider.profile),
         ...(options.getContextCalibrationFactor === undefined
           ? {}
@@ -696,17 +699,26 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
         signal,
         options.retry,
         checkpointProgress,
+        () => {
+          emittedProgress = true;
+        },
       );
     } catch (error) {
-      if (
-        !emittedProgress &&
-        isContextWindowExceededError(error) &&
-        options.onContextOverflow !== undefined
-      ) {
+      // Recovery is a new model request too: no text, reasoning or tool fragment
+      // may be replayed by context/image repair after generation has begun.
+      if (emittedProgress) throw error;
+      if (isContextWindowExceededError(error) && options.onContextOverflow !== undefined) {
         const previousFactor = options.getContextCalibrationFactor?.() ?? 1;
         const nextFactor = await options.onContextOverflow(estimatedPromptTokens, error);
         if (nextFactor <= previousFactor) throw error;
-        projectedMessages = projectTranscript();
+        // Tools, status and prepared attachments are part of the rejected
+        // provider request too. Reserve their observed overhead before selecting
+        // history, so recalibration actually reduces the next full request.
+        const projectedTokens = estimateModelRequestTokens({
+          messages: projectedMessages,
+          tools: [],
+        });
+        projectedMessages = projectTranscript(Math.max(0, estimatedPromptTokens - projectedTokens));
         modelMessages = [...projectedMessages, ...transientMessages];
         requestMessages = await prepareRequest(modelMessages);
         estimatedPromptTokens = estimateModelRequestTokens({
@@ -732,6 +744,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           signal,
           options.retry,
           checkpointProgress,
+          () => {
+            emittedProgress = true;
+          },
         );
       } else {
         const recovered = await options.recoverModelInput?.(error, modelMessages, context);
@@ -768,6 +783,9 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           signal,
           options.retry,
           checkpointProgress,
+          () => {
+            emittedProgress = true;
+          },
         );
       }
     }

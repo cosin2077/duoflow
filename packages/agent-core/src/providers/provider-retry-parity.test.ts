@@ -1,8 +1,21 @@
 import { runInNewContext } from "node:vm";
+import {
+  contextCalibrationModelKey,
+  ProviderProfileSchema,
+  recordContextOverflowCalibration,
+  resolveProviderContextWindow,
+  resolveProviderMaxOutputTokens,
+} from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 import { computeModelRetryDelayMs } from "../agent/run-agent";
-import { parseRetryAfterMs, providerHttpError } from "./errors";
+import {
+  isContextWindowExceededError,
+  ProviderStreamError,
+  parseContextWindowUsage,
+  parseRetryAfterMs,
+  providerHttpError,
+} from "./errors";
 
 const upstreamSource = (await readUpstreamFile()).toString("utf8");
 
@@ -10,7 +23,16 @@ function extractFunction(source: string, name: string): string {
   const match = new RegExp(`^  function ${name}\\b`, "mu").exec(source);
   if (match?.index === undefined) throw new Error(`上游函数 ${name} 不存在`);
   const start = match.index;
-  const bodyStart = source.indexOf("{", start);
+  let bodyStart = -1;
+  let parenDepth = 0;
+  for (let index = start; index < source.length; index += 1) {
+    if (source[index] === "(") parenDepth += 1;
+    else if (source[index] === ")") parenDepth -= 1;
+    else if (source[index] === "{" && parenDepth === 0) {
+      bodyStart = index;
+      break;
+    }
+  }
   if (bodyStart < 0) throw new Error(`上游函数 ${name} 缺少函数体`);
   let depth = 0;
   let quote = "";
@@ -64,6 +86,28 @@ const upstreamComputeRetryDelay = loadUpstreamFunction("computeRetryDelay") as (
   error: Record<string, unknown>,
 ) => number;
 
+const upstreamContext = runInNewContext(
+  `${["flattenProviderErrorText", "isContextWindowExceededError", "parseContextWindowUsage", "normalizeContextWindowValue", "contextWindowModelKey", "normalizeContextWindowByModel", "resolveContextWindow", "normalizeMaxOutputTokens", "resolveMaxOutputTokens", "resolveContextCompactionThreshold", "contextCalibrationKey", "normalizeContextCalibrationMap", "resolveContextCalibrationFactor", "recordContextOverflowCalibration"].map((name) => extractFunction(upstreamSource, name)).join("\n")}\n({isContextWindowExceededError, parseContextWindowUsage, recordContextOverflowCalibration})`,
+  {
+    Error,
+    DEFAULT_CONTEXT_WINDOW: 1000000,
+    UNKNOWN_MODEL_CONTEXT_WINDOW: 128000,
+    DEFAULT_MAX_OUTPUT_TOKENS: 60000,
+    COMPACT_RATIO: 0.8,
+    chatSettings: {},
+  },
+) as {
+  isContextWindowExceededError(error: unknown): boolean;
+  parseContextWindowUsage(
+    error: unknown,
+  ): { requestedTokens: number; promptTokens: number; completionTokens: number } | null;
+  recordContextOverflowCalibration(
+    conversation: { stats?: { contextCalibrationByModel?: Record<string, unknown> } },
+    estimate: number,
+    config: Record<string, unknown>,
+  ): number;
+};
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("provider retry behavior against the current userscript", () => {
@@ -114,4 +158,81 @@ describe("provider retry behavior against the current userscript", () => {
       providerDetails: JSON.parse(JSON.stringify(upstreamError.providerDetails)),
     });
   });
+});
+
+describe("context-overflow recovery against pinned userscript", () => {
+  it.each([
+    new Error("Prompt exceeds max length"),
+    new Error("input exceeds the maximum length"),
+    { code: "context_length_exceeded", message: "request rejected" },
+    { error: JSON.stringify({ message: "prompt length exceeded the maximum limit" }) },
+    { details: { cause: { message: "input is too long" } } },
+    new Error("HTTP 400 model does not support images"),
+    new Error("context length was recorded for diagnostics"),
+    new Error("HTTP 401 Unauthorized"),
+  ])("classifies context errors like the pinned implementation: %j", (error) => {
+    expect(isContextWindowExceededError(error)).toBe(
+      upstreamContext.isContextWindowExceededError(error),
+    );
+  });
+  it("recognizes structured provider codes preserved by native error wrappers", () => {
+    const error = new ProviderStreamError("PROVIDER_ERROR", "HTTP 400 rejected", false, undefined, {
+      providerCode: "context_length_exceeded",
+    });
+    expect(isContextWindowExceededError(error)).toBe(true);
+  });
+  it.each([
+    new Error(
+      "maximum context length exceeded: requested 1,250 tokens (1,200 in the messages, 50 in the completion)",
+    ),
+    { details: { message: "requested 999 tokens (900 in the messages, 99 in the completion)" } },
+    {
+      error: JSON.stringify({
+        message: "requested 123 tokens (100 in the messages, 23 in the completion)",
+      }),
+    },
+    new Error("generic context overflow"),
+  ])("extracts actual prompt usage from nested errors like the pinned implementation", (error) => {
+    expect(parseContextWindowUsage(error) ?? null).toEqual(
+      upstreamContext.parseContextWindowUsage(error),
+    );
+  });
+  it.each([
+    [16384, 60000, 1000, 1],
+    [128000, 10000, 20000, 1],
+    [1000000, 60000, 100000, 2],
+    [1000000, 60000, 1000000, 1],
+    [1000000, 10000, 2000000, 30],
+  ])(
+    "keeps generic calibration equivalent for window=%s reserve=%s estimate=%s factor=%s",
+    (contextWindow, maxOutputTokens, estimateTokens, factor) => {
+      const profile = ProviderProfileSchema.parse({
+        id: "context",
+        name: "Context",
+        kind: "openai-compatible",
+        baseUrl: "https://fixture.invalid/v1",
+        model: "fixture",
+        contextWindow,
+        maxOutputTokens,
+      });
+      const key = contextCalibrationModelKey(profile);
+      const map = { [key]: { factor, estimateTokens: 10, promptTokens: 20, updatedAt: 1 } };
+      const conversation = { stats: { contextCalibrationByModel: structuredClone(map) } };
+      const expected = upstreamContext.recordContextOverflowCalibration(
+        conversation,
+        estimateTokens,
+        { apiBase: profile.baseUrl, model: profile.model, contextWindow, maxOutputTokens },
+      );
+      const actual = recordContextOverflowCalibration(
+        map,
+        profile,
+        estimateTokens,
+        resolveProviderContextWindow(profile),
+        resolveProviderMaxOutputTokens(contextWindow, maxOutputTokens),
+        10,
+      );
+      expect(actual[key]?.factor).toBe(expected);
+      expect(map[key]?.factor).toBe(factor);
+    },
+  );
 });

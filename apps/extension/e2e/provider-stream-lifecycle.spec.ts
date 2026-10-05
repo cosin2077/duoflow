@@ -127,3 +127,53 @@ test("settles Anthropic message_stop and cancels a server-kept-open HTTP body", 
   expect(providerServer.requestCount("STREAM_ANTHROPIC_STOP")).toBe(1);
   await expect.poll(() => providerServer.streamCloses.get("STREAM_ANTHROPIC_STOP")).toBe(1);
 });
+
+test("keeps the configured budget and session when a legacy provider explicitly rejects the new field", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.rpc("settings.provider.save", {
+    profile: {
+      id: "e2e",
+      name: "Legacy test provider",
+      kind: "openai-compatible",
+      baseUrl: `${providerServer.primaryUrl}/v1`,
+      model: "e2e-agent",
+      apiKey: "e2e-local-key",
+      maxOutputTokens: 12345,
+    },
+  });
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page
+    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .fill("OUTPUT_LEGACY_PARAMETER");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByText("旧协议输出预算已保留", { exact: true })).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  const attempts = providerServer.outputParameterAttempts.filter(
+    (attempt) => attempt.prompt === "OUTPUT_LEGACY_PARAMETER",
+  );
+  expect(attempts.map((attempt) => attempt.parameter)).toEqual([
+    "max_completion_tokens",
+    "max_tokens",
+  ]);
+  expect(attempts.map((attempt) => attempt.value)).toEqual([12345, 12345]);
+  expect(attempts[0]?.session).toBeTruthy();
+  expect(attempts[1]?.session).toBe(attempts[0]?.session);
+});
+
+test("never retries context recovery after an actual tool parameter fragment", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page
+    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .fill("CONTEXT_AFTER_TOOL_FRAGMENT");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("failed");
+  expect(await extension.toolCalls("page_snapshot")).toEqual([]);
+  expect(providerServer.requestCount("CONTEXT_AFTER_TOOL_FRAGMENT")).toBe(1);
+});

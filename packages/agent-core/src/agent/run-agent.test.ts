@@ -460,6 +460,47 @@ describe("runAgent", () => {
     expect(result.messages).toEqual([original, assistantCheckpoints.at(-1)?.message]);
   });
 
+  it.each(["context", "image"])(
+    "never invokes %s recovery after real tool argument generation has begun",
+    async (kind) => {
+      const fetch = vi.fn(
+        async () =>
+          new Response(
+            [
+              `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "partial-tool", function: { name: "page_snapshot", arguments: "{" } }] } }] })}`,
+              `data: ${JSON.stringify({ error: { message: kind === "context" ? "maximum context length exceeded" : "image input is not supported" } })}`,
+              "",
+            ].join("\n\n"),
+          ),
+      );
+      const provider = new OpenAiCompatibleProvider(
+        { ...new FixtureProvider([]).profile, apiKey: "fixture-only" },
+        fetch,
+      );
+      const onContextOverflow = vi.fn(async () => 2);
+      const recoverModelInput = vi.fn(async () => [userMessage()]);
+      const dispatch = vi.fn(async () => ({ ok: true }));
+      await expect(
+        runAgent({
+          runId: createId("run"),
+          messages: [userMessage()],
+          tools: [snapshotTool],
+          provider,
+          dispatcher: { dispatch },
+          onContextOverflow,
+          getContextCalibrationFactor: () => 1,
+          recoverModelInput,
+          retry: { maxRetries: 0 },
+          async checkpoint() {},
+        }),
+      ).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(onContextOverflow).not.toHaveBeenCalled();
+      expect(recoverModelInput).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+    },
+  );
+
   it("records an empty response as an incomplete model result", async () => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];

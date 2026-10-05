@@ -232,7 +232,7 @@ export function recordContextOverflowCalibration(
   map[key] = ContextCalibrationSchema.parse({
     factor: Math.min(
       32,
-      Math.max((previous?.factor ?? 1) * 1.25, ((threshold + 1) / estimateTokens) * 1.25),
+      Math.max((previous?.factor ?? 1) * 1.25, (threshold + 1) / estimateTokens),
     ),
     estimateTokens: Math.min(100_000_000, Math.floor(estimateTokens)),
     // No usage was supplied by the provider. Keep a positive marker for this

@@ -14,6 +14,7 @@ export interface ContextProjectionOptions {
   budgetRatio?: number;
   outputReserveTokens?: number;
   calibrationFactor?: number;
+  fixedInputTokens?: number;
 }
 
 export { resolveProviderContextWindow, resolveProviderMaxOutputTokens };
@@ -82,7 +83,8 @@ export function resolveContextProjectionBudget(options: ContextProjectionOptions
     1,
     Math.floor(
       (options.contextWindow * (options.budgetRatio ?? 0.8) - (options.outputReserveTokens ?? 0)) /
-        calibrationFactor,
+        calibrationFactor -
+        Math.max(0, options.fixedInputTokens ?? 0),
     ),
   );
 }
