@@ -187,8 +187,38 @@ test("clears pre-boundary records and retains actual in-flight fetch/XHR complet
     expect(before.entries).toContainEqual(
       expect.objectContaining({ phase: "request", url: expect.stringContaining(fetchMarker) }),
     );
+    const lateMarker = `${marker}-late`;
+    await extension.page.evaluate(async (lateMarker) => {
+      const original = window.postMessage;
+      const messages: Array<Parameters<typeof window.postMessage>> = [];
+      Reflect.set(window, "networkBarrierDelayedCount", 0);
+      window.postMessage = function (...args: Parameters<typeof window.postMessage>) {
+        const message = args[0];
+        if (
+          message?.channel === "web-assist-page-observer.v1" &&
+          message.direction === "observation" &&
+          typeof message.entry?.url === "string" &&
+          message.entry.url.includes(lateMarker)
+        ) {
+          messages.push(args);
+          Reflect.set(window, "networkBarrierDelayedCount", messages.length);
+          return;
+        }
+        return Reflect.apply(original, this, args);
+      };
+      Reflect.set(window, "releaseDelayedNetworkMessages", () => {
+        window.postMessage = original;
+        for (const args of messages) Reflect.apply(original, window, args);
+        Reflect.deleteProperty(window, "releaseDelayedNetworkMessages");
+      });
+      await fetch(`/network-data?marker=${lateMarker}`).then((response) => response.text());
+    }, lateMarker);
+    await expect
+      .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkBarrierDelayedCount")))
+      .toBe(2);
     const cleared = await execute("NETWORK_BARRIER_CLEAR");
     expect(cleared.cleared).toBeGreaterThan(0);
+    await extension.page.evaluate(() => Reflect.get(window, "releaseDelayedNetworkMessages")());
     const empty = await execute("NETWORK_BARRIER_EMPTY");
     expect(empty.entries?.some(({ url }) => url?.includes(marker))).toBe(false);
     providerServer.releaseBarrier(fetchMarker);
