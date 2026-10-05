@@ -1,34 +1,6 @@
 import type { ExtensionHarness } from "./fixtures/extension";
 import { expect, test } from "./fixtures/extension";
-
-async function restartWorkerWithoutNavigating(extension: ExtensionHarness) {
-  const cdp = await extension.context.newCDPSession(extension.page);
-  let versionId: string | undefined;
-  let stopped = false;
-  cdp.on("ServiceWorker.workerVersionUpdated", ({ versions }) => {
-    if (
-      versions.some(
-        (version) => version.versionId === versionId && version.runningStatus === "stopped",
-      )
-    )
-      stopped = true;
-    const active = versions.find(
-      (version) =>
-        version.scriptURL.startsWith(`chrome-extension://${extension.id}/`) &&
-        version.runningStatus === "running",
-    );
-    if (active) versionId = active.versionId;
-  });
-  try {
-    await cdp.send("ServiceWorker.enable");
-    await expect.poll(() => versionId).toBeDefined();
-    if (!versionId) throw new Error("Running extension Worker version is missing");
-    await cdp.send("ServiceWorker.stopWorker", { versionId });
-    await expect.poll(() => stopped).toBe(true);
-  } finally {
-    await cdp.detach();
-  }
-}
+import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 
 async function readConsole(extension: ExtensionHarness, expected: string) {
   await extension.page
@@ -98,7 +70,7 @@ test("retains page console history across actual Worker restarts and respects cl
     return marker;
   });
   await readConsole(extension, "console-history-before-worker-stop");
-  await restartWorkerWithoutNavigating(extension);
+  await stopExtensionWorkerWithoutNavigating(extension);
   await extension.page.evaluate(() => console.error("console-history-after-worker-stop"));
   const restored = await readConsole(extension, "console-history-after-worker-stop");
   expect(restored.logs.map(({ text }) => text)).toContain("console-history-before-worker-stop");
@@ -120,7 +92,7 @@ test("retains page console history across actual Worker restarts and respects cl
     )
     .toBe('{"ok":true,"cleared":true}');
   await extension.page.evaluate(() => console.info("console-history-after-clear"));
-  await restartWorkerWithoutNavigating(extension);
+  await stopExtensionWorkerWithoutNavigating(extension);
   const cleared = await readConsole(extension, "console-history-after-clear");
   expect(cleared.logs.some(({ text }) => text.includes("worker-stop"))).toBe(false);
   expect(await extension.page.locator("html").getAttribute("data-console-history-marker")).toBe(
