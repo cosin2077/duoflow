@@ -21,6 +21,17 @@ Enhanced Page Control、脚本执行、远程控制和本机能力按设置启�
 
 ## 可选组件
 
+### 官网 Web App
+
+官网在 `apps/website` 独立实现，包含中英文首页、交互演示、安装下载和法律页面。
+
+```bash
+pnpm website:dev
+pnpm website:release
+```
+
+开发地址为 `http://127.0.0.1:4321/`；正式发布包生成到 `apps/website/release/`。运行与 germany 替换方案见 [官网 README](apps/website/README.md)。
+
 ### HTTP Server
 
 ```bash
