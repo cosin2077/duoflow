@@ -1,11 +1,12 @@
 import "@testing-library/jest-dom/vitest";
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AnnotationRecordSchema,
   CanonicalMessageSchema,
   createId,
+  MessageIdSchema,
   QueuedInstructionSchema,
   ResearchAnchorRecordSchema,
   RunIdSchema,
@@ -462,6 +463,56 @@ describe("MessageList", () => {
       } else {
         Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
       }
+    }
+  });
+
+  it("remeasures completed messages when deferred layout becomes visible or the same message receives more content", async () => {
+    let height = 0;
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get() {
+        return this.classList.contains("wa-message-content-inner") ? height : 0;
+      },
+    });
+    let visible: (() => void) | undefined;
+    const disconnect = vi.fn();
+    const previous = globalThis.IntersectionObserver;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+          visible = () => callback([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    );
+    const initial = CanonicalMessageSchema.parse(message("assistant", "Hidden table"));
+    try {
+      const { rerender } = render(<MessageList messages={[initial]} />);
+      expect(screen.queryByRole("button", { name: "收起长消息" })).toBeNull();
+      height = 240;
+      await act(async () => visible?.());
+      expect(await screen.findByRole("button", { name: "收起长消息" })).toBeVisible();
+      await userEvent.setup().click(screen.getByRole("button", { name: "收起长消息" }));
+      height = 0;
+      rerender(
+        <MessageList messages={[{ ...initial, content: "Short replacement", collapsed: false }]} />,
+      );
+      expect(screen.queryByRole("button", { name: "展开长消息" })).toBeNull();
+      height = 240;
+      rerender(
+        <MessageList messages={[{ ...initial, content: "Long replacement", collapsed: true }]} />,
+      );
+      expect(await screen.findByRole("button", { name: "展开长消息" })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+    } finally {
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, "scrollHeight", descriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+      vi.stubGlobal("IntersectionObserver", previous);
     }
   });
 
@@ -1244,6 +1295,18 @@ describe("ChatShell", () => {
         status="completed"
         usage={{
           turns: 3,
+          hasTask: true,
+          taskUsage: {
+            taskCycleId: MessageIdSchema.parse(createId("message")),
+            turns: 3,
+            totalTokens: 1500,
+            turnsComplete: true,
+            tokensComplete: true,
+            hasUsage: true,
+            lastLatencyMs: 2400,
+            pending: false,
+          },
+          context: { tokens: 1200, estimated: true, contextWindow: 1000000 },
           inputTokens: 1_200,
           outputTokens: 300,
           totalTokens: 1_500,
@@ -1255,13 +1318,14 @@ describe("ChatShell", () => {
       />,
     );
 
-    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("轮次 3/2000");
+    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("本次轮次 3");
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent(
-      "Context 1.2k/1.0M",
+      "上下文 ~1.2k/1.0M",
     );
-    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("累计 1.5k");
-    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("缓存读入 800");
-    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("单轮 2.4s");
+    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent(
+      "本次用量 1.5k tok",
+    );
+    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("上轮 2.4s");
   });
 
   it("formats sub-second usage latency in milliseconds", () => {
@@ -1271,6 +1335,17 @@ describe("ChatShell", () => {
         status="completed"
         usage={{
           turns: 1,
+          taskUsage: {
+            taskCycleId: MessageIdSchema.parse(createId("message")),
+            turns: 1,
+            totalTokens: 999,
+            turnsComplete: true,
+            tokensComplete: true,
+            hasUsage: true,
+            lastLatencyMs: 368,
+            pending: false,
+          },
+          context: { tokens: 999, estimated: false, contextWindow: 32000 },
           inputTokens: 999,
           outputTokens: 0,
           totalTokens: 999,
@@ -1282,9 +1357,9 @@ describe("ChatShell", () => {
     );
 
     expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent(
-      "Context 999/32.0k",
+      "上下文 999/32.0k",
     );
-    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("单轮 368ms");
+    expect(screen.getByRole("status", { name: "Agent 用量" })).toHaveTextContent("上轮 368ms");
   });
 
   it("shows durable activity and a separate composer stop control", async () => {

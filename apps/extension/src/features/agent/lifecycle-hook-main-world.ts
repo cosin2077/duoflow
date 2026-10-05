@@ -11,6 +11,7 @@ export interface LifecycleHookMainWorldDescriptor {
   triggers: string[];
   timeoutMs: number;
   allowedToolNames?: string[];
+  type?: "lifecycle" | "callable";
 }
 
 export interface LifecycleHookRuntimeBridge {
@@ -44,6 +45,7 @@ export function lifecycleHookMainWorldCode(
   hook: LifecycleHookMainWorldDescriptor,
   bridge?: LifecycleHookRuntimeBridge,
   resourceText?: string,
+  args?: Record<string, unknown>,
 ): string {
   const eventJson = JSON.stringify(event);
   const hookJson = JSON.stringify(hook);
@@ -55,6 +57,7 @@ export function lifecycleHookMainWorldCode(
   const storageWatchPortNameJson = JSON.stringify(LIFECYCLE_HOOK_STORAGE_WATCH_PORT);
   return `(() => {
     const event = ${eventJson};
+    const callableArgs = ${JSON.stringify(args ?? {})};
     const bundledHtml2canvasResource = ${resourceTextJson};
     const getResourceText = (name) => {
       if (name !== "html2canvasPro") throw new Error("Unsupported GM_getResourceText resource: " + name);
@@ -813,7 +816,7 @@ export function lifecycleHookMainWorldCode(
     const pageFetch = window.fetch && window.fetch.bind(window);
     const runtime = Object.freeze({
       version: 1,
-      kind: "web-assist-lifecycle-hook",
+      kind: hookMeta.type === "callable" ? "web-assist-callable-script" : "web-assist-lifecycle-hook",
       capabilities: bridge
         ? ["page", "lifecycle", "log", "sleep", "fetch", "gm", "notify", "storage", "tools", "files", "state", "progress", "wait", ...(typeof bundledHtml2canvasResource === "string" ? ["resources"] : [])]
         : ["page", "lifecycle", "log", "sleep", "fetch", "notify", "wait", ...(typeof bundledHtml2canvasResource === "string" ? ["resources"] : [])],
@@ -862,8 +865,7 @@ export function lifecycleHookMainWorldCode(
       if (registry.get(executionId) === controller) registry.delete(executionId);
       if (registry.size === 0 && root[registryKey] === registry) delete root[registryKey];
     };
-    return Promise.race([
-      Promise.resolve().then(() => hook({
+    const hookContext = {
         document,
         window,
         pageWindow: window,
@@ -890,7 +892,12 @@ export function lifecycleHookMainWorldCode(
         state: runtime.state,
         progress: runtime.progress,
         waitFor: runtime.waitFor,
-      })),
+      };
+    return Promise.race([
+      Promise.resolve().then(() => {
+        if (event.type === "run_now" && event.url && window.location.href !== event.url) throw new Error("Script target URL changed before invocation");
+        return hookMeta.type === "callable" ? hook(callableArgs, hookContext) : hook(hookContext);
+      }),
       timeout,
     ]).then((value) => ({
       __webAssistLifecycleHookExecution: 1,

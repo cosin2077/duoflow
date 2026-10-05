@@ -755,6 +755,70 @@ describe("model provider adapters", () => {
     });
   });
 
+  it.each([false, true])("forwards Gemini output limits with JSON mode=%s", async (jsonMode) => {
+    let body: unknown;
+    const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+      body = JSON.parse(String(init?.body));
+      return fragmentedResponse(await fixture("gemini-stream.txt"));
+    });
+    const provider = new GeminiProvider(profile("gemini"), fetch);
+    const schema = { type: "object", properties: { answer: { type: "string" } } };
+    const responseFormat: ModelRequest["responseFormat"] = {
+      type: "json_schema",
+      json_schema: { name: "result", strict: true, schema },
+    };
+    for await (const _event of provider.stream(
+      { ...request(), maxOutputTokens: 123, ...(jsonMode ? { responseFormat } : {}) },
+      new AbortController().signal,
+    )) {
+      /* Drain the actual request boundary. */
+    }
+    expect(body).toMatchObject({ generationConfig: { maxOutputTokens: 123 } });
+    if (jsonMode)
+      expect(body).toMatchObject({
+        generationConfig: { responseMimeType: "application/json", responseJsonSchema: schema },
+      });
+  });
+
+  it("assigns distinct Gemini call identities across requests and preserves provider identities", async () => {
+    const provider = new GeminiProvider(profile("gemini"), async () =>
+      fragmentedResponse(
+        'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"page_snapshot","args":{}}}]},"finishReason":"STOP"}]}\n\n',
+      ),
+    );
+    const first = (await collect(provider)).find((event) => event.type === "tool-call");
+    const second = (await collect(provider)).find((event) => event.type === "tool-call");
+    expect(first?.type === "tool-call" ? first.id : undefined).toBeDefined();
+    expect(first?.type === "tool-call" ? first.id : undefined).not.toBe(
+      second?.type === "tool-call" ? second.id : undefined,
+    );
+    const identified = new GeminiProvider(profile("gemini"), async () =>
+      fragmentedResponse(
+        'data: {"candidates":[{"content":{"parts":[{"functionCall":{"id":"provider-call-42","name":"page_snapshot","args":{}}}]},"finishReason":"STOP"}]}\n\n',
+      ),
+    );
+    expect(await collect(identified)).toContainEqual({
+      type: "tool-call",
+      id: "provider-call-42",
+      name: "page_snapshot",
+      arguments: {},
+    });
+  });
+
+  it("recognizes a Gemini tool batch when the finish arrives in a separate frame", async () => {
+    const source = [
+      'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"page_snapshot","args":{}}}]}}]}',
+      'data: {"candidates":[{"finishReason":"STOP"}]}',
+      "",
+    ].join("\n\n");
+    const provider = new GeminiProvider(
+      profile("gemini"),
+      vi.fn(async () => fragmentedResponse(source)),
+    );
+    const events = await collect(provider);
+    expect(events).toContainEqual({ type: "finish", reason: "tool_calls", toolCallsPresent: true });
+  });
+
   it("rebuilds a Gemini tool round and preserves the system instruction", async () => {
     let body: unknown;
     const fetch: ProviderFetch = vi.fn(async (_input, init) => {

@@ -6,6 +6,7 @@ import {
 } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { ProviderStreamError } from "../providers/errors";
+import { GeminiProvider } from "../providers/gemini";
 import { OpenAiCompatibleProvider } from "../providers/openai-compatible";
 import type { ModelEvent, ModelProvider, ModelRequest } from "../providers/types";
 import { type AgentCheckpoint, type AgentToolDispatcher, runAgent } from "./run-agent";
@@ -62,6 +63,116 @@ class FixtureProvider implements ModelProvider {
 }
 
 describe("runAgent", () => {
+  it("plans a discovered target with its own capability and digest before dispatch", async () => {
+    const facade = ToolDefinitionSchema.parse({ ...snapshotTool, name: "call_tool" });
+    const target = ToolDefinitionSchema.parse({
+      ...snapshotTool,
+      name: "write_report",
+      capability: {
+        ...snapshotTool.capability,
+        effect: "external-write",
+        risk: "critical",
+        replay: "never",
+      },
+    });
+    const provider = new FixtureProvider([
+      [
+        {
+          type: "tool-call",
+          id: "proxy",
+          name: "call_tool",
+          arguments: { name: target.name, arguments: { value: "fixture" } },
+        },
+        { type: "finish", reason: "tool_calls", toolCallsPresent: true },
+      ],
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const dispatch = vi.fn(async (_call: import("@web-assist/contracts").ToolCall) => ({
+      ok: true,
+    }));
+    const planned: import("@web-assist/contracts").ToolCall[] = [];
+    await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [facade, target],
+      provider,
+      resolveToolCall: async () => ({ name: target.name, arguments: { value: "fixture" } }),
+      dispatcher: { dispatch },
+      checkpoint: async (checkpoint) => {
+        if (checkpoint.type === "tool-planned") planned.push(checkpoint.call);
+      },
+    });
+    expect(planned[0]).toMatchObject({
+      name: "write_report",
+      arguments: { value: "fixture" },
+      capability: target.capability,
+      definitionDigest: await import("@web-assist/contracts").then((module) =>
+        module.toolDefinitionDigest(target),
+      ),
+    });
+    expect(dispatch.mock.calls[0]?.[0]).toEqual(planned[0]);
+  });
+
+  it("uses the configured output limit in the primary request", async () => {
+    const base = new FixtureProvider([
+      [
+        { type: "text", delta: "done" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    const provider = {
+      profile: { ...base.profile, maxOutputTokens: 12_345 },
+      stream: base.stream.bind(base),
+    };
+    await runAgent({
+      runId: createId("run"),
+      messages: [userMessage()],
+      tools: [],
+      provider,
+      dispatcher: { dispatch: async () => ({ ok: true }) },
+      checkpoint: async () => {},
+    });
+    expect(base.requests[0]?.maxOutputTokens).toBe(12_345);
+  });
+
+  it.each(["MAX_TOKENS", "SAFETY"])(
+    "does not dispatch a Gemini tool batch terminated by %s",
+    async (finishReason) => {
+      const source = `data: ${JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [{ functionCall: { name: "page_snapshot", args: { partial: true } } }],
+            },
+            finishReason,
+          },
+        ],
+      })}\n\n`;
+      const provider = new GeminiProvider(
+        { ...new FixtureProvider([]).profile, kind: "gemini", apiKey: "fixture-only" },
+        async () => new Response(source, { headers: { "content-type": "text/event-stream" } }),
+      );
+      const dispatch = vi.fn(async () => ({ ok: true, observation: "fixture" }));
+      const result = await runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [snapshotTool],
+        provider,
+        dispatcher: { dispatch },
+        checkpoint: async () => {},
+        maxOutputLimitRecoveries: 0,
+      });
+      expect(dispatch).not.toHaveBeenCalled();
+      expect(result).toMatchObject({
+        status: "incomplete-response",
+        incompleteReason: finishReason === "MAX_TOKENS" ? "truncated" : "filtered",
+      });
+    },
+  );
+
   it("recovers a completed length limit with fresh parameters without dispatching partial calls", async () => {
     const provider = new FixtureProvider([
       [
@@ -375,7 +486,7 @@ describe("runAgent", () => {
       toolCalls: 0,
     });
     expect(result.messages).toEqual([original]);
-    expect(checkpoints.map(({ type }) => type)).toEqual(["empty-response"]);
+    expect(checkpoints.map(({ type }) => type)).toEqual(["model-request", "empty-response"]);
   });
 
   it.each([
@@ -606,7 +717,7 @@ describe("runAgent", () => {
       toolCalls: 0,
     });
     expect(result.messages).toEqual([original]);
-    expect(checkpoints.map(({ type }) => type)).toEqual(["empty-response"]);
+    expect(checkpoints.map(({ type }) => type)).toEqual(["model-request", "empty-response"]);
   });
 
   it("recovers rejected multimodal input within the same turn", async () => {
@@ -795,6 +906,7 @@ describe("runAgent", () => {
     ).rejects.toMatchObject({ name: "AbortError" });
 
     expect(checkpoints.map(({ type }) => type)).toEqual([
+      "model-request",
       "assistant-stream",
       "assistant",
       "tool-planned",
@@ -840,10 +952,12 @@ describe("runAgent", () => {
 
     expect(order).toEqual(["checkpoint", "dispatch"]);
     expect(checkpoints.map(({ type }) => type)).toEqual([
+      "model-request",
       "assistant-stream",
       "assistant",
       "tool-planned",
       "tool-result",
+      "model-request",
       "assistant-stream",
       "assistant",
     ]);
@@ -1204,6 +1318,7 @@ describe("runAgent", () => {
       }),
     ).rejects.toThrow("stream disconnected");
     expect(checkpoints).toEqual([
+      expect.objectContaining({ type: "model-request" }),
       expect.objectContaining({
         type: "assistant-stream",
         message: expect.objectContaining({

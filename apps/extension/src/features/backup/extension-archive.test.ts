@@ -87,6 +87,7 @@ describe("extension archive", () => {
       agent: {
         ...settings.agent,
         showAdvancedSettings: true,
+        skipSettingsCloseConfirmation: true,
         trajectoryDetailedSse: true,
       },
     });
@@ -98,6 +99,7 @@ describe("extension archive", () => {
     );
     expect(validated.globals.settings).toMatchObject({
       showAdvancedSettings: true,
+      skipSettingsCloseConfirmation: true,
       trajectoryDetailedSse: true,
     });
 
@@ -113,6 +115,7 @@ describe("extension archive", () => {
       bundle,
     );
     expect(restoredSettings.agent.showAdvancedSettings).toBe(true);
+    expect(restoredSettings.agent.skipSettingsCloseConfirmation).toBe(true);
     expect(restoredSettings.agent.trajectoryDetailedSse).toBe(true);
   });
 
@@ -325,7 +328,22 @@ describe("extension archive", () => {
       updatedAt: 1,
     };
     let pageRules: unknown[] = [pageRule];
-    let hooks: unknown[] = [lifecycleHook];
+    const callable = {
+      ...lifecycleHook,
+      id: "callable_check",
+      type: "callable",
+      name: "Check status",
+      triggers: [],
+      description: "Returns status",
+      parameters: {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+        additionalProperties: false,
+      },
+      source: "async(args)=>({id:args.id,status:'done'})",
+    };
+    let hooks: unknown[] = [lifecycleHook, callable];
     const runtimeState = {
       loadPageAutomations: async () => pageRules,
       savePageAutomations: async (value: unknown[]) => {
@@ -345,7 +363,7 @@ describe("extension archive", () => {
     );
     expect(validated.globals).toMatchObject({
       pageAutomations: [expect.objectContaining(pageRule)],
-      lifecycleHooks: [expect.objectContaining(lifecycleHook)],
+      lifecycleHooks: [expect.objectContaining(lifecycleHook), expect.objectContaining(callable)],
     });
     pageRules = [];
     hooks = [];
@@ -356,7 +374,10 @@ describe("extension archive", () => {
       { runtimeState },
     );
     expect(pageRules).toEqual([expect.objectContaining(pageRule)]);
-    expect(hooks).toEqual([expect.objectContaining(lifecycleHook)]);
+    expect(hooks).toEqual([
+      expect.objectContaining(lifecycleHook),
+      expect.objectContaining(callable),
+    ]);
   });
 
   it("includes a conversation whose page record has an origin even without a run", async () => {
@@ -671,7 +692,7 @@ describe("extension archive", () => {
     expect(restored.extensions).toMatchObject({
       globalMemory: "global memory",
       systemPrompt: "global prompt",
-      siteMemory: { "https://archive.example": "site memory" },
+      siteMemory: { "archive.example": "site memory" },
       sitePrompts: { "https://archive.example": "site prompt" },
     });
     expect(restored.providers.profiles[0]).toMatchObject({
@@ -739,5 +760,45 @@ describe("extension archive", () => {
     await expect(database.globalState.get("existing")).resolves.toMatchObject({ value: "keep" });
     await expect(database.globalState.get(SHARED_STORE_DATABASE_KEY)).resolves.toBeUndefined();
     await expect(database.restoreSnapshots.get("pending")).resolves.toBeUndefined();
+  });
+  it("preserves disabled Memory body, index and metadata in both portable and shared archive globals", async () => {
+    const database = new WebAssistDatabase(`archive-memory-${crypto.randomUUID()}`);
+    const destination = new WebAssistDatabase(`archive-memory-dest-${crypto.randomUUID()}`);
+    databases.push(database, destination);
+    const memory = {
+      id: createId("memory"),
+      scope: "global" as const,
+      title: "Disabled",
+      content: "inactive archive fact",
+      active: false,
+      revision: 2,
+      provenance: "fixture",
+      sourceConversationId: createId("conversation"),
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    const exported = SettingsSnapshotSchema.parse({
+      ...settings,
+      extensions: { ...settings.extensions, globalMemoryRecords: [memory] },
+    });
+    const bundle = await createExtensionArchive(database, exported);
+    const validated = await validateArchiveBundle(bundle.manifest, async (hash) =>
+      bundle.chunks.get(hash),
+    );
+    expect(JSON.parse(String(validated.globals.settings.memoryRecordsRaw))).toEqual([memory]);
+    let restored = settings;
+    await restoreExtensionArchive(
+      destination,
+      {
+        getSnapshot: async () => settings,
+        replaceSnapshot: async (value) => {
+          restored = value;
+          return value;
+        },
+      },
+      bundle,
+    );
+    expect(restored.extensions.globalMemory).toBe("");
+    expect(restored.extensions.globalMemoryRecords).toEqual([memory]);
   });
 });

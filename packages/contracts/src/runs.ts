@@ -166,6 +166,7 @@ export const AgentRunSchema = z
     pendingAutoSteeringReasonCode: AutoSteeringContinueReasonSchema.optional(),
     pendingAutoSteeringStopReason: z.string().trim().min(1).max(100).optional(),
     compactionRequestedThroughMessageId: MessageIdSchema.optional(),
+    compactionRequestedMode: z.enum(["normal", "super"]).optional(),
     usage: RunUsageSchema.default({
       turns: 0,
       inputTokens: 0,

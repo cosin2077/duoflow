@@ -76,6 +76,8 @@ export const CustomToolSchema = z
       additionalProperties: false,
     }),
     implementation: z.string().trim().min(1).max(200_000),
+    enabled: z.boolean().default(true),
+    version: z.number().int().positive().default(1),
     runtime: z.enum(["page", "privileged"]).default("page"),
     connectOrigins: z.array(HttpOriginSchema).max(32).default([]),
   })
@@ -95,6 +97,8 @@ export const PageToolCapabilityManifestSchema = z
 
 export const PageProvidedToolSchema = CustomToolSchema.omit({
   implementation: true,
+  enabled: true,
+  version: true,
   runtime: true,
   connectOrigins: true,
 })
@@ -140,6 +144,16 @@ export const ToolApprovalContextSchema = z.discriminatedUnion("kind", [
       documentId: z.string().min(1),
       targetToken: z.string().min(1),
       hit: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("callable_script"),
+      scriptId: z.string().min(1).max(64),
+      revision: z.number().int().positive(),
+      sourceHash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+      documentId: z.string().min(1),
+      url: z.string().url(),
     })
     .strict(),
   z

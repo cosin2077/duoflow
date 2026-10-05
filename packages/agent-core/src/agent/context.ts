@@ -92,6 +92,37 @@ export function resolveRecentHistoryProjectionBudget(contextWindow: number): num
   return Math.min(windowSize, 40_000, Math.max(8_000, Math.floor(windowSize * 0.25)));
 }
 
+/** Keep complete assistant/tool rounds, plus the user request owning an assistant tail. */
+export function findRecentHistorySplit(
+  messages: readonly CanonicalMessage[],
+  budget: number,
+): number {
+  if (messages.length < 2) return 0;
+  const tail = (start: number) => {
+    const result = messages.slice(start);
+    if (result[0]?.role !== "assistant") return result;
+    const anchor = messages.slice(0, start).findLast((message) => message.role === "user");
+    return anchor ? [anchor, ...result] : result;
+  };
+  const estimate = (value: readonly CanonicalMessage[]) =>
+    estimateModelRequestTokens({
+      messages: [...value],
+      tools: [],
+    });
+  if (estimate(messages) <= budget) return 0;
+  let best = -1;
+  for (let index = messages.length - 1; index >= 1; index--) {
+    if (!["user", "assistant"].includes(messages[index]?.role ?? "")) continue;
+    if (estimate(tail(index)) <= budget) best = index;
+    else if (best !== -1) break;
+  }
+  if (best !== -1) return best;
+  for (let index = messages.length - 1; index >= 1; index--) {
+    if (["user", "assistant"].includes(messages[index]?.role ?? "")) return index;
+  }
+  return 0;
+}
+
 function messageGroups(messages: readonly CanonicalMessage[]): CanonicalMessage[][] {
   const groups: CanonicalMessage[][] = [];
   for (const message of messages) {

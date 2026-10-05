@@ -520,17 +520,21 @@ export class RemoteControlClient {
   }
 
   private async pollContinuously(): Promise<void> {
+    let delayMs = 20_000;
+    let failures = 0;
     while (!this.lifecycle.signal.aborted) {
+      await waitForRetry(delayMs, this.lifecycle.signal);
+      if (this.lifecycle.signal.aborted) return;
       try {
-        const endpoints = await this.options.endpoints();
-        if (endpoints.length === 0) {
-          await waitForRetry(1_000, this.lifecycle.signal);
-          continue;
-        }
-        await this.pull(25_000);
+        await this.pull();
+        failures = 0;
+        delayMs = 20_000;
       } catch {
         if (this.lifecycle.signal.aborted) return;
-        await waitForRetry(1_000, this.lifecycle.signal);
+        failures += 1;
+        delayMs = Math.round(
+          Math.min(60_000, 1_000 * 2 ** Math.min(6, failures - 1)) * (0.85 + Math.random() * 0.3),
+        );
       }
     }
   }
@@ -586,7 +590,7 @@ export class RemoteControlClient {
     method: "GET" | "POST",
     body?: unknown,
   ) {
-    const timeout = AbortSignal.timeout(this.options.requestTimeoutMs ?? 32_000);
+    const timeout = AbortSignal.timeout(this.options.requestTimeoutMs ?? 8_000);
     const response = await this.fetcher(serverApiUrl(settings.url, endpoint), {
       method,
       signal: AbortSignal.any([this.lifecycle.signal, timeout]),

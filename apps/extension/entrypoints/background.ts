@@ -4,6 +4,7 @@ import {
   AgentStorageGetResultSchema,
   AgentStorageListResultSchema,
   AgentStoragePutResultSchema,
+  ConversationIdSchema,
   createId,
   DomainErrorSchema,
   domainError,
@@ -22,6 +23,7 @@ import {
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
+import { createCallableScriptExecutor } from "../src/features/agent/callable-script-executor";
 import { loadCompanionTools } from "../src/features/agent/companion-tools";
 import { evaluateCoordinateClickApproval } from "../src/features/agent/coordinate-click-approval";
 import { createFailureReflector } from "../src/features/agent/failure-reflection";
@@ -79,11 +81,18 @@ import {
 import { executeCustomTool } from "../src/features/agent/runtime-customization";
 import { RuntimeCustomizationService } from "../src/features/agent/runtime-customization-service";
 import { recoverConfiguredRuns, recoverDocumentRuns } from "../src/features/agent/runtime-recovery";
+import { ScriptManagementService } from "../src/features/agent/script-management";
+import { ScriptStore } from "../src/features/agent/script-store";
+import {
+  type ScriptToolDependencies,
+  scriptApprovalContext,
+} from "../src/features/agent/script-tools";
 import { denyServerShellApproval, loadServerTools } from "../src/features/agent/server-tools";
 import { SharedStoreService } from "../src/features/agent/shared-store";
 import { registerSharedStoreManagerRoutes } from "../src/features/agent/shared-store-routes";
 import { ToolStateService } from "../src/features/agent/state-tools";
 import { createSubAgentRunner } from "../src/features/agent/sub-agent";
+import { ToolDiscoveryService } from "../src/features/agent/tool-discovery";
 import {
   type BrowserToolDependencies,
   browserControlToolNames,
@@ -235,6 +244,9 @@ type LifecycleHookToolCallRequest = {
   revision: number;
   hookName: string;
   toolName: string;
+  conversationId?: string;
+  parentRunId?: string;
+  parentToolCallId?: string;
   arguments: Record<string, unknown>;
   fileContent?: { content: Uint8Array; sha256: string };
   target: LifecycleHookRuntimeTarget;
@@ -330,6 +342,12 @@ const LifecycleHookToolAuditReadSchema = z
   .strict();
 const LIFECYCLE_HOOK_TOOL_BLOCKLIST = new Set([
   "manage_lifecycle_hooks",
+  "manage_tools",
+  "manage_skills",
+  "manage_system_prompt",
+  "manage_scripts",
+  "manage_memory",
+  "call_script",
   "manage_page_automations",
   "manage_agent_config",
 ]);
@@ -426,6 +444,17 @@ export default defineBackground(() => {
   void persistentDownloads.start().catch(() => undefined);
   const runtimeEvents = new RuntimeEventBus(database);
   const toolCallProtection = createSessionToolCallProtection(chrome.storage.session);
+  const scriptStore = new ScriptStore(chrome.storage.local);
+  const scriptManager = new ScriptManagementService(scriptStore);
+  let executeStoredScript: ScriptToolDependencies["execute"] = async () => {
+    throw domainError("INVALID_CONFIGURATION", "JS脚本执行器尚未初始化");
+  };
+  const scriptTools: ScriptToolDependencies = {
+    manager: scriptManager,
+    runLifecycle: (hook, context) => executeStoredScript(hook, {}, context),
+    execute: (hook, args, context) => executeStoredScript(hook, args, context),
+  };
+
   const runtimeTasks = new RuntimeTaskRepository(database);
   const remoteTasks = new RemoteControlTaskRepository(database);
   const lifecycleHookToolAudit = new LifecycleHookToolAudit(chrome.storage.local);
@@ -663,7 +692,7 @@ export default defineBackground(() => {
         : [];
     },
     async saveLifecycleHooks(hooks: unknown[]) {
-      await chrome.storage.local.set({ [LIFECYCLE_HOOK_STORAGE_KEY]: hooks });
+      await scriptStore.update(() => hooks);
     },
     // The settings surface already asks for explicit archive overwrite confirmation.
     async approveLifecycleHookRestore() {
@@ -1278,8 +1307,9 @@ export default defineBackground(() => {
       }
       return (
         parsed.data.scope === "global" ||
-        parsed.data.scope.type === "global" ||
-        parsed.data.scope.origin === origin
+        (typeof parsed.data.scope === "string"
+          ? parsed.data.scope === origin
+          : parsed.data.scope.type === "global" || parsed.data.scope.origin === origin)
       );
     },
     readFile: async (target, conversationId, origin, signal) => {
@@ -1586,10 +1616,25 @@ export default defineBackground(() => {
         title,
         message,
       });
+      return { deliveryConfirmed: false };
     },
     arm: async () => {
       await runtimeScheduler.arm();
     },
+  });
+  const toolDiscovery = new ToolDiscoveryService(database, async (context) => {
+    const runtime = await loadRuntimeCustomization(context.site, context.target, {
+      estimateOnly: true,
+    });
+    return [
+      ...alwaysBuiltInToolDefinitions,
+      ...runtime.conditionalBuiltInTools,
+      ...runtime.tools.map((tool) => tool.definition),
+      ...runtime.pageTools.map((tool) => tool.definition),
+      ...runtime.companionTools.map((tool) => tool.definition),
+      ...runtime.serverTools.map((tool) => tool.definition),
+      ...(await listAppsToolDefinitions(appsRegistry, appsConnections)),
+    ];
   });
   pageTools = registerEnhancedControlTool(
     createBrowserToolRegistry(
@@ -1602,6 +1647,7 @@ export default defineBackground(() => {
       },
       {
         database,
+        discovery: toolDiscovery,
         renameConversation: (id, title, expectedRevision) =>
           workflow.then((agent) => agent.renameConversationById(id, title, expectedRevision)),
         deleteConversation: (id, expectedRevision) =>
@@ -1712,6 +1758,7 @@ export default defineBackground(() => {
             remove: (details) => chrome.cookies.remove(details),
           },
           notifications: {
+            getPermissionLevel: () => chrome.notifications.getPermissionLevel(),
             create: (notificationId, options) =>
               chrome.notifications.create(notificationId, options),
           },
@@ -1747,6 +1794,7 @@ export default defineBackground(() => {
           return PageAnnotationTargetSchema.parse(response);
         },
         renderAnnotations: (target, command) => pageCommandSender(target, command),
+        scripts: scriptTools,
         agentConfig: {
           load: () => settings.getSnapshot(),
           saveProvider: (profile, siteConfiguration) =>
@@ -1756,7 +1804,8 @@ export default defineBackground(() => {
           saveShortcuts: (value) => settings.saveDomain("shortcuts", value),
           saveExtensions: (value) => settings.saveDomain("extensions", value),
           saveServices: (value) => settings.saveDomain("services", value),
-          updateSnapshot: (update) => settings.updateSnapshotForAgentConfig(update),
+          updateSnapshot: (update, beforeCommit) =>
+            settings.updateSnapshotForAgentConfig(update, beforeCommit),
         },
         legacyAnnotationTools: false,
         interpretScreenshot,
@@ -1765,7 +1814,7 @@ export default defineBackground(() => {
             await loadProviderProfile(undefined, site),
           )) === "unsupported",
         monitor: monitorRuntime,
-        requestCompaction: async (runId) => (await workflow).requestCompaction(runId),
+        requestCompaction: async (runId, mode) => (await workflow).requestCompaction(runId, mode),
         openBackgroundTask: (runId, input) => backgroundTabTasks.dispatch(runId, input),
         isPageModificationEnabled: async () =>
           (await settings.getSnapshot()).capabilities.domToolsEnabled,
@@ -1811,8 +1860,11 @@ export default defineBackground(() => {
     executePageTool: (target, input) => pageToolRpc(target).call("page.tools.execute", input),
     cancelPageTool: (target, input) => pageToolRpc(target).call("page.tools.cancel", input),
   });
-  const loadRuntimeCustomization = (site: string, target?: PageTarget) =>
-    runtimeCustomization.load(site, target);
+  const loadRuntimeCustomization = (
+    site: string,
+    target?: PageTarget,
+    options?: { estimateOnly?: boolean },
+  ) => runtimeCustomization.load(site, target, options);
   const grants = new GrantService();
   const resolveAppsTool = createAppsToolResolver(appsRegistry, appsConnections);
   toolDispatcher = new ToolDispatcher(
@@ -1875,6 +1927,49 @@ export default defineBackground(() => {
       return true;
     },
   );
+  executeStoredScript = createCallableScriptExecutor({
+    executor: enhancedControl,
+    runtime: lifecycleHookRuntime,
+    fetchBroker: privilegedCustomToolFetch,
+    blockedTools: LIFECYCLE_HOOK_TOOL_BLOCKLIST,
+    readResources: readLifecycleHookResources,
+    readCurrent: (hook, args, context) =>
+      hook.type === "callable"
+        ? scriptManager.callable({ id: hook.id, expectedRevision: hook.revision, args }, context)
+        : scriptManager.lifecycle({ id: hook.id, expectedRevision: hook.revision }, context),
+    validateTarget: async (context) => {
+      const target = context.target;
+      if (!target?.documentId || !target.chromeDocumentId)
+        throw domainError("STALE_TARGET", "call_script缺少文档绑定");
+      const binding = documents.get(target.tabId, target.frameId);
+      const frame = await chrome.webNavigation.getFrame({
+        tabId: target.tabId,
+        frameId: target.frameId,
+      });
+      if (
+        !binding ||
+        binding.documentId !== target.documentId ||
+        binding.chromeDocumentId !== target.chromeDocumentId ||
+        frame?.documentId !== target.chromeDocumentId ||
+        frame.url !== context.site ||
+        binding.url !== context.site
+      )
+        throw domainError("STALE_TARGET", "可调用函数目标文档或页面已变化");
+      return {
+        ...target,
+        documentId: target.documentId,
+        chromeDocumentId: target.chromeDocumentId,
+      };
+    },
+    cancel: ({ code, world, worldId, tabId, documentId }) =>
+      chrome.userScripts.execute({
+        target: { tabId, documentIds: [documentId] },
+        world,
+        ...(worldId === undefined ? {} : { worldId }),
+        injectImmediately: true,
+        js: [{ code }],
+      }),
+  });
   const readHookForToolCall = async (input: LifecycleHookToolCallRequest) => {
     const snapshot = await settings.getSnapshot();
     if (
@@ -1911,8 +2006,10 @@ export default defineBackground(() => {
       parsed.data.name !== input.hookName ||
       !parsed.data.allowedToolNames.includes(input.toolName) ||
       (parsed.data.scope !== "global" &&
-        parsed.data.scope.type !== "global" &&
-        parsed.data.scope.origin !== input.target.origin)
+        (typeof parsed.data.scope === "string"
+          ? parsed.data.scope !== input.target.origin
+          : parsed.data.scope.type !== "global" &&
+            parsed.data.scope.origin !== input.target.origin))
     ) {
       throw domainError("PERMISSION_DENIED", "Hook 工具授权已更新或撤销");
     }
@@ -1993,12 +2090,41 @@ export default defineBackground(() => {
     try {
       const authorized = await readHookForToolCall(input);
       const target = pageTargetFromDocument(authorized.binding);
-      const runId = createId("run");
+      const runId = input.parentRunId ? RunIdSchema.parse(input.parentRunId) : createId("run");
+      if (input.parentRunId) {
+        const owner = await (await workflow).getSnapshot(runId);
+        if (
+          !owner ||
+          owner.run.conversationId !== input.conversationId ||
+          owner.run.target?.documentId !== target.documentId ||
+          owner.run.status !== "waiting_tool"
+        )
+          throw domainError("PERMISSION_DENIED", "可调用函数父任务已结束或owner不匹配");
+      }
+      if (input.parentRunId) {
+        const parentCalls = await database.toolCalls.where("runId").equals(runId).toArray();
+        const parentCall = parentCalls.find(
+          (call) =>
+            call.idempotencyKey === input.parentToolCallId &&
+            call.status === "dispatched" &&
+            (call.name === "call_script" ||
+              (call.name === "manage_scripts" && call.arguments.action === "run_now")),
+        );
+        const lease = input.conversationId
+          ? await database.conversationLeases.get(ConversationIdSchema.parse(input.conversationId))
+          : undefined;
+        if (parentCall?.status !== "dispatched" || !lease || lease.expiresAt <= Date.now())
+          throw domainError("PERMISSION_DENIED", "可调用函数父调用或会话租约已过期");
+      }
       const activeSession =
-        input.toolName === "file_system"
+        input.conversationId === undefined && input.toolName === "file_system"
           ? await (await workflow).findLatestForTab(input.target.tabId)
           : undefined;
-      if (input.toolName === "file_system" && activeSession === undefined) {
+      if (
+        input.toolName === "file_system" &&
+        activeSession === undefined &&
+        input.conversationId === undefined
+      ) {
         throw domainError(
           "PERMISSION_DENIED",
           "Lifecycle Hook FileSystem 需要当前标签页的 Agent 会话",
@@ -2033,7 +2159,11 @@ export default defineBackground(() => {
         mode: "guarded",
         site: authorized.binding.url,
         target,
-        ...(activeSession === undefined ? {} : { conversationId: activeSession.conversation.id }),
+        ...(input.conversationId !== undefined
+          ? { conversationId: input.conversationId }
+          : activeSession === undefined
+            ? {}
+            : { conversationId: activeSession.conversation.id }),
         source: "runtime",
         signal: input.signal,
       });
@@ -2092,9 +2222,10 @@ export default defineBackground(() => {
         supervisor: ready,
         autoNameConversations: true,
         loadProviderProfile,
+        resolveDiscoveredTool: (input, context) => toolDiscovery.resolve(input, context),
         loadAgentSettings: async () => (await settings.getSnapshot()).agent,
-        loadRuntimeContext: async (site, target) => {
-          const runtime = await loadRuntimeCustomization(site, target);
+        loadRuntimeContext: async (site, target, options) => {
+          const runtime = await loadRuntimeCustomization(site, target, options);
           const appsTools = await listAppsToolDefinitions(appsRegistry, appsConnections);
           return {
             contextMessages: runtime.contextMessages,
@@ -2129,10 +2260,12 @@ export default defineBackground(() => {
               profile: context.profile,
               sessionId: context.sessionId,
               signal: context.signal,
+              ...(context.estimateOnly ? { estimateOnly: true } : {}),
               ...(context.currentMessageId === undefined
                 ? {}
                 : { currentMessageId: context.currentMessageId }),
             }),
+            { profile: context.profile, signal: context.signal },
           ),
         recoverModelInput: async (error, messages, context) =>
           (
@@ -2150,6 +2283,8 @@ export default defineBackground(() => {
         tools: alwaysBuiltInToolDefinitions,
         dispatchTool: (call, context) => toolDispatcher.dispatch(call, context),
         requiresToolApproval: async (call, context) => {
+          if (call.name === "call_script")
+            return { context: await scriptApprovalContext(scriptTools, call, context) };
           if (toolDispatcher.requiresApproval(call, context)) return true;
           return evaluateCoordinateClickApproval(pageCommandSender, call, context);
         },
@@ -2173,6 +2308,7 @@ export default defineBackground(() => {
         },
         toolCallProtection,
         onRunTerminal: async (runId, status) => {
+          await database.globalState.delete(`tool-discovery:${runId}`);
           const run = await ready.getRun(runId);
           recorder.endRun(runId, {
             status: run?.status ?? status,
@@ -2563,6 +2699,30 @@ export default defineBackground(() => {
       }),
   });
   registerSharedStoreManagerRoutes(settingsRouter, new SharedStoreService(database));
+  const skillCollectionScopeSchema = z
+    .object({ scope: z.enum(["global", "site"]), site: z.string().min(1).max(500).optional() })
+    .strict();
+  settingsRouter
+    .register("settings.skills.load", skillCollectionScopeSchema, ({ scope, site }) =>
+      runtimeState.skillGuideCollection(scope, site),
+    )
+    .register(
+      "settings.skills.save",
+      skillCollectionScopeSchema
+        .extend({
+          raw: z.string().max(512 * 1024),
+          expectedRevision: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        })
+        .strict(),
+      (input) =>
+        runtimeState.replaceSkillGuideCollection({
+          scope: input.scope,
+          raw: input.raw,
+          expectedRevision: input.expectedRevision,
+          ...(input.site === undefined ? {} : { site: input.site }),
+        }),
+    );
+
   settingsRouter
     .register("settings.lifecycle-hooks.load", z.object({}).strict(), async () => {
       const stored = await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY);
@@ -2599,16 +2759,15 @@ export default defineBackground(() => {
         ) {
           throw domainError("INVALID_MESSAGE", "Hook 白名单包含未知或禁止的工具");
         }
-        const normalized = normalizeStoredLifecycleHooks(
-          mergeVersionedRecords(
-            (await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY))[
-              LIFECYCLE_HOOK_STORAGE_KEY
-            ],
-            hooks as unknown as Array<Record<string, unknown>>,
-            deletedIds,
+        const normalized = await scriptStore.update((current) =>
+          normalizeStoredLifecycleHooks(
+            mergeVersionedRecords(
+              current,
+              hooks as unknown as Array<Record<string, unknown>>,
+              deletedIds,
+            ),
           ),
         );
-        await chrome.storage.local.set({ [LIFECYCLE_HOOK_STORAGE_KEY]: normalized });
         return normalized;
       },
     );
@@ -3021,7 +3180,7 @@ export default defineBackground(() => {
           };
         }
         const hook = parsedHook.data;
-        if (hook.enabled !== true) {
+        if (hook.type === "callable" || hook.enabled !== true) {
           return {
             version: 1 as const,
             id: request.id,
@@ -3268,10 +3427,12 @@ export default defineBackground(() => {
         };
       }
       const saveInput = params.data as z.infer<typeof LifecycleHookSaveSchema>;
-      const hooks = mergeVersionedRecords(
-        (await chrome.storage.local.get(LIFECYCLE_HOOK_STORAGE_KEY))[LIFECYCLE_HOOK_STORAGE_KEY],
-        saveInput.hooks as unknown as Array<Record<string, unknown>>,
-        saveInput.deletedIds,
+      const hooks = await scriptStore.update((current) =>
+        mergeVersionedRecords(
+          current,
+          saveInput.hooks as unknown as Array<Record<string, unknown>>,
+          saveInput.deletedIds,
+        ),
       );
       if (new TextEncoder().encode(JSON.stringify(hooks)).byteLength > 256 * 1024) {
         return {
@@ -3281,7 +3442,6 @@ export default defineBackground(() => {
           error: domainError("INVALID_MESSAGE", "生命周期 Hook 超过存储限制"),
         };
       }
-      await chrome.storage.local.set({ [LIFECYCLE_HOOK_STORAGE_KEY]: hooks });
       return { version: 1 as const, id: request.id, ok: true as const, value: true };
     },
     async registerDocument(request, sender) {

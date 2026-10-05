@@ -4,10 +4,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { type SettingsSnapshot, SettingsSnapshotSchema } from "@web-assist/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 import { OptionsApp } from "../../app/OptionsApp";
 import type { ServerSource } from "../server/source";
 import type { ServerHealth } from "../server/types";
+import { SettingsView } from "./SettingsView";
 import type { SettingsSource } from "./source";
 
 afterEach(() => {
@@ -198,7 +198,7 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     await user.clear(model);
     await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "true"));
-    expect(screen.getByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
+    expect(await screen.findByText("配置存在无效字段，请修正后保存")).toBeInTheDocument();
     await user.type(model, "valid-model");
     await waitFor(() => expect(model).toHaveAttribute("aria-invalid", "false"));
   });
@@ -496,10 +496,10 @@ describe("SettingsView", () => {
     expect(screen.getByLabelText("翻译模型（可选）")).toBeInTheDocument();
     expect(screen.getByLabelText("视觉模型（可选）")).toBeInTheDocument();
     expect(screen.getByLabelText("Context 窗口")).toBeInTheDocument();
-    expect(screen.getByLabelText("最大轮次").closest("details")).toBeNull();
+    expect(screen.queryByLabelText("最大轮次")).toBeNull();
     expect(
-      screen.getByText("用量总览中「轮次 x/上限」的上限，默认 2000。仅显示，不打断运行。"),
-    ).toBeInTheDocument();
+      screen.queryByText("用量总览中「轮次 x/上限」的上限，默认 2000。仅显示，不打断运行。"),
+    ).toBeNull();
     expect(screen.getByLabelText("API Key")).toHaveAttribute("name", "apiKey");
     expect(screen.getByLabelText("主模型")).toHaveAttribute("name", "model");
     expect(screen.getByLabelText("LLM 自定义 Headers")).toHaveAttribute("name", "customHeaders");
@@ -647,6 +647,10 @@ describe("SettingsView", () => {
     render(<OptionsApp settingsSource={source} />);
 
     const model = await screen.findByLabelText("主模型");
+    await waitFor(() => expect(model).toHaveValue("global-model"));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "此配置仅本站生效：主模型" })).toBeEnabled(),
+    );
     fireEvent.change(model, { target: { value: "new-global-model" } });
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
     expect(source.saveProvider).not.toHaveBeenCalled();
@@ -1070,6 +1074,7 @@ describe("SettingsView", () => {
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({ globalMemory: "先列出证据" }),
+        expect.any(Object),
       ),
     );
 
@@ -1109,92 +1114,50 @@ describe("SettingsView", () => {
     );
   });
 
-  it("pins the System Prompt to the active site and restores the global value", async () => {
+  it("keeps global and site Prompt edits independent and migrates legacy site overrides", async () => {
     const base = snapshot();
     const initial = snapshot({
       extensions: {
         ...base.extensions,
         systemPrompt: "全局要求",
+        sitePrompts: { "docs.example.com": "本站要求" },
+        systemPromptOverrides: { "docs.example.com": "旧本站替代" },
       },
     });
     const source = sourceFor(initial);
-    const user = userEvent.setup();
     render(<OptionsApp settingsSource={source} />);
-
-    const prompt = await screen.findByLabelText("自定义 System Prompt");
-    const pin = screen.getByRole("button", {
-      name: "此配置仅本站生效：自定义 System Prompt",
-    });
-    await user.click(pin);
-
+    const global = await screen.findByLabelText("全局用户指令");
+    expect(global).toHaveValue("全局要求");
+    expect(
+      screen.queryByRole("button", { name: "此配置仅本站生效：自定义 System Prompt" }),
+    ).toBeNull();
+    fireEvent.change(global, { target: { value: "新的全局要求" } });
+    fireEvent.blur(global);
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          systemPrompt: "全局要求",
-          systemPromptOverrides: { "docs.example.com": "全局要求" },
+          systemPrompt: "新的全局要求",
+          sitePrompts: { "docs.example.com": "本站要求" },
         }),
+
+        expect.any(Object),
       ),
     );
-    expect(pin).toHaveAttribute("aria-pressed", "true");
-
-    await user.clear(prompt);
-    await user.type(prompt, "仅本站要求");
-    await user.tab();
+    const site = screen.getByLabelText("站点配置 · docs.example.com");
+    expect(site).toHaveValue("旧本站替代\n\n本站要求");
+    fireEvent.change(site, { target: { value: "新的本站要求" } });
+    fireEvent.blur(site);
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          systemPrompt: "全局要求",
-          systemPromptOverrides: { "docs.example.com": "仅本站要求" },
-        }),
-      ),
-    );
-
-    await user.click(pin);
-    await waitFor(() =>
-      expect(source.saveExtensions).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          systemPrompt: "全局要求",
+          systemPrompt: "新的全局要求",
+          sitePrompts: { "docs.example.com": "新的本站要求" },
           systemPromptOverrides: {},
         }),
+
+        expect.any(Object),
       ),
     );
-    expect(prompt).toHaveValue("全局要求");
-    expect(pin).toHaveAttribute("aria-pressed", "false");
-  });
-
-  it("keeps a System Prompt draft out of global settings when pinning after a pause", async () => {
-    const base = snapshot();
-    const initial = snapshot({
-      extensions: {
-        ...base.extensions,
-        systemPrompt: "全局要求",
-      },
-    });
-    const source = sourceFor(initial);
-    const user = userEvent.setup();
-    render(<OptionsApp settingsSource={source} />);
-
-    const prompt = await screen.findByLabelText("自定义 System Prompt");
-    const pin = screen.getByRole("button", {
-      name: "此配置仅本站生效：自定义 System Prompt",
-    });
-    fireEvent.change(prompt, { target: { value: "本站草稿" } });
-
-    expect(screen.getByText("编辑中，失焦后保存")).toBeInTheDocument();
-    await act(() => new Promise((resolve) => window.setTimeout(resolve, 550)));
-    expect(source.saveExtensions).not.toHaveBeenCalled();
-
-    await user.click(pin);
-
-    await waitFor(() =>
-      expect(source.saveExtensions).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          systemPrompt: "全局要求",
-          systemPromptOverrides: { "docs.example.com": "本站草稿" },
-        }),
-      ),
-    );
-    expect(screen.queryByText("编辑中，失焦后保存")).not.toBeInTheDocument();
   });
 
   it("refreshes idle settings when another extension context saves a snapshot", async () => {
@@ -1214,7 +1177,7 @@ describe("SettingsView", () => {
     };
     render(<OptionsApp settingsSource={source} />);
 
-    const prompt = await screen.findByLabelText("自定义 System Prompt");
+    const prompt = await screen.findByLabelText("全局用户指令");
     act(() => {
       publish?.(
         snapshot({
@@ -1243,7 +1206,7 @@ describe("SettingsView", () => {
     };
     render(<OptionsApp settingsSource={source} />);
 
-    const prompt = await screen.findByLabelText("自定义 System Prompt");
+    const prompt = await screen.findByLabelText("全局用户指令");
     fireEvent.focus(prompt);
     fireEvent.change(prompt, { target: { value: "本地草稿" } });
     act(() => {
@@ -1259,6 +1222,8 @@ describe("SettingsView", () => {
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({ systemPrompt: "本地草稿" }),
+
+        expect.any(Object),
       ),
     );
     await waitFor(() => expect(prompt).toHaveValue("本地草稿"));
@@ -1348,6 +1313,8 @@ describe("SettingsView", () => {
     await waitFor(() =>
       expect(source.saveExtensions).toHaveBeenLastCalledWith(
         expect.objectContaining({ globalToolsRaw: valid }),
+
+        expect.any(Object),
       ),
     );
   });
@@ -1376,7 +1343,7 @@ describe("SettingsView", () => {
     expect(source.saveExtensions).not.toHaveBeenCalledWith(
       expect.objectContaining({ globalToolsRaw: privileged }),
     );
-    await waitFor(() => expect(editor).toHaveValue(""));
+    await waitFor(() => expect(editor).toHaveValue("[]"));
   });
 
   it("keeps all extension sections visible and exposes scroll navigation without tab semantics", async () => {
@@ -1387,16 +1354,16 @@ describe("SettingsView", () => {
     const navigation = within(extensions).getByRole("navigation", {
       name: "扩展配置导航",
     });
-    expect(within(navigation).getByRole("button", { name: "Prompt" })).toHaveAttribute(
+    expect(within(navigation).getByRole("button", { name: "Tools" })).toHaveAttribute(
       "aria-current",
       "location",
     );
     expect(within(extensions).queryByRole("tab")).not.toBeInTheDocument();
-    expect(within(extensions).getByLabelText("自定义 System Prompt")).toBeVisible();
+    expect(within(extensions).getByLabelText("全局用户指令")).toBeVisible();
     expect(within(extensions).getByLabelText("全局工具 JSON")).toBeVisible();
     expect(within(extensions).getByLabelText("全局长期记忆")).toBeVisible();
-    await user.click(within(navigation).getByRole("button", { name: "工具" }));
-    expect(within(navigation).getByRole("button", { name: "工具" })).toHaveAttribute(
+    await user.click(within(navigation).getByRole("button", { name: "Tools" }));
+    expect(within(navigation).getByRole("button", { name: "Tools" })).toHaveAttribute(
       "aria-current",
       "location",
     );
@@ -1421,7 +1388,7 @@ describe("SettingsView", () => {
       const extensionNavigation = within(extensions).getByRole("navigation", {
         name: "扩展配置导航",
       });
-      expect(within(extensionNavigation).getByRole("button", { name: "工具" })).toHaveAttribute(
+      expect(within(extensionNavigation).getByRole("button", { name: "Tools" })).toHaveAttribute(
         "aria-current",
         "location",
       );
@@ -1740,4 +1707,87 @@ describe("SettingsView", () => {
     expect(screen.getByRole("button", { name: "从 Server 恢复配置" })).toBeEnabled();
     expect(screen.queryByText(/secret|description/i)).toBeNull();
   });
+});
+
+it("retains hostname Memory and exact HTTP Script origin in a port site's settings", async () => {
+  const base = snapshot();
+  const initial = snapshot({
+    extensions: { ...base.extensions, siteMemory: { "example.test": "legacy memory" } },
+  });
+  const source = {
+    ...sourceFor(initial),
+    loadContext: vi.fn(async () => ({
+      siteKey: "example.test:8443",
+      siteOrigin: "http://example.test:8443",
+    })),
+  };
+  render(<OptionsApp settingsSource={source} />);
+  const memory = await screen.findByLabelText("本站长期记忆");
+  await waitFor(() => expect(memory).toHaveValue("legacy memory"));
+  fireEvent.change(memory, { target: { value: "updated memory" } });
+  fireEvent.blur(memory);
+  await waitFor(() =>
+    expect(source.saveExtensions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ siteMemory: { "example.test": "updated memory" } }),
+
+      expect.any(Object),
+    ),
+  );
+});
+
+it("keeps full settings Escape confirmation on a failed don't-remind save and retries against the rolled-back snapshot", async () => {
+  const base = snapshot();
+  const source = sourceFor(base);
+  vi.mocked(source.saveAgent)
+    .mockRejectedValueOnce(new Error("save failed"))
+    .mockResolvedValueOnce(
+      snapshot({ agent: { ...base.agent, skipSettingsCloseConfirmation: true } }),
+    );
+  const close = vi.fn();
+  render(<SettingsView settingsSource={source} onClose={close} />);
+  await screen.findByRole("button", { name: "关闭设置" });
+  const main = screen.getByRole("main");
+  fireEvent.keyDown(main, { key: "Escape" });
+  fireEvent.click(await screen.findByRole("button", { name: "不再提醒" }));
+  await screen.findByRole("button", { name: "重试保存并关闭" });
+  expect(close).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "重试保存并关闭" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(source.saveAgent).toHaveBeenCalledTimes(2);
+});
+
+it("waits for an older pending save before closing and preserves its failure despite a newer success", async () => {
+  const base = snapshot();
+  const source = sourceFor(base);
+  let rejectFirst: (reason: unknown) => void = () => undefined;
+  let resolveSecond: (value: SettingsSnapshot) => void = () => undefined;
+  source.saveCapabilities = vi.fn(
+    () =>
+      new Promise<SettingsSnapshot>((_resolve, reject) => {
+        rejectFirst = reject;
+      }),
+  );
+  source.saveAgent = vi.fn(
+    () =>
+      new Promise<SettingsSnapshot>((resolve) => {
+        resolveSecond = resolve;
+      }),
+  );
+  const close = vi.fn();
+  const user = userEvent.setup();
+  render(<SettingsView settingsSource={source} onClose={close} />);
+  await user.click(await screen.findByRole("switch", { name: "显示用量总览" }));
+  await waitFor(() => expect(source.saveCapabilities).toHaveBeenCalledOnce());
+  await user.click(screen.getByRole("checkbox", { name: "显示高级选项" }));
+  await waitFor(() => expect(source.saveAgent).toHaveBeenCalledOnce());
+  await act(async () =>
+    resolveSecond(snapshot({ agent: { ...base.agent, showAdvancedSettings: true } })),
+  );
+  fireEvent.keyDown(screen.getByRole("main"), { key: "Escape" });
+  await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => rejectFirst(new Error("earlier save failed")));
+  expect(close).not.toHaveBeenCalled();
+  expect(await screen.findByText("部分配置未保存，请返回设置核对后重试")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "重试保存并关闭" })).toBeNull();
 });

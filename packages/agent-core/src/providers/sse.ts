@@ -35,10 +35,14 @@ export async function* parseEventStream(
     )
     .pipeThrough(new EventSourceParserStream({ onError: "terminate" }));
   const reader = events.getReader();
+  let finished = false;
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) return;
+      if (done) {
+        finished = true;
+        return;
+      }
       if (observeFrame) {
         try {
           observeFrame({
@@ -53,6 +57,7 @@ export async function* parseEventStream(
       yield value;
     }
   } finally {
+    if (!finished) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { AppError } from "../../shared/errors.js";
 import { serverToolDefinitions } from "../../tools.js";
 import { SERVER_VERSION } from "../../version.js";
 import {
@@ -34,6 +35,19 @@ export async function registerHealthRoutes(
   context: RouteContext,
 ): Promise<void> {
   const { apiMount } = context;
+  const prepareVps = async () => {
+    if (!context.config.vpsEnabled) return;
+    const user = context.authConfig.users[0];
+    if (!user) throw new AppError(503, "NOT_READY", "Server 未配置运行用户");
+    await context.vpsGateway.ready(user);
+  };
+  app.addHook("onReady", async () => {
+    try {
+      await prepareVps();
+    } catch (error) {
+      app.log.error({ err: error }, "vps sandbox preflight failed");
+    }
+  });
   app.get(
     `${apiMount}/health/live`,
     { schema: { security: [], response: { 200: LiveResponseSchema } } },
@@ -48,15 +62,23 @@ export async function registerHealthRoutes(
     { schema: { security: [], response: { 200: ReadyResponseSchema, 503: ErrorResponseSchema } } },
     async (_request, reply) => {
       try {
-        await Promise.all(
-          context.authConfig.users.flatMap((user) => {
+        await Promise.all([
+          prepareVps(),
+          ...context.authConfig.users.flatMap((user) => {
             const tenant = context.tenantFor(user);
             return [tenant.storagePolicy.assertHealthy(), tenant.remote.ready()];
           }),
-        );
+        ]);
         return { ok: true, name: "web-assist-server", status: "ready" };
       } catch (error) {
         app.log.error({ err: error }, "readiness failed");
+        if (error instanceof AppError && error.code === "VPS_SANDBOX_INIT_FAILED") {
+          return reply.code(503).send({
+            ok: false,
+            code: error.code,
+            error: "Server Shell 沙箱不可用，请检查 Bubblewrap 与服务隔离配置",
+          });
+        }
         return reply.code(503).send({ ok: false, code: "NOT_READY", error: "Server 尚未就绪" });
       }
     },

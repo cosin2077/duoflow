@@ -10,8 +10,8 @@ import {
   type ToolDefinition,
   toolDefinitionDigest,
 } from "@web-assist/contracts";
-
 import { RpcClientError } from "../../platform/messaging/client";
+import { isExtensionManagementTool } from "../agent/extension-management-tools";
 import type { GrantService } from "./grants";
 import type { RegisteredTool, ToolRegistry } from "./registry";
 
@@ -119,6 +119,11 @@ function requiresExplicitConfirmation(call: ToolCall): boolean {
     call.arguments && typeof call.arguments === "object" && !Array.isArray(call.arguments)
       ? String((call.arguments as { action?: unknown }).action ?? "").toLowerCase()
       : "";
+  if (
+    isExtensionManagementTool(call.name) &&
+    !["list", "get", "search", "verify", "validate", "test"].includes(action)
+  )
+    return true;
   if (call.name === "manage_agent_config" && action === "set") return true;
   if (
     call.name === "manage_page_automations" &&
@@ -196,6 +201,21 @@ export class ToolDispatcher {
       };
     }
 
+    if (
+      isExtensionManagementTool(call.name) &&
+      ((context.surface ?? "agent") !== "agent" ||
+        ["page-ui", "apps-ui", "subagent", "translation", "runtime"].includes(
+          String(context.source),
+        ))
+    ) {
+      return {
+        ok: false,
+        error: {
+          ok: false,
+          error: domainError("PERMISSION_DENIED", "扩展管理仅允许主 Agent 使用"),
+        },
+      };
+    }
     const capability = registered.classifyCapability?.(call) ?? call.capability;
 
     if (
@@ -264,6 +284,8 @@ export class ToolDispatcher {
           ? {}
           : { approvalContext: context.approvalContext }),
         site: context.site,
+        readOnly: context.mode === "read_only",
+        ...(context.surface === undefined ? {} : { surface: context.surface }),
         ...(context.conversationId === undefined ? {} : { conversationId: context.conversationId }),
         ...(context.sessionId === undefined ? {} : { sessionId: context.sessionId }),
         parentRunId: call.runId,

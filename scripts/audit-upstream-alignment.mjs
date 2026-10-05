@@ -101,16 +101,18 @@ export async function readServerProject(
 }
 
 export const UPSTREAM_BASELINE = Object.freeze({
-  clientVersion: "0.75.8",
-  extensionVersion: "0.75.8",
-  clientSha256: "c20748c4f82f3f4f6193780a4ae7e6e10e7666b4058ca1ba9d4ff09b8b858b3b",
-  clientToolContractSha256: "65c52ae1714285ea840e9a5f76c24175a6c136e4e5a5a8b8dfd3daf0bfcd4339",
+  clientVersion: "0.77.1",
+  extensionVersion: "0.77.1",
+  clientSha256: "03c18612fb7e977d0eb6f5a82c791c05c7c0d92e86889647735bf192a9bcab2e",
+  clientToolContractSha256: "f9a4178ad5100c352520dfd2b9dbc7ea83256f6b29359132ee06bb2990802e7b",
   uiReferenceSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
-  behaviorTestsCount: 73,
-  behaviorTestsSha256: "c0b8bf62f13f813a8ec2b25b16606d08d60b7a0ee64fc54fcbad7af1948e4923",
+  behaviorTestsCount: 74,
+  behaviorTestsSha256: "e0c84b748b45718340bab3220cdba22aa8e4787a04c6f7b6f1583d3ff386311d",
   clientTools: [
     "add_element",
     "analyze_image",
+    "call_script",
+    "call_tool",
     "check_element",
     "click_at",
     "click_element",
@@ -134,16 +136,18 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "hover_element",
     "inject_css",
     "input_text",
+    "llm_process",
     "manage_agent_config",
     "manage_agent_library",
     "manage_annotations",
     "manage_cookies",
     "manage_memory",
-    "manage_lifecycle_hooks",
+    "manage_page_automations",
+    "manage_scripts",
+    "manage_skill_recording",
     "manage_skills",
-    "llm_process",
-    "read_result",
-    "resolve_text",
+    "manage_system_prompt",
+    "manage_tools",
     "memo",
     "memorize",
     "monitor",
@@ -153,11 +157,13 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "open_tab",
     "page_snapshot",
     "press_key",
+    "read_result",
     "remove_element",
+    "resolve_text",
     "run_js",
-    "save_skill",
     "scroll",
     "search_magnet",
+    "search_tools",
     "select_option",
     "set_style",
     "spawn_sub_agent",
@@ -180,6 +186,8 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "agentOperationPointerPace",
     "apiBase",
     "apiKey",
+    "archiveAutoBackup",
+    "archiveBackupProvider",
     "autoSteerMax",
     "autoSteerModel",
     "autoSteerOnComplete",
@@ -195,8 +203,6 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "crossTabAutoRun",
     "customSystemPrompt",
     "domToolsEnabled",
-    "archiveBackupProvider",
-    "archiveAutoBackup",
     "executionMode",
     "fabPos",
     "fullAccessEnabled",
@@ -208,6 +214,7 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "llmHeaders",
     "llmRequestMode",
     "maxConversations",
+    "maxOutputTokens",
     "maxTurns",
     "memoryRaw",
     "memoryRecordsRaw",
@@ -228,26 +235,26 @@ export const UPSTREAM_BASELINE = Object.freeze({
     "serverUrl",
     "serverUsername",
     "settingsDensity",
-    "showAdvancedSettings",
     "shortcutKey",
     "shotKey",
     "shotMode",
+    "showAdvancedSettings",
     "showUsageStats",
     "siteCustomSystemPrompt",
     "siteMemoryRaw",
     "siteMemoryRecordsRaw",
     "siteOverrides",
     "siteToolsRaw",
-    "trajectoryEnabled",
     "trajectoryDetailedSse",
+    "trajectoryEnabled",
     "trajectoryMaxMiB",
     "trajectoryRetentionDays",
     "trajectoryScope",
     "visionModel",
     "xlateModel",
   ],
-  serverVersion: "0.22.0",
-  serverSha256: "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
+  serverVersion: "0.22.1",
+  serverSha256: "120cdcae351bd1b52f3b13e9ae2cbfb703a0f3c48c9e22861291605d67b24981",
   serverTools: [
     "server_fetch",
     "server_fetch_batch",
@@ -318,6 +325,10 @@ const CLIENT_TOOL_DEFINITION_NAMES = [
   "AGENT_STATUS_DEF",
   "MEMORIZE_DEF",
   "MANAGE_MEMORY_DEF",
+  "MANAGE_TOOLS_DEF",
+  "MANAGE_SYSTEM_PROMPT_DEF",
+  "MANAGE_SCRIPTS_DEF",
+  "CALL_SCRIPT_DEF",
 ];
 
 const CLIENT_CAPABILITIES = Object.freeze({
@@ -339,12 +350,7 @@ const CLIENT_CAPABILITIES = Object.freeze({
   ],
   clipLibrary: ["buildClipEntries", "filterClipEntries", "setLibraryView", "wa-clip-pane"],
   clipReliability: ["conversationAvailable", "sameSite", "原文已变化"],
-  conversationContentSearch: [
-    "findConversationContentMatch",
-    "startConversationContentSearch",
-    "wa-conv-snippet",
-    "data-conv-status",
-  ],
+  conversationContentSearch: ["startConversationContentSearch", "wa-conv-snippet"],
   composerIsolation: ["mainComposerSteerHeld", "inlineComposerSteerHeld"],
   bfcacheLifecycle: ["event && event.persisted", 'window.addEventListener("pageshow"'],
   coordinateClick: ['name: "click_at"', "coord_scale", "coord_space", "origin_x", "origin_y"],
@@ -639,11 +645,19 @@ function staticLiteral(node, sourceFile, label, bindings = new Map(), resolving 
     return value;
   }
   if (ts.isArrayLiteralExpression(node)) {
-    return node.elements.map((element, index) => {
+    return node.elements.flatMap((element, index) => {
       if (ts.isSpreadElement(element)) {
-        throw new Error(`${label}[${index}] is a spread expression`);
+        const value = staticLiteral(
+          element.expression,
+          sourceFile,
+          `${label}[${index}]`,
+          bindings,
+          resolving,
+        );
+        if (!Array.isArray(value)) throw new Error(`${label}[${index}] is a non-array spread`);
+        return value;
       }
-      return staticLiteral(element, sourceFile, `${label}[${index}]`, bindings, resolving);
+      return [staticLiteral(element, sourceFile, `${label}[${index}]`, bindings, resolving)];
     });
   }
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
@@ -737,10 +751,15 @@ function normalizeSchemaValue(value, key = "") {
   return value;
 }
 
-function toolContractsInDefinitions(source, names) {
-  const { definitions } = findStaticDefinitions(source, names);
+export function toolContractsInDefinitions(source, names) {
+  const selectedNames =
+    names ??
+    (/\bfunction rebuildToolRegistry\s*\(/u.test(source)
+      ? ["staticDefinitions", "DOM_EDIT_DEFS", "RUN_JS_DEF", "TOOL_DISCOVERY_DEFS"]
+      : CLIENT_TOOL_DEFINITION_NAMES);
+  const { definitions } = findStaticDefinitions(source, selectedNames);
   const contracts = [];
-  for (const definitionName of names) {
+  for (const definitionName of selectedNames) {
     const value = definitions.get(definitionName);
     if (value === undefined) continue;
     const entries = Array.isArray(value) ? value : [value];
@@ -787,7 +806,7 @@ function toolContractsInDefinitions(source, names) {
   return contracts.sort((left, right) => left.name.localeCompare(right.name));
 }
 
-function extractSettingsFields(source) {
+export function extractSettingsFields(source) {
   const literal = extractAssignedLiteral(source, "DEFAULT_CHAT_SETTINGS");
   const fields = [
     ...[...literal.slice(1, -1).matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*:/gu)].map(
@@ -869,7 +888,7 @@ export async function auditUpstreamFiles({
         ? undefined
         : hashBehaviorTests(behaviorTestsDirectory)),
   ]);
-  const toolContracts = toolContractsInDefinitions(clientSource, CLIENT_TOOL_DEFINITION_NAMES);
+  const toolContracts = toolContractsInDefinitions(clientSource);
   const client = {
     path: path.resolve(clientPath),
     version: extractVersion(clientSource, /^\s*\/\/\s*@version\s+([^\s]+)\s*$/mu, "client"),

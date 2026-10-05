@@ -26,6 +26,7 @@ import {
   registerBrowserRuntimeTools,
 } from "./browser-runtime-tools";
 import { registerConversationTools } from "./conversation-tools";
+import { registerExtensionManagementTools } from "./extension-management-tools";
 import { FileSystemService, MAX_FILE_BYTES } from "./file-system";
 import { registerFileSystemTool } from "./file-system-tools";
 import { registerFileTools } from "./file-tools";
@@ -43,7 +44,9 @@ import {
 } from "./page-tools";
 import { registerReadingAidTools } from "./reading-aid-tools";
 import { type ResearchToolDependencies, registerResearchTools } from "./research-tools";
+import { registerScriptTools, type ScriptToolDependencies } from "./script-tools";
 import { registerStateTools, ToolStateService } from "./state-tools";
+import { registerToolDiscovery, type ToolDiscoveryService } from "./tool-discovery";
 
 export type { BrowserNavigationExecutor, PageCommandSender } from "./page-tools";
 
@@ -121,6 +124,7 @@ function createUploadAttachmentResolver(
 }
 
 export interface BrowserToolDependencies {
+  discovery?: ToolDiscoveryService;
   monitor?: PageMonitorService;
   database: WebAssistDatabase;
   memories?: MemoryService;
@@ -145,6 +149,7 @@ export interface BrowserToolDependencies {
   resolveAnnotationTarget?: ResearchToolDependencies["resolveAnnotationTarget"];
   renderAnnotations?: ResearchToolDependencies["renderAnnotations"];
   agentConfig?: AgentConfigSettingsAdapter;
+  scripts?: ScriptToolDependencies;
   /** 生产路径关闭 userscript 已撤下的 annotate/reading-aid 工具；测试与迁移可显式保留。 */
   legacyAnnotationTools?: boolean;
   interpretScreenshot?: ResearchToolDependencies["interpretScreenshot"];
@@ -232,10 +237,6 @@ export function splitBrowserToolDefinitions(
       if (availability.runJsEnabled && availability.enhancedControlEnabled) {
         optional.push(definition);
       }
-      continue;
-    }
-    if (definition.name === "manage_lifecycle_hooks") {
-      if (availability.enhancedControlEnabled) optional.push(definition);
       continue;
     }
     always.push(definition);
@@ -351,6 +352,12 @@ export function createBrowserToolRegistry(
   registerModelProcessingTools(registry, dependencies.modelProcessing);
   registerFileSystemTool(registry, dependencies.fileSystem);
   registerAgentConfigTool(registry, dependencies.agentConfig);
+  registerExtensionManagementTools(
+    registry,
+    dependencies.agentConfig,
+    dependencies.fileSystem,
+    dependencies.database,
+  );
   if (dependencies.legacyAnnotationTools === true)
     registerReadingAidTools(registry, send, dependencies.database);
   registerBrowserRuntimeTools(registry, {
@@ -377,9 +384,11 @@ export function createBrowserToolRegistry(
     dependencies.crossTab ?? {
       execute: async () => ({ ok: false, error: "cross_tab_runtime_unavailable" }),
     },
+    dependencies.fileSystem,
   );
+  registerScriptTools(registry, dependencies.scripts, dependencies.fileSystem);
   registerAgentStatusTools(registry, dependencies.database);
-  registerMemoryTools(registry, memories);
+  registerMemoryTools(registry, memories, dependencies.agentConfig, dependencies.fileSystem);
   registerConversationTools(registry, dependencies.database, {
     artifacts: dependencies.artifacts,
     downloads: dependencies.downloads,
@@ -393,6 +402,7 @@ export function createBrowserToolRegistry(
       : { interpretScreenshot: dependencies.interpretScreenshot }),
   });
   if (dependencies.nativeBrowser) registerNativeBrowserTools(registry, dependencies.nativeBrowser);
+  registerToolDiscovery(registry, dependencies.discovery);
   return registry;
 }
 

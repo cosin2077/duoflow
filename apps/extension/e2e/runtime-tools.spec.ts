@@ -92,6 +92,14 @@ test("executes an explicitly approved page-provided runtime tool", async ({
       .getByRole("button", { name: "任务" })
       .click();
     await sidepanel.getByRole("button", { name: "批准并继续" }).click();
+    await expect
+      .poll(() => extension.toolCalls("site_runtime_marker"))
+      .toContainEqual(
+        expect.objectContaining({
+          status: "committed",
+          observation: expect.stringContaining("page-bridge:registered"),
+        }),
+      );
   } finally {
     await sidepanel.close();
   }

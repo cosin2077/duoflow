@@ -165,6 +165,31 @@ describe("persistent page monitor", () => {
     expect((await h.repository.get(monitor.id))?.monitor?.state).toBe("cancelled");
     expect(h.notify).not.toHaveBeenCalled();
   });
+  it("preserves matched evidence when native notification display is unconfirmed", async () => {
+    const h = setup();
+    const { monitor } = await h.create();
+    const service = new PageMonitorService({
+      database: h.database,
+      observe: h.observe,
+      now: () => 20000,
+      notify: async () => ({ deliveryConfirmed: false }),
+    });
+    h.setText("110");
+    const current = await h.repository.get(monitor.id);
+    if (!current?.nextRunAt) throw new Error("monitor not scheduled");
+    h.setNow(current.nextRunAt);
+    const task = await h.repository.claimDue(monitor.id, "worker", current.nextRunAt, 30000);
+    if (!task) throw new Error("monitor not claimed");
+    await service.tick(task, new AbortController().signal);
+    await vi.waitFor(async () =>
+      expect((await h.repository.get(monitor.id))?.monitor).toMatchObject({
+        state: "matched",
+        notification: "uncertain",
+        evidence: { text: "110" },
+      }),
+    );
+  });
+
   it("marks expiry without observing a page and never loses match evidence after notification failure", async () => {
     const h = setup();
     const { monitor } = await h.create();

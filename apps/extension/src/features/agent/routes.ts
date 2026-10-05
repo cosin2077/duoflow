@@ -67,7 +67,10 @@ interface AgentRouteWorkflow {
   compact(runId: AgentRun["id"], mode?: "normal" | "super"): Promise<AgentSessionSnapshot>;
   retryConversationSave(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
   dismissTaskError(runId: AgentRun["id"]): Promise<AgentSessionSnapshot>;
-  getSnapshot(runId: AgentRun["id"]): Promise<AgentSessionSnapshot | undefined>;
+  getSnapshot(
+    runId: AgentRun["id"],
+    includeUsageContext?: boolean,
+  ): Promise<AgentSessionSnapshot | undefined>;
   startTrajectoryRecording?(runId: AgentRun["id"]): Promise<boolean>;
   recoveryPending(runId: AgentRun["id"]): Promise<boolean>;
   resolveRecovery(
@@ -572,7 +575,11 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
         }
         case "agent.current": {
           EmptySchema.parse(request.params);
-          return success(request, (await workflow.findLatestForTab(requireTab(sender))) ?? null);
+          const latest = await workflow.findLatestForTab(requireTab(sender));
+          const current = latest ? await workflow.getSnapshot(latest.run.id, true) : undefined;
+          if (current && current.run.target?.tabId !== requireTab(sender))
+            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          return success(request, current ?? null);
         }
         case "agent.recovery.get": {
           const { runId } = RunSchema.parse(request.params);
@@ -710,7 +717,12 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           if (!trustedPage && snapshot.run.target?.tabId !== requireTab(sender)) {
             throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
           }
-          if (request.method === "agent.get") return success(request, snapshot);
+          if (request.method === "agent.get") {
+            const current = await workflow.getSnapshot(runId, true);
+            if (current && !trustedPage && current.run.target?.tabId !== requireTab(sender))
+              throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+            return success(request, current);
+          }
           if (request.method === "agent.compact") {
             const { mode } = CompactSchema.parse(request.params);
             return success(request, await workflow.compact(runId, mode));

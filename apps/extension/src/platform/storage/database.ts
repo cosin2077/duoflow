@@ -205,6 +205,8 @@ export interface LifecycleHookRuntimeGrantRecord {
   revision: number;
   allowedToolNames: string[];
   stateConversationId?: string;
+  parentRunId?: string;
+  parentToolCallId?: string;
   target: {
     tabId: number;
     frameId: number;

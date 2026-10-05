@@ -3,9 +3,9 @@ import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
 
 // Committed input; concurrent sibling edits cannot change a browser comparison.
 const expectedBaseline = {
-  clientSha256: "c20748c4f82f3f4f6193780a4ae7e6e10e7666b4058ca1ba9d4ff09b8b858b3b",
-  serverVersion: "0.22.0",
-  serverSha256: "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
+  clientSha256: "03c18612fb7e977d0eb6f5a82c791c05c7c0d92e86889647735bf192a9bcab2e",
+  serverVersion: "0.22.1",
+  serverSha256: "120cdcae351bd1b52f3b13e9ae2cbfb703a0f3c48c9e22861291605d67b24981",
   uiSha256: "7bf62b5d575fafc3e5c25bceae7b1d642277e728bc1176097d744d22363f58df",
 } as const;
 
@@ -54,9 +54,23 @@ interface OracleCookie {
   secure?: boolean;
 }
 
-export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
+export async function readUpstreamOracle(
+  clientBaseline: "0.75.8" | "0.76.8" | "0.77.1" = "0.77.1",
+): Promise<UpstreamOracleSource> {
+  // All default comparisons use the committed 0.77.1 baseline; historical inputs stay explicit.
+  const candidate = clientBaseline === "0.76.8";
+  const commit = candidate
+    ? "79969d2fc28219dc318e0c0534d44f97e6715eab"
+    : clientBaseline === "0.75.8"
+      ? "56050177388676c92bfb71bd12fb8155b4956a2a"
+      : undefined;
+  const expectedClientHash = candidate
+    ? "3e6eac1a201e9966cda5044e683b3dab5a8f5dc56081341c85a148f5bc43a0c2"
+    : clientBaseline === "0.75.8"
+      ? "c20748c4f82f3f4f6193780a4ae7e6e10e7666b4058ca1ba9d4ff09b8b858b3b"
+      : expectedBaseline.clientSha256;
   const [source, uiSource] = await Promise.all([
-    readUpstreamFile().then((buffer) => buffer.toString("utf8")),
+    readUpstreamFile(undefined, undefined, commit).then((buffer) => buffer.toString("utf8")),
     readUpstreamFile("userscript/assets/tampermonkey.web-assist-ui.png"),
   ]);
   const version = source.match(/^\s*\/\/\s*@version\s+([^\s]+)\s*$/mu)?.[1];
@@ -72,9 +86,7 @@ export async function readUpstreamOracle(): Promise<UpstreamOracleSource> {
   const sha256 = createHash("sha256").update(source).digest("hex");
   const uiSha256 = createHash("sha256").update(uiSource).digest("hex");
   const mismatches = [
-    expectedBaseline.clientSha256 !== undefined && sha256 !== expectedBaseline.clientSha256
-      ? `Client ${sha256}`
-      : undefined,
+    sha256 !== expectedClientHash ? `Client ${sha256}` : undefined,
     uiSha256 === expectedBaseline.uiSha256 ? undefined : `UI ${uiSha256}`,
   ].filter((value): value is string => value !== undefined);
   if (mismatches.length > 0) {

@@ -1,4 +1,5 @@
 import {
+  domainError,
   type MemoryEntry,
   PageProvidedToolSchema,
   type PageTarget,
@@ -7,8 +8,8 @@ import {
   type StoredSkill,
   type ToolDefinition,
 } from "@web-assist/contracts";
-
 import type { DynamicExtensionGateway } from "../extensions/gateway";
+import { pageToolDefinition } from "../extensions/manifest";
 import type { PersistentSiteTool } from "../runtime/site-tool-registration";
 import type { RegisteredTool } from "../tools/registry";
 import { createPageRuntimeTools } from "./page-runtime-tools";
@@ -73,7 +74,11 @@ export class RuntimeCustomizationService {
     this.builtInToolNames = new Set(options.allBuiltInToolDefinitions.map(({ name }) => name));
   }
 
-  async load(site: string, target?: PageTarget): Promise<LoadedRuntimeCustomization> {
+  async load(
+    site: string,
+    target?: PageTarget,
+    options: { estimateOnly?: boolean } = {},
+  ): Promise<LoadedRuntimeCustomization> {
     const runtimePageTarget = boundPageTarget(target);
     const runtimePageIdentity =
       runtimePageTarget === undefined
@@ -145,41 +150,52 @@ export class RuntimeCustomizationService {
       runtimePageLease !== undefined &&
       snapshot.permissions.enhancedControl.enabled &&
       snapshot.permissions.pageExtensions.enabled
-        ? await createPageRuntimeTools(
-            this.options.pageExtensions,
-            runtimePageTarget,
-            runtimePageLease,
-            Promise.resolve(this.options.listPageTools(runtimePageTarget)).then((value) =>
-              PageProvidedToolSchema.array().max(64).parse(value),
-            ),
-            runtimeReservedNames,
-            async (executionTarget, name, arguments_, signal) => {
-              const executionId = crypto.randomUUID();
-              const cancel = () => {
-                void this.options
-                  .cancelPageTool?.(runtimePageTarget, {
+        ? options.estimateOnly
+          ? PageProvidedToolSchema.array()
+              .max(64)
+              .parse(await this.options.listPageTools(runtimePageTarget))
+              .filter((tool) => !runtimeReservedNames.has(tool.name))
+              .map((tool) => ({
+                definition: pageToolDefinition(tool),
+                execute: async () => {
+                  throw domainError("PERMISSION_DENIED", "仅估算的工具定义不能执行");
+                },
+              }))
+          : await createPageRuntimeTools(
+              this.options.pageExtensions,
+              runtimePageTarget,
+              runtimePageLease,
+              Promise.resolve(this.options.listPageTools(runtimePageTarget)).then((value) =>
+                PageProvidedToolSchema.array().max(64).parse(value),
+              ),
+              runtimeReservedNames,
+              async (executionTarget, name, arguments_, signal) => {
+                const executionId = crypto.randomUUID();
+                const cancel = () => {
+                  void this.options
+                    .cancelPageTool?.(runtimePageTarget, {
+                      documentId: executionTarget.documentId ?? runtimePageTarget.documentId,
+                      executionId,
+                    })
+                    .catch(() => undefined);
+                };
+                signal.addEventListener("abort", cancel, { once: true });
+                if (signal.aborted) {
+                  cancel();
+                  signal.throwIfAborted();
+                }
+                try {
+                  return await this.options.executePageTool(runtimePageTarget, {
                     documentId: executionTarget.documentId ?? runtimePageTarget.documentId,
                     executionId,
-                  })
-                  .catch(() => undefined);
-              };
-              signal.addEventListener("abort", cancel, { once: true });
-              if (signal.aborted) {
-                cancel();
-                signal.throwIfAborted();
-              }
-              try {
-                return await this.options.executePageTool(runtimePageTarget, {
-                  documentId: executionTarget.documentId ?? runtimePageTarget.documentId,
-                  executionId,
-                  name,
-                  arguments: arguments_,
-                });
-              } finally {
-                signal.removeEventListener("abort", cancel);
-              }
-            },
-          ).catch(() => [])
+                    name,
+                    arguments: arguments_,
+                  });
+                } finally {
+                  signal.removeEventListener("abort", cancel);
+                }
+              },
+            ).catch(() => [])
         : [];
     return {
       ...customization,
