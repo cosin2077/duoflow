@@ -50,7 +50,7 @@ function harness(
     fetchFailure?: boolean;
     constructorFailure?: boolean;
     xhrFailure?: "open" | "send" | "header";
-    apiDescriptor?: "data" | "accessor";
+    apiDescriptor?: "data" | "accessor" | "bound-accessor" | "normalized-accessor";
     lockedApi?:
       | "fetch"
       | "WebSocket"
@@ -156,17 +156,24 @@ function harness(
               : [target, options.lockedApi];
     const originalValue = Reflect.get(owner, name);
     let currentValue = originalValue;
+    let assignedValue = originalValue;
     Object.defineProperty(
       owner,
       name,
-      options.apiDescriptor === "accessor"
+      options.apiDescriptor && options.apiDescriptor !== "data"
         ? {
             configurable: false,
             get() {
-              return currentValue;
+              return options.apiDescriptor === "bound-accessor"
+                ? currentValue.bind(target)
+                : currentValue;
             },
             set(value: unknown) {
-              currentValue = value;
+              assignedValue = value;
+              currentValue =
+                options.apiDescriptor === "normalized-accessor" && typeof value === "function"
+                  ? new Proxy(value, {})
+                  : value;
             },
           }
         : { configurable: false, writable: true, value: originalValue },
@@ -175,7 +182,9 @@ function harness(
     apiRestored = () => {
       const current = Object.getOwnPropertyDescriptor(owner, name);
       return (
-        Reflect.get(owner, name) === originalValue &&
+        (options.apiDescriptor === "data"
+          ? Reflect.get(owner, name) === originalValue
+          : assignedValue === originalValue) &&
         current?.get === descriptor?.get &&
         current?.set === descriptor?.set
       );
@@ -523,6 +532,23 @@ describe("remaining complete pinned network region behaviors", () => {
       },
     );
   }
+  it.each(["bound-accessor", "normalized-accessor"] as const)(
+    "does not leave an observer behind when %s cannot prove ownership",
+    async (apiDescriptor) => {
+      const native = harness("native", { lockedApi: "fetch", apiDescriptor });
+      try {
+        expect(native.apiRestored()).toBe(true);
+        const response = await native.target.fetch("https://region.test/unowned");
+        expect(await response.text()).toBe("response fixture");
+        native.dispose();
+        expect(native.apiRestored()).toBe(true);
+        expect(native.rows).toEqual([]);
+        expect(native.calls.filter(({ name }) => name === "fetch")).toHaveLength(1);
+      } finally {
+        native.dispose();
+      }
+    },
+  );
   it("makes repeated installation idempotent", () => {
     const oracle = harness("upstream");
     const native = harness("native");

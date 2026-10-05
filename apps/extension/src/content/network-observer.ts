@@ -800,10 +800,23 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     const throughSetter =
       descriptor && !("value" in descriptor) && typeof descriptor.set === "function";
     let originalValue: unknown;
+    let setterAttempted = false;
+    const restoreSetter = () => {
+      if (!throughSetter || !descriptor) return;
+      const current = Object.getOwnPropertyDescriptor(owner, name);
+      if (current?.get !== descriptor.get || current?.set !== descriptor.set) return;
+      Reflect.set(owner, name, originalValue);
+    };
     try {
       originalValue = Reflect.get(owner, name);
       if (throughSetter) {
-        if (!Reflect.set(owner, name, observed) || Reflect.get(owner, name) !== observed) return;
+        // Unstable accessors cannot establish ownership, so leave them untouched.
+        if (Reflect.get(owner, name) !== originalValue) return;
+        setterAttempted = true;
+        if (!Reflect.set(owner, name, observed) || Reflect.get(owner, name) !== observed) {
+          restoreSetter();
+          return;
+        }
       } else {
         Object.defineProperty(owner, name, {
           ...(descriptor && "value" in descriptor
@@ -813,16 +826,20 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         });
       }
     } catch {
+      if (setterAttempted) {
+        try {
+          restoreSetter();
+        } catch {
+          /* A failed host setter may also reject a rollback. */
+        }
+      }
       return;
     }
     restores.push(() => {
       try {
         if (Reflect.get(owner, name) !== observed) return;
-        if (throughSetter) {
-          const current = Object.getOwnPropertyDescriptor(owner, name);
-          if (current?.get !== descriptor.get || current?.set !== descriptor.set) return;
-          Reflect.set(owner, name, originalValue);
-        } else if (descriptor) Object.defineProperty(owner, name, descriptor);
+        if (throughSetter) restoreSetter();
+        else if (descriptor) Object.defineProperty(owner, name, descriptor);
         else Reflect.deleteProperty(owner, name);
       } catch {
         /* A page may freeze or replace its API after installation. */
