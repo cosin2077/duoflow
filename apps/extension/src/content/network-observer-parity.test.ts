@@ -1,0 +1,138 @@
+import { createHash } from "node:crypto";
+import vm from "node:vm";
+import { describe, expect, it, vi } from "vitest";
+import { readUpstreamFile } from "../../../../scripts/upstream-snapshot.mjs";
+import { installPageNetworkObserver, PAGE_OBSERVER_CHANNEL } from "./network-observer";
+
+const source = (await readUpstreamFile()).toString("utf8");
+const region = source.split("\n").slice(27981, 28311).join("\n");
+interface Row {
+  type: string;
+  phase?: string;
+  method?: string;
+  url?: string;
+  status?: number;
+  ct?: string;
+  contentType?: string;
+  body?: string;
+  summary?: string;
+  headers?: Record<string, string>;
+}
+function harness(kind: "upstream" | "native", failure = false) {
+  const rows: Row[] = [];
+  const original = vi.fn<typeof fetch>(async () => {
+    if (failure) throw new Error("fixture network failure");
+    return new Response("fixture response", {
+      status: 201,
+      headers: { "content-type": "text/plain" },
+    });
+  });
+  const target = Object.assign(new EventTarget(), {
+    fetch: original,
+    location: { href: "https://fixture.test/page", origin: "https://fixture.test" },
+    postMessage(message: Record<string, unknown>) {
+      if (kind === "upstream" && message.webAssistNetwork) rows.push(message as unknown as Row);
+      if (kind === "native" && message.direction === "observation") rows.push(message.entry as Row);
+    },
+  });
+  let dispose = () => {};
+  if (kind === "upstream") {
+    const context = vm.createContext({
+      window: target,
+      unsafeWindow: target,
+      location: target.location,
+      URL,
+      Date,
+      console: { log() {} },
+      setTimeout,
+      clearTimeout,
+      document: { addEventListener() {}, body: null },
+      MutationObserver: class {},
+      debounce: () => () => {},
+      uniqueSelector: () => "fixture",
+    });
+    vm.runInContext(`${region}\ninstallNetHook();`, context);
+  } else {
+    const capture = installPageNetworkObserver(target as unknown as Window);
+    dispose = capture.dispose;
+    target.dispatchEvent(
+      new MessageEvent("message", {
+        source: target as unknown as MessageEventSource,
+        origin: target.location.origin,
+        data: { channel: PAGE_OBSERVER_CHANNEL, direction: "ready" },
+      }),
+    );
+  }
+  return { target, rows, original, dispose };
+}
+function normalize(rows: Row[]) {
+  return rows.map((row) => ({
+    type: row.type,
+    phase: row.phase === "req" ? "request" : row.phase === "res" ? "response" : row.phase,
+    url: new URL(row.url ?? "", "https://fixture.test/page").href,
+    method: row.method,
+    status: row.status,
+    contentType: row.contentType ?? row.ct,
+    summary: row.summary ?? row.body ?? "",
+    headers: row.headers ?? {},
+  }));
+}
+describe("fixed complete network observer source and request contract", () => {
+  it("pins the entire 330-line region before reading its behavior", () =>
+    expect(createHash("sha256").update(region).digest("hex")).toBe(
+      "02b291f628237c5dc909f0e25ed9efcafc03c96376e02cfba02faac36c304a62",
+    ));
+  it.each([
+    { label: "absolute GET", url: "https://fixture.test/api" },
+    { label: "relative GET", url: "/api" },
+    { label: "POST text", url: "/api", init: { method: "post", body: "fixture body" } },
+    { label: "POST JSON", url: "/api", init: { method: "POST", body: '{"result":"fixture"}' } },
+    { label: "header object", url: "/api", init: { headers: { "x-fixture": "value" } } },
+    {
+      label: "header tuples",
+      url: "/api",
+      init: { headers: [["x-fixture", "value"]] as [string, string][] },
+    },
+    {
+      label: "Headers instance",
+      url: "/api",
+      init: { headers: new Headers({ "x-fixture": "value" }) },
+    },
+    { label: "non network data", url: "data:text/plain,fixture" },
+  ])("preserves pinned fetch metadata and original calls: $label", async ({ url, init }) => {
+    const oracle = harness("upstream");
+    const native = harness("native");
+    try {
+      expect((await oracle.target.fetch(url, init)).status).toBe(201);
+      expect((await native.target.fetch(url, init)).status).toBe(201);
+      if (!url.startsWith("data:")) await vi.waitFor(() => expect(native.rows).toHaveLength(2));
+      if (Array.isArray(init?.headers)) {
+        // The pinned duck-typed forEach branch treats tuple arrays as indexed values.
+        // Native Headers normalization intentionally preserves their actual header names.
+        expect(oracle.rows[0]?.headers).toEqual({ "0": ["x-fixture", "value"] });
+        expect(native.rows[0]?.headers).toEqual({ "x-fixture": "value" });
+        const withoutHeaders = (rows: Row[]) =>
+          normalize(rows).map(({ headers: _headers, ...row }) => row);
+        expect(withoutHeaders(native.rows)).toEqual(withoutHeaders(oracle.rows));
+      } else expect(normalize(native.rows)).toEqual(normalize(oracle.rows));
+      expect(oracle.original).toHaveBeenCalledOnce();
+      expect(native.original).toHaveBeenCalledOnce();
+      expect(native.original).toHaveBeenCalledWith(url, init);
+    } finally {
+      native.dispose();
+    }
+  });
+  it("keeps failure identity and performs exactly one original request", async () => {
+    const oracle = harness("upstream", true);
+    const native = harness("native", true);
+    try {
+      await expect(oracle.target.fetch("/failure")).rejects.toThrow("fixture network failure");
+      await expect(native.target.fetch("/failure")).rejects.toThrow("fixture network failure");
+      expect(oracle.original).toHaveBeenCalledOnce();
+      expect(native.original).toHaveBeenCalledOnce();
+      expect(native.rows.map(({ phase }) => phase)).toEqual(["request", "error"]);
+    } finally {
+      native.dispose();
+    }
+  });
+});

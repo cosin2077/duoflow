@@ -365,7 +365,11 @@ export class ContentPageExecutor {
     );
     this.modifications = new PageModificationRegistry(document, runUiTool);
     this.mouseActivity = new MouseActivityTracker(document);
-    this.network = new NetworkObserver(document.defaultView?.performance ?? performance);
+    this.network = new NetworkObserver(
+      document.defaultView?.performance ?? performance,
+      document.defaultView ?? window,
+      document,
+    );
     this.pageContent = new PageContentService(document, documentId, (index) => this.resolve(index));
   }
 
