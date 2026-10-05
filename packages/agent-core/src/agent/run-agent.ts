@@ -851,29 +851,7 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           tools: options.tools,
         });
         emittedProgress = false;
-        await options.checkpoint({
-          type: "model-request",
-          estimatedPromptTokens,
-          contextWindow: resolveProviderContextWindow(options.provider.profile),
-        });
-        round = await collectRoundWithRetry(
-          options.provider,
-          {
-            sessionId,
-            messages: requestMessages,
-            tools: options.tools,
-            maxOutputTokens: resolveProviderMaxOutputTokens(
-              resolveProviderContextWindow(options.provider.profile),
-              options.provider.profile.maxOutputTokens,
-            ),
-          },
-          signal,
-          options.retry,
-          checkpointProgress,
-          () => {
-            emittedProgress = true;
-          },
-        );
+        round = await sendPreparedRound();
       }
     }
     await verifyAuthority();

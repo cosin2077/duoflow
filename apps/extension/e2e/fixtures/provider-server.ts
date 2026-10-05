@@ -769,6 +769,26 @@ export class ProviderFixtureServer {
           return;
         }
       }
+      if (prompt === "HTTP_ERROR_KEEP_OPEN") {
+        response.writeHead(401, {
+          "content-type": "application/json",
+          "access-control-allow-origin": "*",
+        });
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          this.streamCloses.set(prompt, (this.streamCloses.get(prompt) ?? 0) + 1);
+        });
+        response.write(
+          JSON.stringify({
+            code: "fixture_http_rejected",
+            message: `fixture HTTP error: ${String(request.headers["x-fixture-secret"] ?? "")}`,
+            padding: "x".repeat(4096),
+          }),
+        );
+        // The capped error reader must settle and cancel this unfinished HTTP response.
+        return;
+      }
       if (prompt.includes("RETRY_FAIL_SECOND")) {
         response.writeHead(400, {
           "content-type": "application/json",
