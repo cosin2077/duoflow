@@ -5,8 +5,8 @@
 ## 公开来源
 
 1. [Attio 当前官网](https://attio.com/)：直接读取内容，并在隔离 Chrome 中实看桌面首页、悬停产品菜单、功能章节、手机首页。当前标题为 “Welcome to agentic revenue.”。
-2. [Toimi：Top 10 Best SaaS Website Designs 2026](https://toimi.pro/blog/best-saas-website-designs/)：阅读全文。其评价将 Attio 与 Linear 归为以产品演示为核心的案例，强调明确的视觉方向与细节克制。文章中的性能和奖项评价没有在本轮独立验证，不用作本站指标。
-3. [SUUR：The Best SaaS Website Designs in 2026](https://suur.io/best/saas-website-designs)：阅读全文。其 Attio 章节描述 2026 年 7 月的旧版标题，提到居中定位、占据首屏下半部的产品画面、章节节奏与互动演示。历史标题与当前官网不同，以实际打开的页面为准。
+2. [Toimi：Top 10 Best SaaS Website Designs 2026](https://toimi.pro/blog/best-saas-website-designs/)：读取其设计分析和 Attio 章节。其评价将 Attio 与 Linear 归为以产品演示为核心的案例，强调明确的视觉方向与细节克制。文章中的性能和奖项评价没有在本轮独立验证，不用作本站指标。
+3. [SUUR：The Best SaaS Website Designs in 2026](https://suur.io/best/saas-website-designs)：读取其 Attio 章节与模式分析。其 Attio 章节描述 2026 年 7 月的旧版标题，提到居中定位、占据首屏下半部的产品画面、章节节奏与互动演示。历史标题与当前官网不同，以实际打开的页面为准。
 4. [Linear 当前官网](https://linear.app/)：加载当前页面，读取首屏定位与可交互产品演示结构，作为辅助对照。
 5. [Attio 的 Awwwards 页面](https://www.awwwards.com/sites/attio)：搜索结果为 2021-04-06 的 Honorable Mention。全文提取失败；仅作为历史收录线索，不声称当前版获得同一奖项。
 

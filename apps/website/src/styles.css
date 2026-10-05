@@ -556,7 +556,7 @@ svg {
   align-items: center;
   gap: 8px;
   margin: 0 3px 31px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .workspace-name .brand-mark {
   width: 20px;
@@ -588,7 +588,7 @@ svg {
   background: none;
   border: 0;
   border-radius: 5px;
-  font-size: 12px;
+  font-size: 14px;
   text-align: left;
 }
 .workspace-tabs button svg {
@@ -616,7 +616,7 @@ svg {
   align-items: center;
   gap: 9px;
   color: #737b89;
-  font-size: 11px;
+  font-size: 12px;
   padding: 8px 10px;
 }
 .workspace-context svg {
@@ -652,7 +652,7 @@ svg {
   height: 46px;
   padding: 0 17px;
   border-bottom: 1px solid #edeef2;
-  font-size: 10px;
+  font-size: 12px;
 }
 .workspace-topbar > span {
   display: flex;
@@ -764,7 +764,7 @@ svg {
   min-width: 570px;
   border-collapse: collapse;
   text-align: left;
-  font-size: 12px;
+  font-size: 13px;
 }
 .records-table th {
   font-weight: 400;

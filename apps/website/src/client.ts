@@ -150,6 +150,19 @@ for (const group of document.querySelectorAll<HTMLElement>('[role="tablist"]')) 
     });
   }
 }
+for (const [groupName, breakpoint] of [
+  ["workspace", 680],
+  ["capability", 960],
+] as const) {
+  const group = document.querySelector<HTMLElement>(`[data-tab-group="${groupName}"]`);
+  if (!group) continue;
+  const query = window.matchMedia(`(max-width: ${breakpoint}px)`);
+  const update = () =>
+    group.setAttribute("aria-orientation", query.matches ? "horizontal" : "vertical");
+  update();
+  query.addEventListener("change", update);
+}
+
 function showHashPanel(scroll = true): void {
   const id = location.hash.slice(1);
   const panel = document.getElementById(id);
