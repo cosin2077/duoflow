@@ -165,6 +165,7 @@ export class ProviderFixtureServer {
   private pending = new Set<ServerResponse>();
   readonly barrierRequests = new Map<string, number>();
   readonly networkDataRequests = new Map<string, number>();
+  readonly observedSocketSends: Array<{ marker: string | null; body: string }> = [];
   private barrierResponses = new Map<string, ServerResponse>();
   primaryUrl = "";
   secondaryUrl = "";
@@ -224,6 +225,12 @@ export class ProviderFixtureServer {
             password: "fixture-response-secret",
           }),
         );
+        return;
+      }
+      if (request.url === "/network-xhr-binary") {
+        response.statusCode = 206;
+        response.setHeader("content-type", "application/octet-stream");
+        response.end(Buffer.from([0, 1, 2, 3]));
         return;
       }
       if (request.url === "/network-cache-page") {
@@ -1341,14 +1348,18 @@ export class ProviderFixtureServer {
     });
     this.networkSockets = new WebSocketServer({ noServer: true });
     this.primary.on("upgrade", (request, socket, head) => {
-      if (request.url !== "/network-socket" || !this.networkSockets) {
+      if (!request.url?.startsWith("/network-socket") || !this.networkSockets) {
         socket.destroy();
         return;
       }
       this.networkSockets.handleUpgrade(request, socket, head, (client) => {
-        client.on("message", () =>
-          client.send('{"result":"network-ws-in","token":"fixture-ws-secret"}'),
-        );
+        client.on("message", (data) => {
+          this.observedSocketSends.push({
+            marker: new URL(request.url ?? "", "http://fixture.test").searchParams.get("marker"),
+            body: data.toString(),
+          });
+          client.send('{"result":"network-ws-in","token":"fixture-ws-secret"}');
+        });
       });
     });
     const primaryPort = await listen(this.primary);

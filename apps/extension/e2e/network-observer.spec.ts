@@ -255,3 +255,181 @@ test("clears pre-boundary records and retains actual in-flight fetch/XHR complet
     delete providerServer.agentResponder;
   }
 });
+
+test("retains accessible click text and XHR status when the original binary body is unreadable", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "NETWORK_ACCESSIBLE_METADATA") return undefined;
+    const user = messages.findLastIndex(
+      (message) => message.role === "user" && message.content === prompt,
+    );
+    return messages.slice(user + 1).some(({ role }) => role === "tool")
+      ? { content: "Accessible network metadata completed" }
+      : { name: "network_log", args: { limit: 100 } };
+  };
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.evaluate(() => {
+      const button = document.createElement("button");
+      button.id = 'quoted"action';
+      button.setAttribute("aria-label", "Accessible fixture action");
+      document.body.append(button);
+      const xhr = new XMLHttpRequest();
+      xhr.open("GET", "/network-xhr-binary");
+      xhr.responseType = "arraybuffer";
+      xhr.onload = () => Reflect.set(window, "binaryFixtureBytes", xhr.response.byteLength);
+      xhr.send();
+    });
+    await extension.page.getByRole("button", { name: "Accessible fixture action" }).click();
+    await expect
+      .poll(() => extension.page.evaluate(() => Reflect.get(window, "binaryFixtureBytes")))
+      .toBe(4);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const before = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("NETWORK_ACCESSIBLE_METADATA");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect
+      .poll(
+        async () =>
+          (await extension.toolCalls("network_log")).find((call) => !before.has(call.id))?.status,
+      )
+      .toBe("committed");
+    const observation = (await extension.toolCalls("network_log")).find(
+      (call) => !before.has(call.id),
+    )?.observation;
+    if (!observation) throw new Error("Network metadata observation missing");
+    const entries = (
+      JSON.parse(observation) as {
+        entries: Array<{
+          type: string;
+          phase?: string;
+          text?: string;
+          selector?: string;
+          url?: string;
+          status?: number;
+          contentType?: string;
+          summary?: string;
+        }>;
+      }
+    ).entries;
+    const clicked = entries.find(
+      (entry) => entry.type === "click" && entry.text === "Accessible fixture action",
+    );
+    expect(clicked).toBeDefined();
+    if (!clicked?.selector) throw new Error("Accessible click selector missing");
+    expect(
+      await extension.page.evaluate(
+        (selector) => document.querySelector(selector)?.id,
+        clicked.selector,
+      ),
+    ).toBe('quoted"action');
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        type: "xhr",
+        phase: "response",
+        url: expect.stringContaining("network-xhr-binary"),
+        status: 206,
+        contentType: "application/octet-stream",
+      }),
+    );
+    expect(
+      entries.find(
+        (entry) =>
+          entry.type === "xhr" &&
+          entry.phase === "response" &&
+          entry.url?.includes("network-xhr-binary"),
+      )?.summary,
+    ).toBeUndefined();
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
+
+test("attributes WebSocket prototype and borrowed sends to the actual connection exactly once", async ({
+  extension,
+  providerServer,
+}) => {
+  const marker = crypto.randomUUID();
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "NETWORK_SOCKET_RECEIVER") return undefined;
+    const user = messages.findLastIndex(
+      (message) => message.role === "user" && message.content === prompt,
+    );
+    return messages.slice(user + 1).some(({ role }) => role === "tool")
+      ? { content: "Socket receiver verified" }
+      : { name: "network_log", args: { type: "ws", limit: 100 } };
+  };
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.evaluate(async (marker) => {
+      const base = location.origin.replace("http", "ws");
+      const first = new WebSocket(`${base}/network-socket?marker=${marker}-first`);
+      const second = new WebSocket(`${base}/network-socket?marker=${marker}-second`);
+      const ready = (socket: WebSocket) =>
+        new Promise<void>((resolve, reject) => {
+          socket.addEventListener("open", () => resolve(), { once: true });
+          socket.addEventListener("error", () => reject(new Error("Fixture socket failed")), {
+            once: true,
+          });
+        });
+      try {
+        await Promise.all([ready(first), ready(second)]);
+        WebSocket.prototype.send.call(first, `prototype-${marker}`);
+        first.send.call(second, `borrowed-${marker}`);
+      } finally {
+        first.close();
+        second.close();
+      }
+    }, marker);
+    await expect
+      .poll(() =>
+        providerServer.observedSocketSends.filter(({ marker: connection }) =>
+          connection?.includes(marker),
+        ),
+      )
+      .toEqual([
+        { marker: `${marker}-first`, body: `prototype-${marker}` },
+        { marker: `${marker}-second`, body: `borrowed-${marker}` },
+      ]);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("NETWORK_SOCKET_RECEIVER");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect
+      .poll(
+        async () =>
+          (await extension.toolCalls("network_log")).find((call) => !previous.has(call.id))?.status,
+      )
+      .toBe("committed");
+    const observation = (await extension.toolCalls("network_log")).find(
+      (call) => !previous.has(call.id),
+    )?.observation;
+    if (!observation) throw new Error("Socket observation missing");
+    const entries = (
+      JSON.parse(observation) as {
+        entries: Array<{ type: string; direction?: string; summary?: string; url: string }>;
+      }
+    ).entries.filter(({ direction, summary }) => direction === "out" && summary?.includes(marker));
+    expect(entries).toHaveLength(2);
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        summary: `prototype-${marker}`,
+        url: expect.stringContaining(`${marker}-first`),
+      }),
+    );
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        summary: `borrowed-${marker}`,
+        url: expect.stringContaining(`${marker}-second`),
+      }),
+    );
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
