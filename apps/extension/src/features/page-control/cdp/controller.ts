@@ -1,12 +1,14 @@
 import { type DomainError, domainError } from "@web-assist/contracts";
 
+import { WEB_ASSIST_CONSOLE_PREFIX } from "../../../content/page-console-channel";
+
 import type {
   CdpDebuggerAdapter,
   CdpDebuggerEventListener,
   CdpDetachListener,
   CdpTarget,
 } from "./client";
-import type { PageConsoleCaptureEntry } from "./console-capture";
+import type { PageConsoleCaptureEntry, PageConsoleCaptureSnapshot } from "./console-capture";
 import { type AttachedTarget, parseAttachedTarget } from "./targets";
 
 export type ApprovedCdpMethod =
@@ -88,7 +90,7 @@ function parseConsoleMessage(params: unknown): PageConsoleEntry | undefined {
   ) {
     return undefined;
   }
-  if (/^(?:%c)?\[web-assist\](?:\s|$)/iu.test(value.text.trim())) return undefined;
+  if (WEB_ASSIST_CONSOLE_PREFIX.test(value.text.trim())) return undefined;
   return {
     source: value.source.slice(0, 100),
     level:
@@ -128,10 +130,16 @@ export type CdpLeaseEventListener = (
   source?: Readonly<CdpTarget>,
 ) => void;
 
+interface StoredConsoleEntry {
+  entry: PageConsoleEntry;
+  pageSequence?: number;
+}
+
 export class CdpPageController {
   private readonly states = new Map<number, AttachmentState>();
   private readonly attaching = new Map<number, Promise<AttachmentState>>();
-  private readonly consoleEntries = new Map<number, PageConsoleEntry[]>();
+  private readonly consoleEntries = new Map<number, StoredConsoleEntry[]>();
+  private readonly pageSnapshotSequences = new Map<number, number>();
   private readonly pageCaptureTabs = new Set<number>();
   private readonly onDetach: CdpDetachListener = (source, reason) => {
     const state = source.tabId === undefined ? undefined : this.states.get(source.tabId);
@@ -156,7 +164,7 @@ export class CdpPageController {
         return;
       }
       const entries = this.consoleEntries.get(source.tabId) ?? [];
-      entries.push(entry);
+      entries.push({ entry });
       this.storeConsoleEntries(source.tabId, entries);
       for (const listener of this.states.get(source.tabId)?.subscribers ?? []) {
         listener(method, params, source);
@@ -237,38 +245,61 @@ export class CdpPageController {
     options: { level?: string; limit: number; clear?: boolean },
   ): PageConsoleEntry[] {
     if (options.clear) {
-      this.consoleEntries.delete(tabId);
+      this.clearConsoleLogs(tabId);
       return [];
     }
-    const entries = this.consoleEntries.get(tabId) ?? [];
+    const entries = (this.consoleEntries.get(tabId) ?? []).map(({ entry }) => entry);
     const filtered = options.level
       ? entries.filter(({ level }) => level === options.level)
       : entries;
     return filtered.slice(-Math.min(Math.max(options.limit, 1), 500));
   }
 
-  clearConsoleLogs(tabId: number): void {
+  clearConsoleLogs(tabId: number, sequence?: number): void {
     this.consoleEntries.delete(tabId);
+    if (sequence !== undefined)
+      this.pageSnapshotSequences.set(
+        tabId,
+        Math.max(sequence, this.pageSnapshotSequences.get(tabId) ?? 0),
+      );
   }
 
   forgetConsoleLogs(tabId: number): void {
     this.clearConsoleLogs(tabId);
     this.pageCaptureTabs.delete(tabId);
+    this.pageSnapshotSequences.delete(tabId);
   }
 
   recordConsoleLogs(tabId: number, entries: PageConsoleCaptureEntry[]): void {
     this.markPageConsoleCaptureReady(tabId);
     const stored = this.consoleEntries.get(tabId) ?? [];
-    for (const entry of entries) {
-      if (/^(?:%c)?\[web-assist\](?:\s|$)/iu.test(entry.text.trim())) continue;
-      stored.push({
-        source: "console-api",
-        level: entry.level,
-        text: entry.text,
-        timestamp: entry.timestamp,
-      });
-    }
-    this.storeConsoleEntries(tabId, stored);
+    const existing = new Set(stored.map(({ pageSequence }) => pageSequence));
+    const barrier = this.pageSnapshotSequences.get(tabId) ?? 0;
+    const fresh = entries.filter(({ sequence }) => {
+      if (sequence <= barrier || existing.has(sequence)) return false;
+      existing.add(sequence);
+      return true;
+    });
+    this.storeConsoleEntries(tabId, [...stored, ...this.pageConsoleRows(fresh)]);
+  }
+
+  replacePageConsoleLogs(tabId: number, snapshot: PageConsoleCaptureSnapshot): void {
+    if (snapshot.sequence < (this.pageSnapshotSequences.get(tabId) ?? 0)) return;
+    this.markPageConsoleCaptureReady(tabId);
+    this.pageSnapshotSequences.set(tabId, snapshot.sequence);
+    const newer = (this.consoleEntries.get(tabId) ?? []).filter(
+      ({ pageSequence }) => pageSequence === undefined || pageSequence > snapshot.sequence,
+    );
+    this.storeConsoleEntries(tabId, [...this.pageConsoleRows(snapshot.entries), ...newer]);
+  }
+
+  private pageConsoleRows(entries: PageConsoleCaptureEntry[]): StoredConsoleEntry[] {
+    return entries
+      .filter(({ text }) => !WEB_ASSIST_CONSOLE_PREFIX.test(text.trim()))
+      .map(({ sequence, level, text, timestamp }) => ({
+        pageSequence: sequence,
+        entry: { source: "console-api", level, text, timestamp },
+      }));
   }
 
   markPageConsoleCaptureReady(tabId: number): void {
@@ -284,6 +315,7 @@ export class CdpPageController {
     }
     this.states.clear();
     this.consoleEntries.clear();
+    this.pageSnapshotSequences.clear();
     this.pageCaptureTabs.clear();
   }
 
@@ -331,7 +363,7 @@ export class CdpPageController {
     }
   }
 
-  private storeConsoleEntries(tabId: number, entries: PageConsoleEntry[]): void {
+  private storeConsoleEntries(tabId: number, entries: StoredConsoleEntry[]): void {
     this.consoleEntries.delete(tabId);
     this.consoleEntries.set(tabId, entries.slice(-500));
   }

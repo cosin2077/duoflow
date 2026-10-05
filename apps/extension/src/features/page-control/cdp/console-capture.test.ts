@@ -2,7 +2,7 @@ import { createId, RpcRequestSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { assertPageConsoleCommandAck, createPageConsoleCaptureRoute } from "./console-capture";
 
-const entry = { level: "warn", text: "page warning", timestamp: 123 };
+const entry = { sequence: 1, level: "warn", text: "page warning", timestamp: 123 };
 const binding = {
   documentId: "document-1",
   chromeDocumentId: "chrome-document-1",
@@ -21,13 +21,15 @@ function request(params: unknown, method = "console.capture") {
 function createRoute() {
   const record = vi.fn();
   const ready = vi.fn();
+  const replace = vi.fn();
   const route = createPageConsoleCaptureRoute({
     extensionId: "extension-id",
     getDocument: () => binding,
     record,
+    replace,
     ready,
   });
-  return { route, record, ready };
+  return { route, record, replace, ready };
 }
 
 describe("page console capture RPC", () => {
@@ -60,6 +62,51 @@ describe("page console capture RPC", () => {
     expect(record).toHaveBeenCalledWith(9, [entry]);
   });
 
+  it("accepts a bounded complete snapshot only from the current document", () => {
+    const { route, replace, record } = createRoute();
+    const snapshot = { sequence: 1, entries: [entry] };
+    const sender = {
+      id: "extension-id",
+      documentId: "chrome-document-1",
+      frameId: 0,
+      tab: { id: 9 },
+    };
+    expect(
+      route(request({ documentId: "document-1", snapshot }, "console.capture.snapshot"), sender),
+    ).toMatchObject({ ok: true, value: { accepted: 1 } });
+    expect(replace).toHaveBeenCalledWith(9, snapshot);
+    expect(record).not.toHaveBeenCalled();
+    replace.mockClear();
+    expect(
+      route(request({ documentId: "document-1", snapshot }, "console.capture.snapshot"), {
+        ...sender,
+        documentId: "old-document",
+      }),
+    ).toMatchObject({ ok: false });
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { sequence: 1, entries: [{ ...entry, sequence: 2 }] },
+    { sequence: 2, entries: [{ ...entry, sequence: 2 }, entry] },
+    { sequence: 1, entries: [entry, entry] },
+    {
+      sequence: 501,
+      entries: Array.from({ length: 501 }, (_, index) => ({ ...entry, sequence: index + 1 })),
+    },
+  ])("rejects invalid console history snapshot sequences or bounds", (snapshot) => {
+    const { route, replace } = createRoute();
+    expect(
+      route(request({ documentId: "document-1", snapshot }, "console.capture.snapshot"), {
+        id: "extension-id",
+        documentId: "chrome-document-1",
+        frameId: 0,
+        tab: { id: 9 },
+      }),
+    ).toMatchObject({ ok: false });
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it("marks continuous capture ready only for the registered document", () => {
     const { route, ready, record } = createRoute();
     const response = route(request({ documentId: "document-1" }, "console.capture.ready"), {
@@ -80,6 +127,7 @@ describe("page console capture RPC", () => {
       extensionId: "extension-id",
       getDocument: () => ({ ...binding, url: "file:///tmp/fixture.html" }),
       record: vi.fn(),
+      replace: vi.fn(),
       ready,
     });
     const response = route(request({ documentId: "document-1" }, "console.capture.ready"), {

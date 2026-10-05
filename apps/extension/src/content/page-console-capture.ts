@@ -5,6 +5,7 @@ import {
   PAGE_CONSOLE_CAPTURE_CHANNEL,
   PAGE_CONSOLE_CLEAR_CHANNEL,
   PAGE_CONSOLE_FLUSH_CHANNEL,
+  WEB_ASSIST_CONSOLE_PREFIX,
 } from "./page-console-channel";
 
 type ConsoleLevel = "log" | "info" | "warn" | "error" | "debug";
@@ -27,7 +28,7 @@ function serializeConsoleArgument(value: unknown): string {
 
 function isWebAssistLog(args: unknown[]): boolean {
   try {
-    return /^(?:%c)?\[web-assist\](?:\s|$)/iu.test(String(args[0] ?? "").trim());
+    return WEB_ASSIST_CONSOLE_PREFIX.test(String(args[0] ?? "").trim());
   } catch {
     return false;
   }
@@ -35,13 +36,13 @@ function isWebAssistLog(args: unknown[]): boolean {
 
 interface MainWorldTarget extends EventTarget {
   console: Console;
-  location: Location;
   postMessage(message: unknown, targetOrigin: string): void;
   setTimeout(handler: TimerHandler, timeout?: number): number;
   clearTimeout(handle: number): void;
 }
 
 interface CapturedConsoleEntry {
+  sequence: number;
   level: ConsoleLevel;
   text: string;
   timestamp: number;
@@ -59,6 +60,8 @@ function isMessageFromTarget(source: MessageEventSource | null, target: MainWorl
 export function installPageConsoleCapture(target: MainWorldTarget): InstalledPageConsoleCapture {
   const levels: ConsoleLevel[] = ["log", "info", "warn", "error", "debug"];
   const queue: CapturedConsoleEntry[] = [];
+  const history: CapturedConsoleEntry[] = [];
+  let sequence = 0;
   const wrappedMethods = new Map<ConsoleLevel, Console[ConsoleLevel]>();
   const originalMethods = new Map<ConsoleLevel, Console[ConsoleLevel]>();
   let ready = false;
@@ -68,6 +71,11 @@ export function installPageConsoleCapture(target: MainWorldTarget): InstalledPag
     queue.length = 0;
     if (timer !== undefined) target.clearTimeout(timer);
     timer = undefined;
+  };
+  const clearHistory = () => {
+    clearQueue();
+    history.length = 0;
+    sequence += 1;
   };
   const flush = () => {
     if (!ready || queue.length === 0) return;
@@ -111,11 +119,12 @@ export function installPageConsoleCapture(target: MainWorldTarget): InstalledPag
       value.documentId === documentId &&
       typeof value.requestId === "string"
     ) {
-      clearQueue();
+      clearHistory();
       target.postMessage(
         {
           channel: PAGE_CONSOLE_CLEAR_CHANNEL,
           direction: "cleared",
+          sequence,
           documentId,
           requestId: value.requestId,
         },
@@ -138,6 +147,7 @@ export function installPageConsoleCapture(target: MainWorldTarget): InstalledPag
         {
           channel: PAGE_CONSOLE_FLUSH_CHANNEL,
           direction: "flushed",
+          snapshot: { sequence, entries: history.slice() },
           documentId,
           requestId: value.requestId,
         },
@@ -180,7 +190,11 @@ export function installPageConsoleCapture(target: MainWorldTarget): InstalledPag
             .map(serializeConsoleArgument)
             .join(" ")
             .slice(0, MAX_PAGE_CONSOLE_TEXT_LENGTH);
-          queue.push({ level, text, timestamp: Date.now() });
+          sequence += 1;
+          const entry = { sequence, level, text, timestamp: Date.now() };
+          history.push(entry);
+          if (history.length > 500) history.shift();
+          queue.push(entry);
           if (queue.length > 500) queue.shift();
           schedule();
         } catch {
@@ -200,6 +214,7 @@ export function installPageConsoleCapture(target: MainWorldTarget): InstalledPag
   const dispose = (() => {
     target.removeEventListener("message", onMessage);
     clearQueue();
+    history.length = 0;
     for (const [level, wrapped] of wrappedMethods) {
       if (target.console[level] === wrapped) {
         const original = originalMethods.get(level);
@@ -207,6 +222,6 @@ export function installPageConsoleCapture(target: MainWorldTarget): InstalledPag
       }
     }
   }) as InstalledPageConsoleCapture;
-  dispose.clear = clearQueue;
+  dispose.clear = clearHistory;
   return dispose;
 }
