@@ -54,20 +54,34 @@ test("keeps network history and clear watermarks through actual Worker stops wit
       await fetch(`/network-data?marker=${marker}-before`).then((response) => response.text());
       return document.documentElement.dataset.networkLifecycleNonce;
     }, marker);
-    expect(
-      (await networkTask(extension, "NETWORK_LIFECYCLE_BEFORE")).entries?.some(({ url }) =>
-        url?.includes(`${marker}-before`),
-      ),
-    ).toBe(true);
+    const initial = await networkTask(extension, "NETWORK_LIFECYCLE_BEFORE");
+    for (const phase of ["request", "response"])
+      expect(
+        initial.entries?.filter(
+          (entry) =>
+            entry.type === "fetch" &&
+            entry.phase === phase &&
+            entry.url?.includes(`${marker}-before`),
+        ),
+      ).toHaveLength(1);
     await stopExtensionWorkerWithoutNavigating(extension);
     await extension.page.evaluate(async (marker) => {
       await fetch(`/network-data?marker=${marker}-after`).then((response) => response.text());
     }, marker);
     const restored = await networkTask(extension, "NETWORK_LIFECYCLE_AFTER");
-    expect(restored.entries?.some(({ url }) => url?.includes(`${marker}-before`))).toBe(true);
+    for (const phase of ["request", "response"])
+      expect(
+        restored.entries?.filter(
+          (entry) =>
+            entry.type === "fetch" &&
+            entry.phase === phase &&
+            entry.url?.includes(`${marker}-before`),
+        ),
+      ).toHaveLength(1);
     expect(
       restored.entries?.filter(
-        ({ url, phase }) => url?.includes(`${marker}-after`) && phase === "request",
+        ({ type, url, phase }) =>
+          type === "fetch" && url?.includes(`${marker}-after`) && phase === "request",
       ),
     ).toHaveLength(1);
     expect(await extension.page.locator("html").getAttribute("data-network-lifecycle-nonce")).toBe(
@@ -130,7 +144,10 @@ test.describe("actual back-forward cache", () => {
       const restored = await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_AFTER");
       expect(restored.entries?.some(({ url }) => url?.includes(marker))).toBe(true);
       expect(
-        restored.entries?.filter(({ url, phase }) => url?.includes(marker) && phase === "request"),
+        restored.entries?.filter(
+          ({ type, url, phase }) =>
+            type === "fetch" && url?.includes(marker) && phase === "request",
+        ),
       ).toHaveLength(1);
       expect(providerServer.networkDataRequests.get(marker)).toBe(1);
       await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_CLEAR");
@@ -155,7 +172,9 @@ test.describe("actual back-forward cache", () => {
       }, fresh);
       const after = await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_FRESH");
       expect(
-        after.entries?.filter(({ url, phase }) => url?.includes(fresh) && phase === "request"),
+        after.entries?.filter(
+          ({ type, url, phase }) => type === "fetch" && url?.includes(fresh) && phase === "request",
+        ),
       ).toHaveLength(1);
       expect(providerServer.networkDataRequests.get(marker)).toBe(1);
       expect(providerServer.networkDataRequests.get(fresh)).toBe(1);
