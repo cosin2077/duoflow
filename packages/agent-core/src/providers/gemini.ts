@@ -1,7 +1,7 @@
 import { createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
-import { ProviderStreamError } from "./errors";
+import { ProviderStreamError, providerStreamError } from "./errors";
 import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
 import type {
@@ -220,7 +220,15 @@ export class GeminiProvider implements ModelProvider {
     let responseStarted = false;
     let hasToolCalls = false;
     for await (const event of parseEventStream(response, undefined, observeFrame)) {
-      const parsed = GeminiChunkSchema.safeParse(parseProviderJson(event.data));
+      const payload = parseProviderJson(event.data);
+      if (payload !== null && typeof payload === "object" && "error" in payload) {
+        const error = payload.error as Record<string, unknown> | undefined;
+        throw providerStreamError({ error: payload.error, status: error?.code }, [
+          apiKey,
+          ...Object.values(this.profile.customHeaders ?? {}),
+        ]);
+      }
+      const parsed = GeminiChunkSchema.safeParse(payload);
       if (!parsed.success) {
         throw new ProviderStreamError("PROVIDER_ERROR", "The Gemini stream is invalid");
       }

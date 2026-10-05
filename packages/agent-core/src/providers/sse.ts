@@ -1,7 +1,6 @@
-import type { EventSourceMessage } from "eventsource-parser";
-import { EventSourceParserStream } from "eventsource-parser/stream";
+import { createParser, type EventSourceMessage } from "eventsource-parser";
 
-import { ProviderStreamError } from "./errors";
+import { normalizeProviderError, ProviderStreamError } from "./errors";
 import type { ModelStreamObserver } from "./types";
 
 export interface EventStreamDiagnostics {
@@ -17,47 +16,58 @@ export async function* parseEventStream(
   if (!response.body) {
     throw new ProviderStreamError("PROVIDER_ERROR", "The model provider returned no response body");
   }
-
-  const events = response.body
-    .pipeThrough(new TextDecoderStream())
-    .pipeThrough(
-      new TransformStream<string, string>({
-        transform(chunk, controller) {
-          if (diagnostics !== undefined && diagnostics.rawPreview.length < 300) {
-            diagnostics.rawPreview += chunk.slice(0, 300 - diagnostics.rawPreview.length);
-          }
-          if (diagnostics?.rawTail !== undefined) {
-            diagnostics.rawTail = `${diagnostics.rawTail}${chunk}`.slice(-8_192);
-          }
-          controller.enqueue(chunk);
-        },
-      }),
-    )
-    .pipeThrough(new EventSourceParserStream({ onError: "terminate" }));
-  const reader = events.getReader();
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let events: EventSourceMessage[] = [];
+  // SSE extension fields and invalid retry hints are ignored by the protocol.
+  // Provider payload validation remains the responsibility of each adapter.
+  const parser = createParser({ onEvent: (event) => events.push(event) });
+  const capture = (chunk: string) => {
+    if (diagnostics !== undefined && diagnostics.rawPreview.length < 300) {
+      diagnostics.rawPreview += chunk.slice(0, 300 - diagnostics.rawPreview.length);
+    }
+    if (diagnostics?.rawTail !== undefined) {
+      diagnostics.rawTail = `${diagnostics.rawTail}${chunk}`.slice(-8_192);
+    }
+  };
   let finished = false;
   try {
     while (true) {
-      const { done, value } = await reader.read();
-      if (done) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (error) {
+        throw normalizeProviderError(error);
+      }
+      const decoded = chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+      capture(decoded);
+      // Flush an actual final data line at clean EOF, matching gateway/upstream
+      // compatibility. This adds framing only, never a model terminal marker.
+      parser.feed(chunk.done ? `${decoded}\n\n` : decoded);
+      for (const event of events) {
+        if (observeFrame) {
+          try {
+            observeFrame({
+              data: event.data,
+              ...(event.event === undefined ? {} : { event: event.event }),
+              ...(event.id === undefined ? {} : { id: event.id }),
+            });
+          } catch {
+            // Diagnostics must never affect provider transport or model output.
+          }
+        }
+        yield event;
+      }
+      events = [];
+      if (chunk.done) {
         finished = true;
         return;
       }
-      if (observeFrame) {
-        try {
-          observeFrame({
-            data: value.data,
-            ...(value.event === undefined ? {} : { event: value.event }),
-            ...(value.id === undefined ? {} : { id: value.id }),
-          });
-        } catch {
-          // Diagnostics must never affect provider transport or model output.
-        }
-      }
-      yield value;
     }
   } finally {
-    if (!finished) await reader.cancel().catch(() => undefined);
+    // A custom transport may never settle cancellation. Initiate it, release the
+    // raw reader immediately, and preserve the provider's result/original error.
+    if (!finished) void reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }

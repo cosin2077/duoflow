@@ -11,9 +11,14 @@ export function instrumentModelProvider(
   return new Proxy(provider, {
     get(target, property, receiver) {
       if (property !== "stream") return Reflect.get(target, property, receiver);
-      return (request: Parameters<ModelProvider["stream"]>[0], signal: AbortSignal) => {
+      return (
+        request: Parameters<ModelProvider["stream"]>[0],
+        signal: AbortSignal,
+        callerObserveFrame?: Parameters<ModelProvider["stream"]>[2],
+        onResponseStarted?: Parameters<ModelProvider["stream"]>[3],
+      ) => {
         const runId = findRun(request.sessionId);
-        if (!runId) return target.stream(request, signal);
+        if (!runId) return target.stream(request, signal, callerObserveFrame, onResponseStarted);
         let detailedSse = false;
         try {
           detailedSse = isDetailedSseEnabled();
@@ -25,24 +30,31 @@ export function instrumentModelProvider(
         const model = target.profile.model;
         let frameSequence = 0;
         let previousFrameAt = startedAt;
-        const observeFrame = detailedSse
-          ? (frame: ModelStreamFrame) => {
-              const receivedAt = Date.now();
-              try {
-                record(runId, "model.sse", {
-                  requestId,
-                  sequence: ++frameSequence,
-                  receivedAt,
-                  elapsedMs: receivedAt - startedAt,
-                  deltaMs: receivedAt - previousFrameAt,
-                  ...frame,
-                });
-              } catch {
-                // Raw-frame recording is best-effort and cannot affect the stream.
+        const observeFrame =
+          detailedSse || callerObserveFrame !== undefined
+            ? (frame: ModelStreamFrame) => {
+                try {
+                  callerObserveFrame?.(frame);
+                } catch {
+                  /* Observers cannot break transport. */
+                }
+                if (!detailedSse) return;
+                const receivedAt = Date.now();
+                try {
+                  record(runId, "model.sse", {
+                    requestId,
+                    sequence: ++frameSequence,
+                    receivedAt,
+                    elapsedMs: receivedAt - startedAt,
+                    deltaMs: receivedAt - previousFrameAt,
+                    ...frame,
+                  });
+                } catch {
+                  // Raw-frame recording is best-effort and cannot affect the stream.
+                }
+                previousFrameAt = receivedAt;
               }
-              previousFrameAt = receivedAt;
-            }
-          : undefined;
+            : undefined;
         try {
           record(runId, "model.request", { requestId, model, request, startedAt });
         } catch {
@@ -85,7 +97,12 @@ export function instrumentModelProvider(
                 }
               }, 5_000);
           try {
-            for await (const event of target.stream(request, signal, observeFrame)) {
+            for await (const event of target.stream(
+              request,
+              signal,
+              observeFrame,
+              onResponseStarted,
+            )) {
               if (event.type === "text") {
                 const accepted = event.delta.slice(0, Math.max(0, 4_000_000 - text.length));
                 text += accepted;

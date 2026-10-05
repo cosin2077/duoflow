@@ -296,6 +296,7 @@ async function collectRound(
   signal: AbortSignal,
   onProgress?: (progress: Pick<CollectedRound, "content" | "reasoning" | "calls">) => Promise<void>,
   onResponseStarted?: () => void,
+  onGenerationProgress?: () => void,
 ): Promise<CollectedRound> {
   const startedAt = Date.now();
   let content = "";
@@ -309,11 +310,15 @@ async function collectRound(
     switch (event.type) {
       case "text":
         content += event.delta;
-        changed = true;
+        changed = event.delta.length > 0;
         break;
       case "reasoning":
         reasoning += event.delta;
-        changed = true;
+        changed = event.delta.length > 0;
+        break;
+      case "tool-call-progress":
+        toolCallsPresent = true;
+        onGenerationProgress?.();
         break;
       case "tool-call":
         if (calls.length >= 128) {
@@ -330,7 +335,10 @@ async function collectRound(
         toolCallsPresent ||= event.toolCallsPresent === true;
         break;
     }
-    if (changed) await onProgress?.({ content, reasoning, calls: [...calls] });
+    if (changed) {
+      if (content.length > 0 || reasoning.length > 0 || calls.length > 0) onGenerationProgress?.();
+      await onProgress?.({ content, reasoning, calls: [...calls] });
+    }
   }
   if (!finishReason) throw new Error("The model stream ended without a finish event");
   return {
@@ -486,13 +494,12 @@ async function collectRoundWithRetry(
       provider,
       request,
       attemptController.signal,
-      async (progress) => {
-        progressed =
-          progress.content.length > 0 || progress.reasoning.length > 0 || progress.calls.length > 0;
-        if (progressed) scheduleTimeout(streamIdleTimeoutMs, "stream_idle");
-        await onProgress?.(progress);
-      },
+      onProgress,
       onResponseStarted,
+      () => {
+        progressed = true;
+        scheduleTimeout(streamIdleTimeoutMs, "stream_idle");
+      },
     );
     // A provider may not honour AbortSignal. Attach a rejection handler so a
     // timed-out iterator cannot become an unhandled rejection after the retry.

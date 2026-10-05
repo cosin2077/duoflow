@@ -17,16 +17,62 @@ describe("native streaming transport lifecycle", () => {
     await events.return(undefined);
     await vi.waitFor(() => expect(cancelled).toHaveBeenCalledOnce());
   });
+  it("settles consumer return and releases the reader when transport cancellation never settles", async () => {
+    let settleCancel: (() => void) | undefined;
+    const cancelled = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          settleCancel = resolve;
+        }),
+    );
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("data: first\n\n"));
+      },
+      cancel: cancelled,
+    });
+    const events = parseEventStream(new Response(body));
+    expect((await events.next()).value?.data).toBe("first");
+    let returned = false;
+    const closing = events.return(undefined).then(() => {
+      returned = true;
+    });
+    try {
+      await vi.waitFor(() => expect(returned).toBe(true), { timeout: 100 });
+      expect(cancelled).toHaveBeenCalledOnce();
+      expect(body.locked).toBe(false);
+    } finally {
+      settleCancel?.();
+      await closing;
+    }
+  });
   it("preserves parsing errors while cancelling an unfinished transport", async () => {
     const cancelled = vi.fn();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(new TextEncoder().encode("retry: invalid\n\n"));
+        controller.enqueue(new TextEncoder().encode("data: invalid JSON\n\n"));
       },
       cancel: cancelled,
     });
-    const events = parseEventStream(new Response(stream));
-    await expect(events.next()).rejects.toThrow();
+    const provider = new OpenAiCompatibleProvider(
+      ProviderProfileSchema.parse({
+        id: "bad-payload",
+        name: "Fixture",
+        kind: "openai-compatible",
+        baseUrl: "https://fixture.invalid",
+        model: "fixture",
+        apiKey: "fixture-only",
+      }),
+      async () => new Response(stream),
+    );
+    const drain = async () => {
+      for await (const _event of provider.stream(
+        { messages: [], tools: [] },
+        new AbortController().signal,
+      )) {
+      }
+    };
+    await expect(drain()).rejects.toThrow(/malformed JSON/u);
     await vi.waitFor(() => expect(cancelled).toHaveBeenCalledOnce());
   });
 });

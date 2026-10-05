@@ -271,7 +271,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
     const diagnostics = { rawPreview: "", rawTail: "" };
     try {
       for await (const event of parseEventStream(response, diagnostics, observeFrame)) {
-        if (event.data === "[DONE]") {
+        if (event.data.trim() === "[DONE]") {
           sawDone = true;
           break;
         }
@@ -332,6 +332,9 @@ export class OpenAiCompatibleProvider implements ModelProvider {
           const reasoning = reasoningDelta(choice.delta);
           if (reasoning) yield { type: "reasoning", delta: reasoning };
           for (const delta of choice.delta.tool_calls ?? []) {
+            if (delta.id || delta.function?.name || delta.function?.arguments) {
+              yield { type: "tool-call-progress" };
+            }
             const current = tools.get(delta.index) ?? { id: "", name: "", arguments: "" };
             if (delta.id) current.id = delta.id;
             if (delta.function?.name) current.name += delta.function.name;

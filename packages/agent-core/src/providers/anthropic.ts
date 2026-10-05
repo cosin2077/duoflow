@@ -1,7 +1,7 @@
 import { createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
-import { ProviderStreamError } from "./errors";
+import { ProviderStreamError, providerStreamError } from "./errors";
 import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
 import type {
@@ -170,12 +170,35 @@ export class AnthropicProvider implements ModelProvider {
       if (!base.success) {
         throw new ProviderStreamError("PROVIDER_ERROR", "The Anthropic stream is invalid");
       }
-      if (!responseStarted) {
+      if (!responseStarted && base.data.type !== "ping" && base.data.type !== "error") {
         responseStarted = true;
         onResponseStarted?.();
       }
       const record = value as Record<string, unknown>;
       switch (base.data.type) {
+        case "error": {
+          const error = record.error as Record<string, unknown> | undefined;
+          const type = typeof error?.type === "string" ? error.type : "provider_error";
+          const status =
+            type === "overloaded_error"
+              ? 529
+              : type === "api_error"
+                ? 500
+                : type === "rate_limit_error"
+                  ? 429
+                  : undefined;
+          throw providerStreamError(
+            { error: record.error, code: type, ...(status === undefined ? {} : { status }) },
+            [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
+          );
+        }
+        case "message_stop":
+          if (!finished)
+            throw new ProviderStreamError(
+              "PROVIDER_ERROR",
+              "Anthropic ended without a stop reason",
+            );
+          return;
         case "message_start": {
           const message = record.message as Record<string, unknown> | undefined;
           const usage = message?.usage as Record<string, unknown> | undefined;
@@ -197,6 +220,7 @@ export class AnthropicProvider implements ModelProvider {
               );
             }
             tools.set(index, { id: block.id, name: block.name, input: "" });
+            yield { type: "tool-call-progress" };
           }
           break;
         }
@@ -216,6 +240,7 @@ export class AnthropicProvider implements ModelProvider {
             }
             const tool = tools.get(index);
             if (tool) tool.input += delta.partial_json;
+            if (delta.partial_json) yield { type: "tool-call-progress" };
           }
           break;
         }
@@ -251,11 +276,10 @@ export class AnthropicProvider implements ModelProvider {
             totalTokens: inputTokens + outputTokens,
           };
           const delta = record.delta as Record<string, unknown> | undefined;
-          yield {
-            type: "finish",
-            reason: typeof delta?.stop_reason === "string" ? delta.stop_reason : "stop",
-          };
-          finished = true;
+          if (typeof delta?.stop_reason === "string" && delta.stop_reason) {
+            yield { type: "finish", reason: delta.stop_reason };
+            finished = true;
+          }
           break;
         }
       }

@@ -85,6 +85,7 @@ const profile = ProviderProfileSchema.parse({
 function upstreamStreamOnce(
   chunks: unknown[],
   onDelta: (delta: Record<string, unknown>) => void,
+  rawBody?: string,
 ): Promise<unknown> {
   const names = [
     "mapMessagesForApi",
@@ -113,7 +114,8 @@ function upstreamStreamOnce(
       chatSettings: { apiBase: profile.baseUrl, apiKey: profile.apiKey, model: profile.model },
       uid: () => "oracle-stream",
       buildLlmRequestHeaders: () => ({}),
-      requestLlmStream: async () => sseResponse(chunks),
+      requestLlmStream: async () =>
+        rawBody === undefined ? sseResponse(chunks) : new Response(rawBody),
     },
   ) as (
     messages: unknown[],
@@ -421,6 +423,57 @@ describe("OpenAI-compatible LLM client behavior against current userscript", () 
     ]);
   });
 
+  it.each([
+    [
+      "EOF without a trailing newline",
+      `data: ${JSON.stringify({ choices: [{ delta: { content: "final" }, finish_reason: "stop" }] })}`,
+      "final",
+      "completed",
+    ],
+    [
+      "DONE at EOF",
+      `data: ${JSON.stringify({ choices: [{ delta: { content: "answer" } }] })}\n\ndata: [DONE]`,
+      "answer",
+      "unknown",
+    ],
+    [
+      "whitespace around DONE",
+      `data: ${JSON.stringify({ choices: [{ delta: { content: "answer" } }] })}\n\ndata:   [DONE]  \n\n`,
+      "answer",
+      "unknown",
+    ],
+    [
+      "ignored SSE transport metadata",
+      `retry: invalid\nx-proxy: value\n${`data: ${JSON.stringify({ choices: [{ delta: { content: "answer" }, finish_reason: "stop" }] })}`}\n\n`,
+      "answer",
+      "completed",
+    ],
+  ])(
+    "compares %s against the pinned actual stream parser",
+    async (_name, body, content, reason) => {
+      const deltas: Array<Record<string, unknown>> = [];
+      await expect(
+        upstreamStreamOnce([], (delta) => deltas.push(delta), body),
+      ).resolves.toMatchObject({ protocolComplete: true, stopReason: reason });
+      const provider = new OpenAiCompatibleProvider(profile, async () => new Response(body));
+      const events: ModelEvent[] = [];
+      for await (const event of provider.stream(
+        { messages: [], tools: [] },
+        new AbortController().signal,
+      ))
+        events.push(event);
+      expect(
+        deltas
+          .map((delta) => delta.content)
+          .filter(Boolean)
+          .join(""),
+      ).toBe(content);
+      expect(events.filter((event) => event.type === "text")).toEqual([
+        { type: "text", delta: content },
+      ]);
+      expect(events.find((event) => event.type === "finish")).toEqual({ type: "finish", reason });
+    },
+  );
   it("consumes only choices[0] like the userscript instead of merging completions", async () => {
     const events = await collectProviderEvents([
       {

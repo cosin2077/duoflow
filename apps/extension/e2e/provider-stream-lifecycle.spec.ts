@@ -34,3 +34,96 @@ test("preserves partial output, fails native stream errors and dispatches no buf
   expect(providerServer.requestCount("STREAM_NATIVE_ERROR")).toBe(1);
   await expect.poll(() => providerServer.earlyStreamCloses).toBe(initialCloses + 1);
 });
+
+test("retains the real final SSE payload without a trailing newline", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STREAM_EOF_FINAL");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByText("最终正文🙂已保留", { exact: true })).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  expect(providerServer.requestCount("STREAM_EOF_FINAL")).toBe(1);
+});
+
+test("accepts padded DONE and metadata and closes the actual HTTP stream", async ({
+  extension,
+  providerServer,
+}) => {
+  const initialCloses = providerServer.earlyStreamCloses;
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("STREAM_PADDED_DONE");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByText("带空白结束标记已处理", { exact: true })).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  await expect.poll(() => providerServer.earlyStreamCloses).toBe(initialCloses + 1);
+});
+
+test("does not replay or dispatch interrupted tool-only generation", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page
+    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .fill("STREAM_TOOL_INTERRUPTED");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("failed");
+  expect(await extension.toolCalls("page_snapshot")).toEqual([]);
+  expect(providerServer.requestCount("STREAM_TOOL_INTERRUPTED")).toBe(1);
+});
+
+for (const kind of ["anthropic", "gemini"] as const) {
+  test(`fails real ${kind} in-stream errors without replaying partial output`, async ({
+    extension,
+    providerServer,
+  }) => {
+    const prompt = kind === "anthropic" ? "STREAM_ANTHROPIC_ERROR" : "STREAM_GEMINI_ERROR";
+    await extension.rpc("settings.provider.save", {
+      profile: {
+        id: "e2e",
+        name: "E2E native provider",
+        kind,
+        baseUrl: `${providerServer.primaryUrl}/v1`,
+        model: "e2e-agent",
+        apiKey: "e2e-local-key",
+      },
+    });
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect(extension.page.getByText("原生流失败前正文", { exact: true })).toBeVisible();
+    await expect.poll(() => extension.runStatuses()).toContain("failed");
+    expect(providerServer.requestCount(prompt)).toBe(1);
+    await expect.poll(() => providerServer.streamCloses.get(prompt)).toBe(1);
+  });
+}
+
+test("settles Anthropic message_stop and cancels a server-kept-open HTTP body", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.rpc("settings.provider.save", {
+    profile: {
+      id: "e2e",
+      name: "E2E native provider",
+      kind: "anthropic",
+      baseUrl: `${providerServer.primaryUrl}/v1`,
+      model: "e2e-agent",
+      apiKey: "e2e-local-key",
+    },
+  });
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page
+    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .fill("STREAM_ANTHROPIC_STOP");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByText("原生流正常结束", { exact: true })).toBeVisible();
+  await expect.poll(() => extension.runStatuses()).toContain("completed");
+  expect(providerServer.requestCount("STREAM_ANTHROPIC_STOP")).toBe(1);
+  await expect.poll(() => providerServer.streamCloses.get("STREAM_ANTHROPIC_STOP")).toBe(1);
+});
