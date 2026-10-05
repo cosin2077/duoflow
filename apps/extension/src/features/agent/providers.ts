@@ -161,6 +161,7 @@ export interface VisionInterpretationInput {
 
 function toModelMessage(message: CanonicalMessage): ModelMessage {
   return {
+    sourceMessageId: message.id,
     role: message.role,
     content: message.content,
     ...(message.reasoning === undefined ? {} : { reasoning: message.reasoning }),
@@ -311,6 +312,7 @@ export function createModelMessagePreparer({
         prepared.push(modelMessage, {
           role: "user",
           content: [{ type: "text", text: "查看上一条消息关联的页面截图。" }, ...imageParts],
+          sourceMessageId: message.id,
         });
       }
     }

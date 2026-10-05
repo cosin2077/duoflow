@@ -270,6 +270,28 @@ export function resolveProviderMaxOutputTokens(contextWindow: number, requested?
   return Math.max(1, Math.min(configured, MAX_OUTPUT_TOKENS, Math.floor(contextWindow * 0.2)));
 }
 
+export function resolveProviderContextInputLimit(
+  contextWindow: number,
+  requestedOutputTokens?: number,
+): number {
+  return Math.max(
+    1,
+    Math.floor(contextWindow) -
+      resolveProviderMaxOutputTokens(contextWindow, requestedOutputTokens),
+  );
+}
+
+export function resolveProviderContextCompactionThreshold(
+  contextWindow: number,
+  requestedOutputTokens?: number,
+): number {
+  return Math.max(
+    1,
+    Math.floor(contextWindow * 0.8) -
+      resolveProviderMaxOutputTokens(contextWindow, requestedOutputTokens),
+  );
+}
+
 export const ProviderProfileSchema = z
   .object({
     id: z.string().min(1),
