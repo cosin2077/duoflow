@@ -10,10 +10,19 @@ import type { ModelEvent, ModelMessage, ModelProvider } from "./types";
 const upstreamSource = (await readUpstreamFile()).toString("utf8");
 
 function extractFunction(source: string, name: string): string {
-  const match = new RegExp(`^  function ${name}\\b`, "mu").exec(source);
+  const match = new RegExp(`^  (?:async )?function ${name}\\b`, "mu").exec(source);
   if (match?.index === undefined) throw new Error(`上游函数 ${name} 不存在`);
   const start = match.index;
-  const bodyStart = source.indexOf("{", start);
+  let bodyStart = -1;
+  let parenDepth = 0;
+  for (let index = start; index < source.length; index += 1) {
+    if (source[index] === "(") parenDepth += 1;
+    else if (source[index] === ")") parenDepth -= 1;
+    else if (source[index] === "{" && parenDepth === 0) {
+      bodyStart = index;
+      break;
+    }
+  }
   if (bodyStart < 0) throw new Error(`上游函数 ${name} 缺少函数体`);
   let depth = 0;
   let quote = "";
@@ -72,6 +81,48 @@ const profile = ProviderProfileSchema.parse({
   model: "test-model",
   apiKey: "test-key",
 });
+
+function upstreamStreamOnce(
+  chunks: unknown[],
+  onDelta: (delta: Record<string, unknown>) => void,
+): Promise<unknown> {
+  const names = [
+    "mapMessagesForApi",
+    "extractThinkingDelta",
+    "hasCompletionProgress",
+    "flattenProviderErrorText",
+    "createProviderStreamError",
+    "extractProviderErrorFromRawText",
+    "normalizeCompletionUsage",
+    "completionStopReason",
+    "awaitAbortable",
+    "streamCompletionOnce",
+  ];
+  const stream = runInNewContext(
+    `${names.map((name) => extractFunction(upstreamSource, name)).join("\n")}\nstreamCompletionOnce`,
+    {
+      AbortController,
+      DOMException,
+      TextDecoder,
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      console: { error() {}, log() {} },
+      LLM_RESPONSE_START_TIMEOUT_MS: 180_000,
+      chatSettings: { apiBase: profile.baseUrl, apiKey: profile.apiKey, model: profile.model },
+      uid: () => "oracle-stream",
+      buildLlmRequestHeaders: () => ({}),
+      requestLlmStream: async () => sseResponse(chunks),
+    },
+  ) as (
+    messages: unknown[],
+    onDelta: (delta: Record<string, unknown>) => void,
+    signal: AbortSignal,
+    opts: { tools: false },
+  ) => Promise<unknown>;
+  return stream([], onDelta, new AbortController().signal, { tools: false });
+}
 
 function sseResponse(chunks: unknown[]): Response {
   const body = `${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("")}data: [DONE]\n\n`;
@@ -297,6 +348,78 @@ describe("OpenAI-compatible LLM client behavior against current userscript", () 
       }
     },
   );
+
+  it.each([undefined, null, ""])(
+    "fails native network errors with finish_reason=%s in both pinned and local streams",
+    async (finishReason) => {
+      const chunks = [
+        { choices: [{ delta: { content: "retained answer" }, finish_reason: null }] },
+        {
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  { index: 0, id: "pending-call", function: { name: "inspect", arguments: "{}" } },
+                ],
+              },
+              finish_reason: null,
+            },
+          ],
+        },
+        {
+          choices: [
+            {
+              delta: { content: "must not be emitted" },
+              ...(finishReason === undefined ? {} : { finish_reason: finishReason }),
+              native_finish_reason: "network_error",
+            },
+          ],
+        },
+      ];
+      const upstreamDeltas: Array<Record<string, unknown>> = [];
+      await expect(
+        upstreamStreamOnce(chunks, (delta) => upstreamDeltas.push(delta)),
+      ).rejects.toThrow(/network_error/u);
+      expect(upstreamDeltas.map((delta) => delta.content).filter(Boolean)).toEqual([
+        "retained answer",
+      ]);
+      const provider = new OpenAiCompatibleProvider(profile, async () => sseResponse(chunks));
+      const events: ModelEvent[] = [];
+      await expect(
+        (async () => {
+          for await (const event of provider.stream(
+            { messages: [], tools: [] },
+            new AbortController().signal,
+          ))
+            events.push(event);
+        })(),
+      ).rejects.toMatchObject({ code: "PROVIDER_ERROR", retryable: true });
+      expect(events.filter((event) => event.type === "text")).toEqual([
+        { type: "text", delta: "retained answer" },
+      ]);
+      expect(events.some((event) => event.type === "tool-call" || event.type === "finish")).toBe(
+        false,
+      );
+    },
+  );
+
+  it("keeps a benign native reason compatible with successful pinned and local streams", async () => {
+    const chunks = [
+      {
+        choices: [
+          { delta: { content: "answer" }, finish_reason: "stop", native_finish_reason: "stop" },
+        ],
+      },
+    ];
+    await expect(upstreamStreamOnce(chunks, () => undefined)).resolves.toMatchObject({
+      protocolComplete: true,
+      stopReason: "completed",
+    });
+    expect(await collectProviderEvents(chunks)).toEqual([
+      { type: "text", delta: "answer" },
+      { type: "finish", reason: "completed" },
+    ]);
+  });
 
   it("consumes only choices[0] like the userscript instead of merging completions", async () => {
     const events = await collectProviderEvents([

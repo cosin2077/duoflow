@@ -1973,6 +1973,53 @@ describe("runAgent", () => {
     expect(result.messages.some((message) => message.content.includes("firstsecond"))).toBe(true);
   });
 
+  it("preserves partial text and never dispatches or retries a tool batch ended by a native failure", async () => {
+    const dispatch = vi.fn(async () => ({ ok: true }));
+    const fetch = vi.fn(
+      async () =>
+        new Response(
+          [
+            `data: ${JSON.stringify({ choices: [{ delta: { content: "partial answer" }, finish_reason: null }] })}`,
+            `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "failed-tool", function: { name: "page_snapshot", arguments: "{}" } }] }, finish_reason: null }] })}`,
+            `data: ${JSON.stringify({ choices: [{ delta: {}, native_finish_reason: "network_error" }] })}`,
+            "data: [DONE]",
+            "",
+          ].join("\n\n"),
+        ),
+    );
+    const provider = new OpenAiCompatibleProvider(
+      { ...new FixtureProvider([]).profile, apiKey: "fixture-only" },
+      fetch,
+    );
+    const checkpoints: AgentCheckpoint[] = [];
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [userMessage()],
+        tools: [snapshotTool],
+        provider,
+        dispatcher: { dispatch },
+        retry: { maxRetries: 3, retryDelayMs: 0 },
+        async checkpoint(checkpoint) {
+          checkpoints.push(structuredClone(checkpoint));
+        },
+      }),
+    ).rejects.toMatchObject({ code: "PROVIDER_ERROR", retryable: true });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(checkpoints).toContainEqual(
+      expect.objectContaining({
+        type: "assistant-stream",
+        message: expect.objectContaining({ content: "partial answer" }),
+      }),
+    );
+    expect(
+      checkpoints.some(
+        (checkpoint) => checkpoint.type === "tool-planned" || checkpoint.type === "tool-result",
+      ),
+    ).toBe(false);
+  });
+
   it("stops an idle stream after partial output without starting another request", async () => {
     let attempts = 0;
     let attemptAborted = false;

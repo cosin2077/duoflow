@@ -506,6 +506,62 @@ describe("model provider adapters", () => {
     },
   );
 
+  it.each([undefined, null, "", "stop", "tool_calls"])(
+    "rejects native failure independently of finish_reason=%s before yielding tool calls",
+    async (finishReason) => {
+      const stream = [
+        `data: ${JSON.stringify({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "failed-call",
+                    function: { name: "page_snapshot", arguments: "{}" },
+                  },
+                ],
+              },
+              ...(finishReason === undefined ? {} : { finish_reason: finishReason }),
+              native_finish_reason: "network_error",
+            },
+          ],
+        })}`,
+        "data: [DONE]",
+        "",
+      ].join("\n\n");
+      const provider = new OpenAiCompatibleProvider(
+        profile("openai-compatible"),
+        vi.fn(async () => fragmentedResponse(stream)),
+      );
+      const events: ModelEvent[] = [];
+      await expect(
+        (async () => {
+          for await (const event of provider.stream(request(), new AbortController().signal))
+            events.push(event);
+        })(),
+      ).rejects.toMatchObject({ code: "PROVIDER_ERROR", retryable: true });
+      expect(events.some((event) => event.type === "tool-call" || event.type === "finish")).toBe(
+        false,
+      );
+    },
+  );
+
+  it("rejects a raw failure reason even when a separate native reason is benign", async () => {
+    const provider = new OpenAiCompatibleProvider(
+      profile("openai-compatible"),
+      vi.fn(async () =>
+        fragmentedResponse(
+          'data: {"choices":[{"delta":{},"finish_reason":"network_error","native_finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        ),
+      ),
+    );
+    await expect(collect(provider)).rejects.toMatchObject({
+      code: "PROVIDER_ERROR",
+      retryable: true,
+    });
+  });
+
   it("rejects a successful HTTP response that contains no OpenAI-compatible SSE events", async () => {
     const provider = new OpenAiCompatibleProvider(
       profile("openai-compatible"),

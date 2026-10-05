@@ -2,7 +2,7 @@
 
 基于 `../web-assist-server` 演进的 Chrome Manifest V3 扩展：保留上游网页 Agent 的产品能力，用浏览器级任务、原生权限、跨页存储和 CDP 扩展能力。
 
-**当前结论（2026-10-03）：基本链路可运行，尚未完整对齐最新上游，也未达到全部检查通过。** 构建、类型检查和核心浏览器链路验证通过；扩展测试受上游基线漂移影响，仓库 Biome 检查未通过。具体结果只维护在 [qa.md](qa.md)，完整差异见 [对齐清单](docs/alignment.md)。
+**当前结论（2026-10-05）：核心本地链路可用，完整上游对齐和真实环境验收尚未完成。** 固定基线为 Client 0.77.1 / Server 0.22.1；整合快照已通过构建、类型、Biome、单测和隔离 Chromium 回归。52 个 Client 区域仍缺完整行为差分；真实 Provider、OAuth/Drive、用户 Chrome 和生产服务尚未验收。具体结果只维护在 [qa.md](qa.md)，完整差异见 [对齐清单](docs/alignment.md)。
 
 ## 本地运行
 
@@ -42,7 +42,7 @@ WA_AUTH_USERS='operator|replace-with-password|replace-with-token' \
 
 扩展连接地址填 `http://127.0.0.1:8787/web-assist`，API 根为 `/web-assist/api`。支持抓取、文件、Archive v5、远程任务、Edge TTS，以及按配置启用的 OAuth broker/VPS。远程监听必须配置鉴权；无鉴权仅允许回环监听。配置与部署说明见 [Server README](apps/server/README.md)。
 
-当前 Server 不提供旧 `/config`、`/state`、`/conversations` 或 Agent Home `/storage/*` 合同。请用归档中心完成对应备份操作；设置页仍有旧 Agent Storage 文案，见 [待办](todo.md)。
+当前 Server 不提供旧 `/config`、`/state`、`/conversations` 或 Agent Home `/storage/*` 合同。请用归档中心完成对应备份操作。
 
 ### Native Companion
 
