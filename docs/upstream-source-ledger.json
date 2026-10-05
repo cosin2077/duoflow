@@ -633,12 +633,13 @@
         "apps/extension/src/content/executor.test.ts",
         "apps/extension/src/content/network-observer-parity.test.ts",
         "apps/extension/src/content/page-tool-bridge.test.ts",
-        "apps/extension/e2e/network-observer.spec.ts"
+        "apps/extension/e2e/network-observer.spec.ts",
+        "apps/extension/src/content/network-observer-barriers.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "2026-10-05：网络采集已独立MAIN document_start，双向ready与1000条/4M字符缓冲保留两种world加载顺序的早期请求，页面工具启停不影响被动观察。Fetch原Response及时返回，clone异步采样限制5MiB/1s/2并发，大声明响应及event-stream不读body；观察异常不阻断或重放原请求。XHR用prototype hook/WeakMap记录合法原型call与已存在实例，复用重置头和四类终态监听，timeout/监听器异常/清理均有回归；WS/ES构造newTarget保持。DOM清空pending、300ms debounce/五条、添加文字/自身UI排除，可信点击500ms去重、onclick/testid定位，资源按timeOrigin/清空cutoff记录。原生始终脱敏敏感头/URL/body，残缺对象/数组JSON不返回原文、深度/大小有界；不提供mask=false明文凭据。固定完整330行源码指纹与10项Fetch合同差分、190项定向、类型/MV3/Biome及两轴复核通过；实际专属Chromium/CSP解析期Fetch/XHR prototype/timeout/WS/SSE、click/DOM、保持开放Response及残缺JSON工具输出脱敏通过。Tuple header上游按数组forEach误当索引，原生Headers解析为正确头名单列差异。完整330行所有分支、clear/inflight组合、DOM选择器几何、多frame/Worker/BFCache与真实用户站点还未全量行为差分；保持mapped，不以局部协议证据替代区域完成。"
+      "reviewNotes": "2026-10-05：网络采集已独立MAIN document_start，双向ready与1000条/4M字符缓冲保留两种world加载顺序的早期请求，页面工具启停不影响被动观察。Fetch原Response及时返回，clone异步采样限制5MiB/1s/2并发，大声明响应及event-stream不读body；观察异常不阻断或重放原请求。XHR用prototype hook/WeakMap记录合法原型call与已存在实例，复用重置头和四类终态监听，timeout/监听器异常/清理均有回归；WS/ES构造newTarget保持。DOM清空pending、300ms debounce/五条、添加文字/自身UI排除，可信点击500ms去重、onclick/testid定位，资源按timeOrigin/清空cutoff记录。原生始终脱敏敏感头/URL/body，残缺对象/数组JSON不返回原文、深度/大小有界；不提供mask=false明文凭据。固定完整330行源码指纹与10项Fetch合同差分、190项定向、类型/MV3/Biome及两轴复核通过；实际专属Chromium/CSP解析期Fetch/XHR prototype/timeout/WS/SSE、click/DOM、保持开放Response及残缺JSON工具输出脱敏通过。Tuple header上游按数组forEach误当索引，原生Headers解析为正确头名单列差异。完整330行所有分支、clear/inflight组合、DOM选择器几何、多frame/Worker/BFCache与真实用户站点还未全量行为差分；保持mapped，不以局部协议证据替代区域完成。 2026-10-05续验：实际network_log读取等待MAIN flush ack，clear等待MAIN水位后按页面序号/本地顺序/资源cutoff提交；缺确认/失败保留本地历史，dispose拒绝未决请求。13条独立消息夹具覆盖旧记录晚到、新记录先到、在途response、失败/缺ack、DOM与iframe；203定向通过。实际Chromium延迟旧观察消息在clear ack后投递：旧main7d11032稳定失败，新候选通过；真实HTTP held Fetch/XHR跨clear完成仍入日志且各一次请求，导航重置通过。此证据关闭本轮清空组合缺口，未补齐全330行多frame/Worker/BFCache等完整差分，状态保持mapped。"
     },
     {
       "file": "client",
