@@ -205,3 +205,16 @@ XHR改为prototype hook/WeakMap，已有实例及open/setRequestHeader/send.call
 合入main后定向 **190/190**、正式MV3重建、实际网络E2E **1/1**复验通过；manifest/background/network-capture与候选字节一致，9cf7da9五份官网/QA/todo内容逐字核验保留。network-dom-observer整330行仍mapped：其全部分支、clear/inflight组合、选择器几何、多frame/Worker/BFCache及真实站点尚未全量行为差分；Client待完成仍 **51**，严格账本不通过。真实Provider/OAuth/用户Chrome/生产验收未新增，不宣布完整目标完成。
 
 独立浏览器/HTTP/WS夹具由runner关闭；本轮临时worktree、分支与日志收尾清理，main正式MV3保留。本轮不push/deploy，不更新官网下载发布包。
+
+
+## 2026-10-05 网络读取/清空跨world屏障
+
+源码540a1e3与回归a7142a6已合入main。network_log实际读取等待MAIN flush ack，再刷新本地DOM批次；清空等待MAIN sequence水位后按页面序号/本地观察顺序/资源截止点提交。此前MAIN已发出但消息尚未送达的旧记录会被水位拒绝；清空之后才完成的原在途Fetch/XHR响应仍记录，不取消、不重发原业务请求。清空确认失败保留本地历史，false ack/缺ack明确失败；1秒有界等待，dispose拒绝未决请求。MAIN缓冲被清数量计入回执，清空期间的新DOM/点击保留；iframe仍按原顶层hook范围读取自身资源/DOM，不要求不存在的MAIN ack。
+
+独立消息夹具 **13项**覆盖读取刷新、旧消息晚到、新消息先于clear ack、在途完成、失败/缺/错ack、dispose、队列清除计数、DOM新旧顺序和iframe。扩展六文件定向 **203/203**、类型/MV3/Biome错误级/repo凭据/diff/ledger progress通过，规范轴与规格轴均通过；独立内存复验确认原请求仅一次、响应保留、失败无伪成功。
+
+专属Chromium/实际MV3/本机HTTP **2/2**通过：既有CSP四协议链路；实际hold两个HTTP响应，读→clear→读空→释放Fetch/XHR→读到两条完成响应，服务器两种请求各一次，随后导航无旧记录。另在MAIN页面通道有控制地延迟旧request/response投递，clear ack后释放：固定旧main7d11032在“旧记录不存在”断言稳定失败，新候选同一断言通过。延迟通道只是明确标注的本机竞态夹具，不冒称真实外部网络在所有间隙的穷举；恢复页面原postMessage后完成后续步骤。
+
+首次实际夹具Provider按最后消息角色误判工具轮次，改为当前用户之后的tool；再次发现幂等键被夹具跨任务复用，以真实ToolCall.id识别新持久调用后全部业务断言通过，没有为夹具修改产品授权或放宽断言。合并后main定向 **203/203**、正式MV3构建和关键实际Chrome **1/1**再验通过，manifest/background/content/network-capture四个文件与候选字节一致。
+
+网络330行仍mapped，完整多frame/Worker/BFCache及全部分支差分未完成；Client待完成仍 **51**，真实Provider/OAuth/用户Chrome/生产验收无新增证据。临时浏览器/HTTP/WS由runner关闭，本轮worktree/分支/日志收尾清理，正式main MV3保留。本轮不push/deploy、不更新官网下载发布包，完整目标保持未完成。
