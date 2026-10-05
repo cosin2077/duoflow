@@ -66,3 +66,5 @@ Kimi重复失败保护逐段比较与main一致；旧路径探测已由固定Git
 合并后main：六包typecheck、四应用构建、Biome、2,494项单测全部通过；扩展226文件/1,935项，Core200、Contracts64、Server224、Companion26、scripts45。实际0.77.1构建完整Chromium **122/122通过（5.7分钟）**，包含新增GM流式Oracle/历史输入和严格共享视觉；只使用本机fixture。官网ZIP/静态页/发布包重建，实际下载版本0.77.1，**511条本地服务与字节/hash校验通过**。固定upstream/surface/Server AST/source-ledger progress及repo凭据审计通过；严格source-ledger仍有52mapped未全量行为验收。所有被清理分支的tip都是main祖先；原始main33份未提交文件逐一指纹核验均保存在b9a34cf。本轮不push/deploy，未修改用户数据或上游工作区。
 
 收拢期间main另有持续到来的官网视觉修改（Inter字体与导航）。它们不属于已验证的原官网快照；保持原样，不把进行中的界面改动伪称为本轮验证通过。
+
+清理完成：3个功能worktree已移除，4个功能分支已用`git branch -d`删除；Git仅剩main及主工作区。Kimi原5份未提交文件亦逐一指纹核验保存在d411855，全部删除分支tip仍可从main历史访问。main上继续到来的官网改版源码保持未提交原状；当前验收针对已提交整合快照。
