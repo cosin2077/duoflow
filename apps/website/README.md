@@ -1,8 +1,10 @@
 # Web Assist 官网
 
-在当前 pnpm 工作区内独立维护的官网应用。暖白与墨绿配色、编辑式排版、页面与助手并置的工作界面，提供中文与英文首页、三场景交互演示、安装与下载、隐私政策、服务条款及 404 页面。
+在当前 pnpm 工作区内独立维护的官网应用。以 Attio 当前官网为主要参考的中性色、居中排版、细边框和完整产品工作台展示，提供中文与英文首页、三场景交互演示、安装与下载、隐私政策、服务条款及 404 页面。
 
 页面在构建时生成完整 HTML，交互使用 TypeScript，Vite 打包；没有 React 运行时、外部字体请求、广告、分析脚本或跟踪 Cookie。字体自托管并附 OFL 许可证。演示是示意界面，不调用模型或执行真实任务。服务条款沿用旧官网正文；隐私政策根据当前 Chrome 扩展权限与数据流重新整理，部署前应审阅。
+
+调研来源、测量值与设计取舍见 [Attio 风格调研](../../docs/research/website-attio.md)。导航包含产品/资源展开菜单；产品展示支持资料、草稿与任务切换、改写风格切换及 CSV 示例导出。
 
 ## 本地运行
 
@@ -30,7 +32,7 @@ pnpm website:release
 产物：
 
 - `dist/`：可直接托管的静态站点，含扩展 ZIP。
-- `release/web-assist-website-1.0.0.tar.gz`：静态文件、零依赖 Node 静态服务器及版本信息。
+- `release/web-assist-website-1.1.0.tar.gz`：静态文件、零依赖 Node 静态服务器及版本信息。
 - 同名 `.sha256`：发布包校验文件。
 
 打包依赖本机 `zip` 与 `tar`。扩展 ZIP、发布包与 `.pages` 均不纳入 Git。每次发布重新构建；扩展压缩包根目录直接包含 `manifest.json`，解压后可在 Chrome 加载。
@@ -61,7 +63,7 @@ pnpm --filter @web-assist/website verify http://127.0.0.1:4322
 | `/tos/` | 原有英文服务条款 |
 | `/privacy`、`/tos`、旧 `.html` 路径 | 重定向到对应页面 |
 
-`src/home.ts` 维护首页及演示；`src/html.ts` 维护公共导航、页脚和 SEO；`src/legal/terms.html` 保留旧官网服务条款；`src/generate.ts` 校验下载元数据并生成页面；`src/client.ts` 管理菜单、键盘标签切换、演示回执和复制反馈。
+`src/home.ts` 维护首页，`src/product-demo.ts` 维护工作台与产品展示；`src/html.ts` 维护公共导航、页脚和 SEO；`src/legal/terms.html` 保留旧官网服务条款；`src/generate.ts` 校验下载元数据并生成页面；`src/client.ts` 管理菜单、键盘标签切换、演示回执和复制反馈。
 
 新增页面时同步更新 Vite 构建入口、静态服务器路由、sitemap 和验证脚本。构建时校验 ZIP 的存在、字节数与 SHA-256，不会让已存在但损坏的下载元数据退化为正常页面。
 

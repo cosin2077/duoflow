@@ -13,7 +13,7 @@ export function privacy(locale: Locale): string {
         [
           "website",
           "When you visit this website",
-        "<p>This website does not include advertising, analytics scripts or tracking cookies. Fonts and interface assets are served from the same origin. A browser-session preference remembers when you dismiss the announcement. The hosting server and reverse proxy may process normal request data, such as IP addresses, requested paths, timestamps and errors, to serve and secure the site. The interactive demo does not call an AI provider, install an extension, or execute a task.</p>",
+          "<p>This website does not include advertising, analytics scripts or tracking cookies. Fonts and interface assets are served from the same origin. A browser-session preference remembers when you dismiss the announcement. The hosting server and reverse proxy may process normal request data, such as IP addresses, requested paths, timestamps and errors, to serve and secure the site. The interactive demo does not call an AI provider, install an extension, or execute a task.</p>",
         ],
         [
           "pages",
@@ -80,7 +80,7 @@ export function privacy(locale: Locale): string {
         [
           "website",
           "访问官网时",
-        "<p>本官网不包含广告、分析脚本或跟踪 Cookie。字体和界面资源由本站提供。浏览器会话偏好会记录你是否关闭顶部公告。托管服务器和反向代理可能处理 IP 地址、访问路径、时间戳和错误记录等常规请求信息，用于提供和保护网站。官网交互演示不会调用 AI 模型、安装扩展或执行任务。</p>",
+          "<p>本官网不包含广告、分析脚本或跟踪 Cookie。字体和界面资源由本站提供。浏览器会话偏好会记录你是否关闭顶部公告。托管服务器和反向代理可能处理 IP 地址、访问路径、时间戳和错误记录等常规请求信息，用于提供和保护网站。官网交互演示不会调用 AI 模型、安装扩展或执行任务。</p>",
         ],
         [
           "pages",
@@ -139,5 +139,5 @@ export function privacy(locale: Locale): string {
         ],
       ];
   const toc = sections.map((s) => `<li><a href="#${s[0]}">${s[1]}</a></li>`).join("");
-  return `${header(locale, "privacy")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">${en ? "CLEAR INFORMATION. INFORMED CHOICES." : "清楚的信息，更知情的选择"}</span><h1>${en ? "Privacy policy." : "隐私政策。"}</h1><p class="page-meta">${en ? "Updated 4 October 2026 · Chrome extension edition" : "更新于 2026 年 10 月 4 日 · Chrome 扩展版"}</p><p>${en ? "Understand what stays in your browser, what reaches a connected service, and which choices are yours." : "了解哪些内容留在浏览器里，哪些会发送到连接的服务，以及你可以做哪些选择。"}</p></div><details class="mobile-toc"><summary>${en ? "On this page" : "本页目录"}</summary><ol>${toc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="${en ? "Contents" : "目录"}"><span>${en ? "CONTENTS" : "本页目录"}</span><ol>${toc}</ol></aside><article class="legal-content"><div class="legal-summary">${en ? "<strong>The essentials.</strong> The extension stores conversations and settings locally. Features can send relevant content to the providers and services you configure. Permissions, enabled capabilities and execution modes determine what it can access and do. This website’s demo is illustrative and sends no AI request." : "<strong>简要说明：</strong>扩展在本地保存会话与设置，相关能力可能向你配置的模型和服务发送必要内容。访问与操作范围取决于权限、已启用的能力和执行模式。官网演示仅作展示，不发送 AI 请求。"}</div>${sections.map((s, i) => `<section><h2 id="${s[0]}">${i + 1}. ${s[1]}</h2>${s[2]}</section>`).join("")}</article></div></main>${footer(locale)}`;
+  return `${header(locale, "privacy")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">${en ? "CLEAR INFORMATION. INFORMED CHOICES." : "清楚的信息，更知情的选择"}</span><h1>${en ? "Privacy policy." : "隐私政策。"}</h1><p class="page-meta">${en ? "Updated 5 October 2026 · Chrome extension edition" : "更新于 2026 年 10 月 5 日 · Chrome 扩展版"}</p><p>${en ? "Understand what stays in your browser, what reaches a connected service, and which choices are yours." : "了解哪些内容留在浏览器里，哪些会发送到连接的服务，以及你可以做哪些选择。"}</p></div><details class="mobile-toc"><summary>${en ? "On this page" : "本页目录"}</summary><ol>${toc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="${en ? "Contents" : "目录"}"><span>${en ? "CONTENTS" : "本页目录"}</span><ol>${toc}</ol></aside><article class="legal-content"><div class="legal-summary">${en ? "<strong>The essentials.</strong> The extension stores conversations and settings locally. Features can send relevant content to the providers and services you configure. Permissions, enabled capabilities and execution modes determine what it can access and do. This website’s demo is illustrative and sends no AI request." : "<strong>简要说明：</strong>扩展在本地保存会话与设置，相关能力可能向你配置的模型和服务发送必要内容。访问与操作范围取决于权限、已启用的能力和执行模式。官网演示仅作展示，不发送 AI 请求。"}</div>${sections.map((s, i) => `<section><h2 id="${s[0]}">${i + 1}. ${s[1]}</h2>${s[2]}</section>`).join("")}</article></div></main>${footer(locale)}`;
 }
