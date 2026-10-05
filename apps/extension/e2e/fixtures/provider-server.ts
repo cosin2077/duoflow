@@ -220,6 +220,11 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url === "/network-malformed") {
+        response.setHeader("content-type", "application/json");
+        response.end('{"api_key":"fixture-incomplete-secret","items":[1');
+        return;
+      }
       if (request.url === "/network-open") {
         response.setHeader("content-type", "text/plain");
         this.pending.add(response);
@@ -237,9 +242,11 @@ export class ProviderFixtureServer {
       if (request.url === "/network-start.js") {
         response.setHeader("content-type", "text/javascript");
         response.end(`
-          window.networkFixture = { earlyDone: false, fetchReturned: false, socketDone: false, sseDone: false };
+          window.networkFixture = { earlyDone: false, fetchReturned: false, socketDone: false, sseDone: false, timeoutDone: false };
           const fetchStart = fetch('/network-data?token=fixture-query-secret', { method: 'POST', headers: { authorization: 'Bearer fixture-header-secret' }, body: JSON.stringify({ password: 'fixture-body-secret' }) }).then(response => response.text());
-          const xhr = new XMLHttpRequest(); xhr.open('POST', '/network-data?stage=xhr'); xhr.setRequestHeader('x-trace-id', 'network-xhr-trace'); xhr.send('fixture-xhr-body');
+          const xhr = new XMLHttpRequest(); XMLHttpRequest.prototype.open.call(xhr, 'POST', '/network-data?stage=xhr', true); XMLHttpRequest.prototype.setRequestHeader.call(xhr, 'x-trace-id', 'network-xhr-trace'); XMLHttpRequest.prototype.send.call(xhr, 'fixture-xhr-body');
+          const timed = new XMLHttpRequest(); timed.open('GET', '/network-open'); timed.timeout = 100; timed.ontimeout = () => { window.networkFixture.timeoutDone = true; }; timed.send();
+          fetch('/network-malformed').then(response => response.text());
           const socket = new WebSocket(location.origin.replace('http', 'ws') + '/network-socket');
           socket.onopen = () => socket.send('network-ws-out'); socket.onmessage = () => { window.networkFixture.socketDone = true; socket.close(); };
           const events = new EventSource('/network-events'); events.onmessage = () => { window.networkFixture.sseDone = true; events.close(); };
