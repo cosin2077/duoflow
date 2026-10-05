@@ -1019,8 +1019,8 @@ export class ContentPageExecutor {
       case "cleanupModifications":
         return { removed: this.modifications.cleanup(command.ownerId) };
       case "networkLog":
-        if (command.action === "clear") return this.network.snapshot({ clear: true });
-        return this.network.snapshot({
+        if (command.action === "clear") return this.network.clear();
+        return this.network.read({
           ...(command.entryType === undefined ? {} : { type: command.entryType }),
           limit: command.limit,
         });

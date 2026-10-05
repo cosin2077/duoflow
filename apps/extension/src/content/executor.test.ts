@@ -11,6 +11,7 @@ import {
   uploadFileSizeViolation,
 } from "../features/page-control/upload-policy";
 import { ContentPageExecutor } from "./executor";
+import { installPageNetworkObserver } from "./network-observer";
 
 describe("ContentPageExecutor", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -1494,6 +1495,7 @@ describe("ContentPageExecutor", () => {
       transferSize: 120,
     } as PerformanceResourceTiming;
     const getEntries = vi.spyOn(performance, "getEntriesByType").mockReturnValue([entry]);
+    const hook = installPageNetworkObserver(window);
     const executor = new ContentPageExecutor(document, "document-1");
 
     const result = await executor.execute({ type: "networkLog", action: "snapshot" });
@@ -1509,6 +1511,8 @@ describe("ContentPageExecutor", () => {
       shown: 1,
     });
     expect(JSON.stringify(result)).not.toContain("network-secret");
+    executor.dispose();
+    hook.dispose();
     getEntries.mockRestore();
   });
 

@@ -118,3 +118,110 @@ test("observes parsing-time fetch/XHR/WS/SSE under CSP and keeps a streamed page
     delete providerServer.agentResponder;
   }
 });
+
+test("clears pre-boundary records and retains actual in-flight fetch/XHR completion without reissuing requests", async ({
+  extension,
+  providerServer,
+}) => {
+  const marker = crypto.randomUUID();
+  const fetchMarker = `${marker}-fetch`;
+  const xhrMarker = `${marker}-xhr`;
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (!prompt.startsWith("NETWORK_BARRIER_")) return undefined;
+    const currentUserIndex = messages.findLastIndex(
+      (message) => message.role === "user" && message.content === prompt,
+    );
+    const currentTool = messages
+      .slice(currentUserIndex + 1)
+      .some((message) => message.role === "tool");
+    if (currentTool) return { content: "Network barrier tool completed" };
+    return {
+      name: "network_log",
+      args: prompt === "NETWORK_BARRIER_CLEAR" ? { clear: true } : { limit: 100 },
+    };
+  };
+  const execute = async (prompt: string) => {
+    const before = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
+    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect
+      .poll(
+        async () =>
+          (await extension.toolCalls("network_log")).find((call) => !before.has(call.id))?.status,
+      )
+      .toBe("committed");
+    await expect
+      .poll(async () => (await extension.runStatuses()).every((status) => status === "completed"))
+      .toBe(true);
+    const call = (await extension.toolCalls("network_log")).find((call) => !before.has(call.id));
+    if (!call?.observation)
+      throw new Error("Network barrier did not return its actual tool observation");
+    return JSON.parse(call.observation) as {
+      cleared?: number;
+      entries?: Array<{ type: string; phase?: string; url?: string; summary?: string }>;
+    };
+  };
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.evaluate(
+      ({ fetchMarker, xhrMarker }) => {
+        Reflect.set(window, "networkBarrierDone", { fetch: false, xhr: false });
+        void fetch(`/network-barrier-hold/${fetchMarker}`)
+          .then((response) => response.text())
+          .then(() => {
+            Reflect.get(window, "networkBarrierDone").fetch = true;
+          });
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", `/network-barrier-hold/${xhrMarker}`);
+        xhr.onload = () => {
+          Reflect.get(window, "networkBarrierDone").xhr = true;
+        };
+        xhr.send();
+      },
+      { fetchMarker, xhrMarker },
+    );
+    await expect.poll(() => providerServer.barrierRequests.get(fetchMarker)).toBe(1);
+    await expect.poll(() => providerServer.barrierRequests.get(xhrMarker)).toBe(1);
+    const before = await execute("NETWORK_BARRIER_BEFORE");
+    expect(before.entries).toContainEqual(
+      expect.objectContaining({ phase: "request", url: expect.stringContaining(fetchMarker) }),
+    );
+    const cleared = await execute("NETWORK_BARRIER_CLEAR");
+    expect(cleared.cleared).toBeGreaterThan(0);
+    const empty = await execute("NETWORK_BARRIER_EMPTY");
+    expect(empty.entries?.some(({ url }) => url?.includes(marker))).toBe(false);
+    providerServer.releaseBarrier(fetchMarker);
+    providerServer.releaseBarrier(xhrMarker);
+    await expect
+      .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkBarrierDone")))
+      .toMatchObject({ fetch: true, xhr: true });
+    const after = await execute("NETWORK_BARRIER_AFTER");
+    expect(after.entries).toContainEqual(
+      expect.objectContaining({
+        phase: "response",
+        url: expect.stringContaining(fetchMarker),
+        summary: `barrier-response-${fetchMarker}`,
+      }),
+    );
+    expect(after.entries).toContainEqual(
+      expect.objectContaining({
+        type: "xhr",
+        phase: "response",
+        url: expect.stringContaining(xhrMarker),
+        summary: `barrier-response-${xhrMarker}`,
+      }),
+    );
+    expect(
+      after.entries?.some(({ phase, url }) => phase === "request" && url?.includes(marker)),
+    ).toBe(false);
+    expect(providerServer.barrierRequests.get(fetchMarker)).toBe(1);
+    expect(providerServer.barrierRequests.get(xhrMarker)).toBe(1);
+    await extension.page.reload();
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const navigated = await execute("NETWORK_BARRIER_NAVIGATED");
+    expect(navigated.entries?.some(({ url }) => url?.includes(marker))).toBe(false);
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});

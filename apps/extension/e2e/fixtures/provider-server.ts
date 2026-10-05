@@ -163,6 +163,8 @@ export class ProviderFixtureServer {
   private networkSockets?: InstanceType<typeof WebSocketServer>;
   private secondary?: Server;
   private pending = new Set<ServerResponse>();
+  readonly barrierRequests = new Map<string, number>();
+  private barrierResponses = new Map<string, ServerResponse>();
   primaryUrl = "";
   secondaryUrl = "";
   private serverConfig?: unknown;
@@ -218,6 +220,17 @@ export class ProviderFixtureServer {
             password: "fixture-response-secret",
           }),
         );
+        return;
+      }
+      if (request.url?.startsWith("/network-barrier-hold/")) {
+        const marker = request.url.slice("/network-barrier-hold/".length);
+        this.barrierRequests.set(marker, (this.barrierRequests.get(marker) ?? 0) + 1);
+        this.barrierResponses.set(marker, response);
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          this.barrierResponses.delete(marker);
+        });
         return;
       }
       if (request.url === "/network-malformed") {
@@ -1318,6 +1331,13 @@ export class ProviderFixtureServer {
 
   requestCount(prompt: string): number {
     return this.requests.get(prompt) ?? 0;
+  }
+
+  releaseBarrier(marker: string): void {
+    const response = this.barrierResponses.get(marker);
+    if (!response) throw new Error("Held network fixture response is unavailable");
+    response.setHeader("content-type", "text/plain");
+    response.end(`barrier-response-${marker}`);
   }
 
   async stop(): Promise<void> {

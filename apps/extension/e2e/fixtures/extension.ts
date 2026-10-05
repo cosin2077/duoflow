@@ -38,6 +38,7 @@ interface StoredArtifact {
 }
 
 interface StoredToolCall {
+  id: string;
   name: string;
   status: string;
   idempotencyKey: string;

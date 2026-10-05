@@ -7,6 +7,7 @@ const MAX_SUMMARY_CHARS = 2_000;
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 const SAMPLE_TIMEOUT_MS = 1_000;
 const MAX_ACTIVE_SAMPLES = 2;
+const NETWORK_BARRIER_TIMEOUT_MS = 1_000;
 
 export const PAGE_OBSERVER_CHANNEL = "web-assist-page-observer.v1";
 
@@ -216,8 +217,28 @@ function elementText(element: Element): string {
     .slice(0, 80);
 }
 
+interface BufferedObservation {
+  order: number;
+  entry: NetworkObservation;
+  pageSequence?: number;
+}
+interface NetworkBarrierResult {
+  sequence: number;
+  discarded: number;
+}
+interface NetworkBarrierWaiter {
+  direction: "flushed" | "cleared";
+  resolve(result: NetworkBarrierResult): void;
+  reject(error: Error): void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 export class NetworkObserver {
-  private readonly entries: NetworkObservation[] = [];
+  private readonly entries: BufferedObservation[] = [];
+  private readonly barriers = new Map<string, NetworkBarrierWaiter>();
+  private clearedPageSequence = 0;
+  private disposed = false;
+  private observationOrder = 0;
   private readonly mutationObserver?: MutationObserver;
   private mutationTimer?: ReturnType<typeof setTimeout>;
   private pendingMutations: string[] = [];
@@ -251,6 +272,72 @@ export class NetworkObserver {
     }
   }
 
+  private requestBarrier(direction: "flush" | "clear"): Promise<NetworkBarrierResult> {
+    if (this.disposed) return Promise.reject(new Error("Network observer has been disposed"));
+    // The passive MAIN hook follows the upstream top-document scope.
+    if (this.target.top && this.target.top !== this.target)
+      return Promise.resolve({ sequence: this.clearedPageSequence, discarded: 0 });
+    const requestId = crypto.randomUUID();
+    return new Promise<NetworkBarrierResult>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.barriers.delete(requestId);
+        reject(new Error(`Network ${direction} acknowledgement timed out`));
+      }, NETWORK_BARRIER_TIMEOUT_MS);
+      this.barriers.set(requestId, {
+        direction: direction === "flush" ? "flushed" : "cleared",
+        resolve,
+        reject,
+        timer,
+      });
+      try {
+        this.target.postMessage({ channel: PAGE_OBSERVER_CHANNEL, direction, requestId }, "*");
+      } catch (error) {
+        clearTimeout(timer);
+        this.barriers.delete(requestId);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
+
+  async read(options: Omit<NetworkSnapshotOptions, "clear"> = {}): Promise<NetworkSnapshot> {
+    await this.requestBarrier("flush");
+    if (this.disposed) throw new Error("Network observer has been disposed");
+    const records = this.mutationObserver?.takeRecords() ?? [];
+    if (records.length > 0) this.onMutations(records);
+    this.flushMutations();
+    return this.snapshot(options);
+  }
+
+  async clear(): Promise<{ cleared: number }> {
+    if (this.disposed) throw new Error("Network observer has been disposed");
+    const records = this.mutationObserver?.takeRecords() ?? [];
+    if (records.length > 0) this.onMutations(records);
+    this.flushMutations();
+    const order = this.observationOrder;
+    const resourceCutoff = this.performance.now();
+    const oldResources = this.resourceEntries().filter(
+      (entry) => entry.startTime + entry.duration <= resourceCutoff,
+    ).length;
+    const { sequence, discarded } = await this.requestBarrier("clear");
+    if (this.disposed) throw new Error("Network observer has been disposed");
+    this.clearedPageSequence = Math.max(this.clearedPageSequence, sequence);
+    this.resourceCutoff = Math.max(this.resourceCutoff, resourceCutoff);
+    let removed = 0;
+    for (let index = this.entries.length - 1; index >= 0; index--) {
+      const row = this.entries[index];
+      if (
+        row &&
+        (row.pageSequence === undefined
+          ? row.order <= order
+          : row.pageSequence <= this.clearedPageSequence)
+      ) {
+        this.entries.splice(index, 1);
+        removed++;
+      }
+    }
+    return { cleared: oldResources + removed + discarded };
+  }
+
   snapshot(options: NetworkSnapshotOptions & { clear: true }): { cleared: number };
   snapshot(options?: NetworkSnapshotOptions & { clear?: false }): NetworkSnapshot;
   snapshot(options: NetworkSnapshotOptions = {}): NetworkSnapshot | { cleared: number } {
@@ -266,13 +353,15 @@ export class NetworkObserver {
       this.lastClickTime = Number.NEGATIVE_INFINITY;
       return { cleared };
     }
-    const combined = [...resources, ...this.entries].sort((left, right) => {
-      const timestamp = (entry: NetworkObservation) =>
-        "timestamp" in entry
-          ? entry.timestamp
-          : this.performance.timeOrigin + entry.startTime + entry.duration;
-      return timestamp(left) - timestamp(right);
-    });
+    const combined = [...resources, ...this.entries.map(({ entry }) => entry)].sort(
+      (left, right) => {
+        const timestamp = (entry: NetworkObservation) =>
+          "timestamp" in entry
+            ? entry.timestamp
+            : this.performance.timeOrigin + entry.startTime + entry.duration;
+        return timestamp(left) - timestamp(right);
+      },
+    );
     const filtered = options.type ? combined.filter(({ type }) => type === options.type) : combined;
     const limit = Math.min(Math.max(options.limit ?? 30, 1), 100);
     const entries = filtered.slice(-limit);
@@ -280,6 +369,13 @@ export class NetworkObserver {
   }
 
   dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const barrier of this.barriers.values()) {
+      clearTimeout(barrier.timer);
+      barrier.reject(new Error("Network observer has been disposed"));
+    }
+    this.barriers.clear();
     this.target.removeEventListener("message", this.onMessage);
     this.document.removeEventListener("click", this.onClick, true);
     this.mutationObserver?.disconnect();
@@ -307,15 +403,19 @@ export class NetworkObserver {
       });
   }
 
-  private push(entry: NetworkObservation): void {
-    this.entries.push(entry);
-    let size = this.entries.reduce((total, item) => total + entrySize(item), 0);
+  private push(entry: NetworkObservation, pageSequence?: number): void {
+    this.entries.push({
+      entry,
+      order: ++this.observationOrder,
+      ...(pageSequence === undefined ? {} : { pageSequence }),
+    });
+    let size = this.entries.reduce((total, item) => total + entrySize(item.entry), 0);
     while (
       this.entries.length > MAX_ENTRIES ||
       (size > MAX_BUFFER_CHARS && this.entries.length > 20)
     ) {
       const removed = this.entries.shift();
-      if (removed) size -= entrySize(removed);
+      if (removed) size -= entrySize(removed.entry);
     }
   }
 
@@ -329,9 +429,46 @@ export class NetworkObserver {
       this.announceReady();
       return;
     }
-    if (message.direction !== "observation") return;
+    if (
+      (message.direction === "flushed" || message.direction === "cleared") &&
+      typeof message.requestId === "string"
+    ) {
+      const barrier = this.barriers.get(message.requestId);
+      if (!barrier || barrier.direction !== message.direction) return;
+      if (message.ok !== true) {
+        clearTimeout(barrier.timer);
+        this.barriers.delete(message.requestId);
+        barrier.reject(new Error("Network observations could not be delivered"));
+        return;
+      }
+      if (
+        typeof message.sequence !== "number" ||
+        !Number.isSafeInteger(message.sequence) ||
+        message.sequence < 0
+      )
+        return;
+      clearTimeout(barrier.timer);
+      this.barriers.delete(message.requestId);
+      barrier.resolve({
+        sequence: message.sequence,
+        discarded:
+          typeof message.discarded === "number" &&
+          Number.isSafeInteger(message.discarded) &&
+          message.discarded >= 0
+            ? message.discarded
+            : 0,
+      });
+      return;
+    }
+    if (
+      message.direction !== "observation" ||
+      typeof message.sequence !== "number" ||
+      !Number.isSafeInteger(message.sequence) ||
+      message.sequence <= this.clearedPageSequence
+    )
+      return;
     const entry = pageObservation(message.entry, this.target.location.href);
-    if (entry) this.push(entry);
+    if (entry) this.push(entry, message.sequence);
   };
 
   private readonly onClick = (event: MouseEvent): void => {
@@ -365,6 +502,13 @@ export class NetworkObserver {
       timestamp: now,
     });
   };
+
+  private flushMutations(): void {
+    if (this.mutationTimer !== undefined) clearTimeout(this.mutationTimer);
+    delete this.mutationTimer;
+    const summary = this.pendingMutations.splice(0).join("；");
+    if (summary) this.push({ type: "dom", summary, timestamp: Date.now() });
+  }
 
   private readonly onMutations = (mutations: MutationRecord[]): void => {
     for (const mutation of mutations) {
@@ -404,11 +548,7 @@ export class NetworkObserver {
     }
     if (this.pendingMutations.length === 0) return;
     if (this.mutationTimer !== undefined) clearTimeout(this.mutationTimer);
-    this.mutationTimer = setTimeout(() => {
-      delete this.mutationTimer;
-      const summary = this.pendingMutations.splice(0).join("；");
-      if (summary) this.push({ type: "dom", summary, timestamp: Date.now() });
-    }, 300);
+    this.mutationTimer = setTimeout(() => this.flushMutations(), 300);
   };
 }
 
@@ -521,16 +661,18 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   const restores: Array<() => void> = [];
   let disposed = false;
   let ready = false;
-  const queue: PageNetworkObservation[] = [];
+  const queue: Array<{ entry: PageNetworkObservation; sequence: number }> = [];
+  let sequence = 0;
   let queuedChars = 0;
   const flush = () => {
     if (!ready || disposed) return;
     while (queue.length > 0) {
-      const entry = queue[0];
-      if (!entry) break;
+      const row = queue[0];
+      if (!row) break;
+      const { entry, sequence } = row;
       try {
         target.postMessage(
-          { channel: PAGE_OBSERVER_CHANNEL, direction: "observation", entry },
+          { channel: PAGE_OBSERVER_CHANNEL, direction: "observation", entry, sequence },
           "*",
         );
       } catch {
@@ -550,23 +692,57 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       typeof message !== "object" ||
       !("channel" in message) ||
       message.channel !== PAGE_OBSERVER_CHANNEL ||
-      !("direction" in message) ||
-      message.direction !== "ready"
+      !("direction" in message)
     )
       return;
-    ready = true;
-    flush();
+    if (message.direction === "ready") {
+      ready = true;
+      flush();
+      return;
+    }
+    if (
+      (message.direction !== "flush" && message.direction !== "clear") ||
+      !("requestId" in message) ||
+      typeof message.requestId !== "string" ||
+      message.requestId.length === 0 ||
+      message.requestId.length > 256
+    )
+      return;
+    const discarded = message.direction === "clear" ? queue.length : 0;
+    if (message.direction === "clear") {
+      queue.length = 0;
+      queuedChars = 0;
+    } else {
+      ready = true;
+      flush();
+    }
+    try {
+      target.postMessage(
+        {
+          channel: PAGE_OBSERVER_CHANNEL,
+          direction: message.direction === "clear" ? "cleared" : "flushed",
+          requestId: message.requestId,
+          sequence,
+          discarded,
+          ok: queue.length === 0,
+        },
+        "*",
+      );
+    } catch {
+      /* The observer's bounded deadline reports a missing acknowledgement. */
+    }
   };
   target.addEventListener("message", onReady);
   const post = (entry: PageNetworkObservation) => {
     if (disposed || !isNetworkUrl(entry.url, target.location.href)) return;
     try {
       const safe = { ...entry, url: redactNetworkUrl(entry.url, target.location.href) };
-      queue.push(safe);
+      sequence++;
+      queue.push({ entry: safe, sequence });
       queuedChars += entrySize(safe);
       while (queue.length > MAX_ENTRIES || (queuedChars > MAX_BUFFER_CHARS && queue.length > 20)) {
         const removed = queue.shift();
-        if (removed) queuedChars -= entrySize(removed);
+        if (removed) queuedChars -= entrySize(removed.entry);
       }
       flush();
     } catch {
