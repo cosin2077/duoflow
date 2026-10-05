@@ -1,6 +1,10 @@
 import { createId, RpcRequestSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { assertPageConsoleCommandAck, createPageConsoleCaptureRoute } from "./console-capture";
+import {
+  assertPageConsoleCommandAck,
+  createPageConsoleCaptureRoute,
+  executePageConsoleCommand,
+} from "./console-capture";
 
 const entry = { sequence: 1, level: "warn", text: "page warning", timestamp: 123 };
 const binding = {
@@ -22,13 +26,18 @@ function createRoute() {
   const record = vi.fn();
   const ready = vi.fn();
   const replace = vi.fn();
-  const route = createPageConsoleCaptureRoute({
+  const capture = createPageConsoleCaptureRoute({
     extensionId: "extension-id",
     getDocument: () => binding,
     record,
     replace,
     ready,
   });
+  const route = (
+    message: unknown,
+    sender: Parameters<typeof capture>[1],
+    physicalDocumentId = "chrome-document-1",
+  ) => capture(message, sender, physicalDocumentId);
   return { route, record, replace, ready };
 }
 
@@ -107,6 +116,68 @@ describe("page console capture RPC", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("rejects a late batch when the physical Chrome document already differs from the registry", () => {
+    const { route, record } = createRoute();
+    expect(
+      route(
+        request({ documentId: "document-1", entries: [entry] }),
+        { id: "extension-id", documentId: "chrome-document-1", frameId: 0, tab: { id: 9 } },
+        "new-chrome-document",
+      ),
+    ).toMatchObject({ ok: false, error: { code: "STALE_TARGET" } });
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it.each(["clear", "flush"] as const)(
+    "rejects an old-document %s acknowledgement after navigation",
+    async (command) => {
+      const response = Promise.withResolvers<unknown>();
+      let current = { ...binding };
+      const clear = vi.fn();
+      const sent = Promise.withResolvers<void>();
+      const result = executePageConsoleCommand(9, command, {
+        getDocument: () => current,
+        isCurrentDocument: async () => true,
+        clear,
+        send: () => {
+          sent.resolve();
+          return response.promise;
+        },
+      });
+      await sent.promise;
+      current = { ...binding, documentId: "new-document", chromeDocumentId: "new-chrome-document" };
+      response.resolve({ cleared: true, flushed: true, sequence: 500 });
+      await expect(result).rejects.toMatchObject({ code: "STALE_TARGET" });
+      expect(clear.mock.calls).toEqual(command === "clear" ? [[9]] : []);
+    },
+  );
+
+  it("commits a current-document clear acknowledgement using its sequence barrier", async () => {
+    const clear = vi.fn();
+    await executePageConsoleCommand(9, "clear", {
+      getDocument: () => binding,
+      isCurrentDocument: async () => true,
+      clear,
+      send: async () => ({ cleared: true, sequence: 4 }),
+    });
+    expect(clear.mock.calls).toEqual([[9], [9, 4]]);
+  });
+
+  it("rejects a changed physical document before clearing even when the registry is stale", async () => {
+    const clear = vi.fn();
+    const send = vi.fn();
+    await expect(
+      executePageConsoleCommand(9, "clear", {
+        getDocument: () => binding,
+        isCurrentDocument: async () => false,
+        clear,
+        send,
+      }),
+    ).rejects.toMatchObject({ code: "STALE_TARGET" });
+    expect(clear).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("marks continuous capture ready only for the registered document", () => {
     const { route, ready, record } = createRoute();
     const response = route(request({ documentId: "document-1" }, "console.capture.ready"), {
@@ -130,12 +201,16 @@ describe("page console capture RPC", () => {
       replace: vi.fn(),
       ready,
     });
-    const response = route(request({ documentId: "document-1" }, "console.capture.ready"), {
-      id: "extension-id",
-      documentId: "chrome-document-1",
-      frameId: 0,
-      tab: { id: 9 },
-    });
+    const response = route(
+      request({ documentId: "document-1" }, "console.capture.ready"),
+      {
+        id: "extension-id",
+        documentId: "chrome-document-1",
+        frameId: 0,
+        tab: { id: 9 },
+      },
+      "chrome-document-1",
+    );
 
     expect(response).toMatchObject({ ok: true, value: { ready: true } });
     expect(ready).toHaveBeenCalledWith(9);

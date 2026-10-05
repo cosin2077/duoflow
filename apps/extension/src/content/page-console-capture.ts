@@ -201,7 +201,7 @@ export function installPageConsoleCapture(target: MainWorldTarget): InstalledPag
           // Diagnostic capture must not change page console behavior.
         }
       }
-      return Reflect.apply(original, this, args);
+      return Reflect.apply(original, target.console, args);
     };
     try {
       target.console[level] = wrapped as (typeof target.console)[typeof level];

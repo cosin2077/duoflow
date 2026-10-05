@@ -212,3 +212,14 @@ test("captures all five levels and the exact 500-row MAIN-world history with the
   expect(snapshots.unicode.entries).toHaveLength(500);
   expect(snapshots.unicode.entries.at(-1)?.text).toBe("[web-aſſist] page text");
 });
+
+test("returns diagnostic-like page text after an empty first argument through the real console tool", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.evaluate(() => console.log("", "[web-assist] page second argument"));
+  const result = await readConsole(extension, "[web-assist] page second argument");
+  expect(result.logs.map(({ text }) => text)).toContain(" [web-assist] page second argument");
+});
