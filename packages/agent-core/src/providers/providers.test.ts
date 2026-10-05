@@ -170,6 +170,38 @@ async function captureSessionHeader(
 }
 
 describe("model provider adapters", () => {
+  it.each(["openai-compatible", "anthropic", "gemini"] as const)(
+    "keeps %s budget provenance out of the actual API body",
+    async (kind) => {
+      let body = "";
+      const fetch: ProviderFetch = vi.fn(async (_input, init) => {
+        body = String(init?.body);
+        return fragmentedResponse(
+          await fixture(
+            kind === "anthropic"
+              ? "anthropic-stream.txt"
+              : kind === "gemini"
+                ? "gemini-stream.txt"
+                : "openai-tool-stream.txt",
+          ),
+        );
+      });
+      const provider =
+        kind === "anthropic"
+          ? new AnthropicProvider(profile(kind), fetch)
+          : kind === "gemini"
+            ? new GeminiProvider(profile(kind), fetch)
+            : new OpenAiCompatibleProvider(profile(kind), fetch);
+      await collect(provider, new AbortController().signal, {
+        messages: [{ role: "user", content: "question", sourceMessageId: createId("message") }],
+        tools: [],
+      });
+      expect(body).not.toContain("sourceMessageId");
+      expect(body).not.toContain("message_");
+      expect(body).toContain("question");
+    },
+  );
+
   it.each([
     ["openai-compatible", "openai-tool-stream.txt"],
     ["anthropic", "anthropic-stream.txt"],

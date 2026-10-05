@@ -246,7 +246,7 @@ for (const { successful, restart } of [
       (attempt) => attempt.prompt === prompt,
     );
     expect(attempts.map((attempt) => attempt.summarized)).toEqual(
-      successful ? [false, true] : [false],
+      successful ? [false, true] : [false, false],
     );
     if (successful) expect(attempts[1]?.contentChars).toBeLessThan(attempts[0]?.contentChars ?? 0);
     const stored = await extension.messages();
@@ -254,3 +254,57 @@ for (const { successful, restart } of [
     expect(stored.some((message) => message.content === prompt)).toBe(true);
   });
 }
+
+test("continues once after failed soft compaction when the complete request is inside the hard budget", async ({
+  extension,
+  providerServer,
+}) => {
+  let summaryCalls = 0;
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (String(messages[0]?.content).startsWith("你是对话摘要助手")) {
+      summaryCalls++;
+      return { content: "" };
+    }
+    if (prompt === "BUDGET_PROBE") return { content: "baseline ready" };
+    if (prompt.startsWith("BUDGET_SOFT:")) return { content: "硬预算内请求正常完成" };
+    return undefined;
+  };
+  await extension.configureProvider(providerServer.primaryUrl);
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+  await composer.fill("BUDGET_PROBE");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByText("baseline ready", { exact: true })).toBeVisible();
+  const runs = await extension.rpc<Array<{ id: string }>>("run.list", {});
+  const run = runs[0];
+  if (!run) throw new Error("Probe run missing");
+  const snapshot = await extension.rpc<{ usageContext?: { tokens?: number } }>("agent.get", {
+    runId: run.id,
+  });
+  const baseline = snapshot.usageContext?.tokens;
+  if (baseline === undefined) throw new Error("Complete request estimate missing");
+  const contextWindow = Math.max(16384, Math.ceil((baseline + 4000) / 0.7));
+  await extension.rpc("settings.provider.save", {
+    profile: {
+      id: "e2e",
+      name: "Soft gate fixture",
+      kind: "openai-compatible",
+      baseUrl: `${providerServer.primaryUrl}/v1`,
+      model: "e2e-agent",
+      apiKey: "e2e-local-key",
+      contextWindow,
+    },
+  });
+  const prompt = `BUDGET_SOFT:${"文".repeat(4000)}`;
+  await composer.fill(prompt);
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(extension.page.getByText("硬预算内请求正常完成", { exact: true })).toBeVisible();
+  expect(summaryCalls).toBeGreaterThan(0);
+  expect(providerServer.requestCount(prompt)).toBe(1);
+  await expect(
+    extension.page.getByText("历史压缩未完成，已保留完整历史；可在任务结束后重试。", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  expect((await extension.messages()).some((message) => message.content === prompt)).toBe(true);
+});

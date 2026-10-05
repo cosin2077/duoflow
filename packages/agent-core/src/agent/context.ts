@@ -2,6 +2,8 @@ import type { CanonicalMessage } from "@web-assist/contracts";
 import {
   type Conversation,
   type ProviderProfile,
+  resolveProviderContextCompactionThreshold,
+  resolveProviderContextInputLimit,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
   resolveContextCalibrationFactor as resolveStoredContextCalibrationFactor,
@@ -15,9 +17,15 @@ export interface ContextProjectionOptions {
   outputReserveTokens?: number;
   calibrationFactor?: number;
   fixedInputTokens?: number;
+  completeHistory?: boolean;
 }
 
-export { resolveProviderContextWindow, resolveProviderMaxOutputTokens };
+export {
+  resolveProviderContextCompactionThreshold,
+  resolveProviderContextInputLimit,
+  resolveProviderContextWindow,
+  resolveProviderMaxOutputTokens,
+};
 
 function estimateTextTokens(value: string): number {
   let ascii = 0;
@@ -205,7 +213,9 @@ export function projectModelContext(
       ? savedProjectionBudget
       : resolveRecentHistoryProjectionBudget(options.contextWindow);
   let selectedMessages: CanonicalMessage[];
-  if (summaryHasBoundary && summaryBoundaryIndex < 0) {
+  if (options.completeHistory) {
+    selectedMessages = [...conversation];
+  } else if (summaryHasBoundary && summaryBoundaryIndex < 0) {
     selectedMessages = [...conversation];
   } else if (summaryBoundaryIndex >= 0) {
     const stableBudget = Math.min(budget, Math.max(requiredTokens, prefixBudget));
