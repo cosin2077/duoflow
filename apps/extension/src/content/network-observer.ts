@@ -100,11 +100,8 @@ export function redactObservationSummary(input: string): string {
   try {
     return JSON.stringify(redactStructured(JSON.parse(input))).slice(0, MAX_SUMMARY_CHARS);
   } catch {
-    if (
-      /^\s*[[{]/u.test(input) &&
-      /"[^"\n]*(?:token|password|secret|credential|authorization|cookie)[^"\n]*"\s*:/iu.test(input)
-    )
-      return "[incomplete sensitive JSON omitted]";
+    // Partial JSON cannot be safely traversed; never fall back to raw object/array text.
+    if (/^\s*[[{]/u.test(input)) return "[incomplete JSON omitted]";
     return String(redactStructured(input)).slice(0, MAX_SUMMARY_CHARS);
   }
 }
@@ -117,7 +114,7 @@ export function redactNetworkUrl(input: string, base = location.href): string {
     }
     url.username = "";
     url.password = "";
-    return url.toString();
+    return url.toString().slice(0, 4000);
   } catch {
     return "[invalid-url]";
   }
@@ -159,7 +156,9 @@ function pageObservation(input: unknown, base: string): PageNetworkObservation |
     ...(value.direction === "in" || value.direction === "out"
       ? { direction: value.direction }
       : {}),
-    ...(typeof value.note === "string" ? { note: value.note.slice(0, 300) } : {}),
+    ...(typeof value.note === "string"
+      ? { note: redactObservationSummary(value.note).slice(0, 300) }
+      : {}),
   };
 }
 
@@ -518,6 +517,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   const originalWebSocket = page.WebSocket;
   const originalEventSource = page.EventSource;
   const samples = new Set<AbortController>();
+  const activeXhrCleanups = new Set<() => void>();
   const restores: Array<() => void> = [];
   let disposed = false;
   let ready = false;
@@ -660,7 +660,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         if (metadata) post({ type: "fetch", phase: "error", ...metadata, timestamp: Date.now() });
         throw error;
       }
-      if (metadata) {
+      if (metadata && !disposed) {
         try {
           observeResponse(response, metadata);
         } catch {
@@ -672,126 +672,163 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     install("fetch", observedFetch);
   }
   if (typeof originalXhr === "function") {
-    const observedXhr = new Proxy(originalXhr, {
-      construct(targetConstructor, args, newTarget) {
-        const xhr = Reflect.construct(targetConstructor, args, newTarget) as XMLHttpRequest;
+    const prototype = originalXhr.prototype;
+    const originalOpen = prototype.open;
+    const originalSend = prototype.send;
+    const originalSetHeader = prototype.setRequestHeader;
+    interface XhrState {
+      method: string;
+      url: string;
+      headers: Record<string, string>;
+      cleanup(): void;
+    }
+    const states = new WeakMap<XMLHttpRequest, XhrState>();
+    const stateFor = (xhr: XMLHttpRequest) => {
+      let state = states.get(xhr);
+      if (!state) {
+        state = { method: "GET", url: "", headers: {}, cleanup() {} };
+        states.set(xhr, state);
+      }
+      return state;
+    };
+    const wrap = (
+      name: "open" | "send" | "setRequestHeader",
+      value: (...args: never[]) => unknown,
+    ) => {
+      const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
+      try {
+        Object.defineProperty(prototype, name, {
+          ...descriptor,
+          configurable: true,
+          writable: true,
+          value,
+        });
+      } catch {
+        return;
+      }
+      restores.push(() => {
+        if (Reflect.get(prototype, name) !== value) return;
         try {
-          const open = xhr.open;
-          const send = xhr.send;
-          const setHeader = xhr.setRequestHeader;
-          let method = "GET";
-          let url = "";
-          let headers: Record<string, string> = {};
-          let cleanup = () => {};
-          Object.defineProperty(xhr, "open", {
-            configurable: true,
-            writable: true,
-            value(this: XMLHttpRequest, ...argumentsList: unknown[]) {
-              const result = Reflect.apply(open, this, argumentsList);
-              cleanup();
-              headers = {};
-              try {
-                method = String(argumentsList[0] ?? "GET").toUpperCase();
-                url = String(argumentsList[1] ?? "");
-              } catch {
-                method = "GET";
-                url = "";
-              }
-              return result;
-            },
-          });
-          Object.defineProperty(xhr, "setRequestHeader", {
-            configurable: true,
-            writable: true,
-            value(this: XMLHttpRequest, name: string, value: string) {
-              const result = Reflect.apply(setHeader, this, [name, value]);
-              try {
-                headers[String(name).slice(0, 100)] = SENSITIVE_PARAMETER.test(String(name))
-                  ? "[redacted]"
-                  : redactObservationSummary(String(value)).slice(0, 500);
-              } catch {
-                /* Original header accepted. */
-              }
-              return result;
-            },
-          });
-          Object.defineProperty(xhr, "send", {
-            configurable: true,
-            writable: true,
-            value(this: XMLHttpRequest, ...argumentsList: unknown[]) {
-              cleanup();
-              const requestMethod = method;
-              const requestUrl = url;
-              let settled = false;
-              const finish = (phase: "response" | "error") => {
-                if (settled) return;
-                settled = true;
-                cleanup();
-                try {
-                  const contentType = this.getResponseHeader("content-type") ?? "";
-                  const summary = /event-stream/iu.test(contentType)
-                    ? undefined
-                    : redactObservationSummary(this.responseText ?? "");
-                  post({
-                    type: "xhr",
-                    phase,
-                    method: requestMethod,
-                    url: requestUrl,
-                    status: this.status,
-                    contentType,
-                    timestamp: Date.now(),
-                    ...(summary === undefined ? {} : { summary }),
-                  });
-                } catch {
-                  post({
-                    type: "xhr",
-                    phase,
-                    method: requestMethod,
-                    url: requestUrl,
-                    timestamp: Date.now(),
-                    note: "response body unavailable",
-                  });
-                }
-              };
-              const load = () => finish("response");
-              const error = () => finish("error");
-              cleanup = () => {
-                this.removeEventListener("load", load);
-                this.removeEventListener("error", error);
-                this.removeEventListener("abort", error);
-              };
-              this.addEventListener("load", load);
-              this.addEventListener("error", error);
-              this.addEventListener("abort", error);
-              try {
-                const summary = requestSummary(argumentsList[0]);
-                post({
-                  type: "xhr",
-                  phase: "request",
-                  method: requestMethod,
-                  url: requestUrl,
-                  timestamp: Date.now(),
-                  ...(Object.keys(headers).length ? { headers: { ...headers } } : {}),
-                  ...(summary === undefined ? {} : { summary }),
-                });
-              } catch {
-                /* Metadata is best-effort. */
-              }
-              try {
-                return Reflect.apply(send, this, argumentsList);
-              } catch (cause) {
-                cleanup();
-                throw cause;
-              }
-            },
+          if (descriptor) Object.defineProperty(prototype, name, descriptor);
+          else Reflect.deleteProperty(prototype, name);
+        } catch {
+          /* Keep a host replacement. */
+        }
+      });
+    };
+    wrap("open", function (this: XMLHttpRequest, ...args: unknown[]) {
+      const result = Reflect.apply(originalOpen, this, args);
+      if (disposed) return result;
+      try {
+        stateFor(this).cleanup();
+        states.set(this, {
+          method: String(args[0] ?? "GET").toUpperCase(),
+          url: String(args[1] ?? ""),
+          headers: {},
+          cleanup() {},
+        });
+      } catch {
+        /* Preserve the successful original open. */
+      }
+      return result;
+    });
+    wrap("setRequestHeader", function (this: XMLHttpRequest, name: string, value: string) {
+      const result = Reflect.apply(originalSetHeader, this, [name, value]);
+      if (disposed) return result;
+      try {
+        const state = stateFor(this);
+        if (Object.keys(state.headers).length < 100)
+          state.headers[String(name).slice(0, 100)] = SENSITIVE_PARAMETER.test(String(name))
+            ? "[redacted]"
+            : redactObservationSummary(String(value)).slice(0, 500);
+      } catch {
+        /* The original header was accepted. */
+      }
+      return result;
+    });
+    wrap("send", function (this: XMLHttpRequest, ...args: unknown[]) {
+      if (disposed) return Reflect.apply(originalSend, this, args);
+      const state = stateFor(this);
+      state.cleanup();
+      let settled = false;
+      const finish = (phase: "response" | "error") => {
+        if (settled || disposed) return;
+        state.cleanup();
+        try {
+          const contentType = this.getResponseHeader("content-type") ?? "";
+          const summary = /event-stream/iu.test(contentType)
+            ? undefined
+            : redactObservationSummary(this.responseText ?? "");
+          post({
+            type: "xhr",
+            phase,
+            method: state.method,
+            url: state.url,
+            status: this.status,
+            contentType,
+            timestamp: Date.now(),
+            ...(summary === undefined ? {} : { summary }),
           });
         } catch {
-          /* Uninstrumentable host objects remain usable. */
+          post({
+            type: "xhr",
+            phase,
+            method: state.method,
+            url: state.url,
+            timestamp: Date.now(),
+            note: "response body unavailable",
+          });
         }
-        return xhr;
-      },
+      };
+      const load = () => finish("response");
+      const error = () => finish("error");
+      const cleanup = () => {
+        settled = true;
+        activeXhrCleanups.delete(cleanup);
+        for (const [event, listener] of [
+          ["load", load],
+          ["error", error],
+          ["abort", error],
+          ["timeout", error],
+        ] as const) {
+          try {
+            this.removeEventListener(event, listener);
+          } catch {
+            /* Cleanup never replaces a transport result. */
+          }
+        }
+      };
+      state.cleanup = cleanup;
+      activeXhrCleanups.add(cleanup);
+      try {
+        this.addEventListener("load", load);
+        this.addEventListener("error", error);
+        this.addEventListener("abort", error);
+        this.addEventListener("timeout", error);
+      } catch {
+        state.cleanup();
+      }
+      try {
+        const summary = requestSummary(args[0]);
+        post({
+          type: "xhr",
+          phase: "request",
+          method: state.method,
+          url: state.url,
+          timestamp: Date.now(),
+          ...(Object.keys(state.headers).length ? { headers: { ...state.headers } } : {}),
+          ...(summary === undefined ? {} : { summary }),
+        });
+      } catch {
+        /* Failed metadata never prevents the original send. */
+      }
+      try {
+        return Reflect.apply(originalSend, this, args);
+      } catch (cause) {
+        state.cleanup();
+        throw cause;
+      }
     });
-    install("XMLHttpRequest", observedXhr);
   }
   for (const [name, streamConstructor] of [
     ["WebSocket", originalWebSocket],
@@ -811,6 +848,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           }
           post({ type, phase: "open", url, timestamp: Date.now() });
           instance.addEventListener("message", (event) => {
+            if (disposed) return;
             try {
               const summary = requestSummary((event as MessageEvent).data);
               post({
@@ -838,6 +876,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
               configurable: true,
               writable: true,
               value(this: WebSocket, ...argumentsList: unknown[]) {
+                if (disposed) return Reflect.apply(send, this, argumentsList);
                 try {
                   const summary = requestSummary(argumentsList[0]);
                   post({
@@ -871,6 +910,8 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       queue.length = 0;
       queuedChars = 0;
       for (const sample of samples) sample.abort();
+      for (const cleanup of activeXhrCleanups) cleanup();
+      activeXhrCleanups.clear();
       for (const restore of restores.reverse()) restore();
       installedPageObservers.delete(target);
     },

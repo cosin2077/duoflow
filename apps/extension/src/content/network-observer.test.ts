@@ -324,12 +324,79 @@ describe("XHR reuse and bounded field redaction", () => {
       if (original) Object.defineProperty(window, "XMLHttpRequest", original);
     }
   });
+  it("observes legal prototype.call XHR methods on existing instances", async () => {
+    const send = vi.fn();
+    class Xhr extends window.EventTarget {
+      status = 200;
+      responseText = "prototype response";
+      open() {}
+      setRequestHeader() {}
+      getResponseHeader() {
+        return "text/plain";
+      }
+      send() {
+        send();
+        this.dispatchEvent(new window.Event("load"));
+      }
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(window, "XMLHttpRequest");
+    Object.defineProperty(window, "XMLHttpRequest", {
+      configurable: true,
+      writable: true,
+      value: Xhr,
+    });
+    const xhr = new window.XMLHttpRequest();
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const capture = installPageNetworkObserver(window);
+    const observer = new NetworkObserver(performance, window, document);
+    try {
+      window.XMLHttpRequest.prototype.open.call(
+        xhr,
+        "POST",
+        "https://fixture.test/prototype",
+        true,
+      );
+      window.XMLHttpRequest.prototype.setRequestHeader.call(xhr, "x-trace-id", "prototype-trace");
+      window.XMLHttpRequest.prototype.send.call(xhr, "prototype body");
+      await vi.waitFor(() => expect(observer.snapshot({ type: "xhr" }).entries).toHaveLength(2));
+      expect(observer.snapshot({ type: "xhr" }).entries[0]).toMatchObject({
+        method: "POST",
+        headers: { "x-trace-id": "prototype-trace" },
+      });
+      expect(send).toHaveBeenCalledOnce();
+    } finally {
+      observer.dispose();
+      capture.dispose();
+      if (descriptor) Object.defineProperty(window, "XMLHttpRequest", descriptor);
+    }
+  });
   it("omits incomplete sensitive JSON arrays instead of leaking their later values", () => {
     const summary = redactObservationSummary(
       '{"tokens":["fixture-first-secret","fixture-second-secret"',
     );
-    expect(summary).toBe("[incomplete sensitive JSON omitted]");
+    expect(summary).toBe("[incomplete JSON omitted]");
     expect(summary).not.toContain("fixture-second-secret");
+  });
+  it.each([
+    "api_key",
+    "api-key",
+    "apiKey",
+    "token",
+    "access_token",
+    "accessToken",
+    "auth",
+    "authorization",
+    "cookie",
+    "credential",
+    "password",
+    "secret",
+    "session",
+    "sessionId",
+  ])("does not expose %s values when a JSON response is incomplete", (key) => {
+    const secret = "fixture-incomplete-json-secret";
+    const text = `{"${key}":["${secret}","second-${secret}"],"items":[1`;
+    expect(redactObservationSummary(text)).toBe("[incomplete JSON omitted]");
+    expect(redactObservationSummary(text)).not.toContain(secret);
   });
   it("bounds deeply nested sensitive fields without returning raw fallback JSON", () => {
     const value = `${'{"nested":'.repeat(100)}{"password":"fixture-deep-secret"}${"}".repeat(100)}`;
@@ -357,6 +424,102 @@ describe("XHR reuse and bounded field redaction", () => {
     expect(observer.snapshot({ type: "resource" }).entries).toHaveLength(1);
     observer.dispose();
   });
+});
+
+describe("network observation ownership and failures", () => {
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  it("does not sample a cached fetch wrapper after its owner disposes", async () => {
+    const response = new Response("original");
+    const clone = vi.spyOn(response, "clone");
+    vi.spyOn(window, "fetch").mockResolvedValue(response);
+    const capture = installPageNetworkObserver(window);
+    const cached = window.fetch;
+    capture.dispose();
+    expect(await cached("https://fixture.test/after-dispose")).toBe(response);
+    expect(clone).not.toHaveBeenCalled();
+  });
+  it("deduplicates only trusted matching clicks inside 500 ms and resolves onclick/testid targets", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    document.body.innerHTML =
+      '<div onclick="fixture()" data-testid="click-owner"><span>Nested action</span></div><div data-web-assist-root><button>Private UI</button></div>';
+    const observer = new NetworkObserver(performance, window, document);
+    const onClick = Reflect.get(observer, "onClick") as (
+      event: Pick<MouseEvent, "isTrusted" | "target">,
+    ) => void;
+    const target = document.querySelector("span");
+    onClick({ isTrusted: false, target });
+    onClick({ isTrusted: true, target });
+    onClick({ isTrusted: true, target });
+    onClick({ isTrusted: true, target: document.querySelector("button") });
+    expect(observer.snapshot({ type: "click" }).entries).toHaveLength(1);
+    expect(observer.snapshot({ type: "click" }).entries[0]).toMatchObject({
+      tag: "div",
+      selector: '[data-testid="click-owner"]',
+      text: "Nested action",
+    });
+    vi.advanceTimersByTime(500);
+    onClick({ isTrusted: true, target });
+    expect(observer.snapshot({ type: "click" }).entries).toHaveLength(2);
+    observer.dispose();
+  });
+  it.each([false, true])(
+    "keeps original XHR send usable with listener failure=%s and settles timeout",
+    async (failListener) => {
+      const send = vi.fn();
+      class Xhr extends window.EventTarget {
+        status = 0;
+        responseText = "";
+        open() {}
+        setRequestHeader() {}
+        getResponseHeader() {
+          return "text/plain";
+        }
+        send() {
+          send();
+        }
+        override addEventListener(...args: Parameters<EventTarget["addEventListener"]>) {
+          if (failListener) throw new Error("fixture listener failed");
+          super.addEventListener(...args);
+        }
+      }
+      const original = Object.getOwnPropertyDescriptor(window, "XMLHttpRequest");
+      Object.defineProperty(window, "XMLHttpRequest", {
+        configurable: true,
+        writable: true,
+        value: Xhr,
+      });
+      vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+      const capture = installPageNetworkObserver(window);
+      const observer = new NetworkObserver(performance, window, document);
+      try {
+        const xhr = new window.XMLHttpRequest();
+        xhr.open("GET", "https://fixture.test/timeout");
+        expect(() => xhr.send()).not.toThrow();
+        expect(send).toHaveBeenCalledOnce();
+        xhr.dispatchEvent(new window.Event("timeout"));
+        xhr.dispatchEvent(new window.Event("load"));
+        await vi.waitFor(() =>
+          expect(observer.snapshot({ type: "xhr" }).entries).toHaveLength(failListener ? 1 : 2),
+        );
+        if (!failListener)
+          expect(
+            observer
+              .snapshot({ type: "xhr" })
+              .entries.map((entry) => "phase" in entry && entry.phase),
+          ).toEqual(["request", "error"]);
+      } finally {
+        observer.dispose();
+        capture.dispose();
+        if (original) Object.defineProperty(window, "XMLHttpRequest", original);
+      }
+    },
+  );
 });
 
 describe("NetworkObserver", () => {

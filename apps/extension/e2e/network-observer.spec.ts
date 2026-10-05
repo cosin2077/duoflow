@@ -67,6 +67,17 @@ test("observes parsing-time fetch/XHR/WS/SSE under CSP and keeps a streamed page
         }),
         expect.objectContaining({ type: "xhr", phase: "response" }),
         expect.objectContaining({
+          type: "xhr",
+          phase: "error",
+          url: expect.stringContaining("network-open"),
+        }),
+        expect.objectContaining({
+          type: "fetch",
+          phase: "response",
+          url: expect.stringContaining("network-malformed"),
+          summary: "[incomplete JSON omitted]",
+        }),
+        expect.objectContaining({
           type: "ws",
           phase: "message",
           direction: "out",
@@ -90,7 +101,9 @@ test("observes parsing-time fetch/XHR/WS/SSE under CSP and keeps a streamed page
         }),
       ]),
     );
-    expect(observation).not.toMatch(/fixture-(?:query|header|body|response|ws|sse)-secret/);
+    expect(observation).not.toMatch(
+      /fixture-(?:query|header|body|response|ws|sse|incomplete)-secret/,
+    );
     const manifest = await (await extension.worker()).evaluate(() => chrome.runtime.getManifest());
     expect(manifest.content_scripts).toEqual(
       expect.arrayContaining([
