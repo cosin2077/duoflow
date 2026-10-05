@@ -570,6 +570,7 @@ describe("NetworkObserver", () => {
       {
         channel: PAGE_OBSERVER_CHANNEL,
         direction: "observation",
+        sequence: 1,
         entry: {
           type: "fetch",
           phase: "response",
@@ -614,6 +615,7 @@ describe("NetworkObserver", () => {
       {
         channel: PAGE_OBSERVER_CHANNEL,
         direction: "observation",
+        sequence: 1,
         entry: {
           type: "xhr",
           phase: "request",
