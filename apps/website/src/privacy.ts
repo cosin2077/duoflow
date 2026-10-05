@@ -13,7 +13,7 @@ export function privacy(locale: Locale): string {
         [
           "website",
           "When you visit this website",
-          "<p>This website does not include advertising, analytics scripts or tracking cookies. Fonts and interface assets are served from the same origin. The hosting server and reverse proxy may process normal request data, such as IP addresses, requested paths, timestamps and errors, to serve and secure the site. The interactive demo does not call an AI provider, install an extension, or execute a task.</p>",
+        "<p>This website does not include advertising, analytics scripts or tracking cookies. Fonts and interface assets are served from the same origin. A browser-session preference remembers when you dismiss the announcement. The hosting server and reverse proxy may process normal request data, such as IP addresses, requested paths, timestamps and errors, to serve and secure the site. The interactive demo does not call an AI provider, install an extension, or execute a task.</p>",
         ],
         [
           "pages",
@@ -80,7 +80,7 @@ export function privacy(locale: Locale): string {
         [
           "website",
           "访问官网时",
-          "<p>本官网不包含广告、分析脚本或跟踪 Cookie。字体和界面资源由本站提供。托管服务器和反向代理可能处理 IP 地址、访问路径、时间戳和错误记录等常规请求信息，用于提供和保护网站。官网交互演示不会调用 AI 模型、安装扩展或执行任务。</p>",
+        "<p>本官网不包含广告、分析脚本或跟踪 Cookie。字体和界面资源由本站提供。浏览器会话偏好会记录你是否关闭顶部公告。托管服务器和反向代理可能处理 IP 地址、访问路径、时间戳和错误记录等常规请求信息，用于提供和保护网站。官网交互演示不会调用 AI 模型、安装扩展或执行任务。</p>",
         ],
         [
           "pages",

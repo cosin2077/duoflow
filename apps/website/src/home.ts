@@ -1,240 +1,42 @@
 import type { Locale } from "./html.ts";
-import { arrow, check, footer, header, icon, logo, pathFor } from "./html.ts";
-
-function demo(locale: Locale): string {
-  const en = locale === "en";
-  const scenarios = en
-    ? [
-        {
-          key: "read",
-          tab: "Understand",
-          tag: "PRODUCT UPDATE",
-          title: "A clearer path to your next release.",
-          subtitle: "Platform migration · Engineering notes",
-          paragraph:
-            "Our next-generation API brings a simpler authentication flow and a unified workspace. Existing integrations will continue to work during the transition.",
-          highlight:
-            "Please migrate your integrations before 14 September. Legacy API keys will no longer be accepted after this date.",
-          prompt: "What matters in this update?",
-          status: "Read the current page",
-          resultTitle: "The essentials, in a moment.",
-          result:
-            "<li><strong>14 September</strong> is the migration deadline.</li><li>Legacy API keys stop working after that date.</li><li>Review existing integrations before migrating.</li>",
-          note: "Source: the highlighted paragraph on this page.",
-          action: "",
-        },
-        {
-          key: "write",
-          tab: "Write",
-          tag: "TEAM COMMUNICATION",
-          title: "Good ideas deserve clear words.",
-          subtitle: "Release announcement · Draft",
-          paragraph:
-            "We are rolling out the new API for our team. The migration is planned for next month. Some services still use legacy keys, and we need to update them in time.",
-          highlight:
-            "Please review the services you own and send us an update on your migration progress by Friday.",
-          prompt: "Make this announcement clearer and friendlier.",
-          status: "Prepared a new draft",
-          resultTitle: "Ready for your review.",
-          result:
-            "<p>Hi team — our API is getting an upgrade. Please check whether your services still use legacy keys and share a short migration update by Friday.</p><p>Need a hand? Reply here and we’ll work through it together.</p>",
-          note: "A draft for you to review. Nothing has been sent.",
-          action: "",
-        },
-        {
-          key: "act",
-          tab: "Act",
-          tag: "PROJECT WORKSPACE",
-          title: "Turn the next step into a plan.",
-          subtitle: "Migration checklist · Project notes",
-          paragraph:
-            "The team has confirmed the release timeline. We now need a practical checklist to track the migration and keep each service owner informed.",
-          highlight:
-            "Create a migration checklist from this page, with the deadline and the services we need to review.",
-          prompt: "Prepare a migration checklist for this project.",
-          status: "Prepared an action plan",
-          resultTitle: "A clear next step.",
-          result:
-            "<li>Review the integrations listed on this page.</li><li>Create a checklist with the migration deadline.</li><li>Save the checklist to the conversation files.</li>",
-          note: "Review actions and permissions before execution.",
-          action: `<div class="demo-decision"><span>${icon("lock")}Action preview</span><button type="button" class="demo-approve" data-demo-review aria-controls="demo-feedback-act">Review the plan ${arrow}</button><p data-demo-feedback id="demo-feedback-act" role="status" hidden>This is a website demo. No file was created and no action was executed.</p></div>`,
-        },
-      ]
-    : [
-        {
-          key: "read",
-          tab: "读懂",
-          tag: "产品更新",
-          title: "下一次更新，<br>从更清晰的理解开始。",
-          subtitle: "平台迁移 · 技术说明",
-          paragraph:
-            "新一代 API 带来更简洁的身份认证流程和统一的工作空间。过渡期间，现有集成将继续运行，你可以按团队节奏安排迁移。",
-          highlight: "请在 9 月 14 日前完成集成迁移。该日期之后，旧版 API 密钥将不再被接受。",
-          prompt: "帮我提炼这篇更新说明的重点。",
-          status: "已读取当前页面",
-          resultTitle: "重点，已经为你整理好了。",
-          result:
-            "<li><strong>9 月 14 日</strong>是迁移截止日期。</li><li>截止日期之后，旧版 API 密钥将失效。</li><li>迁移前需要检查现有服务的集成情况。</li>",
-          note: "信息来源：当前页面高亮的段落。",
-          action: "",
-        },
-        {
-          key: "write",
-          tab: "写好",
-          tag: "团队沟通",
-          title: "好的想法，<br>值得更好的表达。",
-          subtitle: "发布公告 · 草稿",
-          paragraph:
-            "我们将为团队推出新的 API，下个月进行迁移。部分服务仍在使用旧版密钥，需要按时完成更新，以确保业务平稳运行。",
-          highlight: "请检查你负责的服务，并在周五前向我们同步迁移进度。",
-          prompt: "把这段通知改得更清晰、友好一些。",
-          status: "已生成改写草稿",
-          resultTitle: "表达更清晰，沟通更从容。",
-          result:
-            "<p>大家好，团队的 API 即将升级。请确认你负责的服务是否仍在使用旧版密钥，并在周五前简单同步一下迁移进度。</p><p>如果需要协助，直接在这里回复，我们一起解决。</p>",
-          note: "这是一份待你审阅的草稿，尚未发送。",
-          action: "",
-        },
-        {
-          key: "act",
-          tab: "办妥",
-          tag: "项目工作台",
-          title: "把下一步，<br>变成清楚的行动。",
-          subtitle: "迁移清单 · 项目记录",
-          paragraph:
-            "团队已确认发布计划。接下来，需要一份可执行的迁移清单，帮助大家跟踪进度，并让每位服务负责人了解需要完成的工作。",
-          highlight: "根据页面内容整理迁移清单，标明截止时间和需要检查的服务。",
-          prompt: "帮我为这个项目准备一份迁移清单。",
-          status: "已准备行动计划",
-          resultTitle: "下一步，一目了然。",
-          result:
-            "<li>核对页面中列出的现有集成。</li><li>整理迁移任务与截止日期。</li><li>将清单保存到会话文件中。</li>",
-          note: "执行前，检查操作内容与授权范围。",
-          action: `<div class="demo-decision"><span>${icon("lock")}操作预览</span><button type="button" class="demo-approve" data-demo-review aria-controls="demo-feedback-act">查看计划 ${arrow}</button><p data-demo-feedback id="demo-feedback-act" role="status" hidden>这是官网演示，没有创建文件或执行真实操作。</p></div>`,
-        },
-      ];
-  return `<section class="demo-section container" id="demo" aria-labelledby="demo-title">
-    <div class="demo-toolbar"><div><span class="tiny-label" id="demo-title">${en ? "YOUR PAGE. YOUR WORKSPACE." : "你的页面，也是你的工作台。"}</span><span class="demo-toolbar-sub">${en ? "Explore three everyday workflows" : "体验三种日常工作方式"}</span></div>
-    <div class="demo-tabs" role="tablist" aria-label="${en ? "Product demo" : "产品演示"}">${scenarios.map((s, i) => `<button type="button" role="tab" id="tab-${s.key}" aria-controls="panel-${s.key}" aria-selected="${i === 0}" tabindex="${i === 0 ? "0" : "-1"}">${icon(s.key as "read" | "write" | "act")}${s.tab}</button>`).join("")}</div></div>
-    <div class="browser-frame"><div class="browser-chrome"><div class="window-dots" aria-hidden="true"><i></i><i></i><i></i></div><div class="browser-address">${icon("lock")}workspace.example / ${en ? "project-notes" : "project-notes"}</div><span class="browser-symbol" aria-hidden="true">⊞</span></div>
-    ${scenarios
-      .map(
-        (
-          s,
-          i,
-        ) => `<div class="demo-panel" role="tabpanel" id="panel-${s.key}" aria-labelledby="tab-${s.key}" tabindex="0" ${i ? "hidden" : ""}>
-      <div class="example-page"><div class="example-nav"><span class="example-wordmark"><span aria-hidden="true">◈</span> workspace</span><span>${en ? "Journal" : "工作笔记"} <span aria-hidden="true">↗</span></span></div><article class="example-article"><span class="article-tag">${s.tag}</span><h2>${s.title}</h2><p class="article-meta">${s.subtitle}<span>—</span>${en ? "4 min read" : "4 分钟阅读"}</p><p>${s.paragraph}</p><blockquote>${s.highlight}<span class="annotation-pin" aria-hidden="true">${logo}</span></blockquote><div class="article-lines" aria-hidden="true"><span></span><span></span><span></span></div></article></div>
-      <aside class="example-assistant" aria-label="Web Assist ${en ? "demo" : "演示"}"><div class="assistant-heading">${logo}<strong>Web Assist</strong><span aria-hidden="true">···</span></div><div class="assistant-body"><div class="context-chip"><span class="status-dot"></span>${en ? "Current page connected" : "已连接当前页面"}</div><p class="demo-prompt">${s.prompt}</p><div class="assistant-status">${check}${s.status}</div><div class="demo-result"><span class="assistant-avatar">${logo}</span><h3>${s.resultTitle}</h3>${s.key === "write" ? s.result : `<ul>${s.result}</ul>`}<p class="result-source">${s.note}</p>${s.action}</div></div><div class="assistant-composer"><span>${en ? "What’s next?" : "接下来，想做些什么？"}</span><span class="composer-send" aria-hidden="true">${arrow}</span></div></aside></div>`,
-      )
-      .join("")}</div>
-    <div class="demo-caption"><span>${en ? "Illustrative interface · No live AI request or action" : "产品交互示意 · 不调用模型或执行真实任务"}</span><span>${en ? "Less context switching. More context." : "减少切换，保留上下文。"}</span></div>
-  </section>`;
-}
+import { arrow, check, chevron, footer, header, icon, logo, pathFor } from "./html.ts";
+import { actionArtwork, productDemo, researchArtwork, writingArtwork } from "./product-demo.ts";
 
 export function home(locale: Locale): string {
   const en = locale === "en";
-  const features = en
-    ? [
-        {
-          name: "read",
-          label: "UNDERSTAND",
-          title: "Find the signal.<br>Keep the context.",
-          text: "Make sense of articles, documents and complex pages. Ask a question, compare sources, and keep useful insights connected to what you’re reading.",
-          tags: ["Page summaries", "Contextual questions", "Research & annotations"],
-        },
-        {
-          name: "write",
-          label: "WRITE",
-          title: "From a rough thought<br>to the right words.",
-          text: "Translate a passage, refine a draft, or prepare a reply. Work beside the original text, so your ideas stay close to their source.",
-          tags: ["Translation", "Rewriting & drafting", "Notes that stay with you"],
-        },
-        {
-          name: "act",
-          label: "ACT",
-          title: "Make a plan.<br>Move work forward.",
-          text: "Bring browsing, page interaction and conversation files into one workflow. Follow the agent’s progress and review actions according to your chosen permissions.",
-          tags: ["Page interaction", "Multi-tab workflows", "Files & task progress"],
-        },
-      ]
-    : [
-        {
-          name: "read",
-          label: "读懂 · UNDERSTAND",
-          title: "信息很多，<br>重点可以很清楚。",
-          text: "从长文章、技术文档到复杂网页，提炼要点、追问细节、比对资料。把有价值的发现，留在它原本的上下文里。",
-          tags: ["页面总结", "上下文问答", "研究与标注"],
-        },
-        {
-          name: "write",
-          label: "写好 · WRITE",
-          title: "从一个想法，<br>到恰好的表达。",
-          text: "翻译段落、打磨草稿、准备回复，在原文旁边完成思考与写作。让表达更清楚，也让沟通更轻松。",
-          tags: ["翻译与改写", "内容起草", "持久笔记"],
-        },
-        {
-          name: "act",
-          label: "办妥 · ACT",
-          title: "有了方向，<br>也有下一步。",
-          text: "把浏览、页面操作与会话文件串成完整流程。查看任务进展，并按你选择的权限模式审阅和执行操作。",
-          tags: ["页面操作", "跨标签任务", "文件与执行记录"],
-        },
-      ];
-  const steps = en
-    ? [
-        [
-          "Start where you are.",
-          "Open the side panel or select a passage. Give the agent a clear task, right beside the page.",
-        ],
-        [
-          "Work with the context.",
-          "Review the answer, draft or plan. Ask follow-up questions without starting from scratch.",
-        ],
-        [
-          "Choose the next step.",
-          "Keep the result, continue the task, or stop. Your permissions define what the agent can do.",
-        ],
-      ]
-    : [
-        ["从当前页面开始", "打开侧边栏，或选中一段文字。就在内容旁边，告诉助手你想完成什么。"],
-        ["在上下文里推进", "查看回答、草稿或行动计划。继续追问和调整，无需重复交代背景。"],
-        ["由你决定下一步", "保留结果、继续任务，或随时停止。通过权限设置，明确助手能做什么。"],
-      ];
-  const controls = en
-    ? [
-        [
-          "sliders",
-          "Your model. Your choice.",
-          "Connect OpenAI-compatible, Anthropic or Gemini providers. Choose where requests go and which model fits your work.",
-        ],
-        [
-          "lock",
-          "Local data, clear boundaries.",
-          "Conversations and settings are stored in your browser. Relevant content is sent to services you configure when features use it.",
-        ],
-        [
-          "server",
-          "Extend on your own terms.",
-          "Use the extension on its own. Add a self-hosted server or Native Companion when you need additional tools.",
-        ],
-      ]
-    : [
-        [
-          "sliders",
-          "模型，由你选择",
-          "连接兼容 OpenAI 的服务、Anthropic 或 Gemini。按任务选择模型，也决定请求发送到哪里。",
-        ],
-        [
-          "lock",
-          "数据，有清楚的边界",
-          "会话与设置保存在浏览器中。使用相关能力时，内容会发送到你配置的模型或服务。",
-        ],
-        [
-          "server",
-          "扩展，按你的需要",
-          "扩展可以独立使用。需要更多工具时，再连接自托管服务或本机 Companion。",
-        ],
-      ];
+  const t = (zh: string, english: string) => (en ? english : zh);
+  const capabilities = [
+    {
+      id: "research",
+      name: t("读懂网页", "Understand pages"),
+      title: t("信息很多，重点很清楚。", "Find the signal."),
+      description: t(
+        "让 AI 带着页面、选区与资料回答问题。总结、追问、比对，理解始终有依据。",
+        "Bring the page, your selection, and your sources into the conversation. Summarize, ask, and compare with the context in view.",
+      ),
+      art: researchArtwork(locale),
+    },
+    {
+      id: "writing",
+      name: t("写好内容", "Find your words"),
+      title: t("从想法，到恰好的表达。", "Say it better."),
+      description: t(
+        "在原文旁翻译、改写和准备草稿。调整语气与篇幅，让表达更清晰，也更像你。",
+        "Translate, refine, and draft beside the original text. Shape the tone and length until the words feel right.",
+      ),
+      art: writingArtwork(locale),
+    },
+    {
+      id: "actions",
+      name: t("推进任务", "Move work forward"),
+      title: t("下一步，已经有方向。", "A plan you can follow."),
+      description: t(
+        "把页面操作、资料与文件串成一个流程。进展清楚可见，执行范围由你的权限设置决定。",
+        "Connect page interaction, context, and files in one workflow. Follow the progress, with permissions that define the scope.",
+      ),
+      art: actionArtwork(locale),
+    },
+  ];
   const questions = en
     ? [
         [
@@ -288,15 +90,15 @@ export function home(locale: Locale): string {
           "支持普通 HTTP(S) 网页。Chrome 内部页面和扩展商店存在浏览器限制；本地文件页面需要另外开启访问权限。部分站点和高级控制能力也有额外限制。",
         ],
       ];
+
   return `${header(locale)}<main id="main">
-    <section class="hero container"><div class="hero-eyebrow"><span class="status-dot"></span>${en ? "AN AI WORKSPACE, RIGHT IN YOUR BROWSER" : "为浏览器而生的 AI 工作伙伴"}</div>
-    <div class="hero-grid"><h1>${en ? "Less switching.<br><span>More doing.</span>" : "少一点切换。<br><span>多一点完成。</span>"}</h1><div class="hero-intro"><p>${en ? 'Read with clarity. Write with confidence.<br>Turn the page in front of you into a place<br class="desktop-break"> to get things done.' : "读懂信息，写好内容，推进任务。<br>让 AI 就在当前页面，<br>陪你把手上的事情做完。"}</p><div class="hero-actions"><a class="button" href="${pathFor(locale, "install")}">${en ? "Get started" : "开始使用"}${arrow}</a><a class="text-link" href="#demo">${en ? "Explore the demo" : "看看它如何工作"}<span aria-hidden="true">↗</span></a></div><span class="hero-note">${en ? "Chrome extension · Bring your own model" : "Chrome 原生扩展 · 自选 AI 模型"}</span></div></div>
-    </section>${demo(locale)}
-    <div class="compatibility container"><span>${en ? "WORK WITH THE MODELS YOU CHOOSE" : "连接你信赖的模型"}</span><div><span class="provider">OpenAI<span class="provider-detail"> compatible</span></span><span class="provider provider-anthropic">ANTHROPIC</span><span class="provider provider-gemini">Gemini<span class="gemini-star" aria-hidden="true">✦</span></span><span class="provider provider-custom">${en ? "Your endpoint" : "自定义服务"}${arrow}</span></div></div>
-    <section class="product-section container section-space" id="product" aria-labelledby="product-title"><div class="section-intro"><div><span class="eyebrow">${en ? "A NATURAL PART OF YOUR WORK" : "融入工作，不打断工作"}</span><h2 id="product-title">${en ? "One workspace.<br>Three ways forward." : "一个工作台。<br>三种向前的方式。"}</h2></div><p>${en ? "The page is already open.<br>Keep your attention where it matters." : "页面已经打开。<br>让注意力，留在真正重要的事情上。"}</p></div><div class="features">${features.map((f, i) => `<article class="feature"><div class="feature-top"><span class="feature-number">0${i + 1}</span>${icon(f.name as "read" | "write" | "act")}</div><span class="tiny-label">${f.label}</span><h3>${f.title}</h3><p>${f.text}</p><ul class="feature-tags">${f.tags.map((tag) => `<li>${check}${tag}</li>`).join("")}</ul></article>`).join("")}</div></section>
-    <section class="workflow-section" id="workflow" aria-labelledby="workflow-title"><div class="container"><div class="workflow-heading"><div><span class="eyebrow">${en ? "LESS FRICTION, BY DESIGN" : "更少阻力，更顺手的工作"}</span><h2 id="workflow-title">${en ? "Right where you need it." : "就在你需要的地方。"}</h2></div><p>${en ? "A simple rhythm.<br>From the first question to the next step." : "简单的节奏。<br>从第一个问题，到下一步行动。"}</p></div><div class="workflow-steps">${steps.map((s, i) => `<div class="workflow-step"><span class="step-number">0${i + 1}</span><h3>${s[0]}</h3><p>${s[1]}</p></div>`).join("")}</div><div class="workflow-footnote"><span>${logo} Web Assist</span><span>${en ? "Page · Side panel · Shared context" : "页面 · 侧边栏 · 共享上下文"}</span></div></div></section>
-    <section class="control-section container section-space" id="control" aria-labelledby="control-title"><div class="control-intro"><span class="eyebrow">${en ? "BUILT AROUND YOUR CHOICES" : "能力更强，掌控依旧在你"}</span><h2 id="control-title">${en ? "Your workspace.<br>Your way." : "你的工作。<br>你的方式。"}</h2><p>${en ? "Choose your models, manage your data,<br>and set the boundaries that fit your work." : "选择模型，管理数据，设定权限。<br>按你的习惯，构建自己的工作环境。"}</p><a class="text-link" href="${pathFor(locale, "privacy")}">${en ? "Read our privacy policy" : "了解隐私与数据处理"}${arrow}</a></div><div class="control-list">${controls.map((c) => `<article>${icon(c[0] as "sliders" | "lock" | "server")}<div><h3>${c[1]}</h3><p>${c[2]}</p></div></article>`).join("")}</div></section>
-    <section class="faq-section container" id="faq" aria-labelledby="faq-title"><div><span class="eyebrow">${en ? "A FEW THINGS TO KNOW" : "开始之前，你可能想了解"}</span><h2 id="faq-title">${en ? "Good questions." : "一些好问题。"}</h2><p>${en ? "Still have a question?" : "还有其他问题？"}<br><a class="text-link" href="mailto:swiftmatrixo2@example.test">${en ? "Let’s talk" : "和我们聊聊"}${arrow}</a></p></div><div class="faq-list">${questions.map((q) => `<details name="faq"><summary>${q[0]}<span class="details-icon" aria-hidden="true"></span></summary><p>${q[1]}</p></details>`).join("")}</div></section>
-    <section class="closing-section container"><div class="closing-mark" aria-hidden="true">${logo}</div><span class="eyebrow">${en ? "MAKE ROOM FOR BETTER WORK" : "给更好的工作，留一点空间"}</span><h2>${en ? "Your next step,<br>starts on this page." : "下一步，<br>从当前页面开始。"}</h2><a class="button" href="${pathFor(locale, "install")}">${en ? "Get started with Web Assist" : "开始使用 Web Assist"}${arrow}</a><p>${en ? "Bring your curiosity. Choose your model." : "带上你的好奇心，选择你的模型。"}</p></section>
+    <section class="hero-section"><div class="hero-copy container"><a class="hero-pill" href="#demo"><span class="pill-orbit" aria-hidden="true">✧</span>${t("原生 Chrome 扩展，更多浏览器可能。", "Native to Chrome. Built for what’s next.")}<span aria-hidden="true">›</span></a><h1>${t("为你的浏览器，加入 AI。", "Your browser. Now with AI.")}</h1><p>${t("读懂页面、写好内容、推进任务。<br>Web Assist，让你和 AI 在同一个上下文里工作。", "Read, write, and move work forward.<br>Web Assist brings AI into the context you’re already in.")}</p><div class="hero-actions"><a class="button button-secondary" href="#demo">${t("体验演示", "Explore the demo")}</a><a class="button" href="${pathFor(locale, "install")}">${t("开始使用", "Get started")}</a></div></div>${productDemo(locale)}</section>
+    <section class="provider-strip" aria-label="${t("支持的模型服务", "Supported model providers")}"><div class="container"><span>${t("连接你选择的模型。", "Your model. Your choice.")}</span><div class="provider-wordmarks"><span>OpenAI<span class="provider-compatible"> compatible</span></span><span class="anthropic-wordmark">ANTHROPIC</span><span class="gemini-wordmark">Gemini<span aria-hidden="true">✦</span></span><span class="custom-wordmark">${t("自定义服务", "Your endpoint")}${arrow}</span></div></div></section>
+    <section class="platform-section" id="product" aria-labelledby="platform-title"><div class="section-heading container"><span class="eyebrow">${t("产品能力", "Platform")}</span><h2 id="platform-title">${t("把工作，连贯地完成。", "A better flow, from start to finish.")}<br><span>${t("从理解内容，到表达想法，再到下一步行动。", "From understanding the page to choosing your next move.")}</span></h2></div><div class="capability-showcase container"><div class="capability-rail" role="tablist" aria-label="${t("产品能力", "Product capabilities")}" aria-orientation="vertical" data-tab-group="capability">${capabilities.map((capability, i) => `<button type="button" role="tab" id="capability-tab-${i}" aria-controls="${capability.id}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}"><span class="capability-index">0${i + 1}</span>${capability.name}<span aria-hidden="true">↗</span></button>`).join("")}</div><div class="capability-panels">${capabilities.map((capability, i) => `<section class="capability-panel" role="tabpanel" id="${capability.id}" aria-labelledby="capability-tab-${i}" tabindex="0" ${i ? "hidden" : ""}><div class="capability-copy"><h3>${capability.title}<span> ${capability.description}</span></h3></div>${capability.art}</section>`).join("")}</div></div>
+    <div class="platform-notes container"><div>${icon("read")}<span>${t("围绕当前内容工作", "Start with the page")}</span></div><div>${icon("write")}<span>${t("保留有用的上下文", "Keep useful context")}</span></div><div>${icon("act")}<span>${t("从想法推进到行动", "Turn thought into progress")}</span></div></div></section>
+    <section class="context-section" id="workflow" aria-labelledby="context-title"><div class="container"><div class="context-heading"><span class="eyebrow">${t("连贯的上下文", "Connected context")}</span><h2 id="context-title">${t("每一步，都有上下文。", "Everything, in context.")}</h2><p>${t("页面、选区、资料和会话。<br>你已经知道的，助手也跟得上。", "Pages, selections, sources, and conversations.<br>Keep the useful things connected.")}</p></div><div class="context-map" aria-label="${t("Web Assist 上下文连接示意", "Web Assist connected context illustration")}"><svg class="context-connectors" viewBox="0 0 1000 340" preserveAspectRatio="none" aria-hidden="true"><path d="M180 80H280Q330 80 330 130V145Q330 170 380 170H430M180 260H280Q330 260 330 210V195Q330 170 380 170H430M820 80H720Q670 80 670 130V145Q670 170 620 170H570M820 260H720Q670 260 670 210V195Q670 170 620 170H570"/></svg><div class="context-input context-input-top">${icon("read")}<span>${t("页面与选区", "Pages & selections")}</span><small>${t("当前的内容", "What’s in front of you")}</small></div><div class="context-input context-input-bottom">${icon("write")}<span>${t("资料与文件", "Sources & files")}</span><small>${t("工作积累的知识", "What you’ve gathered")}</small></div><div class="context-core">${logo}<strong>Web Assist</strong><span>${t("共享上下文", "Shared context")}</span></div><div class="context-output context-output-top">${icon("sliders")}<span>${t("你选择的模型", "Your chosen model")}</span><small>OpenAI · Anthropic · Gemini</small></div><div class="context-output context-output-bottom">${icon("act")}<span>${t("下一步行动", "Your next step")}</span><small>${t("回答、草稿与计划", "Answers, drafts & plans")}</small></div></div><div class="context-principles"><div><strong>${t("从页面开始。", "Start where you are.")}</strong><p>${t("打开侧边栏，或选中一段文字。", "Open the side panel or select a passage.")}</p></div><div><strong>${t("在理解中推进。", "Stay in the flow.")}</strong><p>${t("继续追问，无需重复交代背景。", "Ask follow-ups without starting over.")}</p></div><div><strong>${t("由你决定下一步。", "Choose what’s next.")}</strong><p>${t("保留结果、继续任务，或随时停止。", "Keep the result, continue, or stop.")}</p></div></div></div></section>
+    <section class="control-section" id="control" aria-labelledby="control-title"><div class="container"><div class="section-heading"><span class="eyebrow">${t("自主掌控", "Your control")}</span><h2 id="control-title">${t("能力更强，选择依然在你。", "Powerful by design. Yours by choice.")}<br><span>${t("模型、数据、权限，都有清楚的边界。", "Your models, your data, and a clear scope.")}</span></h2></div><div class="control-grid"><article class="control-card"><div class="model-picker-preview"><span class="settings-label">${t("模型服务", "Model provider")}</span><div class="provider-selection"><span class="record-avatar avatar-0">O</span><span>OpenAI-compatible</span>${chevron}</div><div class="provider-option"><span class="record-avatar avatar-1">A</span>Anthropic<span>${check}</span></div><div class="provider-option"><span class="record-avatar avatar-2">G</span>Gemini<span>${check}</span></div></div><div class="control-card-copy"><h3>${t("你的模型，你来选择。", "Choose the model that fits.")}</h3><p>${t("连接兼容 OpenAI 的 API、Anthropic 或 Gemini。使用你自己的服务地址与凭据。", "Connect an OpenAI-compatible API, Anthropic or Gemini with your own endpoint and credentials.")}</p></div></article><article class="control-card"><div class="data-preview"><span class="settings-label">${t("数据位置", "Data location")}</span><div class="local-storage-visual">${icon("server")}<span><strong>${t("当前浏览器", "This browser")}</strong><small>${t("会话、文件与偏好", "Conversations, files & preferences")}</small></span><span class="local-dot"></span></div><div class="data-destination">${icon("sliders")}<span>${t("配置的模型与服务", "Your connected services")}</span><span>${arrow}</span></div><p>${t("使用相关能力时，必要内容会发送到你配置的服务。", "Relevant content reaches the services you configure when a feature uses them.")}</p></div><div class="control-card-copy"><h3>${t("数据流，清楚可见。", "Know where your content goes.")}</h3><p>${t("本地保存日常工作，自托管服务按需连接。查看隐私说明，了解每条数据通道。", "Keep everyday work locally. Connect a server when needed, with clear information about each data flow.")}</p></div></article><article class="control-card"><div class="permission-preview"><span class="settings-label">${t("执行权限", "Execution permissions")}</span><div class="permission-row">${icon("read")}<span>${t("只读", "Read only")}</span><span class="permission-radio"></span></div><div class="permission-row permission-selected">${icon("lock")}<span>${t("受保护", "Guarded")}</span><span class="permission-radio"></span></div><div class="permission-row">${icon("act")}<span>${t("自主", "Autonomous")}</span><span class="permission-radio"></span></div></div><div class="control-card-copy"><h3>${t("范围，由你设定。", "Set the right boundaries.")}</h3><p>${t("选择适合任务的权限模式。审批取决于模式和操作风险，开始前检查设置。", "Choose a permission mode for your task. Review behavior depends on that mode and the action’s risk.")}</p></div></article></div><a class="text-link privacy-link" href="${pathFor(locale, "privacy")}">${t("了解隐私与数据处理", "Read the privacy policy")}${arrow}</a></div></section>
+    <section class="faq-section container" id="faq" aria-labelledby="faq-title"><div class="faq-heading"><span class="eyebrow">${t("常见问题", "Questions")}</span><h2 id="faq-title">${t("开始之前，\n你可能想了解。", "A few things\nto know.")}</h2><a class="text-link" href="mailto:swiftmatrixo2@example.test">${t("和我们聊聊", "Get in touch")}${arrow}</a></div><div class="faq-list">${questions.map((question) => `<details name="faq"><summary>${question[0]}<span class="details-icon" aria-hidden="true"></span></summary><p>${question[1]}</p></details>`).join("")}</div></section>
+    <section class="closing-section"><div class="container"><span class="eyebrow">WEB ASSIST</span><h2>${t("你的下一步，就在浏览器里。", "Your next step starts here.")}</h2><p>${t("让 AI 进入你的工作流。", "Bring AI into the way you work.")}</p><div class="closing-actions"><a class="button button-secondary" href="#demo">${t("体验演示", "Explore the demo")}</a><a class="button" href="${pathFor(locale, "install")}">${t("开始使用", "Get started")}</a></div><span class="closing-note">${t("Chrome 138+ · 自选模型 · 开发版扩展", "Chrome 138+ · Your model · Development extension")}</span></div></section>
   </main>${footer(locale)}`;
 }
