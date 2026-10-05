@@ -503,75 +503,95 @@ test("records visible DOM text and unambiguous selectors despite repeated page m
   }
 });
 
-test("captures actual fetch when the original page API is writable but non-configurable", async ({
-  extension,
-  providerServer,
-}) => {
-  const marker = crypto.randomUUID();
-  providerServer.agentResponder = ({ prompt, messages }) => {
-    if (prompt !== "NETWORK_LOCKED_FETCH") return undefined;
-    const user = messages.findLastIndex(
-      (message) => message.role === "user" && message.content === prompt,
-    );
-    return messages.slice(user + 1).some(({ role }) => role === "tool")
-      ? { content: "Locked fetch verified" }
-      : { name: "network_log", args: { type: "fetch", limit: 100 } };
-  };
-  try {
-    await extension.configureProvider(providerServer.primaryUrl);
-    await extension.context.addInitScript(() => {
-      Reflect.set(
-        window,
-        "fetchBeforeLockedFixture",
-        Function.prototype.toString.call(window.fetch),
+for (const apiDescriptor of ["data", "accessor"] as const) {
+  test(`captures actual fetch when the original page API is writable but non-configurable (${apiDescriptor})`, async ({
+    extension,
+    providerServer,
+  }) => {
+    const marker = crypto.randomUUID();
+    providerServer.agentResponder = ({ prompt, messages }) => {
+      if (prompt !== "NETWORK_LOCKED_FETCH") return undefined;
+      const user = messages.findLastIndex(
+        (message) => message.role === "user" && message.content === prompt,
       );
-      Object.defineProperty(window, "fetch", {
-        configurable: false,
-        writable: true,
-        value: window.fetch,
-      });
-    });
-    await extension.page.reload();
-    expect(
-      await extension.page.evaluate(() => Reflect.get(window, "fetchBeforeLockedFixture")),
-    ).toContain("[native code]");
-    await extension.page.evaluate(async (marker) => {
-      const response = await fetch(`/network-data?marker=${marker}`);
-      Reflect.set(window, "lockedFixtureResponse", await response.text());
-    }, marker);
-    expect(
-      await extension.page.evaluate(() => Reflect.get(window, "lockedFixtureResponse")),
-    ).toContain("network-fixture-response");
-    expect(
-      await extension.page.evaluate(() => Object.getOwnPropertyDescriptor(window, "fetch")),
-    ).toMatchObject({ configurable: false, writable: true });
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
-    await extension.page
-      .getByRole("textbox", { name: "给 Agent 的指令" })
-      .fill("NETWORK_LOCKED_FETCH");
-    await extension.page.getByRole("button", { name: "发送指令" }).click();
-    await expect
-      .poll(
-        async () =>
-          (await extension.toolCalls("network_log")).find((call) => !previous.has(call.id))?.status,
-      )
-      .toBe("committed");
-    const observation = (await extension.toolCalls("network_log")).find(
-      (call) => !previous.has(call.id),
-    )?.observation;
-    if (!observation) throw new Error("Locked fetch observation missing");
-    const entries = (
-      JSON.parse(observation) as { entries: Array<{ type: string; phase?: string; url?: string }> }
-    ).entries;
-    for (const phase of ["request", "response"])
+      return messages.slice(user + 1).some(({ role }) => role === "tool")
+        ? { content: "Locked fetch verified" }
+        : { name: "network_log", args: { type: "fetch", limit: 100 } };
+    };
+    try {
+      await extension.configureProvider(providerServer.primaryUrl);
+      await extension.context.addInitScript((apiDescriptor) => {
+        Reflect.set(
+          window,
+          "fetchBeforeLockedFixture",
+          Function.prototype.toString.call(window.fetch),
+        );
+        let fetchValue = window.fetch;
+        Object.defineProperty(
+          window,
+          "fetch",
+          apiDescriptor === "accessor"
+            ? {
+                configurable: false,
+                get() {
+                  return fetchValue;
+                },
+                set(value: typeof window.fetch) {
+                  fetchValue = value;
+                },
+              }
+            : { configurable: false, writable: true, value: fetchValue },
+        );
+      }, apiDescriptor);
+      await extension.page.reload();
       expect(
-        entries.filter(
-          (entry) => entry.type === "fetch" && entry.phase === phase && entry.url?.includes(marker),
-        ),
-      ).toHaveLength(1);
-    expect(providerServer.networkDataRequests.get(marker)).toBe(1);
-  } finally {
-    delete providerServer.agentResponder;
-  }
-});
+        await extension.page.evaluate(() => Reflect.get(window, "fetchBeforeLockedFixture")),
+      ).toContain("[native code]");
+      await extension.page.evaluate(async (marker) => {
+        const response = await fetch(`/network-data?marker=${marker}`);
+        Reflect.set(window, "lockedFixtureResponse", await response.text());
+      }, marker);
+      expect(
+        await extension.page.evaluate(() => Reflect.get(window, "lockedFixtureResponse")),
+      ).toContain("network-fixture-response");
+      expect(
+        await extension.page.evaluate(() => Object.getOwnPropertyDescriptor(window, "fetch")),
+      ).toMatchObject({
+        configurable: false,
+        ...(apiDescriptor === "data" ? { writable: true } : {}),
+      });
+      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      const previous = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
+      await extension.page
+        .getByRole("textbox", { name: "给 Agent 的指令" })
+        .fill("NETWORK_LOCKED_FETCH");
+      await extension.page.getByRole("button", { name: "发送指令" }).click();
+      await expect
+        .poll(
+          async () =>
+            (await extension.toolCalls("network_log")).find((call) => !previous.has(call.id))
+              ?.status,
+        )
+        .toBe("committed");
+      const observation = (await extension.toolCalls("network_log")).find(
+        (call) => !previous.has(call.id),
+      )?.observation;
+      if (!observation) throw new Error("Locked fetch observation missing");
+      const entries = (
+        JSON.parse(observation) as {
+          entries: Array<{ type: string; phase?: string; url?: string }>;
+        }
+      ).entries;
+      for (const phase of ["request", "response"])
+        expect(
+          entries.filter(
+            (entry) =>
+              entry.type === "fetch" && entry.phase === phase && entry.url?.includes(marker),
+          ),
+        ).toHaveLength(1);
+      expect(providerServer.networkDataRequests.get(marker)).toBe(1);
+    } finally {
+      delete providerServer.agentResponder;
+    }
+  });
+}
