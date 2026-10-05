@@ -72,8 +72,8 @@ async function sendFile(req, res, filename, statusCode = 200) {
     ...securityHeaders,
     "Content-Type": contentTypes[extname(file)] ?? "application/octet-stream",
     "Cache-Control": filename.startsWith("assets/")
-      ? "public, max-age=31536000, immutable"
-      : "no-cache",
+      ? "public, max-age=31536000, immutable, no-transform"
+      : "no-cache, no-transform",
     ETag: etag,
   };
   if (statusCode === 200 && req.headers["if-none-match"] === etag) {
