@@ -634,12 +634,14 @@
         "apps/extension/src/content/network-observer-parity.test.ts",
         "apps/extension/src/content/page-tool-bridge.test.ts",
         "apps/extension/e2e/network-observer.spec.ts",
-        "apps/extension/src/content/network-observer-barriers.test.ts"
+        "apps/extension/src/content/network-observer-barriers.test.ts",
+        "apps/extension/e2e/network-lifecycle.spec.ts",
+        "apps/extension/e2e/fixtures/worker-lifecycle.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "2026-10-05：网络采集已独立MAIN document_start，双向ready与1000条/4M字符缓冲保留两种world加载顺序的早期请求，页面工具启停不影响被动观察。Fetch原Response及时返回，clone异步采样限制5MiB/1s/2并发，大声明响应及event-stream不读body；观察异常不阻断或重放原请求。XHR用prototype hook/WeakMap记录合法原型call与已存在实例，复用重置头和四类终态监听，timeout/监听器异常/清理均有回归；WS/ES构造newTarget保持。DOM清空pending、300ms debounce/五条、添加文字/自身UI排除，可信点击500ms去重、onclick/testid定位，资源按timeOrigin/清空cutoff记录。原生始终脱敏敏感头/URL/body，残缺对象/数组JSON不返回原文、深度/大小有界；不提供mask=false明文凭据。固定完整330行源码指纹与10项Fetch合同差分、190项定向、类型/MV3/Biome及两轴复核通过；实际专属Chromium/CSP解析期Fetch/XHR prototype/timeout/WS/SSE、click/DOM、保持开放Response及残缺JSON工具输出脱敏通过。Tuple header上游按数组forEach误当索引，原生Headers解析为正确头名单列差异。完整330行所有分支、clear/inflight组合、DOM选择器几何、多frame/Worker/BFCache与真实用户站点还未全量行为差分；保持mapped，不以局部协议证据替代区域完成。 2026-10-05续验：实际network_log读取等待MAIN flush ack，clear等待MAIN水位后按页面序号/本地顺序/资源cutoff提交；缺确认/失败保留本地历史，dispose拒绝未决请求。13条独立消息夹具覆盖旧记录晚到、新记录先到、在途response、失败/缺ack、DOM与iframe；203定向通过。实际Chromium延迟旧观察消息在clear ack后投递：旧main7d11032稳定失败，新候选通过；真实HTTP held Fetch/XHR跨clear完成仍入日志且各一次请求，导航重置通过。此证据关闭本轮清空组合缺口，未补齐全330行多frame/Worker/BFCache等完整差分，状态保持mapped。"
+      "reviewNotes": "固定c2c8c47/Client0.77.1的330行已完整映射和指纹核验；10项Fetch双运行时合同差分通过，尚未全部XHR/WS/SSE/DOM分支双运行时等价验收。原生MAIN document_start独立被动采集，1000条/4M字符队列与world ready握手；Fetch即时返回原Response，clone采样限制5MiB/1秒/两并发；XHR原型/WeakMap、复用、timeout、监听故障隔离与WS/ES继承保持均有回归。一直脱敏敏感头/URL/body，残缺JSON整体省略、深度/大小有界，不提供mask=false明文；tuple headers正确归一化为登记原生差异。network_log读取/清空通过MAIN确认和水位、本地顺序、资源cutoff提交，失败保留本地历史，晚到旧消息拒绝，在途完成仍保留，dispose拒绝未决请求。203项定向及实际CSP解析四协议、真实click/DOM、在途Fetch/XHR/延迟旧消息的红转绿、导航和清空验收通过。2026-10-05新增实际生命周期验收：两次Chrome ServiceWorker.stopWorker并确认stopped，页面nonce不变，旧Fetch request/response各一次且clear水位保持；专用profile移除runner默认禁用BFCache参数，真实两次历史返回的pageshow序列false/true/true、同nonce、旧request去重、clear后为空及新请求仍采集；独立HTTP每marker仅一次。完整五项Chromium含原console复验通过，弱URL断言补强后两个生命周期用例再验通过，22项runtime/barrier合同及两轴复核通过。产品运行时代码本轮未改。地域仅为本机HTTP/脚本化Provider/实际专属Chromium；完整330行差分、多frame/OOPIF组合和真实用户Chrome/Provider/OAuth/生产环境仍待验，状态保持mapped。"
     },
     {
       "file": "client",
