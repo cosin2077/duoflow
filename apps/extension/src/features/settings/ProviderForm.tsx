@@ -1,6 +1,8 @@
 import {
   type AgentBehaviorSettings,
+  DEFAULT_MAX_OUTPUT_TOKENS,
   MAX_CONTEXT_WINDOW,
+  MAX_OUTPUT_TOKENS,
   type ProviderProfile,
   ProviderProfileSchema,
   type ProviderSiteOverride,
@@ -22,6 +24,7 @@ interface ProviderFormValues {
   translationModel: string;
   visionModel: string;
   contextWindow: number;
+  maxOutputTokens: number;
   maxTurns: number;
   apiKey: string;
   customHeaders: string;
@@ -53,13 +56,17 @@ function sameProviderProfile(left: ProviderProfile, right: ProviderProfile): boo
     "translationModel",
     "visionModel",
     "contextWindow",
+    "maxOutputTokens",
     "maxTurns",
     "customHeaders",
   ];
   return keys.every((key) =>
     key === "customHeaders"
       ? JSON.stringify(left.customHeaders ?? {}) === JSON.stringify(right.customHeaders ?? {})
-      : Object.is(left[key], right[key]),
+      : key === "maxOutputTokens"
+        ? (left.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS) ===
+          (right.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS)
+        : Object.is(left[key], right[key]),
   );
 }
 
@@ -136,6 +143,7 @@ export function ProviderForm({
       translationModel: profile?.translationModel ?? "",
       visionModel: profile?.visionModel ?? "",
       contextWindow: profile?.contextWindow ?? 1_000_000,
+      maxOutputTokens: profile?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
       maxTurns: profile?.maxTurns ?? 2_000,
       apiKey: "",
       customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
@@ -162,6 +170,7 @@ export function ProviderForm({
       translationModel: profile?.translationModel ?? "",
       visionModel: profile?.visionModel ?? "",
       contextWindow: profile?.contextWindow ?? 1_000_000,
+      maxOutputTokens: profile?.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
       maxTurns: profile?.maxTurns ?? 2_000,
       apiKey: apiKeyDraft,
       customHeaders: JSON.stringify(profile?.customHeaders ?? {}, null, 2),
@@ -231,6 +240,7 @@ export function ProviderForm({
         "customHeaders",
         "model",
         "contextWindow",
+        "maxOutputTokens",
         "maxTurns",
       ] as const) {
         if (parsed.error.issues.some((issue) => issue.path[0] === field)) {
@@ -592,6 +602,22 @@ export function ProviderForm({
           <small>token，0 或留空为默认 100 万；超过窗口 80% 自动压缩历史。</small>
         </label>
         <label className="wa-field" data-settings-level="advanced">
+          <span>单轮输出上限</span>
+          <input
+            aria-label="单轮输出上限"
+            aria-invalid={Boolean(errors.maxOutputTokens)}
+            data-provider-field="true"
+            type="number"
+            min={1}
+            max={MAX_OUTPUT_TOKENS}
+            {...register("maxOutputTokens", { valueAsNumber: true })}
+          />
+          <small>
+            默认 60,000 tokens；小窗口自动限制为窗口的
+            20%。请按模型服务支持的输出上限设置；下一次运行生效。
+          </small>
+        </label>
+        <label className="wa-field" data-settings-level="advanced">
           <span>压缩超时</span>
           <input
             aria-label="压缩超时（秒）"
@@ -607,19 +633,6 @@ export function ProviderForm({
             }}
           />
           <small>秒，范围 10–3600，默认 300；单次历史压缩的总时限。大历史/慢模型可调大。</small>
-        </label>
-        <label className="wa-field" data-settings-level="advanced">
-          <span>最大轮次</span>
-          <input
-            aria-label="最大轮次"
-            aria-invalid={Boolean(errors.maxTurns)}
-            data-provider-field="true"
-            type="number"
-            min={1}
-            max={10_000}
-            {...register("maxTurns", { valueAsNumber: true })}
-          />
-          <small>用量总览中「轮次 x/上限」的上限，默认 2000。仅显示，不打断运行。</small>
         </label>
         <label className="wa-field" data-settings-level="advanced">
           <span>每站点会话上限</span>

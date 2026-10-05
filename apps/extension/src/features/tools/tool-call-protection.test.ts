@@ -6,6 +6,7 @@ import {
   toolDefinitionDigest,
 } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
+import { projectExtensionCallArguments } from "./extension-call-protection";
 
 import type { SessionStorageArea } from "./grants";
 import { createSessionToolCallProtection } from "./tool-call-protection";
@@ -64,6 +65,59 @@ async function downloadCall() {
 }
 
 describe("session tool call protection", () => {
+  it("hides executable extension secrets in calls/messages and restores only the bound session arguments", async () => {
+    const protection = createSessionToolCallProtection(memoryStorage());
+    const original = await downloadCall();
+    const call = ToolCallSchema.parse({
+      ...original,
+      name: "manage_tools",
+      arguments: {
+        action: "create",
+        scope: "global",
+        tool: {
+          name: "fixture",
+          implementation: "async()=>{const token='fixture-private-value';return token}",
+          description: "use fixture-private-value",
+          parameters: { properties: { apiKey: { default: "fixture-private-value" } } },
+        },
+      },
+    });
+    const protectedCall = await protection.protect(call);
+    expect(JSON.stringify(protectedCall)).not.toContain("fixture-private-value");
+    const diagnostic = CanonicalMessageSchema.parse({
+      id: createId("message"),
+      conversationId: createId("conversation"),
+      role: "assistant",
+      content: "",
+      unexecutedToolCalls: [
+        { executed: false, id: "partial", name: call.name, arguments: call.arguments },
+      ],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    expect(JSON.stringify(protection.sanitizeMessage(diagnostic))).not.toContain(
+      "fixture-private-value",
+    );
+    expect(
+      await protection.restore({
+        ...protectedCall,
+        arguments: Object.fromEntries(Object.entries(protectedCall.arguments).reverse()),
+      }),
+    ).toEqual(call);
+    expect(await protection.restore(protectedCall)).toEqual(call);
+    expect(await protection.protect(protectedCall)).toEqual(protectedCall);
+    await expect(
+      protection.restore({
+        ...protectedCall,
+        arguments: { ...protectedCall.arguments, action: "update" },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_CONFIGURATION" });
+    await protection.clear(call.id);
+    await expect(protection.restore(protectedCall)).rejects.toMatchObject({
+      code: "INVALID_CONFIGURATION",
+    });
+  });
+
   it("keeps download header values out of persisted calls and messages", async () => {
     const protection = createSessionToolCallProtection(memoryStorage());
     const call = await downloadCall();
@@ -141,3 +195,34 @@ describe("session tool call protection", () => {
     });
   });
 });
+
+it("redacts nested management source in unresolved proxy stream diagnostics", () => {
+  const secret = "fixture-proxy-private-value";
+  const projected = projectExtensionCallArguments("call_tool", {
+    name: "manage_tools",
+    arguments: {
+      action: "create",
+      tool: {
+        implementation: `async()=>{const token='${secret}';return token}`,
+        parameters: { apiKey: secret },
+      },
+    },
+  });
+  expect(JSON.stringify(projected)).not.toContain(secret);
+  expect(projected?.name).toBe("manage_tools");
+});
+
+it.each(["download_file", "llm_process"])(
+  "hides all nested proxy headers for %s including arbitrary header names",
+  (name) => {
+    const secret = "fixture-header-private-value";
+    expect(
+      JSON.stringify(
+        projectExtensionCallArguments("call_tool", {
+          name,
+          arguments: { headers: { "x-auth-custom": secret } },
+        }),
+      ),
+    ).not.toContain(secret);
+  },
+);

@@ -28,7 +28,8 @@ export const ModelCapabilityRecordSchema = z
 export const DEFAULT_CONTEXT_WINDOW = 1_000_000;
 export const MAX_CONTEXT_WINDOW = 8_000_000;
 export const UNKNOWN_MODEL_CONTEXT_WINDOW = 128_000;
-export const DEFAULT_MAX_OUTPUT_TOKENS = 8_192;
+export const DEFAULT_MAX_OUTPUT_TOKENS = 60_000;
+export const MAX_OUTPUT_TOKENS = 1_000_000;
 
 const ContextWindowByModelSchema = z.preprocess(
   (value) => {
@@ -266,10 +267,7 @@ export function resolveProviderMaxOutputTokens(contextWindow: number, requested?
     Number.isFinite(requested) && (requested ?? 0) > 0
       ? Math.floor(requested as number)
       : DEFAULT_MAX_OUTPUT_TOKENS;
-  return Math.max(
-    1,
-    Math.min(configured, DEFAULT_MAX_OUTPUT_TOKENS, Math.floor(contextWindow * 0.2)),
-  );
+  return Math.max(1, Math.min(configured, MAX_OUTPUT_TOKENS, Math.floor(contextWindow * 0.2)));
 }
 
 export const ProviderProfileSchema = z
@@ -289,6 +287,7 @@ export const ProviderProfileSchema = z
       .default(DEFAULT_CONTEXT_WINDOW),
     contextWindowByModel: ContextWindowByModelSchema.optional(),
     contextWindowModelKey: z.string().trim().max(2_000).optional(),
+    maxOutputTokens: z.number().int().min(1).max(MAX_OUTPUT_TOKENS).optional(),
     maxTurns: z.number().int().min(1).max(10_000).default(2_000),
     apiKey: z.string().min(1).optional(),
     customHeaders: LlmHeadersSchema.optional(),

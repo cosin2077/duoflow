@@ -569,3 +569,15 @@ test("extension product metadata follows the pinned client baseline", async () =
   assert.equal(JSON.parse(packageSource).version, module.UPSTREAM_BASELINE.extensionVersion);
   assert.match(configSource, /\bversion:\s*WEB_ASSIST_VERSION/u);
 });
+
+test("tool audit follows the live registry and excludes retired declarations", async () => {
+  const { toolContractsInDefinitions } = await loadAuditModule();
+  const source = `const TOOL_DEFS_BASE = [{function:{name:"page_snapshot",parameters:{type:"object",properties:{}}}}];
+    const SAVE_SKILL_DEF = {function:{name:"save_skill",parameters:{type:"object",properties:{}}}};
+    const MANAGE_TOOLS_DEF = {function:{name:"manage_tools",parameters:{type:"object",properties:{}}}};
+    function rebuildToolRegistry(){const staticDefinitions=[...TOOL_DEFS_BASE,MANAGE_TOOLS_DEF];}`;
+  assert.deepEqual(
+    toolContractsInDefinitions(source).map((tool) => tool.name),
+    ["manage_tools", "page_snapshot"],
+  );
+});

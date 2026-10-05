@@ -2,7 +2,6 @@ import {
   domainError,
   MonitorArgumentsSchema,
   type MonitorObservation,
-  MonitorObservationSchema,
   MonitorRecordSchema,
   type RuntimeTask,
   RuntimeTaskSchema,
@@ -30,7 +29,7 @@ export class PageMonitorService {
         signal: AbortSignal,
       ): Promise<MonitorObservation | undefined>;
       isObservationCurrent?(observation: MonitorObservation): boolean;
-      notify?(title: string, text: string): Promise<void>;
+      notify?(title: string, text: string): Promise<void | { deliveryConfirmed: boolean }>;
       arm?(): Promise<void>;
     },
   ) {
@@ -309,12 +308,13 @@ export class PageMonitorService {
       if (!this.options.notify) throw new Error("系统通知不可用");
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        await Promise.race([
+        const delivery = await Promise.race([
           this.options.notify(monitor.title, monitor.evidence?.text ?? "监控条件已满足"),
           new Promise<never>((_, reject) => {
             timer = setTimeout(() => reject(new Error("notification_timeout")), 5000);
           }),
         ]);
+        if (delivery?.deliveryConfirmed === false) notification = "uncertain";
       } finally {
         if (timer !== undefined) clearTimeout(timer);
       }

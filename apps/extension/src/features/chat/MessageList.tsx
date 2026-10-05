@@ -113,14 +113,25 @@ function CollapsibleAssistantContent({
       const lineHeight = Number.parseFloat(getComputedStyle(content).lineHeight) || 22;
       const nextMaxHeight = lineHeight * 5 + 2;
       setMaxHeight((current) => (current === nextMaxHeight ? current : nextMaxHeight));
-      setLong(!streaming && content.scrollHeight > nextMaxHeight);
+      setLong(!streaming && message.content.length > 0 && content.scrollHeight > nextMaxHeight);
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(content);
-    return () => observer.disconnect();
-  }, [streaming]);
+    const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    resize?.observe(content);
+    const intersection =
+      typeof IntersectionObserver === "undefined"
+        ? undefined
+        : new IntersectionObserver((entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) measure();
+          });
+    intersection?.observe(content);
+    content.addEventListener("load", measure, true);
+    return () => {
+      resize?.disconnect();
+      intersection?.disconnect();
+      content.removeEventListener("load", measure, true);
+    };
+  }, [streaming, message.content]);
 
   useEffect(() => {
     setCollapsed(message.collapsed ?? false);

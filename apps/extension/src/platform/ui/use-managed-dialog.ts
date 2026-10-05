@@ -6,6 +6,7 @@ export interface ManagedDialogOptions {
   modal?: boolean;
   trapFocus?: boolean;
   trigger?: HTMLElement | null;
+  onEscape?(event: KeyboardEvent): void;
 }
 
 interface ManagedDialogEntry {
@@ -15,10 +16,25 @@ interface ManagedDialogEntry {
   trigger?: HTMLElement;
   modal: boolean;
   focusFrame: number | undefined;
+  order: number;
 }
 
 const dialogStacks = new Map<Node, ManagedDialogEntry[]>();
 const inertState = new Map<HTMLElement, boolean>();
+let dialogOrder = 0;
+function topDialog(document: Document): ManagedDialogEntry | undefined {
+  let latest: ManagedDialogEntry | undefined;
+  for (const stack of dialogStacks.values()) {
+    for (const entry of stack)
+      if (
+        entry.ownerDocument === document &&
+        entry.dialog.isConnected &&
+        (!latest || entry.order > latest.order)
+      )
+        latest = entry;
+  }
+  return latest;
+}
 
 function parentBranch(element: Element, scope: Node): Element | undefined {
   if (element.parentElement) return element.parentElement;
@@ -80,6 +96,8 @@ export function useManagedDialog<T extends HTMLElement>(
   const dialogRef = useRef<T>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const escapeRef = useRef(typeof options === "boolean" ? undefined : options.onEscape);
+  escapeRef.current = typeof options === "boolean" ? undefined : options.onEscape;
   const enabled = typeof options === "boolean" ? options : (options.enabled ?? true);
   const modal = typeof options === "boolean" ? true : (options.modal ?? true);
   const trapFocus = typeof options === "boolean" ? true : (options.trapFocus ?? true);
@@ -102,6 +120,7 @@ export function useManagedDialog<T extends HTMLElement>(
       ...(trigger ? { trigger } : {}),
       modal,
       focusFrame: undefined,
+      order: ++dialogOrder,
     };
     const stack = stackFor(scope);
     const view = ownerDocument.defaultView;
@@ -114,11 +133,12 @@ export function useManagedDialog<T extends HTMLElement>(
     refreshInertState();
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (stack.at(-1) !== entry) return;
+      if (event.defaultPrevented || event.isComposing || topDialog(ownerDocument) !== entry) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        closeRef.current();
+        if (escapeRef.current) escapeRef.current(event);
+        else closeRef.current();
         return;
       }
       if (event.key !== "Tab" || !trapFocus) return;
@@ -141,10 +161,11 @@ export function useManagedDialog<T extends HTMLElement>(
       }
     };
     dialog.addEventListener("keydown", handleKeyDown);
+    ownerDocument.addEventListener("keydown", handleKeyDown);
     if (view) {
       entry.focusFrame = view.requestAnimationFrame(() => {
         entry.focusFrame = undefined;
-        if (stack.at(-1) !== entry || !dialog.isConnected) return;
+        if (topDialog(ownerDocument) !== entry || !dialog.isConnected) return;
         const current = deepActiveElement(ownerDocument);
         if (current && dialog.contains(current)) return;
         const target =
@@ -163,6 +184,7 @@ export function useManagedDialog<T extends HTMLElement>(
         entry.focusFrame = undefined;
       }
       dialog.removeEventListener("keydown", handleKeyDown);
+      ownerDocument.removeEventListener("keydown", handleKeyDown);
       const index = stack.indexOf(entry);
       if (index >= 0) stack.splice(index, 1);
       if (stack.length === 0) dialogStacks.delete(scope);
@@ -174,4 +196,32 @@ export function useManagedDialog<T extends HTMLElement>(
   }, [enabled, explicitTrigger, initialFocus, modal, trapFocus]);
 
   return dialogRef;
+}
+
+/** A settings page is a keyboard base surface, beneath any managed overlay. */
+export function useSettingsEscape(
+  onEscape: (event: KeyboardEvent) => void,
+): RefObject<HTMLElement | null> {
+  const root = useRef<HTMLElement>(null);
+  const handleEscapeRef = useRef(onEscape);
+  handleEscapeRef.current = onEscape;
+  useEffect(() => {
+    const document = root.current?.ownerDocument;
+    if (!document) return;
+    const handle = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        topDialog(document)
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      handleEscapeRef.current(event);
+    };
+    document.addEventListener("keydown", handle);
+    return () => document.removeEventListener("keydown", handle);
+  }, []);
+  return root;
 }

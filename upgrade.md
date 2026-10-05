@@ -36,6 +36,22 @@
 | Frame/导航 | 精确frame模拟动作标synthetic/untrusted；顶层CDP可信；DOM就绪与最新Run目标守卫 | 子frame坐标CDP拒绝，本机iframe不代表完整OOPIF |
 | 独立业务核验 | 八类实际Chromium任务读取服务器状态/字节；504后只读核对与Worker重启单写 | 脚本化Provider验证runtime，不推定真实模型成功率 |
 
+## 独立管理与运行增强
+
+本轮已集成到0.77.1候选构建；main的并行任务保留，证据见qa。
+
+| 能力 | 原生实现与收益 | 验证边界 |
+| --- | --- | --- |
+| 独立资源管理 | Chrome storage串行CAS与IndexedDB事务；Tools/指南/Prompt分域，存量工具保留可管理；同名不同域删除隔离 | Scripts/callable及五分区UI已验本机真实扩展链路；完整区域差分仍需补齐 |
+| 源码编辑保护 | Acorn AST而非求值/猜词法；精确字面量与模板/计算键遮蔽，未知动态键拒绝导出；版本绑定精确回写与完整fileRef分页 | 不是任意数据流的秘密证明，真实用户代码待验 |
+| 原生流生命周期 | Chrome background Fetch直接读取SSE，提前结束取消传输并释放reader；EOF不重复取消，保持已输出正文与原始错误语义 | 实际HTTP DONE后开放body关闭已验；真实Provider完整网络合同待验 |
+| 执行与存储 | 持久消息/未执行诊断脱敏，可信session保留原参数；稳定SHA兼容Chrome键重排；批准执行持lease、停止signal与终态回执 | 当前run工具定义保持冻结；下一run启停生效 |
+| 可调用脚本 | 固定call_script入口支持同run新增调用，USER_SCRIPT复用网络/文件/工具broker；源码版本/文档审批、父owner、注入signal/generation/最终guard | 已验同run/旧审批/nested/编辑器/协作停止/超时，Archive元数据回归通过；完整新版本验收未完成 |
+| Memory管理 | Chrome storage正文/索引同snapshot及事务CAS，旧结构化IDB记录联合发现；精确版本编辑/启停/删除、长正文完整fileRef、stale编辑拒绝、inactive运行时过滤；兼容配置与归档 | contains跨两后端独立提交，失败给准确部分回执；历史hostname作用域保留，端口多来源冲突拒绝；真实账号/全区域差分未验 |
+| 任务用量 | request checkpoint先持久化，继续/刷新保持任务周期，旧未知用量不补零；idle估算不调用辅助模型 | 真实Provider账单口径待验 |
+| 面板与弹层 | visualViewport最大化不覆盖持久尺寸，Shadow根栈顶Esc/IME保护；设置Esc失焦后确认，全局不再提醒待真实保存回执，基础设置页让位弹层而不抢焦点 | 本批有页面/真实options/刷新和严格设置视觉证据；全UI状态差分未完成 |
+| 长内容状态 | ResizeObserver、视口进入及图片load重测长消息，异步Markdown表格保留显式折叠与刷新状态 | 实际60行表格隐藏/刷新/展开已验；全部消息/阅读卡状态差分未完成 |
+
 ## 保留的产品约束
 
 默认全站注入、内部用户优先、不以商店上架作为首阶段门槛；Chrome 保护页面和授权边界仍需遵守。原生增强允许改变实现机制和明确记录的语义，不自动放弃上游功能/UI 验收。
@@ -43,3 +59,11 @@
 ## 计划中的增强
 
 独立业务 TaskOutcome、Skill 执行证据、通用写入对账、统一录制 session、rrweb、tabCapture 视频、显式 @Tab 来源、外部 Agent 入口和成功率对照都仍有缺口。详细依赖与验收见 [M0–M9](docs/research/kimi.md)，不在这里累计实现流水账。
+
+## 0.77.1原生运行完善
+
+- 输出预算与输入预留使用同一Provider配置；Gemini保持原终止原因和跨请求唯一工具ID。
+- 工具发现记录存IndexedDB，绑定run/document/digest，解析后走真实目标的原审批；任务终态清理发现记录。
+- 压缩在工具组提交后、批准继续和Worker恢复后刷新模型与UI边界；完整原文不删除。
+- 内部运行结果隐藏于用户文件列表，Agent按授权fileRef仍可读取；弹窗复用统一焦点/Esc栈。
+- Server握手证明沙箱已初始化，readiness覆盖沙箱，失败不转为宿主执行；真实Linux隔离仍需目标部署验收。

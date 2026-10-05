@@ -120,6 +120,7 @@ export const AgentEnvironmentContextSchema = z
 export const ContextSummaryBoundarySchema = z
   .object({
     throughMessageId: MessageIdSchema,
+    mode: z.enum(["normal", "super"]).optional(),
     anchorUserId: MessageIdSchema.nullable().optional(),
     sourceLastMessageId: MessageIdSchema.nullable().optional(),
     historyProjectionBudget: z.number().int().nonnegative().optional(),
@@ -281,6 +282,28 @@ function normalizeLegacyConversation(value: unknown): unknown {
   return conversation;
 }
 
+export const TaskUsageSchema = z
+  .object({
+    taskCycleId: MessageIdSchema,
+    turns: z.number().int().nonnegative(),
+    totalTokens: z.number().int().nonnegative(),
+    turnsComplete: z.boolean(),
+    tokensComplete: z.boolean(),
+    hasUsage: z.boolean(),
+    lastLatencyMs: z.number().nonnegative().nullable(),
+    pending: z.boolean().default(false),
+  })
+  .strict();
+export type TaskUsage = z.infer<typeof TaskUsageSchema>;
+export const UsageContextSchema = z
+  .object({
+    tokens: z.number().int().nonnegative().nullable(),
+    estimated: z.boolean(),
+    contextWindow: z.number().int().positive(),
+  })
+  .strict();
+export type UsageContext = z.infer<typeof UsageContextSchema>;
+
 export const ConversationSchema = z.preprocess(
   normalizeLegacyConversation,
   z
@@ -309,6 +332,8 @@ export const ConversationSchema = z.preprocess(
           totalTokens: z.number().int().nonnegative().default(0),
           lastPromptTokens: z.number().int().nonnegative().optional(),
           lastLatencyMs: z.number().int().nonnegative().optional(),
+          taskUsage: TaskUsageSchema.optional(),
+          usageContext: UsageContextSchema.optional(),
           contextCalibrationByModel: ContextCalibrationMapSchema.optional(),
         })
         .strict()
@@ -334,6 +359,7 @@ export const ConversationDraftSchema = z
 export const AgentSessionSnapshotSchema = z
   .object({
     run: AgentRunSchema,
+    usageContext: UsageContextSchema.optional(),
     conversation: ConversationSchema,
     messages: z.array(CanonicalMessageSchema),
   })

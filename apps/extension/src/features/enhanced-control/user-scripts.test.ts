@@ -33,6 +33,85 @@ const context = {
 };
 
 describe("UserScriptExecutor", () => {
+  it.each(["permission", "world"])(
+    "never injects after cancellation while awaiting %s readiness",
+    async (stage) => {
+      const userScripts = api();
+      let enteredResolve: () => void = () => undefined;
+      let releaseResolve: () => void = () => undefined;
+      const entered = new Promise<void>((resolve) => {
+        enteredResolve = resolve;
+      });
+      const release = new Promise<void>((resolve) => {
+        releaseResolve = resolve;
+      });
+      const wait = async () => {
+        enteredResolve();
+        await release;
+      };
+      if (stage === "permission")
+        userScripts.getScripts = vi.fn(async () => {
+          await wait();
+          return [];
+        });
+      else userScripts.configureWorld = vi.fn(wait);
+      const executor = new UserScriptExecutor(userScripts, async () => ({
+        enabled: true,
+        acknowledgedAt: 1,
+      }));
+      const controller = new AbortController();
+      const result = executor.execute(
+        {
+          world: "USER_SCRIPT",
+          worldId: "wa-test-cancel",
+          messaging: true,
+          code: "document.body.dataset.never='yes'",
+        },
+        { ...context, signal: controller.signal },
+      );
+      await entered;
+      controller.abort(new DOMException("cancelled", "AbortError"));
+      releaseResolve();
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      expect(userScripts.execute).not.toHaveBeenCalled();
+      if (stage === "world")
+        expect(userScripts.resetWorldConfiguration).toHaveBeenCalledWith("wa-test-cancel");
+    },
+  );
+
+  it("never injects after cleanupAll revokes permission during a delayed readiness check", async () => {
+    const userScripts = api();
+    let enteredResolve: () => void = () => undefined;
+    let releaseResolve: () => void = () => undefined;
+    const entered = new Promise<void>((resolve) => {
+      enteredResolve = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      releaseResolve = resolve;
+    });
+    let reads = 0;
+    userScripts.getScripts = vi.fn(async () => {
+      if (++reads === 1) {
+        enteredResolve();
+        await release;
+      }
+      return [];
+    });
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 1,
+    }));
+    const pending = executor.execute(
+      { world: "USER_SCRIPT", code: "document.body.dataset.never='yes'" },
+      context,
+    );
+    await entered;
+    await executor.cleanupAll();
+    releaseResolve();
+    await expect(pending).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+    expect(userScripts.execute).not.toHaveBeenCalled();
+  });
+
   it("rejects execution while Enhanced Page Control is disabled", async () => {
     const executor = new UserScriptExecutor(api(), async () => ({ enabled: false }));
 
@@ -305,5 +384,48 @@ describe("UserScriptExecutor", () => {
     expect(result?.observation).toMatch(/^Registered run-scoped user script: web-assist-run_/);
     expect(userScripts.register).toHaveBeenCalledOnce();
     expect(userScripts.execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("UserScriptExecutor authoritative injection guard", () => {
+  it("rechecks target/source after delayed world configuration before injecting", async () => {
+    const userScripts = api();
+    let releaseResolve: () => void = () => undefined;
+    let enteredResolve: () => void = () => undefined;
+    const entered = new Promise<void>((resolve) => {
+      enteredResolve = resolve;
+    });
+    const release = new Promise<void>((resolve) => {
+      releaseResolve = resolve;
+    });
+    userScripts.configureWorld = vi.fn(async () => {
+      enteredResolve();
+      await release;
+    });
+    let current = true;
+    const executor = new UserScriptExecutor(userScripts, async () => ({
+      enabled: true,
+      acknowledgedAt: 1,
+    }));
+    const pending = executor.execute(
+      {
+        world: "USER_SCRIPT",
+        messaging: true,
+        worldId: "wa-target-guard",
+        code: "document.body.dataset.never='yes'",
+      },
+      {
+        ...context,
+        beforeInject: async () => {
+          if (!current) throw domainError("STALE_TARGET", "source or target changed");
+        },
+      },
+    );
+    await entered;
+    current = false;
+    releaseResolve();
+    await expect(pending).rejects.toMatchObject({ code: "STALE_TARGET" });
+    expect(userScripts.execute).not.toHaveBeenCalled();
+    expect(userScripts.resetWorldConfiguration).toHaveBeenCalledWith("wa-target-guard");
   });
 });

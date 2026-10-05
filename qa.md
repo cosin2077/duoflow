@@ -1,73 +1,46 @@
 # 当前验证记录
 
-2026-10-04，继续在 `feature/alignment-0758` 实施固定上游 `0.75.8 / 5605017`。使用专属Chromium profile加载实际MV3构建及本机HTTP fixture，不访问真实账号或生产服务。
+本轮实现固定Git `c2c8c4798c513d6bd58f08a476cbc8f98bc539c8`：**Client0.77.1 / Server0.22.1**。候选工作区 `../worktrees/alignment-0771`；从main `c7b4392`复用并集成 `alignment-0768` 的已提交成果，再补本轮缺口。使用专属Chromium profile加载实际MV3与本机HTTP/脚本化Provider，没有调用真实账号、OAuth或生产服务。
 
-**关键业务链已实施；完整对齐仍未闭环。** Client保持52 mapped、1 oracle-verified、1 native-upgrade-verified。上游工作区正在合并，有源码冲突且live版本0.76.0，不混入固定证据。
+## 已验证
 
-## 当前结果
+| 检查 | 结果与范围 |
+| --- | --- |
+| Typecheck | 五包通过；没有关闭规则 |
+| Build | Extension、Server、Companion通过；MV3 manifest0.77.1，约6.08MB；既有chunk warning保留 |
+| Biome | 退出0；41 warnings、2 infos，主要为既有测试与候选旧代码提示 |
+| Extension | 226文件、1,934项全通过；后续仅清理已失效等待表与发现终态资源，相关152项定向复验通过 |
+| Contracts / Core | 64 / 200全通过；含Gemini终止/输出预算/唯一ID、SSE取消及真实目标capability/digest |
+| Server / Companion / scripts | 224 / 26 / 45全通过；Server含7项新沙箱初始化/失败/readiness回归 |
+| 固定upstream / surface / Server AST | 通过；实际71项工具注册表、74上游行为文件、38 Server源文件（36 AST相同、2原生差异） |
+| source-ledger progress | 通过；39文件、92区域、82,271行范围覆盖；Client52mapped、1oracle-verified、1native-upgrade-verified |
+| 严格source-ledger | 保持不通过：52mapped；不以入口/字段合同、行映射或单测数量替代完整区域行为等价 |
+| repo credential / diff check | 通过；不输出真实凭据 |
 
-| 检查 | 结果 | 证据范围 |
-| --- | --- | --- |
-| 全包Typecheck / Build | 通过 | Extension、Server、Companion；扩展0.75.8，约5.96MB；既有chunk warning保留 |
-| Biome | 通过，38 warnings | 未关闭推荐规则；沿用精确vendor排除 |
-| 全工作区测试 | 通过 | Extension 214文件/1,819项，Contracts64、Core189、Server217、Companion26、scripts44；合计2,359项 |
-| Chromium | 97/97通过（正常模式，4.6分钟） | 八类独立任务、Worker/导航恢复、Hook/原件/设置/归档、固定上游严格视觉；前次失败修正后完整重跑 |
-| 独立业务任务 | 八类实际扩展工具链已接线 | 长页、表单、原件上传/下载、跨源iframe、跨Tab、提交后504核对、接管继续；脚本化Provider不能证明真实模型成功率 |
-| 一次写入恢复 | 连续3次通过 | 实际保存后504；导航独立状态页，最多3次只读重试；writeCount=1；Worker重启后不重放 |
-| 严格视觉 | 全部既有严格视觉用例通过 | 保留原几何/像素阈值；完成态先校验耗时格式再固定值，整数截图原点；实际浮窗位置由独立空态测试验收，指针另有测试 |
-| 两轴复核 | 已确认问题闭环 | stat/path、reasoning-only、monitor事务导航/恢复安全、iframe/DOM、导航后旧target、504验收失真 |
-| 固定upstream/index/server-parity | 通过 | Git5605017；65工具/73行为文件；Server36AST相同、2原生差异 |
-| source-ledger progress | 通过 | 39文件、92区域、81,798行范围覆盖；Client52mapped保持 |
-| 严格source-ledger | 失败，52mapped | 局部Oracle与单测总数不代替完整区域行为差分 |
-| live upstream | 失败，0.76.0漂移且冲突 | 上游已有50e2f38后续提交；未修改该工作区 |
-| audit:repo / diff check | 通过 | 既有凭据模式检查与patch检查 |
+单测最终累计 **2,493项**。Server最初在构建前启动，22个失败来自缺少dist及依赖dist的夹具；三应用构建完成后正确顺序重跑224/224。默认嵌套pnpm仍受签名联网限制，使用已安装`/usr/local/bin/pnpm`9.15.2与包内bin；未关闭签名验证、未修改包管理器/锁定依赖。本轮执行环境Node22.12.0。
 
-## 实现与修复
+## 浏览器证据
 
-- `monitor`复用runtimeTasks、Chrome alarms和DocumentRegistry；持久基线/CAS/命中证据/一次通知；Worker重启继续，归档恢复暂停，终态不能由旧scheduler重启。
-- 主Agent输出长度最多两次临时恢复，覆盖纯工具JSON与reasoning-only；计入轮次，steer/queue优先；截断参数不派发，子Agent关闭恢复，真实流异常不重放。
-- 不可变fileRef原件完整字节/hash、原引用展示、FileSystem上传、JSON/JSONL验证；Hook及特权工具readBytes/stat/path的会话/origin/document/lease、分块/配额和撤权边界。
-- `analyze_image`及截图主模型内联/辅助视觉选择，要求完整输出；Provider busy与会话执行记录分组。
-- 普通控件值读取、敏感拒读；iframe结构化动作标synthetic/untrusted，坐标CDP不下放；快照/正文等待解析，10秒上限和销毁取消；导航后审批/派发刷新持久Run目标。
-- 设置间距/字号/按钮/图标及聚焦竞态；JSON ok:false保留失败回执；RPC只保留枚举错误码/retryable/固定文案，丢弃原始message/details。
+完整首轮 **115/117**，仅失败于新输出上限标签未对齐与Oracle仍断言旧Serverhash；已按固定0.77.1原始源码修正，保留原几何/像素阈值，两项定向严格复验通过。之后完整重跑 **117/117通过（5.5分钟）**。最后补齐“摘要已保存而请求未清除”的幂等断点，两个恢复回归通过；该小修重新构建后，实际发现/预算/super/Worker恢复/停止/连续重启5项再次复验。完整117项属于前一冻结产物，最终小修证据按新增定向范围记录，不冒称又跑一轮117项。
 
-## 复现
+实际步骤覆盖：八类独立业务夹具、DOM/表单/原件/下载/跨源iframe/跨Tab/504只读核对/接管；Worker停止与恢复、持久monitor、callable同run管理与调用/嵌套审批/超时/取消、Memory五域与设置跨页CAS、归档、Side Panel/页内面板、Markdown、CDP输入、Remote短轮询、流提前关闭及严格共享视觉。
 
-源码Oracle读sibling Git固定5605017并禁用replace，缺输入时报错。
+新增工具发现E2E：search→精确get→代理写Prompt，页面/Side Panel实际等待审批，批准前配置保持旧值，批准后记录真实目标并持久保存。新增预算/压缩E2E：在设置UI编辑单轮输出上限12345、失焦保存、刷新重读，观察实际请求预算12345；guarded工具真实批准后super摘要，再继续主请求。初次夹具选错控件名称，按当前aria-label修正；状态诊断还发现批准执行没有active-map入口，已补approvalExecutions路径，3.7秒业务复验通过。
 
-```bash
-rtk proxy /usr/local/bin/pnpm --recursive --if-present run typecheck
-rtk proxy /usr/local/bin/pnpm --recursive --if-present run build
-rtk proxy /usr/local/bin/pnpm test
-rtk proxy /usr/local/bin/pnpm check
-rtk proxy /usr/local/bin/pnpm audit:repo
-rtk proxy /usr/local/bin/pnpm audit:upstream
-rtk proxy /usr/local/bin/pnpm audit:upstream:index
-rtk proxy /usr/local/bin/pnpm audit:server-parity
-rtk proxy /usr/local/bin/pnpm audit:source-ledger:progress
-rtk proxy /usr/local/bin/pnpm audit:source-ledger
-rtk proxy /usr/local/bin/pnpm audit:upstream:live
-# apps/extension目录
-rtk proxy /usr/local/bin/pnpm exec playwright test
-```
+## 两轴复核与修复
 
-## 验收边界
+Standards未发现阻断；事务包装重复属低优先级维护提示。Spec发现并修复：Gemini跨请求工具ID复用、代理任意请求头诊断泄露、schema默认值树的敏感数组/对象遗漏、Worker在工具组已提交后重启未先兑现压缩。公共接口回归与独立内存夹具均通过。
 
-八类夹具使用服务器独立状态或随机下载字节hash，并检查reset；completed/模型文案不等于业务成功。504恢复用例不等于通用生产写入对账。
+安全自动审核曾拒绝最初工具发现入口，担心沿用低风险代理capability/digest；该操作未执行。改为解析后从真实冻结定义重建权限和digest再进入原审批，critical目标暂停、执行0次的回归通过；安全替代已获自动审批并实施。
 
-54区域所有行为/全UI逐分支差分、全部源码两轮逐行阅读、真实Provider/OAuth/Drive/生产Server/OOPIF/用户Chrome验收仍未完成。真实测试环境的账号、目标和数据范围已另询问。
+## 完整性与集成边界
 
-本轮未fetch/push/deploy/publish，未修改上游；远端最新状态未确认。自动审批拒绝原样RPC错误传播，已完成只保留错误码的安全替代；后续审批配额故障阻止的文档更新已在恢复后继续。
+本机fixture中的模型文案/completed不等于业务成功，八类夹具以独立服务器状态/字节核验。尚未验真实Provider成功率、真实Google OAuth/Drive、生产Server、用户Chrome/OOPIF、Linux systemd/Bubblewrap及完整双向外部恢复。71工具入口与主要参数合同通过亦不是54区域全分支等价。
 
-## 本地交付
+2026-10-05 收拢分支：官网先保存为b9a34cf，0.77.1实现合入main；继续整合其他分支。此前验证记录的执行范围保留，合并后结果另列。没有push/deploy/publish，未修改上游。
 
-实现76f90d6、455acd9、2c34d2f已快进合入本地main。主目录从本机缓存安装锁定依赖，并通过全部包typecheck/build、Biome、固定upstream/Server AST审计与135项针对性测试。实际MV3产物为0.75.8，位于`apps/extension/.output/chrome-mv3`。既有kimi-features保留。
 
-本轮alignment-0758工作区、已合并功能分支及229份临时日志/截图/trace已清理；主工作区保持干净，未关闭用户原有浏览器或修改上游冲突工作区。
-
-主目录嵌套pnpm遇到`ERR_PNPM_PNPM_ENGINE_IDENTITY_UNVERIFIABLE`，签名校验无法联网；改用已安装`/usr/local/bin/pnpm`9.15.2直接递归执行完成复核，未禁用校验、未下载包管理器、未改packageManager或锁文件。
-
-## 官网重做（2026-10-04）
+## 官网重做（2026-10-04历史验收）
 
 新增 `apps/website`。范围是官网应用与未来 germany 替换准备；没有部署或修改生产配置，也没有将官网通过视为扩展全量对齐通过。
 

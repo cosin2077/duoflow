@@ -80,6 +80,8 @@ describe("SettingsShell", () => {
     });
 
     fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -188,5 +190,71 @@ describe("SettingsShell", () => {
     first.resolve(snapshot());
     await Promise.resolve();
     expect(screen.getByText("模型未配置")).toBeVisible();
+  });
+  it("blurs editors first, closes only the top confirmation on Escape and persists don't-remind", async () => {
+    let current = snapshot();
+    const source = sourceFor(current);
+    source.load = vi.fn(async () => current);
+    source.patch = vi.fn(async (patch) => {
+      current = { ...current, agent: { ...current.agent, ...patch.agent } };
+      return current;
+    });
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    const view = render(<SettingsShell source={source} onClose={onClose} />);
+    const editor = await screen.findByRole("combobox", { name: "历史消息显示" });
+    editor.focus();
+    fireEvent.keyDown(editor, { key: "Escape" });
+    expect(editor).not.toHaveFocus();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "页面设置" }), { key: "Escape" });
+    const confirm = await screen.findByRole("alertdialog", { name: "确认关闭设置" });
+    fireEvent.keyDown(confirm, { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "页面设置" }), { key: "Escape" });
+    await user.click(await screen.findByRole("button", { name: "不再提醒" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(current.agent.skipSettingsCloseConfirmation).toBe(true);
+    view.unmount();
+    render(<SettingsShell source={source} onClose={onClose} />);
+    await screen.findByText("模型已配置");
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "页面设置" }), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+  it("keeps the confirmation open when don't-remind saving fails and closes after retry succeeds", async () => {
+    const source = sourceFor();
+    vi.mocked(source.patch)
+      .mockRejectedValueOnce(new Error("private failure"))
+      .mockResolvedValueOnce({
+        ...snapshot(),
+        agent: { ...snapshot().agent, skipSettingsCloseConfirmation: true },
+      });
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<SettingsShell source={source} onClose={onClose} />);
+    await screen.findByText("模型已配置");
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "页面设置" }), { key: "Escape" });
+    await user.click(await screen.findByRole("button", { name: "不再提醒" }));
+    await screen.findByRole("button", { name: "重试保存并关闭" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByText("private failure")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "重试保存并关闭" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+  it("allows closing after a trusted-settings launch failure without inventing a failed save", async () => {
+    const source = sourceFor();
+    source.openTrustedSettings = vi.fn(async () => {
+      throw new Error("launch failed");
+    });
+    const close = vi.fn();
+    const user = userEvent.setup();
+    render(<SettingsShell source={source} onClose={close} />);
+    await user.click(await screen.findByRole("button", { name: "打开完整设置" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("无法打开完整设置");
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "页面设置" }), { key: "Escape" });
+    expect(screen.queryByRole("button", { name: "重试保存并关闭" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: /^确认关闭$/u }));
+    expect(close).toHaveBeenCalledOnce();
   });
 });

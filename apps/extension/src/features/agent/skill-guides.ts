@@ -49,6 +49,7 @@ export const SkillGuideSchema = z
     site: z.string().min(1).max(500).optional(),
     status: z.enum(["draft", "published"]),
     version: z.number().int().positive(),
+    enabled: z.boolean().default(true),
     parameters: z.record(z.string(), z.unknown()),
     preconditions: z.array(z.string().max(500)).max(20),
     successCriteria: z.array(z.string().max(500)).max(20),

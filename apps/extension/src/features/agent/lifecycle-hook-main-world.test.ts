@@ -76,6 +76,27 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("callable script adapter", () => {
+  it("passes JSON args separately from the existing runtime and returns the callable runtime kind", async () => {
+    const code = lifecycleHookMainWorldCode(
+      "async (args, context) => ({jobId:args.jobId,kind:context.runtime.kind,aborted:context.signal.aborted})",
+      event,
+      "document-callable",
+      "execution-callable",
+      { ...hook, type: "callable", triggers: [] },
+      undefined,
+      undefined,
+      { jobId: "job-1" },
+    );
+    const result = await new Function(`return ${code}`)();
+    expect(result).toMatchObject({
+      ok: true,
+      value: { jobId: "job-1", kind: "web-assist-callable-script", aborted: false },
+    });
+    expect(Reflect.get(window, LIFECYCLE_HOOK_EXECUTION_REGISTRY)).toBeUndefined();
+  });
+});
+
 describe("lifecycle Hook execution adapter", () => {
   it("exposes the bundled upstream resource synchronously without adding a page global", async () => {
     const packagedAsset = await readFile(

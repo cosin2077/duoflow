@@ -708,7 +708,29 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
                 },
                 { timeout: 12_000, intervals: [25, 50, 100, 250] },
               )
-              .toBe(true);
+              .toBe(true)
+              .catch(async (error) => {
+                const states = await Promise.all(
+                  context.serviceWorkers().map(async (worker) => {
+                    try {
+                      return {
+                        url: worker.url(),
+                        runtime: await worker.evaluate(() => ({
+                          id: chrome.runtime.id,
+                          userScripts: typeof chrome.userScripts,
+                          onMessage: chrome.runtime.onMessage.hasListeners(),
+                        })),
+                      };
+                    } catch {
+                      return { url: worker.url(), unavailable: true };
+                    }
+                  }),
+                );
+                throw new Error(
+                  `MV3 wake handshake failed: ${JSON.stringify({ runningStatus, versionId, observedStop, states })}`,
+                  { cause: error },
+                );
+              });
           } finally {
             await wakePage.close();
           }

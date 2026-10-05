@@ -10,9 +10,38 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildAgentRuntimeCustomization,
   executeCustomTool,
-  RUNTIME_MEMORY_SCOPE_MAX_CHARS,
   validateCustomToolImplementation,
 } from "./runtime-customization";
+
+it("applies host-scoped Prompt/Tools and retains hostname-scoped legacy Memory on port sites", () => {
+  const settings = SettingsSnapshotSchema.parse({
+    providers: { profiles: [] },
+    permissions: { enhancedControl: { enabled: true, acknowledgedAt: 1 } },
+    extensions: {
+      sitePrompts: { "example.test:8443": "port prompt" },
+      siteMemory: { "example.test": "legacy memory" },
+      siteToolsRaw: {
+        "example.test:8443": JSON.stringify([
+          {
+            name: "port_tool",
+            description: "Port",
+            implementation: "async()=>1",
+            runtime: "page",
+            connectOrigins: [],
+          },
+        ]),
+      },
+    },
+  });
+  const result = buildAgentRuntimeCustomization(
+    settings,
+    "http://example.test:8443/page",
+    new Set(),
+  );
+  expect(result.systemPrompt).toContain("port prompt");
+  expect(result.tools.map(({ definition }) => definition.name)).toContain("port_tool");
+  expect(result.contextMessages.join("\n")).toContain("legacy memory");
+});
 
 describe("Agent runtime customization", () => {
   it("validates skill code as one function expression without misreading regex literals or comments", () => {
@@ -88,7 +117,7 @@ describe("Agent runtime customization", () => {
     expect(runtime.systemPrompt).toContain("通用浏览器 Agent");
     expect(runtime.systemPrompt).toContain("__wa_message.version=1");
     expect(runtime.systemPrompt).toContain("trust=user");
-    expect(runtime.systemPrompt).toContain("save_skill 默认使用 site");
+    expect(runtime.systemPrompt).toContain("manage_tools 管理可调用JS能力");
     expect(runtime.systemPrompt).toContain("memorize 默认使用 site");
     expect(runtime.systemPrompt).toContain("明确跨站点可复用时才使用 global");
     expect(runtime.systemPrompt).toContain(
@@ -594,4 +623,39 @@ describe("Agent runtime customization", () => {
       'files: Object.freeze({ readBytes, stat }) }), {"marker":"privileged-context"}',
     );
   });
+});
+
+it("projects active indexed legacy ids once and keeps disabled bodies out of runtime context", () => {
+  const record = MemoryEntrySchema.parse({
+    id: createId("memory"),
+    scope: "global",
+    content: "visible fact",
+    title: "Custom title",
+    active: true,
+    revision: 1,
+    provenance: "fixture",
+    createdAt: 0,
+    updatedAt: 0,
+  });
+  const disabled = { ...record, id: createId("memory"), content: "disabled fact", active: false };
+  const settings = SettingsSnapshotSchema.parse({
+    providers: { profiles: [] },
+    extensions: {
+      globalMemory: "visible fact\ndisabled fact\nunindexed fact",
+      globalMemoryRecords: [record, disabled],
+    },
+  });
+  const customization = buildAgentRuntimeCustomization(
+    settings,
+    "https://example.test",
+    new Set(),
+    { memories: [disabled], skills: [] },
+  );
+  const context = JSON.parse(customization.contextMessages[0] ?? "null");
+  expect(context.payload.global.directory).toEqual([{ id: record.id, title: "Custom title" }]);
+  expect(
+    context.payload.global.overview.filter((value: string) => value === "visible fact"),
+  ).toHaveLength(1);
+  expect(customization.contextMessages.join("\n")).not.toContain("disabled fact");
+  expect(customization.contextMessages.join("\n")).toContain("unindexed fact");
 });

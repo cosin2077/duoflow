@@ -401,6 +401,7 @@ describe("page tool registry", () => {
       ),
     );
 
+    expect(registry.get("manage_lifecycle_hooks")).toBeUndefined();
     expect(
       registry
         .definitions()
@@ -411,6 +412,7 @@ describe("page tool registry", () => {
         "add_element",
         "analyze_image",
         "annotate",
+        "call_tool",
         "check_element",
         "click_at",
         "click_element",
@@ -440,7 +442,6 @@ describe("page tool registry", () => {
         "manage_agent_library",
         "manage_annotations",
         "manage_memory",
-        "manage_lifecycle_hooks",
         "manage_page_automations",
         "manage_reading_aids",
         "manage_skill_recording",
@@ -458,10 +459,9 @@ describe("page tool registry", () => {
         "resolve_text",
         "run_js",
         "run_skill_guide",
-        "save_skill",
-        "save_skill_draft",
         "scroll",
         "search_magnet",
+        "search_tools",
         "select_option",
         "set_style",
         "spawn_sub_agent",
@@ -549,7 +549,6 @@ describe("page tool registry", () => {
         "browser_tabs_list",
         "create_ui",
         "inject_css",
-        "manage_lifecycle_hooks",
         "page_source_capture",
         "remove_element",
         "run_js",

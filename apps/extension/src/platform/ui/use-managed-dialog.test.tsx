@@ -151,6 +151,45 @@ describe("useManagedDialog", () => {
     expect(chosen).toHaveFocus();
   });
 
+  it("routes one Escape to the newest dialog across separate Shadow roots", async () => {
+    const mounts = Array.from({ length: 2 }, () => {
+      const host = document.createElement("div");
+      const shadow = host.attachShadow({ mode: "open" });
+      const mount = document.createElement("div");
+      shadow.append(mount);
+      document.body.append(host);
+      return mount;
+    });
+    for (const mount of mounts) render(<DialogHarness />, { container: mount });
+    for (const mount of mounts)
+      fireEvent.click(within(mount).getByRole("button", { name: "打开对话框" }));
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(within(mounts[1] as HTMLElement).queryByRole("dialog")).toBeNull();
+    expect(within(mounts[0] as HTMLElement).getByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(within(mounts[0] as HTMLElement).queryByRole("dialog")).toBeNull();
+  });
+
+  it("lets the top dialog handle Escape before close and ignores IME Escape", () => {
+    const close = vi.fn();
+    const escapeHandler = vi.fn();
+    function Custom() {
+      const ref = useManagedDialog<HTMLDivElement>(close, "input", { onEscape: escapeHandler });
+      return (
+        <div ref={ref} role="dialog">
+          <input aria-label="editor" />
+        </div>
+      );
+    }
+    render(<Custom />);
+    const editor = screen.getByLabelText("editor");
+    fireEvent.keyDown(editor, { key: "Escape", isComposing: true });
+    expect(escapeHandler).not.toHaveBeenCalled();
+    fireEvent.keyDown(editor, { key: "Escape" });
+    expect(escapeHandler).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+  });
+
   it("cancels an outer pending focus frame when a nested modal opens", async () => {
     const frames = new Map<number, FrameRequestCallback>();
     let nextFrame = 0;

@@ -4,6 +4,7 @@ export function upstreamGitPath(descriptor: string): string;
 export function readUpstreamFile(
   file?: string,
   root?: string,
+  commit?: string,
 ): Promise<import("node:buffer").Buffer>;
 export function readPinnedUpstreamSnapshot(root?: string): Promise<{
   commit: string;

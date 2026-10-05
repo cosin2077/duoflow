@@ -286,3 +286,48 @@ test("renders real settings and exports a redacted diagnostic download", async (
 
   expect((await download).suggestedFilename()).toBe("web-assist-diagnostics.json");
 });
+
+for (const viewport of [
+  { width: 1280, height: 900 },
+  { width: 390, height: 844 },
+]) {
+  test(`maximizes and restores the panel without overwriting layout at ${viewport.width}px`, async ({
+    extension,
+  }) => {
+    await extension.page.setViewportSize(viewport);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const panel = extension.page.locator(".wa-page-panel");
+    await panel.evaluate(async (element) => {
+      await Promise.all(
+        element.getAnimations().map((animation) => animation.finished.catch(() => {})),
+      );
+    });
+    const initial = await panel.boundingBox();
+    const maximize = extension.page.getByRole("button", { name: "最大化对话面板" });
+    await maximize.click();
+    await expect(extension.page.getByRole("button", { name: "恢复原始尺寸" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect
+      .poll(async () => {
+        const bounds = await panel.boundingBox();
+        return (
+          bounds && [
+            Math.round(bounds.x),
+            Math.round(bounds.y),
+            Math.round(bounds.width),
+            Math.round(bounds.height),
+          ]
+        );
+      })
+      .toEqual([0, 0, viewport.width, viewport.height]);
+    await expect(extension.page.getByRole("button", { name: "调整面板大小" })).toBeHidden();
+    await extension.page.getByRole("button", { name: "恢复原始尺寸" }).click();
+    await expect.poll(() => panel.boundingBox()).toEqual(initial);
+    await expect(maximize).toHaveAttribute("aria-pressed", "false");
+    await extension.page.getByRole("button", { name: "关闭 Web Assist" }).click();
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await expect.poll(() => panel.boundingBox()).toEqual(initial);
+  });
+}

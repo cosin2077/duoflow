@@ -59,7 +59,10 @@ export class UserScriptExecutor {
     context: EnhancedExecutionContext,
     brokerResult?: Promise<UserScriptObservation>,
   ): Promise<UserScriptObservation> {
+    const generation = this.generation;
+    context.signal?.throwIfAborted();
     await this.assertAvailable(request.world, context);
+    context.signal?.throwIfAborted();
     const worldId = request.worldId;
     if (request.messaging === true) {
       if (request.world !== "USER_SCRIPT" || !worldId || this.api.configureWorld === undefined) {
@@ -69,8 +72,16 @@ export class UserScriptExecutor {
         );
       }
       await this.api.configureWorld({ worldId, messaging: true });
+      if (context.signal?.aborted) {
+        await this.api.resetWorldConfiguration?.(worldId).catch(() => undefined);
+        context.signal.throwIfAborted();
+      }
     }
     try {
+      await context.beforeInject?.();
+      context.signal?.throwIfAborted();
+      if (generation !== this.generation)
+        throw domainError("PERMISSION_DENIED", "Enhanced Page Control permission was revoked");
       const results = await this.api.execute({
         injectImmediately: true,
         js: [{ code: request.code }],

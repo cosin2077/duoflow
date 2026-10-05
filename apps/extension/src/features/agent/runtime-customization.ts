@@ -36,8 +36,9 @@ const BASE_SYSTEM_PROMPT = `你是 Web Assist，一个嵌入网页的通用浏�
 - 用 manage_agent_library 查询当前站点会话和摘录；改名或删除前先展示目标与版本，等用户确认后再提交，冲突时重新读取。
 
 持久知识：
-- save_skill 默认使用 site，依赖本站 DOM、路径、接口或选择器的流程不得保存为全局技能。
-- save_skill_draft 保存的是未执行指南；先展示脱敏后的步骤并取得确认，再显式发布。调用 run_skill_guide 后按当前页面工具和审批逐步执行。
+- manage_tools 管理可调用JS能力；manage_skills仅管理流程指南。依赖本站DOM、路径或选择器的指南使用site。
+- manage_skills create保存未执行指南草稿；list→get读取版本，再经审批publish。run_skill_guide只返回指南，逐步操作仍经各工具审批。
+- manage_tools/skills/system_prompt/scripts/memory为独立领域，仅主Agent管理。源码、参数和说明遮蔽标记必须保留一次，并提供get返回的编辑token；非create写入提供最新版本/revision。
 - manage_skill_recording 只在用户要求录制演示后启动；暂停/结束前保持输入值、密码、验证码和附件内容不进入录制记录。
 - memorize 默认使用 site；站点操作经验和失败反思只写入当前站点记忆。
 - 仅当技能、偏好或经验明确跨站点可复用时才使用 global，写入前检查已有内容以避免重复和污染。
@@ -163,47 +164,74 @@ export function buildAgentRuntimeCustomization(
   pageSiteTools: PersistentSiteTool[] = [],
 ): AgentRuntimeCustomization {
   const key = siteKey(site);
-  const orderedMemories = [...knowledge.memories].sort(compareMemoryOrder);
+  let settingsKey: string | undefined;
+  try {
+    const url = new URL(site);
+    if (["http:", "https:"].includes(url.protocol)) settingsKey = url.host;
+  } catch {
+    /* No site settings on non-web pages. */
+  }
+  const orderedMemories = [...knowledge.memories]
+    .filter((entry) => entry.active !== false)
+    .sort(compareMemoryOrder);
   const globalEntries = orderedMemories.filter(({ scope }) => scope === "global");
   const siteEntries = orderedMemories.filter(
     ({ scope, site: memorySite }) => scope === "site" && key !== undefined && memorySite === key,
   );
-  const projectMemory = (entries: typeof orderedMemories, legacyText: string) => {
+  const projectMemory = (
+    entries: typeof orderedMemories,
+    legacyText: string,
+    indexed: typeof orderedMemories,
+  ) => {
+    const rawBody = `\n${legacyText.trim()}\n`;
+    const stored = indexed.filter(
+      (entry) => entry.active !== false && rawBody.includes(`\n${entry.content.trim()}\n`),
+    );
+    const covered = new Set(
+      indexed.flatMap((entry) => entry.content.split("\n").map((line) => line.trim())),
+    );
+    const active = [...stored, ...entries].sort(compareMemoryOrder);
     const legacyLines = boundedMemory(legacyText)
       .split("\n")
       .map((line) => line.trim())
-      .filter(Boolean);
+      .filter((line) => Boolean(line) && !covered.has(line));
     const overview = [
       ...legacyLines
         .slice(0, MEMORY_OVERVIEW_MAX_ITEMS)
         .map((content) => content.slice(0, MEMORY_ENTRY_PREVIEW_MAX_CHARS)),
-      ...entries
+      ...active
         .slice(0, MEMORY_OVERVIEW_MAX_ITEMS)
         .map(({ content }) => content.slice(0, MEMORY_ENTRY_PREVIEW_MAX_CHARS)),
     ].slice(0, MEMORY_OVERVIEW_MAX_ITEMS);
-    const directory = entries.slice(0, MEMORY_DIRECTORY_MAX_ITEMS).map((entry) => ({
+    const directory = active.slice(0, MEMORY_DIRECTORY_MAX_ITEMS).map((entry) => ({
       id: entry.id,
       title: (entry.title || entry.content.split("\n", 1)[0] || "").slice(0, 100),
     }));
-    const remaining = Math.max(0, entries.length - directory.length);
+    const remaining = Math.max(0, active.length - directory.length);
     return {
       ...(overview.length === 0 ? {} : { overview }),
       ...(directory.length === 0 ? {} : { directory }),
       ...(remaining === 0 ? {} : { more: remaining }),
     };
   };
-  const globalMemory = projectMemory(globalEntries, settings.extensions.globalMemory);
+  const globalMemory = projectMemory(
+    globalEntries,
+    settings.extensions.globalMemory,
+    settings.extensions.globalMemoryRecords,
+  );
   const siteMemory = projectMemory(
     siteEntries,
     key ? (settings.extensions.siteMemory[key] ?? "") : "",
+    key ? (settings.extensions.siteMemoryRecords[key] ?? []) : [],
   );
   const globalPrompt =
-    key !== undefined && Object.hasOwn(settings.extensions.systemPromptOverrides, key)
-      ? (settings.extensions.systemPromptOverrides[key] ?? "")
+    settingsKey !== undefined &&
+    Object.hasOwn(settings.extensions.systemPromptOverrides, settingsKey)
+      ? (settings.extensions.systemPromptOverrides[settingsKey] ?? "")
       : settings.extensions.systemPrompt;
   const customPrompts = [
     globalPrompt.trim(),
-    key ? (settings.extensions.sitePrompts[key] ?? "").trim() : "",
+    settingsKey ? (settings.extensions.sitePrompts[settingsKey] ?? "").trim() : "",
   ].filter(Boolean);
   const systemPrompt = [
     BASE_SYSTEM_PROMPT,
@@ -233,15 +261,34 @@ export function buildAgentRuntimeCustomization(
   const configured = customToolsEnabled
     ? [
         ...parseTools(settings.extensions.globalToolsRaw),
-        ...(key ? parseTools(settings.extensions.siteToolsRaw[key] ?? "") : []),
+        ...(settingsKey ? parseTools(settings.extensions.siteToolsRaw[settingsKey] ?? "") : []),
         ...knowledge.skills
           .filter(({ scope, site: skillSite }) =>
             scope === "global" ? true : key !== undefined && skillSite === key,
           )
-          .map(({ name, description, parameters, implementation, runtime, connectOrigins }) => ({
-            ...CustomToolSchema.parse({ name, description, parameters, implementation, runtime }),
-            connectOrigins,
-          })),
+          .map(
+            ({
+              name,
+              description,
+              parameters,
+              implementation,
+              runtime,
+              connectOrigins,
+              enabled,
+              version,
+            }) => ({
+              ...CustomToolSchema.parse({
+                name,
+                description,
+                parameters,
+                implementation,
+                runtime,
+                enabled,
+                version,
+              }),
+              connectOrigins,
+            }),
+          ),
         ...(settings.permissions.pageExtensions.enabled
           ? pageSiteTools.map(({ registrationContext, tool }) => ({
               ...tool,
@@ -253,7 +300,7 @@ export function buildAgentRuntimeCustomization(
   const seen = new Set(reservedNames);
   const tools: RuntimeCustomTool[] = [];
   for (const tool of configured) {
-    if (seen.has(tool.name)) continue;
+    if (!tool.enabled || seen.has(tool.name)) continue;
     seen.add(tool.name);
     tools.push(runtimeTool(tool));
   }

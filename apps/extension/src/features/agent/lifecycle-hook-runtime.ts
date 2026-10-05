@@ -116,6 +116,8 @@ interface Grant {
   revision: number;
   allowedToolNames: string[];
   stateConversationId?: string;
+  parentRunId?: string;
+  parentToolCallId?: string;
   target: LifecycleHookRuntimeTarget;
   controller: AbortController;
   fileStreams: Map<string, FileStreamStage>;
@@ -140,6 +142,8 @@ const PersistedGrantSchema = z
     revision: z.number().int().positive(),
     allowedToolNames: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u)).max(128),
     stateConversationId: z.string().min(1).max(200).optional(),
+    parentRunId: z.string().min(1).max(200).optional(),
+    parentToolCallId: z.string().min(1).max(200).optional(),
     target: z
       .object({
         tabId: z.number().int().nonnegative(),
@@ -171,6 +175,9 @@ interface BrokerOptions {
     revision: number;
     hookName: string;
     toolName: string;
+    conversationId?: string;
+    parentRunId?: string;
+    parentToolCallId?: string;
     arguments: Record<string, unknown>;
     fileContent?: { content: Uint8Array; sha256: string };
     target: LifecycleHookRuntimeTarget;
@@ -488,6 +495,8 @@ export class LifecycleHookRuntimeBroker {
     target: LifecycleHookRuntimeTarget;
     allowedToolNames?: string[];
     stateConversationId?: string;
+    parentRunId?: string;
+    parentToolCallId?: string;
   }): {
     token: string;
     signal: AbortSignal;
@@ -501,6 +510,8 @@ export class LifecycleHookRuntimeBroker {
       hookName: input.hookName ?? input.hookId,
       revision: input.revision,
       allowedToolNames: [...new Set(input.allowedToolNames ?? [])],
+      ...(input.parentRunId === undefined ? {} : { parentRunId: input.parentRunId }),
+      ...(input.parentToolCallId === undefined ? {} : { parentToolCallId: input.parentToolCallId }),
       ...(input.stateConversationId === undefined
         ? {}
         : { stateConversationId: input.stateConversationId }),
@@ -518,6 +529,10 @@ export class LifecycleHookRuntimeBroker {
         hookName: grant.hookName,
         revision: grant.revision,
         allowedToolNames: grant.allowedToolNames,
+        ...(grant.parentRunId === undefined ? {} : { parentRunId: grant.parentRunId }),
+        ...(grant.parentToolCallId === undefined
+          ? {}
+          : { parentToolCallId: grant.parentToolCallId }),
         ...(grant.stateConversationId === undefined
           ? {}
           : { stateConversationId: grant.stateConversationId }),
@@ -551,6 +566,10 @@ export class LifecycleHookRuntimeBroker {
       hookName: stored.hookName,
       revision: stored.revision,
       allowedToolNames: stored.allowedToolNames,
+      ...(stored.parentRunId === undefined ? {} : { parentRunId: stored.parentRunId }),
+      ...(stored.parentToolCallId === undefined
+        ? {}
+        : { parentToolCallId: stored.parentToolCallId }),
       ...(stored.stateConversationId === undefined
         ? {}
         : { stateConversationId: stored.stateConversationId }),
@@ -1223,6 +1242,13 @@ export class LifecycleHookRuntimeBroker {
                 revision: grant.revision,
                 hookName: grant.hookName,
                 toolName: args.name,
+                ...(grant.parentRunId === undefined ? {} : { parentRunId: grant.parentRunId }),
+                ...(grant.parentToolCallId === undefined
+                  ? {}
+                  : { parentToolCallId: grant.parentToolCallId }),
+                ...(grant.stateConversationId === undefined
+                  ? {}
+                  : { conversationId: grant.stateConversationId }),
                 arguments: toolArguments,
                 ...(fileContent === undefined ? {} : { fileContent }),
                 target: grant.target,

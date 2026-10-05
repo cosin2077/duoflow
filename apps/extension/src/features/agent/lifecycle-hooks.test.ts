@@ -46,6 +46,79 @@ const testExecuteHook = async ({
   return (factory as (value: Record<string, unknown>) => unknown)(context);
 };
 
+describe("callable script persistence boundary", () => {
+  const callable = () => ({
+    type: "callable",
+    id: "hook_callable",
+    name: "按需检查",
+    scope: "global",
+    description: "检查状态",
+    parameters: {
+      type: "object",
+      properties: { jobId: { type: "string", minLength: 1 } },
+      required: ["jobId"],
+      additionalProperties: false,
+    },
+    source: "async ({jobId}) => ({jobId,status:'done'})",
+  });
+  it("accepts callable metadata without triggers and rejects automatic event bindings or open schemas", () => {
+    const parsed = LifecycleHookInputSchema.parse(callable());
+    expect(parsed.triggers).toEqual([]);
+    expect(parsed.description).toBe("检查状态");
+    expect(
+      LifecycleHookInputSchema.safeParse({ ...callable(), triggers: ["dom_ready"] }).success,
+    ).toBe(false);
+    expect(
+      LifecycleHookInputSchema.safeParse({
+        ...callable(),
+        parameters: { type: "object", properties: {}, additionalProperties: true },
+      }).success,
+    ).toBe(false);
+    expect(
+      LifecycleHookInputSchema.safeParse({ ...hook(), parameters: callable().parameters }).success,
+    ).toBe(false);
+  });
+  it("preserves callable type after reload and never dispatches it through lifecycle or run_now", async () => {
+    let stored: unknown = [callable()];
+    const executeHook = vi.fn(async () => ({ status: "unexpected" }));
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      observeLifecycle: false,
+      observeMutations: false,
+      storage: {
+        load: () => stored,
+        save: (value) => {
+          stored = value;
+          return true;
+        },
+      },
+      executeHook,
+    });
+    try {
+      expect((await manager.start()).ok).toBe(true);
+      for (const type of ["dom_ready", "pageshow", "run_now"] as const)
+        expect(await manager.handleLifecycle({ type })).toEqual([]);
+      expect(
+        await manager.manage(
+          { action: "run_now", id: "hook_callable", confirmed: true },
+          { confirmed: true },
+        ),
+      ).toMatchObject({ result: { ok: false, code: "script_not_lifecycle" } });
+      await manager.reload();
+      expect(manager.list()[0]).toMatchObject({
+        type: "callable",
+        triggers: [],
+        description: "检查状态",
+        parameters: callable().parameters,
+      });
+      expect(executeHook).not.toHaveBeenCalled();
+    } finally {
+      manager.dispose();
+    }
+  });
+});
+
 describe("lifecycle hook manager", () => {
   it("keeps legacy records in MAIN and validates isolated-world network origins", () => {
     const legacy = LifecycleHookInputSchema.parse(hook());
