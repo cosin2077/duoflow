@@ -211,7 +211,7 @@ function elementText(element: Element): string {
     }
     return element.getAttribute("aria-label")?.slice(0, 80) ?? "";
   }
-  return (element.textContent ?? element.getAttribute("aria-label") ?? "")
+  return (element.textContent?.trim() || element.getAttribute("aria-label") || "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80);
@@ -511,6 +511,7 @@ export class NetworkObserver {
   }
 
   private readonly onMutations = (mutations: MutationRecord[]): void => {
+    const previousLength = this.pendingMutations.length;
     for (const mutation of mutations) {
       if (this.pendingMutations.length >= 5) break;
       const host =
@@ -546,7 +547,7 @@ export class NetworkObserver {
         }
       }
     }
-    if (this.pendingMutations.length === 0) return;
+    if (this.pendingMutations.length === previousLength) return;
     if (this.mutationTimer !== undefined) clearTimeout(this.mutationTimer);
     this.mutationTimer = setTimeout(() => this.flushMutations(), 300);
   };
@@ -930,31 +931,38 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       const finish = (phase: "response" | "error") => {
         if (settled || disposed) return;
         state.cleanup();
+        let contentType = "";
+        let status: number | undefined;
+        let summary: string | undefined;
+        let unavailable = false;
         try {
-          const contentType = this.getResponseHeader("content-type") ?? "";
-          const summary = /event-stream/iu.test(contentType)
-            ? undefined
-            : redactObservationSummary(this.responseText ?? "");
-          post({
-            type: "xhr",
-            phase,
-            method: state.method,
-            url: state.url,
-            status: this.status,
-            contentType,
-            timestamp: Date.now(),
-            ...(summary === undefined ? {} : { summary }),
-          });
+          contentType = this.getResponseHeader("content-type") ?? "";
         } catch {
-          post({
-            type: "xhr",
-            phase,
-            method: state.method,
-            url: state.url,
-            timestamp: Date.now(),
-            note: "response body unavailable",
-          });
+          unavailable = true;
         }
+        try {
+          status = this.status;
+        } catch {
+          unavailable = true;
+        }
+        if (!/event-stream/iu.test(contentType)) {
+          try {
+            summary = redactObservationSummary(this.responseText ?? "");
+          } catch {
+            unavailable = true;
+          }
+        }
+        post({
+          type: "xhr",
+          phase,
+          method: state.method,
+          url: state.url,
+          contentType,
+          timestamp: Date.now(),
+          ...(status === undefined ? {} : { status }),
+          ...(summary === undefined ? {} : { summary }),
+          ...(unavailable ? { note: "response body unavailable" } : {}),
+        });
       };
       const load = () => finish("response");
       const error = () => finish("error");
@@ -1006,6 +1014,50 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       }
     });
   }
+  const socketUrls = new WeakMap<WebSocket, string>();
+  if (typeof originalWebSocket === "function") {
+    const prototype = originalWebSocket.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, "send");
+    const originalSend = prototype.send;
+    const observedSend = function (this: WebSocket, ...args: unknown[]) {
+      if (!disposed) {
+        try {
+          const url = socketUrls.get(this) ?? this.url;
+          const summary = requestSummary(args[0]);
+          post({
+            type: "ws",
+            phase: "message",
+            direction: "out",
+            url,
+            timestamp: Date.now(),
+            ...(summary === undefined ? {} : { summary }),
+          });
+        } catch {
+          /* Observation cannot replace the original WebSocket result. */
+        }
+      }
+      return Reflect.apply(originalSend, this, args);
+    };
+    try {
+      Object.defineProperty(prototype, "send", {
+        ...descriptor,
+        configurable: true,
+        writable: true,
+        value: observedSend,
+      });
+      restores.push(() => {
+        if (prototype.send !== observedSend) return;
+        try {
+          if (descriptor) Object.defineProperty(prototype, "send", descriptor);
+          else Reflect.deleteProperty(prototype, "send");
+        } catch {
+          /* Keep a host replacement. */
+        }
+      });
+    } catch {
+      /* A frozen transport still remains usable. */
+    }
+  }
   for (const [name, streamConstructor] of [
     ["WebSocket", originalWebSocket],
     ["EventSource", originalEventSource],
@@ -1044,31 +1096,10 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           );
           if (name === "WebSocket") {
             const socket = instance as WebSocket;
-            const send = socket.send;
+            socketUrls.set(socket, url);
             socket.addEventListener("close", () =>
               post({ type, phase: "close", url, timestamp: Date.now() }),
             );
-            Object.defineProperty(socket, "send", {
-              configurable: true,
-              writable: true,
-              value(this: WebSocket, ...argumentsList: unknown[]) {
-                if (disposed) return Reflect.apply(send, this, argumentsList);
-                try {
-                  const summary = requestSummary(argumentsList[0]);
-                  post({
-                    type,
-                    phase: "message",
-                    url,
-                    direction: "out",
-                    timestamp: Date.now(),
-                    ...(summary === undefined ? {} : { summary }),
-                  });
-                } catch {
-                  /* Preserve original send. */
-                }
-                return Reflect.apply(send, this, argumentsList);
-              },
-            });
           }
         } catch {
           /* Observation cannot invalidate an established host instance. */
