@@ -625,16 +625,20 @@
       "extensionPaths": [
         "apps/extension/src/content/network-observer.ts",
         "apps/extension/src/content/page-tool-api.ts",
-        "apps/extension/src/content/executor.ts"
+        "apps/extension/src/content/executor.ts",
+        "apps/extension/entrypoints/network-capture.content.ts"
       ],
       "testPaths": [
         "apps/extension/src/content/network-observer.test.ts",
-        "apps/extension/src/content/executor.test.ts"
+        "apps/extension/src/content/executor.test.ts",
+        "apps/extension/src/content/network-observer-parity.test.ts",
+        "apps/extension/src/content/page-tool-bridge.test.ts",
+        "apps/extension/e2e/network-observer.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "上游通过 unsafeWindow hook 观察 fetch/XHR/WebSocket/EventSource，并记录点击与 DOM 变化；扩展通过页面观测桥和 PerformanceResourceTiming 汇总同类信号，DOM observer 覆盖 document_start 时 body 尚未创建的阶段。扩展始终脱敏敏感请求头，不提供上游 mask=false 的明文凭据选项；请求/响应采样范围、selector 生成和真实页面生命周期尚未逐项双运行时差分。映射记录不证明行为等价。"
+      "reviewNotes": "2026-10-05：网络采集已独立MAIN document_start，双向ready与1000条/4M字符缓冲保留两种world加载顺序的早期请求，页面工具启停不影响被动观察。Fetch原Response及时返回，clone异步采样限制5MiB/1s/2并发，大声明响应及event-stream不读body；观察异常不阻断或重放原请求。XHR用prototype hook/WeakMap记录合法原型call与已存在实例，复用重置头和四类终态监听，timeout/监听器异常/清理均有回归；WS/ES构造newTarget保持。DOM清空pending、300ms debounce/五条、添加文字/自身UI排除，可信点击500ms去重、onclick/testid定位，资源按timeOrigin/清空cutoff记录。原生始终脱敏敏感头/URL/body，残缺对象/数组JSON不返回原文、深度/大小有界；不提供mask=false明文凭据。固定完整330行源码指纹与10项Fetch合同差分、190项定向、类型/MV3/Biome及两轴复核通过；实际专属Chromium/CSP解析期Fetch/XHR prototype/timeout/WS/SSE、click/DOM、保持开放Response及残缺JSON工具输出脱敏通过。Tuple header上游按数组forEach误当索引，原生Headers解析为正确头名单列差异。完整330行所有分支、clear/inflight组合、DOM选择器几何、多frame/Worker/BFCache与真实用户站点还未全量行为差分；保持mapped，不以局部协议证据替代区域完成。"
     },
     {
       "file": "client",

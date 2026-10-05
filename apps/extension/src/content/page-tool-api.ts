@@ -13,7 +13,6 @@ import {
   stableSiteToolHash,
 } from "../features/runtime/site-tool-registration";
 import { WEB_ASSIST_VERSION } from "../version";
-import { installPageNetworkObserver } from "./network-observer";
 
 export interface PageToolRegistration {
   name: string;
@@ -388,7 +387,6 @@ export function installPageToolApi(target: PageApiWindow = window): {
   if (target.webAssistBridge !== undefined) {
     throw new Error("window.webAssistBridge 已被页面占用，拒绝安装不可信桥接");
   }
-  let pageObserver: ReturnType<typeof installPageNetworkObserver> | undefined;
   let active = false;
   const tools = new Map<string, InstalledPageTool>();
   const activeExecutions = new Map<string, AbortController>();
@@ -964,7 +962,6 @@ export function installPageToolApi(target: PageApiWindow = window): {
   const activate = () => {
     if (active) return;
     active = true;
-    pageObserver = installPageNetworkObserver(target);
     target.addEventListener("message", onMessage);
     target.dispatchEvent(new Event("web-assist-agent-ready"));
   };
@@ -984,8 +981,6 @@ export function installPageToolApi(target: PageApiWindow = window): {
     pendingPlugins.clear();
     pendingSiteRegistrations.clear();
     approvedSiteRegistrations.clear();
-    pageObserver?.dispose();
-    pageObserver = undefined;
   };
   activate();
   return { api, activate, dispose };
