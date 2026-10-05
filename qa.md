@@ -164,3 +164,18 @@ Provider诊断的流内code及HTTP/Stream嵌套对象键与值均脱敏；使用
 合并后main定向Core **131/131**及实际MV3 **3/3**再次通过，覆盖HTTP错误、摘要中Worker恢复和失败soft压缩后的硬预算内请求；manifest/background与候选构建字节一致。五份既有并行文件合并前后指纹一致，仅追加并提交本段，不纳入其他官网内容。候选浏览器/HTTP夹具已由runner关闭；临时worktree、分支与日志在本轮收尾清理，main正式MV3保留。
 
 真实Chrome Kevin通道本次核对仍报Codex auth token is unavailable，未操作真实Provider、Google OAuth/Drive或生产Server。52mapped仍缺完整区域行为验收，本轮不提高账本状态、不更新官网下载发布包、不push/deploy，不宣布完整目标完成。
+
+
+## 2026-10-05 完整console-capture区域验收
+
+源码1e511a1/bd52db5和账本3bc866c已合入main。固定c2c8c47的console-capture完整29864..29893共30行直接执行双运行时；127项覆盖21类值×五级、首参诊断前缀、2000字符序列化/两级fallback、500条LRU、clear、原异常/返回、时钟回退和借用/脱离receiver。原生32参数/20000字符行限额、按level捕获别名函数以及不可coerce首参保护单独断言，未冒称这些差异字节相同。Unicode相似前缀与空首参后的诊断样式文本已按原首参语义修正。
+
+页面MAIN保留最近500条历史，Worker重启后用文档绑定快照恢复；序号与水位避免重复、旧批次和晚到snapshot覆盖新行。clear/flush在发送前、回执提交前同时复核实际Chrome文档与注册表，发送目标绑定Chrome.documentId；导航旧回执、晚clear及已经恢复的新snapshot有独立确定性回归。Chrome在实际Worker停止后仍保留本扩展debugger会话，attach失败后只有Chrome只读命令证明仍属本扩展时才复用；其他所有者拒绝且零detach的合同通过。
+
+最终扩展八文件定向 **254/254**、扩展类型、MV3构建、Biome错误级、仓库凭据/diff、ledger progress通过；账本生成/审计 **13/13**。专属Chromium/实际MV3/本机HTTP **5/5**通过：连续采集/clear、全页截图与闲置释放、页面DOM nonce不变的两次真实ServiceWorker.stopWorker与历史恢复/去重/clear/导航、MAIN五级/500条/前缀、空首参经实际console_logs完整返回。
+
+首轮重启夹具等待未触发的Playwright Worker.close，修正为Chrome stopped状态后识别出真实自有debugger会话残留；首次定向运行缺WXT生成类型亦按prepare修正。独立两轴复核又指出receiver和clear水位/导航回执边界，修复与新增确定性回归后规范/规格复核通过；浏览器顺序步骤不替代每个竞态间隙的穷举。
+
+合入main后定向 **254/254**、正式MV3重建及实际Chrome **3/3**再验通过；manifest/background与候选构建字节一致。console-capture经复核提升native-upgrade-verified，Client待完整验收区域从52降为 **51**；严格账本仍不通过。该固定源为@noframes顶层HTTP(S)范围；OOPIF/Worker补充日志、文件URL权限、真实用户Chrome/Provider/OAuth/生产环境仍有独立待验项，完整目标保持未完成。
+
+main原五份并行文件内容已指纹保留，本轮只提交新增QA和待办console段落。独立浏览器/HTTP夹具由runner关闭；临时worktree、分支及日志收尾清理，保留main正式MV3。本轮没有push/deploy或更新官网下载发布包。

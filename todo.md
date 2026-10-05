@@ -18,8 +18,9 @@
 
 - [x] 分支收拢：官网/Kimi未提交内容已保存、全部功能分支纳入main；2,494单测、122项Chromium及官网511条检查通过。3个worktree及4个功能分支已删除，Git仅剩main。
 - [x] germany 官网已替换为1.1.1；远端617项、公网内容/下载与浏览器交互通过，旧站和回滚点保留，见[部署记录](docs/deployments/website-20261005.md)。
-- [ ] A04/A06：52个Client mapped区域的全部可观察行为/失败恢复/适用视觉差分；单测和映射数量不能替代区域完成证据。
+- [ ] A04/A06：51个Client mapped区域的全部可观察行为/失败恢复/适用视觉差分；单测和映射数量不能替代区域完成证据。
 - [x] A06上下文主链：自动持久摘要、完整输入预算复检、摘要中Worker恢复与已存摘要幂等复用通过；全分支差分仍属于A06未完成范围。
+- [x] console-capture完整30行固定差分、页面500条历史/真实Worker恢复/clear/导航及文档水位防护通过；该区域提升native-upgrade-verified，见qa。
 - [ ] A07：明确目标账号/数据后验真实Provider、OAuth/Drive、生产Server、用户Chrome/OOPIF和双向恢复；本轮本机fixture不代表外部验收。
 - [ ] 真实Linux/systemd/Bubblewrap隔离与沙箱可用性；本轮launcher握手测试不代替目标部署。
 - [ ] A09：大入口和历史内部兼容模块的独立维护评估，不删除旧用户数据。
