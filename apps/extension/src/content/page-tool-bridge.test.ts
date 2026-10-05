@@ -43,6 +43,13 @@ describe("page-provided tool bridge", () => {
     document.body.append(frame);
     if (!frame.contentWindow) throw new Error("iframe window is unavailable");
     target = frame.contentWindow;
+    Object.defineProperty(target, "fetch", {
+      configurable: true,
+      writable: true,
+      value: vi.fn<typeof fetch>(async () => {
+        throw new Error("Unmocked fixture page fetch");
+      }),
+    });
     target.document.open();
     target.document.write("<!doctype html><html><body></body></html>");
     target.document.close();

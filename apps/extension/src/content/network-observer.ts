@@ -5,6 +5,8 @@ const MAX_ENTRIES = 1_000;
 const MAX_BUFFER_CHARS = 4_000_000;
 const MAX_SUMMARY_CHARS = 2_000;
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
+const SAMPLE_TIMEOUT_MS = 1_000;
+const MAX_ACTIVE_SAMPLES = 2;
 
 export const PAGE_OBSERVER_CHANNEL = "web-assist-page-observer.v1";
 
@@ -20,6 +22,7 @@ interface PageNetworkObservation {
   contentType?: string;
   summary?: string;
   direction?: "in" | "out";
+  note?: string;
   timestamp: number;
 }
 
@@ -67,14 +70,15 @@ export interface NetworkSnapshot {
   shown: number;
 }
 
-function redactStructured(value: unknown, key = ""): unknown {
+function redactStructured(value: unknown, key = "", depth = 0): unknown {
+  if (depth > 32) return "[nested value omitted]";
   if (SENSITIVE_PARAMETER.test(key)) return "[redacted]";
-  if (Array.isArray(value)) return value.map((item) => redactStructured(item));
+  if (Array.isArray(value)) return value.map((item) => redactStructured(item, "", depth + 1));
   if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).map(([childKey, childValue]) => [
         childKey,
-        redactStructured(childValue, childKey),
+        redactStructured(childValue, childKey, depth + 1),
       ]),
     );
   }
@@ -92,16 +96,22 @@ function redactStructured(value: unknown, key = ""): unknown {
 }
 
 export function redactObservationSummary(input: string): string {
+  if (input.length > MAX_RESPONSE_BYTES) return "[body exceeds observation budget]";
   try {
     return JSON.stringify(redactStructured(JSON.parse(input))).slice(0, MAX_SUMMARY_CHARS);
   } catch {
+    if (
+      /^\s*[[{]/u.test(input) &&
+      /"[^"\n]*(?:token|password|secret|credential|authorization|cookie)[^"\n]*"\s*:/iu.test(input)
+    )
+      return "[incomplete sensitive JSON omitted]";
     return String(redactStructured(input)).slice(0, MAX_SUMMARY_CHARS);
   }
 }
 
-export function redactNetworkUrl(input: string): string {
+export function redactNetworkUrl(input: string, base = location.href): string {
   try {
-    const url = new URL(input, location.href);
+    const url = new URL(input, base);
     for (const key of [...url.searchParams.keys()]) {
       if (SENSITIVE_PARAMETER.test(key)) url.searchParams.set(key, "[redacted]");
     }
@@ -113,7 +123,7 @@ export function redactNetworkUrl(input: string): string {
   }
 }
 
-function pageObservation(input: unknown): PageNetworkObservation | undefined {
+function pageObservation(input: unknown, base: string): PageNetworkObservation | undefined {
   if (!input || typeof input !== "object") return undefined;
   const value = input as Record<string, unknown>;
   if (
@@ -121,7 +131,9 @@ function pageObservation(input: unknown): PageNetworkObservation | undefined {
     !PAGE_ENTRY_TYPES.has(value.type as "fetch") ||
     typeof value.phase !== "string" ||
     typeof value.url !== "string" ||
-    typeof value.timestamp !== "number"
+    typeof value.timestamp !== "number" ||
+    !Number.isFinite(value.timestamp) ||
+    value.timestamp < 0
   ) {
     return undefined;
   }
@@ -131,7 +143,7 @@ function pageObservation(input: unknown): PageNetworkObservation | undefined {
   return {
     type: value.type as PageNetworkObservation["type"],
     phase: value.phase as PageNetworkObservation["phase"],
-    url: redactNetworkUrl(value.url),
+    url: redactNetworkUrl(value.url, base),
     timestamp: value.timestamp,
     ...(typeof value.method === "string"
       ? { method: value.method.slice(0, 20).toUpperCase() }
@@ -147,6 +159,7 @@ function pageObservation(input: unknown): PageNetworkObservation | undefined {
     ...(value.direction === "in" || value.direction === "out"
       ? { direction: value.direction }
       : {}),
+    ...(typeof value.note === "string" ? { note: value.note.slice(0, 300) } : {}),
   };
 }
 
@@ -157,7 +170,7 @@ function entrySize(entry: NetworkObservation): number {
 function requestHeaders(value: unknown): Record<string, string> | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const headers: Record<string, string> = {};
-  for (const [name, raw] of Object.entries(value)) {
+  for (const [name, raw] of Object.entries(value).slice(0, 100)) {
     if (typeof raw !== "string") continue;
     headers[name.slice(0, 100)] = SENSITIVE_PARAMETER.test(name)
       ? "[redacted]"
@@ -167,6 +180,8 @@ function requestHeaders(value: unknown): Record<string, string> | undefined {
 }
 
 function selectorFor(element: Element): string {
+  const testId = element.getAttribute("data-testid");
+  if (testId) return `[data-testid="${testId.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"]`;
   const path: string[] = [];
   let current: Element | null = element;
   while (current && current !== current.ownerDocument.body && path.length < 8) {
@@ -207,7 +222,9 @@ export class NetworkObserver {
   private readonly mutationObserver?: MutationObserver;
   private mutationTimer?: ReturnType<typeof setTimeout>;
   private pendingMutations: string[] = [];
-  private resourceOffset = 0;
+  private resourceCutoff = Number.NEGATIVE_INFINITY;
+  private lastClickSignature = "";
+  private lastClickTime = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly performance: Performance,
@@ -224,6 +241,15 @@ export class NetworkObserver {
         characterData: true,
       });
     }
+    this.announceReady();
+  }
+
+  private announceReady(): void {
+    try {
+      this.target.postMessage({ channel: PAGE_OBSERVER_CHANNEL, direction: "ready" }, "*");
+    } catch {
+      /* The hook can ask again when it becomes available. */
+    }
   }
 
   snapshot(options: NetworkSnapshotOptions & { clear: true }): { cleared: number };
@@ -233,12 +259,19 @@ export class NetworkObserver {
     if (options.clear) {
       const cleared = resources.length + this.entries.length;
       this.entries.length = 0;
-      this.resourceOffset = this.performance.getEntriesByType("resource").length;
+      this.pendingMutations.length = 0;
+      if (this.mutationTimer !== undefined) clearTimeout(this.mutationTimer);
+      delete this.mutationTimer;
+      this.resourceCutoff = this.performance.now();
+      this.lastClickSignature = "";
+      this.lastClickTime = Number.NEGATIVE_INFINITY;
       return { cleared };
     }
     const combined = [...resources, ...this.entries].sort((left, right) => {
       const timestamp = (entry: NetworkObservation) =>
-        "timestamp" in entry ? entry.timestamp : entry.startTime;
+        "timestamp" in entry
+          ? entry.timestamp
+          : this.performance.timeOrigin + entry.startTime + entry.duration;
       return timestamp(left) - timestamp(right);
     });
     const filtered = options.type ? combined.filter(({ type }) => type === options.type) : combined;
@@ -258,7 +291,7 @@ export class NetworkObserver {
   private resourceEntries(): ResourceObservation[] {
     return this.performance
       .getEntriesByType("resource")
-      .slice(this.resourceOffset)
+      .filter((entry) => entry.startTime + entry.duration > this.resourceCutoff)
       .slice(-200)
       .map((entry) => {
         const resource = entry as PerformanceResourceTiming;
@@ -292,8 +325,13 @@ export class NetworkObserver {
     if (event.origin && event.origin !== this.target.location.origin) return;
     if (!event.data || typeof event.data !== "object") return;
     const message = event.data as Record<string, unknown>;
-    if (message.channel !== PAGE_OBSERVER_CHANNEL || message.direction !== "observation") return;
-    const entry = pageObservation(message.entry);
+    if (message.channel !== PAGE_OBSERVER_CHANNEL) return;
+    if (message.direction === "ready-request") {
+      this.announceReady();
+      return;
+    }
+    if (message.direction !== "observation") return;
+    const entry = pageObservation(message.entry, this.target.location.href);
     if (entry) this.push(entry);
   };
 
@@ -309,17 +347,23 @@ export class NetworkObserver {
     const eventTarget = event.target as Element;
     const element =
       eventTarget.closest(
-        "a,button,input,textarea,select,summary,label,[role],[contenteditable]",
+        "a,button,input,textarea,select,summary,label,[role],[onclick],[contenteditable]",
       ) ?? eventTarget;
-    if (element.closest("[data-web-assist-root], .wa-root")) return;
+    if (element.closest("[data-web-assist-root], .wa-root, #webassist-root")) return;
+    const text = elementText(element);
+    const signature = `${element.id}|${element.tagName}|${text}|${typeof element.className === "string" ? element.className : ""}`;
+    const now = Date.now();
+    if (signature === this.lastClickSignature && now - this.lastClickTime < 500) return;
+    this.lastClickSignature = signature;
+    this.lastClickTime = now;
     this.push({
       type: "click",
       tag: element.tagName.toLowerCase(),
-      text: elementText(element),
+      text,
       id: element.id.slice(0, 200),
       className: typeof element.className === "string" ? element.className.slice(0, 200) : "",
       selector: selectorFor(element),
-      timestamp: Date.now(),
+      timestamp: now,
     });
   };
 
@@ -331,7 +375,7 @@ export class NetworkObserver {
           ? (mutation.target as Element)
           : mutation.target.parentElement;
       if (!host || !this.document.body?.contains(host)) continue;
-      if (host.closest("[data-web-assist-root], .wa-root")) continue;
+      if (host.closest("[data-web-assist-root], .wa-root, #webassist-root")) continue;
       if (mutation.type === "characterData") {
         const text = (mutation.target.nodeValue ?? "").replace(/\s+/g, " ").trim();
         if (text) {
@@ -343,16 +387,24 @@ export class NetworkObserver {
         for (const node of mutation.addedNodes) {
           if (node.nodeType !== 1 || this.pendingMutations.length >= 5) continue;
           const element = node as Element;
-          if (element.matches("[data-web-assist-root], .wa-root")) continue;
-          this.pendingMutations.push(`新增 <${element.tagName.toLowerCase()}>`);
+          if (element.matches("[data-web-assist-root], .wa-root, #webassist-root")) continue;
+          const text = redactObservationSummary(
+            (element.textContent ?? "").replace(/\s+/gu, " ").trim(),
+          ).slice(0, 50);
+          this.pendingMutations.push(
+            `新增 <${element.tagName.toLowerCase()}>${text ? ` ${text}` : ""}`,
+          );
         }
         for (const node of mutation.removedNodes) {
           if (node.nodeType !== 1 || this.pendingMutations.length >= 5) continue;
-          this.pendingMutations.push(`移除 <${(node as Element).tagName.toLowerCase()}>`);
+          const element = node as Element;
+          if (element.matches("[data-web-assist-root], .wa-root, #webassist-root")) continue;
+          this.pendingMutations.push(`移除 <${element.tagName.toLowerCase()}>`);
         }
       }
     }
-    if (this.pendingMutations.length === 0 || this.mutationTimer) return;
+    if (this.pendingMutations.length === 0) return;
+    if (this.mutationTimer !== undefined) clearTimeout(this.mutationTimer);
     this.mutationTimer = setTimeout(() => {
       delete this.mutationTimer;
       const summary = this.pendingMutations.splice(0).join("；");
@@ -363,8 +415,14 @@ export class NetworkObserver {
 
 function requestUrl(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;
-  if (input instanceof URL) return input.href;
-  return input.url;
+  if (
+    typeof input === "object" &&
+    input !== null &&
+    "href" in input &&
+    typeof input.href === "string"
+  )
+    return input.href;
+  return (input as Request).url;
 }
 
 function requestSummary(body: unknown): string | undefined {
@@ -387,6 +445,7 @@ function safeRequestHeaders(value: HeadersInit | undefined): Record<string, stri
     const headers = new Headers(value);
     const result: Record<string, string> = {};
     headers.forEach((headerValue, name) => {
+      if (Object.keys(result).length >= 100) return;
       result[name] = SENSITIVE_PARAMETER.test(name)
         ? "[redacted]"
         : redactObservationSummary(headerValue).slice(0, 500);
@@ -399,6 +458,57 @@ function safeRequestHeaders(value: HeadersInit | undefined): Record<string, stri
 
 const installedPageObservers = new WeakMap<Window, { dispose(): void }>();
 
+function isNetworkUrl(input: string, base: string): boolean {
+  try {
+    return /^(?:https?|wss?):$/iu.test(new URL(input, base).protocol);
+  } catch {
+    return false;
+  }
+}
+
+async function sampleResponse(
+  response: Response,
+  signal: AbortSignal,
+): Promise<{ summary?: string; note?: string }> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (/event-stream/iu.test(contentType)) return { note: "event-stream body not sampled" };
+  const length = Number.parseInt(response.headers.get("content-length") ?? "-1", 10);
+  if (length > MAX_RESPONSE_BYTES) return { note: "response exceeds 5 MiB; body not sampled" };
+  const clone = response.clone();
+  if (!clone.body) return { summary: "" };
+  const reader = clone.body.getReader();
+  const cancel = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    signal.throwIfAborted();
+    while (true) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_RESPONSE_BYTES) return { note: "response exceeds 5 MiB; body not sampled" };
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return { summary: redactObservationSummary(new TextDecoder().decode(bytes)) };
+  } catch {
+    return { note: signal.aborted ? "response sampling stopped" : "response body unavailable" };
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    cancel();
+    reader.releaseLock();
+  }
+}
+
 export function installPageNetworkObserver(target: Window = window): { dispose(): void } {
   const installed = installedPageObservers.get(target);
   if (installed) return installed;
@@ -407,273 +517,369 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   const originalXhr = page.XMLHttpRequest;
   const originalWebSocket = page.WebSocket;
   const originalEventSource = page.EventSource;
-  const post = (entry: PageNetworkObservation) =>
-    target.postMessage({ channel: PAGE_OBSERVER_CHANNEL, direction: "observation", entry }, "*");
-  const observedFetch: typeof fetch = async (input, init) => {
-    const url = requestUrl(input);
-    const method = (
-      init?.method ?? (input instanceof Request ? input.method : "GET")
-    ).toUpperCase();
-    const headers = safeRequestHeaders(
-      init?.headers ??
-        (typeof input === "object" && input !== null && "headers" in input
-          ? (input as Request).headers
-          : undefined),
-    );
-    const summary = requestSummary(init?.body);
-    post({
-      type: "fetch",
-      phase: "request",
-      method,
-      url,
-      timestamp: Date.now(),
-      ...(headers === undefined ? {} : { headers }),
-      ...(summary === undefined ? {} : { summary }),
-    });
-    try {
-      const response = await originalFetch.call(target, input, init);
-      const contentType = response.headers.get("content-type") ?? "";
-      const declaredLength = Number.parseInt(response.headers.get("content-length") ?? "-1", 10);
-      let responseSummary: string | undefined;
-      if (
-        !/event-stream/iu.test(contentType) &&
-        (!Number.isFinite(declaredLength) ||
-          declaredLength < 0 ||
-          declaredLength <= MAX_RESPONSE_BYTES)
-      ) {
-        try {
-          responseSummary = redactObservationSummary(await response.clone().text());
-        } catch {
-          responseSummary = undefined;
-        }
+  const samples = new Set<AbortController>();
+  const restores: Array<() => void> = [];
+  let disposed = false;
+  let ready = false;
+  const queue: PageNetworkObservation[] = [];
+  let queuedChars = 0;
+  const flush = () => {
+    if (!ready || disposed) return;
+    while (queue.length > 0) {
+      const entry = queue[0];
+      if (!entry) break;
+      try {
+        target.postMessage(
+          { channel: PAGE_OBSERVER_CHANNEL, direction: "observation", entry },
+          "*",
+        );
+      } catch {
+        ready = false;
+        return;
       }
-      post({
-        type: "fetch",
-        phase: "response",
-        method,
-        url,
-        status: response.status,
-        contentType,
-        timestamp: Date.now(),
-        ...(responseSummary === undefined ? {} : { summary: responseSummary }),
-      });
-      return response;
-    } catch (error) {
-      post({ type: "fetch", phase: "error", method, url, timestamp: Date.now() });
-      throw error;
+      queue.shift();
+      queuedChars -= entrySize(entry);
     }
   };
-  const observedXhr =
-    typeof originalXhr === "function"
-      ? new Proxy(originalXhr, {
-          construct(targetConstructor, argumentsList) {
-            const xhr = Reflect.construct(targetConstructor, argumentsList) as XMLHttpRequest;
-            const open = xhr.open;
-            const send = xhr.send;
-            const setRequestHeader = xhr.setRequestHeader;
-            let method = "GET";
-            let url = "";
-            let headers: Record<string, string> = {};
-            Object.defineProperty(xhr, "open", {
-              configurable: true,
-              value(methodValue: string, urlValue: string | URL, ...rest: unknown[]) {
-                method = String(methodValue || "GET").toUpperCase();
-                url = String(urlValue);
-                headers = {};
-                return Reflect.apply(open, xhr, [methodValue, urlValue, ...rest]);
-              },
-            });
-            Object.defineProperty(xhr, "send", {
-              configurable: true,
-              value(body?: Document | XMLHttpRequestBodyInit | null) {
-                const summary = requestSummary(body);
-                post({
-                  type: "xhr",
-                  phase: "request",
-                  method,
-                  url,
-                  timestamp: Date.now(),
-                  ...(Object.keys(headers).length === 0 ? {} : { headers }),
-                  ...(summary === undefined ? {} : { summary }),
-                });
-                let settled = false;
-                const finish = (phase: "response" | "error") => {
-                  if (settled) return;
-                  settled = true;
-                  let contentType = "";
-                  let responseSummary: string | undefined;
-                  try {
-                    contentType = xhr.getResponseHeader("content-type") ?? "";
-                    if (!/event-stream/iu.test(contentType)) {
-                      responseSummary = redactObservationSummary(xhr.responseText ?? "");
-                    }
-                  } catch {
-                    responseSummary = undefined;
-                  }
+  const onReady = (event: MessageEvent<unknown>) => {
+    if (event.source !== null && event.source !== target) return;
+    if (event.origin && event.origin !== target.location.origin) return;
+    const message = event.data;
+    if (
+      !message ||
+      typeof message !== "object" ||
+      !("channel" in message) ||
+      message.channel !== PAGE_OBSERVER_CHANNEL ||
+      !("direction" in message) ||
+      message.direction !== "ready"
+    )
+      return;
+    ready = true;
+    flush();
+  };
+  target.addEventListener("message", onReady);
+  const post = (entry: PageNetworkObservation) => {
+    if (disposed || !isNetworkUrl(entry.url, target.location.href)) return;
+    try {
+      const safe = { ...entry, url: redactNetworkUrl(entry.url, target.location.href) };
+      queue.push(safe);
+      queuedChars += entrySize(safe);
+      while (queue.length > MAX_ENTRIES || (queuedChars > MAX_BUFFER_CHARS && queue.length > 20)) {
+        const removed = queue.shift();
+        if (removed) queuedChars -= entrySize(removed);
+      }
+      flush();
+    } catch {
+      /* Observation must not alter page traffic. */
+    }
+  };
+  const observeResponse = (response: Response, metadata: { url: string; method: string }) => {
+    const entry = {
+      type: "fetch" as const,
+      phase: "response" as const,
+      ...metadata,
+      status: response.status,
+      contentType: response.headers.get("content-type") ?? "",
+      timestamp: Date.now(),
+    };
+    if (samples.size >= MAX_ACTIVE_SAMPLES) {
+      post({ ...entry, note: "response sampling concurrency limit" });
+      return;
+    }
+    const controller = new AbortController();
+    samples.add(controller);
+    const timer = setTimeout(() => controller.abort(), SAMPLE_TIMEOUT_MS);
+    void sampleResponse(response, controller.signal)
+      .then((result) => post({ ...entry, ...result }))
+      .catch(() => post({ ...entry, note: "response body unavailable" }))
+      .finally(() => {
+        clearTimeout(timer);
+        samples.delete(controller);
+      });
+  };
+  const install = (
+    name: "fetch" | "XMLHttpRequest" | "WebSocket" | "EventSource",
+    observed: unknown,
+  ) => {
+    const descriptor = Object.getOwnPropertyDescriptor(target, name);
+    try {
+      Object.defineProperty(target, name, { configurable: true, writable: true, value: observed });
+    } catch {
+      return;
+    }
+    restores.push(() => {
+      if (Reflect.get(target, name) !== observed) return;
+      try {
+        if (descriptor) Object.defineProperty(target, name, descriptor);
+        else Reflect.deleteProperty(target, name);
+      } catch {
+        /* A page may freeze or replace its API after installation. */
+      }
+    });
+  };
+  if (typeof originalFetch === "function") {
+    const observedFetch = async function (
+      this: unknown,
+      ...args: Parameters<typeof fetch>
+    ): Promise<Response> {
+      let metadata: { url: string; method: string } | undefined;
+      try {
+        const [input, init] = args;
+        const url = requestUrl(input);
+        if (isNetworkUrl(url, target.location.href)) {
+          const method = (
+            init?.method ??
+            (typeof input === "object" && input !== null && "method" in input
+              ? String(input.method)
+              : "GET")
+          ).toUpperCase();
+          metadata = { url, method };
+          const headers = safeRequestHeaders(
+            init?.headers ??
+              (typeof input === "object" && input !== null && "headers" in input
+                ? (input.headers as Headers)
+                : undefined),
+          );
+          const summary = requestSummary(init?.body);
+          post({
+            type: "fetch",
+            phase: "request",
+            ...metadata,
+            timestamp: Date.now(),
+            ...(headers ? { headers } : {}),
+            ...(summary === undefined ? {} : { summary }),
+          });
+        }
+      } catch {
+        /* Failed metadata never prevents the original call. */
+      }
+      let response: Response;
+      try {
+        response = await Reflect.apply(originalFetch, this, args);
+      } catch (error) {
+        if (metadata) post({ type: "fetch", phase: "error", ...metadata, timestamp: Date.now() });
+        throw error;
+      }
+      if (metadata) {
+        try {
+          observeResponse(response, metadata);
+        } catch {
+          /* A response remains usable even if diagnostics fail. */
+        }
+      }
+      return response;
+    };
+    install("fetch", observedFetch);
+  }
+  if (typeof originalXhr === "function") {
+    const observedXhr = new Proxy(originalXhr, {
+      construct(targetConstructor, args, newTarget) {
+        const xhr = Reflect.construct(targetConstructor, args, newTarget) as XMLHttpRequest;
+        try {
+          const open = xhr.open;
+          const send = xhr.send;
+          const setHeader = xhr.setRequestHeader;
+          let method = "GET";
+          let url = "";
+          let headers: Record<string, string> = {};
+          let cleanup = () => {};
+          Object.defineProperty(xhr, "open", {
+            configurable: true,
+            writable: true,
+            value(this: XMLHttpRequest, ...argumentsList: unknown[]) {
+              const result = Reflect.apply(open, this, argumentsList);
+              cleanup();
+              headers = {};
+              try {
+                method = String(argumentsList[0] ?? "GET").toUpperCase();
+                url = String(argumentsList[1] ?? "");
+              } catch {
+                method = "GET";
+                url = "";
+              }
+              return result;
+            },
+          });
+          Object.defineProperty(xhr, "setRequestHeader", {
+            configurable: true,
+            writable: true,
+            value(this: XMLHttpRequest, name: string, value: string) {
+              const result = Reflect.apply(setHeader, this, [name, value]);
+              try {
+                headers[String(name).slice(0, 100)] = SENSITIVE_PARAMETER.test(String(name))
+                  ? "[redacted]"
+                  : redactObservationSummary(String(value)).slice(0, 500);
+              } catch {
+                /* Original header accepted. */
+              }
+              return result;
+            },
+          });
+          Object.defineProperty(xhr, "send", {
+            configurable: true,
+            writable: true,
+            value(this: XMLHttpRequest, ...argumentsList: unknown[]) {
+              cleanup();
+              const requestMethod = method;
+              const requestUrl = url;
+              let settled = false;
+              const finish = (phase: "response" | "error") => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                try {
+                  const contentType = this.getResponseHeader("content-type") ?? "";
+                  const summary = /event-stream/iu.test(contentType)
+                    ? undefined
+                    : redactObservationSummary(this.responseText ?? "");
                   post({
                     type: "xhr",
                     phase,
-                    method,
-                    url,
-                    status: xhr.status,
+                    method: requestMethod,
+                    url: requestUrl,
+                    status: this.status,
                     contentType,
                     timestamp: Date.now(),
-                    ...(responseSummary === undefined ? {} : { summary: responseSummary }),
+                    ...(summary === undefined ? {} : { summary }),
                   });
-                };
-                xhr.addEventListener("load", () => finish("response"), { once: true });
-                xhr.addEventListener("error", () => finish("error"), { once: true });
-                xhr.addEventListener("abort", () => finish("error"), { once: true });
-                return Reflect.apply(send, xhr, [body]);
-              },
-            });
-            Object.defineProperty(xhr, "setRequestHeader", {
-              configurable: true,
-              value(name: string, value: string) {
-                const result = Reflect.apply(setRequestHeader, xhr, [name, value]);
-                const normalized = String(name).slice(0, 100);
-                headers[normalized] = SENSITIVE_PARAMETER.test(normalized)
-                  ? "[redacted]"
-                  : redactObservationSummary(String(value)).slice(0, 500);
-                return result;
-              },
-            });
-            return xhr;
-          },
-        })
-      : undefined;
-  const observedWebSocket =
-    typeof originalWebSocket === "function"
-      ? new Proxy(originalWebSocket, {
-          construct(targetConstructor, argumentsList) {
-            const socket = Reflect.construct(targetConstructor, argumentsList) as WebSocket;
-            const url = String(argumentsList[0] ?? socket.url ?? "");
-            const send = socket.send;
-            socket.addEventListener("open", () =>
-              post({ type: "ws", phase: "open", url, timestamp: Date.now() }),
-            );
-            socket.addEventListener("message", (event) => {
-              const summary = requestSummary(event.data);
+                } catch {
+                  post({
+                    type: "xhr",
+                    phase,
+                    method: requestMethod,
+                    url: requestUrl,
+                    timestamp: Date.now(),
+                    note: "response body unavailable",
+                  });
+                }
+              };
+              const load = () => finish("response");
+              const error = () => finish("error");
+              cleanup = () => {
+                this.removeEventListener("load", load);
+                this.removeEventListener("error", error);
+                this.removeEventListener("abort", error);
+              };
+              this.addEventListener("load", load);
+              this.addEventListener("error", error);
+              this.addEventListener("abort", error);
+              try {
+                const summary = requestSummary(argumentsList[0]);
+                post({
+                  type: "xhr",
+                  phase: "request",
+                  method: requestMethod,
+                  url: requestUrl,
+                  timestamp: Date.now(),
+                  ...(Object.keys(headers).length ? { headers: { ...headers } } : {}),
+                  ...(summary === undefined ? {} : { summary }),
+                });
+              } catch {
+                /* Metadata is best-effort. */
+              }
+              try {
+                return Reflect.apply(send, this, argumentsList);
+              } catch (cause) {
+                cleanup();
+                throw cause;
+              }
+            },
+          });
+        } catch {
+          /* Uninstrumentable host objects remain usable. */
+        }
+        return xhr;
+      },
+    });
+    install("XMLHttpRequest", observedXhr);
+  }
+  for (const [name, streamConstructor] of [
+    ["WebSocket", originalWebSocket],
+    ["EventSource", originalEventSource],
+  ] as const) {
+    if (typeof streamConstructor !== "function") continue;
+    const observed = new Proxy(streamConstructor, {
+      construct(original, args, newTarget) {
+        const instance = Reflect.construct(original, args, newTarget) as WebSocket | EventSource;
+        try {
+          const type = name === "WebSocket" ? "ws" : "sse";
+          let url = "";
+          try {
+            url = String(args[0] ?? instance.url ?? "");
+          } catch {
+            return instance;
+          }
+          post({ type, phase: "open", url, timestamp: Date.now() });
+          instance.addEventListener("message", (event) => {
+            try {
+              const summary = requestSummary((event as MessageEvent).data);
               post({
-                type: "ws",
+                type,
                 phase: "message",
-                direction: "in",
                 url,
+                direction: "in",
                 timestamp: Date.now(),
                 ...(summary === undefined ? {} : { summary }),
               });
-            });
+            } catch {
+              /* Observation only. */
+            }
+          });
+          instance.addEventListener("error", () =>
+            post({ type, phase: "error", url, timestamp: Date.now() }),
+          );
+          if (name === "WebSocket") {
+            const socket = instance as WebSocket;
+            const send = socket.send;
             socket.addEventListener("close", () =>
-              post({ type: "ws", phase: "close", url, timestamp: Date.now() }),
-            );
-            socket.addEventListener("error", () =>
-              post({ type: "ws", phase: "error", url, timestamp: Date.now() }),
+              post({ type, phase: "close", url, timestamp: Date.now() }),
             );
             Object.defineProperty(socket, "send", {
               configurable: true,
-              value(data: string | ArrayBufferLike | Blob | ArrayBufferView) {
-                const summary = requestSummary(data);
-                post({
-                  type: "ws",
-                  phase: "message",
-                  direction: "out",
-                  url,
-                  timestamp: Date.now(),
-                  ...(summary === undefined ? {} : { summary }),
-                });
-                return Reflect.apply(send, socket, [data]);
+              writable: true,
+              value(this: WebSocket, ...argumentsList: unknown[]) {
+                try {
+                  const summary = requestSummary(argumentsList[0]);
+                  post({
+                    type,
+                    phase: "message",
+                    url,
+                    direction: "out",
+                    timestamp: Date.now(),
+                    ...(summary === undefined ? {} : { summary }),
+                  });
+                } catch {
+                  /* Preserve original send. */
+                }
+                return Reflect.apply(send, this, argumentsList);
               },
             });
-            return socket;
-          },
-        })
-      : undefined;
-  const observedEventSource =
-    typeof originalEventSource === "function"
-      ? new Proxy(originalEventSource, {
-          construct(targetConstructor, argumentsList) {
-            const source = Reflect.construct(targetConstructor, argumentsList) as EventSource;
-            const url = String(argumentsList[0] ?? source.url ?? "");
-            source.addEventListener("open", () =>
-              post({ type: "sse", phase: "open", url, timestamp: Date.now() }),
-            );
-            source.addEventListener("message", (event) => {
-              const summary = requestSummary(event.data);
-              post({
-                type: "sse",
-                phase: "message",
-                direction: "in",
-                url,
-                timestamp: Date.now(),
-                ...(summary === undefined ? {} : { summary }),
-              });
-            });
-            source.addEventListener("error", () =>
-              post({ type: "sse", phase: "error", url, timestamp: Date.now() }),
-            );
-            return source;
-          },
-        })
-      : undefined;
-  Object.defineProperty(target, "fetch", {
-    configurable: true,
-    writable: true,
-    value: observedFetch,
-  });
-  if (observedXhr) {
-    Object.defineProperty(target, "XMLHttpRequest", {
-      configurable: true,
-      writable: true,
-      value: observedXhr,
+          }
+        } catch {
+          /* Observation cannot invalidate an established host instance. */
+        }
+        return instance;
+      },
     });
-  }
-  if (observedWebSocket) {
-    Object.defineProperty(target, "WebSocket", {
-      configurable: true,
-      writable: true,
-      value: observedWebSocket,
-    });
-  }
-  if (observedEventSource) {
-    Object.defineProperty(target, "EventSource", {
-      configurable: true,
-      writable: true,
-      value: observedEventSource,
-    });
+    install(name, observed);
   }
   const result = {
     dispose() {
-      if (target.fetch === observedFetch) {
-        Object.defineProperty(target, "fetch", {
-          configurable: true,
-          writable: true,
-          value: originalFetch,
-        });
-      }
-      if (observedXhr && page.XMLHttpRequest === observedXhr) {
-        Object.defineProperty(target, "XMLHttpRequest", {
-          configurable: true,
-          writable: true,
-          value: originalXhr,
-        });
-      }
-      if (observedWebSocket && page.WebSocket === observedWebSocket) {
-        Object.defineProperty(target, "WebSocket", {
-          configurable: true,
-          writable: true,
-          value: originalWebSocket,
-        });
-      }
-      if (observedEventSource && page.EventSource === observedEventSource) {
-        Object.defineProperty(target, "EventSource", {
-          configurable: true,
-          writable: true,
-          value: originalEventSource,
-        });
-      }
+      if (disposed) return;
+      disposed = true;
+      target.removeEventListener("message", onReady);
+      queue.length = 0;
+      queuedChars = 0;
+      for (const sample of samples) sample.abort();
+      for (const restore of restores.reverse()) restore();
       installedPageObservers.delete(target);
     },
   };
   installedPageObservers.set(target, result);
+  try {
+    target.postMessage({ channel: PAGE_OBSERVER_CHANNEL, direction: "ready-request" }, "*");
+  } catch {
+    /* A receiver will announce readiness independently. */
+  }
   return result;
 }

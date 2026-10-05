@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   installPageNetworkObserver,
@@ -6,6 +6,358 @@ import {
   PAGE_OBSERVER_CHANNEL,
   redactObservationSummary,
 } from "./network-observer";
+
+describe("passive network observation boundaries", () => {
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  it("returns the original fetch response without waiting for a kept-open body", async () => {
+    let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(value) {
+        controller = value;
+        value.enqueue(new TextEncoder().encode("pending"));
+      },
+    });
+    const response = new Response(body, { headers: { "content-type": "text/plain" } });
+    const fetch = vi.spyOn(window, "fetch").mockResolvedValue(response);
+    const dispose = installPageNetworkObserver(window);
+    let returned: Response | undefined;
+    const request = window.fetch("https://fixture.test/open-body").then((value) => {
+      returned = value;
+    });
+    try {
+      await vi.waitFor(() => expect(returned).toBe(response), { timeout: 100 });
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      dispose.dispose();
+      controller?.close();
+      await request;
+      await response.body?.cancel();
+    }
+  });
+
+  it("does not let a failed observation channel prevent the page request", async () => {
+    const response = new Response("ok");
+    const fetch = vi.spyOn(window, "fetch").mockResolvedValue(response);
+    vi.spyOn(window, "postMessage").mockImplementation(() => {
+      throw new Error("fixture channel failed");
+    });
+    const dispose = installPageNetworkObserver(window);
+    try {
+      await expect(window.fetch("https://fixture.test/channel-failure")).resolves.toBe(response);
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      dispose.dispose();
+    }
+  });
+
+  it("preserves the newTarget prototype when a page subclasses its observed WebSocket", () => {
+    class Socket extends window.EventTarget {
+      constructor(readonly url: string) {
+        super();
+      }
+      send() {}
+    }
+    vi.stubGlobal("WebSocket", Socket);
+    const descriptor = Object.getOwnPropertyDescriptor(window, "WebSocket");
+    Object.defineProperty(window, "WebSocket", {
+      configurable: true,
+      writable: true,
+      value: Socket,
+    });
+    const dispose = installPageNetworkObserver(window);
+    try {
+      class Derived extends window.WebSocket {}
+      const socket = new Derived("wss://fixture.test/socket");
+      expect(socket).toBeInstanceOf(Derived);
+      expect(socket).toBeInstanceOf(Socket);
+    } finally {
+      dispose.dispose();
+      if (descriptor) Object.defineProperty(window, "WebSocket", descriptor);
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("bounded sampling and DOM history", () => {
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  function messages() {
+    return vi.spyOn(window, "postMessage").mockImplementation((message) => {
+      if (message?.direction === "ready-request")
+        window.dispatchEvent(
+          new window.MessageEvent("message", {
+            source: window,
+            origin: window.location.origin,
+            data: { channel: PAGE_OBSERVER_CHANNEL, direction: "ready" },
+          }),
+        );
+    });
+  }
+
+  it("caps unknown-length samples, releases readers, and preserves the original body", async () => {
+    let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+    const cancelled = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(5 * 1024 * 1024 + 1));
+      },
+      cancel: cancelled,
+    });
+    const getReader = body.getReader.bind(body);
+    vi.spyOn(body, "getReader").mockImplementation(() => {
+      reader = getReader();
+      return reader;
+    });
+    const original = new Response("original bytes");
+    vi.spyOn(original, "clone").mockReturnValue(new Response(body));
+    vi.spyOn(window, "fetch").mockResolvedValue(original);
+    const post = messages();
+    const capture = installPageNetworkObserver(window);
+    try {
+      expect(await window.fetch("https://fixture.test/large")).toBe(original);
+      await vi.waitFor(() =>
+        expect(
+          post.mock.calls.some(([message]) =>
+            Reflect.get(message as object, "entry")?.note?.includes("5 MiB"),
+          ),
+        ).toBe(true),
+      );
+      expect(cancelled).toHaveBeenCalledOnce();
+      expect(body.locked).toBe(false);
+      expect(await original.text()).toBe("original bytes");
+      expect(reader).toBeDefined();
+    } finally {
+      capture.dispose();
+    }
+  });
+
+  it.each(["declared-large", "event-stream"])("does not clone %s responses", async (kind) => {
+    const response = new Response("body", {
+      headers:
+        kind === "event-stream"
+          ? { "content-type": "text/event-stream" }
+          : { "content-length": String(6 * 1024 * 1024) },
+    });
+    const clone = vi.spyOn(response, "clone");
+    vi.spyOn(window, "fetch").mockResolvedValue(response);
+    messages();
+    const capture = installPageNetworkObserver(window);
+    try {
+      expect(await window.fetch("https://fixture.test/skipped")).toBe(response);
+      await Promise.resolve();
+      expect(clone).not.toHaveBeenCalled();
+    } finally {
+      capture.dispose();
+    }
+  });
+
+  it("preserves a failed original fetch and sends it only once", async () => {
+    const failure = new Error("fixture fetch rejected");
+    const fetch = vi.spyOn(window, "fetch").mockRejectedValue(failure);
+    messages();
+    const capture = installPageNetworkObserver(window);
+    try {
+      await expect(window.fetch("https://fixture.test/failure")).rejects.toBe(failure);
+      expect(fetch).toHaveBeenCalledOnce();
+    } finally {
+      capture.dispose();
+    }
+  });
+
+  it("cancels pending sampling on dispose even when cancel never acknowledges", async () => {
+    const cancellation = Promise.withResolvers<void>();
+    const cancelled = vi.fn(() => cancellation.promise);
+    const body = new ReadableStream<Uint8Array>({ cancel: cancelled });
+    const response = new Response("original");
+    vi.spyOn(response, "clone").mockReturnValue(new Response(body));
+    vi.spyOn(window, "fetch").mockResolvedValue(response);
+    const post = messages();
+    const capture = installPageNetworkObserver(window);
+    await window.fetch("https://fixture.test/dispose");
+    capture.dispose();
+    try {
+      await vi.waitFor(() => expect(body.locked).toBe(false));
+      expect(cancelled).toHaveBeenCalledOnce();
+      expect(
+        post.mock.calls.filter(
+          ([message]) => (message as { direction?: string }).direction === "observation",
+        ),
+      ).toHaveLength(1);
+    } finally {
+      cancellation.resolve();
+    }
+  });
+
+  it("bounds concurrent samples and settles a stalled body after the deadline", async () => {
+    vi.useFakeTimers();
+    const bodies: ReadableStream<Uint8Array>[] = [];
+    const responses = Array.from({ length: 3 }, () => {
+      const body = new ReadableStream<Uint8Array>();
+      bodies.push(body);
+      const response = new Response("original");
+      vi.spyOn(response, "clone").mockReturnValue(new Response(body));
+      return response;
+    });
+    vi.spyOn(window, "fetch").mockImplementation(
+      async () => responses.shift() ?? new Response("unexpected"),
+    );
+    const post = messages();
+    const capture = installPageNetworkObserver(window);
+    try {
+      await Promise.all(
+        [0, 1, 2].map((index) => window.fetch(`https://fixture.test/stalled-${index}`)),
+      );
+      expect(
+        post.mock.calls.some(
+          ([message]) =>
+            Reflect.get(message as object, "entry")?.note === "response sampling concurrency limit",
+        ),
+      ).toBe(true);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(bodies[0]?.locked).toBe(false);
+      expect(bodies[1]?.locked).toBe(false);
+      expect(
+        post.mock.calls.filter(
+          ([message]) =>
+            Reflect.get(message as object, "entry")?.note === "response sampling stopped",
+        ),
+      ).toHaveLength(2);
+    } finally {
+      capture.dispose();
+      await bodies[2]?.cancel();
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears pending DOM changes so an old batch cannot reappear", async () => {
+    document.body.innerHTML = "";
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const observer = new NetworkObserver(performance, window, document);
+    document.body.append(document.createElement("article"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    observer.snapshot({ clear: true });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(observer.snapshot({ type: "dom" }).entries).toEqual([]);
+    observer.dispose();
+  });
+
+  it("keeps only five DOM summaries, includes added text, and excludes removed extension UI", async () => {
+    document.body.innerHTML = "<div data-web-assist-root><span>private UI</span></div>";
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const observer = new NetworkObserver(performance, window, document);
+    document.querySelector("[data-web-assist-root]")?.remove();
+    for (let index = 0; index < 8; index++) {
+      const article = document.createElement("article");
+      article.textContent = `added-${index}`;
+      document.body.append(article);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const snapshot = observer.snapshot({ type: "dom" });
+    expect(snapshot.entries).toHaveLength(1);
+    expect(JSON.stringify(snapshot)).toContain("added-0");
+    expect(JSON.stringify(snapshot)).toContain("added-4");
+    expect(JSON.stringify(snapshot)).not.toMatch(/private UI|移除 <div>|added-5/);
+    observer.dispose();
+  });
+});
+
+describe("XHR reuse and bounded field redaction", () => {
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  it("cleans all previous completion listeners and header state when an XHR is reused", async () => {
+    class Xhr extends window.EventTarget {
+      status = 200;
+      responseText = "reuse response";
+      open() {}
+      send() {}
+      setRequestHeader() {}
+      getResponseHeader() {
+        return "text/plain";
+      }
+    }
+    const original = Object.getOwnPropertyDescriptor(window, "XMLHttpRequest");
+    Object.defineProperty(window, "XMLHttpRequest", {
+      configurable: true,
+      writable: true,
+      value: Xhr,
+    });
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const capture = installPageNetworkObserver(window);
+    const observer = new NetworkObserver(performance, window, document);
+    try {
+      const xhr = new window.XMLHttpRequest();
+      xhr.open("POST", "https://fixture.test/first");
+      xhr.setRequestHeader("x-trace-id", "first-only");
+      xhr.send();
+      xhr.dispatchEvent(new window.Event("load"));
+      xhr.open("GET", "https://fixture.test/second");
+      xhr.send();
+      xhr.dispatchEvent(new window.Event("error"));
+      xhr.dispatchEvent(new window.Event("load"));
+      await vi.waitFor(() => expect(observer.snapshot({ type: "xhr" }).entries).toHaveLength(4));
+      const entries = observer.snapshot({ type: "xhr" }).entries;
+      expect(
+        entries.filter((entry) => "phase" in entry && ["response", "error"].includes(entry.phase)),
+      ).toHaveLength(2);
+      const second = entries.find(
+        (entry) =>
+          "phase" in entry &&
+          entry.phase === "request" &&
+          "url" in entry &&
+          entry.url.endsWith("second"),
+      );
+      expect(second).toBeDefined();
+      expect(second).not.toHaveProperty("headers");
+    } finally {
+      observer.dispose();
+      capture.dispose();
+      if (original) Object.defineProperty(window, "XMLHttpRequest", original);
+    }
+  });
+  it("omits incomplete sensitive JSON arrays instead of leaking their later values", () => {
+    const summary = redactObservationSummary(
+      '{"tokens":["fixture-first-secret","fixture-second-secret"',
+    );
+    expect(summary).toBe("[incomplete sensitive JSON omitted]");
+    expect(summary).not.toContain("fixture-second-secret");
+  });
+  it("bounds deeply nested sensitive fields without returning raw fallback JSON", () => {
+    const value = `${'{"nested":'.repeat(100)}{"password":"fixture-deep-secret"}${"}".repeat(100)}`;
+    const summary = redactObservationSummary(value);
+    expect(summary).not.toContain("fixture-deep-secret");
+    expect(summary).toContain("nested value omitted");
+  });
+  it("recovers resource observations after performance timing buffers are reset", () => {
+    let entries: PerformanceEntry[] = [];
+    vi.spyOn(performance, "getEntriesByType").mockImplementation(() => entries);
+    vi.spyOn(performance, "now").mockReturnValue(50);
+    const resource = (startTime: number) =>
+      ({
+        name: "https://fixture.test/resource",
+        entryType: "resource",
+        startTime,
+        duration: 1,
+        initiatorType: "fetch",
+        transferSize: 1,
+      }) as PerformanceResourceTiming;
+    entries = [resource(10), resource(20)];
+    const observer = new NetworkObserver(performance, window, document);
+    observer.snapshot({ clear: true });
+    entries = [resource(60)];
+    expect(observer.snapshot({ type: "resource" }).entries).toHaveLength(1);
+    observer.dispose();
+  });
+});
 
 describe("NetworkObserver", () => {
   beforeEach(() => {
@@ -137,14 +489,46 @@ describe("NetworkObserver", () => {
     getEntries.mockRestore();
   });
 
+  it("retains early MAIN-world requests until the isolated observer announces readiness", async () => {
+    const getEntries = vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const original = window.fetch;
+    Object.defineProperty(window, "fetch", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(async () => new Response("early response")),
+    });
+    const capture = installPageNetworkObserver(window);
+    await window.fetch("/early-fixture?token=fixture-early-secret");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const observer = new NetworkObserver(performance, window, document);
+    try {
+      await vi.waitFor(() => expect(observer.snapshot({ type: "fetch" }).entries).toHaveLength(2));
+      expect(JSON.stringify(observer.snapshot({ type: "fetch" }))).toContain("early response");
+      expect(JSON.stringify(observer.snapshot({ type: "fetch" }))).not.toContain(
+        "fixture-early-secret",
+      );
+    } finally {
+      observer.dispose();
+      capture.dispose();
+      Object.defineProperty(window, "fetch", {
+        configurable: true,
+        writable: true,
+        value: original,
+      });
+      getEntries.mockRestore();
+    }
+  });
+
   it("observes page-world fetch without exposing request credentials", async () => {
     const getEntries = vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
     const originalFetch = window.fetch;
-    const fetch = vi.fn(async () => ({
-      status: 200,
-      headers: new Headers({ "content-type": "application/json", "content-length": "30" }),
-      clone: () => ({ text: async () => '{"accessToken":"response-secret"}' }),
-    }));
+    const fetch = vi.fn(
+      async () =>
+        new Response('{"accessToken":"response-secret"}', {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    );
     Object.defineProperty(window, "fetch", { configurable: true, writable: true, value: fetch });
     const pageObserver = installPageNetworkObserver(window);
     const observer = new NetworkObserver(performance, window, document);
@@ -156,6 +540,9 @@ describe("NetworkObserver", () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
+    await vi.waitFor(() =>
+      expect(observer.snapshot({ type: "fetch", limit: 10 }).entries).toHaveLength(2),
+    );
     const result = observer.snapshot({ type: "fetch", limit: 10 });
     expect(result.entries).toEqual([
       expect.objectContaining({
@@ -219,6 +606,9 @@ describe("NetworkObserver", () => {
       xhr.send('{"password":"xhr-body-secret"}');
       await new Promise((resolve) => setTimeout(resolve, 0));
 
+      await vi.waitFor(() =>
+        expect(observer.snapshot({ type: "xhr", limit: 10 }).entries).toHaveLength(2),
+      );
       const result = observer.snapshot({ type: "xhr", limit: 10 });
       expect(result.entries).toEqual([
         expect.objectContaining({
@@ -294,6 +684,12 @@ describe("NetworkObserver", () => {
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
 
+      await vi.waitFor(() =>
+        expect(observer.snapshot({ type: "ws", limit: 10 }).entries).toHaveLength(4),
+      );
+      await vi.waitFor(() =>
+        expect(observer.snapshot({ type: "sse", limit: 10 }).entries).toHaveLength(2),
+      );
       const socketResult = observer.snapshot({ type: "ws", limit: 10 });
       const sourceResult = observer.snapshot({ type: "sse", limit: 10 });
       expect(socketResult.entries.map((entry) => "phase" in entry && entry.phase)).toEqual([
