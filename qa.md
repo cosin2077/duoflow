@@ -228,4 +228,4 @@ XHR改为prototype hook/WeakMap，已有实例及open/setRequestHeader/send.call
 
 首轮BFCache已返回原页面，但goBack默认等待load而超时；改为等待commit，再严格检查persisted与nonce后通过。Spec复核指出Worker旧记录仅按URL可被Performance resource误满足，已补强为type=fetch且request/response各恰好一条；补强后两个生命周期 **2/2**重跑通过。规范轴无阻断，规格轴证据问题关闭；扩展typecheck、Biome错误级、repo凭据/diff通过，现有runtime/BFCache注册与network屏障 **22/22**通过。
 
-这证明当前顶层文档的基本Worker/BFCache历史和水位行为，未穷举全部缓存拒绝理由、多frame/OOPIF、跨target组合或真实站点；网络330行仍mapped，Client待完成仍51。真实Provider/OAuth/用户Chrome/生产Server验收无新增。后续合并保留正式main MV3，临时浏览器/HTTP/WS由runner关闭，本轮worktree/分支/日志收尾清理。不push/deploy、不更新官网下载发布包，完整目标保持未完成。
+合入main89790e1后两个实际生命周期用例 **2/2**再次通过；manifest/background/content/network-capture与候选构建四个文件字节一致，产品运行时代码未变。这证明当前顶层文档的基本Worker/BFCache历史和水位行为，未穷举全部缓存拒绝理由、多frame/OOPIF、跨target组合或真实站点；网络330行仍mapped，Client待完成仍51。真实Provider/OAuth/用户Chrome/生产Server验收无新增。正式main MV3保留，临时浏览器/HTTP/WS由runner关闭，本轮worktree/分支/日志收尾清理。不push/deploy、不更新官网下载发布包，完整目标保持未完成。
