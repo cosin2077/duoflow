@@ -17,6 +17,7 @@ import {
   type RunAgentResult,
   resolveContextProjectionBudget,
   resolveConversationContextCalibrationFactor,
+  resolveProviderContextCompactionThreshold,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
   resolveRecentHistoryProjectionBudget,
@@ -2240,6 +2241,7 @@ export class AgentWorkflow {
         );
         const projected = projectModelContext(preparedContext.messages, {
           contextWindow,
+          completeHistory: true,
           calibrationFactor: resolveConversationContextCalibrationFactor(
             aggregate.conversation,
             profile,
@@ -2270,7 +2272,10 @@ export class AgentWorkflow {
             })
           : canonical;
         usageContext = {
-          tokens: estimateModelRequestTokens({ messages: request, tools: preparedContext.tools }),
+          tokens: Math.ceil(
+            estimateModelRequestTokens({ messages: request, tools: preparedContext.tools }) *
+              resolveConversationContextCalibrationFactor(aggregate.conversation, profile),
+          ),
           estimated: true,
           contextWindow,
         };
@@ -2402,9 +2407,10 @@ export class AgentWorkflow {
     throughMessageId: MessageId,
     signal: AbortSignal,
     mode: "normal" | "super" = "normal",
+    maxHistoryTokens?: number,
   ): Promise<AgentSessionSnapshot> {
     return this.withCompactionGuard(snapshot.conversation.id, () =>
-      this.compactThroughGuarded(snapshot, throughMessageId, signal, mode),
+      this.compactThroughGuarded(snapshot, throughMessageId, signal, mode, maxHistoryTokens),
     );
   }
 
@@ -2413,6 +2419,7 @@ export class AgentWorkflow {
     throughMessageId: MessageId,
     signal: AbortSignal,
     mode: "normal" | "super" = "normal",
+    maxHistoryTokens?: number,
   ): Promise<AgentSessionSnapshot> {
     if (this.isCompactedThrough(snapshot, throughMessageId, mode)) {
       throw domainError(
@@ -2452,6 +2459,7 @@ export class AgentWorkflow {
           ? 0
           : Math.min(
               resolveRecentHistoryProjectionBudget(contextWindow),
+              maxHistoryTokens ?? Number.POSITIVE_INFINITY,
               resolveContextProjectionBudget({
                 contextWindow,
                 calibrationFactor: contextCalibrationFactor,
@@ -3707,7 +3715,13 @@ export class AgentWorkflow {
               ? {
                   usageContext: {
                     tokens: update.requestStarted
-                      ? update.estimatedPromptTokens
+                      ? Math.ceil(
+                          update.estimatedPromptTokens *
+                            resolveConversationContextCalibrationFactor(
+                              current.conversation,
+                              provider.profile,
+                            ),
+                        )
                       : (usage?.inputTokens ?? null),
                     estimated: update.requestStarted === true,
                     contextWindow:
@@ -4095,7 +4109,7 @@ export class AgentWorkflow {
             ).messages;
           },
           getContextCalibrationFactor,
-          onContextOverflow: async (estimatedPromptTokens, error) => {
+          onContextOverflow: async (estimatedPromptTokens, error, recoveryContext) => {
             if (
               !(
                 error instanceof ProviderStreamError &&
@@ -4113,8 +4127,32 @@ export class AgentWorkflow {
             const through = snapshot.messages
               .slice(0, latestUserIndex)
               .findLast(isCompactionContent);
-            if (!through) throw error;
-            const mode = parseContextWindowUsage(error)?.promptTokens ? "normal" : "super";
+            if (!through)
+              return {
+                calibrationFactor: getContextCalibrationFactor(),
+                messages: buildRuntimeModelContext(
+                  snapshot.conversation,
+                  snapshot.messages,
+                  researchMode,
+                  this.options.tools,
+                  runtime,
+                  this.now(),
+                ).messages,
+              };
+            const preflight =
+              error instanceof ProviderStreamError &&
+              error.providerCode === "context_window_preflight_overflow";
+            const mode =
+              preflight || parseContextWindowUsage(error)?.promptTokens ? "normal" : "super";
+            const historyBudget = Math.max(
+              0,
+              Math.floor(
+                resolveProviderContextCompactionThreshold(
+                  resolveProviderContextWindow(provider.profile),
+                  provider.profile.maxOutputTokens,
+                ) / getContextCalibrationFactor(),
+              ) - recoveryContext.fixedInputTokens,
+            );
             await supervisor.transitionWith(
               initial.run.id,
               "compaction_requested",
@@ -4125,20 +4163,24 @@ export class AgentWorkflow {
                   compactionRequestedThroughMessageId: through.id,
                   compactionRequestedMode: mode,
                   compactionRequestedReason: "context-overflow",
+                  compactionRequestedHistoryBudget: Math.min(
+                    resolveRecentHistoryProjectionBudget(
+                      resolveProviderContextWindow(provider.profile),
+                    ),
+                    historyBudget,
+                  ),
                 }),
             );
             const compacted = await this.runRequestedCompaction(
               initial.run.id,
               active.controller.signal,
             );
-            if (
-              !compacted ||
-              (await supervisor.getRun(initial.run.id))?.compactionRequestedThroughMessageId !==
-                undefined
-            )
-              throw error;
-            conversation = compacted.conversation;
-            messages.splice(0, messages.length, ...compacted.messages);
+            const recovered = compacted ?? (await this.requireSnapshot(initial.run.id));
+            // Failed logical compaction is settled too; it must not be scheduled
+            // a second time after a hard-budget-safe main request completes.
+            if (!compacted) await this.clearCompactionRequest(initial.run.id);
+            conversation = recovered.conversation;
+            messages.splice(0, messages.length, ...recovered.messages);
             contextCalibrationByModel = ContextCalibrationMapSchema.parse(
               conversation.stats?.contextCalibrationByModel ?? {},
             );
@@ -4605,6 +4647,7 @@ export class AgentWorkflow {
         throughMessageId,
         signal,
         snapshot.run.compactionRequestedMode ?? "normal",
+        snapshot.run.compactionRequestedHistoryBudget,
       );
       if (runningSignal) await this.clearCompactionRequest(runId);
       return compacted;
@@ -4650,6 +4693,7 @@ export class AgentWorkflow {
           compactionRequestedThroughMessageId: _boundary,
           compactionRequestedMode: _mode,
           compactionRequestedReason: _reason,
+          compactionRequestedHistoryBudget: _historyBudget,
           ...rest
         } = next;
         return AgentRunSchema.parse(rest);

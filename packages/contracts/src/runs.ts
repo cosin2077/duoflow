@@ -168,6 +168,7 @@ export const AgentRunSchema = z
     compactionRequestedThroughMessageId: MessageIdSchema.optional(),
     compactionRequestedMode: z.enum(["normal", "super"]).optional(),
     compactionRequestedReason: z.enum(["tool", "context-overflow"]).optional(),
+    compactionRequestedHistoryBudget: z.number().int().nonnegative().max(8_000_000).optional(),
     usage: RunUsageSchema.default({
       turns: 0,
       inputTokens: 0,

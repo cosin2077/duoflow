@@ -1,6 +1,11 @@
 import "fake-indexeddb/auto";
 
-import { type ModelEvent, type ModelProvider, ProviderStreamError } from "@web-assist/agent-core";
+import {
+  estimateModelRequestTokens,
+  type ModelEvent,
+  type ModelProvider,
+  ProviderStreamError,
+} from "@web-assist/agent-core";
 import {
   AgentRunSchema,
   ArtifactIdSchema,
@@ -2083,7 +2088,7 @@ describe("AgentWorkflow", () => {
     });
   });
 
-  it("uses saved per-model context calibration to trim prior exchanges in the next run", async () => {
+  it("blocks impossible calibrated fixed user input while preserving both user requests", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     const limitedProfile = ProviderProfileSchema.parse({ ...profile, contextWindow: 16_384 });
@@ -2122,14 +2127,18 @@ describe("AgentWorkflow", () => {
     );
     await workflow.waitForIdle(continued.run.id);
 
-    const secondRequest = requests[1];
-    expect(secondRequest).toBeDefined();
-    expect(JSON.stringify(secondRequest?.messages)).toContain("latest request");
-    expect(JSON.stringify(secondRequest?.messages)).not.toContain(oldPrompt);
+    expect(requests).toHaveLength(1);
+    const blocked = await workflow.getSnapshot(continued.run.id);
+    expect(blocked?.run.status).toBe("failed");
+    expect(blocked?.messages.some((message) => message.content === oldPrompt)).toBe(true);
+    expect(blocked?.messages.some((message) => message.content === "latest request")).toBe(true);
+    const idle = await workflow.getSnapshot(continued.run.id, true);
+    expect(idle?.usageContext?.estimated).toBe(true);
+    expect(idle?.usageContext?.tokens ?? 0).toBeGreaterThan(limitedProfile.contextWindow);
     await expect(workflow.getSnapshot(continued.run.id)).resolves.toMatchObject({
       conversation: {
         stats: {
-          turns: 2,
+          turns: 1,
           totalTokens: 100_001,
           contextCalibrationByModel: {
             [contextCalibrationModelKey(limitedProfile)]: {
@@ -2255,7 +2264,7 @@ describe("AgentWorkflow", () => {
     },
   );
 
-  it("retains original history and fails without a main retry when the overflow summary is invalid", async () => {
+  it("retains original history and settles failed compaction before the one hard-budget-safe retry", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
     let mainCalls = 0;
@@ -2288,7 +2297,7 @@ describe("AgentWorkflow", () => {
     const next = await workflow.continueDraftFromUser(first.run.id, "current user", target());
     await workflow.waitForIdle(next.run.id);
     const result = await workflow.getSnapshot(next.run.id);
-    expect(mainCalls).toBe(2);
+    expect(mainCalls).toBe(3);
     expect(summaryCalls).toBeGreaterThan(0);
     expect(result?.run.status).toBe("failed");
     expect(result?.messages.some((message) => message.content === "stored original result")).toBe(
@@ -2300,6 +2309,55 @@ describe("AgentWorkflow", () => {
         (message) => message.kind === "notice" && message.content.includes("历史压缩未完成"),
       ),
     ).toBe(true);
+  });
+
+  it("shows the calibrated estimate while the next model request is actually pending", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    let release: (() => void) | undefined;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          requests.push(request);
+          if (requests.length === 1) {
+            const input = estimateModelRequestTokens(request) * 2;
+            yield { type: "usage", inputTokens: input, outputTokens: 1, totalTokens: input + 1 };
+          } else
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+          yield { type: "text", delta: "response" };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const first = await workflow.start({ prompt: "first user request", target: target() });
+    await workflow.waitForIdle(first.run.id);
+    const second = await workflow.continueDraftFromUser(
+      first.run.id,
+      "second user request",
+      target(),
+    );
+    try {
+      await vi.waitFor(() => expect(requests).toHaveLength(2));
+      const request = requests[1];
+      if (!request) throw new Error("Pending provider request missing");
+      const snapshot = await workflow.getSnapshot(second.run.id, true);
+      expect(snapshot?.usageContext).toMatchObject({
+        estimated: true,
+        tokens: estimateModelRequestTokens(request) * 2,
+      });
+    } finally {
+      release?.();
+      await workflow.waitForIdle(second.run.id);
+    }
   });
 
   it("uses nested actual provider prompt usage to persist accurate overflow calibration", async () => {

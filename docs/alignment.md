@@ -31,6 +31,9 @@
 
 - 自动overflow恢复持久化压缩原因/边界，保留当前真实用户请求及原历史；已存摘要在重启后复用。主请求预检和压缩后的完整输入按校准系数与输出预留复检，失败不发送超预算请求；未发出的请求不计入请求用量。
 
+- 0.77.1实际主入口每个请求边界只做一次逻辑压缩；80%软阈值负责触发，最终发送检查使用窗口减输出预留的硬上限。完整历史先进入预算/摘要判断；失败摘要若仍在硬预算内可继续一次请求，真实Provider溢出修复在同一Core run内有界。
+- 当前请求、工具、状态和转换附件按本地来源标记归入固定开销，normal尾预算跨Worker保存；来源标记不发送给任何Provider。空闲/请求中的上下文估算包含完整活动历史并使用已保存校准。
+
 ## 能力清单
 
 下表“已有”仅指实现与接线存在；测试证据强度必须结合 qa 和账本。路径以 `apps/extension/src/` 为相对起点，特别注明的路径除外。
@@ -40,7 +43,7 @@
 | 注入/默认入口 | `../entrypoints/{content.content,frame.content,background.ts}`、`features/shell` | 已有 document_start/Shadow/Side Panel；metadata-bootstrap 为原生增强证据区 |
 | 主 Agent/Inline/多会话 | `app/PageAgentApp.tsx`、`features/chat`、`features/research/inline-agent.tsx` | 共用 Workflow/草稿；菜单、排序、交互与上游需继续差分 |
 | Provider/流式请求 | `packages/agent-core/src/providers`、`agent/run-agent.ts` | OpenAI/Anthropic/Gemini；固定上游末帧/空白DONE/元数据和部分消息/usage/错误 Oracle；工具参数进度与零重放、原生错误及实际HTTP关闭已验；全输入 framing 与组合超时仍未完成 |
-| 上下文/摘要/校准 | `features/agent/context-summary.ts`、`workflow.ts`、core `context.ts` | 已有预算、分轮摘要、超限校准；固定上游错误/usage/校准差分及生成后零恢复重放已验。通用溢出已生成持久摘要后重建并复检完整输入，失败保留原文；摘要中实际Worker重启/已保存摘要幂等恢复已验，全案对照仍未完成 |
+| 上下文/摘要/校准 | `features/agent/context-summary.ts`、`workflow.ts`、core `context.ts` | 已有预算、分轮摘要、超限校准；固定上游错误/usage/校准差分及生成后零恢复重放已验。通用溢出已生成持久摘要后重建并按硬上限复检，失败保留原文且仅允许硬预算内的有界请求；摘要中实际Worker重启/已保存摘要幂等恢复已验，全案对照仍未完成 |
 | 运行状态/队列/用户停止 | `features/supervisor`、`features/agent/workflow.ts`、`features/chat/drafts.ts` | 租约、checkpoint、持久 freeze、队列恢复；基本 Worker 恢复 E2E 通过 |
 | Auto Steering/失败反思 | `features/agent/{auto-steering-context,failure-reflection}.ts` | 有固定续跑指令、结构化判断、瞬态错误门控；业务成功不能由此推定 |
 | 子 Agent/跨 Tab | `features/agent/sub-agent.ts`、`features/runtime/{cross-tab-agent,background-tab-task}.ts` | 资源授权、只读子任务、独立 Run、持久终态回填；复杂跨页场景仍需验收 |

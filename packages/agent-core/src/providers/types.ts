@@ -17,6 +17,7 @@ export type ModelMessage = Pick<
   "role" | "reasoning" | "toolCalls" | "toolResult"
 > & {
   content: string | ModelContentPart[];
+  sourceMessageId?: CanonicalMessage["id"];
 };
 
 export interface ModelRequest {

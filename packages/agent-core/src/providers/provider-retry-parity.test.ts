@@ -3,6 +3,8 @@ import {
   contextCalibrationModelKey,
   ProviderProfileSchema,
   recordContextOverflowCalibration,
+  resolveProviderContextCompactionThreshold,
+  resolveProviderContextInputLimit,
   resolveProviderContextWindow,
   resolveProviderMaxOutputTokens,
 } from "@web-assist/contracts";
@@ -87,7 +89,7 @@ const upstreamComputeRetryDelay = loadUpstreamFunction("computeRetryDelay") as (
 ) => number;
 
 const upstreamContext = runInNewContext(
-  `${["flattenProviderErrorText", "isContextWindowExceededError", "parseContextWindowUsage", "normalizeContextWindowValue", "contextWindowModelKey", "normalizeContextWindowByModel", "resolveContextWindow", "normalizeMaxOutputTokens", "resolveMaxOutputTokens", "resolveContextCompactionThreshold", "contextCalibrationKey", "normalizeContextCalibrationMap", "resolveContextCalibrationFactor", "recordContextOverflowCalibration"].map((name) => extractFunction(upstreamSource, name)).join("\n")}\n({isContextWindowExceededError, parseContextWindowUsage, recordContextOverflowCalibration})`,
+  `${["flattenProviderErrorText", "isContextWindowExceededError", "parseContextWindowUsage", "normalizeContextWindowValue", "contextWindowModelKey", "normalizeContextWindowByModel", "resolveContextWindow", "normalizeMaxOutputTokens", "resolveMaxOutputTokens", "resolveContextCompactionThreshold", "resolveContextInputLimit", "contextCalibrationKey", "normalizeContextCalibrationMap", "resolveContextCalibrationFactor", "recordContextOverflowCalibration"].map((name) => extractFunction(upstreamSource, name)).join("\n")}\n({isContextWindowExceededError, parseContextWindowUsage, recordContextOverflowCalibration, resolveContextInputLimit, resolveContextCompactionThreshold})`,
   {
     Error,
     DEFAULT_CONTEXT_WINDOW: 1000000,
@@ -98,6 +100,8 @@ const upstreamContext = runInNewContext(
   },
 ) as {
   isContextWindowExceededError(error: unknown): boolean;
+  resolveContextInputLimit(window: number, output?: number): number;
+  resolveContextCompactionThreshold(window: number, output?: number): number;
   parseContextWindowUsage(
     error: unknown,
   ): { requestedTokens: number; promptTokens: number; completionTokens: number } | null;
@@ -235,4 +239,23 @@ describe("context-overflow recovery against pinned userscript", () => {
       expect(map[key]?.factor).toBe(factor);
     },
   );
+});
+
+describe("active upstream soft and hard context gates", () => {
+  it.each([
+    [16384, undefined],
+    [128000, 60000],
+    [1000000, 12345],
+    [8000000, 1000000],
+  ])("keeps soft trigger and hard send cap distinct for window=%s output=%s", (window, output) => {
+    expect(resolveProviderContextInputLimit(window, output)).toBe(
+      upstreamContext.resolveContextInputLimit(window, output),
+    );
+    expect(resolveProviderContextCompactionThreshold(window, output)).toBe(
+      upstreamContext.resolveContextCompactionThreshold(window, output),
+    );
+    expect(resolveProviderContextInputLimit(window, output)).toBeGreaterThan(
+      resolveProviderContextCompactionThreshold(window, output),
+    );
+  });
 });
