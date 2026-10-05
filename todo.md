@@ -4,6 +4,9 @@
 
 ## 尚未闭环
 
+- [x] 官网在 `apps/website` 完整重做，中英文、演示、实际扩展下载、安装/法律页和本地浏览器验证通过。
+- [ ] 到部署阶段按 [官网部署方案](apps/website/README.md) 替换 germany 官网，验公网路径与独立 API，保留回滚点。
+
 - [ ] **A01** 固定0.75.8已实施；等上游冲突解决，再审阅50e2f38及后续0.76.0稳定增量。
 - [ ] **A04/A06** 52 个 Client mapped 区域的完整行为差分；已补的 Markdown、关键 UI 和已有局部 Oracle 不能替代未覆盖分支。
 - [ ] **A07** 在明确外部环境、账号和测试数据授权范围后，验真实 Provider、OAuth/Drive、生产 Server、Chrome 生命周期/OOPIF 和双向恢复。

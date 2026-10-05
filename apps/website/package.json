@@ -1,0 +1,24 @@
+{
+  "name": "@web-assist/website",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "dev": "node --experimental-strip-types src/generate.ts && vite --host 127.0.0.1",
+    "build": "node --experimental-strip-types src/generate.ts && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "start": "node scripts/serve.mjs",
+    "bundle": "node scripts/bundle-site.mjs",
+    "verify": "node scripts/verify-site.mjs",
+    "typecheck": "tsc --noEmit",
+    "package:extension": "node scripts/package-extension.mjs",
+    "release": "pnpm --filter @web-assist/extension build && pnpm run package:extension && pnpm run build && pnpm run bundle"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "vite": "7.3.6"
+  }
+}

@@ -1,0 +1,133 @@
+import { createHash } from "node:crypto";
+import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { home } from "./home.ts";
+import type { Locale, Page } from "./html.ts";
+import { document, escapeHtml, footer, header, pathFor } from "./html.ts";
+import type { ExtensionRelease } from "./install.ts";
+import { install } from "./install.ts";
+import { privacy } from "./privacy.ts";
+
+const root = new URL("../", import.meta.url);
+let release: ExtensionRelease | null = null;
+const releaseFile = new URL("public/downloads/release.json", root);
+try {
+  const parsed: unknown = JSON.parse(await readFile(releaseFile, "utf8"));
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    !("version" in parsed) ||
+    typeof parsed.version !== "string" ||
+    !("filename" in parsed) ||
+    typeof parsed.filename !== "string" ||
+    !/^Web-Assist-\d+\.\d+\.\d+\.zip$/.test(parsed.filename) ||
+    !("sha256" in parsed) ||
+    typeof parsed.sha256 !== "string" ||
+    !/^[a-f0-9]{64}$/.test(parsed.sha256) ||
+    !("bytes" in parsed) ||
+    typeof parsed.bytes !== "number" ||
+    parsed.bytes <= 0 ||
+    !("minimumChromeVersion" in parsed) ||
+    typeof parsed.minimumChromeVersion !== "string"
+  )
+    throw new Error("Invalid extension release metadata. Run package:extension again.");
+  const bytes = await readFile(new URL(`public/downloads/${parsed.filename}`, root));
+  if (
+    bytes.byteLength !== parsed.bytes ||
+    createHash("sha256").update(bytes).digest("hex") !== parsed.sha256
+  ) {
+    throw new Error("Extension release checksum mismatch. Run package:extension again.");
+  }
+  release = parsed as ExtensionRelease;
+} catch (error) {
+  if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
+  // Missing metadata is permitted; metadata referencing a missing ZIP is an error.
+  try {
+    await stat(releaseFile);
+    throw new Error("Release metadata exists but its ZIP is missing. Run package:extension again.");
+  } catch (metadataError) {
+    if (
+      !(metadataError instanceof Error) ||
+      !("code" in metadataError) ||
+      metadataError.code !== "ENOENT"
+    )
+      throw metadataError;
+  }
+}
+
+const pages: Page[] = [];
+for (const locale of ["zh", "en"] as const) {
+  const en = locale === "en";
+  const alternative: Locale = en ? "zh" : "en";
+  pages.push(
+    {
+      locale,
+      path: pathFor(locale),
+      alternative: pathFor(alternative),
+      title: en
+        ? "Web Assist — Less switching. More doing."
+        : "Web Assist — 少一点切换，多一点完成",
+      description: en
+        ? "An AI workspace right in your browser. Understand pages, write beside the text, and move tasks forward with the model you choose."
+        : "就在浏览器里的 AI 工作伙伴。读懂页面、写好内容、推进任务，选择你信赖的模型，让工作在当前页面自然发生。",
+      body: home(locale),
+    },
+    {
+      locale,
+      path: pathFor(locale, "install"),
+      alternative: pathFor(alternative, "install"),
+      title: en ? "Get started — Web Assist" : "开始使用 — Web Assist",
+      description: en
+        ? "Install Web Assist in Chrome, configure your model, and start your first browser task."
+        : "安装 Web Assist Chrome 扩展，配置自己的模型，开始第一个浏览器任务。",
+      body: install(locale, release),
+    },
+    {
+      locale,
+      path: pathFor(locale, "privacy"),
+      alternative: pathFor(alternative, "privacy"),
+      title: en ? "Privacy policy — Web Assist" : "隐私政策 — Web Assist",
+      description: en
+        ? "Learn how Web Assist handles page content, local storage, connected services and browser permissions."
+        : "了解 Web Assist 的页面访问、本地存储、连接服务、数据处理与浏览器权限。",
+      body: privacy(locale),
+    },
+  );
+}
+
+const terms = await readFile(new URL("legal/terms.html", import.meta.url), "utf8");
+const termHeadings = [...terms.matchAll(/<h2 id="([\w-]+)">\d+\. ([^<]+)<\/h2>/g)];
+const termToc = termHeadings
+  .map(
+    (match) =>
+      `<li><a href="#${escapeHtml(match[1] ?? "")}">${escapeHtml(match[2] ?? "")}</a></li>`,
+  )
+  .join("");
+pages.push({
+  locale: "en",
+  path: "/tos/",
+  title: "Terms of service — Web Assist",
+  description:
+    "Terms for using the Web Assist extension, optional server software and public website.",
+  body: `${header("en", "tos")}<main id="main" class="container"><div class="page-head"><span class="eyebrow">THE TERMS WE WORK BY</span><h1>Terms of service.</h1><p class="page-meta">Effective 10 September 2026 · Version 0.1</p><p>Please read these terms before using Web Assist. AI output needs review; your providers and servers remain your responsibility.</p></div><details class="mobile-toc"><summary>On this page</summary><ol>${termToc}</ol></details><div class="legal-layout"><aside class="page-toc" aria-label="Contents"><span>CONTENTS</span><ol>${termToc}</ol></aside><article class="legal-content">${terms}</article></div></main>${footer("en")}`,
+});
+pages.push({
+  locale: "zh",
+  path: "/404/",
+  title: "页面未找到 — Web Assist",
+  description: "这个页面暂时不存在，返回 Web Assist 官网继续探索。",
+  noindex: true,
+  body: `${header("zh")}<main id="main" class="container not-found"><span class="eyebrow">404 · PAGE NOT FOUND</span><h1>这个页面，<br>暂时不在这里。</h1><p>地址可能已变更，回到首页继续探索。</p><a class="button" href="/">返回首页 <span aria-hidden="true">↗</span></a></main>${footer("zh")}`,
+});
+
+for (const page of pages) {
+  const directory = new URL(`.pages${page.path}`, root);
+  await mkdir(directory, { recursive: true });
+  await writeFile(new URL("index.html", directory), document(page));
+}
+for (const filename of ["client.ts", "styles.css"]) {
+  await copyFile(new URL(filename, import.meta.url), new URL(`.pages/${filename}`, root));
+}
+console.log(
+  `Generated ${pages.length} static pages in ${fileURLToPath(new URL(".pages/", root))}${release ? `; extension v${release.version}` : "; without a download bundle"}.`,
+);

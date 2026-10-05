@@ -66,3 +66,19 @@ rtk proxy /usr/local/bin/pnpm exec playwright test
 本轮alignment-0758工作区、已合并功能分支及229份临时日志/截图/trace已清理；主工作区保持干净，未关闭用户原有浏览器或修改上游冲突工作区。
 
 主目录嵌套pnpm遇到`ERR_PNPM_PNPM_ENGINE_IDENTITY_UNVERIFIABLE`，签名校验无法联网；改用已安装`/usr/local/bin/pnpm`9.15.2直接递归执行完成复核，未禁用校验、未下载包管理器、未改packageManager或锁文件。
+
+## 官网重做（2026-10-04）
+
+新增 `apps/website`。范围是官网应用与未来 germany 替换准备；没有部署或修改生产配置，也没有将官网通过视为扩展全量对齐通过。
+
+- 官网 TypeScript、针对性 Biome、完整 `website:release` 和仓库凭据审计通过。仓库 Biome 退出码 0，仍有原有扩展测试中的 38 条 warning；官网无诊断。
+- 生成 8 个静态页面。正式服务验证 511 条断言通过，覆盖 7 个内容页、内部锚点、资源、旧法律 URL、HEAD/ETag、404/405、安全头、健康检查、分享图和 ZIP 字节/hash。
+- Playwright CLI 使用本任务独立临时 profile、正常 Chrome 154.0.0.0。同一会话串行覆盖 7 个页面 × 320/390/768/1440 四种视口，共 28 组页面/溢出检查通过，无 pageerror。
+- 浏览器实测：三场景切换、左右/Home/End 键、演示范围展开/收起和焦点保持；手机导航展开、Escape 关闭/焦点返回、选择锚点关闭；FAQ 原生互斥；复制拒绝后的手动操作提示。实际点击下载获得扩展 v0.75.8，SHA-256 与发布元数据一致。最终安装页控制台 0 error/0 warning。
+- 官网开发命令启动成功，修改源文件后自动重新生成验证通过。官网正式服务在回环地址运行，CSP 下页面交互正常。扩展重新构建成功；本轮未重跑扩展全量测试。
+- 已只读核对 germany 的 `web-assist-site.service`、`web-assist` 用户、8790 回环端口、旧 `/opt/web-assist-site` 目录和 Node 22.23.2。部署/回滚步骤及 drop-in 模板见 [官网 README](apps/website/README.md)。
+- 交付包：`apps/website/release/web-assist-website-1.0.0.tar.gz`，附 `.sha256`；无需服务器安装 npm 依赖。中文首页、英文首页和手机预览保存在 `output/playwright/web-assist-home-*.png`，作为本轮交付素材保留。
+
+边界：产品界面为明确标注的官网示意；复制成功依赖浏览器剪贴板权限，已验证拒绝路径；未安装扩展到用户 profile，未调用模型或 OAuth/Drive，未替换公网官网。旧英文服务条款正文保留，隐私页按当前扩展实现更新。实际部署时还需核验公网缓存、下载和独立 API 入口。
+
+收尾：本轮隔离浏览器 `wa-website` 已关闭，4321/4322 服务已停止并核验无监听；移除生成临时页、旧站抓取副本、日志与重复下载，仅保留源码、正式构建、发布包和交付截图。用户原有 Chrome/profile 未关闭。

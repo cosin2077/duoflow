@@ -13,6 +13,7 @@
       "!**/node_modules",
       "!**/.output",
       "!**/.wxt",
+      "!**/.pages",
       "!**/dist",
       "!**/playwright-report",
       "!**/test-results",

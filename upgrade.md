@@ -2,6 +2,8 @@
 
 本表只记录当前已有实现及其设计差异，不作为全量验收证明。运行证据见 [qa](qa.md)，功能覆盖见 [alignment](docs/alignment.md)。
 
+官网在 `apps/website` 独立维护：中英文页面、读写行动演示、实际扩展 ZIP 下载与校验、安装指南、准确的权限/数据说明，以及兼容 germany 现有 8790 入口的静态服务。构建与交付方案见 [官网 README](apps/website/README.md)。官网完成不代表扩展全量对齐验收完成。
+
 | 能力 | 原生实现与收益 | 仍需验证的边界 |
 | --- | --- | --- |
 | 默认注入与样式隔离 | document_start + Shadow DOM；保留站点 Service Worker/Trusted Types 策略；host 被移除可重挂 | 特殊网站、真实用户浏览器生命周期 |

@@ -19,6 +19,10 @@
     "test:e2e": "pnpm --filter @web-assist/extension test:e2e",
     "test:scripts": "node --test scripts/*.test.mjs",
     "typecheck": "pnpm --recursive --if-present run typecheck",
+    "website:dev": "pnpm --filter @web-assist/website dev",
+    "website:build": "pnpm --filter @web-assist/website build",
+    "website:preview": "pnpm --filter @web-assist/website preview",
+    "website:release": "pnpm --filter @web-assist/website release",
     "audit:upstream:live": "node scripts/audit-upstream-alignment.mjs --live"
   },
   "devDependencies": {
