@@ -2142,6 +2142,64 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it("uses nested actual provider prompt usage to persist accurate overflow calibration", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    const limitedProfile = ProviderProfileSchema.parse({ ...profile, contextWindow: 16384 });
+    const requests: Array<Parameters<ModelProvider["stream"]>[0]> = [];
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => limitedProfile,
+      createProvider: () => ({
+        profile: limitedProfile,
+        async *stream(request) {
+          requests.push(request);
+          if (requests.length === 2)
+            throw new ProviderStreamError(
+              "PROVIDER_ERROR",
+              "HTTP 400 request rejected",
+              false,
+              undefined,
+              {
+                providerCode: "context_length_exceeded",
+                providerDetails: {
+                  error: JSON.stringify({
+                    message:
+                      "requested 21,000 tokens (20,000 in the messages, 1,000 in the completion)",
+                  }),
+                },
+              },
+            );
+          yield { type: "text", delta: requests.length === 1 ? "old answer" : "recovered" };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const oldPrompt = "x".repeat(12000);
+    const first = await workflow.start({ prompt: oldPrompt, target: target() });
+    await workflow.waitForIdle(first.run.id);
+    const next = await workflow.continueDraftFromUser(
+      first.run.id,
+      "latest user request",
+      target(),
+    );
+    await workflow.waitForIdle(next.run.id);
+    expect(requests).toHaveLength(3);
+    expect(JSON.stringify(requests[2]?.messages)).not.toContain(oldPrompt);
+    expect(JSON.stringify(requests[2]?.messages)).toContain("latest user request");
+    const snapshot = await workflow.getSnapshot(next.run.id);
+    if (!snapshot) throw new Error("Recovery snapshot missing");
+    expect(snapshot.run.status).toBe("completed");
+    expect(
+      snapshot.conversation?.stats?.contextCalibrationByModel?.[
+        contextCalibrationModelKey(limitedProfile)
+      ],
+    ).toMatchObject({ promptTokens: 20000, factor: expect.any(Number) });
+  });
+
   it("persists context-overflow calibration and retries once with a smaller request", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);

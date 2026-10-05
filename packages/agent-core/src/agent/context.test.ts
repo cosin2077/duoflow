@@ -8,8 +8,11 @@ import {
   ToolCallIdSchema,
 } from "@web-assist/contracts";
 import { describe, expect, it } from "vitest";
-
-import { estimateModelRequestTokens, projectModelContext } from "./context";
+import {
+  estimateModelRequestTokens,
+  projectModelContext,
+  resolveContextProjectionBudget,
+} from "./context";
 
 const conversationId = createId("conversation");
 
@@ -291,4 +294,15 @@ describe("projectModelContext", () => {
       projectModelContext(messages, { contextWindow: 1_000 }).map(({ content }) => content),
     ).toEqual(["system", "retry with another provider"]);
   });
+});
+
+it("reserves fixed provider input outside the calibrated history budget", () => {
+  expect(
+    resolveContextProjectionBudget({
+      contextWindow: 1000,
+      outputReserveTokens: 200,
+      calibrationFactor: 2,
+      fixedInputTokens: 100,
+    }),
+  ).toBe(200);
 });

@@ -11,6 +11,7 @@ import {
   type ModelMessage,
   type ModelProvider,
   ProviderStreamError,
+  parseContextWindowUsage,
   projectModelContext,
   projectToolMessages,
   type RunAgentResult,
@@ -3752,12 +3753,9 @@ export class AgentWorkflow {
         const timestamp = this.now();
         const currentMap = current.conversation.stats?.contextCalibrationByModel ?? {};
         const previousFactor = getContextCalibrationFactor();
-        const message = error instanceof Error ? error.message : String(error ?? "");
-        const providerUsage =
-          /requested\s+[\d,]+\s+tokens\s*\(\s*([\d,]+)\s+in\s+the\s+messages\s*,/iu.exec(message);
-        const providerPromptTokens = Number(providerUsage?.[1]?.replaceAll(",", ""));
+        const providerPromptTokens = parseContextWindowUsage(error)?.promptTokens;
         const nextMap =
-          Number.isFinite(providerPromptTokens) && providerPromptTokens > 0
+          providerPromptTokens !== undefined && providerPromptTokens > 0
             ? recordContextCalibration(
                 currentMap,
                 provider.profile,

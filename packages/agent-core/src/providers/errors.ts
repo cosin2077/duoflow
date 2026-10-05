@@ -68,13 +68,35 @@ export function parseRetryAfterMs(
 }
 
 export function isContextWindowExceededError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  return (
-    /(?:context[_ -]?length|maximum[_ -]?context|too[_ -]?many[_ -]?tokens)/iu.test(message) ||
-    /maximum\s+context\s+length|context\s+length[^.]{0,180}(?:requested|exceed|maximum)|requested\s+\d[\d,]*\s+tokens[^.]{0,180}(?:messages|completion)|\b(?:prompt|input)\s+(?:is\s+)?too\s+long|\b(?:prompt|input)\s+length\s+(?:exceeds?|exceeded|is\s+too\s+long)|too\s+many\s+tokens/iu.test(
-      message,
-    )
+  const record =
+    error !== null && typeof error === "object" ? (error as Record<string, unknown>) : undefined;
+  const code = String(record?.providerCode ?? record?.code ?? "").toLowerCase();
+  if (/(?:context[_ -]?length|maximum[_ -]?context|too[_ -]?many[_ -]?tokens)/iu.test(code))
+    return true;
+  const text = flattenProviderStreamError(error).replace(/\s+/gu, " ");
+  return /maximum\s+context\s+length|context\s+length[^.]{0,180}(?:requested|exceed|maximum)|requested\s+\d[\d,]*\s+tokens[^.]{0,180}(?:messages|completion)|\b(?:prompt|input)\s+(?:is\s+)?too\s+long|\b(?:prompt|input)\s+length\s+(?:exceeds?|exceeded|is\s+too\s+long)|\b(?:prompt|input)\s+(?:length\s+)?(?:exceeds?|exceeded)\s+(?:the\s+)?(?:maximum|max)(?:\s+length|\s+limit)?|\b(?:prompt|input)\s+exceeds?\s+(?:the\s+)?(?:maximum|max)\s+length\b|too\s+many\s+tokens/iu.test(
+    text,
   );
+}
+
+export function parseContextWindowUsage(
+  error: unknown,
+): { requestedTokens: number; promptTokens: number; completionTokens: number } | undefined {
+  const match =
+    /requested\s+([\d,]+)\s+tokens\s*\(\s*([\d,]+)\s+in\s+the\s+messages\s*,\s*([\d,]+)\s+in\s+the\s+completion\s*\)/iu.exec(
+      flattenProviderStreamError(error),
+    );
+  if (!match) return undefined;
+  const requestedTokens = Number(match[1]?.replaceAll(",", ""));
+  const promptTokens = Number(match[2]?.replaceAll(",", ""));
+  const completionTokens = Number(match[3]?.replaceAll(",", ""));
+  if (
+    ![requestedTokens, promptTokens, completionTokens].every(
+      (value) => Number.isSafeInteger(value) && value >= 0,
+    )
+  )
+    return undefined;
+  return { requestedTokens, promptTokens, completionTokens };
 }
 
 export function normalizeProviderError(error: unknown): ProviderStreamError {
@@ -146,6 +168,9 @@ function flattenProviderStreamError(value: unknown, depth = 0): string {
     "message",
     "error",
     "last_error_message",
+    "lastErrorMessage",
+    "providerCode",
+    "providerDetails",
     "details",
     "param",
     "cause",

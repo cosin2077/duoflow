@@ -210,6 +210,7 @@ function providerErrorFromRawText(
 
 export class OpenAiCompatibleProvider implements ModelProvider {
   readonly profile;
+  private outputTokenParameter: "max_completion_tokens" | "max_tokens" = "max_completion_tokens";
 
   constructor(
     profile: unknown,
@@ -226,40 +227,66 @@ export class OpenAiCompatibleProvider implements ModelProvider {
   ): AsyncIterable<ModelEvent> {
     const apiKey = requireApiKey(this.profile);
     const sessionId = request.sessionId?.trim() || createId("session");
-    const response = await fetchProviderStream(
-      this.fetchImplementation,
-      endpoint(this.profile.baseUrl, "chat/completions"),
-      {
-        method: "POST",
-        signal,
-        headers: {
-          ...commonHeaders(this.profile, sessionId),
-          authorization: `Bearer ${apiKey}`,
+    const fetchStream = (outputTokenParameter: "max_completion_tokens" | "max_tokens") =>
+      fetchProviderStream(
+        this.fetchImplementation,
+        endpoint(this.profile.baseUrl, "chat/completions"),
+        {
+          method: "POST",
+          signal,
+          headers: {
+            ...commonHeaders(this.profile, sessionId),
+            authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model: this.profile.model,
+            stream: true,
+            stream_options: { include_usage: true },
+            messages: request.messages.map(openAiMessage),
+            tools: request.tools.map((tool) => ({
+              type: "function",
+              function: {
+                name: tool.name,
+                description: tool.description,
+                parameters: tool.parameters,
+              },
+            })),
+            ...(request.maxOutputTokens === undefined
+              ? {}
+              : { [outputTokenParameter]: request.maxOutputTokens }),
+            ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
+            ...(request.responseFormat === undefined
+              ? {}
+              : { response_format: request.responseFormat }),
+          }),
         },
-        body: JSON.stringify({
-          model: this.profile.model,
-          stream: true,
-          stream_options: { include_usage: true },
-          messages: request.messages.map(openAiMessage),
-          tools: request.tools.map((tool) => ({
-            type: "function",
-            function: {
-              name: tool.name,
-              description: tool.description,
-              parameters: tool.parameters,
-            },
-          })),
-          ...(request.maxOutputTokens === undefined
-            ? {}
-            : { max_completion_tokens: request.maxOutputTokens }),
-          ...(request.temperature === undefined ? {} : { temperature: request.temperature }),
-          ...(request.responseFormat === undefined
-            ? {}
-            : { response_format: request.responseFormat }),
-        }),
-      },
-      [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
-    );
+        [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
+      );
+
+    let response: Response;
+    const requestedParameter = this.outputTokenParameter;
+    try {
+      response = await fetchStream(requestedParameter);
+    } catch (error) {
+      // A rejected HTTP request has no generated output or executable tools.
+      // Switch only for an explicit unsupported/unknown limit field, preserving
+      // the configured budget, frozen messages and request/session identity.
+      if (
+        request.maxOutputTokens === undefined ||
+        !(error instanceof ProviderStreamError) ||
+        error.status !== 400 ||
+        !new RegExp(
+          `(?:unsupported|unknown|unrecognized|unexpected)\\s+(?:request\\s+|keyword\\s+)?(?:parameter|argument|field)(?:\\s+supplied)?\\s*:?\\s*["']?${requestedParameter}\\b|\\b${requestedParameter}\\b["']?\\s*(?::|is|was)?\\s*(?:not supported|unsupported)|(?:does not support|doesn't support)\\s*["']?${requestedParameter}\\b`,
+          "iu",
+        ).test(error.message)
+      )
+        throw error;
+      signal.throwIfAborted();
+      const alternative =
+        requestedParameter === "max_completion_tokens" ? "max_tokens" : "max_completion_tokens";
+      response = await fetchStream(alternative);
+      this.outputTokenParameter = alternative;
+    }
 
     const tools = new Map<number, PartialToolCall>();
     let finishReason: string | undefined;

@@ -8,6 +8,7 @@ export interface ProviderMessage {
 interface ProviderRequest {
   messages?: ProviderMessage[];
   max_completion_tokens?: number;
+  max_tokens?: number;
 }
 
 function latestTaskPrompt(messages: ProviderMessage[]): string {
@@ -116,6 +117,12 @@ export class ProviderFixtureServer {
   readonly requests = new Map<string, number>();
   readonly taskPrompts: string[] = [];
   readonly requestBudgets: Array<{ prompt: string; maxOutputTokens?: number }> = [];
+  readonly outputParameterAttempts: Array<{
+    prompt: string;
+    parameter: string;
+    value?: number;
+    session?: string;
+  }> = [];
   readonly capturedPageSnapshots: unknown[] = [];
   readonly capturedFileSystemResults: string[] = [];
   readonly customToolFetchRequests: Array<{ cookie?: string; marker?: string }> = [];
@@ -711,6 +718,30 @@ export class ProviderFixtureServer {
       }
       const count = (this.requests.get(prompt) ?? 0) + 1;
       this.requests.set(prompt, count);
+      if (prompt === "OUTPUT_LEGACY_PARAMETER") {
+        const outputLimit = parsed.max_completion_tokens ?? parsed.max_tokens;
+        this.outputParameterAttempts.push({
+          prompt,
+          parameter:
+            parsed.max_completion_tokens === undefined ? "max_tokens" : "max_completion_tokens",
+          ...(outputLimit === undefined ? {} : { value: outputLimit }),
+          session: String(request.headers["x-session-id"] ?? ""),
+        });
+        if (parsed.max_completion_tokens !== undefined) {
+          response.writeHead(400, {
+            "content-type": "application/json",
+            "access-control-allow-origin": "*",
+          });
+          response.end(
+            JSON.stringify({
+              error: {
+                message: "Unsupported parameter: max_completion_tokens. Use max_tokens instead.",
+              },
+            }),
+          );
+          return;
+        }
+      }
       if (prompt.includes("RETRY_FAIL_SECOND")) {
         response.writeHead(400, {
           "content-type": "application/json",
@@ -725,6 +756,36 @@ export class ProviderFixtureServer {
         connection: "keep-alive",
         "access-control-allow-origin": "*",
       });
+      if (prompt === "OUTPUT_LEGACY_PARAMETER") {
+        sendText(response, "旧协议输出预算已保留");
+        return;
+      }
+      if (prompt === "CONTEXT_AFTER_TOOL_FRAGMENT") {
+        response.write(
+          jsonChunk({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "partial-call",
+                      function: { name: "page_snapshot", arguments: "{" },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+        response.end(
+          jsonChunk({
+            code: "context_length_exceeded",
+            error: { message: "Prompt exceeds max length" },
+          }),
+        );
+        return;
+      }
       if (prompt === "STREAM_EOF_FINAL") {
         response.end(
           `data: ${JSON.stringify({ choices: [{ delta: { content: "最终正文🙂已保留" }, finish_reason: "stop" }] })}`,
