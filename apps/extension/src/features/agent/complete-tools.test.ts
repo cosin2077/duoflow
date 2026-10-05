@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 
 import { Blob as NodeBlob } from "node:buffer";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -351,6 +352,10 @@ describe("complete browser Agent tools", () => {
 
   it("accepts every upstream tool property and enum through the native registry", async () => {
     const workspaceRoot = path.resolve(process.cwd(), "../..");
+    const siblingUpstream = path.resolve(workspaceRoot, "../web-assist-server");
+    const upstreamRoot = existsSync(siblingUpstream)
+      ? siblingUpstream
+      : path.resolve(workspaceRoot, "../../web-assist-server");
     const auditUrl = pathToFileURL(
       path.join(workspaceRoot, "scripts/audit-upstream-alignment.mjs"),
     ).href;
@@ -372,11 +377,8 @@ describe("complete browser Agent tools", () => {
       })
       .parse(
         await auditModule.auditUpstreamFiles({
-          clientPath: path.resolve(
-            workspaceRoot,
-            "../web-assist-server/userscript/tampermonkey.web-assist.js",
-          ),
-          serverDir: path.resolve(workspaceRoot, "../web-assist-server"),
+          clientPath: path.resolve(upstreamRoot, "userscript/tampermonkey.web-assist.js"),
+          serverDir: upstreamRoot,
         }),
       );
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
