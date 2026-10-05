@@ -121,6 +121,7 @@ export class ProviderFixtureServer {
   readonly customToolFetchRequests: Array<{ cookie?: string; marker?: string }> = [];
   sandboxPingRequests = 0;
   earlyStreamCloses = 0;
+  readonly streamCloses = new Map<string, number>();
   private primary?: Server;
   private secondary?: Server;
   private pending = new Set<ServerResponse>();
@@ -601,6 +602,86 @@ export class ProviderFixtureServer {
         response.end("unexpected sandbox network access");
         return;
       }
+      const nativeProvider =
+        request.url === "/v1/messages"
+          ? "anthropic"
+          : request.url?.startsWith("/v1/models/")
+            ? "gemini"
+            : undefined;
+      if (nativeProvider && request.method === "POST") {
+        const payload = (await readJson(request)) as {
+          messages?: ProviderMessage[];
+          contents?: Array<{ role?: string; parts?: Array<{ text?: string }> }>;
+        };
+        const prompt =
+          nativeProvider === "anthropic"
+            ? latestTaskPrompt(payload.messages ?? [])
+            : latestTaskPrompt(
+                (payload.contents ?? []).map((content) => ({
+                  role: content.role === "model" ? "assistant" : "user",
+                  content: content.parts?.map((part) => part.text ?? "").join("") ?? "",
+                })),
+              );
+        this.requests.set(prompt, (this.requests.get(prompt) ?? 0) + 1);
+        this.taskPrompts.push(prompt);
+        response.writeHead(200, {
+          "content-type": "text/event-stream",
+          "access-control-allow-origin": "*",
+        });
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          this.earlyStreamCloses += 1;
+          this.streamCloses.set(prompt, (this.streamCloses.get(prompt) ?? 0) + 1);
+        });
+        if (nativeProvider === "anthropic") {
+          response.write(
+            jsonChunk({ type: "message_start", message: { usage: { input_tokens: 2 } } }),
+          );
+          response.write(
+            jsonChunk({
+              type: "content_block_delta",
+              index: 0,
+              delta: {
+                type: "text_delta",
+                text: prompt === "STREAM_ANTHROPIC_STOP" ? "原生流正常结束" : "原生流失败前正文",
+              },
+            }),
+          );
+          response.write(
+            jsonChunk({
+              type: "message_delta",
+              delta: { stop_reason: "end_turn" },
+              usage: { output_tokens: 4 },
+            }),
+          );
+          response.write(
+            jsonChunk(
+              prompt === "STREAM_ANTHROPIC_STOP"
+                ? { type: "message_stop" }
+                : {
+                    type: "error",
+                    error: { type: "overloaded_error", message: "native provider unavailable" },
+                  },
+            ),
+          );
+        } else {
+          response.write(
+            jsonChunk({ candidates: [{ content: { parts: [{ text: "原生流失败前正文" }] } }] }),
+          );
+          response.write(
+            jsonChunk({
+              error: {
+                code: 429,
+                status: "RESOURCE_EXHAUSTED",
+                message: "native provider rate limit",
+              },
+            }),
+          );
+        }
+        // Leave the actual HTTP body open; provider completion/error must cancel it.
+        return;
+      }
       if (request.url !== "/v1/chat/completions" || request.method !== "POST") {
         response.statusCode = 404;
         response.end("not found");
@@ -644,6 +725,48 @@ export class ProviderFixtureServer {
         connection: "keep-alive",
         "access-control-allow-origin": "*",
       });
+      if (prompt === "STREAM_EOF_FINAL") {
+        response.end(
+          `data: ${JSON.stringify({ choices: [{ delta: { content: "最终正文🙂已保留" }, finish_reason: "stop" }] })}`,
+        );
+        return;
+      }
+      if (prompt === "STREAM_TOOL_INTERRUPTED") {
+        response.end(
+          jsonChunk({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "interrupted-call",
+                      function: { name: "page_snapshot", arguments: "{" },
+                    },
+                  ],
+                },
+                finish_reason: null,
+              },
+            ],
+          }),
+        );
+        return;
+      }
+      if (prompt === "STREAM_PADDED_DONE") {
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          this.earlyStreamCloses += 1;
+        });
+        response.write(": heartbeat\nretry: invalid\nx-proxy: metadata\n");
+        response.write(
+          jsonChunk({
+            choices: [{ delta: { content: "带空白结束标记已处理" }, finish_reason: "stop" }],
+          }),
+        );
+        response.write("data:   [DONE]  \n\n");
+        return;
+      }
       if (prompt === "STREAM_NATIVE_ERROR") {
         this.pending.add(response);
         response.once("close", () => {

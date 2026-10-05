@@ -146,6 +146,38 @@ describe("instrumentModelProvider", () => {
     expect(record).not.toHaveBeenCalledWith(runId, "model.sse", expect.anything());
   });
 
+  it.each([true, false])(
+    "forwards valid-response and frame callbacks with run ownership=%s",
+    async (owned) => {
+      const runId = createId("run");
+      const onResponseStarted = vi.fn();
+      const observeFrame = vi.fn();
+      const record = vi.fn();
+      const frame = { data: '{"choices":[]}' };
+      const provider: ModelProvider = {
+        profile,
+        async *stream(_request, _signal, observer, started) {
+          started?.();
+          observer?.(frame);
+          yield { type: "tool-call-progress" };
+          yield { type: "finish", reason: "tool_calls" };
+        },
+      };
+      const wrapped = instrumentModelProvider(provider, () => (owned ? runId : undefined), record);
+      const events: ModelEvent[] = [];
+      for await (const event of wrapped.stream(
+        { messages: [], tools: [] },
+        new AbortController().signal,
+        observeFrame,
+        onResponseStarted,
+      ))
+        events.push(event);
+      expect(onResponseStarted).toHaveBeenCalledOnce();
+      expect(observeFrame).toHaveBeenCalledWith(frame);
+      expect(events[0]).toEqual({ type: "tool-call-progress" });
+      expect(record).not.toHaveBeenCalledWith(runId, "model.sse", expect.anything());
+    },
+  );
   it("records a partial failure and rethrows the same provider error", async () => {
     const runId = createId("run");
     const failure = new Error("provider disconnected");

@@ -38,6 +38,7 @@ export interface ModelRequest {
 export type ModelEvent =
   | { type: "text"; delta: string }
   | { type: "reasoning"; delta: string }
+  | { type: "tool-call-progress" }
   | { type: "tool-call"; id: string; name: string; arguments: Record<string, unknown> }
   | {
       type: "usage";

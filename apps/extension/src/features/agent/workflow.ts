@@ -3826,7 +3826,7 @@ export class AgentWorkflow {
                 ? "模型正在思考"
                 : event.type === "text"
                   ? "模型正在生成回复"
-                  : event.type === "tool-call"
+                  : event.type === "tool-call" || event.type === "tool-call-progress"
                     ? "模型正在规划工具调用"
                     : undefined;
             if (detail) {

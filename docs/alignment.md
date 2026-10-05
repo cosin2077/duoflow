@@ -26,6 +26,7 @@
 - `search_tools`发现与`call_tool`解析绑定运行、文档及定义digest；Core按真实冻结目标重建capability/digest，再进入既有审批和派发。代理流式/截断诊断隐藏源码与所有请求头值。
 - FileSystem内部工具/管理结果不进入用户文件列表及工作文件计数；保留Agent读取，分页不前进会明确失败。文件预览/确认复用栈顶Esc和焦点管理。
 - Server沙箱初始化握手/有界预检/失败缓存、readiness 503、systemd与内层proc保护；初始化失败无宿主回退。未执行真实VPS命令。
+- Provider流的实际EOF末帧、空白DONE与SSE元数据兼容；未收到真实结束标记仍失败。工具参数片段作为生成进度单独传递，完整结束前不派发、中断后不重放；空占位/空正文不延长等待。轨迹包装保留首有效事件和外部观察回调；取消不等待失效传输的回执。Anthropic/Gemini流内错误保留脱敏诊断，Anthropic message_stop关闭开放body。
 
 ## 能力清单
 
@@ -35,7 +36,7 @@
 | --- | --- | --- |
 | 注入/默认入口 | `../entrypoints/{content.content,frame.content,background.ts}`、`features/shell` | 已有 document_start/Shadow/Side Panel；metadata-bootstrap 为原生增强证据区 |
 | 主 Agent/Inline/多会话 | `app/PageAgentApp.tsx`、`features/chat`、`features/research/inline-agent.tsx` | 共用 Workflow/草稿；菜单、排序、交互与上游需继续差分 |
-| Provider/流式请求 | `packages/agent-core/src/providers`、`agent/run-agent.ts` | OpenAI/Anthropic/Gemini；部分消息、usage、错误/重试 Oracle；原生失败原因独立检查，失败批次不派发、部分输出不重放；完整 framing 和组合超时未完成 |
+| Provider/流式请求 | `packages/agent-core/src/providers`、`agent/run-agent.ts` | OpenAI/Anthropic/Gemini；固定上游末帧/空白DONE/元数据和部分消息/usage/错误 Oracle；工具参数进度与零重放、原生错误及实际HTTP关闭已验；全输入 framing 与组合超时仍未完成 |
 | 上下文/摘要/校准 | `features/agent/context-summary.ts`、`workflow.ts`、core `context.ts` | 已有预算、分轮摘要、超限校准、部分输出不重放；仍需逐案对照 |
 | 运行状态/队列/用户停止 | `features/supervisor`、`features/agent/workflow.ts`、`features/chat/drafts.ts` | 租约、checkpoint、持久 freeze、队列恢复；基本 Worker 恢复 E2E 通过 |
 | Auto Steering/失败反思 | `features/agent/{auto-steering-context,failure-reflection}.ts` | 有固定续跑指令、结构化判断、瞬态错误门控；业务成功不能由此推定 |
