@@ -151,3 +151,16 @@ Core先估算完整活动历史，避免裁剪投影在摘要判断前丢弃历�
 隔离Core **273/273**、Contracts **64/64**、Extension全量JSON **1,942/1,942**、类型/MV3/Biome错误级/repo凭据/diff/ledger progress通过。最终冻结MV3/专属Chromium/本机HTTP/任务用量 **17/17**通过，含失败soft压缩后硬预算内一次成功请求、自动摘要失败后一次仍被拒绝的有界请求、摘要中Worker恢复、原文保留、预算/session和生成后零重放。基线中“校准后丢掉旧用户原文”的夹具改为准确验证不可容纳固定用户输入时停止并保留两条原文；失败摘要模型计数按实际上游有界重试更新，未放宽终态/原文断言。
 
 合并后的main Core273全通过、MV3重建通过；官网1.2.0提交仍是main祖先。本轮没有改官网发布包或生产部署。完整源码区域、全部竞态/失败分支及真实Provider/OAuth/用户Chrome/生产验收仍未证明，52mapped不变。历史QA中“失败压缩不重发主请求”是此前实现结果，本段对应最新固定入口语义。
+
+
+## 2026-10-05 图片恢复守卫与HTTP错误收尾
+
+源码8551218已合入main，固定上游仍为c2c8c47/Client0.77.1/Server0.22.1。图片输入修复后复用统一sendPreparedRound，完整转换输入按校准系数/硬上限重新检查，发送前复核执行权；超预算或恢复期间租约失效时不发第二次请求、不增加请求checkpoint。正常图片恢复与稳定session保留，生成后不重放守卫不变。
+
+Provider诊断的流内code及HTTP/Stream嵌套对象键与值均脱敏；使用虚构标记验证，不代表已经发生真实凭据泄露。HTTP错误body到达2048字节上限后发起取消并立即releaseLock，不等故障transport回执；取消拒绝/持续pending仍保留原HTTP状态、Retry-After和错误，读取失败也释放reader。
+
+新增8项Core回归修复前全部失败，修复后Core **281/281**、扩展Workflow/多模态/轨迹 **147/147**、Core/Extension类型、MV3构建、Biome错误级、固定upstream/ledger progress及repo凭据/diff审计通过。冻结MV3/专属Chromium/本机HTTP **16/16**通过；新用例独立核验401错误保存、保持开放的实际HTTP连接关闭、一次请求、零工具派发及虚构请求头脱敏。规范轴无阻断，规格轴独立内存复验预算factor1/2、执行权撤销、正常恢复及取消pending均通过。
+
+合并后main定向Core **131/131**及实际MV3 **3/3**再次通过，覆盖HTTP错误、摘要中Worker恢复和失败soft压缩后的硬预算内请求；manifest/background与候选构建字节一致。五份既有并行文件合并前后指纹一致，仅追加并提交本段，不纳入其他官网内容。候选浏览器/HTTP夹具已由runner关闭；临时worktree、分支与日志在本轮收尾清理，main正式MV3保留。
+
+真实Chrome Kevin通道本次核对仍报Codex auth token is unavailable，未操作真实Provider、Google OAuth/Drive或生产Server。52mapped仍缺完整区域行为验收，本轮不提高账本状态、不更新官网下载发布包、不push/deploy，不宣布完整目标完成。
