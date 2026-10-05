@@ -157,9 +157,8 @@ import {
 } from "../src/features/notifications/run-notifications";
 import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
 import {
-  assertPageConsoleCommandAck,
   createPageConsoleCaptureRoute,
-  PageConsoleCaptureSnapshotSchema,
+  executePageConsoleCommand,
 } from "../src/features/page-control/cdp/console-capture";
 import { installConsoleHistoryLifecycle } from "../src/features/page-control/cdp/console-lifecycle";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
@@ -985,6 +984,30 @@ export default defineBackground(() => {
   );
   const runtimeState = new ToolStateService(database);
   const cdp = new CdpPageController(new ChromeDebuggerAdapter());
+  const pageConsoleCommands = {
+    getDocument: (tabId: number) => documents.get(tabId, 0),
+    isCurrentDocument: async (tabId: number, binding: { chromeDocumentId?: string }) => {
+      if (binding.chromeDocumentId === undefined) return false;
+      const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+      return frame?.documentId === binding.chromeDocumentId;
+    },
+    clear: (tabId: number, sequence?: number) => cdp.clearConsoleLogs(tabId, sequence),
+    send: (
+      tabId: number,
+      command: "clear" | "flush",
+      binding: { documentId: string; chromeDocumentId?: string },
+    ) =>
+      chrome.tabs.sendMessage(
+        tabId,
+        { type: `web-assist.console.${command}`, documentId: binding.documentId },
+        {
+          frameId: 0,
+          ...(binding.chromeDocumentId === undefined
+            ? {}
+            : { documentId: binding.chromeDocumentId }),
+        },
+      ),
+  };
   const pageCommandSender = createTrustedPageCommandSender(cdp);
   fileSystem = new FileSystemService(database, {
     assertWritable: async (context) => {
@@ -1728,35 +1751,8 @@ export default defineBackground(() => {
         },
         cdp,
         downloads: chrome.downloads,
-        clearConsoleLogs: async (tabId) => {
-          const documentId = documents.get(tabId, 0)?.documentId;
-          if (documentId === undefined) throw new Error("页面文档尚未注册，无法清空控制台缓冲区");
-          cdp.clearConsoleLogs(tabId);
-          const response = await chrome.tabs.sendMessage(
-            tabId,
-            { type: "web-assist.console.clear", documentId },
-            { frameId: 0 },
-          );
-          assertPageConsoleCommandAck(response, "clear");
-          const cleared = PageConsoleCaptureSnapshotSchema.parse({
-            entries: [],
-            sequence:
-              typeof response === "object" && response !== null && "sequence" in response
-                ? response.sequence
-                : undefined,
-          });
-          cdp.clearConsoleLogs(tabId, cleared.sequence);
-        },
-        flushConsoleLogs: async (tabId) => {
-          const documentId = documents.get(tabId, 0)?.documentId;
-          if (documentId === undefined) throw new Error("页面文档尚未注册，无法读取控制台缓冲区");
-          const response = await chrome.tabs.sendMessage(
-            tabId,
-            { type: "web-assist.console.flush", documentId },
-            { frameId: 0 },
-          );
-          assertPageConsoleCommandAck(response, "flush");
-        },
+        clearConsoleLogs: (tabId) => executePageConsoleCommand(tabId, "clear", pageConsoleCommands),
+        flushConsoleLogs: (tabId) => executePageConsoleCommand(tabId, "flush", pageConsoleCommands),
         artifacts,
         browserControl,
         nativeBrowser: {
@@ -2970,12 +2966,15 @@ export default defineBackground(() => {
     sender: Parameters<typeof captureConsoleRoute>[1],
   ) => {
     const tabId = sender.tab?.id;
+    let authoritativeChromeDocumentId: string | undefined;
     if (tabId === undefined || sender.frameId !== 0 || sender.documentId === undefined) {
-      return captureConsoleRoute(request, sender);
+      return captureConsoleRoute(request, sender, authoritativeChromeDocumentId);
     }
     try {
       const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
-      if (frame?.documentId !== sender.documentId) return captureConsoleRoute(request, sender);
+      authoritativeChromeDocumentId = frame?.documentId;
+      if (frame?.documentId !== sender.documentId)
+        return captureConsoleRoute(request, sender, authoritativeChromeDocumentId);
       const current = documents.get(tabId, 0);
       if (current?.chromeDocumentId !== sender.documentId) {
         await recoverRegisteredDocument({
@@ -2984,11 +2983,14 @@ export default defineBackground(() => {
           chromeDocumentId: sender.documentId,
           url: frame.url,
         });
+        authoritativeChromeDocumentId = (await chrome.webNavigation.getFrame({ tabId, frameId: 0 }))
+          ?.documentId;
       }
     } catch {
-      return captureConsoleRoute(request, sender);
+      authoritativeChromeDocumentId = undefined;
+      return captureConsoleRoute(request, sender, authoritativeChromeDocumentId);
     }
-    return captureConsoleRoute(request, sender);
+    return captureConsoleRoute(request, sender, authoritativeChromeDocumentId);
   };
   const handleBackgroundMessage = createBackgroundMessageHandler({
     extensionId: chrome.runtime.id,

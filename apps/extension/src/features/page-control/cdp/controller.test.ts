@@ -382,6 +382,7 @@ describe("CdpPageController", () => {
     ]);
     controller.replacePageConsoleLogs(4, { sequence: 1, entries: [first] });
     expect(controller.consoleLogs(4, { limit: 500 })).toHaveLength(4);
+    controller.clearConsoleLogs(4);
     controller.clearConsoleLogs(4, 4);
     controller.recordConsoleLogs(4, [newer]);
     controller.replacePageConsoleLogs(4, { sequence: 3, entries: [first, second, newer] });
@@ -389,6 +390,36 @@ describe("CdpPageController", () => {
     controller.forgetConsoleLogs(4);
     controller.recordConsoleLogs(4, [first]);
     expect(controller.consoleLogs(4, { limit: 500 }).map(({ text }) => text)).toEqual(["first"]);
+    controller.dispose();
+  });
+
+  it("preserves rows newer than a delayed clear barrier", () => {
+    const controller = new CdpPageController(new FakeDebugger());
+    controller.recordConsoleLogs(4, [
+      { sequence: 3, level: "log", text: "before clear", timestamp: 1 },
+      { sequence: 5, level: "warn", text: "after clear", timestamp: 2 },
+    ]);
+    controller.clearConsoleLogs(4, 4);
+    expect(controller.consoleLogs(4, { limit: 500 }).map(({ text }) => text)).toEqual([
+      "after clear",
+    ]);
+    controller.dispose();
+  });
+
+  it("ignores a clear acknowledgement older than an already restored page snapshot", () => {
+    const controller = new CdpPageController(new FakeDebugger());
+    controller.replacePageConsoleLogs(4, {
+      sequence: 10,
+      entries: [
+        { sequence: 6, level: "log", text: "after older clear", timestamp: 1 },
+        { sequence: 10, level: "warn", text: "latest", timestamp: 2 },
+      ],
+    });
+    controller.clearConsoleLogs(4, 5);
+    expect(controller.consoleLogs(4, { limit: 500 }).map(({ text }) => text)).toEqual([
+      "after older clear",
+      "latest",
+    ]);
     controller.dispose();
   });
 

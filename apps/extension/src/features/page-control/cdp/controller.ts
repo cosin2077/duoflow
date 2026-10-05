@@ -256,12 +256,17 @@ export class CdpPageController {
   }
 
   clearConsoleLogs(tabId: number, sequence?: number): void {
-    this.consoleEntries.delete(tabId);
-    if (sequence !== undefined)
-      this.pageSnapshotSequences.set(
-        tabId,
-        Math.max(sequence, this.pageSnapshotSequences.get(tabId) ?? 0),
-      );
+    if (sequence === undefined) {
+      this.consoleEntries.delete(tabId);
+      return;
+    }
+    if (sequence < (this.pageSnapshotSequences.get(tabId) ?? 0)) return;
+    const barrier = sequence;
+    this.pageSnapshotSequences.set(tabId, barrier);
+    const newer = (this.consoleEntries.get(tabId) ?? []).filter(
+      ({ pageSequence }) => pageSequence === undefined || pageSequence > barrier,
+    );
+    this.storeConsoleEntries(tabId, newer);
   }
 
   forgetConsoleLogs(tabId: number): void {
@@ -294,12 +299,10 @@ export class CdpPageController {
   }
 
   private pageConsoleRows(entries: PageConsoleCaptureEntry[]): StoredConsoleEntry[] {
-    return entries
-      .filter(({ text }) => !WEB_ASSIST_CONSOLE_PREFIX.test(text.trim()))
-      .map(({ sequence, level, text, timestamp }) => ({
-        pageSequence: sequence,
-        entry: { source: "console-api", level, text, timestamp },
-      }));
+    return entries.map(({ sequence, level, text, timestamp }) => ({
+      pageSequence: sequence,
+      entry: { source: "console-api", level, text, timestamp },
+    }));
   }
 
   markPageConsoleCaptureReady(tabId: number): void {

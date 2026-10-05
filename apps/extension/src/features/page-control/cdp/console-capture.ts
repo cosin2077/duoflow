@@ -12,7 +12,6 @@ import {
   PAGE_CONSOLE_CAPTURE_CHANNEL,
   PAGE_CONSOLE_CLEAR_CHANNEL,
   PAGE_CONSOLE_FLUSH_CHANNEL,
-  WEB_ASSIST_CONSOLE_PREFIX,
 } from "../../../content/page-console-channel";
 
 const PAGE_CONSOLE_RETRY_DELAY_MS = 1_000;
@@ -79,6 +78,50 @@ export function assertPageConsoleCommandAck(response: unknown, command: "clear" 
     Reflect.get(response, field) !== true
   ) {
     throw new Error(`页面控制台${command === "clear" ? "清空" : "读取"}屏障未确认`);
+  }
+}
+
+export async function executePageConsoleCommand(
+  tabId: number,
+  command: "clear" | "flush",
+  dependencies: {
+    getDocument(tabId: number): PageConsoleDocumentBinding | undefined;
+    isCurrentDocument(tabId: number, document: PageConsoleDocumentBinding): Promise<boolean>;
+    send(
+      tabId: number,
+      command: "clear" | "flush",
+      document: PageConsoleDocumentBinding,
+    ): Promise<unknown>;
+    clear(tabId: number, sequence?: number): void;
+  },
+): Promise<void> {
+  const binding = dependencies.getDocument(tabId);
+  if (!binding) throw domainError("STALE_TARGET", "页面文档尚未注册，无法操作控制台缓冲区");
+  const document = { ...binding };
+  const assertCurrent = async () => {
+    if (!(await dependencies.isCurrentDocument(tabId, document)))
+      throw domainError("STALE_TARGET", "页面物理文档在控制台操作期间切换");
+    const current = dependencies.getDocument(tabId);
+    if (
+      current?.documentId !== document.documentId ||
+      current.chromeDocumentId !== document.chromeDocumentId
+    )
+      throw domainError("STALE_TARGET", "页面文档在控制台操作期间切换");
+  };
+  await assertCurrent();
+  if (command === "clear") dependencies.clear(tabId);
+  const response = await dependencies.send(tabId, command, document);
+  await assertCurrent();
+  assertPageConsoleCommandAck(response, command);
+  if (command === "clear") {
+    const snapshot = PageConsoleCaptureSnapshotSchema.parse({
+      entries: [],
+      sequence:
+        typeof response === "object" && response !== null && "sequence" in response
+          ? response.sequence
+          : undefined,
+    });
+    dependencies.clear(tabId, snapshot.sequence);
   }
 }
 
@@ -266,7 +309,7 @@ export function installPageConsoleCaptureBridge(
     if (value.documentId !== documentId || !Array.isArray(value.entries)) return;
     for (const candidate of value.entries.slice(0, MAX_PAGE_CONSOLE_BATCH_SIZE)) {
       const entry = PageConsoleCaptureEntrySchema.safeParse(candidate);
-      if (!entry.success || isWebAssistLog(entry.data.text)) continue;
+      if (!entry.success) continue;
       queue.push(entry.data);
       if (queue.length > 500) queue.shift();
     }
@@ -366,10 +409,6 @@ export function installPageConsoleCaptureBridge(
   };
 }
 
-function isWebAssistLog(text: string): boolean {
-  return WEB_ASSIST_CONSOLE_PREFIX.test(text.trim());
-}
-
 export interface PageConsoleDocumentBinding {
   documentId: string;
   chromeDocumentId?: string;
@@ -391,6 +430,7 @@ export function createPageConsoleCaptureRoute(dependencies: {
       frameId?: number;
       tab?: { id?: number };
     },
+    authoritativeChromeDocumentId: string | undefined,
   ): RpcResponse | undefined => {
     const parsedRequest = RpcRequestSchema.safeParse(request);
     if (
@@ -432,6 +472,7 @@ export function createPageConsoleCaptureRoute(dependencies: {
     }
     if (
       binding === undefined ||
+      authoritativeChromeDocumentId !== sender.documentId ||
       binding.documentId !== params.data.documentId ||
       binding.chromeDocumentId !== sender.documentId ||
       !isHttpDocument

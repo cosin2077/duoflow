@@ -98,6 +98,10 @@ function native(alias = false, configure?: (console: Console) => void) {
 const cases: Array<{ label: string; values(): unknown[] }> = [
   { label: "no arguments", values: () => [] },
   { label: "empty string", values: () => [""] },
+  {
+    label: "empty first argument before diagnostic-like page text",
+    values: () => ["", "[web-assist] page text"],
+  },
   { label: "plain string", values: () => ["plain page log"] },
   { label: "unicode", values: () => ["汉字🙂\n下一行"] },
   { label: "numbers", values: () => [0, -7, 1.25, Number.NaN, Infinity] },
@@ -298,6 +302,22 @@ describe("complete pinned console capture region", () => {
       oracle.console.log("second");
       extension.console.log("second");
       expect(extension.read()).toEqual(oracle.read());
+    } finally {
+      extension.dispose();
+    }
+  });
+  it.each(["borrowed", "detached"])("uses the pinned console receiver for %s calls", (kind) => {
+    const oracle = upstream();
+    const extension = native();
+    try {
+      const receiver = kind === "borrowed" ? { fixture: true } : undefined;
+      expect(Reflect.apply(oracle.console.log, receiver, [kind])).toBe("native-console-return");
+      expect(Reflect.apply(extension.console.log, receiver, [kind])).toBe("native-console-return");
+      expect(oracle.calls[0]?.receiver).toBe(oracle.console);
+      expect(extension.calls[0]?.receiver).toBe(extension.console);
+      expect(extension.read().map(({ text }) => text)).toEqual(
+        oracle.read().map(({ text }) => text),
+      );
     } finally {
       extension.dispose();
     }

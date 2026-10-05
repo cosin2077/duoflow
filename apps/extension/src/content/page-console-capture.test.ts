@@ -149,6 +149,27 @@ describe("page console capture", () => {
     dispose();
   });
 
+  it("preserves page text whose diagnostic-like prefix occurs after an empty first argument", async () => {
+    vi.useFakeTimers();
+    const page = createPageWindow();
+    const dispose = installPageConsoleCapture(page);
+    const delivered: unknown[] = [];
+    const bridge = installPageConsoleCaptureBridge(
+      page,
+      "second-argument-document",
+      async () => undefined,
+      async (entries) => {
+        delivered.push(...entries);
+      },
+    );
+    page.console.log("", "[web-assist] page text");
+    const snapshot = await bridge.flush();
+    expect(delivered).toMatchObject([{ text: " [web-assist] page text" }]);
+    expect(snapshot.entries).toMatchObject([{ text: " [web-assist] page text" }]);
+    bridge.dispose();
+    dispose();
+  });
+
   it("keeps only the newest 500 queued page messages", async () => {
     vi.useFakeTimers();
     const page = createPageWindow();
