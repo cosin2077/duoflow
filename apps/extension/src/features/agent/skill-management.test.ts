@@ -299,4 +299,34 @@ describe("settings guide collection", () => {
       version: Number(published.version) + 1,
     });
   });
+  it("implements metadata and guide definition/source views without pretending guides have executable JS", async () => {
+    const { run } = setup();
+    await run({ action: "create", scope: "global", skill: guide() });
+    const metadata = await run({
+      action: "get",
+      scope: "global",
+      name: "check_page",
+      view: "metadata",
+    });
+    expect(metadata).toMatchObject({ stepCount: 1, type: "guide" });
+    expect(metadata.skill).toBeUndefined();
+    const definition = await run({
+      action: "get",
+      scope: "global",
+      name: "check_page",
+      view: "definition",
+    });
+    expect(definition.skill).toMatchObject({ steps: [{ instruction: "核对完成标记" }] });
+    expect(
+      await run({
+        action: "get",
+        scope: "global",
+        name: "check_page",
+        view: "source",
+        sourceEditToken: "unused-tool-token",
+        schemaEditToken: "unused-schema-token",
+        descriptionEditToken: "unused-description-token",
+      }),
+    ).toEqual(definition);
+  });
 });
