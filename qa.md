@@ -188,3 +188,20 @@ Provider诊断的流内code及HTTP/Stream嵌套对象键与值均脱敏；使用
 合入main后定向 **254/254**、正式MV3重建及实际Chrome **3/3**再验通过；manifest/background与候选构建字节一致。console-capture经复核提升native-upgrade-verified，Client待完整验收区域从52降为 **51**；严格账本仍不通过。该固定源为@noframes顶层HTTP(S)范围；OOPIF/Worker补充日志、文件URL权限、真实用户Chrome/Provider/OAuth/生产环境仍有独立待验项，完整目标保持未完成。
 
 main原五份并行文件内容已指纹保留，本轮只提交新增QA和待办console段落。独立浏览器/HTTP夹具由runner关闭；临时worktree、分支及日志收尾清理，保留main正式MV3。本轮没有push/deploy或更新官网下载发布包。
+
+
+## 2026-10-05 早期网络观察与非阻塞采样
+
+源码ccdeaee/ffd3d4d和记录a3675f2经215df55合入main，保留期间独立官网提交9cf7da9。MAIN被动网络采集提前到document_start，从页面工具激活中拆出；1000条/4M字符缓冲与双向ready覆盖world启动顺序。Fetch原Response不等待诊断，原body仍可读；异步clone采样限制5MiB/1秒/两并发，大声明与event-stream不读取，取消不等待故障回执，采集/通道异常不阻断或重放原请求。
+
+XHR改为prototype hook/WeakMap，已有实例及open/setRequestHeader/send.call合法路径都可采集；复用重置头/移除四类终态监听，timeout也记error，注册/清理异常不影响原send，dispose停止活动采样与XHR监听。WS/ES保持newTarget/原型和方法可写性。DOM clear移除待提交批次、300ms debounce/五条上限及自身UI排除，保留新增节点文本；可信点击500ms去重并识别onclick/testid，资源timeOrigin排序和clear cutoff应对timing buffer重置。
+
+持续遵守原生诊断脱敏，mask=false不返回明文鉴权。独立Spec复核用虚构api_key/auth/session复现残缺JSON回退遗漏；现任何无法解析的对象/数组JSON整体省略，14类敏感键与深度32/大小预算回归通过，真实HTTP残缺api_key响应也不泄露夹具秘密。另一Spec缺口为prototype调用，Standards指出listener异常/timeout；均实施并经最终两轴复验关闭。
+
+原三条确认缺陷回归修复前全失败（开放body阻塞fetch、postMessage异常阻断请求、WS子类原型丢失）。最终扩展五文件定向 **190/190**、类型/MV3/Biome错误级/repo凭据/diff/ledger progress通过；固定完整330行源码指纹及 **10项Fetch合同差分**含绝对/相对URL、文本/JSON、头格式和原请求零重放。tuple header固定上游误按数组forEach索引，本地Headers正确头名另列差异，不改Oracle结果。
+
+专属Chromium/实际MV3/本机HTTP/WS **2/2**通过：严格CSP解析期Fetch/XHR prototype/timeout/WS/SSE、真实可信click/DOM、保持开放Response及时可用、残缺JSON工具输出脱敏，并复验连续console采集组合。首次E2E全部业务断言通过，仅manifest误假设独立脚本组；按实际WXT合并MAIN js数组修正为包含network-capture后通过。页面工具JSDOM原依赖观察模块隐式提供fetch，拆分后夹具显式补其接口；没有据夹具缺函数修改产品。
+
+合入main后定向 **190/190**、正式MV3重建、实际网络E2E **1/1**复验通过；manifest/background/network-capture与候选字节一致，9cf7da9五份官网/QA/todo内容逐字核验保留。network-dom-observer整330行仍mapped：其全部分支、clear/inflight组合、选择器几何、多frame/Worker/BFCache及真实站点尚未全量行为差分；Client待完成仍 **51**，严格账本不通过。真实Provider/OAuth/用户Chrome/生产验收未新增，不宣布完整目标完成。
+
+独立浏览器/HTTP/WS夹具由runner关闭；本轮临时worktree、分支与日志收尾清理，main正式MV3保留。本轮不push/deploy，不更新官网下载发布包。
