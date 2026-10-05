@@ -159,6 +159,7 @@ import { ChromeDebuggerAdapter } from "../src/features/page-control/cdp/client";
 import {
   assertPageConsoleCommandAck,
   createPageConsoleCaptureRoute,
+  PageConsoleCaptureSnapshotSchema,
 } from "../src/features/page-control/cdp/console-capture";
 import { installConsoleHistoryLifecycle } from "../src/features/page-control/cdp/console-lifecycle";
 import { CdpPageController } from "../src/features/page-control/cdp/controller";
@@ -1737,7 +1738,14 @@ export default defineBackground(() => {
             { frameId: 0 },
           );
           assertPageConsoleCommandAck(response, "clear");
-          cdp.clearConsoleLogs(tabId);
+          const cleared = PageConsoleCaptureSnapshotSchema.parse({
+            entries: [],
+            sequence:
+              typeof response === "object" && response !== null && "sequence" in response
+                ? response.sequence
+                : undefined,
+          });
+          cdp.clearConsoleLogs(tabId, cleared.sequence);
         },
         flushConsoleLogs: async (tabId) => {
           const documentId = documents.get(tabId, 0)?.documentId;
@@ -2954,6 +2962,7 @@ export default defineBackground(() => {
     extensionId: chrome.runtime.id,
     getDocument: (tabId, frameId) => documents.get(tabId, frameId),
     record: (tabId, entries) => cdp.recordConsoleLogs(tabId, entries),
+    replace: (tabId, snapshot) => cdp.replacePageConsoleLogs(tabId, snapshot),
     ready: (tabId) => cdp.markPageConsoleCaptureReady(tabId),
   });
   const captureConsole = async (

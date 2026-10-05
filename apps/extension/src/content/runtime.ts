@@ -209,12 +209,18 @@ export function installContentExecutor(): InstalledContentExecutor {
     if (consoleCommand === "web-assist.console.clear") {
       void consoleCapture
         .clearPending()
-        .then(() => sendResponse({ cleared: true }))
+        .then((sequence) => sendResponse({ cleared: true, sequence }))
         .catch(() => sendResponse({ cleared: false }));
     } else {
       void consoleCapture
         .flush()
-        .then(() => sendResponse({ flushed: true }))
+        .then(async (snapshot) => {
+          await background.call("console.capture.snapshot", {
+            documentId: identity.documentId,
+            snapshot,
+          });
+          sendResponse({ flushed: true });
+        })
         .catch(() => sendResponse({ flushed: false }));
     }
     return true;

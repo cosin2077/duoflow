@@ -240,5 +240,18 @@ describe("background runtime message handler", () => {
       expect.objectContaining({ method: "console.capture.ready" }),
       sender,
     );
+    await expect(
+      handle(
+        request("console.capture.snapshot", {
+          documentId: "doc",
+          snapshot: { sequence: 0, entries: [] },
+        }),
+        sender,
+      ),
+    ).resolves.toEqual({ accepted: 1 });
+    expect(deps.captureConsole).toHaveBeenLastCalledWith(
+      expect.objectContaining({ method: "console.capture.snapshot" }),
+      sender,
+    );
   });
 });

@@ -320,7 +320,9 @@ describe("CdpPageController", () => {
     const debuggerAdapter = new FakeDebugger();
     const controller = new CdpPageController(debuggerAdapter);
     controller.markPageConsoleCaptureReady(4);
-    controller.recordConsoleLogs(4, [{ level: "warn", text: "page warning", timestamp: 123 }]);
+    controller.recordConsoleLogs(4, [
+      { sequence: 1, level: "warn", text: "page warning", timestamp: 123 },
+    ]);
     debuggerAdapter.emitEvent(4, "Console.messageAdded", {
       message: { source: "console-api", level: "warning", text: "page warning", timestamp: 123 },
     });
@@ -357,6 +359,36 @@ describe("CdpPageController", () => {
       message: { source: "console-api", level: "log", text: "duplicate", timestamp: 125 },
     });
     expect(controller.consoleLogs(4, { limit: 20 })).toEqual([]);
+    controller.dispose();
+  });
+
+  it("restores page snapshots while preserving newer rows and supplemental CDP events", () => {
+    const adapter = new FakeDebugger();
+    const controller = new CdpPageController(adapter);
+    const first = { sequence: 1, level: "log" as const, text: "first", timestamp: 1 };
+    const second = { sequence: 2, level: "warn" as const, text: "second", timestamp: 2 };
+    const newer = { sequence: 3, level: "error" as const, text: "newer", timestamp: 3 };
+    controller.recordConsoleLogs(4, [newer, newer]);
+    adapter.emitEvent(4, "Console.messageAdded", {
+      message: { source: "javascript", level: "error", text: "exception", timestamp: 4 },
+    });
+    controller.replacePageConsoleLogs(4, { sequence: 2, entries: [first, second] });
+    controller.recordConsoleLogs(4, [first, second, newer]);
+    expect(controller.consoleLogs(4, { limit: 500 }).map(({ text }) => text)).toEqual([
+      "first",
+      "second",
+      "newer",
+      "exception",
+    ]);
+    controller.replacePageConsoleLogs(4, { sequence: 1, entries: [first] });
+    expect(controller.consoleLogs(4, { limit: 500 })).toHaveLength(4);
+    controller.clearConsoleLogs(4, 4);
+    controller.recordConsoleLogs(4, [newer]);
+    controller.replacePageConsoleLogs(4, { sequence: 3, entries: [first, second, newer] });
+    expect(controller.consoleLogs(4, { limit: 500 })).toEqual([]);
+    controller.forgetConsoleLogs(4);
+    controller.recordConsoleLogs(4, [first]);
+    expect(controller.consoleLogs(4, { limit: 500 }).map(({ text }) => text)).toEqual(["first"]);
     controller.dispose();
   });
 

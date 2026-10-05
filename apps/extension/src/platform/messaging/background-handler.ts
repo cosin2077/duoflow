@@ -223,7 +223,11 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
     if (request.method === "document.register") {
       return dependencies.registerDocument(request, sender);
     }
-    if (request.method === "console.capture" || request.method === "console.capture.ready") {
+    if (
+      request.method === "console.capture" ||
+      request.method === "console.capture.ready" ||
+      request.method === "console.capture.snapshot"
+    ) {
       return Promise.resolve(dependencies.captureConsole(request, sender));
     }
     if (request.method === "page.automation.load" || request.method === "page.automation.save") {

@@ -98,13 +98,55 @@ describe("page console capture", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(onMainWorldReady).toHaveBeenCalledOnce();
     expect(batches[0]).toEqual([
-      { level: "log", text: 'before bridge {"ok":true}', timestamp: expect.any(Number) },
-      { level: "error", text: 'page failure {"code":7}', timestamp: expect.any(Number) },
+      {
+        sequence: 1,
+        level: "log",
+        text: 'before bridge {"ok":true}',
+        timestamp: expect.any(Number),
+      },
+      {
+        sequence: 2,
+        level: "error",
+        text: 'page failure {"code":7}',
+        timestamp: expect.any(Number),
+      },
     ]);
 
     bridge.dispose();
     disposePage();
     expect(page.console.log).toBeDefined();
+  });
+
+  it("retains a complete page-owned snapshot after batches have already been delivered", async () => {
+    vi.useFakeTimers();
+    const page = createPageWindow();
+    const dispose = installPageConsoleCapture(page);
+    const send = vi.fn(async () => undefined);
+    const bridge = installPageConsoleCaptureBridge(
+      page,
+      "snapshot-document",
+      async () => undefined,
+      send,
+    );
+    await Promise.resolve();
+    page.console.log("before worker stops");
+    await vi.advanceTimersByTimeAsync(200);
+    const snapshot = await bridge.flush();
+    expect(send).toHaveBeenCalledOnce();
+    expect(snapshot).toMatchObject({
+      sequence: 1,
+      entries: [{ sequence: 1, text: "before worker stops" }],
+    });
+    expect((await bridge.flush()).entries).toEqual(snapshot.entries);
+    const cleared = await bridge.clearPending();
+    expect(cleared).toBeGreaterThan(snapshot.sequence);
+    expect((await bridge.flush()).entries).toEqual([]);
+    page.console.warn("after clear");
+    expect((await bridge.flush()).entries).toMatchObject([
+      { sequence: cleared + 1, text: "after clear" },
+    ]);
+    bridge.dispose();
+    dispose();
   });
 
   it("keeps only the newest 500 queued page messages", async () => {
@@ -149,7 +191,7 @@ describe("page console capture", () => {
     await bridge.flush();
 
     expect(delivered).toEqual([
-      { level: "error", text: "flush-barrier-marker", timestamp: expect.any(Number) },
+      { sequence: 1, level: "error", text: "flush-barrier-marker", timestamp: expect.any(Number) },
     ]);
     bridge.dispose();
     dispose();

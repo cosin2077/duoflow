@@ -12,6 +12,7 @@ import {
   PAGE_CONSOLE_CAPTURE_CHANNEL,
   PAGE_CONSOLE_CLEAR_CHANNEL,
   PAGE_CONSOLE_FLUSH_CHANNEL,
+  WEB_ASSIST_CONSOLE_PREFIX,
 } from "../../../content/page-console-channel";
 
 const PAGE_CONSOLE_RETRY_DELAY_MS = 1_000;
@@ -27,6 +28,7 @@ export {
 
 export const PageConsoleCaptureEntrySchema = z
   .object({
+    sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     level: z.enum(["log", "info", "warn", "error", "debug"]),
     text: z.string().max(MAX_PAGE_CONSOLE_TEXT_LENGTH),
     timestamp: z.number().finite().nonnegative(),
@@ -39,6 +41,28 @@ export const PageConsoleCaptureRequestSchema = z
     entries: z.array(PageConsoleCaptureEntrySchema).min(1).max(MAX_PAGE_CONSOLE_BATCH_SIZE),
   })
   .strict();
+
+export const PageConsoleCaptureSnapshotSchema = z
+  .object({
+    sequence: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    entries: z.array(PageConsoleCaptureEntrySchema).max(500),
+  })
+  .strict()
+  .refine(
+    ({ sequence, entries }) =>
+      entries.every(
+        (entry, index) =>
+          entry.sequence <= sequence &&
+          (index === 0 || entry.sequence > (entries[index - 1]?.sequence ?? 0)),
+      ),
+    "Console history must contain increasing sequences within its barrier",
+  );
+
+export const PageConsoleCaptureSnapshotRequestSchema = z
+  .object({ documentId: z.string().min(1).max(256), snapshot: PageConsoleCaptureSnapshotSchema })
+  .strict();
+
+export type PageConsoleCaptureSnapshot = z.infer<typeof PageConsoleCaptureSnapshotSchema>;
 
 export const PageConsoleCaptureReadyRequestSchema = z
   .object({ documentId: z.string().min(1).max(256) })
@@ -59,7 +83,7 @@ export function assertPageConsoleCommandAck(response: unknown, command: "clear" 
 }
 
 interface AckWaiter {
-  resolve(): void;
+  resolve(value: unknown): void;
   reject(error: Error): void;
   timer: number;
 }
@@ -80,7 +104,11 @@ export function installPageConsoleCaptureBridge(
   ensureReady: () => Promise<void>,
   send: (entries: PageConsoleCaptureEntry[]) => Promise<unknown>,
   onMainWorldReady: () => Promise<unknown> = async () => undefined,
-): { flush(): Promise<void>; clearPending(): Promise<void>; dispose(): void } {
+): {
+  flush(): Promise<PageConsoleCaptureSnapshot>;
+  clearPending(): Promise<number>;
+  dispose(): void;
+} {
   const queue: PageConsoleCaptureEntry[] = [];
   let timer: number | undefined;
   let sending: Promise<void> | undefined;
@@ -101,7 +129,7 @@ export function installPageConsoleCaptureBridge(
     waiters: Map<string, AckWaiter>,
     requestId: string,
   ) =>
-    new Promise<void>((resolve, reject) => {
+    new Promise<unknown>((resolve, reject) => {
       const timer = target.setTimeout(() => {
         waiters.delete(requestId);
         reject(new Error(`页面控制台${direction === "clear" ? "清空" : "读取"}屏障确认超时`));
@@ -216,7 +244,7 @@ export function installPageConsoleCaptureBridge(
       if (pending) {
         target.clearTimeout(pending.timer);
         clearWaiters.delete(value.requestId);
-        pending.resolve();
+        pending.resolve(value.sequence);
       }
       return;
     }
@@ -230,7 +258,7 @@ export function installPageConsoleCaptureBridge(
       if (pending) {
         target.clearTimeout(pending.timer);
         flushWaiters.delete(value.requestId);
-        pending.resolve();
+        pending.resolve(value.snapshot);
       }
       return;
     }
@@ -274,9 +302,12 @@ export function installPageConsoleCaptureBridge(
       if (!mainWorldReady || disposed) throw new Error("页面控制台采集尚未就绪");
       flushSequence += 1;
       const requestId = `${documentId}:${flushSequence}`;
-      await waitForMainWorldAck(PAGE_CONSOLE_FLUSH_CHANNEL, "flush", flushWaiters, requestId);
+      const snapshot = PageConsoleCaptureSnapshotSchema.parse(
+        await waitForMainWorldAck(PAGE_CONSOLE_FLUSH_CHANNEL, "flush", flushWaiters, requestId),
+      );
       await flush();
       if (queue.length > 0) throw new Error("页面控制台缓冲区未能刷新");
+      return snapshot;
     },
     async clearPending() {
       if (disposed) throw new Error("页面控制台采集桥已释放");
@@ -295,7 +326,14 @@ export function installPageConsoleCaptureBridge(
         queue.length = 0;
         clearSequence += 1;
         const requestId = `${documentId}:${clearSequence}`;
-        await waitForMainWorldAck(PAGE_CONSOLE_CLEAR_CHANNEL, "clear", clearWaiters, requestId);
+        return z
+          .number()
+          .int()
+          .nonnegative()
+          .max(Number.MAX_SAFE_INTEGER)
+          .parse(
+            await waitForMainWorldAck(PAGE_CONSOLE_CLEAR_CHANNEL, "clear", clearWaiters, requestId),
+          );
       } finally {
         clearing = false;
         if (!disposed) {
@@ -329,7 +367,7 @@ export function installPageConsoleCaptureBridge(
 }
 
 function isWebAssistLog(text: string): boolean {
-  return /^(?:%c)?\[web-assist\](?:\s|$)/iu.test(text.trim());
+  return WEB_ASSIST_CONSOLE_PREFIX.test(text.trim());
 }
 
 export interface PageConsoleDocumentBinding {
@@ -342,6 +380,7 @@ export function createPageConsoleCaptureRoute(dependencies: {
   extensionId: string;
   getDocument(tabId: number, frameId: number): PageConsoleDocumentBinding | undefined;
   record(tabId: number, entries: PageConsoleCaptureEntry[]): void;
+  replace(tabId: number, snapshot: PageConsoleCaptureSnapshot): void;
   ready(tabId: number): void;
 }) {
   return (
@@ -357,14 +396,18 @@ export function createPageConsoleCaptureRoute(dependencies: {
     if (
       !parsedRequest.success ||
       (parsedRequest.data.method !== "console.capture" &&
-        parsedRequest.data.method !== "console.capture.ready")
+        parsedRequest.data.method !== "console.capture.ready" &&
+        parsedRequest.data.method !== "console.capture.snapshot")
     ) {
       return undefined;
     }
     const isReadyRequest = parsedRequest.data.method === "console.capture.ready";
-    const params = isReadyRequest
-      ? PageConsoleCaptureReadyRequestSchema.safeParse(parsedRequest.data.params)
-      : PageConsoleCaptureRequestSchema.safeParse(parsedRequest.data.params);
+    const isSnapshotRequest = parsedRequest.data.method === "console.capture.snapshot";
+    const params = isSnapshotRequest
+      ? PageConsoleCaptureSnapshotRequestSchema.safeParse(parsedRequest.data.params)
+      : isReadyRequest
+        ? PageConsoleCaptureReadyRequestSchema.safeParse(parsedRequest.data.params)
+        : PageConsoleCaptureRequestSchema.safeParse(parsedRequest.data.params);
     const tabId = sender.tab?.id;
     if (
       !params.success ||
@@ -402,7 +445,11 @@ export function createPageConsoleCaptureRoute(dependencies: {
     }
     let accepted: number | undefined;
     if (isReadyRequest) dependencies.ready(tabId);
-    else {
+    else if (isSnapshotRequest) {
+      const { snapshot } = PageConsoleCaptureSnapshotRequestSchema.parse(params.data);
+      dependencies.replace(tabId, snapshot);
+      accepted = snapshot.entries.length;
+    } else {
       const captureParams = PageConsoleCaptureRequestSchema.parse(params.data);
       accepted = captureParams.entries.length;
       dependencies.record(tabId, captureParams.entries);

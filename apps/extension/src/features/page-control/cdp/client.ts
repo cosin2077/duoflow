@@ -32,7 +32,17 @@ export class ChromeDebuggerAdapter implements CdpDebuggerAdapter {
   >();
 
   async attach(target: CdpTarget): Promise<void> {
-    await chrome.debugger.attach(target, "1.3");
+    try {
+      await chrome.debugger.attach(target, "1.3");
+    } catch (attachmentError) {
+      // Chrome can retain our debugger session after the MV3 Worker stops.
+      // sendCommand succeeds only for this extension's own attached session.
+      try {
+        await chrome.debugger.sendCommand(target, "Page.getLayoutMetrics");
+      } catch {
+        throw attachmentError;
+      }
+    }
   }
 
   async detach(target: CdpTarget): Promise<void> {
