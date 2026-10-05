@@ -729,7 +729,7 @@
       "endLine": 29893,
       "sourceSha256": "4ce03d7c0a9dce9805912c6034b9462ab63a08c8937a6e67ac8ed5bb5ba7119f",
       "domain": "observers",
-      "status": "mapped",
+      "status": "native-upgrade-verified",
       "upstreamSymbols": [
         "CONSOLE_LOG_CAP",
         "isWebAssistConsoleEntry",
@@ -745,7 +745,9 @@
         "apps/extension/src/features/page-control/cdp/controller.ts",
         "apps/extension/src/features/page-control/cdp/console-lifecycle.ts",
         "apps/extension/src/features/agent/browser-runtime-tools.ts",
-        "apps/extension/entrypoints/background.ts"
+        "apps/extension/entrypoints/background.ts",
+        "apps/extension/src/features/page-control/cdp/client.ts",
+        "apps/extension/src/platform/messaging/background-handler.ts"
       ],
       "testPaths": [
         "apps/extension/src/content/page-console-capture.test.ts",
@@ -753,12 +755,16 @@
         "apps/extension/src/features/page-control/cdp/controller.test.ts",
         "apps/extension/src/features/page-control/cdp/console-lifecycle.test.ts",
         "apps/extension/src/features/agent/complete-tools.test.ts",
-        "apps/extension/e2e/cdp.spec.ts"
+        "apps/extension/e2e/cdp.spec.ts",
+        "apps/extension/src/content/page-console-capture-parity.test.ts",
+        "apps/extension/src/features/page-control/cdp/client.test.ts",
+        "apps/extension/src/platform/messaging/background-handler.test.ts",
+        "apps/extension/e2e/console-history.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
-      "nativeUpgrade": "Installs a MAIN-world document_start capture that preserves the page's console calls and forwards bounded batches through a document-bound isolated-world bridge. The console_logs read path flushes both page and extension queues before returning; CDP supplements runtime exceptions and available subframe events without replacing the page console. Per-tab history is capped at 500, excludes Web Assist diagnostics, and is cleared on top-level document commit or tab close.",
-      "reviewNotes": "Reviewed the complete upstream console hook, console_logs contract and clear behavior. Extension installs before page code in MAIN world, retains at most 500 entries, bounds serialized arguments/text, filters [web-assist] diagnostics, and forwards only from the registered top-level Chrome document. A retried ready/ack handshake handles script ordering; console_logs uses a flush barrier through MAIN queue, isolated queue and background store before reading, and clear:true waits for the MAIN queue clear acknowledgement. CDP events remain available for runtime exceptions and attached child targets; CDP console-api events for the captured top document are suppressed to avoid duplicates. Top-level navigation and tab removal clear history. Focused Vitest passes 105/105 across seven files, extension Vitest passes 1409/1409, and Chromium E2E verifies capture/read/clear/read on a local fixture. Actual OOPIF/worker behavior, extension file URL permission behavior, and the 62-case dual-runtime differential remain unverified."
+      "nativeUpgrade": "MAIN document_start采集以页面为500条历史的所有者，Worker重启后通过文档绑定快照恢复；正整数序号、清空水位和发送/回执前的Chrome物理文档与注册表复核防止重复、晚到数据及跨文档污染。保留上游首参诊断过滤和console receiver、原始参数/返回/异常；参数仍每项2000字符，原生另限制32项/行20000字符，按level捕获共享原函数，首参无法coerce时仍调用原console。Chrome API只读命令证明已有debugger会话属于本扩展后才复用，不抢占其他调试器。",
+      "reviewNotes": "固定c2c8c47的完整29864..29893共30行及SHA4ce03d7c0a9dce9805912c6034b9462ab63a08c8937a6e67ac8ed5bb5ba7119f直接执行双运行时差分127/127；覆盖21种参数×5级、首参前缀、JSON/String两级fallback、500LRU/clear、不可用/冻结方法、原异常/返回、时钟回退及借用/脱离receiver。原生限制与别名/无法coerce保护另列断言，后续桥接不再按拼接文本误过滤空首参后的诊断样式文本。254项定向、类型/MV3/Biome及独立规范/规格复核通过；最终专属Chromium/实际MV3/本机HTTP五项通过，包括页面DOM nonce不变的两次真实ServiceWorker.stopWorker、历史恢复/去重/clear/导航、MAIN五级500条与前缀、首参工具链、截图和闲置detach。确定性内存回归另外覆盖物理文档变化、旧注册表/旧ack、晚clear及已恢复snapshot水位；不能把顺序浏览器步骤当作每个写入间隙的穷举。此30行源属于@noframes顶层HTTP(S)基线；OOPIF/Worker补充日志、文件URL权限以及真实用户Chrome/Provider/账号仍属于独立外部验收，未扩大本region声明。"
     },
     {
       "file": "client",
