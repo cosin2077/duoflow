@@ -218,3 +218,14 @@ XHR改为prototype hook/WeakMap，已有实例及open/setRequestHeader/send.call
 首次实际夹具Provider按最后消息角色误判工具轮次，改为当前用户之后的tool；再次发现幂等键被夹具跨任务复用，以真实ToolCall.id识别新持久调用后全部业务断言通过，没有为夹具修改产品授权或放宽断言。合并后main定向 **203/203**、正式MV3构建和关键实际Chrome **1/1**再验通过，manifest/background/content/network-capture四个文件与候选字节一致。
 
 网络330行仍mapped，完整多frame/Worker/BFCache及全部分支差分未完成；Client待完成仍 **51**，真实Provider/OAuth/用户Chrome/生产验收无新增证据。临时浏览器/HTTP/WS由runner关闭，本轮worktree/分支/日志收尾清理，正式main MV3保留。本轮不push/deploy、不更新官网下载发布包，完整目标保持未完成。
+
+
+## 2026-10-05 网络历史实际Worker与BFCache验收
+
+本轮产品运行时代码未改，固定main1065f20的实际MV3用于验证。新增网络生命周期E2E，原console停止助手移至共享worker-lifecycle；既有默认runner行为不变，只有BFCache专用describe移除Playwright默认--disable-back-forward-cache。每项使用独立Chromium profile、本机HTTP与脚本化Provider，不使用用户Chrome/账号。
+
+完整浏览器 **5/5**通过：原控制台三项；网络两次实际ServiceWorker.stopWorker，并观察Chrome stopped状态、页面DOM nonce保持、旧Fetch request/response各一次、新请求一次，clear后的第二次停止不回填旧历史；真实点击离开页面后两次goBack，pageshow记录 **false/true/true**、同一页面nonce，原request去重、clear后恢复为空、fresh请求仍采集。独立HTTP服务器每个marker请求计数均为一，不以模型文案代表成功。
+
+首轮BFCache已返回原页面，但goBack默认等待load而超时；改为等待commit，再严格检查persisted与nonce后通过。Spec复核指出Worker旧记录仅按URL可被Performance resource误满足，已补强为type=fetch且request/response各恰好一条；补强后两个生命周期 **2/2**重跑通过。规范轴无阻断，规格轴证据问题关闭；扩展typecheck、Biome错误级、repo凭据/diff通过，现有runtime/BFCache注册与network屏障 **22/22**通过。
+
+这证明当前顶层文档的基本Worker/BFCache历史和水位行为，未穷举全部缓存拒绝理由、多frame/OOPIF、跨target组合或真实站点；网络330行仍mapped，Client待完成仍51。真实Provider/OAuth/用户Chrome/生产Server验收无新增。后续合并保留正式main MV3，临时浏览器/HTTP/WS由runner关闭，本轮worktree/分支/日志收尾清理。不push/deploy、不更新官网下载发布包，完整目标保持未完成。
