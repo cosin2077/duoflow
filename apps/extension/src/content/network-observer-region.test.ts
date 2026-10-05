@@ -50,6 +50,14 @@ function harness(
     fetchFailure?: boolean;
     constructorFailure?: boolean;
     xhrFailure?: "open" | "send" | "header";
+    lockedApi?:
+      | "fetch"
+      | "WebSocket"
+      | "EventSource"
+      | "xhr-open"
+      | "xhr-send"
+      | "xhr-header"
+      | "ws-send";
   } = {},
 ) {
   const rows: Entry[] = [];
@@ -133,6 +141,23 @@ function harness(
         rows.push(message.entry as Entry);
     },
   });
+  if (options.lockedApi) {
+    const [owner, name] =
+      options.lockedApi === "xhr-open"
+        ? [Xhr.prototype, "open"]
+        : options.lockedApi === "xhr-send"
+          ? [Xhr.prototype, "send"]
+          : options.lockedApi === "xhr-header"
+            ? [Xhr.prototype, "setRequestHeader"]
+            : options.lockedApi === "ws-send"
+              ? [Socket.prototype, "send"]
+              : [target, options.lockedApi];
+    Object.defineProperty(owner, name, {
+      configurable: false,
+      writable: true,
+      value: Reflect.get(owner, name),
+    });
+  }
   let context: vm.Context | undefined;
   let observer: NetworkObserver | undefined;
   let dispose = () => {};
@@ -418,6 +443,61 @@ describe("remaining complete pinned network region behaviors", () => {
       native.dispose();
     }
   });
+  it.each([
+    "fetch",
+    "WebSocket",
+    "EventSource",
+    "xhr-open",
+    "xhr-send",
+    "xhr-header",
+    "ws-send",
+  ] as const)(
+    "observes a writable but non-configurable %s without changing its descriptor",
+    async (lockedApi) => {
+      const oracle = harness("upstream", { lockedApi });
+      const native = harness("native", { lockedApi });
+      try {
+        for (const h of [oracle, native]) {
+          if (lockedApi === "fetch") await h.target.fetch("https://region.test/locked");
+          else if (lockedApi === "EventSource") new h.target.EventSource("/locked");
+          else if (lockedApi === "WebSocket" || lockedApi === "ws-send") {
+            const socket = new h.target.WebSocket("wss://region.test/locked");
+            socket.send("locked fixture");
+          } else {
+            const xhr = new h.target.XMLHttpRequest();
+            xhr.open("GET", "/locked");
+            xhr.setRequestHeader("x-fixture", "locked");
+            xhr.send("locked fixture");
+            xhr.dispatchEvent(new Event("load"));
+          }
+        }
+        await vi.waitFor(() => expect(native.rows).toHaveLength(oracle.rows.length));
+        expect(normalized(native.rows)).toEqual(normalized(oracle.rows));
+        const [owner, name] =
+          lockedApi === "xhr-open"
+            ? [native.target.XMLHttpRequest.prototype, "open"]
+            : lockedApi === "xhr-send"
+              ? [native.target.XMLHttpRequest.prototype, "send"]
+              : lockedApi === "xhr-header"
+                ? [native.target.XMLHttpRequest.prototype, "setRequestHeader"]
+                : lockedApi === "ws-send"
+                  ? [native.target.WebSocket.prototype, "send"]
+                  : [native.target, lockedApi];
+        expect(Object.getOwnPropertyDescriptor(owner, name)).toMatchObject({
+          configurable: false,
+          writable: true,
+        });
+        native.dispose();
+        expect(Object.getOwnPropertyDescriptor(owner, name)).toMatchObject({
+          configurable: false,
+          writable: true,
+        });
+      } finally {
+        oracle.dispose();
+        native.dispose();
+      }
+    },
+  );
   it("makes repeated installation idempotent", () => {
     const oracle = harness("upstream");
     const native = harness("native");
@@ -763,6 +843,106 @@ describe("remaining complete pinned network region behaviors", () => {
       }
     },
   );
+  it.each(["id", "no-id", "duplicate-id"] as const)(
+    "resolves the clicked target with duplicate testids (%s)",
+    (kind) => {
+      vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+      const native = harness("native");
+      try {
+        native.installDom();
+        native.document.body.innerHTML =
+          '<section><button data-testid="action">First</button><button data-testid="action">Second</button></section>';
+        const buttons = native.document.querySelectorAll("button");
+        const first = buttons[0];
+        const clicked = buttons[1];
+        if (!first || !clicked) throw new Error("Clicked fixture missing");
+        if (kind !== "no-id") {
+          first.id = "first";
+          clicked.id = kind === "id" ? "second" : "first";
+        }
+        native.click({ isTrusted: true, target: clicked });
+        const selector = native.read().find(({ type }) => type === "click")?.selector;
+        if (!selector) throw new Error("Click selector missing");
+        expect(native.document.querySelectorAll(selector)).toHaveLength(1);
+        expect(native.document.querySelector(selector)).toBe(clicked);
+      } finally {
+        native.dispose();
+      }
+    },
+  );
+  it("matches the fixed source on id priority despite a shared testid", () => {
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const oracle = harness("upstream");
+    const native = harness("native");
+    try {
+      for (const h of [oracle, native]) {
+        h.installDom();
+        h.document.body.innerHTML =
+          '<button id="first" data-testid="action">First</button><button id="second" data-testid="action">Second</button>';
+        const clicked = h.document.getElementById("second");
+        if (!clicked) throw new Error("Clicked fixture missing");
+        h.click({ isTrusted: true, target: clicked });
+        const selector = h.read().find(({ type }) => type === "click")?.selector;
+        if (!selector) throw new Error("Click selector missing");
+        expect(h.document.querySelector(selector)).toBe(clicked);
+      }
+    } finally {
+      oracle.dispose();
+      native.dispose();
+    }
+  });
+  it.each(["click", "dom"] as const)(
+    "uses rendered text in the %s path instead of hidden descendants",
+    async (kind) => {
+      vi.useFakeTimers();
+      vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+      const oracle = harness("upstream");
+      const native = harness("native");
+      try {
+        for (const h of [oracle, native]) {
+          h.installDom();
+          const button = h.document.createElement("button");
+          button.innerHTML = "Visible fixture<span hidden>Hidden fixture</span>";
+          // JSDOM has no layout; model a rendered innerText distinct from textContent.
+          Object.defineProperty(button, "innerText", { value: "Visible fixture" });
+          h.document.body.append(button);
+          if (kind === "click") h.click({ isTrusted: true, target: button });
+          else h.mutate([record(h.document.body, "childList", [button])]);
+        }
+        await vi.advanceTimersByTimeAsync(300);
+        for (const h of [oracle, native]) {
+          const row = h.read().find(({ type }) => type === kind);
+          expect(kind === "click" ? row?.text : row?.summary).toContain("Visible fixture");
+          expect(kind === "click" ? row?.text : row?.summary).not.toContain("Hidden fixture");
+        }
+      } finally {
+        oracle.dispose();
+        native.dispose();
+      }
+    },
+  );
+  it("explicitly omits even nonsensitive input values from native click diagnostics", () => {
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const oracle = harness("upstream");
+    const native = harness("native");
+    try {
+      for (const h of [oracle, native]) {
+        h.installDom();
+        const input = h.document.createElement("input");
+        input.value = "Private typed fixture";
+        input.setAttribute("aria-label", "Search fixture");
+        h.document.body.append(input);
+        h.click({ isTrusted: true, target: input });
+      }
+      expect(oracle.read().find(({ type }) => type === "click")?.text).toBe(
+        "Private typed fixture",
+      );
+      expect(native.read().find(({ type }) => type === "click")?.text).toBe("Search fixture");
+    } finally {
+      oracle.dispose();
+      native.dispose();
+    }
+  });
   it("keeps the most recent 1000 observations and the same insertion order", () => {
     vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
     const oracle = harness("upstream");
