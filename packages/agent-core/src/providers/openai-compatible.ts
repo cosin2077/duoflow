@@ -312,6 +312,20 @@ export class OpenAiCompatibleProvider implements ModelProvider {
         // The userscript consumes choices[0]; keeping the same choice boundary also
         // prevents deltas from separate completions from being merged together.
         for (const choice of chunk.choices.slice(0, 1)) {
+          const nativeReason = String(choice.native_finish_reason ?? "").toLowerCase();
+          const rawFailureReason = String(choice.finish_reason ?? "").toLowerCase();
+          const failureReason = retryableFailureReasons.has(nativeReason)
+            ? nativeReason
+            : retryableFailureReasons.has(rawFailureReason)
+              ? rawFailureReason
+              : undefined;
+          if (failureReason !== undefined) {
+            throw new ProviderStreamError(
+              "PROVIDER_ERROR",
+              `The upstream model stream failed (${failureReason})`,
+              true,
+            );
+          }
           eventCount++;
           charCount += choice.delta.content?.length ?? 0;
           if (choice.delta.content) yield { type: "text", delta: choice.delta.content };
@@ -330,16 +344,6 @@ export class OpenAiCompatibleProvider implements ModelProvider {
             String(choice.finish_reason) !== ""
           ) {
             const rawReason = String(choice.finish_reason);
-            const upstreamReason = (
-              choice.native_finish_reason == null ? rawReason : String(choice.native_finish_reason)
-            ).toLowerCase();
-            if (retryableFailureReasons.has(upstreamReason)) {
-              throw new ProviderStreamError(
-                "PROVIDER_ERROR",
-                `The upstream model stream failed (${upstreamReason})`,
-                true,
-              );
-            }
             const toolCallsPresent = tools.size > 0;
             const normalizedReason = completionStopReason(rawReason, toolCallsPresent);
             const allowsTools = normalizedReason === "tool_calls";

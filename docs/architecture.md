@@ -90,4 +90,4 @@ Lifecycle Hooks 已有 MAIN/USER_SCRIPT、状态、独立存储、通知、精�
 
 源码按模块组织，但 `background.ts`、`workflow.ts`、`PageAgentApp.tsx` 仍分别有数千行，不能写成“入口只含薄装配”。后续拆分优先保留现有合同；本轮未拆分这些大入口。
 
-Rich text 当前使用 `react-markdown`，没有旧设计文档所称的 `remark-gfm`/`rehype-sanitize` 接线。演示步骤录制与语义轨迹已有实现，rrweb/视频/统一业务 TaskOutcome 尚未形成闭环。见 [对齐缺口](alignment.md) 与 [Kimi 路线](research/kimi.md)。
+Rich text 使用 `react-markdown` + `remark-gfm`，包含安全表格容器及链接/图片 URL 守卫；未接入 `rehype-raw`/`rehype-sanitize`，原始 HTML 不作为可执行标记渲染。演示步骤录制与语义轨迹已有实现，rrweb/视频/统一业务 TaskOutcome 尚未形成闭环。见 [对齐缺口](alignment.md) 与 [Kimi 路线](research/kimi.md)。

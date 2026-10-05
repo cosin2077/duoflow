@@ -644,6 +644,43 @@ export class ProviderFixtureServer {
         connection: "keep-alive",
         "access-control-allow-origin": "*",
       });
+      if (prompt === "STREAM_NATIVE_ERROR") {
+        this.pending.add(response);
+        response.once("close", () => {
+          this.pending.delete(response);
+          this.earlyStreamCloses += 1;
+        });
+        response.write(
+          jsonChunk({
+            choices: [{ delta: { content: "连接失败前的正文已保留" }, finish_reason: null }],
+          }),
+        );
+        response.write(
+          jsonChunk({
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: "failed-snapshot",
+                      type: "function",
+                      function: { name: "page_snapshot", arguments: "{}" },
+                    },
+                  ],
+                },
+                finish_reason: null,
+              },
+            ],
+          }),
+        );
+        response.write(
+          jsonChunk({ choices: [{ delta: {}, native_finish_reason: "network_error" }] }),
+        );
+        response.write("data: [DONE]\n\n");
+        // A failed native terminal must cancel the live body without dispatching buffered tools.
+        return;
+      }
       if (prompt === "STREAM_DONE_KEEP_OPEN") {
         this.pending.add(response);
         response.once("close", () => {
