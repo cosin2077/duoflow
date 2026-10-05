@@ -1,4 +1,27 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
+import { createRequire } from "node:module";
+
+interface FixtureWebSocket {
+  on(event: "message", listener: (data: { toString(): string }) => void): void;
+  send(data: string): void;
+  terminate(): void;
+}
+const { WebSocketServer } = createRequire(new URL("../../../server/package.json", import.meta.url))(
+  "ws",
+) as {
+  WebSocketServer: new (options: {
+    noServer: boolean;
+  }) => {
+    clients: Set<FixtureWebSocket>;
+    handleUpgrade(
+      request: import("node:http").IncomingMessage,
+      socket: import("node:stream").Duplex,
+      head: Buffer,
+      callback: (socket: FixtureWebSocket) => void,
+    ): void;
+    close(): void;
+  };
+};
 
 export interface ProviderMessage {
   role?: string;
@@ -137,6 +160,7 @@ export class ProviderFixtureServer {
     contentChars: number;
   }> = [];
   private primary?: Server;
+  private networkSockets?: InstanceType<typeof WebSocketServer>;
   private secondary?: Server;
   private pending = new Set<ServerResponse>();
   primaryUrl = "";
@@ -186,6 +210,60 @@ export class ProviderFixtureServer {
 
     this.primary = createServer(async (request, response) => {
       response.setHeader("access-control-allow-origin", "*");
+      if (request.url?.startsWith("/network-data")) {
+        response.setHeader("content-type", "application/json");
+        response.end(
+          JSON.stringify({
+            result: "network-fixture-response",
+            password: "fixture-response-secret",
+          }),
+        );
+        return;
+      }
+      if (request.url === "/network-open") {
+        response.setHeader("content-type", "text/plain");
+        this.pending.add(response);
+        response.once("close", () => this.pending.delete(response));
+        response.write("kept-open network fixture");
+        return;
+      }
+      if (request.url === "/network-events") {
+        response.setHeader("content-type", "text/event-stream");
+        this.pending.add(response);
+        response.once("close", () => this.pending.delete(response));
+        response.write('data: {"result":"network-sse-message","token":"fixture-sse-secret"}\n\n');
+        return;
+      }
+      if (request.url === "/network-start.js") {
+        response.setHeader("content-type", "text/javascript");
+        response.end(`
+          window.networkFixture = { earlyDone: false, fetchReturned: false, socketDone: false, sseDone: false };
+          const fetchStart = fetch('/network-data?token=fixture-query-secret', { method: 'POST', headers: { authorization: 'Bearer fixture-header-secret' }, body: JSON.stringify({ password: 'fixture-body-secret' }) }).then(response => response.text());
+          const xhr = new XMLHttpRequest(); xhr.open('POST', '/network-data?stage=xhr'); xhr.setRequestHeader('x-trace-id', 'network-xhr-trace'); xhr.send('fixture-xhr-body');
+          const socket = new WebSocket(location.origin.replace('http', 'ws') + '/network-socket');
+          socket.onopen = () => socket.send('network-ws-out'); socket.onmessage = () => { window.networkFixture.socketDone = true; socket.close(); };
+          const events = new EventSource('/network-events'); events.onmessage = () => { window.networkFixture.sseDone = true; events.close(); };
+          fetchStart.then(() => { window.networkFixture.earlyDone = true; });
+          document.addEventListener('DOMContentLoaded', () => document.querySelector('#network-trigger').addEventListener('click', () => {
+            const article = document.createElement('article'); article.textContent = 'network-dom-result'; document.body.append(article);
+            fetch('/network-open').then(response => { window.networkFixture.fetchReturned = true; return response.body.cancel(); });
+          }));
+        `);
+        return;
+      }
+      if (request.url === "/network-early") {
+        response.setHeader(
+          "content-security-policy",
+          "default-src 'self'; script-src 'self'; connect-src 'self'",
+        );
+        response.end(
+          html(
+            "Early network fixture",
+            '<script src="/network-start.js"></script><button id="network-trigger">Trigger network and DOM</button>',
+          ),
+        );
+        return;
+      }
       if (request.url?.startsWith("/remote/assist/api/")) {
         const authorization = request.headers.authorization;
         if (authorization !== "Bearer e2e-server-token") {
@@ -1215,6 +1293,18 @@ export class ProviderFixtureServer {
           );
       }
     });
+    this.networkSockets = new WebSocketServer({ noServer: true });
+    this.primary.on("upgrade", (request, socket, head) => {
+      if (request.url !== "/network-socket" || !this.networkSockets) {
+        socket.destroy();
+        return;
+      }
+      this.networkSockets.handleUpgrade(request, socket, head, (client) => {
+        client.on("message", () =>
+          client.send('{"result":"network-ws-in","token":"fixture-ws-secret"}'),
+        );
+      });
+    });
     const primaryPort = await listen(this.primary);
     this.primaryUrl = `http://127.0.0.1:${primaryPort}`;
   }
@@ -1224,6 +1314,8 @@ export class ProviderFixtureServer {
   }
 
   async stop(): Promise<void> {
+    for (const socket of this.networkSockets?.clients ?? []) socket.terminate();
+    this.networkSockets?.close();
     for (const response of this.pending) response.destroy();
     this.pending.clear();
     await Promise.all(
