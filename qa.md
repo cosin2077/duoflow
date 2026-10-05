@@ -86,3 +86,14 @@ Kimi重复失败保护逐段比较与main一致；旧路径探测已由固定Git
 Core **231/231**、扩展Workflow/轨迹/ModelProcessing/FailureReflection **148/148**、Core/Extension typecheck、MV3 build、Biome错误级、凭据/diff/ledger progress通过。新增4种framing直接运行固定上游streamCompletionOnce对照；实际MV3/专属Chromium/本机HTTP **8/8**覆盖正常DONE/native error、EOF/空白、工具中断零派发/一次请求、Anthropic/Gemini错误与Anthropic message_stop关闭。首轮7/8，最后一项业务已通过，关闭累计数混入后台模型请求；改为具体测试请求的服务端关闭记录后8/8。合main后Core231及正式MV3重新构建通过。
 
 真实环境预检：Twx只有about:blank且未安装扩展；用户Chrome Kevin桥接报Codex auth token is unavailable，原生窗口通道亦报cgWindowNotFound。根.env仅有与当前模型验收无关的配置键，未使用/输出凭据；没有连接真实Provider/OAuth或生产服务。上述是本机协议/扩展证据，52mapped保持不变；真实环境目标、完整区域行为/失败恢复和全部组合超时仍未完成。主目录9份并行文件合并前后指纹一致；未提交它们。
+
+
+## 2026-10-05 上下文恢复与输出预算协议对齐
+
+源码1f2f172已合main，固定上游c2c8c47不变。与实际上游函数直接比较上下文错误的结构化/嵌套识别、prompt/completion usage及generic校准；修复providerCode/Details遗漏和无usage时多乘25%的差异。再投影预留工具、状态和附件转换的实际固定开销。主请求正文/推理/工具参数已生成后，网络、上下文和图片恢复都不重放；两条旧实现会发起第二次请求的回归现仅一次且零派发。
+
+OpenAI输出字段保留max_completion_tokens默认，仅HTTP400明确拒绝当前字段时切换max_tokens（或反向）一次，同实例记住被接受字段；预算与messages/session保持。鉴权、限流、模型错误、普通上下文错误和生成中的流错误不切换，用户停止优先。字段兼容为原生差异，未宣称请求字节与上游完全相同。
+
+隔离Core **261/261**、Contracts **64/64**、Extension全量 **226文件/1,938项**通过；报告汇总不及时可见时另取JSON核验success=true、1,938 passed、0 failed。Typecheck、MV3 build、Biome错误级、repo凭据/diff/ledger progress通过。实际MV3/专属Chromium/本机HTTP **12/12**覆盖旧协议预算12345/session一致、生成后上下文零恢复，以及已有审批、super压缩和三Provider终态。初次固定公式修正暴露固定输入开销遗漏，已修复并保持原历史缩减断言；新增预算夹具算术期望同步为200。合main后重建正式MV3与106项Core定向通过。
+
+仍缺上游“通用溢出时自动持久摘要”链路；现有恢复只缩减模型侧历史投影、原历史仍在存储中。52mapped不提高状态，真实Provider/OAuth/用户Chrome/生产服务仍无新增证据。合并前后14份并行文件指纹一致；未提交其他任务内容。
