@@ -2142,6 +2142,166 @@ describe("AgentWorkflow", () => {
     });
   });
 
+  it.each([false, true])(
+    "recovers the persisted overflow summary boundary with saved=%s and retains the current user",
+    async (saved) => {
+      const database = createDatabase();
+      const conversationId = createId("conversation");
+      const user = CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "original task",
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      const answer = CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "assistant",
+        content: "history-result-".repeat(1000),
+        createdAt: 2,
+        updatedAt: 2,
+      });
+      const current = CanonicalMessageSchema.parse({
+        id: createId("message"),
+        conversationId,
+        role: "user",
+        content: "current request must stay literal",
+        createdAt: 3,
+        updatedAt: 3,
+      });
+      const messages = [user, answer, current];
+      if (saved)
+        messages.push(
+          CanonicalMessageSchema.parse({
+            id: createId("message"),
+            conversationId,
+            role: "system",
+            content: validHandoffSummary(),
+            contextSummary: {
+              throughMessageId: answer.id,
+              sourceLastMessageId: current.id,
+              anchorUserId: current.id,
+              mode: "super",
+              historyProjectionBudget: 0,
+              originalMessageCount: 2,
+              estimatedTokens: 20,
+            },
+            createdAt: 4,
+            updatedAt: 4,
+          }),
+        );
+      await new ConversationRepository(database).save(
+        ConversationSchema.parse({
+          id: conversationId,
+          title: "Overflow recovery",
+          messageIds: messages.map((message) => message.id),
+          createdAt: 1,
+          updatedAt: 4,
+          revision: 4,
+        }),
+        messages,
+      );
+      const run = AgentRunSchema.parse({
+        id: createId("run"),
+        sessionId: createId("session"),
+        conversationId,
+        status: "waiting_model",
+        mode: "guarded",
+        target: target(),
+        providerProfileId: profile.id,
+        compactionRequestedThroughMessageId: answer.id,
+        compactionRequestedMode: "super",
+        compactionRequestedReason: "context-overflow",
+        revision: 1,
+        eventSequence: 1,
+        createdAt: 1,
+        updatedAt: 4,
+      });
+      await database.runs.put(run);
+      const supervisor = await AgentSupervisor.open(database);
+      const phases: string[] = [];
+      const workflow = new AgentWorkflow({
+        database,
+        supervisor,
+        loadProviderProfile: async () => profile,
+        createProvider: () => ({
+          profile,
+          async *stream(request) {
+            const summary = String(request.messages[0]?.content).startsWith("你是对话摘要助手");
+            phases.push(summary ? "summary" : "main");
+            if (!summary) {
+              expect(JSON.stringify(request.messages)).toContain(current.content);
+              expect(JSON.stringify(request.messages)).not.toContain(answer.content);
+            }
+            yield { type: "text", delta: summary ? validHandoffSummary() : "recovered" };
+            yield { type: "finish", reason: "stop" };
+          },
+        }),
+        tools: [],
+        dispatchTool: vi.fn(),
+      });
+      await workflow.recoverRun(run.id);
+      await workflow.waitForIdle(run.id);
+      expect(phases).toEqual(saved ? ["main"] : ["summary", "main"]);
+      const result = await workflow.getSnapshot(run.id);
+      expect(result?.run.status).toBe("completed");
+      expect(result?.run.compactionRequestedReason).toBeUndefined();
+      expect(
+        result?.messages.filter((message) => message.contextSummary !== undefined),
+      ).toHaveLength(1);
+      expect(result?.messages.some((message) => message.content === answer.content)).toBe(true);
+    },
+  );
+
+  it("retains original history and fails without a main retry when the overflow summary is invalid", async () => {
+    const database = createDatabase();
+    const supervisor = await AgentSupervisor.open(database);
+    let mainCalls = 0;
+    let summaryCalls = 0;
+    const workflow = new AgentWorkflow({
+      database,
+      supervisor,
+      loadProviderProfile: async () => profile,
+      createProvider: () => ({
+        profile,
+        async *stream(request) {
+          const summary = String(request.messages[0]?.content).startsWith("你是对话摘要助手");
+          if (summary) {
+            summaryCalls++;
+            yield { type: "finish", reason: "stop" };
+            return;
+          }
+          mainCalls++;
+          if (mainCalls > 1)
+            throw new ProviderStreamError("PROVIDER_ERROR", "Prompt exceeds max length");
+          yield { type: "text", delta: "stored original result" };
+          yield { type: "finish", reason: "stop" };
+        },
+      }),
+      tools: [],
+      dispatchTool: vi.fn(),
+    });
+    const first = await workflow.start({ prompt: "original user", target: target() });
+    await workflow.waitForIdle(first.run.id);
+    const next = await workflow.continueDraftFromUser(first.run.id, "current user", target());
+    await workflow.waitForIdle(next.run.id);
+    const result = await workflow.getSnapshot(next.run.id);
+    expect(mainCalls).toBe(2);
+    expect(summaryCalls).toBeGreaterThan(0);
+    expect(result?.run.status).toBe("failed");
+    expect(result?.messages.some((message) => message.content === "stored original result")).toBe(
+      true,
+    );
+    expect(result?.messages.some((message) => message.contextSummary !== undefined)).toBe(false);
+    expect(
+      result?.messages.some(
+        (message) => message.kind === "notice" && message.content.includes("历史压缩未完成"),
+      ),
+    ).toBe(true);
+  });
+
   it("uses nested actual provider prompt usage to persist accurate overflow calibration", async () => {
     const database = createDatabase();
     const supervisor = await AgentSupervisor.open(database);
@@ -2171,14 +2331,22 @@ describe("AgentWorkflow", () => {
                 },
               },
             );
-          yield { type: "text", delta: requests.length === 1 ? "old answer" : "recovered" };
+          yield {
+            type: "text",
+            delta: String(request.messages[0]?.content).startsWith("你是对话摘要助手")
+              ? validHandoffSummary()
+              : requests.length === 1
+                ? "x".repeat(12000)
+                : "recovered",
+          };
           yield { type: "finish", reason: "stop" };
         },
       }),
       tools: [],
       dispatchTool: vi.fn(),
     });
-    const oldPrompt = "x".repeat(12000);
+    const oldPrompt = "读取页面并保留结果";
+    const oldReply = "x".repeat(12000);
     const first = await workflow.start({ prompt: oldPrompt, target: target() });
     await workflow.waitForIdle(first.run.id);
     const next = await workflow.continueDraftFromUser(
@@ -2187,12 +2355,18 @@ describe("AgentWorkflow", () => {
       target(),
     );
     await workflow.waitForIdle(next.run.id);
-    expect(requests).toHaveLength(3);
-    expect(JSON.stringify(requests[2]?.messages)).not.toContain(oldPrompt);
-    expect(JSON.stringify(requests[2]?.messages)).toContain("latest user request");
+    const mainRequests = requests.filter(
+      (request) => !String(request.messages[0]?.content).startsWith("你是对话摘要助手"),
+    );
+    expect(mainRequests).toHaveLength(3);
+    expect(requests.length).toBeGreaterThan(3);
+    expect(JSON.stringify(mainRequests[2]?.messages)).not.toContain(oldReply);
+    expect(JSON.stringify(mainRequests[2]?.messages)).toContain("latest user request");
     const snapshot = await workflow.getSnapshot(next.run.id);
     if (!snapshot) throw new Error("Recovery snapshot missing");
     expect(snapshot.run.status).toBe("completed");
+    expect(snapshot.messages.some((message) => message.content === oldReply)).toBe(true);
+    expect(snapshot.messages.some((message) => message.contextSummary !== undefined)).toBe(true);
     expect(
       snapshot.conversation?.stats?.contextCalibrationByModel?.[
         contextCalibrationModelKey(limitedProfile)
@@ -2221,7 +2395,11 @@ describe("AgentWorkflow", () => {
           }
           yield {
             type: "text" as const,
-            delta: requests.length === 1 ? "旧回复" : "重试成功",
+            delta: String(request.messages[0]?.content).startsWith("你是对话摘要助手")
+              ? validHandoffSummary()
+              : requests.length === 1
+                ? "x".repeat(12000)
+                : "重试成功",
           };
           yield { type: "finish" as const, reason: "stop" };
         },
@@ -2230,7 +2408,8 @@ describe("AgentWorkflow", () => {
       dispatchTool: vi.fn(),
     });
 
-    const oldPrompt = "x".repeat(12_000);
+    const oldPrompt = "读取页面并保留结果";
+    const oldReply = "x".repeat(12000);
     const started = await workflow.start({ prompt: oldPrompt, target: target() });
     await workflow.waitForIdle(started.run.id);
     const continued = await workflow.continueDraftFromUser(
@@ -2240,10 +2419,14 @@ describe("AgentWorkflow", () => {
     );
     await workflow.waitForIdle(continued.run.id);
 
-    expect(requests).toHaveLength(3);
-    expect(JSON.stringify(requests[1]?.messages)).toContain(oldPrompt);
-    expect(JSON.stringify(requests[2]?.messages)).not.toContain(oldPrompt);
-    expect(JSON.stringify(requests[2]?.messages)).toContain("latest request");
+    const mainRequests = requests.filter(
+      (request) => !String(request.messages[0]?.content).startsWith("你是对话摘要助手"),
+    );
+    expect(mainRequests).toHaveLength(3);
+    expect(requests.length).toBeGreaterThan(3);
+    expect(JSON.stringify(mainRequests[1]?.messages)).toContain(oldReply);
+    expect(JSON.stringify(mainRequests[2]?.messages)).not.toContain(oldReply);
+    expect(JSON.stringify(mainRequests[2]?.messages)).toContain("latest request");
     await expect(workflow.getSnapshot(continued.run.id)).resolves.toMatchObject({
       run: { status: "completed" },
       conversation: {

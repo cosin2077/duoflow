@@ -177,3 +177,80 @@ test("never retries context recovery after an actual tool parameter fragment", a
   expect(await extension.toolCalls("page_snapshot")).toEqual([]);
   expect(providerServer.requestCount("CONTEXT_AFTER_TOOL_FRAGMENT")).toBe(1);
 });
+
+for (const { successful, restart } of [
+  { successful: true, restart: false },
+  { successful: false, restart: false },
+  { successful: true, restart: true },
+]) {
+  test(`persists automatic overflow summary with successful=${successful} restart=${restart} before a main retry`, async ({
+    extension,
+    providerServer,
+  }) => {
+    const oldResult = "独立历史结果".repeat(600);
+    let summaryRequests = 0;
+    providerServer.agentResponder = ({ prompt, messages }) => {
+      if (String(messages[0]?.content).startsWith("你是对话摘要助手")) {
+        summaryRequests++;
+        return {
+          content: successful
+            ? "1. 用户的最终目标与偏好：核对页面。\n2. 关键技术概念与使用的工具：HTTP。\n3. 涉及的页面与操作：当前页。\n4. 错误与修复：上下文溢出。\n5. 已解决的问题与进行中的排查：历史已归纳。\n6. 所有用户消息：由程序保留。\n7. 待办任务：完成最新请求。\n8. 当前工作：继续核对。\n9. 可选的下一步：验证。"
+            : "",
+        };
+      }
+      if (prompt === "AUTO_CONTEXT_HISTORY") return { content: oldResult };
+      if (prompt === "AUTO_CONTEXT_RECOVER" || prompt === "AUTO_CONTEXT_WORKER")
+        return { content: "自动摘要后完成最新请求" };
+      return undefined;
+    };
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const composer = extension.page.getByRole("textbox", { name: "给 Agent 的指令" });
+    await composer.fill("AUTO_CONTEXT_HISTORY");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect.poll(() => extension.runStatuses()).toContain("completed");
+    const prompt = restart
+      ? "AUTO_CONTEXT_WORKER"
+      : successful
+        ? "AUTO_CONTEXT_RECOVER"
+        : "AUTO_CONTEXT_FAIL";
+    if (restart) {
+      await extension.enableAutomaticRecovery();
+      providerServer.holdNextSummary = true;
+    }
+    await composer.fill(prompt);
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    if (restart) {
+      await expect.poll(() => providerServer.heldSummaries).toBe(1);
+      await extension.reload();
+      await extension.page.reload();
+      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    }
+    await expect
+      .poll(async () =>
+        (await extension.runStatuses()).includes(successful ? "completed" : "failed"),
+      )
+      .toBe(true);
+    if (successful)
+      await expect(
+        extension.page.getByText("自动摘要后完成最新请求", { exact: true }),
+      ).toBeVisible();
+    else
+      await expect(
+        extension.page.getByText("历史压缩未完成，已保留完整历史；可在任务结束后重试。", {
+          exact: true,
+        }),
+      ).toBeVisible();
+    expect(summaryRequests).toBeGreaterThan(0);
+    const attempts = providerServer.contextRecoveryRequests.filter(
+      (attempt) => attempt.prompt === prompt,
+    );
+    expect(attempts.map((attempt) => attempt.summarized)).toEqual(
+      successful ? [false, true] : [false],
+    );
+    if (successful) expect(attempts[1]?.contentChars).toBeLessThan(attempts[0]?.contentChars ?? 0);
+    const stored = await extension.messages();
+    expect(stored.some((message) => message.content === oldResult)).toBe(true);
+    expect(stored.some((message) => message.content === prompt)).toBe(true);
+  });
+}
