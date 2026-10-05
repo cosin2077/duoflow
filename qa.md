@@ -68,3 +68,12 @@ Kimi重复失败保护逐段比较与main一致；旧路径探测已由固定Git
 收拢期间main另有持续到来的官网视觉修改（Inter字体与导航）。它们不属于已验证的原官网快照；保持原样，不把进行中的界面改动伪称为本轮验证通过。
 
 清理完成：3个功能worktree已移除，4个功能分支已用`git branch -d`删除；Git仅剩main及主工作区。Kimi原5份未提交文件亦逐一指纹核验保存在d411855，全部删除分支tip仍可从main历史访问。main上继续到来的官网改版源码保持未提交原状；当前验收针对已提交整合快照。
+
+
+## 2026-10-05 Provider 终态完整性复核
+
+修复已复现的实现缺口（66388af）：OpenAI-compatible 的 `native_finish_reason` 报错但普通 `finish_reason` 缺省/null/空字符串时，原实现会把缓冲工具作为正常结束派发。现于处理 delta 前独立检查两类失败原因，保留此前正文、停止缓冲工具，已有正文不重放；正常 native stop 仍兼容。固定 c2c8c47 的实际 `streamCompletionOnce` 与本地 Provider 双运行时差分通过，账本保持 mapped。
+
+本轮 Core **211/211**、Extension Workflow **126/126**、Core/Extension typecheck、MV3 build、Biome（错误级）、diff-check、凭据审计通过。实际 MV3/隔离 Chromium/本机 HTTP **2/2**，断言正常 DONE 与 native error 都关闭服务器保持开放的连接；错误路径保留正文、Run failed、page_snapshot 零执行、仅一次请求。首次浏览器业务断言全部通过，唯一失败为共享夹具关闭计数使用绝对值；改为相对初值后两项通过。README 与架构中过期的检查失败/GFM缺失描述同步。
+
+这些是本轮定向结果；先前 2,494 单测和 122 Chromium 属于整合快照，本轮未重跑它们。真实 Provider、OAuth/Drive、生产 Server、用户 Chrome/OOPIF、Linux Bubblewrap、独立 TaskOutcome/Skill业务验证和52区域全部行为差分仍未验收。合并时五份并行官网/待办文档逐一指纹一致。
