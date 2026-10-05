@@ -12,7 +12,7 @@
 | 实际工具注册表 | 71项；合同SHA-256 `f9a4178ad5100c352520dfd2b9dbc7ea83256f6b29359132ee06bb2990802e7b`；读取真正注册入口，排除退休声明 |
 | 上游行为测试输入 | 74文件；SHA-256 `e0c84b748b45718340bab3220cdba22aa8e4787a04c6f7b6f1583d3ff386311d`；不等于全部双运行时差分已完成 |
 | Server | 38源文件；SHA-256 `120cdcae351bd1b52f3b13e9ae2cbfb703a0f3c48c9e22861291605d67b24981`；36 AST相同、2登记原生差异 |
-| 账本 | 39文件、92区域、82,271行完整范围映射；Client52mapped、1oracle-verified、1native-upgrade-verified；新变更区域重新复核，未自动继承完整行为状态 |
+| 账本 | 39文件、92区域、82,271行完整范围映射；Client51mapped、1oracle-verified、2native-upgrade-verified；新变更区域重新复核，未自动继承完整行为状态 |
 | 可复现性 | 通用合同、surface、ledger和默认Oracle读取同一Git提交并禁用replacement；sibling必须包含该对象 |
 
 ## 已实施的本轮增量
@@ -111,7 +111,7 @@
 | `dom-edit-helpers` | mapped | [page-modifications.ts](../apps/extension/src/content/page-modifications.ts)、[memory-tools.ts](../apps/extension/src/features/agent/memory-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `structured-ui` | mapped | [page-modifications.ts](../apps/extension/src/content/page-modifications.ts)、[page-modification-tools.ts](../apps/extension/src/features/agent/page-modification-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `magnet-search` | mapped | [research-tools.ts](../apps/extension/src/features/agent/research-tools.ts) | 逐项差分/适用视觉与恢复 |
-| `console-capture` | mapped | [console-capture.content.ts](../apps/extension/entrypoints/console-capture.content.ts)、[page-console-capture.ts](../apps/extension/src/content/page-console-capture.ts) | 逐项差分/适用视觉与恢复 |
+| `console-capture` | native-upgrade-verified | [console-capture.content.ts](../apps/extension/entrypoints/console-capture.content.ts)、[page-console-capture.ts](../apps/extension/src/content/page-console-capture.ts) | 完整30行差分、MAIN 500条与实际Worker恢复/clear/导航；额外跨target/文件权限仍待验 |
 | `builtin-tools` | mapped | [agent-config-tools.ts](../apps/extension/src/features/agent/agent-config-tools.ts)、[agent-status-tools.ts](../apps/extension/src/features/agent/agent-status-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `verification-tools` | mapped | [research-verification.ts](../apps/extension/src/features/agent/research-verification.ts)、[file-tools.ts](../apps/extension/src/features/agent/file-tools.ts) | 逐项差分/适用视觉与恢复 |
 | `result-timeout` | mapped | [dispatcher.ts](../apps/extension/src/features/tools/dispatcher.ts)、[registry.ts](../apps/extension/src/features/tools/registry.ts) | 逐项差分/适用视觉与恢复 |
