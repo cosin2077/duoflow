@@ -1,6 +1,6 @@
 # 当前验证记录
 
-本轮实现固定Git `c2c8c4798c513d6bd58f08a476cbc8f98bc539c8`：**Client0.77.1 / Server0.22.1**。候选工作区 `../worktrees/alignment-0771`；从main `c7b4392`复用并集成 `alignment-0768` 的已提交成果，再补本轮缺口。使用专属Chromium profile加载实际MV3与本机HTTP/脚本化Provider，没有调用真实账号、OAuth或生产服务。
+本轮实现固定Git `c2c8c4798c513d6bd58f08a476cbc8f98bc539c8`：**Client0.77.1 / Server0.22.1**。原候选工作区`alignment-0771`；从main `c7b4392`复用并集成各分支成果，现已合入main。使用专属Chromium profile加载实际MV3与本机HTTP/脚本化Provider，没有调用真实账号、OAuth或生产服务。
 
 ## 已验证
 
@@ -55,3 +55,14 @@ Standards未发现阻断；事务包装重复属低优先级维护提示。Spec�
 边界：产品界面为明确标注的官网示意；复制成功依赖浏览器剪贴板权限，已验证拒绝路径；未安装扩展到用户 profile，未调用模型或 OAuth/Drive，未替换公网官网。旧英文服务条款正文保留，隐私页按当前扩展实现更新。实际部署时还需核验公网缓存、下载和独立 API 入口。
 
 收尾：本轮隔离浏览器 `wa-website` 已关闭，4321/4322 服务已停止并核验无监听；移除生成临时页、旧站抓取副本、日志与重复下载，仅保留源码、正式构建、发布包和交付截图。用户原有 Chrome/profile 未关闭。
+
+
+## 2026-10-05 分支收拢
+
+官网未提交内容先保存为b9a34cf，Kimi未提交内容保存为d411855。0.77.1分支与0.76.8最后的原生GM流式夹具/历史输入/指南元数据回归均合入main；默认基线仍为c2c8c47，不回退0.76.8。
+
+Kimi重复失败保护逐段比较与main一致；旧路径探测已由固定Git读取替代，初始固定字节评测夹具已被可重置随机字节/跨源约束/只读状态版本覆盖。旧OffscreenHost是替代提案，main保留现有共享Coordinator及持久下载/Worker恢复，避免并存两套宿主。两个旧分支以保留当前实现的合并策略纳入历史，原内容可从提交查阅。
+
+合并后main：六包typecheck、四应用构建、Biome、2,494项单测全部通过；扩展226文件/1,935项，Core200、Contracts64、Server224、Companion26、scripts45。实际0.77.1构建完整Chromium **122/122通过（5.7分钟）**，包含新增GM流式Oracle/历史输入和严格共享视觉；只使用本机fixture。官网ZIP/静态页/发布包重建，实际下载版本0.77.1，**511条本地服务与字节/hash校验通过**。固定upstream/surface/Server AST/source-ledger progress及repo凭据审计通过；严格source-ledger仍有52mapped未全量行为验收。所有被清理分支的tip都是main祖先；原始main33份未提交文件逐一指纹核验均保存在b9a34cf。本轮不push/deploy，未修改用户数据或上游工作区。
+
+收拢期间main另有持续到来的官网视觉修改（Inter字体与导航）。它们不属于已验证的原官网快照；保持原样，不把进行中的界面改动伪称为本轮验证通过。

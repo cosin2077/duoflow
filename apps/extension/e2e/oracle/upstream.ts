@@ -98,7 +98,10 @@ export async function readUpstreamOracle(
     version,
     grantedGmApis,
     serverVersion: clientBaseline === "0.77.1" ? expectedBaseline.serverVersion : "0.22.0",
-    serverSha256: clientBaseline === "0.77.1" ? expectedBaseline.serverSha256 : "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
+    serverSha256:
+      clientBaseline === "0.77.1"
+        ? expectedBaseline.serverSha256
+        : "e1389265d64d24291e1fabb43ded6126fb183dff633ab213d4b811021ed4ffe7",
     uiSha256,
   };
 }
