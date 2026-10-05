@@ -135,7 +135,10 @@ function redactProviderMetadata(value: unknown, secret?: string | readonly strin
   if (Array.isArray(value)) return value.map((item) => redactProviderMetadata(item, secret));
   if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, redactProviderMetadata(item, secret)]),
+    Object.entries(value).map(([key, item]) => [
+      redactProviderErrorText(key, secret),
+      redactProviderMetadata(item, secret),
+    ]),
   );
 }
 
@@ -239,7 +242,9 @@ export function providerStreamError(
     undefined,
     {
       ...(Number.isFinite(providerStatus) && providerStatus > 0 ? { status: providerStatus } : {}),
-      ...(providerCode === undefined ? {} : { providerCode: String(providerCode) }),
+      ...(providerCode === undefined
+        ? {}
+        : { providerCode: redactProviderErrorText(String(providerCode), secret) }),
       ...(typeof record?.last_error_message === "string"
         ? { lastErrorMessage: redactProviderErrorText(record.last_error_message, secret) }
         : {}),
@@ -270,7 +275,9 @@ async function readCappedBody(response: Response): Promise<string> {
       if (value.byteLength > remaining) break;
     }
   } finally {
-    await reader.cancel().catch(() => undefined);
+    // Preserve the HTTP error even when a faulty transport never acknowledges cancellation.
+    void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
   }
   const body = new Uint8Array(size);
   let offset = 0;

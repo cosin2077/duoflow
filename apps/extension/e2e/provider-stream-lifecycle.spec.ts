@@ -308,3 +308,37 @@ test("continues once after failed soft compaction when the complete request is i
   ).toBeVisible();
   expect((await extension.messages()).some((message) => message.content === prompt)).toBe(true);
 });
+
+test("settles and cancels an unfinished capped HTTP error without replaying or leaking headers", async ({
+  extension,
+  providerServer,
+}) => {
+  const secret = "fixture-http-header-secret";
+  await extension.rpc("settings.provider.save", {
+    profile: {
+      id: "e2e",
+      name: "HTTP error test provider",
+      kind: "openai-compatible",
+      baseUrl: `${providerServer.primaryUrl}/v1`,
+      model: "e2e-agent",
+      apiKey: "e2e-local-key",
+      customHeaders: { "x-fixture-secret": secret },
+    },
+  });
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page
+    .getByRole("textbox", { name: "给 Agent 的指令" })
+    .fill("HTTP_ERROR_KEEP_OPEN");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("failed");
+  await expect.poll(() => providerServer.streamCloses.get("HTTP_ERROR_KEEP_OPEN")).toBe(1);
+  expect(providerServer.requestCount("HTTP_ERROR_KEEP_OPEN")).toBe(1);
+  expect(await extension.toolCalls("page_snapshot")).toEqual([]);
+  const messages = await extension.messages();
+  expect(
+    messages.some(
+      ({ content }) => content.includes("HTTP 401") && content.includes("fixture HTTP error"),
+    ),
+  ).toBe(true);
+  expect(JSON.stringify(messages)).not.toContain(secret);
+});

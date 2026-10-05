@@ -3,7 +3,7 @@ import { CanonicalMessageSchema, createId, ProviderProfileSchema } from "@web-as
 import { describe, expect, it, vi } from "vitest";
 
 import { AnthropicProvider } from "./anthropic";
-import { ProviderStreamError, providerHttpError } from "./errors";
+import { ProviderStreamError, providerHttpError, providerStreamError } from "./errors";
 import { GeminiProvider } from "./gemini";
 import { OpenAiCompatibleProvider } from "./openai-compatible";
 import type {
@@ -1100,6 +1100,76 @@ describe("model provider adapters", () => {
     expect(error.lastErrorMessage).not.toContain(secret);
     expect(error.provider).not.toContain(secret);
     expect(error.providerDetails).toEqual({ credential: "[redacted]" });
+  });
+
+  it.each(["stream", "http"] as const)(
+    "redacts %s error codes and nested metadata keys as well as values",
+    async (transport) => {
+      const secret = "fixture-provider-metadata-secret";
+      const details = { [secret]: [{ [secret]: secret }] };
+      const payload = { code: secret, message: `failed ${secret}`, details };
+      const error =
+        transport === "stream"
+          ? providerStreamError(payload, [secret])
+          : await providerHttpError(new Response(JSON.stringify(payload), { status: 400 }), [
+              secret,
+            ]);
+      expect(error.message).not.toContain(secret);
+      expect(error.providerCode).toBe("[redacted]");
+      expect(JSON.stringify(error)).not.toContain(secret);
+      const redactedDetails = { "[redacted]": [{ "[redacted]": "[redacted]" }] };
+      expect(error.providerDetails).toEqual(
+        transport === "stream" ? { details: redactedDetails } : redactedDetails,
+      );
+    },
+  );
+
+  it.each(["pending", "rejecting"] as const)(
+    "settles capped HTTP errors and releases the reader with %s cancellation",
+    async (cancellation) => {
+      let settleCancel: (() => void) | undefined;
+      const cancelled = vi.fn(() =>
+        cancellation === "rejecting"
+          ? Promise.reject(new Error("transport cancellation failed"))
+          : new Promise<void>((resolve) => {
+              settleCancel = resolve;
+            }),
+      );
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(`upstream failed ${"x".repeat(2049)}`));
+        },
+        cancel: cancelled,
+      });
+      const response = new Response(body, { status: 503, headers: { "retry-after": "2" } });
+      let returned: ProviderStreamError | undefined;
+      const result = providerHttpError(response).then((error) => {
+        returned = error;
+      });
+      try {
+        await vi.waitFor(() => expect(returned).toBeInstanceOf(ProviderStreamError), {
+          timeout: 100,
+        });
+        expect(returned).toMatchObject({ status: 503, retryable: true, retryAfterMs: 2000 });
+        expect(returned?.message).toContain("upstream failed");
+        expect(cancelled).toHaveBeenCalledOnce();
+        expect(body.locked).toBe(false);
+      } finally {
+        settleCancel?.();
+        await result;
+      }
+    },
+  );
+
+  it("releases the HTTP body reader when reading the error body fails", async () => {
+    const failure = new Error("HTTP error body read failed");
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(failure);
+      },
+    });
+    await expect(providerHttpError(new Response(body, { status: 500 }))).rejects.toBe(failure);
+    expect(body.locked).toBe(false);
   });
 
   it("sends custom provider headers and removes their values from HTTP errors", async () => {

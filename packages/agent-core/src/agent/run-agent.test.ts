@@ -1047,6 +1047,91 @@ describe("runAgent", () => {
     );
   });
 
+  it.each([1, 2])(
+    "rejects recovered multimodal input above the calibrated hard budget (factor %s)",
+    async (calibrationFactor) => {
+      const original = userMessage("small image request");
+      const recovered = CanonicalMessageSchema.parse({
+        ...original,
+        content: "中".repeat(1200 / calibrationFactor),
+      });
+      const fixture = new FixtureProvider([
+        new Error("image input is not supported"),
+        [
+          { type: "text", delta: "must not be requested" },
+          { type: "finish", reason: "stop" },
+        ],
+      ]);
+      const provider: ModelProvider = {
+        profile: { ...fixture.profile, contextWindow: 1000, maxOutputTokens: 100 },
+        stream: fixture.stream.bind(fixture),
+      };
+      const checkpoints: AgentCheckpoint[] = [];
+      const recoverModelInput = vi.fn(async () => [recovered]);
+      await expect(
+        runAgent({
+          runId: createId("run"),
+          messages: [original],
+          tools: [],
+          provider,
+          dispatcher: {
+            async dispatch() {
+              return { ok: true };
+            },
+          },
+          getContextCalibrationFactor: () => calibrationFactor,
+          recoverModelInput,
+          async checkpoint(checkpoint) {
+            checkpoints.push(checkpoint);
+          },
+        }),
+      ).rejects.toMatchObject({ providerCode: "context_window_fixed_overflow" });
+      expect(recoverModelInput).toHaveBeenCalledOnce();
+      expect(fixture.requests).toHaveLength(1);
+      expect(checkpoints.filter(({ type }) => type === "model-request")).toHaveLength(1);
+      expect(original.content).toBe("small image request");
+    },
+  );
+
+  it("does not send an image recovery request after execution authority expires", async () => {
+    const original = userMessage();
+    const fixture = new FixtureProvider([
+      new Error("image input is not supported"),
+      [
+        { type: "text", delta: "must not be requested" },
+        { type: "finish", reason: "stop" },
+      ],
+    ]);
+    let authorized = true;
+    const recoverModelInput = vi.fn(async () => {
+      await Promise.resolve();
+      authorized = false;
+      return [CanonicalMessageSchema.parse({ ...original, content: "[image removed]" })];
+    });
+    const checkpoints: AgentCheckpoint[] = [];
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [original],
+        tools: [],
+        provider: fixture,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        verifyAuthority: async () => authorized,
+        recoverModelInput,
+        async checkpoint(checkpoint) {
+          checkpoints.push(checkpoint);
+        },
+      }),
+    ).rejects.toThrow(/authority is no longer valid/u);
+    expect(recoverModelInput).toHaveBeenCalledOnce();
+    expect(fixture.requests).toHaveLength(1);
+    expect(checkpoints.filter(({ type }) => type === "model-request")).toHaveLength(1);
+  });
+
   it("does not loop when multimodal recovery retry also fails", async () => {
     const provider: ModelProvider = {
       profile: new FixtureProvider([]).profile,
