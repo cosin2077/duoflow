@@ -77,3 +77,12 @@ Kimi重复失败保护逐段比较与main一致；旧路径探测已由固定Git
 本轮 Core **211/211**、Extension Workflow **126/126**、Core/Extension typecheck、MV3 build、Biome（错误级）、diff-check、凭据审计通过。实际 MV3/隔离 Chromium/本机 HTTP **2/2**，断言正常 DONE 与 native error 都关闭服务器保持开放的连接；错误路径保留正文、Run failed、page_snapshot 零执行、仅一次请求。首次浏览器业务断言全部通过，唯一失败为共享夹具关闭计数使用绝对值；改为相对初值后两项通过。README 与架构中过期的检查失败/GFM缺失描述同步。
 
 这些是本轮定向结果；先前 2,494 单测和 122 Chromium 属于整合快照，本轮未重跑它们。真实 Provider、OAuth/Drive、生产 Server、用户 Chrome/OOPIF、Linux Bubblewrap、独立 TaskOutcome/Skill业务验证和52区域全部行为差分仍未验收。合并时五份并行官网/待办文档逐一指纹一致。
+
+
+## 2026-10-05 SSE 与原生 Provider 续审
+
+源码09b39dd已合main，固定上游仍为c2c8c47/Client0.77.1/Server0.22.1。修复实际EOF末帧丢失、空白DONE/元数据兼容、缓冲工具参数无进度导致超时重放、轨迹包装遗漏首事件回调，以及Anthropic/Gemini流内错误与开放body终态。真实参数片段刷新idle并禁止中断重放，空占位/空正文不延长截止；只有完整工具结束才派发。共享reader发起取消后立即释放，不等待失效cancel回执；EOF容错只补帧边界，不生成结束标记。
+
+Core **231/231**、扩展Workflow/轨迹/ModelProcessing/FailureReflection **148/148**、Core/Extension typecheck、MV3 build、Biome错误级、凭据/diff/ledger progress通过。新增4种framing直接运行固定上游streamCompletionOnce对照；实际MV3/专属Chromium/本机HTTP **8/8**覆盖正常DONE/native error、EOF/空白、工具中断零派发/一次请求、Anthropic/Gemini错误与Anthropic message_stop关闭。首轮7/8，最后一项业务已通过，关闭累计数混入后台模型请求；改为具体测试请求的服务端关闭记录后8/8。合main后Core231及正式MV3重新构建通过。
+
+真实环境预检：Twx只有about:blank且未安装扩展；用户Chrome Kevin桥接报Codex auth token is unavailable，原生窗口通道亦报cgWindowNotFound。根.env仅有与当前模型验收无关的配置键，未使用/输出凭据；没有连接真实Provider/OAuth或生产服务。上述是本机协议/扩展证据，52mapped保持不变；真实环境目标、完整区域行为/失败恢复和全部组合超时仍未完成。主目录9份并行文件合并前后指纹一致；未提交它们。

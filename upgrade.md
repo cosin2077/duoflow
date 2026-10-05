@@ -44,7 +44,7 @@
 | --- | --- | --- |
 | 独立资源管理 | Chrome storage串行CAS与IndexedDB事务；Tools/指南/Prompt分域，存量工具保留可管理；同名不同域删除隔离 | Scripts/callable及五分区UI已验本机真实扩展链路；完整区域差分仍需补齐 |
 | 源码编辑保护 | Acorn AST而非求值/猜词法；精确字面量与模板/计算键遮蔽，未知动态键拒绝导出；版本绑定精确回写与完整fileRef分页 | 不是任意数据流的秘密证明，真实用户代码待验 |
-| 原生流生命周期 | Chrome background Fetch直接读取SSE，提前结束取消传输并释放reader；EOF不重复取消，保持已输出正文与原始错误语义 | 实际HTTP DONE后开放body关闭已验；真实Provider完整网络合同待验 |
+| 原生流生命周期 | Chrome background Fetch直接读取SSE，发起取消后立即释放reader；保留实际EOF末帧，支持空白DONE与扩展元数据；工具参数片段刷新生成进度但完整结束前不派发，中断不重放；轨迹包装保留响应回调 | 三种Provider的本机MV3/HTTP终态、取消与零重放已验；真实Provider完整网络合同待验 |
 | 执行与存储 | 持久消息/未执行诊断脱敏，可信session保留原参数；稳定SHA兼容Chrome键重排；批准执行持lease、停止signal与终态回执 | 当前run工具定义保持冻结；下一run启停生效 |
 | 可调用脚本 | 固定call_script入口支持同run新增调用，USER_SCRIPT复用网络/文件/工具broker；源码版本/文档审批、父owner、注入signal/generation/最终guard | 已验同run/旧审批/nested/编辑器/协作停止/超时，Archive元数据回归通过；完整新版本验收未完成 |
 | Memory管理 | Chrome storage正文/索引同snapshot及事务CAS，旧结构化IDB记录联合发现；精确版本编辑/启停/删除、长正文完整fileRef、stale编辑拒绝、inactive运行时过滤；兼容配置与归档 | contains跨两后端独立提交，失败给准确部分回执；历史hostname作用域保留，端口多来源冲突拒绝；真实账号/全区域差分未验 |
