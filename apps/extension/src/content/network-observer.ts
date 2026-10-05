@@ -797,20 +797,32 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   };
   const install = (owner: object, name: string, observed: unknown) => {
     const descriptor = Object.getOwnPropertyDescriptor(owner, name);
+    const throughSetter =
+      descriptor && !("value" in descriptor) && typeof descriptor.set === "function";
+    let originalValue: unknown;
     try {
-      Object.defineProperty(owner, name, {
-        ...(descriptor && "value" in descriptor
-          ? descriptor
-          : { configurable: true, enumerable: descriptor?.enumerable ?? true, writable: true }),
-        value: observed,
-      });
+      originalValue = Reflect.get(owner, name);
+      if (throughSetter) {
+        if (!Reflect.set(owner, name, observed) || Reflect.get(owner, name) !== observed) return;
+      } else {
+        Object.defineProperty(owner, name, {
+          ...(descriptor && "value" in descriptor
+            ? descriptor
+            : { configurable: true, enumerable: descriptor?.enumerable ?? true, writable: true }),
+          value: observed,
+        });
+      }
     } catch {
       return;
     }
     restores.push(() => {
-      if (Reflect.get(owner, name) !== observed) return;
       try {
-        if (descriptor) Object.defineProperty(owner, name, descriptor);
+        if (Reflect.get(owner, name) !== observed) return;
+        if (throughSetter) {
+          const current = Object.getOwnPropertyDescriptor(owner, name);
+          if (current?.get !== descriptor.get || current?.set !== descriptor.set) return;
+          Reflect.set(owner, name, originalValue);
+        } else if (descriptor) Object.defineProperty(owner, name, descriptor);
         else Reflect.deleteProperty(owner, name);
       } catch {
         /* A page may freeze or replace its API after installation. */

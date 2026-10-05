@@ -50,6 +50,7 @@ function harness(
     fetchFailure?: boolean;
     constructorFailure?: boolean;
     xhrFailure?: "open" | "send" | "header";
+    apiDescriptor?: "data" | "accessor";
     lockedApi?:
       | "fetch"
       | "WebSocket"
@@ -141,6 +142,7 @@ function harness(
         rows.push(message.entry as Entry);
     },
   });
+  let apiRestored = () => true;
   if (options.lockedApi) {
     const [owner, name] =
       options.lockedApi === "xhr-open"
@@ -152,11 +154,32 @@ function harness(
             : options.lockedApi === "ws-send"
               ? [Socket.prototype, "send"]
               : [target, options.lockedApi];
-    Object.defineProperty(owner, name, {
-      configurable: false,
-      writable: true,
-      value: Reflect.get(owner, name),
-    });
+    const originalValue = Reflect.get(owner, name);
+    let currentValue = originalValue;
+    Object.defineProperty(
+      owner,
+      name,
+      options.apiDescriptor === "accessor"
+        ? {
+            configurable: false,
+            get() {
+              return currentValue;
+            },
+            set(value: unknown) {
+              currentValue = value;
+            },
+          }
+        : { configurable: false, writable: true, value: originalValue },
+    );
+    const descriptor = Object.getOwnPropertyDescriptor(owner, name);
+    apiRestored = () => {
+      const current = Object.getOwnPropertyDescriptor(owner, name);
+      return (
+        Reflect.get(owner, name) === originalValue &&
+        current?.get === descriptor?.get &&
+        current?.set === descriptor?.set
+      );
+    };
   }
   let context: vm.Context | undefined;
   let observer: NetworkObserver | undefined;
@@ -235,6 +258,7 @@ function harness(
     target,
     calls,
     rows,
+    apiRestored,
     document: documentFixture,
     install,
     installDom,
@@ -443,61 +467,62 @@ describe("remaining complete pinned network region behaviors", () => {
       native.dispose();
     }
   });
-  it.each([
-    "fetch",
-    "WebSocket",
-    "EventSource",
-    "xhr-open",
-    "xhr-send",
-    "xhr-header",
-    "ws-send",
-  ] as const)(
-    "observes a writable but non-configurable %s without changing its descriptor",
-    async (lockedApi) => {
-      const oracle = harness("upstream", { lockedApi });
-      const native = harness("native", { lockedApi });
-      try {
-        for (const h of [oracle, native]) {
-          if (lockedApi === "fetch") await h.target.fetch("https://region.test/locked");
-          else if (lockedApi === "EventSource") new h.target.EventSource("/locked");
-          else if (lockedApi === "WebSocket" || lockedApi === "ws-send") {
-            const socket = new h.target.WebSocket("wss://region.test/locked");
-            socket.send("locked fixture");
-          } else {
-            const xhr = new h.target.XMLHttpRequest();
-            xhr.open("GET", "/locked");
-            xhr.setRequestHeader("x-fixture", "locked");
-            xhr.send("locked fixture");
-            xhr.dispatchEvent(new Event("load"));
+  for (const apiDescriptor of ["data", "accessor"] as const) {
+    it.each([
+      "fetch",
+      "WebSocket",
+      "EventSource",
+      "xhr-open",
+      "xhr-send",
+      "xhr-header",
+      "ws-send",
+    ] as const)(
+      `observes a writable non-configurable ${apiDescriptor} %s without changing its descriptor`,
+      async (lockedApi) => {
+        const oracle = harness("upstream", { lockedApi, apiDescriptor });
+        const native = harness("native", { lockedApi, apiDescriptor });
+        try {
+          for (const h of [oracle, native]) {
+            if (lockedApi === "fetch") await h.target.fetch("https://region.test/locked");
+            else if (lockedApi === "EventSource") new h.target.EventSource("/locked");
+            else if (lockedApi === "WebSocket" || lockedApi === "ws-send") {
+              const socket = new h.target.WebSocket("wss://region.test/locked");
+              socket.send("locked fixture");
+            } else {
+              const xhr = new h.target.XMLHttpRequest();
+              xhr.open("GET", "/locked");
+              xhr.setRequestHeader("x-fixture", "locked");
+              xhr.send("locked fixture");
+              xhr.dispatchEvent(new Event("load"));
+            }
           }
+          await vi.waitFor(() => expect(native.rows).toHaveLength(oracle.rows.length));
+          expect(normalized(native.rows)).toEqual(normalized(oracle.rows));
+          const [owner, name] =
+            lockedApi === "xhr-open"
+              ? [native.target.XMLHttpRequest.prototype, "open"]
+              : lockedApi === "xhr-send"
+                ? [native.target.XMLHttpRequest.prototype, "send"]
+                : lockedApi === "xhr-header"
+                  ? [native.target.XMLHttpRequest.prototype, "setRequestHeader"]
+                  : lockedApi === "ws-send"
+                    ? [native.target.WebSocket.prototype, "send"]
+                    : [native.target, lockedApi];
+          expect(Object.getOwnPropertyDescriptor(owner, name)).toMatchObject({
+            configurable: false,
+            ...(apiDescriptor === "data"
+              ? { writable: true }
+              : { get: expect.any(Function), set: expect.any(Function) }),
+          });
+          native.dispose();
+          expect(native.apiRestored()).toBe(true);
+        } finally {
+          oracle.dispose();
+          native.dispose();
         }
-        await vi.waitFor(() => expect(native.rows).toHaveLength(oracle.rows.length));
-        expect(normalized(native.rows)).toEqual(normalized(oracle.rows));
-        const [owner, name] =
-          lockedApi === "xhr-open"
-            ? [native.target.XMLHttpRequest.prototype, "open"]
-            : lockedApi === "xhr-send"
-              ? [native.target.XMLHttpRequest.prototype, "send"]
-              : lockedApi === "xhr-header"
-                ? [native.target.XMLHttpRequest.prototype, "setRequestHeader"]
-                : lockedApi === "ws-send"
-                  ? [native.target.WebSocket.prototype, "send"]
-                  : [native.target, lockedApi];
-        expect(Object.getOwnPropertyDescriptor(owner, name)).toMatchObject({
-          configurable: false,
-          writable: true,
-        });
-        native.dispose();
-        expect(Object.getOwnPropertyDescriptor(owner, name)).toMatchObject({
-          configurable: false,
-          writable: true,
-        });
-      } finally {
-        oracle.dispose();
-        native.dispose();
-      }
-    },
-  );
+      },
+    );
+  }
   it("makes repeated installation idempotent", () => {
     const oracle = harness("upstream");
     const native = harness("native");
