@@ -17,6 +17,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { z } from "zod";
 
 import { WebAssistDatabase } from "../../platform/storage/database";
+import { SettingsStore } from "../../platform/storage/settings";
 import { ArtifactService } from "../artifacts/service";
 import { registerEnhancedControlTool } from "../enhanced-control/tool";
 import { UserScriptExecutor } from "../enhanced-control/user-scripts";
@@ -302,31 +303,38 @@ async function loadUpstreamDownloadTool() {
 }
 
 function createUpstreamToolRegistry(database: WebAssistDatabase) {
-  const snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
-  const unavailable = async () => {
-    throw new Error("contract fixture must not save settings");
-  };
-  const agentConfig = {
-    load: async () => snapshot,
-    saveProvider: unavailable,
-    saveAgent: unavailable,
-    saveCapabilities: unavailable,
-    saveExtensions: unavailable,
-    saveServices: unavailable,
-  };
-  const scripts = {
-    manager: new ScriptManagementService(
-      new ScriptStore({ get: async () => ({}), set: unavailable }),
-    ),
-    execute: async () => {
-      throw new Error("contract fixture must not execute scripts");
+  let snapshot = SettingsSnapshotSchema.parse({ providers: { profiles: [] } });
+  let hooks: unknown[] = [];
+  const settings = new SettingsStore({
+    get: async (key) => ({ [key]: snapshot }),
+    set: async (values) => {
+      snapshot = SettingsSnapshotSchema.parse(Object.values(values)[0]);
     },
-  };
+    remove: async () => undefined,
+    setAccessLevel: async () => undefined,
+  });
+  const scripts = new ScriptManagementService(
+    new ScriptStore({
+      get: async (key) => ({ [key]: hooks }),
+      set: async (values) => {
+        hooks = Object.values(values)[0] as unknown[];
+      },
+    }),
+  );
   return registerEnhancedControlTool(
     createRegistry(database, {
       legacyAnnotationTools: false,
-      agentConfig,
-      scripts,
+      agentConfig: {
+        load: () => settings.getSnapshot(),
+        updateSnapshot: (update, beforeCommit) =>
+          settings.updateSnapshotForAgentConfig(update, beforeCommit),
+        saveAgent: (value) => settings.saveDomain("agent", value),
+        saveProvider: (value) => settings.saveProviderProfile(value),
+        saveCapabilities: (value) => settings.saveDomain("capabilities", value),
+        saveExtensions: (value) => settings.saveDomain("extensions", value),
+        saveServices: (value) => settings.saveDomain("services", value),
+      },
+      scripts: { manager: scripts, execute: vi.fn(async () => ({ observation: "null" })) },
       fileSystem: new FileSystemService(database),
       modelProcessing: new ModelProcessingService({
         loadProfile: async () => {
@@ -471,6 +479,8 @@ describe("complete browser Agent tools", () => {
     const upstream = await loadUpstreamToolAudit();
     const registered = new Set(registry.definitions().map(({ name }) => name));
     expect(upstream.tools.filter((name) => !registered.has(name))).toEqual([]);
+    expect(registered.has("manage_lifecycle_hooks")).toBe(false);
+    expect(registered.has("save_skill")).toBe(false);
     expect(registered.has("annotate")).toBe(false);
     expect(registered.has("manage_reading_aids")).toBe(false);
   });

@@ -582,6 +582,20 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url === "/oracle-stream") {
+        response.writeHead(200, {
+          "content-type": "text/plain",
+          "access-control-allow-origin": "*",
+        });
+        this.pending.add(response);
+        response.write("first");
+        const timer = setTimeout(() => response.end("second"), 100);
+        response.once("close", () => {
+          clearTimeout(timer);
+          this.pending.delete(response);
+        });
+        return;
+      }
       if (request.url === "/sandbox-ping") {
         this.sandboxPingRequests += 1;
         response.end("unexpected sandbox network access");
