@@ -4,7 +4,7 @@
 
 ## 本轮已实施
 
-- [x] 官网在`apps/website`维护，中英文、演示、实际扩展下载、安装/法律页及本地浏览器验证已完成。
+- [x] 官网以 Attio 当前页面重写为1.1.0；中英文、工作台/功能演示、菜单、实际扩展与CSV下载、安装/法律页及本地浏览器验证通过，见[调研记录](docs/research/website-attio.md)。
 
 - [x] 审阅并集成alignment-0768已提交的资源五域、callable、Memory、任务用量、Remote短轮询、通知与设置/Esc/折叠成果。
 - [x] Gemini输出预算、跨帧结束、MAX_TOKENS/SAFETY不派发、跨请求工具ID；流提前结束取消实际HTTP body。
@@ -17,7 +17,7 @@
 ## 尚需完成
 
 - [x] 分支收拢：官网/Kimi未提交内容已保存、全部功能分支纳入main；2,494单测、122项Chromium及官网511条检查通过。3个worktree及4个功能分支已删除，Git仅剩main。
-- [ ] 部署阶段按[官网部署方案](apps/website/README.md)替换germany官网，保留回滚点并核验公网路径/独立API。
+- [x] germany 官网已替换为1.1.1；远端617项、公网内容/下载与浏览器交互通过，旧站和回滚点保留，见[部署记录](docs/deployments/website-20261005.md)。
 - [ ] A04/A06：52个Client mapped区域的全部可观察行为/失败恢复/适用视觉差分；单测和映射数量不能替代区域完成证据。
 - [x] A06上下文主链：自动持久摘要、完整输入预算复检、摘要中Worker恢复与已存摘要幂等复用通过；全分支差分仍属于A06未完成范围。
 - [ ] A07：明确目标账号/数据后验真实Provider、OAuth/Drive、生产Server、用户Chrome/OOPIF和双向恢复；本轮本机fixture不代表外部验收。

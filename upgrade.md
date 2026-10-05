@@ -2,7 +2,7 @@
 
 本表只记录当前已有实现及其设计差异，不作为全量验收证明。运行证据见 [qa](qa.md)，功能覆盖见 [alignment](docs/alignment.md)。
 
-官网在 `apps/website` 独立维护：中英文页面、读写行动演示、实际扩展 ZIP 下载与校验、安装指南、准确的权限/数据说明，以及兼容 germany 现有 8790 入口的静态服务。构建与交付方案见 [官网 README](apps/website/README.md)。官网完成不代表扩展全量对齐验收完成。
+官网在 `apps/website` 独立维护：以 Attio 当前官网为参考重写为中性色、居中首屏、大幅产品工作台和功能切换，含产品/资源菜单、键盘与手机交互、CSV 示例导出；中英文、实际扩展下载/校验、安装/法律页面和兼容 germany 8790 的静态服务齐备。调研见 [Attio 参考记录](docs/research/website-attio.md)，构建与交付见 [官网 README](apps/website/README.md)。官网完成不代表扩展全量对齐验收完成。
 
 | 能力 | 原生实现与收益 | 仍需验证的边界 |
 | --- | --- | --- |

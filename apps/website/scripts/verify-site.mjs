@@ -24,6 +24,10 @@ for (const route of routes) {
   check(response.status === 200, `${route} must return 200`);
   check(response.headers.get("content-type")?.startsWith("text/html"), `${route} must be HTML`);
   check(
+    response.headers.get("cache-control")?.includes("no-transform"),
+    `${route} must disable edge HTML rewriting`,
+  );
+  check(
     response.headers.get("content-security-policy")?.includes("connect-src 'none'"),
     `${route} must have the site CSP`,
   );

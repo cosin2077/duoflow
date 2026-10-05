@@ -180,7 +180,9 @@ for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href*="#"]'))
     if (new URL(link.href).hash === location.hash) showHashPanel();
   });
 }
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-demo-review]")) {
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  "[data-demo-review], [data-demo-followup]",
+)) {
   button.addEventListener("click", () => {
     const feedback = document.getElementById(button.getAttribute("aria-controls") ?? "");
     if (feedback) {
@@ -189,25 +191,55 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-demo-re
     }
   });
 }
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-source-view]")) {
+  button.addEventListener("click", () => {
+    const panel = button.closest(".workspace-panel");
+    const original = panel?.querySelector<HTMLElement>(".workspace-original");
+    const records = document.getElementById(button.getAttribute("aria-controls") ?? "");
+    const assistant = panel?.querySelector<HTMLElement>(".assistant-card");
+    if (!original || !records || !assistant) return;
+    const showRecords = button.getAttribute("aria-expanded") !== "true";
+    records.hidden = !showRecords;
+    original.hidden = showRecords;
+    assistant.hidden = showRecords;
+    button.setAttribute("aria-expanded", String(showRecords));
+    button.textContent = showRecords
+      ? (button.dataset.pageLabel ?? "Back to page")
+      : (button.dataset.listLabel ?? "View sources");
+  });
+}
+function downloadExample(content: string, filename: string, contentType: string): void {
+  const url = URL.createObjectURL(new Blob(["\ufeff", content], { type: contentType }));
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-export-demo]")) {
   button.addEventListener("click", () => {
     const content = button.dataset.csv;
     if (!content) return;
-    const url = URL.createObjectURL(
-      new Blob(["\ufeff", content], { type: "text/csv;charset=utf-8" }),
-    );
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "web-assist-demo-sources.csv";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadExample(content, "web-assist-demo-sources.csv", "text/csv;charset=utf-8");
     const feedback = document.querySelector<HTMLElement>("[data-export-feedback]");
     if (feedback)
       feedback.textContent = document.documentElement.lang.startsWith("zh")
         ? "示例资料已导出"
         : "Demo sources exported";
+  });
+}
+for (const button of document.querySelectorAll<HTMLButtonElement>("[data-download-checklist]")) {
+  button.addEventListener("click", () => {
+    const content = button.dataset.content;
+    if (!content) return;
+    downloadExample(content, "web-assist-example-checklist.md", "text/markdown;charset=utf-8");
+    const feedback = document.querySelector<HTMLElement>("[data-export-feedback]");
+    if (feedback)
+      feedback.textContent = document.documentElement.lang.startsWith("zh")
+        ? "示例清单已下载"
+        : "Example checklist downloaded";
   });
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) {
