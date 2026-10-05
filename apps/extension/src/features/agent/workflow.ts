@@ -4095,7 +4095,65 @@ export class AgentWorkflow {
             ).messages;
           },
           getContextCalibrationFactor,
-          onContextOverflow: updateContextOverflowCalibration,
+          onContextOverflow: async (estimatedPromptTokens, error) => {
+            if (
+              !(
+                error instanceof ProviderStreamError &&
+                error.providerCode === "context_window_preflight_overflow"
+              )
+            )
+              await updateContextOverflowCalibration(estimatedPromptTokens, error);
+            const snapshot = await this.requireSnapshot(initial.run.id);
+            const latestUserIndex = snapshot.messages.findLastIndex(
+              (message) =>
+                message.role === "user" &&
+                message.kind !== "background-tab-outcome" &&
+                isCompactionContent(message),
+            );
+            const through = snapshot.messages
+              .slice(0, latestUserIndex)
+              .findLast(isCompactionContent);
+            if (!through) throw error;
+            const mode = parseContextWindowUsage(error)?.promptTokens ? "normal" : "super";
+            await supervisor.transitionWith(
+              initial.run.id,
+              "compaction_requested",
+              { throughMessageId: through.id, reason: "context-overflow" },
+              (next) =>
+                AgentRunSchema.parse({
+                  ...next,
+                  compactionRequestedThroughMessageId: through.id,
+                  compactionRequestedMode: mode,
+                  compactionRequestedReason: "context-overflow",
+                }),
+            );
+            const compacted = await this.runRequestedCompaction(
+              initial.run.id,
+              active.controller.signal,
+            );
+            if (
+              !compacted ||
+              (await supervisor.getRun(initial.run.id))?.compactionRequestedThroughMessageId !==
+                undefined
+            )
+              throw error;
+            conversation = compacted.conversation;
+            messages.splice(0, messages.length, ...compacted.messages);
+            contextCalibrationByModel = ContextCalibrationMapSchema.parse(
+              conversation.stats?.contextCalibrationByModel ?? {},
+            );
+            return {
+              calibrationFactor: getContextCalibrationFactor(),
+              messages: buildRuntimeModelContext(
+                conversation,
+                messages,
+                researchMode,
+                this.options.tools,
+                runtime,
+                this.now(),
+              ).messages,
+            };
+          },
           steering: active.steering,
           signal: active.controller.signal,
           retry: {
@@ -4510,14 +4568,23 @@ export class AgentWorkflow {
     // The saved source boundary makes that request idempotent across recovery.
     if (
       runningSignal &&
-      this.isCompactedThrough(snapshot, requested, snapshot.run.compactionRequestedMode ?? "normal")
+      (this.isCompactedThrough(
+        snapshot,
+        requested,
+        snapshot.run.compactionRequestedMode ?? "normal",
+      ) ||
+        (snapshot.run.compactionRequestedReason === "context-overflow" &&
+          snapshot.messages.findLast((message) => message.contextSummary !== undefined)
+            ?.contextSummary?.sourceLastMessageId ===
+            snapshot.messages.findLast(isCompactionContent)?.id))
     ) {
       await this.clearCompactionRequest(runId);
       return snapshot;
     }
-    const throughMessageId = runningSignal
-      ? snapshot.messages.findLast(isCompactionContent)?.id
-      : requested;
+    const throughMessageId =
+      runningSignal && snapshot.run.compactionRequestedReason !== "context-overflow"
+        ? snapshot.messages.findLast(isCompactionContent)?.id
+        : requested;
     if (
       !throughMessageId ||
       this.isCompactedThrough(
@@ -4582,6 +4649,7 @@ export class AgentWorkflow {
         const {
           compactionRequestedThroughMessageId: _boundary,
           compactionRequestedMode: _mode,
+          compactionRequestedReason: _reason,
           ...rest
         } = next;
         return AgentRunSchema.parse(rest);

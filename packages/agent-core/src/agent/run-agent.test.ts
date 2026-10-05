@@ -501,6 +501,34 @@ describe("runAgent", () => {
     },
   );
 
+  it("does not send a recovered request whose fixed input still exceeds the calibrated budget", async () => {
+    const user = userMessage("latest user request".repeat(100));
+    const failure = new ProviderStreamError("PROVIDER_ERROR", "maximum context length exceeded");
+    const stream = vi.fn<ModelProvider["stream"]>(() => {
+      throw failure;
+    });
+    const provider: ModelProvider = {
+      profile: { ...new FixtureProvider([]).profile, contextWindow: 1000 },
+      stream,
+    };
+    await expect(
+      runAgent({
+        runId: createId("run"),
+        messages: [user],
+        tools: [],
+        provider,
+        dispatcher: {
+          async dispatch() {
+            return { ok: true };
+          },
+        },
+        onContextOverflow: async () => ({ calibrationFactor: 2, messages: [user] }),
+        async checkpoint() {},
+      }),
+    ).rejects.toMatchObject({ providerCode: "context_window_fixed_overflow" });
+    expect(stream).toHaveBeenCalledOnce();
+  });
+
   it("records an empty response as an incomplete model result", async () => {
     const original = userMessage();
     const checkpoints: AgentCheckpoint[] = [];

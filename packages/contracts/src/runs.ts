@@ -167,6 +167,7 @@ export const AgentRunSchema = z
     pendingAutoSteeringStopReason: z.string().trim().min(1).max(100).optional(),
     compactionRequestedThroughMessageId: MessageIdSchema.optional(),
     compactionRequestedMode: z.enum(["normal", "super"]).optional(),
+    compactionRequestedReason: z.enum(["tool", "context-overflow"]).optional(),
     usage: RunUsageSchema.default({
       turns: 0,
       inputTokens: 0,

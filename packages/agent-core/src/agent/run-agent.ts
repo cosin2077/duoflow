@@ -84,6 +84,11 @@ interface Usage {
   reasoningTokens?: number | null;
 }
 
+export interface ContextOverflowRecovery {
+  calibrationFactor: number;
+  messages: CanonicalMessage[];
+}
+
 export interface RunAgentOptions {
   runId: string;
   sessionId?: string;
@@ -113,7 +118,10 @@ export interface RunAgentOptions {
       currentMessageId?: CanonicalMessage["id"];
     },
   ): Promise<CanonicalMessage[] | undefined>;
-  onContextOverflow?(estimatedPromptTokens: number, error: unknown): number | Promise<number>;
+  onContextOverflow?(
+    estimatedPromptTokens: number,
+    error: unknown,
+  ): number | ContextOverflowRecovery | Promise<number | ContextOverflowRecovery>;
   checkpoint(checkpoint: AgentCheckpoint): Promise<void>;
   resolveToolCall?(call: {
     name: string;
@@ -644,11 +652,6 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       messages: requestMessages,
       tools: options.tools,
     });
-    await options.checkpoint({
-      type: "model-request",
-      estimatedPromptTokens,
-      contextWindow: resolveProviderContextWindow(options.provider.profile),
-    });
     const assistantIdentity = {
       id: MessageIdSchema.parse(createId("message")),
       createdAt: Date.now(),
@@ -685,6 +688,26 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
     };
     let round: CollectedRound;
     try {
+      const window = resolveProviderContextWindow(options.provider.profile);
+      const inputLimit = Math.max(
+        1,
+        Math.floor(window * 0.8) -
+          resolveProviderMaxOutputTokens(window, options.provider.profile.maxOutputTokens),
+      );
+      const factor = options.getContextCalibrationFactor?.() ?? 1;
+      if (options.onContextOverflow && estimatedPromptTokens * factor > inputLimit)
+        throw new ProviderStreamError(
+          "PROVIDER_ERROR",
+          "Maximum context length exceeded by the estimated complete input",
+          false,
+          undefined,
+          { providerCode: "context_window_preflight_overflow" },
+        );
+      await options.checkpoint({
+        type: "model-request",
+        estimatedPromptTokens,
+        contextWindow: window,
+      });
       round = await collectRoundWithRetry(
         options.provider,
         {
@@ -709,8 +732,14 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
       if (emittedProgress) throw error;
       if (isContextWindowExceededError(error) && options.onContextOverflow !== undefined) {
         const previousFactor = options.getContextCalibrationFactor?.() ?? 1;
-        const nextFactor = await options.onContextOverflow(estimatedPromptTokens, error);
-        if (nextFactor <= previousFactor) throw error;
+        const recovery = await options.onContextOverflow(estimatedPromptTokens, error);
+        const nextFactor = typeof recovery === "number" ? recovery : recovery.calibrationFactor;
+        if (typeof recovery === "number" && nextFactor <= previousFactor) throw error;
+        if (typeof recovery !== "number") {
+          if (recovery.messages.some((message) => message.conversationId !== conversationId))
+            throw new Error("Context recovery changed conversation ownership");
+          transcript.splice(0, transcript.length, ...recovery.messages);
+        }
         // Tools, status and prepared attachments are part of the rejected
         // provider request too. Reserve their observed overhead before selecting
         // history, so recalibration actually reduces the next full request.
@@ -725,11 +754,21 @@ export async function runAgent(options: RunAgentOptions): Promise<RunAgentResult
           messages: requestMessages,
           tools: options.tools,
         });
-        await options.checkpoint({
-          type: "model-request",
-          estimatedPromptTokens,
-          contextWindow: resolveProviderContextWindow(options.provider.profile),
-        });
+        const contextWindow = resolveProviderContextWindow(options.provider.profile);
+        const inputLimit = Math.max(
+          1,
+          Math.floor(contextWindow * 0.8) -
+            resolveProviderMaxOutputTokens(contextWindow, options.provider.profile.maxOutputTokens),
+        );
+        if (estimatedPromptTokens * nextFactor > inputLimit)
+          throw new ProviderStreamError(
+            "PROVIDER_ERROR",
+            "The recovered fixed model input still exceeds the context budget",
+            false,
+            undefined,
+            { providerCode: "context_window_fixed_overflow" },
+          );
+        await options.checkpoint({ type: "model-request", estimatedPromptTokens, contextWindow });
         round = await collectRoundWithRetry(
           options.provider,
           {

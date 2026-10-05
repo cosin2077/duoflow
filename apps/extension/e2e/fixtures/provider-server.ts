@@ -129,6 +129,13 @@ export class ProviderFixtureServer {
   sandboxPingRequests = 0;
   earlyStreamCloses = 0;
   readonly streamCloses = new Map<string, number>();
+  holdNextSummary = false;
+  heldSummaries = 0;
+  readonly contextRecoveryRequests: Array<{
+    prompt: string;
+    summarized: boolean;
+    contentChars: number;
+  }> = [];
   private primary?: Server;
   private secondary?: Server;
   private pending = new Set<ServerResponse>();
@@ -718,6 +725,26 @@ export class ProviderFixtureServer {
       }
       const count = (this.requests.get(prompt) ?? 0) + 1;
       this.requests.set(prompt, count);
+      if (
+        prompt === "AUTO_CONTEXT_RECOVER" ||
+        prompt === "AUTO_CONTEXT_FAIL" ||
+        prompt === "AUTO_CONTEXT_WORKER"
+      ) {
+        const summarized = JSON.stringify(messages).includes("conversation-summary");
+        this.contextRecoveryRequests.push({
+          prompt,
+          summarized,
+          contentChars: JSON.stringify(messages).length,
+        });
+        if (!summarized) {
+          response.writeHead(400, {
+            "content-type": "application/json",
+            "access-control-allow-origin": "*",
+          });
+          response.end(JSON.stringify({ error: { message: "Prompt exceeds max length" } }));
+          return;
+        }
+      }
       if (prompt === "OUTPUT_LEGACY_PARAMETER") {
         const outputLimit = parsed.max_completion_tokens ?? parsed.max_tokens;
         this.outputParameterAttempts.push({
@@ -878,6 +905,14 @@ export class ProviderFixtureServer {
         );
         response.write("data: [DONE]\n\n");
         // Keep the actual HTTP body open; only consumer cancellation ends it.
+        return;
+      }
+      if (this.holdNextSummary && String(messages[0]?.content).startsWith("你是对话摘要助手")) {
+        this.holdNextSummary = false;
+        this.heldSummaries++;
+        this.pending.add(response);
+        response.once("close", () => this.pending.delete(response));
+        response.write(": summary waiting\n\n");
         return;
       }
       const planned = this.agentResponder?.({ prompt, messages });
