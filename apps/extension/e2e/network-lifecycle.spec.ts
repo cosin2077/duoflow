@@ -1,0 +1,166 @@
+import type { ExtensionHarness } from "./fixtures/extension";
+import { expect, test } from "./fixtures/extension";
+import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
+
+async function networkTask(extension: ExtensionHarness, prompt: string) {
+  const oldCalls = new Set((await extension.toolCalls("network_log")).map(({ id }) => id));
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await extension.toolCalls("network_log")).find((call) => !oldCalls.has(call.id))?.status,
+    )
+    .toBe("committed");
+  await expect
+    .poll(async () => (await extension.runStatuses()).every((status) => status === "completed"))
+    .toBe(true);
+  const observation = (await extension.toolCalls("network_log")).find(
+    (call) => !oldCalls.has(call.id),
+  )?.observation;
+  if (!observation) throw new Error("Lifecycle network tool did not return a stored observation");
+  return JSON.parse(observation) as {
+    entries?: Array<{ type: string; phase?: string; url?: string }>;
+    cleared?: number;
+  };
+}
+function responder(input: {
+  prompt: string;
+  messages: Array<{ role?: string; content?: unknown }>;
+}) {
+  if (!input.prompt.startsWith("NETWORK_LIFECYCLE_")) return undefined;
+  const user = input.messages.findLastIndex(
+    (message) => message.role === "user" && message.content === input.prompt,
+  );
+  if (input.messages.slice(user + 1).some(({ role }) => role === "tool"))
+    return { content: "Network lifecycle completed" };
+  return {
+    name: "network_log",
+    args: input.prompt.endsWith("CLEAR") ? { clear: true } : { limit: 100 },
+  };
+}
+
+test("keeps network history and clear watermarks through actual Worker stops with an unchanged page", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = responder;
+  const marker = crypto.randomUUID();
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const nonce = await extension.page.evaluate(async (marker) => {
+      document.documentElement.dataset.networkLifecycleNonce = crypto.randomUUID();
+      await fetch(`/network-data?marker=${marker}-before`).then((response) => response.text());
+      return document.documentElement.dataset.networkLifecycleNonce;
+    }, marker);
+    expect(
+      (await networkTask(extension, "NETWORK_LIFECYCLE_BEFORE")).entries?.some(({ url }) =>
+        url?.includes(`${marker}-before`),
+      ),
+    ).toBe(true);
+    await stopExtensionWorkerWithoutNavigating(extension);
+    await extension.page.evaluate(async (marker) => {
+      await fetch(`/network-data?marker=${marker}-after`).then((response) => response.text());
+    }, marker);
+    const restored = await networkTask(extension, "NETWORK_LIFECYCLE_AFTER");
+    expect(restored.entries?.some(({ url }) => url?.includes(`${marker}-before`))).toBe(true);
+    expect(
+      restored.entries?.filter(
+        ({ url, phase }) => url?.includes(`${marker}-after`) && phase === "request",
+      ),
+    ).toHaveLength(1);
+    expect(await extension.page.locator("html").getAttribute("data-network-lifecycle-nonce")).toBe(
+      nonce,
+    );
+    await networkTask(extension, "NETWORK_LIFECYCLE_CLEAR");
+    await stopExtensionWorkerWithoutNavigating(extension);
+    expect(
+      (await networkTask(extension, "NETWORK_LIFECYCLE_EMPTY")).entries?.some(({ url }) =>
+        url?.includes(marker),
+      ),
+    ).toBe(false);
+    expect(await extension.page.locator("html").getAttribute("data-network-lifecycle-nonce")).toBe(
+      nonce,
+    );
+    expect(providerServer.networkDataRequests.get(`${marker}-before`)).toBe(1);
+    expect(providerServer.networkDataRequests.get(`${marker}-after`)).toBe(1);
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
+
+test.describe("actual back-forward cache", () => {
+  test.use({ backForwardCacheRequired: true });
+  test("restores the same document and its network history after a real BFCache round trip", async ({
+    extension,
+    providerServer,
+  }) => {
+    providerServer.agentResponder = responder;
+    const marker = crypto.randomUUID();
+    try {
+      await extension.configureProvider(providerServer.primaryUrl);
+      await extension.page.goto(`${providerServer.primaryUrl}/network-cache-page`);
+      await expect
+        .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkCacheShows")))
+        .toMatchObject([{ persisted: false }]);
+      const nonce = await extension.page.evaluate(async (marker) => {
+        await fetch(`/network-data?marker=${marker}`).then((response) => response.text());
+        return Reflect.get(window, "networkCacheNonce") as string;
+      }, marker);
+      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      expect(
+        (await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_BEFORE")).entries?.some(({ url }) =>
+          url?.includes(marker),
+        ),
+      ).toBe(true);
+      await extension.page.getByRole("link", { name: "Leave lifecycle page" }).click();
+      await expect(
+        extension.page.getByText("Lifecycle destination", { exact: true }),
+      ).toBeVisible();
+      await extension.page.goBack({ waitUntil: "commit" });
+      await expect
+        .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkCacheShows")))
+        .toMatchObject([{ persisted: false }, { persisted: true }]);
+      expect(await extension.page.evaluate(() => Reflect.get(window, "networkCacheNonce"))).toBe(
+        nonce,
+      );
+      if (await extension.page.getByRole("button", { name: "打开 Web Assist" }).isVisible())
+        await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      const restored = await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_AFTER");
+      expect(restored.entries?.some(({ url }) => url?.includes(marker))).toBe(true);
+      expect(
+        restored.entries?.filter(({ url, phase }) => url?.includes(marker) && phase === "request"),
+      ).toHaveLength(1);
+      expect(providerServer.networkDataRequests.get(marker)).toBe(1);
+      await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_CLEAR");
+      await extension.page.getByRole("link", { name: "Leave lifecycle page" }).click();
+      await expect(
+        extension.page.getByText("Lifecycle destination", { exact: true }),
+      ).toBeVisible();
+      await extension.page.goBack({ waitUntil: "commit" });
+      await expect
+        .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkCacheShows")))
+        .toMatchObject([{ persisted: false }, { persisted: true }, { persisted: true }]);
+      expect(await extension.page.evaluate(() => Reflect.get(window, "networkCacheNonce"))).toBe(
+        nonce,
+      );
+      if (await extension.page.getByRole("button", { name: "打开 Web Assist" }).isVisible())
+        await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      const empty = await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_EMPTY");
+      expect(empty.entries?.some(({ url }) => url?.includes(marker))).toBe(false);
+      const fresh = `${marker}-fresh`;
+      await extension.page.evaluate(async (fresh) => {
+        await fetch(`/network-data?marker=${fresh}`).then((response) => response.text());
+      }, fresh);
+      const after = await networkTask(extension, "NETWORK_LIFECYCLE_CACHE_FRESH");
+      expect(
+        after.entries?.filter(({ url, phase }) => url?.includes(fresh) && phase === "request"),
+      ).toHaveLength(1);
+      expect(providerServer.networkDataRequests.get(marker)).toBe(1);
+      expect(providerServer.networkDataRequests.get(fresh)).toBe(1);
+    } finally {
+      delete providerServer.agentResponder;
+    }
+  });
+});

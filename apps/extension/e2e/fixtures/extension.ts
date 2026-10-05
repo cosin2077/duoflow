@@ -125,6 +125,7 @@ interface TestFixtures {
 
 interface TestOptions {
   nativeMessagingRequired: boolean;
+  backForwardCacheRequired: boolean;
 }
 
 interface WorkerFixtures {
@@ -153,6 +154,7 @@ async function trustedRpc(page: Page, method: string, params: unknown): Promise<
 
 export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
   nativeMessagingRequired: [false, { option: true }],
+  backForwardCacheRequired: [false, { option: true }],
   providerServer: [
     // biome-ignore lint/correctness/noEmptyPattern: Playwright requires the fixture dependency parameter.
     async ({}, use) => {
@@ -166,7 +168,7 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
     },
     { scope: "worker" },
   ],
-  extension: async ({ nativeMessagingRequired, providerServer }, use) => {
+  extension: async ({ nativeMessagingRequired, backForwardCacheRequired, providerServer }, use) => {
     await assertExtensionBuild({
       extensionPath: EXTENSION_PATH,
       expectedVersion: WEB_ASSIST_VERSION,
@@ -201,7 +203,10 @@ export const test = base.extend<TestFixtures & TestOptions, WorkerFixtures>({
       channel: "chromium",
       downloadsPath,
       viewport: { width: 1280, height: 900 },
-      ignoreDefaultArgs: ["--disable-extensions"],
+      ignoreDefaultArgs: [
+        "--disable-extensions",
+        ...(backForwardCacheRequired ? ["--disable-back-forward-cache"] : []),
+      ],
       env: { ...processEnvironment, HOME: nativeHome },
       args: [
         `--disable-extensions-except=${extensionPath}`,

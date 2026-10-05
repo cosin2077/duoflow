@@ -164,6 +164,7 @@ export class ProviderFixtureServer {
   private secondary?: Server;
   private pending = new Set<ServerResponse>();
   readonly barrierRequests = new Map<string, number>();
+  readonly networkDataRequests = new Map<string, number>();
   private barrierResponses = new Map<string, ServerResponse>();
   primaryUrl = "";
   secondaryUrl = "";
@@ -213,6 +214,9 @@ export class ProviderFixtureServer {
     this.primary = createServer(async (request, response) => {
       response.setHeader("access-control-allow-origin", "*");
       if (request.url?.startsWith("/network-data")) {
+        const marker = new URL(request.url, "http://fixture.test").searchParams.get("marker");
+        if (marker)
+          this.networkDataRequests.set(marker, (this.networkDataRequests.get(marker) ?? 0) + 1);
         response.setHeader("content-type", "application/json");
         response.end(
           JSON.stringify({
@@ -220,6 +224,28 @@ export class ProviderFixtureServer {
             password: "fixture-response-secret",
           }),
         );
+        return;
+      }
+      if (request.url === "/network-cache-page") {
+        response.setHeader("cache-control", "public, max-age=60");
+        response.end(
+          html(
+            "Network cache lifecycle",
+            '<script src="/network-cache-state.js"></script><main><a href="/network-cache-next">Leave lifecycle page</a></main>',
+          ),
+        );
+        return;
+      }
+      if (request.url === "/network-cache-state.js") {
+        response.setHeader("content-type", "text/javascript");
+        response.end(
+          `window.networkCacheNonce = crypto.randomUUID(); window.networkCacheShows = []; addEventListener('pageshow', event => window.networkCacheShows.push({ persisted: event.persisted, nonce: window.networkCacheNonce }));`,
+        );
+        return;
+      }
+      if (request.url === "/network-cache-next") {
+        response.setHeader("cache-control", "public, max-age=60");
+        response.end(html("Network cache destination", "<main>Lifecycle destination</main>"));
         return;
       }
       if (request.url?.startsWith("/network-barrier-hold/")) {
