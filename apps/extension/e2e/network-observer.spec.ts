@@ -595,3 +595,234 @@ for (const apiDescriptor of ["data", "accessor"] as const) {
     }
   });
 }
+
+test("keeps real page responses usable when diagnostic headers, clone or sampling fail", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "NETWORK_DIAGNOSTIC_FAILURE") return undefined;
+    return messages.some(({ role }) => role === "tool")
+      ? { content: "Diagnostic failure verified" }
+      : { name: "network_log", args: { type: "fetch", limit: 100 } };
+  };
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.context.addInitScript(() => {
+      const original = window.fetch;
+      window.fetch = async function (...args) {
+        const response = await Reflect.apply(original, this, args);
+        const mode = new URL(String(args[0]), location.href).searchParams.get("diagnostic");
+        if (mode === "headers-property")
+          Object.defineProperty(response, "headers", {
+            get() {
+              throw Error("fixture headers unavailable");
+            },
+          });
+        else if (mode === "content-type" || mode === "content-length") {
+          const originalGet = response.headers.get.bind(response.headers);
+          response.headers.get = (name) => {
+            if (name === mode) throw Error("fixture header unavailable");
+            return originalGet(name);
+          };
+        } else if (mode === "clone")
+          response.clone = () => {
+            throw Error("fixture clone unavailable");
+          };
+        else if (mode === "body-read")
+          response.clone = () =>
+            new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(Error("fixture sample unavailable"));
+                },
+              }),
+            );
+        return response;
+      };
+    });
+    await extension.page.reload();
+    const marker = crypto.randomUUID();
+    const modes = [
+      "headers-property",
+      "content-type",
+      "content-length",
+      "clone",
+      "body-read",
+      "no-body",
+    ];
+    const results = await extension.page.evaluate(
+      async ({ marker, modes }) => {
+        const results = [];
+        for (const mode of modes) {
+          const response = await fetch(
+            `/${mode === "no-body" ? "network-no-body" : "network-data"}?marker=${marker}-${mode}&diagnostic=${mode}`,
+          );
+          results.push({ mode, status: response.status, text: await response.text() });
+        }
+        return results;
+      },
+      { marker, modes },
+    );
+    for (const result of results) {
+      expect(result.status).toBe(result.mode === "no-body" ? 204 : 200);
+      if (result.mode === "no-body") expect(result.text).toBe("");
+      else expect(result.text).toContain("network-fixture-response");
+    }
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const observation = await readNetwork(extension, "NETWORK_DIAGNOSTIC_FAILURE");
+    const entries = (
+      JSON.parse(observation) as {
+        entries: Array<{
+          phase?: string;
+          url?: string;
+          summary?: string;
+          status?: number;
+          note?: string;
+        }>;
+      }
+    ).entries;
+    for (const mode of modes) {
+      const matching = entries.filter(({ url }) => url?.includes(`${marker}-${mode}`));
+      expect(matching.filter(({ phase }) => phase === "request")).toHaveLength(1);
+      expect(matching.filter(({ phase }) => phase === "response")).toHaveLength(1);
+      const response = matching.find(({ phase }) => phase === "response");
+      if (mode === "clone" || mode === "body-read") {
+        expect(response?.note).toBe("response body unavailable");
+        expect(response?.summary).toBeUndefined();
+      } else if (mode === "no-body") expect(response?.summary).toBe("");
+      else expect(response?.summary).toContain("network-fixture-response");
+      expect(providerServer.networkDataRequests.get(`${marker}-${mode}`)).toBe(1);
+    }
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
+
+test("recovers an initially rejected XHR slot on readiness without stacking successful fetch hooks", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "NETWORK_RETRY_READY") return undefined;
+    return messages.some(({ role }) => role === "tool")
+      ? { content: "Retry verified" }
+      : { name: "network_log", args: { limit: 100 } };
+  };
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.context.addInitScript(() => {
+      const state = {
+        reject: true,
+        accepted: 0,
+        failed: 0,
+        originalNative: Function.prototype.toString
+          .call(XMLHttpRequest.prototype.send)
+          .includes("[native code]"),
+      };
+      Reflect.set(window, "networkRetryFixture", state);
+      const original = XMLHttpRequest.prototype.send;
+      let current = original;
+      Object.defineProperty(XMLHttpRequest.prototype, "send", {
+        configurable: true,
+        get() {
+          return current;
+        },
+        set(value: typeof original) {
+          if (value !== original && state.reject) {
+            state.failed++;
+            throw Error("fixture temporary XHR install rejection");
+          }
+          if (value !== original) state.accepted++;
+          current = value;
+        },
+      });
+    });
+    await extension.page.reload();
+    await expect
+      .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture").failed))
+      .toBeGreaterThan(0);
+    const marker = crypto.randomUUID();
+    await extension.page.evaluate(() => {
+      Reflect.get(window, "networkRetryFixture").reject = false;
+      window.postMessage({ channel: "web-assist-page-observer.v1", direction: "ready" }, "*");
+    });
+    await expect
+      .poll(() =>
+        extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture").accepted),
+      )
+      .toBe(1);
+    await extension.page.evaluate(async (marker) => {
+      window.postMessage({ channel: "web-assist-page-observer.v1", direction: "ready" }, "*");
+      await (await fetch(`/network-data?marker=${marker}-fetch`)).text();
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("GET", `/network-data?marker=${marker}-xhr`);
+        xhr.onload = () => {
+          if (xhr.responseText.includes("network-fixture-response")) resolve();
+          else reject(Error("fixture original XHR response missing"));
+        };
+        xhr.onerror = () => reject(Error("fixture XHR failed"));
+        xhr.send();
+      });
+    }, marker);
+    expect(
+      await extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture")),
+    ).toMatchObject({ originalNative: true, accepted: 1 });
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const observation = await readNetwork(extension, "NETWORK_RETRY_READY");
+    const entries = (
+      JSON.parse(observation) as { entries: Array<{ type?: string; phase?: string; url?: string }> }
+    ).entries;
+    for (const type of ["fetch", "xhr"]) {
+      for (const phase of ["request", "response"])
+        expect(
+          entries.filter(
+            (entry) =>
+              entry.type === type &&
+              entry.phase === phase &&
+              entry.url?.includes(`${marker}-${type}`),
+          ),
+        ).toHaveLength(1);
+      expect(providerServer.networkDataRequests.get(`${marker}-${type}`)).toBe(1);
+    }
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
+
+test("rejects same-origin iframe diagnostic messages while retaining the top document record", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "NETWORK_IFRAME_BOUNDARY") return undefined;
+    return messages.some(({ role }) => role === "tool")
+      ? { content: "Iframe source verified" }
+      : { name: "network_log", args: { limit: 100 } };
+  };
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    const marker = crypto.randomUUID();
+    await extension.page.evaluate(async (marker) => {
+      const frame = document.createElement("iframe");
+      frame.src = "/basic";
+      await new Promise<void>((resolve) => {
+        frame.onload = () => resolve();
+        document.body.append(frame);
+      });
+      if (!frame.contentWindow) throw Error("fixture iframe missing");
+      frame.contentWindow.eval(
+        `parent.postMessage(${JSON.stringify({ channel: "web-assist-page-observer.v1", direction: "observation", sequence: 999, entry: { type: "fetch", phase: "request", url: `/iframe-forged-${marker}`, timestamp: Date.now() } })}, "*")`,
+      );
+      await (await fetch(`/network-data?marker=${marker}-top`)).text();
+    }, marker);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const observation = await readNetwork(extension, "NETWORK_IFRAME_BOUNDARY");
+    expect(observation).not.toContain(`/iframe-forged-${marker}`);
+    expect(observation).toContain(`${marker}-top`);
+    expect(providerServer.networkDataRequests.get(`${marker}-top`)).toBe(1);
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});

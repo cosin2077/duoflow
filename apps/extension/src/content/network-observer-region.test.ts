@@ -48,6 +48,7 @@ function harness(
   kind: "upstream" | "native",
   options: {
     fetchFailure?: boolean;
+    rejectInstallation?: boolean;
     constructorFailure?: boolean;
     xhrFailure?: "open" | "send" | "header";
     apiDescriptor?: "data" | "accessor" | "bound-accessor" | "normalized-accessor";
@@ -143,6 +144,7 @@ function harness(
     },
   });
   let apiRestored = () => true;
+  let rejectInstallation = options.rejectInstallation ?? false;
   if (options.lockedApi) {
     const [owner, name] =
       options.lockedApi === "xhr-open"
@@ -169,6 +171,8 @@ function harness(
                 : currentValue;
             },
             set(value: unknown) {
+              if (rejectInstallation && value !== originalValue)
+                throw Error("fixture temporary install failure");
               assignedValue = value;
               currentValue =
                 options.apiDescriptor === "normalized-accessor" && typeof value === "function"
@@ -268,6 +272,9 @@ function harness(
     calls,
     rows,
     apiRestored,
+    recoverInstallation() {
+      rejectInstallation = false;
+    },
     document: documentFixture,
     install,
     installDom,
@@ -289,10 +296,14 @@ function harness(
       if (kind === "upstream") vm.runInContext("regionPush", requireContext())(entry);
       else Reflect.apply(Reflect.get(requireObserver(), "push"), observer, [entry]);
     },
-    message(data: Record<string, unknown>, origin = target.location.origin) {
+    message(
+      data: Record<string, unknown>,
+      origin = target.location.origin,
+      messageSource: MessageEventSource = target as unknown as MessageEventSource,
+    ) {
       target.dispatchEvent(
         new MessageEvent("message", {
-          source: target as unknown as MessageEventSource,
+          source: messageSource,
           origin,
           data,
         }),
@@ -549,6 +560,161 @@ describe("remaining complete pinned network region behaviors", () => {
       }
     },
   );
+  it.each([
+    "fetch",
+    "WebSocket",
+    "EventSource",
+    "xhr-open",
+    "xhr-send",
+    "xhr-header",
+    "ws-send",
+  ] as const)(
+    "retries a temporarily rejected %s slot without stacking already installed wrappers",
+    async (lockedApi) => {
+      const oracle = harness("upstream", {
+        lockedApi,
+        apiDescriptor: "accessor",
+        rejectInstallation: true,
+      });
+      const native = harness("native", {
+        lockedApi,
+        apiDescriptor: "accessor",
+        rejectInstallation: true,
+      });
+      try {
+        for (const h of [oracle, native]) {
+          h.recoverInstallation();
+          h.install();
+          h.install();
+          if (lockedApi === "fetch") await h.target.fetch("https://region.test/recovered");
+          else if (lockedApi === "EventSource") {
+            const stream = new h.target.EventSource("/recovered");
+            stream.dispatchEvent(new MessageEvent("message", { data: "recovered" }));
+          } else if (lockedApi === "WebSocket" || lockedApi === "ws-send") {
+            const socket = new h.target.WebSocket("wss://region.test/recovered");
+            socket.send("recovered");
+          } else {
+            const xhr = new h.target.XMLHttpRequest();
+            xhr.open("GET", "/recovered");
+            xhr.setRequestHeader("x-fixture", "recovered");
+            xhr.send("recovered");
+            xhr.dispatchEvent(new Event("load"));
+          }
+        }
+        await vi.waitFor(() => expect(native.rows).toHaveLength(2));
+        expect(oracle.rows.length).toBeGreaterThanOrEqual(2);
+        expect(native.calls.map(({ name }) => name)).toEqual(oracle.calls.map(({ name }) => name));
+        expect(native.rows[0]?.url).toContain("recovered");
+        if (lockedApi.startsWith("xhr-"))
+          expect(native.rows[0]?.headers).toEqual({ "x-fixture": "recovered" });
+        native.dispose();
+        expect(native.apiRestored()).toBe(true);
+      } finally {
+        native.dispose();
+        oracle.dispose();
+      }
+    },
+  );
+
+  it("retries the unchanged failed fetch slot on a receiver readiness handshake", async () => {
+    const native = harness("native", {
+      lockedApi: "fetch",
+      apiDescriptor: "accessor",
+      rejectInstallation: true,
+    });
+    try {
+      native.recoverInstallation();
+      native.message({ channel: PAGE_OBSERVER_CHANNEL, direction: "ready" });
+      const recovered = native.target.fetch;
+      native.install();
+      expect(native.target.fetch).toBe(recovered);
+      await native.target.fetch("https://region.test/ready-recovery");
+      await vi.waitFor(() => expect(native.rows).toHaveLength(2));
+      expect(native.calls).toHaveLength(1);
+    } finally {
+      native.dispose();
+    }
+  });
+
+  it("does not reclaim a failed slot after the page replaces its API", async () => {
+    const native = harness("native", {
+      lockedApi: "fetch",
+      apiDescriptor: "accessor",
+      rejectInstallation: true,
+    });
+    const host = vi.fn<typeof fetch>(async () => new Response("host replacement"));
+    try {
+      native.recoverInstallation();
+      native.target.fetch = host;
+      native.install();
+      native.message({ channel: PAGE_OBSERVER_CHANNEL, direction: "ready" });
+      expect(native.target.fetch).toBe(host);
+      expect(await (await native.target.fetch("https://region.test/replacement")).text()).toBe(
+        "host replacement",
+      );
+      expect(host).toHaveBeenCalledOnce();
+      expect(native.rows).toEqual([]);
+      native.dispose();
+      expect(native.target.fetch).toBe(host);
+    } finally {
+      native.dispose();
+    }
+  });
+
+  it.each(["data-web-assist-pointer-root", "data-web-assist-hook-approval"])(
+    "excludes owned %s controls from page click diagnostics",
+    (attribute) => {
+      vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+      const native = harness("native");
+      try {
+        native.installDom();
+        const host = native.document.createElement("div");
+        host.setAttribute(attribute, "");
+        const button = native.document.createElement("button");
+        button.textContent = "Owned control";
+        host.append(button);
+        native.document.body.append(host);
+        native.click({ isTrusted: true, target: host });
+        native.click({ isTrusted: true, target: button });
+        expect(native.read()).toEqual([]);
+      } finally {
+        native.dispose();
+      }
+    },
+  );
+
+  it("documents the top-document source boundary against same-origin iframe diagnostics", () => {
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([]);
+    const oracle = harness("upstream"),
+      native = harness("native");
+    try {
+      const frameSource = new EventTarget() as unknown as MessageEventSource;
+      for (const h of [oracle, native]) {
+        h.installDom();
+        h.message(
+          {
+            webAssistNetwork: 1,
+            channel: PAGE_OBSERVER_CHANNEL,
+            direction: "observation",
+            sequence: 1,
+            type: "fetch",
+            phase: "req",
+            url: "/iframe",
+            timestamp: 1,
+            entry: { type: "fetch", phase: "request", url: "/iframe", timestamp: 1 },
+          },
+          h.target.location.origin,
+          frameSource,
+        );
+      }
+      expect(oracle.read()).toHaveLength(1);
+      expect(native.read()).toEqual([]);
+    } finally {
+      oracle.dispose();
+      native.dispose();
+    }
+  });
+
   it("makes repeated installation idempotent", () => {
     const oracle = harness("upstream");
     const native = harness("native");
