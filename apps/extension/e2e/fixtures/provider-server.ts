@@ -587,6 +587,13 @@ export class ProviderFixtureServer {
         response.end(JSON.stringify({ ok: false, error: "not found" }));
         return;
       }
+      if (request.url === "/sandbox-blocked") {
+        response.setHeader("content-security-policy", "script-src 'none'");
+        response.end(
+          html("Blocked Sandbox Fixture", "<main><h1>Blocked Sandbox Fixture</h1></main>"),
+        );
+        return;
+      }
       if (request.url === "/basic") {
         response.end(
           html(

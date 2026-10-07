@@ -2,6 +2,7 @@ import { readUpstreamFile } from "../../../../../scripts/upstream-snapshot.mjs";
 import "fake-indexeddb/auto";
 
 import { Blob as NodeBlob } from "node:buffer";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
@@ -2856,38 +2857,99 @@ describe("complete browser Agent tools", () => {
     });
   });
 
-  it("matches upstream Function-body syntax before script sandbox execution", async () => {
+  it("rejects non-classic-script syntax before sandbox execution for upstream 0.78.13", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);
-    const send = vi.fn(async () => ({
-      errors: [
-        {
-          type: "js-error" as const,
-          severity: "error" as const,
-          message: "Uncaught SyntaxError in classic script",
-        },
-      ],
-      timedOut: false,
-    }));
+    const send = vi.fn(async () => ({ errors: [], timedOut: false }));
     const registry = createRegistry(database, { send });
-
-    for (const [index, code] of ["return 1;", "new.target;"].entries()) {
+    for (const code of [
+      "return 1;",
+      "new.target;",
+      "await Promise.resolve();",
+      "export const value = 1;",
+    ]) {
       const result = await execute(registry, "verify_js", { code });
-
       expect(JSON.parse(result.observation)).toMatchObject({
         valid: false,
-        errors: ["Uncaught SyntaxError in classic script"],
-      });
-      expect(send).toHaveBeenNthCalledWith(index + 1, expect.anything(), {
-        type: "verifyCode",
-        kind: "javascript",
-        source: code,
-        timeout: 8_000,
-        visual: false,
+        errors: [expect.any(String)],
       });
     }
+    expect(send).not.toHaveBeenCalled();
   });
-
+  it("compares classic-script acceptance with the pinned 0.78.13 parser without evaluating code", async () => {
+    const commit = "8dcf9eecec288abcf55e9ce8f3055e094d0535aa";
+    const source = (
+      await readUpstreamFile("userscript/tampermonkey.web-assist.js", process.cwd(), commit)
+    ).toString("utf8");
+    const start = source.indexOf("  function parseJavaScriptSyntax(");
+    const end = source.indexOf("\n  }", start) + 4;
+    if (start < 0 || end < 4) throw new Error("Pinned parser missing");
+    const parser = source.slice(start, end);
+    const parserModuleStart = source.indexOf("  const JS_SYNTAX_PARSER =");
+    if (parserModuleStart < 0 || parserModuleStart >= start)
+      throw new Error("Pinned Acorn parser missing");
+    const parserModule = source.slice(parserModuleStart, start);
+    expect(createHash("sha256").update(parserModule).digest("hex")).toBe(
+      "344fc79394cdb0fee24e0db34cc214e66e8853593336e35a3784799f9511c731",
+    );
+    expect(createHash("sha256").update(parser).digest("hex")).toBe(
+      "81ae25a1c7d0f11f59efc4267ed65cb3165dea7c539c3209c59e7c1366651c84",
+    );
+    const upstream = runInNewContext(
+      `${parserModule}\n${parser}; (source) => { try { parseJavaScriptSyntax(source); return true; } catch { return false; } }`,
+      {
+        extensionError: (code: string, message: string) =>
+          Object.assign(new Error(message), { code }),
+      },
+    ) as (source: string) => boolean;
+    const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+    databases.push(database);
+    const send = vi.fn(async () => ({ errors: [], timedOut: false }));
+    const registry = createRegistry(database, { send });
+    for (const code of [
+      "return 1;",
+      "new.target;",
+      "await Promise.resolve();",
+      "export const x=1;",
+      "import x from 'fixture';",
+      "const x=1;",
+      "(async()=>await Promise.resolve())();",
+      "function f(){return new.target;}",
+      "globalThis.parserFixtureWasExecuted = true;",
+    ]) {
+      const native = JSON.parse((await execute(registry, "verify_js", { code })).observation);
+      expect(native.valid).toBe(upstream(code));
+    }
+    expect(Reflect.get(globalThis, "parserFixtureWasExecuted")).toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+  it.each(["verify_html", "verify_js"])(
+    "%s propagates an unavailable verification bridge",
+    async (name) => {
+      const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
+      databases.push(database);
+      const send = vi.fn(async () => ({
+        errors: [
+          {
+            type: "verification-unavailable",
+            severity: "error",
+            message: "verification bridge unavailable",
+          },
+        ],
+        timedOut: false,
+      }));
+      const registry = createRegistry(database, { send });
+      const result = await execute(
+        registry,
+        name,
+        name === "verify_html" ? { html: "<main>Fixture</main>" } : { code: "void 0;" },
+      );
+      expect(JSON.parse(result.observation)).toMatchObject({
+        valid: false,
+        errors: ["verification bridge unavailable"],
+      });
+    },
+  );
   it("reports empty HTML bodies and external image or script dependencies", async () => {
     const database = new WebAssistDatabase(`complete-tools-${crypto.randomUUID()}`);
     databases.push(database);

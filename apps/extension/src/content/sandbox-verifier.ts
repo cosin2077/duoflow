@@ -1,5 +1,10 @@
 export interface SandboxVerificationIssue {
-  type: "js-error" | "unhandledrejection" | "console-error" | "resource-error";
+  type:
+    | "js-error"
+    | "unhandledrejection"
+    | "console-error"
+    | "resource-error"
+    | "verification-unavailable";
   severity: "error" | "warning";
   message: string;
 }
@@ -36,7 +41,7 @@ export function closeSandboxVerification(document: Document, id: string): boolea
 }
 
 function bridgeSource(channel: string): string {
-  return `(function(){const channel=${JSON.stringify(channel)};const post=(type,message)=>parent.postMessage({channel,type,message:String(message||"").slice(0,500)},"*");addEventListener("error",event=>{if(event.target&&event.target!==window){const target=event.target;post("resource-error","Resource failed: "+(target.src||target.href||target.tagName||"unknown"));return;}post("js-error",event.message||"Unknown runtime error")},true);addEventListener("unhandledrejection",event=>post("unhandledrejection",event.reason?.message||event.reason||"Unhandled rejection"));const original=console.error.bind(console);console.error=(...args)=>{post("console-error",args.map(value=>value?.message||String(value)).join(" "));original(...args)};try{window.alert=window.confirm=window.prompt=()=>undefined}catch{};})();`;
+  return `(function(){const channel=${JSON.stringify(channel)};const post=(type,message)=>parent.postMessage({channel,type,message:String(message||"").slice(0,500)},"*");addEventListener("error",event=>{if(event.target&&event.target!==window){const target=event.target;post("resource-error","Resource failed: "+(target.src||target.href||target.tagName||"unknown"));return;}post("js-error",event.message||"Unknown runtime error")},true);addEventListener("unhandledrejection",event=>post("unhandledrejection",event.reason?.message||event.reason||"Unhandled rejection"));const original=console.error.bind(console);console.error=(...args)=>{post("console-error",args.map(value=>value?.message||String(value)).join(" "));original(...args)};try{window.alert=window.confirm=window.prompt=()=>undefined}catch{};post("ready","");})();`;
 }
 
 export function buildSandboxVerificationDocument(
@@ -102,6 +107,7 @@ export function verifyInSandbox(
       : `position:fixed;left:-10000px;top:0;width:${width}px;height:${height}px;border:0;visibility:hidden`;
     const errors: SandboxVerificationIssue[] = [];
     let finished = false;
+    let bridgeReady = false;
     let settleTimer: number | undefined;
     let collectionTimer: number | undefined;
     let timeoutTimer: number | undefined;
@@ -119,8 +125,15 @@ export function verifyInSandbox(
       if (collectionTimer !== undefined) view.clearTimeout(collectionTimer);
       view.removeEventListener("message", onMessage);
       iframe.removeEventListener("load", onLoad);
+      if (!bridgeReady) {
+        errors.push({
+          type: "verification-unavailable",
+          severity: "error",
+          message: "验证iframe的错误监听桥未启动（可能被CSP拦截），无法判定代码运行成功",
+        });
+      }
       let preview: SandboxVerificationResult["preview"];
-      if (input.visual) {
+      if (input.visual && bridgeReady) {
         const id = `verification-${crypto.randomUUID()}`;
         const bounds = iframe.getBoundingClientRect();
         const timer = view.setTimeout(() => closeSandboxVerification(document, id), 30_000);
@@ -159,10 +172,14 @@ export function verifyInSandbox(
         typeof event.data !== "object" ||
         event.data === null ||
         event.data.channel !== channel ||
-        !["js-error", "unhandledrejection", "console-error", "resource-error"].includes(
+        !["ready", "js-error", "unhandledrejection", "console-error", "resource-error"].includes(
           event.data.type,
         )
       ) {
+        return;
+      }
+      if (event.data.type === "ready") {
+        bridgeReady = true;
         return;
       }
       const type = event.data.type as SandboxVerificationIssue["type"];
@@ -171,6 +188,7 @@ export function verifyInSandbox(
         severity:
           type === "js-error" ||
           type === "unhandledrejection" ||
+          type === "resource-error" ||
           (type === "console-error" && input.kind === "javascript")
             ? "error"
             : "warning",

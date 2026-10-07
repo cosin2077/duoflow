@@ -46,7 +46,13 @@ const SandboxVerificationSchema = z
     errors: z.array(
       z
         .object({
-          type: z.enum(["js-error", "unhandledrejection", "console-error", "resource-error"]),
+          type: z.enum([
+            "js-error",
+            "unhandledrejection",
+            "console-error",
+            "resource-error",
+            "verification-unavailable",
+          ]),
           severity: z.enum(["error", "warning"]),
           message: z.string(),
         })
@@ -137,10 +143,8 @@ function htmlVerification(source: string): {
 
 function jsVerification(source: string): { valid: boolean; errors: string[] } {
   try {
-    // Upstream uses new Function(source), which parses a function body rather than a Script.
-    // Keep this parse-only so MV3 CSP does not need eval/new Function, while matching its
-    // function-body grammar (including top-level return and new.target).
-    parseJavaScript(`function __webAssistVerify__(){\n${source}\n}`, {
+    // Validate the same classic-script grammar that the sandbox actually executes.
+    parseJavaScript(source, {
       ecmaVersion: "latest",
       sourceType: "script",
     });
@@ -496,7 +500,7 @@ export function registerFileTools(
     .register(
       defineTool(
         "verify_js",
-        "静态解析 JavaScript 产物，并在唯一源 sandbox 中捕获运行时异常",
+        "按浏览器普通script语法静态解析JavaScript，再在唯一源sandbox中捕获运行时、Promise和资源错误；顶层return/await、import/export需改用对应执行环境，验证桥未启动时返回失败",
         objectParameters(
           {
             code: { type: "string" },
