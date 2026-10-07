@@ -16,6 +16,7 @@
 | Script/Tool函数解析、审批前预检、共享参数schema与直接/call_tool约束 | 已实施完整支持关键字与固定源码差分；版本/源码/权限/取消继续复验，run_now真实失败传播；本机MV3证据见qa，完整区域仍mapped |
 | 会话JSONL及浏览器观察轨迹 | 已随3e0d142合入main0ed8e21：实际请求/聚合响应、分类JSONL压缩ZIP和有界页面观察；两轴及本机MV3已验，完整区域仍mapped，证据见qa |
 | 会话行最近LLM请求JSON导出、CSP沙箱viewer | 已合入main0ed8e21；HTTP原文、真实Worker停止后下载、停录拒绝旧请求、沙箱文本预览和原图字节通过本机MV3验证；默认手动开启是登记差异，真实账号与全区域仍待验 |
+| 网络安装恢复与编辑区过滤 | ea5d05f补齐API getter/失败slot/同步ready、头部和采样异常；固定8dc真实DOM/privacy函数及15项本机MV3通过，完整网络region继续mapped |
 | Main/Inline操作指针同步、明确暂停及隐藏撤销、内嵌离线Logo | 768ae9c/74d53dd已随9c5ce32合入main；固定源状态差分及六项本机MV3通过；普通点击/输入不暂停，指针控件视口内定位并避让入口；全区域及真实环境仍待验 |
 
 ## 固定基线
@@ -65,7 +66,7 @@
 | DOM 快照/正文/稳定引用 | `content/{dom-snapshot,page-content,executor}.ts` | 有界快照、文本块、引用/文档授权；完整长页、虚拟列表/OOPIF 为差分项 |
 | 点击/输入/滚动/上传 | `content/dom-actions.ts`、`features/page-control/cdp/trusted-input.ts` | DOM 与 CDP、敏感字段守卫、文件上传限制；设备与真实站点待验 |
 | 鼠标活动 | `content/mouse-activity.ts` | 账本唯一 Client oracle-verified 区；不扩大为全部输入链验收 |
-| 网络/console/页面源码 | `content/network-observer.ts`、`features/page-control/cdp`、`features/page-source` | MAIN持续观察，固定区域差分补强与实际MV3九项网络/Worker/BFCache通过；点击唯一selector、渲染文本和可写API描述符修复；完整区域及跨target组合仍待验 |
+| 网络/console/页面源码 | `content/network-observer.ts`、`features/page-control/cdp`、`features/page-source` | MAIN持续观察，固定区域差分补强与实际MV3九项网络/Worker/BFCache通过；点击唯一selector、渲染文本和可写API描述符修复；失败槽/八类getter/同步ready和最新编辑区过滤已补齐；同源iframe拒绝是明确原生差异；完整区域及跨target组合仍待验 |
 | DOM/CSS/UI 修改 | `content/page-modifications.ts`、`features/agent/page-modification-tools.ts` | 白名单、owner 归属与撤销；宿主样式和所有 UI 状态未完整比较 |
 | 截图/附件/产物/verify | `features/capture`、`features/artifacts`、`features/agent/file-tools.ts`、`content/sandbox-verifier.ts` | 区域/全页、Artifact、sandbox 静态/运行验证；真实视觉模型与 parser 边界待验 |
 | 文件工作区/分支 | `features/agent/{file-system,file-system-tools,workflow}.ts` | 分块、版本、授权、fork remap/回滚；本机浏览器分支复制并重读通过 |
