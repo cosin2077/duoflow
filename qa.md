@@ -265,3 +265,21 @@ fde6e61冻结0.77.1 MV3、专属Chromium profile、本机HTTP/WS和脚本化Prov
 
 
 2026-10-07真实用户浏览器预检：CUA getState返回无apps/browsers、Native pipe startup failed；Twx重连后的最新list_pages只有about:blank（page2），未见Web Assist service worker。没有把该独立空白浏览器当成用户profile，未操作用户标签/账号。已异步请求目标Chrome profile、Provider/模型及Server地址，凭据留在现有配置；真实账号、OAuth/Drive和生产验收保持待完成。当前只剩main及主worktree，工作区干净，正式MV3保留。
+
+
+## 2026-10-07 Script/Tool校验与审批前预检
+
+固定上游`8dcf9eecec288abcf55e9ce8f3055e094d0535aa`/Client0.78.13；候选基于main9d72945，运行时提交645f689、6d1dd3e、319d3bd。共享Script/Tool校验覆盖number/null/nullable、enum/const、边界、pattern、组合/not及本地$ref（包括转义名/数组路径）；未知关键字拒绝、default/examples不填参，callable根仍additionalProperties:false，Apps严格schema没有修改。无求值Acorn函数检查支持普通function、注释/模板/括号；匿名函数AST遮蔽保持精确源码偏移与token回写，编译包装换行避免尾部行注释吞代码。
+
+Workflow在真实目标工具审批前执行只读preflight，直接调用与发现后的call_tool一致；失败持久化具体code/error且不进审批/注入。保存和实际执行再次校验，Tool/Script更新共用候选构造，写锁内版本、源码编辑token、租约和取消守卫保留。run_now版本校验前移，实际失败传播外层ok/code/error。历史省略只修改记录投影，明确非原始参数/禁止回写。旧main9d72945新增8项集成回归全部失败后转绿；run_now旧revision与外层误报分别复现后修复。
+
+实际执行固定上游Schema整段及内嵌Acorn/parseJavaScriptSyntax，Schema段SHA `bbb6f1a918ef7bc8e9a3776e1943689e91be7cdb1ca2a991fb68149b9e4a6380`，**121项固定源合同/语法回归通过**（双运行时接受结果与原生保护断言分别记录）；不复制全量上游或改写Oracle。最终 **389/389定向单测（13文件）**、Contracts **64/64（5文件）**通过；六包typecheck、扩展最终tsc、Biome错误级、MV3构建、凭据及diff检查通过。未重跑全项目单测和全量Chromium。
+
+独立两轴发现并修复：循环anyOf可能同步阻塞Worker；省略根type的旧Tool会阻止整个Agent启动；not把循环反转为通过；深度失败memo污染合法分支。原生按(schema,input)检测引用是否推进，复用无环结果、限定100000检查节点，循环/深度为未决状态：anyOf可由合法分支证明通过，oneOf/not不能把未决当不匹配。无进展循环、24层双分支DAG各<250ms回归；合法递归链表、70节点深/浅分支两种顺序通过；100001独立项预算超限明确validation_budget_exceeded。存量Tool补type:object并保留约束，无效项隔离且给管理修复诊断，新create/update仍严格。以上有界处理/坏项隔离为单列原生增强。最终两轴复核确认各P1/P2关闭，未发现新的确定缺陷；账本整体仍0.77.1、51区域待全行为验收。
+
+真实专属Chromium使用冻结0.77.1 MV3、本机HTTP/脚本化Provider。新增5项先全部通过；扩展至13项首次12通过、1项在enableUserScripts前Worker wake握手失败，未进入业务；最终新profile完整13/13通过（46.3秒）。复核修复后新增6项全通过（19.8秒），证明无效写入/参数不弹审批、不注入；合法number/null callable和直接/发现Tool批准后仅一次真实DOM执行；同Worker循环失败后旧schema Tool仍可用，坏条目未阻塞Agent。首次夹具误用load RPC名称与随机主键排序已纠正，未降低业务断言。最终更完整冻结产物的14项结果另记。
+
+此次没有调用真实Provider、OAuth/Drive、用户Chrome或生产Server；目标profile/账号/Server尚未获得可连接的现场，前轮异步目标问题仍待回复。Script/Tool校验增量通过不等于整个0.78.13对齐：会话JSONL/浏览器轨迹、最近请求JSON导出/Viewer和指针等仍待实施。
+
+
+最终319d3bd冻结构建：Script/Tool相关三个spec **14/14实际Chromium通过（49.2秒）**，包含旧版本待批准变更、同run callable、嵌套独立批准、超时/停止零晚到写入、五域编辑与历史保护、预检/参数/循环后续请求。运行环境仍为专属profile/本机fixture；静态not/oneOf与分支顺序边界按单测/内存证据记录，不冒称真实账号或所有复杂图均已外部验收。

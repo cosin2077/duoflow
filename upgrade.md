@@ -78,4 +78,7 @@
 
 ## 0.78.13校验增量
 
-已独立审阅8dcf9ee的verify_js/verify_html变化。JS静态检查与实际sandbox普通script语法一致；错误监听桥证明启动后才允许成功，CSP拦截返回verification-unavailable；资源失败返回error。原生唯一源sandbox与网络禁用继续保留，验证失败不生成未启动页面的视觉preview。整体版本、Script/Tool完整校验和会话轨迹增量仍待完成，证据见qa。
+已独立审阅8dcf9ee的verify_js/verify_html变化。JS静态检查与实际sandbox普通script语法一致；错误监听桥证明启动后才允许成功，CSP拦截返回verification-unavailable；资源失败返回error。原生唯一源sandbox与网络禁用继续保留，验证失败不生成未启动页面的视觉preview。整体版本与会话轨迹增量仍待完成，证据见qa。
+
+
+Script/Tool复用原生Acorn函数表达式与JSON Schema校验（含number/null/nullable、组合、pattern、局部引用）。无效create/update先返回具体字段/语法回执再审批，保存及执行前仍复核版本、源码恢复、租约和取消；call_tool按实际目标同样校验。循环引用按schema/输入进度检测、三态分支、无环结果复用和100000检查节点限额避免阻塞Worker；预算超限明确失败。存量Tool省略根type按object归一化，无效条目保留可修复诊断，Apps严格边界不变。run_now不使用过期版本，真实失败传播至外层；普通function、嵌套模板与尾注释可解析/执行/安全回写。
