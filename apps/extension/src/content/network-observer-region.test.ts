@@ -49,11 +49,14 @@ function harness(
   options: {
     fetchFailure?: boolean;
     rejectInstallation?: boolean;
+    rejectRead?: boolean;
+    reentrantReady?: boolean;
     constructorFailure?: boolean;
     xhrFailure?: "open" | "send" | "header";
     apiDescriptor?: "data" | "accessor" | "bound-accessor" | "normalized-accessor";
     lockedApi?:
       | "fetch"
+      | "XMLHttpRequest"
       | "WebSocket"
       | "EventSource"
       | "xhr-open"
@@ -145,6 +148,8 @@ function harness(
   });
   let apiRestored = () => true;
   let rejectInstallation = options.rejectInstallation ?? false;
+  let rejectRead = options.rejectRead ?? false;
+  let acceptedSets = 0;
   if (options.lockedApi) {
     const [owner, name] =
       options.lockedApi === "xhr-open"
@@ -166,6 +171,7 @@ function harness(
         ? {
             configurable: false,
             get() {
+              if (rejectRead) throw Error("fixture temporary API getter failure");
               return options.apiDescriptor === "bound-accessor"
                 ? currentValue.bind(target)
                 : currentValue;
@@ -173,6 +179,17 @@ function harness(
             set(value: unknown) {
               if (rejectInstallation && value !== originalValue)
                 throw Error("fixture temporary install failure");
+              if (value !== originalValue) {
+                acceptedSets++;
+                if (options.reentrantReady && acceptedSets <= 4)
+                  target.dispatchEvent(
+                    new MessageEvent("message", {
+                      source: target as unknown as MessageEventSource,
+                      origin: target.location.origin,
+                      data: { channel: PAGE_OBSERVER_CHANNEL, direction: "ready" },
+                    }),
+                  );
+              }
               assignedValue = value;
               currentValue =
                 options.apiDescriptor === "normalized-accessor" && typeof value === "function"
@@ -253,7 +270,12 @@ function harness(
       context,
     );
   }
-  install();
+  let installationError: unknown;
+  try {
+    install();
+  } catch (cause) {
+    installationError = cause;
+  }
   const installDom = () => {
     if (kind === "upstream") vm.runInContext("regionObserver()", requireContext());
     else {
@@ -272,6 +294,11 @@ function harness(
     calls,
     rows,
     apiRestored,
+    installationError,
+    acceptedSets: () => acceptedSets,
+    recoverRead() {
+      rejectRead = false;
+    },
     recoverInstallation() {
       rejectInstallation = false;
     },
@@ -615,6 +642,85 @@ describe("remaining complete pinned network region behaviors", () => {
       }
     },
   );
+
+  it.each([
+    "fetch",
+    "XMLHttpRequest",
+    "WebSocket",
+    "EventSource",
+    "xhr-open",
+    "xhr-send",
+    "xhr-header",
+    "ws-send",
+  ] as const)(
+    "isolates an initially unreadable %s API and recovers it without stacking successful groups",
+    async (lockedApi) => {
+      const oracle = harness("upstream", {
+        lockedApi,
+        apiDescriptor: "accessor",
+        rejectRead: true,
+      });
+      const native = harness("native", { lockedApi, apiDescriptor: "accessor", rejectRead: true });
+      try {
+        expect(oracle.installationError).toBeUndefined();
+        expect(native.installationError).toBeUndefined();
+        if (lockedApi !== "fetch") {
+          await native.target.fetch("https://region.test/unaffected");
+          await vi.waitFor(() => expect(native.rows).toHaveLength(2));
+        }
+        const installedFetch = lockedApi === "fetch" ? undefined : native.target.fetch;
+        for (const h of [oracle, native]) {
+          h.rows.length = 0;
+          h.calls.length = 0;
+          h.recoverRead();
+          h.install();
+          if (lockedApi === "fetch") await h.target.fetch("https://region.test/getter-recovery");
+          else if (lockedApi === "EventSource") {
+            const stream = new h.target.EventSource("/getter-recovery");
+            stream.dispatchEvent(new MessageEvent("message", { data: "recovered" }));
+          } else if (lockedApi === "WebSocket" || lockedApi === "ws-send") {
+            const stream = new h.target.WebSocket("wss://region.test/getter-recovery");
+            stream.send("recovered");
+          } else {
+            const xhr = new h.target.XMLHttpRequest();
+            xhr.open("GET", "/getter-recovery");
+            xhr.send();
+            xhr.dispatchEvent(new Event("load"));
+          }
+        }
+        await vi.waitFor(() => expect(native.rows).toHaveLength(2));
+        expect(native.rows[0]?.url).toContain("getter-recovery");
+        expect(oracle.rows.length).toBeGreaterThanOrEqual(2);
+        if (installedFetch) expect(native.target.fetch).toBe(installedFetch);
+        native.dispose();
+        expect(native.apiRestored()).toBe(true);
+      } finally {
+        native.dispose();
+        oracle.dispose();
+      }
+    },
+  );
+
+  it("ignores synchronous ready reentry from the host setter while installing a failed slot", async () => {
+    const native = harness("native", {
+      lockedApi: "fetch",
+      apiDescriptor: "accessor",
+      rejectInstallation: true,
+      reentrantReady: true,
+    });
+    try {
+      native.recoverInstallation();
+      native.message({ channel: PAGE_OBSERVER_CHANNEL, direction: "ready" });
+      expect(native.acceptedSets()).toBe(1);
+      await native.target.fetch("https://region.test/reentry");
+      await vi.waitFor(() => expect(native.rows).toHaveLength(2));
+      expect(native.calls).toHaveLength(1);
+      native.dispose();
+      expect(native.apiRestored()).toBe(true);
+    } finally {
+      native.dispose();
+    }
+  });
 
   it("retries the unchanged failed fetch slot on a receiver readiness handshake", async () => {
     const native = harness("native", {
