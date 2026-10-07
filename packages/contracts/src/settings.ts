@@ -58,7 +58,12 @@ export const AgentBehaviorSettingsSchema = z
     conversationExportIncludeExecution: z.boolean().default(false),
     conversationExportIncludeAttachments: z.boolean().default(false),
     trajectoryEnabled: z.boolean().default(false),
-    trajectoryDetailedSse: z.boolean().default(false),
+    llmRequestRecordingEnabled: z.boolean().default(false),
+    // Read old saved preferences while retiring frame capture.
+    trajectoryDetailedSse: z
+      .boolean()
+      .default(false)
+      .transform(() => false),
     trajectoryScope: z.enum(["site", "global"]).default("site"),
     trajectoryRetentionDays: z.number().int().min(1).max(365).default(7),
     trajectoryMaxMiB: z.number().int().min(8).max(128).default(128),
@@ -325,6 +330,7 @@ export const SettingsSnapshotSchema = z
       conversationExportIncludeExecution: false,
       conversationExportIncludeAttachments: false,
       trajectoryEnabled: false,
+      llmRequestRecordingEnabled: false,
       trajectoryDetailedSse: false,
       trajectoryScope: "site",
       trajectoryRetentionDays: 7,

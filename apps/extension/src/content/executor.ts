@@ -41,7 +41,7 @@ import {
 import { createDomSnapshot } from "./dom-snapshot";
 import { observeMonitor } from "./monitor-observation";
 import { MouseActivityTracker } from "./mouse-activity";
-import { NetworkObserver } from "./network-observer";
+import { type NetworkObservation, NetworkObserver } from "./network-observer";
 import { type AgentOperationPointer, createAgentOperationPointer } from "./operation-pointer";
 import { PageContentService } from "./page-content";
 import { PageModificationRegistry, type RunUiTool } from "./page-modifications";
@@ -314,6 +314,12 @@ export class ContentPageExecutor {
   private readonly modifications: PageModificationRegistry;
   private readonly mouseActivity: MouseActivityTracker;
   private readonly network: NetworkObserver;
+  private trajectoryObservers:
+    | {
+        network(entry: NetworkObservation): void;
+        pointer(data: { kind: string; x: number; y: number }): void;
+      }
+    | undefined;
   private readonly researchAnchorRenderer = new ResearchAnchorRenderer();
   private readonly pageAnnotationRenderer: PageAnnotationRenderer;
   private readonly pageAnnotations = new Map<string, PageAnnotationRecord>();
@@ -424,6 +430,10 @@ export class ContentPageExecutor {
     pointer?.initialize();
   }
 
+  setTrajectoryObservers(observers: typeof this.trajectoryObservers): void {
+    this.trajectoryObservers = observers;
+    this.network.observe(observers?.network);
+  }
   private getOperationPointer(): AgentOperationPointer | undefined {
     if (!this.operationPointerEnabled) return undefined;
     if (this.operationPointer === undefined) {
@@ -431,6 +441,7 @@ export class ContentPageExecutor {
       this.operationPointer = createAgentOperationPointer({
         ...options,
         pace: this.operationPointerPace,
+        onActivity: (data) => this.trajectoryObservers?.pointer(data),
         ...(this.document.defaultView === null ? {} : { window: this.document.defaultView }),
       });
     }

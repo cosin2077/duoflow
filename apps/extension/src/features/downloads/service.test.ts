@@ -133,6 +133,28 @@ describe("PersistentDownloadService", () => {
     expect(native.coordinator.finishPersistent).toHaveBeenCalledWith("download-new");
   });
 
+  it("retains the Crypto receiver when using the default download ID factory", async () => {
+    const native = createFixture();
+    const service = new PersistentDownloadService({
+      pendingDownloads: native.table,
+      downloads: native.downloads,
+      coordinator: native.coordinator,
+      runtime: native.runtime,
+    });
+    const random = vi.spyOn(crypto, "randomUUID").mockImplementation(function (this: Crypto) {
+      if (this !== crypto) throw new TypeError("Illegal invocation");
+      return "00000000-0000-4000-8000-000000000000";
+    });
+    try {
+      await expect(service.download(new Blob(["native id"]), "actual.txt")).resolves.toBe(10);
+      expect(native.table.put).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "00000000-0000-4000-8000-000000000000" }),
+      );
+    } finally {
+      random.mockRestore();
+    }
+  });
+
   it("recovers an accepted download after the service worker has restarted", async () => {
     const blob = new Blob(["archive"]);
     const native = createFixture([

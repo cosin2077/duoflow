@@ -28,6 +28,7 @@ import { ClipLibrary } from "../research/ClipLibrary";
 import type { ClipEntry, ClipFilterState } from "../research/clips";
 import { runtimeTaskStatusLabel } from "../runtime/RuntimeTasksView";
 import { ActionMenu } from "./ActionMenu";
+import { RequestPreview } from "./RequestPreview";
 import { WebAssistIcon } from "./WebAssistIcon";
 
 export interface ConversationListItem {
@@ -50,6 +51,10 @@ export interface ConversationMenuProps {
   conversations: ConversationListItem[];
   activeRunId?: string | undefined;
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
+  onPreviewLatestRequest?: ((runId: AgentRun["id"]) => Promise<{ record: unknown }>) | undefined;
+  onExportLatestRequest?:
+    | ((runId: AgentRun["id"]) => Promise<{ messageCount: number }>)
+    | undefined;
   onExportTrajectory?: ((runId: AgentRun["id"]) => Promise<{ traceCount: number }>) | undefined;
   onManageTrajectory?: ((conversationId?: string) => void) | undefined;
   onSelect?: ((runId: AgentRun["id"], messageId?: CanonicalMessage["id"]) => void) | undefined;
@@ -100,6 +105,8 @@ export function ConversationMenu({
   activeRunId,
   onStartTrajectoryRecording,
   onExportTrajectory,
+  onExportLatestRequest,
+  onPreviewLatestRequest,
   onManageTrajectory,
   onSelect,
   onRename,
@@ -400,6 +407,21 @@ export function ConversationMenu({
       setTrajectoryBusy(undefined);
     }
   };
+  const [preview, setPreview] = useState<{ record: unknown }>();
+  const [requestBusyId, setRequestBusyId] = useState<string>();
+  const exportLatestRequest = async (conversation: ConversationListItem) => {
+    if (!onExportLatestRequest || requestBusyId) return;
+    setRequestBusyId(conversation.runId);
+    setTrajectoryMessage("");
+    try {
+      const result = await onExportLatestRequest(conversation.runId);
+      setTrajectoryMessage(`已导出最新实际请求（${result.messageCount}条消息）`);
+    } catch (error) {
+      setTrajectoryMessage(error instanceof Error ? error.message : "请求导出失败");
+    } finally {
+      setRequestBusyId(undefined);
+    }
+  };
   const visibleRuntimeTasks = runtimeTasks.filter((task) => task.enabled || task.monitor);
 
   const closeAndRestoreFocus = () => {
@@ -408,6 +430,9 @@ export function ConversationMenu({
 
   return (
     <div className="wa-conversation-menu" ref={rootRef}>
+      {preview ? (
+        <RequestPreview value={preview.record} onClose={() => setPreview(undefined)} />
+      ) : null}
       <button
         ref={triggerRef}
         type="button"
@@ -698,6 +723,42 @@ export function ConversationMenu({
                             ) : null}
                           </button>
                           <ActionMenu label={`会话操作：${conversation.title}`}>
+                            {onPreviewLatestRequest ? (
+                              <button
+                                type="button"
+                                className="wa-conversation-action"
+                                aria-label={`查看会话 ${conversation.title} 的最新请求`}
+                                title="查看最新LLM请求"
+                                onClick={() => {
+                                  void onPreviewLatestRequest(conversation.runId)
+                                    .then((value) => {
+                                      setOpen(false);
+                                      setPreview(value);
+                                    })
+                                    .catch((error) =>
+                                      setTrajectoryMessage(
+                                        error instanceof Error ? error.message : "请求预览失败",
+                                      ),
+                                    );
+                                }}
+                              >
+                                查看请求
+                              </button>
+                            ) : null}
+
+                            {onExportLatestRequest ? (
+                              <button
+                                type="button"
+                                className="wa-conversation-action"
+                                aria-label={`导出会话 ${conversation.title} 的最新请求`}
+                                title="导出最新LLM请求"
+                                disabled={requestBusyId !== undefined}
+                                onClick={() => void exportLatestRequest(conversation)}
+                              >
+                                <Download aria-hidden="true" size={13} />
+                              </button>
+                            ) : null}
+
                             <button
                               type="button"
                               className="wa-conversation-action"

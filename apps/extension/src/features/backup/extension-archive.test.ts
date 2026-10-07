@@ -100,7 +100,7 @@ describe("extension archive", () => {
     expect(validated.globals.settings).toMatchObject({
       showAdvancedSettings: true,
       skipSettingsCloseConfirmation: true,
-      trajectoryDetailedSse: true,
+      trajectoryDetailedSse: false,
     });
 
     await restoreExtensionArchive(
@@ -116,7 +116,7 @@ describe("extension archive", () => {
     );
     expect(restoredSettings.agent.showAdvancedSettings).toBe(true);
     expect(restoredSettings.agent.skipSettingsCloseConfirmation).toBe(true);
-    expect(restoredSettings.agent.trajectoryDetailedSse).toBe(true);
+    expect(restoredSettings.agent.trajectoryDetailedSse).toBe(false);
   });
 
   it("derives site attachment and task counts from portable records", async () => {

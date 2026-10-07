@@ -1,12 +1,13 @@
-import type { ModelEvent, ModelProvider, ModelStreamFrame } from "@web-assist/agent-core";
+import type { ModelEvent, ModelHttpObservation, ModelProvider } from "@web-assist/agent-core";
 import type { AgentRun } from "@web-assist/contracts";
 import { createId } from "@web-assist/contracts";
+import { createResponseAccumulator } from "./response";
 
 export function instrumentModelProvider(
   provider: ModelProvider,
   findRun: (sessionId: string | undefined) => AgentRun["id"] | undefined,
-  record: (runId: AgentRun["id"], type: string, data: unknown) => void,
-  isDetailedSseEnabled: () => boolean = () => false,
+  record: (runId: AgentRun["id"], type: string, data: unknown, secrets?: readonly string[]) => void,
+  captureMode: (runId: AgentRun["id"]) => "off" | "requests" | "full" = () => "full",
 ): ModelProvider {
   return new Proxy(provider, {
     get(target, property, receiver) {
@@ -14,62 +15,93 @@ export function instrumentModelProvider(
       return (
         request: Parameters<ModelProvider["stream"]>[0],
         signal: AbortSignal,
-        callerObserveFrame?: Parameters<ModelProvider["stream"]>[2],
-        onResponseStarted?: Parameters<ModelProvider["stream"]>[3],
+        callerFrame?: Parameters<ModelProvider["stream"]>[2],
+        started?: Parameters<ModelProvider["stream"]>[3],
+        callerHttp?: Parameters<ModelProvider["stream"]>[4],
       ) => {
         const runId = findRun(request.sessionId);
-        if (!runId) return target.stream(request, signal, callerObserveFrame, onResponseStarted);
-        let detailedSse = false;
-        try {
-          detailedSse = isDetailedSseEnabled();
-        } catch {
-          // A settings read failure leaves the default aggregate mode active.
-        }
-        const requestId = createId("request");
+        if (!runId) return target.stream(request, signal, callerFrame, started, callerHttp);
+        const logicalRequestId = createId("request");
         const startedAt = Date.now();
         const model = target.profile.model;
-        let frameSequence = 0;
-        let previousFrameAt = startedAt;
-        const observeFrame =
-          detailedSse || callerObserveFrame !== undefined
-            ? (frame: ModelStreamFrame) => {
-                try {
-                  callerObserveFrame?.(frame);
-                } catch {
-                  /* Observers cannot break transport. */
-                }
-                if (!detailedSse) return;
-                const receivedAt = Date.now();
-                try {
-                  record(runId, "model.sse", {
-                    requestId,
-                    sequence: ++frameSequence,
-                    receivedAt,
-                    elapsedMs: receivedAt - startedAt,
-                    deltaMs: receivedAt - previousFrameAt,
-                    ...frame,
-                  });
-                } catch {
-                  // Raw-frame recording is best-effort and cannot affect the stream.
-                }
-                previousFrameAt = receivedAt;
-              }
-            : undefined;
-        try {
-          record(runId, "model.request", { requestId, model, request, startedAt });
-        } catch {
-          // Recording is best-effort and cannot affect the request.
-        }
+        const secrets = [
+          target.profile.apiKey ?? "",
+          ...Object.values(target.profile.customHeaders ?? {}),
+        ].filter(Boolean);
+        const safeRecord = (type: string, data: unknown) => {
+          try {
+            record(runId, type, data, secrets);
+          } catch {
+            /* Capture cannot change the provider. */
+          }
+        };
+        let requestId: string = logicalRequestId;
+        let attempt = 0;
+        const mode = captureMode(runId);
+        const response =
+          mode === "full" ? createResponseAccumulator(target.profile.kind) : undefined;
+        const observeFrame: Parameters<ModelProvider["stream"]>[2] = (frame) => {
+          try {
+            callerFrame?.(frame);
+          } catch {
+            /* Caller observer cannot alter capture. */
+          }
+          try {
+            if (frame.data.trim() !== "[DONE]") response?.add(JSON.parse(frame.data));
+          } catch {
+            /* Provider reports invalid framing. */
+          }
+        };
+        const observe = (event: ModelHttpObservation) => {
+          try {
+            callerHttp?.(event);
+          } catch {
+            /* Observers are isolated. */
+          }
+          if (event.phase === "request") {
+            requestId = event.requestId;
+            attempt++;
+            safeRecord("model.actual_request", { requestId, logicalRequestId, attempt });
+            if (mode === "off") return;
+            let body: unknown;
+            try {
+              body = JSON.parse(event.body);
+            } catch {
+              safeRecord("model.http_request_missing", {
+                requestId,
+                logicalRequestId,
+                attempt,
+                reason: "invalid_body_json",
+              });
+              return;
+            }
+            safeRecord("model.http_request", {
+              requestId,
+              logicalRequestId,
+              attempt,
+              model,
+              body,
+              url: event.url,
+              method: event.method,
+              startedAt: event.timestamp,
+            });
+          } else
+            safeRecord(event.phase === "response" ? "model.http_headers" : "model.http_error", {
+              ...event,
+              logicalRequestId,
+            });
+        };
+        safeRecord("model.start", { logicalRequestId, model, startedAt });
         return (async function* () {
           let text = "";
           let reasoning = "";
-          let textTruncated = false;
-          let reasoningTruncated = false;
+          let truncated = false;
           let finishReason = "";
-          const toolCalls: Array<Extract<ModelEvent, { type: "tool-call" }>> = [];
           let usage: Extract<ModelEvent, { type: "usage" }> | undefined;
+          const toolCalls: Array<Extract<ModelEvent, { type: "tool-call" }>> = [];
           const snapshot = () => ({
             requestId,
+            logicalRequestId,
             model,
             text,
             reasoning,
@@ -77,76 +109,52 @@ export function instrumentModelProvider(
             usage,
             finishReason,
             durationMs: Math.max(0, Date.now() - startedAt),
-            truncated: textTruncated || reasoningTruncated,
+            truncated,
+            ...(response?.hasFrames() ? { response: response.snapshot() } : {}),
           });
-          let capturedCharacters = 0;
-          let lastCheckpointCharacters = 0;
-          const checkpointTimer = detailedSse
-            ? undefined
-            : setInterval(() => {
-                if (capturedCharacters <= lastCheckpointCharacters) return;
-                lastCheckpointCharacters = capturedCharacters;
-                try {
-                  record(
-                    runId,
-                    "model.checkpoint",
-                    JSON.parse(JSON.stringify(snapshot())) as unknown,
-                  );
-                } catch {
-                  // Checkpoint persistence is best-effort and cannot affect the provider stream.
-                }
-              }, 5_000);
+          let ended = false;
           try {
             for await (const event of target.stream(
               request,
               signal,
               observeFrame,
-              onResponseStarted,
+              started,
+              observe,
             )) {
-              if (event.type === "text") {
+              if (mode === "full" && event.type === "text") {
                 const accepted = event.delta.slice(0, Math.max(0, 4_000_000 - text.length));
                 text += accepted;
-                if (accepted.length < event.delta.length) textTruncated = true;
-                capturedCharacters += accepted.length;
-              } else if (event.type === "reasoning") {
+                truncated ||= accepted.length < event.delta.length;
+              } else if (mode === "full" && event.type === "reasoning") {
                 const accepted = event.delta.slice(0, Math.max(0, 1_000_000 - reasoning.length));
                 reasoning += accepted;
-                if (accepted.length < event.delta.length) reasoningTruncated = true;
-                capturedCharacters += accepted.length;
-              } else if (event.type === "tool-call") {
+                truncated ||= accepted.length < event.delta.length;
+              } else if (mode === "full" && event.type === "tool-call") {
                 if (toolCalls.length < 128) toolCalls.push(event);
-                else textTruncated = true;
-                if (toolCalls.includes(event)) {
-                  capturedCharacters +=
-                    event.id.length + event.name.length + JSON.stringify(event.arguments).length;
-                }
-              } else if (event.type === "usage") {
-                usage = event;
-              } else if (event.type === "finish") {
-                finishReason = event.reason;
-              }
+                else truncated = true;
+              } else if (event.type === "usage") usage = event;
+              else if (event.type === "finish") finishReason = event.reason;
               yield event;
             }
-            try {
-              record(runId, "model.response", snapshot());
-            } catch {
-              // Recording failures never affect provider transport.
-            }
+            ended = true;
+            safeRecord("model.response", { ...snapshot(), status: "completed" });
           } catch (error) {
-            try {
-              record(runId, "model.failure", {
-                ...snapshot(),
-                error:
-                  error instanceof Error
-                    ? { name: error.name, message: error.message }
-                    : String(error),
-              });
-            } catch {
-              // Preserve the original provider error.
-            }
+            ended = true;
+            safeRecord("model.failure", {
+              ...snapshot(),
+              error:
+                error instanceof Error
+                  ? { name: error.name, message: error.message }
+                  : String(error),
+            });
             throw error;
           } finally {
-            if (checkpointTimer !== undefined) clearInterval(checkpointTimer);
+            if (!ended)
+              safeRecord("model.failure", {
+                ...snapshot(),
+                error: { name: "AbortError", message: "Model stream consumption ended" },
+                status: "interrupted",
+              });
           }
         })();
       };

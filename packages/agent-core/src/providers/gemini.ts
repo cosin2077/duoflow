@@ -1,12 +1,12 @@
 import { createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { z } from "zod";
-
 import { ProviderStreamError, providerStreamError } from "./errors";
 import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
 import type {
   ModelContentPart,
   ModelEvent,
+  ModelHttpObserver,
   ModelMessage,
   ModelProvider,
   ModelRequest,
@@ -144,6 +144,7 @@ export class GeminiProvider implements ModelProvider {
     signal: AbortSignal,
     observeFrame?: ModelStreamObserver,
     onResponseStarted?: () => void,
+    observeHttp?: ModelHttpObserver,
   ): AsyncIterable<ModelEvent> {
     const apiKey = requireApiKey(this.profile);
     const sessionId = request.sessionId?.trim() || createId("session");
@@ -211,6 +212,7 @@ export class GeminiProvider implements ModelProvider {
         }),
       },
       [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
+      observeHttp,
     );
 
     const callScope = createId("tool");

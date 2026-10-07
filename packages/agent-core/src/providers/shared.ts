@@ -1,7 +1,7 @@
 import { createId, mergeLlmHeaders, type ProviderProfile } from "@web-assist/contracts";
 
 import { normalizeProviderError, ProviderStreamError, providerHttpError } from "./errors";
-import type { ProviderFetch } from "./types";
+import type { ModelHttpObservation, ModelHttpObserver, ProviderFetch } from "./types";
 
 export function endpoint(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
@@ -19,13 +19,44 @@ export async function fetchProviderStream(
   input: string,
   init: RequestInit,
   secret: string | readonly string[],
+  observeHttp?: ModelHttpObserver,
 ): Promise<Response> {
+  if (init.signal?.aborted)
+    throw new ProviderStreamError("ABORTED", "The model request was aborted");
+  const requestId = createId("request");
+  const observe = (event: ModelHttpObservation) => {
+    try {
+      observeHttp?.(Object.freeze(event));
+    } catch {
+      /* Recording cannot change transport. */
+    }
+  };
+  if (typeof init.body === "string")
+    observe({
+      phase: "request",
+      requestId,
+      timestamp: Date.now(),
+      url: input,
+      method: init.method ?? "GET",
+      body: init.body,
+    });
+  let status: number | undefined;
   try {
     const response = await fetchImplementation(input, init);
+    status = response.status;
+    observe({ phase: "response", requestId, timestamp: Date.now(), status });
     if (!response.ok) throw await providerHttpError(response, secret);
     return response;
   } catch (error) {
-    throw normalizeProviderError(error);
+    const normalized = normalizeProviderError(error);
+    observe({
+      phase: "error",
+      requestId,
+      timestamp: Date.now(),
+      ...(status === undefined ? {} : { status }),
+      code: normalized.code,
+    });
+    throw normalized;
   }
 }
 

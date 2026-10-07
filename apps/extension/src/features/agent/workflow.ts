@@ -3818,6 +3818,8 @@ export class AgentWorkflow {
       }
       await supervisor.setActivity(initial.run.id, "requesting", "等待模型响应");
     };
+    const recordRequestPreparation = (sequence: number | undefined) =>
+      this.recordTrajectory(initial.run.id, "model.request_prepared", { sequence });
     const wrappedProvider: ModelProvider = {
       profile: provider.profile,
       async *stream(
@@ -3826,6 +3828,13 @@ export class AgentWorkflow {
         observeFrame?: Parameters<ModelProvider["stream"]>[2],
         onResponseStarted?: Parameters<ModelProvider["stream"]>[3],
       ) {
+        let sequence: number | undefined;
+        try {
+          sequence = (await supervisor.getRun(initial.run.id))?.eventSequence;
+        } catch {
+          /* Missing provenance must not block the request. */
+        }
+        recordRequestPreparation(sequence);
         let streamingActivityPublished = false;
         for await (const event of provider.stream(
           request,
@@ -4441,12 +4450,24 @@ export class AgentWorkflow {
             .catch(() => undefined);
         }
       }
-      if (finalization.persisted) await this.notifyRunTerminal(initial.run.id);
       const terminal = await this.options.supervisor.getRun(initial.run.id);
-      if (terminal?.status === "failed" && failureMessage && this.options.reflectOnFailure) {
-        await this.options
-          .reflectOnFailure(terminal, messages, failureMessage, provider.profile)
-          .catch(() => undefined);
+      const reflection =
+        terminal?.status === "failed" && failureMessage && this.options.reflectOnFailure;
+      if (reflection)
+        this.recordTrajectory(initial.run.id, "run.auxiliary.start", {
+          kind: "failure_reflection",
+        });
+      if (finalization.persisted) await this.notifyRunTerminal(initial.run.id);
+      if (terminal && failureMessage && reflection) {
+        try {
+          await reflection(terminal, messages, failureMessage, provider.profile).catch(
+            () => undefined,
+          );
+        } finally {
+          this.recordTrajectory(initial.run.id, "run.auxiliary.end", {
+            kind: "failure_reflection",
+          });
+        }
       }
     }
   }
