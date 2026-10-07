@@ -256,6 +256,25 @@ describe("0.78.13 Script validation", () => {
     }
     expect(current()).toEqual([]);
   });
+  it("reports invalid parameter fields precisely without exposing schema values", async () => {
+    const { run } = setup();
+    const result = await run({
+      action: "test",
+      hook: {
+        ...script(),
+        parameters: {
+          type: "object",
+          properties: { value: { format: "email" } },
+          additionalProperties: false,
+        },
+      },
+    });
+    expect(result).toMatchObject({
+      valid: false,
+      code: "invalid_parameters",
+      errors: [expect.stringContaining("parameters.properties.value.format")],
+    });
+  });
   it("rechecks revisions when committing after a successful read-only preflight", async () => {
     const { service, run, context, current } = setup();
     const saved = await run({ action: "create", hook: script() });

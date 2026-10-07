@@ -243,3 +243,90 @@ for (const discovered of [false, true]) {
     }
   });
 }
+
+test("retains legacy Tool schemas and rejects cyclic validation without blocking the next request", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  await extension.configureProvider(providerServer.primaryUrl);
+  const snapshot = await extension.rpc<{ extensions: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.extensions.save", {
+    settings: {
+      ...snapshot.extensions,
+      globalToolsRaw: JSON.stringify([
+        {
+          name: "legacy_schema_fixture",
+          description: "Legacy",
+          parameters: {
+            properties: { value: { type: "number" } },
+            required: ["value"],
+            additionalProperties: false,
+          },
+          implementation:
+            "async(args)=>{document.body.dataset.legacySchemaResult=String(args.value);return args;}",
+        },
+        {
+          name: "cyclic_schema_fixture",
+          description: "Cyclic",
+          parameters: {
+            type: "object",
+            properties: { value: { $ref: "#/$defs/node" } },
+            $defs: { node: { anyOf: [{ $ref: "#/$defs/node" }, { $ref: "#/$defs/node" }] } },
+          },
+          implementation: "async()=>{document.body.dataset.invalidCyclicRan='yes';return 1;}",
+        },
+        {
+          name: "bad_schema_fixture",
+          description: "Bad",
+          parameters: { type: "object", properties: { value: { format: "email" } } },
+          implementation: "async()=>1",
+        },
+      ]),
+    },
+  });
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (!prompt.startsWith("BOUNDED_SCHEMA_")) return undefined;
+    const user = messages.findLastIndex((m) => m.role === "user" && m.content === prompt);
+    if (messages.slice(user + 1).some((m) => m.role === "tool"))
+      return { content: "Schema response stored" };
+    return prompt.endsWith("CYCLE")
+      ? { name: "cyclic_schema_fixture", args: { value: 1 } }
+      : { name: "legacy_schema_fixture", args: { value: 0.3 } };
+  };
+  const submit = async (prompt: string) => {
+    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+  };
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await submit("BOUNDED_SCHEMA_CYCLE");
+    await expect
+      .poll(async () => (await extension.toolCalls("cyclic_schema_fixture"))[0]?.status)
+      .toBe("failed");
+    expect(
+      (await extension.toolCalls("cyclic_schema_fixture"))[0]?.approvalGrantId,
+    ).toBeUndefined();
+    await expect(extension.page.getByRole("heading", { name: "需要批准的操作" })).toHaveCount(0);
+    await expect
+      .poll(async () => (await extension.runStatuses()).every((s) => s === "completed"))
+      .toBe(true);
+    await submit("BOUNDED_SCHEMA_LEGACY");
+    await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect
+      .poll(async () => (await extension.toolCalls("legacy_schema_fixture"))[0]?.status)
+      .toBe("committed");
+    await expect(extension.page.locator("body")).toHaveAttribute(
+      "data-legacy-schema-result",
+      "0.3",
+    );
+    await expect(extension.page.locator("body")).not.toHaveAttribute(
+      "data-invalid-cyclic-ran",
+      /.+/u,
+    );
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});

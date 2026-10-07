@@ -224,7 +224,7 @@ export function validateToolArguments(
 ): void {
   validateToolParameterSchema(root);
   if (!json(value)) argumentError(path, "必须是有限JSON值（最多64层）");
-  const check = (
+  const evaluate = (
     value: unknown,
     schema: ToolParameterSchema,
     path: string,
@@ -316,6 +316,66 @@ export function validateToolArguments(
         Math.abs(value / schema.multipleOf - Math.round(value / schema.multipleOf)) > 1e-10
       )
         argumentError(path, "不符合multipleOf");
+    }
+  };
+  const active = new WeakMap<object, Set<unknown>>();
+  const memo = new WeakMap<object, Map<unknown, true | string>>();
+  let checks = 0;
+  let cycles = 0;
+  const check = (
+    value: unknown,
+    schema: ToolParameterSchema,
+    path: string,
+    depth: number,
+  ): void => {
+    if (depth > 64) argumentError(path, "schema引用或输入嵌套过深");
+    if (typeof schema === "boolean") {
+      evaluate(value, schema, path, depth);
+      return;
+    }
+    const cached = memo.get(schema)?.get(value);
+    if (cached === true) return;
+    if (typeof cached === "string")
+      throw new ToolValidationError("invalid_arguments", `${path}${cached}`);
+    let visiting = active.get(schema);
+    if (visiting?.has(value)) {
+      cycles++;
+      argumentError(path, "schema引用循环未推进输入");
+    }
+    if (++checks > 100000)
+      throw new ToolValidationError(
+        "validation_budget_exceeded",
+        "schema/输入校验超过100000个检查节点，请缩小输入或简化schema",
+      );
+    if (!visiting) {
+      visiting = new Set();
+      active.set(schema, visiting);
+    }
+    visiting.add(value);
+    const cycleBoundary = cycles;
+    const cache = () => {
+      let results = memo.get(schema);
+      if (!results) {
+        results = new Map();
+        memo.set(schema, results);
+      }
+      return results;
+    };
+    try {
+      evaluate(value, schema, path, depth);
+      cache().set(value, true);
+    } catch (error) {
+      // A failure depending on an active recursion path must not poison a later branch.
+      if (
+        cycles === cycleBoundary &&
+        error instanceof ToolValidationError &&
+        error.code === "invalid_arguments" &&
+        error.message.startsWith(path)
+      )
+        cache().set(value, error.message.slice(path.length));
+      throw error;
+    } finally {
+      visiting.delete(value);
     }
   };
   check(value, root, path, 0);
