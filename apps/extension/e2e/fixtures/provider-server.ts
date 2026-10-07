@@ -157,6 +157,7 @@ export class ProviderFixtureServer {
     | { name: string; args: Record<string, unknown> }
     | { content: string }
     | { error: string }
+    | { hold: true; progress?: string }
     | undefined;
   readonly requests = new Map<string, number>();
   readonly modelRequestBodies: Array<{ path: string; body: unknown }> = [];
@@ -1098,6 +1099,21 @@ export class ProviderFixtureServer {
       }
       const planned = this.agentResponder?.({ prompt, messages });
       if (planned) {
+        if ("hold" in planned) {
+          this.pending.add(response);
+          response.once("close", () => {
+            this.pending.delete(response);
+            this.streamCloses.set(prompt, (this.streamCloses.get(prompt) ?? 0) + 1);
+          });
+          response.write(
+            planned.progress
+              ? jsonChunk({
+                  choices: [{ delta: { content: planned.progress }, finish_reason: null }],
+                })
+              : ": pointer fixture waiting\n\n",
+          );
+          return;
+        }
         if ("error" in planned)
           response.end(
             jsonChunk({ error: { message: planned.error, code: "invalid_tool_schema" } }),
