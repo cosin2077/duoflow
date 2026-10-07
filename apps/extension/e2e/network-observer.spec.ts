@@ -699,97 +699,117 @@ test("keeps real page responses usable when diagnostic headers, clone or samplin
   }
 });
 
-test("recovers an initially rejected XHR slot on readiness without stacking successful fetch hooks", async ({
-  extension,
-  providerServer,
-}) => {
-  providerServer.agentResponder = ({ prompt, messages }) => {
-    if (prompt !== "NETWORK_RETRY_READY") return undefined;
-    return messages.some(({ role }) => role === "tool")
-      ? { content: "Retry verified" }
-      : { name: "network_log", args: { limit: 100 } };
-  };
-  try {
-    await extension.configureProvider(providerServer.primaryUrl);
-    await extension.context.addInitScript(() => {
-      const state = {
-        reject: true,
-        accepted: 0,
-        failed: 0,
-        originalNative: Function.prototype.toString
-          .call(XMLHttpRequest.prototype.send)
-          .includes("[native code]"),
-      };
-      Reflect.set(window, "networkRetryFixture", state);
-      const original = XMLHttpRequest.prototype.send;
-      let current = original;
-      Object.defineProperty(XMLHttpRequest.prototype, "send", {
-        configurable: true,
-        get() {
-          return current;
-        },
-        set(value: typeof original) {
-          if (value !== original && state.reject) {
-            state.failed++;
-            throw Error("fixture temporary XHR install rejection");
-          }
-          if (value !== original) state.accepted++;
-          current = value;
-        },
-      });
-    });
-    await extension.page.reload();
-    await expect
-      .poll(() => extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture").failed))
-      .toBeGreaterThan(0);
-    const marker = crypto.randomUUID();
-    await extension.page.evaluate(() => {
-      Reflect.get(window, "networkRetryFixture").reject = false;
-      window.postMessage({ channel: "web-assist-page-observer.v1", direction: "ready" }, "*");
-    });
-    await expect
-      .poll(() =>
-        extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture").accepted),
-      )
-      .toBe(1);
-    await extension.page.evaluate(async (marker) => {
-      window.postMessage({ channel: "web-assist-page-observer.v1", direction: "ready" }, "*");
-      await (await fetch(`/network-data?marker=${marker}-fetch`)).text();
-      await new Promise<void>((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open("GET", `/network-data?marker=${marker}-xhr`);
-        xhr.onload = () => {
-          if (xhr.responseText.includes("network-fixture-response")) resolve();
-          else reject(Error("fixture original XHR response missing"));
+for (const failureKind of ["setter", "getter", "reentrant-setter"] as const) {
+  test(`recovers an initially rejected XHR slot on readiness without stacking successful fetch hooks (${failureKind})`, async ({
+    extension,
+    providerServer,
+  }) => {
+    providerServer.agentResponder = ({ prompt, messages }) => {
+      if (prompt !== "NETWORK_RETRY_READY") return undefined;
+      return messages.some(({ role }) => role === "tool")
+        ? { content: "Retry verified" }
+        : { name: "network_log", args: { limit: 100 } };
+    };
+    try {
+      await extension.configureProvider(providerServer.primaryUrl);
+      await extension.context.addInitScript((failureKind) => {
+        const state = {
+          reject: true,
+          accepted: 0,
+          failed: 0,
+          originalNative: Function.prototype.toString
+            .call(XMLHttpRequest.prototype.send)
+            .includes("[native code]"),
         };
-        xhr.onerror = () => reject(Error("fixture XHR failed"));
-        xhr.send();
+        Reflect.set(window, "networkRetryFixture", state);
+        const original = XMLHttpRequest.prototype.send;
+        let current = original;
+        Object.defineProperty(XMLHttpRequest.prototype, "send", {
+          configurable: true,
+          get() {
+            if (state.reject && failureKind === "getter") {
+              state.failed++;
+              throw Error("fixture temporary XHR getter failure");
+            }
+            return current;
+          },
+          set(value: typeof original) {
+            if (value !== original && state.reject && failureKind !== "getter") {
+              state.failed++;
+              throw Error("fixture temporary XHR install rejection");
+            }
+            if (value !== original) {
+              state.accepted++;
+              if (failureKind === "reentrant-setter" && state.accepted <= 4)
+                window.dispatchEvent(
+                  new MessageEvent("message", {
+                    source: window,
+                    origin: location.origin,
+                    data: { channel: "web-assist-page-observer.v1", direction: "ready" },
+                  }),
+                );
+            }
+            current = value;
+          },
+        });
+      }, failureKind);
+      await extension.page.reload();
+      await expect
+        .poll(() =>
+          extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture").failed),
+        )
+        .toBeGreaterThan(0);
+      const marker = crypto.randomUUID();
+      await extension.page.evaluate(() => {
+        Reflect.get(window, "networkRetryFixture").reject = false;
+        window.postMessage({ channel: "web-assist-page-observer.v1", direction: "ready" }, "*");
       });
-    }, marker);
-    expect(
-      await extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture")),
-    ).toMatchObject({ originalNative: true, accepted: 1 });
-    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    const observation = await readNetwork(extension, "NETWORK_RETRY_READY");
-    const entries = (
-      JSON.parse(observation) as { entries: Array<{ type?: string; phase?: string; url?: string }> }
-    ).entries;
-    for (const type of ["fetch", "xhr"]) {
-      for (const phase of ["request", "response"])
-        expect(
-          entries.filter(
-            (entry) =>
-              entry.type === type &&
-              entry.phase === phase &&
-              entry.url?.includes(`${marker}-${type}`),
-          ),
-        ).toHaveLength(1);
-      expect(providerServer.networkDataRequests.get(`${marker}-${type}`)).toBe(1);
+      await expect
+        .poll(() =>
+          extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture").accepted),
+        )
+        .toBe(1);
+      await extension.page.evaluate(async (marker) => {
+        window.postMessage({ channel: "web-assist-page-observer.v1", direction: "ready" }, "*");
+        await (await fetch(`/network-data?marker=${marker}-fetch`)).text();
+        await new Promise<void>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("GET", `/network-data?marker=${marker}-xhr`);
+          xhr.onload = () => {
+            if (xhr.responseText.includes("network-fixture-response")) resolve();
+            else reject(Error("fixture original XHR response missing"));
+          };
+          xhr.onerror = () => reject(Error("fixture XHR failed"));
+          xhr.send();
+        });
+      }, marker);
+      expect(
+        await extension.page.evaluate(() => Reflect.get(window, "networkRetryFixture")),
+      ).toMatchObject({ originalNative: true, accepted: 1 });
+      await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+      const observation = await readNetwork(extension, "NETWORK_RETRY_READY");
+      const entries = (
+        JSON.parse(observation) as {
+          entries: Array<{ type?: string; phase?: string; url?: string }>;
+        }
+      ).entries;
+      for (const type of ["fetch", "xhr"]) {
+        for (const phase of ["request", "response"])
+          expect(
+            entries.filter(
+              (entry) =>
+                entry.type === type &&
+                entry.phase === phase &&
+                entry.url?.includes(`${marker}-${type}`),
+            ),
+          ).toHaveLength(1);
+        expect(providerServer.networkDataRequests.get(`${marker}-${type}`)).toBe(1);
+      }
+    } finally {
+      delete providerServer.agentResponder;
     }
-  } finally {
-    delete providerServer.agentResponder;
-  }
-});
+  });
+}
 
 test("rejects same-origin iframe diagnostic messages while retaining the top document record", async ({
   extension,
@@ -839,6 +859,63 @@ test("rejects same-origin iframe diagnostic messages while retaining the top doc
     expect(observation).not.toContain(`/iframe-forged-${marker}`);
     expect(observation).toContain(`${marker}-top`);
     expect(providerServer.networkDataRequests.get(`${marker}-top`)).toBe(1);
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
+
+test("excludes real editable contents and owned pointer controls while retaining public DOM structure", async ({
+  extension,
+  providerServer,
+}) => {
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "NETWORK_EDITABLE_PRIVACY") return undefined;
+    return messages.some(({ role }) => role === "tool")
+      ? { content: "Editable diagnostics verified" }
+      : { name: "network_log", args: { limit: 100 } };
+  };
+  try {
+    await extension.configureProvider(providerServer.primaryUrl);
+    await extension.page.evaluate(() => {
+      const article = document.createElement("article");
+      article.setAttribute("aria-label", "Public card label");
+      const editable = document.createElement("div");
+      editable.setAttribute("contenteditable", "true");
+      editable.setAttribute("role", "textbox");
+      editable.setAttribute("aria-label", "Public editor label");
+      editable.textContent = "fixture-private-initial-content";
+      article.append(editable);
+      document.body.append(article);
+    });
+    await extension.page
+      .getByRole("textbox", { name: "Public editor label" })
+      .fill("fixture-private-live-edited-content");
+    await extension.page.getByRole("textbox", { name: "Public editor label" }).click();
+    const pointer = extension.page.locator("#webassist-agent-pointer");
+    await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
+    await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
+    const marker = crypto.randomUUID();
+    await extension.page.evaluate(async (marker) => {
+      const publicNode = document.createElement("p");
+      publicNode.textContent = "network-public-after-edit";
+      document.body.append(publicNode);
+      await (await fetch(`/network-data?marker=${marker}`)).text();
+    }, marker);
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    const observation = await readNetwork(extension, "NETWORK_EDITABLE_PRIVACY");
+    expect(observation).not.toContain("fixture-private-");
+    expect(observation).toContain("Public card label");
+    expect(observation).toContain("Public editor label");
+    expect(observation).toContain("network-public-after-edit");
+    const entries = (
+      JSON.parse(observation) as { entries: Array<{ type?: string; selector?: string }> }
+    ).entries;
+    expect(
+      entries.filter(
+        ({ type, selector }) => type === "click" && selector?.includes("webassist-agent-pointer"),
+      ),
+    ).toHaveLength(0);
+    expect(providerServer.networkDataRequests.get(marker)).toBe(1);
   } finally {
     delete providerServer.agentResponder;
   }

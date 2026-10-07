@@ -225,7 +225,18 @@ function selectorFor(element: Element): string {
   return "";
 }
 
+const PRIVATE_FIELD_SELECTOR = 'input,textarea,select,[contenteditable],[role="textbox"]';
+
 function renderedText(element: Element): string {
+  const form = element.closest(PRIVATE_FIELD_SELECTOR);
+  if (form || element.querySelector(PRIVATE_FIELD_SELECTOR)) {
+    return (
+      element.getAttribute("aria-label") ||
+      element.getAttribute("title") ||
+      (form ? element.getAttribute("placeholder") : "") ||
+      ""
+    );
+  }
   return "innerText" in element && typeof element.innerText === "string"
     ? element.innerText
     : (element.textContent ?? "");
@@ -562,6 +573,7 @@ export class NetworkObserver {
           ? (mutation.target as Element)
           : mutation.target.parentElement;
       if (!host || !this.document.body?.contains(host)) continue;
+      if (host.closest(PRIVATE_FIELD_SELECTOR)) continue;
       if (
         host.closest(
           "[data-web-assist-root], .wa-root, #webassist-root, [data-web-assist-pointer-root], [data-web-assist-hook-approval]",
@@ -722,10 +734,6 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     return installed;
   }
   const page = target as Window & typeof globalThis;
-  const originalFetch = page.fetch;
-  const originalXhr = page.XMLHttpRequest;
-  const originalWebSocket = page.WebSocket;
-  const originalEventSource = page.EventSource;
   let networkSequence = 0;
   const networkPrefix = Math.random().toString(36).slice(2);
   const networkId = () => `net_${networkPrefix}_${++networkSequence}`;
@@ -733,10 +741,27 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   const activeXhrCleanups = new Set<() => void>();
   const restores: Array<() => void> = [];
   const pendingInstalls = new Set<() => boolean>();
-  const retryInstall = () => {
-    for (const attempt of [...pendingInstalls]) if (attempt()) pendingInstalls.delete(attempt);
-  };
+  const pendingGroups = new Set<() => boolean>();
   let disposed = false;
+  let installing = false;
+  const retryInstall = () => {
+    if (disposed || installing) return;
+    installing = true;
+    // New failed slots wait for the next handshake, rather than retrying without a changed premise.
+    const attempts = [...pendingInstalls];
+    try {
+      for (const group of [...pendingGroups]) {
+        try {
+          if (group()) pendingGroups.delete(group);
+        } catch {
+          /* A temporarily unreadable API remains pending. */
+        }
+      }
+      for (const attempt of attempts) if (attempt()) pendingInstalls.delete(attempt);
+    } finally {
+      installing = false;
+    }
+  };
   let ready = false;
   const queue: Array<{ entry: PageNetworkObservation; sequence: number }> = [];
   let sequence = 0;
@@ -854,30 +879,28 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         samples.delete(controller);
       });
   };
-  const install = (owner: object, name: string, observed: unknown) => {
-    const descriptor = Object.getOwnPropertyDescriptor(owner, name);
-    const throughSetter =
-      descriptor && !("value" in descriptor) && typeof descriptor.set === "function";
-    let originalValue: unknown;
-    try {
-      originalValue = Reflect.get(owner, name);
-    } catch {
-      return;
-    }
-    const restoreSetter = () => {
-      if (!throughSetter || !descriptor) return;
-      const current = Object.getOwnPropertyDescriptor(owner, name);
-      if (current?.get !== descriptor.get || current?.set !== descriptor.set) return;
-      Reflect.set(owner, name, originalValue);
-    };
+  const install = (owner: object, name: string, observed: unknown, originalValue: unknown) => {
+    let descriptor: PropertyDescriptor | undefined;
+    let descriptorRead = false;
     const attempt = () => {
       if (disposed) return true;
       let setterAttempted = false;
+      let throughSetter = false;
+      const restoreSetter = () => {
+        if (!throughSetter || !descriptor) return;
+        const current = Object.getOwnPropertyDescriptor(owner, name);
+        if (current?.get !== descriptor.get || current?.set !== descriptor.set) return;
+        Reflect.set(owner, name, originalValue);
+      };
       try {
         const current = Object.getOwnPropertyDescriptor(owner, name);
+        if (Reflect.get(owner, name) !== originalValue) return true;
+        if (!descriptorRead) {
+          descriptor = current;
+          descriptorRead = true;
+        }
         // A retry may fill an unchanged failed slot; it cannot overwrite a later host replacement.
         if (
-          Reflect.get(owner, name) !== originalValue ||
           current?.get !== descriptor?.get ||
           current?.set !== descriptor?.set ||
           current?.configurable !== descriptor?.configurable ||
@@ -885,6 +908,9 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           current?.writable !== descriptor?.writable
         )
           return true;
+        throughSetter = Boolean(
+          descriptor && !("value" in descriptor) && typeof descriptor.set === "function",
+        );
         if (throughSetter) {
           if (Reflect.get(owner, name) !== originalValue) return true;
           setterAttempted = true;
@@ -910,11 +936,12 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         }
         return false;
       }
+      const originalDescriptor = descriptor;
       restores.push(() => {
         try {
           if (Reflect.get(owner, name) !== observed) return;
           if (throughSetter) restoreSetter();
-          else if (descriptor) Object.defineProperty(owner, name, descriptor);
+          else if (originalDescriptor) Object.defineProperty(owner, name, originalDescriptor);
           else Reflect.deleteProperty(owner, name);
         } catch {
           /* A host may freeze or replace the API after installation. */
@@ -924,259 +951,271 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     };
     if (!attempt()) pendingInstalls.add(attempt);
   };
-  if (typeof originalFetch === "function") {
-    const observedFetch = async function (
-      this: unknown,
-      ...args: Parameters<typeof fetch>
-    ): Promise<Response> {
-      let metadata: { url: string; method: string; networkId: string } | undefined;
-      try {
-        const [input, init] = args;
-        const url = requestUrl(input);
-        if (isNetworkUrl(url, target.location.href)) {
-          const method = (
-            init?.method ??
-            (typeof input === "object" && input !== null && "method" in input
-              ? String(input.method)
-              : "GET")
-          ).toUpperCase();
-          metadata = { url, method, networkId: networkId() };
-          let headers: Record<string, string> | undefined;
-          let summary: string | undefined;
-          let note: string | undefined;
-          try {
-            headers = safeRequestHeaders(
-              init?.headers ??
-                (typeof input === "object" && input !== null && "headers" in input
-                  ? (input.headers as Headers)
-                  : undefined),
-            );
-          } catch {
-            note = "request headers unavailable";
-          }
-          try {
-            summary = requestSummary(init?.body);
-          } catch {
-            note = "request body unavailable";
-          }
-          post({
-            type: "fetch",
-            phase: "request",
-            ...metadata,
-            timestamp: Date.now(),
-            ...(headers ? { headers } : {}),
-            ...(summary === undefined ? {} : { summary }),
-            ...(note === undefined ? {} : { note }),
-          });
-        }
-      } catch {
-        /* Failed metadata never prevents the original call. */
-      }
-      let response: Response;
-      try {
-        response = await Reflect.apply(originalFetch, this, args);
-      } catch (error) {
-        if (metadata) post({ type: "fetch", phase: "error", ...metadata, timestamp: Date.now() });
-        throw error;
-      }
-      if (metadata && !disposed) {
+  const installFetch = () => {
+    const originalFetch = page.fetch;
+    if (typeof originalFetch === "function") {
+      const observedFetch = async function (
+        this: unknown,
+        ...args: Parameters<typeof fetch>
+      ): Promise<Response> {
+        let metadata: { url: string; method: string; networkId: string } | undefined;
         try {
-          observeResponse(response, metadata);
+          const [input, init] = args;
+          const url = requestUrl(input);
+          if (isNetworkUrl(url, target.location.href)) {
+            const method = (
+              init?.method ??
+              (typeof input === "object" && input !== null && "method" in input
+                ? String(input.method)
+                : "GET")
+            ).toUpperCase();
+            metadata = { url, method, networkId: networkId() };
+            let headers: Record<string, string> | undefined;
+            let summary: string | undefined;
+            let note: string | undefined;
+            try {
+              headers = safeRequestHeaders(
+                init?.headers ??
+                  (typeof input === "object" && input !== null && "headers" in input
+                    ? (input.headers as Headers)
+                    : undefined),
+              );
+            } catch {
+              note = "request headers unavailable";
+            }
+            try {
+              summary = requestSummary(init?.body);
+            } catch {
+              note = "request body unavailable";
+            }
+            post({
+              type: "fetch",
+              phase: "request",
+              ...metadata,
+              timestamp: Date.now(),
+              ...(headers ? { headers } : {}),
+              ...(summary === undefined ? {} : { summary }),
+              ...(note === undefined ? {} : { note }),
+            });
+          }
         } catch {
-          /* A response remains usable even if diagnostics fail. */
+          /* Failed metadata never prevents the original call. */
         }
-      }
-      return response;
-    };
-    install(target, "fetch", observedFetch);
-  }
-  if (typeof originalXhr === "function") {
-    const prototype = originalXhr.prototype;
-    const originalOpen = prototype.open;
-    const originalSend = prototype.send;
-    const originalSetHeader = prototype.setRequestHeader;
-    interface XhrState {
-      method: string;
-      url: string;
-      headers: Record<string, string>;
-      cleanup(): void;
-      networkId: string;
+        let response: Response;
+        try {
+          response = await Reflect.apply(originalFetch, this, args);
+        } catch (error) {
+          if (metadata) post({ type: "fetch", phase: "error", ...metadata, timestamp: Date.now() });
+          throw error;
+        }
+        if (metadata && !disposed) {
+          try {
+            observeResponse(response, metadata);
+          } catch {
+            /* A response remains usable even if diagnostics fail. */
+          }
+        }
+        return response;
+      };
+      install(target, "fetch", observedFetch, originalFetch);
     }
-    const states = new WeakMap<XMLHttpRequest, XhrState>();
-    const stateFor = (xhr: XMLHttpRequest) => {
-      let state = states.get(xhr);
-      if (!state) {
-        state = { method: "GET", url: "", headers: {}, cleanup() {}, networkId: networkId() };
-        states.set(xhr, state);
+    return true;
+  };
+  const installXhr = () => {
+    const originalXhr = page.XMLHttpRequest;
+    if (typeof originalXhr === "function") {
+      const prototype = originalXhr.prototype;
+      const originalOpen = prototype.open;
+      const originalSend = prototype.send;
+      const originalSetHeader = prototype.setRequestHeader;
+      interface XhrState {
+        method: string;
+        url: string;
+        headers: Record<string, string>;
+        cleanup(): void;
+        networkId: string;
       }
-      return state;
-    };
-    const wrap = (
-      name: "open" | "send" | "setRequestHeader",
-      value: (...args: never[]) => unknown,
-    ) => install(prototype, name, value);
-    wrap("open", function (this: XMLHttpRequest, ...args: unknown[]) {
-      const result = Reflect.apply(originalOpen, this, args);
-      if (disposed) return result;
-      try {
-        stateFor(this).cleanup();
-        states.set(this, {
-          method: String(args[0] ?? "GET").toUpperCase(),
-          url: String(args[1] ?? ""),
-          headers: {},
-          cleanup() {},
-          networkId: networkId(),
-        });
-      } catch {
-        /* Preserve the successful original open. */
-      }
-      return result;
-    });
-    wrap("setRequestHeader", function (this: XMLHttpRequest, name: string, value: string) {
-      const result = Reflect.apply(originalSetHeader, this, [name, value]);
-      if (disposed) return result;
-      try {
+      const states = new WeakMap<XMLHttpRequest, XhrState>();
+      const stateFor = (xhr: XMLHttpRequest) => {
+        let state = states.get(xhr);
+        if (!state) {
+          state = { method: "GET", url: "", headers: {}, cleanup() {}, networkId: networkId() };
+          states.set(xhr, state);
+        }
+        return state;
+      };
+      const wrap = (
+        name: "open" | "send" | "setRequestHeader",
+        value: (...args: never[]) => unknown,
+      ) =>
+        install(
+          prototype,
+          name,
+          value,
+          { open: originalOpen, send: originalSend, setRequestHeader: originalSetHeader }[name],
+        );
+      wrap("open", function (this: XMLHttpRequest, ...args: unknown[]) {
+        const result = Reflect.apply(originalOpen, this, args);
+        if (disposed) return result;
+        try {
+          stateFor(this).cleanup();
+          states.set(this, {
+            method: String(args[0] ?? "GET").toUpperCase(),
+            url: String(args[1] ?? ""),
+            headers: {},
+            cleanup() {},
+            networkId: networkId(),
+          });
+        } catch {
+          /* Preserve the successful original open. */
+        }
+        return result;
+      });
+      wrap("setRequestHeader", function (this: XMLHttpRequest, name: string, value: string) {
+        const result = Reflect.apply(originalSetHeader, this, [name, value]);
+        if (disposed) return result;
+        try {
+          const state = stateFor(this);
+          if (Object.keys(state.headers).length < 100)
+            state.headers[String(name).slice(0, 100)] = SENSITIVE_PARAMETER.test(String(name))
+              ? "[redacted]"
+              : redactObservationSummary(String(value)).slice(0, 500);
+        } catch {
+          /* The original header was accepted. */
+        }
+        return result;
+      });
+      wrap("send", function (this: XMLHttpRequest, ...args: unknown[]) {
+        if (disposed) return Reflect.apply(originalSend, this, args);
         const state = stateFor(this);
-        if (Object.keys(state.headers).length < 100)
-          state.headers[String(name).slice(0, 100)] = SENSITIVE_PARAMETER.test(String(name))
-            ? "[redacted]"
-            : redactObservationSummary(String(value)).slice(0, 500);
-      } catch {
-        /* The original header was accepted. */
-      }
-      return result;
-    });
-    wrap("send", function (this: XMLHttpRequest, ...args: unknown[]) {
-      if (disposed) return Reflect.apply(originalSend, this, args);
-      const state = stateFor(this);
-      state.cleanup();
-      let settled = false;
-      const finish = (phase: "response" | "error") => {
-        if (settled || disposed) return;
         state.cleanup();
-        let contentType = "";
-        let status: number | undefined;
-        let summary: string | undefined;
-        let unavailable = false;
-        try {
-          contentType = this.getResponseHeader("content-type") ?? "";
-        } catch {
-          unavailable = true;
-        }
-        try {
-          status = this.status;
-        } catch {
-          unavailable = true;
-        }
-        if (!/event-stream/iu.test(contentType)) {
+        let settled = false;
+        const finish = (phase: "response" | "error") => {
+          if (settled || disposed) return;
+          state.cleanup();
+          let contentType = "";
+          let status: number | undefined;
+          let summary: string | undefined;
+          let unavailable = false;
           try {
-            summary = redactObservationSummary(this.responseText ?? "");
+            contentType = this.getResponseHeader("content-type") ?? "";
           } catch {
             unavailable = true;
           }
-        }
-        post({
-          type: "xhr",
-          phase,
-          method: state.method,
-          url: state.url,
-          networkId: state.networkId,
-          contentType,
-          timestamp: Date.now(),
-          ...(status === undefined ? {} : { status }),
-          ...(summary === undefined ? {} : { summary }),
-          ...(unavailable ? { note: "response body unavailable" } : {}),
-        });
-      };
-      const load = () => finish("response");
-      const error = () => finish("error");
-      const cleanup = () => {
-        settled = true;
-        activeXhrCleanups.delete(cleanup);
-        for (const [event, listener] of [
-          ["load", load],
-          ["error", error],
-          ["abort", error],
-          ["timeout", error],
-        ] as const) {
           try {
-            this.removeEventListener(event, listener);
+            status = this.status;
           } catch {
-            /* Cleanup never replaces a transport result. */
+            unavailable = true;
           }
-        }
-      };
-      state.cleanup = cleanup;
-      activeXhrCleanups.add(cleanup);
-      try {
-        this.addEventListener("load", load);
-        this.addEventListener("error", error);
-        this.addEventListener("abort", error);
-        this.addEventListener("timeout", error);
-      } catch {
-        state.cleanup();
-      }
-      try {
-        const summary = requestSummary(args[0]);
-        post({
-          type: "xhr",
-          phase: "request",
-          method: state.method,
-          url: state.url,
-          networkId: state.networkId,
-          timestamp: Date.now(),
-          ...(Object.keys(state.headers).length ? { headers: { ...state.headers } } : {}),
-          ...(summary === undefined ? {} : { summary }),
-        });
-      } catch {
-        /* Failed metadata never prevents the original send. */
-      }
-      try {
-        return Reflect.apply(originalSend, this, args);
-      } catch (cause) {
-        state.cleanup();
-        throw cause;
-      }
-    });
-  }
-  const socketUrls = new WeakMap<WebSocket, string>();
-  const socketIds = new WeakMap<object, string>();
-  if (typeof originalWebSocket === "function") {
-    const prototype = originalWebSocket.prototype;
-    const originalSend = prototype.send;
-    const observedSend = function (this: WebSocket, ...args: unknown[]) {
-      if (!disposed) {
+          if (!/event-stream/iu.test(contentType)) {
+            try {
+              summary = redactObservationSummary(this.responseText ?? "");
+            } catch {
+              unavailable = true;
+            }
+          }
+          post({
+            type: "xhr",
+            phase,
+            method: state.method,
+            url: state.url,
+            networkId: state.networkId,
+            contentType,
+            timestamp: Date.now(),
+            ...(status === undefined ? {} : { status }),
+            ...(summary === undefined ? {} : { summary }),
+            ...(unavailable ? { note: "response body unavailable" } : {}),
+          });
+        };
+        const load = () => finish("response");
+        const error = () => finish("error");
+        const cleanup = () => {
+          settled = true;
+          activeXhrCleanups.delete(cleanup);
+          for (const [event, listener] of [
+            ["load", load],
+            ["error", error],
+            ["abort", error],
+            ["timeout", error],
+          ] as const) {
+            try {
+              this.removeEventListener(event, listener);
+            } catch {
+              /* Cleanup never replaces a transport result. */
+            }
+          }
+        };
+        state.cleanup = cleanup;
+        activeXhrCleanups.add(cleanup);
         try {
-          const url = socketUrls.get(this) ?? this.url;
-          let id = socketIds.get(this);
-          if (!id) {
-            id = networkId();
-            socketIds.set(this, id);
-          }
+          this.addEventListener("load", load);
+          this.addEventListener("error", error);
+          this.addEventListener("abort", error);
+          this.addEventListener("timeout", error);
+        } catch {
+          state.cleanup();
+        }
+        try {
           const summary = requestSummary(args[0]);
           post({
-            type: "ws",
-            phase: "message",
-            direction: "out",
-            url,
-            networkId: id,
-            ...(typeof args[0] === "string" ? { bodyChars: args[0].length } : {}),
+            type: "xhr",
+            phase: "request",
+            method: state.method,
+            url: state.url,
+            networkId: state.networkId,
             timestamp: Date.now(),
+            ...(Object.keys(state.headers).length ? { headers: { ...state.headers } } : {}),
             ...(summary === undefined ? {} : { summary }),
           });
         } catch {
-          /* Observation cannot replace the original WebSocket result. */
+          /* Failed metadata never prevents the original send. */
         }
-      }
-      return Reflect.apply(originalSend, this, args);
-    };
-    install(prototype, "send", observedSend);
-  }
-  for (const [name, streamConstructor] of [
-    ["WebSocket", originalWebSocket],
-    ["EventSource", originalEventSource],
-  ] as const) {
-    if (typeof streamConstructor !== "function") continue;
+        try {
+          return Reflect.apply(originalSend, this, args);
+        } catch (cause) {
+          state.cleanup();
+          throw cause;
+        }
+      });
+    }
+    return true;
+  };
+  const socketUrls = new WeakMap<WebSocket, string>();
+  const socketIds = new WeakMap<object, string>();
+  const installStream = (name: "WebSocket" | "EventSource") => {
+    const streamConstructor = page[name];
+    if (typeof streamConstructor !== "function") return true;
+    if (name === "WebSocket") {
+      const prototype = streamConstructor.prototype;
+      const originalSend = Reflect.get(prototype, "send");
+      const observedSend = function (this: WebSocket, ...args: unknown[]) {
+        if (!disposed) {
+          try {
+            const url = socketUrls.get(this) ?? this.url;
+            let id = socketIds.get(this);
+            if (!id) {
+              id = networkId();
+              socketIds.set(this, id);
+            }
+            const summary = requestSummary(args[0]);
+            post({
+              type: "ws",
+              phase: "message",
+              direction: "out",
+              url,
+              networkId: id,
+              ...(typeof args[0] === "string" ? { bodyChars: args[0].length } : {}),
+              timestamp: Date.now(),
+              ...(summary === undefined ? {} : { summary }),
+            });
+          } catch {
+            /* Observation cannot replace the original WebSocket result. */
+          }
+        }
+        return Reflect.apply(originalSend, this, args);
+      };
+      install(prototype, "send", observedSend, originalSend);
+    }
     const observed = new Proxy(streamConstructor, {
       construct(original, args, newTarget) {
         const instance = Reflect.construct(original, args, newTarget) as WebSocket | EventSource;
@@ -1227,8 +1266,13 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
         return instance;
       },
     });
-    install(target, name, observed);
-  }
+    install(target, name, observed, streamConstructor);
+    return true;
+  };
+  pendingGroups.add(installFetch);
+  pendingGroups.add(installXhr);
+  pendingGroups.add(() => installStream("WebSocket"));
+  pendingGroups.add(() => installStream("EventSource"));
   const result = {
     retryInstall,
     dispose() {
@@ -1241,11 +1285,13 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       for (const cleanup of activeXhrCleanups) cleanup();
       activeXhrCleanups.clear();
       pendingInstalls.clear();
+      pendingGroups.clear();
       for (const restore of restores.reverse()) restore();
       installedPageObservers.delete(target);
     },
   };
   installedPageObservers.set(target, result);
+  retryInstall();
   try {
     target.postMessage({ channel: PAGE_OBSERVER_CHANNEL, direction: "ready-request" }, "*");
   } catch {
