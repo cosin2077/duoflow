@@ -854,12 +854,13 @@
       "testPaths": [
         "apps/extension/src/features/agent/research-verification.test.ts",
         "apps/extension/src/features/agent/complete-tools.test.ts",
-        "apps/extension/e2e/sandbox-verification.spec.ts"
+        "apps/extension/e2e/sandbox-verification.spec.ts",
+        "apps/extension/src/content/sandbox-verifier.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Compared current Client verify_html/verify_js at lines 33183-33294 and createHtmlFrame at 39454-39477. Extension matches missing/trim-empty input errors, the 500000-character boundary, and 5000/8000 ms defaults. It now mirrors HTML load plus 800 ms collection and JS 400 ms error polling; isolated Chromium regression confirms JS console.error at 180 ms and HTML runtime error at 600 ms are both retained after an earlier error. Static JS validation now uses Acorn on a function-body wrapper to mirror new Function grammar for top-level return and new.target, with the classic-script sandbox remaining the final execution check. complete-tools boundary/parser tests, 1/1 isolated Chromium E2E for delayed errors/CSP/visual pixels/cleanup, 208-file Extension suite, TypeScript, Biome, and MV3 production build pass. This is local evidence, not a full same-input dual-runtime comparison; other parser edge cases, the complete async event set, visual model interpretation, and real page behavior remain un-compared, so this region stays mapped. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。"
+      "reviewNotes": "固定c2c8c47/Client0.77.1区域保持mapped，历史输入边界500000字符、5000/8000ms缺省、HTML load+800ms和JS400ms收集仍保留。2026-10-07独立审阅最新8dcf9ee/Client0.78.13，实施其verify_js普通classic-script语法（静态拒绝顶层return/new.target/await/import/export），替代此前旧版本Function-body包装；VM直接执行固定0.78.13内嵌Acorn8.15及parseJavaScriptSyntax，两者SHA分别344fc79394cdb0fee24e0db34cc214e66e8853593336e35a3784799f9511c731和81ae25a1c7d0f11f59efc4267ed65cb3165dea7c539c3209c59e7c1366651c84，9类输入与本地Acorn差分通过，不求值输入。sandbox错误桥以随机channel及精确iframe.contentWindow证明ready，未启动产生verification-unavailable/error，无截图preview误证；resource-error视为error，Promise拒绝原本已error。旧main45a95ae新增9回归失败，候选转绿；129项/3文件及真实冻结MV3/本机HTTP/专属Chromium5项通过（17.5秒），包括实际CSP堵桥两类型、资源失败及服务器sandbox-ping零请求、语法拒绝无runtime、原视觉像素/延迟错误/清理。尚未整体迁移0.78.13源码账本，未提升区域完成状态；完整parser/异步/真实视觉模型/用户Chrome与账号仍待验，详见qa。"
     },
     {
       "file": "client",

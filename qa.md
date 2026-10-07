@@ -247,3 +247,15 @@ fde6e61冻结0.77.1 MV3、专属Chromium profile、本机HTTP/WS和脚本化Prov
 2026-10-07 网络候选已合入main `a7b12f1`（运行时至`e476e43`），最终main重建后 **204/204定向单测、9/9实际MV3 Chromium（29.5秒）**通过；TypeScript、Biome错误级和凭据审计通过。安装失败回滚的最终产物也在这次浏览器范围内，未扩大为全项目重跑。规范轴末次复核确认回滚缺陷关闭；规格轴前次setter复核通过，末次追加复核因配额失败，最终追加范围由规范轴及主Agent确认。原51区域与真实账号/生产边界不变。
 
 同日只读核对上游HEAD `8dcf9eecec288abcf55e9ce8f3055e094d0535aa`，Client已为0.78.13；新增轨迹/请求导出/脚本工具校验尚未整体实施，当前固定账本继续0.77.1。此次不push/deploy、不修改上游。
+
+
+## 2026-10-07 上游0.78.13产物校验增量
+
+固定最新`8dcf9eecec288abcf55e9ce8f3055e094d0535aa`，局部候选`d1a574d`基于main45a95ae。只实施verify_js普通script语法、sandbox错误桥启动证明与resource-error失败语义；整体版本号和源码账本仍0.77.1，Script/Tool schema与轨迹等其它新功能未冒称完成。
+
+旧main两运行时文件在新回归下 **9项失败**，finally恢复候选；修复后 **129/129单测（3文件）**通过，TypeScript、Biome错误级、MV3 build、凭据及diff检查通过。新worktree首次测试缺.wxt/tsconfig，尚未执行断言；完成wxt prepare后才进行了上述红转绿。固定上游实际内嵌Acorn8.15及parseJavaScriptSyntax经Git对象读取、各自指纹核对，VM执行其原语法函数；9类普通script输入与本地Acorn8.18差分相同，未求值输入，不复制全量上游。
+
+实际冻结MV30.77.1／专属Chromium／本机HTTP+脚本化Provider **5/5通过（17.5秒）**：既有视觉像素、JS延迟console/HTML延迟异常及iframe清理；父页script-src none实际拦截HTML/JS错误桥均返回valid:false和verification-unavailable/error；外部图片被sandbox CSP拦截产生resource-error/error，服务器sandbox-ping为零；顶层return静态拒绝、回执无runtime、无iframe残留。没有连接真实Provider、OAuth/Drive、用户Chrome或生产Server；5项不能替代完整区域/新版验收。
+
+
+两轴独立复核`45a95ae…d1a574d`：Standards无阻断规范问题，Spec确认本轮三项语义与固定0.78.13一致；未把其余Script/Tool/schema/轨迹功能视为完成。两轴仅静态审阅，实际运行证据按上述本机范围记录。
