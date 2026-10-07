@@ -250,6 +250,14 @@ export class ProviderFixtureServer {
         );
         return;
       }
+      if (request.url?.startsWith("/network-no-body")) {
+        const marker = new URL(request.url, "http://fixture.test").searchParams.get("marker");
+        if (marker)
+          this.networkDataRequests.set(marker, (this.networkDataRequests.get(marker) ?? 0) + 1);
+        response.statusCode = 204;
+        response.end();
+        return;
+      }
       if (request.url === "/network-xhr-binary") {
         response.statusCode = 206;
         response.setHeader("content-type", "application/octet-stream");

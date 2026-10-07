@@ -523,7 +523,12 @@ export class NetworkObserver {
       eventTarget.closest(
         "a,button,input,textarea,select,summary,label,[role],[onclick],[contenteditable]",
       ) ?? eventTarget;
-    if (element.closest("[data-web-assist-root], .wa-root, #webassist-root")) return;
+    if (
+      element.closest(
+        "[data-web-assist-root], .wa-root, #webassist-root, [data-web-assist-pointer-root], [data-web-assist-hook-approval]",
+      )
+    )
+      return;
     const text = elementText(element);
     const signature = `${element.id}|${element.tagName}|${text}|${typeof element.className === "string" ? element.className : ""}`;
     const now = Date.now();
@@ -557,7 +562,12 @@ export class NetworkObserver {
           ? (mutation.target as Element)
           : mutation.target.parentElement;
       if (!host || !this.document.body?.contains(host)) continue;
-      if (host.closest("[data-web-assist-root], .wa-root, #webassist-root")) continue;
+      if (
+        host.closest(
+          "[data-web-assist-root], .wa-root, #webassist-root, [data-web-assist-pointer-root], [data-web-assist-hook-approval]",
+        )
+      )
+        continue;
       if (mutation.type === "characterData") {
         const text = (mutation.target.nodeValue ?? "").replace(/\s+/g, " ").trim();
         if (text) {
@@ -569,7 +579,12 @@ export class NetworkObserver {
         for (const node of mutation.addedNodes) {
           if (node.nodeType !== 1 || this.pendingMutations.length >= 5) continue;
           const element = node as Element;
-          if (element.matches("[data-web-assist-root], .wa-root, #webassist-root")) continue;
+          if (
+            element.matches(
+              "[data-web-assist-root], .wa-root, #webassist-root, [data-web-assist-pointer-root], [data-web-assist-hook-approval]",
+            )
+          )
+            continue;
           const text = redactObservationSummary(
             renderedText(element).replace(/\s+/gu, " ").trim(),
           ).slice(0, 50);
@@ -580,7 +595,12 @@ export class NetworkObserver {
         for (const node of mutation.removedNodes) {
           if (node.nodeType !== 1 || this.pendingMutations.length >= 5) continue;
           const element = node as Element;
-          if (element.matches("[data-web-assist-root], .wa-root, #webassist-root")) continue;
+          if (
+            element.matches(
+              "[data-web-assist-root], .wa-root, #webassist-root, [data-web-assist-pointer-root], [data-web-assist-hook-approval]",
+            )
+          )
+            continue;
           this.pendingMutations.push(`移除 <${element.tagName.toLowerCase()}>`);
         }
       }
@@ -634,7 +654,7 @@ function safeRequestHeaders(value: HeadersInit | undefined): Record<string, stri
   }
 }
 
-const installedPageObservers = new WeakMap<Window, { dispose(): void }>();
+const installedPageObservers = new WeakMap<Window, { dispose(): void; retryInstall(): void }>();
 
 function isNetworkUrl(input: string, base: string): boolean {
   try {
@@ -644,13 +664,21 @@ function isNetworkUrl(input: string, base: string): boolean {
   }
 }
 
+function responseHeader(response: Response, name: string): string {
+  try {
+    return response.headers.get(name) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 async function sampleResponse(
   response: Response,
   signal: AbortSignal,
 ): Promise<{ summary?: string; note?: string }> {
-  const contentType = response.headers.get("content-type") ?? "";
+  const contentType = responseHeader(response, "content-type");
   if (/event-stream/iu.test(contentType)) return { note: "event-stream body not sampled" };
-  const length = Number.parseInt(response.headers.get("content-length") ?? "-1", 10);
+  const length = Number.parseInt(responseHeader(response, "content-length") || "-1", 10);
   if (length > MAX_RESPONSE_BYTES) return { note: "response exceeds 5 MiB; body not sampled" };
   const clone = response.clone();
   if (!clone.body) return { summary: "" };
@@ -689,7 +717,10 @@ async function sampleResponse(
 
 export function installPageNetworkObserver(target: Window = window): { dispose(): void } {
   const installed = installedPageObservers.get(target);
-  if (installed) return installed;
+  if (installed) {
+    installed.retryInstall();
+    return installed;
+  }
   const page = target as Window & typeof globalThis;
   const originalFetch = page.fetch;
   const originalXhr = page.XMLHttpRequest;
@@ -701,6 +732,10 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   const samples = new Set<AbortController>();
   const activeXhrCleanups = new Set<() => void>();
   const restores: Array<() => void> = [];
+  const pendingInstalls = new Set<() => boolean>();
+  const retryInstall = () => {
+    for (const attempt of [...pendingInstalls]) if (attempt()) pendingInstalls.delete(attempt);
+  };
   let disposed = false;
   let ready = false;
   const queue: Array<{ entry: PageNetworkObservation; sequence: number }> = [];
@@ -738,6 +773,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     )
       return;
     if (message.direction === "ready") {
+      retryInstall();
       ready = true;
       flush();
       return;
@@ -800,7 +836,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       phase: "response" as const,
       ...metadata,
       status: response.status,
-      contentType: response.headers.get("content-type") ?? "",
+      contentType: responseHeader(response, "content-type"),
       timestamp: Date.now(),
     };
     if (samples.size >= MAX_ACTIVE_SAMPLES) {
@@ -823,51 +859,70 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     const throughSetter =
       descriptor && !("value" in descriptor) && typeof descriptor.set === "function";
     let originalValue: unknown;
-    let setterAttempted = false;
+    try {
+      originalValue = Reflect.get(owner, name);
+    } catch {
+      return;
+    }
     const restoreSetter = () => {
       if (!throughSetter || !descriptor) return;
       const current = Object.getOwnPropertyDescriptor(owner, name);
       if (current?.get !== descriptor.get || current?.set !== descriptor.set) return;
       Reflect.set(owner, name, originalValue);
     };
-    try {
-      originalValue = Reflect.get(owner, name);
-      if (throughSetter) {
-        // Unstable accessors cannot establish ownership, so leave them untouched.
-        if (Reflect.get(owner, name) !== originalValue) return;
-        setterAttempted = true;
-        if (!Reflect.set(owner, name, observed) || Reflect.get(owner, name) !== observed) {
-          restoreSetter();
-          return;
-        }
-      } else {
-        Object.defineProperty(owner, name, {
-          ...(descriptor && "value" in descriptor
-            ? descriptor
-            : { configurable: true, enumerable: descriptor?.enumerable ?? true, writable: true }),
-          value: observed,
-        });
-      }
-    } catch {
-      if (setterAttempted) {
-        try {
-          restoreSetter();
-        } catch {
-          /* A failed host setter may also reject a rollback. */
-        }
-      }
-      return;
-    }
-    restores.push(() => {
+    const attempt = () => {
+      if (disposed) return true;
+      let setterAttempted = false;
       try {
-        if (Reflect.get(owner, name) !== observed) return;
-        if (throughSetter) restoreSetter();
-        else if (descriptor) Object.defineProperty(owner, name, descriptor);
-        else Reflect.deleteProperty(owner, name);
+        const current = Object.getOwnPropertyDescriptor(owner, name);
+        // A retry may fill an unchanged failed slot; it cannot overwrite a later host replacement.
+        if (
+          Reflect.get(owner, name) !== originalValue ||
+          current?.get !== descriptor?.get ||
+          current?.set !== descriptor?.set ||
+          current?.configurable !== descriptor?.configurable ||
+          current?.enumerable !== descriptor?.enumerable ||
+          current?.writable !== descriptor?.writable
+        )
+          return true;
+        if (throughSetter) {
+          if (Reflect.get(owner, name) !== originalValue) return true;
+          setterAttempted = true;
+          if (!Reflect.set(owner, name, observed) || Reflect.get(owner, name) !== observed) {
+            restoreSetter();
+            return false;
+          }
+        } else {
+          Object.defineProperty(owner, name, {
+            ...(descriptor && "value" in descriptor
+              ? descriptor
+              : { configurable: true, enumerable: descriptor?.enumerable ?? true, writable: true }),
+            value: observed,
+          });
+        }
       } catch {
-        /* A page may freeze or replace its API after installation. */
+        if (setterAttempted) {
+          try {
+            restoreSetter();
+          } catch {
+            /* Host rollback may also fail. */
+          }
+        }
+        return false;
       }
-    });
+      restores.push(() => {
+        try {
+          if (Reflect.get(owner, name) !== observed) return;
+          if (throughSetter) restoreSetter();
+          else if (descriptor) Object.defineProperty(owner, name, descriptor);
+          else Reflect.deleteProperty(owner, name);
+        } catch {
+          /* A host may freeze or replace the API after installation. */
+        }
+      });
+      return true;
+    };
+    if (!attempt()) pendingInstalls.add(attempt);
   };
   if (typeof originalFetch === "function") {
     const observedFetch = async function (
@@ -886,13 +941,24 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
               : "GET")
           ).toUpperCase();
           metadata = { url, method, networkId: networkId() };
-          const headers = safeRequestHeaders(
-            init?.headers ??
-              (typeof input === "object" && input !== null && "headers" in input
-                ? (input.headers as Headers)
-                : undefined),
-          );
-          const summary = requestSummary(init?.body);
+          let headers: Record<string, string> | undefined;
+          let summary: string | undefined;
+          let note: string | undefined;
+          try {
+            headers = safeRequestHeaders(
+              init?.headers ??
+                (typeof input === "object" && input !== null && "headers" in input
+                  ? (input.headers as Headers)
+                  : undefined),
+            );
+          } catch {
+            note = "request headers unavailable";
+          }
+          try {
+            summary = requestSummary(init?.body);
+          } catch {
+            note = "request body unavailable";
+          }
           post({
             type: "fetch",
             phase: "request",
@@ -900,6 +966,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
             timestamp: Date.now(),
             ...(headers ? { headers } : {}),
             ...(summary === undefined ? {} : { summary }),
+            ...(note === undefined ? {} : { note }),
           });
         }
       } catch {
@@ -1163,6 +1230,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     install(target, name, observed);
   }
   const result = {
+    retryInstall,
     dispose() {
       if (disposed) return;
       disposed = true;
@@ -1172,6 +1240,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       for (const sample of samples) sample.abort();
       for (const cleanup of activeXhrCleanups) cleanup();
       activeXhrCleanups.clear();
+      pendingInstalls.clear();
       for (const restore of restores.reverse()) restore();
       installedPageObservers.delete(target);
     },
