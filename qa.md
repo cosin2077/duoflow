@@ -262,3 +262,6 @@ fde6e61冻结0.77.1 MV3、专属Chromium profile、本机HTTP/WS和脚本化Prov
 
 
 合入main `7cf7854`后重建最终MV3，main **129/129定向单测、5/5实际Chromium（17.1秒）**再次通过；类型与凭据审计通过，严格source-ledger仍按51个mapped区域退出1。正式main MV3保留；本轮功能分支/worktree及临时日志收尾清理。不push/deploy，不更新官网下载包或上游源码。全面目标仍未完成。
+
+
+2026-10-07真实用户浏览器预检：CUA getState返回无apps/browsers、Native pipe startup failed；Twx重连后的最新list_pages只有about:blank（page2），未见Web Assist service worker。没有把该独立空白浏览器当成用户profile，未操作用户标签/账号。已异步请求目标Chrome profile、Provider/模型及Server地址，凭据留在现有配置；真实账号、OAuth/Drive和生产验收保持待完成。当前只剩main及主worktree，工作区干净，正式MV3保留。
