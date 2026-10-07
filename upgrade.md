@@ -82,3 +82,6 @@
 
 
 Script/Tool复用原生Acorn函数表达式与JSON Schema校验（含number/null/nullable、组合、pattern、局部引用）。无效create/update先返回具体字段/语法回执再审批，保存及执行前仍复核版本、源码恢复、租约和取消；call_tool按实际目标同样校验。循环引用按schema/输入进度检测、三态分支、无环结果复用和100000检查节点限额避免阻塞Worker；预算超限明确失败。存量Tool省略根type按object归一化，无效条目保留可修复诊断，Apps严格边界不变。run_now不使用过期版本，真实失败传播至外层；普通function、嵌套模板与尾注释可解析/执行/安全回写。
+
+
+轨迹候选 `c56bf70` 尚未合入 main：后台在真实 fetch 边界记录三类 Provider 的实际请求和物理重试；IndexedDB 同一读事务冻结会话快照，JSONL 分类 ZIP 流式压缩、原件资产按字节去重；最近请求由已保存 HTTP 正文下载，预览使用唯一源 sandbox/CSP。页面观察绑定物理文档、会话与真实工具 ID，只保存有界 DOM、可信用户鼠标/Agent 指针和网络概要。请求记录保持用户手动开启，业务核验、真实账号及完整区域验收仍待完成，证据只维护在 [qa](qa.md)。

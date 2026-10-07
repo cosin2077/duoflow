@@ -301,3 +301,5 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 专属 Chromium profile / 实际MV3 0.77.1 / 本机HTTP和脚本化Provider **4/4**通过（11.7秒）：完整轨迹持久化与ZIP；轻量模式两轮实际请求后真实 ServiceWorker.stopWorker、原页面nonce保持、下载正文与HTTP服务器收到的完整对象一致、沙箱预览打开/关闭；五类JSONL观察流、实际DOM/可信鼠标/Fetch与XHR、输入与网络正文排除、独立服务器请求仅一次；既有offscreen下载恢复。首次误等页面下载事件及按磁盘文件名筛选，被改为检查Chrome扩展Blob下载状态/MIME和实际落盘字节；Provider末尾环境消息也不再误当用户提示。上述原文一致与业务断言保留，不以夹具修改代替产品修复。
 
 本候选仍待独立复核、其余边界补验和主线集成。主线严格账本实查退出1，51个mapped区域仍未全量验收；真实Provider、OAuth/Drive、用户Chrome/OOPIF、生产Server及Linux/systemd/Bubblewrap没有新增验收。没有push/deploy/publish，也未操作用户账号或浏览器。保留必要候选worktree，不能在未集成前删除。
+
+运行时提交 `c56bf70` / 最终MV3构建再验 **4/4实际Chromium通过（11.9秒）**；46个候选TypeScript文件的Biome错误级通过。候选工作区及main均干净，main仍为8804769；本轮临时安装/prepare/build/typecheck日志已清理，必要候选及其构建保留供复核，不删除未集成成果。
