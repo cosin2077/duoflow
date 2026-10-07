@@ -230,7 +230,11 @@ export function validateToolArguments(
     path: string,
     depth: number,
   ): void => {
-    if (depth > 64) argumentError(path, "schema引用或输入嵌套过深");
+    if (depth > 64)
+      throw new ToolValidationError(
+        "validation_depth_exceeded",
+        `${path} schema引用或输入嵌套过深`,
+      );
     if (schema === true) return;
     if (schema === false) argumentError(path, "不允许此值");
     if (schema.$ref !== undefined) check(value, reference(root, schema.$ref), path, depth + 1);
@@ -244,24 +248,38 @@ export function validateToolArguments(
       argumentError(path, "不在enum中");
     if (Object.hasOwn(schema, "const") && identity(schema.const) !== identity(value))
       argumentError(path, "不符合const");
-    const passes = (child: ToolParameterSchema) => {
+    let unresolved: ToolValidationError | undefined;
+    const passes = (child: ToolParameterSchema): boolean | undefined => {
       try {
         check(value, child, path, depth + 1);
         return true;
       } catch (error) {
-        if (!(error instanceof ToolValidationError) || error.code !== "invalid_arguments")
-          throw error;
-        return false;
+        if (!(error instanceof ToolValidationError)) throw error;
+        if (error.code === "invalid_arguments") return false;
+        if (["schema_reference_cycle", "validation_depth_exceeded"].includes(error.code)) {
+          unresolved = error;
+          return undefined;
+        }
+        throw error;
       }
     };
     if (Array.isArray(schema.allOf))
       for (const child of schema.allOf) check(value, child, path, depth + 1);
-    if (Array.isArray(schema.anyOf) && !schema.anyOf.some(passes))
+    if (Array.isArray(schema.anyOf) && !schema.anyOf.some((child) => passes(child) === true)) {
+      if (unresolved) throw unresolved;
       argumentError(path, "不满足anyOf");
-    if (Array.isArray(schema.oneOf) && schema.oneOf.filter(passes).length !== 1)
-      argumentError(path, "必须恰好满足一个oneOf分支");
-    if (schema.not !== undefined && passes(schema.not as ToolParameterSchema))
-      argumentError(path, "命中not排除条件");
+    }
+    if (Array.isArray(schema.oneOf)) {
+      const branches = schema.oneOf.map(passes);
+      if (branches.some((result) => result === undefined) && unresolved) throw unresolved;
+      if (branches.filter((result) => result === true).length !== 1)
+        argumentError(path, "必须恰好满足一个oneOf分支");
+    }
+    if (schema.not !== undefined) {
+      const excluded = passes(schema.not as ToolParameterSchema);
+      if (excluded === undefined && unresolved) throw unresolved;
+      if (excluded) argumentError(path, "命中not排除条件");
+    }
     if (record(value)) {
       for (const name of (schema.required as string[] | undefined) ?? [])
         if (!Object.hasOwn(value, name)) argumentError(`${path}.${name}`, "必填");
@@ -328,7 +346,11 @@ export function validateToolArguments(
     path: string,
     depth: number,
   ): void => {
-    if (depth > 64) argumentError(path, "schema引用或输入嵌套过深");
+    if (depth > 64)
+      throw new ToolValidationError(
+        "validation_depth_exceeded",
+        `${path} schema引用或输入嵌套过深`,
+      );
     if (typeof schema === "boolean") {
       evaluate(value, schema, path, depth);
       return;
@@ -340,7 +362,7 @@ export function validateToolArguments(
     let visiting = active.get(schema);
     if (visiting?.has(value)) {
       cycles++;
-      argumentError(path, "schema引用循环未推进输入");
+      throw new ToolValidationError("schema_reference_cycle", `${path} schema引用循环未推进输入`);
     }
     if (++checks > 100000)
       throw new ToolValidationError(
