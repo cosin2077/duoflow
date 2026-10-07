@@ -931,12 +931,14 @@
         "apps/extension/src/features/tools/grants.test.ts",
         "apps/extension/src/features/tools/tool-call-protection.test.ts",
         "apps/extension/src/features/agent/complete-tools.test.ts",
-        "apps/extension/src/features/agent/workflow.test.ts"
+        "apps/extension/src/features/agent/workflow.test.ts",
+        "apps/extension/src/features/agent/tool-validation-parity.test.ts",
+        "apps/extension/e2e/tool-validation.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "Mapped upstream surface-specific registration, argument normalization, timeout, risk classification, and operation journal boundaries to the extension registry, grant checks, dispatcher, and Workflow. Chrome document grants and explicit approvals intentionally replace userscript capability handling; these independently tested rules are not a full behavioral diff. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
+      "reviewNotes": "Mapped upstream surface-specific registration, argument normalization, timeout, risk classification, and operation journal boundaries to the extension registry, grant checks, dispatcher, and Workflow. Chrome document grants and explicit approvals intentionally replace userscript capability handling; these independently tested rules are not a full behavioral diff. 2026-10-03审阅0.75.8增量，固定5605017；独立监控、输出恢复、原件读取与上传已新增差分/定向验证，未把局部证据扩展为全区所有分支等价。 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。 2026-10-07独立对照最新8dcf9ee/0.78.13校验增量：共用ToolParameterSchema/Arguments和无求值函数AST；普通function/尾注释、保护源码精确回写、审批前预检及提交/执行复验、run_now外层失败与版本守卫实施。固定源合同/语法回归121项，原生有界引用检查和存量root归一化/坏项隔离另列差异；具体执行证据在qa。账本整体仍0.77.1，区域保持mapped，未扩展为全新版本/全部行为验收。"
     },
     {
       "file": "client",
@@ -1154,12 +1156,14 @@
       "testPaths": [
         "apps/extension/src/features/agent/runtime-customization.test.ts",
         "apps/extension/src/features/agent/privileged-custom-tool-fetch.test.ts",
-        "apps/extension/e2e/runtime-tools.spec.ts"
+        "apps/extension/e2e/runtime-tools.spec.ts",
+        "apps/extension/src/features/agent/tool-validation-parity.test.ts",
+        "apps/extension/e2e/tool-validation.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": "The Chrome extension separates ordinary page-realm custom tools from explicitly privileged tools and brokers declared cross-origin requests through a short-lived, document-bound background grant instead of exposing a blanket GM_xmlhttpRequest capability.",
-      "reviewNotes": "Read all three current boundary/comment lines. The actual transport, helper injection, compilation and scoped-tool implementation begins in the following network-layer region and is mapped there. This boundary confirms that upstream custom tools and run_js assume a GM cross-origin request primitive; the extension must preserve useful cross-origin behavior through declared, approved Chrome host capabilities without copying GM compatibility code."
+      "reviewNotes": "Read all three current boundary/comment lines. The actual transport, helper injection, compilation and scoped-tool implementation begins in the following network-layer region and is mapped there. This boundary confirms that upstream custom tools and run_js assume a GM cross-origin request primitive; the extension must preserve useful cross-origin behavior through declared, approved Chrome host capabilities without copying GM compatibility code. 2026-10-07独立对照最新8dcf9ee/0.78.13校验增量：共用ToolParameterSchema/Arguments和无求值函数AST；普通function/尾注释、保护源码精确回写、审批前预检及提交/执行复验、run_now外层失败与版本守卫实施。固定源合同/语法回归121项，原生有界引用检查和存量root归一化/坏项隔离另列差异；具体执行证据在qa。账本整体仍0.77.1，区域保持mapped，未扩展为全新版本/全部行为验收。"
     },
     {
       "file": "client",
@@ -2106,12 +2110,14 @@
         "apps/extension/src/features/runtime/lifecycle.test.ts",
         "apps/extension/e2e/lifecycle-hooks.spec.ts",
         "apps/extension/src/features/agent/script-management.test.ts",
-        "apps/extension/e2e/callable-script.spec.ts"
+        "apps/extension/e2e/callable-script.spec.ts",
+        "apps/extension/src/features/agent/tool-validation-parity.test.ts",
+        "apps/extension/e2e/tool-validation.spec.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "The userscript manager normalizes persistent hooks, scopes them by origin, schedules document/DOM/SPA/page-show triggers, debounces mutation observers, enforces run/time limits, exposes GM APIs, and records execution results. The extension splits this into a typed manager, MV3 lifecycle routing, MAIN/USER_SCRIPT execution adapters, a document-bound capability broker, IndexedDB persistence, per-hook tool approval/audit, and packaged resource loading. Local tests cover trigger scheduling, cancellation, storage watch, capability revocation, approval, and the browser fixture. The extension deliberately uses capability-filtered APIs and per-hook grants rather than exposing the full ambient GM object; `GM_getResourceText` currently serves the packaged `html2canvasPro` resource. This is source/path mapping only: the local suite is not a one-by-one userscript differential, and real Chrome USER_SCRIPT/Service Worker lifecycle behavior remains unverified. 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。"
+      "reviewNotes": "The userscript manager normalizes persistent hooks, scopes them by origin, schedules document/DOM/SPA/page-show triggers, debounces mutation observers, enforces run/time limits, exposes GM APIs, and records execution results. The extension splits this into a typed manager, MV3 lifecycle routing, MAIN/USER_SCRIPT execution adapters, a document-bound capability broker, IndexedDB persistence, per-hook tool approval/audit, and packaged resource loading. Local tests cover trigger scheduling, cancellation, storage watch, capability revocation, approval, and the browser fixture. The extension deliberately uses capability-filtered APIs and per-hook grants rather than exposing the full ambient GM object; `GM_getResourceText` currently serves the packaged `html2canvasPro` resource. This is source/path mapping only: the local suite is not a one-by-one userscript differential, and real Chrome USER_SCRIPT/Service Worker lifecycle behavior remains unverified. 2026-10-04：重新映射固定c2c8c47增量；具体功能回归见qa。仅表示源码与实现路径已复核，不宣称区域全部行为等价。 2026-10-07独立对照最新8dcf9ee/0.78.13校验增量：共用ToolParameterSchema/Arguments和无求值函数AST；普通function/尾注释、保护源码精确回写、审批前预检及提交/执行复验、run_now外层失败与版本守卫实施。固定源合同/语法回归121项，原生有界引用检查和存量root归一化/坏项隔离另列差异；具体执行证据在qa。账本整体仍0.77.1，区域保持mapped，未扩展为全新版本/全部行为验收。"
     },
     {
       "file": "client",

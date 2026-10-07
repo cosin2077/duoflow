@@ -11,7 +11,7 @@
 | 新上游行为 | 当前进展 |
 | --- | --- |
 | verify_js普通script语法、错误桥未启动拒绝成功、资源失败为error | 已实施；固定实际内嵌Acorn差分和本机真实MV3通过，见qa；区域仍mapped |
-| Script/Tool函数解析、审批前预检、共享参数schema与直接/call_tool约束 | 原生AST已有部分；新完整schema/回执/预检语义待实施 |
+| Script/Tool函数解析、审批前预检、共享参数schema与直接/call_tool约束 | 已实施完整支持关键字与固定源码差分；版本/源码/权限/取消继续复验，run_now真实失败传播；本机MV3证据见qa，完整区域仍mapped |
 | 会话JSONL及浏览器观察轨迹 | 独立原生trajectory已有；最新事件、投影、导出与历史兼容待逐项对照 |
 | 会话行最近LLM请求JSON导出、CSP沙箱viewer | 待实施并验凭据保护、完整请求与下载内容 |
 | Main/Inline操作指针同步、移除用户接管暂停、内嵌离线Logo | 待按原生运行机制对照；不直接照搬油猴限制 |
