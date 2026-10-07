@@ -283,3 +283,6 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 
 
 最终319d3bd冻结构建：Script/Tool相关三个spec **14/14实际Chromium通过（49.2秒）**，包含旧版本待批准变更、同run callable、嵌套独立批准、超时/停止零晚到写入、五域编辑与历史保护、预检/参数/循环后续请求。运行环境仍为专属profile/本机fixture；静态not/oneOf与分支顺序边界按单测/内存证据记录，不冒称真实账号或所有复杂图均已外部验收。
+
+
+合入main `fcc9c2b`后正式重建：**389/389定向单测、64/64Contracts、6/6关键实际Chromium（19.3秒）**通过，扩展tsc和凭据审计通过；manifest/background/content/page-tools四份构建与候选字节一致。14项完整Chromium属于319d3bd冻结候选，本轮main按关键6项范围复验，未扩大为又跑完整14项。严格账本仍退出1、51个mapped区域未全量验收。本轮功能分支/worktree和日志按授权收尾清理，正式main MV3保留；不push/deploy/publish或改上游，真实账号/生产边界及其余新版增量继续待完成。
