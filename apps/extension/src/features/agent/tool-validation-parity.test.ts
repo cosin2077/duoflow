@@ -252,3 +252,63 @@ describe("fixed 0.78.13 Script and Tool validation", () => {
     expect(Reflect.get(globalThis, "validationWasEvaluated")).toBeUndefined();
   });
 });
+
+it("bounds cyclic alternatives while retaining productive recursive input schemas", () => {
+  const circular = {
+    type: "object",
+    properties: { value: { $ref: "#/$defs/node" } },
+    $defs: { node: { anyOf: [{ $ref: "#/$defs/node" }, { $ref: "#/$defs/node" }] } },
+  };
+  const began = performance.now();
+  expect(() => validateToolArguments({ value: 0 }, circular)).toThrow(ToolValidationError);
+  expect(performance.now() - began).toBeLessThan(250);
+  const linked = {
+    type: "object",
+    properties: { value: { $ref: "#/$defs/node" } },
+    $defs: {
+      node: {
+        anyOf: [
+          { type: "null" },
+          {
+            type: "object",
+            properties: { value: { type: "integer" }, next: { $ref: "#/$defs/node" } },
+            required: ["value", "next"],
+            additionalProperties: false,
+          },
+        ],
+      },
+    },
+  };
+  expect(() =>
+    validateToolArguments({ value: { value: 1, next: { value: 2, next: null } } }, linked),
+  ).not.toThrow();
+  const fallback = {
+    type: "object",
+    properties: { value: { $ref: "#/$defs/node" } },
+    $defs: { node: { anyOf: [{ $ref: "#/$defs/node" }, { type: "number" }] } },
+  };
+  expect(() => validateToolArguments({ value: 1 }, fallback)).not.toThrow();
+});
+
+it("memoizes acyclic alternatives and fails explicitly at the total work budget", () => {
+  const defs: Record<string, unknown> = {};
+  for (let index = 0; index < 24; index++)
+    defs[`n${index}`] =
+      index === 23
+        ? { type: "string" }
+        : { anyOf: [{ $ref: `#/$defs/n${index + 1}` }, { $ref: `#/$defs/n${index + 1}` }] };
+  const began = performance.now();
+  expect(() =>
+    validateToolArguments(
+      { value: 1 },
+      { type: "object", properties: { value: { $ref: "#/$defs/n0" } }, $defs: defs },
+    ),
+  ).toThrow(ToolValidationError);
+  expect(performance.now() - began).toBeLessThan(250);
+  expect(() =>
+    validateToolArguments(
+      { value: Array.from({ length: 100001 }, (_, i) => i) },
+      { type: "object", properties: { value: { type: "array", items: { type: "integer" } } } },
+    ),
+  ).toThrow(expect.objectContaining({ code: "validation_budget_exceeded" }));
+});

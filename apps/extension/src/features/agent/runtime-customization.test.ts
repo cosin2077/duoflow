@@ -699,3 +699,40 @@ it("validates custom arguments before executor injection or privileged grants", 
   ).toThrow();
   expect(executor.execute).not.toHaveBeenCalled();
 });
+
+it("normalizes omitted legacy root type without losing constraints and isolates invalid stored Tools", () => {
+  const settings = SettingsSnapshotSchema.parse({
+    providers: { profiles: [] },
+    permissions: { enhancedControl: { enabled: true, acknowledgedAt: 1 } },
+    extensions: {
+      globalToolsRaw: JSON.stringify([
+        {
+          name: "legacy_root",
+          description: "Legacy",
+          parameters: {
+            properties: { value: { type: "number", minimum: -2 } },
+            required: ["value"],
+            additionalProperties: false,
+          },
+          implementation: "async(args)=>args",
+        },
+        {
+          name: "invalid_legacy",
+          description: "Invalid",
+          parameters: { type: "object", properties: { value: { format: "email" } } },
+          implementation: "async()=>1",
+        },
+      ]),
+    },
+  });
+  const runtime = buildAgentRuntimeCustomization(settings, "https://example.test", new Set());
+  expect(runtime.tools.map((t) => t.definition.name)).toEqual(["legacy_root"]);
+  expect(runtime.tools[0]?.definition.parameters).toEqual({
+    type: "object",
+    properties: { value: { type: "number", minimum: -2 } },
+    required: ["value"],
+    additionalProperties: false,
+  });
+  expect(runtime.contextMessages.join(" ")).toContain("invalid_legacy");
+  expect(runtime.contextMessages.join(" ")).toContain("invalid_schema");
+});

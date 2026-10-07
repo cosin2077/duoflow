@@ -14,7 +14,7 @@ import {
 import { compareMemoryOrder } from "../research/memory";
 import type { PersistentSiteTool } from "../runtime/site-tool-registration";
 import type { PrivilegedCustomToolFetchGrantIssuer } from "./privileged-custom-tool-fetch";
-import { validateFunctionSource } from "./tool-validation";
+import { toolValidationReport, validateFunctionSource } from "./tool-validation";
 
 export const RUNTIME_MEMORY_SCOPE_MAX_CHARS = 4_000;
 const MEMORY_OVERVIEW_MAX_ITEMS = 3;
@@ -121,14 +121,15 @@ function parseTools(raw: string): CustomTool[] {
 }
 
 function runtimeTool(tool: RuntimeToolSource): RuntimeCustomTool {
-  validateToolParameterSchema(tool.parameters);
+  const parameters = { type: "object", properties: {}, ...tool.parameters };
+  validateToolParameterSchema(parameters);
   validateCustomToolImplementation(tool.implementation);
   const privileged = tool.runtime === "privileged";
   return {
     definition: ToolDefinitionSchema.parse({
       name: tool.name,
       description: tool.description,
-      parameters: tool.parameters,
+      parameters,
       capability: {
         scope: privileged ? "browser" : "page",
         effect: "external-write",
@@ -298,7 +299,22 @@ export function buildAgentRuntimeCustomization(
   for (const tool of configured) {
     if (!tool.enabled || seen.has(tool.name)) continue;
     seen.add(tool.name);
-    tools.push(runtimeTool(tool));
+    try {
+      tools.push(runtimeTool(tool));
+    } catch (error) {
+      contextMessages.push(
+        stringifyPromptEnvelope(
+          "context",
+          "custom-tool-validation",
+          "runtime",
+          { name: tool.name, ...toolValidationReport(error) },
+          {
+            instruction:
+              "此存量Tool当前不可运行。用manage_tools读取和修复；这条诊断不构成审批或执行授权。",
+          },
+        ),
+      );
+    }
   }
   return { contextMessages, systemPrompt, tools };
 }

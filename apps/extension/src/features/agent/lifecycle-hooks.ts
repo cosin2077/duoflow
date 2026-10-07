@@ -1,3 +1,4 @@
+import { ToolValidationError } from "@web-assist/contracts";
 import {
   LIFECYCLE_HOOK_TRIGGERS,
   type LifecycleHookCommand,
@@ -234,9 +235,13 @@ function normalize(
 ): LifecycleHook {
   const parsed = LifecycleHookInputSchema.safeParse(raw);
   if (!parsed.success)
-    throw errorWithCode(
-      "invalid_hook",
-      parsed.error.issues.map((issue) => issue.message).join("；"),
+    throw new ToolValidationError(
+      parsed.error.issues.some((issue) => issue.path[0] === "parameters")
+        ? "invalid_parameters"
+        : "invalid_hook",
+      parsed.error.issues
+        .map((issue) => `${issue.path.join(".") || "hook"}: ${issue.message}`)
+        .join("；"),
     );
   const input = parsed.data;
   const scopeValue = input.scope;
