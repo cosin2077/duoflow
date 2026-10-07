@@ -7,6 +7,8 @@ import type {
   WebAssistDatabase,
 } from "../../platform/storage/database";
 import { WEB_ASSIST_VERSION } from "../../version";
+import { ExtensionSourceProtection } from "../agent/extension-source-protection";
+import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
 
 export type TrajectoryContext = {
   traceId: string;
@@ -22,6 +24,8 @@ export type TrajectoryContext = {
   rootOrigin: string;
   startedAt: number;
   partialStart: boolean;
+  captureMode: "full" | "requests";
+  target?: AgentRun["target"];
 };
 
 export type TrajectorySnapshot = {
@@ -29,6 +33,7 @@ export type TrajectorySnapshot = {
     schemaVersion: 1;
     traceId: string;
     scope: "site" | "global";
+    captureMode?: "full" | "requests";
     origin: string;
     origins: string[];
     conversationId: string;
@@ -147,15 +152,25 @@ function redactText(
   secrets: readonly string[],
 ): { value: string; redacted: boolean } {
   let value = input;
-  for (const secret of secrets) value = value.split(secret).join("[REDACTED]");
+  for (const secret of secrets) {
+    let escaped = secret;
+    for (let level = 0; level < 4; level++) {
+      value = value.split(escaped).join("[REDACTED]");
+      escaped = JSON.stringify(escaped).slice(1, -1);
+    }
+  }
   value = value
     .replace(/\b([a-z][a-z\d+.-]{0,31}:\/\/)[^\s/@]{1,512}:[^\s/@]{1,512}@/giu, "$1[REDACTED]@")
     .replace(
-      /([?&](?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|token|auth(?:orization)?|password|passwd|secret|client_secret|signature|sig)=)[^&#\s]*/giu,
+      /([?&#](?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|token|auth(?:orization)?|password|passwd|secret|client_secret|signature|sig)=)[^&#\s]*/giu,
       "$1[REDACTED]",
     )
     .replace(/\b(?:bearer|basic)\s+[a-z\d._~+/-]+=*/giu, "[REDACTED]")
-    .replace(/\beyJ[a-z\d_-]*\.[a-z\d_-]+\.[a-z\d_-]+\b/giu, "[REDACTED]");
+    .replace(/\beyJ[a-z\d_-]*\.[a-z\d_-]+\.[a-z\d_-]+\b/giu, "[REDACTED]")
+    .replace(
+      /((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}]+)/giu,
+      "$1[REDACTED]",
+    );
   return { value, redacted: value !== input };
 }
 
@@ -173,13 +188,28 @@ function originOf(run: AgentRun): string {
 
 function safeTitle(messages: readonly CanonicalMessage[], secrets: readonly string[]): string {
   const first = messages.find((message) => message.role === "user")?.content ?? "未命名任务";
-  return (
-    redactText(first.replace(/\s+/gu, " ").trim(), secrets).value.slice(0, 180) || "未命名任务"
-  );
+  const projected = encodeValue({ text: first }, secrets, true);
+  const value =
+    projected.data && typeof projected.data === "object" && "text" in projected.data
+      ? projected.data.text
+      : undefined;
+  return typeof value === "string"
+    ? value.replace(/\s+/gu, " ").trim().slice(0, 180) || "未命名任务"
+    : "未命名任务";
 }
 
-function encodeValue(input: unknown, secrets: readonly string[]): EncodedValue {
+function encodeValue(input: unknown, secrets: readonly string[], inline = false): EncodedValue {
   const payloads = new Map<string, string>();
+  const payloadKeys = new Map<string, string>();
+  const storeText = (text: string) => {
+    let key = payloadKeys.get(text);
+    if (key === undefined) {
+      key = `part_${payloads.size}`;
+      payloadKeys.set(text, key);
+      payloads.set(key, text);
+    }
+    return key;
+  };
   let nodes = 0;
   let missing = false;
   let redacted = false;
@@ -228,11 +258,48 @@ function encodeValue(input: unknown, secrets: readonly string[]): EncodedValue {
       return;
     }
     if (isSensitiveKey(key)) {
-      if (typeof value === "string") rememberSecret(value);
-      else if (Array.isArray(value)) {
-        for (const child of value) if (typeof child === "string") rememberSecret(child);
-      }
+      const scan = (item: unknown, level: number) => {
+        if (level > MAX_DEPTH || ++budget.nodes > MAX_NODES) {
+          secretDiscoveryIncomplete = true;
+          return;
+        }
+        if (typeof item === "string") rememberSecret(item);
+        else if (Array.isArray(item)) for (const child of item) scan(child, level + 1);
+        else if (item && typeof item === "object")
+          for (const child of Object.values(item)) scan(child, level + 1);
+      };
+      scan(value, depth);
       return;
+    }
+    if (
+      ["source", "implementation", "newImplementation", "code"].includes(key) &&
+      typeof value === "string"
+    ) {
+      try {
+        const analysisSource = value.replace(
+          /__WA_KEEP_[a-z0-9-]+_\d+__/giu,
+          "__SAFE_REDACTION_MARKER__",
+        );
+        let protectedSource: ReturnType<ExtensionSourceProtection["source"]>;
+        try {
+          protectedSource = new ExtensionSourceProtection().source(
+            analysisSource,
+            "record",
+            "record",
+          );
+        } catch {
+          protectedSource = new ExtensionSourceProtection().source(
+            `async function __capture__(){\n${analysisSource}\n}`,
+            "record",
+            "record",
+          );
+        }
+        for (const secret of protectedSource.secrets)
+          if (secret !== "__SAFE_REDACTION_MARKER__") rememberSecret(secret);
+      } catch {
+        secretDiscoveryIncomplete = true;
+        return;
+      }
     }
     if (typeof value === "string") {
       if (utf8Size(value) > MAX_INPUT_STRING_BYTES) {
@@ -276,7 +343,7 @@ function encodeValue(input: unknown, secrets: readonly string[]): EncodedValue {
     };
   }
   const allSecrets = [...discoveredSecrets].sort((left, right) => right.length - left.length);
-  const visit = (value: unknown, key: string, depth: number): unknown => {
+  const visit = (value: unknown, key: string, depth: number, binary = false): unknown => {
     nodes += 1;
     if (isSensitiveKey(key)) {
       if (value === null || value === undefined || value === "") return value;
@@ -288,16 +355,19 @@ function encodeValue(input: unknown, secrets: readonly string[]): EncodedValue {
       return { $missing: true, reason: depth > MAX_DEPTH ? "depth_limit" : "node_limit" };
     }
     if (typeof value === "string") {
-      const cleaned = redactText(value, allSecrets);
+      const imageData = /^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\r\n]+$/iu.test(value);
+      const cleaned =
+        (binary || imageData) && !allSecrets.includes(value)
+          ? { value, redacted: false }
+          : redactText(value, allSecrets);
       redacted ||= cleaned.redacted;
       if (utf8Size(cleaned.value) > 32 * 1024 * 1024) {
         missing = true;
         return { $missing: true, reason: "string_limit", originalBytes: utf8Size(cleaned.value) };
       }
-      if (utf8Size(cleaned.value) <= LARGE_STRING_BYTES) return cleaned.value;
+      if (inline || utf8Size(cleaned.value) <= LARGE_STRING_BYTES) return cleaned.value;
       const chunks = splitUtf8(cleaned.value, MAX_PAYLOAD_BYTES);
-      for (const chunk of chunks) payloads.set(chunk, chunk);
-      return { $payloadText: chunks };
+      return { $payloadText: chunks.map(storeText) };
     }
     if (value === null || typeof value === "boolean" || typeof value === "number") return value;
     if (typeof value === "undefined") return null;
@@ -331,8 +401,27 @@ function encodeValue(input: unknown, secrets: readonly string[]): EncodedValue {
       }
       const result: Record<string, unknown> = {};
       for (const [childKey, child] of entries.slice(0, 5_000)) {
-        Object.defineProperty(result, childKey.slice(0, 160), {
-          value: visit(child, childKey, depth + 1),
+        const cleanedKey = redactText(childKey, allSecrets);
+        redacted ||= cleanedKey.redacted;
+        const safeKey = cleanedKey.value.slice(0, 160);
+        if (Object.hasOwn(result, safeKey)) {
+          missing = true;
+          result.$missing = { reason: "object_key_collision" };
+          continue;
+        }
+        Object.defineProperty(result, safeKey, {
+          value: visit(
+            child,
+            childKey,
+            depth + 1,
+            childKey === "data" &&
+              entries.some(
+                ([key, value]) =>
+                  ["media_type", "mimeType"].includes(key) &&
+                  typeof value === "string" &&
+                  value.startsWith("image/"),
+              ),
+          ),
           enumerable: true,
           configurable: true,
           writable: true,
@@ -346,31 +435,17 @@ function encodeValue(input: unknown, secrets: readonly string[]): EncodedValue {
     }
     return null;
   };
-  let data = visit(input, "", 0);
-  let encoded: string;
-  try {
-    encoded = JSON.stringify(data);
-  } catch {
-    encoded = "";
-    data = { $missing: true, reason: "serialization_error" };
-    missing = true;
-  }
-  if (utf8Size(encoded) > MAX_EVENT_BYTES) {
-    if (utf8Size(encoded) <= 32 * 1024 * 1024) {
-      const chunks = splitUtf8(encoded, MAX_PAYLOAD_BYTES);
-      for (const chunk of chunks) payloads.set(chunk, chunk);
-      data = { $jsonText: chunks, encoding: "json" };
-    } else {
-      data = { $missing: true, reason: "event_data_limit", originalBytes: utf8Size(encoded) };
-      missing = true;
-    }
-  }
+  const data = visit(input, "", 0);
   return { data, payloads, missing, redacted };
 }
 
 async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export class LatestRequestError extends Error {
+  override name = "LatestRequestError";
 }
 
 export class TrajectoryRecorder {
@@ -385,6 +460,24 @@ export class TrajectoryRecorder {
   private readonly writerId = crypto.randomUUID();
   private readonly sequences = new Map<string, number>();
   private readonly failedTraceIds = new Set<string>();
+  private readonly logicalIds = new Map<string, string>();
+  private readonly knownRuns = new Map<
+    string,
+    {
+      runId: AgentRun["id"];
+      sessionId: string;
+      conversationId: string;
+      requestSequence?: number | undefined;
+    }
+  >();
+  private readonly latestAttempts = new Map<string, string>();
+  private readonly watermarkFailures = new Set<string>();
+  private watermarkChain: Promise<void> = Promise.resolve();
+  private readonly auxiliaryCounts = new Map<string, number>();
+  private readonly closingRuns = new Map<
+    string,
+    { status?: string; reason?: string; result?: unknown }
+  >();
 
   constructor(
     private readonly database: WebAssistDatabase,
@@ -399,20 +492,93 @@ export class TrajectoryRecorder {
 
   updateSettings(input: unknown): void {
     const next = SettingsSnapshotSchema.parse(input);
-    const disabled = this.settings.agent.trajectoryEnabled && !next.agent.trajectoryEnabled;
+    const previous = this.settings.agent;
     this.settings = next;
-    if (disabled) this.stopRecording("disabled");
+    if (!next.agent.trajectoryEnabled && !next.agent.llmRequestRecordingEnabled) {
+      this.stopRecording("disabled");
+      return;
+    }
+    if (previous.trajectoryEnabled && !next.agent.trajectoryEnabled) {
+      for (const context of this.contexts.values()) {
+        this.recordEvent(context, "recording_stopped", { reason: "full_capture_disabled" }, true);
+        context.captureMode = "requests";
+      }
+    }
+    if (!previous.trajectoryEnabled && next.agent.trajectoryEnabled) {
+      for (const context of this.contexts.values()) this.upgradeFullCapture(context);
+    }
   }
 
-  detailedSseEnabled(): boolean {
-    return this.settings.agent.trajectoryEnabled && this.settings.agent.trajectoryDetailedSse;
+  logicalRequestId(runId: string): string | undefined {
+    return this.logicalIds.get(runId);
+  }
+  bindTarget(runId: string, target: NonNullable<AgentRun["target"]>): void {
+    const context = this.contexts.get(runId);
+    if (!context) return;
+    context.target = target;
+    try {
+      context.origin = new URL(target.url ?? "").origin;
+    } catch {
+      /* Preserve known document origin. */
+    }
+    this.enqueue(context, 128, async () => {
+      await this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
+        trace.activeRuns = trace.activeRuns.map((active) =>
+          active.runId === runId ? { ...active, target } : active,
+        );
+      });
+    });
+  }
+  noteGap(runId: string, reason: string): void {
+    const context = this.contexts.get(runId);
+    if (!context) return;
+    this.enqueue(context, 128, async () => {
+      await this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
+        trace.failureReasons = [...new Set([...trace.failureReasons, reason])];
+        trace.complete = false;
+      });
+    });
+  }
+  activeContexts(): readonly TrajectoryContext[] {
+    return [...this.contexts.values()].filter((context) => !this.closingRuns.has(context.runId));
+  }
+  private upgradeFullCapture(context: TrajectoryContext): void {
+    if (context.captureMode === "full") return;
+    context.captureMode = "full";
+    context.partialStart = true;
+    this.record(context, "run.partial_start", { reason: "full_capture_started_mid_run" });
+    this.enqueue(context, 128, async () => {
+      await this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
+        trace.captureMode = "full";
+        trace.partialStartRunIds = [...new Set([...trace.partialStartRunIds, context.runId])];
+        trace.activeRuns = trace.activeRuns.map((run) =>
+          run.runId === context.runId ? { ...run, captureMode: "full" } : run,
+        );
+      });
+    });
   }
 
   startRun(input: TrajectoryRunStart): TrajectoryContext | null {
-    if (this.disposed || !this.settings.agent.trajectoryEnabled) return null;
+    if (!this.disposed) {
+      this.knownRuns.delete(input.run.id);
+      this.knownRuns.set(input.run.id, {
+        runId: input.run.id,
+        sessionId: input.run.sessionId,
+        conversationId: input.run.conversationId,
+        requestSequence: input.run.eventSequence,
+      });
+    }
+    if (
+      this.disposed ||
+      (!this.settings.agent.trajectoryEnabled && !this.settings.agent.llmRequestRecordingEnabled)
+    )
+      return null;
     const runId = String(input.run.id);
     const existing = this.contexts.get(runId);
-    if (existing) return existing;
+    if (existing) {
+      if (this.settings.agent.trajectoryEnabled) this.upgradeFullCapture(existing);
+      return existing;
+    }
     const parentRunId = input.parentRunId ?? "";
     const parent = parentRunId ? this.parentByRun.get(parentRunId) : undefined;
     const scope = parent?.scope ?? this.settings.agent.trajectoryScope;
@@ -441,6 +607,8 @@ export class TrajectoryRecorder {
       rootOrigin: parent?.rootOrigin ?? origin,
       startedAt: this.now(),
       partialStart: input.partialStart === true,
+      captureMode: this.settings.agent.trajectoryEnabled ? "full" : "requests",
+      ...(input.run.target ? { target: input.run.target } : {}),
     };
     this.contexts.set(runId, context);
     this.parentByRun.set(runId, context);
@@ -459,6 +627,7 @@ export class TrajectoryRecorder {
       title,
       status: "running",
       complete: false,
+      captureMode: context.captureMode,
       startedAt: context.startedAt,
       updatedAt: context.startedAt,
       runCount: 1,
@@ -475,6 +644,8 @@ export class TrajectoryRecorder {
           taskCycleId: context.taskCycleId,
           origin: context.origin,
           partialStart: context.partialStart,
+          captureMode: context.captureMode,
+          ...(context.target ? { target: context.target } : {}),
         },
       ],
       failureReasons: [],
@@ -499,10 +670,13 @@ export class TrajectoryRecorder {
             taskCycleId: context.taskCycleId,
             origin: context.origin,
             partialStart: context.partialStart,
+            captureMode: context.captureMode,
+            ...(context.target ? { target: context.target } : {}),
           },
         ];
         current.origins = [...new Set([...current.origins, origin])];
         current.runCount += 1;
+        if (context.captureMode === "full") current.captureMode = "full";
         current.status = "running";
         current.complete = false;
         current.updatedAt = this.now();
@@ -529,7 +703,7 @@ export class TrajectoryRecorder {
         scriptVersion: WEB_ASSIST_VERSION,
         partialStart: context.partialStart,
       },
-      messages: input.messages,
+      captureMode: context.captureMode,
     });
     if (context.partialStart) {
       this.record(context, "run.partial_start", { reason: "recording_started_mid_run" });
@@ -554,15 +728,79 @@ export class TrajectoryRecorder {
 
   runIdForSession(sessionId: string | undefined): AgentRun["id"] | undefined {
     if (!sessionId) return undefined;
-    return [...this.contexts.values()]
-      .filter((context) => context.sessionId === sessionId || context.conversationId === sessionId)
-      .sort((left, right) => right.startedAt - left.startedAt)[0]?.runId as
-      | AgentRun["id"]
-      | undefined;
+    return [...this.knownRuns.values()].findLast(
+      (owner) => owner.sessionId === sessionId || owner.conversationId === sessionId,
+    )?.runId;
   }
 
-  record(contextOrRunId: TrajectoryContext | string, type: string, data: unknown): boolean {
-    return this.recordEvent(contextOrRunId, type, data, false);
+  record(
+    contextOrRunId: TrajectoryContext | string,
+    type: string,
+    data: unknown,
+    redactionSecrets: readonly string[] = [],
+  ): boolean {
+    const runId = typeof contextOrRunId === "string" ? contextOrRunId : contextOrRunId.runId;
+    const owner = this.knownRuns.get(runId);
+    if (!this.disposed && owner && data && typeof data === "object") {
+      if (
+        type === "model.request_prepared" &&
+        "sequence" in data &&
+        typeof data.sequence === "number"
+      )
+        owner.requestSequence = data.sequence;
+      if (
+        ["model.actual_request", "model.http_request", "model.http_request_missing"].includes(
+          type,
+        ) &&
+        "requestId" in data &&
+        typeof data.requestId === "string"
+      ) {
+        this.observeActualRequest(owner, data.requestId);
+      }
+    }
+    if (type === "run.auxiliary.start" && this.contexts.has(runId))
+      this.auxiliaryCounts.set(runId, (this.auxiliaryCounts.get(runId) ?? 0) + 1);
+    if (type === "run.auxiliary.end") {
+      const remaining = Math.max(0, (this.auxiliaryCounts.get(runId) ?? 0) - 1);
+      this.auxiliaryCounts.set(runId, remaining);
+      if (remaining === 0) {
+        const closing = this.closingRuns.get(runId);
+        if (closing) {
+          this.recordEvent(contextOrRunId, type, data, false, redactionSecrets);
+          this.closingRuns.delete(runId);
+          this.endRun(runId, closing);
+          return true;
+        }
+      }
+    }
+    if (["model.actual_request", "model.request_prepared"].includes(type)) return false;
+    return this.recordEvent(contextOrRunId, type, data, false, redactionSecrets);
+  }
+
+  private observeActualRequest(
+    owner: { runId: AgentRun["id"]; conversationId: string; requestSequence?: number | undefined },
+    requestId: string,
+  ): void {
+    if (this.latestAttempts.get(owner.conversationId) === requestId) return;
+    this.latestAttempts.set(owner.conversationId, requestId);
+    const checkpoints = Object.fromEntries(
+      [...this.knownRuns.values()]
+        .filter((run) => run.conversationId === owner.conversationId)
+        .map((run) => [run.runId, run.requestSequence ?? 0]),
+    );
+    const watermark = { requestId, runId: owner.runId, checkpoints };
+    this.watermarkChain = this.watermarkChain
+      .then(async () => {
+        await this.database.globalState.put({
+          key: `trajectory:latest-request:${owner.conversationId}`,
+          value: watermark,
+          updatedAt: this.now(),
+        });
+        this.watermarkFailures.delete(owner.conversationId);
+      })
+      .catch(() => {
+        this.watermarkFailures.add(owner.conversationId);
+      });
   }
 
   private recordEvent(
@@ -570,8 +808,9 @@ export class TrajectoryRecorder {
     type: string,
     data: unknown,
     internal: boolean,
+    redactionSecrets: readonly string[] = [],
   ): boolean {
-    if (this.disposed || (!internal && !this.settings.agent.trajectoryEnabled)) return false;
+    if (this.disposed) return false;
     const context =
       typeof contextOrRunId === "string" ? this.contexts.get(contextOrRunId) : contextOrRunId;
     if (
@@ -580,12 +819,48 @@ export class TrajectoryRecorder {
       !this.contexts.has(context.runId)
     )
       return false;
+    if (!internal) {
+      if (
+        this.closingRuns.has(context.runId) &&
+        !type.startsWith("model.") &&
+        !type.startsWith("run.auxiliary.")
+      )
+        return false;
+      const lifecycle = ["run_start", "run_end", "recording_stopped"].includes(type);
+      if (
+        context.captureMode === "requests" &&
+        !lifecycle &&
+        !(this.settings.agent.llmRequestRecordingEnabled && type.startsWith("model.http_request"))
+      )
+        return false;
+      if (context.captureMode === "full" && !this.settings.agent.trajectoryEnabled) return false;
+      if (["model.sse", "model.checkpoint"].includes(type)) return false;
+    }
+    if (
+      type === "model.http_request" &&
+      data &&
+      typeof data === "object" &&
+      "logicalRequestId" in data &&
+      typeof data.logicalRequestId === "string"
+    )
+      this.logicalIds.set(context.runId, data.logicalRequestId);
     const sequence = (this.sequences.get(context.traceRecordId) ?? 0) + 1;
     this.sequences.set(context.traceRecordId, sequence);
     const approximateBytes =
       Math.min(estimateSize(data, MAX_EVENT_BYTES + 1), MAX_EVENT_BYTES) + 256;
+    const secrets = [...textSecrets(this.settings), ...redactionSecrets];
+    const capturedAt = this.now();
+    const capturedContext = { ...context };
     this.enqueue(context, approximateBytes, async () => {
-      const safe = encodeValue(data, textSecrets(this.settings));
+      let captured = data;
+      let requestIncomplete = false;
+      if (type === "model.http_request" && data && typeof data === "object" && "body" in data) {
+        const projected = encodeValue(data.body, secrets, true);
+        requestIncomplete = projected.missing;
+        captured = { ...data, body: JSON.stringify(projected.data), incomplete: requestIncomplete };
+      }
+      const safe = encodeValue(captured, secrets);
+      safe.missing ||= requestIncomplete;
       const payloadRecords = await Promise.all(
         [...safe.payloads.values()].map(async (text): Promise<TrajectoryPayloadRecord> => {
           const hash = await sha256(text);
@@ -598,23 +873,47 @@ export class TrajectoryRecorder {
           };
         }),
       );
-      const payloadByText = new Map(payloadRecords.map((payload) => [payload.text, payload.hash]));
-      const dataWithRefs = replacePayloadText(safe.data, payloadByText);
+      const payloadByText = new Map(
+        [...safe.payloads.keys()].map((key, index) => [key, payloadRecords[index]?.hash ?? ""]),
+      );
+      let dataWithRefs = replacePayloadText(safe.data, payloadByText);
+      const encoded = JSON.stringify(dataWithRefs);
+      if (utf8Size(encoded) > MAX_EVENT_BYTES) {
+        if (utf8Size(encoded) > MAX_INPUT_STRING_BYTES) {
+          dataWithRefs = { $missing: true, reason: "event_data_limit" };
+          safe.missing = true;
+        } else {
+          const chunks = splitUtf8(encoded, MAX_PAYLOAD_BYTES);
+          const refs: string[] = [];
+          for (const text of chunks) {
+            const hash = await sha256(text);
+            refs.push(hash);
+            payloadRecords.push({
+              id: `${context.traceRecordId}:${hash}`,
+              traceRecordId: context.traceRecordId,
+              hash,
+              text,
+              bytes: utf8Size(text),
+            });
+          }
+          dataWithRefs = { $jsonChunks: refs, encoding: "json" };
+        }
+      }
       const event: TrajectoryEventRecord = {
-        id: `${context.traceRecordId}:${this.writerId}:${String(sequence).padStart(12, "0")}`,
-        traceRecordId: context.traceRecordId,
-        traceId: context.traceId,
-        scope: context.scope,
-        storageOrigin: context.storageOrigin,
-        origin: context.origin,
-        runId: context.runId,
-        parentRunId: context.parentRunId,
-        sessionId: context.sessionId,
-        conversationId: context.conversationId,
-        taskCycleId: context.taskCycleId,
+        id: `${capturedContext.traceRecordId}:${this.writerId}:${String(sequence).padStart(12, "0")}`,
+        traceRecordId: capturedContext.traceRecordId,
+        traceId: capturedContext.traceId,
+        scope: capturedContext.scope,
+        storageOrigin: capturedContext.storageOrigin,
+        origin: capturedContext.origin,
+        runId: capturedContext.runId,
+        parentRunId: capturedContext.parentRunId,
+        sessionId: capturedContext.sessionId,
+        conversationId: capturedContext.conversationId,
+        taskCycleId: capturedContext.taskCycleId,
         writerId: this.writerId,
         sequence,
-        timestamp: this.now(),
+        timestamp: capturedAt,
         type: type.slice(0, 120),
         data: dataWithRefs,
         missing: safe.missing,
@@ -628,6 +927,11 @@ export class TrajectoryRecorder {
   endRun(runId: string, result: { status?: string; reason?: string; result?: unknown } = {}): void {
     const context = this.contexts.get(runId);
     if (!context) return;
+    if ((this.auxiliaryCounts.get(runId) ?? 0) > 0) {
+      this.closingRuns.set(runId, result);
+      return;
+    }
+    this.auxiliaryCounts.delete(runId);
     this.record(context, "run_end", {
       status: result.status ?? "completed",
       reason: result.reason ?? result.status ?? "completed",
@@ -668,6 +972,8 @@ export class TrajectoryRecorder {
         });
       });
       this.contexts.delete(context.runId);
+      this.closingRuns.delete(context.runId);
+      this.auxiliaryCounts.delete(context.runId);
       const timer = this.leaseTimers.get(context.runId);
       if (timer) clearInterval(timer);
       this.leaseTimers.delete(context.runId);
@@ -702,9 +1008,53 @@ export class TrajectoryRecorder {
   }
 
   async restoreActiveRuns(): Promise<void> {
+    for (const run of await this.database.runs.toArray()) {
+      this.knownRuns.set(run.id, {
+        runId: run.id,
+        sessionId: run.sessionId,
+        conversationId: run.conversationId,
+        requestSequence: run.eventSequence,
+      });
+    }
     const now = this.now();
+    const runs = new Map((await this.database.runs.toArray()).map((run) => [String(run.id), run]));
     const traces = await this.database.trajectoryTraces.toArray();
     for (const trace of traces) {
+      if (trace.activeRuns.length) {
+        await this.database.transaction(
+          "rw",
+          this.database.trajectoryTraces,
+          this.database.globalState,
+          async () => {
+            trace.failureReasons = [
+              ...new Set([...trace.failureReasons, "worker_interrupted_recording"]),
+            ];
+            trace.complete = false;
+            trace.partialStartRunIds = [
+              ...new Set([
+                ...trace.partialStartRunIds,
+                ...trace.activeRuns.map((active) => active.runId),
+              ]),
+            ];
+            trace.activeRuns = trace.activeRuns.filter(
+              (active) =>
+                active.leaseUntil > now &&
+                !["completed", "failed", "cancelled", "uncertain"].includes(
+                  runs.get(active.runId)?.status ?? "",
+                ),
+            );
+            if (!trace.activeRuns.length) trace.status = "incomplete";
+            await this.database.trajectoryTraces.put(trace);
+            await this.database.globalState.put({
+              key: `trajectory:latest-request:${trace.conversationId}`,
+              value: { unconfirmed: true },
+              updatedAt: now,
+            });
+          },
+        );
+      }
+      if (!this.settings.agent.trajectoryEnabled && !this.settings.agent.llmRequestRecordingEnabled)
+        continue;
       this.sequences.set(trace.id, trace.eventCount);
       for (const active of trace.activeRuns) {
         if (active.leaseUntil <= now) continue;
@@ -721,8 +1071,16 @@ export class TrajectoryRecorder {
           origin: active.origin,
           rootOrigin: trace.rootOrigin,
           startedAt: active.startedAt,
-          partialStart: active.partialStart,
+          partialStart: true,
+          captureMode: this.settings.agent.trajectoryEnabled ? "full" : "requests",
+          ...(active.target ? { target: active.target } : {}),
         };
+        if (!this.knownRuns.has(context.runId))
+          this.knownRuns.set(context.runId, {
+            runId: active.runId as AgentRun["id"],
+            sessionId: active.sessionId,
+            conversationId: active.conversationId,
+          });
         this.contexts.set(context.runId, context);
         this.parentByRun.set(context.runId, context);
         const timer = setInterval(() => this.renewLease(context), 20_000);
@@ -731,8 +1089,24 @@ export class TrajectoryRecorder {
     }
   }
 
+  async snapshots(traceRecordIds: readonly string[]): Promise<TrajectorySnapshot[]> {
+    await this.flush();
+    return this.database.transaction(
+      "r",
+      this.database.trajectoryTraces,
+      this.database.trajectoryEvents,
+      this.database.trajectoryPayloads,
+      () => Promise.all(traceRecordIds.map((id) => this.readSnapshot(id))),
+    );
+  }
+
   async snapshot(traceRecordId: string): Promise<TrajectorySnapshot> {
-    await this.flush(traceRecordId);
+    const snapshot = (await this.snapshots([traceRecordId]))[0];
+    if (!snapshot) throw new Error("执行轨迹不存在");
+    return snapshot;
+  }
+
+  private async readSnapshot(traceRecordId: string): Promise<TrajectorySnapshot> {
     const trace = await this.database.trajectoryTraces.get(traceRecordId);
     if (!trace) throw new Error("执行轨迹不存在");
     const [events, payloads] = await Promise.all([
@@ -743,13 +1117,22 @@ export class TrajectoryRecorder {
       this.database.trajectoryPayloads.where("traceRecordId").equals(traceRecordId).toArray(),
     ]);
     const active = trace.activeRuns.some((run) => run.leaseUntil > this.now());
-    const truncated = events.some((event) => event.missing);
+    const payloadByHash = new Map(payloads.map((row) => [row.hash, row.text]));
+    const truncated = events.some((event) => {
+      const data = decodeTrajectoryValue(event.data, payloadByHash);
+      return (
+        event.missing ||
+        hasMissingMarker(data) ||
+        (["model.response", "model.failure"].includes(event.type) && modelCaptureIncomplete(data))
+      );
+    });
     const complete = trace.complete && !active && !truncated && trace.failureReasons.length === 0;
     return {
       manifest: {
         schemaVersion: 1,
         traceId: trace.traceId,
         scope: trace.scope,
+        captureMode: trace.captureMode ?? "full",
         origin: trace.rootOrigin || trace.storageOrigin,
         origins: trace.origins,
         conversationId: trace.conversationId,
@@ -771,6 +1154,178 @@ export class TrajectoryRecorder {
       events,
       payloads,
     };
+  }
+
+  async latestRequest(
+    conversationId: string,
+  ): Promise<{ record: Record<string, unknown>; title: string; messageCount: number }> {
+    await this.flush();
+    return this.database.transaction(
+      "r",
+      [
+        this.database.trajectoryTraces,
+        this.database.trajectoryEvents,
+        this.database.trajectoryPayloads,
+        this.database.globalState,
+        this.database.runs,
+        this.database.runEvents,
+      ],
+      async () => {
+        const traces = (await this.database.trajectoryTraces.toArray()).filter(
+          (trace) => trace.conversationId === conversationId,
+        );
+        const ids = new Set(traces.map((trace) => trace.id));
+        const requests = (
+          await this.database.trajectoryEvents
+            .where("traceRecordId")
+            .anyOf([...ids])
+            .toArray()
+        )
+          .filter(
+            (event) =>
+              ids.has(event.traceRecordId) &&
+              event.conversationId === conversationId &&
+              ["model.http_request", "model.http_request_missing"].includes(event.type),
+          )
+          .sort(
+            (a, b) =>
+              (a.recordedOrder ?? a.timestamp) - (b.recordedOrder ?? b.timestamp) ||
+              a.sequence - b.sequence ||
+              a.id.localeCompare(b.id),
+          );
+        let latest = requests.at(-1);
+        const state = await this.database.globalState.get(
+          `trajectory:latest-request:${conversationId}`,
+        );
+        const watermark =
+          state?.value && typeof state.value === "object" && !Array.isArray(state.value)
+            ? (state.value as Record<string, unknown>)
+            : undefined;
+        if (this.watermarkFailures.has(conversationId))
+          throw new LatestRequestError("最新实际请求水位保存失败，无法确认最新快照");
+        if (!latest)
+          throw new LatestRequestError(
+            "该会话没有已保存的实际LLM请求，请启用请求记录后运行Agent；旧聊天内容无法还原实际请求",
+          );
+        const payloadCache = new Map<string, Map<string, string>>();
+        const payloadsFor = async (recordId: string) => {
+          let found = payloadCache.get(recordId);
+          if (!found) {
+            const rows = await this.database.trajectoryPayloads
+              .where("traceRecordId")
+              .equals(recordId)
+              .toArray();
+            found = new Map(rows.map((row) => [row.hash, row.text]));
+            payloadCache.set(recordId, found);
+          }
+          return found;
+        };
+        const expectedId = this.latestAttempts.get(conversationId) ?? watermark?.requestId;
+        if (typeof expectedId === "string") {
+          let matched: TrajectoryEventRecord | undefined;
+          for (const candidate of requests.toReversed()) {
+            const data = decodeTrajectoryValue(
+              candidate.data,
+              await payloadsFor(candidate.traceRecordId),
+            );
+            if (
+              data &&
+              typeof data === "object" &&
+              "requestId" in data &&
+              data.requestId === expectedId
+            ) {
+              matched = candidate;
+              break;
+            }
+          }
+          if (!matched)
+            throw new LatestRequestError(
+              "最新实际LLM请求未被保存，不能回退导出旧请求；请启用请求记录后再次运行Agent",
+            );
+          latest = matched;
+        }
+        if (
+          latest.type !== "model.http_request" ||
+          traces.some(
+            (trace) =>
+              trace.id === latest.traceRecordId &&
+              trace.failureReasons.some(
+                (reason) =>
+                  !["page_observer_unavailable", "worker_interrupted_recording"].includes(reason),
+              ) &&
+              (trace.recordingFailedAt ?? trace.updatedAt) >= latest.timestamp,
+          ) ||
+          this.failedTraceIds.has(latest.traceRecordId)
+        )
+          throw new LatestRequestError("最新LLM请求记录失败，不能回退导出旧请求");
+        if (latest.missing) throw new LatestRequestError("最新LLM请求记录不完整，不能导出完整快照");
+        const value = decodeTrajectoryValue(
+          latest.data,
+          await payloadsFor(latest.traceRecordId),
+        ) as Record<string, unknown>;
+        const observedRequestId = this.latestAttempts.get(conversationId);
+        if (
+          (observedRequestId && observedRequestId !== value.requestId) ||
+          (state &&
+            (!watermark ||
+              typeof watermark.requestId !== "string" ||
+              watermark.requestId !== value.requestId))
+        )
+          throw new LatestRequestError(
+            "最新实际LLM请求未被保存，不能回退导出旧请求；请启用请求记录后再次运行Agent",
+          );
+        const runs = await this.database.runs
+          .filter((run) => run.conversationId === conversationId)
+          .toArray();
+        for (const run of runs) {
+          const checkpoints = (
+            await this.database.runEvents.where("runId").equals(run.id).toArray()
+          ).filter(
+            (event) =>
+              event.type === "transcript_updated" && event.payload.usage === "request-started",
+          );
+          const boundaries =
+            watermark?.checkpoints && typeof watermark.checkpoints === "object"
+              ? (watermark.checkpoints as Record<string, unknown>)
+              : {};
+          const capturedSequence = boundaries[run.id];
+          if (
+            checkpoints.some(
+              (event) => typeof capturedSequence !== "number" || event.sequence > capturedSequence,
+            )
+          )
+            throw new LatestRequestError("最新模型请求缺少可确认的实际快照，不能回退导出旧请求");
+        }
+        if (typeof value.body !== "string" || value.incomplete === true)
+          throw new LatestRequestError("最新LLM请求正文缺失或不完整");
+        let body: Record<string, unknown>;
+        try {
+          body = JSON.parse(value.body);
+        } catch {
+          throw new LatestRequestError("最新LLM请求正文无法恢复");
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body))
+          throw new LatestRequestError("最新LLM请求正文不是对象");
+        return {
+          record: {
+            timestamp: new Date(latest.timestamp).toISOString(),
+            storageScope: latest.scope,
+            traceId: latest.traceId,
+            runId: latest.runId,
+            requestId: value.requestId,
+            logicalRequestId: value.logicalRequestId,
+            attempt: value.attempt,
+            body,
+          },
+          title: traces.find((trace) => trace.id === latest.traceRecordId)?.title ?? "conversation",
+          messageCount: Array.isArray(body.messages)
+            ? body.messages.length
+            : Array.isArray(body.contents)
+              ? body.contents.length
+              : 0,
+        };
+      },
+    );
   }
 
   async remove(traceRecordId: string): Promise<boolean> {
@@ -797,7 +1352,10 @@ export class TrajectoryRecorder {
 
   async flush(traceRecordId?: string): Promise<void> {
     const chains = traceRecordId ? [this.chains.get(traceRecordId)] : [...this.chains.values()];
-    await Promise.all(chains.filter((chain): chain is Promise<void> => chain !== undefined));
+    await Promise.all([
+      ...chains.filter((chain): chain is Promise<void> => chain !== undefined),
+      this.watermarkChain,
+    ]);
   }
 
   async dispose(): Promise<void> {
@@ -841,6 +1399,7 @@ export class TrajectoryRecorder {
       this.database.trajectoryTraces,
       this.database.trajectoryEvents,
       this.database.trajectoryPayloads,
+      this.database.globalState,
       async () => {
         const trace = await this.database.trajectoryTraces.get(context.traceRecordId);
         if (!trace) throw new Error("trajectory trace missing");
@@ -878,6 +1437,14 @@ export class TrajectoryRecorder {
           if (payload && !existingPayloads[index])
             await this.database.trajectoryPayloads.put(payload);
         }
+        const counter = await this.database.globalState.get("trajectory:capture-order");
+        const order = typeof counter?.value === "number" ? counter.value + 1 : 1;
+        event.recordedOrder = order;
+        await this.database.globalState.put({
+          key: "trajectory:capture-order",
+          value: order,
+          updatedAt: this.now(),
+        });
         await this.database.trajectoryEvents.put(event);
         trace.bytes += eventBytes + newPayloadBytes;
         trace.eventCount += 1;
@@ -921,6 +1488,7 @@ export class TrajectoryRecorder {
     this.onFailure?.(context.traceId, reason);
     void this.database.trajectoryTraces.update(context.traceRecordId, (trace) => {
       if (!trace) return;
+      trace.recordingFailedAt = this.now();
       trace.failureReasons = [...new Set([...trace.failureReasons, reason])];
       trace.status = "incomplete";
       trace.complete = false;

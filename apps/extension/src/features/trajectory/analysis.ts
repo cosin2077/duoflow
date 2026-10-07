@@ -84,15 +84,30 @@ function asFiniteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function hasMissingMarker(value: unknown): boolean {
+export function hasMissingMarker(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   if (Array.isArray(value)) return value.some(hasMissingMarker);
   const record = value as Record<string, unknown>;
   return record.$missing === true || Object.values(record).some(hasMissingMarker);
 }
 
-function decodePayloadRefs(value: unknown, payloads: ReadonlyMap<string, string>): unknown {
-  if (Array.isArray(value)) return value.map((child) => decodePayloadRefs(child, payloads));
+export function modelCaptureIncomplete(value: unknown): boolean {
+  const data = asRecord(value),
+    response = asRecord(data.response),
+    capture = asRecord(response.capture);
+  return (
+    data.incomplete === true ||
+    capture.complete === false ||
+    capture.truncated === true ||
+    (data.truncated === true && Object.keys(response).length === 0)
+  );
+}
+
+export function decodeTrajectoryValue(
+  value: unknown,
+  payloads: ReadonlyMap<string, string>,
+): unknown {
+  if (Array.isArray(value)) return value.map((child) => decodeTrajectoryValue(child, payloads));
   if (!value || typeof value !== "object") return value;
   const record = value as Record<string, unknown>;
   if (Array.isArray(record.$chunks)) {
@@ -112,18 +127,33 @@ function decodePayloadRefs(value: unknown, payloads: ReadonlyMap<string, string>
       return { $missing: true, reason: "payload_missing", ids: record.$jsonChunks };
     }
     try {
-      return JSON.parse(chunks.join("") as string) as unknown;
+      const parsed = JSON.parse(chunks.join("") as string) as unknown;
+      const legacy = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(legacy);
+        if (!value || typeof value !== "object") return value;
+        const row = value as Record<string, unknown>;
+        if (
+          Array.isArray(row.$payloadText) &&
+          row.$payloadText.every((chunk) => typeof chunk === "string")
+        )
+          return row.$payloadText.join("");
+        return decodeTrajectoryValue(
+          Object.fromEntries(Object.entries(row).map(([key, child]) => [key, legacy(child)])),
+          payloads,
+        );
+      };
+      return legacy(parsed);
     } catch {
       return { $missing: true, reason: "invalid_payload_json" };
     }
   }
   return Object.fromEntries(
-    Object.entries(record).map(([key, child]) => [key, decodePayloadRefs(child, payloads)]),
+    Object.entries(record).map(([key, child]) => [key, decodeTrajectoryValue(child, payloads)]),
   );
 }
 
 function eventData(event: TrajectoryEventRecord, payloads: ReadonlyMap<string, string>): EventData {
-  return asRecord(decodePayloadRefs(event.data, payloads));
+  return asRecord(decodeTrajectoryValue(event.data, payloads));
 }
 
 function usageValue(usage: Record<string, unknown> | null, key: string): number | null {

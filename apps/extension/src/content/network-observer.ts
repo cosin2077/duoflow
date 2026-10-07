@@ -25,6 +25,8 @@ interface PageNetworkObservation {
   direction?: "in" | "out";
   note?: string;
   timestamp: number;
+  networkId?: string;
+  bodyChars?: number;
 }
 
 interface ResourceObservation {
@@ -143,6 +145,12 @@ function pageObservation(input: unknown, base: string): PageNetworkObservation |
     phase: value.phase as PageNetworkObservation["phase"],
     url: redactNetworkUrl(value.url, base),
     timestamp: value.timestamp,
+    ...(typeof value.networkId === "string" ? { networkId: value.networkId.slice(0, 160) } : {}),
+    ...(typeof value.bodyChars === "number" &&
+    Number.isFinite(value.bodyChars) &&
+    value.bodyChars >= 0
+      ? { bodyChars: value.bodyChars }
+      : {}),
     ...(typeof value.method === "string"
       ? { method: value.method.slice(0, 20).toUpperCase() }
       : {}),
@@ -425,6 +433,11 @@ export class NetworkObserver {
   }
 
   private push(entry: NetworkObservation, pageSequence?: number): void {
+    try {
+      this.observationSink?.(entry);
+    } catch {
+      /* Sampling cannot change observation or traffic. */
+    }
     this.entries.push({
       entry,
       order: ++this.observationOrder,
@@ -440,6 +453,10 @@ export class NetworkObserver {
     }
   }
 
+  private observationSink: ((entry: NetworkObservation) => void) | undefined;
+  observe(sink: ((entry: NetworkObservation) => void) | undefined): void {
+    this.observationSink = sink;
+  }
   private readonly onMessage = (event: MessageEvent<unknown>): void => {
     if (event.source !== null && event.source !== this.target) return;
     if (event.origin && event.origin !== this.target.location.origin) return;
@@ -678,6 +695,9 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
   const originalXhr = page.XMLHttpRequest;
   const originalWebSocket = page.WebSocket;
   const originalEventSource = page.EventSource;
+  let networkSequence = 0;
+  const networkPrefix = Math.random().toString(36).slice(2);
+  const networkId = () => `net_${networkPrefix}_${++networkSequence}`;
   const samples = new Set<AbortController>();
   const activeXhrCleanups = new Set<() => void>();
   const restores: Array<() => void> = [];
@@ -771,7 +791,10 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       /* Observation must not alter page traffic. */
     }
   };
-  const observeResponse = (response: Response, metadata: { url: string; method: string }) => {
+  const observeResponse = (
+    response: Response,
+    metadata: { url: string; method: string; networkId: string },
+  ) => {
     const entry = {
       type: "fetch" as const,
       phase: "response" as const,
@@ -851,7 +874,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       this: unknown,
       ...args: Parameters<typeof fetch>
     ): Promise<Response> {
-      let metadata: { url: string; method: string } | undefined;
+      let metadata: { url: string; method: string; networkId: string } | undefined;
       try {
         const [input, init] = args;
         const url = requestUrl(input);
@@ -862,7 +885,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
               ? String(input.method)
               : "GET")
           ).toUpperCase();
-          metadata = { url, method };
+          metadata = { url, method, networkId: networkId() };
           const headers = safeRequestHeaders(
             init?.headers ??
               (typeof input === "object" && input !== null && "headers" in input
@@ -910,12 +933,13 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       url: string;
       headers: Record<string, string>;
       cleanup(): void;
+      networkId: string;
     }
     const states = new WeakMap<XMLHttpRequest, XhrState>();
     const stateFor = (xhr: XMLHttpRequest) => {
       let state = states.get(xhr);
       if (!state) {
-        state = { method: "GET", url: "", headers: {}, cleanup() {} };
+        state = { method: "GET", url: "", headers: {}, cleanup() {}, networkId: networkId() };
         states.set(xhr, state);
       }
       return state;
@@ -934,6 +958,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           url: String(args[1] ?? ""),
           headers: {},
           cleanup() {},
+          networkId: networkId(),
         });
       } catch {
         /* Preserve the successful original open. */
@@ -988,6 +1013,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           phase,
           method: state.method,
           url: state.url,
+          networkId: state.networkId,
           contentType,
           timestamp: Date.now(),
           ...(status === undefined ? {} : { status }),
@@ -1030,6 +1056,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           phase: "request",
           method: state.method,
           url: state.url,
+          networkId: state.networkId,
           timestamp: Date.now(),
           ...(Object.keys(state.headers).length ? { headers: { ...state.headers } } : {}),
           ...(summary === undefined ? {} : { summary }),
@@ -1046,6 +1073,7 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
     });
   }
   const socketUrls = new WeakMap<WebSocket, string>();
+  const socketIds = new WeakMap<object, string>();
   if (typeof originalWebSocket === "function") {
     const prototype = originalWebSocket.prototype;
     const originalSend = prototype.send;
@@ -1053,12 +1081,19 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
       if (!disposed) {
         try {
           const url = socketUrls.get(this) ?? this.url;
+          let id = socketIds.get(this);
+          if (!id) {
+            id = networkId();
+            socketIds.set(this, id);
+          }
           const summary = requestSummary(args[0]);
           post({
             type: "ws",
             phase: "message",
             direction: "out",
             url,
+            networkId: id,
+            ...(typeof args[0] === "string" ? { bodyChars: args[0].length } : {}),
             timestamp: Date.now(),
             ...(summary === undefined ? {} : { summary }),
           });
@@ -1086,7 +1121,9 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
           } catch {
             return instance;
           }
-          post({ type, phase: "open", url, timestamp: Date.now() });
+          const id = networkId();
+          socketIds.set(instance, id);
+          post({ type, phase: "open", url, networkId: id, timestamp: Date.now() });
           instance.addEventListener("message", (event) => {
             if (disposed) return;
             try {
@@ -1096,6 +1133,10 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
                 phase: "message",
                 url,
                 direction: "in",
+                networkId: id,
+                ...(typeof (event as MessageEvent).data === "string"
+                  ? { bodyChars: (event as MessageEvent).data.length }
+                  : {}),
                 timestamp: Date.now(),
                 ...(summary === undefined ? {} : { summary }),
               });
@@ -1104,13 +1145,13 @@ export function installPageNetworkObserver(target: Window = window): { dispose()
             }
           });
           instance.addEventListener("error", () =>
-            post({ type, phase: "error", url, timestamp: Date.now() }),
+            post({ type, phase: "error", url, networkId: id, timestamp: Date.now() }),
           );
           if (name === "WebSocket") {
             const socket = instance as WebSocket;
             socketUrls.set(socket, url);
             socket.addEventListener("close", () =>
-              post({ type, phase: "close", url, timestamp: Date.now() }),
+              post({ type, phase: "close", url, networkId: id, timestamp: Date.now() }),
             );
           }
         } catch {

@@ -12,6 +12,10 @@ const ExportResultSchema = z
 export interface TrajectorySource {
   startRecording(runId: AgentRun["id"]): Promise<boolean>;
   exportConversation(runId: AgentRun["id"]): Promise<{ downloadId: number; traceCount: number }>;
+  previewLatestRequest?(runId: AgentRun["id"]): Promise<{ record: unknown; messageCount: number }>;
+  exportLatestRequest?(
+    runId: AgentRun["id"],
+  ): Promise<{ downloadId: number; messageCount: number; requestId: string }>;
 }
 
 export const chromeTrajectorySource: TrajectorySource = {
@@ -19,6 +23,22 @@ export const chromeTrajectorySource: TrajectorySource = {
     return z
       .boolean()
       .parse(await createChromeRpcClient().call("agent.trajectory.start", { runId }));
+  },
+  async previewLatestRequest(runId) {
+    return z
+      .object({ record: z.unknown(), messageCount: z.number().int().nonnegative() })
+      .strict()
+      .parse(await createChromeRpcClient().call("trajectory.preview-latest-request", { runId }));
+  },
+  async exportLatestRequest(runId) {
+    return z
+      .object({
+        downloadId: z.number().int().nonnegative(),
+        messageCount: z.number().int().nonnegative(),
+        requestId: z.string().min(1),
+      })
+      .strict()
+      .parse(await createChromeRpcClient().call("trajectory.export-latest-request", { runId }));
   },
   async exportConversation(runId) {
     return ExportResultSchema.parse(

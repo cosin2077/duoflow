@@ -35,7 +35,24 @@ interface ProviderRequest {
 }
 
 function latestTaskPrompt(messages: ProviderMessage[]): string {
-  return [...messages].reverse().find(isPromptUserMessage)?.content ?? "";
+  const normalized = messages.map((message) => ({
+    ...message,
+    content: Array.isArray(message.content)
+      ? message.content
+          .map((part: unknown) =>
+            part &&
+            typeof part === "object" &&
+            "type" in part &&
+            part.type === "text" &&
+            "text" in part &&
+            typeof part.text === "string"
+              ? part.text
+              : "",
+          )
+          .join("")
+      : message.content,
+  }));
+  return [...normalized].reverse().find(isPromptUserMessage)?.content ?? "";
 }
 
 function isPromptUserMessage(
@@ -136,8 +153,13 @@ export class ProviderFixtureServer {
   agentResponder?: (input: {
     prompt: string;
     messages: ProviderMessage[];
-  }) => { name: string; args: Record<string, unknown> } | { content: string } | undefined;
+  }) =>
+    | { name: string; args: Record<string, unknown> }
+    | { content: string }
+    | { error: string }
+    | undefined;
   readonly requests = new Map<string, number>();
+  readonly modelRequestBodies: Array<{ path: string; body: unknown }> = [];
   readonly taskPrompts: string[] = [];
   readonly requestBudgets: Array<{ prompt: string; maxOutputTokens?: number }> = [];
   readonly outputParameterAttempts: Array<{
@@ -840,6 +862,7 @@ export class ProviderFixtureServer {
         return;
       }
       const parsed = (await readJson(request)) as ProviderRequest;
+      this.modelRequestBodies.push({ path: request.url ?? "", body: structuredClone(parsed) });
       const messages = parsed.messages ?? [];
       this.requestBudgets.push({
         prompt: latestTaskPrompt(messages),
@@ -1075,7 +1098,11 @@ export class ProviderFixtureServer {
       }
       const planned = this.agentResponder?.({ prompt, messages });
       if (planned) {
-        if ("content" in planned) sendText(response, planned.content);
+        if ("error" in planned)
+          response.end(
+            jsonChunk({ error: { message: planned.error, code: "invalid_tool_schema" } }),
+          );
+        else if ("content" in planned) sendText(response, planned.content);
         else sendTool(response, `evaluation-${count}`, planned.name, planned.args);
         return;
       }

@@ -14,6 +14,7 @@ export interface AgentOperationPointer {
 }
 
 export interface OperationPointerOptions {
+  onActivity?: (data: { kind: string; x: number; y: number }) => void;
   document?: Document;
   window?: Window;
   enabled?: boolean;
@@ -212,6 +213,11 @@ export function createAgentOperationPointer(
     root.classList.add("is-visible");
     cursor.style.setProperty("--wa-pointer-move-duration", `${120 * paceFactor()}ms`);
     cursor.style.transform = `translate3d(${Math.round((x - 5) * 100) / 100}px, ${Math.round((y - 3) * 100) / 100}px, 0)`;
+    try {
+      options.onActivity?.({ kind: "move", x, y });
+    } catch {
+      /* Recording cannot change the pointer. */
+    }
     if (persist) savePosition(x, y, window);
     return true;
   };

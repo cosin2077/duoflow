@@ -1,186 +1,139 @@
-import type { ModelEvent, ModelProvider } from "@web-assist/agent-core";
+import {
+  type ModelEvent,
+  type ModelProvider,
+  OpenAiCompatibleProvider,
+} from "@web-assist/agent-core";
 import { createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { instrumentModelProvider } from "./provider";
 
 const profile = ProviderProfileSchema.parse({
   id: "provider-trajectory",
-  name: "Trajectory provider",
+  name: "Fixture",
   kind: "openai-compatible",
-  baseUrl: "https://provider.example/v1",
-  model: "test-model",
+  baseUrl: "https://provider.test/v1",
+  model: "fixture",
+  apiKey: "fixture-only-key",
 });
-
-describe("instrumentModelProvider", () => {
-  it("records each attempt while preserving the original response stream", async () => {
-    const runId = createId("run");
-    const request = {
-      sessionId: "conversation-session",
-      messages: [{ role: "user" as const, content: "hello" }],
-      tools: [],
-    };
-    const output: ModelEvent[] = [
-      { type: "reasoning", delta: "thinking" },
-      { type: "text", delta: "answer" },
-      { type: "usage", inputTokens: 2, outputTokens: 3, totalTokens: 5 },
-      { type: "finish", reason: "stop" },
-    ];
-    const provider: ModelProvider = {
-      profile,
-      async *stream() {
-        yield* output;
-      },
-    };
-    const recorded: Array<{ runId: string; type: string; data: unknown }> = [];
-    const wrapped = instrumentModelProvider(
-      provider,
-      (sessionId) => (sessionId === request.sessionId ? runId : undefined),
-      (id, type, data) => recorded.push({ runId: id, type, data }),
-    );
-    const received: ModelEvent[] = [];
-    for await (const event of wrapped.stream(request, new AbortController().signal))
-      received.push(event);
-
-    expect(received).toEqual(output);
-    expect(recorded.map(({ type }) => type)).toEqual(["model.request", "model.response"]);
-    expect(recorded.every(({ runId: recordedRunId }) => recordedRunId === runId)).toBe(true);
-    expect(recorded[0]?.data).toMatchObject({ model: "test-model", request });
-    expect(recorded[1]?.data).toMatchObject({
-      text: "answer",
-      reasoning: "thinking",
-      finishReason: "stop",
-      usage: output[2],
+const stream = (data: string) =>
+  new Response(data, { headers: { "content-type": "text/event-stream" } });
+const good =
+  'data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n';
+describe("provider actual-attempt recording", () => {
+  it("captures exact submitted bodies, retry IDs and one final aggregate without modifying transport", async () => {
+    const bodies: string[] = [];
+    const http = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      bodies.push(String(init?.body));
+      return bodies.length === 1
+        ? new Response(
+            JSON.stringify({ error: { message: "Unsupported parameter: max_completion_tokens" } }),
+            { status: 400 },
+          )
+        : stream(good);
     });
+    const recorder = vi.fn();
+    const wrapped = instrumentModelProvider(
+      new OpenAiCompatibleProvider(profile, http as typeof fetch),
+      () => createId("run"),
+      recorder,
+    );
+    const events: ModelEvent[] = [];
+    for await (const event of wrapped.stream(
+      {
+        sessionId: "fixture-session",
+        messages: [{ role: "user", content: "hello" }],
+        tools: [],
+        maxOutputTokens: 123,
+      },
+      new AbortController().signal,
+    ))
+      events.push(event);
+    expect(bodies).toHaveLength(2);
+    const requests = recorder.mock.calls
+      .filter(([, type]) => type === "model.http_request")
+      .map(([, , data]) => data as { body: unknown; requestId: string; attempt: number });
+    expect(requests.map((r) => r.body)).toEqual(bodies.map((body) => JSON.parse(body)));
+    expect(requests[0]?.requestId).not.toBe(requests[1]?.requestId);
+    expect(requests.map((r) => r.attempt)).toEqual([1, 2]);
+    expect(events).toContainEqual({ type: "text", delta: "done" });
+    expect(recorder.mock.calls.filter(([, type]) => type === "model.response")).toHaveLength(1);
+    expect(
+      recorder.mock.calls.some(([, type]) => ["model.sse", "model.checkpoint"].includes(type)),
+    ).toBe(false);
   });
-
-  it("periodically records bounded aggregate checkpoints without changing streamed events", async () => {
-    const runId = createId("run");
+  it("keeps caller response/frame/http observers and isolates their exceptions", async () => {
+    const provider = new OpenAiCompatibleProvider(
+      profile,
+      vi.fn(async () => stream(good)) as typeof fetch,
+    );
+    const started = vi.fn(),
+      frames = vi.fn(),
+      http = vi.fn(() => {
+        throw new Error("observer error");
+      });
+    const record = vi.fn();
+    const wrapped = instrumentModelProvider(provider, () => createId("run"), record);
+    const events = [];
+    for await (const event of wrapped.stream(
+      { messages: [], tools: [] },
+      new AbortController().signal,
+      frames,
+      started,
+      http,
+    ))
+      events.push(event);
+    expect(started).toHaveBeenCalledOnce();
+    expect(frames).toHaveBeenCalled();
+    expect(http).toHaveBeenCalled();
+    expect(events).toContainEqual({ type: "text", delta: "done" });
+  });
+  it("records consumer interruption once with partial output and closes original generator", async () => {
+    const closed = vi.fn();
     const provider: ModelProvider = {
       profile,
       async *stream() {
-        yield { type: "text", delta: "partial" };
-        await new Promise((resolve) => setTimeout(resolve, 5_200));
-        yield { type: "finish", reason: "stop" };
+        try {
+          yield { type: "text", delta: "partial" };
+          yield { type: "text", delta: "unused" };
+        } finally {
+          closed();
+        }
       },
     };
     const record = vi.fn();
-    const wrapped = instrumentModelProvider(provider, () => runId, record);
-    const received: ModelEvent[] = [];
-    for await (const event of wrapped.stream(
-      { messages: [], tools: [] },
-      new AbortController().signal,
-    )) {
-      received.push(event);
-    }
-    expect(received).toEqual([
-      { type: "text", delta: "partial" },
-      { type: "finish", reason: "stop" },
-    ]);
-    expect(record).toHaveBeenCalledWith(
-      runId,
-      "model.checkpoint",
-      expect.objectContaining({ text: "partial", truncated: false }),
-    );
-    expect(record).toHaveBeenCalledWith(
-      runId,
-      "model.response",
-      expect.objectContaining({ text: "partial", truncated: false }),
-    );
-  }, 15_000);
-
-  it("records provider frames only when detailed capture is enabled", async () => {
-    const runId = createId("run");
-    const frame = { data: '{"choices":[]}', event: "message" };
-    const provider: ModelProvider = {
-      profile,
-      async *stream(_request, _signal, observeFrame) {
-        observeFrame?.(frame);
-        yield { type: "text", delta: "answer" };
-        yield { type: "finish", reason: "stop" };
-      },
-    };
-    const record = vi.fn();
-    const wrapped = instrumentModelProvider(
-      provider,
-      () => runId,
-      record,
-      () => true,
-    );
-    const received: ModelEvent[] = [];
-    for await (const event of wrapped.stream(
-      { messages: [], tools: [] },
-      new AbortController().signal,
-    )) {
-      received.push(event);
-    }
-
-    expect(received).toEqual([
-      { type: "text", delta: "answer" },
-      { type: "finish", reason: "stop" },
-    ]);
-    expect(record).toHaveBeenCalledWith(
-      runId,
-      "model.sse",
-      expect.objectContaining({ requestId: expect.any(String), sequence: 1, ...frame }),
-    );
-    expect(record).not.toHaveBeenCalledWith(runId, "model.checkpoint", expect.anything());
-  });
-
-  it("does not ask providers for raw frames when detailed capture is disabled", async () => {
-    const runId = createId("run");
-    const provider: ModelProvider = {
-      profile,
-      async *stream(_request, _signal, observeFrame) {
-        expect(observeFrame).toBeUndefined();
-        yield { type: "finish", reason: "stop" };
-      },
-    };
-    const record = vi.fn();
-    const wrapped = instrumentModelProvider(provider, () => runId, record);
+    const wrapped = instrumentModelProvider(provider, () => createId("run"), record);
     for await (const _event of wrapped.stream(
       { messages: [], tools: [] },
       new AbortController().signal,
-    )) {
-      // Consume the stream.
-    }
-    expect(record).not.toHaveBeenCalledWith(runId, "model.sse", expect.anything());
+    ))
+      break;
+    expect(closed).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledWith(
+      expect.anything(),
+      "model.failure",
+      expect.objectContaining({ text: "partial", status: "interrupted" }),
+      expect.anything(),
+    );
   });
-
-  it.each([true, false])(
-    "forwards valid-response and frame callbacks with run ownership=%s",
-    async (owned) => {
-      const runId = createId("run");
-      const onResponseStarted = vi.fn();
-      const observeFrame = vi.fn();
-      const record = vi.fn();
-      const frame = { data: '{"choices":[]}' };
-      const provider: ModelProvider = {
-        profile,
-        async *stream(_request, _signal, observer, started) {
-          started?.();
-          observer?.(frame);
-          yield { type: "tool-call-progress" };
-          yield { type: "finish", reason: "tool_calls" };
-        },
-      };
-      const wrapped = instrumentModelProvider(provider, () => (owned ? runId : undefined), record);
-      const events: ModelEvent[] = [];
-      for await (const event of wrapped.stream(
-        { messages: [], tools: [] },
-        new AbortController().signal,
-        observeFrame,
-        onResponseStarted,
-      ))
-        events.push(event);
-      expect(onResponseStarted).toHaveBeenCalledOnce();
-      expect(observeFrame).toHaveBeenCalledWith(frame);
-      expect(events[0]).toEqual({ type: "tool-call-progress" });
-      expect(record).not.toHaveBeenCalledWith(runId, "model.sse", expect.anything());
-    },
-  );
-  it("records a partial failure and rethrows the same provider error", async () => {
-    const runId = createId("run");
-    const failure = new Error("provider disconnected");
+  it("does not record a submission when aborted before HTTP", async () => {
+    const fetcher = vi.fn(),
+      record = vi.fn();
+    const wrapped = instrumentModelProvider(
+      new OpenAiCompatibleProvider(profile, fetcher),
+      () => createId("run"),
+      record,
+    );
+    await expect(
+      (async () => {
+        for await (const _ of wrapped.stream({ messages: [], tools: [] }, AbortSignal.abort())) {
+        }
+      })(),
+    ).rejects.toBeTruthy();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(record.mock.calls.filter(([, type]) => type === "model.http_request")).toHaveLength(0);
+  });
+  it("preserves the same error object and does not capture unowned sessions", async () => {
+    const failure = new Error("fixture");
     const provider: ModelProvider = {
       profile,
       async *stream() {
@@ -188,43 +141,23 @@ describe("instrumentModelProvider", () => {
         throw failure;
       },
     };
-    const record = vi.fn();
-    const wrapped = instrumentModelProvider(provider, () => runId, record);
-
-    const consume = async () => {
-      for await (const _event of wrapped.stream(
-        { messages: [], tools: [] },
-        new AbortController().signal,
-      )) {
-        // Consume the stream to reach its failure.
-      }
-    };
-    await expect(consume()).rejects.toBe(failure);
-    expect(record).toHaveBeenCalledWith(
-      runId,
-      "model.failure",
-      expect.objectContaining({ text: "partial" }),
-    );
-  });
-
-  it("passes requests through unchanged when no active run owns the session", async () => {
-    const output: ModelEvent[] = [{ type: "finish", reason: "stop" }];
-    const provider: ModelProvider = {
-      profile,
-      async *stream() {
-        yield* output;
-      },
-    };
-    const record = vi.fn();
-    const wrapped = instrumentModelProvider(provider, () => undefined, record);
-    const received: ModelEvent[] = [];
-    for await (const event of wrapped.stream(
-      { messages: [], tools: [] },
-      new AbortController().signal,
-    )) {
-      received.push(event);
+    for (const owned of [false, true]) {
+      const record = vi.fn();
+      const wrapped = instrumentModelProvider(
+        provider,
+        () => (owned ? createId("run") : undefined),
+        record,
+      );
+      await expect(
+        (async () => {
+          for await (const _ of wrapped.stream(
+            { messages: [], tools: [] },
+            new AbortController().signal,
+          )) {
+          }
+        })(),
+      ).rejects.toBe(failure);
+      if (!owned) expect(record).not.toHaveBeenCalled();
     }
-    expect(received).toEqual(output);
-    expect(record).not.toHaveBeenCalled();
   });
 });

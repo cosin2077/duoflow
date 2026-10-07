@@ -42,6 +42,10 @@ export interface ChatShellProps {
   onResolveApproval?: ((decision: "approve" | "reject") => void) | undefined;
   onSelectConversation?: ((runId: AgentRun["id"]) => void) | undefined;
   onStartTrajectoryRecording?: ((runId: AgentRun["id"]) => Promise<boolean> | boolean) | undefined;
+  onPreviewLatestRequest?: ((runId: AgentRun["id"]) => Promise<{ record: unknown }>) | undefined;
+  onExportLatestRequest?:
+    | ((runId: AgentRun["id"]) => Promise<{ messageCount: number }>)
+    | undefined;
   onExportTrajectory?: ((runId: AgentRun["id"]) => Promise<{ traceCount: number }>) | undefined;
   onManageTrajectory?: ((conversationId?: string) => void) | undefined;
   onNewConversation?: (() => void) | undefined;
@@ -150,6 +154,8 @@ export function ChatShell({
   onSelectConversation,
   onStartTrajectoryRecording,
   onExportTrajectory,
+  onExportLatestRequest,
+  onPreviewLatestRequest,
   onManageTrajectory,
   onNewConversation,
   onRenameConversation,
@@ -258,6 +264,8 @@ export function ChatShell({
             conversations={conversations}
             activeRunId={activeRunId}
             onStartTrajectoryRecording={onStartTrajectoryRecording}
+            onPreviewLatestRequest={onPreviewLatestRequest}
+            onExportLatestRequest={onExportLatestRequest}
             onExportTrajectory={onExportTrajectory}
             onManageTrajectory={onManageTrajectory}
             onSelect={(runId, messageId) => {

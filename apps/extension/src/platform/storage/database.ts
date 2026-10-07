@@ -242,6 +242,8 @@ export interface TrajectoryTraceRecord {
   title: string;
   status: "running" | "complete" | "incomplete";
   complete: boolean;
+  captureMode?: "full" | "requests";
+  recordingFailedAt?: number;
   startedAt: number;
   updatedAt: number;
   runCount: number;
@@ -257,6 +259,8 @@ export interface TrajectoryTraceRecord {
     taskCycleId: string;
     origin: string;
     partialStart: boolean;
+    captureMode?: "full" | "requests";
+    target?: AgentRun["target"];
   }>;
   failureReasons: string[];
   partialStartRunIds: string[];
@@ -276,6 +280,7 @@ export interface TrajectoryEventRecord {
   taskCycleId: string;
   writerId: string;
   sequence: number;
+  recordedOrder?: number;
   timestamp: number;
   type: string;
   data: unknown;

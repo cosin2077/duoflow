@@ -70,7 +70,7 @@ export class PersistentDownloadService {
 
   async download(blob: Blob, filename: string): Promise<number> {
     await this.start();
-    const id = (this.dependencies.createId ?? crypto.randomUUID)();
+    const id = this.dependencies.createId?.() ?? crypto.randomUUID();
     const record: PendingDownloadRecord = {
       id,
       filename: sanitizeDownloadFilename(filename),

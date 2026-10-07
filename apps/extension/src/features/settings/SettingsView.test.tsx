@@ -117,18 +117,20 @@ describe("SettingsView", () => {
     }
   });
 
-  it("persists the detailed SSE trajectory preference", async () => {
+  it("persists the opt-in request recording preference", async () => {
     const originalUrl = window.location.href;
     window.history.replaceState({}, "", "/options.html?focus=trajectory");
     try {
       const settingsSource = sourceFor(snapshot());
       render(<OptionsApp settingsSource={settingsSource} />);
-      const detailedSse = await screen.findByRole("checkbox", { name: "详细调试" });
+      const detailedSse = await screen.findByRole("checkbox", {
+        name: "记录每次 LLM 请求 messages",
+      });
       expect(detailedSse).not.toBeChecked();
       await userEvent.setup().click(detailedSse);
       await waitFor(() =>
         expect(settingsSource.saveAgent).toHaveBeenCalledWith(
-          expect.objectContaining({ trajectoryDetailedSse: true }),
+          expect.objectContaining({ llmRequestRecordingEnabled: true }),
         ),
       );
       expect(detailedSse).toBeChecked();

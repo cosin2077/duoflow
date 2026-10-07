@@ -1,12 +1,12 @@
 import { createId, ProviderProfileSchema } from "@web-assist/contracts";
 import { z } from "zod";
-
 import { ProviderStreamError, providerStreamError } from "./errors";
 import { commonHeaders, endpoint, fetchProviderStream, requireApiKey } from "./shared";
 import { parseEventStream, parseProviderJson } from "./sse";
 import type {
   ModelContentPart,
   ModelEvent,
+  ModelHttpObserver,
   ModelMessage,
   ModelProvider,
   ModelRequest,
@@ -116,6 +116,7 @@ export class AnthropicProvider implements ModelProvider {
     signal: AbortSignal,
     observeFrame?: ModelStreamObserver,
     onResponseStarted?: () => void,
+    observeHttp?: ModelHttpObserver,
   ): AsyncIterable<ModelEvent> {
     if (request.responseFormat !== undefined) {
       throw new ProviderStreamError(
@@ -157,6 +158,7 @@ export class AnthropicProvider implements ModelProvider {
         }),
       },
       [apiKey, ...Object.values(this.profile.customHeaders ?? {})],
+      observeHttp,
     );
 
     const tools = new Map<number, ToolBlock>();
