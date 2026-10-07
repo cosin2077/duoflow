@@ -320,3 +320,16 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 合入main0ed8e21后正式产物 **6/6关键实际Chromium再次通过（18.3秒）**；manifest/background/content/frame/network-capture五份与冻结候选字节一致。origin/main已fetch并确认完全包含于main。真实环境预检仍为CUA native pipe startup failed、无apps/browsers；Twx仅about:blank、无目标Web Assist worker，未操作用户标签或账号。真实Provider/OAuth/Drive/用户Chrome/OOPIF、生产Server与Linux隔离仍无新增验收；默认采集正文此前被自动审批拒绝，保持用户手动开启，默认true仍待明确选择。
 
 源码账本保持51个mapped区域，全量严格验收仍未完成。此次不push/deploy/publish、未更新官网下载包或修改生产配置。临时候选worktree/已合并分支与本轮构建日志收尾清理，保留main正式MV3；总体目标保持未完成。
+
+
+## 2026-10-07 指针状态、明确暂停与离线品牌
+
+固定上游8dcf9ee/Client0.78.13，候选运行时768ae9c、修复74d53dd，基于main786a1ac。Main/Inline直接通过内部source同步阶段及当前owner；暂停复用stopRun，仅可信按钮允许停止，普通点击/输入/脚本click不暂停。关闭Inline和切换Main会话仍允许旧run继续。五秒内可撤销隐藏；开始保存后关闭撤销入口，失败恢复。所有图标由同一128px离线PNG生成，原图SHA-256为7acc09409be450128a17a7405d4b26953dc98ff3259e0a77d636bd237e6c6543。
+
+固定Git源码直接执行labels/derive/presentation的19项差分、11项指针回归通过；上游原段SHA-256为4a0eb5a3d5e9991badbbf508f0d80c6546a6a310cdb881f5cdf39ac8681f90ad。相关六文件174项在首次修复后通过，最后入口避让修改后的两文件30项再次通过；最终扩展tsc、MV3构建、Biome错误级、凭据及diff检查通过。没有重跑全项目单测。
+
+两轴复核768ae9c发现状态栏在视口边缘被裁剪、保存开始后仍可撤销的两项P2。74d53dd使用独立状态栏按实际尺寸翻转/clamp、resize清理；提交前再次检查generation/disposed，提交中关闭Undo，慢保存/失败/disable/dispose有隔离回归。浏览器四角测试首次5/6，实际复现控制栏遮挡扩展入口；补入口避让后同一完整六项最终6/6通过（16.4秒），保留真实点击与几何断言。
+
+最终冻结74d53dd MV3/专属Chromium profile/本机HTTP与脚本化Provider六项覆盖：Main流与终态、普通操作共存及可信暂停；Main双会话只停当前owner；Inline关闭不停止旧run及重新打开后暂停；隐藏撤销/持久偏好/重新启用；页面和options离线Logo、四种图标尺寸及128px原图hash；四角控制可点、入口无遮挡、resize后可信暂停且仅一次HTTP取消。测试fixture关闭自身context/profile/HTTP服务，没有访问用户浏览器或真实账号。
+
+整体账本仍固定0.77.1，严格审计现场退出1，51个Client mapped区域仍需完整行为/失败恢复/视觉验收。上游当前干净且仍8dcf9ee；真实Provider/OAuth/Drive/用户Chrome/OOPIF、生产Server/Linux隔离没有新增证据。核心本地可用，完整实现及真实环境可靠性尚不能宣称完成。

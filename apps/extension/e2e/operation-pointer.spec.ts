@@ -1,0 +1,222 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, test } from "./fixtures/extension";
+
+test.beforeEach(async ({ extension, providerServer }) => {
+  await extension.configureProvider(providerServer.primaryUrl);
+  providerServer.agentResponder = ({ prompt }) =>
+    prompt.startsWith("POINTER_")
+      ? { hold: true, progress: "Waiting for explicit pointer control" }
+      : undefined;
+});
+test.afterEach(async ({ providerServer }) => {
+  delete providerServer.agentResponder;
+});
+async function selectText(page: import("@playwright/test").Page) {
+  const target = page.locator("h1"),
+    bounds = await target.boundingBox();
+  if (!bounds) throw Error("fixture heading missing");
+  await page.mouse.move(bounds.x + 3, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width - 3, bounds.y + bounds.height / 2, { steps: 8 });
+  await page.mouse.up();
+}
+
+test("syncs Main streaming and terminal status, while only a trusted explicit pause stops the run", async ({
+  extension,
+  providerServer,
+}) => {
+  const pointer = extension.page.locator("#webassist-agent-pointer");
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_MAIN");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
+  const runId = await pointer.getAttribute("data-run-id");
+  expect(runId).toBeTruthy();
+  await extension.page.getByRole("button", { name: "Primary action" }).click();
+  await extension.page.getByRole("textbox", { name: "E2E input" }).fill("ordinary user input");
+  await pointer
+    .getByRole("button", { name: "暂停 Agent 并由我接管" })
+    .evaluate((element: HTMLButtonElement) => element.click());
+  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
+  expect(await extension.runStatuses()).not.toContain("aborted");
+  expect(providerServer.streamCloses.get("POINTER_MAIN") ?? 0).toBe(0);
+  await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("aborted");
+  await expect(pointer).toHaveAttribute("data-agent-phase", "aborted");
+  await expect(pointer).toHaveAttribute("data-run-id", runId ?? "");
+  await expect.poll(() => providerServer.streamCloses.get("POINTER_MAIN")).toBe(1);
+  expect(providerServer.requests.get("POINTER_MAIN")).toBe(1);
+});
+
+test("follows a Main conversation switch while another run remains active", async ({
+  extension,
+  providerServer,
+}) => {
+  const pointer = extension.page.locator("#webassist-agent-pointer");
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_FIRST");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
+  const first = await pointer.getAttribute("data-run-id");
+  await extension.page.getByRole("button", { name: "新建会话" }).click();
+  await expect(pointer).toHaveAttribute("data-agent-phase", "idle");
+  expect(await pointer.getAttribute("data-run-id")).not.toBe(first);
+  expect(providerServer.streamCloses.get("POINTER_FIRST") ?? 0).toBe(0);
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_SECOND");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
+  const second = await pointer.getAttribute("data-run-id");
+  expect(second).not.toBe(first);
+  await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
+  await expect.poll(() => providerServer.streamCloses.get("POINTER_SECOND")).toBe(1);
+  expect(providerServer.streamCloses.get("POINTER_FIRST") ?? 0).toBe(0);
+  expect(providerServer.requests.get("POINTER_FIRST")).toBe(1);
+  expect(providerServer.requests.get("POINTER_SECOND")).toBe(1);
+});
+
+test("uses Inline ownership and returns to Main when Inline closes, without stopping the hidden run", async ({
+  extension,
+  providerServer,
+}) => {
+  await selectText(extension.page);
+  await extension.page.getByRole("button", { name: "询问 Inline Agent" }).click();
+  const inline = extension.page.getByRole("dialog", { name: "Inline Agent" });
+  await inline.getByRole("textbox", { name: "围绕选区提问" }).fill("POINTER_INLINE");
+  await inline.getByRole("button", { name: "发送 Inline 问题" }).click();
+  const pointer = extension.page.locator("#webassist-agent-pointer");
+  await expect(pointer).toHaveAttribute("data-surface", "inline");
+  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
+  const inlineRunId = await pointer.getAttribute("data-run-id");
+  expect(inlineRunId).toBeTruthy();
+  await inline.getByRole("button", { name: "关闭 Inline Agent" }).click();
+  await expect(pointer).toHaveAttribute("data-agent-phase", "idle");
+  expect(providerServer.streamCloses.get("POINTER_INLINE") ?? 0).toBe(0);
+  expect(await extension.runStatuses()).not.toContain("aborted");
+  await extension.page.getByRole("button", { name: "打开已保存 Inline 对话" }).click();
+  await expect(pointer).toHaveAttribute("data-run-id", inlineRunId ?? "");
+  await expect(pointer).toHaveAttribute("data-surface", "inline");
+  await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
+  await expect.poll(() => extension.runStatuses()).toContain("aborted");
+  await expect.poll(() => providerServer.streamCloses.get("POINTER_INLINE")).toBe(1);
+});
+
+test("lets a user undo hiding, then persists the preference and restores it when re-enabled", async ({
+  extension,
+}) => {
+  const pointer = extension.page.locator("#webassist-agent-pointer");
+  await expect(pointer).toHaveClass(/is-visible/);
+  await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
+  await expect(pointer.getByRole("button", { name: "撤销隐藏操作指针" })).toBeVisible();
+  await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
+  await expect(pointer.getByRole("button", { name: "隐藏 Agent 操作指针" })).toBeVisible();
+  const initial = await extension.rpc<{ capabilities: Record<string, unknown> }>(
+    "settings.get",
+    {},
+  );
+  expect(initial.capabilities.agentOperationPointerEnabled).toBe(true);
+  await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await extension.rpc<{ capabilities: Record<string, unknown> }>("settings.get", {}))
+          .capabilities.agentOperationPointerEnabled,
+    )
+    .toBe(false);
+  await expect(pointer).not.toHaveClass(/is-visible/);
+  await extension.rpc("settings.capabilities.save", {
+    settings: { ...initial.capabilities, agentOperationPointerEnabled: true },
+  });
+  await expect(pointer).toHaveClass(/is-visible/);
+  await expect(pointer.getByRole("button", { name: "隐藏 Agent 操作指针" })).toBeVisible();
+});
+
+test("loads the fixed 128px brand locally and uses it for all installed icons without Server", async ({
+  extension,
+}) => {
+  const failures: string[] = [];
+  extension.page.on("request", (request) => {
+    const url = request.url();
+    if (/^https?:/u.test(url) && !url.startsWith(extension.page.url().replace(/\/basic$/u, "")))
+      failures.push(url);
+  });
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  const logo = extension.page.locator('img[src*="icons/web-assist-logo.png"]').first();
+  await expect(logo).toBeVisible();
+  expect(
+    await logo.evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      return {
+        width: image.naturalWidth,
+        height: image.naturalHeight,
+        local: image.src.startsWith("chrome-extension://"),
+      };
+    }),
+  ).toEqual({ width: 128, height: 128, local: true });
+  const options = await extension.openExtensionPage("options.html");
+  try {
+    const image = options.locator('img[src*="icons/web-assist-logo.png"]').first();
+    await expect(image).toBeVisible();
+    expect(
+      await image.evaluate(async (image: HTMLImageElement) => {
+        await image.decode();
+        return image.naturalWidth;
+      }),
+    ).toBe(128);
+  } finally {
+    await options.close();
+  }
+  for (const size of [16, 32, 48, 128]) {
+    const bytes = await readFile(join(".output/chrome-mv3/icons", `icon-${size}.png`));
+    expect(bytes.readUInt32BE(16)).toBe(size);
+    expect(bytes.readUInt32BE(20)).toBe(size);
+    if (size === 128)
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(
+        "7acc09409be450128a17a7405d4b26953dc98ff3259e0a77d636bd237e6c6543",
+      );
+  }
+  expect(failures).toEqual([]);
+});
+
+test("keeps edge controls visible through resize and accepts a trusted pause", async ({
+  extension,
+  providerServer,
+}) => {
+  const pointer = extension.page.locator("#webassist-agent-pointer");
+  const status = pointer.locator(".wa-agent-operation-pointer__status");
+  for (const [x, y] of [
+    [0, 0],
+    [1280, 0],
+    [0, 900],
+    [1280, 900],
+  ] as const) {
+    await extension.page.evaluate(
+      ({ x, y }) => {
+        sessionStorage.setItem("wa_agent_operation_pointer_position_v1", JSON.stringify({ x, y }));
+      },
+      { x, y },
+    );
+    await extension.page.reload();
+    await expect(pointer).toHaveClass(/is-visible/);
+    const bounds = await status.boundingBox();
+    if (!bounds) throw Error("pointer controls missing");
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(1280);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
+    await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
+    await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
+  }
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_EDGE");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
+  await extension.page.setViewportSize({ width: 600, height: 500 });
+  const bounds = await status.boundingBox();
+  if (!bounds) throw Error("resized pointer controls missing");
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(600);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(500);
+  await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
+  await expect.poll(() => providerServer.streamCloses.get("POINTER_EDGE")).toBe(1);
+});
