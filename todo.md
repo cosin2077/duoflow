@@ -18,7 +18,7 @@
 
 - [x] 分支收拢：官网/Kimi未提交内容已保存、全部功能分支纳入main；2,494单测、122项Chromium及官网511条检查通过。3个worktree及4个功能分支已删除，Git仅剩main。
 - [x] germany 官网已发布1.2.0审美优化版；远端617项、公网内容/下载与浏览器交互通过，旧站和回滚点保留，见[部署记录](docs/deployments/website-20261005.md)。
-- [ ] A01最新增量：固定Client0.78.13/8dcf9ee；verify_js普通script/错误桥/CSP与资源失败、Script/Tool共享schema与审批前预检已补齐；会话JSONL/浏览器轨迹及实际请求JSON下载/预览已保存候选c56bf70，仍待独立复核、边界补验和合入main；指针与离线Logo等继续逐项实施。整体账本继续0.77.1，详见alignment最新增量表。
+- [ ] A01最新增量：固定Client0.78.13/8dcf9ee；verify_js普通script/错误桥/CSP与资源失败、Script/Tool共享schema与审批前预检已补齐；会话JSONL/浏览器轨迹、实际请求JSON下载/沙箱预览与原图资产已随3e0d142合入main0ed8e21，复核及本机MV3通过；请求记录默认手动开启是登记差异，完整区域和真实环境仍待验；指针与离线Logo等继续逐项实施。整体账本继续0.77.1，详见alignment最新增量表。
 - [ ] A04/A06：51个Client mapped区域的全部可观察行为/失败恢复/适用视觉差分；单测和映射数量不能替代区域完成证据。
 - [x] A06上下文主链：自动持久摘要、完整输入预算复检、摘要中Worker恢复与已存摘要幂等复用通过；全分支差分仍属于A06未完成范围。
 - [x] console-capture完整30行固定差分、页面500条历史/真实Worker恢复/clear/导航及文档水位防护通过；该区域提升native-upgrade-verified，见qa。

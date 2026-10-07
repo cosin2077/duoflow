@@ -303,3 +303,20 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 本候选仍待独立复核、其余边界补验和主线集成。主线严格账本实查退出1，51个mapped区域仍未全量验收；真实Provider、OAuth/Drive、用户Chrome/OOPIF、生产Server及Linux/systemd/Bubblewrap没有新增验收。没有push/deploy/publish，也未操作用户账号或浏览器。保留必要候选worktree，不能在未集成前删除。
 
 运行时提交 `c56bf70` / 最终MV3构建再验 **4/4实际Chromium通过（11.9秒）**；46个候选TypeScript文件的Biome错误级通过。候选工作区及main均干净，main仍为8804769；本轮临时安装/prepare/build/typecheck日志已清理，必要候选及其构建保留供复核，不删除未集成成果。
+
+
+## 2026-10-07 轨迹增量复核、故障边界与主线集成
+
+运行时 `c56bf70`、状态记录 `e0dd033`、修复 `3e0d142` 经 `0ed8e21` 合入 main。固定最新8dcf9ee/Client0.78.13的本轮局部增量，不修改上游；全局账本及正式MV3仍0.77.1。
+
+独立两轴固定8804769…e0dd033发现并复验：Standards的P1对象键凭据泄露、P2可见性失败阻断工具；Spec的四项P2为停录后旧快照误报latest、观察队列100条满后静默丢失、压缩等待时取消无效、响应采样截断却标完整。修复后的3e0d142两轴均确认各原问题关闭、未见新确定阻断；两轴是只读/内存复验，不冒称其重复了浏览器。
+
+默认关闭录制时，仅更新实际请求ID/运行身份和已有持久checkpoint的水位，正文与响应不采集；旧请求不能伪称最新。按身份选择也覆盖落盘顺序反转与时钟回退，水位写失败/Worker中断未确认时拒绝旧数据；新完整实际请求可恢复导出。已知凭据作为对象键同样脱敏，碰撞明确missing；观察异常及1秒超时不影响工具，晚到配置不回写，最后flush失败包含被移除owner。100条队列和1000条在途限额明确标gap。ZIP主动取消两端、源迭代器与挂起的read/write，保留原错误且不等待故障宿主；采样截断、引用payload缺失均降低完整性，模型结束状态另记。失败反思位于业务清理之后，录制context保留到辅助结束，页面观察不恢复。
+
+候选阶段18文件 **402/402**，最后载荷检查三文件 **33/33**；正式main重建后18文件 **403/403扩展定向**、Provider六文件 **159/159**、Contracts五文件 **64/64**全部通过。六包类型在前一候选通过，最终扩展tsc、MV3 build、Biome错误级、凭据/diff检查通过；本轮未重跑全项目单测或全量E2E。
+
+冻结3e0d142/独立Chromium profile/实际MV3/本机HTTP与脚本化Provider **6/6通过（21.1秒）**：完整轨迹保存及压缩ZIP；轻量两轮后实际ServiceWorker.stopWorker及DOM nonce不变、下载body与HTTP服务器对象一致、16000字符静态沙箱预览与完整JSON、恶意script只作为文本且零script节点/零父页执行；停录后新实际HTTP仍完成但旧下载被拒绝、记录中无新正文；五类JSONL含真实DOM/可信用户鼠标/Fetch与XHR，输入/网络正文排除、服务器只一次；两份实际上传PNG原字节与HTTP历史、ZIP单份资产/SHA-256去重；失败主请求与其反思两份HTTP body逐项等于ZIP、latest JSON等于真实反思正文，run_end仍failed且taskOutcome仍not_evaluated；既有offscreen恢复。初次图片夹具忽略多模态文本，菜单发送后已关闭，下载误拿旧JSON，以及worker级请求计数未按测试取范围，均明确定位后修正；原件、原文和零过期导出的断言保留。
+
+合入main0ed8e21后正式产物 **6/6关键实际Chromium再次通过（18.3秒）**；manifest/background/content/frame/network-capture五份与冻结候选字节一致。origin/main已fetch并确认完全包含于main。真实环境预检仍为CUA native pipe startup failed、无apps/browsers；Twx仅about:blank、无目标Web Assist worker，未操作用户标签或账号。真实Provider/OAuth/Drive/用户Chrome/OOPIF、生产Server与Linux隔离仍无新增验收；默认采集正文此前被自动审批拒绝，保持用户手动开启，默认true仍待明确选择。
+
+源码账本保持51个mapped区域，全量严格验收仍未完成。此次不push/deploy/publish、未更新官网下载包或修改生产配置。临时候选worktree/已合并分支与本轮构建日志收尾清理，保留main正式MV3；总体目标保持未完成。

@@ -12,8 +12,8 @@
 | --- | --- |
 | verify_js普通script语法、错误桥未启动拒绝成功、资源失败为error | 已实施；固定实际内嵌Acorn差分和本机真实MV3通过，见qa；区域仍mapped |
 | Script/Tool函数解析、审批前预检、共享参数schema与直接/call_tool约束 | 已实施完整支持关键字与固定源码差分；版本/源码/权限/取消继续复验，run_now真实失败传播；本机MV3证据见qa，完整区域仍mapped |
-| 会话JSONL及浏览器观察轨迹 | 候选c56bf70已补实际请求/聚合响应、分类JSONL压缩ZIP和有界页面观察；尚未独立复核或合入main，证据见qa |
-| 会话行最近LLM请求JSON导出、CSP沙箱viewer | 候选c56bf70已实现；本机MV3验证HTTP正文一致、Worker停止后下载和沙箱预览，真实账号与完整边界待验；请求记录默认手动开启 |
+| 会话JSONL及浏览器观察轨迹 | 已随3e0d142合入main0ed8e21：实际请求/聚合响应、分类JSONL压缩ZIP和有界页面观察；两轴及本机MV3已验，完整区域仍mapped，证据见qa |
+| 会话行最近LLM请求JSON导出、CSP沙箱viewer | 已合入main0ed8e21；HTTP原文、真实Worker停止后下载、停录拒绝旧请求、沙箱文本预览和原图字节通过本机MV3验证；默认手动开启是登记差异，真实账号与全区域仍待验 |
 | Main/Inline操作指针同步、移除用户接管暂停、内嵌离线Logo | 待按原生运行机制对照；不直接照搬油猴限制 |
 
 ## 固定基线
@@ -73,7 +73,7 @@
 | 自定义工具/页面插件 | `features/extensions/gateway.ts`、`features/runtime/{site-tool-registration,plugins}.ts` | manifest、可信审批、Origin/Document、持久/临时区分；撤权竞态需差分 |
 | Lifecycle Hooks | `features/agent/lifecycle-hook*.ts` | MAIN/USER_SCRIPT、state/storage/watch、gmFetch、tools.call、文件分块；真实权限和 Worker 生命周期待验 |
 | Skill/演示 | `features/agent/{skill-guides,state-tools}.ts`、`content/skill-recording.ts` | draft/publish/参数脱敏/结构检查/可信步骤；缺独立业务验证记录 |
-| 执行轨迹 | `features/trajectory`、`features/settings/TrajectoryView.tsx` | 录制、Provider 帧、ZIP/报告、配额恢复；taskOutcome 仍为 not_evaluated |
+| 执行轨迹 | `features/trajectory`、`features/settings/TrajectoryView.tsx` | 实际请求/聚合响应、分类压缩JSONL ZIP、浏览器观察、配额恢复；旧帧历史可读，新增不保存SSE帧；taskOutcome仍为not_evaluated，全区域和真实账号待验 |
 | Portable/Archive | `features/backup` | Portable v6 与 Archive v5 分开；hash/闭包/事务回滚；真实双向恢复未验 |
 | Drive/Apps | `features/drive`、`features/apps` | 旧 drive.file 备份与 limited/full Apps 连接并存；OAuth broker/journal 已接线，真实 Google 未验 |
 | Server 基础服务 | `apps/server/src`、`features/server` | Fastify health/tools/fetch/fs/archive/tts；本轮 224 测试与扩展连接通过；38文件固定AST对照 |
