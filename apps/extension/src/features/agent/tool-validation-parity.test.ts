@@ -312,3 +312,39 @@ it("memoizes acyclic alternatives and fails explicitly at the total work budget"
     ),
   ).toThrow(expect.objectContaining({ code: "validation_budget_exceeded" }));
 });
+
+it("does not turn unresolved recursive not/oneOf into authorization or cache depth failures", () => {
+  const negative = {
+    type: "object",
+    properties: { value: { $ref: "#/$defs/node" } },
+    $defs: { node: { not: { $ref: "#/$defs/node" } } },
+  };
+  expect(() => validateToolArguments({ value: 1 }, negative)).toThrow(
+    expect.objectContaining({ code: "schema_reference_cycle" }),
+  );
+  const ambiguous = {
+    type: "object",
+    properties: { value: { $ref: "#/$defs/node" } },
+    $defs: { node: { oneOf: [{ $ref: "#/$defs/node" }, { type: "number" }] } },
+  };
+  expect(() => validateToolArguments({ value: 1 }, ambiguous)).toThrow(
+    expect.objectContaining({ code: "schema_reference_cycle" }),
+  );
+  const defs: Record<string, unknown> = {};
+  for (let i = 0; i < 70; i++)
+    defs[`n${i}`] = i === 69 ? { type: "number" } : { $ref: `#/$defs/n${i + 1}` };
+  for (const references of [
+    ["n0", "n60"],
+    ["n60", "n0"],
+  ])
+    expect(() =>
+      validateToolArguments(
+        { value: 0 },
+        {
+          type: "object",
+          properties: { value: { anyOf: references.map((ref) => ({ $ref: `#/$defs/${ref}` })) } },
+          $defs: defs,
+        },
+      ),
+    ).not.toThrow();
+});
