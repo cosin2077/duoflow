@@ -1,8 +1,162 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createAgentOperationPointer } from "./operation-pointer";
+import { createAgentOperationPointer, type OperationPointerOptions } from "./operation-pointer";
+
+// Isolated callback fixture; trusted browser controls are verified separately in MV3 E2E.
+function controlFixture(options: OperationPointerOptions) {
+  const listeners = new Map<
+    string,
+    (event: Pick<MouseEvent, "isTrusted" | "stopPropagation">) => void
+  >();
+  const original = HTMLElement.prototype.addEventListener;
+  const spy = vi.spyOn(HTMLElement.prototype, "addEventListener").mockImplementation(function (
+    this: HTMLElement,
+    type,
+    listener,
+    listenerOptions,
+  ) {
+    if (type === "click" && this instanceof HTMLButtonElement && typeof listener === "function") {
+      listeners.set(
+        this.getAttribute("aria-label") ?? "",
+        listener as unknown as (event: Pick<MouseEvent, "isTrusted" | "stopPropagation">) => void,
+      );
+    }
+    original.call(this, type, listener, listenerOptions);
+  });
+  const pointer = createAgentOperationPointer({
+    document,
+    window,
+    reducedMotion: true,
+    ...options,
+  });
+  spy.mockRestore();
+  return {
+    pointer,
+    click: (label: string) => listeners.get(label)?.({ isTrusted: true, stopPropagation() {} }),
+  };
+}
 
 describe("Agent operation pointer", () => {
+  it("closes the undo window before slow persistence begins", async () => {
+    vi.useFakeTimers();
+    let finish: ((accepted: boolean) => void) | undefined;
+    let saved = true;
+    const commit = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = (accepted) => {
+            if (accepted) saved = false;
+            resolve(accepted);
+          };
+        }),
+    );
+    const { pointer, click } = controlFixture({ onHideCommit: commit });
+    try {
+      pointer.initialize();
+      click("隐藏 Agent 操作指针");
+      vi.advanceTimersByTime(5000);
+      await Promise.resolve();
+      expect(commit).toHaveBeenCalledOnce();
+      expect(
+        pointer.root.shadowRoot?.querySelector<HTMLButtonElement>(
+          'button[aria-label="撤销隐藏操作指针"]',
+        )?.hidden,
+      ).toBe(true);
+      click("撤销隐藏操作指针");
+      pointer.cancelTemporaryClose();
+      expect(pointer.root.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
+        "正在保存隐藏设置",
+      );
+      finish?.(true);
+      await vi.runAllTimersAsync();
+      expect(saved).toBe(false);
+      expect(pointer.root.classList.contains("is-visible")).toBe(false);
+    } finally {
+      pointer.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("restores controls when hiding cannot be persisted", async () => {
+    vi.useFakeTimers();
+    const { pointer, click } = controlFixture({ onHideCommit: async () => false });
+    try {
+      pointer.initialize();
+      click("隐藏 Agent 操作指针");
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(pointer.root.classList.contains("is-visible")).toBe(true);
+      expect(
+        pointer.root.shadowRoot?.querySelector<HTMLButtonElement>(
+          'button[aria-label="隐藏 Agent 操作指针"]',
+        )?.hidden,
+      ).toBe(false);
+      expect(pointer.root.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
+        "Agent · 待机",
+      );
+    } finally {
+      pointer.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["dispose", "disable"])(
+    "does not begin persistence after %s invalidates the scheduled callback",
+    async (action) => {
+      vi.useFakeTimers();
+      const commit = vi.fn(async () => true);
+      const { pointer, click } = controlFixture({ onHideCommit: commit });
+      try {
+        pointer.initialize();
+        click("隐藏 Agent 操作指针");
+        vi.advanceTimersByTime(5000);
+        if (action === "dispose") pointer.dispose();
+        else pointer.setEnabled(false);
+        await vi.runAllTimersAsync();
+        expect(commit).not.toHaveBeenCalled();
+      } finally {
+        pointer.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("keeps the status and controls within the viewport after edge movement and resize", () => {
+    const pointer = createAgentOperationPointer({ document, window, reducedMotion: true });
+    const status = pointer.root.shadowRoot?.querySelector<HTMLElement>(
+      ".wa-agent-operation-pointer__status",
+    );
+    if (!status) throw Error("pointer status missing");
+    const rect = vi
+      .spyOn(status, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(0, 0, 240, 44));
+    try {
+      for (const [x, y] of [
+        [0, 0],
+        [window.innerWidth, 0],
+        [0, window.innerHeight],
+        [window.innerWidth, window.innerHeight],
+      ] as const) {
+        pointer.moveTo(x, y);
+        expect(Number.parseFloat(status.style.left)).toBeGreaterThanOrEqual(8);
+        expect(Number.parseFloat(status.style.left) + 240).toBeLessThanOrEqual(
+          window.innerWidth - 8,
+        );
+        expect(Number.parseFloat(status.style.top)).toBeGreaterThanOrEqual(8);
+        expect(Number.parseFloat(status.style.top) + 44).toBeLessThanOrEqual(
+          window.innerHeight - 8,
+        );
+      }
+      vi.stubGlobal("innerWidth", 380);
+      vi.stubGlobal("innerHeight", 250);
+      window.dispatchEvent(new Event("resize"));
+      expect(Number.parseFloat(status.style.left) + 240).toBeLessThanOrEqual(372);
+      expect(Number.parseFloat(status.style.top) + 44).toBeLessThanOrEqual(242);
+    } finally {
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+      pointer.dispose();
+    }
+  });
   it("shows session status but ignores scripted pause/hide clicks and ordinary page input", () => {
     const pause = vi.fn(),
       hide = vi.fn(async () => true);
