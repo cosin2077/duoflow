@@ -9,6 +9,8 @@
 | 默认注入与样式隔离 | document_start + Shadow DOM；保留站点 Service Worker/Trusted Types 策略；host 被移除可重挂 | 特殊网站、真实用户浏览器生命周期 |
 | 浏览器级任务 | Worker 中统一 Workflow/Supervisor；IndexedDB checkpoint、租约、队列、停止冻结、恢复分类 | 非安全写入的具体业务对账；浏览器退出不持续运行 |
 | Main/Inline/Side Panel | 共享会话与草稿，多 UI 投影同一 Run；动作菜单利用 Shadow 根浮层和可组合模态栈，保持键盘焦点 | 已验关键 UI 状态，仍缺所有分支差分 |
+| 操作指针 | 内部运行投影同步Main/Inline和当前owner；仅可信显式暂停停止当前run，普通输入共存；状态栏按视口定位并避让扩展入口，五秒内可撤销隐藏，保存失败恢复 | 固定源状态及专属MV3关键链路已验，真实用户浏览器仍待验 |
+| 离线品牌 | 页面与工具栏/通知图标统一使用固定内嵌PNG及本机缩放，加载不依赖Server | 本机尺寸/hash/无外部请求已验 |
 | Tab/Frame 管理 | Chrome tabs/tabGroups、跨源 executor、Document 绑定与持久子任务回填 | OOPIF、后台页、用户接管 |
 | 可信输入 | CDP Input 生成浏览器事件，校验目标几何和敏感字段 | 网站/设备交互，不保证普遍绕过限制 |
 | 截图、日志与源码 | CDP 全页截图、持续 console、HTML/JS/CSS/source map 采集及可撤销 overlay | 多 target、Worker、资源截断与真实站点 |

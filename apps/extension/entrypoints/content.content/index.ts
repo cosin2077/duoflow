@@ -60,7 +60,7 @@ export default defineContentScript({
       position: "overlay",
       anchor: "html",
       onMount(container) {
-        return mountPageShell(container);
+        return mountPageShell(container, installedExecutor.executor.operationPointerSource);
       },
       onRemove(root) {
         root?.unmount();

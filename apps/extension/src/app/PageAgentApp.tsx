@@ -23,7 +23,11 @@ import {
   type ToolCall,
 } from "@web-assist/contracts";
 import { Check, Puzzle, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type OperationPointerSessionSource,
+  selectOperationPointerActivity,
+} from "../features/agent/operation-pointer-state";
 import { isDeepResearchRequest, stripDeepResearchCommand } from "../features/agent/research-mode";
 import { type AgentSource, chromeAgentSource } from "../features/agent/source";
 import { currentTaskCycleId } from "../features/agent/task-usage";
@@ -540,6 +544,7 @@ export function PageAgentApp({
   ttsSource,
   captureSource,
   runtimeTaskSource,
+  operationPointerSource,
 }: {
   researchSource?: ResearchSource;
   agentSource?: AgentSource;
@@ -551,6 +556,7 @@ export function PageAgentApp({
   ttsSource?: Pick<TtsService, "speak">;
   captureSource?: ScreenshotCaptureSource;
   runtimeTaskSource?: RuntimeTaskSource;
+  operationPointerSource?: OperationPointerSessionSource;
 }) {
   const source = researchSource ?? chromeResearchSource;
   const memoryArtifacts = useMemo(() => createMemoryArtifactSource(), []);
@@ -2775,6 +2781,47 @@ export function PageAgentApp({
   );
   const activeRun = session?.run;
   const inlineRun = visibleInlineAgent?.session?.run;
+  const pointerOwnerId = useRef<AgentSessionSnapshot["run"]["id"] | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!operationPointerSource) return;
+    const presentation = selectOperationPointerActivity({
+      ...(activeRun ? { main: activeRun } : {}),
+      ...(inlineRun ? { inline: inlineRun } : {}),
+      ...(pointerOwnerId.current ? { currentOwnerId: pointerOwnerId.current } : {}),
+      stopping: stoppingRunIds,
+      pauseAvailable: browserAgentSource !== undefined,
+    });
+    pointerOwnerId.current = presentation.active ? presentation.runId : undefined;
+    const runId = presentation.runId;
+    operationPointerSource.update(presentation, {
+      ...(runId && presentation.canPause ? { pause: () => stopRun(runId) } : {}),
+      ...(publicSettingsSource
+        ? {
+            hide: async () => {
+              try {
+                await publicSettingsSource.patch({
+                  capabilities: { agentOperationPointerEnabled: false },
+                });
+                return true;
+              } catch (error) {
+                pushPageToast("error", visibleError(error, "无法保存操作指针设置"));
+                return false;
+              }
+            },
+          }
+        : {}),
+    });
+  }, [
+    operationPointerSource,
+    activeRun,
+    inlineRun,
+    stoppingRunIds,
+    browserAgentSource,
+    publicSettingsSource,
+    stopRun,
+    pushPageToast,
+  ]);
+  useEffect(() => () => operationPointerSource?.clear(), [operationPointerSource]);
   const launcherRuns = useMemo(() => {
     const byId = new Map(conversations.map(({ run }) => [run.id, run]));
     if (activeRun) byId.set(activeRun.id, activeRun);
