@@ -336,3 +336,18 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 
 
 两轴对74d53dd的最终复核均确认原P2关闭、未发现新增确定阻断。已经9c5ce32合入main并重建：六文件174/174定向测试、扩展tsc、凭据审计通过；24份正式MV3产物与冻结候选逐字节一致。main两项关键Chromium复验2/2通过（10.0秒），覆盖隐藏持久偏好与四角/resize/可信暂停；候选完整六项范围没有在main重复扩展。远端已fetch且origin/main完全包含于main；源码账本结构审计通过但仍51个mapped，不作为严格完成证明。按授权收尾删除本轮已合并worktree/分支及临时日志，保留main正式MV3。当前可用性结论和未验真实环境范围不变。
+
+
+## 2026-10-07 网络安装失败恢复与新版编辑区过滤
+
+基于main ee3b50d，候选172c84b/fd99620及最终ea5d05f。固定c2c8c47的330行直接差分新增headers属性/单头异常、clone/read/null body、七API setter恢复及同源iframe来源边界，首次82项中10项实际失败后转绿。协议分组延迟读取原始API/方法，暂不可读组不会中断其他协议；失败槽位在后续安装/ready握手重试，成功包装不叠加，原身份或descriptor被host替换后放弃旧槽。Request header/body读取各自隔离，Fetch响应头失败仍保留可用原Response及响应记录，采样无法读取明确note。
+
+两轴独立复核固定ee3b50d…fd99620又确认两P2：启动API getter抛错会中断整个MAIN安装、setter同步ready会重入同一安装。ea5d05f增加八类getter/原型方法隔离恢复与同步ready仅一次回归；pending按协议/槽位保存，初始化和重试共用重入锁，当前失败不在同pass立即重试，dispose清空等待并按持有身份恢复。最终两轴静态/内存复验确认原P2关闭、无新增确定阻断，不冒称其重复了浏览器。
+
+另核对最新8dcf9ee网络块已扩展，不能继承旧330行完成状态。直接执行其完整installNetObserver77行（SHAe45098a8da7dd29e3d2ce51547b58e9286e60217c989ae151f4c20ba63b961ec）及实际trajectoryOwnUi/trajectoryDomTarget（SHA137017565391c57f212520e20fc3c135b742498bead820a37cbef4eb70e63a25、5b30e72695baa187e7b35e6d5dad2e97bef5a40c1b30508092c86974d0f13c27）。七项原生DOM编辑文本、含编辑器容器及click泄露差异先失败后通过；input/textarea/select/contenteditable/role=textbox的文本变化不采，含表单容器只保留公开标签，结构仍记录；指针/审批控件不混入页面click/DOM。只依赖真实函数的无副作用轨迹callback夹具，不改写Oracle。
+
+最终ea5d05f八文件240/240定向测试、扩展tsc、MV3构建、六文件Biome错误级、凭据及diff检查通过。初次新worktree缺WXT生成tsconfig导致零业务测试，prepare后才计算上述失败/通过；未重跑全项目单测。旧330行和最新DOM/privacy差分使用各自固定Git对象并禁用replacement，全局账本继续0.77.1。
+
+实际专属Chromium/冻结MV3/本机HTTP与WS/脚本化Provider：早期候选12/12（30.7秒）；最终ea5d05f完整15/15通过（39.1秒），包含既有CSP四协议、clear/在途/晚消息、binaryXHR、WS prototype/borrowed、隐藏文本/唯一selector、不可重定义data/accessor、两次实际Worker停止及BFCache；新增六类真实Response诊断故障保持完整原正文且服务器各一次、XHR setter/getter/sync-ready三种恢复仅安装一次且Fetch不重复、真实same-origin iframe的伪诊断不进入top日志、可信contenteditable编辑正文省略且公开结构/标签保留、真实指针隐藏/撤销不记录为网页click。故障属性为本机fixture注入，不能称真实网站普遍兼容。fixture关闭自身context/profile/HTTP/WS，未访问用户浏览器或账号。
+
+严格整体仍51个Client mapped；新版完整网络/轨迹字段、observer幂等及生命周期差分继续待验。真实Provider、OAuth/Drive、用户Chrome/OOPIF、生产Server和Linux隔离没有新增验收。不据本次绿色结果宣称完整区域或整体目标完成。
