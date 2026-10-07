@@ -20,7 +20,7 @@
 | 研究标记 | 持久 Annotation V3/翻译/Inline 锚点，刷新恢复与同组顺序重试 | 不沿用上游 20 条内存锚点投影限制；真实页面几何需复验 |
 | 会话搜索 | debounce、可取消扫描、每批 100 行，保留全部命中 | 与上游 100 条正文命中上限有意不同 |
 | 设置持久化 | Chrome storage 全局/站点配置、显示高级、跨 UI 同步、失败回滚；语义未变化的回执不重置编辑中的 Provider 草稿 | 归档/外部恢复仍有验收项 |
-| 执行轨迹 | IndexedDB 事件/payload、详细 SSE opt-in、脱敏、配额、ZIP 与离线报告 | 报告回放不是 DOM/视频录制，也不是业务成功证明 |
+| 执行轨迹 | IndexedDB实际请求/聚合响应、分类压缩JSONL ZIP、有界DOM/鼠标/网络、原件资产去重；最新正文下载与唯一源沙箱预览 | 默认手动启用请求记录；旧SSE/报告保留兼容读取，新录制不保存帧；DOM摘要及记录完整性不证明业务成功 |
 | 可选本机与服务 | Native Companion 受控文件/工具/TTS；Server 租户、Archive、Remote/OAuth/VPS | 真实服务与账号；当前 Server 不提供 agent_home_v1 |
 
 | Markdown 安全与可访问性 | 共用 React/GFM 表格呈现，CommonMark AST 只改表格码跨度；稳定组件保留流式更新时的滚动/焦点；列标题 scope 与键盘横向滚动 | 多 backtick、引用/列表代码容器保留 CommonMark 正确语义，不复制上游简化 parser 的缺陷 |
@@ -84,4 +84,4 @@
 Script/Tool复用原生Acorn函数表达式与JSON Schema校验（含number/null/nullable、组合、pattern、局部引用）。无效create/update先返回具体字段/语法回执再审批，保存及执行前仍复核版本、源码恢复、租约和取消；call_tool按实际目标同样校验。循环引用按schema/输入进度检测、三态分支、无环结果复用和100000检查节点限额避免阻塞Worker；预算超限明确失败。存量Tool省略根type按object归一化，无效条目保留可修复诊断，Apps严格边界不变。run_now不使用过期版本，真实失败传播至外层；普通function、嵌套模板与尾注释可解析/执行/安全回写。
 
 
-轨迹候选 `c56bf70` 尚未合入 main：后台在真实 fetch 边界记录三类 Provider 的实际请求和物理重试；IndexedDB 同一读事务冻结会话快照，JSONL 分类 ZIP 流式压缩、原件资产按字节去重；最近请求由已保存 HTTP 正文下载，预览使用唯一源 sandbox/CSP。页面观察绑定物理文档、会话与真实工具 ID，只保存有界 DOM、可信用户鼠标/Agent 指针和网络概要。请求记录保持用户手动开启，业务核验、真实账号及完整区域验收仍待完成，证据只维护在 [qa](qa.md)。
+轨迹增量已随 `3e0d142` 合入 main `0ed8e21`：后台在真实 fetch 边界记录三类 Provider 的实际请求和物理重试；IndexedDB 同一读事务冻结会话快照，JSONL 分类 ZIP 流式压缩、原件资产按字节去重；最近请求由已保存 HTTP 正文下载，预览使用唯一源 sandbox/CSP。页面观察绑定物理文档、会话与真实工具 ID，只保存有界 DOM、可信用户鼠标/Agent 指针和网络概要。请求记录保持用户手动开启，诊断失败不阻断工具，Worker未决请求及缺失/截断明确标不完整，停录后不能误导出旧正文；业务核验、真实账号及完整区域验收仍待完成，证据只维护在 [qa](qa.md)。

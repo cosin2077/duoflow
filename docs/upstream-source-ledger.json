@@ -301,18 +301,28 @@
         "apps/extension/src/features/trajectory/recorder.ts",
         "apps/extension/src/features/trajectory/provider.ts",
         "apps/extension/src/features/trajectory/source.ts",
-        "apps/extension/src/platform/storage/database.ts"
+        "apps/extension/src/platform/storage/database.ts",
+        "apps/extension/src/features/trajectory/response.ts",
+        "apps/extension/src/features/trajectory/observations.ts",
+        "apps/extension/src/features/trajectory/observation-coordinator.ts",
+        "apps/extension/src/content/trajectory-observer.ts",
+        "apps/extension/src/features/trajectory/session-export.ts",
+        "apps/extension/src/features/trajectory/zip.ts"
       ],
       "testPaths": [
         "apps/extension/src/features/trajectory/recorder.test.ts",
         "apps/extension/src/features/trajectory/provider.test.ts",
         "apps/extension/src/features/trajectory/export.test.ts",
-        "apps/extension/e2e/trajectory.spec.ts"
+        "apps/extension/e2e/trajectory.spec.ts",
+        "apps/extension/src/features/trajectory/response.test.ts",
+        "apps/extension/src/features/trajectory/observation-coordinator.test.ts",
+        "apps/extension/src/content/trajectory-observer.test.ts",
+        "apps/extension/src/features/trajectory/zip.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "The upstream factory, GM and IndexedDB adapters, facade, and snapshot restore logic map to the extension TrajectoryRecorder, IndexedDB database tables, Chrome RPC source, and ModelProvider instrumentation. The extension uses the extension-origin IndexedDB transaction boundary rather than a GM adapter. Local recorder/provider/export tests cover disabled-by-default capture, opt-in detailed SSE, credential redaction, chunked payloads, parent/scope identity, active-run restoration, removal, and report export; the isolated trajectory E2E covers recording and ZIP export. Current upstream trajectory tests pass 54/54 and corresponding local recorder/provider/export tests pass 23/23, but these are separate suites. Quota pruning, lease races, deletion/write races, and all 54 upstream cases have not been compared one-by-one across runtimes, so this status records source/path mapping only. 2026-10-05：修复轨迹Provider包装丢失首有效响应回调；有/无run归属均透传原回调与外部帧观察，关闭详细SSE时不额外保存帧。定向回归通过，未提高全区mapped状态。"
+      "reviewNotes": "The upstream factory, GM and IndexedDB adapters, facade, and snapshot restore logic map to the extension TrajectoryRecorder, IndexedDB database tables, Chrome RPC source, and ModelProvider instrumentation. The extension uses the extension-origin IndexedDB transaction boundary rather than a GM adapter. Local recorder/provider/export tests cover disabled-by-default capture, opt-in detailed SSE, credential redaction, chunked payloads, parent/scope identity, active-run restoration, removal, and report export; the isolated trajectory E2E covers recording and ZIP export. Current upstream trajectory tests pass 54/54 and corresponding local recorder/provider/export tests pass 23/23, but these are separate suites. Quota pruning, lease races, deletion/write races, and all 54 upstream cases have not been compared one-by-one across runtimes, so this status records source/path mapping only. 2026-10-05：修复轨迹Provider包装丢失首有效响应回调；有/无run归属均透传原回调与外部帧观察，关闭详细SSE时不额外保存帧。定向回归通过，未提高全区mapped状态。 2026-10-07：局部核对8dcf9ee/0.78.13，三Provider实际HTTP请求、聚合响应、轻量请求录制及分类JSONL压缩ZIP、唯一源预览与浏览器概要观察已随3e0d142合入main0ed8e21。新录制退役详细SSE帧/报告出口，旧历史仍可读取；请求记录默认手动开启是自动审批后的登记差异，未自动继承上游默认true。身份水位/持久checkpoint、Worker未确认、对象键脱敏/碰撞、读写取消、采样/载荷完整性和反思收尾有定向及实际MV3证据，见qa；未提高mapped、未更新全局固定0.77.1源或冒称逐案全区域对齐。"
     },
     {
       "file": "client",
