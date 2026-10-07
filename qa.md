@@ -259,3 +259,6 @@ fde6e61冻结0.77.1 MV3、专属Chromium profile、本机HTTP/WS和脚本化Prov
 
 
 两轴独立复核`45a95ae…d1a574d`：Standards无阻断规范问题，Spec确认本轮三项语义与固定0.78.13一致；未把其余Script/Tool/schema/轨迹功能视为完成。两轴仅静态审阅，实际运行证据按上述本机范围记录。
+
+
+合入main `7cf7854`后重建最终MV3，main **129/129定向单测、5/5实际Chromium（17.1秒）**再次通过；类型与凭据审计通过，严格source-ledger仍按51个mapped区域退出1。正式main MV3保留；本轮功能分支/worktree及临时日志收尾清理。不push/deploy，不更新官网下载包或上游源码。全面目标仍未完成。
