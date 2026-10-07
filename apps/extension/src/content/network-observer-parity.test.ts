@@ -16,16 +16,20 @@ interface Row {
   contentType?: string;
   body?: string;
   summary?: string;
+  note?: string;
   headers?: Record<string, string>;
 }
-function harness(kind: "upstream" | "native", failure = false) {
+function harness(kind: "upstream" | "native", failure = false, response?: Response) {
   const rows: Row[] = [];
   const original = vi.fn<typeof fetch>(async () => {
     if (failure) throw new Error("fixture network failure");
-    return new Response("fixture response", {
-      status: 201,
-      headers: { "content-type": "text/plain" },
-    });
+    return (
+      response ??
+      new Response("fixture response", {
+        status: 201,
+        headers: { "content-type": "text/plain" },
+      })
+    );
   });
   const target = Object.assign(new EventTarget(), {
     fetch: original,
@@ -122,6 +126,104 @@ describe("fixed complete network observer source and request contract", () => {
       native.dispose();
     }
   });
+  it.each([
+    "headers-property",
+    "content-type",
+    "content-length",
+    "no-body",
+    "clone",
+    "body-read",
+  ] as const)(
+    "preserves the original response across diagnostic %s failures and records explicit native omissions",
+    async (mode) => {
+      const responseFor = () => {
+        const response = new Response(mode === "no-body" ? null : "fixture response", {
+          status: mode === "no-body" ? 204 : 201,
+          headers: { "content-type": "text/plain" },
+        });
+        const originalGet = response.headers.get.bind(response.headers);
+        if (mode === "headers-property")
+          Object.defineProperty(response, "headers", {
+            get() {
+              throw Error("fixture headers unavailable");
+            },
+          });
+        else if (mode === "content-type" || mode === "content-length")
+          vi.spyOn(response.headers, "get").mockImplementation((name) => {
+            if (name === mode) throw Error("fixture header unavailable");
+            return originalGet(name);
+          });
+        else if (mode === "clone")
+          vi.spyOn(response, "clone").mockImplementation(() => {
+            throw Error("fixture clone unavailable");
+          });
+        else if (mode === "body-read")
+          vi.spyOn(response, "clone").mockImplementation(
+            () =>
+              new Response(
+                new ReadableStream({
+                  start(controller) {
+                    controller.error(Error("fixture sample read unavailable"));
+                  },
+                }),
+              ),
+          );
+        return response;
+      };
+      const oracleResponse = responseFor(),
+        nativeResponse = responseFor();
+      const oracle = harness("upstream", false, oracleResponse),
+        native = harness("native", false, nativeResponse);
+      try {
+        expect(await oracle.target.fetch("/diagnostic")).toBe(oracleResponse);
+        expect(await native.target.fetch("/diagnostic")).toBe(nativeResponse);
+        await vi.waitFor(() => expect(native.rows).toHaveLength(2));
+        if (mode === "clone" || mode === "body-read") {
+          expect(oracle.rows).toHaveLength(1);
+          expect(native.rows[1]).toMatchObject({
+            phase: "response",
+            status: 201,
+            note: "response body unavailable",
+          });
+          expect(native.rows[1]?.summary).toBeUndefined();
+        } else expect(normalize(native.rows)).toEqual(normalize(oracle.rows));
+        expect(await nativeResponse.text()).toBe(mode === "no-body" ? "" : "fixture response");
+        expect(native.original).toHaveBeenCalledOnce();
+      } finally {
+        native.dispose();
+      }
+    },
+  );
+
+  it("keeps request headers getter failures inside observation and still dispatches exactly once", async () => {
+    const init = {
+      get headers(): HeadersInit {
+        throw Error("fixture init headers unavailable");
+      },
+      body: "fixture body",
+      method: "POST",
+    };
+    const oracle = harness("upstream"),
+      native = harness("native");
+    try {
+      await expect(oracle.target.fetch("/request-header", init)).rejects.toThrow(
+        "fixture init headers unavailable",
+      );
+      expect(oracle.original).not.toHaveBeenCalled();
+      expect((await native.target.fetch("/request-header", init)).status).toBe(201);
+      await vi.waitFor(() => expect(native.rows).toHaveLength(2));
+      expect(native.rows[0]).toMatchObject({
+        phase: "request",
+        method: "POST",
+        summary: "fixture body",
+      });
+      expect(native.rows[0]?.headers).toBeUndefined();
+      expect(native.original).toHaveBeenCalledOnce();
+    } finally {
+      native.dispose();
+    }
+  });
+
   it("keeps failure identity and performs exactly one original request", async () => {
     const oracle = harness("upstream", true);
     const native = harness("native", true);
