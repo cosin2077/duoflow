@@ -1,4 +1,3 @@
-import { parseExpressionAt } from "acorn";
 import {
   LIFECYCLE_HOOK_TRIGGERS,
   type LifecycleHookCommand,
@@ -6,6 +5,7 @@ import {
   LifecycleHookInputSchema,
   type LifecycleHookTrigger,
 } from "./lifecycle-hooks-schema";
+import { validateFunctionSource } from "./tool-validation";
 
 export type {
   LifecycleHookCommand,
@@ -173,24 +173,6 @@ function scopeMatches(hook: LifecycleHook, url: URL): boolean {
 
 function errorWithCode(code: string, message: string): Error & { code: string } {
   return Object.assign(new Error(message), { code });
-}
-
-function validateFunctionSource(source: string): void {
-  const text = source.trim();
-  try {
-    const expression = parseExpressionAt(text, 0, { ecmaVersion: "latest" });
-    if (
-      expression.end !== text.length ||
-      (expression.type !== "ArrowFunctionExpression" && expression.type !== "FunctionExpression")
-    ) {
-      throw new Error("Hook source 必须是函数表达式");
-    }
-  } catch (error) {
-    throw errorWithCode(
-      "invalid_hook",
-      `Hook JS 语法校验失败：${String(error instanceof Error ? error.message : error)}`,
-    );
-  }
 }
 
 function isExecutionEnvelope(value: unknown): value is {
@@ -921,20 +903,17 @@ export function createLifecycleHookManager(
       context.confirmed !== true
     )
       return { ok: false, code: "confirmation_required", need_confirmation: true };
-    if (command.action === "run_now") {
-      if (!target) return { ok: false, code: "hook_not_found", error: "生命周期 Hook 不存在" };
-      return {
-        ok: true,
-        hookId: target.id,
-        result: await execute(target, eventFor("run_now"), false, context.signal),
-      };
-    }
     if (
       target &&
       command.expectedRevision !== undefined &&
       target.revision !== command.expectedRevision
     )
       return { ok: false, code: "revision_conflict", error: "Hook 已被其他页面更新，请重新读取" };
+    if (command.action === "run_now") {
+      if (!target) return { ok: false, code: "hook_not_found", error: "生命周期 Hook 不存在" };
+      const result = await execute(target, eventFor("run_now"), false, context.signal);
+      return { ...result, hookId: target.id, result };
+    }
     if (command.action === "create") {
       let normalized: LifecycleHook;
       try {

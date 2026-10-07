@@ -12,6 +12,7 @@ import {
 } from "@web-assist/contracts";
 import { RpcClientError } from "../../platform/messaging/client";
 import { isExtensionManagementTool } from "../agent/extension-management-tools";
+import { toolValidationFailure } from "../agent/tool-validation";
 import type { GrantService } from "./grants";
 import type { RegisteredTool, ToolRegistry } from "./registry";
 
@@ -168,9 +169,15 @@ export class ToolDispatcher {
     );
   }
 
+  async preflight(call: ToolCall, context: DispatchContext): Promise<DispatchResult | undefined> {
+    const result = await this.prepare(call, context, false);
+    return result.ok ? undefined : result.error;
+  }
+
   async prepare(
     call: ToolCall,
     context: DispatchContext,
+    checkApproval = true,
   ): Promise<{ ok: true; value: PreparedToolExecution } | { ok: false; error: DispatchResult }> {
     const registered =
       this.registry.get(call.name) ?? (await this.resolveTool?.(call.name, context));
@@ -232,6 +239,32 @@ export class ToolDispatcher {
       };
     }
 
+    try {
+      context.signal?.throwIfAborted();
+      await registered.validateInput?.(call, {
+        ...context,
+        readOnly: context.mode === "read_only",
+        parentRunId: call.runId,
+      });
+      context.signal?.throwIfAborted();
+    } catch (error) {
+      const failure = context.signal?.aborted
+        ? domainError("ABORTED", "工具预检已取消", true)
+        : toolValidationFailure(error);
+      return {
+        ok: false,
+        error: {
+          ok: false,
+          error: failure,
+          observation: JSON.stringify({
+            ok: false,
+            code: failure.details?.validationCode ?? failure.code,
+            error: failure.message,
+          }),
+        },
+      };
+    }
+
     const fullAccess = isFullAccessContext(context) && !requiresExplicitConfirmation(call);
     let approvalGranted =
       context.mode === "autonomous" &&
@@ -240,9 +273,10 @@ export class ToolDispatcher {
         capability.risk === "critical");
     if (fullAccess && capability.effect !== "read") approvalGranted = true;
     if (
-      (!fullAccess && requiresGrant(capability, context.mode, call.name)) ||
-      requiresExplicitConfirmation(call) ||
-      registered.requiresApproval?.(call, context) === true
+      checkApproval &&
+      ((!fullAccess && requiresGrant(capability, context.mode, call.name)) ||
+        requiresExplicitConfirmation(call) ||
+        registered.requiresApproval?.(call, context) === true)
     ) {
       if (
         !call.approvalGrantId ||
@@ -364,6 +398,8 @@ export class ToolDispatcher {
       }
       const typed = DomainErrorSchema.safeParse(error);
       if (typed.success) return { ok: false, error: typed.data };
+      if (error instanceof Error && error.name === "ToolValidationError")
+        return { ok: false, error: toolValidationFailure(error) };
       return { ok: false, error: domainError("INTERNAL", "The tool execution failed", true) };
     } finally {
       clearTimeout(timer);

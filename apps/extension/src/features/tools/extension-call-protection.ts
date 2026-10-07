@@ -45,7 +45,7 @@ export function projectExtensionCallArguments(
           .source(value, "record", "record")
           .source.replace(/__WA_KEEP_[0-9a-f-]+_\d+__/gu, "[已脱敏]");
       } catch {
-        return "[源码已隐藏：无法安全静态遮蔽]";
+        return "[历史正文已省略：源码无法安全遮蔽；仅为记录投影，不代表原始参数，禁止回写]";
       }
     }
     if (SECRET_KEY.test(key) && value !== null && value !== "") return "[已脱敏]";

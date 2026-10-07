@@ -65,7 +65,7 @@ export function lifecycleHookMainWorldCode(
       return bundledHtml2canvasResource;
     };
     const GM_getResourceText = getResourceText;
-    const hook = (${source});
+    const hook = (${source}\n);
     const hookMeta = Object.freeze(${hookJson});
     const executionId = ${executionIdJson};
     const registryKey = ${registryKeyJson};

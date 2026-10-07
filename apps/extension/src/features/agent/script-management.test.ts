@@ -188,3 +188,88 @@ describe("independent Script manager", () => {
     ).toMatchObject({ valid: false, executed: false });
   });
 });
+
+describe("0.78.13 Script validation", () => {
+  it("accepts callable number/nullable/combination/ref schemas and rejects invalid values without writes", async () => {
+    const { service, run, context, current } = setup();
+    const parameters = {
+      type: "object",
+      properties: {
+        ratio: { type: "number", minimum: -1, multipleOf: 0.1 },
+        label: { type: ["string", "null"], pattern: "^[a-z]+$" },
+        kind: { $ref: "#/$defs/kind" },
+      },
+      required: ["ratio", "label", "kind"],
+      additionalProperties: false,
+      $defs: { kind: { anyOf: [{ const: "a" }, { const: "b" }] } },
+    };
+    const saved = await run({
+      action: "create",
+      hook: { ...script(), parameters, source: "/* before */ (async(args)=>args) // after" },
+    });
+    const hook = saved.hook as { id: string; revision: number };
+    const input = {
+      id: hook.id,
+      expectedRevision: hook.revision,
+      args: { ratio: -0.3, label: null, kind: "a" },
+    };
+    await expect(service.callable(input, context)).resolves.toMatchObject({ parameters });
+    for (const args of [
+      { ...input.args, ratio: 0.25 },
+      { ...input.args, label: "1" },
+      { ...input.args, kind: "c" },
+    ])
+      await expect(service.callable({ ...input, args }, context)).rejects.toThrow();
+    const before = JSON.stringify(current());
+    await expect(
+      service.preflight(
+        {
+          action: "update",
+          id: hook.id,
+          expectedRevision: hook.revision,
+          hook: { source: "async()=>{" },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ code: "js_syntax_error" });
+    expect(JSON.stringify(current())).toBe(before);
+  });
+  it("returns precise static errors and rejects historical source placeholders", async () => {
+    const { run, service, context, current } = setup();
+    for (const [source, code] of [
+      ["async()=>{", "js_syntax_error"],
+      ["[正文已省略]", "source_omitted"],
+      ["[历史正文已省略：source]", "source_omitted"],
+      ["(()=>1)()", "invalid_function_expression"],
+    ]) {
+      const result = await run({ action: "test", hook: { ...script(), source } });
+      expect(result).toMatchObject({
+        ok: true,
+        valid: false,
+        executed: false,
+        code,
+        errors: [expect.any(String)],
+      });
+      await expect(
+        service.preflight({ action: "create", hook: { ...script(), source } }, context),
+      ).rejects.toMatchObject({ code });
+    }
+    expect(current()).toEqual([]);
+  });
+  it("rechecks revisions when committing after a successful read-only preflight", async () => {
+    const { service, run, context, current } = setup();
+    const saved = await run({ action: "create", hook: script() });
+    const hook = saved.hook as { id: string; revision: number };
+    const input = {
+      action: "update",
+      id: hook.id,
+      expectedRevision: hook.revision,
+      hook: { name: "Updated" },
+    };
+    const before = JSON.stringify(current());
+    await service.preflight(input, context);
+    expect(JSON.stringify(current())).toBe(before);
+    await run({ action: "disable", id: hook.id, expectedRevision: hook.revision });
+    await expect(service.manage(input, context)).rejects.toMatchObject({ code: "STALE_TARGET" });
+  });
+});

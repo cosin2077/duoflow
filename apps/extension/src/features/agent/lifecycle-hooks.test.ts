@@ -391,6 +391,46 @@ describe("lifecycle hook manager", () => {
     });
   });
 
+  it("propagates run_now failure to the outer receipt and rejects stale revision before injection", async () => {
+    const executeHook = vi.fn(async () => {
+      throw new Error("run fixture failure");
+    });
+    const manager = createLifecycleHookManager({
+      document,
+      window,
+      storage: createStorage(),
+      executeHook,
+      observeLifecycle: false,
+      observeMutations: false,
+    });
+    await manager.start();
+    const saved = await manager.manage(
+      { action: "create", hook: hook({ scope: "global", triggers: ["dom_ready"] }) },
+      { confirmed: true },
+    );
+    const row = (saved as { hook: LifecycleHook }).hook;
+    expect(
+      await manager.manage(
+        { action: "run_now", id: row.id, expectedRevision: row.revision + 1 },
+        { confirmed: true },
+      ),
+    ).toMatchObject({ ok: false, code: "revision_conflict" });
+    expect(executeHook).not.toHaveBeenCalled();
+    expect(
+      await manager.manage(
+        { action: "run_now", id: row.id, expectedRevision: row.revision },
+        { confirmed: true },
+      ),
+    ).toMatchObject({
+      ok: false,
+      code: "execution_failed",
+      error: "run fixture failure",
+      result: { ok: false },
+    });
+    expect(executeHook).toHaveBeenCalledTimes(1);
+    manager.dispose();
+  });
+
   it("records a bounded error detail when a Hook fails", async () => {
     const events: Array<{ event: string; details?: Record<string, unknown> }> = [];
     const manager = createLifecycleHookManager({
@@ -525,7 +565,7 @@ describe("lifecycle hook manager", () => {
         },
         { confirmed: true },
       ),
-    ).resolves.toMatchObject({ code: "invalid_hook" });
+    ).resolves.toMatchObject({ code: "invalid_function_expression" });
     await expect(
       manager.manage(
         {

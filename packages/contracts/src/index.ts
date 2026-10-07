@@ -21,4 +21,5 @@ export * from "./runtime-events";
 export * from "./settings";
 export * from "./streams";
 export * from "./tool-identity";
+export * from "./tool-parameters";
 export * from "./tools";

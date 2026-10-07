@@ -1,0 +1,321 @@
+export class ToolValidationError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ToolValidationError";
+  }
+}
+export type ToolParameterSchema = boolean | Record<string, unknown>;
+const TYPES = new Set(["object", "array", "string", "number", "integer", "boolean", "null"]);
+const KEYS = new Set([
+  "type",
+  "properties",
+  "required",
+  "additionalProperties",
+  "items",
+  "enum",
+  "const",
+  "anyOf",
+  "oneOf",
+  "allOf",
+  "not",
+  "$ref",
+  "$defs",
+  "definitions",
+  "minimum",
+  "maximum",
+  "exclusiveMinimum",
+  "exclusiveMaximum",
+  "multipleOf",
+  "minLength",
+  "maxLength",
+  "pattern",
+  "minItems",
+  "maxItems",
+  "uniqueItems",
+  "minProperties",
+  "maxProperties",
+  "title",
+  "description",
+  "default",
+  "examples",
+  "example",
+  "$schema",
+  "$id",
+  "deprecated",
+  "readOnly",
+  "writeOnly",
+]);
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function json(value: unknown, seen = new Set<object>(), depth = 0): boolean {
+  if (depth > 64) return false;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (!value || typeof value !== "object" || seen.has(value)) return false;
+  if (!Array.isArray(value) && Object.prototype.toString.call(value) !== "[object Object]")
+    return false;
+  if (Object.getOwnPropertySymbols(value).length) return false;
+  seen.add(value);
+  const valid = Array.isArray(value)
+    ? Array.from(
+        { length: value.length },
+        (_, index) => Object.hasOwn(value, index) && json(value[index], seen, depth + 1),
+      ).every(Boolean)
+    : Object.values(value).every((child) => json(child, seen, depth + 1));
+  seen.delete(value);
+  return valid;
+}
+function identity(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(identity).join(",")}]`;
+  if (record(value))
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${identity(value[key])}`)
+      .join(",")}}`;
+  return JSON.stringify(value);
+}
+function schemaError(path: string, reason: string): never {
+  throw new ToolValidationError("invalid_schema", `${path} ${reason}`);
+}
+function argumentError(path: string, reason: string): never {
+  throw new ToolValidationError("invalid_arguments", `${path} ${reason}`);
+}
+function reference(root: Record<string, unknown>, ref: unknown): ToolParameterSchema {
+  if (typeof ref !== "string" || !ref.startsWith("#/"))
+    schemaError("$ref", "只支持当前schema内的#/引用");
+  let target: unknown = root;
+  for (const encoded of ref.slice(2).split("/")) {
+    const part = encoded.replace(/~1/gu, "/").replace(/~0/gu, "~");
+    if (!target || typeof target !== "object" || !Object.hasOwn(target, part)) schemaError("$ref", "指向不存在的schema");
+    target = Reflect.get(target, part);
+  }
+  if (typeof target !== "boolean" && !record(target)) schemaError("$ref", "必须指向schema");
+  return target;
+}
+export function validateToolParameterSchema(
+  root: unknown,
+): asserts root is Record<string, unknown> {
+  if (!record(root) || root.type !== "object") schemaError("parameters.type", "必须为object");
+  let fields = 0;
+  const check = (value: unknown, path: string, depth: number): void => {
+    if (depth > 32 || ++fields > 2000) schemaError(path, "过深或字段过多");
+    if (typeof value === "boolean") return;
+    if (!record(value)) schemaError(path, "必须是schema对象");
+    for (const key of Object.keys(value))
+      if (!KEYS.has(key)) schemaError(`${path}.${key}`, "不支持此关键字");
+    const types =
+      value.type === undefined ? [] : Array.isArray(value.type) ? value.type : [value.type];
+    if (
+      value.type !== undefined &&
+      (!types.length ||
+        types.some((type) => typeof type !== "string" || !TYPES.has(type)) ||
+        new Set(types).size !== types.length)
+    )
+      schemaError(`${path}.type`, "非法");
+    for (const key of ["properties", "$defs", "definitions"]) {
+      if (value[key] === undefined) continue;
+      const map = value[key];
+      if (!record(map)) schemaError(`${path}.${key}`, "必须是对象");
+      for (const [name, child] of Object.entries(map))
+        check(child, `${path}.${key}.${name}`, depth + 1);
+    }
+    if (value.$ref !== undefined) reference(root, value.$ref);
+    if (
+      value.required !== undefined &&
+      (!Array.isArray(value.required) ||
+        value.required.some((name) => typeof name !== "string") ||
+        new Set(value.required).size !== value.required.length)
+    )
+      schemaError(`${path}.required`, "必须是不重复字段名数组");
+    for (const key of ["additionalProperties", "items", "not"])
+      if (value[key] !== undefined) check(value[key], `${path}.${key}`, depth + 1);
+    for (const key of ["anyOf", "oneOf", "allOf"]) {
+      if (value[key] === undefined) continue;
+      const branches = value[key];
+      if (!Array.isArray(branches) || !branches.length || branches.length > 50)
+        schemaError(`${path}.${key}`, "必须为1..50个schema");
+      for (const [index, child] of branches.entries())
+        check(child, `${path}.${key}[${index}]`, depth + 1);
+    }
+    if (
+      value.enum !== undefined &&
+      (!Array.isArray(value.enum) ||
+        !value.enum.length ||
+        !value.enum.every((child) => json(child)))
+    )
+      schemaError(`${path}.enum`, "必须是非空JSON数组");
+    if (Object.hasOwn(value, "const") && !json(value.const))
+      schemaError(`${path}.const`, "必须是有限JSON值");
+    for (const key of [
+      "minimum",
+      "maximum",
+      "exclusiveMinimum",
+      "exclusiveMaximum",
+      "multipleOf",
+    ]) {
+      const bound = value[key];
+      if (
+        bound !== undefined &&
+        (typeof bound !== "number" ||
+          !Number.isFinite(bound) ||
+          (key === "multipleOf" && bound <= 0))
+      )
+        schemaError(`${path}.${key}`, "必须是有效数值");
+    }
+    for (const key of [
+      "minLength",
+      "maxLength",
+      "minItems",
+      "maxItems",
+      "minProperties",
+      "maxProperties",
+    ]) {
+      const bound = value[key];
+      if (
+        bound !== undefined &&
+        (typeof bound !== "number" || !Number.isSafeInteger(bound) || bound < 0)
+      )
+        schemaError(`${path}.${key}`, "必须是非负整数");
+    }
+    for (const [min, max] of [
+      ["minimum", "maximum"],
+      ["minLength", "maxLength"],
+      ["minItems", "maxItems"],
+      ["minProperties", "maxProperties"],
+    ] as const) {
+      if (
+        typeof value[min] === "number" &&
+        typeof value[max] === "number" &&
+        value[min] > value[max]
+      )
+        schemaError(path, `${min}不能大于${max}`);
+    }
+    if (value.uniqueItems !== undefined && typeof value.uniqueItems !== "boolean")
+      schemaError(`${path}.uniqueItems`, "必须是boolean");
+    if (value.pattern !== undefined) {
+      if (typeof value.pattern !== "string" || value.pattern.length > 2000)
+        schemaError(`${path}.pattern`, "必须为最多2000字符的正则字符串");
+      try {
+        new RegExp(value.pattern);
+      } catch {
+        schemaError(`${path}.pattern`, "不是有效正则");
+      }
+    }
+  };
+  check(root, "parameters", 0);
+}
+function matches(value: unknown, type: unknown): boolean {
+  if (type === "null") return value === null;
+  if (type === "object") return record(value);
+  if (type === "array") return Array.isArray(value);
+  if (type === "integer") return Number.isSafeInteger(value);
+  if (type === "number") return typeof value === "number" && Number.isFinite(value);
+  return typeof value === type;
+}
+export function validateToolArguments(
+  value: unknown,
+  root: Record<string, unknown>,
+  path = "arguments",
+): void {
+  validateToolParameterSchema(root);
+  if (!json(value)) argumentError(path, "必须是有限JSON值（最多64层）");
+  const check = (
+    value: unknown,
+    schema: ToolParameterSchema,
+    path: string,
+    depth: number,
+  ): void => {
+    if (depth > 64) argumentError(path, "schema引用或输入嵌套过深");
+    if (schema === true) return;
+    if (schema === false) argumentError(path, "不允许此值");
+    if (schema.$ref !== undefined) check(value, reference(root, schema.$ref), path, depth + 1);
+    const types = Array.isArray(schema.type) ? schema.type : schema.type ? [schema.type] : [];
+    if (types.length && !types.some((type) => matches(value, type)))
+      argumentError(path, "类型不符合schema");
+    if (
+      Array.isArray(schema.enum) &&
+      !schema.enum.some((option) => identity(option) === identity(value))
+    )
+      argumentError(path, "不在enum中");
+    if (Object.hasOwn(schema, "const") && identity(schema.const) !== identity(value))
+      argumentError(path, "不符合const");
+    const passes = (child: ToolParameterSchema) => {
+      try {
+        check(value, child, path, depth + 1);
+        return true;
+      } catch (error) {
+        if (!(error instanceof ToolValidationError) || error.code !== "invalid_arguments")
+          throw error;
+        return false;
+      }
+    };
+    if (Array.isArray(schema.allOf))
+      for (const child of schema.allOf) check(value, child, path, depth + 1);
+    if (Array.isArray(schema.anyOf) && !schema.anyOf.some(passes))
+      argumentError(path, "不满足anyOf");
+    if (Array.isArray(schema.oneOf) && schema.oneOf.filter(passes).length !== 1)
+      argumentError(path, "必须恰好满足一个oneOf分支");
+    if (schema.not !== undefined && passes(schema.not as ToolParameterSchema))
+      argumentError(path, "命中not排除条件");
+    if (record(value)) {
+      for (const name of (schema.required as string[] | undefined) ?? [])
+        if (!Object.hasOwn(value, name)) argumentError(`${path}.${name}`, "必填");
+      const properties = record(schema.properties) ? schema.properties : {};
+      for (const [name, child] of Object.entries(value)) {
+        if (Object.hasOwn(properties, name))
+          check(child, properties[name] as ToolParameterSchema, `${path}.${name}`, depth + 1);
+        else if (schema.additionalProperties !== undefined)
+          check(
+            child,
+            schema.additionalProperties as ToolParameterSchema,
+            `${path}.${name}`,
+            depth + 1,
+          );
+      }
+      const size = Object.keys(value).length;
+      if (
+        (typeof schema.minProperties === "number" && size < schema.minProperties) ||
+        (typeof schema.maxProperties === "number" && size > schema.maxProperties)
+      )
+        argumentError(path, "属性数量超限");
+    } else if (Array.isArray(value)) {
+      if (
+        (typeof schema.minItems === "number" && value.length < schema.minItems) ||
+        (typeof schema.maxItems === "number" && value.length > schema.maxItems)
+      )
+        argumentError(path, "数组数量超限");
+      if (schema.items !== undefined)
+        for (const [index, child] of value.entries())
+          check(child, schema.items as ToolParameterSchema, `${path}[${index}]`, depth + 1);
+      if (schema.uniqueItems && new Set(value.map(identity)).size !== value.length)
+        argumentError(path, "数组元素必须唯一");
+    } else if (typeof value === "string") {
+      const length = [...value].length;
+      if (
+        (typeof schema.minLength === "number" && length < schema.minLength) ||
+        (typeof schema.maxLength === "number" && length > schema.maxLength)
+      )
+        argumentError(path, "长度超限");
+      if (typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value))
+        argumentError(path, "不符合pattern");
+    } else if (typeof value === "number") {
+      if (
+        (typeof schema.minimum === "number" && value < schema.minimum) ||
+        (typeof schema.maximum === "number" && value > schema.maximum) ||
+        (typeof schema.exclusiveMinimum === "number" && value <= schema.exclusiveMinimum) ||
+        (typeof schema.exclusiveMaximum === "number" && value >= schema.exclusiveMaximum)
+      )
+        argumentError(path, "超出数值范围");
+      if (
+        typeof schema.multipleOf === "number" &&
+        Math.abs(value / schema.multipleOf - Math.round(value / schema.multipleOf)) > 1e-10
+      )
+        argumentError(path, "不符合multipleOf");
+    }
+  };
+  check(value, root, path, 0);
+}

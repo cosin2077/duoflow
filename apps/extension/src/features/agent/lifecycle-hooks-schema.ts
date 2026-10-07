@@ -1,4 +1,4 @@
-import { validateAppsSchema } from "@web-assist/contracts";
+import { validateToolParameterSchema } from "@web-assist/contracts";
 import { z } from "zod";
 
 export const LIFECYCLE_HOOK_TRIGGERS = [
@@ -126,12 +126,14 @@ export const LifecycleHookInputSchema = z
           new TextEncoder().encode(JSON.stringify(parameters)).byteLength > 16 * 1024
         )
           throw new Error("parameters必须为最多16KiB的object schema");
-        validateAppsSchema(parameters, "parameters");
-      } catch {
+        if (parameters.additionalProperties !== false)
+          throw new Error("parameters.additionalProperties必须为false");
+        validateToolParameterSchema(parameters);
+      } catch (error) {
         context.addIssue({
           code: "custom",
           path: ["parameters"],
-          message: "可调用函数参数schema无效",
+          message: error instanceof Error ? error.message : "可调用函数参数schema无效",
         });
       }
     } else {

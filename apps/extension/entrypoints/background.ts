@@ -20,6 +20,7 @@ import {
   Sha256DigestSchema,
   ToolCallSchema,
   toolDefinitionDigest,
+  validateToolArguments,
 } from "@web-assist/contracts";
 import { z } from "zod";
 import { type AgentStorageAdapter, AgentStorageService } from "../src/features/agent/agent-storage";
@@ -1882,6 +1883,8 @@ export default defineBackground(() => {
       if (custom) {
         return {
           definition: custom.definition,
+          validateInput: (call) =>
+            validateToolArguments(call.arguments, custom.definition.parameters),
           execute: async (call, executionContext) => {
             if (!executionContext.target) {
               throw domainError("STALE_TARGET", "The target page is not bound");
@@ -2286,6 +2289,7 @@ export default defineBackground(() => {
         leaseOwner: `worker:${chrome.runtime.id}`,
         tools: alwaysBuiltInToolDefinitions,
         dispatchTool: (call, context) => toolDispatcher.dispatch(call, context),
+        preflightTool: (call, context) => toolDispatcher.preflight(call, context),
         requiresToolApproval: async (call, context) => {
           if (call.name === "call_script")
             return { context: await scriptApprovalContext(scriptTools, call, context) };

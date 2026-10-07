@@ -1,10 +1,11 @@
-import { domainError, validateAppsSchema, validateAppsValue } from "@web-assist/contracts";
+import { domainError, validateToolArguments } from "@web-assist/contracts";
 import { z } from "zod";
 import type { ToolExecutionContext } from "../tools/registry";
 import { assertManagementContext, assertManagementWrite } from "./extension-management-tools";
 import { ExtensionSourceProtection, extensionRevision } from "./extension-source-protection";
 import { type LifecycleHook, normalizeLifecycleHook } from "./lifecycle-hooks";
 import type { ScriptStore } from "./script-store";
+import { toolValidationReport } from "./tool-validation";
 
 export const ScriptManagementCommandSchema = z
   .object({
@@ -152,6 +153,92 @@ export class ScriptManagementService {
         };
   }
 
+  private async mutationCandidate(
+    input: z.infer<typeof ScriptManagementCommandSchema>,
+    stored: Record<string, unknown> | undefined,
+    context: ToolExecutionContext,
+  ): Promise<LifecycleHook | undefined> {
+    let next: LifecycleHook | undefined;
+    if (input.action === "create") {
+      next = normalizeLifecycleHook(input.hook, {
+        randomString: () => crypto.randomUUID().replaceAll("-", ""),
+      });
+      if (input.id !== undefined && input.id !== next.id)
+        throw domainError("INVALID_CONFIGURATION", "id与hook.id必须一致");
+      if (JSON.stringify([next.source, next.description, next.parameters]).includes("__WA_KEEP_"))
+        throw domainError(
+          "INVALID_CONFIGURATION",
+          "create不能保存凭据遮蔽标记，请先get/update恢复",
+        );
+      next.revision = 1;
+    } else {
+      if (!stored) throw domainError("NOT_FOUND", "JS脚本已删除");
+      requireRevision(revisionOf(stored), input.expectedRevision);
+      if (!rawScopeMatches(stored, context.site))
+        throw domainError("PERMISSION_DENIED", "JS脚本不属于当前站点");
+      if (input.action !== "delete") {
+        const hook = this.normalize(stored);
+        if (!inScope(hook, context.site))
+          throw domainError("PERMISSION_DENIED", "JS脚本不属于当前站点");
+        const patch: Record<string, unknown> =
+          input.action === "enable" || input.action === "disable"
+            ? { enabled: input.action === "enable" }
+            : { ...input.hook };
+        if (input.action === "update" && (!input.hook || !Object.keys(input.hook).length))
+          throw domainError("INVALID_CONFIGURATION", "update需要hook修改项");
+        for (const key of ["id", "schemaVersion", "revision", "createdAt", "updatedAt"])
+          if (key in patch)
+            throw domainError("INVALID_CONFIGURATION", "不能修改脚本身份或版本字段");
+        const fingerprint = await extensionRevision(hook);
+        const resource = `script:${hook.id}`;
+        if (typeof patch.source === "string")
+          patch.source = this.protection.restoreSource(
+            patch.source,
+            hook.source,
+            resource,
+            fingerprint,
+            input.sourceEditToken,
+          );
+        if (patch.description !== undefined)
+          patch.description = this.protection.restoreJson(
+            patch.description,
+            hook.description ?? "",
+            `${resource}:description`,
+            fingerprint,
+            input.descriptionEditToken,
+          );
+        if (patch.parameters !== undefined)
+          patch.parameters = this.protection.restoreJson(
+            patch.parameters,
+            hook.parameters ?? { type: "object", properties: {}, additionalProperties: false },
+            `${resource}:schema`,
+            fingerprint,
+            input.schemaEditToken,
+          );
+        next = normalizeLifecycleHook(
+          { ...hook, ...patch, revision: hook.revision + 1, updatedAt: Date.now() },
+          { preserveCreatedAt: true },
+        );
+      }
+    }
+    if (next && !inScope(next, context.site))
+      throw domainError("PERMISSION_DENIED", "只能创建当前origin或global脚本");
+    context.signal?.throwIfAborted();
+    return next;
+  }
+
+  async preflight(raw: unknown, context: ToolExecutionContext): Promise<void> {
+    assertManagementContext(context);
+    const input = ScriptManagementCommandSchema.parse(raw);
+    if (!["create", "update"].includes(input.action)) return;
+    const latest = await this.store.load();
+    const stored = record(latest.find((hook) => record(hook)?.id === input.id));
+    const next = await this.mutationCandidate(input, stored, context);
+    if (input.action === "create" && latest.some((row) => record(row)?.id === next?.id))
+      throw domainError("INVALID_CONFIGURATION", "JS脚本已存在，请update");
+    context.signal?.throwIfAborted();
+  }
+
   async manage(raw: unknown, context: ToolExecutionContext): Promise<Record<string, unknown>> {
     assertManagementContext(context);
     const input = ScriptManagementCommandSchema.parse(raw);
@@ -178,13 +265,13 @@ export class ScriptManagementService {
           validationLevel: "syntax_only",
           hook: await this.view(hook, context.site, true),
         };
-      } catch {
+      } catch (error) {
         return {
           ok: true,
           valid: false,
           executed: false,
           validationLevel: "syntax_only",
-          errors: ["JS脚本静态检查失败，不执行源码"],
+          ...toolValidationReport(error),
         };
       }
     }
@@ -205,73 +292,9 @@ export class ScriptManagementService {
       await assertManagementWrite(context);
       const index = latest.findIndex((hook) => record(hook)?.id === input.id);
       const stored = record(latest[index]);
-      let next: LifecycleHook | undefined;
-      if (input.action === "create") {
-        next = normalizeLifecycleHook(input.hook, {
-          randomString: () => crypto.randomUUID().replaceAll("-", ""),
-        });
-        if (input.id !== undefined && input.id !== next.id)
-          throw domainError("INVALID_CONFIGURATION", "id与hook.id必须一致");
-        if (latest.some((row) => record(row)?.id === next?.id))
-          throw domainError("INVALID_CONFIGURATION", "JS脚本已存在，请update");
-        if (JSON.stringify([next.source, next.description, next.parameters]).includes("__WA_KEEP_"))
-          throw domainError(
-            "INVALID_CONFIGURATION",
-            "create不能保存凭据遮蔽标记，请先get/update恢复",
-          );
-        next.revision = 1;
-      } else {
-        if (!stored) throw domainError("NOT_FOUND", "JS脚本已删除");
-        requireRevision(revisionOf(stored), input.expectedRevision);
-        if (!rawScopeMatches(stored, context.site))
-          throw domainError("PERMISSION_DENIED", "JS脚本不属于当前站点");
-        if (input.action !== "delete") {
-          const hook = this.normalize(stored);
-          if (!inScope(hook, context.site))
-            throw domainError("PERMISSION_DENIED", "JS脚本不属于当前站点");
-          const patch: Record<string, unknown> =
-            input.action === "enable" || input.action === "disable"
-              ? { enabled: input.action === "enable" }
-              : { ...input.hook };
-          if (input.action === "update" && (!input.hook || !Object.keys(input.hook).length))
-            throw domainError("INVALID_CONFIGURATION", "update需要hook修改项");
-          for (const key of ["id", "schemaVersion", "revision", "createdAt", "updatedAt"])
-            if (key in patch)
-              throw domainError("INVALID_CONFIGURATION", "不能修改脚本身份或版本字段");
-          const fingerprint = await extensionRevision(hook);
-          const resource = `script:${hook.id}`;
-          if (typeof patch.source === "string")
-            patch.source = this.protection.restoreSource(
-              patch.source,
-              hook.source,
-              resource,
-              fingerprint,
-              input.sourceEditToken,
-            );
-          if (patch.description !== undefined)
-            patch.description = this.protection.restoreJson(
-              patch.description,
-              hook.description ?? "",
-              `${resource}:description`,
-              fingerprint,
-              input.descriptionEditToken,
-            );
-          if (patch.parameters !== undefined)
-            patch.parameters = this.protection.restoreJson(
-              patch.parameters,
-              hook.parameters ?? { type: "object", properties: {}, additionalProperties: false },
-              `${resource}:schema`,
-              fingerprint,
-              input.schemaEditToken,
-            );
-          next = normalizeLifecycleHook(
-            { ...hook, ...patch, revision: hook.revision + 1, updatedAt: Date.now() },
-            { preserveCreatedAt: true },
-          );
-        }
-      }
-      if (next && !inScope(next, context.site))
-        throw domainError("PERMISSION_DENIED", "只能创建当前origin或global脚本");
+      const next = await this.mutationCandidate(input, stored, context);
+      if (input.action === "create" && latest.some((row) => record(row)?.id === next?.id))
+        throw domainError("INVALID_CONFIGURATION", "JS脚本已存在，请update");
       const rows = [...latest];
       if (next) {
         if (input.action === "create") rows.push(next);
@@ -313,8 +336,7 @@ export class ScriptManagementService {
     requireRevision(hook.revision, input.expectedRevision);
     const parameters = hook.parameters;
     if (!parameters) throw domainError("INVALID_CONFIGURATION", "函数参数schema不存在");
-    validateAppsSchema(parameters, "parameters");
-    validateAppsValue(input.args, parameters, "args");
+    validateToolArguments(input.args, parameters, "args");
     context.signal?.throwIfAborted();
     return hook;
   }

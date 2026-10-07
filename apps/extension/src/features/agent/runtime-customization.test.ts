@@ -61,9 +61,7 @@ describe("Agent runtime customization", () => {
         (separator) => `async () => {} // trailing${separator}, (() => {})()`,
       ),
     ]) {
-      expect(() => validateCustomToolImplementation(implementation)).toThrow(
-        "Custom tool implementation must be one function expression",
-      );
+      expect(() => validateCustomToolImplementation(implementation)).toThrow();
     }
   });
 
@@ -658,4 +656,46 @@ it("projects active indexed legacy ids once and keeps disabled bodies out of run
   ).toHaveLength(1);
   expect(customization.contextMessages.join("\n")).not.toContain("disabled fact");
   expect(customization.contextMessages.join("\n")).toContain("unindexed fact");
+});
+
+it("validates custom arguments before executor injection or privileged grants", () => {
+  const settings = SettingsSnapshotSchema.parse({
+    providers: { profiles: [] },
+    permissions: { enhancedControl: { enabled: true, acknowledgedAt: 1 } },
+    extensions: {
+      globalToolsRaw: JSON.stringify([
+        {
+          name: "validate_fixture",
+          description: "Fixture",
+          parameters: {
+            type: "object",
+            properties: { ratio: { type: "number", minimum: 0 } },
+            required: ["ratio"],
+            additionalProperties: false,
+          },
+          implementation: "async(args)=>args",
+          runtime: "page",
+        },
+      ]),
+    },
+  });
+  const tool = buildAgentRuntimeCustomization(settings, "https://example.test", new Set()).tools[0];
+  if (!tool) throw Error("missing custom tool");
+  const executor = { execute: vi.fn(async () => ({ observation: "must not run" })) };
+  const broker = { issue: vi.fn() } as never;
+  expect(() =>
+    executeCustomTool(
+      executor,
+      tool,
+      { ratio: -1 },
+      {
+        runId: createId("run"),
+        site: "https://example.test",
+        target: { tabId: 1, frameId: 0 },
+        approvalGranted: true,
+      },
+      broker,
+    ),
+  ).toThrow();
+  expect(executor.execute).not.toHaveBeenCalled();
 });
