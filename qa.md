@@ -333,3 +333,6 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 最终冻结74d53dd MV3/专属Chromium profile/本机HTTP与脚本化Provider六项覆盖：Main流与终态、普通操作共存及可信暂停；Main双会话只停当前owner；Inline关闭不停止旧run及重新打开后暂停；隐藏撤销/持久偏好/重新启用；页面和options离线Logo、四种图标尺寸及128px原图hash；四角控制可点、入口无遮挡、resize后可信暂停且仅一次HTTP取消。测试fixture关闭自身context/profile/HTTP服务，没有访问用户浏览器或真实账号。
 
 整体账本仍固定0.77.1，严格审计现场退出1，51个Client mapped区域仍需完整行为/失败恢复/视觉验收。上游当前干净且仍8dcf9ee；真实Provider/OAuth/Drive/用户Chrome/OOPIF、生产Server/Linux隔离没有新增证据。核心本地可用，完整实现及真实环境可靠性尚不能宣称完成。
+
+
+两轴对74d53dd的最终复核均确认原P2关闭、未发现新增确定阻断。已经9c5ce32合入main并重建：六文件174/174定向测试、扩展tsc、凭据审计通过；24份正式MV3产物与冻结候选逐字节一致。main两项关键Chromium复验2/2通过（10.0秒），覆盖隐藏持久偏好与四角/resize/可信暂停；候选完整六项范围没有在main重复扩展。远端已fetch且origin/main完全包含于main；源码账本结构审计通过但仍51个mapped，不作为严格完成证明。按授权收尾删除本轮已合并worktree/分支及临时日志，保留main正式MV3。当前可用性结论和未验真实环境范围不变。
