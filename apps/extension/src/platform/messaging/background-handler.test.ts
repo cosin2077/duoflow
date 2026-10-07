@@ -217,6 +217,22 @@ describe("background runtime message handler", () => {
     expect(deps.fallback).toHaveBeenCalledOnce();
   });
 
+  it("routes trajectory exports and previews through Agent authorization", async () => {
+    const deps = dependencies();
+    const handle = createBackgroundMessageHandler(deps);
+    const sender = { tab: { id: 4 }, frameId: 0, documentId: "chrome-doc" };
+    for (const method of [
+      "trajectory.export-conversation",
+      "trajectory.export-latest-request",
+      "trajectory.preview-latest-request",
+    ]) {
+      const input = request(method, { runId: "run_fixture" });
+      await handle(input, sender);
+      expect(deps.routeAgent).toHaveBeenLastCalledWith(input, sender);
+    }
+    expect(deps.fallback).not.toHaveBeenCalled();
+  });
+
   it("routes page console capture with the actual extension content sender", async () => {
     const deps = dependencies();
     const handle = createBackgroundMessageHandler(deps);

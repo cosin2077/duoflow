@@ -155,6 +155,13 @@ export interface AgentMessageHandlerOptions {
     conversationId: string;
     title: string;
   }) => Promise<{ downloadId: number; traceCount: number }>;
+  previewLatestRequest?: (input: {
+    conversationId: string;
+  }) => Promise<{ record: unknown; messageCount: number }>;
+  exportLatestRequest?: (input: {
+    conversationId: string;
+    title: string;
+  }) => Promise<{ downloadId: number; messageCount: number; requestId: string }>;
   recoverDocument?:
     | ((input: AgentDocumentRecoveryInput) => Promise<DocumentBinding | undefined>)
     | undefined;
@@ -555,6 +562,41 @@ export function createAgentMessageHandler(options: AgentMessageHandlerOptions) {
           return success(
             request,
             await options.exportTrajectory({
+              conversationId: snapshot.conversation.id,
+              title: snapshot.conversation.title,
+            }),
+          );
+        }
+        case "trajectory.preview-latest-request": {
+          const { runId } = RunSchema.parse(request.params);
+          const snapshot = await workflow.getSnapshot(runId);
+          if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+          const target = await targetForSender(sender, options.documents, options.recoverDocument);
+          if (
+            snapshot.run.target?.tabId !== target.tabId ||
+            snapshot.run.target.frameId !== target.frameId
+          )
+            throw domainError("PERMISSION_DENIED", "Run belongs to another frame");
+          if (!options.previewLatestRequest) throw domainError("INTERNAL", "请求预览不可用");
+          return success(
+            request,
+            await options.previewLatestRequest({ conversationId: snapshot.conversation.id }),
+          );
+        }
+        case "trajectory.export-latest-request": {
+          const { runId } = RunSchema.parse(request.params);
+          const snapshot = await workflow.getSnapshot(runId);
+          if (!snapshot) throw domainError("NOT_FOUND", "Run not found");
+          const target = await targetForSender(sender, options.documents, options.recoverDocument);
+          if (
+            snapshot.run.target?.tabId !== target.tabId ||
+            snapshot.run.target.frameId !== target.frameId
+          )
+            throw domainError("PERMISSION_DENIED", "Run belongs to another tab");
+          if (!options.exportLatestRequest) throw domainError("INTERNAL", "请求导出不可用");
+          return success(
+            request,
+            await options.exportLatestRequest({
               conversationId: snapshot.conversation.id,
               title: snapshot.conversation.title,
             }),

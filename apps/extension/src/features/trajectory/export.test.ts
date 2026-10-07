@@ -1,3 +1,4 @@
+import { readZip } from "../../../e2e/fixtures/zip-reader";
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
@@ -7,7 +8,7 @@ import {
   evaluateTrajectoryRun,
   replayTrajectoryRun,
 } from "./analysis";
-import { buildTrajectoryZip, trajectoryExportFiles, trajectoryFilename } from "./export";
+import { buildTrajectoryZip, trajectoryFilename } from "./export";
 import type { TrajectorySnapshot } from "./recorder";
 
 function snapshot(): TrajectorySnapshot {
@@ -66,100 +67,185 @@ function snapshot(): TrajectorySnapshot {
 }
 
 describe("trajectory export", () => {
-  it("builds the documented files and preserves payload references", () => {
-    const files = trajectoryExportFiles(snapshot());
-    expect(files.map(({ path }) => path)).toEqual([
-      "report.json",
-      "viewer.html",
-      "manifest.json",
-      "events.jsonl",
-      "summary.md",
-      "README.md",
-      "restore.js",
-      "payloads/payload-hash.txt",
-    ]);
-    expect(files.find(({ path }) => path === "restore.js")?.content).toContain("restoreTrajectory");
-    expect(files.find(({ path }) => path === "events.jsonl")?.content).toContain("payload-hash");
-    expect(files.find(({ path }) => path === "report.json")?.content).toContain(
-      "web-assist-trajectory-report",
-    );
-    expect(files.find(({ path }) => path === "viewer.html")?.content).toContain(
-      "connect-src 'none'",
-    );
-    expect(files.find(({ path }) => path === "viewer.html")?.content).toContain("不发送网络请求");
+  it("exports one compact JSONL session without report/viewer/payload copies", async () => {
+    const value = snapshot();
+    const base = value.events[0];
+    if (!base) throw Error("fixture event missing");
+    value.events = [
+      {
+        ...base,
+        type: "model.http_request",
+        data: {
+          requestId: "wire1",
+          logicalRequestId: "logical1",
+          attempt: 1,
+          body: JSON.stringify({
+            model: "fixture",
+            messages: [{ role: "user", content: "hello" }],
+          }),
+        },
+      },
+      {
+        ...base,
+        id: "event2",
+        sequence: 2,
+        type: "model.response",
+        data: {
+          requestId: "wire1",
+          response: { choices: [{ message: { content: "done" }, finish_reason: "stop" }] },
+        },
+      },
+    ];
+    const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
+    expect([...files.keys()]).toEqual(["conversation-example/session.jsonl"]);
+    const rows = new TextDecoder()
+      .decode(files.get("conversation-example/session.jsonl"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(rows[0]).toMatchObject({ type: "session", version: 2 });
+    expect(rows[1]).toMatchObject({
+      type: "request",
+      id: "wire1",
+      data: { messages: [{ role: "user", content: "hello" }] },
+    });
+    expect(rows.at(-1)).toMatchObject({
+      type: "session_end",
+      complete: true,
+      taskOutcome: "not_evaluated",
+    });
   });
-
-  it("writes a valid stored ZIP directory with UTF-8 file names", async () => {
-    const blob = await buildTrajectoryZip(snapshot());
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const view = new DataView(bytes.buffer);
-    expect(blob.type).toBe("application/zip");
-    expect(view.getUint32(0, true)).toBe(0x04034b50);
-    const localNames: string[] = [];
-    let offset = 0;
-    while (view.getUint32(offset, true) === 0x04034b50) {
-      const compressedSize = view.getUint32(offset + 18, true);
-      const nameLength = view.getUint16(offset + 26, true);
-      const extraLength = view.getUint16(offset + 28, true);
-      const nameStart = offset + 30;
-      localNames.push(new TextDecoder().decode(bytes.subarray(nameStart, nameStart + nameLength)));
-      offset = nameStart + nameLength + extraLength + compressedSize;
-    }
-    expect(localNames).toContain("manifest.json");
-    expect(localNames).toContain("payloads/payload-hash.txt");
-    expect(view.getUint32(bytes.byteLength - 22, true)).toBe(0x06054b50);
-  });
-
-  it("bundles every trace from one conversation without overwriting trace files", async () => {
-    const first = snapshot();
-    const second = snapshot();
+  it("groups all runs in a conversation and omits empty observation categories", async () => {
+    const first = snapshot(),
+      second = snapshot();
     second.manifest.traceId = "trace-second";
-    second.manifest.title = "Second task";
-    const files = trajectoryExportFiles(first);
-    const bundle = await buildTrajectoryZip([first, second]);
-    const bytes = new Uint8Array(await bundle.arrayBuffer());
-    const view = new DataView(bytes.buffer);
-    const names: string[] = [];
-    let offset = 0;
-    while (view.getUint32(offset, true) === 0x04034b50) {
-      const compressedSize = view.getUint32(offset + 18, true);
-      const nameLength = view.getUint16(offset + 26, true);
-      const extraLength = view.getUint16(offset + 28, true);
-      const nameStart = offset + 30;
-      names.push(new TextDecoder().decode(bytes.subarray(nameStart, nameStart + nameLength)));
-      offset = nameStart + nameLength + extraLength + compressedSize;
-    }
-
-    expect(files).toHaveLength(8);
-    expect(names).toContain("manifest.json");
-    expect(names).toContain("traces/001-trace-example/manifest.json");
-    expect(names).toContain("traces/002-trace-second/manifest.json");
-    expect(names).toContain("report.json");
-    expect(names).toContain("viewer.html");
+    second.events = second.events.map((e) => ({
+      ...e,
+      id: "event-second",
+      traceId: "trace-second",
+      runId: "run-second",
+    }));
+    const files = readZip(
+      new Uint8Array(await (await buildTrajectoryZip([first, second])).arrayBuffer()),
+    );
+    expect([...files.keys()]).toEqual(["conversation-example/session.jsonl"]);
+    expect(new TextDecoder().decode(files.values().next().value)).toContain("run-second");
   });
-
-  it("marks a missing payload reference incomplete in the manifest", () => {
-    const broken = snapshot();
-    broken.payloads = [];
-    const files = trajectoryExportFiles(broken);
-    const manifest = JSON.parse(
-      files.find(({ path }) => path === "manifest.json")?.content ?? "{}",
-    ) as {
-      complete: boolean;
-      status: string;
-      integrity: { missingPayloadIds: string[] };
-    };
-    expect(manifest.complete).toBe(false);
-    expect(manifest.status).toBe("incomplete");
-    expect(manifest.integrity.missingPayloadIds).toEqual(["payload-hash"]);
-    const report = JSON.parse(
-      files.find(({ path }) => path === "report.json")?.content ?? "{}",
-    ) as {
-      runs: Array<{ recordingComplete: boolean }>;
-    };
-    expect(report.runs[0]?.recordingComplete).toBe(false);
+  it("deduplicates actual image bytes and emits tool/DOM/mouse/network JSONL streams", async () => {
+    const value = snapshot(),
+      base = value.events[0];
+    if (!base) throw Error("fixture missing");
+    const image = "data:image/png;base64,aW1hZ2U=";
+    value.events = [
+      {
+        ...base,
+        type: "model.http_request",
+        data: {
+          requestId: "wire",
+          body: JSON.stringify({
+            messages: [
+              {
+                role: "user",
+                content: [
+                  { type: "image_url", image_url: { url: image } },
+                  { type: "image_url", image_url: { url: image } },
+                ],
+              },
+            ],
+          }),
+        },
+      },
+      ...(["tool.call", "browser.dom", "browser.mouse", "browser.network"] as const).map(
+        (type, i) => ({
+          ...base,
+          id: `event-${i}`,
+          sequence: i + 2,
+          type,
+          data: {
+            source: "page",
+            kind: "fixture",
+            name: "click_at",
+            callId: "call1",
+            protocol: "fetch",
+            url: "https://example.test",
+          },
+        }),
+      ),
+    ];
+    const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
+    expect([...files.keys()].filter((path) => path.includes("/assets/"))).toHaveLength(1);
+    expect([...files.keys()].filter((path) => path.endsWith(".jsonl"))).toHaveLength(5);
+    const asset = [...files].find(([name]) => name.includes("/assets/"));
+    expect(new TextDecoder().decode(asset?.[1])).toBe("image");
+    const body = new TextDecoder().decode(files.get("conversation-example/session.jsonl"));
+    expect(body).not.toContain(image);
+    expect(body.match(/assets\/[a-f0-9]+\.png/gu)).toHaveLength(2);
   });
-
+  it("marks truncated/missing payloads and pending attempts without claiming business success", async () => {
+    const value = snapshot(),
+      base = value.events[0];
+    if (!base) throw Error("fixture missing");
+    value.manifest.complete = false;
+    value.events = [
+      {
+        ...base,
+        type: "model.http_request",
+        missing: true,
+        data: { requestId: "wire", body: { $chunks: ["missing"] } },
+      },
+    ];
+    value.payloads = [];
+    const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
+    const text = new TextDecoder().decode(files.get("conversation-example/session.jsonl"));
+    expect(text).toContain('"phase":"pending"');
+    expect(text).toContain('"complete":false');
+  });
+  it.each([{ $chunks: ["absent"] }, "data:image/png;base64,a="])(
+    "marks session integrity when a later tool category contains unavailable data",
+    async (invalid) => {
+      const value = snapshot(),
+        base = value.events[0];
+      if (!base) throw Error("fixture missing");
+      value.events.push({
+        ...base,
+        id: "later-tool",
+        sequence: 2,
+        type: "tool.call",
+        data: { callId: "call", arguments: { asset: invalid } },
+      });
+      const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
+      for (const [name, bytes] of files)
+        if (name.endsWith(".jsonl")) {
+          const rows = new TextDecoder()
+            .decode(bytes)
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line));
+          expect(rows.at(-1)).toMatchObject({ complete: false });
+        }
+    },
+  );
+  it("compresses repeated history while retaining every actual request", async () => {
+    const value = snapshot(),
+      base = value.events[0];
+    if (!base) throw Error("fixture missing");
+    value.events = Array.from({ length: 24 }, (_, i) => ({
+      ...base,
+      id: `event-${i}`,
+      sequence: i + 1,
+      type: "model.http_request",
+      data: {
+        requestId: `wire${i}`,
+        body: JSON.stringify({ messages: [{ role: "user", content: "history".repeat(20000) }] }),
+      },
+    }));
+    const blob = await buildTrajectoryZip(value);
+    expect(blob.size).toBeLessThan(100000);
+    const files = readZip(new Uint8Array(await blob.arrayBuffer()));
+    expect(
+      new TextDecoder().decode(files.values().next().value).match(/"type":"request"/gu),
+    ).toHaveLength(24);
+  });
   it("builds a decoded report with measured usage and leaves business success unevaluated", () => {
     const value = snapshot();
     const base = value.events[0];

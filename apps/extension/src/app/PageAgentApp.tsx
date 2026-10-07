@@ -2967,6 +2967,12 @@ export function PageAgentApp({
                 ? undefined
                 : (runId) => browserTrajectorySource.startRecording(runId)
             }
+            onPreviewLatestRequest={browserTrajectorySource?.previewLatestRequest?.bind(
+              browserTrajectorySource,
+            )}
+            onExportLatestRequest={browserTrajectorySource?.exportLatestRequest?.bind(
+              browserTrajectorySource,
+            )}
             onExportTrajectory={
               browserTrajectorySource === undefined
                 ? undefined

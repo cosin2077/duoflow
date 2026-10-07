@@ -212,6 +212,7 @@ import { GrantService } from "../src/features/tools/grants";
 import type { ToolRegistry } from "../src/features/tools/registry";
 import { createSessionToolCallProtection } from "../src/features/tools/tool-call-protection";
 import { buildTrajectoryZip, trajectoryFilename } from "../src/features/trajectory/export";
+import { ObservationCoordinator } from "../src/features/trajectory/observation-coordinator";
 import { instrumentModelProvider } from "../src/features/trajectory/provider";
 import { TrajectoryRecorder } from "../src/features/trajectory/recorder";
 import { safeErrorMessage } from "../src/platform/logging/safe-error";
@@ -485,15 +486,34 @@ export default defineBackground(() => {
       return recorder;
     });
   let activeTrajectoryRecorder: TrajectoryRecorder | undefined;
+  let recordingObservers: ObservationCoordinator | undefined;
   void trajectoryRecorder.then((recorder) => {
     activeTrajectoryRecorder = recorder;
+    recordingObservers = new ObservationCoordinator(
+      recorder,
+      async (target, config) => {
+        const reply = await chrome.tabs.sendMessage(
+          target.tabId,
+          {
+            version: 1,
+            id: createId("request"),
+            method: "page.trajectory.configure",
+            params: config,
+          },
+          { frameId: target.frameId },
+        );
+        if (!reply?.ok || reply.value?.flushed === false)
+          throw new Error("Observer configuration failed");
+      },
+      (conversationId, tabId) => conversationVisibility.isVisible(conversationId, tabId),
+    );
+    for (const context of recorder.activeContexts()) void recordingObservers.start(context.runId);
   });
   const createTrajectoryAwareModelProvider = (profile: Parameters<typeof createModelProvider>[0]) =>
     instrumentModelProvider(
       createModelProvider(profile),
       (sessionId) => activeTrajectoryRecorder?.runIdForSession(sessionId),
-      (runId, type, data) => activeTrajectoryRecorder?.record(runId, type, data),
-      () => activeTrajectoryRecorder?.detailedSseEnabled() ?? false,
+      (runId, type, data, secrets) => activeTrajectoryRecorder?.record(runId, type, data, secrets),
     );
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
@@ -501,7 +521,32 @@ export default defineBackground(() => {
     const parsed = SettingsSnapshotSchema.safeParse(next);
     if (!parsed.success) return;
     void trajectoryRecorder
-      .then((recorder) => recorder.updateSettings(parsed.data))
+      .then(async (recorder) => {
+        const targets = recorder
+          .activeContexts()
+          .flatMap((context) => (context.target ? [context.target] : []));
+        recorder.updateSettings(parsed.data);
+        if (parsed.data.agent.trajectoryEnabled || parsed.data.agent.llmRequestRecordingEnabled) {
+          const ready = await workflow;
+          for (const run of await database.runs.toArray())
+            if (
+              !["created", "completed", "failed", "cancelled", "uncertain"].includes(run.status) &&
+              !recorder.contextForRun(run.id)
+            ) {
+              const snapshot = await ready.getSnapshot(run.id);
+              if (snapshot)
+                recorder.startRun({
+                  run: snapshot.run,
+                  messages: snapshot.messages,
+                  partialStart: true,
+                });
+            }
+        }
+        const nextTargets = recorder
+          .activeContexts()
+          .flatMap((context) => (context.target ? [context.target] : []));
+        for (const target of [...targets, ...nextTargets]) await recordingObservers?.sync(target);
+      })
       .catch(() => undefined);
   });
   const siteToolRegistrations = new SiteToolRegistrationStore(
@@ -2249,15 +2294,15 @@ export default defineBackground(() => {
         },
         createProvider: createTrajectoryAwareModelProvider,
         onRunStarted: (snapshot, mode, partialStart) => {
-          return (
-            recorder.startRun({
-              run: snapshot.run,
-              messages: snapshot.messages,
-              partialStart: partialStart ?? mode === "recover",
-            }) !== null
-          );
+          const context = recorder.startRun({
+            run: snapshot.run,
+            messages: snapshot.messages,
+            partialStart: partialStart ?? mode !== "start",
+          });
+          if (context?.captureMode === "full") void recordingObservers?.start(context.runId);
+          return context?.captureMode === "full";
         },
-        isTrajectoryRecording: (runId) => recorder.contextForRun(runId) !== undefined,
+        isTrajectoryRecording: (runId) => recorder.contextForRun(runId)?.captureMode === "full",
         onTrajectoryEvent: (runId, type, data) => {
           recorder.record(runId, type, data);
         },
@@ -2288,7 +2333,14 @@ export default defineBackground(() => {
         reflectOnFailure,
         leaseOwner: `worker:${chrome.runtime.id}`,
         tools: alwaysBuiltInToolDefinitions,
-        dispatchTool: (call, context) => toolDispatcher.dispatch(call, context),
+        dispatchTool: async (call, context) => {
+          await recordingObservers?.toolStart(call.runId, call.id, context.target);
+          try {
+            return await toolDispatcher.dispatch(call, context);
+          } finally {
+            await recordingObservers?.toolEnd(call.runId);
+          }
+        },
         preflightTool: (call, context) => toolDispatcher.preflight(call, context),
         requiresToolApproval: async (call, context) => {
           if (call.name === "call_script")
@@ -2316,6 +2368,7 @@ export default defineBackground(() => {
         },
         toolCallProtection,
         onRunTerminal: async (runId, status) => {
+          await recordingObservers?.stop(runId);
           await database.globalState.delete(`tool-discovery:${runId}`);
           const run = await ready.getRun(runId);
           recorder.endRun(runId, {
@@ -2552,10 +2605,32 @@ export default defineBackground(() => {
       if (records.length > 100) {
         throw domainError("INVALID_CONFIGURATION", "本会话轨迹超过 100 条，请从管理列表分批导出");
       }
-      const snapshots = await Promise.all(records.map((record) => recorder.snapshot(record.id)));
+      const snapshots = await recorder.snapshots(records.map((record) => record.id));
       const blob = await buildTrajectoryZip(snapshots);
       const downloadId = await persistentDownloads.download(blob, trajectoryFilename(title));
       return { downloadId, traceCount: records.length };
+    },
+    previewLatestRequest: async ({ conversationId }) => {
+      const latest = await (await trajectoryRecorder).latestRequest(conversationId);
+      return { record: latest.record, messageCount: latest.messageCount };
+    },
+    exportLatestRequest: async ({ conversationId, title }) => {
+      const recorder = await trajectoryRecorder;
+      const latest = await recorder.latestRequest(conversationId);
+      const stem =
+        title
+          .replace(/[\\/:*?"<>|\p{Cc}]/gu, "-")
+          .trim()
+          .slice(0, 80) || "conversation";
+      const blob = new Blob([JSON.stringify(latest.record, null, 2)], {
+        type: "application/json;charset=utf-8",
+      });
+      const downloadId = await persistentDownloads.download(blob, `${stem}-llm-request.json`);
+      return {
+        downloadId,
+        messageCount: latest.messageCount,
+        requestId: String(latest.record.requestId),
+      };
     },
     recoverDocument: recoverRegisteredDocument,
   });
@@ -3019,14 +3094,35 @@ export default defineBackground(() => {
     captureVisible: (windowId) => chrome.tabs.captureVisibleTab(windowId, { format: "png" }),
     isTrusted: isTrustedExtensionPage,
     captureConsole,
+    captureRecording: async (request, sender) => {
+      if (sender.tab?.id === undefined || !sender.documentId)
+        throw domainError("PERMISSION_DENIED", "缺少记录文档绑定");
+      const recorder = await trajectoryRecorder;
+      const frame = await chrome.webNavigation.getFrame({
+        tabId: sender.tab.id,
+        frameId: sender.frameId ?? 0,
+      });
+      const value = (await recordingObservers?.accept(
+        request.params,
+        sender,
+        frame?.documentId,
+      )) ?? { accepted: 0 };
+      void recorder;
+      return { version: 1 as const, id: request.id, ok: true as const, value };
+    },
     publicSettings: publicSettingsRoute,
     conversationVisibility: (conversationIds, sender, targetTabId) => {
       if (sender.documentId === undefined) throw new Error("Missing sender document identity");
       const tabId = targetTabId ?? sender.tab?.id;
-      return conversationVisibility.report({
+      const reported = conversationVisibility.report({
         documentId: sender.documentId,
         conversationIds,
         ...(tabId === undefined ? {} : { tabId }),
+      });
+      return reported.then(async () => {
+        for (const context of activeTrajectoryRecorder?.activeContexts() ?? [])
+          if (context.target?.tabId === tabId && context.captureMode === "full")
+            await recordingObservers?.start(context.runId);
       });
     },
     readiness: async (_request, sender) => {

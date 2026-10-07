@@ -1,3 +1,4 @@
+import { decodeTrajectoryValue } from "./analysis";
 import "fake-indexeddb/auto";
 
 import {
@@ -92,27 +93,24 @@ describe("TrajectoryRecorder", () => {
     await expect(database.trajectoryTraces.count()).resolves.toBe(0);
   });
 
-  it("enables detailed SSE only when trajectory recording and the preference are both enabled", async () => {
+  it("retire old detailed SSE preferences and never persists new frame/checkpoint copies", async () => {
     const database = createDatabase();
-    const recorder = new TrajectoryRecorder(
-      database,
-      SettingsSnapshotSchema.parse({
-        providers: { profiles: [] },
-        agent: { trajectoryEnabled: true, trajectoryDetailedSse: true },
-      }),
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const agentRun = run("retired");
+    const context = recorder.startRun({
+      run: agentRun,
+      messages: messages(agentRun.conversationId),
+    });
+    expect(context).toBeTruthy();
+    expect(recorder.record(agentRun.id, "model.sse", { data: "fixture" })).toBe(false);
+    expect(recorder.record(agentRun.id, "model.checkpoint", { text: "fixture" })).toBe(false);
+    await recorder.flush();
+    expect((await database.trajectoryEvents.toArray()).some((e) => e.type === "model.sse")).toBe(
+      false,
     );
-    expect(recorder.detailedSseEnabled()).toBe(true);
-    recorder.updateSettings(
-      SettingsSnapshotSchema.parse({
-        providers: { profiles: [] },
-        agent: { trajectoryEnabled: false, trajectoryDetailedSse: true },
-      }),
-    );
-    expect(recorder.detailedSseEnabled()).toBe(false);
-    await recorder.dispose();
   });
 
-  it("redacts credentials inside raw SSE frame payloads", async () => {
+  it("redacts credentials inside one aggregate response", async () => {
     const database = createDatabase();
     const recorder = new TrajectoryRecorder(database, settings(true));
     const agentRun = run("raw-sse");
@@ -122,7 +120,7 @@ describe("TrajectoryRecorder", () => {
     });
     if (!context) throw new Error("recording context missing");
 
-    recorder.record(context, "model.sse", {
+    recorder.record(context, "model.response", {
       data: JSON.stringify({ choices: [{ delta: { content: "trajectory-secret-value" } }] }),
     });
     recorder.endRun(context.runId);
@@ -130,7 +128,7 @@ describe("TrajectoryRecorder", () => {
 
     const snapshot = await recorder.snapshot(context.traceRecordId);
     expect(JSON.stringify(snapshot)).not.toContain("trajectory-secret-value");
-    expect(snapshot.events.find((event) => event.type === "model.sse")?.redacted).toBe(true);
+    expect(snapshot.events.find((event) => event.type === "model.response")?.redacted).toBe(true);
     await recorder.dispose();
   });
 
@@ -395,5 +393,161 @@ describe("TrajectoryRecorder", () => {
       database.trajectoryEvents.where("traceRecordId").equals(context.traceRecordId).count(),
     ).resolves.toBe(0);
     await recorder.dispose();
+  });
+});
+
+describe("actual request snapshots", () => {
+  it("requires explicit opt-in, preserves a large body/images and selects by committed order across clock rollback", async () => {
+    const database = createDatabase();
+    let now = 2000;
+    const configured = settings(false);
+    configured.agent.llmRequestRecordingEnabled = true;
+    const recorder = new TrajectoryRecorder(database, configured, () => now);
+    const first = run("wire"),
+      context = recorder.startRun({ run: first, messages: messages(first.conversationId) });
+    if (!context) throw Error("capture not started");
+    const body = {
+      model: "fixture",
+      messages: [
+        { role: "user", content: "original".repeat(25000) },
+        {
+          role: "user",
+          content: [{ type: "image_url", image_url: { url: "data:image/png;base64,aW1hZ2U=" } }],
+        },
+      ],
+      tools: [],
+      max_tokens: 60000,
+    };
+    recorder.record(first.id, "model.http_request", {
+      requestId: "wire1",
+      logicalRequestId: "logical",
+      attempt: 1,
+      body,
+    });
+    await recorder.flush();
+    const latest = await recorder.latestRequest(first.conversationId);
+    expect(latest.record.body).toEqual(body);
+    expect(latest.messageCount).toBe(2);
+    now = 1000;
+    recorder.record(first.id, "model.http_request", {
+      requestId: "wire2",
+      logicalRequestId: "logical2",
+      attempt: 1,
+      body: { ...body, max_tokens: 123 },
+    });
+    await recorder.flush();
+    expect((await recorder.latestRequest(first.conversationId)).record).toMatchObject({
+      requestId: "wire2",
+      body: { max_tokens: 123 },
+    });
+    recorder.record(first.id, "browser.dom", { private: "must not store" });
+    await recorder.flush();
+    expect((await database.trajectoryEvents.toArray()).some((e) => e.type === "browser.dom")).toBe(
+      false,
+    );
+    await recorder.dispose();
+  });
+  it("redacts source literals, escaped and nested credentials before persistence without modifying the submitted body", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const active = run("secrets");
+    recorder.startRun({
+      run: active,
+      messages: messages(active.conversationId, '{"password":"title-private-value"}'),
+    });
+    const secret = 'source"private';
+    const toolArgs = JSON.stringify({
+      hook: { source: `async()=>{const token='${secret}';return 1;}` },
+    });
+    const body = {
+      messages: [
+        {
+          role: "assistant",
+          tool_calls: [{ function: { name: "manage_scripts", arguments: toolArgs } }],
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            credentials: [{ value: "nested-private-value" }],
+            echo: "nested-private-value",
+          }),
+        },
+      ],
+      temperature: 0.7,
+    };
+    const original = JSON.stringify(body);
+    recorder.record(active.id, "model.http_request", { requestId: "secret-wire", body });
+    await recorder.flush();
+    const stored = JSON.stringify({
+      events: await database.trajectoryEvents.toArray(),
+      payloads: await database.trajectoryPayloads.toArray(),
+      traces: await database.trajectoryTraces.toArray(),
+    });
+    expect(stored).not.toContain('source\\"private');
+    expect(stored).not.toContain("nested-private-value");
+    expect(stored).not.toContain("title-private-value");
+    expect(JSON.stringify(body)).toBe(original);
+    const exported = JSON.stringify(
+      (await recorder.latestRequest(active.conversationId)).record.body,
+    );
+    expect(exported).toContain("REDACTED");
+    expect(exported).not.toContain("nested-private-value");
+    await recorder.dispose();
+  });
+  it("does not fall back from an incomplete latest request or select a child conversation", async () => {
+    const database = createDatabase();
+    const recorder = new TrajectoryRecorder(database, settings(true));
+    const parent = run("parent");
+    const context = recorder.startRun({ run: parent, messages: messages(parent.conversationId) });
+    if (!context) throw Error("missing context");
+    recorder.record(parent.id, "model.http_request", {
+      requestId: "parent-wire",
+      body: { messages: [{ role: "user", content: "parent" }] },
+    });
+    const child = run("child");
+    recorder.startRun({
+      run: child,
+      messages: messages(child.conversationId),
+      parentRunId: parent.id,
+    });
+    recorder.record(child.id, "model.http_request", {
+      requestId: "child-wire",
+      body: { messages: [{ role: "user", content: "child" }] },
+    });
+    await recorder.flush();
+    expect((await recorder.latestRequest(parent.conversationId)).record.requestId).toBe(
+      "parent-wire",
+    );
+    recorder.record(parent.id, "model.http_request_missing", {
+      requestId: "broken-wire",
+      reason: "fixture",
+    });
+    await recorder.flush();
+    await expect(recorder.latestRequest(parent.conversationId)).rejects.toThrow("最新");
+    await recorder.dispose();
+  });
+  it("restores explicitly enabled request-only context and respects disabling across Worker instances", async () => {
+    const database = createDatabase(),
+      configured = settings(false);
+    configured.agent.llmRequestRecordingEnabled = true;
+    const first = new TrajectoryRecorder(database, configured);
+    const active = run("restart");
+    first.startRun({ run: active, messages: messages(active.conversationId) });
+    await first.flush();
+    const restored = new TrajectoryRecorder(database, configured);
+    await restored.restoreActiveRuns();
+    expect(restored.contextForRun(active.id)?.captureMode).toBe("requests");
+    restored.record(active.id, "model.http_request", {
+      requestId: "after-restart",
+      body: { messages: [] },
+    });
+    await restored.flush();
+    expect((await restored.latestRequest(active.conversationId)).record.requestId).toBe(
+      "after-restart",
+    );
+    const off = new TrajectoryRecorder(database, settings(false));
+    await off.restoreActiveRuns();
+    expect(off.activeContexts()).toHaveLength(0);
+    await Promise.all([first.dispose(), restored.dispose(), off.dispose()]);
   });
 });

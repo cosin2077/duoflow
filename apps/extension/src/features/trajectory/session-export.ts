@@ -1,0 +1,375 @@
+import { decodeTrajectoryValue } from "./analysis";
+import type { TrajectorySnapshot } from "./recorder";
+import { createResponseAccumulator } from "./response";
+import { textChunks, type ZipInput } from "./zip";
+
+type Category = "session" | "tools" | "dom" | "mouse" | "network";
+type Row = Record<string, unknown>;
+function record(value: unknown): Row {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Row) : {};
+}
+function pathPart(value: string) {
+  return value.replace(/[^a-zA-Z0-9_.-]/gu, "-").replace(/^\.+/u, "-") || "session";
+}
+const category = (type: string): Category =>
+  type.startsWith("tool.")
+    ? "tools"
+    : type === "browser.mouse"
+      ? "mouse"
+      : type === "browser.network"
+        ? "network"
+        : type === "browser.dom" || type.startsWith("page.") || type.startsWith("navigation.")
+          ? "dom"
+          : "session";
+
+export async function* sessionZipFiles(
+  snapshots: readonly TrajectorySnapshot[],
+  signal?: AbortSignal,
+): AsyncGenerator<ZipInput> {
+  if (!snapshots.length) throw new Error("没有已保存的会话执行记录");
+  const groups = new Map<string, TrajectorySnapshot[]>();
+  for (const snapshot of snapshots) {
+    const id = snapshot.manifest.conversationId;
+    groups.set(id, [...(groups.get(id) ?? []), snapshot]);
+  }
+  for (const [sessionId, inputs] of groups) {
+    signal?.throwIfAborted();
+    const prefix = pathPart(sessionId);
+    const payloads = new Map(
+      inputs.flatMap((input) =>
+        input.payloads.map((row) => [`${input.manifest.traceId}:${row.hash}`, row.text] as const),
+      ),
+    );
+    const events = inputs
+      .flatMap((input) => input.events)
+      .sort(
+        (a, b) => a.timestamp - b.timestamp || a.sequence - b.sequence || a.id.localeCompare(b.id),
+      );
+    const assets = new Map<string, Uint8Array>();
+    const assetNames = new Map<string, string>();
+    let missing = false;
+    const assetize = async (value: unknown, depth = 0): Promise<unknown> => {
+      signal?.throwIfAborted();
+      if (depth > 64) {
+        missing = true;
+        return { $missing: true, reason: "export_depth_limit" };
+      }
+      if (typeof value === "string") {
+        const match = value.match(/^data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=\r\n]+)$/u);
+        if (!match?.[1] || !match[2]) return value;
+        let bytes: Uint8Array;
+        try {
+          bytes = Uint8Array.from(atob(match[2].replace(/\s/gu, "")), (character) =>
+            character.charCodeAt(0),
+          );
+        } catch {
+          missing = true;
+          return { $missing: true, reason: "invalid_asset" };
+        }
+        const hash = [
+          ...new Uint8Array(
+            await crypto.subtle.digest("SHA-256", bytes.slice().buffer as ArrayBuffer),
+          ),
+        ]
+          .map((n) => n.toString(16).padStart(2, "0"))
+          .join("");
+        const extension: Record<string, string> = {
+          "image/png": "png",
+          "image/jpeg": "jpg",
+          "image/webp": "webp",
+          "image/gif": "gif",
+          "image/svg+xml": "svg",
+          "application/pdf": "pdf",
+        };
+        const name = assetNames.get(hash) ?? `assets/${hash}.${extension[match[1]] ?? "bin"}`;
+        assetNames.set(hash, name);
+        assets.set(name, bytes);
+        return name;
+      }
+      if (Array.isArray(value)) {
+        const out = [];
+        for (const child of value) out.push(await assetize(child, depth + 1));
+        return out;
+      }
+      if (!value || typeof value !== "object") return value;
+      const input = record(value);
+      if (input.$missing === true) missing = true;
+      const out: Row = {};
+      const mime =
+        typeof input.media_type === "string"
+          ? input.media_type
+          : typeof input.mimeType === "string"
+            ? input.mimeType
+            : undefined;
+      for (const [key, child] of Object.entries(input)) {
+        const item =
+          key === "data" &&
+          mime &&
+          typeof child === "string" &&
+          /^[A-Za-z0-9+/=\r\n]+$/u.test(child)
+            ? `data:${mime};base64,${child}`
+            : child;
+        Object.defineProperty(out, key, {
+          value: await assetize(item, depth + 1),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+      return out;
+    };
+    const decoded = (event: (typeof events)[number]) =>
+      record(
+        decodeTrajectoryValue(
+          event.data,
+          new Map(
+            [...payloads]
+              .filter(([key]) => key.startsWith(`${event.traceId}:`))
+              .map(([key, value]) => [key.slice(event.traceId.length + 1), value]),
+          ),
+        ),
+      );
+    const terminalRequests = new Set(
+      events
+        .filter((e) => ["model.response", "model.failure"].includes(e.type))
+        .map((e) => String(decoded(e).requestId ?? "")),
+    );
+    const latestLegacyFrames = new Map<string, ReturnType<typeof createResponseAccumulator>>();
+    for (const event of events)
+      if (event.type === "model.sse") {
+        const data = decoded(event),
+          id = String(data.requestId ?? "");
+        let accumulator = latestLegacyFrames.get(id);
+        if (!accumulator) {
+          accumulator = createResponseAccumulator("openai-compatible");
+          latestLegacyFrames.set(id, accumulator);
+        }
+        try {
+          if (typeof data.data === "string" && data.data.trim() !== "[DONE]")
+            accumulator.add(JSON.parse(data.data));
+        } catch {
+          missing = true;
+        }
+      }
+    const project = (event: (typeof events)[number]): Row | undefined => {
+      const data = decoded(event);
+      const base = {
+        sessionId,
+        runId: event.runId,
+        ...(event.parentRunId ? { parentRunId: event.parentRunId } : {}),
+        timestamp: new Date(event.timestamp).toISOString(),
+      };
+      if (event.missing || data.incomplete === true) missing = true;
+      if (["model.sse", "model.checkpoint", "model.start"].includes(event.type)) return undefined;
+      if (event.type === "model.http_request") {
+        let body: unknown;
+        try {
+          body = typeof data.body === "string" ? JSON.parse(data.body) : data.body;
+        } catch {
+          missing = true;
+          body = { $missing: true, reason: "invalid_body_json" };
+        }
+        return {
+          ...base,
+          type: "request",
+          id: data.requestId,
+          logicalRequestId: data.logicalRequestId,
+          attempt: data.attempt,
+          data: body,
+          ...(event.missing ? { incomplete: true } : {}),
+        };
+      }
+      if (event.type === "model.request")
+        return {
+          ...base,
+          type: "legacy_model_request",
+          id: data.requestId,
+          data: data.request,
+          legacy: true,
+          actualBodyAvailable: false,
+        };
+      if (event.type === "model.http_request_missing")
+        return {
+          ...base,
+          type: "error",
+          requestId: data.requestId,
+          data,
+          reason: "request_capture_missing",
+        };
+      if (event.type === "model.http_headers")
+        return {
+          ...base,
+          type: "response_headers",
+          requestId: data.requestId,
+          status: data.status,
+        };
+      if (event.type === "model.http_error")
+        return {
+          ...base,
+          type: "error",
+          requestId: data.requestId,
+          logicalRequestId: data.logicalRequestId,
+          data,
+        };
+      if (["model.response", "model.failure"].includes(event.type)) {
+        const response = record(data.response);
+        const choice = record(Array.isArray(response.choices) ? response.choices[0] : undefined);
+        const finish =
+          choice.finish_reason ??
+          response.stop_reason ??
+          record(Array.isArray(response.candidates) ? response.candidates[0] : undefined)
+            .finishReason;
+        const status = ["length", "max_tokens", "MAX_TOKENS"].includes(String(finish))
+          ? "truncated"
+          : ["content_filter", "SAFETY"].includes(String(finish))
+            ? "filtered"
+            : event.type === "model.failure"
+              ? "interrupted"
+              : "completed";
+        return {
+          ...base,
+          type: "response",
+          requestId: data.requestId,
+          logicalRequestId: data.logicalRequestId,
+          status,
+          durationMs: data.durationMs,
+          data: data.response ??
+            latestLegacyFrames.get(String(data.requestId))?.snapshot() ?? {
+              text: data.text,
+              reasoning: data.reasoning,
+              toolCalls: data.toolCalls,
+              usage: data.usage,
+              finishReason: data.finishReason,
+            },
+          ...(data.error ? { error: data.error } : {}),
+        };
+      }
+      if (event.type === "tool.call")
+        return {
+          ...base,
+          type: "tool_call",
+          id: data.callId,
+          name: data.name,
+          data: data.arguments,
+        };
+      if (event.type === "tool.result")
+        return {
+          ...base,
+          type: "tool_result",
+          callId: data.callId,
+          name: data.name,
+          data: data.result,
+        };
+      if (event.type === "tool.failure")
+        return { ...base, type: "error", callId: data.callId, name: data.name, data: data.error };
+      if (event.type.startsWith("browser."))
+        return {
+          ...base,
+          type: event.type.slice(8),
+          callId: data.callId,
+          logicalRequestId: data.logicalRequestId,
+          source: data.source ?? "page",
+          data,
+        };
+      return {
+        ...base,
+        type:
+          event.type === "run_start" ||
+          event.type === "run_end" ||
+          event.type === "recording_stopped"
+            ? event.type
+            : event.type === "compaction.commit"
+              ? "compact"
+              : "observation",
+        ...(event.type.includes(".") ? { kind: event.type } : {}),
+        data,
+      };
+    };
+    // Inspect every category before emitting any completeness footer. Assets remain
+    // deduplicated; projected rows are discarded so JSONL output still streams.
+    for (const event of events) {
+      const row = project(event);
+      if (row) await assetize(row);
+    }
+    for (const stream of ["session", "tools", "dom", "mouse", "network"] as const) {
+      const rows = events.filter(
+        (event) =>
+          category(event.type) === stream &&
+          !["model.sse", "model.checkpoint", "model.start"].includes(event.type),
+      );
+      if (stream !== "session" && !rows.length) continue;
+      const chunks = async function* () {
+        if (stream === "session")
+          yield* textChunks(
+            JSON.stringify({
+              type: "session",
+              version: 2,
+              sessionId,
+              captureModes: [...new Set(inputs.map((i) => i.manifest.captureMode ?? "full"))],
+              startedAt: new Date(
+                Math.min(...inputs.map((i) => i.manifest.startedAt)),
+              ).toISOString(),
+              taskOutcome: "not_evaluated",
+            }) + "\n",
+          );
+        for (const event of rows) {
+          const row = project(event);
+          if (row) yield* textChunks(JSON.stringify(await assetize(row)) + "\n");
+        }
+        if (stream === "session") {
+          for (const [requestId, accumulator] of latestLegacyFrames)
+            if (!terminalRequests.has(requestId))
+              yield* textChunks(
+                JSON.stringify({
+                  type: "response",
+                  sessionId,
+                  requestId,
+                  status: "interrupted",
+                  legacy: true,
+                  data: await assetize(accumulator.snapshot()),
+                }) + "\n",
+              );
+          const responded = new Set(
+            events
+              .filter(
+                (e) =>
+                  e.type === "model.http_error" ||
+                  terminalRequests.has(String(decoded(e).requestId)),
+              )
+              .map((e) => String(decoded(e).requestId ?? "")),
+          );
+          for (const event of rows.filter((e) => e.type === "model.http_request"))
+            if (!responded.has(String(decoded(event).requestId)))
+              yield* textChunks(
+                JSON.stringify({
+                  type: "request_state",
+                  sessionId,
+                  runId: event.runId,
+                  requestId: decoded(event).requestId,
+                  phase: "pending",
+                  reason: "recording_ended",
+                }) + "\n",
+              );
+        }
+        yield* textChunks(
+          JSON.stringify({
+            type: stream === "session" ? "session_end" : "stream_end",
+            sessionId,
+            stream,
+            complete: !missing && inputs.every((input) => input.manifest.complete),
+            pending: inputs.some((input) => input.manifest.status === "pending"),
+            taskOutcome: "not_evaluated",
+          }) + "\n",
+        );
+      };
+      yield { path: `${prefix}/${stream}.jsonl`, chunks: chunks() };
+    }
+    for (const [path, bytes] of assets)
+      yield {
+        path: `${prefix}/${path}`,
+        chunks: (async function* () {
+          yield bytes;
+        })(),
+      };
+  }
+}

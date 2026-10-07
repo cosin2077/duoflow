@@ -176,23 +176,23 @@ export function TrajectoryView({
         </label>
       </div>
       <div className="wa-capability-row wa-trajectory-toggle">
-        <label className="wa-capability-copy" htmlFor="wa-trajectory-detailed-sse">
-          <strong id="wa-trajectory-detailed-sse-label" className="wa-capability-title">
-            详细调试
+        <label className="wa-capability-copy" htmlFor="wa-llm-request-recording">
+          <strong id="wa-llm-request-recording-label" className="wa-capability-title">
+            记录每次 LLM 请求 messages
           </strong>
-          <span id="wa-trajectory-detailed-sse-description" className="wa-capability-description">
-            记录每一帧模型 SSE 事件，便于定位流式响应问题；会明显增加轨迹占用。
+          <span id="wa-llm-request-recording-description" className="wa-capability-description">
+            开启后在本机保存实际提交的完整请求（含提示与对话），凭据脱敏，沿用保留期和容量限制。
           </span>
         </label>
-        <label className="wa-switch" htmlFor="wa-trajectory-detailed-sse">
+        <label className="wa-switch" htmlFor="wa-llm-request-recording">
           <input
-            id="wa-trajectory-detailed-sse"
+            id="wa-llm-request-recording"
             type="checkbox"
-            aria-labelledby="wa-trajectory-detailed-sse-label"
-            aria-describedby="wa-trajectory-detailed-sse-description"
-            checked={settings.agent.trajectoryDetailedSse}
+            aria-labelledby="wa-llm-request-recording-label"
+            aria-describedby="wa-llm-request-recording-description"
+            checked={settings.agent.llmRequestRecordingEnabled}
             onChange={(event) =>
-              updateAgent({ trajectoryDetailedSse: event.currentTarget.checked })
+              updateAgent({ llmRequestRecordingEnabled: event.currentTarget.checked })
             }
           />
           <span className="wa-switch-track" aria-hidden="true" />

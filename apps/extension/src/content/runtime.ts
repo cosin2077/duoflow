@@ -16,6 +16,7 @@ import {
 } from "../features/agent/page-automation";
 import { installPageConsoleCaptureBridge } from "../features/page-control/cdp/console-capture";
 import { PageCommandSchema, PageControlError } from "../features/page-control/types";
+import { CaptureConfigSchema } from "../features/trajectory/observations";
 import { createChromeRpcClient } from "../platform/messaging/client";
 import { RpcRouter } from "../platform/messaging/router";
 import { collectAllAnnotationPages } from "./annotation-pagination";
@@ -24,6 +25,7 @@ import { ContentPageExecutor } from "./executor";
 import { installPageRuntimePluginBridge } from "./page-runtime-plugin-bridge";
 import { PageSiteToolRegistrationBridge } from "./page-site-tool-registration";
 import { PageToolBridgeClient } from "./page-tool-bridge";
+import { PageTrajectoryObserver } from "./trajectory-observer";
 
 const PageExecuteParamsSchema = z
   .object({ documentId: z.string().min(1), command: PageCommandSchema })
@@ -99,7 +101,8 @@ export function createContentMessageHandler(
       parsed.data.method !== "page.execute" &&
       parsed.data.method !== "page.tools.list" &&
       parsed.data.method !== "page.tools.execute" &&
-      parsed.data.method !== "page.tools.cancel"
+      parsed.data.method !== "page.tools.cancel" &&
+      parsed.data.method !== "page.trajectory.configure"
     ) {
       return undefined;
     }
@@ -627,6 +630,13 @@ export function installContentExecutor(): InstalledContentExecutor {
       if (pace === "normal" || pace === "demo") executor.setOperationPointerPace(pace);
     })
     .catch(() => undefined);
+  const trajectory = new PageTrajectoryObserver(document, window, identity.documentId, (packet) =>
+    background.call("recording.observations", packet),
+  );
+  executor.setTrajectoryObservers({
+    network: (entry) => trajectory.network(entry),
+    pointer: (data) => trajectory.pointer(data),
+  });
   const assertDocument = (documentId: string) => {
     if (documentId !== identity.documentId) {
       throw domainError("STALE_TARGET", "The target document has been replaced");
@@ -667,6 +677,11 @@ export function installContentExecutor(): InstalledContentExecutor {
         return { cancelled: true };
       },
     );
+  router.register("page.trajectory.configure", CaptureConfigSchema, async (config) => {
+    assertDocument(config.documentId);
+    await trajectory.configure(config);
+    return { configured: true, flushed: !trajectory.deliveryFailed() };
+  });
   const onMessage = createContentMessageHandler(identity, (message) => router.dispatch(message));
   const onLifecycleMessage = createContentLifecycleMessageHandler(identity, (event) => {
     if (window !== window.top) return;
@@ -801,6 +816,7 @@ export function installContentExecutor(): InstalledContentExecutor {
         chrome.storage.onChanged.removeListener(onAutomationStorageChanged);
       }
       while (lifecycleDisposers.length) lifecycleDisposers.pop()?.();
+      trajectory.dispose();
       executor.dispose();
       pageTools.dispose();
       pageRuntimePlugins.dispose();

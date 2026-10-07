@@ -831,6 +831,7 @@ describe("shared contracts", () => {
       llmRequestMode: "auto",
       reasoningBankEnabled: false,
       trajectoryEnabled: false,
+      llmRequestRecordingEnabled: false,
       trajectoryDetailedSse: false,
       trajectoryMaxMiB: 128,
       trajectoryRetentionDays: 7,

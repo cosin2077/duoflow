@@ -60,6 +60,19 @@ export interface ModelStreamFrame {
 
 export type ModelStreamObserver = (frame: ModelStreamFrame) => void;
 
+export type ModelHttpObservation =
+  | {
+      phase: "request";
+      requestId: string;
+      timestamp: number;
+      url: string;
+      method: string;
+      body: string;
+    }
+  | { phase: "response"; requestId: string; timestamp: number; status: number }
+  | { phase: "error"; requestId: string; timestamp: number; status?: number; code: string };
+export type ModelHttpObserver = (event: ModelHttpObservation) => void;
+
 export interface ModelProvider {
   readonly profile: ProviderProfile;
   stream(
@@ -67,6 +80,7 @@ export interface ModelProvider {
     signal: AbortSignal,
     observeFrame?: ModelStreamObserver,
     onResponseStarted?: () => void,
+    observeHttp?: ModelHttpObserver,
   ): AsyncIterable<ModelEvent>;
 }
 
