@@ -5,9 +5,10 @@ import {
   AgentRunSchema,
   CanonicalMessageSchema,
   createId,
+  RunEventSchema,
   SettingsSnapshotSchema,
 } from "@web-assist/contracts";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebAssistDatabase } from "../../platform/storage/database";
 import { TrajectoryRecorder } from "./recorder";
 
@@ -397,6 +398,161 @@ describe("TrajectoryRecorder", () => {
 });
 
 describe("actual request snapshots", () => {
+  it("uses durable checkpoints to reject stale data after an identity write fails and the Worker restarts", async () => {
+    const database = createDatabase(),
+      recorder = new TrajectoryRecorder(database, settings(true)),
+      active = run("checkpoint");
+    let restored: TrajectoryRecorder | undefined;
+    const putCheckpoint = async (sequence: number) => {
+      await database.runs.put({ ...active, eventSequence: sequence, status: "running" });
+      await database.runEvents.put(
+        RunEventSchema.parse({
+          id: createId("event"),
+          runId: active.id,
+          sequence,
+          type: "transcript_updated",
+          payload: { usage: "request-started" },
+          createdAt: sequence,
+        }),
+      );
+    };
+    try {
+      recorder.startRun({ run: active, messages: messages(active.conversationId) });
+      await putCheckpoint(1);
+      recorder.record(active.id, "model.request_prepared", { sequence: 1 });
+      recorder.record(active.id, "model.http_request", {
+        requestId: "recorded-first",
+        body: { messages: [] },
+      });
+      await recorder.flush();
+      expect((await recorder.latestRequest(active.conversationId)).record.requestId).toBe(
+        "recorded-first",
+      );
+      recorder.endRun(active.id);
+      await recorder.flush();
+      recorder.updateSettings(settings(false));
+      recorder.startRun({ run: active, messages: messages(active.conversationId) });
+      await putCheckpoint(2);
+      recorder.record(active.id, "model.request_prepared", { sequence: 2 });
+      const writing = vi
+        .spyOn(database.globalState, "put")
+        .mockRejectedValueOnce(Error("fixture identity write failed"));
+      try {
+        recorder.record(active.id, "model.actual_request", { requestId: "unrecorded-second" });
+        await recorder.flush();
+      } finally {
+        writing.mockRestore();
+      }
+      await expect(recorder.latestRequest(active.conversationId)).rejects.toThrow("最新");
+      restored = new TrajectoryRecorder(database, settings(false));
+      await restored.restoreActiveRuns();
+      await expect(restored.latestRequest(active.conversationId)).rejects.toThrow("最新");
+    } finally {
+      await recorder.dispose();
+      await restored?.dispose();
+    }
+  });
+
+  it("keeps terminal reflection capture pending without restarting browser observation", async () => {
+    const database = createDatabase(),
+      recorder = new TrajectoryRecorder(database, settings(true)),
+      active = run("reflection");
+    try {
+      const context = recorder.startRun({ run: active, messages: messages(active.conversationId) });
+      if (!context) throw Error("fixture context missing");
+      recorder.record(active.id, "run.auxiliary.start", { kind: "failure_reflection" });
+      recorder.endRun(active.id, { status: "failed" });
+      expect(recorder.activeContexts()).toHaveLength(0);
+      expect(recorder.contextForRun(active.id)).toBe(context);
+      recorder.record(active.id, "model.http_request", {
+        requestId: "reflection-wire",
+        body: { messages: [{ role: "user", content: "reflection" }] },
+      });
+      recorder.record(active.id, "model.response", {
+        requestId: "reflection-wire",
+        text: "reflected",
+      });
+      recorder.record(active.id, "run.auxiliary.end", { kind: "failure_reflection" });
+      await recorder.flush();
+      expect(recorder.contextForRun(active.id)).toBeUndefined();
+      expect((await recorder.snapshot(context.traceRecordId)).manifest.complete).toBe(true);
+      expect((await recorder.latestRequest(active.conversationId)).record.requestId).toBe(
+        "reflection-wire",
+      );
+    } finally {
+      await recorder.dispose();
+    }
+  });
+
+  it("redacts known credentials used as object keys before storage and export", async () => {
+    const database = createDatabase(),
+      recorder = new TrajectoryRecorder(database, settings(true));
+    const active = run("key-secret");
+    const secret = "trajectory-secret-value";
+    const body = {
+      messages: [{ role: "user", content: "ordinary" }],
+      extra: { [secret]: "ordinary", safe: "retained" },
+    };
+    const original = JSON.stringify(body);
+    try {
+      recorder.startRun({ run: active, messages: messages(active.conversationId) });
+      recorder.record(active.id, "model.http_request", { requestId: "wire-key", body });
+      recorder.record(active.id, "model.response", {
+        response: { [secret]: "ordinary", safe: "retained" },
+      });
+      await recorder.flush();
+      const stored = JSON.stringify({
+        events: await database.trajectoryEvents.toArray(),
+        payloads: await database.trajectoryPayloads.toArray(),
+      });
+      expect(stored).not.toContain(secret);
+      const exported = (await recorder.latestRequest(active.conversationId)).record.body;
+      expect(JSON.stringify(exported)).not.toContain(secret);
+      expect(exported).toMatchObject({ extra: { safe: "retained" } });
+      expect(JSON.stringify(body)).toBe(original);
+    } finally {
+      await recorder.dispose();
+    }
+  });
+  it("rejects stale snapshots after a later unrecorded request, including after Worker restore", async () => {
+    const database = createDatabase(),
+      recorder = new TrajectoryRecorder(database, settings(true));
+    const first = run("recorded"),
+      second = AgentRunSchema.parse({ ...run("unrecorded"), conversationId: first.conversationId });
+    let restored: TrajectoryRecorder | undefined;
+    try {
+      recorder.startRun({ run: first, messages: messages(first.conversationId) });
+      recorder.record(first.id, "model.http_request", {
+        requestId: "actual-old",
+        body: { messages: [{ role: "user", content: "old" }] },
+      });
+      recorder.endRun(first.id);
+      await recorder.flush();
+      recorder.updateSettings(settings(false));
+      expect(
+        recorder.startRun({ run: second, messages: messages(second.conversationId) }),
+      ).toBeNull();
+      recorder.record(second.id, "model.http_request", {
+        requestId: "actual-new",
+        body: { messages: [{ role: "user", content: "unrecorded-private" }] },
+      });
+      await recorder.flush();
+      await expect(recorder.latestRequest(first.conversationId)).rejects.toThrow("最新");
+      restored = new TrajectoryRecorder(database, settings(false));
+      await restored.restoreActiveRuns();
+      await expect(restored.latestRequest(first.conversationId)).rejects.toThrow("最新");
+      const stored = JSON.stringify({
+        events: await database.trajectoryEvents.toArray(),
+        payloads: await database.trajectoryPayloads.toArray(),
+        state: await database.globalState.toArray(),
+      });
+      expect(stored).not.toContain("unrecorded-private");
+    } finally {
+      await recorder.dispose();
+      await restored?.dispose();
+    }
+  });
+
   it("requires explicit opt-in, preserves a large body/images and selects by committed order across clock rollback", async () => {
     const database = createDatabase();
     let now = 2000;
@@ -436,6 +592,13 @@ describe("actual request snapshots", () => {
       body: { ...body, max_tokens: 123 },
     });
     await recorder.flush();
+    const submitted = (await database.trajectoryEvents.toArray()).filter(
+      (event) => event.type === "model.http_request",
+    );
+    for (const event of submitted)
+      await database.trajectoryEvents.update(event.id, {
+        recordedOrder: JSON.stringify(event.data).includes("wire1") ? 100 : 1,
+      });
     expect((await recorder.latestRequest(first.conversationId)).record).toMatchObject({
       requestId: "wire2",
       body: { max_tokens: 123 },

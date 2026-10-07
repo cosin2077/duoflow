@@ -123,7 +123,10 @@ export class PageTrajectoryObserver {
     source: "page" | "agent" = "page",
     observedAt = Date.now(),
   ) {
-    if (this.rows.length >= 100) return;
+    if (this.rows.length >= 100) {
+      this.failed = true;
+      return;
+    }
     this.rows.push({ owner, category, data, source, observedAt });
     if (!this.timer)
       this.timer = setTimeout(() => {
@@ -151,6 +154,7 @@ export class PageTrajectoryObserver {
         }
     }
     await this.flush();
+    if (config.generation < this.generation || this.disposed) return;
     this.owners = config.owners;
     this.generation = config.generation;
     for (const owner of this.owners)
@@ -193,6 +197,10 @@ export class PageTrajectoryObserver {
       if (entry.phase === "request") {
         const owner = this.own();
         if (!owner || !id) return;
+        if (this.pending.size >= 1000) {
+          this.failed = true;
+          return;
+        }
         this.pending.set(id, {
           owner,
           startedAt: entry.timestamp,

@@ -67,6 +67,56 @@ function snapshot(): TrajectorySnapshot {
 }
 
 describe("trajectory export", () => {
+  it("marks unavailable referenced data incomplete even without a pre-existing missing flag", async () => {
+    const value = snapshot(),
+      base = value.events[0];
+    if (!base) throw Error("fixture missing");
+    value.events = [
+      {
+        ...base,
+        type: "model.http_request",
+        missing: false,
+        data: { $jsonChunks: ["lost-record"] },
+      },
+    ];
+    value.payloads = [];
+    const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
+    const rows = new TextDecoder()
+      .decode(files.values().next().value)
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(rows.at(-1)).toMatchObject({ complete: false });
+    expect(JSON.stringify(rows)).toContain("$missing");
+  });
+
+  it("keeps model completion separate from response capture truncation", async () => {
+    const value = snapshot(),
+      base = value.events[0];
+    if (!base) throw Error("fixture missing");
+    value.events = [
+      {
+        ...base,
+        type: "model.response",
+        data: {
+          requestId: "wire",
+          response: {
+            choices: [{ message: { content: "partial" }, finish_reason: "stop" }],
+            capture: { complete: false, truncated: true, reason: "capture_limit" },
+          },
+        },
+      },
+    ];
+    const files = readZip(new Uint8Array(await (await buildTrajectoryZip(value)).arrayBuffer()));
+    const rows = new TextDecoder()
+      .decode(files.values().next().value)
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(rows.find((row) => row.type === "response").status).toBe("completed");
+    expect(rows.at(-1)).toMatchObject({ complete: false });
+  });
+
   it("exports one compact JSONL session without report/viewer/payload copies", async () => {
     const value = snapshot();
     const base = value.events[0];

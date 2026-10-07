@@ -14,9 +14,9 @@ import {
   RunIdSchema,
 } from "@web-assist/contracts";
 import { z } from "zod";
-
 import { isTrustedExtensionPage } from "../settings/access";
 import type { DocumentBinding } from "../supervisor/document-registry";
+import { LatestRequestError } from "../trajectory/recorder";
 import type { FileRange, FileSystemService } from "./file-system";
 import type { StartAgentInput } from "./workflow";
 
@@ -306,7 +306,11 @@ function failure(request: RpcRequest, error: unknown): RpcResponse {
     version: 1,
     id: request.id,
     ok: false,
-    error: parsed.success ? parsed.data : domainError("INTERNAL", "The agent request failed"),
+    error: parsed.success
+      ? parsed.data
+      : error instanceof LatestRequestError
+        ? domainError("INVALID_CONFIGURATION", error.message)
+        : domainError("INTERNAL", "The agent request failed"),
   };
 }
 

@@ -87,41 +87,38 @@ export class ObservationCoordinator {
     const work = (this.chains.get(key) ?? Promise.resolve()).then(async () => {
       const contexts = this.recorder
         .activeContexts()
-        .filter(
-          (ctx) =>
-            ctx.captureMode === "full" &&
-            !this.excluded.has(ctx.runId) &&
-            this.same(ctx.target, target),
-        );
-      const owners = await Promise.all(
-        contexts.map(async (ctx) => ({
-          runId: ctx.runId,
-          ...(this.calls.get(ctx.runId) ? { callId: this.calls.get(ctx.runId) } : {}),
-          ...(this.recorder.logicalRequestId(ctx.runId)
-            ? { logicalRequestId: this.recorder.logicalRequestId(ctx.runId) }
-            : {}),
-          foreground: await this.isVisible(ctx.conversationId, target.tabId),
-        })),
-      );
+        .filter((ctx) => ctx.captureMode === "full" && this.same(ctx.target, target));
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let active = true;
+      const generation = ++this.generation;
       try {
-        const sending = this.send(target, {
-          documentId: target.documentId ?? "",
-          generation: ++this.generation,
-          owners,
-        });
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            sending,
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(() => reject(new Error("Observer setup timeout")), 1000);
-            }),
-          ]);
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
+        const configuring = (async () => {
+          const owners = await Promise.all(
+            contexts
+              .filter((ctx) => !this.excluded.has(ctx.runId))
+              .map(async (ctx) => ({
+                runId: ctx.runId,
+                ...(this.calls.get(ctx.runId) ? { callId: this.calls.get(ctx.runId) } : {}),
+                ...(this.recorder.logicalRequestId(ctx.runId)
+                  ? { logicalRequestId: this.recorder.logicalRequestId(ctx.runId) }
+                  : {}),
+                foreground: await this.isVisible(ctx.conversationId, target.tabId),
+              })),
+          );
+          if (active)
+            await this.send(target, { documentId: target.documentId ?? "", generation, owners });
+        })();
+        await Promise.race([
+          configuring,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error("Observer setup timeout")), 1000);
+          }),
+        ]);
       } catch {
         for (const ctx of contexts) this.recorder.noteGap(ctx.runId, "page_observer_unavailable");
+      } finally {
+        active = false;
+        if (timer) clearTimeout(timer);
       }
     });
     this.chains.set(

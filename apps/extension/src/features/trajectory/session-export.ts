@@ -1,4 +1,4 @@
-import { decodeTrajectoryValue } from "./analysis";
+import { decodeTrajectoryValue, hasMissingMarker, modelCaptureIncomplete } from "./analysis";
 import type { TrajectorySnapshot } from "./recorder";
 import { createResponseAccumulator } from "./response";
 import { textChunks, type ZipInput } from "./zip";
@@ -159,11 +159,15 @@ export async function* sessionZipFiles(
         ...(event.parentRunId ? { parentRunId: event.parentRunId } : {}),
         timestamp: new Date(event.timestamp).toISOString(),
       };
-      if (event.missing || data.incomplete === true) missing = true;
+      const captureIncomplete =
+        ["model.response", "model.failure"].includes(event.type) && modelCaptureIncomplete(data);
+      if (event.missing || data.incomplete === true || captureIncomplete || hasMissingMarker(data))
+        missing = true;
       if (["model.sse", "model.checkpoint", "model.start"].includes(event.type)) return undefined;
       if (event.type === "model.http_request") {
         let body: unknown;
         try {
+          if (data.body === undefined) throw new Error("request payload missing");
           body = typeof data.body === "string" ? JSON.parse(data.body) : data.body;
         } catch {
           missing = true;
@@ -232,6 +236,7 @@ export async function* sessionZipFiles(
           requestId: data.requestId,
           logicalRequestId: data.logicalRequestId,
           status,
+          ...(captureIncomplete ? { incomplete: true } : {}),
           durationMs: data.durationMs,
           data: data.response ??
             latestLegacyFrames.get(String(data.requestId))?.snapshot() ?? {
