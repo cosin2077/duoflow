@@ -242,3 +242,8 @@ XHR改为prototype hook/WeakMap，已有实例及open/setRequestHeader/send.call
 fde6e61冻结0.77.1 MV3、专属Chromium profile、本机HTTP/WS和脚本化Provider **9/9通过（28.5秒）**：CSP解析四协议；clear与在途/晚到旧消息；aria与引号selector、binary XHR206；WS prototype/borrowed发送的独立服务器连接归属和各一次；真实隐藏span排除、重复testid唯一命中第二按钮；锁定前Fetch确为native，data和getter/setter两种不可重定义属性均仍可读原Response、req/res各一次、服务器marker仅一次；实际Worker两次停止、BFCache两次返回保持原文档nonce、历史与clear水位。夹具关闭自身context/HTTP/WS/profile，不访问真实账号或用户Chrome。
 
 完整330行仍需部分安装失败后的再安装、Fetch headers/clone读取异常及无body源catch差分，同源iframe消息与原生仅top来源限制的双运行时对照，尚未扩大为native-upgrade-verified；真实Provider、Google OAuth/Drive、生产Server、用户Chrome/OOPIF、Linux/systemd/Bubblewrap均无新增验收。当前结论仍为核心本地链路可用、完整对齐和真实环境可靠性未完成。
+
+
+2026-10-07 网络候选已合入main `a7b12f1`（运行时至`e476e43`），最终main重建后 **204/204定向单测、9/9实际MV3 Chromium（29.5秒）**通过；TypeScript、Biome错误级和凭据审计通过。安装失败回滚的最终产物也在这次浏览器范围内，未扩大为全项目重跑。规范轴末次复核确认回滚缺陷关闭；规格轴前次setter复核通过，末次追加复核因配额失败，最终追加范围由规范轴及主Agent确认。原51区域与真实账号/生产边界不变。
+
+同日只读核对上游HEAD `8dcf9eecec288abcf55e9ce8f3055e094d0535aa`，Client已为0.78.13；新增轨迹/请求导出/脚本工具校验尚未整体实施，当前固定账本继续0.77.1。此次不push/deploy、不修改上游。
