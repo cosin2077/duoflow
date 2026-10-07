@@ -804,17 +804,34 @@ test("rejects same-origin iframe diagnostic messages while retaining the top doc
   try {
     await extension.configureProvider(providerServer.primaryUrl);
     const marker = crypto.randomUUID();
-    await extension.page.evaluate(async (marker) => {
+    await extension.page.evaluate(async () => {
       const frame = document.createElement("iframe");
+      frame.name = "network-source-boundary-fixture";
       frame.src = "/basic";
       await new Promise<void>((resolve) => {
         frame.onload = () => resolve();
         document.body.append(frame);
       });
-      if (!frame.contentWindow) throw Error("fixture iframe missing");
-      frame.contentWindow.eval(
-        `parent.postMessage(${JSON.stringify({ channel: "web-assist-page-observer.v1", direction: "observation", sequence: 999, entry: { type: "fetch", phase: "request", url: `/iframe-forged-${marker}`, timestamp: Date.now() } })}, "*")`,
+    });
+    const frame = extension.page.frame({ name: "network-source-boundary-fixture" });
+    if (!frame) throw Error("fixture iframe missing");
+    await frame.evaluate((marker) => {
+      window.parent.postMessage(
+        {
+          channel: "web-assist-page-observer.v1",
+          direction: "observation",
+          sequence: 999,
+          entry: {
+            type: "fetch",
+            phase: "request",
+            url: `/iframe-forged-${marker}`,
+            timestamp: Date.now(),
+          },
+        },
+        "*",
       );
+    }, marker);
+    await extension.page.evaluate(async (marker) => {
       await (await fetch(`/network-data?marker=${marker}-top`)).text();
     }, marker);
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
