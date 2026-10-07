@@ -18,9 +18,11 @@
 
 - [x] 分支收拢：官网/Kimi未提交内容已保存、全部功能分支纳入main；2,494单测、122项Chromium及官网511条检查通过。3个worktree及4个功能分支已删除，Git仅剩main。
 - [x] germany 官网已发布1.2.0审美优化版；远端617项、公网内容/下载与浏览器交互通过，旧站和回滚点保留，见[部署记录](docs/deployments/website-20261005.md)。
+- [ ] A01最新增量：2026-10-07上游已至Client0.78.13/8dcf9ee；会话JSONL、浏览器轨迹、最近LLM请求JSON导出、指针同步与Script/Tool校验仍需逐项实施，当前固定账本仍0.77.1/c2c8c47，不能自动继承新版本完成状态。
 - [ ] A04/A06：51个Client mapped区域的全部可观察行为/失败恢复/适用视觉差分；单测和映射数量不能替代区域完成证据。
 - [x] A06上下文主链：自动持久摘要、完整输入预算复检、摘要中Worker恢复与已存摘要幂等复用通过；全分支差分仍属于A06未完成范围。
 - [x] console-capture完整30行固定差分、页面500条历史/真实Worker恢复/clear/导航及文档水位防护通过；该区域提升native-upgrade-verified，见qa。
+- [x] 网络观察固定330行的Fetch/XHR/WS/SSE/DOM/点击差分补强，复核缺陷已修；真实MV3网络、Worker和BFCache9项通过。完整区域仍为mapped；部分安装失败再安装、Fetch诊断headers/clone异常及无body、同源iframe/top来源差异需补固定源差分。
 - [ ] A07：明确目标账号/数据后验真实Provider、OAuth/Drive、生产Server、用户Chrome/OOPIF和双向恢复；本轮本机fixture不代表外部验收。
 - [ ] 真实Linux/systemd/Bubblewrap隔离与沙箱可用性；本轮launcher握手测试不代替目标部署。
 - [ ] A09：大入口和历史内部兼容模块的独立维护评估，不删除旧用户数据。

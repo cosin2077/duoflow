@@ -229,3 +229,16 @@ XHR改为prototype hook/WeakMap，已有实例及open/setRequestHeader/send.call
 首轮BFCache已返回原页面，但goBack默认等待load而超时；改为等待commit，再严格检查persisted与nonce后通过。Spec复核指出Worker旧记录仅按URL可被Performance resource误满足，已补强为type=fetch且request/response各恰好一条；补强后两个生命周期 **2/2**重跑通过。规范轴无阻断，规格轴证据问题关闭；扩展typecheck、Biome错误级、repo凭据/diff通过，现有runtime/BFCache注册与network屏障 **22/22**通过。
 
 合入main89790e1后两个实际生命周期用例 **2/2**再次通过；manifest/background/content/network-capture与候选构建四个文件字节一致，产品运行时代码未变。这证明当前顶层文档的基本Worker/BFCache历史和水位行为，未穷举全部缓存拒绝理由、多frame/OOPIF、跨target组合或真实站点；网络330行仍mapped，Client待完成仍51。真实Provider/OAuth/用户Chrome/生产Server验收无新增。正式main MV3保留，临时浏览器/HTTP/WS由runner关闭，本轮worktree/分支/日志收尾清理。不push/deploy、不更新官网下载发布包，完整目标保持未完成。
+
+
+## 2026-10-05 网络区域差分与可用性补强
+
+基于main `ba36109`，候选 `f1c2a25` / `f36bb43` / `fde6e61` / `e476e43`。固定c2c8c47网络区域27982–28311共330行，直接运行原段及原debounce/uniqueSelector；不复制全量上游，也不改写Oracle。新增区域57项与既有Fetch10项差分通过，状态保持mapped、Client待完成仍51。
+
+已复现并修复DOM满批/被排除UI重置deadline、aria-label遗漏、XHR不可读正文丢失状态、WS原型/借用send归属。Spec复核发现重复testid错误命中首元素及configurable=false/writable=true API漏采；扩展至Fetch、XHR三方法、WS构造/send、SSE构造共七种，连同隐藏子文本、重复id/testid共13项先失败后通过。API保留原描述符、参数/返回值/异常，dispose按持有身份恢复。Spec随后复现带setter的不可重定义API漏采；同七种API新增7项先失败后通过，现通过原setter包装、保持getter/setter及dispose恢复原方法，Host替换身份仍受保护。规范轴再发现身份归一化后安装失败未回滚；两项真实host槽位断言先失败后通过，现跳过身份不稳定getter，setter无法证明持有时按原描述符身份回滚。不能可靠持有的accessor省略观察，为明确原生限制。输入值省略、非HTML文本回退、XHRerror/abort区分error、复用清旧headers、SSE增加in以及既有有界采样/脱敏均单列原生差异。
+
+最新7文件 **204/204单测**通过（网络四文件、executor、page-tool-bridge、content runtime）；Extension TypeScript、Biome错误级、MV3 build、凭据审计、diff通过。前一候选237项结果属于f1c2a25，本轮204项按实际文件范围记录；先前整合快照的2,494/122亦不冒称本轮重跑。
+
+fde6e61冻结0.77.1 MV3、专属Chromium profile、本机HTTP/WS和脚本化Provider **9/9通过（28.5秒）**：CSP解析四协议；clear与在途/晚到旧消息；aria与引号selector、binary XHR206；WS prototype/borrowed发送的独立服务器连接归属和各一次；真实隐藏span排除、重复testid唯一命中第二按钮；锁定前Fetch确为native，data和getter/setter两种不可重定义属性均仍可读原Response、req/res各一次、服务器marker仅一次；实际Worker两次停止、BFCache两次返回保持原文档nonce、历史与clear水位。夹具关闭自身context/HTTP/WS/profile，不访问真实账号或用户Chrome。
+
+完整330行仍需部分安装失败后的再安装、Fetch headers/clone读取异常及无body源catch差分，同源iframe消息与原生仅top来源限制的双运行时对照，尚未扩大为native-upgrade-verified；真实Provider、Google OAuth/Drive、生产Server、用户Chrome/OOPIF、Linux/systemd/Bubblewrap均无新增验收。当前结论仍为核心本地链路可用、完整对齐和真实环境可靠性未完成。
