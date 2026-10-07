@@ -351,3 +351,6 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 实际专属Chromium/冻结MV3/本机HTTP与WS/脚本化Provider：早期候选12/12（30.7秒）；最终ea5d05f完整15/15通过（39.1秒），包含既有CSP四协议、clear/在途/晚消息、binaryXHR、WS prototype/borrowed、隐藏文本/唯一selector、不可重定义data/accessor、两次实际Worker停止及BFCache；新增六类真实Response诊断故障保持完整原正文且服务器各一次、XHR setter/getter/sync-ready三种恢复仅安装一次且Fetch不重复、真实same-origin iframe的伪诊断不进入top日志、可信contenteditable编辑正文省略且公开结构/标签保留、真实指针隐藏/撤销不记录为网页click。故障属性为本机fixture注入，不能称真实网站普遍兼容。fixture关闭自身context/profile/HTTP/WS，未访问用户浏览器或账号。
 
 严格整体仍51个Client mapped；新版完整网络/轨迹字段、observer幂等及生命周期差分继续待验。真实Provider、OAuth/Drive、用户Chrome/OOPIF、生产Server和Linux隔离没有新增验收。不据本次绿色结果宣称完整区域或整体目标完成。
+
+
+已经75c992e合入main并重建：八文件240/240定向测试、扩展tsc、凭据审计通过；24份正式MV3产物与ea5d05f冻结候选逐字节一致。main六项关键实际Chromium复验通过，覆盖响应诊断故障、XHR三模式恢复、same-origin iframe边界及真实编辑区/指针过滤；完整15项范围属于最终候选。origin/main已fetch并完全包含于main。按授权删除已合并分支/worktree与本轮临时日志/测试产物，保留main正式MV3；结构账本继续通过、严格完成仍51个mapped，全面对齐及真实环境目标保持未完成。
