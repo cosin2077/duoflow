@@ -86,8 +86,8 @@ function savePosition(x: number, y: number, window: Window): void {
 function styleText(): string {
   return `
 
-.wa-agent-operation-pointer__status{position:absolute!important;left:28px!important;top:30px!important;display:flex!important;align-items:center!important;gap:6px!important;max-width:260px!important;box-sizing:border-box!important;padding:5px 7px!important;border:1px solid #e2e8f0!important;border-radius:8px!important;background:#fff!important;color:#0f172a!important;font:12px/1.35 system-ui,sans-serif!important;white-space:nowrap!important;pointer-events:auto!important;box-shadow:0 3px 10px #0f172a30!important}
-.wa-agent-operation-pointer__status-text{overflow:hidden!important;text-overflow:ellipsis!important}
+.wa-agent-operation-pointer__status{position:absolute!important;display:flex!important;align-items:center!important;gap:6px!important;max-width:260px!important;box-sizing:border-box!important;padding:5px 7px!important;border:1px solid #e2e8f0!important;border-radius:8px!important;background:#fff!important;color:#0f172a!important;font:12px/1.35 system-ui,sans-serif!important;white-space:nowrap!important;pointer-events:auto!important;box-shadow:0 3px 10px #0f172a30!important}
+.wa-agent-operation-pointer__status-text{min-width:0!important;overflow:hidden!important;text-overflow:ellipsis!important}
 .wa-agent-operation-pointer__agent{display:grid!important;place-items:center!important;flex-shrink:0!important;background:#6366f1!important;color:white!important;font:700 9px/1 system-ui!important;width:20px!important;height:20px!important;border-radius:5px!important}
 button{all:initial!important;display:grid!important;place-items:center!important;box-sizing:border-box!important;min-width:28px!important;min-height:28px!important;border-radius:5px!important;color:#475569!important;font:14px/1 system-ui!important;cursor:pointer!important;flex-shrink:0!important}button:hover{background:#eef2ff!important}button:focus-visible{outline:2px solid #6366f1!important}button[hidden]{display:none!important}button:disabled{opacity:.5!important;cursor:default!important}
 :host([data-agent-phase=completed]) .wa-agent-operation-pointer__agent{background:#16a34a!important}
@@ -123,6 +123,7 @@ function createPointerRoot(document: Document): {
   ring: HTMLElement;
   highlight: HTMLElement;
   shadow: ShadowRoot;
+  status: HTMLElement;
   statusText: HTMLElement;
   pauseButton: HTMLButtonElement;
   closeButton: HTMLButtonElement;
@@ -192,13 +193,13 @@ function createPointerRoot(document: Document): {
   undoButton.setAttribute("aria-label", "撤销隐藏操作指针");
   undoButton.hidden = true;
   status.append(agent, statusText, pauseButton, closeButton, undoButton);
-  cursor.append(svg, ring, status);
+  cursor.append(svg, ring);
   const highlight = document.createElement("div");
   highlight.className = "wa-agent-operation-pointer__highlight";
   highlight.dataset.webAssistOwned = "web-assist";
   highlight.dataset.webAssistSurface = "operation-pointer";
   highlight.style.pointerEvents = "none";
-  shadow.append(highlight, cursor);
+  shadow.append(highlight, cursor, status);
   (document.documentElement ?? document.body)?.append(root);
   return {
     root,
@@ -206,6 +207,7 @@ function createPointerRoot(document: Document): {
     ring,
     highlight,
     shadow,
+    status,
     statusText,
     pauseButton,
     closeButton,
@@ -236,6 +238,7 @@ export function createAgentOperationPointer(
     ring,
     highlight,
     shadow,
+    status,
     statusText,
     pauseButton,
     closeButton,
@@ -252,6 +255,51 @@ export function createAgentOperationPointer(
   let temporaryClosed = false;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   let closeGeneration = 0;
+  let closeCommitting = false;
+  let position = readPosition(window) ?? POINTER_DEFAULT_POSITION;
+  const layoutStatus = () => {
+    if (disposed) return;
+    const width = Math.max(1, window.innerWidth || document.documentElement.clientWidth || 1024);
+    const height = Math.max(1, window.innerHeight || document.documentElement.clientHeight || 768);
+    const padding = 8;
+    status.style.setProperty(
+      "max-width",
+      `${Math.max(1, Math.min(260, width - 2 * padding))}px`,
+      "important",
+    );
+    const rect = status.getBoundingClientRect();
+    const statusWidth = rect.width || 260;
+    const statusHeight = rect.height || 44;
+    const preferredX =
+      position.x + 23 + statusWidth <= width - padding
+        ? position.x + 23
+        : position.x - statusWidth - 16;
+    const preferredY =
+      position.y + 27 + statusHeight <= height - padding
+        ? position.y + 27
+        : position.y - statusHeight - 16;
+    let left = Math.max(padding, Math.min(width - statusWidth - padding, preferredX));
+    let top = Math.max(padding, Math.min(height - statusHeight - padding, preferredY));
+    for (const host of document.querySelectorAll<HTMLElement>("[data-web-assist-root]")) {
+      const entry = host.shadowRoot?.querySelector<HTMLElement>(".wa-fab")?.getBoundingClientRect();
+      if (!entry || !entry.width || !entry.height) continue;
+      if (
+        left < entry.right &&
+        left + statusWidth > entry.left &&
+        top < entry.bottom &&
+        top + statusHeight > entry.top
+      ) {
+        if (entry.left - statusWidth - padding >= padding) {
+          left = entry.left - statusWidth - padding;
+        } else {
+          top = Math.max(padding, entry.top - statusHeight - padding);
+        }
+      }
+    }
+    status.style.setProperty("left", `${left}px`, "important");
+    status.style.setProperty("top", `${top}px`, "important");
+  };
+  window.addEventListener("resize", layoutStatus);
   const reveal = () => {
     root.classList.add("is-visible");
     root.style.setProperty("opacity", ".82", "important");
@@ -265,8 +313,10 @@ export function createAgentOperationPointer(
     statusText.textContent = activity.label;
     pauseButton.hidden = !activity.active || !activity.canPause || !options.onPause;
     pauseButton.disabled = activity.phase === "stopping";
+    layoutStatus();
   };
   const cancelTemporaryClose = () => {
+    if (disposed || closeCommitting) return;
     ++closeGeneration;
     if (closeTimer) clearTimeout(closeTimer);
     closeTimer = undefined;
@@ -295,7 +345,7 @@ export function createAgentOperationPointer(
     }
   });
   closeButton.addEventListener("click", (event) => {
-    if (!event.isTrusted || disposed || !enabled) return;
+    if (!event.isTrusted || disposed || !enabled || temporaryClosed) return;
     event.stopPropagation();
     temporaryClosed = true;
     const generation = ++closeGeneration;
@@ -305,12 +355,23 @@ export function createAgentOperationPointer(
     closeButton.hidden = true;
     undoButton.hidden = false;
     statusText.textContent = "操作指针已隐藏";
+    layoutStatus();
     closeTimer = setTimeout(() => {
       closeTimer = undefined;
+      if (disposed || generation !== closeGeneration || !temporaryClosed || !enabled) return;
+      closeCommitting = true;
+      undoButton.hidden = true;
+      statusText.textContent = "正在保存隐藏设置";
+      layoutStatus();
       void Promise.resolve()
-        .then(() => options.onHideCommit?.() ?? true)
+        .then(() => {
+          if (disposed || generation !== closeGeneration || !temporaryClosed || !enabled)
+            return false;
+          return options.onHideCommit?.() ?? true;
+        })
         .then((accepted) => {
           if (disposed || generation !== closeGeneration) return;
+          closeCommitting = false;
           if (!accepted) {
             cancelTemporaryClose();
             return;
@@ -319,12 +380,15 @@ export function createAgentOperationPointer(
           hideNow();
         })
         .catch(() => {
-          if (!disposed && generation === closeGeneration) cancelTemporaryClose();
+          if (!disposed && generation === closeGeneration) {
+            closeCommitting = false;
+            cancelTemporaryClose();
+          }
         });
     }, 5000);
   });
   undoButton.addEventListener("click", (event) => {
-    if (event.isTrusted && !disposed) {
+    if (event.isTrusted && !disposed && temporaryClosed && !closeCommitting) {
       event.stopPropagation();
       cancelTemporaryClose();
     }
@@ -378,6 +442,8 @@ export function createAgentOperationPointer(
       return false;
     }
     const clamped = clampPosition(x, y, window);
+    position = clamped;
+    layoutStatus();
     x = clamped.x;
     y = clamped.y;
     clearTimer(hideTimer);
@@ -464,6 +530,7 @@ export function createAgentOperationPointer(
         clearTimer(closeTimer);
         closeTimer = undefined;
         temporaryClosed = false;
+        closeCommitting = false;
         hideNow();
       } else if (!wasEnabled) {
         cancelTemporaryClose();
@@ -505,6 +572,7 @@ export function createAgentOperationPointer(
     dispose() {
       if (disposed) return;
       disposed = true;
+      window.removeEventListener("resize", layoutStatus);
       clearTimer(hideTimer);
       clearTimer(pulseTimer);
       clearTimer(closeTimer);

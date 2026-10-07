@@ -178,3 +178,45 @@ test("loads the fixed 128px brand locally and uses it for all installed icons wi
   }
   expect(failures).toEqual([]);
 });
+
+test("keeps edge controls visible through resize and accepts a trusted pause", async ({
+  extension,
+  providerServer,
+}) => {
+  const pointer = extension.page.locator("#webassist-agent-pointer");
+  const status = pointer.locator(".wa-agent-operation-pointer__status");
+  for (const [x, y] of [
+    [0, 0],
+    [1280, 0],
+    [0, 900],
+    [1280, 900],
+  ] as const) {
+    await extension.page.evaluate(
+      ({ x, y }) => {
+        sessionStorage.setItem("wa_agent_operation_pointer_position_v1", JSON.stringify({ x, y }));
+      },
+      { x, y },
+    );
+    await extension.page.reload();
+    await expect(pointer).toHaveClass(/is-visible/);
+    const bounds = await status.boundingBox();
+    if (!bounds) throw Error("pointer controls missing");
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(1280);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(900);
+    await pointer.getByRole("button", { name: "隐藏 Agent 操作指针" }).click();
+    await pointer.getByRole("button", { name: "撤销隐藏操作指针" }).click();
+  }
+  await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+  await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill("POINTER_EDGE");
+  await extension.page.getByRole("button", { name: "发送指令" }).click();
+  await expect(pointer).toHaveAttribute("data-agent-phase", "streaming");
+  await extension.page.setViewportSize({ width: 600, height: 500 });
+  const bounds = await status.boundingBox();
+  if (!bounds) throw Error("resized pointer controls missing");
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(600);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(500);
+  await pointer.getByRole("button", { name: "暂停 Agent 并由我接管" }).click();
+  await expect.poll(() => providerServer.streamCloses.get("POINTER_EDGE")).toBe(1);
+});
