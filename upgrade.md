@@ -74,3 +74,8 @@
 - 软触发与硬发送上限分离；固定开销从转换后的完整请求计算，normal尾预算跨Worker保存，校准上下文估算与实际请求一致。本地预算来源标记不进入Provider协议。
 - 内部运行结果隐藏于用户文件列表，Agent按授权fileRef仍可读取；弹窗复用统一焦点/Esc栈。
 - Server握手证明沙箱已初始化，readiness覆盖沙箱，失败不转为宿主执行；真实Linux隔离仍需目标部署验收。
+
+
+## 0.78.13校验增量
+
+已独立审阅8dcf9ee的verify_js/verify_html变化。JS静态检查与实际sandbox普通script语法一致；错误监听桥证明启动后才允许成功，CSP拦截返回verification-unavailable；资源失败返回error。原生唯一源sandbox与网络禁用继续保留，验证失败不生成未启动页面的视觉preview。整体版本、Script/Tool完整校验和会话轨迹增量仍待完成，证据见qa。
