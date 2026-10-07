@@ -28,6 +28,19 @@ const owner = (runId: string, callId?: string) => ({
   ...(callId ? { callId } : {}),
 });
 describe("owned browser observations", () => {
+  it("marks a burst over the bounded queue as incomplete", async () => {
+    const { observer, rows } = setup();
+    await observer.configure({
+      documentId: "doc",
+      generation: 1,
+      owners: [owner("burst", "call")],
+    });
+    for (let i = 0; i < 110; i++) observer.pointer({ kind: "move", x: i, y: i });
+    await observer.flush();
+    expect(rows().length).toBeLessThanOrEqual(100);
+    expect(observer.deliveryFailed()).toBe(true);
+  });
+
   it("captures bounded DOM summaries while excluding input/editable/script text and own UI", async () => {
     const { observer, rows } = setup();
     await observer.configure({ documentId: "doc", generation: 1, owners: [owner("one")] });

@@ -84,11 +84,23 @@ function asFiniteNumber(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-function hasMissingMarker(value: unknown): boolean {
+export function hasMissingMarker(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   if (Array.isArray(value)) return value.some(hasMissingMarker);
   const record = value as Record<string, unknown>;
   return record.$missing === true || Object.values(record).some(hasMissingMarker);
+}
+
+export function modelCaptureIncomplete(value: unknown): boolean {
+  const data = asRecord(value),
+    response = asRecord(data.response),
+    capture = asRecord(response.capture);
+  return (
+    data.incomplete === true ||
+    capture.complete === false ||
+    capture.truncated === true ||
+    (data.truncated === true && Object.keys(response).length === 0)
+  );
 }
 
 export function decodeTrajectoryValue(

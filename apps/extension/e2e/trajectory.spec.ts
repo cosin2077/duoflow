@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { PNG } from "pngjs";
 import { type ExtensionHarness, expect, test } from "./fixtures/extension";
 import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
 import { readZip } from "./fixtures/zip-reader";
@@ -13,7 +15,10 @@ async function completedBackgroundDownload(extension: ExtensionHarness, suffix: 
       const latest = matches.sort((a, b) => b.id - a.id)[0];
       return latest && { state: latest.state, filename: latest.filename, mime: latest.mime };
     }, suffix);
-  await expect.poll(read).toMatchObject({ state: "complete" });
+  await expect.poll(read).toMatchObject({
+    state: "complete",
+    mime: expect.stringContaining(suffix.endsWith("json") ? "json" : "zip"),
+  });
   const download = await read();
   if (!download) throw new Error("Chromium did not register the background download");
   expect(download.mime).toContain(suffix.endsWith("json") ? "json" : "zip");
@@ -143,7 +148,10 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
     prompt.startsWith("WIRE_EXPORT_") ? { content: "Actual request completed" } : undefined;
   try {
     await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
-    for (const prompt of ["WIRE_EXPORT_FIRST", "WIRE_EXPORT_SECOND"]) {
+    const lastPrompt =
+      "WIRE_EXPORT_SECOND</pre><script>parent.document.body.dataset.previewInjection='ran'</script>" +
+      " preview-text".repeat(2200);
+    for (const prompt of ["WIRE_EXPORT_FIRST", lastPrompt]) {
       await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
       await extension.page.getByRole("button", { name: "发送指令" }).click();
       await expect
@@ -174,7 +182,7 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
             typeof message.content === "string" && message.content.startsWith("WIRE_EXPORT_"),
         )
         .at(-1).content,
-    ).toBe("WIRE_EXPORT_SECOND");
+    ).toBe(lastPrompt);
     expect(exported.requestId).toBeTruthy();
     await row.getByRole("button", { name: /会话操作/ }).click();
     await extension.page.getByRole("menuitem", { name: /查看会话 .* 的最新请求/ }).click();
@@ -182,6 +190,12 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
     await expect(dialog).toBeVisible();
     await expect(dialog.locator("iframe")).toHaveAttribute("sandbox", "");
     await expect(dialog.locator("iframe")).toHaveAttribute("srcdoc", /WIRE_EXPORT_SECOND/);
+    await expect(dialog.locator("iframe")).toHaveAttribute("srcdoc", /预览仅显示前16000字符/);
+    await expect(dialog.frameLocator("iframe").locator("script")).toHaveCount(0);
+    await expect(dialog.frameLocator("iframe").locator("pre")).toContainText(
+      "<script>parent.document.body.dataset.previewInjection='ran'</script>",
+    );
+    expect(await extension.page.getAttribute("body", "data-preview-injection")).toBeNull();
     await dialog.getByRole("button", { name: "关闭" }).click();
     await expect(dialog).toHaveCount(0);
     const options = await extension.openExtensionPage("options.html");
@@ -191,6 +205,37 @@ test("opts in to lightweight requests, exports actual latest JSON and previews i
       expect(state.events).not.toContain("tool.call");
     } finally {
       await options.close();
+    }
+    await extension.rpc("settings.agent.save", {
+      settings: { ...initial.agent, llmRequestRecordingEnabled: false, trajectoryEnabled: false },
+    });
+    const unrecorded = "WIRE_EXPORT_UNRECORDED_PRIVATE_" + crypto.randomUUID();
+    await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(unrecorded);
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect
+      .poll(() =>
+        JSON.stringify(providerServer.modelRequestBodies.at(-1)?.body).includes(unrecorded),
+      )
+      .toBe(true);
+    await expect
+      .poll(async () => (await extension.runStatuses()).every((status) => status === "completed"))
+      .toBe(true);
+    const worker = await extension.worker();
+    const before = await worker.evaluate(async () => (await chrome.downloads.search({})).length);
+    await extension.page.getByRole("button", { name: "工作台" }).click();
+    await row.getByRole("button", { name: /会话操作/ }).click();
+    await extension.page.getByRole("menuitem", { name: /导出会话 .* 的最新请求/ }).click();
+    await expect(extension.page.locator(".wa-trajectory-menu-status")).toContainText(
+      /最新.*(未被保存|缺少)/,
+    );
+    expect(await worker.evaluate(async () => (await chrome.downloads.search({})).length)).toBe(
+      before,
+    );
+    const checking = await extension.openExtensionPage("options.html");
+    try {
+      expect((await trajectoryState(checking)).serialized).not.toContain(unrecorded);
+    } finally {
+      await checking.close();
     }
   } finally {
     delete providerServer.agentResponder;
@@ -250,6 +295,138 @@ test("exports five browser observation streams with actual input and network bod
     expect(network).not.toContain("network-fixture-response");
     expect(find("/mouse.jsonl")).toContain('"source":"page"');
     expect(providerServer.networkDataRequests.get(marker)).toBe(1);
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
+
+test("retains actual image bytes in request JSON and deduplicated ZIP assets", async ({
+  extension,
+  providerServer,
+}) => {
+  const initial = await extension.rpc<{ agent: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...initial.agent, trajectoryEnabled: true, llmRequestRecordingEnabled: false },
+  });
+  const image = new PNG({ width: 2, height: 2 });
+  image.data.fill(180);
+  const bytes = PNG.sync.write(image),
+    dataUrl = `data:image/png;base64,${bytes.toString("base64")}`;
+  providerServer.agentResponder = ({ prompt }) =>
+    prompt.startsWith("TRAJECTORY_IMAGE_ASSET")
+      ? { content: prompt.endsWith("SECOND") ? "Image history captured" : "Image bytes captured" }
+      : undefined;
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page.getByLabel("添加附件").setInputFiles([
+      { name: "one.png", mimeType: "image/png", buffer: bytes },
+      { name: "two.png", mimeType: "image/png", buffer: bytes },
+    ]);
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("TRAJECTORY_IMAGE_ASSET");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect(extension.page.getByText("Image bytes captured")).toBeVisible();
+    await expect
+      .poll(async () => (await extension.runStatuses()).every((status) => status === "completed"))
+      .toBe(true);
+    expect(
+      providerServer.modelRequestBodies.some(({ body }) => JSON.stringify(body).includes(dataUrl)),
+    ).toBe(true);
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("TRAJECTORY_IMAGE_ASSET_SECOND");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect(extension.page.getByText("Image history captured")).toBeVisible();
+    await expect
+      .poll(async () => (await extension.runStatuses()).every((status) => status === "completed"))
+      .toBe(true);
+    expect(JSON.stringify(providerServer.modelRequestBodies.at(-1)?.body)).toContain(dataUrl);
+    await extension.page.getByRole("button", { name: "工作台" }).click();
+    const row = extension.page.locator(".wa-conversation-row").first();
+    await row.getByRole("button", { name: /会话操作/ }).click();
+    await extension.page.getByRole("menuitem", { name: /导出会话 .* 的最新请求/ }).click();
+    const requestPath = await completedBackgroundDownload(extension, "-llm-request.json");
+    const exported = JSON.parse(await readFile(requestPath, "utf8"));
+    expect(exported.body).toEqual(providerServer.modelRequestBodies.at(-1)?.body);
+    expect(JSON.stringify(exported.body)).toContain(dataUrl);
+    await extension.page.getByRole("button", { name: "导出本会话轨迹" }).click();
+    const zipPath = await completedBackgroundDownload(extension, "-trajectory.zip");
+    const files = readZip(new Uint8Array(await readFile(zipPath))),
+      assets = [...files].filter(([path]) => path.includes("/assets/"));
+    expect(assets).toHaveLength(1);
+    expect(Buffer.from(assets[0]?.[1] ?? [])).toEqual(bytes);
+    expect(assets[0]?.[0]).toContain(createHash("sha256").update(bytes).digest("hex"));
+    const session = new TextDecoder().decode(
+      [...files].find(([name]) => name.endsWith("/session.jsonl"))?.[1],
+    );
+    expect(session).not.toContain(dataUrl);
+    expect(session.match(/assets\/[a-f0-9]+\.png/gu)?.length).toBeGreaterThanOrEqual(2);
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
+
+test("captures a failed main request and its terminal reflection before closing the trace", async ({
+  extension,
+  providerServer,
+}) => {
+  const requestOffset = providerServer.modelRequestBodies.length;
+  const initial = await extension.rpc<{ agent: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...initial.agent, trajectoryEnabled: true, reasoningBankEnabled: true },
+  });
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt === "TRAJECTORY_FAILURE")
+      return { error: "fixture permanent tool schema rejection" };
+    if (
+      typeof messages[0]?.content === "string" &&
+      messages[0].content.startsWith("你是浏览器 Agent 的失败经验蒸馏器")
+    )
+      return { content: '{"scope":"site","skip":true}' };
+    return undefined;
+  };
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("TRAJECTORY_FAILURE");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect.poll(() => extension.runStatuses()).toContain("failed");
+    await expect.poll(() => providerServer.modelRequestBodies.length - requestOffset).toBe(2);
+    const options = await extension.openExtensionPage("options.html");
+    try {
+      await expect
+        .poll(() => trajectoryState(options))
+        .toMatchObject({
+          traces: [expect.objectContaining({ status: "complete", complete: true })],
+        });
+    } finally {
+      await options.close();
+    }
+    await extension.page.getByRole("button", { name: "工作台" }).click();
+    const row = extension.page.locator(".wa-conversation-row").first();
+    await row.getByRole("button", { name: /会话操作/ }).click();
+    await extension.page.getByRole("menuitem", { name: /导出会话 .* 的最新请求/ }).click();
+    const requestPath = await completedBackgroundDownload(extension, "-llm-request.json");
+    expect(JSON.parse(await readFile(requestPath, "utf8")).body).toEqual(
+      providerServer.modelRequestBodies.at(-1)?.body,
+    );
+    await extension.page.getByRole("button", { name: "导出本会话轨迹" }).click();
+    const zipPath = await completedBackgroundDownload(extension, "-trajectory.zip");
+    const files = readZip(new Uint8Array(await readFile(zipPath)));
+    const session = new TextDecoder().decode(
+      [...files].find(([name]) => name.endsWith("/session.jsonl"))?.[1],
+    );
+    const rows = session
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(rows.filter((row) => row.type === "request").map((row) => row.data)).toEqual(
+      providerServer.modelRequestBodies.slice(requestOffset).map(({ body }) => body),
+    );
+    expect(rows.at(-1)).toMatchObject({ complete: true, taskOutcome: "not_evaluated" });
+    expect(rows.find((row) => row.type === "run_end").data.status).toBe("failed");
   } finally {
     delete providerServer.agentResponder;
   }

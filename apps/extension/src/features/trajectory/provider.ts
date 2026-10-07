@@ -7,6 +7,7 @@ export function instrumentModelProvider(
   provider: ModelProvider,
   findRun: (sessionId: string | undefined) => AgentRun["id"] | undefined,
   record: (runId: AgentRun["id"], type: string, data: unknown, secrets?: readonly string[]) => void,
+  captureMode: (runId: AgentRun["id"]) => "off" | "requests" | "full" = () => "full",
 ): ModelProvider {
   return new Proxy(provider, {
     get(target, property, receiver) {
@@ -36,7 +37,9 @@ export function instrumentModelProvider(
         };
         let requestId: string = logicalRequestId;
         let attempt = 0;
-        const response = createResponseAccumulator(target.profile.kind);
+        const mode = captureMode(runId);
+        const response =
+          mode === "full" ? createResponseAccumulator(target.profile.kind) : undefined;
         const observeFrame: Parameters<ModelProvider["stream"]>[2] = (frame) => {
           try {
             callerFrame?.(frame);
@@ -44,7 +47,7 @@ export function instrumentModelProvider(
             /* Caller observer cannot alter capture. */
           }
           try {
-            if (frame.data.trim() !== "[DONE]") response.add(JSON.parse(frame.data));
+            if (frame.data.trim() !== "[DONE]") response?.add(JSON.parse(frame.data));
           } catch {
             /* Provider reports invalid framing. */
           }
@@ -58,6 +61,8 @@ export function instrumentModelProvider(
           if (event.phase === "request") {
             requestId = event.requestId;
             attempt++;
+            safeRecord("model.actual_request", { requestId, logicalRequestId, attempt });
+            if (mode === "off") return;
             let body: unknown;
             try {
               body = JSON.parse(event.body);
@@ -105,7 +110,7 @@ export function instrumentModelProvider(
             finishReason,
             durationMs: Math.max(0, Date.now() - startedAt),
             truncated,
-            ...(response.hasFrames() ? { response: response.snapshot() } : {}),
+            ...(response?.hasFrames() ? { response: response.snapshot() } : {}),
           });
           let ended = false;
           try {
@@ -116,15 +121,15 @@ export function instrumentModelProvider(
               started,
               observe,
             )) {
-              if (event.type === "text") {
+              if (mode === "full" && event.type === "text") {
                 const accepted = event.delta.slice(0, Math.max(0, 4_000_000 - text.length));
                 text += accepted;
                 truncated ||= accepted.length < event.delta.length;
-              } else if (event.type === "reasoning") {
+              } else if (mode === "full" && event.type === "reasoning") {
                 const accepted = event.delta.slice(0, Math.max(0, 1_000_000 - reasoning.length));
                 reasoning += accepted;
                 truncated ||= accepted.length < event.delta.length;
-              } else if (event.type === "tool-call") {
+              } else if (mode === "full" && event.type === "tool-call") {
                 if (toolCalls.length < 128) toolCalls.push(event);
                 else truncated = true;
               } else if (event.type === "usage") usage = event;

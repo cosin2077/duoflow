@@ -57,6 +57,58 @@ function setup() {
   return { database, recorder, coordinator, packet, sender, run, target, send };
 }
 describe("recording ownership boundary", () => {
+  it("does not send a visibility result arriving after setup timed out", async () => {
+    const h = setup();
+    await h.recorder.flush();
+    const visibility = Promise.withResolvers<boolean>();
+    const coordinator = new ObservationCoordinator(h.recorder, h.send, () => visibility.promise);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const starting = coordinator.toolStart(h.run.id, "late", h.target);
+      await vi.advanceTimersByTimeAsync(1000);
+      await starting;
+      visibility.resolve(true);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.send).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      visibility.resolve(false);
+    }
+    await h.recorder.flush();
+    expect((await h.database.trajectoryTraces.toArray())[0]?.failureReasons).toContain(
+      "page_observer_unavailable",
+    );
+  });
+  it("marks the removed owner incomplete when its final flush fails", async () => {
+    const h = setup();
+    const coordinator = new ObservationCoordinator(
+      h.recorder,
+      async () => {
+        throw Error("final flush unavailable");
+      },
+      async () => true,
+    );
+    await coordinator.stop(h.run.id);
+    await h.recorder.flush();
+    expect((await h.database.trajectoryTraces.toArray())[0]?.failureReasons).toContain(
+      "page_observer_unavailable",
+    );
+  });
+
+  it("contains visibility failures so setup and teardown cannot block business execution", async () => {
+    const h = setup();
+    const coordinator = new ObservationCoordinator(h.recorder, h.send, async () => {
+      throw Error("visibility store unavailable");
+    });
+    await expect(coordinator.toolStart(h.run.id, "call", h.target)).resolves.toBeUndefined();
+    await expect(coordinator.toolEnd(h.run.id)).resolves.toBeUndefined();
+    await h.recorder.flush();
+    expect((await h.database.trajectoryTraces.toArray())[0]?.failureReasons).toContain(
+      "page_observer_unavailable",
+    );
+  });
+
   it("accepts only the current physical frame and live full owner, deduplicates batches", async () => {
     const h = setup();
     for (const [sender, current] of [

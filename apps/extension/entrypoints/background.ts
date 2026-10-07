@@ -514,6 +514,7 @@ export default defineBackground(() => {
       createModelProvider(profile),
       (sessionId) => activeTrajectoryRecorder?.runIdForSession(sessionId),
       (runId, type, data, secrets) => activeTrajectoryRecorder?.record(runId, type, data, secrets),
+      (runId) => activeTrajectoryRecorder?.contextForRun(runId)?.captureMode ?? "off",
     );
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
