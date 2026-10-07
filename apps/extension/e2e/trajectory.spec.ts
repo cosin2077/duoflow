@@ -1,5 +1,24 @@
 import { readFile } from "node:fs/promises";
-import { expect, test } from "./fixtures/extension";
+import { type ExtensionHarness, expect, test } from "./fixtures/extension";
+import { stopExtensionWorkerWithoutNavigating } from "./fixtures/worker-lifecycle";
+import { readZip } from "./fixtures/zip-reader";
+
+async function completedBackgroundDownload(extension: ExtensionHarness, suffix: string) {
+  const worker = await extension.worker();
+  const read = () =>
+    worker.evaluate(async (suffix) => {
+      const matches = (await chrome.downloads.search({})).filter((item) =>
+        item.url.startsWith("blob:chrome-extension://"),
+      );
+      const latest = matches.sort((a, b) => b.id - a.id)[0];
+      return latest && { state: latest.state, filename: latest.filename, mime: latest.mime };
+    }, suffix);
+  await expect.poll(read).toMatchObject({ state: "complete" });
+  const download = await read();
+  if (!download) throw new Error("Chromium did not register the background download");
+  expect(download.mime).toContain(suffix.endsWith("json") ? "json" : "zip");
+  return download.filename;
+}
 
 async function trajectoryState(page: import("@playwright/test").Page) {
   return page.evaluate(async () => {
@@ -21,15 +40,17 @@ async function trajectoryState(page: import("@playwright/test").Page) {
           conversationId: string;
           eventCount: number;
           status: string;
+          failureReasons: string[];
         }>("trajectoryTraces"),
         readAll<{ type: string; data: unknown }>("trajectoryEvents"),
       ]);
       return {
-        traces: traces.map(({ complete, conversationId, eventCount, status }) => ({
+        traces: traces.map(({ complete, conversationId, eventCount, status, failureReasons }) => ({
           complete,
           conversationId,
           eventCount,
           status,
+          failureReasons,
         })),
         events: events.map(({ type }) => type),
         serialized: JSON.stringify(events),
@@ -80,7 +101,7 @@ test("records an Agent run in extension storage and exports a ZIP trace", async 
         traces: [expect.objectContaining({ complete: true, status: "complete" })],
         events: expect.arrayContaining([
           "run_start",
-          "model.request",
+          "model.http_request",
           "model.response",
           "tool.call",
           "tool.result",
@@ -101,7 +122,135 @@ test("records an Agent run in extension storage and exports a ZIP trace", async 
     const archive = await readFile(archivePath);
     expect(archive.subarray(0, 2).toString("ascii")).toBe("PK");
     expect(archive.byteLength).toBeGreaterThan(100);
+    const files = readZip(archive);
+    expect([...files.keys()].some((name) => name.endsWith("/session.jsonl"))).toBe(true);
+    expect([...files.keys()].some((name) => name.endsWith("report.json"))).toBe(false);
   } finally {
     await options.close();
+  }
+});
+
+test("opts in to lightweight requests, exports actual latest JSON and previews it without scripts after Worker restart", async ({
+  extension,
+  providerServer,
+}) => {
+  const initial = await extension.rpc<{ agent: Record<string, unknown> }>("settings.get", {});
+  expect(initial.agent.llmRequestRecordingEnabled).toBe(false);
+  await extension.rpc("settings.agent.save", {
+    settings: { ...initial.agent, llmRequestRecordingEnabled: true, trajectoryEnabled: false },
+  });
+  providerServer.agentResponder = ({ prompt }) =>
+    prompt.startsWith("WIRE_EXPORT_") ? { content: "Actual request completed" } : undefined;
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    for (const prompt of ["WIRE_EXPORT_FIRST", "WIRE_EXPORT_SECOND"]) {
+      await extension.page.getByRole("textbox", { name: "给 Agent 的指令" }).fill(prompt);
+      await extension.page.getByRole("button", { name: "发送指令" }).click();
+      await expect
+        .poll(async () => (await extension.runStatuses()).every((status) => status === "completed"))
+        .toBe(true);
+    }
+    const nonce = await extension.page.evaluate(() => {
+      document.body.dataset.trajectoryNonce = crypto.randomUUID();
+      return document.body.dataset.trajectoryNonce;
+    });
+    await stopExtensionWorkerWithoutNavigating(extension);
+    await extension.rpc("settings.get", {});
+    expect(await extension.page.getAttribute("body", "data-trajectory-nonce")).toBe(nonce);
+    await extension.page.getByRole("button", { name: "工作台" }).click();
+    const row = extension.page.locator(".wa-conversation-row").first();
+    await row.getByRole("button", { name: /会话操作/ }).click();
+    await extension.page
+      .getByRole("menuitem", { name: /导出会话 .* 的最新请求/ })
+      .first()
+      .click();
+    const path = await completedBackgroundDownload(extension, "-llm-request.json");
+    const exported = JSON.parse(await readFile(path, "utf8"));
+    expect(exported.body).toEqual(providerServer.modelRequestBodies.at(-1)?.body);
+    expect(
+      exported.body.messages
+        .filter(
+          (message: { content: unknown }) =>
+            typeof message.content === "string" && message.content.startsWith("WIRE_EXPORT_"),
+        )
+        .at(-1).content,
+    ).toBe("WIRE_EXPORT_SECOND");
+    expect(exported.requestId).toBeTruthy();
+    await row.getByRole("button", { name: /会话操作/ }).click();
+    await extension.page.getByRole("menuitem", { name: /查看会话 .* 的最新请求/ }).click();
+    const dialog = extension.page.getByRole("dialog", { name: "最新LLM请求" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator("iframe")).toHaveAttribute("sandbox", "");
+    await expect(dialog.locator("iframe")).toHaveAttribute("srcdoc", /WIRE_EXPORT_SECOND/);
+    await dialog.getByRole("button", { name: "关闭" }).click();
+    await expect(dialog).toHaveCount(0);
+    const options = await extension.openExtensionPage("options.html");
+    try {
+      const state = await trajectoryState(options);
+      expect(state.events).not.toContain("browser.dom");
+      expect(state.events).not.toContain("tool.call");
+    } finally {
+      await options.close();
+    }
+  } finally {
+    delete providerServer.agentResponder;
+  }
+});
+
+test("exports five browser observation streams with actual input and network bodies excluded", async ({
+  extension,
+  providerServer,
+}) => {
+  await extension.enableUserScripts();
+  await extension.enableEnhancedControl();
+  const initial = await extension.rpc<{ agent: Record<string, unknown> }>("settings.get", {});
+  await extension.rpc("settings.agent.save", {
+    settings: { ...initial.agent, trajectoryEnabled: true, llmRequestRecordingEnabled: false },
+  });
+  const marker = crypto.randomUUID();
+  providerServer.agentResponder = ({ prompt, messages }) => {
+    if (prompt !== "BROWSER_STREAM_CAPTURE") return undefined;
+    if (messages.some((message) => message.role === "tool"))
+      return { content: "Browser capture complete" };
+    return {
+      name: "run_js",
+      args: {
+        code: `(async()=>{const section=document.createElement('section');section.innerHTML='<span>Observed result ${marker}</span><input value="input-private"><textarea>textarea-private</textarea><div contenteditable>editable-private</div><button id="release-trace">Release trace</button>';document.body.append(section);await fetch('/network-data?marker=${marker}',{method:'POST',body:'network-private'}).then(r=>r.text());const xhr=new XMLHttpRequest();xhr.open('GET','/network-xhr-binary');xhr.send();document.body.dataset.captureReady='yes';await new Promise(resolve=>document.getElementById('release-trace').addEventListener('click',resolve,{once:true}));return {done:true};})()`,
+      },
+    };
+  };
+  try {
+    await extension.page.getByRole("button", { name: "打开 Web Assist" }).click();
+    await extension.page
+      .getByRole("textbox", { name: "给 Agent 的指令" })
+      .fill("BROWSER_STREAM_CAPTURE");
+    await extension.page.getByRole("button", { name: "发送指令" }).click();
+    await expect(extension.page.getByRole("button", { name: "批准并继续" })).toBeVisible();
+    await extension.page.getByRole("button", { name: "批准并继续" }).click();
+    await expect(extension.page.locator("body")).toHaveAttribute("data-capture-ready", "yes");
+    await extension.page.mouse.move(150, 150);
+    await extension.page.getByRole("button", { name: "Release trace" }).click();
+    await expect
+      .poll(async () => (await extension.runStatuses()).every((status) => status === "completed"))
+      .toBe(true);
+    await extension.page.getByRole("button", { name: "工作台" }).click();
+    await extension.page.getByRole("button", { name: "导出本会话轨迹" }).click();
+    const path = await completedBackgroundDownload(extension, "-trajectory.zip");
+    const files = readZip(new Uint8Array(await readFile(path)));
+    for (const category of ["session", "tools", "dom", "mouse", "network"])
+      expect([...files.keys()].some((name) => name.endsWith(`/${category}.jsonl`))).toBe(true);
+    const find = (suffix: string) =>
+      new TextDecoder().decode([...files].find(([name]) => name.endsWith(suffix))?.[1]);
+    const dom = find("/dom.jsonl"),
+      network = find("/network.jsonl");
+    expect(dom).toContain(marker);
+    expect(dom).not.toMatch(/input-private|textarea-private|editable-private/);
+    expect(network).toContain(marker);
+    expect(network).not.toContain("network-private");
+    expect(network).not.toContain("network-fixture-response");
+    expect(find("/mouse.jsonl")).toContain('"source":"page"');
+    expect(providerServer.networkDataRequests.get(marker)).toBe(1);
+  } finally {
+    delete providerServer.agentResponder;
   }
 });

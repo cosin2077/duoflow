@@ -58,6 +58,7 @@ export interface BackgroundMessageHandlerDependencies {
   pageAutomation?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   lifecycleHooks?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   registerDocument(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
+  captureRecording?: (request: RpcRequest, sender: BackgroundMessageSender) => Promise<unknown>;
   captureConsole(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown> | unknown;
   routeAgent(request: RpcRequest, sender: BackgroundMessageSender): Promise<unknown>;
   fallback(message: unknown): Promise<unknown>;
@@ -230,6 +231,11 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
     ) {
       return Promise.resolve(dependencies.captureConsole(request, sender));
     }
+    if (request.method === "recording.observations") {
+      if (!dependencies.captureRecording)
+        return failure(request, "PERMISSION_DENIED", "执行记录不可用");
+      return dependencies.captureRecording(request, sender);
+    }
     if (request.method === "page.automation.load" || request.method === "page.automation.save") {
       if (dependencies.pageAutomation === undefined) {
         return failure(request, "PERMISSION_DENIED", "页面自动化存储不可用");
@@ -247,7 +253,13 @@ export function createBackgroundMessageHandler(dependencies: BackgroundMessageHa
       }
       return dependencies.lifecycleHooks(request, sender);
     }
-    if (request.method.startsWith("agent.")) return dependencies.routeAgent(request, sender);
+    if (
+      request.method.startsWith("agent.") ||
+      request.method === "trajectory.export-conversation" ||
+      request.method === "trajectory.export-latest-request" ||
+      request.method === "trajectory.preview-latest-request"
+    )
+      return dependencies.routeAgent(request, sender);
     return dependencies.fallback(message);
   };
 }

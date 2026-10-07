@@ -138,6 +138,7 @@ export class ProviderFixtureServer {
     messages: ProviderMessage[];
   }) => { name: string; args: Record<string, unknown> } | { content: string } | undefined;
   readonly requests = new Map<string, number>();
+  readonly modelRequestBodies: Array<{ path: string; body: unknown }> = [];
   readonly taskPrompts: string[] = [];
   readonly requestBudgets: Array<{ prompt: string; maxOutputTokens?: number }> = [];
   readonly outputParameterAttempts: Array<{
@@ -840,6 +841,7 @@ export class ProviderFixtureServer {
         return;
       }
       const parsed = (await readJson(request)) as ProviderRequest;
+      this.modelRequestBodies.push({ path: request.url ?? "", body: structuredClone(parsed) });
       const messages = parsed.messages ?? [];
       this.requestBudgets.push({
         prompt: latestTaskPrompt(messages),

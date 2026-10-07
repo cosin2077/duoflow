@@ -286,3 +286,18 @@ Workflow在真实目标工具审批前执行只读preflight，直接调用与发
 
 
 合入main `fcc9c2b`后正式重建：**389/389定向单测、64/64Contracts、6/6关键实际Chromium（19.3秒）**通过，扩展tsc和凭据审计通过；manifest/background/content/page-tools四份构建与候选字节一致。14项完整Chromium属于319d3bd冻结候选，本轮main按关键6项范围复验，未扩大为又跑完整14项。严格账本仍退出1、51个mapped区域未全量验收。本轮功能分支/worktree和日志按授权收尾清理，正式main MV3保留；不push/deploy/publish或改上游，真实账号/生产边界及其余新版增量继续待完成。
+
+
+## 2026-10-07 轨迹与实际请求候选检查点（未合入 main）
+
+主线仍为 `8804769`，候选位于 `feature/alignment-07813-trajectory`。固定上游 `8dcf9eecec288abcf55e9ce8f3055e094d0535aa` / Client0.78.13，整体源码账本和扩展版本继续0.77.1。本检查点不表示完整目标完成，也不表示已交付到 main。
+
+候选增加三类 Provider 的实际 HTTP 请求观察、逻辑请求与物理重试区分、聚合响应、最近请求 JSON 下载与沙箱预览、按会话分类的压缩 JSONL ZIP、DOM/鼠标/网络有界观察及文档/运行归属。请求正文记录默认关闭，用户可手动开启；自动审批此前拒绝按上游默认持久采集全部私人提示和对话，默认开启仍待用户明确选择。网络观察只保留概要，输入框/可编辑区域文本排除；历史轨迹读取兼容。跨轨迹快照在同一只读事务冻结，分类完整性在写出前检查。
+
+此次复现并修复：后台漏分发轨迹 RPC、配置消息请求 ID 不符合合同、批次去重缺物理页面绑定，以及默认后台下载 ID 工厂未绑定 Crypto receiver 导致 Chrome `Illegal invocation`。既有 Provider 预取消合同还发现新观察器直接抛出 DOMException，现恢复 `ABORTED`、零发送和零实际请求记录。原工具 ID 关联修正为真实 ToolCall.id，用户鼠标仅归属唯一可见会话。
+
+候选检查：扩展14文件 **245/245**，Provider六文件 **159/159**，Contracts五文件 **64/64**；六包 typecheck、扩展最终 tsc、凭据审计及 diff 检查通过。合同首次只差新增默认字段的旧快照，已更新为 false 后通过。本次不重跑全项目单测。
+
+专属 Chromium profile / 实际MV3 0.77.1 / 本机HTTP和脚本化Provider **4/4**通过（11.7秒）：完整轨迹持久化与ZIP；轻量模式两轮实际请求后真实 ServiceWorker.stopWorker、原页面nonce保持、下载正文与HTTP服务器收到的完整对象一致、沙箱预览打开/关闭；五类JSONL观察流、实际DOM/可信鼠标/Fetch与XHR、输入与网络正文排除、独立服务器请求仅一次；既有offscreen下载恢复。首次误等页面下载事件及按磁盘文件名筛选，被改为检查Chrome扩展Blob下载状态/MIME和实际落盘字节；Provider末尾环境消息也不再误当用户提示。上述原文一致与业务断言保留，不以夹具修改代替产品修复。
+
+本候选仍待独立复核、其余边界补验和主线集成。主线严格账本实查退出1，51个mapped区域仍未全量验收；真实Provider、OAuth/Drive、用户Chrome/OOPIF、生产Server及Linux/systemd/Bubblewrap没有新增验收。没有push/deploy/publish，也未操作用户账号或浏览器。保留必要候选worktree，不能在未集成前删除。
