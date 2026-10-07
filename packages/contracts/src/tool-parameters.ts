@@ -90,7 +90,8 @@ function reference(root: Record<string, unknown>, ref: unknown): ToolParameterSc
   let target: unknown = root;
   for (const encoded of ref.slice(2).split("/")) {
     const part = encoded.replace(/~1/gu, "/").replace(/~0/gu, "~");
-    if (!target || typeof target !== "object" || !Object.hasOwn(target, part)) schemaError("$ref", "指向不存在的schema");
+    if (!target || typeof target !== "object" || !Object.hasOwn(target, part))
+      schemaError("$ref", "指向不存在的schema");
     target = Reflect.get(target, part);
   }
   if (typeof target !== "boolean" && !record(target)) schemaError("$ref", "必须指向schema");
