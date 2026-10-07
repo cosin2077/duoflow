@@ -51,7 +51,7 @@
 | DOM 快照/正文/稳定引用 | `content/{dom-snapshot,page-content,executor}.ts` | 有界快照、文本块、引用/文档授权；完整长页、虚拟列表/OOPIF 为差分项 |
 | 点击/输入/滚动/上传 | `content/dom-actions.ts`、`features/page-control/cdp/trusted-input.ts` | DOM 与 CDP、敏感字段守卫、文件上传限制；设备与真实站点待验 |
 | 鼠标活动 | `content/mouse-activity.ts` | 账本唯一 Client oracle-verified 区；不扩大为全部输入链验收 |
-| 网络/console/页面源码 | `content/network-observer.ts`、`features/page-control/cdp`、`features/page-source` | MAIN 持续观察、CDP 日志与源码/source map；跨 target、导航/清理待更广对照 |
+| 网络/console/页面源码 | `content/network-observer.ts`、`features/page-control/cdp`、`features/page-source` | MAIN持续观察，固定区域差分补强与实际MV3九项网络/Worker/BFCache通过；点击唯一selector、渲染文本和可写API描述符修复；完整区域及跨target组合仍待验 |
 | DOM/CSS/UI 修改 | `content/page-modifications.ts`、`features/agent/page-modification-tools.ts` | 白名单、owner 归属与撤销；宿主样式和所有 UI 状态未完整比较 |
 | 截图/附件/产物/verify | `features/capture`、`features/artifacts`、`features/agent/file-tools.ts`、`content/sandbox-verifier.ts` | 区域/全页、Artifact、sandbox 静态/运行验证；真实视觉模型与 parser 边界待验 |
 | 文件工作区/分支 | `features/agent/{file-system,file-system-tools,workflow}.ts` | 分块、版本、授权、fork remap/回滚；本机浏览器分支复制并重读通过 |

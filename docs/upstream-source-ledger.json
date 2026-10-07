@@ -636,12 +636,13 @@
         "apps/extension/e2e/network-observer.spec.ts",
         "apps/extension/src/content/network-observer-barriers.test.ts",
         "apps/extension/e2e/network-lifecycle.spec.ts",
-        "apps/extension/e2e/fixtures/worker-lifecycle.ts"
+        "apps/extension/e2e/fixtures/worker-lifecycle.ts",
+        "apps/extension/src/content/network-observer-region.test.ts"
       ],
       "visualStates": [],
       "serverLinks": [],
       "nativeUpgrade": null,
-      "reviewNotes": "固定c2c8c47/Client0.77.1的330行已完整映射和指纹核验；10项Fetch双运行时合同差分通过，尚未全部XHR/WS/SSE/DOM分支双运行时等价验收。原生MAIN document_start独立被动采集，1000条/4M字符队列与world ready握手；Fetch即时返回原Response，clone采样限制5MiB/1秒/两并发；XHR原型/WeakMap、复用、timeout、监听故障隔离与WS/ES继承保持均有回归。一直脱敏敏感头/URL/body，残缺JSON整体省略、深度/大小有界，不提供mask=false明文；tuple headers正确归一化为登记原生差异。network_log读取/清空通过MAIN确认和水位、本地顺序、资源cutoff提交，失败保留本地历史，晚到旧消息拒绝，在途完成仍保留，dispose拒绝未决请求。203项定向及实际CSP解析四协议、真实click/DOM、在途Fetch/XHR/延迟旧消息的红转绿、导航和清空验收通过。2026-10-05新增实际生命周期验收：两次Chrome ServiceWorker.stopWorker并确认stopped，页面nonce不变，旧Fetch request/response各一次且clear水位保持；专用profile移除runner默认禁用BFCache参数，真实两次历史返回的pageshow序列false/true/true、同nonce、旧request去重、clear后为空及新请求仍采集；独立HTTP每marker仅一次。完整五项Chromium含原console复验通过，弱URL断言补强后两个生命周期用例再验通过，22项runtime/barrier合同及两轴复核通过。产品运行时代码本轮未改。地域仅为本机HTTP/脚本化Provider/实际专属Chromium；完整330行差分、多frame/OOPIF组合和真实用户Chrome/Provider/OAuth/生产环境仍待验，状态保持mapped。"
+      "reviewNotes": "固定c2c8c47/Client0.77.1的330行完整映射与指纹核验；直接执行该段及固定debounce/uniqueSelector，既有10项Fetch和新增57项XHR/WS/SSE/DOM/点击/容量差分通过。已修复DOM满批/被排除UI延期、aria-label回退、不可读XHR正文丢失status、WS原型/借用send归属、重复id/testid selector错误、隐藏子文本混入及可写但不可重定义data/accessor API漏采；身份不稳定getter跳过、setter无法证明持有时原描述符身份保护回滚。原生MAIN document_start被动采集，Fetch保留即时返回的原Response，clone采样5MiB/1秒/两并发；敏感数据一直脱敏、残缺JSON/二进制省略、输入值不采、non-HTML文本回退为登记差异；XHR复用清除旧headers、error/abort区分error，SSE明确in，tuple headers正确归一化。网络读取/清空通过MAIN确认及水位，旧消息晚到拒绝，在途完成保留，失败保留历史。2026-10-05最新7文件204项单测及真实MV3/本机HTTP/WS专属Chromium9项通过：CSP解析四协议、clear/在途/旧消息、aria与引号selector、binary XHR206、WS prototype/borrowed的实际连接归属与各一次发送、隐藏文本排除与重复标记唯一点击、原始native fetch可写但不可重定义data/accessor两种时req/res各一次；实际Worker两次停止和BFCache两次返回保持历史/clear水位，独立server计数均为一。仍需部分安装失败后再安装、Fetch headers/clone读取异常/无body的固定源catch差分；本机same-origin iframe消息与原生顶层source限制需明确双运行时对照，多frame/OOPIF组合待补，真实用户Chrome/Provider/OAuth/生产无新增验收，继续mapped；细节见qa。"
     },
     {
       "file": "client",
